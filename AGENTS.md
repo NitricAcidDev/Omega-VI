@@ -48,6 +48,13 @@ off for base frame-rate measurements.
   dimensions.
 - [x] Add Foxhound-style launcher controls for FPS, cache and SDK folders,
   VRAM budget, texture detail and recommended settings.
+- [ ] **First-launch shader preparation.** After a valid game install is
+  selected, prepare shaders on the first launch for each runner version,
+  game build, and set of shader-affecting options. Reuse the runner's
+  preloader and cache validation. Show a Getting ready dialog with progress
+  and Cancel, reuse valid caches, and allow retry after failure or cancellation.
+  Verify cold and warm launches, cache invalidation, and cancellation before
+  checking off this item. Schedule after the current renderer fixes.
 - [ ] **Player profiles.** Deferred until the renderer work is stable.
   Support up to four local profiles with separate saves and settings, with
   the current saves assigned to the first profile.
