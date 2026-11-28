@@ -7,6 +7,18 @@ internal sealed partial class Launcher
 {
     private static readonly Color Outline = Color.FromArgb(89, 70, 109);
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int WsExComposited = 0x02000000;
+            var parameters = base.CreateParams;
+            // Paint child windows together so the new tab never shows partially drawn controls.
+            parameters.ExStyle |= WsExComposited;
+            return parameters;
+        }
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);

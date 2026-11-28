@@ -39,6 +39,7 @@ internal sealed partial class Launcher : Form
     private readonly CheckBox memory = new DarkCheckBox();
     private readonly CheckBox diagnostics = new DarkCheckBox();
     private readonly CheckBox audioTrace = new DarkCheckBox();
+    private readonly CheckBox showPowerShell = new DarkCheckBox();
     private readonly CheckBox waterWave64 = new DarkCheckBox();
     private readonly CheckBox unifiedTuning = new DarkCheckBox();
     private readonly CheckBox trainer = new DarkCheckBox();
@@ -87,6 +88,7 @@ internal sealed partial class Launcher : Form
         var saved = ReadSettings();
         frameLimit.SelectedIndex = Math.Max(0, Array.IndexOf(FrameLimits, saved.FrameLimit));
         audioTrace.Checked = saved.AudioTrace;
+        showPowerShell.Checked = saved.ShowPowerShell;
         waterWave64.Checked = saved.WaterWave64;
         unifiedTuning.Checked = saved.UnifiedTuning;
         trainer.Checked = saved.Trainer;
@@ -284,7 +286,8 @@ internal sealed partial class Launcher : Form
         };
         var choices = new[] {
             (original, "Original graphics"), (shadowBoost, "Shadow boost"), (memory, "Low-memory mode"),
-            (diagnostics, "FPS HUD and logs"), (audioTrace, "Audio tracing"), (waterWave64, "Water Wave64") };
+            (diagnostics, "FPS HUD and logs"), (audioTrace, "Audio tracing"),
+            (showPowerShell, "Show PowerShell window"), (waterWave64, "Water Wave64") };
         waterWave64.AccessibleDescription = "Tests paired-wave translation for non-tiled water lighting.";
         foreach (var (check, label) in choices)
         {
@@ -610,8 +613,8 @@ internal sealed partial class Launcher : Form
             SaveSettings(selection);
             var start = new ProcessStartInfo("powershell.exe")
             {
-                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true
+                WorkingDirectory = repo, UseShellExecute = selection.ShowPowerShell, CreateNoWindow = !selection.ShowPowerShell,
+                RedirectStandardOutput = !selection.ShowPowerShell, RedirectStandardError = !selection.ShowPowerShell
             };
             string[] arguments = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "play.ps1"), "-Exe", exe,
@@ -658,14 +661,27 @@ internal sealed partial class Launcher : Form
         status.Text = "Starting Victory Omega…";
         try
         {
-            using var stdout = new FileStream(Path.Combine(StateDir, "game-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
-            using var stderr = new FileStream(Path.Combine(StateDir, "game-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
-            using var run = Process.Start(start) ?? throw new IOException("Could not start PowerShell.");
-            await Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(stdout),
-                run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
+            int exitCode;
+            if (start.RedirectStandardOutput)
+            {
+                using var stdout = new FileStream(Path.Combine(StateDir, "game-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var stderr = new FileStream(Path.Combine(StateDir, "game-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var run = Process.Start(start) ?? throw new IOException("Could not start PowerShell.");
+                await Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(stdout),
+                    run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
+                exitCode = run.ExitCode;
+            }
+            else
+            {
+                using var run = Process.Start(start) ?? throw new IOException("Could not start PowerShell.");
+                await run.WaitForExitAsync();
+                exitCode = run.ExitCode;
+            }
             launchPending = false;
             RefreshStatus();
-            status.Text = run.ExitCode == 0 ? "Victory exited." : $"Victory exited with code {run.ExitCode}. See game-stderr.log in {StateDir}.";
+            status.Text = exitCode == 0 ? "Victory exited."
+                : start.RedirectStandardError ? $"Victory exited with code {exitCode}. See game-stderr.log in Open logs."
+                : $"Victory exited with code {exitCode}. NVIDIA session logs are in Local AppData under victory/logs.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
@@ -732,7 +748,7 @@ internal sealed partial class Launcher : Form
         original.Checked, memory.Checked, diagnostics.Checked, shadowBoost.Checked,
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
-        unifiedTuning.Checked, trainer.Checked, waterWave64.Checked);
+        unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked);
 
     private void SaveSettings(Settings selection)
     {
@@ -785,5 +801,5 @@ internal sealed partial class Launcher : Form
         bool OriginalGraphics = false, bool LowMemory = false, bool Diagnostics = false, bool ShadowBoost = false,
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
-        bool WaterWave64 = false);
+        bool WaterWave64 = false, bool ShowPowerShell = false);
 }

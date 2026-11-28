@@ -33,7 +33,7 @@ The migrator copies missing files into `%LOCALAPPDATA%\victory\data` and `%LOCAL
 
 ### NVIDIA fork features and Omega support
 
-Enable the NVIDIA runner on **Home** and open the **NVIDIA** tab to configure the frame limit, DLSS, Frame Generation, lighting, and performance options. Audio tracing is on **Home**. **F1** opens its graphics menu in game. Press **F11** to toggle borderless fullscreen immediately, or change **Fullscreen (F11)** in the F1 menu. Use **Save** in the menu to keep the setting for the next launch.
+Enable the NVIDIA runner on **Home** and open the **NVIDIA** tab to configure the frame limit, DLSS, Frame Generation, lighting, and performance options. Audio tracing is on **Home**. Enable **Show PowerShell window** on **Home** to watch live launch output. The NVIDIA runner still writes its session log under `%LOCALAPPDATA%\victory\logs`. **F1** opens its graphics menu in game. Press **F11** to toggle borderless fullscreen immediately, or change **Fullscreen (F11)** in the F1 menu. Use **Save** in the menu to keep the setting for the next launch.
 
 With the NVIDIA runner set to **15 FPS**, light frames such as menus and intro videos target **30 FPS**. The runner uses draw count to distinguish those frames from 3D gameplay, so menus that keep drawing the world may still follow the gameplay cap. Video playback keeps its source cadence.
 
