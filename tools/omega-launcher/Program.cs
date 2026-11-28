@@ -14,7 +14,7 @@ internal static class Program
     }
 }
 
-internal sealed class Launcher : Form
+internal sealed partial class Launcher : Form
 {
     private const string GameExe = "game_scarlett_master.exe";
     private static readonly Color Ink = Color.FromArgb(241, 234, 246);
@@ -39,7 +39,6 @@ internal sealed class Launcher : Form
     private readonly CheckBox memory = new DarkCheckBox();
     private readonly CheckBox diagnostics = new DarkCheckBox();
     private readonly CheckBox audioTrace = new DarkCheckBox();
-    private readonly CheckBox waterLight = new DarkCheckBox();
     private readonly CheckBox waterWave64 = new DarkCheckBox();
     private readonly CheckBox unifiedTuning = new DarkCheckBox();
     private readonly CheckBox trainer = new DarkCheckBox();
@@ -53,7 +52,7 @@ internal sealed class Launcher : Form
     private readonly Image logo;
     private Settings lastSaved;
     private bool launchPending;
-    private static readonly string?[] FrameLimits = [null, "15", "30", "60", "unlimited"];
+    private static readonly string?[] FrameLimits = [null, "15", "30", "60", "120", "unlimited"];
     private static readonly string[] DlssModes = ["off", "dlaa", "quality", "balanced", "performance"];
     private static readonly int[] FrameMultipliers = [0, 2, 3, 4, 5, 6];
 
@@ -85,7 +84,7 @@ internal sealed class Launcher : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 114));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        Controls.Add(Navigation(layout, ModsPanel()));
+        Controls.Add(Navigation(("Home", layout), ("NVIDIA", NvidiaPanel()), ("Mods", ModsPanel())));
         layout.Controls.Add(Hero(), 0, 0);
         layout.Controls.Add(FolderCard(), 0, 1);
         layout.Controls.Add(ProfileCard(), 0, 2);
@@ -96,7 +95,6 @@ internal sealed class Launcher : Form
         var saved = ReadSettings();
         frameLimit.SelectedIndex = Math.Max(0, Array.IndexOf(FrameLimits, saved.FrameLimit));
         audioTrace.Checked = saved.AudioTrace;
-        waterLight.Checked = saved.WaterLight;
         waterWave64.Checked = saved.WaterWave64;
         unifiedTuning.Checked = saved.UnifiedTuning;
         trainer.Checked = saved.Trainer;
@@ -112,7 +110,8 @@ internal sealed class Launcher : Form
         memory.AccessibleDescription = "Uses smaller memory windows for buffer copies.";
         memory.Checked = saved.LowMemory;
         diagnostics.Checked = saved.Diagnostics;
-        lastSaved = CurrentSettings();
+        InitializeRendererSync(saved.WaterLight);
+        lastSaved = saved;
         diagnostics.CheckedChanged += (_, _) => RefreshStatus();
         folder.TextChanged += (_, _) => RefreshStatus();
         profile.SelectedIndexChanged += (_, _) => RefreshStatus();
@@ -124,37 +123,38 @@ internal sealed class Launcher : Form
         RefreshStatus();
     }
 
-    private Control Navigation(Control homePage, Control modsPage)
+    private Control Navigation(params (string Name, Control Page)[] tabs)
     {
         var pages = new Panel { Dock = DockStyle.Fill };
-        pages.Controls.Add(homePage);
-        pages.Controls.Add(modsPage);
         var bar = new FlowLayoutPanel
         {
             Dock = DockStyle.Top, Height = 36,
             Padding = new Padding(28, 4, 0, 0), WrapContents = false
         };
-        var home = MakeButton("Home", false);
-        var mods = MakeButton("Mods", false);
-        foreach (var button in new[] { home, mods })
+        var buttons = new Button[tabs.Length];
+        for (int index = 0; index < tabs.Length; index++)
         {
+            int tab = index;
+            var (name, page) = tabs[index];
+            pages.Controls.Add(page);
+            var button = buttons[index] = MakeButton(name, false);
             button.Dock = DockStyle.None;
             button.Size = new Size(82, 28);
             button.Margin = new Padding(0, 0, 6, 0);
+            button.Click += (_, _) => ShowPage(tab);
             bar.Controls.Add(button);
         }
 
-        void ShowPage(bool showHome)
+        void ShowPage(int selected)
         {
-            homePage.Visible = showHome;
-            modsPage.Visible = !showHome;
-            home.BackColor = showHome ? Selected : Panel;
-            mods.BackColor = showHome ? Panel : Selected;
+            for (int index = 0; index < tabs.Length; index++)
+            {
+                tabs[index].Page.Visible = index == selected;
+                buttons[index].BackColor = index == selected ? Selected : Panel;
+            }
         }
 
-        home.Click += (_, _) => ShowPage(true);
-        mods.Click += (_, _) => ShowPage(false);
-        ShowPage(true);
+        ShowPage(0);
         var navigation = new Panel { Dock = DockStyle.Fill };
         navigation.Controls.Add(pages);
         navigation.Controls.Add(bar);
@@ -258,7 +258,7 @@ internal sealed class Launcher : Form
         card.SetColumnSpan(title, 2);
         var options = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, Margin = Padding.Empty
+            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Margin = Padding.Empty
         };
         for (int column = 0; column < options.ColumnCount; column++)
             options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / options.ColumnCount));
@@ -266,9 +266,7 @@ internal sealed class Launcher : Form
             options.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / options.RowCount));
         var choices = new[] {
             (original, "Original graphics"), (shadowBoost, "Shadow boost"), (memory, "Low-memory mode"),
-            (diagnostics, "FPS HUD and logs"), (audioTrace, "Audio tracing"), (waterLight, "Water Light"),
-            (waterWave64, "Water Wave64") };
-        waterLight.AccessibleDescription = "Enables experimental NVIDIA water lighting. May cause dark or green water tiles.";
+            (diagnostics, "FPS HUD and logs"), (audioTrace, "Audio tracing"), (waterWave64, "Water Wave64") };
         waterWave64.AccessibleDescription = "Tests paired-wave translation for non-tiled water lighting.";
         for (int index = 0; index < choices.Length; index++)
         {
@@ -286,33 +284,14 @@ internal sealed class Launcher : Form
     private Control RunnerCard()
     {
         var card = Card();
-        card.ColumnCount = 3;
-        card.ColumnStyles.Clear();
-        for (int column = 0; column < 3; column++)
-            card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-
-        nvidia.Text = NvidiaInstalled ? "Use NVIDIA runner (F1 graphics menu)" : "NVIDIA runner is not installed";
+        nvidia.Text = NvidiaInstalled ? "Use NVIDIA runner" : "NVIDIA runner is not installed";
         nvidia.Enabled = NvidiaInstalled;
         nvidia.Dock = DockStyle.Fill;
         card.Controls.Add(nvidia, 0, 0);
         card.SetColumnSpan(nvidia, 2);
-        unifiedTuning.Text = "Unified tuning";
-        unifiedTuning.Dock = DockStyle.Fill;
-        unifiedTuning.AccessibleDescription = "Use six graphics recording workers and up to 1 GiB of Resizable BAR upload memory.";
-        card.Controls.Add(unifiedTuning, 2, 0);
-
-        void AddChoice(ComboBox field, int column, string label, string[] values)
-        {
-            card.Controls.Add(LabelFor(label, 10, Ink), column, 1);
-            field.AccessibleName = label;
-            StyleChoice(field);
-            field.Items.AddRange(values);
-            card.Controls.Add(field, column, 2);
-        }
-
-        AddChoice(frameLimit, 0, "Frame limit", ["Game default", "15 FPS", "30 FPS", "60 FPS", "Unlimited"]);
-        AddChoice(dlss, 1, "DLSS", ["Off", "DLAA", "Quality", "Balanced", "Performance"]);
-        AddChoice(frameGeneration, 2, "Frame Generation", ["Off", "2×", "3×", "4×", "5×", "6×"]);
+        var help = LabelFor("Set your frame limit and graphics options in the NVIDIA tab.", 9, Muted);
+        card.Controls.Add(help, 0, 1);
+        card.SetColumnSpan(help, 2);
         return card;
     }
 
@@ -492,7 +471,8 @@ internal sealed class Launcher : Form
 
     private void RefreshStatus()
     {
-        waterLight.Enabled = nvidia.Checked;
+        foreach (var control in nvidiaOnlyControls)
+            control.Enabled = nvidia.Checked;
         waterWave64.Visible = !nvidia.Checked;
 
         unifiedTuning.Enabled = nvidia.Checked && !memory.Checked;
@@ -541,6 +521,7 @@ internal sealed class Launcher : Form
         try
         {
             var selection = CurrentSettings() with { Folder = Path.GetDirectoryName(exe) };
+            SaveRendererSettings();
             SaveSettings(selection);
             var start = new ProcessStartInfo("powershell.exe")
             {
@@ -555,7 +536,6 @@ internal sealed class Launcher : Form
             if (selection.Nvidia)
             {
                 start.ArgumentList.Add("-Nvidia");
-                if (selection.WaterLight) start.ArgumentList.Add("-WaterLight");
                 if (selection.UnifiedTuning && unifiedTuning.Enabled) start.ArgumentList.Add("-UnifiedTuning");
                 if (selection.Trainer && trainer.Enabled) start.ArgumentList.Add("-Trainer");
                 start.ArgumentList.Add("-Dlss");
@@ -667,7 +647,7 @@ internal sealed class Launcher : Form
         original.Checked, memory.Checked, diagnostics.Checked, shadowBoost.Checked,
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
-        waterLight.Checked, unifiedTuning.Checked, trainer.Checked, waterWave64.Checked);
+        false, unifiedTuning.Checked, trainer.Checked, waterWave64.Checked);
 
     private void SaveSettings(Settings selection)
     {
@@ -693,12 +673,11 @@ internal sealed class Launcher : Form
             return;
 
         var selection = CurrentSettings();
-        if (selection == lastSaved)
-            return;
-
         try
         {
-            SaveSettings(selection);
+            SaveRendererSettings();
+            if (selection != lastSaved)
+                SaveSettings(selection);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -710,7 +689,10 @@ internal sealed class Launcher : Form
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            rendererSync.Dispose();
             logo.Dispose();
+        }
         base.Dispose(disposing);
     }
 
