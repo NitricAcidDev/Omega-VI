@@ -500,6 +500,29 @@ Update-NvidiaSource 'crates/victory-gpu/src/ambient.rs' {
     $text = $text.Replace($anchor, @'
 RWTexture2D<float3> reflected : register(u0);
 
+float3 local_reflection(float2 uv, float z) {
+    float2 grid = uv * float2(CX, CY) - 0.5;
+    int2 origin = int2(floor(grid));
+    float2 fraction = frac(grid);
+    float3 color = 0.0;
+    float total = 0.0;
+    // Reject cells across depth discontinuities, such as the view through a window.
+    [unroll]
+    for (int tap = 0; tap < 4; tap++) {
+        int2 delta = int2(tap & 1, tap >> 1);
+        int2 cell = clamp(origin + delta, int2(0, 0), int2(CX - 1, CY - 1));
+        uint index = cell.y * CX + cell.x;
+        float cell_z = cells[CELLS + 1 + index].z;
+        float2 bilinear = lerp(1.0 - fraction, fraction, float2(delta));
+        float match_depth = saturate(1.0 - abs(z - cell_z) / max(0.35, 0.16 * z));
+        float weight = bilinear.x * bilinear.y * match_depth * match_depth;
+        color += weight * cells[index].rgb;
+        total += weight;
+    }
+    // At an unresolved edge, fade rather than borrowing the scene's sky color.
+    return color / max(total, 0.06);
+}
+
 // Find nearby visible geometry in the reflected direction. Keep the ray
 // inside the current depth image and reject self hits and large depth jumps.
 bool reflected_surface(float3 start, float3 direction, float2 size, int2 source,
@@ -546,22 +569,17 @@ bool reflected_surface(float3 start, float3 direction, float2 size, int2 source,
         previous_gap = gap;
         previous_distance = hit_z < 999.0 ? step_distance : 0.0;
         if (gap <= min_gap || gap >= max_gap) continue;
-        uint2 cell = min(uint2(uv * float2(CX, CY)), uint2(CX - 1, CY - 1));
-        uint slot = cell.y * CX + cell.x;
-        float cell_z = cells[CELLS + 1 + slot].z;
-        if (abs(cell_z - hit_z) < max(0.20, hit_z * 0.02)) {
-            edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-            light = lerp(local_light, cells[slot].rgb, smoothstep(0.0, 0.05, edge));
-        }
+        edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        light = lerp(local_light, local_reflection(uv, hit_z), smoothstep(0.0, 0.06, edge));
         return true;
     }
     return false;
 }
 '@)
-    $text.Replace($sample, @'
+    $text = $text.Replace($sample, @'
     float3 surface_light;
     float sky_visibility;
-    bool blocked = reflected_surface(c, ray, size, p, all, surface_light, sky_visibility);
+    bool blocked = reflected_surface(c, ray, size, p, local, surface_light, sky_visibility);
     // Only a ray that reaches visible sky gets the wide scene estimate.
     // On misses, use the local directional light so a bright exterior cannot fill a room.
     found = (blocked ? surface_light : lerp(found, cells[CELLS].rgb, 0.2 * sky_visibility)) * level;
@@ -569,7 +587,28 @@ bool reflected_surface(float3 start, float3 direction, float2 size, int2 source,
         '    reflected[at.xy] = lerp(found, bound_probe_color(was, found, 1.0), constant);',
         '    reflected[at.xy] = lerp(found, bound_probe_color(was, found, 1.0), blocked ? 0.0 : constant);'
     )
-} -Previous $ambientProbeColor -PreviousHash '4D80904F038F959F9E3E411FD21783DE0975D1BD04106EF7DBF908C18CC02A46'
+    $text = $text -replace '(?s)(void reflect_light\(.*?float3 ray = [^\n]+;\n).*?(?=    float3 surface_light;)', @'
+${1}    float3 local = local_reflection((float2(p) + 0.5) / size, c.z);
+    float3 found = local;
+'@
+    $oldGather = @'
+                // The points afresh, from this frame's depth: the diffuse
+                // stand-in makes them later in the frame.
+                run(&pass.place, 8, 9, 1);
+                run(&pass.gather, 20, 45, 1);
+                run(&pass.reflect,
+'@
+    if (!$text.Contains($oldGather)) { throw 'Could not find the reflection lighting gather.' }
+    $text.Replace($oldGather, @'
+                // Reflections sample local cells directly. The full lighting
+                // gather still runs in the diffuse resolve.
+                run(&pass.place, 8, 9, 1);
+                run(&pass.reflect,
+'@)
+} -Previous $ambientProbeColor -PreviousHash @(
+    '4D80904F038F959F9E3E411FD21783DE0975D1BD04106EF7DBF908C18CC02A46',
+    '20AB6B4FD7F1A33985A0C6332734F4730511ABA4BA3675B9DEBF00EC7240DBE5'
+)
 $omegaAudio = (Get-Content -LiteralPath (Join-Path $repo 'crates/victory-hle/src/modules/audio.rs') -Raw) -replace '\r\n', "`n"
 Update-NvidiaSource 'crates/victory-hle/src/modules/audio.rs' {
     param($text)

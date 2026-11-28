@@ -149,10 +149,7 @@ if ($Nvidia) {
         VICTORY_MENU_FRAMEGEN = $(if ($useDlss) { $FrameGeneration } else { 0 })
         VICTORY_MENU_FPS = $(if ($FrameLimit -eq 'unlimited') { '1000' } elseif ($FrameLimit) { $FrameLimit } else { '30' })
         VICTORY_BVH_BUILDER = $(if ($RayTracing) { '1' } else { '' })
-        VICTORY_AMBIENT = $(if ($estimate) { '0.8' } else { '' })
         VICTORY_AMBIENT_ONCE = $(if ($estimate) { '1' } else { '' })
-        VICTORY_AMBIENT_AIR = $(if ($estimate) { '1.5' } else { '' })
-        VICTORY_AMBIENT_SPECULAR = $(if ($estimate) { '1' } else { '' })
         VICTORY_WINDOW_KB = $(if ($LowMemory) { '2048' } else { '' })
         VICTORY_PANEL = $(if ($PerformanceLog) { '1' } else { '0' })
         VICTORY_OMEGA_AUDIO_TRACE = $(if ($AudioTrace) { '1' } else { '' })
@@ -160,6 +157,13 @@ if ($Nvidia) {
         VICTORY_TEXTURE_CATCHUP = '1'
     }
 
+    # The NVIDIA runner supplies its own lighting defaults. Keep the saved
+    # renderer options unless this launch explicitly bypasses the fallback.
+    if (!$estimate) {
+        $options.VICTORY_AMBIENT = ''
+        $options.VICTORY_AMBIENT_AIR = ''
+        $options.VICTORY_AMBIENT_SPECULAR = ''
+    }
     if ($PSBoundParameters.ContainsKey('WaterLight')) {
         $options.VICTORY_WATER_LIGHT = if ($WaterLight) { '1' } else { '' }
     }
