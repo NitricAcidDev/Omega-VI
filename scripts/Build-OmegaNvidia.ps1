@@ -461,6 +461,37 @@ fn water_wave64() -> bool {
     *WATER.get_or_init(|| std::env::var_os("VICTORY_OMEGA_WATER_WAVE64").is_none_or(|v| v != "0"))
 }
 
+fn extra_wave64() -> bool {
+    static EXTRA: OnceLock<bool> = OnceLock::new();
+    *EXTRA.get_or_init(|| std::env::var_os("VICTORY_OMEGA_EXTRA_WAVE64").is_some_and(|v| v == "1"))
+}
+
+fn paired_wave64(container: &[u8]) -> bool {
+    if victory_shader::emit::host_settings()[0] != 32 || !(water_wave64() || extra_wave64()) {
+        return false;
+    }
+    let hash = blake3::hash(container).to_hex();
+    let hash = &hash[..16];
+    if matches!(hash, "926c46bab3b86bd6" | "a10179ab7eda0dc3" | "6871d6e4b3ac9a10") {
+        return water_wave64();
+    }
+
+    // Standalone DXIL and D3D12 pipeline checks passed on NVIDIA. Keep
+    // these experimental until the dispatches have been checked in gameplay.
+    const EXTRA_SHADERS: &[&str] = &[
+        // GPU particle emitters.
+        "18d957e62926ed3e", "407eca669212d400", "ae0deeafe219c15c", "5e3dd99e0f067aee",
+        "9fe711566bec0d0a", "57f1b81de55c2842", "a40ae27594631121",
+        // Screen-space hair shadow masks.
+        "2889c21328c69e58", "888af37a584acf98",
+        // Projected decal trails.
+        "ffa3a7645374474b", "aeac9d880daff3ba", "a4cb3ce527ad8569", "3b02415f67c6b0d8",
+        "98fef92f7a6d825e", "a09f0c1fae2b5ca3", "1d434307d981352a", "f38f83439083b9ef",
+        "22338086ea4c5364",
+    ];
+    extra_wave64() && EXTRA_SHADERS.contains(&hash)
+}
+
 static CACHE: OnceLock<Cache> = OnceLock::new();
 "@).Replace('        // So is whether pixel programs', @'
         // Keep the ordinary cache warm and separate explicit overrides of the
@@ -473,13 +504,13 @@ static CACHE: OnceLock<Cache> = OnceLock::new();
         if std::env::var("VICTORY_LDS_FIRST_INIT").is_ok_and(|value| value.trim() == "0") {
             bytes.extend_from_slice(b"VICTORY_LDS_FIRST_INIT=0\0");
         }
+        if extra_wave64() {
+            bytes.extend_from_slice(b"VICTORY_OMEGA_EXTRA_WAVE64=1\0");
+        }
         // So is whether pixel programs
 '@).Replace($anchor, @"
     let translate = |c: &[u8]| {
-        let paired = water_wave64()
-            && victory_shader::emit::host_settings()[0] == 32
-            && matches!(&blake3::hash(c).to_hex()[..16], "926c46bab3b86bd6" | "a10179ab7eda0dc3" | "6871d6e4b3ac9a10");
-        if paired {
+        if paired_wave64(c) {
             victory_shader::emit::translate_water_wave64(c)
         } else {
             victory_shader::emit::translate(c)
@@ -488,7 +519,8 @@ static CACHE: OnceLock<Cache> = OnceLock::new();
 "@)
 } -PreviousHash @(
     '429E7DA40D706B1AA0AFACB42DF70B64C701CEA3FB54C4F70D50BF66CEDBEC00',
-    '8D3BE4C7813125F968AEBB0CF0E4AC480B59680F0A821AA6B9DA99398228D7A2'
+    '8D3BE4C7813125F968AEBB0CF0E4AC480B59680F0A821AA6B9DA99398228D7A2',
+    '5742BE8651C229942DB4819D3A717E41AF34EF7D8174CB7C37790592340A192B'
 )
 Update-NvidiaSource 'crates/victory-gpu/src/frame.rs' {
     param($text)
