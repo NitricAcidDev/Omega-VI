@@ -378,6 +378,41 @@ fn water_light_left_out(shaders: &[Arc<Shader>]) -> bool {
     $text = $text -replace '(?m)^/// .*VICTORY_WATER_LIGHT=0.*$', '/// VICTORY_WATER_LIGHT=base enables transmission only, and 1 enables both.'
     $text.Replace('the water''s tiled light on a host of 32-lane waves, left out (VICTORY_WATER_LIGHT=0)', 'the water''s tiled light on a host of 32-lane waves, left out (see VICTORY_WATER_LIGHT)')
 }
+Update-NvidiaSource 'crates/victory-shader/src/native.rs' {
+    param($text)
+    # Port the unpacked FSSM reader from e70e031c. The title's three debug
+    # text shaders store their native program directly in XDAT kind 0x0c.
+    $kind = 'const KIND_NATIVE: u32 = 0x0d;'
+    $skip = '        if u32_at(part, at)? != KIND_NATIVE {'
+    $decode = '        out.extend(programs(&unpack(blob)?)?);'
+    $tests = "    #[test]`n    fn reads_root_tables()"
+    if (!$text.Contains($kind) -or !$text.Contains($skip) -or !$text.Contains($decode) -or !$text.Contains($tests)) {
+        throw 'Could not find the NVIDIA native shader reader.'
+    }
+    $text.Replace($kind, "$kind`nconst KIND_NATIVE_RAW: u32 = 0x0c;").Replace($skip, @"
+        let kind = u32_at(part, at)?;
+        if kind != KIND_NATIVE && kind != KIND_NATIVE_RAW {
+"@).Replace($decode, @"
+        if kind == KIND_NATIVE_RAW {
+            out.extend(programs(blob)?);
+        } else {
+            out.extend(programs(&unpack(blob)?)?);
+        }
+"@).Replace($tests, @"
+    #[test]
+    fn finds_programs_stored_without_xbch() {
+        let blob = fssm(&[(HwStage::Vs, &VS_CODE), (HwStage::Ps, &PS_CODE)]);
+        let raw = native_programs(&part(&[(KIND_NATIVE_RAW, &blob)])).unwrap();
+        let packed = native_programs(&part(&[(KIND_NATIVE, &xbch(&blob))])).unwrap();
+        assert_eq!(raw.len(), 2);
+        assert_eq!(raw, packed);
+        assert!(native_programs(&part(&[(KIND_NATIVE_RAW, &blob[..blob.len() - 1])])).is_err());
+    }
+
+    #[test]
+    fn reads_root_tables()
+"@)
+}
 Update-NvidiaSource 'crates/victory-shader/src/emit/mod.rs' {
     param($text)
     $anchor = "pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {"
