@@ -295,6 +295,68 @@ Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
 '@)
 }
 
+Update-NvidiaSource 'crates/victory-gpu/src/descriptor.rs' {
+    param($text)
+    $single = '(?s)pub\(crate\) fn constant_slot\(\n.*?\n\}'
+    if ($text -notmatch $single) { throw 'Could not find the NVIDIA constant-slot writer.' }
+    $text -replace $single, @"
+pub(crate) fn constant_slots(
+    slots: &[(usize, u32, u64, u32)],
+    buffer: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    base: u64,
+) {
+    // Keep the read guard while using a registered heap. Bound the batch so
+    // a thread unregistering another heap can acquire the write lock.
+    for batch in slots.chunks(64) {
+        let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+        let mut current = None;
+        for &(heap, index, offset, size) in batch {
+            if current.is_none_or(|(address, _)| address != heap) {
+                let host = heaps.iter().find(|&&(_, _, h)| h == heap).and_then(|_| {
+                    // SAFETY: registered heaps are live under the read guard.
+                    unsafe { &*(heap as *const Heap) }.host.get()?.as_ref()
+                });
+                current = Some((heap, host));
+            }
+            if let Some((_, Some(host))) = current {
+                host.constant_at(index, buffer, base + offset, size);
+            }
+        }
+    }
+}
+"@
+}
+
+Update-NvidiaSource 'crates/victory-gpu/src/host/card_steps.rs' {
+    param($text)
+    $single = @"
+        crate::land::each_under(parts, &|part| {
+            for op in &ops {
+                if let To::Slot(heap, index) = &op.to
+                    && *index as usize / 4 % parts == part
+                {
+                    // (A heap that is gone: nothing can read the slot.)
+                    crate::descriptor::constant_slot(*heap, *index, &own.between, gpu + op.at, op.len as u32);
+                }
+            }
+        });
+"@
+    if (!$text.Contains($single)) { throw 'Could not find the NVIDIA constant-slot preparation loop.' }
+    $text.Replace($single, @"
+        let mut slots: [_; 8] = std::array::from_fn(|_| Vec::new());
+        for op in &ops {
+            if let To::Slot(heap, index) = op.to {
+                // All writes to a slot stay on the same worker, in their
+                // original order.
+                slots[index as usize / 4 % parts].push((heap, index, op.at, op.len as u32));
+            }
+        }
+        crate::land::each_under(parts, &|part| {
+            crate::descriptor::constant_slots(&slots[part], &own.between, gpu);
+        });
+"@)
+}
+
 Update-NvidiaSource 'crates/victory-gpu/src/pipeline/make.rs' {
     param($text)
     $water = '(?s)fn water_light_left_out\(shaders: &\[Arc<Shader>\]\) -> bool \{.*?\n\}'
