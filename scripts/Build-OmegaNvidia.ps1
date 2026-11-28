@@ -117,7 +117,7 @@ $frameRateMenu = {
     $text = & $graphicsMenuBranding $text
     $cap = '("30", "30 (THE GAME)")], live: false },'
     if (!$text.Contains($cap)) { throw 'Could not find the NVIDIA frame-rate cap choices.' }
-    $text.Replace($cap, '("30", "30 (THE GAME)"), ("15", "15 FPS")], live: false },')
+    $text.Replace($cap, '("50", "50 (EXPERIMENTAL)"), ("45", "45 (EXPERIMENTAL)"), ("40", "40 (EXPERIMENTAL)"), ("30", "30 (THE GAME)"), ("15", "15 FPS")], live: false },')
 }
 $fullscreenMenu = {
     param($text)
@@ -191,7 +191,8 @@ Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
     '99E2B322E28E3C6959631F2FD075FF0D4F238AEE183772168BE3D6926403278D',
     '91A2717E47DD1C717E6FF134181A7087BAE6A32F0FCA3035E58DE17D79A544DB',
     'DE032347BC0ADD20E740B2C86D4C2553305A5ACD1751024678BA38F3312A441C',
-    '169DE1BCA4A8735EF40C6D848A1B6300B10064C4AD140E2A7C0235E02A7723C7'
+    '169DE1BCA4A8735EF40C6D848A1B6300B10064C4AD140E2A7C0235E02A7723C7',
+    'BA876DD32BAC0CBB0D22A234C44FDA2270C12D2C8D610EA5FED502204FEB32E4'
 )
 Update-NvidiaSource 'crates/victory-hle/src/modules/gameinput.rs' {
     param($text)
@@ -230,8 +231,40 @@ Update-NvidiaSource 'crates/victory-gpu/src/texture.rs' {
                 return false;
             }
 '@
-    $text.Remove($at, $original.Length).Insert($at, $retry)
-}
+    $text = $text.Remove($at, $original.Length).Insert($at, $retry)
+    $plane = '(?s)(fn fill_plane\([^\{]+\{\n).*?(?=    with_read\(len, \|read\| \{\n        crate::host::copy_mapped)'
+    if (!$text.Contains('fn fill_plane(') -or ![regex]::IsMatch($text, $plane)) {
+        throw 'Could not find the NVIDIA single-plane texture upload.'
+    }
+    $text -replace $plane, @'
+${1}    // SAFETY: the list owns this upload allocation until its GPU work completes.
+    let out = unsafe { std::slice::from_raw_parts_mut(dst as *mut u8, bytes) };
+    let mip = &layout.mips[0];
+    let straight = mip.offset == 0
+        && mip.pitch as usize * layout.desc.element_bytes as usize == pitch
+        && bytes <= len;
+
+    // Foxhound v0.8 (4349ab5): try a complete read before waiting for remapping.
+    static PIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*PIN.get_or_init(|| std::env::var_os("VICTORY_PLANE_PIN").is_some_and(|v| v == "1")) {
+        let read = if straight {
+            crate::host::read_into(at as *const _, out)
+        } else {
+            with_read(len, |read| {
+                crate::host::read_into(at as *const _, read)
+                    && layout.detile(read, 0, 0, out, pitch, bytes).is_ok()
+            })
+        };
+        if read {
+            return;
+        }
+    }
+    let _pin = crate::watch::title_memory_reading();
+    if straight && crate::host::read_into(at as *const _, out) {
+        return;
+    }
+'@
+} -PreviousHash '645C0E56AA4C6B99A712A75D598E2E2167AC8C7502A139551CED6D2AAFF08841'
 # Undo only our texture patch before refreshing the managed descriptor source.
 $textureSlotPatch = Join-Path $PSScriptRoot 'nvidia-texture-slot-generation.patch'
 git -C $SourceDir apply --reverse --check --quiet -- $textureSlotPatch
@@ -753,6 +786,18 @@ ${1}    float3 local = local_reflection((float2(p) + 0.5) / size, c.z);
                 run(&pass.reflect,
 '@
     if (!$text.Contains($oldGather)) { throw 'Could not find the reflection lighting gather.' }
+    # Foxhound v0.8 (4349ab5) rejects non-finite values in its probe resolve.
+    $oldProbe = @'
+    found = lerp(found, cells[CELLS].rgb, 0.2) * level * open;
+    float3 was = unpack(light[p]);
+'@
+    if (!$text.Contains($oldProbe)) { throw 'Could not find the NVIDIA diffuse light resolve.' }
+    $text = $text.Replace($oldProbe, @'
+    found = lerp(found, cells[CELLS].rgb, 0.2) * level * open;
+    if (any(isnan(found)) || any(isinf(found)) || any(found < 0.0)) found = 0.0;
+    float3 was = unpack(light[p]);
+    if (any(isnan(was)) || any(isinf(was)) || any(was < 0.0)) was = 0.0;
+'@)
     $text.Replace($oldGather, @'
                 // Reflections sample local cells directly. The full lighting
                 // gather still runs in the diffuse resolve.
@@ -761,7 +806,8 @@ ${1}    float3 local = local_reflection((float2(p) + 0.5) / size, c.z);
 '@)
 } -Previous $ambientProbeColor -PreviousHash @(
     '4D80904F038F959F9E3E411FD21783DE0975D1BD04106EF7DBF908C18CC02A46',
-    '20AB6B4FD7F1A33985A0C6332734F4730511ABA4BA3675B9DEBF00EC7240DBE5'
+    '20AB6B4FD7F1A33985A0C6332734F4730511ABA4BA3675B9DEBF00EC7240DBE5',
+    '29D2432F058680079B289D8040D7F6989BE00B05CA4DF85F7983370A65079B14'
 )
 $omegaAudio = (Get-Content -LiteralPath (Join-Path $repo 'crates/victory-hle/src/modules/audio.rs') -Raw) -replace '\r\n', "`n"
 Update-NvidiaSource 'crates/victory-hle/src/modules/audio.rs' {
@@ -809,6 +855,16 @@ Update-NvidiaSource 'crates/victory-core/src/logging.rs' {
 }
 $launcherOptions = {
     param($text)
+    $interval = '    set("VICTORY_FRAME_INTERVAL_US", &(1_000_000.0 / f64::from(fps)).round().to_string());'
+    if (!$text.Contains($interval)) { throw 'Could not find the NVIDIA frame interval setting.' }
+    $text = $text.Replace($interval, @'
+    set("VICTORY_FRAME_INTERVAL_US", &(1_000_000.0 / f64::from(fps)).round().to_string());
+    // Foxhound's higher targets update the title's frame interval as well.
+    // The title loader verifies patch sites before it changes the game.
+    if (31..=120).contains(&fps) {
+        set("VICTORY_FRAME_INTERVAL_MS", &(1000.0 / f64::from(fps)).to_string());
+    }
+'@)
     $text.Replace(
         '    let menu = parse_menu(&std::fs::read_to_string(&menu_file).unwrap_or_default());',
         @'
@@ -819,7 +875,7 @@ $launcherOptions = {
     }
 '@)
 }
-Update-NvidiaSource 'apps/victory/src/play.rs' $launcherOptions
+Update-NvidiaSource 'apps/victory/src/play.rs' $launcherOptions -PreviousHash 'BF6F42374B24B2593AFB91D0BA1E72DEC230314BEB56CFA155143B8CB680542C'
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'omega-scripthook-host.rs') -Destination (Join-Path $SourceDir 'apps/victory/src/omega_scripthook_host.rs')
 Update-NvidiaSource 'apps/victory/src/run.rs' {
