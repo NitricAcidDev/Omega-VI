@@ -17,6 +17,7 @@ param(
     [switch]$LowMemory,
     [switch]$OriginalGraphics,
     [switch]$PerformanceLog,
+    [switch]$PipelineTrace,
     [switch]$AudioTrace,
     [switch]$Nvidia,
     [switch]$WaterLight,
@@ -61,7 +62,18 @@ if (!$OriginalGraphics -and !$RayTracing) {
 if ($LowMemory) {
     $settings.VICTORY_WINDOW_KB = '2048'
 }
-if ($PerformanceLog) { $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::pipeline=info,victory_gpu::ambient=info' }
+if ($PerformanceLog) {
+    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::ambient=info'
+    if (!$Nvidia) { $settings.VICTORY_LOG += ',victory_gpu::pipeline=info' }
+}
+# Per-shader and pipeline logs are useful for diagnosing rendering, but the
+# NVIDIA timing counters do not need them. Opt in for a targeted capture.
+if ($PipelineTrace) {
+    if (!$settings.VICTORY_LOG) { $settings.VICTORY_LOG = 'warn' }
+    if ($settings.VICTORY_LOG -notmatch 'victory_gpu::pipeline=info') {
+        $settings.VICTORY_LOG += ',victory_gpu::pipeline=info'
+    }
+}
 if ($AudioTrace) {
     $log = if ($settings.VICTORY_LOG) { $settings.VICTORY_LOG } else { 'warn' }
     $settings.VICTORY_LOG = "$log,victory_hle::modules::audio=debug,victory_hle::modules::audio::capture=warn,victory_hle::modules::apu=debug"
