@@ -427,7 +427,19 @@ fn water_wave64() -> bool {
 }
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
-"@).Replace($anchor, @"
+"@).Replace('        // So is whether pixel programs', @'
+        // Keep the ordinary cache warm and separate explicit overrides of the
+        // loop and shared-memory rules used by the water tile shaders.
+        match std::env::var("VICTORY_LOOPS_WAVE").ok().as_deref().map(str::trim) {
+            Some("0") => bytes.extend_from_slice(b"VICTORY_LOOPS_WAVE=0\0"),
+            Some("2") => bytes.extend_from_slice(b"VICTORY_LOOPS_WAVE=2\0"),
+            _ => {}
+        }
+        if std::env::var("VICTORY_LDS_FIRST_INIT").is_ok_and(|value| value.trim() == "0") {
+            bytes.extend_from_slice(b"VICTORY_LDS_FIRST_INIT=0\0");
+        }
+        // So is whether pixel programs
+'@).Replace($anchor, @"
     let translate = |c: &[u8]| {
         let paired = water_wave64()
             && victory_shader::emit::host_settings()[0] == 32
@@ -439,7 +451,10 @@ static CACHE: OnceLock<Cache> = OnceLock::new();
         }.map_err(|e| e.to_string())
     };
 "@)
-} -PreviousHash '429E7DA40D706B1AA0AFACB42DF70B64C701CEA3FB54C4F70D50BF66CEDBEC00'
+} -PreviousHash @(
+    '429E7DA40D706B1AA0AFACB42DF70B64C701CEA3FB54C4F70D50BF66CEDBEC00',
+    '8D3BE4C7813125F968AEBB0CF0E4AC480B59680F0A821AA6B9DA99398228D7A2'
+)
 Update-NvidiaSource 'crates/victory-gpu/src/frame.rs' {
     param($text)
     $text = $text.Replace(
