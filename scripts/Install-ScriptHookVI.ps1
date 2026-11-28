@@ -1,9 +1,16 @@
 param(
     [Parameter(Mandatory)]
-    [string]$GameDirectory
+    [string]$GameDirectory,
+    [switch]$RequireClosed
 )
 
 $ErrorActionPreference = 'Stop'
+function Assert-VictoryClosed {
+    if ($RequireClosed -and (Get-Process victory -ErrorAction SilentlyContinue)) {
+        throw 'Close Victory before updating ScriptHook VI.'
+    }
+}
+Assert-VictoryClosed
 $game = (Resolve-Path -LiteralPath $GameDirectory).Path
 if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathType Leaf)) {
     throw 'Select the Xbox game folder containing game_scarlett_master.exe.'
@@ -89,6 +96,7 @@ foreach ($relative in $files.Keys) {
         }
     }
 }
+Assert-VictoryClosed
 foreach ($relative in $files.Keys) {
     $target = Join-Path $game $relative
     $null = [IO.Directory]::CreateDirectory((Split-Path $target))

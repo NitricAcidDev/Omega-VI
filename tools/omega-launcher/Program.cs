@@ -43,6 +43,9 @@ internal sealed partial class Launcher : Form
     private readonly CheckBox unifiedTuning = new DarkCheckBox();
     private readonly CheckBox trainer = new DarkCheckBox();
     private readonly Label trainerStatus = new();
+    private readonly Button updateTrainer = new();
+    private bool trainerUpdatePending;
+    private string? trainerUpdateMessage;
     private readonly CheckBox nvidia = new DarkCheckBox();
     private readonly DarkChoice frameLimit = new();
     private readonly DarkChoice dlss = new();
@@ -102,7 +105,11 @@ internal sealed partial class Launcher : Form
         InitializeRendererSync();
         lastSaved = saved;
         diagnostics.CheckedChanged += (_, _) => RefreshStatus();
-        folder.TextChanged += (_, _) => RefreshStatus();
+        folder.TextChanged += (_, _) =>
+        {
+            trainerUpdateMessage = null;
+            RefreshStatus();
+        };
         profile.SelectedIndexChanged += (_, _) => RefreshStatus();
         rays.CheckedChanged += (_, _) => RefreshStatus();
         original.CheckedChanged += (_, _) => RefreshStatus();
@@ -162,6 +169,14 @@ internal sealed partial class Launcher : Form
         trainerStatus.ForeColor = Muted;
         WrapLabel(trainerStatus, panel);
         panel.Controls.Add(trainerStatus);
+
+        StyleButton(updateTrainer, "Install / update ScriptHook VI", false);
+        updateTrainer.Dock = DockStyle.None;
+        updateTrainer.Anchor = AnchorStyles.Left;
+        updateTrainer.AutoSize = true;
+        updateTrainer.Padding = new Padding(12, 0, 12, 0);
+        updateTrainer.Click += async (_, _) => await UpdateTrainerAsync();
+        panel.Controls.Add(updateTrainer);
         return new DarkPage(panel);
     }
 
@@ -481,6 +496,62 @@ internal sealed partial class Launcher : Form
         return File.Exists(exe) ? Path.GetFullPath(exe) : null;
     }
 
+    private static bool VictoryIsRunning()
+    {
+        var active = Process.GetProcessesByName("victory");
+        foreach (var process in active)
+            process.Dispose();
+        return active.Length != 0;
+    }
+
+    private async Task UpdateTrainerAsync()
+    {
+        var game = GamePath();
+        if (game is null || repo is null || trainerUpdatePending || launchPending)
+            return;
+        if (VictoryIsRunning())
+        {
+            trainerUpdateMessage = "Close Victory before updating ScriptHook VI.";
+            RefreshStatus();
+            return;
+        }
+
+        trainerUpdatePending = true;
+        RefreshStatus();
+        string log = Path.Combine(StateDir, "scripthook-update.log");
+        try
+        {
+            Directory.CreateDirectory(StateDir);
+            var start = new ProcessStartInfo("powershell.exe")
+            {
+                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", Path.Combine(repo, "scripts", "Install-ScriptHookVI.ps1"),
+                "-GameDirectory", Path.GetDirectoryName(game)!, "-RequireClosed" })
+                start.ArgumentList.Add(argument);
+
+            using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
+            var output = installer.StandardOutput.ReadToEndAsync();
+            var errors = installer.StandardError.ReadToEndAsync();
+            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
+            File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
+            trainerUpdateMessage = installer.ExitCode == 0
+                ? "ScriptHook VI is up to date. Press F4 in offline story mode."
+                : "ScriptHook VI update failed. See scripthook-update.log in Open logs.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            trainerUpdateMessage = "Could not update ScriptHook VI. " + error.Message;
+        }
+        finally
+        {
+            trainerUpdatePending = false;
+            if (!IsDisposed) RefreshStatus();
+        }
+    }
+
     private string? BuildProfile() => repo is null ? null :
         nvidia.Checked ? (NvidiaInstalled ? "release" : null) :
         (diagnostics.Checked ? new[] { "diag" } : new[] { "release", "diag" }).FirstOrDefault(p => File.Exists(Path.Combine(repo, "target", p, "victory.exe")));
@@ -494,19 +565,21 @@ internal sealed partial class Launcher : Form
         unifiedTuning.Enabled = nvidia.Checked && !memory.Checked;
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
-        trainer.Enabled = nvidia.Checked && gameDirectory is not null
+        trainer.Enabled = !trainerUpdatePending && nvidia.Checked && gameDirectory is not null
             && File.Exists(Path.Combine(gameDirectory, "shvi", "shvi_core.dll"))
             && File.Exists(Path.Combine(gameDirectory, "shvi", "plugins", "trainer.asi"))
             && File.Exists(Path.Combine(gameDirectory, "shvi", "natives", "1794606036.json"));
-        trainerStatus.Text = !nvidia.Checked ? "Select Use NVIDIA runner on Home."
+        updateTrainer.Enabled = repo is not null && gameDirectory is not null && !trainerUpdatePending && !launchPending;
+        trainerStatus.Text = trainerUpdatePending ? "Building the supported ScriptHook VI version…"
             : gameDirectory is null ? "Select your Xbox game folder on Home."
+            : trainerUpdateMessage ?? (!nvidia.Checked ? "Select Use NVIDIA runner on Home to use the trainer."
             : trainer.Enabled ? "Press F4 in offline story mode."
-            : "Install ScriptHook VI with the NVIDIA build script, then reopen the launcher.";
+            : "Use Install / update ScriptHook VI to install the trainer.");
         shadowBoost.Enabled = !nvidia.Checked && !rays.Checked && !original.Checked;
         dlss.Enabled = nvidia.Checked && !original.Checked;
         frameGeneration.Enabled = dlss.Enabled && dlss.SelectedIndex > 0;
         bool ready = repo is not null && BuildProfile() is not null && GamePath() is not null;
-        play.Enabled = ready && !launchPending;
+        play.Enabled = ready && !launchPending && !trainerUpdatePending;
         if (launchPending)
             return;
         status.Text = repo is null ? "Place Omega Launcher inside the Victory Omega checkout."
@@ -521,14 +594,10 @@ internal sealed partial class Launcher : Form
     {
         var exe = GamePath();
         var build = BuildProfile();
-        if (exe is null || build is null || repo is null)
+        if (exe is null || build is null || repo is null || trainerUpdatePending)
             return;
 
-        var active = Process.GetProcessesByName("victory");
-        bool running = active.Length != 0;
-        foreach (var process in active)
-            process.Dispose();
-        if (running)
+        if (VictoryIsRunning())
         {
             status.Text = "Victory is already running. Close it before starting another profile.";
             return;
@@ -585,7 +654,7 @@ internal sealed partial class Launcher : Form
     private async void TrackRun(ProcessStartInfo start)
     {
         launchPending = true;
-        play.Enabled = false;
+        RefreshStatus();
         status.Text = "Starting Victory Omega…";
         try
         {
