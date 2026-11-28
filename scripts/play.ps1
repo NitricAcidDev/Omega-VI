@@ -26,7 +26,7 @@ param(
     [switch]$Trainer,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGeneration = 0,
-    [ValidateSet('15', '30', '60', 'unlimited')][string]$FrameLimit,
+    [ValidateSet('15', '30', '60', '120', 'unlimited')][string]$FrameLimit,
     [string]$LegacyRoot,
     [ValidateSet('series-s', 'series-x')][string]$Console = 'series-s',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
@@ -135,10 +135,8 @@ if ($Nvidia) {
         VICTORY_MENU_CONSOLE = $Console
         VICTORY_MENU_DLSS = $(if ($useDlss) { $Dlss } else { 'off' })
         VICTORY_MENU_FRAMEGEN = $(if ($useDlss) { $FrameGeneration } else { 0 })
-        VICTORY_MENU_FG_TYPE = 'dlss'
         VICTORY_MENU_FPS = $(if ($FrameLimit -eq 'unlimited') { '1000' } elseif ($FrameLimit) { $FrameLimit } else { '30' })
         VICTORY_BVH_BUILDER = $(if ($RayTracing) { '1' } else { '' })
-        VICTORY_WATER_LIGHT = $(if ($WaterLight) { '1' } else { '' })
         VICTORY_AMBIENT = $(if ($estimate) { '0.8' } else { '' })
         VICTORY_AMBIENT_ONCE = $(if ($estimate) { '1' } else { '' })
         VICTORY_AMBIENT_AIR = $(if ($estimate) { '1.5' } else { '' })
@@ -150,11 +148,14 @@ if ($Nvidia) {
         VICTORY_TEXTURE_CATCHUP = '1'
     }
 
+    if ($PSBoundParameters.ContainsKey('WaterLight')) {
+        $options.VICTORY_WATER_LIGHT = if ($WaterLight) { '1' } else { '' }
+    }
     if ($PSBoundParameters.ContainsKey('WaterWave64')) {
         $options.VICTORY_OMEGA_WATER_WAVE64 = if ($WaterWave64) { '1' } else { '0' }
     }
     $env:VICTORY_OMEGA_LAUNCH = ($options.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join [char]10
-    $launch = @('play', $Exe, '--set', 'VICTORY_WARMUP_RESTART=0')
+    $launch = @('play', $Exe, '--fg-type', 'dlss', '--set', 'VICTORY_WARMUP_RESTART=0')
     if ($UnifiedTuning) {
         # Upstream carries command-line switches across an F1 restart.
         $launch += '--set', 'VICTORY_WINDOWS_BAR_MB=1024', '--set', 'VICTORY_THIN_THREADS=6'

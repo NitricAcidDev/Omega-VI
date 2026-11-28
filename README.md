@@ -15,7 +15,7 @@ Start-Process '.\Omega Launcher.lnk'
 
 In Omega Launcher, browse to your own complete Xbox game folder and select **Launch game**. The default profile is Series S at 1080p with ray tracing off. F3 toggles the performance overlay in a diagnostics build. Alt+Enter toggles borderless fullscreen. Windows x64, an AVX2 CPU, and a Direct3D 12 GPU with shader model 6.6 and mesh shader support are required.
 
-The launcher saves your Home and Mods settings when you launch or close it. The in-game F1 menu saves changes as you make them. Settings that require a restart take effect on the next start.
+The launcher saves your settings when you launch or close it. Changes in the in-game NVIDIA F1 menu appear in the open launcher within a second. Launcher edits apply on the next launch. The F1 menu marks settings that apply immediately in game.
 
 `Build-Victory.ps1 -Diagnostics` builds the game in `target\diag` and the launcher in `target\omega-launcher`. Omit `-Diagnostics` for a release build. To put the shortcut in an existing Victory folder, add `-ShortcutDirectory 'E:\Victory'`.
 
@@ -33,7 +33,7 @@ The migrator copies missing files into `%LOCALAPPDATA%\victory\data` and `%LOCAL
 
 ### NVIDIA fork features and Omega support
 
-Omega Launcher provides the frame limit and audio tracing on its main screen. Select the NVIDIA runner to enable the DLSS and Frame Generation controls. **F1** opens its graphics menu in game. Press **F11** to toggle borderless fullscreen immediately, or change **Fullscreen (F11)** in the F1 menu. Use **Save** in the menu to keep the setting for the next launch.
+Enable the NVIDIA runner on **Home** and open the **NVIDIA** tab to configure the frame limit, DLSS, Frame Generation, lighting, and performance options. Audio tracing is on **Home**. **F1** opens its graphics menu in game. Press **F11** to toggle borderless fullscreen immediately, or change **Fullscreen (F11)** in the F1 menu. Use **Save** in the menu to keep the setting for the next launch.
 
 With the NVIDIA runner set to **15 FPS**, light frames such as menus and intro videos target **30 FPS**. The runner uses draw count to distinguish those frames from 3D gameplay, so menus that keep drawing the world may still follow the gameplay cap. Video playback keeps its source cadence.
 
@@ -56,7 +56,7 @@ For NVIDIA shader precompilation with the selected launch profile, add `-Preload
 
 **Unified tuning** on Home lets the NVIDIA runner use up to 1 GiB of Resizable BAR upload memory and six draw-recording workers. It is off by default and unavailable with Low-memory mode. PowerShell users can pass `-UnifiedTuning` to `play.ps1`. To try whole-program optimization, add `-OptimizedBuild` to `Build-OmegaNvidia.ps1`. This build takes longer. See the [comparison notes](docs/performance-nvidia.md).
 
-**Water Light** starts off in Omega Launcher because the experimental tiled passes can cause dark or green blocks on NVIDIA. The F1 menu also offers **Transmission Only** to compare the base water shading with tiled local lighting disabled. Save and restart to apply it. [NVIDIA settings reference](docs/nvidia-settings.md)
+**Water Light** is on the **NVIDIA** tab and in F1. Its default is **Off** because the experimental tiled passes can cause dark or green blocks on NVIDIA. **Transmission Only** keeps base water shading without tiled local lighting. Apply the change on the next start. [NVIDIA settings reference](docs/nvidia-settings.md)
 
 **Water Wave64** is on by default in the NVIDIA runner. A daylight gameplay check on the RTX 5060 Ti found that the water looked better with it enabled. Turn it off in the NVIDIA **F1** menu and restart to compare. The built-in runner exposes its own opt-in checkbox on Home. PowerShell users can pass `-WaterWave64` to `play.ps1`. The setting uses paired-wave translation for three non-tiled water shaders on 32-lane GPUs. **Water Light** still controls the tiled passes separately.
 
