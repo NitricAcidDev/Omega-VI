@@ -32,7 +32,7 @@ internal sealed partial class Launcher : Form
         && File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1"));
     private readonly string? repo;
     private readonly TextBox folder = new();
-    private readonly ComboBox profile = new();
+    private readonly DarkChoice profile = new();
     private readonly CheckBox rays = new DarkCheckBox();
     private readonly CheckBox original = new DarkCheckBox();
     private readonly CheckBox shadowBoost = new DarkCheckBox();
@@ -44,9 +44,9 @@ internal sealed partial class Launcher : Form
     private readonly CheckBox trainer = new DarkCheckBox();
     private readonly Label trainerStatus = new();
     private readonly CheckBox nvidia = new DarkCheckBox();
-    private readonly ComboBox frameLimit = new();
-    private readonly ComboBox dlss = new();
-    private readonly ComboBox frameGeneration = new();
+    private readonly DarkChoice frameLimit = new();
+    private readonly DarkChoice dlss = new();
+    private readonly DarkChoice frameGeneration = new();
     private readonly Label status = new();
     private readonly Button play = new();
     private readonly Image logo;
@@ -66,31 +66,20 @@ internal sealed partial class Launcher : Form
 
         Text = "Omega Launcher";
         ClientSize = new Size(780, 752);
-        MinimumSize = SizeFromClientSize(new Size(684, 736));
+        MinimumSize = SizeFromClientSize(new Size(520, 340));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(22, 16, 30);
         ForeColor = Ink;
         Font = new Font("Segoe UI", 10);
 
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 20),
-            ColumnCount = 1, RowCount = 7
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 104));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 130));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 126));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 126));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 114));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        Controls.Add(Navigation(("Home", layout), ("NVIDIA", NvidiaPanel()), ("Mods", ModsPanel())));
-        layout.Controls.Add(Hero(), 0, 0);
-        layout.Controls.Add(FolderCard(), 0, 1);
-        layout.Controls.Add(ProfileCard(), 0, 2);
-        layout.Controls.Add(OptionsCard(), 0, 3);
-        layout.Controls.Add(RunnerCard(), 0, 4);
-        layout.Controls.Add(Footer(), 0, 5);
+        var layout = PageStack();
+        layout.Controls.Add(Hero());
+        layout.Controls.Add(FolderCard());
+        layout.Controls.Add(ProfileCard());
+        layout.Controls.Add(OptionsCard());
+        layout.Controls.Add(RunnerCard());
+        layout.Controls.Add(Footer());
+        Controls.Add(Navigation(("Home", new DarkPage(layout)), ("NVIDIA", NvidiaPanel()), ("Mods", ModsPanel())));
 
         var saved = ReadSettings();
         frameLimit.SelectedIndex = Math.Max(0, Array.IndexOf(FrameLimits, saved.FrameLimit));
@@ -139,6 +128,7 @@ internal sealed partial class Launcher : Form
             pages.Controls.Add(page);
             var button = buttons[index] = MakeButton(name, false);
             button.Dock = DockStyle.None;
+            button.MinimumSize = Size.Empty;
             button.Size = new Size(82, 28);
             button.Margin = new Padding(0, 0, 6, 0);
             button.Click += (_, _) => ShowPage(tab);
@@ -163,25 +153,21 @@ internal sealed partial class Launcher : Form
 
     private Control ModsPanel()
     {
-        var panel = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Padding = new Padding(28, 22, 28, 20)
-        };
+        var panel = PageStack();
         panel.Controls.Add(LabelFor("ScriptHook VI", 18, Ink, bold: true));
         trainer.Text = "Enable trainer";
-        trainer.AutoSize = true;
-        trainer.ForeColor = Ink;
+        trainer.Dock = DockStyle.Fill;
         panel.Controls.Add(trainer);
         trainerStatus.AutoSize = true;
         trainerStatus.ForeColor = Muted;
+        WrapLabel(trainerStatus, panel);
         panel.Controls.Add(trainerStatus);
-        return panel;
+        return new DarkPage(panel);
     }
 
     private Control Hero()
     {
-        var hero = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        var hero = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, MinimumSize = new Size(0, 92), ColumnCount = 2, RowCount = 1 };
         hero.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
         hero.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         hero.Controls.Add(new PictureBox
@@ -192,7 +178,7 @@ internal sealed partial class Launcher : Form
         var copy = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 0)
+            Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 10, 0, 0)
         };
         var name = LabelFor("Omega Launcher", 28, Ink, bold: true);
         copy.Controls.Add(name);
@@ -209,13 +195,33 @@ internal sealed partial class Launcher : Form
         var help = LabelFor("Choose your own Xbox game folder containing " + GameExe + ".", 9, Muted);
         card.Controls.Add(help, 0, 1);
         card.SetColumnSpan(help, 2);
+        WrapLabel(help, card);
         folder.PlaceholderText = @"D:\Games\MyDump";
         folder.Dock = DockStyle.Fill;
         folder.BackColor = Input;
         folder.ForeColor = Ink;
-        folder.BorderStyle = BorderStyle.FixedSingle;
-        folder.Margin = new Padding(3, 6, 10, 0);
-        card.Controls.Add(folder, 0, 2);
+        folder.BorderStyle = BorderStyle.None;
+        var field = new Panel { Dock = DockStyle.Fill, Padding = new Padding(7, 7, 7, 0), BackColor = Input,
+            Margin = new Padding(3, 4, 10, 3) };
+        void FitField(object? sender, EventArgs e)
+        {
+            var size = new Size(0, folder.PreferredHeight + field.Padding.Top * 2);
+            field.MinimumSize = size;
+            field.MaximumSize = size;
+            field.Height = size.Height;
+        }
+        folder.FontChanged += FitField;
+        folder.DpiChangedAfterParent += FitField;
+        FitField(null, EventArgs.Empty);
+        field.Controls.Add(folder);
+        field.Paint += (_, e) =>
+        {
+            using var pen = new Pen(folder.Focused ? Accent : Outline);
+            e.Graphics.DrawRectangle(pen, 0, 0, field.Width - 1, field.Height - 1);
+        };
+        folder.GotFocus += (_, _) => field.Invalidate();
+        folder.LostFocus += (_, _) => field.Invalidate();
+        card.Controls.Add(field, 0, 2);
         var browse = MakeButton("Browse…", false);
         browse.Click += (_, _) =>
         {
@@ -239,8 +245,9 @@ internal sealed partial class Launcher : Form
         var help = LabelFor("Series S targets 1080p. Series X may render at a higher internal resolution.", 9, Muted);
         card.Controls.Add(help, 0, 1);
         card.SetColumnSpan(help, 2);
+        WrapLabel(help, card);
         profile.Items.AddRange(["Series S · 1080p", "Series X"]);
-        StyleChoice(profile);
+        profile.Dock = DockStyle.Fill;
         profile.Margin = new Padding(3, 6, 10, 0);
         card.Controls.Add(profile, 0, 2);
         rays.Text = "Ray tracing";
@@ -256,28 +263,33 @@ internal sealed partial class Launcher : Form
         var title = LabelFor("Launch options", 13, Ink, bold: true);
         card.Controls.Add(title, 0, 0);
         card.SetColumnSpan(title, 2);
-        var options = new TableLayoutPanel
+        var options = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Margin = Padding.Empty
+            Dock = DockStyle.Top, WrapContents = true, Margin = Padding.Empty
         };
-        for (int column = 0; column < options.ColumnCount; column++)
-            options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / options.ColumnCount));
-        for (int row = 0; row < options.RowCount; row++)
-            options.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / options.RowCount));
         var choices = new[] {
             (original, "Original graphics"), (shadowBoost, "Shadow boost"), (memory, "Low-memory mode"),
             (diagnostics, "FPS HUD and logs"), (audioTrace, "Audio tracing"), (waterWave64, "Water Wave64") };
         waterWave64.AccessibleDescription = "Tests paired-wave translation for non-tiled water lighting.";
-        for (int index = 0; index < choices.Length; index++)
+        foreach (var (check, label) in choices)
         {
-            var (check, label) = choices[index];
             check.Text = label;
-            check.Dock = DockStyle.Fill;
-            options.Controls.Add(check, index % options.ColumnCount, index / options.ColumnCount);
+            check.Margin = new Padding(3, 2, 20, 2);
+            options.Controls.Add(check);
         }
         card.Controls.Add(options, 0, 1);
         card.SetColumnSpan(options, 2);
-        card.SetRowSpan(options, 2);
+        void FitOptions(object? sender, EventArgs e)
+        {
+            int width = Math.Max(1, card.ClientSize.Width - card.Padding.Horizontal);
+            int height = options.GetPreferredSize(new Size(width, 0)).Height;
+            if (options.Height != height)
+                options.Height = height;
+        }
+        card.SizeChanged += FitOptions;
+        options.VisibleChanged += FitOptions;
+        waterWave64.VisibleChanged += FitOptions;
+        FitOptions(null, EventArgs.Empty);
         return card;
     }
 
@@ -292,34 +304,8 @@ internal sealed partial class Launcher : Form
         var help = LabelFor("Set your frame limit and graphics options in the NVIDIA tab.", 9, Muted);
         card.Controls.Add(help, 0, 1);
         card.SetColumnSpan(help, 2);
+        WrapLabel(help, card);
         return card;
-    }
-
-    private static void StyleChoice(ComboBox field)
-    {
-        field.DropDownStyle = ComboBoxStyle.DropDownList;
-        field.FlatStyle = FlatStyle.Flat;
-        field.BackColor = Input;
-        field.ForeColor = Ink;
-        field.Dock = DockStyle.Fill;
-        field.DrawMode = DrawMode.OwnerDrawFixed;
-        field.DrawItem += (_, e) =>
-        {
-            bool selected = (e.State & DrawItemState.Selected) != 0
-                && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            using var fill = new SolidBrush(selected ? Selected : Input);
-            e.Graphics.FillRectangle(fill, e.Bounds);
-            if (e.Index >= 0)
-            {
-                var bounds = e.Bounds;
-                bounds.X += 4;
-                bounds.Width -= 4;
-                TextRenderer.DrawText(e.Graphics, field.GetItemText(field.Items[e.Index]), field.Font, bounds,
-                    field.Enabled ? Ink : Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
-                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            }
-            e.DrawFocusRectangle();
-        };
     }
 
     private sealed class DarkCheckBox : CheckBox
@@ -329,11 +315,39 @@ internal sealed partial class Launcher : Form
         private int GlyphSize => 13 * DeviceDpi / 96;
         private int LabelLeft => 1 + GlyphSize + 5 * DeviceDpi / 96;
 
-        public DarkCheckBox() => FlatStyle = FlatStyle.Flat;
+        public DarkCheckBox()
+        {
+            FlatStyle = FlatStyle.Flat;
+            AutoSize = false;
+        }
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            FitLabel();
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            base.OnTextChanged(e);
+            FitLabel();
+        }
+
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            FitLabel();
+        }
+
+        private void FitLabel()
+        {
+            MinimumSize = GetPreferredSize(Size.Empty);
+            Size = MinimumSize;
+        }
 
         public override Size GetPreferredSize(Size proposedSize)
         {
-            var label = TextRenderer.MeasureText(Text, Font, Size.Empty, LabelFlags);
+            var label = TextRenderer.MeasureText(Text, Font);
             return new Size(LabelLeft + label.Width, Math.Max(GlyphSize + 2, label.Height));
         }
 
@@ -343,7 +357,7 @@ internal sealed partial class Launcher : Form
             int glyph = GlyphSize;
             var box = new Rectangle(1, (ClientSize.Height - glyph) / 2, glyph, glyph);
             using var fill = new SolidBrush(Checked && Enabled ? Selected : Input);
-            using var border = new Pen(Focused && Enabled ? Accent : Muted);
+            using var border = new Pen(Focused && Enabled ? Accent : Outline);
             e.Graphics.FillRectangle(fill, box);
             e.Graphics.DrawRectangle(border, box);
             if (Checked)
@@ -357,21 +371,22 @@ internal sealed partial class Launcher : Form
             }
             var label = new Rectangle(LabelLeft, 0, Math.Max(0, ClientSize.Width - LabelLeft), ClientSize.Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, label, Enabled ? Ink : Muted, LabelFlags);
-            if (Focused && ShowFocusCues)
-                ControlPaint.DrawFocusRectangle(e.Graphics, ClientRectangle);
+
         }
     }
 
     private Control Footer()
     {
-        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        var footer = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, RowCount = 2 };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 142));
-        status.Dock = DockStyle.Fill;
+        status.AutoSize = true;
+        WrapLabel(status, footer);
         status.ForeColor = Muted;
         status.TextAlign = ContentAlignment.MiddleLeft;
         footer.Controls.Add(status, 0, 0);
+        footer.SetColumnSpan(status, 3);
         StyleButton(play, "Launch game", true);
         play.Click += (_, _) => Launch();
         var logs = MakeButton("Open logs", false);
@@ -387,8 +402,8 @@ internal sealed partial class Launcher : Form
                 status.Text = "Could not open logs. " + e.Message;
             }
         };
-        footer.Controls.Add(logs, 1, 0);
-        footer.Controls.Add(play, 2, 0);
+        footer.Controls.Add(logs, 1, 1);
+        footer.Controls.Add(play, 2, 1);
         AcceptButton = play;
         return footer;
     }
@@ -397,15 +412,15 @@ internal sealed partial class Launcher : Form
     {
         var card = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12),
+            Dock = DockStyle.Top, AutoSize = true, Margin = new Padding(0, 0, 0, 12),
             Padding = new Padding(13, 8, 13, 8), ColumnCount = 2,
             RowCount = 3, BackColor = Panel
         };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
-        card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         RoundCorners(card, 16);
         return card;
     }
@@ -428,6 +443,7 @@ internal sealed partial class Launcher : Form
         button.BackColor = primary ? Accent : Selected;
         button.ForeColor = primary ? Color.FromArgb(12, 39, 43) : Ink;
         button.Dock = DockStyle.Fill;
+        button.MinimumSize = new Size(0, 36);
         button.Margin = new Padding(3, 3, 0, 3);
         button.Cursor = Cursors.Hand;
         RoundCorners(button, 10);

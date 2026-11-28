@@ -16,13 +16,7 @@ internal sealed partial class Launcher
 
     private Control NvidiaPanel()
     {
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(28, 16, 28, 20) };
-        var stack = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1
-        };
-        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        scroll.Controls.Add(stack);
+        var stack = PageStack();
         stack.Controls.Add(LabelFor("NVIDIA renderer", 20, Ink, bold: true));
         stack.Controls.Add(LabelFor("Applies at launch. F1 changes appear here while you play.", 10, Muted));
 
@@ -34,11 +28,11 @@ internal sealed partial class Launcher
             [("off", "Off"), ("dlaa", "DLAA"), ("quality", "Quality"), ("balanced", "Balanced"), ("performance", "Performance")]);
         AddRendererChoice(display, "Frame generation", "VICTORY_MENU_FRAMEGEN", frameGeneration,
             [("0", "Off"), ("2", "2x"), ("3", "3x"), ("4", "4x"), ("5", "5x"), ("6", "6x")]);
-        AddRendererChoice(display, "Frame generation type", "VICTORY_MENU_FG_TYPE", new ComboBox(),
+        AddRendererChoice(display, "Frame generation type", "VICTORY_MENU_FG_TYPE", new DarkChoice(),
             [("dlss", "DLSS"), ("auto", "Auto"), ("fsr", "FSR 3")]);
-        AddRendererChoice(display, "DLSS model", "VICTORY_DLSS_PRESET", new ComboBox(),
+        AddRendererChoice(display, "DLSS model", "VICTORY_DLSS_PRESET", new DarkChoice(),
             [("", "Default"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")], defaultIndex: 0);
-        AddRendererChoice(display, "Series X resolution", "VICTORY_MENU_RES", new ComboBox(),
+        AddRendererChoice(display, "Series X resolution", "VICTORY_MENU_RES", new DarkChoice(),
             [("1440", "2560 x 1440"), ("1080to1440", "1080p upscaled to 1440p"), ("4k", "3840 x 2160")], defaultIndex: 0);
         AddRendererToggle(display, "Borderless fullscreen", "VICTORY_FULLSCREEN");
         AddRendererToggle(display, "FPS counter", "VICTORY_FPS_LINE", defaultOn: true, off: "0");
@@ -47,20 +41,20 @@ internal sealed partial class Launcher
         AddRendererToggle(display, "English keyboard layout", "VICTORY_IME_ENGLISH");
 
         var graphics = RendererCard(stack, "Lighting and materials");
-        AddRendererChoice(graphics, "Water Light", WaterLightKey, new ComboBox(),
+        AddRendererChoice(graphics, "Water Light", WaterLightKey, new DarkChoice(),
             [("", "Off"), ("base", "Transmission Only"), ("1", "Both Passes")], defaultIndex: 0);
         AddRendererToggle(graphics, "Water Wave64", "VICTORY_OMEGA_WATER_WAVE64", defaultOn: true, off: "0");
-        AddRendererChoice(graphics, "Heat Haze and Decal Defrag", DecalsKey, new ComboBox(),
+        AddRendererChoice(graphics, "Heat Haze and Decal Defrag", DecalsKey, new DarkChoice(),
             [(SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
-        AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new ComboBox(),
+        AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new DarkChoice(),
             [("0.8", "0.8"), ("1", "1.0"), ("0.5", "0.5"), ("", "Off")], defaultIndex: 0);
         AddRendererToggle(graphics, "Reflection estimate", "VICTORY_AMBIENT_SPECULAR", defaultOn: true);
-        AddRendererChoice(graphics, "Fog cap", "VICTORY_AMBIENT_AIR", new ComboBox(),
+        AddRendererChoice(graphics, "Fog cap", "VICTORY_AMBIENT_AIR", new DarkChoice(),
             [("1.5", "1.5"), ("1", "1.0"), ("2", "2.0"), ("", "None")], defaultIndex: 0);
 
         var tuning = RendererCard(stack, "Performance tuning");
         unifiedTuning.Text = "Unified tuning";
-        unifiedTuning.AutoSize = true;
+        unifiedTuning.Dock = DockStyle.Fill;
         unifiedTuning.AccessibleDescription = "Uses six graphics recording workers and up to 1 GiB of Resizable BAR upload memory.";
         tuning.Controls.Add(unifiedTuning, 0, tuning.RowCount++);
         tuning.SetColumnSpan(unifiedTuning, 2);
@@ -71,13 +65,13 @@ internal sealed partial class Launcher
         AddRendererStages(tuning, "Relay", "VICTORY_RELAY");
         AddRendererStages(tuning, "Card steps", "VICTORY_CARD_STEPS");
         AddRendererStages(tuning, "Indirect batch", "VICTORY_INDIRECT_BATCH");
-        AddRendererChoice(tuning, "Card compares from", "VICTORY_CARD_BUFFERS_MIN_KB", new ComboBox(),
+        AddRendererChoice(tuning, "Card compares from", "VICTORY_CARD_BUFFERS_MIN_KB", new DarkChoice(),
             [("64", "64 KiB"), ("1024", "1024 KiB")], defaultIndex: 0);
         AddRendererToggle(tuning, "Constants heap in place", "VICTORY_PORT_CONSTANTS");
         AddRendererToggle(tuning, "Thin lists", "VICTORY_THIN", defaultOn: true);
         AddRendererToggle(tuning, "Join submissions", "VICTORY_JOIN_PARTS", defaultOn: true, on: "8");
         AddRendererToggle(tuning, "Async submit", "VICTORY_ASYNC_SUBMIT");
-        return scroll;
+        return new DarkPage(stack);
     }
 
     private static TableLayoutPanel RendererCard(TableLayoutPanel stack, string title)
@@ -99,12 +93,12 @@ internal sealed partial class Launcher
 
     private void AddRendererToggle(TableLayoutPanel card, string label, string key, bool defaultOn = false,
         string on = "1", string off = "") =>
-        AddRendererChoice(card, label, key, new ComboBox(), [(off, "Off"), (on, "On")], defaultIndex: defaultOn ? 1 : 0);
+        AddRendererChoice(card, label, key, new DarkChoice(), [(off, "Off"), (on, "On")], defaultIndex: defaultOn ? 1 : 0);
 
     private void AddRendererStages(TableLayoutPanel card, string label, string key) =>
-        AddRendererChoice(card, label, key, new ComboBox(), [("2", "2"), ("1", "1"), ("0", "Off")], defaultIndex: 0);
+        AddRendererChoice(card, label, key, new DarkChoice(), [("2", "2"), ("1", "1"), ("0", "Off")], defaultIndex: 0);
 
-    private void AddRendererChoice(TableLayoutPanel card, string label, string key, ComboBox field,
+    private void AddRendererChoice(TableLayoutPanel card, string label, string key, DarkChoice field,
         (string Value, string Label)[] choices, bool nvidiaOnly = true, int defaultIndex = -1)
     {
         int row = card.RowCount++;
@@ -112,7 +106,7 @@ internal sealed partial class Launcher
         caption.Anchor = AnchorStyles.Left;
         card.Controls.Add(caption, 0, row);
         field.AccessibleName = label;
-        StyleChoice(field);
+        field.Dock = DockStyle.Fill;
         field.Items.AddRange(choices.Select(choice => choice.Label).ToArray());
         field.SelectedIndex = Math.Max(0, defaultIndex);
         card.Controls.Add(field, 1, row);
