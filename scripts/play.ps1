@@ -27,8 +27,10 @@ param(
     [switch]$Trainer,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGeneration = 0,
-    [ValidateSet('15', '30', '60', '120', 'unlimited')][string]$FrameLimit,
+    [ValidateSet('15', '30', '40', '45', '50', '60', '120', 'unlimited')][string]$FrameLimit,
     [string]$LegacyRoot,
+    [string]$CacheDirectory,
+    [string]$StreamlineDirectory,
     [ValidateSet('series-s', 'series-x')][string]$Console = 'series-s',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
@@ -78,7 +80,13 @@ if ($AudioTrace) {
     $log = if ($settings.VICTORY_LOG) { $settings.VICTORY_LOG } else { 'warn' }
     $settings.VICTORY_LOG = "$log,victory_hle::modules::audio=debug,victory_hle::modules::audio::capture=warn,victory_hle::modules::apu=debug"
 }
-if ($FrameLimit) { $settings.VICTORY_FPS_LIMIT = $FrameLimit }
+if ($FrameLimit) {
+    $settings.VICTORY_FPS_LIMIT = $FrameLimit
+    if ($FrameLimit -ne 'unlimited' -and [int]$FrameLimit -gt 30) {
+        $settings.VICTORY_FRAME_INTERVAL_MS = (1000.0 / [int]$FrameLimit).ToString(
+            '0.######', [Globalization.CultureInfo]::InvariantCulture)
+    }
+}
 if ($WaterWave64) { $settings.VICTORY_WAVE_WIDE_ONLY = 'water-base' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
@@ -92,9 +100,21 @@ $victory = if ($Nvidia) {
     else { Join-Path $PSScriptRoot "..\target\$Build\victory.exe" }
 if (-not (Test-Path -LiteralPath $victory -PathType Leaf)) { throw "No $victory. Build it first (README.md)." }
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "No $Exe." }
+if ($CacheDirectory) {
+    $cacheRoot = [IO.Path]::GetFullPath($CacheDirectory)
+    $cacheName = if ($Nvidia) { 'cache-nvidia' } else { 'cache' }
+    $env:VICTORY_CACHE_DIR = Join-Path $cacheRoot $cacheName
+}
+if ($Nvidia -and $StreamlineDirectory) {
+    $sdk = [IO.Path]::GetFullPath($StreamlineDirectory)
+    if (!(Test-Path -LiteralPath (Join-Path $sdk 'sl.interposer.dll') -PathType Leaf)) {
+        throw 'The Streamline directory must contain sl.interposer.dll.'
+    }
+    $env:VICTORY_STREAMLINE_DIR = $sdk
+}
 if ($LegacyRoot) {
     $data = if (!$env:VICTORY_DATA_DIR) { Join-Path $env:LOCALAPPDATA 'victory/data' }
-    $cache = if (!$env:VICTORY_CACHE_DIR) { Join-Path $env:LOCALAPPDATA 'victory/cache' }
+    $cache = if (!$env:VICTORY_CACHE_DIR) { Join-Path $env:LOCALAPPDATA 'victory/cache' } else { $env:VICTORY_CACHE_DIR }
     & (Join-Path $PSScriptRoot 'Migrate-VictoryStorage.ps1') -LegacyRoot $LegacyRoot -DataDirectory $data -CacheDirectory $cache
     if ($data) { $env:VICTORY_DATA_DIR = $data }
     if ($cache) { $env:VICTORY_CACHE_DIR = $cache }
@@ -135,7 +155,9 @@ if ($Nvidia) {
         [IO.File]::Replace($pending, $victory, [NullString]::Value)
     }
     # The two renderers use separate compiled caches and the same title saves.
-    $env:VICTORY_CACHE_DIR = Join-Path $env:LOCALAPPDATA 'victory/cache-nvidia'
+    if (!$env:VICTORY_CACHE_DIR) {
+        $env:VICTORY_CACHE_DIR = Join-Path $env:LOCALAPPDATA 'victory/cache-nvidia'
+    }
     $sdk = Join-Path $env:LOCALAPPDATA 'victory/nvidia-sdk/Streamline/bin/x64'
     if (!$env:VICTORY_STREAMLINE_DIR -and (Test-Path -LiteralPath (Join-Path $sdk 'sl.interposer.dll') -PathType Leaf)) {
         $env:VICTORY_STREAMLINE_DIR = $sdk
@@ -155,6 +177,10 @@ if ($Nvidia) {
         VICTORY_OMEGA_AUDIO_TRACE = $(if ($AudioTrace) { '1' } else { '' })
 
         VICTORY_TEXTURE_CATCHUP = '1'
+    }
+
+    if ($settings.VICTORY_FRAME_INTERVAL_MS) {
+        $options.VICTORY_FRAME_INTERVAL_MS = $settings.VICTORY_FRAME_INTERVAL_MS
     }
 
     # The NVIDIA runner supplies its own lighting defaults. Keep the saved

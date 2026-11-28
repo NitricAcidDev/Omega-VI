@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+
 namespace OmegaLauncher;
 
 internal sealed partial class Launcher
@@ -20,9 +23,28 @@ internal sealed partial class Launcher
         stack.Controls.Add(LabelFor("NVIDIA renderer", 20, Ink, bold: true));
         stack.Controls.Add(LabelFor("Applies at launch. F1 changes appear here while you play.", 10, Muted));
 
+        var recommend = MakeButton("Recommended settings", false);
+        recommend.AutoSize = true;
+        recommend.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        recommend.Padding = new Padding(10, 0, 10, 0);
+        recommend.Anchor = AnchorStyles.Left;
+        recommend.Click += async (_, _) =>
+        {
+            recommend.Enabled = false;
+            try { await RecommendRendererSettings(); }
+            finally { if (!recommend.IsDisposed) recommend.Enabled = true; }
+        };
+        stack.Controls.Add(recommend);
+
         var display = RendererCard(stack, "Display and upscaling");
         AddRendererChoice(display, "Frame limit", "VICTORY_MENU_FPS", frameLimit,
-            [("", "Game default"), ("15", "15 FPS"), ("30", "30 FPS"), ("60", "60 FPS"), ("120", "120 FPS"), ("1000", "Unlimited")],
+            FrameLimits.Select(rate => rate switch
+            {
+                null => ("", "Game default"),
+                "unlimited" => ("1000", "Unlimited"),
+                "15" or "30" => (rate, $"{rate} FPS"),
+                _ => (rate, $"{rate} FPS (experimental)")
+            }).ToArray(),
             nvidiaOnly: false);
         AddRendererChoice(display, "DLSS", "VICTORY_MENU_DLSS", dlss,
             [("off", "Off"), ("dlaa", "DLAA"), ("quality", "Quality"), ("balanced", "Balanced"), ("performance", "Performance")]);
@@ -39,6 +61,10 @@ internal sealed partial class Launcher
         AddRendererToggle(display, "Game keyboard", "VICTORY_GAME_KEYBOARD", defaultOn: true, on: "", off: "0");
         AddRendererToggle(display, "Mouse capture", "VICTORY_MOUSE_CAPTURE");
         AddRendererToggle(display, "English keyboard layout", "VICTORY_IME_ENGLISH");
+
+        var paths = RendererCard(stack, "Folders");
+        AddFolderChoice(paths, "Cache folder", cacheFolder, "Default cache location");
+        AddFolderChoice(paths, "Streamline folder", streamlineFolder, "Default NVIDIA SDK location");
 
         var graphics = RendererCard(stack, "Lighting and materials");
         AddRendererChoice(graphics, "Water Light", WaterLightKey, new DarkChoice(),
@@ -58,6 +84,11 @@ internal sealed partial class Launcher
         unifiedTuning.AccessibleDescription = "Uses six graphics recording workers and up to 1 GiB of Resizable BAR upload memory.";
         tuning.Controls.Add(unifiedTuning, 0, tuning.RowCount++);
         tuning.SetColumnSpan(unifiedTuning, 2);
+        AddRendererChoice(tuning, "VRAM budget", "VICTORY_VRAM_BUDGET_MB", new DarkChoice(),
+            [("", "Auto"), ("8192", "8 GiB"), ("10240", "10 GiB"), ("12288", "12 GiB"),
+             ("14336", "14 GiB"), ("16384", "16 GiB"), ("20480", "20 GiB"), ("24576", "24 GiB")]);
+        AddRendererChoice(tuning, "Texture loading", "VICTORY_LEVELS_ON_DEMAND", new DarkChoice(),
+            [("0", "All detail levels"), ("1", "On demand")]);
         AddRendererToggle(tuning, "Early depth test", "VICTORY_EARLY_DEPTH", defaultOn: true);
         AddRendererToggle(tuning, "Skip big copy-backs", "VICTORY_WC_NO_BACK", defaultOn: true);
         AddRendererToggle(tuning, "Soft views", "VICTORY_SOFT_VIEWS", defaultOn: true, on: "copies");
@@ -72,6 +103,124 @@ internal sealed partial class Launcher
         AddRendererToggle(tuning, "Join submissions", "VICTORY_JOIN_PARTS", defaultOn: true, on: "8");
         AddRendererToggle(tuning, "Async submit", "VICTORY_ASYNC_SUBMIT");
         return new DarkPage(stack);
+    }
+
+    private async Task RecommendRendererSettings()
+    {
+        var adapter = NvidiaInstalled ? await ReadNvidiaAdapter() : null;
+        if (IsDisposed || Disposing)
+            return;
+
+        bool useNvidia = NvidiaInstalled && (adapter.HasValue || nvidia.Checked);
+        int memoryMb = adapter?.MemoryMb ?? 0;
+        bool seriesX = useNvidia && profile.SelectedIndex == 1 && memoryMb >= 12 * 1024;
+        var sdk = streamlineFolder.Text.Trim();
+        if (sdk.Length == 0)
+        {
+            sdk = Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR")
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "victory", "nvidia-sdk", "Streamline", "bin", "x64");
+        }
+        bool useDlss = useNvidia && File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
+        string mode = useDlss ? memoryMb is > 0 and < 10 * 1024 ? "balanced" : "quality" : "off";
+        string resolution = seriesX ? "Series X at 1440p output" : "Series S at 1080p output";
+        string hardware = adapter is { } gpu
+            ? $"{gpu.Name} · {gpu.MemoryMb / 1024.0:0.#} GiB"
+            : "Graphics memory unavailable";
+        string details = $"{hardware}\n\n{resolution}\n30 FPS target\n"
+            + (useDlss ? $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mode)}\n" : "Game upscaling\n")
+            + "Frame Generation off\nRay tracing off\nAutomatic VRAM budget and all texture levels";
+        if (MessageBox.Show(this, details, "Recommended settings", MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+            return;
+
+        nvidia.Checked = useNvidia;
+        profile.SelectedIndex = seriesX ? 1 : 0;
+        original.Checked = false;
+        rays.Checked = false;
+        memory.Checked = false;
+        unifiedTuning.Checked = useNvidia;
+        frameLimit.SelectedIndex = Array.IndexOf(FrameLimits, "30");
+        dlss.SelectedIndex = Array.IndexOf(DlssModes, mode);
+        frameGeneration.SelectedIndex = 0;
+        if (useNvidia)
+        {
+            rendererBindings.First(setting => setting.Key == "VICTORY_MENU_RES").Set("1440");
+            rendererBindings.First(setting => setting.Key == "VICTORY_VRAM_BUDGET_MB").Set("");
+            rendererBindings.First(setting => setting.Key == "VICTORY_LEVELS_ON_DEMAND").Set("0");
+        }
+        RefreshStatus();
+        status.Text = "Recommended settings applied.";
+    }
+
+    private static async Task<(string Name, int MemoryMb)?> ReadNvidiaAdapter()
+    {
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
+        };
+        start.ArgumentList.Add("--query-gpu=name,memory.total");
+        start.ArgumentList.Add("--format=csv,noheader,nounits");
+        try
+        {
+            using var process = Process.Start(start);
+            if (process is null)
+                return null;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            string output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            if (process.ExitCode != 0)
+                return null;
+
+            (string Name, int MemoryMb)? best = null;
+            foreach (string line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int comma = line.LastIndexOf(',');
+                if (comma <= 0 || !line[..comma].Contains("RTX", StringComparison.OrdinalIgnoreCase)
+                    || !int.TryParse(line[(comma + 1)..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int mb))
+                    continue;
+                if (mb > (best?.MemoryMb ?? 0))
+                    best = (line[..comma].Trim(), mb);
+            }
+            return best;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private void AddFolderChoice(TableLayoutPanel card, string label, TextBox field, string placeholder)
+    {
+        int row = card.RowCount++;
+        var caption = LabelFor(label, 10, Ink);
+        caption.Anchor = AnchorStyles.Left;
+        card.Controls.Add(caption, 0, row);
+        var input = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        input.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        field.Dock = DockStyle.Fill;
+        field.AccessibleName = label;
+        field.PlaceholderText = placeholder;
+        field.BackColor = Input;
+        field.ForeColor = Ink;
+        field.BorderStyle = BorderStyle.None;
+        field.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        input.Controls.Add(field, 0, 0);
+        var browse = MakeButton("Browse…", false);
+        browse.Click += (_, _) =>
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = label,
+                UseDescriptionForTitle = true,
+                SelectedPath = Directory.Exists(field.Text) ? field.Text : ""
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                field.Text = dialog.SelectedPath;
+        };
+        input.Controls.Add(browse, 1, 0);
+        card.Controls.Add(input, 1, row);
     }
 
     private static TableLayoutPanel RendererCard(TableLayoutPanel stack, string title)

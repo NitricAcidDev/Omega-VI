@@ -46,7 +46,8 @@ off for base frame-rate measurements.
 - [ ] Verify Foxhound's Series X profiles at 1440p native, 1080p to 1440p
   and stock 4K. Check game HUD, map reticle, screen edges and actual scene
   dimensions.
-- [ ] Add useful Foxhound launcher controls, including more frame-rate caps.
-  Keep **player profiles** deferred until the renderer work is stable.
+- [x] Add Foxhound-style launcher controls for FPS, cache and SDK folders,
+  VRAM budget, texture detail and recommended settings.
+- [ ] **Player profiles.** Deferred until the renderer work is stable.
   Support up to four local profiles with separate saves and settings, with
   the current saves assigned to the first profile.

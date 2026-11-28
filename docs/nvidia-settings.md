@@ -10,14 +10,14 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | Frame Generation | Chooses how many frames to show per game-rendered frame. CPU simulation and input still run at the base rate. |
 | Frame Gen Type | Chooses DLSS or FSR 3 as the interpolation backend. Auto selects a supported backend. |
 | MFG Unlocker | Enables the optional third-party frame generation mod for older RTX cards. |
-| Frame Rate Cap | Targets a base rendering rate. The 15 FPS profile allows 30 FPS for light frames such as menus and intro video. |
+| Frame Rate Cap | Targets a base rendering rate. The 15 FPS setting allows 30 FPS in menus and intro video. Targets above 30 are experimental and also request a matching title interval. |
 | FPS at the Top | Shows the small base FPS and frame generation counter. |
 | Stats Panel (F3) | Shows frame time, draw drops, transfers and memory counters. |
 | Fullscreen (F11) | Toggles borderless monitor-sized output while the game runs. |
 | Mouse Capture | Captures mouse movement for the game while its window has focus. |
 | English Keyboard | Selects an installed US English keyboard layout at startup. |
 | Console | Selects the emulated Series S or Series X graphics profile. |
-| Series X Picture | Chooses the Series X render and output resolution path. |
+| Series X Picture | Selects 1440p output, 1080p scaled to 1440p, or stock 4K. In 1440p mode, disable DLSS to request native 1440p. |
 | Game Keyboard | Enables Victory keyboard input and keyboard-to-controller emulation. Physical controllers and ScriptHook VI have separate input paths. |
 | DLSS Model | Chooses the DLSS preset requested from Streamline. |
 | Light Estimate | Sets the strength of Omega's estimate for indirect lighting. |
@@ -41,6 +41,13 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 starts the game again. **Preload Shaders** restarts through the NVIDIA preloader.
 **Reset All to Play Defaults** clears the saved menu overrides. **Close**
 returns to the game.
+
+The **NVIDIA** tab includes cache and Streamline folder pickers, VRAM budget,
+texture detail and **Recommended settings**. The recommendation uses the detected
+RTX card's dedicated memory when available and previews its settings before
+applying them. It keeps a 30 FPS target, Frame Generation and ray tracing off,
+and all texture levels enabled. Clear a folder field to return to the default.
+A custom cache folder keeps the two renderers' caches in separate subfolders.
 
 If Series S exits during startup with DLAA selected, try **DLSS → Quality**
 in the NVIDIA tab and launch again. An RTX 5060 Ti test reached the menu with
