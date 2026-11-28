@@ -42,5 +42,9 @@ starts the game again. **Preload Shaders** restarts through the NVIDIA preloader
 **Reset All to Play Defaults** clears the saved menu overrides. **Close**
 returns to the game.
 
+If Series S exits during startup with DLAA selected, try **DLSS → Quality**
+in the NVIDIA tab and launch again. An RTX 5060 Ti test reached the menu with
+Quality and 2× Frame Generation after startup failed twice with DLAA.
+
 Water Light affects shading. Water appearing inland with splashes is a
 separate shoreline issue.
