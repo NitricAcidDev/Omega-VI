@@ -232,6 +232,13 @@ Update-NvidiaSource 'crates/victory-gpu/src/texture.rs' {
 '@
     $text.Remove($at, $original.Length).Insert($at, $retry)
 }
+# Undo only our texture patch before refreshing the managed descriptor source.
+$textureSlotPatch = Join-Path $PSScriptRoot 'nvidia-texture-slot-generation.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $textureSlotPatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $textureSlotPatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA texture slot patch.' }
+}
 Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
     param($text)
     $original = @'
@@ -294,6 +301,9 @@ Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
         known.resize(order.len(), None);
 '@)
 }
+
+git -C $SourceDir apply --whitespace=error -- $textureSlotPatch
+if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA texture slot patch.' }
 
 Update-NvidiaSource 'crates/victory-gpu/src/descriptor.rs' {
     param($text)
