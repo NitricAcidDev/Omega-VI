@@ -117,6 +117,16 @@ diffuse resolve still uses the directional lighting grid. The shader
 compiled with DXC. The effect on gameplay frame times and floor
 reflections still needs a matched scene comparison.
 
+The 28 November Series S capture shows the floor and tank changing from
+ordinary highlights around 22:20:00 to strong blue-white glare around
+22:21:50 after a camera move. The ten-second summaries around those
+screenshots reported 310 and 298 reflection-estimate dispatches over 153
+and 148 frames, respectively. Both included opaque and alpha surfaces,
+with zero skips for missing lighting history. The counters confirm the
+estimate ran at both angles, but do not identify the source of the
+glare in the resolve. The shirt's faceted shading was visible in the
+less reflective view as well.
+
 ### NVIDIA texture queue
 
 In the 28 November RTX 5060 Ti log, a busy five-second interval spent up to

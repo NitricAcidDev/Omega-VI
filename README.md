@@ -192,6 +192,16 @@ commits taken from elsewhere name the commit and its author.
 - **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)**
   and its contributors supplied the optional NVIDIA runner, F1 graphics menu,
   and NVIDIA shader and pipeline preloader.
+- **Foxhound** by readmet3xt-lab and its contributors supplied the NVIDIA
+  base used by Omega and the upstream fixes reviewed for texture streaming,
+  memory residency, frame pacing, Series X output and probe lighting.
+  [Foxhound project](https://github.com/readmet3xt-lab/foxhound) · [Release notes](https://github.com/readmet3xt-lab/foxhound/releases)
+- **Yve** contributed the audio DSP convolution port, **shawn** the frame-time
+  logging, and **Dastano** the texture-pass cap and earlier worker wake-up.
+  **Ahyildiz** contributed the violet probe-light correction, **edsuuu** the
+  synchronous material-bake path reported by **MrEjecutor**, and **JokerAttack**
+  the Wave32 underwater transmission fix.
+  [Foxhound changelog](https://github.com/readmet3xt-lab/foxhound/releases)
 - **[Keel62155/VIctoryUnified](https://github.com/Keel62155/VIctoryUnified)**
   published the Resizable BAR and worker-count tuning results and tested the
   whole-program build. Its notes also identified fxceless's pipeline panic
@@ -206,7 +216,7 @@ commits taken from elsewhere name the commit and its author.
   third-party mod offered by the NVIDIA runner's optional MFG Unlocker setting.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was read for how the same
   title behaves under another layer; no code of it is here.
-- This fork's changes were made with [Claude Code](https://claude.com/claude-code).
+- **Codex** and **Claude Code** assisted with Omega development, testing and documentation. [Codex](https://openai.com/codex/) · [Claude Code](https://claude.com/claude-code)
 
 ## License
 
