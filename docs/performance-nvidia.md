@@ -71,6 +71,21 @@ compare a fixed view with a slow approach. Test **Run Both** independently of
 texture streaming switches. The inland water with splashes needs its own
 comparison with Water Light off and Wave64 on.
 
+### Reflection fallback
+
+The reflection fallback now samples four nearby radiance cells, weighted
+by depth. Reflection rays that hit screen geometry sample its local
+radiance. When a ray misses, it falls back to the surface's local radiance
+and only adds the wide estimate when the ray samples visible sky.
+
+Each reflection layer previously gathered 64 × 36 lighting cells at
+160 × 90 probe points, about 33 million cell contributions per dispatch.
+An RTX 5060 Ti run regularly applied the pass to both opaque and alpha
+layers. Those reflection layers no longer run the full gather. The
+diffuse resolve still uses the directional lighting grid. The shader
+compiled with DXC. The effect on gameplay frame times and floor
+reflections still needs a matched scene comparison.
+
 ### NVIDIA texture queue
 
 In the 28 November RTX 5060 Ti log, a busy five-second interval spent up to
