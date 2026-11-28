@@ -232,6 +232,69 @@ Update-NvidiaSource 'crates/victory-gpu/src/texture.rs' {
 '@
     $text.Remove($at, $original.Length).Insert($at, $retry)
 }
+Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
+    param($text)
+    $original = @'
+        // By the number of the write, counted over the run.
+        again.sort_unstable_by_key(|e| std::cmp::Reverse(e.2));
+        fresh.sort_unstable_by_key(|e| std::cmp::Reverse(e.2));
+        let mut order: Vec<(u32, u64)> = again.iter().map(|&(_, index, write, _)| (index, write)).collect();
+        let mut known: Vec<Option<Checked>> = again.iter().map(|a| a.3).collect();
+        let (mut new, mut old) = (0, fresh.len());
+        while new < old && order.len() < max {
+            order.push((fresh[new].1, fresh[new].2));
+            new += 1;
+            if new < old && order.len() < max {
+                old -= 1;
+                order.push((fresh[old].1, fresh[old].2));
+            }
+        }
+        order.truncate(max);
+        known.resize(order.len(), None);
+'@
+    if (!$text.Contains($original)) { throw 'Could not find the NVIDIA texture queue ordering.' }
+    $text.Replace($original, @'
+        // Keep retries first, then alternate the newest and oldest new slots.
+        // Partition away slots beyond the pass budget before sorting.
+        if max < again.len() {
+            again.select_nth_unstable_by_key(max, |e| std::cmp::Reverse(e.2));
+            again.truncate(max);
+        }
+        again.sort_unstable_by_key(|e| std::cmp::Reverse(e.2));
+        let mut order: Vec<(u32, u64)> = again.iter().map(|&(_, index, write, _)| (index, write)).collect();
+        let mut known: Vec<Option<Checked>> = again.iter().map(|a| a.3).collect();
+
+        let remaining = (max - order.len()).min(fresh.len());
+        if remaining > 0 {
+            let newest = remaining.div_ceil(2);
+            let oldest = remaining / 2;
+            let (recent, early) = if remaining == fresh.len() {
+                fresh.sort_unstable_by_key(|e| std::cmp::Reverse(e.2));
+                let (recent, early) = fresh.split_at_mut(newest);
+                early.reverse();
+                (recent, early)
+            } else {
+                fresh.select_nth_unstable_by_key(newest, |e| std::cmp::Reverse(e.2));
+                let (recent, rest) = fresh.split_at_mut(newest);
+                if oldest > 0 {
+                    rest.select_nth_unstable_by_key(oldest, |e| e.2);
+                }
+                let early = &mut rest[..oldest];
+                recent.sort_unstable_by_key(|e| std::cmp::Reverse(e.2));
+                early.sort_unstable_by_key(|e| e.2);
+                (recent, early)
+            };
+            for (index, &(_, slot, write)) in recent.iter().enumerate() {
+                order.push((slot, write));
+                if let Some(&(_, slot, write)) = early.get(index) {
+                    order.push((slot, write));
+                }
+            }
+        }
+        known.resize(order.len(), None);
+'@)
+}
+
 Update-NvidiaSource 'crates/victory-gpu/src/pipeline/make.rs' {
     param($text)
     $water = '(?s)fn water_light_left_out\(shaders: &\[Arc<Shader>\]\) -> bool \{.*?\n\}'
