@@ -27,3 +27,26 @@ Start with the shader cache reset. Work through one unchecked item at a time and
 - [ ] **Road signs.** Match the original colors and markings at a fixed view and during an approach, including transitions between mip levels or levels of detail. Verify the same signs in daylight and at night.
 - [ ] **Reflections and indoor lighting.** Verify the game's reflection path accounts for building geometry, including walls and ceilings. Render reflections at the scene's full resolution and verify that floors, glass, bottles and the aquarium stay stable and free of visible noise during a pan. Check that daylight through windows and indoor lamps illuminate the room correctly without blowing out glass or making it look like it emits light. Compare the same materials outdoors and test day and night.
 - [ ] **Stable 30 base FPS.** Measure frame times with frame generation off. Run the same warmed Series S 1080p scenes after each optimization, including the interior, the dock, the beach and flight. Meet the 33.3 ms frame budget in gameplay and report spikes, GPU time, submission preparation, transfers, residency and pipeline drops. Log menu FPS separately.
+
+## Foxhound integration checklist
+
+Keep the Omega launcher and retain the existing implementation where a
+matched visual or performance check shows it works better. Record the
+upstream revision and credit the authors of each port. Compare the same
+checkpoint, camera, graphics settings and warm cache with Frame Generation
+off for base frame-rate measurements.
+
+- [ ] Compare and port the indirect-light and reflection fixes, including
+  screen-probe activation, finite-value handling and indoor glass. Also
+  compare indirect GPU submission separately. Test the house from both
+  reported angles and retest the magenta streaks on wings and roofs.
+- [ ] Compare the Foxhound texture, material-bake, Wave32 water, residency
+  and submission changes. Retest green vehicles over time, cloth shading,
+  long sessions and cutscene spikes.
+- [ ] Verify Foxhound's Series X profiles at 1440p native, 1080p to 1440p
+  and stock 4K. Check game HUD, map reticle, screen edges and actual scene
+  dimensions.
+- [ ] Add useful Foxhound launcher controls, including more frame-rate caps.
+  Keep **player profiles** deferred until the renderer work is stable.
+  Support up to four local profiles with separate saves and settings, with
+  the current saves assigned to the first profile.
