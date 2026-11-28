@@ -26,7 +26,7 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | Ray Tracing | Enables the experimental acceleration-structure and ray tracing path. |
 | Water Light | On 32-lane hardware, **Off** skips both experimental tiled water passes, **Transmission Only** runs the base transmission pass, and **Both Passes** also runs tiled local lighting. Save and restart to compare the tiles. All three modes are also available on the **NVIDIA** tab. |
 | Water Wave64 | Tries paired-wave lowering for three non-tiled water transmission shaders on 32-lane GPUs. On by default. Restart to apply. |
-| Heat Haze and Decal Defrag | **Left Out** skips both passes. Black road-sign markings have been reported in this mode. **Decals Only** runs decal atlas defragmentation while keeping heat haze off. Save and restart to compare the same sign. |
+| Heat Haze and Decal Defrag | **Left Out** skips both passes. **Decals Only** runs decal atlas defragmentation while keeping heat haze off. Black lettering has also been reproduced with **Decals Only** active. **Run Both** additionally enables heat haze. |
 | Early Depth Test | Allows supported translated pixel shaders to reject hidden pixels before shading. |
 | Skip Big Copy-Backs | Avoids some large GPU-to-CPU copies for write-combined memory. |
 | Soft Views | Keeps eligible resource views in Victory's bookkeeping and materializes them when needed, reducing waits while copying. |
@@ -48,3 +48,8 @@ Quality and 2× Frame Generation after startup failed twice with DLAA.
 
 Water Light affects shading. Water appearing inland with splashes is a
 separate shoreline issue.
+
+For performance comparisons, leave **Audio tracing** off on Home. The FPS HUD
+and logs still report frame time, dropped draws, copy costs, and texture
+streaming. Add **-PipelineTrace** to the PowerShell launch command when a
+rendering investigation needs individual shader and pipeline messages.

@@ -48,6 +48,29 @@ and phone interactions. Correlate those interactions with voice creation,
 PCM produced, and samples consumed before deciding whether the loss is in
 XMA or later audio routing.
 
+### Series S gameplay check, 28 November 2026
+
+The RTX 5060 Ti run used Series S, DLSS Quality, 2× Frame Generation, ray
+tracing off, and Unified tuning. The 96 logged gameplay intervals with at
+least 4,000 draws per frame had a median **13.7 base FPS (73.2 ms)**. At the
+95th percentile, the interval average was **101.5 ms**. The slowest logged
+interval averaged **240.0 ms**. These are interval averages and do not
+measure individual frame spikes. The light intervals averaged about 30 FPS.
+
+Gameplay medians were 43.0 ms for submission prep, 19.9 ms for buffer copy
+prep, and 8.5 ms for copy-back. The latest memory-residency counter reported
+a longest wait of 1.22 seconds since start. This shows where to investigate
+allocation stalls, but the log does not identify the frame that saw that wait.
+The run also logged about 1.29 million audio debug lines. Compare with audio
+tracing off before attributing any timing difference to a renderer change.
+
+The decal atlas maintenance shader translated and built a host pipeline with
+**Decals Only** selected. The black sign lettering was still observed. For a
+matched check, return to the same sign, wait for textures to settle, and
+compare a fixed view with a slow approach. Test **Run Both** independently of
+texture streaming switches. The inland water with splashes needs its own
+comparison with Water Light off and Wave64 on.
+
 ### NVIDIA texture queue
 
 In the 28 November RTX 5060 Ti log, a busy five-second interval spent up to
