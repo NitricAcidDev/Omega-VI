@@ -71,6 +71,37 @@ compare a fixed view with a slow approach. Test **Run Both** independently of
 texture streaming switches. The inland water with splashes needs its own
 comparison with Water Light off and Wave64 on.
 
+### Series S clean preload and shader coverage, 28 November 2026
+
+The clean NVIDIA preload on an RTX 5060 Ti cached 25,762 of 25,985
+containers in 190 seconds. The 223 failures were 195 geometry shaders
+with export stages, three unpacked debug-text shaders, 20 compute programs
+needing a Wave64-to-Wave32 lowering, and five ray-traced shadow programs
+that read a descriptor as an address.
+
+With ray tracing and frame generation off, the first warmed Series S run
+used DLSS Quality to reach gameplay after DLAA exited during startup.
+Its last five logged gameplay intervals were 23.6–25.0 base FPS
+(40.0–42.3 ms), with no pipelines still compiling. Preparation took
+30.8–33.2 ms per frame, including 15.4–16.4 ms of buffer copy preparation.
+Two to four thousand textures were still waiting in several earlier
+intervals. This run was a smoke test at 1920×1080 output with a 1280×720
+scene, with camera movement during the run.
+
+The NVIDIA build now reads the three unpacked debug-text shaders. Each
+passed DXIL validation and D3D12 pipeline creation. An opt-in through
+`play.ps1 -More @{VICTORY_OMEGA_EXTRA_WAVE64='1'}` recovers 18 more
+translations on a 32-lane adapter. The set covers seven particle emitters,
+two hair shadow masks and nine projected decal trails. All 18 passed the same standalone
+checks. The opt-in has its own cache fingerprint. Gameplay dispatch and
+visual checks are still pending.
+
+The existing Main renderer's translator passed standalone pipeline
+checks for all 195 geometry shaders and five ray-traced shadow shaders.
+The NVIDIA runner still needs the corresponding pipeline and descriptor
+support. Both triangle collection variants hit the 32 KiB groupshared
+memory limit when paired-wave lowering adds cross-wave exchange storage.
+
 ### Reflection fallback
 
 The reflection fallback now samples four nearby radiance cells, weighted

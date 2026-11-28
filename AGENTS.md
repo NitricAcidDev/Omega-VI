@@ -19,7 +19,7 @@
 
 Start with the shader cache reset. Work through one unchecked item at a time and keep related changes in separate commits. Check an item off only after it meets the verification condition on the Series S NVIDIA profile. Record the build and test result in docs/performance-nvidia.md. Keep the item open if the fix is partial, uses a workaround, or has only passed shader compilation.
 
-- [ ] **Clean shader preload.** Clear Victory's generated caches and run the NVIDIA preloader from empty storage. Check the final shader counts, classify every failure and check the first warmed gameplay run.
+- [x] **Clean shader preload.** Clear Victory's generated caches and run the NVIDIA preloader from empty storage. Check the final shader counts, classify every failure and check the first warmed gameplay run.
 - [ ] **Wave32 translation.** Classify shader containers by stage and count all unique programs the Series S profile can dispatch. Verify every required shader translates, creates a host pipeline and runs without unexpected drops on NVIDIA.
 - [ ] **Stable Wave64 on NVIDIA.** Validate the 64-lane programs translated for NVIDIA 32-lane hardware, including shared-memory initialization, cross-wave synchronization and repeated scene transitions. Check waves, spray and underwater rendering.
 - [ ] **Water and shoreline.** Eliminate tiled squares and sudden color changes near boats, docks, open water and puddles with water lighting enabled. Check the same beach inland and along the shore for sand turning black, disappearing or triggering water and splash effects.
