@@ -704,6 +704,22 @@ Update-NvidiaSource 'crates/victory-hle/src/modules/audio.rs' {
     $text = $text.Replace('        context.set(3, first);', '        context.set(3, 0);')
     $text.Replace('assert_eq!(step(first), 2 * subframe, "the loop', 'assert_eq!(step(0), 2 * subframe, "the loop')
 } -PreviousHash 'E884E10E0D509FC43F385EE74DFE7D6A48BE0F7568469C9DFBED50E00BF35EDE'
+Update-NvidiaSource 'crates/victory-gpu/src/streamline.rs' {
+    param($text)
+    $start = $text.IndexOf('fn record(list: *mut c_void, textures: &Textures, camera: &plan::Camera')
+    $end = $text.IndexOf('pub fn upscaler_destroyed(', $start)
+    if ($start -lt 0 -or $end -lt 0) { throw 'Could not find the NVIDIA DLSS evaluation path.' }
+    $record = $text.Substring($start, $end - $start)
+    $constants = '    let constants = camera.constants(plan.asked.jitter, plan.asked.mvec);'
+    if (!$record.Contains($constants)) { throw 'Could not find the NVIDIA DLSS camera constants.' }
+    $record = $record.Replace($constants, @"
+    // FidelityFX accepts reversed near/far arguments for inverted depth.
+    // Streamline needs physical distances and a separate inverted-depth flag.
+    let constants = camera.planes_in_order().constants(plan.asked.jitter, plan.asked.mvec);
+"@)
+    $text.Substring(0, $start) + $record + $text.Substring($end)
+}
+
 Update-NvidiaSource 'crates/victory-core/src/logging.rs' {
     param($text)
     $text.Replace('.with(CAP)', @'
