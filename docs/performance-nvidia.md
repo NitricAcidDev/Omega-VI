@@ -48,6 +48,20 @@ and phone interactions. Correlate those interactions with voice creation,
 PCM produced, and samples consumed before deciding whether the loss is in
 XMA or later audio routing.
 
+### NVIDIA texture queue
+
+In the 28 November RTX 5060 Ti log, a busy five-second interval spent up to
+177 ms collecting and ordering texture slots. Some of the slowest logged
+gameplay intervals averaged 90–107 ms per frame, with 27–46 ms of buffer
+copy preparation in several of those intervals. Audio tracing was active,
+and the camera and settings were not controlled for a benchmark.
+
+The NVIDIA build now sorts only the queued slots it can return to the
+caller. A synthetic queue of 24,000 slots with a 4,096-slot limit took
+about 168 ms across 500 passes, down from 265 ms. The order and metadata
+matched the previous implementation. These timings cover queue selection
+only. Gameplay frame times and texture artifacts still need a matched check.
+
 ### VIctoryUnified comparison
 
 VIctoryUnified reports 22–24 base FPS in its RTX 4060 / i7-14700F prison-cell
