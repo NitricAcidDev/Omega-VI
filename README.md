@@ -54,9 +54,9 @@ For a fresh NVIDIA launch, Omega Launcher applies the console, ray tracing, grap
 
 For NVIDIA shader precompilation with the selected launch profile, add `-PreloadShaders` to the command above. It uses the NVIDIA runner and its cache, then starts the game. The **Preload Shaders** action in F1 uses the same NVIDIA preloader.
 
-**Unified tuning** on Home lets the NVIDIA runner use up to 1 GiB of Resizable BAR upload memory and six draw-recording workers. It is off by default and unavailable with Low-memory mode. PowerShell users can pass `-UnifiedTuning` to `play.ps1`. To try whole-program optimization, add `-OptimizedBuild` to `Build-OmegaNvidia.ps1`. This build takes longer. See the [comparison notes](docs/performance-nvidia.md).
+**Unified tuning** in the NVIDIA tab lets the NVIDIA runner use up to 1 GiB of Resizable BAR upload memory and six draw-recording workers. The launcher enables it by default when Low-memory mode is off. PowerShell users can pass `-UnifiedTuning` to `play.ps1`. To try whole-program optimization, add `-OptimizedBuild` to `Build-OmegaNvidia.ps1`. This build takes longer. See the [comparison notes](docs/performance-nvidia.md).
 
-**Water Light** is on the **NVIDIA** tab and in F1. Its default is **Off** because the experimental tiled passes can cause dark or green blocks on NVIDIA. **Transmission Only** keeps base water shading without tiled local lighting. Apply the change on the next start. [NVIDIA settings reference](docs/nvidia-settings.md)
+**Water Light** is on the **NVIDIA** tab and in F1. The launcher defaults to **Both Passes**. Switch to **Off** if you see dark or green water tiles. **Transmission Only** keeps base water shading without tiled local lighting. Apply the change on the next start. [NVIDIA settings reference](docs/nvidia-settings.md)
 
 **Water Wave64** is on by default in the NVIDIA runner. A daylight gameplay check on the RTX 5060 Ti found that the water looked better with it enabled. Turn it off in the NVIDIA **F1** menu and restart to compare. The built-in runner exposes its own opt-in checkbox on Home. PowerShell users can pass `-WaterWave64` to `play.ps1`. The setting uses paired-wave translation for three non-tiled water shaders on 32-lane GPUs. **Water Light** still controls the tiled passes separately.
 

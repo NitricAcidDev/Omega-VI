@@ -99,7 +99,7 @@ internal sealed partial class Launcher : Form
         memory.AccessibleDescription = "Uses smaller memory windows for buffer copies.";
         memory.Checked = saved.LowMemory;
         diagnostics.Checked = saved.Diagnostics;
-        InitializeRendererSync(saved.WaterLight);
+        InitializeRendererSync();
         lastSaved = saved;
         diagnostics.CheckedChanged += (_, _) => RefreshStatus();
         folder.TextChanged += (_, _) => RefreshStatus();
@@ -537,7 +537,7 @@ internal sealed partial class Launcher : Form
         try
         {
             var selection = CurrentSettings() with { Folder = Path.GetDirectoryName(exe) };
-            SaveRendererSettings();
+            SaveRendererSettings(forNvidiaLaunch: selection.Nvidia);
             SaveSettings(selection);
             var start = new ProcessStartInfo("powershell.exe")
             {
@@ -663,7 +663,7 @@ internal sealed partial class Launcher : Form
         original.Checked, memory.Checked, diagnostics.Checked, shadowBoost.Checked,
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
-        false, unifiedTuning.Checked, trainer.Checked, waterWave64.Checked);
+        unifiedTuning.Checked, trainer.Checked, waterWave64.Checked);
 
     private void SaveSettings(Settings selection)
     {
@@ -715,6 +715,6 @@ internal sealed partial class Launcher : Form
     private sealed record Settings(string? Folder = null, bool SeriesX = false, bool RayTracing = false,
         bool OriginalGraphics = false, bool LowMemory = false, bool Diagnostics = false, bool ShadowBoost = false,
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
-        int FrameGeneration = 0, bool WaterLight = false, bool UnifiedTuning = false, bool Trainer = false,
+        int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
         bool WaterWave64 = false);
 }

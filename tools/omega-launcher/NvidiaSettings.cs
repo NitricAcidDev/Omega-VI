@@ -3,6 +3,7 @@ namespace OmegaLauncher;
 internal sealed partial class Launcher
 {
     private const string WaterLightKey = "VICTORY_WATER_LIGHT";
+    private const string DefaultWaterLight = "1";
     private const string DecalsKey = "VICTORY_LEAVE_OUT";
     private const string HeatHaze = "731a39171b568298";
     private const string SkipBoth = "02384a60fda6f2d0," + HeatHaze;
@@ -12,7 +13,6 @@ internal sealed partial class Launcher
     private readonly List<Control> nvidiaOnlyControls = [];
     private readonly List<RendererBinding> rendererBindings = [];
     private Dictionary<string, string> rendererFileValues = new(StringComparer.Ordinal);
-    private bool migrateWaterLight;
 
     private Control NvidiaPanel()
     {
@@ -42,7 +42,7 @@ internal sealed partial class Launcher
 
         var graphics = RendererCard(stack, "Lighting and materials");
         AddRendererChoice(graphics, "Water Light", WaterLightKey, new DarkChoice(),
-            [("", "Off"), ("base", "Transmission Only"), ("1", "Both Passes")], defaultIndex: 0);
+            [("", "Off"), ("base", "Transmission Only"), (DefaultWaterLight, "Both Passes")], defaultIndex: 2);
         AddRendererToggle(graphics, "Water Wave64", "VICTORY_OMEGA_WATER_WAVE64", defaultOn: true, off: "0");
         AddRendererChoice(graphics, "Heat Haze and Decal Defrag", DecalsKey, new DarkChoice(),
             [(SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
@@ -119,7 +119,7 @@ internal sealed partial class Launcher
         }));
     }
 
-    private void InitializeRendererSync(bool oldWaterLight)
+    private void InitializeRendererSync()
     {
         rendererBindings.Add(new("VICTORY_MENU_CONSOLE", () => profile.SelectedIndex == 1 ? "series-x" : "series-s",
             value => profile.SelectedIndex = value == "series-x" ? 1 : 0));
@@ -128,12 +128,6 @@ internal sealed partial class Launcher
         foreach (var binding in rendererBindings)
             binding.Default = binding.Baseline = binding.Get();
         RefreshRendererSettings();
-
-        if (oldWaterLight && !rendererFileValues.ContainsKey(WaterLightKey))
-        {
-            rendererBindings.Single(binding => binding.Key == WaterLightKey).Set("1");
-            migrateWaterLight = true;
-        }
 
         rendererSync.Tick += (_, _) => RefreshRendererSettings();
         rendererSync.Start();
@@ -175,13 +169,17 @@ internal sealed partial class Launcher
         return values;
     }
 
-    private void SaveRendererSettings()
+    private void SaveRendererSettings(bool forNvidiaLaunch = false)
     {
         var changes = rendererBindings.Where(binding => binding.Get() != binding.Baseline).ToArray();
-        if (changes.Length == 0 && !migrateWaterLight)
+        if (changes.Length == 0 && !forNvidiaLaunch)
             return;
 
         var values = ReadRendererSettings();
+        // F1 uses this same file when restarting the runner.
+        bool addedDefault = forNvidiaLaunch && values.TryAdd(WaterLightKey, DefaultWaterLight);
+        if (changes.Length == 0 && !addedDefault)
+            return;
         foreach (var binding in changes)
             values[binding.Key] = binding.Get();
 
@@ -196,7 +194,6 @@ internal sealed partial class Launcher
         finally { File.Delete(pending); }
 
         foreach (var binding in changes) binding.Baseline = binding.Get();
-        migrateWaterLight = false;
         RefreshRendererSettings();
     }
 
