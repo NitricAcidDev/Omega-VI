@@ -161,3 +161,20 @@ to isolate either setting. Results on Omega are pending.
 The follow-up Series S run with audio tracing active recorded 8.9–11.9 FPS across nine late gameplay intervals. Submission preparation took 41–51 ms per frame and buffer copies uploaded 67–82 MB per frame. The pipeline backlog was clear during those intervals. In the same stretch, the mesh dispatch diagnostics recorded zero records rejected by the per-list work budget. The camera moved during the follow-up, so these ranges describe the bottleneck and do not measure the effect of the renderer changes.
 
 For a repeat, launch `scripts/play.ps1` with `-Console series-s -Build diag -PerformanceLog`, then save timings for the same fixed camera view and pan after the pipeline queue clears. Record the selected graphics profile, driver, save checkpoint, and cache state with the result.
+
+### Foxhound v0.8 comparison
+
+Omega's NVIDIA base already runs Foxhound's screen-probe ray activation
+and its Series X resolution patch matches v0.8. The three Series X modes
+are available in Omega's NVIDIA tab. The 28 November port adds the
+finite-value checks to the diffuse probe resolve and tries a complete
+read of single-plane textures before waiting on the remapping lock.
+The probe and reflection shaders compiled with the Windows SDK. The
+green-material investigation also fixed a descriptor reuse race, which
+passed a targeted regression test. Matched gameplay checks of the
+green vehicles, cloth, reflections and frame-time changes are pending.
+
+Foxhound reported 27.9 base FPS in its 720p-internal Series S test and
+about 56 presented FPS with Frame Generation. Its v0.8 report still
+shows dips below 30 FPS in heavy scenes.
+[Foxhound release measurements](https://github.com/readmet3xt-lab/foxhound/releases)

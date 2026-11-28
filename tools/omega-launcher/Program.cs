@@ -49,6 +49,8 @@ internal sealed partial class Launcher : Form
     private string? trainerUpdateMessage;
     private readonly CheckBox nvidia = new DarkCheckBox();
     private readonly DarkChoice frameLimit = new();
+    private readonly TextBox cacheFolder = new();
+    private readonly TextBox streamlineFolder = new();
     private readonly DarkChoice dlss = new();
     private readonly DarkChoice frameGeneration = new();
     private readonly Label status = new();
@@ -56,7 +58,7 @@ internal sealed partial class Launcher : Form
     private readonly Image logo;
     private Settings lastSaved;
     private bool launchPending;
-    private static readonly string?[] FrameLimits = [null, "15", "30", "60", "120", "unlimited"];
+    private static readonly string?[] FrameLimits = [null, "15", "30", "40", "45", "50", "60", "120", "unlimited"];
     private static readonly string[] DlssModes = ["off", "dlaa", "quality", "balanced", "performance"];
     private static readonly int[] FrameMultipliers = [0, 2, 3, 4, 5, 6];
 
@@ -86,6 +88,8 @@ internal sealed partial class Launcher : Form
         Controls.Add(Navigation(("Home", new DarkPage(layout)), ("NVIDIA", NvidiaPanel()), ("Mods", ModsPanel())));
 
         var saved = ReadSettings();
+        cacheFolder.Text = saved.CacheFolder ?? "";
+        streamlineFolder.Text = saved.StreamlineFolder ?? "";
         frameLimit.SelectedIndex = Math.Max(0, Array.IndexOf(FrameLimits, saved.FrameLimit));
         audioTrace.Checked = saved.AudioTrace;
         showPowerShell.Checked = saved.ShowPowerShell;
@@ -609,6 +613,12 @@ internal sealed partial class Launcher : Form
         try
         {
             var selection = CurrentSettings() with { Folder = Path.GetDirectoryName(exe) };
+            if (selection.Nvidia && selection.StreamlineFolder is { Length: > 0 } sdk
+                && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
+            {
+                status.Text = "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.";
+                return;
+            }
             SaveRendererSettings(forNvidiaLaunch: selection.Nvidia);
             SaveSettings(selection);
             var start = new ProcessStartInfo("powershell.exe")
@@ -621,8 +631,18 @@ internal sealed partial class Launcher : Form
                 "-Console", selection.SeriesX ? "series-x" : "series-s", "-Build", build];
             foreach (string argument in arguments)
                 start.ArgumentList.Add(argument);
+            if (selection.CacheFolder is { Length: > 0 } cache)
+            {
+                start.ArgumentList.Add("-CacheDirectory");
+                start.ArgumentList.Add(cache);
+            }
             if (selection.Nvidia)
             {
+                if (selection.StreamlineFolder is { Length: > 0 } sdkPath)
+                {
+                    start.ArgumentList.Add("-StreamlineDirectory");
+                    start.ArgumentList.Add(sdkPath);
+                }
                 start.ArgumentList.Add("-Nvidia");
                 if (selection.UnifiedTuning && unifiedTuning.Enabled) start.ArgumentList.Add("-UnifiedTuning");
                 if (selection.Trainer && trainer.Enabled) start.ArgumentList.Add("-Trainer");
@@ -748,7 +768,8 @@ internal sealed partial class Launcher : Form
         original.Checked, memory.Checked, diagnostics.Checked, shadowBoost.Checked,
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
-        unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked);
+        unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked,
+        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim());
 
     private void SaveSettings(Settings selection)
     {
@@ -801,5 +822,6 @@ internal sealed partial class Launcher : Form
         bool OriginalGraphics = false, bool LowMemory = false, bool Diagnostics = false, bool ShadowBoost = false,
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
-        bool WaterWave64 = false, bool ShowPowerShell = false);
+        bool WaterWave64 = false, bool ShowPowerShell = false, string? CacheFolder = null,
+        string? StreamlineFolder = null);
 }
