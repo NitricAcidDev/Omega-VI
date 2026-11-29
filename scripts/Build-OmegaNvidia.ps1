@@ -60,7 +60,8 @@ $preloadOnlyPatch = Join-Path $PSScriptRoot 'nvidia-preload-only.patch'
 $ramTexturePreludePatch = Join-Path $PSScriptRoot 'nvidia-ram-texture-prelude.patch'
 $wideEachItemsPatch = Join-Path $PSScriptRoot 'nvidia-wide-each-items.patch'
 $nanScrubPatch = Join-Path $PSScriptRoot 'nvidia-nan-scrub.patch'
-foreach ($patchPath in @($nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+$photoCapturePatch = Join-Path $PSScriptRoot 'nvidia-photo-capture.patch'
+foreach ($patchPath in @($photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     git -C $SourceDir apply --reverse --check --quiet -- $patchPath
     if (!$LASTEXITCODE) {
         git -C $SourceDir apply --reverse -- $patchPath
@@ -937,7 +938,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
 }

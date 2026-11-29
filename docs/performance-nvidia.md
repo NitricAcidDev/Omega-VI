@@ -490,3 +490,18 @@ median 57.95 -> 56.30 ms, p90 72.7 -> 70.8 ms. `play.ps1` sets
 A second run of `VICTORY_PLACED_ORDER` alone (35 cycles) was faster in 18
 and 0.4 ms slower on the median; the case it handles came up 0.01 times a
 frame. It stays off.
+
+### Photo mode saves locally
+
+Photo mode said "Couldn't save": the NVIDIA runner answered the title's
+`XAppCaptureTakeScreenshot` (capture interface, method 0x28) with "not
+supported". `scripts/nvidia-photo-capture.patch` copies our window's client
+area from the screen (not asked of the window, whose title thread may be
+busy), saves it as `Victory Omega <UTC date and time>.png` in
+`%USERPROFILE%\Pictures\Victory Omega` (or `VICTORY_PHOTOS`), and returns
+success with that name as the capture's id and the SDR flag. Nothing is
+sent anywhere. Tested: PNG structure, result layout and file names
+(victory-hle tests); not yet in game. If the window is covered when a photo
+is taken, the photo shows what covers it. The phone camera's black pictures
+are a separate path (the title's own render and copy-back) and are not
+changed by this.
