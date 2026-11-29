@@ -265,8 +265,9 @@ ${1}    // SAFETY: the list owns this upload allocation until its GPU work compl
     }
 '@
 } -PreviousHash '645C0E56AA4C6B99A712A75D598E2E2167AC8C7502A139551CED6D2AAFF08841'
+$refreshPatch = Join-Path $PSScriptRoot 'nvidia-refresh-planning.patch'
 $frameReflectionPatch = Join-Path $PSScriptRoot 'nvidia-frame-reflection-input.patch'
-foreach ($patchPath in @($frameReflectionPatch)) {
+foreach ($patchPath in @($refreshPatch, $frameReflectionPatch)) {
     git -C $SourceDir apply --reverse --check --quiet -- $patchPath
     if (!$LASTEXITCODE) {
         git -C $SourceDir apply --reverse -- $patchPath
@@ -924,7 +925,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
 }
