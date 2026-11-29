@@ -505,3 +505,27 @@ sent anywhere. Tested: PNG structure, result layout and file names
 is taken, the photo shows what covers it. The phone camera's black pictures
 are a separate path (the title's own render and copy-back) and are not
 changed by this.
+
+### Copy-back skip: what it saves, and the phone camera
+
+`VICTORY_WC_NO_BACK` (the launcher's "Skip big copy-backs", on, from 1 MB)
+leaves shader writes into write-combined title memory on the card. In-run
+A/B on the NVIDIA runner (temporary diagnostics hook, 1 MB threshold,
+Frame Generation off, 69 phases, no crash): on, 29 of 34 cycles faster,
+median 51.36 -> 47.24 ms, p90 63.4 -> 57.3 ms. Its own notes say what the
+title's CPU reads of such ranges is then stale; the phone camera's black
+pictures fit that (a photo is several megabytes, over the threshold) but are
+not confirmed in game. A higher threshold that keeps the few ranges of
+hundreds of megabytes on the card is the next thing to measure.
+
+### The launcher's update window
+
+The update runs as numbered steps, each with a bar and a percentage
+(Write-Progress while it runs, a finished bar after); what git, cargo and
+dotnet print goes to `%LOCALAPPDATA%\Omega Launcher\update.log`, and a
+failed step shows its last 20 lines. The window sets its console to UTF-8
+first: `Build-OmegaNvidia.ps1` compares source files with `git show` output,
+and decoded with the console's code page 437 the one non-ASCII character in
+`gameinput.rs` (µ) made it refuse with "Preserving local modifications".
+Running `Build-OmegaNvidia.ps1` by hand in a code-page-437 console after it
+has already patched `gameinput.rs` can hit the same refusal.
