@@ -289,3 +289,28 @@ per batch and adds copy bytes to the shared counter once per worker job.
 Diagnostics still record individual range timings. The release runner
 built and the diagnostics GPU suite passed 507 tests with 36 ignored.
 A matched gameplay run is pending to measure the frame-time effect.
+
+
+### Indoor reflection samples and water repros
+
+The 04:50 Series S session logged a 640×360 radiance image and a compatible
+scene stencil for the reflection pass. It recorded no successful stencil
+bind during radiance capture. The room reflection shader could then use
+the unmasked radiance average from a mixed indoor and outdoor cell.
+
+The NVIDIA correction stores the radiance samples and classifies them
+with the stencil available at the reflection pass. It uses room samples
+for indoor estimates and preserves the game's input where the estimate
+has no usable room samples. Run with VICTORY_ROOM_REFLECTIONS=0 to compare
+against the existing unmasked mode. The release build and 507 diagnostics
+GPU tests passed, including compilation of the reflection pipelines.
+The extra mask dispatch and sample traffic still need gameplay timings.
+
+Check the bed, door and floor at a fixed view and during a pan, then
+compare the sheltered puddle under the house at 17:00 and an exposed
+puddle. Hold Water Light constant for that comparison. The same prior
+session had both water light passes and Water Wave64 enabled. For the
+sharp-edged water rectangles, compare both water passes against
+Transmission Only with the same camera and light. Retest the open and
+closed car door at the waterfront and the boats near the fish statue
+at dusk. The log does not tie the rectangles to a particular pass.

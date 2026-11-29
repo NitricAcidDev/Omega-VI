@@ -1,0 +1,300 @@
+diff --git a/crates/victory-gpu/src/ambient.rs b/crates/victory-gpu/src/ambient.rs
+--- a/crates/victory-gpu/src/ambient.rs
++++ b/crates/victory-gpu/src/ambient.rs
+@@ -224,6 +224,8 @@
+ // light at each of the 25 places of a cell the keep reads (x; y: written).
+ #define SHARES (2 * CELLS + 1)
+ #define ROOM_LIGHT (SHARES + 25 * CELLS)
++#define ROOM_INPUT_SIZE (ROOM_LIGHT + CELLS)
++#define ROOM_SAMPLES (ROOM_INPUT_SIZE + 1)
+ RWStructuredBuffer<float4> cells : register(u1);
+ // Three a point: red, green and blue, each a mean and a direction.
+ RWStructuredBuffer<float4> points : register(u2);
+@@ -257,6 +259,12 @@
+     return false;
+ #endif
+ }
++
++#if defined(KEEP) || defined(MASK_ROOM)
++uint2 radiance_pixel(uint2 cell, uint2 tap, uint2 size) {
++    return uint2((float2(cell) + (float2(tap) + 0.5) / 5.0) * float2(size) / float2(CX, CY));
++}
++#endif
+ 
+ #ifdef KEEP
+ RWTexture2D<float3> radiance : register(u0);
+@@ -266,10 +274,12 @@
+     uint w, h;
+     radiance.GetDimensions(w, h);
+     float3 sum = 0;
+-    float3 room_sum = 0;
+-    uint room_samples = 0;
++    uint cell = at.y * CX + at.x;
++#ifdef KEEP_SAMPLES
++    if (cell == 0) cells[ROOM_INPUT_SIZE] = float4(w, h, 0.0, 0.0);
++#endif
+     for (uint y = 0; y < 5; y++) for (uint x = 0; x < 5; x++) {
+-        uint2 p = uint2((float2(at.xy) + (float2(x, y) + 0.5) / 5.0) * float2(w, h) / float2(CX, CY));
++        uint2 p = radiance_pixel(at.xy, uint2(x, y), uint2(w, h));
+         float3 c = max(radiance[p], 0.0);
+         c = any(isnan(c)) || any(isinf(c)) ? 0.0 : c;
+         // Lamps and glints count, but not for everything.
+@@ -278,17 +288,11 @@
+         float4 share = cells[SHARES + (at.y * CX + at.x) * 25 + y * 5 + x];
+         c *= once > 0.0 && share.y > 0.0 ? saturate(share.x) : 1.0;
+         sum += c;
+-#ifdef ROOM_STENCIL
+-        int2 sample_pixel = int2((float2(p) + 0.5) * float2(width, height) / float2(w, h));
+-        if (inside_room(sample_pixel)) {
+-            room_sum += c;
+-            room_samples++;
+-        }
+-#endif
+-    }
+-    uint cell = at.y * CX + at.x;
++#ifdef KEEP_SAMPLES
++        cells[ROOM_SAMPLES + cell * 25 + y * 5 + x] = float4(c, 0.0);
++#endif
++    }
+     cells[cell] = float4(sum / 25.0, 1.0);
+-    cells[ROOM_LIGHT + cell] = float4(room_sum / max(room_samples, 1u), float(room_samples) / 25.0);
+ }
+ [RootSignature(RS)]
+ [numthreads(1, 1, 1)]
+@@ -298,6 +302,32 @@
+     float4 was = cells[CELLS];
+     float3 now = sum / CELLS;
+     cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, follow) : now, 1.0);
++}
++#endif
++
++#ifdef MASK_ROOM
++// Use the stencil bound by the reflection pass. The earlier radiance dispatch
++// does not consistently expose this view in its own descriptor tables.
++[RootSignature(RS)]
++[numthreads(8, 4, 1)]
++void mask_room(uint3 at : SV_DispatchThreadID) {
++    uint cell = at.y * CX + at.x;
++    uint2 size = uint2(cells[ROOM_INPUT_SIZE].xy);
++    if (any(size == 0)) {
++        cells[ROOM_LIGHT + cell] = 0.0;
++        return;
++    }
++    float3 sum = 0.0;
++    uint count = 0;
++    for (uint y = 0; y < 5; y++) for (uint x = 0; x < 5; x++) {
++        uint2 p = radiance_pixel(at.xy, uint2(x, y), size);
++        int2 scene_pixel = int2((float2(p) + 0.5) * float2(width, height) / float2(size));
++        if (inside_room(scene_pixel)) {
++            sum += cells[ROOM_SAMPLES + cell * 25 + y * 5 + x].rgb;
++            count++;
++        }
++    }
++    cells[ROOM_LIGHT + cell] = float4(sum / max(count, 1u), float(count) / 25.0);
+ }
+ #endif
+ 
+@@ -372,46 +402,37 @@
+ #ifdef REFLECT
+ RWTexture2D<float3> reflected : register(u0);
+ 
+-float3 local_reflection(float2 uv, float z, bool room) {
++float4 local_reflection(float2 uv, float z, bool room) {
+     float2 grid = uv * float2(CX, CY) - 0.5;
+     int2 origin = int2(floor(grid));
+     float2 fraction = frac(grid);
+     float3 color = 0.0;
+     float total = 0.0;
+-    float3 masked_color = 0.0;
+-    float masked_total = 0.0;
+     // Reject cells across depth discontinuities, such as the view through a window.
+     [unroll]
+     for (int tap = 0; tap < 4; tap++) {
+         int2 delta = int2(tap & 1, tap >> 1);
+         int2 cell = clamp(origin + delta, int2(0, 0), int2(CX - 1, CY - 1));
+-        if (room && !inside_room(int2((float2(cell) + 0.5) * float2(width, height) / float2(CX, CY))))
+-            continue;
+         uint index = cell.y * CX + cell.x;
+         float cell_z = cells[CELLS + 1 + index].z;
+         float2 bilinear = lerp(1.0 - fraction, fraction, float2(delta));
+         float match_depth = saturate(1.0 - abs(z - cell_z) / max(0.35, 0.16 * z));
+         float weight = bilinear.x * bilinear.y * match_depth * match_depth;
+-        color += weight * cells[index].rgb;
++        float4 sample_light = cells[(room ? ROOM_LIGHT : 0) + index];
++        weight *= room ? sample_light.a : 1.0;
++        color += weight * sample_light.rgb;
+         total += weight;
+-        if (room) {
+-            float4 masked = cells[ROOM_LIGHT + index];
+-            float masked_weight = weight * masked.a;
+-            masked_color += masked_weight * masked.rgb;
+-            masked_total += masked_weight;
+-        }
+-    }
+-    if (room && masked_total > 0.0)
+-        return masked_color / max(masked_total, 0.06);
+-    // At an unresolved edge, fade rather than borrowing the scene's sky color.
+-    return color / max(total, 0.06);
++    }
++    // The caller can leave the game's reflection alone when useful room
++    // samples are missing. Never use unmasked light for a room pixel.
++    return float4(color / max(total, 0.06), total);
+ }
+ 
+ // Find nearby visible geometry in the reflected direction. Keep the ray
+ // inside the current depth image and reject self hits and large depth jumps.
+ bool reflected_surface(float3 start, float3 direction, float2 size, int2 source,
+-                       float3 local_light, bool room, out float3 light, out float sky_visibility) {
+-    light = local_light;
++                       float4 local_light, bool room, out float3 light, out float sky_visibility) {
++    light = local_light.rgb;
+     sky_visibility = 0.0;
+     float previous_gap = 0.0;
+     float previous_distance = 0.0;
+@@ -459,7 +480,10 @@
+         previous_distance = hit_z < 999.0 ? step_distance : 0.0;
+         if (gap <= min_gap || gap >= max_gap) continue;
+         edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+-        light = lerp(local_light, local_reflection(uv, hit_z, room), smoothstep(0.0, 0.06, edge));
++        float4 hit_light = local_reflection(uv, hit_z, room);
++        if (room && hit_light.a <= 0.0) continue;
++        float weight = local_light.a <= 0.0 && room ? 1.0 : smoothstep(0.0, 0.06, edge);
++        light = lerp(local_light.rgb, hit_light.rgb, weight);
+         return true;
+     }
+     return false;
+@@ -488,13 +512,14 @@
+     float3 v = normalize(c);
+     float3 ray = v - 2.0 * dot(v, n) * n;
+     bool room = inside_room(p);
+-    float3 local = local_reflection((float2(p) + 0.5) / size, c.z, room);
++    float4 local = local_reflection((float2(p) + 0.5) / size, c.z, room);
+     float3 surface_light;
+     float sky_visibility;
+     bool blocked = reflected_surface(c, ray, size, p, local, room, surface_light, sky_visibility);
+     // Only a ray that reaches visible sky gets the wide scene estimate.
+     // On misses, use the local directional light so a bright exterior cannot fill a room.
+-    float3 found = (blocked ? surface_light : lerp(local, cells[CELLS].rgb, room ? 0.0 : 0.2 * sky_visibility)) * level;
++    if (room && !blocked && local.a <= 0.0) return;
++    float3 found = (blocked ? surface_light : lerp(local.rgb, cells[CELLS].rgb, room ? 0.0 : 0.2 * sky_visibility)) * level;
+     found = any(isnan(found)) || any(isinf(found)) ? 0.0 : max(found, 0.0);
+     float3 was = reflected[at.xy];
+     was = any(isnan(was)) || any(isinf(was)) ? 0.0 : max(was, 0.0);
+@@ -604,13 +629,14 @@
+ 
+ /// Bytes of the cells' buffer and of the points'.
+ const CELLS: u64 = 64 * 36;
+-const CELL_BYTES: u64 = (3 * CELLS + 1 + 25 * CELLS) * 16;
++const CELL_BYTES: u64 = (3 * CELLS + 2 + 50 * CELLS) * 16;
+ const POINT_BYTES: u64 = 160 * 90 * 48;
+ 
+ struct Pass {
+     root: ID3D12RootSignature,
+     keep: ID3D12PipelineState,
+-    keep_room: ID3D12PipelineState,
++    keep_samples: ID3D12PipelineState,
++    mask_room: ID3D12PipelineState,
+     mean: ID3D12PipelineState,
+     place: ID3D12PipelineState,
+     gather: ID3D12PipelineState,
+@@ -644,7 +670,8 @@
+         }
+     };
+     let keep = pipeline("KEEP", s!("keep"))?;
+-    let keep_room = pipeline("KEEP\n#define ROOM_STENCIL", s!("keep"))?;
++    let keep_samples = pipeline("KEEP\n#define KEEP_SAMPLES", s!("keep"))?;
++    let mask_room = pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room"))?;
+     let mean = pipeline("KEEP", s!("mean"))?;
+     let place = pipeline("PLACE", s!("place"))?;
+     let gather = pipeline("GATHER", s!("gather"))?;
+@@ -656,7 +683,8 @@
+     Ok(Pass {
+         root: root.ok_or_else(windows::core::Error::empty)?,
+         keep,
+-        keep_room,
++        keep_samples,
++        mask_room,
+         mean,
+         place,
+         gather,
+@@ -790,6 +818,11 @@
+         s.water.swap(0, Relaxed),
+         s.not_ready.swap(0, Relaxed),
+     );
++}
++
++pub(crate) fn room_reflections() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| !std::env::var_os("VICTORY_ROOM_REFLECTIONS").is_some_and(|value| value == "0"))
+ }
+ 
+ /// After the title's program of that role, in `list` with the program's view
+@@ -861,9 +894,8 @@
+         };
+         match role {
+             Role::Radiance => {
+-                let keep = if let Some(stencil) = views.room_stencil {
+-                    l.SetComputeRootDescriptorTable(5, stencil);
+-                    &pass.keep_room
++                let keep = if specular().is_some() && room_reflections() {
++                    &pass.keep_samples
+                 } else {
+                     &pass.keep
+                 };
+@@ -885,6 +917,7 @@
+                 run(&pass.place, 8, 9, 1);
+                 let reflect = if let Some(stencil) = views.room_stencil {
+                     l.SetComputeRootDescriptorTable(5, stencil);
++                    run(&pass.mask_room, 8, 9, 1);
+                     &pass.reflect_room
+                 } else {
+                     &pass.reflect
+diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
+--- a/crates/victory-gpu/src/draw.rs
++++ b/crates/victory-gpu/src/draw.rs
+@@ -3956,8 +3956,7 @@
+         // The reflection shader can read a depth copy without stencil.
+         // Use the frame's own scene target when its depth and stencil SRVs
+         // identify the same resource and match the reflection grid.
+-        let room_depth = (matches!(role, Role::Miss | Role::Radiance)
+-            && !std::env::var_os("VICTORY_ROOM_REFLECTIONS").is_some_and(|value| value == "0"))
++        let room_depth = (role == Role::Miss && crate::ambient::room_reflections())
+             .then(|| {
+                 let (rays, _, _) = image.as_ref()?;
+                 let Some(Root::Table(table)) = self.roots_ref(true).first() else { return None };
+@@ -4143,7 +4142,7 @@
+             44 => 47, // X24_TYPELESS_G8_UINT
+             _ => 0,
+         };
+-        let room_stencil = (matches!(role, Role::Miss | Role::Radiance)
++        let room_stencil = (role == Role::Miss
+             && scene.MipLevels == 1
+             && scene.DepthOrArraySize == 1
+             && scene.SampleDesc.Count == 1
+@@ -4151,9 +4150,9 @@
+             && scene.Width.abs_diff(of.Width * 2) <= 1
+             && u64::from(scene.Height).abs_diff(u64::from(of.Height) * 2) <= 1
+             && stencil_format != 0
+-            && !std::env::var_os("VICTORY_ROOM_REFLECTIONS").is_some_and(|value| value == "0"))
++            && crate::ambient::room_reflections())
+             .then(|| {
+-                let replace_depth = role == Role::Miss && depth_format != 0;
++                let replace_depth = depth_format != 0;
+                 let count = if replace_depth { 2 } else { 1 };
+                 let index = heap.dynamic(count)?;
+                 self.dynamic.push((title_heap, heap.id(), index, count));
+@@ -4178,13 +4177,10 @@
+             slices: u32::from(of.DepthOrArraySize),
+             depth_size,
+         });
+-        if ran && role == Role::Radiance && room_stencil.is_some() {
+-            once!(format = scene.Format.0, "indoor radiance samples captured with the scene stencil");
+-        }
+         if ran && role == Role::Miss {
+             crate::ambient::note_miss(MissNote::Ran(layer));
+             if room_stencil.is_some() {
+-                once!(format = scene.Format.0, "reflection estimate using the scene stencil's indoor flag");
++                once!(format = scene.Format.0, "reflection estimate masking radiance with the scene stencil");
+             } else {
+                 once!(format = seen.Format.0, paired = room_depth.is_some(), "reflection estimate has no compatible room stencil");
+             }
