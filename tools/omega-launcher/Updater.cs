@@ -196,9 +196,20 @@ internal sealed partial class Launcher
             $after = (git -C $Repo rev-parse --short=7 HEAD)
             Say "Now at $after."
             if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-                # The toolchain kept next to the checkout, as runtime\build\victory-tools has it.
-                $tools = Join-Path (Split-Path $Repo -Parent) 'victory-tools'
-                if (-not (Test-Path (Join-Path $tools 'cargo\bin\cargo.exe'))) { throw 'cargo was not found: install Rust with rustup.' }
+                # A toolchain kept beside the checkout (runtime\build\victory-tools, or
+                # VICTORY_TOOLS), else rustup's own folder when it is not on PATH.
+                $places = @()
+                if ($env:VICTORY_TOOLS) { $places += $env:VICTORY_TOOLS }
+                $dir = Split-Path $Repo -Parent
+                while ($dir) { $places += (Join-Path $dir 'victory-tools'); $dir = Split-Path $dir -Parent }
+                $tools = $places | Where-Object { Test-Path (Join-Path $_ 'cargo\bin\cargo.exe') } | Select-Object -First 1
+                $rustup = Join-Path $env:USERPROFILE '.cargo\bin'
+                if (-not $tools -and (Test-Path (Join-Path $rustup 'cargo.exe'))) {
+                    $env:Path = $rustup + ';' + $env:Path
+                }
+                if (-not $tools -and -not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo was not found: install Rust with rustup.' }
+            }
+            if ($tools) {
                 $env:RUSTUP_HOME = Join-Path $tools 'rustup'
                 $env:CARGO_HOME = Join-Path $tools 'cargo'
                 $env:Path = (Join-Path $tools 'cargo\bin') + ';' + $env:Path
