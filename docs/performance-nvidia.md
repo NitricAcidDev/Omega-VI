@@ -379,3 +379,31 @@ Recheck the squares beside vehicles, the boats and puddles, and green
 materials in the same gameplay scenes with the updated runner. No log
 entry ties the descriptor warning or the upload backlog to a specific
 vehicle or water tile.
+
+### System-memory textures at the VRAM limit, 29 November 2026
+
+RTX 5080, Series S, the NVIDIA runner from `f8ddeae`, DLSS Quality and
+3x Frame Generation, Water Light, the same save at Jason's house and the
+same scripted route (diagnostics build for the matched pair, release for
+the long run). Windows gave the process about 7.8-8.4 GB of the card in
+these runs, so the texture budget was reached within the first minute.
+
+With `VICTORY_TEXTURES_IN_PC` off, textures picked by index stopped at
+1,410 MB uploaded with 11,900 waiting. From about 100 s on, the siding of
+Jason's house showed another texture (dark green-black with pale
+blotches) and kept it for the rest of the run: the slot went on showing
+another texture of the same kind while its own waited. The house's own
+teal paint never appeared.
+
+With `VICTORY_TEXTURES_IN_PC=1` in the same pair, 3,133 MB were uploaded
+with 3,200 waiting, the siding stayed teal in every capture, and the median
+frame time was 49.4 ms against 50.1 ms. An eight-minute release run with
+it at the budget line (the condition left by the prelude fix above):
+146,776 uploads (6,503 MB), 4,616 waiting, 15-21 base FPS, the house right
+in all twelve captures from noon to sunset, no `0x80070057`, no device
+removal and no panic.
+
+The launcher's "Use system RAM when VRAM is full" is on by default again.
+Green vehicles and black buildings on the driving route, black sign
+lettering and the dark boats share this cause where their textures wait;
+recheck them there before checking off the flickering item.
