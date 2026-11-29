@@ -314,3 +314,27 @@ sharp-edged water rectangles, compare both water passes against
 Transmission Only with the same camera and light. Retest the open and
 closed car door at the waterfront and the boats near the fish statue
 at dusk. The log does not tie the rectangles to a particular pass.
+
+
+### Water tiles and texture transitions
+
+Five water tile shaders translated, validated, and created NVIDIA D3D12
+pipelines offline. The generator's output changed when wave-loop handling
+was disabled. The two lighting shaders' outputs changed when first-thread
+shared-memory initialization was disabled. The standard translation
+therefore includes both existing corrections. The screenshots still need
+a matched comparison of Transmission Only and Both Passes at the car
+door, fish statue, and puddles. Transmission Only retains base water
+lighting and omits the tiled local-light pass. It is the NVIDIA launcher
+recommendation while this is being checked.
+
+The user's test profile also enables the original decal defrag pass with
+heat haze off. Its shader validated and created a D3D12 pipeline offline.
+Earlier reports reproduced black lettering with this setting, so measure
+sign colors both at a distance and on approach. The partially mapped
+texture path now refreshes on a tracked write while preserving the
+30-frame interval for blind probes. The NVIDIA runner and launcher built
+and 507 diagnostics GPU tests passed. Check road texture changes, dark
+buildings, persistent green vehicles, distance-dependent green objects,
+and foliage and map flashes on the same driving route. The existing log
+does not identify the individual draws from these reports.
