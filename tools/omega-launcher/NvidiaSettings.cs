@@ -284,7 +284,8 @@ internal sealed partial class Launcher
             : "Graphics memory unavailable";
         string details = $"{hardware}\n\n{resolution}\n30 FPS target\n"
             + (useDlss ? $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mode)}\n" : "Game upscaling\n")
-            + "Frame Generation off\nRay tracing off\nAutomatic VRAM budget and all texture levels";
+            + "Frame Generation off\nRay tracing off\nAutomatic VRAM budget and all texture levels"
+            + (useNvidia ? "\nWater Light set to Transmission Only" : "");
         if (MessageBox.Show(this, details, "Recommended settings", MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             return;
@@ -303,6 +304,7 @@ internal sealed partial class Launcher
             rendererBindings.First(setting => setting.Key == "VICTORY_MENU_RES").Set("1440");
             rendererBindings.First(setting => setting.Key == "VICTORY_VRAM_BUDGET_MB").Set("");
             rendererBindings.First(setting => setting.Key == "VICTORY_LEVELS_ON_DEMAND").Set("0");
+            rendererBindings.First(setting => setting.Key == WaterLightKey).Set("base");
         }
         RefreshStatus();
         status.Text = "Recommended settings applied.";
