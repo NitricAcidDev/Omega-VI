@@ -123,6 +123,7 @@ internal sealed partial class Launcher : Form
         nvidia.CheckedChanged += (_, _) => RefreshStatus();
         dlss.SelectedIndexChanged += (_, _) => RefreshStatus();
         RefreshStatus();
+        InitializeUpdates();
     }
 
     private Control Navigation(params (string Name, Control Page)[] tabs)
