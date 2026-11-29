@@ -47,6 +47,45 @@ function Get-NvidiaSourceHash([string]$Text) {
     finally { $sha.Dispose() }
 }
 
+# Remove managed overlays in reverse order before refreshing their source files.
+$refreshPatch = Join-Path $PSScriptRoot 'nvidia-refresh-planning.patch'
+$frameReflectionPatch = Join-Path $PSScriptRoot 'nvidia-frame-reflection-input.patch'
+$indoorRadiancePatch = Join-Path $PSScriptRoot 'nvidia-indoor-radiance.patch'
+foreach ($patchPath in @($indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+    git -C $SourceDir apply --reverse --check --quiet -- $patchPath
+    if (!$LASTEXITCODE) {
+        git -C $SourceDir apply --reverse -- $patchPath
+        if ($LASTEXITCODE) { throw "Could not reverse $patchPath." }
+    }
+}
+
+$textureMemoryPatch = Join-Path $PSScriptRoot 'nvidia-texture-system-memory.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $textureMemoryPatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $textureMemoryPatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA system-memory texture patch.' }
+}
+$roomReflectionPatch = Join-Path $PSScriptRoot 'nvidia-room-reflections.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $roomReflectionPatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $roomReflectionPatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA room reflection patch.' }
+}
+$materialBakePatch = Join-Path $PSScriptRoot 'nvidia-material-bake-order.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $materialBakePatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $materialBakePatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA material bake ordering patch.' }
+}
+
+# Undo only our texture patch before refreshing the managed descriptor source.
+$textureSlotPatch = Join-Path $PSScriptRoot 'nvidia-texture-slot-generation.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $textureSlotPatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $textureSlotPatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA texture slot patch.' }
+}
+
 $gpu = Join-Path $SourceDir 'crates/victory-gpu'
 $null = [IO.Directory]::CreateDirectory((Join-Path $gpu 'assets'))
 Copy-Item -LiteralPath (Join-Path $repo 'crates/victory-gpu/assets/omega.png') -Destination (Join-Path $gpu 'assets/omega.png')
@@ -265,42 +304,6 @@ ${1}    // SAFETY: the list owns this upload allocation until its GPU work compl
     }
 '@
 } -PreviousHash '645C0E56AA4C6B99A712A75D598E2E2167AC8C7502A139551CED6D2AAFF08841'
-$refreshPatch = Join-Path $PSScriptRoot 'nvidia-refresh-planning.patch'
-$frameReflectionPatch = Join-Path $PSScriptRoot 'nvidia-frame-reflection-input.patch'
-foreach ($patchPath in @($refreshPatch, $frameReflectionPatch)) {
-    git -C $SourceDir apply --reverse --check --quiet -- $patchPath
-    if (!$LASTEXITCODE) {
-        git -C $SourceDir apply --reverse -- $patchPath
-        if ($LASTEXITCODE) { throw "Could not reverse $patchPath." }
-    }
-}
-
-$textureMemoryPatch = Join-Path $PSScriptRoot 'nvidia-texture-system-memory.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $textureMemoryPatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $textureMemoryPatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA system-memory texture patch.' }
-}
-$roomReflectionPatch = Join-Path $PSScriptRoot 'nvidia-room-reflections.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $roomReflectionPatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $roomReflectionPatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA room reflection patch.' }
-}
-$materialBakePatch = Join-Path $PSScriptRoot 'nvidia-material-bake-order.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $materialBakePatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $materialBakePatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA material bake ordering patch.' }
-}
-
-# Undo only our texture patch before refreshing the managed descriptor source.
-$textureSlotPatch = Join-Path $PSScriptRoot 'nvidia-texture-slot-generation.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $textureSlotPatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $textureSlotPatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA texture slot patch.' }
-}
 Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
     param($text)
     $original = @'
@@ -925,7 +928,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
 }
