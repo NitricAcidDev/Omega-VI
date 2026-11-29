@@ -58,7 +58,8 @@ $reflectionRadianceMaskPatch = Join-Path $PSScriptRoot 'nvidia-reflection-radian
 $refreshBatchPatch = Join-Path $PSScriptRoot 'nvidia-refresh-batches.patch'
 $preloadOnlyPatch = Join-Path $PSScriptRoot 'nvidia-preload-only.patch'
 $ramTexturePreludePatch = Join-Path $PSScriptRoot 'nvidia-ram-texture-prelude.patch'
-foreach ($patchPath in @($textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+$wideEachItemsPatch = Join-Path $PSScriptRoot 'nvidia-wide-each-items.patch'
+foreach ($patchPath in @($wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     git -C $SourceDir apply --reverse --check --quiet -- $patchPath
     if (!$LASTEXITCODE) {
         git -C $SourceDir apply --reverse -- $patchPath
@@ -935,7 +936,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
 }
