@@ -64,7 +64,7 @@ allocation stalls, but the log does not identify the frame that saw that wait.
 The run also logged about 1.29 million audio debug lines. Compare with audio
 tracing off before attributing any timing difference to a renderer change.
 
-The decal atlas maintenance shader translated and built a host pipeline with
+The triangle-clipping heap relocation shader translated and built a host pipeline with
 **Decals Only** selected. The black sign lettering was still observed. For a
 matched check, return to the same sign, wait for textures to settle, and
 compare a fixed view with a slow approach. Test **Run Both** independently of
@@ -328,7 +328,7 @@ door, fish statue, and puddles. Transmission Only retains base water
 lighting and omits the tiled local-light pass. It is the NVIDIA launcher
 recommendation while this is being checked.
 
-The user's test profile also enables the original decal defrag pass with
+That test profile enabled the original triangle-clipping relocation pass with
 heat haze off. Its shader validated and created a D3D12 pipeline offline.
 Earlier reports reproduced black lettering with this setting, so measure
 sign colors both at a distance and on approach. The partially mapped
@@ -338,3 +338,20 @@ and 507 diagnostics GPU tests passed. Check road texture changes, dark
 buildings, persistent green vehicles, distance-dependent green objects,
 and foliage and map flashes on the same driving route. The existing log
 does not identify the individual draws from these reports.
+
+### Original heat haze and triangle-clipping effects
+
+Run Both enables the heat-haze and in-scattering compute shader and
+the triangle-clipping heap relocation compute shader. The menu's
+Decals Only label refers to the latter. The NVIDIA translation now
+lets the second 32-lane wave skip polling after it completes a wave
+pair's atomic rendezvous. Both waves still execute the memory fence.
+
+The release runner built and the shader suite passed 294 tests with five
+ignored. The hardware regression for independent
+wave pairs matched its console model. Both original passes emitted
+valid DXIL and created NVIDIA D3D12 pipelines offline. The related
+triangle-collection compute shader still fails Wave32 lowering. It
+already uses the GPU's 32 KiB of group shared memory before the
+translation adds synchronization storage. In-game heat-haze smearing,
+relocation timing, and black sign lettering still need visual checks.
