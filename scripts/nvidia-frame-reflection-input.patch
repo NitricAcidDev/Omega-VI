@@ -1,0 +1,115 @@
+diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
+--- a/crates/victory-gpu/src/draw.rs
++++ b/crates/victory-gpu/src/draw.rs
+@@ -3944,6 +3944,35 @@
+                 entry(ResourceType::Srv, at)
+             }
+         };
++        // The reflection shader can read a depth copy without stencil.
++        // Use the frame's own scene target when its depth and stencil SRVs
++        // identify the same resource and match the reflection grid.
++        let room_depth = (role == Role::Miss
++            && !std::env::var_os("VICTORY_ROOM_REFLECTIONS").is_some_and(|value| value == "0"))
++            .then(|| {
++                let (rays, _, _) = image.as_ref()?;
++                let Some(Root::Table(table)) = self.roots_ref(true).first() else { return None };
++                let plane = |offset: u64| {
++                    let view = crate::descriptor::view(table + offset * 4)?;
++                    let view = crate::descriptor::host::placed_texture(&view).unwrap_or(view);
++                    let View::Shader(resource, Some(words)) = view else { return None };
++                    (words[1] == D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32 && words[4] == 0)
++                        .then_some((resource, crate::resource::pc_format(words[0]), words[6]))
++                };
++                let (resource, depth_format, 0) = plane(752)? else { return None };
++                let (stencil_resource, stencil_format, 1) = plane(448)? else { return None };
++                if resource != stencil_resource || !matches!((depth_format, stencil_format), (21, 22) | (46, 47)) {
++                    return None;
++                }
++                let texture = crate::resource::host_resource(resource as This)?;
++                // SAFETY: a live resource.
++                let desc = unsafe { texture.GetDesc() };
++                (desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
++                    && matches!((desc.Format.0, depth_format), (19, 21) | (44, 46))
++                    && desc.Width.abs_diff(rays.Width * 2) <= 1
++                    && u64::from(desc.Height).abs_diff(u64::from(rays.Height) * 2) <= 1)
++                    .then_some((desc, resource, depth_format))
++            }).flatten();
+         let depth = match role {
+             Role::Resolve => usual_depth(DEPTH).or_else(|| {
+                 let size = image.as_ref().map(|(d, _, _)| (d.Width, d.Height));
+@@ -4097,42 +4126,54 @@
+             }
+             return false;
+         }
+-        // Bind the stencil plane of the exact depth target sampled above.
+-        // The host tracks both planes together, including fallback depth views.
++        let mut depth = depth;
++        let mut depth_size = [seen.Width as u32, seen.Height];
++        let (scene, resource, depth_format) = room_depth.unwrap_or((seen, scene_depth, 0));
++        let stencil_format = match scene.Format.0 {
++            19 => 22, // X32_TYPELESS_G8X24_UINT
++            44 => 47, // X24_TYPELESS_G8_UINT
++            _ => 0,
++        };
+         let room_stencil = (role == Role::Miss
+-            && seen.MipLevels == 1
+-            && seen.DepthOrArraySize == 1
+-            && seen.SampleDesc.Count == 1
+-            && seen.Width.abs_diff(of.Width * 2) <= 1
+-            && u64::from(seen.Height).abs_diff(u64::from(of.Height) * 2) <= 1
+-            && seen.Format == windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32G8X24_TYPELESS
++            && scene.MipLevels == 1
++            && scene.DepthOrArraySize == 1
++            && scene.SampleDesc.Count == 1
++            && scene.Flags.0 & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0 == 0
++            && scene.Width.abs_diff(of.Width * 2) <= 1
++            && u64::from(scene.Height).abs_diff(u64::from(of.Height) * 2) <= 1
++            && stencil_format != 0
+             && !std::env::var_os("VICTORY_ROOM_REFLECTIONS").is_some_and(|value| value == "0"))
+             .then(|| {
+-                let index = heap.dynamic(1)?;
+-                self.dynamic.push((title_heap, heap.id(), index, 1));
+-                crate::list::ensure_state(list, scene_depth as This, SHADER_RESOURCE);
+-                // Format, dimension, component mapping, padding, then the
+-                // Texture2D view (mip 0, one mip, stencil plane 1).
+-                let stencil = View::Shader(scene_depth, Some([
+-                    22, D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32,
+-                    D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, 0, 0, 1, 1, 0, 0, 0,
++                let count = if depth_format == 0 { 1 } else { 2 };
++                let index = heap.dynamic(count)?;
++                self.dynamic.push((title_heap, heap.id(), index, count));
++                crate::list::ensure_state(list, resource as This, SHADER_RESOURCE);
++                let view = |format, plane| View::Shader(resource, Some([
++                    format, D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32,
++                    D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, 0, 0, 1, plane, 0, 0, 0,
+                 ]));
+-                heap.make_at(index, &stencil);
++                heap.make_at(index, &view(stencil_format, 1));
++                if depth_format != 0 {
++                    heap.make_at(index + 1, &view(depth_format, 0));
++                    depth = heap.gpu_handle(index + 1);
++                    depth_size = [scene.Width as u32, scene.Height];
++                }
+                 Some(heap.gpu_handle(index))
+-            })
+-            .flatten();
++            }).flatten();
+         let ran = crate::ambient::after(list, role, &Views {
+             image,
+             depth,
+             room_stencil,
+             size: [of.Width as u32, of.Height],
+             slices: u32::from(of.DepthOrArraySize),
+-            depth_size: [seen.Width as u32, seen.Height],
++            depth_size,
+         });
+         if ran && role == Role::Miss {
+             crate::ambient::note_miss(MissNote::Ran(layer));
+             if room_stencil.is_some() {
+-                once!("reflection estimate using the scene stencil's indoor flag");
++                once!(format = scene.Format.0, "reflection estimate using the scene stencil's indoor flag");
++            } else {
++                once!(format = seen.Format.0, paired = room_depth.is_some(), "reflection estimate has no compatible room stencil");
+             }
+         }
+         ran

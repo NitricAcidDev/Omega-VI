@@ -265,6 +265,21 @@ ${1}    // SAFETY: the list owns this upload allocation until its GPU work compl
     }
 '@
 } -PreviousHash '645C0E56AA4C6B99A712A75D598E2E2167AC8C7502A139551CED6D2AAFF08841'
+$frameReflectionPatch = Join-Path $PSScriptRoot 'nvidia-frame-reflection-input.patch'
+foreach ($patchPath in @($frameReflectionPatch)) {
+    git -C $SourceDir apply --reverse --check --quiet -- $patchPath
+    if (!$LASTEXITCODE) {
+        git -C $SourceDir apply --reverse -- $patchPath
+        if ($LASTEXITCODE) { throw "Could not reverse $patchPath." }
+    }
+}
+
+$roomReflectionPatch = Join-Path $PSScriptRoot 'nvidia-room-reflections.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $roomReflectionPatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $roomReflectionPatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA room reflection patch.' }
+}
 $materialBakePatch = Join-Path $PSScriptRoot 'nvidia-material-bake-order.patch'
 git -C $SourceDir apply --reverse --check --quiet -- $materialBakePatch
 if (!$LASTEXITCODE) {
@@ -821,6 +836,9 @@ ${1}    float3 local = local_reflection((float2(p) + 0.5) / size, c.z);
     '29D2432F058680079B289D8040D7F6989BE00B05CA4DF85F7983370A65079B14'
 )
 $omegaAudio = (Get-Content -LiteralPath (Join-Path $repo 'crates/victory-hle/src/modules/audio.rs') -Raw) -replace '\r\n', "`n"
+git -C $SourceDir apply --whitespace=error -- $roomReflectionPatch
+if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA room reflection patch.' }
+
 Update-NvidiaSource 'crates/victory-hle/src/modules/audio.rs' {
     param($text)
     # The two runners share this XMA context layout and streaming protocol.
@@ -895,6 +913,11 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     if (!$text.Contains($entry)) { throw 'Could not find the NVIDIA title entry point.' }
     $text = "#[cfg(windows)]`n#[path = `"omega_scripthook_host.rs`"]`nmod omega_scripthook_host;`n`n" + $text
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
+}
+
+foreach ($patchPath in @($frameReflectionPatch)) {
+    git -C $SourceDir apply --whitespace=error -- $patchPath
+    if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
 }
 
 $oldLto = $env:CARGO_PROFILE_RELEASE_LTO
