@@ -461,3 +461,17 @@ refused submissions a frame in that run): `VICTORY_PLACED_READS` faster in
 first is slower, and the second's gain is within the noise while its own
 notes say the case it handles was never seen in a run. The remaining waits
 are the title's blocking fence waits (0.5 a frame, 5-6 ms).
+
+### Dynamic descriptor slots and the bright rail at night
+
+Every run logged "no free dynamic descriptor slots: a table is not made"
+once. With `victory_gpu::copystat` logged (a steered session at Jason's
+house, about two minutes): 14,000-16,000 tables a frame were asked for and
+none refused in play; the one window with refusals (83 tables) was the
+world's first load. The slots are not behind the occasional flicker in play.
+
+The top of the deck rail at Jason's house is much brighter than its
+surroundings at night. Flipping `VICTORY_AMBIENT_SPECULAR` (the reflection
+estimate) every 6 s on a fixed view (a diagnostics-only A/B hook, not kept)
+left it unchanged, so the estimate is not its cause; it follows the porch
+lamp directly above it.

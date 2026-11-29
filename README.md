@@ -15,6 +15,8 @@ Start-Process '.\Omega Launcher.lnk'
 
 In Omega Launcher, browse to your own complete Xbox game folder and select **Launch game**. The default profile is Series S at 1080p with ray tracing off. F3 toggles the performance overlay in a diagnostics build. Alt+Enter toggles borderless fullscreen. Windows x64, an AVX2 CPU, and a Direct3D 12 GPU with shader model 6.6 and mesh shader support are required.
 
+The tag at the bottom left of Omega Launcher shows its version (`v` and the number of commits), the commit, its date and when the copy was last updated. At start the launcher checks the checkout's branch on GitHub; when there are new commits, select **Update available … update now** at the bottom right. With Victory closed and no local changes in the checkout, it pulls the commits, rebuilds Victory and the launcher (and the diagnostics build and the NVIDIA runner when they are installed), and opens the launcher again. A failed step leaves its message in the update window and reopens the launcher as it was. If the shaders changed, the first start prepares them again.
+
 The launcher saves your settings when you launch or close it. Changes in the in-game NVIDIA F1 menu appear in the open launcher within a second. Launcher edits apply on the next launch. The F1 menu marks settings that apply immediately in game.
 
 `Build-Victory.ps1 -Diagnostics` builds the game in `target\diag` and the launcher in `target\omega-launcher`. Omit `-Diagnostics` for a release build. To put the shortcut in an existing Victory folder, add `-ShortcutDirectory 'E:\Victory'`.
