@@ -407,3 +407,27 @@ The launcher's "Use system RAM when VRAM is full" is on by default again.
 Green vehicles and black buildings on the driving route, black sign
 lettering and the dark boats share this cause where their textures wait;
 recheck them there before checking off the flickering item.
+
+### Refresh helpers wait for items, not for every woken thread
+
+Three CPU-side changes measured on the cool_fox speed branch (RTX 5080,
+Ryzen 9 9900X) were ported to the NVIDIA runner and A/B'd in one run each
+(diagnostics build, `VICTORY_AB=8`, Series S, DLSS Quality, Frame
+Generation off, Jason's house, the same scripted walk, `VICTORY_TEXTURES_IN_PC=1`):
+
+| Switch | Cycles faster on | Median frame | p90 | Kept |
+|---|---:|---|---|---|
+| `VICTORY_EACH_ITEMS` (`wide_each` returns when every item is done) | 12 of 17 | 57.2 -> 54.0 ms | 71.1 -> 68.9 ms | yes, on by default |
+| `VICTORY_GUARD_SPIN=200` (spin before sleeping on the guards' lock) | 10 of 18 | 56.0 -> 56.9 ms | 70.9 -> 70.8 ms | no |
+| `VICTORY_LANE_CORE=1` (the submitting thread alone on one core) | 6 of 15 | 67.4 -> 70.4 ms | 119.7 -> 118.4 ms | no |
+
+`wide_each` queued a job per helper that asked for numbers until none
+were left, and the caller waited for all the jobs: a helper woken while
+every core was busy ran its job when the work was done and found nothing,
+and the submitting thread waited for it anyway. Now the numbers done are
+counted and the caller returns when the last one is done
+(`scripts/nvidia-wide-each-items.patch`, `VICTORY_EACH_ITEMS=0` for the old
+way). No crash in either run (69 and 32 phases). The guard spin and the
+dedicated core were left out: neither helped here, and on the cool_fox
+build the dedicated core never applied outside an A/B run on processors
+whose cores are all alike, such as the 9900X.
