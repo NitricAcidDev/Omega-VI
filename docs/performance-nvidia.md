@@ -355,3 +355,27 @@ triangle-collection compute shader still fails Wave32 lowering. It
 already uses the GPU's 32 KiB of group shared memory before the
 translation adds synchronization storage. In-game heat-haze smearing,
 relocation timing, and black sign lettering still need visual checks.
+
+
+### Water runner mismatch and texture upload ordering
+
+The two Series X launches around 15:03 and 15:05 used the older
+game-folder Victory runner. The latter dropped the base transmission
+and volume-portal water programs even with Water Wave64 enabled. All
+three non-tiled transmission programs validated and created pipelines
+on the current NVIDIA build. Its normal shader-cache path also warmed
+all three successfully with automatic wave-size detection. The old
+game-folder runner was backed up and replaced with the updated executable.
+
+The 15:08 Series S launch used the managed runner and recorded dynamic
+descriptor exhaustion and a pending texture upload as old as 389
+frames. Blind checks of completed textures previously ran ahead of all
+new uploads. The indexed texture queue now serves first uploads ahead
+of those checks, keeping a share of the budget for resident rechecks.
+Incomplete upload retries retain their priority. The release build
+and 508 diagnostics GPU tests passed, including the queue regression.
+
+Recheck the squares beside vehicles, the boats and puddles, and green
+materials in the same gameplay scenes with the updated runner. No log
+entry ties the descriptor warning or the upload backlog to a specific
+vehicle or water tile.
