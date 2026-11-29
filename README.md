@@ -54,8 +54,9 @@ For a fresh NVIDIA launch, Omega Launcher applies the console, ray tracing, grap
 
 In Omega Launcher, select **NVIDIA → Prepare shaders** to translate shaders
 and warm known pipelines for the selected profile and cache. The button
-becomes **Cancel shader preparation** while it runs. The results are in
-`shader-stdout.log` under **Open logs**.
+becomes **Cancel shader preparation** while it runs. The NVIDIA tab shows
+live shader counts and pipeline progress. `shader-stdout.log` and
+`shader-stderr.log` under **Open logs** update as each line arrives.
 
 For NVIDIA shader precompilation with the selected launch profile, add `-PreloadShaders` to the command above. It uses the NVIDIA runner and its cache, then starts the game. The **Preload Shaders** action in F1 uses the same NVIDIA preloader.
 

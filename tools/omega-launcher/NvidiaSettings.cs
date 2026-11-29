@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace OmegaLauncher;
 
@@ -19,6 +20,9 @@ internal sealed partial class Launcher
 
     private readonly Button prepareShaders = new();
     private readonly Label shaderStatus = new();
+    private readonly Label shaderCounts = new();
+    private readonly Panel shaderProgress = new() { Height = 8, Dock = DockStyle.Top, Visible = false, BackColor = Input };
+    private double shaderFraction;
     private Process? shaderProcess;
     private bool shaderCancelled;
 
@@ -27,17 +31,21 @@ internal sealed partial class Launcher
         launchPending = true;
         shaderCancelled = false;
         RefreshStatus();
-        shaderStatus.Text = "Translating shaders and preparing known pipelines…";
+        shaderStatus.Text = "Starting shader preparation…";
+        shaderCounts.Text = "";
+        SetShaderProgress(0, 0);
         try
         {
-            using var stdout = new FileStream(Path.Combine(StateDir, "shader-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
-            using var stderr = new FileStream(Path.Combine(StateDir, "shader-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+            using var stdout = OpenShaderLog(Path.Combine(StateDir, "shader-stdout.log"));
+            using var stderr = OpenShaderLog(Path.Combine(StateDir, "shader-stderr.log"));
             using var run = Process.Start(start) ?? throw new IOException("Could not start shader preparation.");
             shaderProcess = run;
             prepareShaders.Text = "Cancel shader preparation";
             RefreshStatus();
-            await Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(stdout),
-                run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
+            await Task.WhenAll(ReadShaderOutput(run.StandardOutput, stdout, ShowShaderProgress),
+                ReadShaderOutput(run.StandardError, stderr), run.WaitForExitAsync());
+            if (run.ExitCode == 0 && !shaderCancelled)
+                SetShaderProgress(1, 1);
             shaderStatus.Text = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
                 : run.ExitCode == 0 ? "Shader preparation finished. See shader-stdout.log for results."
                 : $"Shader preparation exited with code {run.ExitCode}. See shader-stderr.log.";
@@ -56,6 +64,66 @@ internal sealed partial class Launcher
                 RefreshStatus();
             }
         }
+    }
+
+    private static StreamWriter OpenShaderLog(string path) =>
+        new(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite,
+            bufferSize: 4096, FileOptions.Asynchronous)) { AutoFlush = true };
+
+    private static async Task ReadShaderOutput(StreamReader input, StreamWriter log, Action<string>? report = null)
+    {
+        while (await input.ReadLineAsync() is { } line)
+        {
+            await log.WriteLineAsync(line);
+            report?.Invoke(line);
+        }
+    }
+
+    private void ShowShaderProgress(string line)
+    {
+        if (IsDisposed) return;
+        if (line.StartsWith("Preloading shaders:", StringComparison.Ordinal))
+        {
+            shaderStatus.Text = "Translating shaders…";
+            return;
+        }
+
+        var shaders = Regex.Match(line, @"^(\d+) shaders in the cache, (?:([0-9]+) do not translate, )?");
+        if (shaders.Success)
+        {
+            int cached = int.Parse(shaders.Groups[1].Value, CultureInfo.InvariantCulture);
+            shaderCounts.Text = shaders.Groups[2].Success
+                ? $"{cached:N0} shaders cached · {int.Parse(shaders.Groups[2].Value, CultureInfo.InvariantCulture):N0} could not translate"
+                : $"{cached:N0} shaders cached";
+            return;
+        }
+
+        var queued = Regex.Match(line, @"(?:; (\d+) to make, \d+ processes$|^into the pipeline library: (\d+) pipelines)");
+        if (queued.Success)
+        {
+            bool library = queued.Groups[2].Success;
+            int total = int.Parse(queued.Groups[library ? 2 : 1].Value, CultureInfo.InvariantCulture);
+            SetShaderProgress(0, total);
+            shaderStatus.Text = library ? $"Building pipeline library · 0 / {total:N0}" : $"Warming pipelines · 0 / {total:N0}";
+            return;
+        }
+
+        var progress = Regex.Match(line, @"^(\d+) of (\d+)(,| in (?:the )?(?:pipeline )?library\b)");
+        if (progress.Success)
+        {
+            int done = int.Parse(progress.Groups[1].Value, CultureInfo.InvariantCulture);
+            int total = int.Parse(progress.Groups[2].Value, CultureInfo.InvariantCulture);
+            string phase = progress.Groups[3].Value == "," ? "Warming pipelines" : "Building pipeline library";
+            SetShaderProgress(done, total);
+            shaderStatus.Text = $"{phase} · {done:N0} / {total:N0}";
+        }
+    }
+
+    private void SetShaderProgress(int done, int total)
+    {
+        shaderFraction = total > 0 ? Math.Clamp((double)done / total, 0, 1) : 0;
+        shaderProgress.Visible = total > 0;
+        shaderProgress.Invalidate();
     }
 
     private void PrepareShaders()
@@ -108,6 +176,17 @@ internal sealed partial class Launcher
         shaderStatus.AutoSize = true;
         stack.Controls.Add(shaderStatus);
         WrapLabel(shaderStatus, stack);
+        shaderCounts.ForeColor = Muted;
+        shaderCounts.AutoSize = true;
+        stack.Controls.Add(shaderCounts);
+        WrapLabel(shaderCounts, stack);
+        shaderProgress.Paint += (_, e) =>
+        {
+            using var fill = new SolidBrush(Accent);
+            e.Graphics.FillRectangle(fill, 0, 0, (int)(shaderProgress.ClientSize.Width * shaderFraction),
+                shaderProgress.ClientSize.Height);
+        };
+        stack.Controls.Add(shaderProgress);
 
         var display = RendererCard(stack, "Display and upscaling");
         AddRendererChoice(display, "Frame limit", "VICTORY_MENU_FPS", frameLimit,
