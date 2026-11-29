@@ -475,3 +475,18 @@ surroundings at night. Flipping `VICTORY_AMBIENT_SPECULAR` (the reflection
 estimate) every 6 s on a fixed view (a diagnostics-only A/B hook, not kept)
 left it unchanged, so the estimate is not its cause; it follows the porch
 lamp directly above it.
+
+### Refresh helpers wait awake, and placed copies again
+
+With the item-based wait in, the submitting thread's largest share in the
+house scene was its refreshes (12.8 ms a frame in 63 flushes, most of them
+copying nothing), each flush waking the helper threads. `VICTORY_WIDE_SPIN`
+keeps a helper awake up to that many microseconds before it sleeps. In-run
+A/B on the NVIDIA runner (diagnostics build with a temporary hook, 100 us,
+Frame Generation off, 69 phases, no crash): faster in 23 of 34 cycles,
+median 57.95 -> 56.30 ms, p90 72.7 -> 70.8 ms. `play.ps1` sets
+`VICTORY_WIDE_SPIN=100`.
+
+A second run of `VICTORY_PLACED_ORDER` alone (35 cycles) was faster in 18
+and 0.4 ms slower on the median; the case it handles came up 0.01 times a
+frame. It stays off.
