@@ -431,3 +431,33 @@ way). No crash in either run (69 and 32 phases). The guard spin and the
 dedicated core were left out: neither helped here, and on the cool_fox
 build the dedicated core never applied outside an A/B run on processors
 whose cores are all alike, such as the 9900X.
+
+### NaN scrub in the NVIDIA runner
+
+`play.ps1` has always set `VICTORY_NAN_SCRUB=1`, but the pinned NVIDIA
+source never read it: no translation scrubbed NaN or infinite colours, so
+one bad value could spread through the title's blur, bloom and temporal
+passes into the black squares seen on water, around open car doors and on
+dark boats. `scripts/nvidia-nan-scrub.patch` ports the scrub from the
+cool_fox speed branch: a colour a pixel shader writes, and an f32 image
+store, is 0 where it is NaN and +/-64,000 where it is infinite (finite in
+every target format; an infinity made 0 turned the sun's reflection black
+there). The switch is part of the shader cache key, so the first start after
+this build prepares shaders again (a full NVIDIA preload took 31 minutes on
+the RTX 5080). The victory-shader suite passed with the switch on (294
+tests). A six-minute moving run at night around Jason's house showed no
+change in the lit house, deck and windows, and no crash; the water squares
+still need a daytime check at the dock and in puddles.
+
+### Placed copies and the waits behind them
+
+The submitting thread waited 21-23 ms a frame for flights in one run,
+nearly all of it for fill steps refused with "a copy at its place in a list
+writes what it reads", 0.3-0.45 submissions a frame. Both existing switches
+for that case were measured in one run (`VICTORY_AB=8`, 69 phases, 0.11
+refused submissions a frame in that run): `VICTORY_PLACED_READS` faster in
+7 of 18 cycles (53.1 -> 54.6 ms, worse) and `VICTORY_PLACED_ORDER` faster in
+11 of 17 (55.0 -> 53.6 ms, p90 65.6 -> 62.7). Neither is turned on: the
+first is slower, and the second's gain is within the noise while its own
+notes say the case it handles was never seen in a run. The remaining waits
+are the title's blocking fence waits (0.5 a frame, 5-6 ms).
