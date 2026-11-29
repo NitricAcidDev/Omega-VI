@@ -27,7 +27,7 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | Water Light | On 32-lane hardware, **Off** skips both experimental tiled water passes, **Transmission Only** runs the base transmission pass, and **Both Passes** also runs tiled local lighting. Save and restart to compare the tiles. All three modes are also available on the **NVIDIA** tab. |
 | Water Wave64 | Tries paired-wave lowering for three non-tiled water transmission shaders on 32-lane GPUs. On by default. Restart to apply. |
 | Heat Haze and Decal Defrag | **Left Out** skips both passes. **Decals Only** runs decal atlas defragmentation while keeping heat haze off. Black lettering has also been reproduced with **Decals Only** active. **Run Both** additionally enables heat haze. |
-| Use system RAM when VRAM is full | Lets newly streamed shader textures use GPU-accessible system memory when the video-memory budget is full. |
+| Use system RAM when VRAM is full | Lets newly streamed shader textures use GPU-accessible system memory when the video-memory budget is full. Off by default. |
 | Shader preparation threads | Limits workers during shader preparation. Auto lets the runner choose. |
 | Early Depth Test | Allows supported translated pixel shaders to reject hidden pixels before shading. |
 | Skip Big Copy-Backs | Avoids some large GPU-to-CPU copies for write-combined memory. |

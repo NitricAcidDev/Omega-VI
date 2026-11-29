@@ -261,3 +261,24 @@ per job to reduce contended scheduling and counter updates. They still
 process all ranges and keep texture uploads as individual jobs. Compare
 base FPS and submit timings with Frame Generation off at the same
 checkpoint to measure the effect.
+
+### VRAM-limit crash and late driving
+
+Three recent sessions ended with `0x80070057` while recording a host GPU
+prelude. The two latest stopped immediately after the VRAM budget warning.
+The prelude was applying the pooled VRAM aliasing barrier to committed
+system-memory textures on their first upload. The NVIDIA overlay now
+excludes those textures from that barrier, as in Foxhound v0.8. The RAM
+fallback is opt-in while the new path awaits a long gameplay run at the
+VRAM limit. The optimized runner and launcher built, and the GPU library
+suite passed 454 tests with 36 ignored.
+
+In six late gameplay intervals in the 03:43 Series S run, base FPS ranged
+from 6.2 to 16.5 and buffer copy preparation took 15.2–39.8 ms per frame.
+Some intervals with no pipelines pending recorded 2,194–2,620 direct draw
+drops per frame. This session also logged dynamic descriptor exhaustion.
+Use a warmed 1080p Series S run with ray tracing and Frame Generation off
+for the next comparison. Measure descriptor allocation failures separately
+from intentional skips, and separate buffer change detection from bytes
+actually copied. Use the same driving route for the green trees and cars,
+and the same beach and puddle views for the sand and water artifacts.

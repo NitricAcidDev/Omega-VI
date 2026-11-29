@@ -1,0 +1,25 @@
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -7406,7 +7406,8 @@
+             // A texture cut from a block may lie where another did: what the
+             // card holds of that one is done with before the first upload
+             // into this one.
+-            if crate::pool::on() && *first_upload {
++            // A committed system-memory texture has no pooled allocation to alias.
++            if crate::pool::on() && *first_upload && !crate::resource::in_pc_heap(&copy.texture) {
+                 aliasing.push(D3D12_RESOURCE_BARRIER {
+                     Type: D3D12_RESOURCE_BARRIER_TYPE_ALIASING,
+                     Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+diff --git a/crates/victory-gpu/src/resource.rs b/crates/victory-gpu/src/resource.rs
+--- a/crates/victory-gpu/src/resource.rs
++++ b/crates/victory-gpu/src/resource.rs
+@@ -3049,7 +3049,7 @@
+ #[cfg(windows)]
+ pub(crate) fn textures_in_pc() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| std::env::var("VICTORY_TEXTURES_IN_PC").map_or(true, |v| v.trim() != "0"))
++    *ON.get_or_init(|| std::env::var("VICTORY_TEXTURES_IN_PC").is_ok_and(|v| v.trim() == "1"))
+ }
+ 
+ /// Whether a texture may be made in the PC's memory now ([`textures_in_pc`]):
