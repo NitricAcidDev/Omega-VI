@@ -241,7 +241,7 @@ internal sealed partial class Launcher
              ("14336", "14 GiB"), ("16384", "16 GiB"), ("20480", "20 GiB"), ("24576", "24 GiB")]);
         AddRendererChoice(tuning, "Texture loading", "VICTORY_LEVELS_ON_DEMAND", new DarkChoice(),
             [("0", "All detail levels"), ("1", "On demand")]);
-        AddRendererToggle(tuning, "Use system RAM when VRAM is full", "VICTORY_TEXTURES_IN_PC", off: "0");
+        AddRendererToggle(tuning, "Use system RAM when VRAM is full", "VICTORY_TEXTURES_IN_PC", defaultOn: true, off: "0");
         AddRendererChoice(tuning, "Shader preparation threads", "VICTORY_PRELOAD_JOBS", new DarkChoice(),
             [("", "Auto"), ("2", "2"), ("4", "4"), ("8", "8")]);
         AddRendererToggle(tuning, "Early depth test", "VICTORY_EARLY_DEPTH", defaultOn: true);
