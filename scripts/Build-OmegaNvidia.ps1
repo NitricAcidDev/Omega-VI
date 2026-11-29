@@ -265,6 +265,13 @@ ${1}    // SAFETY: the list owns this upload allocation until its GPU work compl
     }
 '@
 } -PreviousHash '645C0E56AA4C6B99A712A75D598E2E2167AC8C7502A139551CED6D2AAFF08841'
+$materialBakePatch = Join-Path $PSScriptRoot 'nvidia-material-bake-order.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $materialBakePatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $materialBakePatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA material bake ordering patch.' }
+}
+
 # Undo only our texture patch before refreshing the managed descriptor source.
 $textureSlotPatch = Join-Path $PSScriptRoot 'nvidia-texture-slot-generation.patch'
 git -C $SourceDir apply --reverse --check --quiet -- $textureSlotPatch
@@ -337,6 +344,10 @@ Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
 
 git -C $SourceDir apply --whitespace=error -- $textureSlotPatch
 if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA texture slot patch.' }
+
+# Foxhound v0.8 translates material bake draws in order with their texture uploads.
+git -C $SourceDir apply --whitespace=error -- $materialBakePatch
+if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA material bake ordering patch.' }
 
 Update-NvidiaSource 'crates/victory-gpu/src/descriptor.rs' {
     param($text)
