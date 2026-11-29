@@ -47,7 +47,8 @@ returns to the game.
 The **NVIDIA** tab includes cache and Streamline folder pickers, VRAM budget,
 texture detail and **Recommended settings**. The recommendation uses the detected
 RTX card's dedicated memory when available and previews its settings before
-applying them. It keeps a 30 FPS target, Frame Generation and ray tracing off,
+applying them. It selects Transmission Only for Water Light on NVIDIA. It
+keeps a 30 FPS target, Frame Generation and ray tracing off,
 and all texture levels enabled. Clear a folder field to return to the default.
 A custom cache folder keeps the two renderers' caches in separate subfolders.
 
