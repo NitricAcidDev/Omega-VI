@@ -1,0 +1,16 @@
+diff --git a/crates/victory-shader/src/emit/lower.rs b/crates/victory-shader/src/emit/lower.rs
+--- a/crates/victory-shader/src/emit/lower.rs
++++ b/crates/victory-shader/src/emit/lower.rs
+@@ -4655,7 +4655,11 @@
+         let base = self.s.m.bin(c, Bin::And, old, even);
+         let target = self.s.m.bin(c, Bin::Add, base, two);
+         let (wait, done) = (self.s.m.new_block(), self.s.m.new_block());
+-        self.s.m.terminate(c, Term::Br(wait));
++        // The second host wave already completed the pair's rendezvous
++        // with its atomic increment. Both paths still execute the final fence.
++        let second = self.s.m.bin(c, Bin::And, old, one);
++        let needs_wait = self.s.m.cmp(c, pred::EQ, second, zero);
++        self.s.m.terminate(c, Term::CondBr(needs_wait, wait, done));
+         let n = self.s.m.phi(wait, i32t);
+         self.s.op(wait, "barrier", Attr::NoDuplicate, void, 80, &[fence]);
+         let now = self.s.m.load(wait, ptr);
