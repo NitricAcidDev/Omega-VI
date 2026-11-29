@@ -17,6 +17,69 @@ internal sealed partial class Launcher
     private readonly List<RendererBinding> rendererBindings = [];
     private Dictionary<string, string> rendererFileValues = new(StringComparer.Ordinal);
 
+    private readonly Button prepareShaders = new();
+    private readonly Label shaderStatus = new();
+    private Process? shaderProcess;
+    private bool shaderCancelled;
+
+    private async Task TrackShaderPreparation(ProcessStartInfo start)
+    {
+        launchPending = true;
+        shaderCancelled = false;
+        RefreshStatus();
+        shaderStatus.Text = "Translating shaders and preparing known pipelines…";
+        try
+        {
+            using var stdout = new FileStream(Path.Combine(StateDir, "shader-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+            using var stderr = new FileStream(Path.Combine(StateDir, "shader-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+            using var run = Process.Start(start) ?? throw new IOException("Could not start shader preparation.");
+            shaderProcess = run;
+            prepareShaders.Text = "Cancel shader preparation";
+            RefreshStatus();
+            await Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(stdout),
+                run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
+            shaderStatus.Text = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
+                : run.ExitCode == 0 ? "Shader preparation finished. See shader-stdout.log for results."
+                : $"Shader preparation exited with code {run.ExitCode}. See shader-stderr.log.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            shaderStatus.Text = "Shader preparation could not finish. " + e.Message;
+        }
+        finally
+        {
+            shaderProcess = null;
+            launchPending = false;
+            if (!IsDisposed)
+            {
+                prepareShaders.Text = "Prepare shaders";
+                RefreshStatus();
+            }
+        }
+    }
+
+    private void PrepareShaders()
+    {
+        if (shaderProcess is not { } run)
+        {
+            Launch(shadersOnly: true);
+            return;
+        }
+        try
+        {
+            run.Kill(entireProcessTree: true);
+            shaderCancelled = true;
+        }
+        catch (InvalidOperationException)
+        {
+            // The process finished while Cancel was clicked.
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            shaderStatus.Text = "Could not cancel shader preparation. " + e.Message;
+        }
+    }
+
     private Control NvidiaPanel()
     {
         var stack = PageStack();
@@ -35,6 +98,16 @@ internal sealed partial class Launcher
             finally { if (!recommend.IsDisposed) recommend.Enabled = true; }
         };
         stack.Controls.Add(recommend);
+
+        StyleButton(prepareShaders, "Prepare shaders", false);
+        prepareShaders.AutoSize = true;
+        prepareShaders.Anchor = AnchorStyles.Left;
+        prepareShaders.Click += (_, _) => PrepareShaders();
+        stack.Controls.Add(prepareShaders);
+        shaderStatus.ForeColor = Muted;
+        shaderStatus.AutoSize = true;
+        stack.Controls.Add(shaderStatus);
+        WrapLabel(shaderStatus, stack);
 
         var display = RendererCard(stack, "Display and upscaling");
         AddRendererChoice(display, "Frame limit", "VICTORY_MENU_FPS", frameLimit,
@@ -89,6 +162,9 @@ internal sealed partial class Launcher
              ("14336", "14 GiB"), ("16384", "16 GiB"), ("20480", "20 GiB"), ("24576", "24 GiB")]);
         AddRendererChoice(tuning, "Texture loading", "VICTORY_LEVELS_ON_DEMAND", new DarkChoice(),
             [("0", "All detail levels"), ("1", "On demand")]);
+        AddRendererToggle(tuning, "Use system RAM when VRAM is full", "VICTORY_TEXTURES_IN_PC", defaultOn: true, off: "0");
+        AddRendererChoice(tuning, "Shader preparation threads", "VICTORY_PRELOAD_JOBS", new DarkChoice(),
+            [("", "Auto"), ("2", "2"), ("4", "4"), ("8", "8")]);
         AddRendererToggle(tuning, "Early depth test", "VICTORY_EARLY_DEPTH", defaultOn: true);
         AddRendererToggle(tuning, "Skip big copy-backs", "VICTORY_WC_NO_BACK", defaultOn: true);
         AddRendererToggle(tuning, "Soft views", "VICTORY_SOFT_VIEWS", defaultOn: true, on: "copies");

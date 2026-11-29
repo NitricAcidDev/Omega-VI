@@ -587,6 +587,7 @@ internal sealed partial class Launcher : Form
         frameGeneration.Enabled = dlss.Enabled && dlss.SelectedIndex > 0;
         bool ready = repo is not null && BuildProfile() is not null && GamePath() is not null;
         play.Enabled = ready && !launchPending && !trainerUpdatePending;
+        prepareShaders.Enabled = shaderProcess is not null || (ready && nvidia.Checked && !launchPending && !trainerUpdatePending);
         if (launchPending)
             return;
         status.Text = repo is null ? "Place Omega Launcher inside the Victory Omega checkout."
@@ -597,16 +598,16 @@ internal sealed partial class Launcher : Form
             : "Ready to launch.";
     }
 
-    private void Launch()
+    private void Launch(bool shadersOnly = false)
     {
         var exe = GamePath();
         var build = BuildProfile();
-        if (exe is null || build is null || repo is null || trainerUpdatePending)
+        if (exe is null || build is null || repo is null || trainerUpdatePending || launchPending)
             return;
 
         if (VictoryIsRunning())
         {
-            status.Text = "Victory is already running. Close it before starting another profile.";
+            (shadersOnly ? shaderStatus : status).Text = "Victory is already running.";
             return;
         }
 
@@ -616,15 +617,16 @@ internal sealed partial class Launcher : Form
             if (selection.Nvidia && selection.StreamlineFolder is { Length: > 0 } sdk
                 && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             {
-                status.Text = "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.";
+                (shadersOnly ? shaderStatus : status).Text = "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.";
                 return;
             }
             SaveRendererSettings(forNvidiaLaunch: selection.Nvidia);
             SaveSettings(selection);
+            bool showConsole = selection.ShowPowerShell && !shadersOnly;
             var start = new ProcessStartInfo("powershell.exe")
             {
-                WorkingDirectory = repo, UseShellExecute = selection.ShowPowerShell, CreateNoWindow = !selection.ShowPowerShell,
-                RedirectStandardOutput = !selection.ShowPowerShell, RedirectStandardError = !selection.ShowPowerShell
+                WorkingDirectory = repo, UseShellExecute = showConsole, CreateNoWindow = !showConsole,
+                RedirectStandardOutput = !showConsole, RedirectStandardError = !showConsole
             };
             string[] arguments = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "play.ps1"), "-Exe", exe,
@@ -666,11 +668,17 @@ internal sealed partial class Launcher : Form
                 start.ArgumentList.Add(selection.FrameLimit);
             }
             UseLocalData(start);
-            TrackRun(start);
+            if (shadersOnly)
+            {
+                start.ArgumentList.Add("-PrepareShadersOnly");
+                _ = TrackShaderPreparation(start);
+            }
+            else
+                TrackRun(start);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            status.Text = "Could not start Victory. " + e.Message;
+            (shadersOnly ? shaderStatus : status).Text = "Could not start Victory. " + e.Message;
         }
     }
 

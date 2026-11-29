@@ -1,0 +1,68 @@
+diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
+--- a/apps/victory/src/play.rs
++++ b/apps/victory/src/play.rs
+@@ -181,6 +181,9 @@
+     /// F1 menu's "PRELOAD SHADERS" does): a while, maybe long.
+     #[arg(long)]
+     pub(crate) preload: bool,
++    /// Prepare shaders and known pipelines using these settings, then exit.
++    #[arg(long, conflicts_with = "preload")]
++    pub(crate) preload_only: bool,
+ }
+ 
+ /// What a preload is, said before it begins.
+@@ -195,9 +198,8 @@
+     println!();
+ }
+ 
+-/// Runs `victory preload` over the title's folder with this start's settings
+-/// (the translations depend on them), then lets the start go on, whatever came of it.
+-pub(crate) fn preload(exe: &Path) {
++/// Runs the existing preloader with the settings prepared by Play.
++pub(crate) fn preload(exe: &Path, only: bool) -> Result<()> {
+     let folder = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+     let began = std::time::Instant::now();
+     let done = std::env::current_exe().and_then(|program| {
+@@ -209,11 +211,18 @@
+             .status()
+     });
+     let minutes = began.elapsed().as_secs_f64() / 60.0;
++    if only {
++        let status = done.context("could not start shader preparation")?;
++        anyhow::ensure!(status.success(), "shader preparation exited with {status}");
++        println!("Shader preparation completed in {minutes:.1} min. See the translation and pipeline counts above.");
++        return Ok(());
++    }
+     match done {
+         Ok(s) if s.success() => println!("Shaders preloaded in {minutes:.1} min. Starting the game."),
+         Ok(s) => println!("The preload stopped ({s}) after {minutes:.1} min; what it did is kept. Starting the game."),
+         Err(e) => println!("The preload did not start ({e}). Starting the game."),
+     }
++    Ok(())
+ }
+ 
+ /// `%LOCALAPPDATA%\victory`, or the folder `VICTORY_HOME` names.
+@@ -979,6 +988,7 @@
+             fps: 1000,
+             more: Vec::new(),
+             preload: false,
++            preload_only: false,
+         }
+     }
+ 
+diff --git a/apps/victory/src/main.rs b/apps/victory/src/main.rs
+--- a/apps/victory/src/main.rs
++++ b/apps/victory/src/main.rs
+@@ -422,8 +422,11 @@
+         // (Read before `prepare` clears the `VICTORY_...` variables: the menu's restart sets it.)
+         let preload = options.preload || std::env::var_os("VICTORY_PRELOAD").is_some_and(|v| v == "1");
+         let done = play::prepare(options).and_then(|ready| {
++            if options.preload_only {
++                return play::preload(&ready.exe, true);
++            }
+             if preload {
+-                play::preload(&ready.exe);
++                play::preload(&ready.exe, false)?;
+             }
+             victory_core::logging::init("info");
+             // F1's MFG UNLOCKER: the mod, before the layer makes its device or loads Streamline.
