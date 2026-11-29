@@ -178,24 +178,101 @@ internal sealed partial class Launcher
     }
 
     /// Runs after the launcher closed: pull, build, install, record, reopen.
+    /// Each step shows one line and a bar with a percentage (Write-Progress
+    /// for the one running, a finished bar for the ones done); what git,
+    /// cargo and dotnet print goes to `update.log` beside the settings, and
+    /// only a failed step's last lines are shown.
     private const string UpdateScript = """
         param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir)
         $ErrorActionPreference = 'Stop'
         $Host.UI.RawUI.WindowTitle = 'Omega Launcher update'
-        function Say([string]$Text) { Write-Host "[$(Get-Date -Format HH:mm:ss)] $Text" -ForegroundColor Cyan }
+        # UTF-8 for this window and the builds run in it: Build-OmegaNvidia.ps1
+        # compares files with what `git show` prints, and decoded with the
+        # console's own code page (437) a non-ASCII character of the source
+        # (gameinput.rs has one) made it refuse ("Preserving local modifications").
+        try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
+        New-Item -ItemType Directory -Force $StateDir | Out-Null
+        $log = Join-Path $StateDir 'update.log'
+        [IO.File]::WriteAllText($log, "Omega Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n")
         $launcher = Join-Path $Repo 'target\omega-launcher\Omega Launcher.exe'
-        $done = $false
+        $steps = @('Download the update', 'Build Victory', 'Build the launcher')
+        if (Test-Path (Join-Path $Repo 'target\diag\victory.exe')) { $steps += 'Build the diagnostics version' }
+        if (Test-Path (Join-Path $env:LOCALAPPDATA 'victory\nvidia-runner\omega-options-v1\omega-branding-v1')) { $steps += 'Build and install the NVIDIA runner' }
+        $step = 0
+        $failed = $null
+        $ok = $false
+
+        function Bar([double]$Fraction) {
+            $f = [math]::Max(0.0, [math]::Min(1.0, $Fraction))
+            $n = [int][math]::Round($f * 30)
+            '[' + ('#' * $n) + ('.' * (30 - $n)) + ']' + (' {0,3}%' -f [int]($f * 100))
+        }
+
+        function Show([double]$Part, [string]$Detail) {
+            $Part = [math]::Max(0.0, [math]::Min(1.0, $Part))
+            $overall = (($step - 1) + $Part) / $steps.Count
+            Write-Progress -Id 1 -Activity 'Updating Omega' -Status ('{0,3}%  Step {1} of {2}: {3}' -f [int]($overall * 100), $step, $steps.Count, $steps[$step - 1]) -PercentComplete ([int]($overall * 100))
+            Write-Progress -Id 2 -ParentId 1 -Activity $steps[$step - 1] -Status ('{0,3}%  {1}' -f [int]($Part * 100), $Detail) -PercentComplete ([int]($Part * 100))
+        }
+
+        function Next { $script:step++; Show 0 'Starting...' }
+
+        function Finish([string]$Note) {
+            Write-Host ('  {0}  {1}' -f (Bar 1), $steps[$step - 1]) -ForegroundColor Green -NoNewline
+            if ($Note) { Write-Host "  ($Note)" -ForegroundColor DarkGray } else { Write-Host '' }
+        }
+
+        # Runs a program with its output kept in the log; $Watch turns what it
+        # has printed so far into this step's progress (a fraction and a line).
+        function Run([string]$File, [string[]]$Arguments, [string]$Directory, [scriptblock]$Watch) {
+            $exe = Get-Command $File -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $exe) { throw "'$File' was not found." }
+            Add-Content -LiteralPath $log -Value ("`r`n---- " + $steps[$step - 1] + ": " + $exe.Source)
+            $out = [IO.Path]::GetTempFileName()
+            $err = [IO.Path]::GetTempFileName()
+            $quoted = $Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }
+            $p = Start-Process -FilePath $exe.Source -ArgumentList $quoted -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            $null = $p.Handle
+            while (-not $p.HasExited) {
+                Start-Sleep -Milliseconds 250
+                $state = & $Watch @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
+                Show $state[0] $state[1]
+            }
+            $p.WaitForExit()
+            $lines = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
+            if ($lines.Count) { Add-Content -LiteralPath $log -Value $lines }
+            Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed.' -f $steps[$step - 1]) }
+        }
+
+        # A cargo build's progress: crates compiled out of those in its lock
+        # file (a build that has most of them already ends at once).
+        function CargoProgress([string]$Lock) {
+            $crates = [math]::Max(1, @(Select-String -LiteralPath $Lock -Pattern '^\[\[package\]\]' -ErrorAction SilentlyContinue).Count)
+            {
+                param($lines)
+                if ($lines | Where-Object { $_ -match '^\s*Finished ' }) { return @(1.0, 'Done') }
+                $compiled = @($lines | Where-Object { $_ -match '^\s*Compiling ' })
+                $last = if ($compiled.Count) { $compiled[-1] -replace '^\s*Compiling\s+(\S+).*$', '$1' } else { 'checking what changed' }
+                @([math]::Min(0.97, $compiled.Count / $crates), ('Compiling {0} ({1} of about {2} crates)' -f $last, $compiled.Count, $crates))
+            }.GetNewClosure()
+        }
+
         try {
-            Say 'Waiting for the launcher to close...'
+            Write-Host ''
+            Write-Host '  Omega Launcher update' -ForegroundColor Cyan
+            Write-Host ''
             try { Wait-Process -Id $LauncherPid -Timeout 60 } catch { }
             if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Victory is running. Close it and update again.' }
             $before = (git -C $Repo rev-parse --short=7 HEAD)
-            Say "Pulling the newest commits (now at $before)..."
-            git -C $Repo pull --ff-only
-            if ($LASTEXITCODE) { throw 'git pull failed (local commits or changes?). Nothing was rebuilt.' }
+
+            Next
+            Run 'git' @('-C', $Repo, 'pull', '--ff-only') $Repo { param($lines) @(0.5, 'Downloading the new commits from GitHub') }
             $after = (git -C $Repo rev-parse --short=7 HEAD)
-            Say "Now at $after."
-            if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            $count = (git -C $Repo rev-list --count "$before..$after")
+            Finish ('{0} new commit{1}, {2} -> {3}' -f $count, $(if ($count -eq '1') { '' } else { 's' }), $before, $after)
+
+            if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
                 # A toolchain kept beside the checkout (runtime\build\victory-tools, or
                 # VICTORY_TOOLS), else rustup's own folder when it is not on PATH.
                 $places = @()
@@ -207,7 +284,7 @@ internal sealed partial class Launcher
                 if (-not $tools -and (Test-Path (Join-Path $rustup 'cargo.exe'))) {
                     $env:Path = $rustup + ';' + $env:Path
                 }
-                if (-not $tools -and -not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo was not found: install Rust with rustup.' }
+                if (-not $tools -and -not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'cargo was not found: install Rust with rustup.' }
             }
             if ($tools) {
                 $env:RUSTUP_HOME = Join-Path $tools 'rustup'
@@ -217,36 +294,78 @@ internal sealed partial class Launcher
                 if ($lld) { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $lld.FullName }
                 $sdk = Join-Path $tools 'sdk'
                 if (Test-Path $sdk) { $env:LIB = "$sdk\crt\lib\x86_64;$sdk\sdk\lib\um\x86_64;$sdk\sdk\lib\ucrt\x86_64" }
+                Add-Content -LiteralPath $log -Value "Rust toolchain: $tools"
             }
             Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
-            Say 'Building Victory and the launcher...'
-            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'Build-Victory.ps1') -ShortcutDirectory $ShortcutDir
-            if ($LASTEXITCODE) { throw 'Build-Victory.ps1 failed.' }
-            if (Test-Path (Join-Path $Repo 'target\diag\victory.exe')) {
-                Say 'Building the diagnostics build...'
-                Push-Location $Repo
-                try { cargo build --locked --profile diag --features diagnostics -p victory; $code = $LASTEXITCODE } finally { Pop-Location }
-                if ($code) { throw 'The diagnostics build failed.' }
+            Add-Content -LiteralPath $log -Value ("cargo: " + (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue).Source + "; RUSTUP_HOME: " + $env:RUSTUP_HOME)
+            $lock = Join-Path $Repo 'Cargo.lock'
+
+            Next
+            Run 'cargo' @('build', '--locked', '--release', '-p', 'victory') $Repo (CargoProgress $lock)
+            Finish ''
+
+            Next
+            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Victory.ps1'), '-ShortcutDirectory', $ShortcutDir) $Repo {
+                param($lines)
+                $text = $lines -join "`n"
+                if ($text -match 'Omega Launcher\.lnk') { @(0.98, 'Updating the shortcut') }
+                elseif ($text -match 'target[\\/]omega-launcher') { @(0.9, 'Publishing the launcher') }
+                elseif ($text -match 'Omega Launcher\.dll') { @(0.75, 'Compiling the launcher') }
+                elseif ($text -match 'Restored') { @(0.5, 'Compiling the launcher') }
+                elseif ($text -match 'Determining projects') { @(0.3, 'Restoring the launcher''s packages') }
+                else { @(0.1, 'Checking that Victory is built') }
             }
-            if (Test-Path (Join-Path $env:LOCALAPPDATA 'victory\nvidia-runner\omega-options-v1\omega-branding-v1')) {
-                Say 'Building and installing the NVIDIA runner...'
-                & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1')
-                if ($LASTEXITCODE) { throw 'Build-OmegaNvidia.ps1 failed.' }
+            Finish ''
+
+            if ($steps -contains 'Build the diagnostics version') {
+                Next
+                Run 'cargo' @('build', '--locked', '--profile', 'diag', '--features', 'diagnostics', '-p', 'victory') $Repo (CargoProgress $lock)
+                Finish ''
             }
-            New-Item -ItemType Directory -Force $StateDir | Out-Null
+
+            if ($steps -contains 'Build and install the NVIDIA runner') {
+                Next
+                $source = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'victory') -Directory -Filter 'nvidia-source-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+                $cargo = CargoProgress $(if ($source) { Join-Path $source.FullName 'Cargo.lock' } else { $lock })
+                Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1')) $Repo {
+                    param($lines)
+                    $state = & $cargo $lines
+                    if ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
+                    elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.05, 'Applying the NVIDIA patches') }
+                    else { @((0.05 + 0.9 * $state[0]), $state[1]) }
+                }.GetNewClosure()
+                Finish ''
+            }
+
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
-            Say "Updated from $before to $after. If the shaders changed, the first start prepares them again."
-            $done = $true
+            Write-Progress -Id 2 -Activity 'Done' -Completed
+            Write-Progress -Id 1 -Activity 'Updating Omega' -Completed
+            $version = (git -C $Repo rev-list --count HEAD)
+            Write-Host ''
+            Write-Host ('  Omega is up to date: v{0} ({1}).' -f $version, $after) -ForegroundColor Green
+            Write-Host '  If the shaders changed, the first start prepares them again.' -ForegroundColor DarkGray
+            $ok = $true
         } catch {
-            Write-Host $_ -ForegroundColor Red
+            Write-Progress -Id 2 -Activity 'Stopped' -Completed
+            Write-Progress -Id 1 -Activity 'Updating Omega' -Completed
+            Write-Host ''
+            if ($step -ge 1 -and $step -le $steps.Count) { Write-Host ('  {0}  {1}' -f (Bar 0), $steps[$step - 1]) -ForegroundColor Red }
+            Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Red
+            if ($failed) {
+                Write-Host '  Its last lines:' -ForegroundColor DarkGray
+                $failed | Select-Object -Last 20 | ForEach-Object { Write-Host ('    ' + $_) -ForegroundColor DarkGray }
+            }
+            Write-Host ('  Full log: ' + $log) -ForegroundColor DarkGray
+            Add-Content -LiteralPath $log -Value ("`r`nFAILED: " + $_.Exception.Message)
         }
+        Write-Host ''
         if (Test-Path $launcher) {
-            Say 'Opening the launcher...'
+            Write-Host '  Opening the launcher...' -ForegroundColor Cyan
             Start-Process -FilePath $launcher -WorkingDirectory $ShortcutDir
         }
-        if ($done) { Start-Sleep -Seconds 4 } else {
-            Write-Host 'The update did not finish; the launcher was opened as it was.' -ForegroundColor Yellow
-            Read-Host 'Press Enter to close this window'
+        if ($ok) { Start-Sleep -Seconds 4 } else {
+            Write-Host '  The update did not finish; the launcher was opened as it was.' -ForegroundColor Yellow
+            Read-Host '  Press Enter to close this window'
         }
         Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -ErrorAction SilentlyContinue
         """;
