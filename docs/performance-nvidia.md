@@ -178,3 +178,59 @@ Foxhound reported 27.9 base FPS in its 720p-internal Series S test and
 about 56 presented FPS with Frame Generation. Its v0.8 report still
 shows dips below 30 FPS in heavy scenes.
 [Foxhound release measurements](https://github.com/readmet3xt-lab/foxhound/releases)
+
+### Series S streaming baseline, 29 November 2026
+
+The final ten five-second gameplay samples in the 00:28 run ranged from
+17.6 to 20.3 base FPS (49.2–56.9 ms per frame) at Series S DLSS Balanced.
+Frame Generation was active. The 30 FPS title screen is excluded. Submission
+preparation took 32.5–41.4 ms per frame, including 17.8–24.6 ms and
+53–59 MB for buffer copies. Texture preparation took 0.7–1.5 ms and
+copy-back 3.6–6.0 ms. No new pipelines were pending in those intervals,
+but three Wave64 compute programs failed translation earlier in the run.
+There were approximately 1,090 direct and 330–354 indirect drops per
+frame, including roughly 330–355 deliberately omitted ray-tracing passes.
+The texture queue had 716 slots waiting in the final sample and its
+budget check showed headroom. The log also records streamed texture
+contents changing without a write notification. These counters alone
+cannot tie a specific draw or texture to a screenshot.
+
+Foxhound v0.8's material bake ordering change now runs known bake draws
+after previously queued translation work. This prevents the bake from
+using a texture whose upload was claimed by a later command list. Its
+ordering regression test passed. Use the new bake wait counters for a
+matched run and check the building approach, road flashes, and character
+materials. The indoor reflection pass also uses the scene stencil when
+the matching depth-stencil texture is available. Check the floor, glass
+and player by the wall at Jason's house in a fixed view and during a pan.
+Indoor smoke needs its own day and night comparison. Reflection and
+volumetric lighting are separate passes, and the smoke's source is still
+unconfirmed.
+
+### Follow-up on texture residency and indoor reflections
+
+In the last eight gameplay intervals of the 01:59 Series S DLSS Balanced
+run with Frame Generation off, the prior build measured 15.6–18.5 base FPS
+(54.2–64.0 ms). Buffer copy preparation used 22.1–27.4 ms and 52–58 MB per
+frame. Copy-back used 8.9–11.8 ms. The log showed 117–209 direct drops per
+frame with no pipelines pending. One Wave64 triangle-clip compute shader
+was reported as failing translation. Offline shader coverage remains
+incomplete. The log does not identify the individual head, boat, or map
+draws shown in the reports.
+
+The indoor path never logged a compatible stencil in that run. The new
+binding checks the frame table's scene depth and stencil views for the
+same allocation and matching dimensions before using them together. It
+logs whether it finds a usable input and allows an A/B test through
+VICTORY_ROOM_REFLECTIONS=0. Native screen-space hits are still resolved by
+the title. Geometry outside the view requires scene geometry from a
+separate reflection path.
+
+The texture streaming port from Foxhound v0.8 tries GPU-visible system
+memory for new shader textures once the VRAM budget is reached, subject
+to the shared-memory and system commit budgets. When VRAM has headroom,
+it can retire idle system-memory copies so subsequent loads can use VRAM.
+Windows manages paging. The buffer refresh planner now coalesces repeated
+adjacent requests for the same range and avoids allocating a vector for
+two timing counters. Green objects and frame-time gains still need a
+matched gameplay check.
