@@ -274,6 +274,12 @@ foreach ($patchPath in @($frameReflectionPatch)) {
     }
 }
 
+$textureMemoryPatch = Join-Path $PSScriptRoot 'nvidia-texture-system-memory.patch'
+git -C $SourceDir apply --reverse --check --quiet -- $textureMemoryPatch
+if (!$LASTEXITCODE) {
+    git -C $SourceDir apply --reverse -- $textureMemoryPatch
+    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA system-memory texture patch.' }
+}
 $roomReflectionPatch = Join-Path $PSScriptRoot 'nvidia-room-reflections.patch'
 git -C $SourceDir apply --reverse --check --quiet -- $roomReflectionPatch
 if (!$LASTEXITCODE) {
@@ -838,6 +844,9 @@ ${1}    float3 local = local_reflection((float2(p) + 0.5) / size, c.z);
 $omegaAudio = (Get-Content -LiteralPath (Join-Path $repo 'crates/victory-hle/src/modules/audio.rs') -Raw) -replace '\r\n', "`n"
 git -C $SourceDir apply --whitespace=error -- $roomReflectionPatch
 if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA room reflection patch.' }
+
+git -C $SourceDir apply --whitespace=error -- $textureMemoryPatch
+if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA system-memory texture patch.' }
 
 Update-NvidiaSource 'crates/victory-hle/src/modules/audio.rs' {
     param($text)
