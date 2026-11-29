@@ -234,3 +234,30 @@ Windows manages paging. The buffer refresh planner now coalesces repeated
 adjacent requests for the same range and avoids allocating a vector for
 two timing counters. Green objects and frame-time gains still need a
 matched gameplay check.
+
+### Indoor radiance and late driving, Series S
+
+The 02:46 run logged a successful bind of the 32-bit scene depth-stencil
+for the reflection estimate. Later screenshots still show a bright bed,
+door, floor, and dust-like particles. The reflection estimate previously
+filtered room membership when reading cell centers but could reuse cell
+averages that included visible outdoor light. The new shader accumulates
+indoor samples separately when the radiance pass can bind the matching
+scene stencil. It logs when that capture path runs. The shader change
+does not identify the particle draw or affect the native SSR resolve.
+
+The same session used DLSS Performance and 6× Frame Generation. The last
+18 timed gameplay samples ranged from 7.2 to 14.3 base FPS. At 02:55:30 a
+sample averaged 2,496 direct drops and 926 indirect drops per frame with
+zero pipelines pending. The ray-tracing-off path accounted for 927
+deliberate skips across those counters. The direct counter also includes
+failures to bind some already-built pipelines. The green car was still
+visible in the owner's report, and the log reached the local texture
+budget without reporting a successful system-memory fallback allocation.
+These runs used different scenes or settings and do not measure regression.
+
+Large submission refresh batches now assign up to eight buffer ranges
+per job to reduce contended scheduling and counter updates. They still
+process all ranges and keep texture uploads as individual jobs. Compare
+base FPS and submit timings with Frame Generation off at the same
+checkpoint to measure the effect.
