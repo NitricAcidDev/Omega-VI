@@ -52,7 +52,8 @@ $refreshPatch = Join-Path $PSScriptRoot 'nvidia-refresh-planning.patch'
 $frameReflectionPatch = Join-Path $PSScriptRoot 'nvidia-frame-reflection-input.patch'
 $indoorRadiancePatch = Join-Path $PSScriptRoot 'nvidia-indoor-radiance.patch'
 $refreshBatchPatch = Join-Path $PSScriptRoot 'nvidia-refresh-batches.patch'
-foreach ($patchPath in @($refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+$preloadOnlyPatch = Join-Path $PSScriptRoot 'nvidia-preload-only.patch'
+foreach ($patchPath in @($preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     git -C $SourceDir apply --reverse --check --quiet -- $patchPath
     if (!$LASTEXITCODE) {
         git -C $SourceDir apply --reverse -- $patchPath
@@ -929,7 +930,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
 }

@@ -23,6 +23,7 @@ param(
     [switch]$WaterLight,
     [switch]$WaterWave64,
     [switch]$PreloadShaders,
+    [switch]$PrepareShadersOnly,
     [switch]$UnifiedTuning,
     [switch]$Trainer,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
@@ -35,7 +36,7 @@ param(
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
-if (!$Nvidia -and ($WaterLight -or $PreloadShaders -or $UnifiedTuning -or $Trainer)) {
+if (!$Nvidia -and ($WaterLight -or $PreloadShaders -or $PrepareShadersOnly -or $UnifiedTuning -or $Trainer)) {
     throw 'Water Light, shader preload, Unified tuning and the trainer require -Nvidia.'
 }
 
@@ -202,7 +203,8 @@ if ($Nvidia) {
         # Upstream carries command-line switches across an F1 restart.
         $launch += '--set', 'VICTORY_WINDOWS_BAR_MB=1024', '--set', 'VICTORY_THIN_THREADS=6'
     }
-    if ($PreloadShaders) { $launch += '--preload' }
+    if ($PrepareShadersOnly) { $launch += '--preload-only' }
+    elseif ($PreloadShaders) { $launch += '--preload' }
     if ($Trainer) { $launch += '--set', 'VICTORY_OMEGA_TRAINER=1' }
     foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }
     try { & $victory @launch } finally { Remove-Item Env:VICTORY_OMEGA_LAUNCH }

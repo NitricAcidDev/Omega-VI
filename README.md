@@ -52,6 +52,11 @@ Reopen Omega Launcher, check **Use NVIDIA runner**, and select **Launch game**. 
 
 For a fresh NVIDIA launch, Omega Launcher applies the console, ray tracing, graphics, low-memory and diagnostics choices. Game default uses 30 FPS. Original graphics uses the game's upscaler and lighting. F1 still saves its settings and can restart the game when requested. The launcher skips the automatic first-run restart and gives streamed textures more time to catch up when the queue is large. Series X defaults to 1440p in the NVIDIA runner. [RTX 5060 Ti performance report](docs/performance-nvidia.md)
 
+In Omega Launcher, select **NVIDIA → Prepare shaders** to translate shaders
+and warm known pipelines for the selected profile and cache. The button
+becomes **Cancel shader preparation** while it runs. The results are in
+`shader-stdout.log` under **Open logs**.
+
 For NVIDIA shader precompilation with the selected launch profile, add `-PreloadShaders` to the command above. It uses the NVIDIA runner and its cache, then starts the game. The **Preload Shaders** action in F1 uses the same NVIDIA preloader.
 
 **Unified tuning** in the NVIDIA tab lets the NVIDIA runner use up to 1 GiB of Resizable BAR upload memory and six draw-recording workers. The launcher enables it by default when Low-memory mode is off. PowerShell users can pass `-UnifiedTuning` to `play.ps1`. To try whole-program optimization, add `-OptimizedBuild` to `Build-OmegaNvidia.ps1`. This build takes longer. See the [comparison notes](docs/performance-nvidia.md).

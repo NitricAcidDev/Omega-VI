@@ -57,7 +57,7 @@ off for base frame-rate measurements.
 - [ ] **First-launch shader preparation.** After a valid game install is
   selected, prepare shaders on the first launch for each runner version,
   game build, and set of shader-affecting options. Reuse the runner's
-  pretranslator, pipeline compiler, and cache validation. Add a manual
+  pretranslator, pipeline compiler, and cache validation. Reuse the manual
   Prepare shaders action for the selected profile. Show a Getting ready dialog with progress
   and Cancel, reuse valid caches, and allow retry after failure or cancellation.
   Verify cold and warm launches, cache invalidation, and cancellation before
