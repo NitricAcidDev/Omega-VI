@@ -282,3 +282,10 @@ for the next comparison. Measure descriptor allocation failures separately
 from intentional skips, and separate buffer change detection from bytes
 actually copied. Use the same driving route for the green trees and cars,
 and the same beach and puddle views for the sand and water artifacts.
+
+
+The NVIDIA release runner now times front-of-submission buffer refreshes
+per batch and adds copy bytes to the shared counter once per worker job.
+Diagnostics still record individual range timings. The release runner
+built and the diagnostics GPU suite passed 507 tests with 36 ignored.
+A matched gameplay run is pending to measure the frame-time effect.
