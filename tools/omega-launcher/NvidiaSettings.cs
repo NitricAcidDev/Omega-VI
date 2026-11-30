@@ -222,6 +222,10 @@ internal sealed partial class Launcher
         AddRendererChoice(graphics, "Water Light", WaterLightKey, new DarkChoice(),
             [("", "Off"), ("base", "Transmission Only"), (DefaultWaterLight, "Both Passes")], defaultIndex: 2);
         AddRendererToggle(graphics, "Water Wave64", "VICTORY_OMEGA_WATER_WAVE64", defaultOn: true, off: "0");
+        // Loops closed by each host wave together in every compute program, not only the console
+        // wave64 ones: the fix for the water's dark tiles, for the blocky squares elsewhere.
+        // Its own shader cache (prepared again once).
+        AddRendererToggle(graphics, "Loop fix for all compute shaders", "VICTORY_LOOPS_WAVE", on: "2");
         AddRendererChoice(graphics, "Heat Haze and Decal Defrag", DecalsKey, new DarkChoice(),
             [(SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
         AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new DarkChoice(),
