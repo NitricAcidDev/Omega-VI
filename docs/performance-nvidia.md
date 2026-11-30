@@ -532,3 +532,21 @@ and decoded with the console's code page 437 the one non-ASCII character in
 `gameinput.rs` (µ) made it refuse with "Preserving local modifications".
 Running `Build-OmegaNvidia.ps1` by hand in a code-page-437 console after it
 has already patched `gameinput.rs` can hit the same refusal.
+
+### Loops closed by each host wave in every compute program
+
+The dark tiles on water came from lanes that left a loop early running on
+as a wave of their own on NVIDIA, so a ballot or exchange after the loop saw
+part of the wave (the runner's notes on `VICTORY_LOOPS_WAVE`, seen in
+`CS_TransmissionVolumetrics_GenerateTiles`). The runner applies its fix to
+console wave64 compute programs only. The blocky squares testers still see
+(water under boats, and at hair and arm edges in an indoor scene) look like
+the same class of fault in other tiled programs. `VICTORY_LOOPS_WAVE=2`
+extends the fix to every compute program: over the 1.0.2.1 shader archive,
+1,304 programs take the form and 28 keep their old one (offline translate,
+host wave 32). A full NVIDIA preload with it took 31.4 minutes. On the deck
+at Jason's house (Series S, DLSS Quality, Frame Generation off) it showed
+the same frame time as without it (about 47 ms) and no visible regression;
+no square was in view in either run, so whether it removes them is not yet
+confirmed. It is the launcher's "Loop fix for all compute shaders", off by
+default, for testers who see the squares.
