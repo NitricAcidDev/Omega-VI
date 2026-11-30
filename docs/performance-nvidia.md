@@ -594,3 +594,13 @@ would have been shown stale before. The looks cost about 10 ms of
 fingerprints every 5 seconds (about 0.1 ms a frame); frame times were as
 before (41-50 ms). Not yet checked on the signs themselves, which needs a
 drive through the city.
+
+### Flicker: not seen at Jason's house
+
+A burst tool (scratchpad `burst.ps1`: PrintWindow captures every 50-100 ms,
+frame-to-frame difference of 96x54 thumbnails, spikes over 3x the median)
+found no flicker at Jason's house with the current runner: 300 shots in
+44 s and 1,200 in 120 s standing (median difference 0.6-0.9, largest 4.5),
+and 800 in 82 s walking, where the only isolated spikes were the title's
+own camera cuts. The reported flicker (world or foliage for a second, poles,
+trees, rocks) needs a drive through the city to reproduce.
