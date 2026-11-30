@@ -516,10 +516,25 @@ leaves shader writes into write-combined title memory on the card. In-run
 A/B on the NVIDIA runner (temporary diagnostics hook, 1 MB threshold,
 Frame Generation off, 69 phases, no crash): on, 29 of 34 cycles faster,
 median 51.36 -> 47.24 ms, p90 63.4 -> 57.3 ms. Its own notes say what the
-title's CPU reads of such ranges is then stale; the phone camera's black
-pictures fit that (a photo is several megabytes, over the threshold) but are
-not confirmed in game. A higher threshold that keeps the few ranges of
-hundreds of megabytes on the card is the next thing to measure.
+title's CPU reads of such ranges is then stale.
+
+In game on 30 Nov (deck at Jason's house, Series S, DLSS Quality, Frame
+Generation off), with the 1 MB threshold the cooler on the deck was black in
+every capture; with the skip off, and with a 64 MB threshold, it had its
+colours. Frame time with 1 MB 46.3 ms, with 64 MB 46.8 ms, with the new
+defaults 45.0 ms (single captures; within the noise). This fits the props
+testers report going black (boats, floaties in trunks, objects).
+`scripts/nvidia-runner-defaults.patch` makes 64 MB the runner's default.
+
+The phone camera's black photos are not this: with the skip off the photo
+in the phone's gallery was black too (1 of 32, black thumbnail; the camera's
+viewfinder itself is right). Next lead: the photo is written on the card and
+read as a texture, so a re-upload from title memory would show it black.
+
+The same patch sets `VICTORY_WIDE_SPIN=100` in the runner. `play.ps1` had it
+in its base settings since 6910393, but its NVIDIA path never passes those
+to the runner (only `-More` and the launch options are), so it had no effect
+there; the log's switch line now lists it.
 
 ### The launcher's update window
 
