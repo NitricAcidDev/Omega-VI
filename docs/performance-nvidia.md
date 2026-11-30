@@ -573,3 +573,24 @@ the same frame time as without it (about 47 ms) and no visible regression;
 no square was in view in either run, so whether it removes them is not yet
 confirmed. It is the launcher's "Loop fix for all compute shaders", off by
 default, for testers who see the squares.
+
+### Textures picked by index: looked at for the whole run
+
+The most common warning in play logs is "a texture picked by index changed
+after its upload with nothing to tell of it: uploaded again". The runner
+finds such changes only by looking at the texture's memory again, at 4, 12,
+40, 120 and 400 frames after an upload (about 576 frames in all), and then
+never again: a texture the title fills or repaints after that is shown as it
+was for the rest of the run. That fits signs that stay black or invisible
+and props that keep a wrong look. In play logs changes were still found at
+the fourth look (173 frames after the upload).
+
+`scripts/nvidia-texture-recheck-every.patch` keeps looking every 400 frames
+after the list (`VICTORY_HEAP_RECHECK_EVERY`, 0: as before). In an
+eight-minute run at Jason's house (RTX 5080, Series S, DLSS Quality, Frame
+Generation off) six changes were found at the new looks, 976 and 1,376
+frames after their upload (the log names only the first 200 changes); each
+would have been shown stale before. The looks cost about 10 ms of
+fingerprints every 5 seconds (about 0.1 ms a frame); frame times were as
+before (41-50 ms). Not yet checked on the signs themselves, which needs a
+drive through the city.
