@@ -528,8 +528,16 @@ testers report going black (boats, floaties in trunks, objects).
 
 The phone camera's black photos are not this: with the skip off the photo
 in the phone's gallery was black too (1 of 32, black thumbnail; the camera's
-viewfinder itself is right). Next lead: the photo is written on the card and
-read as a texture, so a re-upload from title memory would show it black.
+viewfinder itself is right). The photo the game stores (`storage/GA411_*`, 318,580
+bytes; `GA811_*`, 213,724) is nearly all zeros (about 7,000 bytes that are not),
+so the title encoded a black picture: its CPU read pixels nothing had written.
+No texture-to-buffer copy was logged around the photo, so the title reads the
+picture's own memory. `VICTORY_TEXTURE_BACK` (texback) copies back only
+textures compute shaders write; with 60 square kinds of photo sizes added it
+never started (no "textures of these kinds" line), so the picture is a drawn
+render target. Next step: let texback also copy drawn targets of a wanted kind
+(one line in `draw.rs` where targets enter `RENDER_TARGET`), find the photo's
+kind, and copy only that one: a broad list cost about 20 ms a frame.
 
 The same patch sets `VICTORY_WIDE_SPIN=100` in the runner. `play.ps1` had it
 in its base settings since 6910393, but its NVIDIA path never passes those
