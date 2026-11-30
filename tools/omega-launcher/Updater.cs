@@ -11,6 +11,7 @@ internal sealed partial class Launcher
 {
     private readonly Label versionTag = new();
     private readonly LinkLabel updateLink = new();
+    private readonly LinkLabel verifyLink = new();
     private int updatesWaiting;
     private static readonly string UpdatedFile = Path.Combine(StateDir, "updated.txt");
 
@@ -37,7 +38,17 @@ internal sealed partial class Launcher
             else
                 CheckForUpdates();
         };
+        verifyLink.AutoSize = true;
+        verifyLink.Dock = DockStyle.Right;
+        verifyLink.Font = updateLink.Font;
+        verifyLink.LinkColor = Accent;
+        verifyLink.ActiveLinkColor = Ink;
+        verifyLink.VisitedLinkColor = Accent;
+        verifyLink.Padding = new Padding(0, 0, 14, 0);
+        verifyLink.Text = repo is null ? "" : "Verify files";
+        verifyLink.LinkClicked += (_, _) => VerifyFiles();
         strip.Controls.Add(versionTag);
+        strip.Controls.Add(verifyLink);
         strip.Controls.Add(updateLink);
         Controls.Add(strip);
         // The page fills what the strip leaves.
@@ -103,7 +114,7 @@ internal sealed partial class Launcher
 
     /// Pulls, rebuilds and reinstalls with a script that waits for this
     /// window to close, then reopens the launcher.
-    private void StartUpdate()
+    private void StartUpdate(bool overwrite = false)
     {
         if (repo is null)
             return;
@@ -113,10 +124,23 @@ internal sealed partial class Launcher
             return;
         }
         string? changes = Git("status", "--porcelain", "--untracked-files=no");
-        if (changes is null || changes.Length > 0)
+        if (changes is null)
         {
-            status.Text = "The checkout has local changes, so the update was not started (nothing was changed).";
+            status.Text = "Could not read the checkout with git, so the update was not started.";
             return;
+        }
+        if (changes.Length > 0 && !overwrite)
+        {
+            string list = string.Join("\n", changes.Split('\n').Take(12));
+            if (MessageBox.Show(this,
+                    "These files of the checkout have local changes:\n\n" + list +
+                    "\n\nOverwrite them with the update? They are kept in a git stash first (git stash list), so nothing is lost.",
+                    "Omega Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                status.Text = "The update was not started (nothing was changed).";
+                return;
+            }
+            overwrite = true;
         }
         string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
             .FirstOrDefault(dir => dir is not null && File.Exists(Path.Combine(dir, "Omega Launcher.lnk"))) ?? repo;
@@ -129,7 +153,7 @@ internal sealed partial class Launcher
             {
                 "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
                 "-LauncherPid", Environment.ProcessId.ToString(), "-Repo", repo,
-                "-ShortcutDir", shortcuts, "-StateDir", StateDir
+                "-ShortcutDir", shortcuts, "-StateDir", StateDir, "-Overwrite", overwrite ? "1" : "0"
             })
                 start.ArgumentList.Add(argument);
             Process.Start(start)?.Dispose();
@@ -140,6 +164,66 @@ internal sealed partial class Launcher
             return;
         }
         Close();
+    }
+
+    /// Checks the checkout (git's objects, local changes to tracked files,
+    /// commits waiting upstream) and the built files, and offers a repair: the
+    /// update with local changes overwritten (stashed first), which rebuilds
+    /// and reinstalls everything even when nothing new was downloaded.
+    private void VerifyFiles()
+    {
+        if (repo is null)
+            return;
+        if (Process.GetProcessesByName("victory").Length > 0)
+        {
+            status.Text = "Close Victory before verifying the files.";
+            return;
+        }
+        verifyLink.Text = "Verifying…";
+        verifyLink.Enabled = false;
+        Task.Run(() =>
+        {
+            var problems = new List<string>();
+            if (Git(TimeSpan.FromMinutes(3), "fsck", "--no-progress", "--connectivity-only") is null)
+                problems.Add("git reports damaged or missing objects in the checkout.");
+            string? changes = Git("status", "--porcelain", "--untracked-files=no");
+            if (changes is null)
+                problems.Add("git could not read the checkout.");
+            else if (changes.Length > 0)
+            {
+                string[] lines = changes.Split('\n');
+                problems.Add($"{lines.Length} file{(lines.Length == 1 ? "" : "s")} of the checkout differ from the commit:\n  "
+                    + string.Join("\n  ", lines.Take(8)) + (lines.Length > 8 ? "\n  …" : ""));
+            }
+            foreach ((string path, string name) in new[]
+            {
+                (Path.Combine(repo, "target", "release", "victory.exe"), "Victory (target\\release\\victory.exe)"),
+                (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "the launcher"),
+            })
+                if (!File.Exists(path))
+                    problems.Add($"{name} is missing.");
+            if (File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1")) && !File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe")))
+                problems.Add("The NVIDIA runner (victory.exe) is missing.");
+            string? behind = Git("rev-list", "--count", "HEAD..@{u}");
+            if (behind is not null && behind != "0")
+                problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
+            return problems;
+        }).ContinueWith(task =>
+        {
+            if (IsDisposed)
+                return;
+            verifyLink.Text = "Verify files";
+            verifyLink.Enabled = true;
+            List<string> problems = task.IsCompletedSuccessfully ? task.Result : ["The check itself failed."];
+            string text = problems.Count == 0
+                ? "Everything checks out: the checkout matches its commit and Victory, the launcher and the NVIDIA runner are built.\n\nRebuild and reinstall everything anyway?"
+                : "Found:\n\n• " + string.Join("\n• ", problems)
+                  + "\n\nRepair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.";
+            status.Text = problems.Count == 0 ? "Files verified: no problems found." : $"Files verified: {problems.Count} problem{(problems.Count == 1 ? "" : "s")} found.";
+            if (MessageBox.Show(this, text, "Omega Launcher: verify files", MessageBoxButtons.YesNo,
+                    problems.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning) == DialogResult.Yes)
+                StartUpdate(overwrite: true);
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private string? Git(params string[] args) => Git(TimeSpan.FromSeconds(15), args);
@@ -183,7 +267,7 @@ internal sealed partial class Launcher
     /// cargo and dotnet print goes to `update.log` beside the settings, and
     /// only a failed step's last lines are shown.
     private const string UpdateScript = """
-        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir)
+        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0')
         $ErrorActionPreference = 'Stop'
         $Host.UI.RawUI.WindowTitle = 'Omega Launcher update'
         # UTF-8 for this window and the builds run in it: Build-OmegaNvidia.ps1
@@ -267,6 +351,9 @@ internal sealed partial class Launcher
             $before = (git -C $Repo rev-parse --short=7 HEAD)
 
             Next
+            if ($Overwrite -eq '1' -and (git -C $Repo status --porcelain --untracked-files=no)) {
+                Run 'git' @('-C', $Repo, 'stash', 'push', '-m', ('Omega update ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'))) $Repo { param($lines) @(0.2, 'Keeping the local changes in a git stash') }
+            }
             Run 'git' @('-C', $Repo, 'pull', '--ff-only') $Repo { param($lines) @(0.5, 'Downloading the new commits from GitHub') }
             $after = (git -C $Repo rev-parse --short=7 HEAD)
             $count = (git -C $Repo rev-list --count "$before..$after")
@@ -327,7 +414,7 @@ internal sealed partial class Launcher
                 Next
                 $source = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'victory') -Directory -Filter 'nvidia-source-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
                 $cargo = CargoProgress $(if ($source) { Join-Path $source.FullName 'Cargo.lock' } else { $lock })
-                Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1')) $Repo {
+                Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1')) + $(if ($Overwrite -eq '1') { @('-OverwriteSourceChanges') } else { @() })) $Repo {
                     param($lines)
                     $state = & $cargo $lines
                     if ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
