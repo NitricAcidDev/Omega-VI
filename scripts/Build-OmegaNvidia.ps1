@@ -2,10 +2,18 @@
 param(
     [string]$SourceDir,
     [string]$TrainerGameDirectory,
-    [switch]$OptimizedBuild
+    [switch]$OptimizedBuild,
+    # Back up and replace NVIDIA source files that have changes of their own
+    # (the launcher's update with "overwrite local changes").
+    [switch]$OverwriteSourceChanges
 )
 
 $ErrorActionPreference = 'Stop'
+# What `git show` prints is read as UTF-8: decoded with the console's code page
+# (437) a non-ASCII character of the source (gameinput.rs has one) differed
+# from the file and the build stopped with "Preserving local modifications".
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
 $repo = Split-Path $PSScriptRoot -Parent
 $sourceUrl = 'https://github.com/trustno1-coder/VIctory-NVIDIA.git'
 $commit = '8fc22547c81a0ae6e2e9d0669f776854016fb8a1'
@@ -35,7 +43,11 @@ function Update-NvidiaSource([string]$Path, [scriptblock]$Change, [scriptblock]$
     $current = ([IO.File]::ReadAllText($file) -replace '\r\n', "`n").TrimEnd("`n")
     if ($current -ne $original -and $current -ne $updated -and (!$Previous -or $current -ne (& $Previous $original))) {
         if ((Get-NvidiaSourceHash $current) -notin $PreviousHash) {
-            throw "Preserving local modifications in $file."
+            if (!$OverwriteSourceChanges) {
+                throw "Preserving local modifications in $file. Use the launcher's Verify files > Repair (or -OverwriteSourceChanges) to replace them; a backup is kept beside the file."
+            }
+            Copy-Item -LiteralPath $file -Destination ($file + ".local-" + (Get-Date -Format "yyyyMMdd-HHmmss")) -Force
+            Write-Host "Replaced local changes in $file (backup beside it)."
         }
     }
     [IO.File]::WriteAllText($file, $updated + [char]10, [Text.UTF8Encoding]::new($false))
