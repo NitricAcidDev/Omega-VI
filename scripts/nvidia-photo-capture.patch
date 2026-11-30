@@ -1,8 +1,8 @@
 diff --git a/crates/victory-hle/src/modules/display.rs b/crates/victory-hle/src/modules/display.rs
-index 527b7dc..95b0921 100644
+index 527b7dc..6cae9c5 100644
 --- a/crates/victory-hle/src/modules/display.rs
 +++ b/crates/victory-hle/src/modules/display.rs
-@@ -127,15 +127,273 @@ fn last_error() -> HRESULT {
+@@ -127,15 +127,296 @@ fn last_error() -> HRESULT {
      (0x8007_0000 | (code & 0xffff)) as i32
  }
  
@@ -70,11 +70,10 @@ index 527b7dc..95b0921 100644
 +mod photo {
 +    use std::path::PathBuf;
 +
-+    use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
++    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 +    use windows_sys::Win32::Graphics::Gdi::{
-+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleBitmap,
-+        CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY,
-+        SelectObject,
++        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
++        DeleteDC, DeleteObject, GetDC, GetDIBits, HDC, ReleaseDC, SelectObject,
 +    };
 +    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 +    use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -94,7 +93,7 @@ index 527b7dc..95b0921 100644
 +    /// without `.png`) and the file.
 +    pub(super) fn take() -> Result<(String, PathBuf), &'static str> {
 +        let window = window().ok_or("no window of ours is shown")?;
-+        let (width, height, bgra) = grab(window)?;
++        let (width, height, bgra) = grab_in_time(window)?;
 +        let dir = folder();
 +        std::fs::create_dir_all(&dir).map_err(|_| "the photos folder could not be made")?;
 +        let base = format!("Victory Omega {}", stamp());
@@ -160,30 +159,54 @@ index 527b7dc..95b0921 100644
 +        (!best.window.is_null()).then_some(best.window)
 +    }
 +
-+    /// The window's client area as it is on the screen, top-down BGRA rows.
-+    /// Copied from the screen, not asked of the window: the title's thread
-+    /// that owns it may be busy and must not be waited for.
++    #[link(name = "user32")]
++    unsafe extern "system" {
++        fn PrintWindow(window: HWND, dc: HDC, flags: u32) -> i32;
++    }
++
++    /// `PW_CLIENTONLY | PW_RENDERFULLCONTENT`: the client area as the window draws it, its
++    /// swap chain's picture included, whatever covers it on the screen.
++    const CLIENT_AS_DRAWN: u32 = 0x1 | 0x2;
++
++    /// [`grab`] on a thread of its own, waited for at most 3 s: PrintWindow asks the thread
++    /// that owns the window to draw, and a title thread must not hang on a busy one (the
++    /// photo is then not taken, and the title says it could not save).
++    fn grab_in_time(window: HWND) -> Result<(u32, u32, Vec<u8>), &'static str> {
++        let (send, receive) = std::sync::mpsc::channel();
++        let handle = window as usize;
++        std::thread::Builder::new()
++            .name("victory-photo".into())
++            .spawn(move || drop(send.send(grab(handle as HWND))))
++            .map_err(|_| "no thread to take the photo on")?;
++        receive
++            .recv_timeout(std::time::Duration::from_secs(3))
++            .unwrap_or(Err("the window did not draw itself in time"))
++    }
++
++    /// The window's client area as the window draws it, top-down BGRA rows: drawn into a
++    /// bitmap of ours (PrintWindow), so a window over the game is not in the photo.
 +    fn grab(window: HWND) -> Result<(u32, u32, Vec<u8>), &'static str> {
 +        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-+        let mut origin = POINT { x: 0, y: 0 };
 +        // SAFETY: our own window.
-+        if unsafe { GetClientRect(window, &mut r) } == 0 || unsafe { ClientToScreen(window, &mut origin) } == 0 {
++        if unsafe { GetClientRect(window, &mut r) } == 0 {
 +            return Err("the window's size is not known");
 +        }
 +        let (width, height) = (r.right - r.left, r.bottom - r.top);
 +        if width <= 0 || height <= 0 {
 +            return Err("the window is empty");
 +        }
-+        // SAFETY: the screen's DC and objects of our own, all let go below.
++        // SAFETY: our window's DC and objects of our own, all let go below. The window draws
++        // itself into the bitmap (PrintWindow): a copy of the screen took whatever window was
++        // in front of the game (tested 2026-11-30: a browser over the game was saved).
 +        unsafe {
-+            let screen = GetDC(std::ptr::null_mut());
++            let screen = GetDC(window);
 +            if screen.is_null() {
-+                return Err("the screen could not be read");
++                return Err("the window could not be read");
 +            }
 +            let memory = CreateCompatibleDC(screen);
 +            let bitmap = CreateCompatibleBitmap(screen, width, height);
 +            let old = SelectObject(memory, bitmap);
-+            let copied = BitBlt(memory, 0, 0, width, height, screen, origin.x, origin.y, SRCCOPY | CAPTUREBLT) != 0;
++            let copied = PrintWindow(window, memory, CLIENT_AS_DRAWN) != 0;
 +            SelectObject(memory, old);
 +            let mut info: BITMAPINFO = std::mem::zeroed();
 +            info.bmiHeader = BITMAPINFOHEADER {
@@ -203,9 +226,9 @@ index 527b7dc..95b0921 100644
 +            };
 +            DeleteObject(bitmap);
 +            DeleteDC(memory);
-+            ReleaseDC(std::ptr::null_mut(), screen);
++            ReleaseDC(window, screen);
 +            if rows != height {
-+                return Err("the screen could not be copied");
++                return Err("the window could not be copied");
 +            }
 +            Ok((width as u32, height as u32, pixels))
 +        }
@@ -281,7 +304,7 @@ index 527b7dc..95b0921 100644
  static HDR_VTABLE: Methods<5> = Methods([
      missing::<0> as *const (),
      add_ref as *const (),
-@@ -195,4 +453,70 @@ mod tests {
+@@ -195,4 +476,70 @@ mod tests {
              hr => panic!("unexpected display deferral HRESULT {:#010x}", hr as u32),
          }
      }
