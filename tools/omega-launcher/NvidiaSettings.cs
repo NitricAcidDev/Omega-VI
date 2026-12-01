@@ -222,6 +222,11 @@ internal sealed partial class Launcher
         AddRendererChoice(graphics, "Water Light", WaterLightKey, new DarkChoice(),
             [("", "Off"), ("base", "Transmission Only"), (DefaultWaterLight, "Both Passes")], defaultIndex: 2);
         AddRendererToggle(graphics, "Water Wave64", "VICTORY_OMEGA_WATER_WAVE64", defaultOn: true, off: "0");
+        // The console GPU's pipes x packers for the XOR texture layouts (the ocean heights boats
+        // float on). Unknown on the console: a guess, try the others if boats still bob wrong.
+        AddRendererChoice(graphics, "Ocean tile layout (test)", "VICTORY_GPU_PIPES", new DarkChoice(),
+            [("", "8x4 (Series S guess)"), ("8x8", "8x8"), ("16x8", "16x8 (Series X?)"), ("16x16", "16x16")],
+            defaultIndex: 0);
         // Loops closed by each host wave together in every compute program, not only the console
         // wave64 ones: the fix for the water's dark tiles, for the blocky squares elsewhere.
         // Its own shader cache (prepared again once).
