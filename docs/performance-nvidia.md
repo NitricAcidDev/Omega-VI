@@ -592,7 +592,10 @@ Generation off) six changes were found at the new looks, 976 and 1,376
 frames after their upload (the log names only the first 200 changes); each
 would have been shown stale before. The looks cost about 10 ms of
 fingerprints every 5 seconds (about 0.1 ms a frame); frame times were as
-before (41-50 ms). Not yet checked on the signs themselves, which needs a
+before (41-50 ms). In the owner's 15-minute city drive with the patch (30 Nov 13:00,
+Frame Generation 3x) all fingerprints together (uploads, the first looks and
+the new ones) took a median of 33 ms and at most 72 ms per 5 seconds, about
+0.35 ms a frame at 18 fps. Not yet checked on the signs themselves, which needs a
 drive through the city.
 
 ### Flicker: not seen at Jason's house
