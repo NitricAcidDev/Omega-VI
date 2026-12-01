@@ -599,6 +599,39 @@ internal sealed partial class Launcher : Form
             : "Ready to launch.";
     }
 
+    /// Processes of games or services with kernel anti-cheat (Easy Anti-Cheat,
+    /// BattlEye, Riot Vanguard, FACEIT, Ricochet...). Victory maps a game's
+    /// executable, patches it and feeds it input, which such anti-cheat can
+    /// take for a cheat tool in another game: the owner was removed from
+    /// Fortnite matches with "Easy Anti-Cheat error: Forbidden Tool" (30 Nov
+    /// and 1 Dec 2026) while Victory test runs were open.
+    private static readonly string[] AntiCheatProcesses =
+    [
+        "FortniteClient-Win64-Shipping_EAC_EOS", "FortniteClient-Win64-Shipping_EAC", "FortniteClient-Win64-Shipping",
+        "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEService_x64", "vgc", "VALORANT-Win64-Shipping",
+        "FACEIT", "faceitservice", "r5apex", "r5apex_dx12", "cod", "RainbowSix", "RainbowSix_BE",
+    ];
+
+    /// True when no anti-cheat protected game is running, or when the player
+    /// chooses to start Victory anyway.
+    private bool AntiCheatClear(bool shadersOnly)
+    {
+        string[] running = AntiCheatProcesses
+            .Where(name => Process.GetProcessesByName(name).Length > 0)
+            .ToArray();
+        if (running.Length == 0)
+            return true;
+        string what = shadersOnly ? "Preparing shaders" : "Starting Victory";
+        if (MessageBox.Show(this,
+                $"An anti-cheat protected game or service is running ({string.Join(", ", running)}).\n\n" +
+                $"{what} while it runs can get you removed from that game's matches " +
+                "(\"Easy Anti-Cheat error: Forbidden Tool\"). Close that game first.\n\nStart anyway?",
+                "Omega Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+            return true;
+        (shadersOnly ? shaderStatus : status).Text = "Not started: close the anti-cheat protected game first.";
+        return false;
+    }
+
     private void Launch(bool shadersOnly = false)
     {
         var exe = GamePath();
@@ -611,6 +644,9 @@ internal sealed partial class Launcher : Form
             (shadersOnly ? shaderStatus : status).Text = "Victory is already running.";
             return;
         }
+
+        if (!AntiCheatClear(shadersOnly))
+            return;
 
         try
         {
