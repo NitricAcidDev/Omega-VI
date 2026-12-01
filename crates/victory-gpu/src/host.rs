@@ -1822,6 +1822,16 @@ static MESH_GROUPS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atom
 /// largest cost of one (told from 2^22 on), likewise.
 static BUDGET_NOTES: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
+/// Indirect records that ran empty for want of their list's budget since
+/// the start (for `crate::popwatch`; noted when their list's notes are read,
+/// a run late).
+static BUDGET_REFUSED_EVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+pub(crate) fn budget_refused_ever() -> u64 {
+    BUDGET_REFUSED_EVER.load(Ordering::Relaxed)
+}
+
 /// Whether a list's indirect-work budget lives in the card's own memory
 /// (`VICTORY_INDIRECT_CARD_BUDGET=0` keeps it in memory the CPU maps, as
 /// before). The clamp charges it with atomics, at least two in a row for
@@ -7217,6 +7227,7 @@ impl HostList {
                 MESH_GROUPS[1].fetch_add(u64::from(all), Ordering::Relaxed);
                 let (refused, biggest) = (words.add(3).read_volatile(), words.add(4).read_volatile());
                 BUDGET_NOTES[0].fetch_add(u64::from(refused), Ordering::Relaxed);
+                BUDGET_REFUSED_EVER.fetch_add(u64::from(refused), Ordering::Relaxed);
                 BUDGET_NOTES[1].fetch_max(u64::from(biggest), Ordering::Relaxed);
                 for k in 0..5 {
                     words.add(k).write_volatile(0);
@@ -9473,6 +9484,16 @@ impl Meter {
                     making = crate::pipeline::making(),
                     placed = crate::descriptor::host::PLACED_TEXTURE_SLOTS.load(Ordering::Relaxed),
                     objects = crate::descriptor::host::OBJECT_TEXTURE_SLOTS.load(Ordering::Relaxed)
+                );
+                // What the drop count above is made of, and vertex streams
+                // that ran without their data (neither is a drop, both can
+                // look like one on screen).
+                let [empty, short] = crate::draw::take_streams();
+                tracing::info!(
+                    "dropped per frame by reason: {}; vertex streams per frame bound empty (no host copy) {:.1}, cut short by their copy {:.1}",
+                    crate::draw::take_drops_by(frames),
+                    empty as f64 / frames,
+                    short as f64 / frames
                 );
                 #[cfg(feature = "diagnostics")]
                 {

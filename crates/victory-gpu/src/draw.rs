@@ -593,6 +593,121 @@ pub(crate) fn dropped_now() -> u64 {
 pub(crate) fn take_dropped() -> u64 {
     DROPPED.swap(0, Ordering::Relaxed)
 }
+
+/// Why a draw, mesh dispatch or dispatch was not run on the host. Counted
+/// in every build ([`take_drops_by`]): a single drop count could not say
+/// whether the draws dropped while no pipeline was pending lacked
+/// descriptor slots, a root view or an index copy (the flicker reports of
+/// 1 December 2026, where 117-2,496 draws a frame dropped with nothing
+/// pending).
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum Why {
+    /// No reason was set where it was refused.
+    Unnamed = 0,
+    /// No host pipeline (being made, failed or skipped).
+    NoPipeline,
+    /// A pipeline of another kind (compute for a draw, or the reverse).
+    WrongKind,
+    /// A descriptor table found no free slots.
+    TableSlots,
+    /// A shader reads title memory by address without a view heap.
+    MemoryHeap,
+    /// A root SRV: no view heap, or no dynamic slot.
+    RootSrv,
+    /// A root UAV: nothing to bind, no view heap, or no dynamic slot.
+    RootUav,
+    /// An indexed draw whose index buffer has no host copy.
+    IndexCopy,
+    /// Rectangles that could not be drawn or expanded.
+    Rectangles,
+    /// A mesh dispatch the host could not run (or a test left out).
+    Mesh,
+    /// A stage of the ray-tracing structure builder, which is off or rests.
+    Builder,
+}
+
+/// [`Why`]'s names, in its order, for the log.
+const WHY_NAMES: [&str; 11] = [
+    "unnamed",
+    "no host pipeline",
+    "pipeline of another kind",
+    "no free descriptor table slots",
+    "memory by address without a view heap",
+    "root SRV not bound",
+    "root UAV not bound",
+    "no host copy of the index buffer",
+    "rectangles not drawn",
+    "mesh dispatch not run",
+    "ray-tracing builder stage",
+];
+
+thread_local! {
+    /// The reason the draw this thread is recording was last refused for.
+    static WHY: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes why the draw being recorded will not run.
+fn why(why: Why) {
+    WHY.set(why as u8);
+}
+
+/// Drops per [`Why`] since [`take_drops_by`], and since the start.
+static DROPS_BY: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
+static DROPPED_EVER: AtomicU64 = AtomicU64::new(0);
+
+/// Counts one draw or dispatch not run, under the reason last noted on this
+/// thread (or `fallback` if none was).
+fn drop_one(fallback: Why) {
+    DROPPED.fetch_add(1, Ordering::Relaxed);
+    DROPPED_EVER.fetch_add(1, Ordering::Relaxed);
+    let noted = WHY.replace(0);
+    let at = if noted == 0 { fallback as u8 } else { noted };
+    DROPS_BY[usize::from(at)].fetch_add(1, Ordering::Relaxed);
+}
+
+/// Draws and dispatches dropped since the start (for `crate::popwatch`).
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+pub(crate) fn dropped_ever() -> u64 {
+    DROPPED_EVER.load(Ordering::Relaxed)
+}
+
+/// The drops since the last call, by reason, most first, the empty ones
+/// left out: "no host pipeline 12.0, root UAV not bound 3.5".
+pub(crate) fn take_drops_by(frames: f64) -> String {
+    let mut by: Vec<(u64, &str)> =
+        DROPS_BY.iter().zip(WHY_NAMES).map(|(n, name)| (n.swap(0, Ordering::Relaxed), name)).filter(|(n, _)| *n > 0).collect();
+    by.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    if by.is_empty() {
+        return "none".to_owned();
+    }
+    by.iter().map(|(n, name)| format!("{name} {:.1}", *n as f64 / frames.max(1.0))).collect::<Vec<_>>().join(", ")
+}
+
+/// Vertex streams a draw's input layout reads that were bound empty (no
+/// host copy holds them: the vertices read zeros, so the mesh collapses or
+/// shades black) and that were cut short (the copy ends before the title's
+/// view: the vertices past it read zeros), since [`take_streams`] and since
+/// the start.
+static STREAMS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static STREAMS_EVER: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+fn stream_missed(short: bool) {
+    let i = usize::from(short);
+    STREAMS[i].fetch_add(1, Ordering::Relaxed);
+    STREAMS_EVER[i].fetch_add(1, Ordering::Relaxed);
+}
+
+/// [`STREAMS`] since the last call: bound empty, cut short.
+pub(crate) fn take_streams() -> [u64; 2] {
+    [0, 1].map(|i| STREAMS[i].swap(0, Ordering::Relaxed))
+}
+
+/// [`STREAMS`] since the start (for `crate::popwatch`).
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+pub(crate) fn streams_ever() -> [u64; 2] {
+    [0, 1].map(|i| STREAMS_EVER[i].load(Ordering::Relaxed))
+}
 /// A root SRV's dynamic slot in a list, and the host copy it shows.
 type RootSlot = (u32, Option<std::sync::Arc<crate::shadow::Shadow>>);
 
@@ -1457,15 +1572,19 @@ impl State {
 
     /// As [`State::prepare`], for draws (`mesh` false) or mesh dispatches.
     fn prepare_for(&mut self, list: &HostList, indexed: bool, mesh: bool) -> bool {
+        WHY.set(0);
         #[cfg(feature = "diagnostics")]
         if crate::pipeline::is_skipped(self.pipeline as This) {
+            why(Why::NoPipeline);
             return false;
         }
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+            why(Why::NoPipeline);
             return false;
         };
         if p.compute || p.mesh != mesh {
             once!(mesh, "a draw or mesh dispatch with another kind of pipeline");
+            why(Why::WrongKind);
             return false;
         }
         if p.rects && self.topology != RECTANGLES {
@@ -1488,12 +1607,17 @@ impl State {
                 continue;
             }
             let Some(shadow) = crate::shadow::find_any(v.address, u64::from(v.size)) else {
+                stream_missed(false);
                 continue;
             };
             shadow.refresh(list, v.address, u64::from(v.size));
+            let left = u32::try_from(shadow.left(v.address)).unwrap_or(u32::MAX);
+            if left < v.size {
+                stream_missed(true);
+            }
             *view = D3D12_VERTEX_BUFFER_VIEW {
                 BufferLocation: shadow.gpu(v.address),
-                SizeInBytes: v.size.min(u32::try_from(shadow.left(v.address)).unwrap_or(u32::MAX)),
+                SizeInBytes: v.size.min(left),
                 StrideInBytes: v.stride,
             };
         }
@@ -1506,6 +1630,7 @@ impl State {
         if indexed {
             let v = self.index;
             let Some(shadow) = crate::shadow::find_any(v.address, u64::from(v.size)) else {
+                why(Why::IndexCopy);
                 return false;
             };
             shadow.refresh(list, v.address, u64::from(v.size));
@@ -1647,6 +1772,7 @@ impl State {
             STORES.set(true);
             if made.iter().any(|m| m.1 == u32::MAX) {
                 once!("a draw whose descriptor table found no free slots is dropped");
+                why(Why::TableSlots);
                 return false;
             }
             if stage.shader.ambient.is_some() {
@@ -1668,6 +1794,7 @@ impl State {
                 };
                 let Some(ready) = self.memory_ready(list, &t, compute, use_) else {
                     once!("a shader that reads title memory by address without a view heap to hold its views: the draw is dropped");
+                    why(Why::MemoryHeap);
                     return false;
                 };
                 Some(ready)
@@ -1771,6 +1898,7 @@ impl State {
                         once!(slot, "a shader reads a root view the title did not set");
                         // A table left unset is undefined: a null view.
                         if tabled && !self.root_srv_table(list, None, param, compute, false) {
+                            why(Why::RootSrv);
                             return false;
                         }
                         continue;
@@ -1783,6 +1911,7 @@ impl State {
                         });
                     if tabled {
                         if !self.root_srv_table(list, Some(address), param, compute, biased) {
+                            why(Why::RootSrv);
                             return false;
                         }
                         continue;
@@ -1834,6 +1963,7 @@ impl State {
                     }
                 };
                 if !self.root_uav(list, address, param, compute, writes) {
+                    why(Why::RootUav);
                     return false;
                 }
             }
@@ -3087,15 +3217,16 @@ impl State {
     pub(crate) fn dispatch(&mut self, list: &HostList, x: u32, y: u32, z: u32, flags: u32) {
         // It may write the arguments a window holds clamped.
         self.window = None;
+        WHY.set(0);
         #[cfg(feature = "diagnostics")]
         if crate::pipeline::is_skipped(self.pipeline as This) {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::NoPipeline);
             crate::pipeline::note_drop(self.pipeline as This);
             return;
         }
         // The ray-tracing structure builder's stages run all or none.
         if crate::pipeline::is_builder(self.pipeline as This) && !crate::pipeline::builder_runs() {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::Builder);
             #[cfg(feature = "diagnostics")]
             {
                 crate::pipeline::note_why("a stage of the ray-tracing structure builder, which is off".to_owned());
@@ -3108,7 +3239,7 @@ impl State {
                 pipeline = format_args!("{:#x}", self.pipeline),
                 "a dispatch without a host pipeline dropped"
             );
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::NoPipeline);
             #[cfg(feature = "diagnostics")]
             {
                 crate::pipeline::note_drop(self.pipeline as This);
@@ -3118,10 +3249,11 @@ impl State {
         };
         if !p.compute {
             once!("a dispatch with a graphics pipeline");
+            drop_one(Why::WrongKind);
             return;
         }
         if !self.bind(list, p, true) {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::Unnamed);
             // A stage of the structure builder that cannot be bound is a
             // dropped stage: the others stop too.
             if crate::pipeline::is_builder(self.pipeline as This) {
@@ -3487,6 +3619,7 @@ impl State {
     /// programs are one-dimensional).
     pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32) {
         self.window = None;
+        WHY.set(0);
         #[cfg(feature = "diagnostics")]
         self.trace("mesh", x, 0);
         let ran = mesh_test() != 1
@@ -3516,7 +3649,7 @@ impl State {
                 Err(_) => false,
             };
         if !ran {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::Mesh);
             #[cfg(feature = "diagnostics")]
             dropped(self.pipeline);
         }
@@ -3969,6 +4102,9 @@ impl State {
         // vertices as they are; any other gets its rectangles expanded.
         let rects = self.topology == RECTANGLES && !self.completes_rects();
         let ran = ready && (!rects || self.rectangles(list, vertices, first));
+        if ready && !ran {
+            why(Why::Rectangles);
+        }
         if ran {
             // Rectangles were expanded into their own vertex buffers.
             let (count, from) = if rects {
@@ -3987,7 +4123,7 @@ impl State {
             DRAWN.fetch_add(1, Ordering::Relaxed);
         }
         if !ran {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::Unnamed);
             #[cfg(feature = "diagnostics")]
             dropped(self.pipeline);
         }
@@ -4078,6 +4214,7 @@ impl State {
         let lost = self.topology == RECTANGLES && !self.completes_rects();
         if lost {
             once!("indexed rectangles not drawn");
+            why(Why::Rectangles);
         }
         let ran = !lost && self.prepare(list, true);
         if ran {
@@ -4092,7 +4229,7 @@ impl State {
             DRAWN.fetch_add(1, Ordering::Relaxed);
         }
         if !ran {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
+            drop_one(Why::Unnamed);
             #[cfg(feature = "diagnostics")]
             dropped(self.pipeline);
         }
