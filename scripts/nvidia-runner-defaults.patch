@@ -17,14 +17,16 @@ diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
      // The title's page-mapping copies kept without Windows views
      ("VICTORY_SOFT_VIEWS", "copies"),
      // Textures
-@@ -101,7 +105,9 @@
+@@ -101,7 +105,11 @@
      // Light without the title's ray tracing
      ("VICTORY_AMBIENT", "0.8"),
      ("VICTORY_AMBIENT_AIR", "1.5"),
 -    ("VICTORY_AMBIENT_SPECULAR", "1"),
-+    // Not VICTORY_AMBIENT_SPECULAR (the reflection estimate): without ray tracing it put the
-+    // sky's light into reflections indoors too, and characters in a shop came out pale and
-+    // washed out (hair and clothes gray, 2026-12-01); upstream turned it off as well (de21ed57).
++    // The reflection estimate at 0.4 of its strength, not 1: at 1 characters in a shop came
++    // out pale and washed out (hair and clothes gray, 2026-12-01; upstream turned it off,
++    // de21ed57); off, indoor floors and walls sparkled with the sky's blue. 0.4 kept both
++    // right in the same shop.
++    ("VICTORY_AMBIENT_SPECULAR", "0.4"),
      // Pixel programs keep the console's early depth test
      ("VICTORY_EARLY_DEPTH", "1"),
      // Left out: the decal heap's defragmentation and the heat-haze pass

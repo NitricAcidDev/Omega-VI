@@ -233,7 +233,7 @@ internal sealed partial class Launcher
             [(SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
         AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new DarkChoice(),
             [("0.8", "0.8"), ("1", "1.0"), ("0.5", "0.5"), ("", "Off")], defaultIndex: 0);
-        AddRendererToggle(graphics, "Reflection estimate", "VICTORY_AMBIENT_SPECULAR");
+        AddRendererToggle(graphics, "Reflection estimate", "VICTORY_AMBIENT_SPECULAR", defaultOn: true, on: "0.4");
         AddRendererChoice(graphics, "Fog cap", "VICTORY_AMBIENT_AIR", new DarkChoice(),
             [("1.5", "1.5"), ("1", "1.0"), ("2", "2.0"), ("", "None")], defaultIndex: 0);
 
