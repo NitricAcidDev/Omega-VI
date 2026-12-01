@@ -356,7 +356,7 @@ index 527b7dc..6cae9c5 100644
 +        // SAFETY: a buffer as large as the title's result.
 +        unsafe { fill_result(result.as_mut_ptr(), "Omega VI 2026-11-29 20-45-12") };
 +        assert_eq!(&result[..28], b"Omega VI 2026-11-29 20-45-12");
-+        assert_eq!(result[33], 0);
++        assert_eq!(result[28], 0);
 +        assert_eq!(u32::from_le_bytes(result[252..256].try_into().unwrap()), SDR);
 +        let long = "x".repeat(400);
 +        let mut result = [0xaau8; 256];
