@@ -753,6 +753,24 @@ screenshot of each:
 | Transmission Only | Off | Off |
 | Transmission Only | On | On |
 
+`scripts/nvidia-xor-tiling.patch` addresses the 64 KiB XOR modes (`Z_X`,
+`S_X`, `D_X`, `R_X`) of single-sampled 2D textures, so the copy-backs land.
+The 30 Nov to 1 Dec 23:12 Series S logs refuse one layout only: 256x256,
+4 bytes, swizzle 27 (`64KB_R_X`), one mip. The patterns are addrlib's RB+
+tables (`gfx10SwizzlePattern.h`, generated into `texture_xor.rs`). Each
+address bit is the parity of some x, y and slice bits. Unit tests check
+that every mode, configuration and element size fills each block once, and
+check addresses taken from Mesa's pattern text. The pipe configuration is a
+guess: `VICTORY_GPU_PIPES=8x4` (pipes x packers) by default, for 128-bit
+memory with one shader engine of two arrays. Nothing the title hands over
+names it. With a wrong guess the copy lands scrambled inside each block,
+and boats bob on noise. Set the key in `victory-settings.txt`, where the
+log's switches line shows it, and try `8x8` and then `16x8`.
+`VICTORY_XOR_TILING=0` restores the old refusal. Once the copy-backs land,
+the log shows "texture readback landed" and no "could not be tiled".
+Uploads of title textures in XOR modes are still skipped
+(`crate::texture`), as before.
+
 ### Copy-back of smaller write-combined copies nothing shares (2026-12-01)
 
 With `VICTORY_WC_NO_BACK_MIN_KB=65536` (the default since the cooler on Jason's deck went
