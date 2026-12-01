@@ -407,10 +407,31 @@ pub fn run(
     for l in lines {
         println!("{l}");
     }
-    let mut failed: Vec<_> = t.failed.into_iter().collect();
-    failed.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
-    for (reason, (n, example)) in failed {
-        println!("  {n:>7}  {reason}  (e.g. {example})");
+    // Translation, DXIL validation and host pipeline creation fail for
+    // different reasons and are fixed in different places: each has its own
+    // total and list. (Draws dropped at run time are on the runner's frame line.)
+    let wave = std::env::var("VICTORY_HOST_MAX_WAVE").unwrap_or_else(|_| "host default".into());
+    let mut kinds: [Vec<(String, (usize, String))>; 3] = Default::default();
+    for (reason, f) in t.failed {
+        let kind = if reason.starts_with("pipeline: ") {
+            2
+        } else if reason.starts_with("validator: ") {
+            1
+        } else {
+            0
+        };
+        kinds[kind].push((reason, f));
+    }
+    for (name, mut list) in ["translation failures", "validation failures", "pipeline failures"]
+        .into_iter()
+        .zip(kinds)
+    {
+        list.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
+        let total: usize = list.iter().map(|(_, (n, _))| n).sum();
+        println!("{name:<21}{total} (host wave: {wave})");
+        for (reason, (n, example)) in list {
+            println!("  {n:>7}  {reason}  (e.g. {example})");
+        }
     }
     Ok(())
 }
