@@ -1,0 +1,70 @@
+diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
+--- a/crates/victory-gpu/src/draw.rs
++++ b/crates/victory-gpu/src/draw.rs
+@@ -1861,6 +1861,13 @@
+         }
+         const RENDER_TARGET: u32 = 0x4;
+         for &t in &self.targets {
++            // A drawn target of a kind copied back goes to title memory as well, as one
++            // compute shaders write does ([`crate::texback`]): the phone camera's photo is
++            // drawn, and the title's CPU encodes it from memory (it stored zeros).
++            // `VICTORY_TEXTURE_BACK_DRAWN=1`; off: only compute writes are copied back.
++            if crate::texback::drawn() {
++                list.texture_written(t as This);
++            }
+             crate::list::ensure_state(list, t as This, RENDER_TARGET);
+         }
+         if self.depth != 0 {
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -7297,6 +7297,7 @@
+     /// through unordered access: if it is of a kind copied back
+     /// ([`crate::texback`]), the list copies it when it closes.
+     pub(crate) fn texture_written(&self, resource: crate::object::This) {
++        crate::texback::probe(resource);
+         if !crate::texback::wanted(resource) {
+             return;
+         }
+diff --git a/crates/victory-gpu/src/texback.rs b/crates/victory-gpu/src/texback.rs
+--- a/crates/victory-gpu/src/texback.rs
++++ b/crates/victory-gpu/src/texback.rs
+@@ -271,3 +271,38 @@
+         assert!(track(94, 0x2000, 0x3000).valid.load(Ordering::Acquire));
+     }
+ }
++
++/// `VICTORY_TEXTURE_BACK_PROBE=1`: logs each kind of texture shaders write or
++/// draw into the first time it is written, with the frame, to find the kind
++/// of a texture the title reads on the CPU (`VICTORY_TEXTURE_BACK`): the
++/// kinds first seen when, say, a phone photo is taken. Off: nothing.
++pub(crate) fn probe(resource: This) {
++    static ON: OnceLock<bool> = OnceLock::new();
++    if !*ON.get_or_init(|| std::env::var_os("VICTORY_TEXTURE_BACK_PROBE").is_some_and(|v| v == "1")) {
++        return;
++    }
++    let Some(kind) = crate::resource::texture_kind(resource) else {
++        return;
++    };
++    static SEEN: Mutex<Vec<(u64, u32, u32)>> = Mutex::new(Vec::new());
++    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
++    if !seen.contains(&kind) {
++        seen.push(kind);
++        tracing::info!(
++            kind = format_args!("{}x{}f{}", kind.0, kind.1, kind.2),
++            frame = crate::frame::current(),
++            "texture back probe: first write of this kind"
++        );
++    }
++}
++
++/// Whether drawn targets count as written for the copy-back and the probe
++/// (`VICTORY_TEXTURE_BACK_DRAWN=1`, or the probe on); off by default, as a
++/// look-up per target of every draw.
++pub(crate) fn drawn() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
++        on("VICTORY_TEXTURE_BACK_DRAWN") || on("VICTORY_TEXTURE_BACK_PROBE")
++    })
++}
