@@ -41,14 +41,14 @@ Enable the NVIDIA runner on **Home** and open the **NVIDIA** tab to configure th
 
 With the NVIDIA runner set to **15 FPS**, light frames such as menus and intro videos target **30 FPS**. The runner uses draw count to distinguish those frames from 3D gameplay, so menus that keep drawing the world may still follow the gameplay cap. Video playback keeps its source cadence.
 
-Build the optional NVIDIA runner and install Streamline once:
+The optional NVIDIA build requires an existing local Git checkout of the pinned runner revision. The build uses the checkout in `%LOCALAPPDATA%\victory\nvidia-source-8fc22547` by default. Pass `-SourceDir` if your checkout is elsewhere. With the source in place, build the runner and install Streamline once:
 
 ```powershell
 .\scripts\Build-OmegaNvidia.ps1
 & "$env:LOCALAPPDATA\victory\nvidia-runner\omega-options-v1\victory.exe" get-dlss
 ```
 
-Reopen Omega VI Launcher, check **Use NVIDIA runner**, and select **Launch game**. You can also launch it directly with the command below. The build script uses a pinned upstream commit and keeps each revision in a separate Local AppData source checkout.
+Reopen Omega VI Launcher, check **Use NVIDIA runner**, and select **Launch game**. You can also launch it directly with the command below.
 
 ```powershell
 .\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-s -Nvidia -Dlss quality -FrameGeneration 0
