@@ -1,27 +1,27 @@
-# Victory Omega Fork
+# Omega VI
 
-<img src="crates/victory-gpu/assets/omega.png" alt="Victory Omega logo" width="160">
+<img src="crates/victory-gpu/assets/omega.png" alt="Omega VI logo" width="160">
 
-## Run Victory Omega on Windows
+## Run Omega VI on Windows
 
-Victory Omega targets NVIDIA GeForce RTX 50 Series. The RTX 5060 Ti 16 GB is the local Windows test card. To build, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, and the .NET 10 SDK. Run these commands in PowerShell:
+Omega VI targets NVIDIA GeForce RTX 50 Series. The RTX 5060 Ti 16 GB is the local Windows test card. To build, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, and the .NET 10 SDK. Run these commands in PowerShell:
 
 ```powershell
-git clone --branch Main https://github.com/NitricAcidDev/VIctory-Omega-Fork.git
-Set-Location VIctory-Omega-Fork
+git clone --branch Main https://github.com/NitricAcidDev/VIctory-Omega-Fork.git Omega
+Set-Location Omega
 .\Build-Victory.ps1 -Diagnostics
-Start-Process '.\Omega Launcher.lnk'
+Start-Process '.\Omega VI Launcher.lnk'
 ```
 
-In Omega Launcher, browse to your own complete Xbox game folder and select **Launch game**. The default profile is Series S at 1080p with ray tracing off. F3 toggles the performance overlay in a diagnostics build. Alt+Enter toggles borderless fullscreen. Windows x64, an AVX2 CPU, and a Direct3D 12 GPU with shader model 6.6 and mesh shader support are required.
+In Omega VI Launcher, browse to your own complete Xbox game folder and select **Launch game**. The default profile is Series S at 1080p with ray tracing off. F3 toggles the performance overlay in a diagnostics build. Alt+Enter toggles borderless fullscreen. Windows x64, an AVX2 CPU, and a Direct3D 12 GPU with shader model 6.6 and mesh shader support are required.
 
-The tag at the bottom left of Omega Launcher shows its version (`v` and the number of commits), the commit, its date and when the copy was last updated. At start the launcher checks the checkout's branch on GitHub; when there are new commits, select **Update available … update now** at the bottom right. With Victory closed it pulls the commits, rebuilds Victory and the launcher (and the diagnostics build and the NVIDIA runner when they are installed), and opens the launcher again. If files of the checkout have local changes, it asks whether to overwrite them; they are kept in a git stash first (`git stash list`). **Verify files** checks git's objects, local changes, the built Victory, launcher and NVIDIA runner and waiting commits, and offers a repair: the same update with local changes overwritten (NVIDIA source changes are backed up beside the files), which rebuilds and reinstalls everything. A failed step leaves its message in the update window and reopens the launcher as it was. If the shaders changed, the first start prepares them again.
+The tag at the bottom left of Omega VI Launcher shows its version (`v` and the number of commits), the commit, its date and when the copy was last updated. At start the launcher checks the checkout's branch on GitHub; when there are new commits, select **Update available … update now** at the bottom right. With the game closed it pulls the commits, rebuilds the game runner and the launcher (and the diagnostics build and the NVIDIA runner when they are installed), and opens the launcher again. If files of the checkout have local changes, it asks whether to overwrite them; they are kept in a git stash first (`git stash list`). **Verify files** checks git's objects, local changes, the built game runner, launcher and NVIDIA runner and waiting commits, and offers a repair: the same update with local changes overwritten (NVIDIA source changes are backed up beside the files), which rebuilds and reinstalls everything. A failed step leaves its message in the update window and reopens the launcher as it was. If the shaders changed, the first start prepares them again.
 
-Omega Launcher warns before it starts Victory or prepares shaders while a game or service with kernel anti-cheat is running (Fortnite, Easy Anti-Cheat, BattlEye, Riot Vanguard, FACEIT and others): Victory maps and patches a game executable and feeds it input, which such anti-cheat can take for a cheat tool, and Fortnite removed a player from matches with "Easy Anti-Cheat error: Forbidden Tool" while Victory was open. Close that game first.
+Omega VI Launcher warns before it starts the game or prepares shaders while a game or service with kernel anti-cheat is running (Fortnite, Easy Anti-Cheat, BattlEye, Riot Vanguard, FACEIT and others): the runner maps and patches a game executable and feeds it input, which such anti-cheat can take for a cheat tool, and Fortnite removed a player from matches with "Easy Anti-Cheat error: Forbidden Tool" while the runner was open. Close that game first.
 
 The launcher saves your settings when you launch or close it. Changes in the in-game NVIDIA F1 menu appear in the open launcher within a second. Launcher edits apply on the next launch. The F1 menu marks settings that apply immediately in game.
 
-`Build-Victory.ps1 -Diagnostics` builds the game in `target\diag` and the launcher in `target\omega-launcher`. Omit `-Diagnostics` for a release build. To put the shortcut in an existing Victory folder, add `-ShortcutDirectory 'E:\Victory'`.
+`Build-Victory.ps1 -Diagnostics` builds the game in `target\diag` and the launcher in `target\omega-launcher`. Omit `-Diagnostics` for a release build. To put the shortcut in an existing Omega folder, add `-ShortcutDirectory 'E:\Omega'`.
 
 **Shadow boost** is off by default. Turn it on to lift the darkest areas of the diffuse lighting with ray tracing off. **Original graphics** bypasses the lighting and reflection corrections. **Low-memory mode** uses smaller buffer-copy windows.
 
@@ -48,15 +48,15 @@ Build the optional NVIDIA runner and install Streamline once:
 & "$env:LOCALAPPDATA\victory\nvidia-runner\omega-options-v1\victory.exe" get-dlss
 ```
 
-Reopen Omega Launcher, check **Use NVIDIA runner**, and select **Launch game**. You can also launch it directly with the command below. The build script uses a pinned upstream commit and keeps each revision in a separate Local AppData source checkout. [VIctory-NVIDIA releases](https://github.com/trustno1-coder/VIctory-NVIDIA/releases)
+Reopen Omega VI Launcher, check **Use NVIDIA runner**, and select **Launch game**. You can also launch it directly with the command below. The build script uses a pinned upstream commit and keeps each revision in a separate Local AppData source checkout. [VIctory-NVIDIA releases](https://github.com/trustno1-coder/VIctory-NVIDIA/releases)
 
 ```powershell
 .\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-s -Nvidia -Dlss quality -FrameGeneration 0
 ```
 
-For a fresh NVIDIA launch, Omega Launcher applies the console, ray tracing, graphics, low-memory and diagnostics choices. Game default uses 30 FPS. Original graphics uses the game's upscaler and lighting. F1 still saves its settings and can restart the game when requested. The launcher skips the automatic first-run restart and gives streamed textures more time to catch up when the queue is large. Series X defaults to 1440p in the NVIDIA runner. [RTX 5060 Ti performance report](docs/performance-nvidia.md)
+For a fresh NVIDIA launch, Omega VI Launcher applies the console, ray tracing, graphics, low-memory and diagnostics choices. Game default uses 30 FPS. Original graphics uses the game's upscaler and lighting. F1 still saves its settings and can restart the game when requested. The launcher skips the automatic first-run restart and gives streamed textures more time to catch up when the queue is large. Series X defaults to 1440p in the NVIDIA runner. [RTX 5060 Ti performance report](docs/performance-nvidia.md)
 
-In Omega Launcher, select **NVIDIA → Prepare shaders** to translate shaders
+In Omega VI Launcher, select **NVIDIA → Prepare shaders** to translate shaders
 and warm known pipelines for the selected profile and cache. The button
 becomes **Cancel shader preparation** while it runs. The NVIDIA tab shows
 live shader counts and pipeline progress. `shader-stdout.log` and
@@ -78,11 +78,11 @@ Install CMake 3.24 or newer and the Visual Studio C++ build tools with MASM. Bui
 .\scripts\Build-OmegaNvidia.ps1 -TrainerGameDirectory '<Xbox game folder>'
 ```
 
-With Victory closed, use **Mods → Install / update ScriptHook VI** to install or refresh the supported version in the selected game folder. The button uses the same pinned source as the build script and requires CMake and the Visual Studio C++ build tools.
+With the game closed, use **Mods → Install / update ScriptHook VI** to install or refresh the supported version in the selected game folder. The button uses the same pinned source as the build script and requires CMake and the Visual Studio C++ build tools.
 
 The trainer starts with **Status line** off. To show the position, heading, and speed again, enable it in the trainer's **Settings** menu.
 
-The build installs the pinned ScriptHook VI revision when the trainer files are missing. In Omega Launcher, select **Use NVIDIA runner** on **Home**, then **Enable trainer** on **Mods**. In offline story gameplay, press **F4** to open the trainer. Use the arrow keys to navigate, Enter to select and Backspace to go back. In **F1**, set **Game Keyboard** to Off to stop Victory from sending keyboard input to the game and its emulated controller. This applies live. ScriptHook VI has its own keyboard handler. The trainer targets Xbox build 1.0.2.1. [ScriptHook VI](https://github.com/modpapi/scripthook-vi)
+The build installs the pinned ScriptHook VI revision when the trainer files are missing. In Omega VI Launcher, select **Use NVIDIA runner** on **Home**, then **Enable trainer** on **Mods**. In offline story gameplay, press **F4** to open the trainer. Use the arrow keys to navigate, Enter to select and Backspace to go back. In **F1**, set **Game Keyboard** to Off to stop the runner from sending keyboard input to the game and its emulated controller. This applies live. ScriptHook VI has its own keyboard handler. The trainer targets Xbox build 1.0.2.1. [ScriptHook VI](https://github.com/modpapi/scripthook-vi)
 
 A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
 that runs an Xbox Series title natively on Windows from files the user supplies.

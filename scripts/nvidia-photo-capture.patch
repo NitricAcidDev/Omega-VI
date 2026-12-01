@@ -80,13 +80,13 @@ index 527b7dc..6cae9c5 100644
 +        EnumWindows, GetClientRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
 +    };
 +
-+    /// `VICTORY_PHOTOS`, else `Pictures\Victory Omega` in the user's profile.
++    /// `VICTORY_PHOTOS`, else `Pictures\Omega VI` in the user's profile.
 +    pub(super) fn folder() -> PathBuf {
 +        if let Some(dir) = std::env::var_os("VICTORY_PHOTOS").filter(|d| !d.is_empty()) {
 +            return PathBuf::from(dir);
 +        }
 +        let home = std::env::var_os("USERPROFILE").map_or_else(|| PathBuf::from("."), PathBuf::from);
-+        home.join("Pictures").join("Victory Omega")
++        home.join("Pictures").join("Omega VI")
 +    }
 +
 +    /// Saves what our window shows: the capture's id (the file's name
@@ -96,7 +96,7 @@ index 527b7dc..6cae9c5 100644
 +        let (width, height, bgra) = grab_in_time(window)?;
 +        let dir = folder();
 +        std::fs::create_dir_all(&dir).map_err(|_| "the photos folder could not be made")?;
-+        let base = format!("Victory Omega {}", stamp());
++        let base = format!("Omega VI {}", stamp());
 +        let (mut id, mut n) = (base.clone(), 1);
 +        while dir.join(format!("{id}.png")).exists() {
 +            n += 1;
@@ -354,8 +354,8 @@ index 527b7dc..6cae9c5 100644
 +    fn the_screenshot_result_has_the_id_and_the_sdr_flag() {
 +        let mut result = [0xaau8; 256];
 +        // SAFETY: a buffer as large as the title's result.
-+        unsafe { fill_result(result.as_mut_ptr(), "Victory Omega 2026-11-29 20-45-12") };
-+        assert_eq!(&result[..33], b"Victory Omega 2026-11-29 20-45-12");
++        unsafe { fill_result(result.as_mut_ptr(), "Omega VI 2026-11-29 20-45-12") };
++        assert_eq!(&result[..28], b"Omega VI 2026-11-29 20-45-12");
 +        assert_eq!(result[33], 0);
 +        assert_eq!(u32::from_le_bytes(result[252..256].try_into().unwrap()), SDR);
 +        let long = "x".repeat(400);
@@ -372,6 +372,6 @@ index 527b7dc..6cae9c5 100644
 +        let s = photo::stamp();
 +        assert_eq!(s.len(), 19, "{s}");
 +        assert!(s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == ' '), "{s}");
-+        assert!(photo::folder().ends_with("Victory Omega") || std::env::var_os("VICTORY_PHOTOS").is_some());
++        assert!(photo::folder().ends_with("Omega VI") || std::env::var_os("VICTORY_PHOTOS").is_some());
 +    }
  }

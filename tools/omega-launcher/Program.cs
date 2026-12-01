@@ -70,7 +70,7 @@ internal sealed partial class Launcher : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         repo = FindCheckout();
 
-        Text = "Omega Launcher";
+        Text = "Omega VI Launcher";
         ClientSize = new Size(780, 752);
         MinimumSize = SizeFromClientSize(new Size(520, 340));
         StartPosition = FormStartPosition.CenterScreen;
@@ -202,7 +202,7 @@ internal sealed partial class Launcher : Form
             FlowDirection = FlowDirection.TopDown, WrapContents = false,
             Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 10, 0, 0)
         };
-        var name = LabelFor("Omega Launcher", 28, Ink, bold: true);
+        var name = LabelFor("Omega VI Launcher", 28, Ink, bold: true);
         copy.Controls.Add(name);
         copy.Controls.Add(LabelFor("Configure your installed game and launch profile.", 10, Muted));
         hero.Controls.Add(copy, 1, 0);
@@ -591,8 +591,8 @@ internal sealed partial class Launcher : Form
         prepareShaders.Enabled = shaderProcess is not null || (ready && nvidia.Checked && !launchPending && !trainerUpdatePending);
         if (launchPending)
             return;
-        status.Text = repo is null ? "Place Omega Launcher inside the Victory Omega checkout."
-            : BuildProfile() is null ? diagnostics.Checked ? "Build the diagnostics executable to use the FPS HUD." : "Build Victory Omega before launching."
+        status.Text = repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
+            : BuildProfile() is null ? diagnostics.Checked ? "Build the diagnostics executable to use the FPS HUD." : "Build Omega VI before launching."
             : GamePath() is null ? "Select the folder with the game executable."
             : nvidia.Checked ? "NVIDIA runner ready. Press F1 in game."
             : rays.Checked ? "Ready. Ray tracing is experimental."
@@ -626,7 +626,7 @@ internal sealed partial class Launcher : Form
                 $"An anti-cheat protected game or service is running ({string.Join(", ", running)}).\n\n" +
                 $"{what} while it runs can get you removed from that game's matches " +
                 "(\"Easy Anti-Cheat error: Forbidden Tool\"). Close that game first.\n\nStart anyway?",
-                "Omega Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                "Omega VI Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
             return true;
         (shadersOnly ? shaderStatus : status).Text = "Not started: close the anti-cheat protected game first.";
         return false;
@@ -723,7 +723,7 @@ internal sealed partial class Launcher : Form
     {
         launchPending = true;
         RefreshStatus();
-        status.Text = "Starting Victory Omega…";
+        status.Text = "Starting Omega VI…";
         try
         {
             int exitCode;

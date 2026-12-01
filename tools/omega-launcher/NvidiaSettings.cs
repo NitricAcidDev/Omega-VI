@@ -501,7 +501,7 @@ internal sealed partial class Launcher
         try
         {
             File.WriteAllLines(pending, values.Select(setting => $"{setting.Key}={setting.Value}")
-                .Prepend("# Shared by Omega Launcher and the F1 menu."));
+                .Prepend("# Shared by Omega VI Launcher and the F1 menu."));
             File.Move(pending, RendererFile, overwrite: true);
         }
         finally { File.Delete(pending); }

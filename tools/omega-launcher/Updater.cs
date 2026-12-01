@@ -40,8 +40,8 @@ internal sealed partial class Launcher
             {
                 // Nothing new on GitHub (or this checkout is ahead of it): the click
                 // used to only check again, which looked like a button that did nothing.
-                if (MessageBox.Show(this, "Omega is up to date with GitHub.\n\nRebuild and reinstall Victory, the launcher and the NVIDIA runner anyway?",
-                        "Omega Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                if (MessageBox.Show(this, "Omega VI is up to date with GitHub.\n\nRebuild and reinstall the game runner, the launcher and the NVIDIA runner anyway?",
+                        "Omega VI Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                     StartUpdate();
                 else
                     CheckForUpdates();
@@ -68,7 +68,7 @@ internal sealed partial class Launcher
                 control.BringToFront();
         string? count = Git("rev-list", "--count", "HEAD");
         if (count is not null)
-            Text = $"Omega Launcher v{count}";
+            Text = $"Omega VI Launcher v{count}";
         CheckForUpdates();
     }
 
@@ -77,7 +77,7 @@ internal sealed partial class Launcher
     {
         string? sha = Git("rev-parse", "--short=7", "HEAD");
         if (sha is null)
-            return "Omega Launcher · version unknown (not a git checkout)";
+            return "Omega VI Launcher · version unknown (not a git checkout)";
         string? count = Git("rev-list", "--count", "HEAD");
         string? date = Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M");
         string text = $"v{count} · {sha} · {date}";
@@ -133,13 +133,13 @@ internal sealed partial class Launcher
             return;
         if (Process.GetProcessesByName("victory").Length > 0)
         {
-            MessageBox.Show(this, "Close Victory before updating.", "Omega Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Close the game before updating.", "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string? changes = Git("status", "--porcelain", "--untracked-files=no");
         if (changes is null)
         {
-            MessageBox.Show(this, "Could not read the checkout with git, so the update was not started.", "Omega Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Could not read the checkout with git, so the update was not started.", "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (changes.Length > 0 && !overwrite)
@@ -148,7 +148,7 @@ internal sealed partial class Launcher
             if (MessageBox.Show(this,
                     "These files of the checkout have local changes:\n\n" + list +
                     "\n\nOverwrite them with the update? They are kept in a git stash first (git stash list), so nothing is lost.",
-                    "Omega Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    "Omega VI Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 status.Text = "The update was not started (nothing was changed).";
                 return;
@@ -156,7 +156,7 @@ internal sealed partial class Launcher
             overwrite = true;
         }
         string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
-            .FirstOrDefault(dir => dir is not null && File.Exists(Path.Combine(dir, "Omega Launcher.lnk"))) ?? repo;
+            .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
         string script = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}.ps1");
         try
         {
@@ -173,7 +173,7 @@ internal sealed partial class Launcher
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            MessageBox.Show(this, "Could not start the update. " + e.Message, "Omega Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Could not start the update. " + e.Message, "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         Close();
@@ -233,7 +233,7 @@ internal sealed partial class Launcher
                 : "Found:\n\n• " + string.Join("\n• ", problems)
                   + "\n\nRepair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.";
             status.Text = problems.Count == 0 ? "Files verified: no problems found." : $"Files verified: {problems.Count} problem{(problems.Count == 1 ? "" : "s")} found.";
-            if (MessageBox.Show(this, text, "Omega Launcher: verify files", MessageBoxButtons.YesNo,
+            if (MessageBox.Show(this, text, "Omega VI Launcher: verify files", MessageBoxButtons.YesNo,
                     problems.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning) == DialogResult.Yes)
                 StartUpdate(overwrite: true);
         }, TaskScheduler.FromCurrentSynchronizationContext());
@@ -282,7 +282,7 @@ internal sealed partial class Launcher
     private const string UpdateScript = """
         param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0')
         $ErrorActionPreference = 'Stop'
-        $Host.UI.RawUI.WindowTitle = 'Omega Launcher update'
+        $Host.UI.RawUI.WindowTitle = 'Omega VI Launcher update'
         # UTF-8 for this window and the builds run in it: Build-OmegaNvidia.ps1
         # compares files with what `git show` prints, and decoded with the
         # console's own code page (437) a non-ASCII character of the source
@@ -290,7 +290,7 @@ internal sealed partial class Launcher
         try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
         New-Item -ItemType Directory -Force $StateDir | Out-Null
         $log = Join-Path $StateDir 'update.log'
-        [IO.File]::WriteAllText($log, "Omega Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n")
+        [IO.File]::WriteAllText($log, "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n")
         $launcher = Join-Path $Repo 'target\omega-launcher\Omega Launcher.exe'
         $steps = @('Download the update', 'Build Victory', 'Build the launcher')
         if (Test-Path (Join-Path $Repo 'target\diag\victory.exe')) { $steps += 'Build the diagnostics version' }
@@ -308,7 +308,7 @@ internal sealed partial class Launcher
         function Show([double]$Part, [string]$Detail) {
             $Part = [math]::Max(0.0, [math]::Min(1.0, $Part))
             $overall = (($step - 1) + $Part) / $steps.Count
-            Write-Progress -Id 1 -Activity 'Updating Omega' -Status ('{0,3}%  Step {1} of {2}: {3}' -f [int]($overall * 100), $step, $steps.Count, $steps[$step - 1]) -PercentComplete ([int]($overall * 100))
+            Write-Progress -Id 1 -Activity 'Updating Omega VI' -Status ('{0,3}%  Step {1} of {2}: {3}' -f [int]($overall * 100), $step, $steps.Count, $steps[$step - 1]) -PercentComplete ([int]($overall * 100))
             Write-Progress -Id 2 -ParentId 1 -Activity $steps[$step - 1] -Status ('{0,3}%  {1}' -f [int]($Part * 100), $Detail) -PercentComplete ([int]($Part * 100))
         }
 
@@ -357,7 +357,7 @@ internal sealed partial class Launcher
 
         try {
             Write-Host ''
-            Write-Host '  Omega Launcher update' -ForegroundColor Cyan
+            Write-Host '  Omega VI Launcher update' -ForegroundColor Cyan
             Write-Host ''
             try { Wait-Process -Id $LauncherPid -Timeout 60 } catch { }
             # Any other launcher window of this checkout (a second one, or the one a failed
@@ -366,7 +366,7 @@ internal sealed partial class Launcher
             $others = @(Get-Process 'Omega Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $launcher })
             foreach ($o in $others) { [void]$o.CloseMainWindow() }
             foreach ($o in $others) { if (-not $o.WaitForExit(10000)) { Stop-Process -Id $o.Id -Force -ErrorAction SilentlyContinue } }
-            if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Victory is running. Close it and update again.' }
+            if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
             $before = (git -C $Repo rev-parse --short=7 HEAD)
 
             Next
@@ -414,7 +414,7 @@ internal sealed partial class Launcher
             Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Victory.ps1'), '-ShortcutDirectory', $ShortcutDir) $Repo {
                 param($lines)
                 $text = $lines -join "`n"
-                if ($text -match 'Omega Launcher\.lnk') { @(0.98, 'Updating the shortcut') }
+                if ($text -match 'Omega (VI )?Launcher\.lnk') { @(0.98, 'Updating the shortcut') }
                 elseif ($text -match 'target[\\/]omega-launcher') { @(0.9, 'Publishing the launcher') }
                 elseif ($text -match 'Omega Launcher\.dll') { @(0.75, 'Compiling the launcher') }
                 elseif ($text -match 'Restored') { @(0.5, 'Compiling the launcher') }
@@ -450,15 +450,15 @@ internal sealed partial class Launcher
 
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
             Write-Progress -Id 2 -Activity 'Done' -Completed
-            Write-Progress -Id 1 -Activity 'Updating Omega' -Completed
+            Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
             $version = (git -C $Repo rev-list --count HEAD)
             Write-Host ''
-            Write-Host ('  Omega is up to date: v{0} ({1}).' -f $version, $after) -ForegroundColor Green
+            Write-Host ('  Omega VI is up to date: v{0} ({1}).' -f $version, $after) -ForegroundColor Green
             Write-Host '  If the shaders changed, the first start prepares them again.' -ForegroundColor DarkGray
             $ok = $true
         } catch {
             Write-Progress -Id 2 -Activity 'Stopped' -Completed
-            Write-Progress -Id 1 -Activity 'Updating Omega' -Completed
+            Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
             Write-Host ''
             if ($step -ge 1 -and $step -le $steps.Count) { Write-Host ('  {0}  {1}' -f (Bar 0), $steps[$step - 1]) -ForegroundColor Red }
             Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Red

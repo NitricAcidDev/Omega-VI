@@ -498,8 +498,8 @@ Photo mode said "Couldn't save": the NVIDIA runner answered the title's
 supported". `scripts/nvidia-photo-capture.patch` has our window draw its client
 area into a bitmap (`PrintWindow`, client only, full content; on a thread
 of its own, given up after 3 s so a busy window never holds the title),
-saves it as `Victory Omega <UTC date and time>.png` in
-`%USERPROFILE%\Pictures\Victory Omega` (or `VICTORY_PHOTOS`), and returns
+saves it as `Omega VI <UTC date and time>.png` in
+`%USERPROFILE%\Pictures\Omega VI` (or `VICTORY_PHOTOS`), and returns
 success with that name as the capture's id and the SDR flag. Nothing is
 sent anywhere. Tested: PNG structure, result layout and file names
 (victory-hle tests), and in game on 30 Nov (pause menu, Photo Studio, A):
