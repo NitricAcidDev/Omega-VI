@@ -15,20 +15,17 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
 $repo = Split-Path $PSScriptRoot -Parent
-$sourceUrl = 'https://github.com/trustno1-coder/VIctory-NVIDIA.git'
+$sourceHelp = 'https://github.com/NitricAcidDev/Omega-VI#nvidia-fork-features-and-omega-support'
 $commit = '8fc22547c81a0ae6e2e9d0669f776854016fb8a1'
 if (!$SourceDir) {
     $SourceDir = Join-Path $env:LOCALAPPDATA ("victory/nvidia-source-" + $commit.Substring(0, 8))
 }
 
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git'))) {
-    git clone --no-checkout --no-tags --filter=blob:none -- $sourceUrl $SourceDir
-    if ($LASTEXITCODE) { throw 'Could not clone the pinned NVIDIA source.' }
-    git -C $SourceDir switch --detach $commit
-    if ($LASTEXITCODE) { throw 'Could not check out the pinned NVIDIA source.' }
+    throw "The optional NVIDIA runner requires a local checkout of $commit. Use the default source directory '$SourceDir' or pass -SourceDir. See $sourceHelp."
 }
 $revision = git -C $SourceDir rev-parse HEAD
-if ($LASTEXITCODE -or $revision -ne $commit) { throw 'Expected the pinned runner commit. Use a fresh source directory for this version.' }
+if ($LASTEXITCODE -or $revision -ne $commit) { throw "Expected a local checkout of runner commit $commit. See $sourceHelp." }
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir 'Cargo.toml'))) {
     git -C $SourceDir switch --detach $commit
     if ($LASTEXITCODE) { throw 'Could not check out the NVIDIA source.' }
