@@ -73,6 +73,9 @@ $photoCapturePatch = Join-Path $PSScriptRoot 'nvidia-photo-capture.patch'
 $runnerDefaultsPatch = Join-Path $PSScriptRoot 'nvidia-runner-defaults.patch'
 $recheckEveryPatch = Join-Path $PSScriptRoot 'nvidia-texture-recheck-every.patch'
 $textureBackDrawnPatch = Join-Path $PSScriptRoot 'nvidia-texture-back-drawn.patch'
+# Refreshes a range taken whole and noted nothing since answer "nothing new" without walking its
+# pages (ReVIctory 54671d1, GPL-3.0). VICTORY_QUICK_CLEAN=0 turns it off.
+$quickCleanPatch = Join-Path $PSScriptRoot 'nvidia-quick-clean.patch'
 # Each patch is undone with the copy that was applied (kept in .git/omega-applied), not
 # only with the file in this checkout: after an update changed a patch, the new file could
 # not undo the old one, the source looked edited by hand and the build stopped with
@@ -118,7 +121,7 @@ function Save-OmegaPatch([string]$Path) {
     $null = [IO.Directory]::CreateDirectory($appliedDir)
     Copy-Item -LiteralPath $Path -Destination (Join-Path $appliedDir (Split-Path $Path -Leaf)) -Force
 }
-foreach ($patchPath in @($textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+foreach ($patchPath in @($quickCleanPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -1000,7 +1003,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $quickCleanPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath

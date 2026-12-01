@@ -636,3 +636,13 @@ take the small buffers too, whose shader writes then never come back: the
 black props of the 1 MB copy-back line. What would work: map only buffers
 no shader writes, and give one two sides when a shader first writes it.
 The minimum and the launcher switch were left out.
+
+## Quick clean refreshes (2026-12-01)
+
+`scripts/nvidia-quick-clean.patch` ports ReVIctory 54671d1 (zeex64, GPL-3.0): of the ~8,000
+refresh ranges a frame, 84% copy nothing, and each walked its copy's 64 KiB pages and the
+journal's notes under the copy's lock. `watch::NEWEST` keeps, per 256 KiB of addresses, a
+number at or above the newest note there; a range taken whole at asking R whose buckets say
+nothing newer than R is answered "nothing new" at once. The walk gives the same answer, so
+the picture cannot change. `VICTORY_QUICK_CLEAN=0` walks every range as before. The frame
+line gains "refreshes found to copy nothing per frame: N said at once, M walked".
