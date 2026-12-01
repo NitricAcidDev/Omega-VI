@@ -636,3 +636,29 @@ take the small buffers too, whose shader writes then never come back: the
 black props of the 1 MB copy-back line. What would work: map only buffers
 no shader writes, and give one two sides when a shader first writes it.
 The minimum and the launcher switch were left out.
+
+### Stand-ins for waiting textures: limited, grey not black, served first
+
+Green cars (one panel at a time), green trees and dark facades fit slots that
+went on showing another texture while their own waited: a slot rewritten with
+a texture of the same size and format kept the old one (`VICTORY_KEEP_SHOWN`,
+1) until the new upload ran, and once the card was full that took minutes. In
+the owner's screenshots the green cars keep correct shadows and highlights, so
+the shading is right and only the colour source is wrong. A slot rewritten with
+a texture no stand-in may stand for read zeros meanwhile: black props, and sign
+lettering that went black as the title changed the sign's texture on approach.
+
+`scripts/nvidia-texture-stand-in.patch` (descriptor/host.rs only):
+
+- `VICTORY_STAND_IN_FRAMES` (60; 0: as before): after that many frames a
+  stand-in shows the neutral grey texture instead.
+- `VICTORY_STAND_IN_GREY` (on; 0: zeros as before): a slot that showed a
+  texture and waits for one of another kind shows grey, not black.
+- `VICTORY_STAND_IN_FIRST` (on; 0: queue order as before): those slots are
+  served by the texture pass ahead of first uploads, up to half a pass.
+- A log line ("slots that showed another texture while theirs waited") counts
+  stand-ins begun, turned grey, grey instead of black, and served ahead.
+
+Not yet measured in game. Retest on the same city route: green cars, trees and
+foliage, dark buildings on approach, the boats, trunk floaties and the signs
+from a distance and on approach, then each switch at 0 for an A/B.
