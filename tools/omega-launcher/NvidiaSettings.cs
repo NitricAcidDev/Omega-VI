@@ -226,6 +226,9 @@ internal sealed partial class Launcher
         // wave64 ones: the fix for the water's dark tiles, for the blocky squares elsewhere.
         // Its own shader cache (prepared again once).
         AddRendererToggle(graphics, "Loop fix for all compute shaders", "VICTORY_LOOPS_WAVE", on: "2");
+        // Phone camera test: logs the kind of each texture first drawn or written, so the
+        // black photo's texture can be found (docs/performance-nvidia.md).
+        AddRendererToggle(graphics, "Phone photo probe (test)", "VICTORY_TEXTURE_BACK_PROBE");
         AddRendererChoice(graphics, "Heat Haze and Decal Defrag", DecalsKey, new DarkChoice(),
             [(SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
         AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new DarkChoice(),
