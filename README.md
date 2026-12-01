@@ -48,7 +48,7 @@ Build the optional NVIDIA runner and install Streamline once:
 & "$env:LOCALAPPDATA\victory\nvidia-runner\omega-options-v1\victory.exe" get-dlss
 ```
 
-Reopen Omega VI Launcher, check **Use NVIDIA runner**, and select **Launch game**. You can also launch it directly with the command below. The build script uses a pinned upstream commit and keeps each revision in a separate Local AppData source checkout. [VIctory-NVIDIA releases](https://github.com/trustno1-coder/VIctory-NVIDIA/releases)
+Reopen Omega VI Launcher, check **Use NVIDIA runner**, and select **Launch game**. You can also launch it directly with the command below. The build script uses a pinned upstream commit and keeps each revision in a separate Local AppData source checkout.
 
 ```powershell
 .\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-s -Nvidia -Dlss quality -FrameGeneration 0
@@ -199,9 +199,6 @@ commits taken from elsewhere name the commit and its author.
   every view of a page (with Spexivus, joroyt and tightfall), and Joshua Odom's
   reads into title memory.
 - **Geckomacabre** and **cxy0072019-sketch**: the texture read-back.
-- **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)**
-  and its contributors supplied the optional NVIDIA runner, F1 graphics menu,
-  and NVIDIA shader and pipeline preloader.
 - **Foxhound** by readmet3xt-lab and its contributors supplied the NVIDIA
   base used by Omega and the upstream fixes reviewed for texture streaming,
   memory residency, frame pacing, Series X output and probe lighting.
