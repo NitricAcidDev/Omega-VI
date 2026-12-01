@@ -28,7 +28,7 @@ if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git'))) {
     if ($LASTEXITCODE) { throw 'Could not check out the pinned NVIDIA source.' }
 }
 $revision = git -C $SourceDir rev-parse HEAD
-if ($LASTEXITCODE -or $revision -ne $commit) { throw 'Expected the pinned VIctory-NVIDIA commit. Use a fresh source directory for this version.' }
+if ($LASTEXITCODE -or $revision -ne $commit) { throw 'Expected the pinned runner commit. Use a fresh source directory for this version.' }
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir 'Cargo.toml'))) {
     git -C $SourceDir switch --detach $commit
     if ($LASTEXITCODE) { throw 'Could not check out the NVIDIA source.' }

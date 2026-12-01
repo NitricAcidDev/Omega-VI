@@ -6,7 +6,7 @@
 # -ShadowBoost  lift the darkest areas with ray tracing off
 # -LowMemory    use smaller memory windows for buffer copies
 # -Build        target\diag (the default, the build all measurements are of) or target\release
-# -Nvidia       use the installed VIctory-NVIDIA runner for DLSS and its F1 menu
+# -Nvidia       use the installed NVIDIA runner for DLSS and its F1 menu
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
