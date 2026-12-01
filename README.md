@@ -17,6 +17,10 @@ In Omega VI Launcher, browse to your own complete Xbox game folder and select **
 
 The tag at the bottom left of Omega VI Launcher shows its version (`v` and the number of commits), the commit, its date and when the copy was last updated. At start the launcher checks the checkout's branch on GitHub; when there are new commits, select **Update available … update now** at the bottom right. With the game closed it pulls the commits, rebuilds the game runner and the launcher (and the diagnostics build and the NVIDIA runner when they are installed), and opens the launcher again. If files of the checkout have local changes, it asks whether to overwrite them; they are kept in a git stash first (`git stash list`). **Verify files** checks git's objects, local changes, the built game runner, launcher and NVIDIA runner and waiting commits, and offers a repair: the same update with local changes overwritten (NVIDIA source changes are backed up beside the files), which rebuilds and reinstalls everything. A failed step leaves its message in the update window and reopens the launcher as it was. If the shaders changed, the first start prepares them again.
 
+Omega VI Launcher has a side rail with **Home**, **NVIDIA**, **Mods**, **System** and **About**. **System** checks Windows, AVX2, memory and the page file, the graphics card and its driver, the Visual C++ runtime, the .NET 10 SDK, Rust and Git (which updates need), the game files, the runners, the DLSS files, the ScriptHook VI trainer, free space for the shader cache and running anti-cheat games. Each line shows a mark and a detail, and a fix where one is possible (**Install** downloads Microsoft's Visual C++ runtime, **Download** runs the NVIDIA runner's `get-dlss`, others open the right settings or download page). The **Home** card sums up the check, the rail shows a count when something must be fixed, **Copy system report** puts the results on the clipboard for a bug report, and **Helpers** open the logs, data, cache, game and checkout folders.
+
+**Restart once after a new runner build** (on **Home**, on by default) lets the NVIDIA runner do its one-time warm-up: the first start of a new `victory.exe` restarts by itself 10 seconds after it loads into the world, because a new build's first run otherwise stays at about 14 FPS. The runner keeps a mark per build, so later starts are not restarted. The runner only arms the warm-up with DLSS Frame Generation on; with it off, close the game and launch again if a new build stays near 14 FPS. PowerShell users can pass `-WarmupRestart` to `play.ps1 -Nvidia`.
+
 Omega VI Launcher warns before it starts the game or prepares shaders while a game or service with kernel anti-cheat is running (Fortnite, Easy Anti-Cheat, BattlEye, Riot Vanguard, FACEIT and others): the runner maps and patches a game executable and feeds it input, which such anti-cheat can take for a cheat tool, and Fortnite removed a player from matches with "Easy Anti-Cheat error: Forbidden Tool" while the runner was open. Close that game first.
 
 The launcher saves your settings when you launch or close it. Changes in the in-game NVIDIA F1 menu appear in the open launcher within a second. Launcher edits apply on the next launch. The F1 menu marks settings that apply immediately in game.
@@ -223,6 +227,10 @@ commits taken from elsewhere name the commit and its author.
   third-party mod offered by the NVIDIA runner's optional MFG Unlocker setting.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was read for how the same
   title behaves under another layer; no code of it is here.
+- **[Leila](https://github.com/tshadofr/Leila)** by tshado (GPL-3.0) inspired the
+  launcher's side rail, its System check with one-click fixes, the Home status
+  card and the restart after a new runner build. They were written for Omega
+  after studying Leila v1.0.0; no Leila code is included.
 - **Codex** and **Claude Code** assisted with Omega development, testing and documentation. [Codex](https://openai.com/codex/) · [Claude Code](https://claude.com/claude-code)
 
 ## License

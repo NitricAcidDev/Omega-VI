@@ -26,6 +26,10 @@ param(
     [switch]$PrepareShadersOnly,
     [switch]$UnifiedTuning,
     [switch]$Trainer,
+    # The NVIDIA runner's one-time warm-up: the first start of a new victory.exe
+    # restarts by itself 10 s after it reaches the world, since a new build's
+    # first run otherwise stays at about 14 fps with DLSS Frame Generation.
+    [switch]$WarmupRestart,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGeneration = 0,
     [ValidateSet('15', '30', '40', '45', '50', '60', '120', 'unlimited')][string]$FrameLimit,
@@ -201,7 +205,8 @@ if ($Nvidia) {
         $options.VICTORY_OMEGA_WATER_WAVE64 = if ($WaterWave64) { '1' } else { '0' }
     }
     $env:VICTORY_OMEGA_LAUNCH = ($options.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join [char]10
-    $launch = @('play', $Exe, '--fg-type', 'dlss', '--set', 'VICTORY_WARMUP_RESTART=0')
+    $launch = @('play', $Exe, '--fg-type', 'dlss')
+    if (!$WarmupRestart -or $PrepareShadersOnly) { $launch += '--set', 'VICTORY_WARMUP_RESTART=0' }
     if ($UnifiedTuning) {
         # Upstream carries command-line switches across an F1 restart.
         $launch += '--set', 'VICTORY_WINDOWS_BAR_MB=1024', '--set', 'VICTORY_THIN_THREADS=6'

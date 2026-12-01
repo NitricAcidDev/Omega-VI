@@ -43,6 +43,7 @@ internal sealed partial class Launcher : Form
     private readonly CheckBox waterWave64 = new DarkCheckBox();
     private readonly CheckBox unifiedTuning = new DarkCheckBox();
     private readonly CheckBox trainer = new DarkCheckBox();
+    private readonly CheckBox warmupRestart = new DarkCheckBox();
     private readonly Label trainerStatus = new();
     private readonly Button updateTrainer = new();
     private bool trainerUpdatePending;
@@ -71,8 +72,8 @@ internal sealed partial class Launcher : Form
         repo = FindCheckout();
 
         Text = "Omega VI Launcher";
-        ClientSize = new Size(780, 752);
-        MinimumSize = SizeFromClientSize(new Size(520, 340));
+        ClientSize = new Size(880, 760);
+        MinimumSize = SizeFromClientSize(new Size(620, 400));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(22, 16, 30);
         ForeColor = Ink;
@@ -80,12 +81,15 @@ internal sealed partial class Launcher : Form
 
         var layout = PageStack();
         layout.Controls.Add(Hero());
+        layout.Controls.Add(SystemCard());
         layout.Controls.Add(FolderCard());
         layout.Controls.Add(ProfileCard());
         layout.Controls.Add(OptionsCard());
         layout.Controls.Add(RunnerCard());
         layout.Controls.Add(Footer());
-        Controls.Add(Navigation(("Home", new DarkPage(layout)), ("NVIDIA", NvidiaPanel()), ("Mods", ModsPanel())));
+        // Glyphs from Segoe Fluent Icons / MDL2 Assets: home, display, puzzle piece, health check, info.
+        Controls.Add(Shell(("Home", "", new DarkPage(layout)), ("NVIDIA", "", NvidiaPanel()),
+            ("Mods", "", ModsPanel()), ("System", "", SystemPanel()), ("About", "", AboutPanel())));
 
         var saved = ReadSettings();
         cacheFolder.Text = saved.CacheFolder ?? "";
@@ -96,6 +100,7 @@ internal sealed partial class Launcher : Form
         waterWave64.Checked = saved.WaterWave64;
         unifiedTuning.Checked = saved.UnifiedTuning;
         trainer.Checked = saved.Trainer;
+        warmupRestart.Checked = saved.WarmupRestart;
         nvidia.Checked = saved.Nvidia && NvidiaInstalled;
         dlss.SelectedIndex = Math.Max(0, Array.IndexOf(DlssModes, saved.Dlss ?? "quality"));
         frameGeneration.SelectedIndex = Math.Max(0, Array.IndexOf(FrameMultipliers, saved.FrameGeneration));
@@ -124,45 +129,7 @@ internal sealed partial class Launcher : Form
         dlss.SelectedIndexChanged += (_, _) => RefreshStatus();
         RefreshStatus();
         InitializeUpdates();
-    }
-
-    private Control Navigation(params (string Name, Control Page)[] tabs)
-    {
-        var pages = new Panel { Dock = DockStyle.Fill };
-        var bar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top, Height = 36,
-            Padding = new Padding(28, 4, 0, 0), WrapContents = false
-        };
-        var buttons = new Button[tabs.Length];
-        for (int index = 0; index < tabs.Length; index++)
-        {
-            int tab = index;
-            var (name, page) = tabs[index];
-            pages.Controls.Add(page);
-            var button = buttons[index] = MakeButton(name, false);
-            button.Dock = DockStyle.None;
-            button.MinimumSize = Size.Empty;
-            button.Size = new Size(82, 28);
-            button.Margin = new Padding(0, 0, 6, 0);
-            button.Click += (_, _) => ShowPage(tab);
-            bar.Controls.Add(button);
-        }
-
-        void ShowPage(int selected)
-        {
-            for (int index = 0; index < tabs.Length; index++)
-            {
-                tabs[index].Page.Visible = index == selected;
-                buttons[index].BackColor = index == selected ? Selected : Panel;
-            }
-        }
-
-        ShowPage(0);
-        var navigation = new Panel { Dock = DockStyle.Fill };
-        navigation.Controls.Add(pages);
-        navigation.Controls.Add(bar);
-        return navigation;
+        Shown += (_, _) => _ = RunChecksAsync();
     }
 
     private Control ModsPanel()
@@ -245,17 +212,7 @@ internal sealed partial class Launcher : Form
         folder.LostFocus += (_, _) => field.Invalidate();
         card.Controls.Add(field, 0, 2);
         var browse = MakeButton("Browse…", false);
-        browse.Click += (_, _) =>
-        {
-            using var dialog = new FolderBrowserDialog
-            {
-                Description = "Choose the folder containing " + GameExe,
-                UseDescriptionForTitle = true,
-                SelectedPath = Directory.Exists(folder.Text) ? folder.Text : ""
-            };
-            if (dialog.ShowDialog(this) == DialogResult.OK)
-                folder.Text = dialog.SelectedPath;
-        };
+        browse.Click += (_, _) => BrowseForGame();
         card.Controls.Add(browse, 1, 2);
         return card;
     }
@@ -328,6 +285,12 @@ internal sealed partial class Launcher : Form
         card.Controls.Add(help, 0, 1);
         card.SetColumnSpan(help, 2);
         WrapLabel(help, card);
+        warmupRestart.Text = "Restart once after a new runner build";
+        warmupRestart.AccessibleDescription = "The first start of a new NVIDIA runner restarts by itself 10 seconds after it loads into the world, "
+            + "since a new build's first run otherwise stays at about 14 FPS.";
+        warmupRestart.Margin = new Padding(3, 6, 3, 2);
+        card.Controls.Add(warmupRestart, 0, 2);
+        card.SetColumnSpan(warmupRestart, 2);
         return card;
     }
 
@@ -465,6 +428,9 @@ internal sealed partial class Launcher : Form
         button.FlatAppearance.BorderSize = 0;
         button.BackColor = primary ? Accent : Selected;
         button.ForeColor = primary ? Color.FromArgb(12, 39, 43) : Ink;
+        // Lighter under the mouse and darker while pressed, so every button answers.
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(178, 244, 238) : Color.FromArgb(88, 60, 108);
+        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(104, 196, 190) : Color.FromArgb(54, 36, 68);
         button.Dock = DockStyle.Fill;
         button.MinimumSize = new Size(0, 36);
         button.Margin = new Padding(3, 3, 0, 3);
@@ -571,6 +537,7 @@ internal sealed partial class Launcher : Form
         waterWave64.Visible = !nvidia.Checked;
 
         unifiedTuning.Enabled = nvidia.Checked && !memory.Checked;
+        warmupRestart.Enabled = nvidia.Checked;
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
         trainer.Enabled = !trainerUpdatePending && nvidia.Checked && gameDirectory is not null
@@ -685,6 +652,7 @@ internal sealed partial class Launcher : Form
                 start.ArgumentList.Add("-Nvidia");
                 if (selection.UnifiedTuning && unifiedTuning.Enabled) start.ArgumentList.Add("-UnifiedTuning");
                 if (selection.Trainer && trainer.Enabled) start.ArgumentList.Add("-Trainer");
+                if (selection.WarmupRestart && !shadersOnly) start.ArgumentList.Add("-WarmupRestart");
                 start.ArgumentList.Add("-Dlss");
                 start.ArgumentList.Add(selection.Dlss!);
                 start.ArgumentList.Add("-FrameGeneration");
@@ -711,7 +679,15 @@ internal sealed partial class Launcher : Form
                 _ = TrackShaderPreparation(start);
             }
             else
+            {
+                string? warmup = selection.Nvidia && selection.WarmupRestart ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
                 TrackRun(start);
+                if (warmup is not null)
+                {
+                    status.Text = warmup;
+                    ShowToast(warmup);
+                }
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
@@ -814,7 +790,7 @@ internal sealed partial class Launcher : Form
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
         unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked,
-        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim());
+        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim(), warmupRestart.Checked);
 
     private void SaveSettings(Settings selection)
     {
@@ -858,6 +834,7 @@ internal sealed partial class Launcher : Form
         if (disposing)
         {
             rendererSync.Dispose();
+            toastTimer.Dispose();
             logo.Dispose();
         }
         base.Dispose(disposing);
@@ -868,5 +845,5 @@ internal sealed partial class Launcher : Form
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
         bool WaterWave64 = false, bool ShowPowerShell = false, string? CacheFolder = null,
-        string? StreamlineFolder = null);
+        string? StreamlineFolder = null, bool WarmupRestart = true);
 }
