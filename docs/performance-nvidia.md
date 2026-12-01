@@ -653,3 +653,28 @@ take the small buffers too, whose shader writes then never come back: the
 black props of the 1 MB copy-back line. What would work: map only buffers
 no shader writes, and give one two sides when a shader first writes it.
 The minimum and the launcher switch were left out.
+
+### Indoor reflections: no sky left indoors
+
+The 17:04 and 19:05 Series S runs on 1 December had the reflection estimate
+on (`VICTORY_AMBIENT_SPECULAR=1`, from the saved settings) and bound the
+scene stencil (`format=19`). The estimate followed 240–350 `CS_RayMiss`
+dispatches every 10 s into a 640×360 reflection image. Floors, the bed,
+the door, the aquarium and the TV still showed white, noisy sky, and the
+floor changed with the camera angle.
+
+`CS_RayMiss` writes sky light of 10 to 30 for every ray, against 0.01 to 0.1
+for a room. The room estimate returned early and kept that value for indoor
+pixels whose nearby cells held no indoor samples (by windows, doorways and
+dark corners). Which pixels those were changed with the view.
+
+`nvidia-indoor-reflection-fallback.patch` replaces that early return with
+the room's mean light, kept over a few frames. It limits indoor reflections to six times the
+room's light and scales them by `VICTORY_ROOM_REFLECTION_LEVEL` (0.6). The
+fog cap uses the room's mean light, not the whole screen's, when most of
+the screen is indoors. Without room flags that frame, the room share is 0
+and the fog cap works as before. `VICTORY_ROOM_DEBUG=1` shows the room
+flags in place of the reflection estimate so that the stencil bit can be
+checked. The cost is one single-thread dispatch per `CS_RayMiss`
+dispatch. Shader compilation, the build, and gameplay checks at Jason's
+house, the bar and the bathroom mirror are pending.

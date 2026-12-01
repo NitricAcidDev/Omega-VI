@@ -22,6 +22,8 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | DLSS Model | Chooses the DLSS preset requested from Streamline. |
 | Light Estimate | Sets the strength of Omega's estimate for indirect lighting. |
 | Reflection Estimate | Enables the reflection fallback. It uses scene depth along the reflection ray and samples the light from nearby surfaces at matching depths. A nearby wall or ceiling can block the sky estimate. Screen-space depth cannot provide off-screen geometry or separate glass from the opaque surface behind it. |
+| Indoor Reflection Strength | `VICTORY_ROOM_REFLECTION_LEVEL` (0.6 when unset). Indoors, the reflection estimate is first limited to six times the room's own light, then scaled by this share. Lower it if clothes or skin look washed out; raise it for shinier floors. Needs **Reflection Estimate** on. |
+| Room flags view (test) | `VICTORY_ROOM_DEBUG=1`: the reflection estimate draws the scene stencil's room flags instead of light: magenta for indoor pixels, green for outdoor pixels, red for indoor pixels whose nearby samples are all outdoors (they take the room's average light). Use it to check that rooms are recognised before judging reflections. Restart to apply. |
 | Fog Cap | Limits the lighting fed into the fog estimate. |
 | Ray Tracing | Enables the experimental acceleration-structure and ray tracing path. |
 | Water Light | On 32-lane hardware, **Off** skips both experimental tiled water passes, **Transmission Only** runs the base transmission pass, and **Both Passes** also runs tiled local lighting. Save and restart to compare the tiles. All three modes are also available on the **NVIDIA** tab. |
