@@ -68,8 +68,18 @@ struct Job {
     /// The submission that copies it.
     flown: u64,
     ms: u64,
-    causes: [u64; 4],
+    causes: [u64; 8],
     phase: usize,
+}
+
+/// What may make a block blip, counted since the start: the texture slots'
+/// four ([`crate::descriptor::host::pop_causes`]), then indirect records run
+/// empty for want of their list's budget (noted a run late), draws and
+/// dispatches dropped, and vertex streams bound empty and cut short.
+fn causes() -> [u64; 8] {
+    let [a, b, c, d] = crate::descriptor::host::pop_causes();
+    let [empty, short] = crate::draw::streams_ever();
+    [a, b, c, d, crate::host::budget_refused_ever(), crate::draw::dropped_ever(), empty, short]
 }
 
 /// Read-back buffers not in use.
@@ -198,7 +208,7 @@ pub(crate) fn sent(taken: Taken, flown: u64, frame: u64) {
         taken,
         flown,
         ms: crate::host::now_ms(),
-        causes: crate::descriptor::host::pop_causes(),
+        causes: causes(),
         phase: usize::from(crate::ab::pick("VICTORY_KEEP_SHOWN").unwrap_or(false))
             + 2 * usize::from(crate::ab::pick("VICTORY_UPLOAD_AHEAD").unwrap_or(false)),
     };
@@ -220,7 +230,7 @@ struct Seen {
 struct Picture {
     frame: u64,
     ms: u64,
-    causes: [u64; 4],
+    causes: [u64; 8],
     phase: usize,
     rgb: Vec<u8>,
     half: Vec<[i16; 3]>,
@@ -364,7 +374,7 @@ fn watch(from: &mpsc::Receiver<Job>) {
             if blips > 0 || lone.len() > 1 || steps.is_some_and(|s| s > 0) {
                 let since: Vec<u64> = now.causes.iter().zip(&first.causes).map(|(a, b)| a.saturating_sub(*b)).collect();
                 tracing::info!(
-                    "pop watch: frame {} at {:.2} s: {blips} blips, {steps:?} steps, lone blocks {lone:?}; in the two frames before it [made null for another texture, kept, neutral, stale] {since:?}",
+                    "pop watch: frame {} at {:.2} s: {blips} blips, {steps:?} steps, lone blocks {lone:?}; in the two frames before it [made null for another texture, kept, neutral, stale, indirect records over budget, dropped, vertex streams empty, vertex streams short] {since:?}",
                     now.frame,
                     now.ms as f64 / 1e3
                 );

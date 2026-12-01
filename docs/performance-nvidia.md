@@ -636,3 +636,25 @@ take the small buffers too, whose shader writes then never come back: the
 black props of the 1 MB copy-back line. What would work: map only buffers
 no shader writes, and give one two sides when a shader first writes it.
 The minimum and the launcher switch were left out.
+
+### Dropped draws named by reason
+
+The frame line's "dropped N without a host pipeline" counted every draw
+and dispatch that did not run, whatever the reason: the logs of
+29-30 November show 117-2,496 a frame with no pipeline pending, and
+nothing said why. Each refusal now notes its reason, and a second line
+every five seconds lists them per frame, in release builds too: "dropped
+per frame by reason: no host pipeline, pipeline of another kind, no free
+descriptor table slots, memory by address without a view heap, root SRV
+not bound, root UAV not bound, no host copy of the index buffer,
+rectangles not drawn, mesh dispatch not run, ray-tracing builder stage".
+The same line counts vertex streams that ran without their data: bound
+empty because no host copy holds them (the vertices read zeros: the mesh
+collapses or shades black) and cut short by a copy that ends before the
+title's view (partial meshes). Neither is a drop, and both can look like
+flicker. The pop watch (`VICTORY_POP_WATCH`, diagnostics) now lists,
+for each frame with blips, the indirect records run empty for want of
+their list's budget, the drops and the empty or short streams of the two
+frames before it. Built for Windows with both feature sets; not yet run
+in game. This is the base runner; the NVIDIA runner needs the same change
+as a patch against its pinned source.
