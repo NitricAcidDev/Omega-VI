@@ -622,6 +622,23 @@ with `VICTORY_TEXTURE_BACK_DRAWN=1`; a photo that comes out right confirms
 the kind, which then becomes a default. Not yet run in game (no game
 launches since 1 Dec).
 
+The first version logged a kind only the first time it was ever written.
+The viewfinder draws its target every frame from the moment the camera
+opens, so the photo's kind would already have been logged then and nothing
+new would show at the shutter. The probe now keys on the texture (kind and
+title address), logs it again when it is written after 30 or more frames
+without a write, and logs once each written kind that can never be copied
+back (more than one sample, or more than one plane, which `texture_kind`
+and `title_texture` refuse). At most 4,000 lines. Type-checked against this
+repository's `victory-gpu` (Windows target); not yet run in game.
+
+Two ways the title could read the photo are not covered by this probe and
+need the runner's `list.rs`: a GPU memory copy (`CopyMemoryToMemoryX`,
+`copy_memory`) from the target's address, which copies title memory as it is
+(stale), and a texture-to-texture copy into a staging texture the CPU reads,
+whose destination is only marked `host_written` and never copied back. If the
+probe shows nothing new at the shutter, these are next.
+
 ### Shared card memory (resizable BAR): measured, not usable as it is
 
 The owner's idea: the console's CPU and GPU share memory, so share it here
