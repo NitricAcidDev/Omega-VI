@@ -259,6 +259,7 @@ internal sealed partial class Launcher
             [("", "Auto"), ("2", "2"), ("4", "4"), ("8", "8")]);
         AddRendererToggle(tuning, "Early depth test", "VICTORY_EARLY_DEPTH", defaultOn: true);
         AddRendererToggle(tuning, "Skip big copy-backs", "VICTORY_WC_NO_BACK", defaultOn: true);
+        AddRendererToggle(tuning, "Skip unshared copy-backs (test)", "VICTORY_WC_NO_BACK_ALONE_KB", on: "1024");
         AddRendererToggle(tuning, "Soft views", "VICTORY_SOFT_VIEWS", defaultOn: true, on: "copies");
         AddRendererToggle(tuning, "Texture no wait", "VICTORY_TEXTURE_NO_WAIT", defaultOn: true);
         AddRendererStages(tuning, "Relay", "VICTORY_RELAY");

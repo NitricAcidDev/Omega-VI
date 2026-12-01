@@ -1,0 +1,144 @@
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+index 1376a96..9857672 100644
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -9891,11 +9891,15 @@ impl Meter {
+         {
+             let [passes, pieces, compares] = [0, 1, 2].map(|i| CARD_PASSES[i].swap(0, Ordering::Relaxed) as f64 / frames);
+             let wc_left = crate::shadow::WC_LEFT.swap(0, Ordering::Relaxed) as f64 / 1e6 / frames;
++            let wc_alone = crate::shadow::WC_ALONE[0].swap(0, Ordering::Relaxed) as f64 / 1e6 / frames;
++            let wc_shared = crate::shadow::WC_ALONE[1].swap(0, Ordering::Relaxed) as f64 / frames;
+             if passes + compares + wc_left > 0.0 {
+                 tracing::info!(
+                     "our passes over copies in the card's memory per frame: {passes:.0} hash passes over {pieces:.0} pieces after \
+                      ranges were sent up (VICTORY_CARD_REHASH_RUNS=1 joins them: now {}), {compares:.0} compare passes; \
+-                     {wc_left:.1} MB declared written in write-combined memory left on the card (VICTORY_WC_NO_BACK)",
++                     {wc_left:.1} MB declared written in write-combined memory left on the card (VICTORY_WC_NO_BACK), \
++                     {wc_alone:.1} MB of it in smaller copies nothing else shares, {wc_shared:.0} declarations in shared ones \
++                     copied back (VICTORY_WC_NO_BACK_ALONE_KB)",
+                     if rehash_runs() { "on" } else { "off" }
+                 );
+             }
+diff --git a/crates/victory-gpu/src/resource.rs b/crates/victory-gpu/src/resource.rs
+index 0b6e347..4b11cf8 100644
+--- a/crates/victory-gpu/src/resource.rs
++++ b/crates/victory-gpu/src/resource.rs
+@@ -3776,6 +3776,13 @@ pub(crate) fn texture_held(resource: This) -> Option<(u32, crate::texture::Diges
+     *made_copy(resource)?.holds.lock().unwrap_or_else(|e| e.into_inner())
+ }
+ 
++/// Whether a texture was placed in title memory `[start, end)`
++/// ([`texture_at`]).
++#[cfg(windows)]
++pub(crate) fn placed_texture_in(start: u64, end: u64) -> bool {
++    PLACED_TEXTURES.lock().unwrap_or_else(|e| e.into_inner()).range((start, [0; 14])..(end, [0; 14])).next().is_some()
++}
++
+ /// The resource for a texture placed at `address` with the resource
+ /// description `desc` (as words), made on first use.
+ #[cfg(windows)]
+diff --git a/crates/victory-gpu/src/shadow.rs b/crates/victory-gpu/src/shadow.rs
+index 2eab845..d12bfff 100644
+--- a/crates/victory-gpu/src/shadow.rs
++++ b/crates/victory-gpu/src/shadow.rs
+@@ -97,6 +97,9 @@ pub(crate) struct Shadow {
+     /// Whether its title memory is write-combined ([`Shadow::write_combined`]):
+     /// 0 not known yet, 1 no, 2 yes.
+     wc: AtomicU8,
++    /// Whether no other copy and no placed texture shares its title memory
++    /// ([`Shadow::alone`]): the frame it was found in, times 2, plus 1 if so.
++    alone: AtomicU64,
+     /// A window in card memory the CPU maps ([`window_mapped_for`]).
+     mapped: bool,
+     /// With `crate::inplace`: not a copy at all. `buffer` is placed in a
+@@ -2524,6 +2527,28 @@ fn wc_no_back_min() -> u64 {
+ /// were left on the card ([`wc_no_back`]), since the last frame-rate line.
+ pub(crate) static WC_LEFT: AtomicU64 = AtomicU64::new(0);
+ 
++/// The smallest copy whose shader writes [`wc_no_back`] leaves on the card
++/// below [`wc_no_back_min`] when nothing else shares its title memory (no
++/// other copy, window or placed texture: [`Shadow::alone`]), in bytes
++/// (`VICTORY_WC_NO_BACK_ALONE_KB`, unset: never).
++///
++/// From 1 MB the skip saved about 4 ms a frame (51.4 -> 47.2 ms), but props
++/// went black (the cooler on Jason's deck), and the 64 MB minimum that fixed
++/// them leaves nothing on the card at all: every write-combined copy of the
++/// 1 Dec runs is smaller (0 MB left a frame), and copy-back went from 7 to
++/// 14 ms. If what went black was another copy of the same bytes (the risk
++/// [`wc_no_back`] names), copies nothing shares can stay on the card safely.
++fn wc_no_back_alone() -> Option<u64> {
++    static MIN: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
++    *MIN.get_or_init(|| {
++        std::env::var("VICTORY_WC_NO_BACK_ALONE_KB").ok().and_then(|v| v.trim().parse::<u64>().ok()).map(|kb| kb * 1024)
++    })
++}
++
++/// Bytes [`wc_no_back_alone`] left on the card since the last frame-rate
++/// line (also in [`WC_LEFT`]), and the copies it looked at and found shared.
++pub(crate) static WC_ALONE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++
+ /// Whether a title buffer in write-combined memory gets one copy, in card
+ /// memory the CPU maps (`D3D12_HEAP_TYPE_GPU_UPLOAD`: a resizable BAR, this
+ /// PC's 4070 SUPER has a 16 GiB one) instead of two sides
+@@ -3538,6 +3563,7 @@ impl Shadow {
+             window: false,
+             changes_only: Default::default(),
+             wc: AtomicU8::new(0),
++            alone: AtomicU64::new(u64::MAX),
+             mapped: false,
+             place: None,
+         }
+@@ -3579,11 +3605,53 @@ impl Shadow {
+             WC_LEFT.fetch_add(len.min(self.left(address)), Ordering::Relaxed);
+             return;
+         }
++        // Smaller, and nothing else shares its memory
++        // (`VICTORY_WC_NO_BACK_ALONE_KB`).
++        if self.card.is_some()
++            && wc_no_back()
++            && wc_no_back_alone().is_some_and(|min| self.len >= min)
++            && self.write_combined()
++        {
++            if self.alone() {
++                self.written.store(true, Ordering::Relaxed);
++                let left = len.min(self.left(address));
++                WC_LEFT.fetch_add(left, Ordering::Relaxed);
++                WC_ALONE[0].fetch_add(left, Ordering::Relaxed);
++                return;
++            }
++            WC_ALONE[1].fetch_add(1, Ordering::Relaxed);
++        }
+         self.written.store(true, Ordering::Relaxed);
+         let len = len.min(self.left(address));
+         list.defer_gpu_write(self, address as usize, len as usize);
+     }
+ 
++    /// Whether no other copy (a title buffer's, a window) and no placed
++    /// texture shares the copy's title memory; looked at once a frame.
++    fn alone(&self) -> bool {
++        let frame = crate::frame::current();
++        let known = self.alone.load(Ordering::Relaxed);
++        if known != u64::MAX && known >> 1 == frame {
++            return known & 1 != 0;
++        }
++        let (start, end) = (self.start, self.start + self.len);
++        let me: *const Shadow = self;
++        let other = |s: &Arc<Shadow>| !std::ptr::eq(Arc::as_ptr(s), me);
++        let shared = buffers_read()
++            .range(..(end, 0))
++            .rev()
++            .take(256)
++            .any(|(_, e)| e.end > start && e.shadow.as_ref().is_some_and(other))
++            || LOOSE
++                .read()
++                .unwrap_or_else(|e| e.into_inner())
++                .range((start.saturating_sub(WINDOW), 0)..(end, 0))
++                .any(|(key, s)| key.0 + key.1 > start && other(s))
++            || crate::resource::placed_texture_in(start, end);
++        self.alone.store(frame << 1 | u64::from(!shared), Ordering::Relaxed);
++        !shared
++    }
++
+     /// Whether all of the copy's title memory was asked for write-combined
+     /// ([`title_memory_write_combined`]); found once.
+     fn write_combined(&self) -> bool {

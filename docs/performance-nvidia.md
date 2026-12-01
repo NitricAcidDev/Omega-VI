@@ -752,3 +752,16 @@ screenshot of each:
 | Off | On | Off |
 | Transmission Only | Off | Off |
 | Transmission Only | On | On |
+
+### Copy-back of smaller write-combined copies nothing shares (2026-12-01)
+
+With `VICTORY_WC_NO_BACK_MIN_KB=65536` (the default since the cooler on Jason's deck went
+black at 1 MB), the 1 Dec 19:05 run left 0 MB a frame on the card: every write-combined copy
+is smaller than 64 MB, so the skip does nothing. Copy-back rose from 1.2 MB and 7 ms a frame
+(1 MB minimum, 30 Nov and 1 Dec 17:04) to 9 MB and 14 ms. `scripts/nvidia-wc-alone.patch`
+adds `VICTORY_WC_NO_BACK_ALONE_KB`: copies from that size whose title memory no other copy,
+window or placed texture (starting inside it) shares also stay on the card, looked at once a
+frame. The guess is that the black props were another copy of the same bytes that never saw
+the shaders' writes. If the title's CPU itself reads them, this will not help. Off by default;
+the launcher's "Skip unshared copy-backs (test)" sets 1024. The card-passes line shows MB left
+this way and the declarations in shared copies that were still copied back.

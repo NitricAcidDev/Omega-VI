@@ -35,6 +35,7 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | Shader preparation threads | Limits workers during shader preparation. Auto lets the runner choose. |
 | Early Depth Test | Allows supported translated pixel shaders to reject hidden pixels before shading. |
 | Skip Big Copy-Backs | Avoids some large GPU-to-CPU copies for write-combined memory. |
+| Skip unshared copy-backs (test) | `VICTORY_WC_NO_BACK_ALONE_KB=1024`: write-combined copies from 1 MB that no other copy, window or placed texture shares also keep shader writes on the card. With Skip Big Copy-Backs at its 64 MB minimum nothing is skipped (every such copy in the 1 Dec runs was smaller), and copy-back went from about 7 to 14 ms a frame. This tries to get that time back without the black props (the cooler on Jason's deck). Off by default. If props go black with it on, turn it off and say which ones. |
 | Soft Views | Keeps eligible resource views in Victory's bookkeeping and materializes them when needed, reducing waits while copying. |
 | Texture No Wait | Tries a nonblocking memory lock. During a remap, it reads through the kernel and retries cold, small failed reads before falling back to the usual streaming behavior. A new texture can appear a frame later. |
 | Relay | Overlaps submissions and GPU readback. Higher stages send more work ahead and can expose synchronization artifacts. |
