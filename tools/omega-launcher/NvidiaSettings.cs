@@ -234,6 +234,12 @@ internal sealed partial class Launcher
         AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new DarkChoice(),
             [("0.8", "0.8"), ("1", "1.0"), ("0.5", "0.5"), ("", "Off")], defaultIndex: 0);
         AddRendererToggle(graphics, "Reflection estimate", "VICTORY_AMBIENT_SPECULAR");
+        // Indoors the estimate is bounded by the room's own light, then scaled by this share.
+        AddRendererChoice(graphics, "Indoor reflection strength", "VICTORY_ROOM_REFLECTION_LEVEL", new DarkChoice(),
+            [("", "0.6"), ("0.3", "0.3"), ("1", "1.0")], defaultIndex: 0);
+        // Test view: the reflection estimate shows the stencil's room flags (magenta indoors,
+        // green outdoors, red indoors without indoor samples) instead of light.
+        AddRendererToggle(graphics, "Room flags view (test)", "VICTORY_ROOM_DEBUG");
         AddRendererChoice(graphics, "Fog cap", "VICTORY_AMBIENT_AIR", new DarkChoice(),
             [("1.5", "1.5"), ("1", "1.0"), ("2", "2.0"), ("", "None")], defaultIndex: 0);
 
