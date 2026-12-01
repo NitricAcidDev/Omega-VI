@@ -101,6 +101,7 @@ pub(crate) struct ResourceDesc {
 #[cfg(windows)]
 impl ResourceDesc {
     /// The texture of this one's levels from `base` on.
+    #[allow(clippy::wrong_self_convention)]
     fn from_level(&self, base: u32) -> ResourceDesc {
         let mut d = *self;
         if base > 0 {
@@ -1525,7 +1526,7 @@ pub(crate) fn drop_levels(desc: &ResourceDesc) -> u32 {
     }
     let n = n.min(u32::from(desc.mip_levels).saturating_sub(1));
     let (w, h) = (desc.width, u64::from(desc.height));
-    let whole = |side: u64| side % (4 << n) == 0;
+    let whole = |side: u64| side.is_multiple_of(4 << n);
     if n == 0 || w.min(h) < 512 || !whole(w) || !whole(h) {
         return 0;
     }
@@ -1581,6 +1582,7 @@ pub(crate) fn readback_subresource(this: This, index: u32) -> Result<u32, &'stat
 /// (`first`, `levels`, `clamp`) on a host texture that leaves out `drop`
 /// title levels: the same texels where they are there, else the host's
 /// largest level. A level count of `u32::MAX` (all of them) stays.
+#[allow(dead_code)] // Used only by some feature or test builds.
 pub(crate) fn shift_levels(drop: u32, first: &mut u32, levels: &mut u32, clamp: &mut f32) {
     if drop == 0 {
         return;
@@ -2748,7 +2750,7 @@ fn host_texture_as(
                 let bytes = unsafe { host.device.GetResourceAllocationInfo(0, &[(&raw const d).cast::<D3D12_RESOURCE_DESC>().read()]) }.SizeInBytes;
                 let n = SPILLED[0].fetch_add(1, Relaxed) + 1;
                 let all = SPILLED[1].fetch_add(bytes, Relaxed) + bytes;
-                if n.is_power_of_two() || n % 2000 == 0 {
+                if n.is_power_of_two() || n.is_multiple_of(2000) {
                     tracing::info!("textures made in the PC's memory since the start (VICTORY_TEXTURE_SPILL): {n}, {} MB", all >> 20);
                 }
                 made
@@ -2764,7 +2766,7 @@ fn host_texture_as(
         }
     };
     if let Err(e) = &made {
-        crate::residency::allocation_error(&e);
+        crate::residency::allocation_error(e);
         tracing::warn!(error = %e, desc = ?d, reserved, "no host texture");
     }
     if !reserved
@@ -3185,6 +3187,7 @@ static PLACED_TWINS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 
 /// See [`PLACED_TWINS`].
 #[cfg(windows)]
+#[allow(dead_code)] // Used only by some feature or test builds.
 pub(crate) fn placed_filler_twins() -> u64 {
     PLACED_TWINS.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -5142,7 +5145,7 @@ float4 lit() : SV_Target { return 1.0; }
         assert!(!shared_room(None));
         // 60 % of a 31 GB share: room under 18.6 GB in use, none above.
         assert!(shared_room(Some([16 * G, 15 * G, 31 * G, 10 * G])));
-        assert!(!shared_room(Some([16 * G, 1 * G, 31 * G, 19 * G])));
+        assert!(!shared_room(Some([16 * G, G, 31 * G, 19 * G])));
     }
 
     /// A texture is made in the PC's memory as the run makes one there
