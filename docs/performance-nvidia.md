@@ -700,3 +700,20 @@ their list's budget, the drops and the empty or short streams of the two
 frames before it. Built for Windows with both feature sets; not yet run
 in game. This is the base runner; the NVIDIA runner needs the same change
 as a patch against its pinned source.
+
+### Quick clean refreshes (2026-12-01)
+
+`scripts/nvidia-quick-clean.patch` ports ReVIctory 54671d1 (zeex64, GPL-3.0): of the ~8,000
+refresh ranges a frame, 84% copy nothing, and each walked its copy's 64 KiB pages and the
+journal's notes under the copy's lock. `watch::NEWEST` keeps, per 256 KiB of addresses, a
+number at or above the newest note there; a range taken whole at asking R whose buckets say
+nothing newer than R is answered "nothing new" at once. The walk gives the same answer, so
+the picture cannot change. `VICTORY_QUICK_CLEAN=0` walks every range as before. The frame
+line gains "refreshes found to copy nothing per frame: N said at once, M walked".
+
+### Drop reasons on the NVIDIA frame line (2026-12-01)
+
+`scripts/nvidia-drop-reasons.patch` adds "draws and dispatches dropped per frame by why" to
+the runner's frame line in release builds: no host pipeline, pipeline of another kind,
+descriptor table full, title memory without a view heap, root view table, root unordered
+view, no index buffer copy, rectangles left incomplete, structure builder off, other.
