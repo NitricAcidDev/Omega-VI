@@ -3736,6 +3736,7 @@ macro_rules! once {
 /// `drop` largest levels (`crate::resource::drop_levels`): its levels
 /// shift down by as many ([`crate::resource::shift_levels`]). 2D textures,
 /// arrays and cubes only, the dimensions such copies have.
+#[allow(dead_code)] // Used only by some feature or test builds.
 fn shift_view_levels(drop: u32, desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC) {
     if drop == 0 {
         return;

@@ -1,3 +1,6 @@
+// HWND is an opaque window handle passed to Win32, never dereferenced here.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
