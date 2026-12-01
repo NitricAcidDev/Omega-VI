@@ -90,6 +90,8 @@ $submitSplitPatch = Join-Path $PSScriptRoot 'nvidia-submit-split.patch'
 $textureBackModesPatch = Join-Path $PSScriptRoot 'nvidia-texture-back-modes.patch'
 # Texture stand-ins: limited, grey instead of black, waiting slots first.
 $standInPatch = Join-Path $PSScriptRoot 'nvidia-texture-stand-in.patch'
+# Indoor reflections: miss dispatches of other layers (kept as water) take the estimate indoors.
+$roomOtherLayersPatch = Join-Path $PSScriptRoot 'nvidia-room-other-layers.patch'
 # Each patch is undone with the copy that was applied (kept in .git/omega-applied), not
 # only with the file in this checkout: after an update changed a patch, the new file could
 # not undo the old one, the source looked edited by hand and the build stopped with
@@ -135,7 +137,7 @@ function Save-OmegaPatch([string]$Path) {
     $null = [IO.Directory]::CreateDirectory($appliedDir)
     Copy-Item -LiteralPath $Path -Destination (Join-Path $appliedDir (Split-Path $Path -Leaf)) -Force
 }
-foreach ($patchPath in @($standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+foreach ($patchPath in @($roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -306,6 +308,8 @@ Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
     let value = std::env::var(var).unwrap_or_default();
     if var == "VICTORY_OMEGA_WATER_WAVE64" && value.is_empty() { "1".to_owned() } else { value }
 '@)
+    # The F1 menu's footer names Omega's repository, not the upstream fork's.
+    $text = $text.Replace('const REPO: &str = "GITHUB.COM/TRUSTNO1-CODER/VICTORY-NVIDIA";', 'const REPO: &str = "GITHUB.COM/NITRICACIDDEV/OMEGA-VI";')
     $text.Replace($water, 'label: "WATER LIGHT", values: &[("", "OFF"), ("base", "TRANSMISSION ONLY"), ("1", "BOTH PASSES")]').Replace(
         '    Item { var: "VICTORY_LEAVE_OUT",', @'
     Item { var: "VICTORY_OMEGA_WATER_WAVE64", label: "WATER WAVE64", values: &[("1", "ON"), ("0", "OFF")], live: false },
@@ -316,7 +320,8 @@ Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
     '91A2717E47DD1C717E6FF134181A7087BAE6A32F0FCA3035E58DE17D79A544DB',
     'DE032347BC0ADD20E740B2C86D4C2553305A5ACD1751024678BA38F3312A441C',
     '169DE1BCA4A8735EF40C6D848A1B6300B10064C4AD140E2A7C0235E02A7723C7',
-    'BA876DD32BAC0CBB0D22A234C44FDA2270C12D2C8D610EA5FED502204FEB32E4'
+    'BA876DD32BAC0CBB0D22A234C44FDA2270C12D2C8D610EA5FED502204FEB32E4',
+    'BA019D30C215EADFA1C2011800CF7351D346AAC58B622F075E7B32C693E2395A'
 )
 Update-NvidiaSource 'crates/victory-hle/src/modules/gameinput.rs' {
     param($text)
@@ -1017,7 +1022,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath
