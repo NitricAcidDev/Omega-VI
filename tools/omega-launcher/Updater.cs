@@ -360,6 +360,12 @@ internal sealed partial class Launcher
             Write-Host '  Omega Launcher update' -ForegroundColor Cyan
             Write-Host ''
             try { Wait-Process -Id $LauncherPid -Timeout 60 } catch { }
+            # Any other launcher window of this checkout (a second one, or the one a failed
+            # update reopened) keeps its executable locked and the launcher build failed
+            # ("Access to the path is denied"): closed, given 10 s, then ended.
+            $others = @(Get-Process 'Omega Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $launcher })
+            foreach ($o in $others) { [void]$o.CloseMainWindow() }
+            foreach ($o in $others) { if (-not $o.WaitForExit(10000)) { Stop-Process -Id $o.Id -Force -ErrorAction SilentlyContinue } }
             if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Victory is running. Close it and update again.' }
             $before = (git -C $Repo rev-parse --short=7 HEAD)
 
