@@ -9,7 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::{Input::KeyboardAndMouse::VK_RETURN, WindowsAndMessaging as wm};
 
 /// The game's desktop window name.
-pub const TITLE: &str = "Victory | Omega";
+pub const TITLE: &str = "Omega VI";
 
 /// Set the caption and icons of the top-level window on its owning thread.
 pub fn brand(hwnd: HWND) {

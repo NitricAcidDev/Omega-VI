@@ -1,7 +1,7 @@
 # NVIDIA runner settings
 
 The F1 menu marks settings that apply immediately with **Live**. Other changes
-take effect on the next start. The Omega Launcher **NVIDIA** tab shows changes
+take effect on the next start. The Omega VI Launcher **NVIDIA** tab shows changes
 from F1 while the launcher is open. Launcher changes apply when you start the game.
 
 | Setting | What it does |

@@ -194,11 +194,11 @@ $brandHostWindow = {
     $text = $text -replace '(?s)        if self\.caption\.is_none\(\) \{.*?        let Some\(caption\) = &self\.caption else \{ return \};\n', ''
     $text = $text.Replace(' | VIctory-NVIDIA ', ' | ')
     $text = $text.Replace('caption.iter().copied().chain(text.encode_utf16())', 'crate::omega_window::TITLE.encode_utf16().chain(text.encode_utf16())')
-    $text = $text.Replace('w!("VIctory"),', 'w!("Victory | Omega"),')
+    $text = $text.Replace('w!("VIctory"),', 'w!("Omega VI"),')
     $text = $text.Replace("        CreateWindowExW(`n            WINDOW_EX_STYLE(0),`n            CLASS,", "        let hwnd = CreateWindowExW(`n            WINDOW_EX_STYLE(0),`n            CLASS,")
     $text.Replace("            Some(instance.into()),`n            None,`n        )", "            Some(instance.into()),`n            None,`n        )?;`n        crate::omega_window::brand(hwnd.0);`n        Ok(hwnd)")
 }
-Update-NvidiaSource 'crates/victory-gpu/src/host.rs' {
+$nvidiaHostChanges = {
     param($text)
     $text = & $brandHostWindow $text
     $text = $text.Replace('            p.menu.frame();', '            p.menu.frame(p.hwnd.0);')
@@ -213,7 +213,11 @@ Update-NvidiaSource 'crates/victory-gpu/src/host.rs' {
         let fullscreen = std::env::var_os("VICTORY_FULLSCREEN").is_some_and(|value| value == "1");
         crate::omega_window::set_fullscreen(hwnd.0, fullscreen);
 '@)
-} -Previous $brandHostWindow
+}
+Update-NvidiaSource 'crates/victory-gpu/src/host.rs' $nvidiaHostChanges -Previous {
+    param($text)
+    (& $nvidiaHostChanges $text).Replace('w!("Omega VI"),', 'w!("Victory | Omega"),')
+}
 $graphicsMenuBranding = {
     param($text)
     $text.Replace('SETTINGS                       F1 OR ESC CLOSES', 'OMEGA GRAPHICS                 F1 OR ESC CLOSES')

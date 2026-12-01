@@ -1,4 +1,4 @@
-# Working on Victory Omega
+# Working on Omega VI
 
 - Fetch the destination branch before starting and again before publishing. Check `git status` and `git worktree list` first. Preserve other contributors' changes and use a separate branch or worktree for concurrent edits.
 - Commit each coherent change separately. Stage explicit files or hunks. Push each verified commit to `Main` with a normal push unless the owner directs another destination. If the remote advances, review the new commits and integrate them before retrying.
@@ -10,9 +10,9 @@
 
 ## Build and run
 
-- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Victory.ps1 -Diagnostics` to build the runner and launcher and create `Omega Launcher.lnk`. Omit `-Diagnostics` for the release profile. Use `-ShortcutDirectory` for an existing install root.
+- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Victory.ps1 -Diagnostics` to build the runner and launcher and create `Omega VI Launcher.lnk`. Omit `-Diagnostics` for the release profile. Use `-ShortcutDirectory` for an existing install root.
 - From PowerShell, run `.\scripts\play.ps1 -Exe '<game executable>' -Console series-s -Build diag -PerformanceLog` for diagnostics.
-- For the optional NVIDIA runner, run `.\scripts\Build-OmegaNvidia.ps1`, then run `& "$env:LOCALAPPDATA\victory\nvidia-runner\omega-options-v1\victory.exe" get-dlss` to install Streamline. Check **Use NVIDIA runner** in Omega Launcher or add `-Nvidia` to `play.ps1`. Verify the console and effective settings in the NVIDIA play log before comparing runs.
+- For the optional NVIDIA runner, run `.\scripts\Build-OmegaNvidia.ps1`, then run `& "$env:LOCALAPPDATA\victory\nvidia-runner\omega-options-v1\victory.exe" get-dlss` to install Streamline. Check **Use NVIDIA runner** in Omega VI Launcher or add `-Nvidia` to `play.ps1`. Verify the console and effective settings in the NVIDIA play log before comparing runs.
 - Pass `-TrainerGameDirectory '<Xbox game folder>'` to the NVIDIA build to install the pinned ScriptHook VI trainer if it is missing. Use `play.ps1 -Nvidia -PreloadShaders` with the selected game executable and launch options to precompile shaders into the NVIDIA cache before launch.
 
 ## Series S renderer checklist
@@ -36,7 +36,7 @@ Start with the shader cache reset. Work through one unchecked item at a time and
 
 ## Foxhound integration checklist
 
-Keep the Omega launcher and retain the existing implementation where a
+Keep the Omega VI Launcher and retain the existing implementation where a
 matched visual or performance check shows it works better. Record the
 upstream revision and credit the authors of each port. Compare the same
 checkpoint, camera, graphics settings and warm cache with Frame Generation

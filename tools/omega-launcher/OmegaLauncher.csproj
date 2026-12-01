@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>Omega Launcher</AssemblyName>
+    <Product>Omega VI</Product>
+    <AssemblyTitle>Omega VI Launcher</AssemblyTitle>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
