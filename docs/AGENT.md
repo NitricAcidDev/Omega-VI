@@ -80,7 +80,7 @@ said "just do it, you have permission".
 
 | What | Where |
 |------|-------|
-| Repository | `https://github.com/NitricAcidDev/VIctory` (renamed VIctory-Omega-Fork; pushes work) |
+| Repository | `https://github.com/NitricAcidDev/Omega-VI` |
 | Checkout | `runtime\build\victory-render-test`, branch `primary` |
 | Build environment | `runtime\build\victory-env.sh` (Git Bash: `. victory-env.sh`, gives `$CARGO`) |
 | The exe the launchers start | `target-v2\diag\victory.exe`; the one before: `victory-25004ee.exe` |
