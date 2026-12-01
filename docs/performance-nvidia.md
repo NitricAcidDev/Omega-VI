@@ -765,3 +765,19 @@ frame. The guess is that the black props were another copy of the same bytes tha
 the shaders' writes. If the title's CPU itself reads them, this will not help. Off by default;
 the launcher's "Skip unshared copy-backs (test)" sets 1024. The card-passes line shows MB left
 this way and the declarations in shared copies that were still copied back.
+
+The 22:52–23:01 Series S runs used the patch, and the estimate ran about
+twice a frame. In daylight, bluish-white sky speckle remained on the bed,
+door and wooden floor. At night these surfaces looked correct. The bathroom
+mirror still glowed white. The 23:08 run turned off the reflection, light
+and fog estimates and enabled `VICTORY_ROOM_DEBUG=1`. Without the reflection
+estimate, the room flags view drew nothing. That run shows that the raw
+`CS_RayMiss` output turns the floor pure white, so the estimate reduces the
+artifact but does not remove it. Next, keep the default estimates on, enable
+only `VICTORY_ROOM_DEBUG=1`, and capture the floor and bed in daylight. Any
+white or blue that remains comes from another path. Candidates are the
+denoiser history after `CS_UpdateHistory_e877ef6e`, which the NVIDIA runner
+does not limit as Main's `hold_reflections` does, or an incorrect stencil
+indoor bit (`g & 8`). About one `CS_RayMiss` dispatch per frame has a layer
+other than 0 or 1. The runner skips it as water, so it keeps the title's sky.
+Its root constant value should be logged.
