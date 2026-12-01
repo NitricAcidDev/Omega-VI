@@ -1,0 +1,243 @@
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+index 9857672..e132dd6 100644
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -4775,7 +4775,7 @@ impl Host {
+     /// `relay`).
+     /// `picked`: ranges that may be written too, and ranges to look at
+     /// (`crate::picked`).
+-    fn card_before(&self, declared: &[Declared], picked: &crate::picked::Ranges, flown: bool) -> Option<CardPlan> {
++    fn card_before(&self, declared: &[Declared], picked: &crate::picked::Ranges, flown: bool, at: &mut std::time::Instant) -> Option<CardPlan> {
+         use std::sync::Arc;
+         if !crate::shadow::cards() {
+             return None;
+@@ -4799,6 +4799,7 @@ impl Host {
+         let gathering = crate::timeline::span("copies in the card's memory: what changed");
+         let mut dirty = crate::shadow::card_dirty(sent_as);
+         gathering.end();
++        card_part(2, at);
+         if declared.is_empty() && dirty.is_empty() && looked.is_empty() {
+             return None;
+         }
+@@ -4825,6 +4826,7 @@ impl Host {
+         let taking = crate::timeline::span("copies in the card's memory: taken");
+         let own = if send::own() { send::take(self, &dirty) } else { None };
+         taking.end();
++        card_part(3, at);
+         if !dirty.is_empty() {
+             let Some(sync) = work.sync.pop().or_else(|| self.make_prelude()) else {
+                 fail(format_args!("no host list to bring host copies in the card's memory up to date"));
+@@ -4927,6 +4929,7 @@ impl Host {
+             used.push((false, sync));
+         }
+         drop(order);
++        card_part(4, at);
+         let mut plan = CardPlan {
+             ranges: Vec::new(),
+             check: None,
+@@ -6236,12 +6239,16 @@ impl Host {
+         }
+         // What shaders may write through views they pick: last, so that no
+         // refresh of this submission leaves it alone.
++        let mut card_at = std::time::Instant::now();
+         let picked = crate::picked::declare(runs);
+         for (shadow, at, len) in &picked.written {
+             shadow.writing(*at, *len);
+         }
++        card_part(0, &mut card_at);
+         let declared = declared_writes(runs);
+-        let card = self.card_before(&declared, &picked, flown);
++        card_part(1, &mut card_at);
++        let card = self.card_before(&declared, &picked, flown, &mut card_at);
++        card_part(5, &mut card_at);
+         if let Some(probe) = probe {
+             let finished = FINISHED.load(Ordering::Acquire);
+             two_queues::place(probe, this_submission, card.is_some(), own.is_some(), runs.len(), finished);
+@@ -8408,11 +8415,30 @@ impl Split {
+     }
+ }
+ 
++/// Since the last frame-rate line, nanoseconds of the submitting thread's
++/// "copies in the card's memory" by part: the views shaders pick, the
++/// declared writes, what changed, taking what changed, the list that sends
++/// it up (with its own call to the queue), the compare's plan and list
++/// (and early returns).
++static CARD_PARTS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
++
++fn card_part(part: usize, at: &mut std::time::Instant) {
++    let now = std::time::Instant::now();
++    CARD_PARTS[part].fetch_add((now - *at).as_nanos() as u64, Ordering::Relaxed);
++    *at = now;
++}
++
+ /// The split of the submitting thread's work, per frame, for the frame-rate
+ /// line, in every build: what its submissions spent where (the parts add up
+ /// to the first number; refreshes and copies are inside the lists' steps),
+ /// and its time after each sending.
+ fn submit_split_line(frames: f64) {
++    let c: [f64; 6] = std::array::from_fn(|i| CARD_PARTS[i].swap(0, Ordering::Relaxed) as f64 / 1e6 / frames);
++    tracing::info!(
++        "copies in the card's memory per frame, ms: {:.2} views shaders pick, {:.2} declared writes, {:.2} finding what changed, \
++         {:.2} taking it, {:.2} the list that sends it up, {:.2} the compare's plan and list",
++        c[0], c[1], c[2], c[3], c[4], c[5]
++    );
+     let ms: [f64; 16] = std::array::from_fn(|i| SPLIT[i].swap(0, Ordering::Relaxed) as f64 / 1e6 / frames);
+     let f: [f64; 4] = std::array::from_fn(|i| FLUSHES[i].swap(0, Ordering::Relaxed) as f64 / frames);
+     let after = AFTER_SEND.swap(0, Ordering::Relaxed) as f64 / 1e6 / frames;
+diff --git a/crates/victory-gpu/src/host/card_steps.rs b/crates/victory-gpu/src/host/card_steps.rs
+index f0f507d..e704faf 100644
+--- a/crates/victory-gpu/src/host/card_steps.rs
++++ b/crates/victory-gpu/src/host/card_steps.rs
+@@ -368,6 +368,7 @@ fn plan(does: &[Does], stage: u32, by_order: bool, behind: &mut Option<(usize, u
+         _ => Ok(()),
+     };
+     let mut taken = vec![false; does.len()];
++    let mut taken_count = 0usize;
+     let (mut read, mut written) = (Vec::new(), Vec::new());
+     let mut more = Vec::new();
+     for (i, d) in does.iter().enumerate() {
+@@ -384,6 +385,9 @@ fn plan(does: &[Does], stage: u32, by_order: bool, behind: &mut Option<(usize, u
+         let (mut reads, mut writes) = (Vec::new(), Vec::new());
+         for i in std::mem::take(&mut more) {
+             takes(&does[i])?;
++            if !taken[i] {
++                taken_count += 1;
++            }
+             taken[i] = true;
+             if let Some((r, w)) = reads_writes(&does[i]) {
+                 if w.0 < w.1 && meet(r, w) {
+@@ -397,7 +401,7 @@ fn plan(does: &[Does], stage: u32, by_order: bool, behind: &mut Option<(usize, u
+         if writes.iter().any(|w| w.0 < w.1) {
+             join_ranges(&mut written, writes);
+         }
+-        if taken.iter().filter(|t| **t).count() > MOST {
++        if taken_count > MOST {
+             return Err("too many steps depend on it");
+         }
+         for (i, d) in does.iter().enumerate() {
+@@ -519,10 +523,13 @@ fn holder(writers: &[Writer], from: usize, to: usize) -> Result<Arc<Shadow>, &'s
+ /// What the steps of `runs` do, and which step each is (its list by address,
+ /// its place in it). `written`: what flights may write.
+ fn does_of(written: &[(usize, usize)], runs: &[&HostList]) -> (Vec<Does>, Vec<(usize, usize)>) {
+-    let mut does = Vec::new();
++    // (Room for all at once: a world submission has some 60,000 steps, and
++    // growing to them was a third of this: ReVIctory 193c2f3.)
++    let most: usize = runs.iter().map(|list| list.deferred().copies.len()).sum();
++    let mut does = Vec::with_capacity(most);
+     // Which step each is. One list's lock at a time: a submission may
+     // name a list twice.
+-    let mut steps = Vec::new();
++    let mut steps = Vec::with_capacity(most);
+     for list in runs {
+         for (i, step) in list.deferred().copies.iter().enumerate() {
+             does.push(match step {
+@@ -721,6 +728,19 @@ static POOL: Mutex<Vec<Own>> = Mutex::new(Vec::new());
+ /// copy at its place ahead of them takes its bytes from ([`read_behind_placed`]).
+ static DONE: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+ 
++/// Since the last frame-rate line, nanoseconds of the submitting thread in
++/// [`Host::card_steps`] by part (release builds too): the look at what is
++/// in the way, gathering the steps, the plan, what holds their bytes, the
++/// list, the slots.
++static PARTS_NS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
++
++/// Adds the time since `*at` to part `part` of [`PARTS_NS`], and starts the next.
++fn part_done(part: usize, at: &mut std::time::Instant) {
++    let now = std::time::Instant::now();
++    PARTS_NS[part].fetch_add((now - *at).as_nanos() as u64, Ordering::Relaxed);
++    *at = now;
++}
++
+ /// What [`Host::card_steps`] took off a submission: the list that does it,
+ /// for the submission to run first, and the steps the CPU leaves out (their
+ /// list by address, their place in it).
+@@ -767,6 +787,7 @@ impl Host {
+         if stage() == 0 || !relay_exact() {
+             return None;
+         }
++        let mut at = std::time::Instant::now();
+         let (written, copies) = {
+             let line = line();
+             if line.written.is_empty() {
+@@ -774,11 +795,17 @@ impl Host {
+             }
+             (line.written.clone(), copies(&line))
+         };
+-        blocked_by(&written, runs, false)?;
++        let blocked = blocked_by(&written, runs, false);
++        if blocked.is_none() {
++            part_done(0, &mut at);
++            return None;
++        }
+         let taken = if copied_read(&copies, runs) {
++            part_done(0, &mut at);
+             Err("a copy done on the card is read through another host copy")
+         } else {
+-            self.take_steps(&written, runs)
++            part_done(0, &mut at);
++            self.take_steps(&written, runs, &mut at)
+         };
+         match taken {
+             Ok(taken) => taken,
+@@ -793,14 +820,17 @@ impl Host {
+         }
+     }
+ 
+-    fn take_steps(&self, written: &[(usize, usize)], runs: &[&HostList]) -> Result<Option<Taken>, &'static str> {
++    fn take_steps(&self, written: &[(usize, usize)], runs: &[&HostList], at: &mut std::time::Instant) -> Result<Option<Taken>, &'static str> {
+         let mut spent = crate::timeline::span("steps on the card: chosen");
+         let (mut does, steps) = does_of(written, runs);
++        part_done(1, at);
+         let by_source = placed_reads() && read_behind_placed(&mut does, written) > 0;
+         if by_source && placed_read_on_cpu(&does, written) {
+             return Err(PLACED_READER);
+         }
+-        let chosen = plan(&does, stage(), placed_order() || by_source, &mut None)?;
++        let chosen = plan(&does, stage(), placed_order() || by_source, &mut None);
++        part_done(2, at);
++        let chosen = chosen?;
+         if chosen.is_empty() {
+             return Ok(None);
+         }
+@@ -891,6 +921,7 @@ impl Host {
+                 to,
+             });
+         }
++        part_done(3, at);
+         spent.next("steps on the card: the list");
+         let Some(own) = self.own_list() else {
+             return Err("no host list or buffer for it");
+@@ -944,6 +975,7 @@ impl Host {
+         own.list.close();
+         // SAFETY: a live buffer.
+         let gpu = unsafe { own.between.GetGPUVirtualAddress() };
++        part_done(4, at);
+         spent.next("steps on the card: the slots");
+         // (11,000 slots a frame in a street, two descriptors each: on
+         // several threads, a slot always on the same one, in the steps'
+@@ -966,6 +998,7 @@ impl Host {
+         DONE[2].fetch_add(ops.iter().map(|op| op.len as u64).sum(), Ordering::Relaxed);
+         #[cfg(feature = "diagnostics")]
+         noted(&ops);
++        part_done(5, at);
+         spent.end();
+         Ok(Some(Taken {
+             own,
+@@ -1042,6 +1075,17 @@ pub(super) fn log(frames: f64) {
+         d[3],
+         d[4],
+     );
++    let ms: Vec<f64> = PARTS_NS.iter().map(|p| p.swap(0, Ordering::Relaxed) as f64 / 1e6 / frames).collect();
++    tracing::info!(
++        "planning steps done on the card per frame, ms: {:.2} looking at what is in the way, {:.2} gathering the steps, {:.2} \
++         the plan, {:.2} what holds their bytes, {:.2} the list, {:.2} the slots",
++        ms[0],
++        ms[1],
++        ms[2],
++        ms[3],
++        ms[4],
++        ms[5]
++    );
+     #[cfg(feature = "diagnostics")]
+     {
+         let noted = NOTED.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
