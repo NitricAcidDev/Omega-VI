@@ -414,7 +414,9 @@ internal sealed partial class Launcher
                 Next
                 $source = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'victory') -Directory -Filter 'nvidia-source-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
                 $cargo = CargoProgress $(if ($source) { Join-Path $source.FullName 'Cargo.lock' } else { $lock })
-                Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1')) + $(if ($Overwrite -eq '1') { @('-OverwriteSourceChanges') } else { @() })) $Repo {
+                $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1'))
+                if ($Overwrite -eq '1') { $buildArgs += '-OverwriteSourceChanges' }
+                Run 'powershell.exe' $buildArgs $Repo {
                     param($lines)
                     $state = & $cargo $lines
                     if ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
