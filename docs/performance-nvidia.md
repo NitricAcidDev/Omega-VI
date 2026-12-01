@@ -621,3 +621,18 @@ then the kinds first logged at that moment go into `VICTORY_TEXTURE_BACK`
 with `VICTORY_TEXTURE_BACK_DRAWN=1`; a photo that comes out right confirms
 the kind, which then becomes a default. Not yet run in game (no game
 launches since 1 Dec).
+
+### Shared card memory (resizable BAR): measured, not usable as it is
+
+The owner's idea: the console's CPU and GPU share memory, so share it here
+too. `VICTORY_WC_BAR=1` keeps write-combined title buffers in card memory
+the CPU maps. With a 64 MB minimum (so small results the title reads back
+keep their copy-back) a run on 1 Dec mapped no buffer at all: the copy
+traffic is spread over about 3,700 host copies averaging half a megabyte
+(2 GB in all); per frame 41-70 MB went up in 14,000-25,000 ranges and
+32-46 MB came back. Benchmark-Nvidia.ps1, owner moving: 42.7 ms normal,
+41.7 ms with the switch (noise, nothing mapped). Without a minimum it would
+take the small buffers too, whose shader writes then never come back: the
+black props of the 1 MB copy-back line. What would work: map only buffers
+no shader writes, and give one two sides when a shader first writes it.
+The minimum and the launcher switch were left out.

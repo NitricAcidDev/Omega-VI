@@ -27,7 +27,6 @@ if (-not $Variants) {
         'baseline'          = @{}
         'async submit'      = @{ VICTORY_ASYNC_SUBMIT = '1' }
         'constants in place' = @{ VICTORY_PORT_CONSTANTS = '1' }
-        'shared card memory' = @{ VICTORY_WC_BAR = '1' }
     }
 }
 $antiCheat = 'FortniteClient-Win64-Shipping_EAC_EOS', 'FortniteClient-Win64-Shipping', 'EasyAntiCheat', 'EasyAntiCheat_EOS',
@@ -41,7 +40,7 @@ $results = [ordered]@{}
 for ($round = 1; $round -le $Rounds; $round++) {
     foreach ($name in $Variants.Keys) {
         Write-Host ("[{0}] round {1}: {2}" -f (Get-Date -Format HH:mm:ss), $round, $name) -ForegroundColor Cyan
-        $more = @{ VICTORY_KEYS = '10:Enter,14:Enter,18:Enter,22:Enter' }
+        $more = @{ VICTORY_KEYS = '10:Enter,14:Enter,18:Enter,22:Enter'; VICTORY_GAME_KEYBOARD = '1' }
         foreach ($k in $Variants[$name].Keys) { $more[$k] = $Variants[$name][$k] }
         $before = Get-Date
         $job = Start-Job -ScriptBlock {
