@@ -604,3 +604,17 @@ found no flicker at Jason's house with the current runner: 300 shots in
 and 800 in 82 s walking, where the only isolated spikes were the title's
 own camera cuts. The reported flicker (world or foliage for a second, poles,
 trees, rocks) needs a drive through the city to reproduce.
+
+### Phone camera: copy-back of drawn targets and a kind probe
+
+`scripts/nvidia-texture-back-drawn.patch` lets texback (`VICTORY_TEXTURE_BACK`)
+also copy back textures the title draws into, not only those compute shaders
+write, with `VICTORY_TEXTURE_BACK_DRAWN=1`, and adds
+`VICTORY_TEXTURE_BACK_PROBE=1`, which logs each kind of written or drawn
+texture the first time it is written ("texture back probe: first write of
+this kind", with the frame). Both are off by default; without them the
+runner behaves as before. Use: one run with the probe on, one phone photo,
+then the kinds first logged at that moment go into `VICTORY_TEXTURE_BACK`
+with `VICTORY_TEXTURE_BACK_DRAWN=1`; a photo that comes out right confirms
+the kind, which then becomes a default. Not yet run in game (no game
+launches since 1 Dec).
