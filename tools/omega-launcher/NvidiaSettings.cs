@@ -264,9 +264,6 @@ internal sealed partial class Launcher
         AddRendererToggle(tuning, "Thin lists", "VICTORY_THIN", defaultOn: true);
         AddRendererToggle(tuning, "Join submissions", "VICTORY_JOIN_PARTS", defaultOn: true, on: "8");
         AddRendererToggle(tuning, "Async submit", "VICTORY_ASYNC_SUBMIT");
-        // Xbox-like shared memory: big write-combined title buffers live in card memory the CPU
-        // maps (resizable BAR), so they are not copied up and compared every frame.
-        AddRendererToggle(tuning, "Shared card memory (ReBAR, test)", "VICTORY_WC_BAR");
         return new DarkPage(stack);
     }
 
