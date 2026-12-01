@@ -1,0 +1,61 @@
+diff --git a/crates/victory-gpu/src/texback.rs b/crates/victory-gpu/src/texback.rs
+--- a/crates/victory-gpu/src/texback.rs
++++ b/crates/victory-gpu/src/texback.rs
+@@ -197,6 +197,47 @@ pub(crate) fn record(list: &ID3D12GraphicsCommandList, target: Target) -> Option
+     Some(Back { buffer, footprints, rows, mips, layout: target.layout, ticket: target.ticket })
+ }
+ 
++/// A copy-back that could not be tiled into title memory: logged once per
++/// layout (size, format, swizzle mode, mips), with a running count at each
++/// power of two. `Unsupported` is a pipe/bank XOR mode (swizzle 16 and up),
++/// whose addresses depend on the console GPU's pipe configuration and which
++/// `victory_formats` does not address yet: the title's CPU then keeps reading
++/// what was in its memory before (the ocean's height and displacement maps
++/// boats float on never arrive).
++fn refused(layout: &victory_formats::texture::Layout, e: victory_formats::texture::Error, mip: u32, slice: u32) {
++    static COUNT: AtomicU64 = AtomicU64::new(0);
++    static SEEN: Mutex<Vec<(u32, u32, u32, u32, u32)>> = Mutex::new(Vec::new());
++    let d = &layout.desc;
++    let key = (d.width, d.height, d.element_bytes, d.swizzle.0, d.mips);
++    let first = {
++        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
++        let first = !seen.contains(&key);
++        if first {
++            seen.push(key);
++        }
++        first
++    };
++    if first {
++        tracing::warn!(
++            ?e,
++            mip,
++            slice,
++            width = d.width,
++            height = d.height,
++            element_bytes = d.element_bytes,
++            swizzle = d.swizzle.0,
++            xor = d.swizzle.xor(),
++            mips = d.mips,
++            samples = d.samples,
++            "a texture copied back could not be tiled; the title's CPU keeps its old bytes"
++        );
++    }
++    let count = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
++    if count.is_power_of_two() && count >= 2 {
++        tracing::warn!(count, "texture copy-backs refused so far (could not be tiled)");
++    }
++}
++
+ /// Once the list has run, tile its texels back into the same title allocation.
+ pub(crate) fn land(back: &Back) {
+     static COPIED: AtomicU64 = AtomicU64::new(0);
+@@ -232,8 +273,7 @@ pub(crate) fn land(back: &Back) {
+         // SAFETY: the subresource's part of the mapped buffer.
+         let linear = unsafe { std::slice::from_raw_parts(data.cast::<u8>().add(footprint.Offset as usize), len) };
+         if let Err(e) = back.layout.tile(&mut tiled, mip, slice, linear, pitch, pitch * rows as usize) {
+-            static ONCE: std::sync::Once = std::sync::Once::new();
+-            ONCE.call_once(|| tracing::warn!(?e, mip, slice, "a texture copied back could not be tiled"));
++            refused(&back.layout, e, mip, slice);
+             // SAFETY: mapped above.
+             unsafe { back.buffer.Unmap(0, None) };
+             return;
