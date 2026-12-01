@@ -717,3 +717,38 @@ line gains "refreshes found to copy nothing per frame: N said at once, M walked"
 the runner's frame line in release builds: no host pipeline, pipeline of another kind,
 descriptor table full, title memory without a view heap, root view table, root unordered
 view, no index buffer copy, rectangles left incomplete, structure builder off, other.
+
+### Water copy-backs and the tiled water passes, 1 December 2026
+
+The owner's two latest NVIDIA play logs (30 Nov 01:45 and 1 Dec 19:05,
+Series S, RTX 5060 Ti) contain no "texture readback landed" line. Each
+contains "a texture copied back could not be tiled e=Unsupported". That
+warning was logged once per run, so every water copy-back failed. The
+copy-back only picks single-sampled 2D textures. In `victory_formats`,
+`Unsupported` then means a pipe/bank XOR swizzle mode (16 and up), which
+`Layout::tile` does not address. The ocean height and displacement maps
+(`VICTORY_TEXTURE_BACK`) therefore never reach title memory. The title's
+CPU keeps reading what was there before, the data boats float on and,
+likely, what decides where the player splashes.
+`scripts/nvidia-texture-back-modes.patch` logs each refused layout once
+(size, element bytes, swizzle mode, mips) plus a running count. The
+runner library built with it (`cargo check -p victory-gpu`, Windows
+target). Addressing the XOR modes needs the console GPU's pipe
+configuration. The next play log names the exact mode to implement.
+
+Water Light **Transmission Only** (`VICTORY_WATER_LIGHT=base`) still runs
+`CS_TransmissionVolumetrics_Tiled` (`5dc3b25986622949`). It leaves out only
+`_Tiled_LocalLights` (`6f225b641c5b0708`). The black squares therefore
+remain in that mode, fainter than with Both Passes. **Off** leaves out both.
+**Water Wave64** puts the three non-tiled water programs, which build the
+tile lists that both tiled passes read, in the wave-wide form. Retest at the
+dock in daylight with the same camera, one restart per row, and take a
+screenshot of each:
+
+| Water Light | Water Wave64 | Loop fix for all compute shaders |
+| --- | --- | --- |
+| Both Passes | On | Off |
+| Transmission Only | On | Off |
+| Off | On | Off |
+| Transmission Only | Off | Off |
+| Transmission Only | On | On |
