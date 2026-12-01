@@ -33,6 +33,8 @@ $antiCheat = 'FortniteClient-Win64-Shipping_EAC_EOS', 'FortniteClient-Win64-Ship
     'BEService', 'BEService_x64', 'vgc', 'VALORANT-Win64-Shipping', 'FACEIT', 'faceitservice'
 $running = @($antiCheat | Where-Object { Get-Process $_ -ErrorAction SilentlyContinue })
 if ($running) { throw "Close these first (kernel anti-cheat): $($running -join ', ')" }
+# A game that is still closing (a run that just ended) gets a minute to go.
+for ($i = 0; $i -lt 20 -and (Get-Process victory -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 3 }
 if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Victory is already running.' }
 
 $logs = Join-Path $env:LOCALAPPDATA 'victory\logs'

@@ -13,6 +13,7 @@ internal sealed partial class Launcher
     private readonly LinkLabel updateLink = new();
     private readonly LinkLabel verifyLink = new();
     private int updatesWaiting;
+    private bool upToDate;
     private static readonly string UpdatedFile = Path.Combine(StateDir, "updated.txt");
 
     /// The bottom strip; called once the rest of the window is made.
@@ -35,6 +36,16 @@ internal sealed partial class Launcher
         {
             if (updatesWaiting > 0)
                 StartUpdate();
+            else if (upToDate)
+            {
+                // Nothing new on GitHub (or this checkout is ahead of it): the click
+                // used to only check again, which looked like a button that did nothing.
+                if (MessageBox.Show(this, "Omega is up to date with GitHub.\n\nRebuild and reinstall Victory, the launcher and the NVIDIA runner anyway?",
+                        "Omega Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    StartUpdate();
+                else
+                    CheckForUpdates();
+            }
             else
                 CheckForUpdates();
         };
@@ -102,10 +113,12 @@ internal sealed partial class Launcher
             if (behind is null || !int.TryParse(behind, out int n))
             {
                 updatesWaiting = 0;
+                upToDate = false;
                 updateLink.Text = "Could not check for updates · retry";
                 return;
             }
             updatesWaiting = n;
+            upToDate = n == 0;
             updateLink.Text = n > 0
                 ? $"Update available: {n} new commit{(n == 1 ? "" : "s")} · update now"
                 : "Up to date · check again";
@@ -120,13 +133,13 @@ internal sealed partial class Launcher
             return;
         if (Process.GetProcessesByName("victory").Length > 0)
         {
-            status.Text = "Close Victory before updating.";
+            MessageBox.Show(this, "Close Victory before updating.", "Omega Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string? changes = Git("status", "--porcelain", "--untracked-files=no");
         if (changes is null)
         {
-            status.Text = "Could not read the checkout with git, so the update was not started.";
+            MessageBox.Show(this, "Could not read the checkout with git, so the update was not started.", "Omega Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (changes.Length > 0 && !overwrite)
@@ -160,7 +173,7 @@ internal sealed partial class Launcher
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            status.Text = "Could not start the update. " + e.Message;
+            MessageBox.Show(this, "Could not start the update. " + e.Message, "Omega Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         Close();
@@ -415,7 +428,10 @@ internal sealed partial class Launcher
                 $source = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'victory') -Directory -Filter 'nvidia-source-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
                 $cargo = CargoProgress $(if ($source) { Join-Path $source.FullName 'Cargo.lock' } else { $lock })
                 $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1'))
-                if ($Overwrite -eq '1') { $buildArgs += '-OverwriteSourceChanges' }
+                # Always: the update rebuilds the runner, and the NVIDIA source is only the pinned
+                # commit and our patches. A patch an update changed could not be undone and stopped
+                # the update ("Preserving local modifications"); the source's changes are backed up.
+                $buildArgs += '-OverwriteSourceChanges'
                 Run 'powershell.exe' $buildArgs $Repo {
                     param($lines)
                     $state = & $cargo $lines

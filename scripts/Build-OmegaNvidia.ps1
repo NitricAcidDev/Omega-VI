@@ -76,39 +76,81 @@ $photoCapturePatch = Join-Path $PSScriptRoot 'nvidia-photo-capture.patch'
 $runnerDefaultsPatch = Join-Path $PSScriptRoot 'nvidia-runner-defaults.patch'
 $recheckEveryPatch = Join-Path $PSScriptRoot 'nvidia-texture-recheck-every.patch'
 $textureBackDrawnPatch = Join-Path $PSScriptRoot 'nvidia-texture-back-drawn.patch'
-foreach ($patchPath in @($textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
-    git -C $SourceDir apply --reverse --check --quiet -- $patchPath
-    if (!$LASTEXITCODE) {
-        git -C $SourceDir apply --reverse -- $patchPath
-        if ($LASTEXITCODE) { throw "Could not reverse $patchPath." }
+# Each patch is undone with the copy that was applied (kept in .git/omega-applied), not
+# only with the file in this checkout: after an update changed a patch, the new file could
+# not undo the old one, the source looked edited by hand and the build stopped with
+# "Preserving local modifications" (the launcher's update failed that way, 2026-12-01).
+$appliedDir = Join-Path $SourceDir '.git/omega-applied'
+function Undo-OmegaPatch([string]$Path) {
+    $saved = Join-Path $appliedDir (Split-Path $Path -Leaf)
+    foreach ($candidate in @($saved, $Path)) {
+        if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        git -C $SourceDir apply --reverse --check --quiet -- $candidate
+        if (!$LASTEXITCODE) {
+            git -C $SourceDir apply --reverse -- $candidate
+            if ($LASTEXITCODE) { throw "Could not reverse $candidate." }
+            return
+        }
     }
+    # No saved copy (a build before this one) and the file changed: the patch's earlier
+    # versions in this checkout's history, newest first.
+    $relative = 'scripts/' + (Split-Path $Path -Leaf)
+    $older = Join-Path ([IO.Path]::GetTempPath()) ('omega-older-' + (Split-Path $Path -Leaf))
+    foreach ($revision in @(git -C $repo log --format=%H -n 30 -- $relative)) {
+        # Written by cmd's redirection, byte for byte: through PowerShell the patch lost its
+        # CR line ends and no longer matched what was applied.
+        cmd /c "git -C `"$repo`" show `"${revision}:$relative`" > `"$older`" 2>nul"
+        if ($LASTEXITCODE -or !(Test-Path -LiteralPath $older) -or (Get-Item -LiteralPath $older).Length -eq 0) { continue }
+        git -C $SourceDir apply --reverse --check --quiet -- $older
+        if (!$LASTEXITCODE) {
+            git -C $SourceDir apply --reverse -- $older
+            $failed = $LASTEXITCODE
+            Remove-Item -LiteralPath $older -ErrorAction SilentlyContinue
+            if ($failed) { throw "Could not reverse $relative at $revision." }
+            return
+        }
+    }
+    Remove-Item -LiteralPath $older -ErrorAction SilentlyContinue
+    # Not undone: fine if it is simply not applied (it applies cleanly now), else the source
+    # is in a state no version of it explains.
+    git -C $SourceDir apply --check --quiet -- $Path
+    if ($LASTEXITCODE) { $script:undoFailed += $Path }
+}
+$undoFailed = @()
+function Save-OmegaPatch([string]$Path) {
+    $null = [IO.Directory]::CreateDirectory($appliedDir)
+    Copy-Item -LiteralPath $Path -Destination (Join-Path $appliedDir (Split-Path $Path -Leaf)) -Force
+}
+foreach ($patchPath in @($textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+    Undo-OmegaPatch $patchPath
 }
 
 $textureMemoryPatch = Join-Path $PSScriptRoot 'nvidia-texture-system-memory.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $textureMemoryPatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $textureMemoryPatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA system-memory texture patch.' }
-}
+Undo-OmegaPatch $textureMemoryPatch
 $roomReflectionPatch = Join-Path $PSScriptRoot 'nvidia-room-reflections.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $roomReflectionPatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $roomReflectionPatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA room reflection patch.' }
-}
+Undo-OmegaPatch $roomReflectionPatch
 $materialBakePatch = Join-Path $PSScriptRoot 'nvidia-material-bake-order.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $materialBakePatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $materialBakePatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA material bake ordering patch.' }
-}
+Undo-OmegaPatch $materialBakePatch
 
 # Undo only our texture patch before refreshing the managed descriptor source.
 $textureSlotPatch = Join-Path $PSScriptRoot 'nvidia-texture-slot-generation.patch'
-git -C $SourceDir apply --reverse --check --quiet -- $textureSlotPatch
-if (!$LASTEXITCODE) {
-    git -C $SourceDir apply --reverse -- $textureSlotPatch
-    if ($LASTEXITCODE) { throw 'Could not reverse the prior NVIDIA texture slot patch.' }
+Undo-OmegaPatch $textureSlotPatch
+
+# A patch no version undid: the source is in a state none of them explains (patches under it
+# were undone around it). The source is only the pinned commit, the branding below and the
+# patches, so with -OverwriteSourceChanges (the launcher's update and Repair) every change in
+# it is kept in a backup patch and the tracked files go back to the pinned commit.
+if ($undoFailed.Count) {
+    $names = ($undoFailed | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
+    if (!$OverwriteSourceChanges) {
+        throw "The NVIDIA source has changes these patches cannot undo ($names). Use the launcher's Verify files > Repair (or -OverwriteSourceChanges): the source then goes back to the pinned commit, with a backup of its changes."
+    }
+    $backup = Join-Path $SourceDir ('.git/omega-source-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.patch')
+    cmd /c "git -C `"$SourceDir`" diff --binary > `"$backup`""
+    git -C $SourceDir checkout $commit -- .
+    if ($LASTEXITCODE) { throw 'Could not put the NVIDIA source back to the pinned commit.' }
+    Remove-Item -LiteralPath $appliedDir -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "The NVIDIA source went back to the pinned commit (could not undo: $names); its changes are in $backup."
 }
 
 $gpu = Join-Path $SourceDir 'crates/victory-gpu'
@@ -394,10 +436,12 @@ Update-NvidiaSource 'crates/victory-gpu/src/descriptor/host.rs' {
 
 git -C $SourceDir apply --whitespace=error -- $textureSlotPatch
 if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA texture slot patch.' }
+Save-OmegaPatch $textureSlotPatch
 
 # Foxhound v0.8 translates material bake draws in order with their texture uploads.
 git -C $SourceDir apply --whitespace=error -- $materialBakePatch
 if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA material bake ordering patch.' }
+Save-OmegaPatch $materialBakePatch
 
 Update-NvidiaSource 'crates/victory-gpu/src/descriptor.rs' {
     param($text)
@@ -873,9 +917,11 @@ ${1}    float3 local = local_reflection((float2(p) + 0.5) / size, c.z);
 $omegaAudio = (Get-Content -LiteralPath (Join-Path $repo 'crates/victory-hle/src/modules/audio.rs') -Raw) -replace '\r\n', "`n"
 git -C $SourceDir apply --whitespace=error -- $roomReflectionPatch
 if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA room reflection patch.' }
+Save-OmegaPatch $roomReflectionPatch
 
 git -C $SourceDir apply --whitespace=error -- $textureMemoryPatch
 if ($LASTEXITCODE) { throw 'Could not apply the NVIDIA system-memory texture patch.' }
+Save-OmegaPatch $textureMemoryPatch
 
 Update-NvidiaSource 'crates/victory-hle/src/modules/audio.rs' {
     param($text)
@@ -956,6 +1002,7 @@ Update-NvidiaSource 'apps/victory/src/run.rs' {
 foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
+    Save-OmegaPatch $patchPath
 }
 
 $oldLto = $env:CARGO_PROFILE_RELEASE_LTO
