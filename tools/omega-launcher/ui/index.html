@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Omega VI Launcher</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
+
+<nav class="rail" aria-label="Pages">
+  <button class="mark" data-page="about" title="About Omega VI"><img src="omega.png" alt="Omega VI"></button>
+  <div class="tabs">
+    <span class="indicator" aria-hidden="true"></span>
+    <button class="tab" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+    <button class="tab" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
+    <button class="tab" data-page="mods"><svg viewBox="0 0 24 24"><path d="M9 3h4a2 2 0 0 1 2 2v1a2 2 0 1 0 0 4v1h3a2 2 0 0 1 2 2v3a2 2 0 1 0 0 4v1H5a2 2 0 0 1-2-2v-5h1a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2h2a2 2 0 1 0 2 0z"/></svg><span>Mods</span></button>
+    <button class="tab" data-page="system"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>System</span><b class="badge" hidden></b></button>
+    <button class="tab" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></button>
+  </div>
+  <div class="rail-foot"><span class="version" id="railVersion"></span></div>
+</nav>
+
+<main id="pages">
+
+  <!-- Home -->
+  <section class="page" id="page-home">
+    <header class="hero">
+      <img class="hero-logo" src="omega.png" alt="">
+      <div>
+        <h1>Omega VI</h1>
+        <p class="muted" id="heroVersion">Launcher</p>
+      </div>
+      <button class="update-pill" id="updatePill" hidden></button>
+    </header>
+
+    <div class="grid two">
+      <button class="card status-card" id="statusCard" data-go="system">
+        <span class="dot pending" id="homeDot"></span>
+        <span class="status-text"><strong id="homeSummary">Checking your PC…</strong><small class="muted" id="homeDetail">Drivers, runtimes, graphics card and game files</small></span>
+        <span class="chev">›</span>
+      </button>
+      <div class="card folder-card">
+        <div class="card-head"><h3>Game folder</h3><span class="chip" id="gameChip">Not set</span></div>
+        <div class="path-row"><span class="path" id="gamePath">Choose your own Xbox game folder with game_scarlett_master.exe</span><button class="btn" id="browseGame">Browse…</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Picture</h3><small class="muted" id="presetNote">Pick an output and how it is upscaled</small></div>
+      <div class="presets" id="presets"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
+      <div class="quick" id="quick"></div>
+    </div>
+
+    <div class="launch-bar">
+      <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">…</span></div>
+      <button class="btn ghost" id="openLogs">Open logs</button>
+      <button class="launch" id="launch"><span class="shine"></span><span class="label">Launch</span></button>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section class="page" id="page-settings">
+    <header class="page-head">
+      <div><h2>Settings</h2><p class="muted">Saved as you change them. F1 in game changes the same settings, and they show here while you play.</p></div>
+      <div class="head-actions">
+        <button class="btn" id="recommend">Recommended settings</button>
+      </div>
+    </header>
+    <div class="settings-tools">
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search settings" autocomplete="off" spellcheck="false"></label>
+      <div class="chips" id="sectionChips"></div>
+    </div>
+    <div class="card shader-card">
+      <div class="card-head"><h3>Shaders</h3><button class="btn" id="shaders">Prepare shaders</button></div>
+      <p class="muted small" id="shaderText">Prepare shaders before playing so the first minutes run without stutter.</p>
+      <div class="progress" id="shaderBar" hidden><i></i></div>
+      <p class="muted small" id="shaderCounts"></p>
+    </div>
+    <div id="sections"></div>
+    <p class="empty muted" id="noResults" hidden>No setting matches that search.</p>
+  </section>
+
+  <!-- Mods -->
+  <section class="page" id="page-mods">
+    <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the NVIDIA runner.</p></div></header>
+    <div class="card">
+      <div class="card-head"><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
+      <p class="muted" id="trainerText"></p>
+      <div class="row-actions">
+        <div class="setting inline" id="trainerToggle"></div>
+        <button class="btn" id="trainerInstall">Install / update ScriptHook VI</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- System -->
+  <section class="page" id="page-system">
+    <header class="page-head">
+      <div><h2>System check</h2><p class="muted">Your PC and your Omega install. Red must be fixed before Omega can run; amber is worth a look.</p></div>
+      <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
+    </header>
+    <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
+    <p class="muted small" id="checkProgress" hidden></p>
+    <div class="card checks" id="checkList"></div>
+    <div class="card">
+      <div class="card-head"><h3>Updates</h3><span class="muted small" id="versionText"></span></div>
+      <div class="row-actions">
+        <span id="updateText" class="muted">…</span>
+        <span class="spacer"></span>
+        <button class="btn" id="checkUpdates">Check for updates</button>
+        <button class="btn" id="verify">Verify files</button>
+        <button class="btn primary" id="updateNow">Update now</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Folders</h3></div>
+      <div class="buttons">
+        <button class="btn" data-open="logs">Launcher logs</button>
+        <button class="btn" data-open="gameLogs">Game logs</button>
+        <button class="btn" data-open="data">Victory data</button>
+        <button class="btn" data-open="cache">Shader cache</button>
+        <button class="btn" data-open="settingsFile">Settings file</button>
+        <button class="btn" data-open="game">Game folder</button>
+        <button class="btn" data-open="repo">Omega checkout</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- About -->
+  <section class="page" id="page-about">
+    <header class="hero">
+      <img class="hero-logo" src="omega.png" alt="">
+      <div><h1>Omega VI Launcher</h1><p class="muted" id="aboutVersion"></p></div>
+    </header>
+    <div class="card prose">
+      <h3>About</h3>
+      <p>Omega VI runs your own copy of the game on a Windows PC. It does not include the game or any of its files. Omega VI is free software under the GNU General Public License, version 3 or later.</p>
+    </div>
+    <div class="card prose">
+      <h3>Launcher credits</h3>
+      <p>This launcher is a page drawn by Windows' own WebView2 runtime inside a small .NET window, the idea of <a href="https://github.com/tshadofr/Leila">Leila</a> by tshado (a Tauri app, GPL-3.0). The side rail, the System check with its one-click fixes and the Home status card were also inspired by Leila. No Leila code is included.</p>
+      <p>The picture presets, the motion timings and following Windows' "Animation effects" setting come from the Whiplash launcher by JordanFromIT (MIT licence). They were written for Omega after studying it; no Whiplash code is included.</p>
+      <p>The game runner, the NVIDIA runner and the trainer stand on VIctory, Foxhound, mandy (Leonida), ScriptHook VI, NVIDIA Streamline and the other projects in the README's credits. <a href="https://github.com/NitricAcidDev/Omega-VI#credits">Full credits</a></p>
+    </div>
+    <div class="card prose">
+      <h3>Reporting a problem</h3>
+      <p>Open System, select Copy system report, and paste it with the newest log from Game logs.</p>
+      <div class="buttons"><button class="btn" data-go="system">Open System check</button><button class="btn ghost" id="classic">Open the classic launcher</button></div>
+    </div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog class="modal" id="modal" aria-labelledby="modalTitle">
+  <div class="modal-card">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <ul id="modalList"></ul>
+    <div class="modal-actions"><button class="btn ghost" id="modalNo">Cancel</button><button class="btn primary" id="modalYes">OK</button></div>
+  </div>
+</dialog>
+
+<script src="catalog.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

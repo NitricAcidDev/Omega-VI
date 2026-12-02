@@ -11,7 +11,7 @@ namespace OmegaLauncher;
 internal sealed partial class Launcher
 {
     private const int HomePage = 0, NvidiaPage = 1, ModsPage = 2, SystemPage = 3, AboutPage = 4;
-    private const string LeilaUrl = "https://github.com/tshadofr/Leila";
+    internal const string LeilaUrl = "https://github.com/tshadofr/Leila";
     private Action<int>? showPage;
     private Panel? rail;
     private int systemBadge;
@@ -164,7 +164,7 @@ internal sealed partial class Launcher
     /// started before, a line saying the runner restarts once by itself (its
     /// warm-up: a new build's first run otherwise stays at about 14 FPS). The
     /// runner keeps its own mark per build, so this only explains what follows.
-    private static string? NewRunnerNotice(bool frameGeneration)
+    internal static string? NewRunnerNotice(bool frameGeneration)
     {
         string exe = Path.Combine(NvidiaRunnerDir, "victory.exe");
         string record = Path.Combine(StateDir, "runner-launched.txt");

@@ -137,3 +137,10 @@ The commits after `Init` keep their original authors.
 ## Code adapted from other projects
 
 - **mandy** (Leonida), https://github.com/ProjectLeonida/mandy, GPL-3.0 like this project. The NVIDIA runner's keyboard layout (Grand Theft Auto V's PC keys, with one table on foot and one in a vehicle and the hand-over between them), its mouse look (click in the game window to hold the mouse, its motion turning the camera through the pad's right stick) and the reading of what the player is in (the title's global of the player's vehicle) are adapted from mandy's `gameinput/kbm.rs`, `gameinput.rs` (`MouseLook`) and `player_context.rs`, with the patterns from its `game_actions.rs`. Our copies are `scripts/omega-kbm.rs` and `scripts/omega-player-context.rs`.
+
+## Ideas from other launchers
+
+Omega VI Launcher's code is its own; these launchers were studied for ideas, and none of their code is included.
+
+- **Leila** by tshado (GPL-3.0, https://github.com/tshadofr/Leila): a launcher drawn as a page by the system's WebView2 (Leila is a Tauri app), the side rail, the System check with one-click fixes and the Home status card.
+- **Whiplash launcher** by JordanFromIT (MIT): the picture presets (1440p → 4K, 960p → 1440p, 720p → 1080p and native sizes), the motion timings, and turning animations off with Windows' own setting.

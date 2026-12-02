@@ -1,8 +1,8 @@
 # NVIDIA runner settings
 
 The F1 menu marks settings that apply immediately with **Live**. Other changes
-take effect on the next start. The Omega VI Launcher **NVIDIA** tab shows changes
-from F1 while the launcher is open. Launcher changes apply when you start the game.
+take effect on the next start. The Omega VI Launcher's **Settings** page (the
+**NVIDIA** tab in the classic window) shows changes from F1 while the launcher is open. Launcher changes apply when you start the game.
 
 | Setting | What it does |
 | --- | --- |
@@ -30,7 +30,7 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | Room flags view (test) | `VICTORY_ROOM_DEBUG=1`: the reflection estimate draws the scene stencil's room flags instead of light: magenta for indoor pixels, green for outdoor pixels, red for indoor pixels whose nearby samples are all outdoors (they take the room's average light). Use it to check that rooms are recognised before judging reflections. Restart to apply. |
 | Fog Cap | Limits the lighting fed into the fog estimate. |
 | Ray Tracing | Enables the experimental acceleration-structure and ray tracing path. |
-| Water Light | On 32-lane hardware, **Off** skips both experimental tiled water passes, **Transmission Only** runs the base transmission pass, and **Both Passes** also runs tiled local lighting. Save and restart to compare the tiles. All three modes are also available on the **NVIDIA** tab. |
+| Water Light | On 32-lane hardware, **Off** skips both experimental tiled water passes, **Transmission Only** runs the base transmission pass, and **Both Passes** also runs tiled local lighting. Save and restart to compare the tiles. All three modes are also available in the launcher's Settings. |
 | Water Wave64 | Tries paired-wave lowering for three non-tiled water transmission shaders on 32-lane GPUs. On by default. Restart to apply. |
 | Ocean tile layout (test) | `VICTORY_GPU_PIPES`: the console GPU's pipes x packers used to write the ocean height and displacement maps back in the console's XOR layout (what boats float on). The console's value is unknown; **8x4** is the Series S guess. If boats still bob or sink wrong, try **8x8**, then **16x8**. Restart to apply. |
 | Loop fix for all compute shaders | `VICTORY_LOOPS_WAVE=2`: the branches that close or leave loops are taken by each host wave together in every compute shader, not only the console wave64 ones (the fix for the dark water tiles, extended to 1,304 programs; 28 keep their old form). Aimed at the blocky squares (water under boats, at hair and arm edges indoors). Off by default: it has its own shader cache, prepared once (31 min on an RTX 5080). On the deck at Jason's house it showed no regression and the same frame time (about 47 ms, Frame Generation off). Restart to apply. |
@@ -54,7 +54,8 @@ starts the game again. **Preload Shaders** restarts through the NVIDIA preloader
 **Reset All to Play Defaults** clears the saved menu overrides. **Close**
 returns to the game.
 
-The **NVIDIA** tab includes cache and Streamline folder pickers, VRAM budget,
+The launcher's **Settings** page (the classic **NVIDIA** tab) includes cache and
+Streamline folder fields, VRAM budget,
 texture detail and **Recommended settings**. The recommendation uses the detected
 RTX card's dedicated memory when available and previews its settings before
 applying them. It selects Transmission Only for Water Light on NVIDIA. It
@@ -63,7 +64,7 @@ and all texture levels enabled. Clear a folder field to return to the default.
 A custom cache folder keeps the two renderers' caches in separate subfolders.
 
 If Series S exits during startup with DLAA selected, try **DLSS → Quality**
-in the NVIDIA tab and launch again. An RTX 5060 Ti test reached the menu with
+in the launcher's Settings and launch again. An RTX 5060 Ti test reached the menu with
 Quality and 2× Frame Generation after startup failed twice with DLAA.
 
 Water Light affects shading. Water appearing inland with splashes is a

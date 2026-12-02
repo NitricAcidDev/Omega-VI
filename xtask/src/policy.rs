@@ -18,6 +18,8 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
     "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh", "cs", "csproj",
     // Text diffs we wrote against the NVIDIA runner's source (scripts/), applied at build time.
     "patch",
+    // The launcher's page (tools/omega-launcher/ui), drawn by WebView2.
+    "html", "css", "js",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",

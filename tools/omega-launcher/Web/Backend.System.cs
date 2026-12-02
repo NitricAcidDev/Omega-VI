@@ -1,0 +1,328 @@
+using System.Diagnostics;
+using static OmegaLauncher.Launcher;
+
+namespace OmegaLauncher.Web;
+
+/// The System check (the classic window's checks, run as they are), its
+/// fixes, and updates: checking GitHub, Verify files, and the update script
+/// that pulls, rebuilds and reopens the launcher after it has closed.
+internal sealed partial class Backend
+{
+    private List<Check> checks = [];
+    private bool checking;
+    private string? fixing;
+    private string checkProgress = "";
+
+    private async Task RunChecksAsync()
+    {
+        if (checking) return;
+        checking = true;
+        PushState();
+        var inputs = new CheckInputs(GamePath() is { } exe ? Path.GetDirectoryName(exe) : null, repo,
+            settings.CacheFolder?.Trim() ?? "", settings.StreamlineFolder?.Trim() ?? "", settings.Trainer);
+        try
+        {
+            checks = await Task.Run(() => CollectChecks(inputs));
+            // A rebuilt NVIDIA runner may read the output size and render scale now.
+            _ = Task.Run(DetectRunnerFeatures);
+        }
+        catch (Exception error) { checks = [new("System check", Level.Warning, "The check itself failed: " + error.Message)]; }
+        checking = false;
+        PushState();
+    }
+
+    private async Task<object?> FixAsync(string fix)
+    {
+        if (fixing is not null) return null;
+        switch (fix)
+        {
+            case "game": return new { show = "home", then = "browseGame" };
+            case "repair": VerifyFiles(); return null;
+            case "trainer": return new { show = "mods", then = "trainer" };
+            case "pagefile": Process.Start(new ProcessStartInfo("SystemPropertiesPerformance.exe") { UseShellExecute = true })?.Dispose(); return null;
+            case "dotnet": WebLauncher.OpenExternal("https://dotnet.microsoft.com/download/dotnet/10.0"); return null;
+            case "rust": WebLauncher.OpenExternal("https://rustup.rs"); return null;
+            case "git": WebLauncher.OpenExternal("https://git-scm.com/download/win"); return null;
+            case "driver":
+                WebLauncher.OpenExternal(BestAdapter()?.Vendor switch
+                {
+                    "AMD" => "https://www.amd.com/en/support/download/drivers.html",
+                    "Intel" => "https://www.intel.com/content/www/us/en/download-center/home.html",
+                    _ => "https://www.nvidia.com/en-us/drivers/",
+                });
+                return null;
+            case "vcredist" or "dlss": break;
+            default: throw new ArgumentException("Unknown fix " + fix);
+        }
+
+        fixing = fix;
+        checkProgress = "";
+        PushState();
+        object? result = null;
+        try
+        {
+            if (fix == "vcredist") await InstallVcRuntime();
+            else await DownloadDlss();
+            result = new { toast = "Done. Checking again…" };
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception or TaskCanceledException or InvalidOperationException)
+        {
+            checkProgress = "That did not work: " + error.Message;
+        }
+        finally
+        {
+            fixing = null;
+            await RunChecksAsync();
+        }
+        return result;
+    }
+
+    private void Progress(string text)
+    {
+        checkProgress = text;
+        PushState();
+    }
+
+    private async Task InstallVcRuntime()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "omega-vc_redist.x64.exe");
+        using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+        using (var response = await http.GetAsync(VcRedistUrl, HttpCompletionOption.ResponseHeadersRead))
+        {
+            response.EnsureSuccessStatusCode();
+            long total = response.Content.Headers.ContentLength ?? 0;
+            await using var source = await response.Content.ReadAsStreamAsync();
+            await using var target = File.Create(file);
+            var buffer = new byte[81920];
+            long got = 0;
+            int read, shown = -1;
+            while ((read = await source.ReadAsync(buffer)) > 0)
+            {
+                await target.WriteAsync(buffer.AsMemory(0, read));
+                got += read;
+                int percent = total > 0 ? (int)(got * 100 / total) : (int)(got / 1048576);
+                if (percent == shown) continue;
+                shown = percent;
+                Progress(total > 0 ? $"Downloading the Visual C++ runtime from Microsoft · {percent}%"
+                    : $"Downloading the Visual C++ runtime from Microsoft · {percent} MB");
+            }
+        }
+        Progress("Installing the Visual C++ runtime (Windows may ask for permission)…");
+        using var installer = Process.Start(new ProcessStartInfo(file, "/install /passive /norestart") { UseShellExecute = true })
+            ?? throw new IOException("Could not start the installer.");
+        await installer.WaitForExitAsync();
+        try { File.Delete(file); } catch (IOException) { }
+        if (installer.ExitCode is not (0 or 1638 or 3010))
+            throw new IOException($"The installer ended with code {installer.ExitCode}.");
+        Progress(installer.ExitCode == 3010 ? "Installed. Restart Windows to finish." : "");
+    }
+
+    /// The NVIDIA runner's own `get-dlss`, which downloads Streamline from NVIDIA.
+    private async Task DownloadDlss()
+    {
+        Progress("Downloading the DLSS files from NVIDIA (about 120 MB)…");
+        var start = new ProcessStartInfo(Path.Combine(NvidiaRunnerDir, "victory.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = NvidiaRunnerDir,
+        };
+        start.ArgumentList.Add("get-dlss");
+        using var run = Process.Start(start) ?? throw new IOException("Could not start the NVIDIA runner.");
+        Directory.CreateDirectory(StateDir);
+        var output = run.StandardOutput.ReadToEndAsync();
+        var errors = run.StandardError.ReadToEndAsync();
+        await Task.WhenAll(output, errors, run.WaitForExitAsync());
+        await File.WriteAllTextAsync(Path.Combine(StateDir, "get-dlss.log"), output.Result + Environment.NewLine + errors.Result);
+        if (run.ExitCode != 0)
+            throw new IOException($"get-dlss ended with code {run.ExitCode}. See get-dlss.log in Launcher logs.");
+        Progress("");
+    }
+
+    // ---- Version and updates ----
+
+    private int updatesWaiting;
+    private bool upToDate;
+    private bool checkingUpdates;
+    private bool verifying;
+    private string updateText = "";
+
+    /// `v<commits> · <commit> · <commit date> · updated <date>` (as the classic window shows it).
+    private string VersionText()
+    {
+        string? head = Git("rev-parse", "--short=7", "HEAD");
+        string? sha = BuiltCommit ?? head;
+        if (sha is null)
+            return "version unknown (not a git checkout)";
+        string? count = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
+        string? date = Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha);
+        string text = $"v{count} · {sha}" + (date is null ? "" : $" · {date}");
+        if (BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
+            text += $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update";
+        try
+        {
+            string[] lines = File.ReadAllLines(UpdatedFile);
+            if (lines.Length > 0 && DateTime.TryParse(lines[0], null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime when))
+                text += $" · updated {when.ToLocalTime():dd MMM yyyy HH:mm}";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return text;
+    }
+
+    private void CheckForUpdates()
+    {
+        if (repo is null || checkingUpdates) return;
+        checkingUpdates = true;
+        updateText = "Checking for updates…";
+        PushState();
+        Task.Run(() => Git(TimeSpan.FromSeconds(60), "fetch", "--quiet") is not null ? Git("rev-list", "--count", "HEAD..@{u}") : null)
+            .ContinueWith(task =>
+            {
+                checkingUpdates = false;
+                string? behind = task.IsCompletedSuccessfully ? task.Result : null;
+                if (behind is null || !int.TryParse(behind, out int n))
+                {
+                    updatesWaiting = 0;
+                    upToDate = false;
+                    updateText = "Could not check for updates";
+                }
+                else
+                {
+                    updatesWaiting = n;
+                    upToDate = n == 0;
+                    updateText = n > 0 ? $"Update available: {n} new commit{(n == 1 ? "" : "s")}" : "Up to date";
+                }
+                PushState();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// Pulls, rebuilds and reinstalls with the classic window's script, which waits for this
+    /// window to close, then reopens the launcher.
+    private object? StartUpdate(bool overwrite, bool confirmed)
+    {
+        if (repo is null) return null;
+        if (VictoryIsRunning())
+            return new { toast = "Close the game before updating." };
+        if (updatesWaiting == 0 && !confirmed && !overwrite)
+            return new
+            {
+                confirm = new
+                {
+                    title = "Rebuild Omega VI", text = "Omega VI is up to date with GitHub. Rebuild and reinstall the game runner, the launcher and the NVIDIA runner anyway?",
+                    yes = "Rebuild", no = "Cancel", cmd = "update", args = new { confirmed = true },
+                },
+            };
+        string? changes = Git("status", "--porcelain", "--untracked-files=no");
+        if (changes is null)
+            return new { toast = "Could not read the checkout with git, so the update was not started." };
+        if (changes.Length > 0 && !overwrite)
+            return new
+            {
+                confirm = new
+                {
+                    title = "Local changes", text = "These files of the checkout have local changes. Overwrite them with the update? They are kept in a git stash first (git stash list), so nothing is lost.",
+                    list = changes.Split('\n').Take(12).ToArray(), yes = "Overwrite and update", no = "Cancel", danger = true,
+                    cmd = "update", args = new { overwrite = true, confirmed = true },
+                },
+            };
+        string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
+            .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
+        string script = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}.ps1");
+        File.WriteAllText(script, UpdateScript);
+        var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = repo };
+        foreach (string argument in new[]
+        {
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+            "-LauncherPid", Environment.ProcessId.ToString(), "-Repo", repo,
+            "-ShortcutDir", shortcuts, "-StateDir", StateDir, "-Overwrite", overwrite ? "1" : "0",
+        })
+            start.ArgumentList.Add(argument);
+        Process.Start(start)?.Dispose();
+        window.OnUi(window.Close);
+        return new { toast = "Updating: the launcher reopens when it is done." };
+    }
+
+    /// Checks the checkout and the built files, then offers a repair (the update with
+    /// local changes stashed, which rebuilds everything).
+    private void VerifyFiles()
+    {
+        if (repo is null || verifying) return;
+        if (VictoryIsRunning())
+        {
+            window.Emit("toast", "Close Victory before verifying the files.");
+            return;
+        }
+        verifying = true;
+        PushState();
+        Task.Run(() =>
+        {
+            var problems = new List<string>();
+            if (Git(TimeSpan.FromMinutes(3), "fsck", "--no-progress", "--connectivity-only") is null)
+                problems.Add("git reports damaged or missing objects in the checkout.");
+            string? changes = Git("status", "--porcelain", "--untracked-files=no");
+            if (changes is null)
+                problems.Add("git could not read the checkout.");
+            else if (changes.Length > 0)
+            {
+                string[] lines = changes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                problems.Add($"{lines.Length} file{(lines.Length == 1 ? "" : "s")} of the checkout differ from the commit:");
+                problems.AddRange(lines.Take(8).Select(line => "    " + line));
+                if (lines.Length > 8) problems.Add($"    … and {lines.Length - 8} more");
+            }
+            foreach ((string path, string name) in new[]
+            {
+                (Path.Combine(repo, "target", "release", "victory.exe"), "Victory (target\\release\\victory.exe)"),
+                (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "The launcher"),
+            })
+                if (!File.Exists(path))
+                    problems.Add($"{name} is missing.");
+            if (File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1")) && !File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe")))
+                problems.Add("The NVIDIA runner (victory.exe) is missing.");
+            string? behind = Git("rev-list", "--count", "HEAD..@{u}");
+            if (behind is not null && behind != "0")
+                problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
+            return problems;
+        }).ContinueWith(task =>
+        {
+            verifying = false;
+            List<string> problems = task.IsCompletedSuccessfully ? task.Result : ["The check itself failed."];
+            int count = problems.Count(p => !p.StartsWith(' '));
+            string title = count == 0 ? "Files verified" : $"Files verified: {count} problem{(count == 1 ? "" : "s")}";
+            statusNote = count == 0 ? "Files verified: everything checks out." : title + ".";
+            PushState();
+            window.Emit("confirm", new
+            {
+                title,
+                text = problems.Count == 0
+                    ? "Everything checks out: the checkout matches its commit and Victory, the launcher and the NVIDIA runner are built. Rebuild and reinstall everything anyway?"
+                    : "Repair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.",
+                list = problems,
+                yes = problems.Count == 0 ? "Rebuild" : "Repair", no = "Close", danger = problems.Count > 0,
+                cmd = "update", args = new { overwrite = true, confirmed = true },
+            });
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private string? Git(params string[] args) => Git(TimeSpan.FromSeconds(15), args);
+
+    /// `git <args>` in the checkout: its output, or `null` if it failed.
+    private string? Git(TimeSpan timeout, params string[] args)
+    {
+        if (repo is null) return null;
+        var start = new ProcessStartInfo("git") { WorkingDirectory = repo, UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
+        foreach (string arg in args) start.ArgumentList.Add(arg);
+        try
+        {
+            using var git = Process.Start(start);
+            if (git is null) return null;
+            Task<string> output = git.StandardOutput.ReadToEndAsync();
+            if (!git.WaitForExit(timeout))
+            {
+                git.Kill(true);
+                return null;
+            }
+            return git.ExitCode == 0 ? output.Result.Trim() : null;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { return null; }
+    }
+}

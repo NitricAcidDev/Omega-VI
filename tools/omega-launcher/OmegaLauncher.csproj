@@ -9,11 +9,23 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>obj/omega.ico</ApplicationIcon>
+    <!-- WebView2's native loader goes inside the single-file exe and is unpacked at start. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- The WebView2 package also references its WPF control, which this WinForms app does not load. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <!-- No XML API docs from packages beside the exe. -->
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The window's page is drawn by Windows' own WebView2 (Edge) runtime: no browser is bundled. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
   <ItemGroup>
     <!-- build.ps1 sets these from the checkout: commit count and short commit. -->
     <AssemblyMetadata Include="OmegaVersion" Value="$(OmegaVersion)" Condition="'$(OmegaVersion)' != ''" />
     <AssemblyMetadata Include="OmegaCommit" Value="$(OmegaCommit)" Condition="'$(OmegaCommit)' != ''" />
     <EmbeddedResource Include="../../crates/victory-gpu/assets/omega.png" LogicalName="omega.png" />
+    <!-- The new launcher's page (HTML, CSS, JavaScript), served from inside the exe. -->
+    <EmbeddedResource Include="ui/**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

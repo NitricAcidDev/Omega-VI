@@ -17,7 +17,7 @@ internal sealed partial class Launcher
     private static readonly Color Good = Accent;
     private static readonly Color Warn = Color.FromArgb(244, 196, 108);
     private static readonly Color Bad = Color.FromArgb(240, 113, 133);
-    private const string VcRedistUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+    internal const string VcRedistUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 
     private readonly TableLayoutPanel checkList = new();
     private readonly Label checkSummary = new();
@@ -30,13 +30,13 @@ internal sealed partial class Launcher
     private bool checking;
     private string? fixing;
 
-    private enum Level { Ok, Warning, Required }
+    internal enum Level { Ok, Warning, Required }
 
     /// One line of the check. `Fix` names the action of the button, when there is one.
-    private sealed record Check(string Name, Level Level, string Detail, string? Fix = null, string? FixLabel = null);
+    internal sealed record Check(string Name, Level Level, string Detail, string? Fix = null, string? FixLabel = null);
 
     /// What the checks need from the window, read on the UI thread first.
-    private sealed record CheckInputs(string? GameDirectory, string? Repo, string CacheFolder, string StreamlineFolder, bool Trainer);
+    internal sealed record CheckInputs(string? GameDirectory, string? Repo, string CacheFolder, string StreamlineFolder, bool Trainer);
 
     private Control SystemPanel()
     {
@@ -237,7 +237,7 @@ internal sealed partial class Launcher
 
     // ---- The checks (on a worker thread: no window controls here) ----
 
-    private static List<Check> CollectChecks(CheckInputs inputs)
+    internal static List<Check> CollectChecks(CheckInputs inputs)
     {
         var checks = new List<Check>();
         string victory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
@@ -384,10 +384,10 @@ internal sealed partial class Launcher
         }
     }
 
-    private readonly record struct Adapter(string Name, string Vendor, long MemoryMb, string DriverVersion, DateTime? DriverDate);
+    internal readonly record struct Adapter(string Name, string Vendor, long MemoryMb, string DriverVersion, DateTime? DriverDate);
 
     /// The display adapter with the most memory, from the driver's own registry entries.
-    private static Adapter? BestAdapter()
+    internal static Adapter? BestAdapter()
     {
         Adapter? best = null;
         try

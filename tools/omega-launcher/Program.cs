@@ -6,29 +6,40 @@ namespace OmegaLauncher;
 
 internal static class Program
 {
+    /// The launcher's page is drawn by Windows' WebView2 runtime (Web/). The
+    /// classic window (this file and the others beside it) opens instead with
+    /// `--classic`, or when WebView2 is missing or does not start.
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (!args.Contains("--classic", StringComparer.OrdinalIgnoreCase) && Web.WebLauncher.RuntimeVersion() is not null)
+        {
+            var web = new Web.WebLauncher(args);
+            Application.Run(web);
+            if (!web.FellBack)
+                return;
+        }
         Application.Run(new Launcher());
     }
 }
 
 internal sealed partial class Launcher : Form
 {
-    private const string GameExe = "game_scarlett_master.exe";
+    internal const string GameExe = "game_scarlett_master.exe";
     private static readonly Color Ink = Color.FromArgb(241, 234, 246);
     private static readonly Color Muted = Color.FromArgb(191, 177, 202);
     private static readonly Color Panel = Color.FromArgb(35, 29, 51);
     private static readonly Color Input = Color.FromArgb(24, 18, 34);
     private static readonly Color Selected = Color.FromArgb(67, 44, 82);
     private static readonly Color Accent = Color.FromArgb(140, 232, 225);
-    private static readonly string StateDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Omega Launcher");
-    private static readonly string StateFile = Path.Combine(StateDir, "settings.json");
-    private static readonly string NvidiaRunnerDir = Path.Combine(
+    // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.
+    internal static readonly string StateDir = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
+        ? state : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Omega Launcher");
+    internal static readonly string StateFile = Path.Combine(StateDir, "settings.json");
+    internal static readonly string NvidiaRunnerDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "nvidia-runner", "omega-options-v1");
-    private static bool NvidiaInstalled => File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe"))
+    internal static bool NvidiaInstalled => File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe"))
         && File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1"));
     private readonly string? repo;
     private readonly TextBox folder = new();
@@ -59,9 +70,9 @@ internal sealed partial class Launcher : Form
     private readonly Image logo;
     private Settings lastSaved;
     private bool launchPending;
-    private static readonly string?[] FrameLimits = [null, "15", "30", "40", "45", "50", "60", "120", "unlimited"];
-    private static readonly string[] DlssModes = ["off", "dlaa", "quality", "balanced", "performance"];
-    private static readonly int[] FrameMultipliers = [0, 2, 3, 4, 5, 6];
+    internal static readonly string?[] FrameLimits = [null, "15", "30", "40", "45", "50", "60", "120", "unlimited"];
+    internal static readonly string[] DlssModes = ["off", "dlaa", "quality", "balanced", "performance"];
+    internal static readonly int[] FrameMultipliers = [0, 2, 3, 4, 5, 6];
 
     public Launcher()
     {
@@ -574,7 +585,7 @@ internal sealed partial class Launcher : Form
     /// take for a cheat tool in another game: the owner was removed from
     /// Fortnite matches with "Easy Anti-Cheat error: Forbidden Tool" (30 Nov
     /// and 1 Dec 2026) while Victory test runs were open.
-    private static readonly string[] AntiCheatProcesses =
+    internal static readonly string[] AntiCheatProcesses =
     [
         "FortniteClient-Win64-Shipping_EAC_EOS", "FortniteClient-Win64-Shipping_EAC", "FortniteClient-Win64-Shipping",
         "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEService_x64", "vgc", "VALORANT-Win64-Shipping",
@@ -734,7 +745,7 @@ internal sealed partial class Launcher : Form
         }
     }
 
-    private static string? FindCheckout()
+    internal static string? FindCheckout()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "scripts", "play.ps1")))
@@ -773,7 +784,7 @@ internal sealed partial class Launcher : Form
         start.ArgumentList.Add(root);
     }
 
-    private static Settings ReadSettings()
+    internal static Settings ReadSettings()
     {
         try
         {
@@ -842,7 +853,7 @@ internal sealed partial class Launcher : Form
         base.Dispose(disposing);
     }
 
-    private sealed record Settings(string? Folder = null, bool SeriesX = false, bool RayTracing = false,
+    internal sealed record Settings(string? Folder = null, bool SeriesX = false, bool RayTracing = false,
         bool OriginalGraphics = false, bool LowMemory = false, bool Diagnostics = false, bool ShadowBoost = false,
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,

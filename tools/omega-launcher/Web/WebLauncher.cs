@@ -1,0 +1,285 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace OmegaLauncher.Web;
+
+/// The launcher window: a WebView2 page (ui/, embedded in the exe and served
+/// from https://omega.local/) over the same C# work the classic window does
+/// (Backend.cs). The page and this host talk in JSON messages: the page sends
+/// `{id, cmd, args}` and gets `{id, ok, result | error}` back; this host also
+/// sends `{event, data}` when something changes on its side.
+///
+/// The idea of a launcher drawn as a web page by the system's WebView2 comes
+/// from Leila (tshado, a Tauri app); this is Omega's own code. The motion
+/// timings, the resolution presets and turning animations off with Windows'
+/// own setting follow the Whiplash launcher (JordanFromIT, MIT licence).
+internal sealed partial class WebLauncher : Form
+{
+    private const string Origin = "https://omega.local/";
+    private static readonly Color Background = Color.FromArgb(18, 13, 26);
+    private readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
+    private readonly string[] args;
+    private bool pageReady;
+    private bool screenshotsTaken;
+
+    /// True when WebView2 could not start, so Program opens the classic window.
+    public bool FellBack { get; private set; }
+
+    /// The installed WebView2 runtime's version, or null when there is none.
+    public static string? RuntimeVersion()
+    {
+        try { return CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or DllNotFoundException or BadImageFormatException) { return null; }
+    }
+
+    public WebLauncher(string[] args)
+    {
+        this.args = args;
+        Text = "Omega VI Launcher" + (Launcher.BuiltVersion is { } v ? $" v{v}" : "");
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        BackColor = Background;
+        ClientSize = new Size(1120, 780);
+        MinimumSize = SizeFromClientSize(new Size(860, 580));
+        StartPosition = FormStartPosition.CenterScreen;
+        Controls.Add(view);
+        if (ScreenshotMode)
+        {
+            // Off screen and never in front, so taking pictures does not disturb whoever is at the PC.
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-6000, -6000);
+            ShowInTaskbar = false;
+            int size = Array.FindIndex(args, a => a.Equals("--size", StringComparison.OrdinalIgnoreCase));
+            if (size >= 0 && size + 1 < args.Length && args[size + 1].Split('x') is [var w, var h]
+                && int.TryParse(w, out int width) && int.TryParse(h, out int height))
+                ClientSize = new Size(width, height);
+        }
+        backend = new Backend(this);
+        Load += async (_, _) => await StartPage();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // A dark title bar (Windows 10 2004+ and 11), and on Windows 11 the caption in the page's colour.
+        int on = 1;
+        _ = DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int));
+        int caption = Background.R | Background.G << 8 | Background.B << 16;
+        _ = DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    private async Task StartPage()
+    {
+        try
+        {
+            Directory.CreateDirectory(Launcher.StateDir);
+            var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Launcher.StateDir, "WebView2"));
+            await view.EnsureCoreWebView2Async(environment);
+        }
+        catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException
+            or UnauthorizedAccessException or IOException or ArgumentException)
+        {
+            FellBack = true;
+            Close();
+            return;
+        }
+
+        var core = view.CoreWebView2;
+        bool devtools = args.Contains("--devtools", StringComparer.OrdinalIgnoreCase);
+        core.Settings.AreDevToolsEnabled = devtools;
+        core.Settings.AreDefaultContextMenusEnabled = devtools;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = devtools;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.AddWebResourceRequestedFilter(Origin + "*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += ServePage;
+        core.WebMessageReceived += (_, e) => _ = Receive(e.WebMessageAsJson);
+        // Links leave the window for the default browser; only the launcher's own page loads here.
+        core.NavigationStarting += (_, e) =>
+        {
+            if (e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) return;
+            e.Cancel = true;
+            OpenExternal(e.Uri);
+        };
+        core.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            OpenExternal(e.Uri);
+        };
+        core.ProcessFailed += (_, e) =>
+        {
+            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+                BeginInvoke(() => core.Reload());
+        };
+        core.Navigate(Origin + "index.html");
+    }
+
+    internal static void OpenExternal(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            return;
+        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { }
+    }
+
+    /// The page's files, from the exe's embedded resources.
+    private void ServePage(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var core = view.CoreWebView2;
+        string path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
+        if (path.Length == 0) path = "index.html";
+        if (path == "omega.png")
+        {
+            e.Response = core.Environment.CreateWebResourceResponse(Resource("omega.png"), 200, "OK", "Content-Type: image/png");
+            return;
+        }
+        var stream = Resource("ui/" + path);
+        if (stream is null)
+        {
+            e.Response = core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+            return;
+        }
+        string type = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".html" => "text/html; charset=utf-8",
+            ".css" => "text/css; charset=utf-8",
+            ".js" => "text/javascript; charset=utf-8",
+            ".svg" => "image/svg+xml",
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".woff2" => "font/woff2",
+            _ => "application/octet-stream",
+        };
+        e.Response = core.Environment.CreateWebResourceResponse(stream, 200, "OK",
+            $"Content-Type: {type}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
+    }
+
+    private static Stream? Resource(string name)
+    {
+        var assembly = typeof(WebLauncher).Assembly;
+        // MSBuild names embedded files in subfolders with a backslash.
+        return assembly.GetManifestResourceStream(name) ?? assembly.GetManifestResourceStream(name.Replace('/', '\\'));
+    }
+
+    private async Task Receive(string json)
+    {
+        // Off WebView2's own callback first: a folder picker's modal loop inside it would
+        // hold up the browser's other callbacks (WebView2's reentrancy rule).
+        await Task.Yield();
+        int? id = null;
+        try
+        {
+            var message = JsonNode.Parse(json);
+            if (message is null) return;
+            id = message["id"] is JsonValue idValue && idValue.TryGetValue(out int n) ? n : null;
+            string cmd = message["cmd"] is JsonValue cmdValue && cmdValue.TryGetValue(out string? c) ? c ?? "" : "";
+            var args = message["args"] as JsonObject ?? [];
+            if (cmd == "ready")
+            {
+                pageReady = true;
+                Screenshots();
+            }
+            object? result = await backend.Handle(cmd, args);
+            if (id is not null)
+                Post(new { id, ok = true, result });
+        }
+        catch (Exception error)
+        {
+            // Whatever went wrong goes back to the page as a message; the window stays open.
+            if (id is not null)
+                Post(new { id, ok = false, error = error.Message });
+        }
+    }
+
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private void Post(object message)
+    {
+        string json = JsonSerializer.Serialize(message, Json);
+        if (InvokeRequired)
+        {
+            if (!IsDisposed && IsHandleCreated)
+            {
+                try { BeginInvoke(() => PostNow(json)); }
+                catch (InvalidOperationException) { }
+            }
+            return;
+        }
+        PostNow(json);
+    }
+
+    private void PostNow(string json)
+    {
+        if (IsDisposed || view.IsDisposed || view.CoreWebView2 is null) return;
+        try { view.CoreWebView2.PostWebMessageAsJson(json); }
+        catch (Exception e) when (e is InvalidOperationException or COMException or ObjectDisposedException) { }
+    }
+
+    /// Runs on the window's thread, later; nothing once the window has gone.
+    internal void OnUi(Action action)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(() => { if (!IsDisposed) action(); }); }
+        catch (InvalidOperationException) { }
+    }
+
+    /// Tells the page something changed on this side.
+    internal void Emit(string name, object? data)
+    {
+        if (pageReady) Post(new { @event = name, data });
+    }
+
+    private bool ScreenshotMode => args.Contains("--screenshot", StringComparer.OrdinalIgnoreCase);
+    protected override bool ShowWithoutActivation => ScreenshotMode;
+
+    /// `--screenshot <folder>`: saves each page as a PNG, then closes (for checking the look).
+    private async void Screenshots()
+    {
+        int at = Array.FindIndex(args, a => a.Equals("--screenshot", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 >= args.Length || screenshotsTaken) return;
+        screenshotsTaken = true;
+        string folder = args[at + 1];
+        string[] pages = at + 2 < args.Length && !args[at + 2].StartsWith("--", StringComparison.Ordinal)
+            ? args[at + 2].Split(',') : ["home", "settings", "mods", "system", "about"];
+        try
+        {
+            Directory.CreateDirectory(folder);
+            await TakeScreenshots(folder, pages);
+        }
+        catch (Exception) { }
+        Close();
+    }
+
+    private async Task TakeScreenshots(string folder, string[] pages)
+    {
+        await Task.Delay(1500);
+        // `--eval <script>`: runs in the page first (clicks, changes), for testing a flow.
+        int script = Array.FindIndex(args, a => a.Equals("--eval", StringComparison.OrdinalIgnoreCase));
+        if (script >= 0 && script + 1 < args.Length)
+        {
+            await view.CoreWebView2.ExecuteScriptAsync(args[script + 1]);
+            await Task.Delay(2500);
+        }
+        foreach (string page in pages)
+        {
+            await view.CoreWebView2.ExecuteScriptAsync($"window.omega && omega.show({JsonSerializer.Serialize(page)})");
+            await Task.Delay(1200);
+            await using var file = File.Create(Path.Combine(folder, page + ".png"));
+            await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
+        }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        backend.Closing(FellBack);
+        base.OnFormClosing(e);
+    }
+}

@@ -14,7 +14,7 @@ internal sealed partial class Launcher
     private readonly LinkLabel verifyLink = new();
     private int updatesWaiting;
     private bool upToDate;
-    private static readonly string UpdatedFile = Path.Combine(StateDir, "updated.txt");
+    internal static readonly string UpdatedFile = Path.Combine(StateDir, "updated.txt");
 
     /// The bottom strip; called once the rest of the window is made.
     private void InitializeUpdates()
@@ -73,13 +73,13 @@ internal sealed partial class Launcher
 
     /// What build.ps1 baked in: the checkout's commit count and short commit
     /// when this launcher was built (`null` for a build without them).
-    private static string? BuiltMetadata(string key) =>
+    internal static string? BuiltMetadata(string key) =>
         typeof(Launcher).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
             .OfType<System.Reflection.AssemblyMetadataAttribute>()
             .FirstOrDefault(a => a.Key == key)?.Value is { Length: > 0 } value ? value : null;
 
-    private static readonly string? BuiltVersion = BuiltMetadata("OmegaVersion");
-    private static readonly string? BuiltCommit = BuiltMetadata("OmegaCommit");
+    internal static readonly string? BuiltVersion = BuiltMetadata("OmegaVersion");
+    internal static readonly string? BuiltCommit = BuiltMetadata("OmegaCommit");
 
     /// `v<commits>`: the version this launcher was built from, else the checkout's.
     private string? ShortVersion() =>
@@ -297,7 +297,7 @@ internal sealed partial class Launcher
     /// for the one running, a finished bar for the ones done); what git,
     /// cargo and dotnet print goes to `update.log` beside the settings, and
     /// only a failed step's last lines are shown.
-    private const string UpdateScript = """
+    internal const string UpdateScript = """
         param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0')
         $ErrorActionPreference = 'Stop'
         $Host.UI.RawUI.WindowTitle = 'Omega VI Launcher update'

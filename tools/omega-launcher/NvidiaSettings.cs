@@ -6,13 +6,13 @@ namespace OmegaLauncher;
 
 internal sealed partial class Launcher
 {
-    private const string WaterLightKey = "VICTORY_WATER_LIGHT";
-    private const string DefaultWaterLight = "1";
+    internal const string WaterLightKey = "VICTORY_WATER_LIGHT";
+    internal const string DefaultWaterLight = "1";
     private const string DecalsKey = "VICTORY_LEAVE_OUT";
     private const string HeatHaze = "731a39171b568298";
     private const string DecalDefrag = "02384a60fda6f2d0";
     private const string SkipBoth = DecalDefrag + "," + HeatHaze;
-    private static readonly string RendererFile = Path.Combine(
+    internal static readonly string RendererFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "victory-settings.txt");
     private readonly System.Windows.Forms.Timer rendererSync = new() { Interval = 1000 };
     private readonly List<Control> nvidiaOnlyControls = [];
@@ -337,7 +337,7 @@ internal sealed partial class Launcher
         status.Text = "Recommended settings applied.";
     }
 
-    private static async Task<(string Name, int MemoryMb)?> ReadNvidiaAdapter()
+    internal static async Task<(string Name, int MemoryMb)?> ReadNvidiaAdapter()
     {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"))
         {
@@ -483,7 +483,7 @@ internal sealed partial class Launcher
         rendererFileValues = updated;
     }
 
-    private static Dictionary<string, string> ReadRendererSettings()
+    internal static Dictionary<string, string> ReadRendererSettings()
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         try
