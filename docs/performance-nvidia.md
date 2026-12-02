@@ -890,3 +890,7 @@ day change between launches; compare only within one round.
   while they are taken); read the frame rate from the lines before the first shot.
 - About one launch in five stays at the account picker (the key presses are missed);
   `Benchmark-Nvidia.ps1` then reports no lines for that variant.
+- `VICTORY_WC_NO_BACK_ALONE_KB=65536` against 1024 in two alternating pairs at the same
+  scene (7,600 draws a frame): 17.0-17.3 FPS against 17.3-17.6. No gain; left at 1024.
+- `VICTORY_INDIRECT_BATCH=1` (58.0 ms) and `VICTORY_SEND_TOGETHER=0` (57.9 ms) against
+  the defaults (58.8 and 61.2 ms around them) in one round: within the noise; defaults kept.
