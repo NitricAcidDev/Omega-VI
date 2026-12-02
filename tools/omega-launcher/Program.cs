@@ -172,6 +172,8 @@ internal sealed partial class Launcher : Form
         var name = LabelFor("Omega VI Launcher", 28, Ink, bold: true);
         copy.Controls.Add(name);
         copy.Controls.Add(LabelFor("Configure your installed game and launch profile.", 10, Muted));
+        if (ShortVersion() is { } version)
+            copy.Controls.Add(LabelFor($"Version {version.TrimStart('v')}" + (BuiltCommit is null ? "" : $" · {BuiltCommit}"), 9, Muted));
         hero.Controls.Add(copy, 1, 0);
         return hero;
     }

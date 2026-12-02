@@ -311,7 +311,7 @@ $omegaGraphicsMenu = {
     $text.Replace('("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER, SMEARS)")',
         '("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("731a39171b568298", "DECALS ONLY"), ("02384a60fda6f2d0", "HEAT HAZE ONLY (FASTER)"), ("", "RUN BOTH")')
 }
-Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
+$omegaMenuBeforeVersion = {
     param($text)
     $text = & $omegaGraphicsMenu $text
     $water = 'label: "WATER LIGHT", values: &[("", "ON"), ("0", "OFF")]'
@@ -328,7 +328,23 @@ Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
     Item { var: "VICTORY_OMEGA_WATER_WAVE64", label: "WATER WAVE64", values: &[("1", "ON"), ("0", "OFF")], live: false },
     Item { var: "VICTORY_LEAVE_OUT",
 '@)
-} -Previous $omegaGraphicsMenu -PreviousHash @(
+}
+Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
+    param($text)
+    $text = & $omegaMenuBeforeVersion $text
+    # The footer adds the Omega version this build sets in OMEGA_MENU_FOOTER
+    # (below); the source stays the same from one version to the next.
+    $repoLine = 'const REPO: &str = "GITHUB.COM/NITRICACIDDEV/OMEGA-VI";'
+    if (!$text.Contains($repoLine)) { throw 'Could not find the NVIDIA menu footer.' }
+    $text.Replace($repoLine, @'
+const REPO: &str = match option_env!("OMEGA_MENU_FOOTER") {
+    Some(footer) => footer,
+    None => "GITHUB.COM/NITRICACIDDEV/OMEGA-VI",
+};
+'@)
+} -Previous $omegaMenuBeforeVersion -PreviousHash @(
+    # The menu as builds before the version footer left it.
+    '371B5A9C34A94B040D0BC2C1B94A1CD3DAC1BA3C58539358A7C2E85C9BC08079',
     '99E2B322E28E3C6959631F2FD075FF0D4F238AEE183772168BE3D6926403278D',
     '91A2717E47DD1C717E6FF134181A7087BAE6A32F0FCA3035E58DE17D79A544DB',
     'DE032347BC0ADD20E740B2C86D4C2553305A5ACD1751024678BA38F3312A441C',
@@ -1042,14 +1058,22 @@ foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePa
     Save-OmegaPatch $patchPath
 }
 
+# The Omega version is the number of commits on the checkout's branch, as the
+# launcher shows it: the F1 menu's footer reads "<repo>  V<commits> (<commit>)".
+$omegaCount = git -C $repo rev-list --count HEAD
+$omegaCommit = git -C $repo rev-parse --short=7 HEAD
+$omegaVersion = if ($LASTEXITCODE -or !$omegaCount) { $null } else { 'V{0} ({1})' -f $omegaCount, $omegaCommit.ToUpperInvariant() }
+if ($omegaVersion) { Write-Host "Omega version: $omegaVersion" }
 $oldLto = $env:CARGO_PROFILE_RELEASE_LTO
 $oldCodegenUnits = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+$oldFooter = $env:OMEGA_MENU_FOOTER
 Push-Location $SourceDir
 try {
     if ($OptimizedBuild) {
         $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
         $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
     }
+    $env:OMEGA_MENU_FOOTER = if ($omegaVersion) { "GITHUB.COM/NITRICACIDDEV/OMEGA-VI  $omegaVersion" } else { $null }
     cargo build --release --locked -p victory
     if ($LASTEXITCODE) { throw 'The Omega NVIDIA runner build failed.' }
 } finally {
@@ -1057,6 +1081,7 @@ try {
         $env:CARGO_PROFILE_RELEASE_LTO = $oldLto
         $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $oldCodegenUnits
     }
+    $env:OMEGA_MENU_FOOTER = $oldFooter
     Pop-Location
 }
 

@@ -66,21 +66,39 @@ internal sealed partial class Launcher
         foreach (Control control in Controls)
             if (control.Dock == DockStyle.Fill)
                 control.BringToFront();
-        string? count = Git("rev-list", "--count", "HEAD");
-        if (count is not null)
-            Text = $"Omega VI Launcher v{count}";
+        if (ShortVersion() is { } version)
+            Text = $"Omega VI Launcher {version}";
         CheckForUpdates();
     }
 
-    /// `v<commits> · <commit> · <commit date> · updated <date>`.
+    /// What build.ps1 baked in: the checkout's commit count and short commit
+    /// when this launcher was built (`null` for a build without them).
+    private static string? BuiltMetadata(string key) =>
+        typeof(Launcher).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == key)?.Value is { Length: > 0 } value ? value : null;
+
+    private static readonly string? BuiltVersion = BuiltMetadata("OmegaVersion");
+    private static readonly string? BuiltCommit = BuiltMetadata("OmegaCommit");
+
+    /// `v<commits>`: the version this launcher was built from, else the checkout's.
+    private string? ShortVersion() =>
+        (BuiltVersion ?? Git("rev-list", "--count", "HEAD")) is { } count ? $"v{count}" : null;
+
+    /// `v<commits> · <commit> · <commit date> · updated <date>`, for the
+    /// commit this launcher was built from; a checkout that has moved on
+    /// since (pulled but not rebuilt) is named after it.
     private string VersionText()
     {
-        string? sha = Git("rev-parse", "--short=7", "HEAD");
+        string? head = Git("rev-parse", "--short=7", "HEAD");
+        string? sha = BuiltCommit ?? head;
         if (sha is null)
             return "Omega VI Launcher · version unknown (not a git checkout)";
-        string? count = Git("rev-list", "--count", "HEAD");
-        string? date = Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M");
-        string text = $"v{count} · {sha} · {date}";
+        string? count = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
+        string? date = Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha);
+        string text = $"v{count} · {sha}" + (date is null ? "" : $" · {date}");
+        if (BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
+            text += $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update";
         try
         {
             string[] lines = File.ReadAllLines(UpdatedFile);

@@ -11,6 +11,9 @@
     <ApplicationIcon>obj/omega.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <!-- build.ps1 sets these from the checkout: commit count and short commit. -->
+    <AssemblyMetadata Include="OmegaVersion" Value="$(OmegaVersion)" Condition="'$(OmegaVersion)' != ''" />
+    <AssemblyMetadata Include="OmegaCommit" Value="$(OmegaCommit)" Condition="'$(OmegaCommit)' != ''" />
     <EmbeddedResource Include="../../crates/victory-gpu/assets/omega.png" LogicalName="omega.png" />
   </ItemGroup>
 </Project>
