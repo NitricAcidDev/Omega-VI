@@ -88,8 +88,6 @@ The trainer starts with **Status line** off. To show the position, heading, and 
 
 The build installs the pinned ScriptHook VI revision when the trainer files are missing. In Omega VI Launcher, select **Use NVIDIA runner** on **Home**, then **Enable trainer** on **Mods**. In offline story gameplay, press **F4** to open the trainer. Use the arrow keys to navigate, Enter to select and Backspace to go back. In **F1**, set **Game Keyboard** to Off to stop the runner from sending keyboard input to the game and its emulated controller. This applies live. ScriptHook VI has its own keyboard handler. The trainer targets Xbox build 1.0.2.1. [ScriptHook VI](https://github.com/modpapi/scripthook-vi)
 
-A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
-that runs an Xbox Series title natively on Windows from files the user supplies.
 
 ## The goal
 
@@ -184,56 +182,9 @@ In short; the reasons and the measurements are in [docs/findings.md](docs/findin
 - **Frame record and replay** with per-pass times and shader variants compared
   turn by turn ([docs/replay.md](docs/replay.md)).
 
-## Credits
-
-This is a tree of other people's work with more on top. The history is kept, and
-commits taken from elsewhere name the commit and its author.
-
-- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and its
-  contributors: the loader, the runtime services, the Direct3D 12 back end and
-  the shader recompiler.
-- **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**: the fork
-  this one started from, and the people whose pull requests it carries.
-- **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes,
-  cube gradients, sparse textures.
-- **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**:
-  the ambient light idea, pipeline workers, and work by romainhedouin.
-- **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**.
-- **[myokex/victory-amd](https://github.com/myokex/victory-amd)**: the guard over
-  every view of a page (with Spexivus, joroyt and tightfall), and Joshua Odom's
-  reads into title memory.
-- **Geckomacabre** and **cxy0072019-sketch**: the texture read-back.
-- **Foxhound** by readmet3xt-lab and its contributors supplied the NVIDIA
-  base used by Omega and the upstream fixes reviewed for texture streaming,
-  memory residency, frame pacing, Series X output and probe lighting.
-  [Foxhound project](https://github.com/readmet3xt-lab/foxhound) · [Release notes](https://github.com/readmet3xt-lab/foxhound/releases)
-- **Yve** contributed the audio DSP convolution port, **shawn** the frame-time
-  logging, and **Dastano** the texture-pass cap and earlier worker wake-up.
-  **Ahyildiz** contributed the violet probe-light correction, **edsuuu** the
-  synchronous material-bake path reported by **MrEjecutor**, and **JokerAttack**
-  the Wave32 underwater transmission fix.
-  [Foxhound changelog](https://github.com/readmet3xt-lab/foxhound/releases)
-- **[Keel62155/VIctoryUnified](https://github.com/Keel62155/VIctoryUnified)**
-  published the Resizable BAR and worker-count tuning results and tested the
-  whole-program build. Its notes also identified fxceless's pipeline panic
-  recovery from pull request #1353.
-- **[modpapi/ScriptHook VI](https://github.com/modpapi/scripthook-vi)** supplied
-  the hosted startup interface and optional offline story trainer.
-- **[NVIDIA Streamline](https://github.com/NVIDIA-RTX/Streamline)** provides the
-  NVIDIA runner's DLSS and Frame Generation integration.
-- **[AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)**
-  supplies the optional FSR 3 Frame Generation path in the NVIDIA runner.
-- **[dashdogy/MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker)** is the
-  third-party mod offered by the NVIDIA runner's optional MFG Unlocker setting.
-- **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was read for how the same
-  title behaves under another layer; no code of it is here.
-- **[Leila](https://github.com/tshadofr/Leila)** by tshado (GPL-3.0) inspired the
-  launcher's side rail, its System check with one-click fixes, the Home status
-  card and the restart after a new runner build. They were written for Omega
-  after studying Leila v1.0.0; no Leila code is included.
 - **Codex** and **Claude Code** assisted with Omega development, testing and documentation. [Codex](https://openai.com/codex/) · [Claude Code](https://claude.com/claude-code)
 
 ## License
 
-GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE); the one file that is not
+GPL-3.0-or-later, See [LICENSE](LICENSE); the one file that is not
 covered is named in [docs/asset-policy.md](docs/asset-policy.md).
