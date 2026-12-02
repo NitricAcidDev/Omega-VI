@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -13,6 +14,10 @@ use windows_sys::Win32::UI::{Input::KeyboardAndMouse::VK_RETURN, WindowsAndMessa
 
 /// The game's desktop window name.
 pub const TITLE: &str = "Omega VI";
+
+/// The NVIDIA runner's mouse look (`omega_kbm`, adapted from mandy) holds the mouse: no cursor over the
+/// picture while it does.
+pub static MOUSE_LOOK_HELD: AtomicBool = AtomicBool::new(false);
 
 /// Set the caption and icons of the top-level window on its owning thread.
 pub fn brand(hwnd: HWND) {
@@ -78,6 +83,11 @@ pub fn handle_fullscreen_message(hwnd: HWND, message: u32, state: WPARAM) -> boo
     }
     if message == SET_FULLSCREEN {
         set_fullscreen(hwnd, state != 0);
+        return true;
+    }
+    if message == wm::WM_SETCURSOR && MOUSE_LOOK_HELD.load(Ordering::Relaxed) {
+        // SAFETY: a null cursor hides it while it is over this window.
+        unsafe { wm::SetCursor(std::ptr::null_mut()) };
         return true;
     }
     false

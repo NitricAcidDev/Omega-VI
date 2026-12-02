@@ -74,6 +74,12 @@ For NVIDIA shader precompilation with the selected launch profile, add `-Preload
 
 **Water Wave64** is on by default in the NVIDIA runner. A daylight gameplay check on the RTX 5060 Ti found that the water looked better with it enabled. Turn it off in the NVIDIA **F1** menu and restart to compare. The built-in runner exposes its own opt-in checkbox on Home. PowerShell users can pass `-WaterWave64` to `play.ps1`. The setting uses paired-wave translation for three non-tiled water shaders on 32-lane GPUs. **Water Light** still controls the tiled passes separately.
 
+### Keyboard and mouse (NVIDIA runner)
+
+The keyboard follows Grand Theft Auto V's PC keys, as in [mandy](https://github.com/ProjectLeonida/mandy) (Leonida), whose layout and mouse look this is adapted from. On foot: W A S D move, Space jumps, Left Shift runs, Left Ctrl crouches, F enters a vehicle, E interacts, R reloads, Q takes cover, Tab opens the weapon wheel, C looks behind, M opens the map, Esc or P pauses, the arrows work the phone, the left mouse button shoots and the right one aims. In a vehicle: W accelerates, S brakes and reverses, Space is the handbrake, E is the horn, F leaves, Q opens the radio, X or H is B, the left mouse button shoots from the vehicle, and Left Shift, Left Ctrl and Num 8/5/4/6 lean a bike or fly an aircraft. The runner reads whether the player is in a vehicle from the game; if it cannot, **Caps Lock** switches between the on-foot and driving keys. A key held while the keys switch does nothing until you press it again. Set **Key layout** to **Classic** (F1 or the **NVIDIA** tab, next start) for the old layout.
+
+**Mouse look** is off by default. Turn it on in **F1** (applies at once) or on the **NVIDIA** tab. Then click in the game window: the window holds the mouse and moving it turns the camera. Esc, F1 or switching to another window gives the mouse back. **Mouse look speed** and **Mouse look invert Y** sit beside it.
+
 ### ScriptHook VI trainer
 
 Install CMake 3.24 or newer and the Visual Studio C++ build tools with MASM. Build the NVIDIA runner and install the trainer beside your Xbox game executable:

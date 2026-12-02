@@ -15,6 +15,10 @@ from F1 while the launcher is open. Launcher changes apply when you start the ga
 | Stats Panel (F3) | Shows frame time, draw drops, transfers and memory counters. |
 | Fullscreen (F11) | Toggles borderless monitor-sized output while the game runs. |
 | Mouse Capture | Captures mouse movement for the game while its window has focus. |
+| Mouse Look (click in game, Esc frees) | `VICTORY_OMEGA_MOUSE_LOOK=1`, off by default, applies at once. A click in the game window holds the mouse, and its motion turns the camera through the emulated controller's right stick. Esc, F1 or another window in front gives the mouse back. Adapted from mandy (Leonida). |
+| Mouse Look Speed | `VICTORY_OMEGA_MOUSE_SPEED` (1, 0.1 to 10). A full stick push at 1600 pixels a second divided by this. `VICTORY_OMEGA_MOUSE_DEADZONE` (0.24) and `VICTORY_OMEGA_MOUSE_CURVE` (0.6) shape it further. |
+| Mouse Look Invert Y | `VICTORY_OMEGA_MOUSE_INVERT_Y=1`: moving the mouse up looks down. |
+| Key Layout | `VICTORY_OMEGA_KEYS`: GTA V's PC keys (default, as in mandy) or `classic`, the layout before. GTA V's layout has an on-foot and a driving table; the runner reads whether the player is in a vehicle from the game (`VICTORY_OMEGA_PLAYER_VEHICLE_AT=off` stops that), and Caps Lock switches by hand when it cannot. `VICTORY_OMEGA_KEYS_DRIVE=on/off` forces a table, `VICTORY_OMEGA_KEYS_SETTLE_MS` (400) is the pause after a switch. Restart to apply. |
 | English Keyboard | Selects an installed US English keyboard layout at startup. |
 | Console | Selects the emulated Series S or Series X graphics profile. |
 | Series X Picture | Selects 1440p output, 1080p scaled to 1440p, or stock 4K. In 1440p mode, disable DLSS to request native 1440p. |

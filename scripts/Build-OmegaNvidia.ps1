@@ -31,14 +31,15 @@ if (!(Test-Path -LiteralPath (Join-Path $SourceDir 'Cargo.toml'))) {
     if ($LASTEXITCODE) { throw 'Could not check out the NVIDIA source.' }
 }
 
-function Update-NvidiaSource([string]$Path, [scriptblock]$Change, [scriptblock]$Previous, [string[]]$PreviousHash) {
+# -Previous: what earlier versions of this script made of the file (one or more changes), kept as ours.
+function Update-NvidiaSource([string]$Path, [scriptblock]$Change, [scriptblock[]]$Previous, [string[]]$PreviousHash) {
     $file = Join-Path $SourceDir $Path
     $original = ((git -C $SourceDir show "${commit}:$Path") -join [char]10).TrimEnd("`n")
     if ($LASTEXITCODE) { throw "Could not read $Path at $commit." }
     $updated = & $Change $original
     if ($updated -eq $original) { throw "The Omega branding change did not match $Path." }
     $current = ([IO.File]::ReadAllText($file) -replace '\r\n', "`n").TrimEnd("`n")
-    if ($current -ne $original -and $current -ne $updated -and (!$Previous -or $current -ne (& $Previous $original))) {
+    if ($current -ne $original -and $current -ne $updated -and @($Previous | Where-Object { $_ } | Where-Object { $current -eq (& $_ $original) }).Count -eq 0) {
         if ((Get-NvidiaSourceHash $current) -notin $PreviousHash) {
             if (!$OverwriteSourceChanges) {
                 throw "Preserving local modifications in $file. Use the launcher's Verify files > Repair (or -OverwriteSourceChanges) to replace them; a backup is kept beside the file."
@@ -332,7 +333,7 @@ $omegaMenuBeforeVersion = {
     Item { var: "VICTORY_LEAVE_OUT",
 '@)
 }
-Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' {
+$omegaMenuWithVersion = {
     param($text)
     $text = & $omegaMenuBeforeVersion $text
     # The footer adds the Omega version this build sets in OMEGA_MENU_FOOTER
@@ -345,7 +346,22 @@ const REPO: &str = match option_env!("OMEGA_MENU_FOOTER") {
     None => "GITHUB.COM/NITRICACIDDEV/OMEGA-VI",
 };
 '@)
-} -Previous $omegaMenuBeforeVersion -PreviousHash @(
+}
+# Mouse look and the key layout (scripts/omega-kbm.rs), beside MOUSE CAPTURE.
+$omegaInputMenu = {
+    param($text)
+    $text = & $omegaMenuWithVersion $text
+    $capture = '    Item { var: "VICTORY_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },'
+    if (!$text.Contains($capture)) { throw 'Could not find the NVIDIA mouse capture setting.' }
+    $text.Replace($capture, $capture + [char]10 + @'
+    // Omega: mouse look and GTA V's key layout, adapted from mandy (Leonida, GPL-3.0): scripts/omega-kbm.rs.
+    Item { var: "VICTORY_OMEGA_MOUSE_LOOK", label: "MOUSE LOOK (CLICK IN GAME, ESC FREES)", values: UNSET_ON, live: true },
+    Item { var: "VICTORY_OMEGA_MOUSE_SPEED", label: "MOUSE LOOK SPEED", values: &[("", "1"), ("1.5", "1.5"), ("2", "2"), ("3", "3"), ("0.5", "0.5"), ("0.75", "0.75")], live: true },
+    Item { var: "VICTORY_OMEGA_MOUSE_INVERT_Y", label: "MOUSE LOOK INVERT Y", values: UNSET_ON, live: true },
+    Item { var: "VICTORY_OMEGA_KEYS", label: "KEY LAYOUT", values: &[("", "GTA V (LIKE MANDY)"), ("classic", "CLASSIC")], live: false },
+'@)
+}
+Update-NvidiaSource 'crates/victory-gpu/src/host/menu.rs' $omegaInputMenu -Previous $omegaMenuWithVersion, $omegaMenuBeforeVersion -PreviousHash @(
     # The menu as builds before the version footer left it.
     '371B5A9C34A94B040D0BC2C1B94A1CD3DAC1BA3C58539358A7C2E85C9BC08079',
     '99E2B322E28E3C6959631F2FD075FF0D4F238AEE183772168BE3D6926403278D',
@@ -356,7 +372,7 @@ const REPO: &str = match option_env!("OMEGA_MENU_FOOTER") {
     'BA019D30C215EADFA1C2011800CF7351D346AAC58B622F075E7B32C693E2395A',
     '37FB175B7FE3E36CD42AD54BA0DD6AD9426B9B384889B0C2B34C178EA1929104'
 )
-Update-NvidiaSource 'crates/victory-hle/src/modules/gameinput.rs' {
+$gameKeyboardGate = {
     param($text)
     $check = '            if victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed) {'
     if (!$text.Contains($check)) { throw 'Could not find the NVIDIA game keyboard input gate.' }
@@ -366,6 +382,161 @@ Update-NvidiaSource 'crates/victory-hle/src/modules/gameinput.rs' {
             {
 '@)
 }
+# GTA V's PC layout and mouse look, adapted from mandy (Leonida, GPL-3.0): scripts/omega-kbm.rs is the
+# module; these hook it into the hub (the stand-in pad), the host (the mouse) and the poll.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'omega-kbm.rs') -Destination (Join-Path $SourceDir 'crates/victory-hle/src/modules/gameinput/omega_kbm.rs')
+function Edit-NvidiaText([string]$Text, [string]$Find, [string]$Replace, [string]$What) {
+    $at = $Text.IndexOf($Find)
+    if ($at -lt 0 -or $Text.IndexOf($Find, $at + 1) -ge 0) { throw "Could not find the NVIDIA $What once." }
+    $Text.Remove($at, $Find.Length).Insert($at, $Replace)
+}
+$omegaGameInput = {
+    param($text)
+    $text = & $gameKeyboardGate $text
+    $text = Edit-NvidiaText $text "#[cfg(any(windows, test))]`nmod playstation;`n" @'
+#[cfg(any(windows, test))]
+mod playstation;
+
+// Omega: GTA V's PC layout and mouse look, adapted from mandy (Leonida, GPL-3.0).
+mod omega_kbm;
+pub use omega_kbm::{PlayerContext, driving_controls, player_context_wanted, set_player_context};
+
+'@ 'input modules'
+    $text = Edit-NvidiaText $text "    fn rumble(&mut self, slot: usize, low: u16, high: u16);`n}" @'
+    fn rumble(&mut self, slot: usize, low: u16, high: u16);
+    /// Omega: the right stick mouse look gives, read after `mouse`.
+    fn look(&mut self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+}
+'@ 'input source'
+    $text = Edit-NvidiaText $text "    running: Vec<(u64, ThreadId)>,`n}" @'
+    running: Vec<(u64, ThreadId)>,
+    /// Omega: the stand-in pad's keyboard and mouse half (`omega_kbm`).
+    kbm: omega_kbm::Kbm,
+}
+'@ 'input state'
+    $text = Edit-NvidiaText $text "                running: Vec::new(),`n            }),`n" @'
+                running: Vec::new(),
+                // The hub's tests are of the runner's table of before; omega_kbm tests its own.
+                kbm: omega_kbm::Kbm::new(if cfg!(test) { omega_kbm::Config::CLASSIC } else { omega_kbm::Config::from_env() }),
+            }),
+
+'@ 'input state start'
+    $text = Edit-NvidiaText $text @'
+        let (pads, keys, mouse) = {
+            let mut source = lock(&self.source);
+            let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
+            (pads, source.keys(), source.mouse())
+        };
+        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
+'@ @'
+        let (pads, keys, mouse, look) = {
+            let mut source = lock(&self.source);
+            let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
+            // The mouse first: it says whether the window holds the mouse, which the mouse buttons follow.
+            let mouse = source.mouse();
+            (pads, source.keys(), mouse, source.look())
+        };
+        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse, look);
+'@ 'input poll'
+    $text = Edit-NvidiaText $text @'
+        mouse: Option<MouseState>,
+    ) -> Vec<Event> {
+        let now = now();
+        let mut events = std::mem::take(&mut self.pending);
+        self.update(devices, MOUSE, mouse.map(Value::Mouse), now, &mut events);
+        if one_pad {
+            let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
+'@ @'
+        mouse: Option<MouseState>,
+        look: (f32, f32),
+    ) -> Vec<Event> {
+        let now = now();
+        let mut events = std::mem::take(&mut self.pending);
+        self.update(devices, MOUSE, mouse.map(Value::Mouse), now, &mut events);
+        // Omega (adapted from mandy): the keys and mouse buttons as a pad, by the table of what the player is in
+        // (`omega_kbm`), and mouse look as its right stick. The mouse buttons are no keys of the keyboard.
+        let look = PadState { right_x: look.0, right_y: look.1, ..Default::default() };
+        let stand_in = merged(self.kbm.pad(&keys, now), look);
+        let keys: Vec<KeyState> = keys
+            .into_iter()
+            .filter(|k| k.virtual_key != omega_kbm::VK_MOUSE_LEFT && k.virtual_key != omega_kbm::VK_MOUSE_RIGHT)
+            .collect();
+        if one_pad {
+            let pad = pads.into_iter().flatten().fold(stand_in, merged);
+'@ 'input state poll'
+    $text = Edit-NvidiaText $text @'
+        let any_pad = pads.iter().any(Option::is_some);
+        for (slot, pad) in pads.into_iter().enumerate() {
+            self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
+        }
+        let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys)));
+'@ @'
+        let any_pad = pads.iter().any(Option::is_some);
+        let mut pads = pads;
+        if let Some(first) = pads.iter_mut().flatten().next() {
+            *first = merged(*first, look);
+        }
+        for (slot, pad) in pads.into_iter().enumerate() {
+            self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
+        }
+        let fallback = (!any_pad).then_some(Value::Pad(stand_in));
+'@ 'input pads'
+    $text = Edit-NvidiaText $text "        hid_slots: [Option<u64>; PADS],`n    }" @'
+        hid_slots: [Option<u64>; PADS],
+        /// Omega: mouse look (`omega_kbm`).
+        look: super::omega_kbm::Grab,
+    }
+'@ 'input host'
+    $text = Edit-NvidiaText $text @'
+        fn mouse(&mut self) -> Option<MouseState> {
+            let delta = crate::modules::lifecycle::captured_mouse_delta()?;
+            let menu_open = victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+'@ @'
+        fn mouse(&mut self) -> Option<MouseState> {
+            let menu_open = victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+            // Omega mouse look (adapted from mandy): a click in the window holds the mouse, and its motion turns
+            // the camera through the stand-in pad's right stick. With MOUSE CAPTURE on too, the mouse device
+            // gets the same motion.
+            let held = self.look.poll(menu_open);
+            let delta = if super::omega_kbm::look_enabled() {
+                if !crate::modules::lifecycle::enabled("VICTORY_MOUSE_CAPTURE") {
+                    return None;
+                }
+                held.unwrap_or((0, 0))
+            } else {
+                crate::modules::lifecycle::captured_mouse_delta()?
+            };
+'@ 'input host mouse'
+    $text = Edit-NvidiaText $text "        fn pad(&mut self, slot: usize) -> Option<PadState> {`n            // XInput first;" @'
+        fn look(&mut self) -> (f32, f32) {
+            self.look.stick()
+        }
+        fn pad(&mut self, slot: usize) -> Option<PadState> {
+            // XInput first;
+'@ 'input host pads'
+    Edit-NvidiaText $text "                down.extend(held);`n            }`n" @'
+                down.extend(held);
+                // Omega (adapted from mandy): the mouse buttons are keys of GTA V's layout (the left shoots, the
+                // right aims), as virtual keys 1 and 2; with mouse look only while the window holds the mouse,
+                // and not the click that took it.
+                if super::omega_kbm::mouse_buttons() && self.look.buttons_count() {
+                    for vk in [super::omega_kbm::VK_MOUSE_LEFT, super::omega_kbm::VK_MOUSE_RIGHT] {
+                        if vk == super::omega_kbm::VK_MOUSE_LEFT && self.look.swallowing_left() {
+                            continue;
+                        }
+                        // SAFETY: plain query.
+                        if unsafe { GetAsyncKeyState(i32::from(vk)) } < 0 {
+                            down.push(vk);
+                        }
+                    }
+                }
+            }
+
+'@ 'input host keys'
+}
+Update-NvidiaSource 'crates/victory-hle/src/modules/gameinput.rs' $omegaGameInput -Previous $gameKeyboardGate
 Update-NvidiaSource 'crates/victory-gpu/src/texture.rs' {
     param($text)
     $original = @'
@@ -1047,13 +1218,23 @@ $launcherOptions = {
 Update-NvidiaSource 'apps/victory/src/play.rs' $launcherOptions -PreviousHash 'BF6F42374B24B2593AFB91D0BA1E72DEC230314BEB56CFA155143B8CB680542C'
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'omega-scripthook-host.rs') -Destination (Join-Path $SourceDir 'apps/victory/src/omega_scripthook_host.rs')
-Update-NvidiaSource 'apps/victory/src/run.rs' {
+$scriptHookRun = {
     param($text)
     $entry = '    let main = unsafe { Arc::new(image).spawn_main(dlls)? };'
     if (!$text.Contains($entry)) { throw 'Could not find the NVIDIA title entry point.' }
     $text = "#[cfg(windows)]`n#[path = `"omega_scripthook_host.rs`"]`nmod omega_scripthook_host;`n`n" + $text
     $text.Replace($entry, "    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);`n$entry")
 }
+# What the player is in, for the key layout (scripts/omega-player-context.rs, adapted from mandy).
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'omega-player-context.rs') -Destination (Join-Path $SourceDir 'apps/victory/src/omega_player_context.rs')
+$omegaRun = {
+    param($text)
+    $text = & $scriptHookRun $text
+    $start = '    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);'
+    $text = "#[cfg(windows)]`n#[path = `"omega_player_context.rs`"]`nmod omega_player_context;`n" + $text
+    $text.Replace($start, "    // SAFETY: the title is mapped and none of its code runs yet.`n    unsafe { omega_player_context::start(image.base(), image.info()) };`n$start")
+}
+Update-NvidiaSource 'apps/victory/src/run.rs' $omegaRun -Previous $scriptHookRun
 
 foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath

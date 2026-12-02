@@ -133,3 +133,7 @@ Names as recorded in the original commits, with their commit counts (merge commi
 "local" is the name recorded on commits made without a configured git identity; their authors are not recorded. Names that differ only in spelling or email may belong to the same person.
 
 The commits after `Init` keep their original authors.
+
+## Code adapted from other projects
+
+- **mandy** (Leonida), https://github.com/ProjectLeonida/mandy, GPL-3.0 like this project. The NVIDIA runner's keyboard layout (Grand Theft Auto V's PC keys, with one table on foot and one in a vehicle and the hand-over between them), its mouse look (click in the game window to hold the mouse, its motion turning the camera through the pad's right stick) and the reading of what the player is in (the title's global of the player's vehicle) are adapted from mandy's `gameinput/kbm.rs`, `gameinput.rs` (`MouseLook`) and `player_context.rs`, with the patterns from its `game_actions.rs`. Our copies are `scripts/omega-kbm.rs` and `scripts/omega-player-context.rs`.

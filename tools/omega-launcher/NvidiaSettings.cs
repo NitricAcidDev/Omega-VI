@@ -213,6 +213,13 @@ internal sealed partial class Launcher
         AddRendererToggle(display, "FPS counter", "VICTORY_FPS_LINE", defaultOn: true, off: "0");
         AddRendererToggle(display, "Game keyboard", "VICTORY_GAME_KEYBOARD", defaultOn: true, on: "", off: "0");
         AddRendererToggle(display, "Mouse capture", "VICTORY_MOUSE_CAPTURE");
+        // Mouse look and GTA V's key layout, adapted from mandy (Leonida): scripts/omega-kbm.rs.
+        AddRendererToggle(display, "Mouse look (click in game, Esc frees)", "VICTORY_OMEGA_MOUSE_LOOK");
+        AddRendererChoice(display, "Mouse look speed", "VICTORY_OMEGA_MOUSE_SPEED", new DarkChoice(),
+            [("0.5", "0.5"), ("0.75", "0.75"), ("", "1"), ("1.5", "1.5"), ("2", "2"), ("3", "3")], defaultIndex: 2);
+        AddRendererToggle(display, "Mouse look invert Y", "VICTORY_OMEGA_MOUSE_INVERT_Y");
+        AddRendererChoice(display, "Key layout", "VICTORY_OMEGA_KEYS", new DarkChoice(),
+            [("", "GTA V (like mandy)"), ("classic", "Classic")], defaultIndex: 0);
         AddRendererToggle(display, "English keyboard layout", "VICTORY_IME_ENGLISH");
 
         var paths = RendererCard(stack, "Folders");
