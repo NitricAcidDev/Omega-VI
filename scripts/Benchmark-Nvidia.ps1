@@ -17,7 +17,11 @@ param(
     [int]$Measure = 120,
     [int]$Rounds = 1,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
-    [System.Collections.IDictionary]$Variants
+    [System.Collections.IDictionary]$Variants,
+    # Frames shown per rendered frame (0: off, 2 to 6); a variant's '_fg' key overrides it.
+    [int]$FrameGeneration = 0,
+    # Frame limit: 30, 60 or unlimited (the base rate above 30 is only visible unlimited).
+    [string]$FrameLimit = 'unlimited'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,12 +47,15 @@ for ($round = 1; $round -le $Rounds; $round++) {
     foreach ($name in $Variants.Keys) {
         Write-Host ("[{0}] round {1}: {2}" -f (Get-Date -Format HH:mm:ss), $round, $name) -ForegroundColor Cyan
         $more = @{ VICTORY_KEYS = '10:Enter,14:Enter,18:Enter,22:Enter'; VICTORY_GAME_KEYBOARD = '1' }
-        foreach ($k in $Variants[$name].Keys) { $more[$k] = $Variants[$name][$k] }
+        $fg = $FrameGeneration
+        foreach ($k in $Variants[$name].Keys) {
+            if ($k -eq '_fg') { $fg = [int]$Variants[$name][$k] } else { $more[$k] = $Variants[$name][$k] }
+        }
         $before = Get-Date
         $job = Start-Job -ScriptBlock {
-            param($play, $exe, $dlss, $more)
-            & $play -Exe $exe -Nvidia -Build release -Console series-s -WaterLight -PerformanceLog -Dlss $dlss -FrameGeneration 0 -More $more *> $null
-        } -ArgumentList (Join-Path $PSScriptRoot 'play.ps1'), $Exe, $Dlss, $more
+            param($play, $exe, $dlss, $more, $fg, $limit)
+            & $play -Exe $exe -Nvidia -Build release -Console series-s -WaterLight -PerformanceLog -Dlss $dlss -FrameGeneration $fg -FrameLimit $limit -More $more *> $null
+        } -ArgumentList (Join-Path $PSScriptRoot 'play.ps1'), $Exe, $Dlss, $more, $fg, $FrameLimit
         Start-Sleep -Seconds ($Settle + $Measure)
         $log = Get-ChildItem $logs -Filter 'victory-nvidia-play-*.log' | Where-Object { $_.LastWriteTime -gt $before } |
             Sort-Object LastWriteTime | Select-Object -Last 1
