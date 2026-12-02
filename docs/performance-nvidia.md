@@ -905,3 +905,25 @@ day change between launches; compare only within one round.
   scene (7,600 draws a frame): 17.0-17.3 FPS against 17.3-17.6. No gain; left at 1024.
 - `VICTORY_INDIRECT_BATCH=1` (58.0 ms) and `VICTORY_SEND_TOGETHER=0` (57.9 ms) against
   the defaults (58.8 and 61.2 ms around them) in one round: within the noise; defaults kept.
+
+### Lock waits, mandy, and the read-only rule (2 December 2026, evening)
+
+- A diagnostics run's lock counters (`victory_gpu::copystat=info`): about 500 waits a frame
+  for the guards' lock, 95-100 ms a frame summed over all threads; the title's write faults
+  (about 545 a frame) waited 44-49 ms of it. `VICTORY_FAULT_UNLOCKED=1` (faults without that
+  lock) and `VICTORY_GUARD_HOT=50` gave no clear change in two rounds (one before and one
+  after the read-only rule; launches that stuck at the account picker or locked at 14.0 FPS
+  left the second round noisy).
+- `nvidia-gpu-read-only.patch` (ProjectLeonida/mandy's `LEONIDA_GPU_READ_ONLY_NO_BACK`):
+  53.1-53.5 ms against 60.0 ms in the same save. Pieces compared on the card 13,000 -> 2,300
+  a frame, sent up 61 -> 30 MB; the card is then about half busy and mostly waits for the
+  title's own submissions.
+- mimalloc as the runner's allocator: 64.0 and 66.9 ms against 58.5 and 56.9 (alternating
+  launches with two builds); not taken.
+- ProjectLeonida/mandy built and run as-is in the same save (Series S, DLSS Quality, 6x
+  frame generation): 11-15 FPS once most pipelines were built (66-95 ms), its submitting
+  thread 32-37 ms; it also showed the 14.0 FPS (71.4 ms) lock. Its first start translated
+  25,000 shaders in 11 minutes and then hung in the warm-up; `-NoPrecompile` and `-Exe`
+  pointing at the executable (not the folder) start it.
+- The 14.0 FPS lock (71.4 ms flat, 84 frames shown with 6x generation) comes and goes between
+  launches of either runtime; seen with 6x frame generation. Cause not found yet.
