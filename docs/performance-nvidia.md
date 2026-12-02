@@ -800,6 +800,29 @@ indoor bit (`g & 8`). About one `CS_RayMiss` dispatch per frame has a layer
 other than 0 or 1. The runner skips it as water, so it keeps the title's sky.
 Its root constant value should be logged.
 
+**Other miss layers indoors (`nvidia-room-other-layers.patch`).** The
+22:52–23:12 logs show the pattern on every frame. Two `CS_RayMiss`
+dispatches (the opaque and alpha layers) get the estimate. One more, of
+another layer, is left as "water" (91 left against 180 followed in 10 s).
+The 23:04 screenshots fit what that layer would leave behind. The bluish
+speckle covers the whole wooden floor, not only the part near the window.
+The mirror is an even white panel, while the estimate itself is never
+brighter than six times the room's light. Neither looks like a weak
+estimate. Both look like sky that no pass replaced. With the patch, a miss
+dispatch of any other layer runs the estimate again, indoors only
+(`ROOMS_ONLY`: texels whose stencil indoor bit is clear return at once).
+Water outdoors therefore keeps the title's sky, as before. Without room
+flags that frame, the layer is left alone. `VICTORY_ROOM_OTHER_LAYERS=0`
+restores the old skip. The 10 s line now lists the first root constants
+seen and the last whole frame's miss dispatches in order (for example
+"0 estimate, 1 estimate, 2 estimate indoors"). The next run therefore names
+the layer, and shows whether it came after the opaque one. If speckle
+remains while that line shows the layer handled, the next suspect is the
+denoiser history (`CS_UpdateHistory_e877ef6e`, which Main bounds and this
+runner does not). After that comes the indoor bit itself
+(`VICTORY_ROOM_DEBUG=1` now tints these texels too). Shaders compiled with
+fxc (cs_5_1, all four variants).
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
