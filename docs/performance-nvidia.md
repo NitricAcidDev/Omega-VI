@@ -848,3 +848,45 @@ lettering that went black as the title changed the sign's texture on approach.
 Not yet measured in game. Retest on the same city route: green cars, trees and
 foliage, dark buildings on approach, the boats, trunk floaties and the signs
 from a distance and on approach, then each switch at 0 for an A/B.
+
+### Frame-prep speedups and A/B results (2 December 2026)
+
+RTX 5060 Ti, Ryzen 5 9600X, Series S, DLSS Quality with ray reconstruction, 6x frame
+generation, water light base, `Benchmark-Nvidia.ps1` (110 s settle, 70 s measured).
+Runs of the same settings differ by up to 2 FPS because the save's scene and time of
+day change between launches; compare only within one round.
+
+- Frame generation off, 2x and 6x gave the same 16-18 FPS on 1 December, when the
+  submitting thread took 48 ms a frame. On 2 December 6x cost about 1 FPS against 2x
+  or off (17.9 against 18.9).
+- `nvidia-perf-batch1.patch`: quick-clean buckets of one 64 KiB page (refreshes said
+  at once 3,600 -> 8,900 of 10,000 a frame), an index of what flights write for the
+  card steps' holders, a submission's sends copied in one set of jobs
+  (`VICTORY_SEND_TOGETHER=0`: as before). The submitting thread went from 48 to 37 ms.
+- `nvidia-perf-batch2.patch`: card-step fill destinations with one lock per list; by
+  default only the decal heap's defrag (`CS_DefragHeap_ComputeRelocations`,
+  02384a60fda6f2d0) is left out: 6.7 ms of the card a frame in a timing run (a wave64
+  program on 32-lane waves). 18 -> 20 FPS in the morning save; F1 and the launcher
+  have "Heat haze only (faster)".
+- `nvidia-perf-batch3.patch`: `VICTORY_JOIN_PARTS=16` by default. Two rounds: 3-6 %
+  shorter frames than 8 and a slowest tenth of 62-67 ms against 70-79.
+- No gain, left as they were: `VICTORY_GUARD_HOT` 50 (same) and 200 (12.5 FPS),
+  `VICTORY_THIN_THREADS` 4-5 with `VICTORY_UNDER_THREADS` 4, `VICTORY_HELPER_PRIORITY=0`,
+  `VICTORY_JOIN_LISTS=96`, `VICTORY_CARD_BUFFERS_MIN_KB=1024` (about 14 FPS: worse).
+- `VICTORY_WC_NO_BACK_ALONE_KB=65536` looked about 7 % faster in one pair whose two
+  runs loaded different scenes; not adopted (the 1 MB copy-back minimum once made props
+  black).
+- A steady-state timeline (diagnostics runner, `VICTORY_TIMELINE=200+230,3,<file>`)
+  showed frames bound by the card in one scene (40 ms running submissions, 9.5 ms idle
+  between them, 6 ms in the host's Present) and by the submitting thread in another
+  (the card idle 14.5 ms a frame behind it). In a timing run the title's own commands
+  took about 46 ms of the card a frame; the largest after the defrag were compute
+  1f1fbd86759b3da2 (3.6 ms) and mesh fd08d25a8c755b78 (3.3 ms, 72 draws).
+- Pop watch (`VICTORY_POP_WATCH`) does not run with frame generation on (composed
+  presents), and needs `VICTORY_LOG` to include `victory_gpu::popwatch=info`.
+- `VICTORY_GPU_TIMING` needs `victory_gpu::copystat=info` in `VICTORY_LOG` for the
+  per-command lines.
+- Screenshots taken with PrintWindow during a run cost frames (17-19 -> 12-14 FPS
+  while they are taken); read the frame rate from the lines before the first shot.
+- About one launch in five stays at the account picker (the key presses are missed);
+  `Benchmark-Nvidia.ps1` then reports no lines for that variant.
