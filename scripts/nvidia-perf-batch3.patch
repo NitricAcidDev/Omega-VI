@@ -1,0 +1,28 @@
+diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
+index 38e1385..ddd21d8 100644
+--- a/apps/victory/src/play.rs
++++ b/apps/victory/src/play.rs
+@@ -55,7 +55,9 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
+ const SETTINGS: &[(&str, &str)] = &[
+     // Submission and copy machinery
+     ("VICTORY_THIN", "1"),
+-    ("VICTORY_JOIN_PARTS", "8"),
++    // Omega: 16 (2026-12-02, RTX 5060 Ti: 3-6 % shorter frames than 8 in two A/B rounds,
++    // the slowest tenth 62-67 ms against 70-79).
++    ("VICTORY_JOIN_PARTS", "16"),
+     ("VICTORY_RELAY", "2"),
+     ("VICTORY_RELAY_COPY", "1"),
+     ("VICTORY_WIDE_BACK", "1"),
+diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/menu.rs
+index ff45b67..3db3285 100644
+--- a/crates/victory-gpu/src/host/menu.rs
++++ b/crates/victory-gpu/src/host/menu.rs
+@@ -172,7 +172,7 @@ const ITEMS: &[Item] = &[
+     // draw with it and frames were slower (14 a second with it, 21 to 28 without): switches for it and for
+     // what goes with it. Frame generation needs the line of submissions: without THIN, ASYNC SUBMIT gives it.
+     Item { var: "VICTORY_THIN", label: "THIN LISTS (HEADS MAY BE MISSING)", values: ON_UNSET, live: false },
+-    Item { var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("", "1 (OFF)")], live: false },
++    Item { var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("16", "16"), ("8", "8"), ("", "1 (OFF)")], live: false },
+     Item { var: "VICTORY_ASYNC_SUBMIT", label: "ASYNC SUBMIT (FRAME GEN WITHOUT THIN)", values: UNSET_ON, live: false },
+ ];
+ /// The lines after the settings.
