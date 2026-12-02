@@ -1,7 +1,5 @@
 # Credits
 
-Omega VI is a fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer started by Marvis (Marvisak). Like VIctory, it is licensed under the GNU General Public License, version 3 (see `LICENSE`).
-
 On 2 December 2026 the history of `Main` before commit "Document Victory Omega collaboration and verification" was squashed into a single root commit, `Init`. That commit carries the work of the people below, not of its author. The complete original history, with every commit and author, is kept on the branch `Main-backup-2026-12-02`.
 
 ## Authors of the squashed history
