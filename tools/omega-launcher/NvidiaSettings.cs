@@ -275,7 +275,7 @@ internal sealed partial class Launcher
             [("64", "64 KiB"), ("1024", "1024 KiB")], defaultIndex: 0);
         AddRendererToggle(tuning, "Constants heap in place", "VICTORY_PORT_CONSTANTS");
         AddRendererToggle(tuning, "Thin lists", "VICTORY_THIN", defaultOn: true);
-        AddRendererToggle(tuning, "Join submissions", "VICTORY_JOIN_PARTS", defaultOn: true, on: "8");
+        AddRendererToggle(tuning, "Join submissions", "VICTORY_JOIN_PARTS", defaultOn: true, on: "16");
         AddRendererToggle(tuning, "Async submit", "VICTORY_ASYNC_SUBMIT");
         return new DarkPage(stack);
     }
