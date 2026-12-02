@@ -76,7 +76,7 @@ diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/
                          drop(held);
                          self.unmake_stale(index, stale);
                          return Some(view);
-@@ -5321,6 +5366,138 @@ fn keep_shown() -> u8 {
+@@ -5321,6 +5366,147 @@ fn keep_shown() -> u8 {
      *KEEP.get_or_init(|| std::env::var("VICTORY_KEEP_SHOWN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1))
  }
  
@@ -151,7 +151,16 @@ diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/
 +        let entry = all.entry(index).or_insert(StandIn { key: 0, ..fresh });
 +        if entry.heap != heap || entry.key != key {
 +            *entry = fresh;
-+            STAND_INS[0].fetch_add(1, Ordering::Relaxed);
++            let began = STAND_INS[0].fetch_add(1, Ordering::Relaxed) + 1;
++            if began.is_power_of_two() {
++                tracing::info!(
++                    began,
++                    turned_grey = STAND_INS[1].load(Ordering::Relaxed),
++                    grey_not_black = STAND_INS[2].load(Ordering::Relaxed),
++                    served_ahead = STAND_INS[3].load(Ordering::Relaxed),
++                    "slots showing another texture while theirs waits, since the start"
++                );
++            }
 +        }
 +        if limit == 0 || frame.saturating_sub(entry.since) < limit {
 +            return true;
