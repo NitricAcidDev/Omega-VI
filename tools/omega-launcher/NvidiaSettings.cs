@@ -10,7 +10,8 @@ internal sealed partial class Launcher
     private const string DefaultWaterLight = "1";
     private const string DecalsKey = "VICTORY_LEAVE_OUT";
     private const string HeatHaze = "731a39171b568298";
-    private const string SkipBoth = "02384a60fda6f2d0," + HeatHaze;
+    private const string DecalDefrag = "02384a60fda6f2d0";
+    private const string SkipBoth = DecalDefrag + "," + HeatHaze;
     private static readonly string RendererFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "victory-settings.txt");
     private readonly System.Windows.Forms.Timer rendererSync = new() { Interval = 1000 };
@@ -235,7 +236,7 @@ internal sealed partial class Launcher
         // black photo's texture can be found (docs/performance-nvidia.md).
         AddRendererToggle(graphics, "Phone photo probe (test)", "VICTORY_TEXTURE_BACK_PROBE");
         AddRendererChoice(graphics, "Heat Haze and Decal Defrag", DecalsKey, new DarkChoice(),
-            [(SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
+            [(DecalDefrag, "Heat haze only (faster)"), (SkipBoth, "Left Out"), (HeatHaze, "Decals Only"), ("", "Run Both")], defaultIndex: 0);
         AddRendererChoice(graphics, "Light estimate", "VICTORY_AMBIENT", new DarkChoice(),
             [("0.8", "0.8"), ("1", "1.0"), ("0.5", "0.5"), ("", "Off")], defaultIndex: 0);
         AddRendererToggle(graphics, "Reflection estimate", "VICTORY_AMBIENT_SPECULAR");
