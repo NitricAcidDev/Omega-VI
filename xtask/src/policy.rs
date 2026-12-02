@@ -16,6 +16,8 @@ const MAX_ENCODED_RUN: usize = 512;
 
 const ALLOWED_EXTENSIONS: &[&str] = &[
     "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh", "cs", "csproj",
+    // Text diffs we wrote against the NVIDIA runner's source (scripts/), applied at build time.
+    "patch",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",
