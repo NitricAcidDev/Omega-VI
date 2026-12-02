@@ -823,6 +823,17 @@ runner does not). After that comes the indoor bit itself
 (`VICTORY_ROOM_DEBUG=1` now tints these texels too). Shaders compiled with
 fxc (cs_5_1, all four variants).
 
+Today's runs (2 December, runner with the patch) name the layer as 2. It
+was left with the sky far more often than handled: 1,000–2,200 left
+against 0–6 handled per run. The layer's tables do not name the scene's
+depth-stencil target, so it found no room flags. In some frames it ran
+after the opaque layer ("0 estimate, 2 left, 1 estimate"), which wrote sky
+back over the estimate. The patch now keeps the target that the opaque and
+alpha layers found, and reuses it for layer 2. It is taken again only if
+it is still a live texture of the same format and size, from this frame or
+the two before. A noon run at the strip mall saw only layers 0 and 1. A
+daylight check at Jason's house is still pending.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that

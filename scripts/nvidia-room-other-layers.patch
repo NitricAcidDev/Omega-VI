@@ -225,7 +225,45 @@ diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
              return false;
          }
          let title_heap = self.heaps[0];
-@@ -4264,6 +4271,10 @@ impl State {
+@@ -4076,6 +4083,37 @@ impl State {
+                     && u64::from(desc.Height).abs_diff(u64::from(rays.Height) * 2) <= 1)
+                     .then_some((desc, resource, depth_format))
+             }).flatten();
++        // The scene's depth-stencil target as the opaque and alpha layers'
++        // tables name it, kept for another layer's dispatch, whose tables do
++        // not (2 December: layer 2 was left with the sky in nine frames of
++        // ten for want of room flags). Taken again only if it is still a
++        // live texture of that kind and size, from this frame or the last two.
++        static ROOM_TARGET: std::sync::Mutex<Option<(usize, u32, u64)>> = std::sync::Mutex::new(None);
++        let room_depth = match room_depth {
++            Some(found) => {
++                *ROOM_TARGET.lock().unwrap_or_else(|e| e.into_inner()) =
++                    Some((found.1, found.2, crate::frame::current()));
++                Some(found)
++            }
++            None if other_layer => {
++                let kept = *ROOM_TARGET.lock().unwrap_or_else(|e| e.into_inner());
++                kept.and_then(|(resource, depth_format, frame)| {
++                    let (rays, _, _) = image.as_ref()?;
++                    if crate::frame::current().saturating_sub(frame) > 2 {
++                        return None;
++                    }
++                    let texture = crate::resource::host_resource(resource as This)?;
++                    // SAFETY: a live resource.
++                    let desc = unsafe { texture.GetDesc() };
++                    (desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
++                        && matches!((desc.Format.0, depth_format), (19, 21) | (44, 46))
++                        && desc.Width.abs_diff(rays.Width * 2) <= 1
++                        && u64::from(desc.Height).abs_diff(u64::from(rays.Height) * 2) <= 1)
++                        .then_some((desc, resource, depth_format))
++                })
++            }
++            None => None,
++        };
+         let depth = match role {
+             Role::Resolve => usual_depth(DEPTH).or_else(|| {
+                 let size = image.as_ref().map(|(d, _, _)| (d.Width, d.Height));
+@@ -4264,6 +4302,10 @@ impl State {
                  depth_size = [scene.Width as u32, scene.Height];
                  Some(heap.gpu_handle(index))
              }).flatten();
@@ -236,7 +274,7 @@ diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
          let ran = crate::ambient::after(list, role, &Views {
              image,
              depth,
-@@ -4271,9 +4282,10 @@ impl State {
+@@ -4271,9 +4313,10 @@ impl State {
              size: [of.Width as u32, of.Height],
              slices: u32::from(of.DepthOrArraySize),
              depth_size,
