@@ -109,6 +109,9 @@ $perfBatch3Patch = Join-Path $PSScriptRoot 'nvidia-perf-batch3.patch'
 # Shader writes declared over GPU read-only title memory are left out of the copy-back (after
 # ProjectLeonida/mandy; VICTORY_GPU_READ_ONLY_NO_BACK=0: as before).
 $gpuReadOnlyPatch = Join-Path $PSScriptRoot 'nvidia-gpu-read-only.patch'
+# Descriptor waterfalls collapse after loop restructuring on 32-lane hosts (Codex; VICTORY_WATERFALL_EXEC_PHI=0:
+# as before; part of the shader cache key).
+$waterfallPatch = Join-Path $PSScriptRoot 'nvidia-waterfall-exec-phi.patch'
 # Each patch is undone with the copy that was applied (kept in .git/omega-applied), not
 # only with the file in this checkout: after an update changed a patch, the new file could
 # not undo the old one, the source looked edited by hand and the build stopped with
@@ -154,7 +157,7 @@ function Save-OmegaPatch([string]$Path) {
     $null = [IO.Directory]::CreateDirectory($appliedDir)
     Copy-Item -LiteralPath $Path -Destination (Join-Path $appliedDir (Split-Path $Path -Leaf)) -Force
 }
-foreach ($patchPath in @($gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+foreach ($patchPath in @($waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -1236,7 +1239,7 @@ $omegaRun = {
 }
 Update-NvidiaSource 'apps/victory/src/run.rs' $omegaRun -Previous $scriptHookRun
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath
