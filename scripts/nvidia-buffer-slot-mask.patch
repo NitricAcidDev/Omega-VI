@@ -1,0 +1,64 @@
+diff --git a/crates/victory-gpu/src/descriptor/host.rs b/crates/victory-gpu/src/descriptor/host.rs
+--- a/crates/victory-gpu/src/descriptor/host.rs
++++ b/crates/victory-gpu/src/descriptor/host.rs
+@@ -65,6 +65,21 @@
+         let mut out = Vec::new();
+         for (n, bits) in self.0.iter().enumerate() {
+             Self::of(n, bits.load(std::sync::atomic::Ordering::Acquire), &mut out, &which);
++        }
++        out
++    }
++
++    /// The set slots belonging to part, in the same order as the slot filter.
++    fn all_in_part(&self, part: u32, parts: u32) -> Vec<u32> {
++        if parts == 0 || part >= parts || !64u32.is_multiple_of(parts) {
++            return self.all(|slot| slot % parts == part);
++        }
++        // Every word starts on a part boundary. Filter its bits before
++        // enumerating them so the usual 16-part sweep visits only its own.
++        let mask = (part..64).step_by(parts as usize).fold(0u64, |mask, bit| mask | (1u64 << bit));
++        let mut out = Vec::new();
++        for (n, bits) in self.0.iter().enumerate() {
++            Self::of(n, bits.load(Ordering::Acquire) & mask, &mut out, &|_| true);
+         }
+         out
+     }
+@@ -3418,7 +3433,12 @@
+     /// Of [`HostHeap::buffer_slots`], those of one of `parts` parts: every
+     /// slot is in the same part each time.
+     pub(crate) fn buffer_slots_of(&self, part: u32, parts: u32) -> Vec<u32> {
+-        self.buffers.all(|slot| slot % parts == part)
++        static MASK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        if *MASK.get_or_init(|| std::env::var_os("VICTORY_BUFFER_SLOT_MASK").is_none_or(|v| v != "0")) {
++            self.buffers.all_in_part(part, parts)
++        } else {
++            self.buffers.all(|slot| slot % parts == part)
++        }
+     }
+
+     /// The title slots whose buffer view was written, or went, since the
+@@ -6893,6 +6913,24 @@
+         assert!(set.take().is_empty());
+     }
+
++    #[test]
++    fn a_masked_part_matches_filtering_all_slots() {
++        let set = Slots::new(201);
++        for slot in (0..201).filter(|&slot| slot % 3 != 1) {
++            set.put(slot);
++        }
++        assert!(set.remove(63));
++        for parts in [1, 2, 3, 4, 7, 8, 16, 32, 64, 65] {
++            for part in 0..=parts {
++                assert_eq!(
++                    set.all_in_part(part, parts),
++                    set.all(|slot| slot % parts == part),
++                    "part {part} of {parts}",
++                );
++            }
++        }
++    }
++
+     /// A slot a draw read through a table leaves the queue; the title's
+     /// next write of it waits for its draw, and is due after the grace
+     /// frames if none reads it.
