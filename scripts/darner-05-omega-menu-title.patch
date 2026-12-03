@@ -1,0 +1,13 @@
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 543ca5b..5d7ea7a 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -58,7 +58,7 @@ const ROWS: usize = 20;
+ #[cfg(test)]
+ const LINES: u32 = ROWS as u32 + 9;
+ /// The box's title.
+-const TITLE: &str = "DARNER SETTINGS";
++const TITLE: &str = "OMEGA VI SETTINGS";
+ /// The action that preloads shaders, and what is said of it while it is picked.
+ const PRELOAD: usize = 0;
+ const ABOUT_PRELOAD: [&str; 3] = [

@@ -175,7 +175,11 @@ if ($darner) {
         [IO.File]::Replace($pending, $victory, [NullString]::Value)
     }
     if ($PrepareShadersOnly) {
-        & $victory preload (Split-Path -LiteralPath $Exe)
+        # The background warm-up (darner-06-warm-up-progress.patch): every known pipeline built,
+        # its progress as JSON in %LOCALAPPDATA%\darner\logs\warm-up.json for the launcher's
+        # Warm-up page, its lines in warm-up.json.log; a file warm-up.json.cancel stops it.
+        $progress = Join-Path $darnerHome 'logs\warm-up.json'
+        & $victory warm-up (Split-Path -LiteralPath $Exe) --progress $progress
         exit $LASTEXITCODE
     }
     $useDlss = !$OriginalGraphics -and $Dlss -ne 'off'

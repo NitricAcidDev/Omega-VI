@@ -1,0 +1,334 @@
+diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+index 421cd99..479336e 100644
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -16,6 +16,8 @@ mod shader;
+ mod translate;
+ #[cfg(windows)]
+ mod warm;
++#[cfg(windows)]
++mod warm_up;
+ 
+ use std::num::NonZeroUsize;
+ use std::path::{Path, PathBuf};
+@@ -486,6 +488,18 @@ enum Command {
+     /// without DLSS frame generation.
+     #[cfg(windows)]
+     GetFsr,
++    /// Omega: the shader warm-up a launcher runs in the background, `preload <folder> --all`
++    /// without a window, its progress written to `progress` as JSON about four times a second
++    /// (format in warm_up.rs) and its lines to `<progress>.log`. A file `<progress>.cancel`
++    /// stops it; what was made is kept.
++    #[cfg(windows)]
++    WarmUp {
++        /// The title's folder.
++        folder: PathBuf,
++        /// The progress file.
++        #[arg(long)]
++        progress: PathBuf,
++    },
+     /// Fetch Microsoft's newer Direct3D 12 runtime (D3D12Core.dll, about
+     /// 22 MB from nuget.org) into `D3D12` beside this program: Windows 10,
+     /// whose own Direct3D 12 does not run the translated shaders. `play`
+@@ -771,6 +785,8 @@ fn main() -> Result<()> {
+         #[cfg(windows)]
+         Command::GetDlss => play::get_dlss(),
+         #[cfg(windows)]
++        Command::WarmUp { folder, progress } => warm_up::run(&std::env::current_exe()?, &folder, &progress),
++        #[cfg(windows)]
+         Command::GetFsr => play::get_fsr(),
+         #[cfg(windows)]
+         Command::GetD3d12 => play::get_d3d12(),
+diff --git a/apps/darner/src/preload_ui.rs b/apps/darner/src/preload_ui.rs
+index c7b66ea..d711c40 100644
+--- a/apps/darner/src/preload_ui.rs
++++ b/apps/darner/src/preload_ui.rs
+@@ -30,16 +30,16 @@ pub(crate) enum Outcome {
+ }
+ 
+ /// The steps of a preload, as the window names them.
+-const STEPS: [&str; 3] = ["Translating shaders", "Building pipelines", "Storing them for loading"];
++pub(crate) const STEPS: [&str; 3] = ["Translating shaders", "Building pipelines", "Storing them for loading"];
+ 
+ #[derive(Clone)]
+-struct Progress {
++pub(crate) struct Progress {
+     /// 0 before the first line, then 1 to 3 ([`STEPS`]).
+-    step: usize,
+-    done: u64,
+-    total: u64,
++    pub(crate) step: usize,
++    pub(crate) done: u64,
++    pub(crate) total: u64,
+     /// When the step's first count came, for the time left.
+-    since: Option<Instant>,
++    pub(crate) since: Option<Instant>,
+ }
+ 
+ static PROGRESS: Mutex<Progress> = Mutex::new(Progress { step: 0, done: 0, total: 0, since: None });
+@@ -69,7 +69,7 @@ fn number_before(line: &str, word: &str) -> Option<u64> {
+ }
+ 
+ /// What a line the preload printed says of its progress.
+-fn note(line: &str, p: &mut Progress) {
++pub(crate) fn note(line: &str, p: &mut Progress) {
+     let at = |step: usize, done: u64, total: u64, p: &mut Progress| {
+         if p.step != step {
+             p.since = None;
+diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
+new file mode 100644
+index 0000000..ad3edce
+--- /dev/null
++++ b/apps/darner/src/warm_up.rs
+@@ -0,0 +1,251 @@
++//! Omega: `darner warm-up <folder> --progress <file>`, the shader warm-up a launcher runs in the
++//! background (after XSEmu's Warm-up page). It is the F1 menu's preload (`darner preload <folder>
++//! --all`: shaders translated, every known pipeline built, those of loading stored in the library)
++//! without a window: its lines go to `<file>.log`, and what [`crate::preload_ui`] reads of them is
++//! written to `<file>` as JSON about four times a second, put in place whole (written beside it,
++//! then renamed), so a reader never sees half a file:
++//!
++//! ```json
++//! {"format":1,"runner":"Omega V210 (d1c7b04) on Darner v2026.12.02.02","pid":1234,
++//!  "state":"running","step":2,"steps":3,"stepName":"Building pipelines",
++//!  "done":30000,"total":58339,"percent":51,"perSecond":42.0,"secondsLeft":678,
++//!  "startedAt":1764790000,"updatedAt":1764790703,"exitCode":null,"log":"C:\\...\\warm-up.json.log"}
++//! ```
++//!
++//! `state`: `starting` (before the first count), `running`, then `done`, `failed` or `cancelled`.
++//! `step` is 0 while starting, then 1 to `steps`; `perSecond` and `secondsLeft` are `null` until
++//! the step has gone for eight seconds. `pid` is this process: ending its tree stops the
++//! warm-up, and so does a file `<file>.cancel` (checked every quarter second; removed at the
++//! end). What was made is kept either way, and the next warm-up goes on from there.
++
++use std::io::{BufRead, BufReader, Write};
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++
++use crate::preload_ui::{Progress, STEPS, note};
++
++/// How a warm-up stands, for [`json`].
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub(crate) enum State {
++    Starting,
++    Running,
++    Done,
++    Failed,
++    Cancelled,
++}
++
++impl State {
++    fn name(self) -> &'static str {
++        match self {
++            State::Starting => "starting",
++            State::Running => "running",
++            State::Done => "done",
++            State::Failed => "failed",
++            State::Cancelled => "cancelled",
++        }
++    }
++}
++
++fn unix_now() -> u64 {
++    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
++}
++
++/// `text` as a JSON string.
++fn quoted(text: &str) -> String {
++    let mut out = String::with_capacity(text.len() + 2);
++    out.push('"');
++    for c in text.chars() {
++        match c {
++            '"' => out.push_str("\\\""),
++            '\\' => out.push_str("\\\\"),
++            '\n' => out.push_str("\\n"),
++            '\r' => out.push_str("\\r"),
++            '\t' => out.push_str("\\t"),
++            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
++            c => out.push(c),
++        }
++    }
++    out.push('"');
++    out
++}
++
++/// The step's pace in items a second and the seconds still to go, once it has run for eight
++/// seconds (as the preload window's "time left").
++fn pace(p: &Progress, now: Instant) -> Option<(f64, u64)> {
++    let secs = now.duration_since(p.since?).as_secs_f64();
++    if secs < 8.0 || p.done == 0 {
++        return None;
++    }
++    let per_second = p.done as f64 / secs;
++    let left = if p.total > p.done { ((p.total - p.done) as f64 / per_second).round() as u64 } else { 0 };
++    Some((per_second, left))
++}
++
++/// The progress file's text ([module docs](self)).
++#[allow(clippy::too_many_arguments)]
++pub(crate) fn json(state: State, p: &Progress, now: Instant, runner: &str, pid: u32, started: u64, updated: u64, exit: Option<i32>, log: &Path) -> String {
++    let step_name = if p.step == 0 { "Getting started" } else { STEPS[p.step - 1] };
++    let percent = if p.total == 0 { 0 } else { (p.done.min(p.total) * 100 / p.total) as u32 };
++    let (per_second, left) = match pace(p, now) {
++        Some((rate, left)) if state == State::Running => (format!("{rate:.1}"), left.to_string()),
++        _ => ("null".to_owned(), "null".to_owned()),
++    };
++    format!(
++        "{{\"format\":1,\"runner\":{},\"pid\":{pid},\"state\":\"{}\",\"step\":{},\"steps\":{},\"stepName\":{},\"done\":{},\"total\":{},\"percent\":{percent},\"perSecond\":{per_second},\"secondsLeft\":{left},\"startedAt\":{started},\"updatedAt\":{updated},\"exitCode\":{},\"log\":{}}}\n",
++        quoted(runner),
++        state.name(),
++        p.step,
++        STEPS.len(),
++        quoted(step_name),
++        p.done,
++        p.total,
++        exit.map_or("null".to_owned(), |c| c.to_string()),
++        quoted(&log.to_string_lossy()),
++    )
++}
++
++/// `text` as the whole of `file`: written beside it, then renamed over it.
++fn put(file: &Path, text: &str) {
++    let mut pending = file.as_os_str().to_owned();
++    pending.push(".pending");
++    let pending = PathBuf::from(pending);
++    if std::fs::write(&pending, text).is_ok() {
++        let _ = std::fs::rename(&pending, file);
++    }
++}
++
++fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
++    let mut name = file.as_os_str().to_owned();
++    name.push(suffix);
++    PathBuf::from(name)
++}
++
++/// Runs the warm-up of `folder` with `program`, writing its progress to `progress`.
++pub(crate) fn run(program: &Path, folder: &Path, progress: &Path) -> anyhow::Result<()> {
++    if let Some(dir) = progress.parent().filter(|d| !d.as_os_str().is_empty()) {
++        std::fs::create_dir_all(dir)?;
++    }
++    let log = with_suffix(progress, ".log");
++    let cancel = with_suffix(progress, ".cancel");
++    let _ = std::fs::remove_file(&cancel);
++    let runner = darner_hle::start_notice::BUILD;
++    let pid = std::process::id();
++    let started = unix_now();
++    let state = Mutex::new((State::Starting, Progress { step: 0, done: 0, total: 0, since: None }));
++    let write = |exit: Option<i32>| {
++        let (s, p) = state.lock().unwrap_or_else(|e| e.into_inner()).clone();
++        put(progress, &json(s, &p, Instant::now(), runner, pid, started, unix_now(), exit, &log));
++    };
++    write(None);
++
++    let mut out = std::fs::File::create(&log)?;
++    let mut child = Command::new(program)
++        .arg("preload")
++        .arg(folder)
++        .arg("--all")
++        .env_remove("DARNER_LOG_FILE")
++        .stdin(Stdio::null())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped())
++        .spawn()?;
++    let ended = AtomicBool::new(false);
++    let lines: Mutex<Vec<String>> = Mutex::new(Vec::new());
++    let child_out = child.stdout.take();
++    let child_err = child.stderr.take();
++    let cancelled = std::thread::scope(|scope| {
++        if let Some(stream) = child_out {
++            scope.spawn(|| {
++                for line in BufReader::new(stream).lines().map_while(Result::ok) {
++                    {
++                        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
++                        note(&line, &mut guard.1);
++                        if guard.1.step > 0 {
++                            guard.0 = State::Running;
++                        }
++                    }
++                    lines.lock().unwrap_or_else(|e| e.into_inner()).push(line);
++                }
++                ended.store(true, Ordering::Relaxed);
++            });
++        }
++        if let Some(stream) = child_err {
++            scope.spawn(|| {
++                for line in BufReader::new(stream).lines().map_while(Result::ok) {
++                    lines.lock().unwrap_or_else(|e| e.into_inner()).push(line);
++                }
++            });
++        }
++        loop {
++            std::thread::sleep(Duration::from_millis(250));
++            for line in std::mem::take(&mut *lines.lock().unwrap_or_else(|e| e.into_inner())) {
++                let _ = writeln!(out, "{line}");
++            }
++            if cancel.exists() {
++                // The preload makes pipelines in processes of its own: all of them go.
++                let _ = Command::new("taskkill")
++                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
++                    .stdout(Stdio::null())
++                    .stderr(Stdio::null())
++                    .status();
++                break true;
++            }
++            write(None);
++            if ended.load(Ordering::Relaxed) || matches!(child.try_wait(), Ok(Some(_))) {
++                break false;
++            }
++        }
++    });
++    let status = child.wait();
++    for line in std::mem::take(&mut *lines.lock().unwrap_or_else(|e| e.into_inner())) {
++        let _ = writeln!(out, "{line}");
++    }
++    let code = status.as_ref().ok().and_then(|s| s.code());
++    let ok = status.as_ref().is_ok_and(|s| s.success());
++    state.lock().unwrap_or_else(|e| e.into_inner()).0 = if cancelled {
++        State::Cancelled
++    } else if ok {
++        State::Done
++    } else {
++        State::Failed
++    };
++    write(code);
++    let _ = std::fs::remove_file(&cancel);
++    match (cancelled, ok) {
++        (true, _) => {
++            println!("Warm-up cancelled; what was made is kept.");
++            Ok(())
++        }
++        (false, true) => Ok(()),
++        (false, false) => anyhow::bail!("the warm-up's preload ended with {status:?}; see {}", log.display()),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn progress_json_has_the_documented_fields() {
++        let now = Instant::now();
++        let p = Progress { step: 2, done: 30000, total: 58339, since: now.checked_sub(Duration::from_secs(600)) };
++        let text = json(State::Running, &p, now, "Omega \"V1\"", 7, 100, 700, None, Path::new("C:\\logs\\w.json.log"));
++        assert!(text.starts_with("{\"format\":1,\"runner\":\"Omega \\\"V1\\\"\",\"pid\":7,\"state\":\"running\",\"step\":2,\"steps\":3,"));
++        assert!(text.contains("\"stepName\":\"Building pipelines\",\"done\":30000,\"total\":58339,\"percent\":51,\"perSecond\":50.0,\"secondsLeft\":567,"));
++        assert!(text.ends_with("\"startedAt\":100,\"updatedAt\":700,\"exitCode\":null,\"log\":\"C:\\\\logs\\\\w.json.log\"}\n"));
++    }
++
++    #[test]
++    fn no_pace_before_eight_seconds_or_once_ended() {
++        let now = Instant::now();
++        let early = Progress { step: 1, done: 10, total: 100, since: now.checked_sub(Duration::from_secs(2)) };
++        assert!(json(State::Running, &early, now, "r", 1, 0, 0, None, Path::new("l")).contains("\"perSecond\":null,\"secondsLeft\":null"));
++        let late = Progress { step: 3, done: 100, total: 100, since: now.checked_sub(Duration::from_secs(60)) };
++        let done = json(State::Done, &late, now, "r", 1, 0, 0, Some(0), Path::new("l"));
++        assert!(done.contains("\"state\":\"done\"") && done.contains("\"percent\":100") && done.contains("\"exitCode\":0"));
++        let start = Progress { step: 0, done: 0, total: 0, since: None };
++        assert!(json(State::Starting, &start, now, "r", 1, 0, 0, None, Path::new("l")).contains("\"step\":0,\"steps\":3,\"stepName\":\"Getting started\",\"done\":0,\"total\":0,\"percent\":0"));
++    }
++}
