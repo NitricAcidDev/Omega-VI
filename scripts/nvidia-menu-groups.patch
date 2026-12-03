@@ -58,7 +58,7 @@ index 84dce4c..7c957ec 100644
          _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
      }
 diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/menu.rs
-index 4d2ca78..ddf0b15 100644
+index 4d2ca78..ebeec43 100644
 --- a/crates/victory-gpu/src/host/menu.rs
 +++ b/crates/victory-gpu/src/host/menu.rs
 @@ -37,11 +37,11 @@ use super::{Host, HostList, transition};
@@ -87,7 +87,7 @@ index 4d2ca78..ddf0b15 100644
  /// The note after the first Enter on it: the second one does it.
  const CONFIRM_PRELOAD: &str = "ENTER AGAIN: SAVE, CLOSE THE GAME AND PRELOAD";
  /// The last line of the box: where this build comes from.
-@@ -122,68 +124,172 @@ const RIM: u32 = 4;
+@@ -122,68 +124,174 @@ const RIM: u32 = 4;
  const UPLOADS: usize = 4;
  
  /// A setting: the variable, its name in the menu, the values it takes
@@ -284,6 +284,8 @@ index 4d2ca78..ddf0b15 100644
 +        ["BUFFERS THIS SIZE OR LARGER ARE COMPARED ON THE CARD.", "", ""]),
 +    item(ADVANCED, "VICTORY_PORT_CONSTANTS", "CONSTANTS HEAP IN PLACE", UNSET_ON,
 +        ["THE GAME'S CONSTANTS HEAP IS READ WHERE IT IS (EXPERIMENTAL).", "", ""]),
++    item(ADVANCED, "VICTORY_WHIPLASH_SHADERS", "WHIPLASH SHADER FIXES (TEST)", UNSET_ON,
++        ["48 MORE GAME SHADERS PASS THE CHECK AND DRAW. MAY MAKE WALLS", "AND ARMS FLICKER BLACK. FIRST START PREPARES SHADERS AGAIN.", ""]),
      // THIN records the title's list calls on our threads. On an RTX 5080 with a 6-core CPU heads did not
      // draw with it and frames were slower (14 a second with it, 21 to 28 without): switches for it and for
      // what goes with it. Frame generation needs the line of submissions: without THIN, ASYNC SUBMIT gives it.
@@ -303,7 +305,7 @@ index 4d2ca78..ddf0b15 100644
  ];
  /// The lines after the settings.
  const ACTIONS: [&str; 7] = [
-@@ -196,6 +302,81 @@ const ACTIONS: [&str; 7] = [
+@@ -196,6 +304,81 @@ const ACTIONS: [&str; 7] = [
      "CLOSE",
  ];
  
@@ -385,7 +387,7 @@ index 4d2ca78..ddf0b15 100644
  fn get(var: &str) -> String {
      let value = std::env::var(var).unwrap_or_default();
      if var == "VICTORY_OMEGA_WATER_WAVE64" && value.is_empty() { "1".to_owned() } else { value }
-@@ -498,22 +679,35 @@ impl Menu {
+@@ -498,22 +681,35 @@ impl Menu {
          if self.picking {
              return self.pick_lines();
          }
@@ -434,7 +436,7 @@ index 4d2ca78..ddf0b15 100644
              };
              out.push(line.chars().take(COLUMNS as usize).collect());
          }
-@@ -538,6 +732,8 @@ impl Menu {
+@@ -538,6 +734,8 @@ impl Menu {
              && !matches!(self.values[self.at].as_str(), "" | "0")
          {
              ABOUT_FRAMEGEN_RESTART
@@ -443,7 +445,7 @@ index 4d2ca78..ddf0b15 100644
          } else {
              [""; 3]
          };
-@@ -574,6 +770,10 @@ impl Menu {
+@@ -574,6 +772,10 @@ impl Menu {
      /// Changes item `i` by `step` (+1 / -1) through its values.
      fn change(&mut self, i: usize, step: isize) {
          let item = &ITEMS[i];
@@ -454,7 +456,7 @@ index 4d2ca78..ddf0b15 100644
          let n = item.values.len() as isize;
          let now = index_of(item, &self.values[i]).map_or(-1, |x| x as isize);
          let next = if now < 0 { if step > 0 { 0 } else { n - 1 } } else { (now + step).rem_euclid(n) };
-@@ -581,6 +781,12 @@ impl Menu {
+@@ -581,6 +783,12 @@ impl Menu {
          if live(item) {
              self.apply_live(i);
          }
@@ -467,7 +469,7 @@ index 4d2ca78..ddf0b15 100644
          self.note.clear();
          if item.var == FRAMEGEN && !live(item) && !matches!(self.values[i].as_str(), "" | "0") {
              "RESTART REQUIRED TO ENABLE FRAME GENERATION".clone_into(&mut self.note);
-@@ -802,6 +1008,10 @@ impl Menu {
+@@ -802,6 +1010,10 @@ impl Menu {
      /// Changes a setting and saves it at once: many players changed settings and closed the
      /// menu without the save lines, and lost them. The save lines stay (and restart, preload).
      fn change_and_save(&mut self, i: usize, step: isize) {
@@ -478,7 +480,7 @@ index 4d2ca78..ddf0b15 100644
          self.change(i, step);
          if self.save() && live(&ITEMS[i]) {
              self.note = "SAVED. ON NOW".to_owned();
-@@ -869,6 +1079,12 @@ impl Menu {
+@@ -869,6 +1081,12 @@ impl Menu {
                  VK_DOWN => self.at = (self.at + 1) % total,
                  VK_LEFT if self.at < ITEMS.len() => self.change_and_save(self.at, -1),
                  VK_RIGHT if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
@@ -491,7 +493,7 @@ index 4d2ca78..ddf0b15 100644
                  VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
                  VK_RETURN => match self.at - ITEMS.len() {
                      0 => {
-@@ -1056,6 +1272,12 @@ mod tests {
+@@ -1056,6 +1274,12 @@ mod tests {
                      assert_eq!(about, ABOUT_IMPORT);
                  } else if at < ITEMS.len() && ITEMS[at].var == MFG {
                      assert_eq!(about, ABOUT_MFG);
@@ -504,7 +506,7 @@ index 4d2ca78..ddf0b15 100644
                  } else {
                      assert!(about.iter().all(String::is_empty), "{about:?}");
                  }
-@@ -1082,7 +1304,7 @@ mod tests {
+@@ -1082,7 +1306,7 @@ mod tests {
          assert_eq!(&lines[lines.len() - 5..lines.len() - 2], ABOUT_NO_DLSS);
          menu.values[dlss] = "off".to_owned();
          let lines = menu.lines();
@@ -513,7 +515,7 @@ index 4d2ca78..ddf0b15 100644
          assert_eq!(ITEMS.iter().filter(|i| i.var == MFG).count(), 1);
          // Frame generation turned on in a run started without it (no Streamline in tests): a
          // restart is required, and the menu says so; OFF needs no word.
-@@ -1100,12 +1322,50 @@ mod tests {
+@@ -1100,12 +1324,50 @@ mod tests {
          menu.change(fg, -1);
          assert!(menu.note.is_empty());
          let lines = menu.lines();

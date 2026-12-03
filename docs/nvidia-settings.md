@@ -66,6 +66,13 @@ pictures render at the output size as before (`1080to1440`: 0.75).
 | `VICTORY_WATER_LIGHT` | choice | unset | unset (off), `base`, `1` (both passes) | restart |
 | `VICTORY_OMEGA_WATER_WAVE64` | on/off | `1` | `1`, `0` | restart |
 | `VICTORY_LEAVE_OUT` | choice | `02384a60fda6f2d0,731a39171b568298` | that (both left out), `731a39171b568298` (decals only), `02384a60fda6f2d0` (heat haze only), unset (run both) | restart |
+| `VICTORY_WHIPLASH_SHADERS` | on/off | unset | unset (off), `1` | restart |
+
+`VICTORY_WHIPLASH_SHADERS=1` turns on Whiplash's two shader translator fixes
+(one interpolation mode per signature row, and the level query reading only its
+spatial coordinates). With them 48 more of the game's shaders pass the check and
+draw, but Tommy saw walls and arms flicker black with them on (3 Dec), so they are
+off by default. Changing it prepares the shaders again on the next start.
 
 `VICTORY_RT_RESOLVE=1` runs the game's ray-traced light resolve without the BVH
 (Whiplash's "real bounce light"). It is tied to the estimates it would be mixed
