@@ -46,6 +46,8 @@ internal sealed partial class Launcher : Form
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "darner-runner", "omega-v1");
     internal static bool DarnerInstalled => File.Exists(Path.Combine(DarnerRunnerDir, "darner.exe"))
         && File.Exists(Path.Combine(DarnerRunnerDir, "omega-darner-v1"));
+    internal static bool NvidiaRunnerAvailable => NvidiaInstalled || DarnerInstalled;
+    internal static bool UsesDarner(Settings settings) => settings.Nvidia && settings.DarnerRunner && DarnerInstalled;
     private readonly string? repo;
     private readonly TextBox folder = new();
     private readonly DarkChoice profile = new();
@@ -117,7 +119,7 @@ internal sealed partial class Launcher : Form
         unifiedTuning.Checked = saved.UnifiedTuning;
         trainer.Checked = saved.Trainer;
         warmupRestart.Checked = saved.WarmupRestart;
-        nvidia.Checked = saved.Nvidia && NvidiaInstalled;
+        nvidia.Checked = saved.Nvidia && NvidiaRunnerAvailable;
         dlss.SelectedIndex = Math.Max(0, Array.IndexOf(DlssModes, saved.Dlss ?? "quality"));
         frameGeneration.SelectedIndex = Math.Max(0, Array.IndexOf(FrameMultipliers, saved.FrameGeneration));
         folder.Text = saved.Folder ?? FindLocalGame() ?? "";
@@ -294,8 +296,8 @@ internal sealed partial class Launcher : Form
     private Control RunnerCard()
     {
         var card = Card();
-        nvidia.Text = NvidiaInstalled ? "Use NVIDIA runner" : "NVIDIA runner is not installed";
-        nvidia.Enabled = NvidiaInstalled;
+        nvidia.Text = NvidiaRunnerAvailable ? "Use NVIDIA runner" : "NVIDIA runner is not installed";
+        nvidia.Enabled = NvidiaRunnerAvailable;
         nvidia.Dock = DockStyle.Fill;
         card.Controls.Add(nvidia, 0, 0);
         card.SetColumnSpan(nvidia, 2);
@@ -550,7 +552,7 @@ internal sealed partial class Launcher : Form
     }
 
     private string? BuildProfile() => repo is null ? null :
-        nvidia.Checked ? (NvidiaInstalled ? "release" : null) :
+        nvidia.Checked ? (NvidiaRunnerAvailable ? "release" : null) :
         (diagnostics.Checked ? new[] { "diag" } : new[] { "release", "diag" }).FirstOrDefault(p => File.Exists(Path.Combine(repo, "target", p, "victory.exe")));
 
     private void RefreshStatus()
@@ -675,7 +677,9 @@ internal sealed partial class Launcher : Form
                 start.ArgumentList.Add("-Nvidia");
                 if (selection.UnifiedTuning && unifiedTuning.Enabled) start.ArgumentList.Add("-UnifiedTuning");
                 if (selection.Trainer && trainer.Enabled) start.ArgumentList.Add("-Trainer");
-                if (selection.WarmupRestart && !shadersOnly) start.ArgumentList.Add("-WarmupRestart");
+                start.ArgumentList.Add("-Runner");
+                start.ArgumentList.Add(UsesDarner(selection) ? "darner" : "classic");
+                if (!UsesDarner(selection) && selection.WarmupRestart && !shadersOnly) start.ArgumentList.Add("-WarmupRestart");
                 start.ArgumentList.Add("-Dlss");
                 start.ArgumentList.Add(selection.Dlss!);
                 start.ArgumentList.Add("-FrameGeneration");
@@ -703,7 +707,8 @@ internal sealed partial class Launcher : Form
             }
             else
             {
-                string? warmup = selection.Nvidia && selection.WarmupRestart ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
+                string? warmup = selection.Nvidia && !UsesDarner(selection) && selection.WarmupRestart
+                    ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
                 TrackRun(start);
                 if (warmup is not null)
                 {
@@ -796,15 +801,16 @@ internal sealed partial class Launcher : Form
 
     internal static Settings ReadSettings()
     {
+        Settings defaults = new(Nvidia: DarnerInstalled);
         try
         {
             return File.Exists(StateFile)
-                ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(StateFile)) ?? new()
-                : new();
+                ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(StateFile)) ?? defaults
+                : defaults;
         }
-        catch (IOException) { return new(); }
-        catch (UnauthorizedAccessException) { return new(); }
-        catch (JsonException) { return new(); }
+        catch (IOException) { return defaults; }
+        catch (UnauthorizedAccessException) { return defaults; }
+        catch (JsonException) { return defaults; }
     }
 
     private Settings CurrentSettings() => new(
@@ -813,7 +819,7 @@ internal sealed partial class Launcher : Form
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
         unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked,
-        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim(), warmupRestart.Checked);
+        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim(), warmupRestart.Checked, lastSaved.DarnerRunner);
 
     private void SaveSettings(Settings selection)
     {
@@ -868,5 +874,5 @@ internal sealed partial class Launcher : Form
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
         bool WaterWave64 = false, bool ShowPowerShell = false, string? CacheFolder = null,
-        string? StreamlineFolder = null, bool WarmupRestart = true, bool DarnerRunner = false);
+        string? StreamlineFolder = null, bool WarmupRestart = true, bool DarnerRunner = true);
 }

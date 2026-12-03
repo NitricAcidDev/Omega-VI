@@ -28,7 +28,7 @@ param(
     [switch]$Trainer,
     # With -Nvidia: classic (Build-OmegaNvidia.ps1, the fallback) or darner (Build-OmegaDarner.ps1:
     # Darner, VIctory-NVIDIA continued, with Omega's darner-*.patch files).
-    [ValidateSet('classic', 'darner')][string]$Runner = 'classic',
+    [ValidateSet('classic', 'darner')][string]$Runner,
     # The NVIDIA runner's one-time warm-up: the first start of a new victory.exe
     # restarts by itself 10 s after it reaches the world, since a new build's
     # first run otherwise stays at about 14 fps with DLSS Frame Generation.
@@ -101,9 +101,14 @@ if ($FrameLimit) {
 if ($WaterWave64) { $settings.VICTORY_WAVE_WIDE_ONLY = 'water-base' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
+$darnerDir = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
+if (!$Runner) {
+    $Runner = if ($Nvidia -and (Test-Path -LiteralPath (Join-Path $darnerDir 'omega-darner-v1') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $darnerDir 'darner.exe') -PathType Leaf)) { 'darner' } else { 'classic' }
+}
 $darner = $Nvidia -and $Runner -eq 'darner'
 $victory = if ($darner) {
-    $directory = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
+    $directory = $darnerDir
     if (!(Test-Path -LiteralPath (Join-Path $directory 'omega-darner-v1') -PathType Leaf)) {
         throw 'Build the Darner runner with scripts/Build-OmegaDarner.ps1 first.'
     }
@@ -198,6 +203,9 @@ if ($darner) {
     if ($FrameLimit) { $launch += '--fps', $(if ($FrameLimit -eq 'unlimited') { '1000' } else { $FrameLimit }) }
     if ($PreloadShaders) { $launch += '--preload' }
     if ($PerformanceLog) { $launch += '--set', 'DARNER_PANEL=1' }
+    # --set survives Darner's environment cleanup and its F1 restart.
+    $omegaIcon = Join-Path $directory 'omega-icon.png'
+    if ([IO.File]::Exists($omegaIcon)) { $launch += '--set', "DARNER_ICON=$omegaIcon" }
     # ScriptHook VI from <game folder>\shvi (darner-07-scripthook-trainer.patch).
     if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
     foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }

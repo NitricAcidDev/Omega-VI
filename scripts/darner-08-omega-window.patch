@@ -1,0 +1,60 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 428ef3f..465b132 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -18920,10 +18920,17 @@ impl Meter {
+             self.caption = Some(buffer);
+         }
+         let Some(caption) = &self.caption else { return };
++        // Omega: keep the window caption fixed. The stats panel still shows frame rates.
++        // `DARNER_OMEGA_CAPTION=0` restores the title's own text and rates.
++        static OMEGA_CAPTION: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        let omega = *OMEGA_CAPTION.get_or_init(|| std::env::var_os("DARNER_OMEGA_CAPTION").is_none_or(|v| v != "0"));
++        let caption: &[u16] = if omega { &[] } else { caption };
++        let lead = " | Omega VI ";
+         // With frame generation showing more frames than are rendered, both rates.
+-        let text = match crate::streamline::shown_per_frame() {
+-            1 => format!(" | Omega VI {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
+-            per => format!(" | Omega VI {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
++        let text = match (omega, crate::streamline::shown_per_frame()) {
++            (true, _) => "Omega".to_owned(),
++            (false, 1) => format!("{lead}{fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
++            (false, per) => format!("{lead}{fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
+         };
+         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+         text.push(0);
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index 47c17e3..5da9ca4 100644
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -542,6 +542,14 @@ fn mouse_motion(reference: &mut Option<(i32, i32)>, point: (i32, i32), warped: O
+     delta
+ }
+ 
++/// Omega: the title's top-level window is called "Omega" from the start, not
++/// by the title's own text (`DARNER_OMEGA_CAPTION=0`: the title's text).
++fn omega_caption(parent: HWND, name: PCWSTR) -> PCWSTR {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let on = *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_CAPTION").is_none_or(|v| v != "0"));
++    if on && parent.is_null() { w!("Omega") } else { name }
++}
++
+ pub extern "system" fn CreateWindowExW(
+     ex_style: u32,
+     class: PCWSTR,
+@@ -559,6 +567,7 @@ pub extern "system" fn CreateWindowExW(
+     let (orig_w, orig_h) = (width, height);
+     let (x, y, width, height) = fit(parent, x, y, width, height);
+     let (ex_style, x, y) = offscreen_at_creation(parent, ex_style, x, y);
++    let name = omega_caption(parent, name);
+     // SAFETY: the title's own arguments, forwarded (the size fitted).
+     let hwnd = unsafe {
+         wm::CreateWindowExW(
+@@ -587,6 +596,7 @@ pub extern "system" fn CreateWindowExA(
+     let (orig_w, orig_h) = (width, height);
+     let (x, y, width, height) = fit(parent, x, y, width, height);
+     let (ex_style, x, y) = offscreen_at_creation(parent, ex_style, x, y);
++    let name = if omega_caption(parent, std::ptr::null()).is_null() { name } else { c"Omega".as_ptr().cast::<u8>() };
+     // SAFETY: the title's own arguments, forwarded (the size fitted).
+     let hwnd = unsafe {
+         wm::CreateWindowExA(

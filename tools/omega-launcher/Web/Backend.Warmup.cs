@@ -67,7 +67,7 @@ internal sealed partial class Backend
 
     private void WarmupStarted(Settings s)
     {
-        shaderDarner = s.DarnerRunner;
+        shaderDarner = UsesDarner(s);
         darnerSpeed = darnerLeft = null;
         // A cancel left from a run that ended first must not stop this one.
         if (shaderDarner)
@@ -76,7 +76,7 @@ internal sealed partial class Backend
         shaderDone = shaderTotal = 0;
         shaderSamples.Clear();
         shaderStarted = DateTime.Now;
-        string runner = s.DarnerRunner ? "Darner runner" : "NVIDIA runner";
+        string runner = UsesDarner(s) ? "Darner runner" : "NVIDIA runner";
         shaderRunner = BuiltVersion is null ? runner : $"{runner} · Omega v{BuiltVersion}";
     }
 
@@ -134,7 +134,7 @@ internal sealed partial class Backend
             left,
             elapsed = running ? (DateTime.Now - shaderStarted).TotalSeconds : 0,
             freeRam = FreeMemoryBytes(),
-            runner = running ? shaderRunner : (settings.DarnerRunner ? "Darner runner" : "NVIDIA runner"),
+            runner = running ? shaderRunner : (UsesDarner(settings) ? "Darner runner" : "NVIDIA runner"),
             game = string.IsNullOrWhiteSpace(settings.Folder) ? "" : Path.GetFileName(settings.Folder.TrimEnd('\\', '/')),
             runs = ReadWarmupRuns().Select(r => new
             {

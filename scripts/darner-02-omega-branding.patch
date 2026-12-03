@@ -18,7 +18,7 @@ index b31e214..428ef3f 100644
              ex,
              CLASS,
 -            w!("Darner"),
-+            w!("Omega VI"),
++            w!("Omega"),
              WS_OVERLAPPEDWINDOW | WS_VISIBLE,
              at,
              at,
