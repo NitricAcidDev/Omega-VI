@@ -555,6 +555,7 @@ function buildSystem() {
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
   $("#checkUpdates").onclick = () => run("checkUpdates");
+  $("#railVersion").onclick = () => { show("system"); run("checkUpdates"); };
   $("#verify").onclick = () => run("verify");
   $("#updateNow").onclick = () => run("update");
   $("#classic").onclick = () => run("classic");
@@ -651,6 +652,7 @@ function renderState() {
   pill.hidden = !(u.waiting > 0);
   pill.textContent = `Update available · ${u.waiting} new commit${u.waiting === 1 ? "" : "s"}`;
   pill.disabled = u.busy;
+  $("#railVersion").classList.toggle("has-update", u.waiting > 0);
   refreshAll();
 }
 
