@@ -108,7 +108,7 @@
   <!-- Warm-up -->
   <section class="page" id="page-warmup">
     <header class="page-head">
-      <div><h2>Shader warm-up</h2><p class="muted">Pre-builds every pipeline with the runner, so the first run doesn't stall.</p></div>
+      <div><h2>Shader warm-up</h2><p class="muted">Caches shaders and pre-builds known pipelines for the selected runner.</p></div>
     </header>
     <div class="card warm-card">
       <div class="warm-top"><span class="spinner" id="warmSpin" hidden></span><strong id="warmTitle">Shader warm-up</strong><span class="spacer"></span><span class="state" id="warmState">Idle</span></div>
@@ -119,11 +119,12 @@
           <span class="spacer"></span>
           <button class="btn" id="shaders">Start warm-up</button>
         </div>
-        <div class="warm-progress">
+        <div class="warm-progress" id="warmProgress" hidden>
           <div class="row-actions"><span id="warmPhase">Building pipelines</span><span class="spacer"></span><span class="muted" id="warmCount"></span><b class="accent" id="warmPct">0%</b></div>
           <span class="seg-bar" id="warmBar"><i></i></span>
         </div>
-        <div class="warm-stats"><span>Speed <b id="warmSpeed">–</b></span><span>Time left <b id="warmLeft">–</b></span><span>Free RAM <b id="warmRam">–</b></span><span class="spacer"></span><span class="muted small" id="shaderCounts"></span></div>
+        <div class="warm-stats" id="warmStats" hidden><span>Speed <b id="warmSpeed">–</b></span><span>Time left <b id="warmLeft">–</b></span><span>Free RAM <b id="warmRam">–</b></span><span class="spacer"></span><span class="muted small" id="shaderCounts"></span></div>
+        <div class="warm-result" id="warmResult" role="status" hidden></div>
       </div>
       <div class="warm-foot"><span class="muted small">The runner works in the background with no console window. Its output goes to the launcher's logs folder.</span><span class="spacer"></span><button class="link" data-open="shaderLog">Show log</button></div>
     </div>

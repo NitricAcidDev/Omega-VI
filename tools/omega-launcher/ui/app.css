@@ -376,6 +376,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .9s linear infinite; }
 .state { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--muted); }
 .state.on { color: var(--ink); }
+.state.good { color: var(--good); }
 .state.on::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
 .warm-inner { margin: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--input); overflow: hidden; }
 .warm-banner { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--line);
@@ -388,6 +389,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .warm-progress .row-actions { margin-bottom: 10px; font-size: 13px; }
 .warm-stats { display: flex; align-items: center; gap: 24px; padding: 12px 20px; font-size: 13px; color: var(--muted); }
 .warm-stats b { color: var(--ink); font-weight: 500; margin-left: 4px; }
+.warm-result { padding: 14px 20px; color: var(--ink); font-size: 13px; }
 .warm-foot { display: flex; align-items: center; gap: 12px; padding: 12px 18px 14px; }
 .seg-bar { position: relative; display: block; height: 12px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .1) 0 3px, transparent 3px 5px); }
 .seg-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px 5px); transition: width var(--slow) var(--ease); }
