@@ -208,7 +208,7 @@ const SECTIONS = [
     id: "runner", title: "Runner and launch", icon: "rocket",
     items: [
       { key: "Nvidia", label: "Use the NVIDIA runner", type: "toggle", needs: "nvidia", help: "DLSS, frame generation and the F1 menu. Most settings here need it." },
-      { key: "DarnerRunner", label: "Use the Darner runner (new, faster)", type: "toggle", needs: "darnerRunner", help: "Darner's newer engine with Omega's changes. Its own folder and a copy of your saves. The picture settings here go to its darner-settings.txt too. Off: the classic runner." },
+      { key: "DarnerRunner", label: "Use the Darner runner (new, faster)", type: "toggle", needs: "darnerRunner", help: "Darner's newer engine with Omega's changes. Same saves as the classic runner. The picture settings here go to its darner-settings.txt too. Off: the classic runner." },
       { key: "WarmupRestart", label: "Restart once after a new runner build", type: "toggle", needs: "warmupRestart", help: "A new build's first run otherwise stays near 14 FPS." },
       { key: "ShowPowerShell", label: "Show the PowerShell window", type: "toggle" },
       { key: "AudioTrace", label: "Audio tracing", type: "toggle", help: "Leave off for performance comparisons." },

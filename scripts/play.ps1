@@ -144,23 +144,32 @@ if ($Nvidia) { $paths += 'VICTORY_STREAMLINE_DIR' }
 Get-ChildItem Env:VICTORY_* | Where-Object { $_.Name -notin $paths } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 if ($darner) {
-    if ($Trainer) { Write-Warning 'The trainer is not ported to the Darner runner yet; starting without it.' }
     Get-ChildItem Env:DARNER_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
-    # Darner keeps its own folder (%LOCALAPPDATA%\darner): its settings file, shader cache, logs and
-    # saves. The classic runner's %LOCALAPPDATA%\victory is never moved or written by it; the saves
-    # are copied over once, so progress made with Darner stays in Darner's folder.
+    # Darner keeps its own folder (%LOCALAPPDATA%\darner) for its settings file, shader cache and
+    # logs, but plays the same saves as the classic runner: its data folder is the classic one
+    # (%LOCALAPPDATA%\victory\data, or VICTORY_DATA_DIR), nothing copied. %LOCALAPPDATA%\victory
+    # itself is never moved (darner-01-keep-victory-folder.patch). Before Darner's first start the
+    # saves are backed up once to victory\save-backups\<title>-before-darner-<time>.
     $darnerHome = Join-Path $env:LOCALAPPDATA 'darner'
-    $darnerData = Join-Path $darnerHome 'data'
     $victoryData = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'victory/data' }
-    if (!(Test-Path -LiteralPath $darnerData) -and (Test-Path -LiteralPath $victoryData)) {
-        if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Close Victory normally before the first Darner start copies the saves.' }
-        $null = [IO.Directory]::CreateDirectory($darnerHome)
-        $copying = Join-Path $darnerHome ('.data-copy-' + [Guid]::NewGuid().ToString('N'))
-        Copy-Item -LiteralPath $victoryData -Destination $copying -Recurse
-        Rename-Item -LiteralPath $copying -NewName 'data'
-        Write-Output "Copied the saves from $victoryData to $darnerData for the Darner runner."
+    $null = [IO.Directory]::CreateDirectory($darnerHome)
+    $backedUp = Join-Path $darnerHome 'omega-saves-backed-up'
+    if (!(Test-Path -LiteralPath $backedUp) -and (Test-Path -LiteralPath $victoryData)) {
+        if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Close the game normally before the first Darner start backs up the saves.' }
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        foreach ($title in Get-ChildItem -LiteralPath $victoryData -Directory) {
+            $backup = Join-Path $env:LOCALAPPDATA "victory/save-backups/$($title.Name)-before-darner-$stamp"
+            foreach ($part in 'saves', 'storage') {
+                $from = Join-Path $title.FullName $part
+                if (Test-Path -LiteralPath $from) {
+                    $null = [IO.Directory]::CreateDirectory($backup)
+                    Copy-Item -LiteralPath $from -Destination $backup -Recurse -ErrorAction Stop
+                }
+            }
+        }
+        [IO.File]::WriteAllText($backedUp, "Saves backed up to victory\save-backups (*-before-darner-$stamp) before Darner first used $victoryData.`r`n")
     }
-    $env:DARNER_DATA_DIR = $darnerData
+    $env:DARNER_DATA_DIR = $victoryData
     $env:DARNER_CACHE_DIR = if ($CacheDirectory) { Join-Path ([IO.Path]::GetFullPath($CacheDirectory)) 'cache-darner' } else { Join-Path $darnerHome 'cache' }
     # NVIDIA's DLSS files: the folder chosen in the launcher, else the classic runner's copy.
     $sdk = if ($StreamlineDirectory) { [IO.Path]::GetFullPath($StreamlineDirectory) } else { Join-Path $env:LOCALAPPDATA 'victory/nvidia-sdk/Streamline/bin/x64' }
@@ -189,6 +198,8 @@ if ($darner) {
     if ($FrameLimit) { $launch += '--fps', $(if ($FrameLimit -eq 'unlimited') { '1000' } else { $FrameLimit }) }
     if ($PreloadShaders) { $launch += '--preload' }
     if ($PerformanceLog) { $launch += '--set', 'DARNER_PANEL=1' }
+    # ScriptHook VI from <game folder>\shvi (darner-07-scripthook-trainer.patch).
+    if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
     foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }
     & $victory @launch
     exit $LASTEXITCODE
