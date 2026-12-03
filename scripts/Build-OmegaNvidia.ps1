@@ -201,7 +201,8 @@ $outputFoldersPatch = Join-Path $PSScriptRoot 'nvidia-output-and-folders.patch'
 $whiplashShadersPatch = Join-Path $PSScriptRoot 'nvidia-whiplash-shaders.patch'
 # F1 menu in Whiplash's style: groups, a help line per row, ray tracing and lighting rows, folder rows.
 $menuGroupsPatch = Join-Path $PSScriptRoot 'nvidia-menu-groups.patch'
-foreach ($patchPath in @($titlePriorityPatch, $restartWarningPatch, $safeDefaultsPatch, $stateCachePatch, $menuGroupsPatch, $whiplashShadersPatch, $outputFoldersPatch, $sendStagePatch, $native1080pPatch, $listIndexPatch, $textureDueIndexPatch, $relayFetchIndexPatch, $bufferSlotMaskPatch, $sendPlanPatch, $recycleWorkerPatch, $reflectionBoundDepthPatch, $textureIdentityPatch, $aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+$fullscreenShortcutsPatch = Join-Path $PSScriptRoot 'nvidia-fullscreen-shortcuts.patch'
+foreach ($patchPath in @($fullscreenShortcutsPatch, $titlePriorityPatch, $restartWarningPatch, $safeDefaultsPatch, $stateCachePatch, $menuGroupsPatch, $whiplashShadersPatch, $outputFoldersPatch, $sendStagePatch, $native1080pPatch, $listIndexPatch, $textureDueIndexPatch, $relayFetchIndexPatch, $bufferSlotMaskPatch, $sendPlanPatch, $recycleWorkerPatch, $reflectionBoundDepthPatch, $textureIdentityPatch, $aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -261,7 +262,7 @@ fn fullscreen(hwnd: HWND) {
 
 '@
     $text.Replace('    if message == wm::WM_SETFOCUS {', @'
-    if victory_gpu::omega_window::handle_message(hwnd, message, wparam, lparam) {
+    if victory_gpu::omega_window::handle_fullscreen_message(hwnd, message, wparam) {
         return 0;
     }
     if message == wm::WM_SETFOCUS {
@@ -283,7 +284,7 @@ $nvidiaHostChanges = {
     $text = & $brandHostWindow $text
     $text = $text.Replace('            p.menu.frame();', '            p.menu.frame(p.hwnd.0);')
     $text = $text.Replace('    // SAFETY: the default handling for our window.', @'
-    if crate::omega_window::handle_message(hwnd.0, message, wparam.0, lparam.0) {
+    if crate::omega_window::handle_fullscreen_message(hwnd.0, message, wparam.0) {
         return LRESULT(0);
     }
     // SAFETY: the default handling for our window.
@@ -312,19 +313,22 @@ $frameRateMenu = {
 $fullscreenMenu = {
     param($text)
     $text = & $frameRateMenu $text
+    $text = $text.Replace('VK_ESCAPE, VK_F1, VK_LEFT', 'VK_ESCAPE, VK_F1, VK_F11, VK_LEFT')
+    $text = $text.Replace('[u16; 7] = [VK_F1, VK_UP', '[u16; 8] = [VK_F1, VK_F11, VK_UP')
     $text = $text.Replace('var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false',
         'var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (F11)", values: UNSET_ON, live: true')
     $text = $text.Replace('pub(super) fn frame(&mut self) {',
         'pub(super) fn frame(&mut self, hwnd: windows_sys::Win32::Foundation::HWND) {')
     $text = $text.Replace("        for vk in pressed {`n            let open = Self::open();", @'
         let fullscreen = ITEMS.iter().position(|item| item.var == "VICTORY_FULLSCREEN").unwrap();
-        if let Some(enabled) = crate::omega_window::take_fullscreen_shortcut() {
-            self.values[fullscreen] = if enabled { "1" } else { "" }.to_owned();
-            self.apply_live(fullscreen);
-            self.changed = true;
-        }
         let previous_fullscreen = self.values[fullscreen].clone();
         for vk in pressed {
+            if vk == VK_F11 {
+                let step = if self.values[fullscreen] == "1" { 1 } else { -1 };
+                self.change(fullscreen, step);
+                self.changed = true;
+                continue;
+            }
             let open = Self::open();
 '@)
     $text.Replace(@'
@@ -1280,7 +1284,7 @@ $omegaRun = {
 }
 Update-NvidiaSource 'apps/victory/src/run.rs' $omegaRun -Previous $scriptHookRun
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch, $textureIdentityPatch, $reflectionBoundDepthPatch, $recycleWorkerPatch, $sendPlanPatch, $bufferSlotMaskPatch, $relayFetchIndexPatch, $textureDueIndexPatch, $listIndexPatch, $native1080pPatch, $sendStagePatch, $outputFoldersPatch, $whiplashShadersPatch, $menuGroupsPatch, $stateCachePatch, $safeDefaultsPatch, $restartWarningPatch, $titlePriorityPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch, $textureIdentityPatch, $reflectionBoundDepthPatch, $recycleWorkerPatch, $sendPlanPatch, $bufferSlotMaskPatch, $relayFetchIndexPatch, $textureDueIndexPatch, $listIndexPatch, $native1080pPatch, $sendStagePatch, $outputFoldersPatch, $whiplashShadersPatch, $menuGroupsPatch, $stateCachePatch, $safeDefaultsPatch, $restartWarningPatch, $titlePriorityPatch, $fullscreenShortcutsPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath

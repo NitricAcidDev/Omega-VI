@@ -1,0 +1,74 @@
+diff --git a/crates/victory-hle/src/modules/lifecycle.rs b/crates/victory-hle/src/modules/lifecycle.rs
+--- a/crates/victory-hle/src/modules/lifecycle.rs
++++ b/crates/victory-hle/src/modules/lifecycle.rs
+@@ -355,7 +355,7 @@
+     wparam: WPARAM,
+     lparam: LPARAM,
+ ) -> LRESULT {
+-    if victory_gpu::omega_window::handle_fullscreen_message(hwnd, message, wparam) {
++    if victory_gpu::omega_window::handle_message(hwnd, message, wparam, lparam) {
+         return 0;
+     }
+     if message == wm::WM_SETFOCUS {
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -11561,7 +11561,7 @@
+     wparam: WPARAM,
+     lparam: LPARAM,
+ ) -> LRESULT {
+-    if crate::omega_window::handle_fullscreen_message(hwnd.0, message, wparam.0) {
++    if crate::omega_window::handle_message(hwnd.0, message, wparam.0, lparam.0) {
+         return LRESULT(0);
+     }
+     // SAFETY: the default handling for our window.
+diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/menu.rs
+--- a/crates/victory-gpu/src/host/menu.rs
++++ b/crates/victory-gpu/src/host/menu.rs
+@@ -28,7 +28,7 @@
+ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::Common::*;
+ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+-    GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_F1, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
++    GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_F1, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
+ };
+ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+ 
+@@ -197,7 +197,7 @@
+     item(GRAPHICS, "VICTORY_MENU_RES", "SERIES X PICTURE", &[("1440", "2560 X 1440"), ("1080to1440", "1080P UPSCALED TO 1440P"), ("4k", "3840 X 2160"), ("1080", "1920 X 1080")],
+         ["THE SERIES X OUTPUT WHEN OUTPUT RESOLUTION IS NOT PICKED.", "", ""]),
+     item(GRAPHICS, "VICTORY_FULLSCREEN", "BORDERLESS FULLSCREEN (F11)", UNSET_ON,
+-        ["A BORDERLESS WINDOW THAT COVERS THE DISPLAY. F11 SWITCHES IT.", "", ""]).live(),
++        ["F11 OR ALT+ENTER SWITCHES BORDERLESS FULLSCREEN.", "", ""]).live(),
+     item(FRAME_RATE, "VICTORY_MENU_FRAMEGEN", "FRAME GENERATION", &[("0", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")],
+         ["GENERATED FRAMES BETWEEN RENDERED ONES: 2X DOUBLES THE FRAMES", "SHOWN. THE GAME STILL RUNS AT THE RENDERED RATE AND INPUT LAG", "RISES. ABOVE 2X NEEDS MULTI FRAME GENERATION (RTX 50)."]),
+     // DLSS Frame Generation where it runs (RTX 40 and later), else AMD's FSR 3 (2X only).
+@@ -561,7 +561,7 @@
+     static KEYS: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
+     KEYS.get_or_init(|| {
+         let _ = std::thread::Builder::new().name("settings menu keys".into()).spawn(|| {
+-            const WATCHED: [u16; 8] = [VK_F1, VK_F11, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE];
++            const WATCHED: [u16; 7] = [VK_F1, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE];
+             let mut was = [false; WATCHED.len()];
+             loop {
+                 std::thread::sleep(Duration::from_millis(10));
+@@ -1074,14 +1074,13 @@
+         }
+         let total = ITEMS.len() + ACTIONS.len();
+         let fullscreen = ITEMS.iter().position(|item| item.var == "VICTORY_FULLSCREEN").unwrap();
++        if let Some(enabled) = crate::omega_window::take_fullscreen_shortcut() {
++            self.values[fullscreen] = if enabled { "1" } else { "" }.to_owned();
++            self.apply_live(fullscreen);
++            self.changed = true;
++        }
+         let previous_fullscreen = self.values[fullscreen].clone();
+         for vk in pressed {
+-            if vk == VK_F11 {
+-                let step = if self.values[fullscreen] == "1" { 1 } else { -1 };
+-                self.change(fullscreen, step);
+-                self.changed = true;
+-                continue;
+-            }
+             let open = Self::open();
+             // Esc in the list of saves goes back to the settings.
+             if open && self.picking && vk == VK_ESCAPE {
