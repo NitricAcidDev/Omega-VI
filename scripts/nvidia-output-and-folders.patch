@@ -14,10 +14,20 @@ index 766492a..582d214 100644
          println!("test_title  : {}", status(&Some(t.clone())));
      }
 diff --git a/apps/victory/src/native_1440p.rs b/apps/victory/src/native_1440p.rs
-index 596e709..1d80161 100644
+index 596e709..dd98c0e 100644
 --- a/apps/victory/src/native_1440p.rs
 +++ b/apps/victory/src/native_1440p.rs
-@@ -36,25 +36,24 @@ const SCANOUT_RESERVATION: u32 = 0x0247_ad4a;
+@@ -26,35 +26,30 @@ fn same(bytes: &[u8], hash: &str) -> bool {
+ pub(super) const RETAIL_BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
+ pub(super) const WIDTH: u32 = 2560;
+ pub(super) const HEIGHT: u32 = 1440;
+-/// Omega's Series X 1080p output (`VICTORY_NATIVE_1080P=1`): the 1440p
+-/// patch at 1920x1080, the scene drawn at the output size.
+-pub(super) const WIDTH_1080P: u32 = 1920;
+-pub(super) const HEIGHT_1080P: u32 = 1080;
+ const SDR_MODE: u32 = 0x0615_c100;
+ const STOCK_SDR_MODE: &str = "abfb5438d8153b6a0b8d08f33f4f0066e5383925b55aacc5f669131f3f51d4cf";
+ const SCANOUT_RESERVATION: u32 = 0x0247_ad4a;
  const TEMPORAL_SCALE: u32 = 0x028f_1e7e;
  const UI_VIEWPORT_LOAD: u32 = 0x0580_48d4;
  
@@ -53,7 +63,7 @@ index 596e709..1d80161 100644
  
      let mode = field::<16>(image, SDR_MODE)?;
      ensure!(same(&mode[..], STOCK_SDR_MODE), "unexpected Series X SDR mode");
-@@ -80,10 +79,9 @@ pub(super) fn prepare_output(image: &mut PreparedImage, width: u32, height: u32,
+@@ -80,10 +75,9 @@ pub(super) fn prepare_output(image: &mut PreparedImage, width: u32, height: u32,
      ensure!(*reservation == [0xb9, 0, 0, 0, 4], "unexpected Series X scanout reservation");
      reservation[1..].copy_from_slice(&pool_size.to_le_bytes());
  
@@ -67,7 +77,7 @@ index 596e709..1d80161 100644
  
      // Settings lays out its preview panels with a viewport setter of its
      // own that loads the legacy UI size (3840x2160) even when a smaller UI
-@@ -184,9 +182,9 @@ mod tests {
+@@ -184,9 +178,9 @@ mod tests {
              return;
          };
          let bytes = std::fs::read(path).unwrap();
@@ -79,7 +89,7 @@ index 596e709..1d80161 100644
              let mode = *field::<16>(&mut image, SDR_MODE).unwrap();
              assert_eq!(mode[..4], WIDTH.to_le_bytes());
              assert_eq!(mode[4..8], HEIGHT.to_le_bytes());
-@@ -196,7 +194,24 @@ mod tests {
+@@ -196,7 +190,24 @@ mod tests {
              let disp = i32::from_le_bytes(load[4..].try_into().unwrap());
              assert_eq!(UI_VIEWPORT_LOAD.wrapping_add(8).wrapping_add_signed(disp), SDR_MODE);
              // Patched once, the image is no longer the stock one: refused.
@@ -105,7 +115,7 @@ index 596e709..1d80161 100644
          }
      }
  
-@@ -214,7 +229,7 @@ mod tests {
+@@ -214,7 +225,7 @@ mod tests {
              for mode in [Mode::Dlaa, Mode::Quality, Mode::Balanced, Mode::Performance, Mode::UltraPerformance] {
                  let mut image = victory_loader::prepare(&bytes).unwrap();
                  if native {
@@ -114,7 +124,7 @@ index 596e709..1d80161 100644
                  }
                  prepare_upscaler(&mut image, mode).unwrap();
                  assert_eq!(*field::<8>(&mut image, RENDERER_SELECTION).unwrap(), [0xb8, 7, 0, 0, 0, 0x90, 0x90, 0x90]);
-@@ -234,4 +249,23 @@ mod tests {
+@@ -234,4 +245,23 @@ mod tests {
              }
          }
      }
@@ -151,10 +161,10 @@ index 632e875..a691d6c 100644
      "VICTORY_FIDELITYFX_DIR",
      "VICTORY_LOG",
 diff --git a/apps/victory/src/run.rs b/apps/victory/src/run.rs
-index f5f1656..e058951 100644
+index f5f1656..904c5fa 100644
 --- a/apps/victory/src/run.rs
 +++ b/apps/victory/src/run.rs
-@@ -171,20 +171,47 @@ pub fn run(
+@@ -171,20 +171,52 @@ pub fn run(
      // A 1440p output instead of the Series X's 4K one (`native_1440p`), or
      // Omega's 1080p one (`VICTORY_NATIVE_1080P=1`, off unless asked for): the
      // patched image goes to a folder of its own, beside the stock one.
@@ -166,28 +176,33 @@ index f5f1656..e058951 100644
 -    } else {
 -        (native_1440p::WIDTH, native_1440p::HEIGHT, "1440p")
 +    // `VICTORY_OUTPUT` and `VICTORY_RENDER_SCALE` (Whiplash's switches, `victory_loader::resolution`)
-+    // decide over the older ones when set: 3840x2160 is the stock output; every other size is
-+    // this image patch at that size (2560x1440 as before, 1920x1080 as VICTORY_NATIVE_1080P).
-+    // The render scale is the title's own upscaler's (2/3 unset); with DLSS on, DLSS's mode
-+    // decides it.
-+    let output = victory_loader::resolution::asked_output();
-+    let render_scale = victory_loader::resolution::asked_render_scale();
++    // decide over the older ones when set: 2560x1440 is this image patch, 3840x2160 the stock
++    // output, and the other sizes (1920x1080, Omega's 1080p picture `VICTORY_NATIVE_1080P=1`
++    // included) are Whiplash's patch once the image is mapped: the title's settings and screen
++    // size take the size and the back buffers' pool keeps its stock 64 MB (its check jumped).
++    // This image patch at those sizes left the title making 2560x1440 back buffers in a pool
++    // sized for the smaller output: it stopped at its allocator's `int3` (0x80000003 at
++    // +0x56a2afd from +0x247aeb6, 3 Dec, RTX 5060 Ti). `VICTORY_OUTPUT_ROUTE=image` brings that
++    // back for testing. The render scale is the title's own upscaler's (2/3 unset); with DLSS
++    // on, DLSS's mode decides it.
 +    let series_x = matches!(console, Console::SeriesX);
++    let asked_1080p = std::env::var("VICTORY_NATIVE_1080P").as_deref() == Ok("1");
++    let output = victory_loader::resolution::asked_output().or(asked_1080p.then_some((1920, 1080)));
++    let render_scale = victory_loader::resolution::asked_render_scale();
 +    if output.is_some() && !series_x {
 +        println!("display        VICTORY_OUTPUT is left out: the Series S profile keeps its own 1920x1080 output");
 +    }
 +    let output = output.filter(|_| series_x);
-+    let native_1080p = output.is_none() && std::env::var("VICTORY_NATIVE_1080P").as_deref() == Ok("1");
-+    let render_1080p = output.is_none() && !native_1080p && std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
++    let image_route = std::env::var("VICTORY_OUTPUT_ROUTE").as_deref() == Ok("image");
++    let render_1080p = output.is_none() && std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
 +    let native_1440p = match output {
-+        Some(size) => size != (3840, 2160),
-+        None => native_1080p || render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1"),
++        Some((2560, 1440)) => true,
++        Some((3840, 2160)) => false,
++        Some(_) => image_route,
++        None => render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1"),
 +    };
-+    let (out_w, out_h) = match output {
-+        Some(size) => size,
-+        None if native_1080p => (native_1440p::WIDTH_1080P, native_1440p::HEIGHT_1080P),
-+        None => (native_1440p::WIDTH, native_1440p::HEIGHT),
-+    };
++    let other_output = output.filter(|_| !native_1440p).filter(|&size| size != (3840, 2160));
++    let (out_w, out_h) = output.unwrap_or((native_1440p::WIDTH, native_1440p::HEIGHT));
 +    let out_name = format!("{out_h}p");
 +    if upscaler.is_some() && render_scale.is_some() {
 +        println!("display        VICTORY_RENDER_SCALE is left out: VICTORY_DLSS_MODE sets the scene's size");
@@ -211,7 +226,7 @@ index f5f1656..e058951 100644
              .map_err(|e| if victory_game::identify(&hash).is_some() { e } else { e.context(changed_copy(exe)) })?;
          // SAFETY: nothing else runs yet; the title and the display mode list
          // read these later.
-@@ -203,7 +230,13 @@ pub fn run(
+@@ -203,7 +235,13 @@ pub fn run(
                      println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
                  }
                  println!("display        {out_w}x{out_h} SDR, scene {w}x{h}");
@@ -226,22 +241,27 @@ index f5f1656..e058951 100644
              }
          }
      } else if let Some(mode) = upscaler {
-@@ -220,7 +253,7 @@ pub fn run(
+@@ -220,7 +258,12 @@ pub fn run(
      } else {
          cfg.cache_subdir("images")?
      };
 -    victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
++    if let Some((w, h)) = other_output {
++        // SAFETY: nothing else runs yet; the display mode list reads it later.
++        unsafe { std::env::set_var("VICTORY_DISPLAY_MODE", format!("{w}x{h}")) };
++        println!("display        {w}x{h} output (VICTORY_OUTPUT), patched in once the title is mapped");
++    }
 +    victory_hle::modules::d3d12x::use_shader_cache(cfg.shader_dir()?);
      let image = victory_loader::load(&prepared, &images)?;
      // The program is mapped from the copy `load` wrote: the file's bytes
      // and their patched copy are not read again, and were held for the
-@@ -338,6 +371,13 @@ pub fn run(
+@@ -338,6 +381,13 @@ pub fn run(
          let size = image.info().size_of_image as usize;
          // SAFETY: the image stays mapped, and nothing of it has run yet.
          unsafe { victory_loader::write_sites::apply_asked(&image_name, image.base(), size) };
-+        // The render scale of the stock 4K output (the output image patch above makes its own).
++        // The output size and render scale the 1440p image patch did not make (above).
 +        let picture = victory_loader::resolution::Asked {
-+            output: None,
++            output: other_output,
 +            render_scale: if native_1440p || upscaler.is_some() { None } else { render_scale },
 +        };
 +        // SAFETY: the image stays mapped, and nothing of it has run yet.

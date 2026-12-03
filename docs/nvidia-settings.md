@@ -31,14 +31,16 @@ from F1; the rest apply at the next start. **Section** is the launcher's
 `VICTORY_OUTPUT` and `VICTORY_RENDER_SCALE` have Whiplash's names and meaning
 (the launcher detects them by these names in the exe). `VICTORY_OUTPUT` picks
 the game's output size on Series X and decides over `VICTORY_MENU_RES` when set;
-Series S ignores it and says so in the log. `3840x2160` is the stock picture.
-Every other size uses the same image patch as the 1440p picture, at that size:
-`2560x1440` is `VICTORY_MENU_RES=1440` and `1920x1080` is `VICTORY_MENU_RES=1080`
-(scene at the render scale, see below); `1280x720` and `1664x936` are new and not
-yet checked in game. With DLSS on, the DLSS mode sets the render size and
-`VICTORY_RENDER_SCALE` is ignored; with DLSS off it is the share of the output
-the game renders at before its own upscaler (`1.0` renders at the output size,
-unset is the game's 2/3). Without `VICTORY_OUTPUT` the `VICTORY_MENU_RES`
+Series S ignores it and says so in the log. `3840x2160` is the stock picture and
+`2560x1440` the 1440p picture (`VICTORY_MENU_RES=1440`). `1920x1080`
+(also `VICTORY_MENU_RES=1080`), `1280x720` and `1664x936` use Whiplash's patch:
+the game's own settings and screen size take the size, and its screen buffer
+pool keeps its stock size. (The 1440p picture's patch at 1080p made the game stop
+at the start on Series X, exit code -2147483645; `VICTORY_OUTPUT_ROUTE=image`
+brings it back for testing only.) With DLSS on, the DLSS mode sets the render
+size and `VICTORY_RENDER_SCALE` is ignored; with DLSS off it is the share of the
+output the game renders at before its own upscaler (`1.0` renders at the output
+size, unset is the game's 2/3). Without `VICTORY_OUTPUT` the `VICTORY_MENU_RES`
 pictures render at the output size as before (`1080to1440`: 0.75).
 
 ### Frame rate
