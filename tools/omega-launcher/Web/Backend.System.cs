@@ -144,6 +144,7 @@ internal sealed partial class Backend
     private int updatesWaiting;
     private bool upToDate;
     private bool checkingUpdates;
+    private bool fetching;
     private bool verifying;
     private string updateText = "";
 
@@ -169,19 +170,27 @@ internal sealed partial class Backend
         return text;
     }
 
-    private void CheckForUpdates()
+    /// `quiet` (the timer) keeps the current text and buttons while it fetches.
+    private void CheckForUpdates(bool quiet = false)
     {
-        if (repo is null || checkingUpdates) return;
-        checkingUpdates = true;
-        updateText = "Checking for updates…";
-        PushState();
+        if (repo is null || verifying || (quiet && fetching)) return;
+        if (!quiet)
+        {
+            checkingUpdates = true;
+            updateText = "Checking for updates…";
+            PushState();
+        }
+        if (fetching) return; // a background check is running; its result is shown
+        fetching = true;
         Task.Run(() => Git(TimeSpan.FromSeconds(60), "fetch", "--quiet") is not null ? Git("rev-list", "--count", "HEAD..@{u}") : null)
             .ContinueWith(task =>
             {
-                checkingUpdates = false;
+                bool shown = checkingUpdates;
+                checkingUpdates = fetching = false;
                 string? behind = task.IsCompletedSuccessfully ? task.Result : null;
                 if (behind is null || !int.TryParse(behind, out int n))
                 {
+                    if (!shown) return; // a failed background check leaves the last result
                     updatesWaiting = 0;
                     upToDate = false;
                     updateText = "Could not check for updates";
@@ -190,10 +199,28 @@ internal sealed partial class Backend
                 {
                     updatesWaiting = n;
                     upToDate = n == 0;
-                    updateText = n > 0 ? $"Update available: {n} new commit{(n == 1 ? "" : "s")}" : "Up to date";
+                    updateText = (n > 0 ? $"Update available: {n} new commit{(n == 1 ? "" : "s")}" : "Up to date") + $" · checked {DateTime.Now:HH:mm}";
                 }
                 PushState();
             }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// Resets the checkout to GitHub (local changes go to a git stash) and rebuilds
+    /// everything, whether or not there are new commits.
+    private object? ForceUpdate()
+    {
+        if (repo is null) return null;
+        if (VictoryIsRunning())
+            return new { toast = "Close the game before updating." };
+        return new
+        {
+            confirm = new
+            {
+                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the game runner, the launcher and the NVIDIA runner, even if it is up to date. Local changes to the checkout are kept in a git stash first.",
+                yes = "Force update", no = "Cancel", danger = true,
+                cmd = "update", args = new { overwrite = true, confirmed = true },
+            },
+        };
     }
 
     /// Pulls, rebuilds and reinstalls with the classic window's script, which waits for this

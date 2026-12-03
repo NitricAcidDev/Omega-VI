@@ -554,10 +554,11 @@ let lastChecks = "";
 function buildSystem() {
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
-  $("#checkUpdates").onclick = () => run("checkUpdates");
+  $$(".u-check").forEach(b => b.onclick = () => run("checkUpdates"));
   $("#railVersion").onclick = () => { show("system"); run("checkUpdates"); };
-  $("#verify").onclick = () => run("verify");
-  $("#updateNow").onclick = () => run("update");
+  $$(".u-verify").forEach(b => b.onclick = () => run("verify"));
+  $$(".u-force").forEach(b => b.onclick = () => run("forceUpdate"));
+  $$(".u-now").forEach(b => b.onclick = () => run("update"));
   $("#classic").onclick = () => run("classic");
 }
 function renderChecks() {
@@ -639,15 +640,16 @@ function renderState() {
   ti.classList.toggle("busy", !!t.pending);
 
   const u = s.update;
-  $("#updateText").textContent = u.text || (u.hasRepo ? "" : "Not inside an Omega VI checkout: updates are off.");
-  $("#checkUpdates").disabled = !u.hasRepo || u.busy;
-  $("#checkUpdates").classList.toggle("busy", !!u.busy && !u.verifying);
-  $("#verify").disabled = !u.hasRepo || u.busy;
-  $("#verify").classList.toggle("busy", !!u.verifying);
-  const now = $("#updateNow");
-  now.hidden = !(u.waiting > 0 || u.upToDate);
-  now.textContent = u.waiting > 0 ? "Update now" : "Rebuild";
-  now.disabled = !u.hasRepo || u.busy;
+  const off = !u.hasRepo || u.busy;
+  $$(".u-text").forEach(e => e.textContent = u.text || (u.hasRepo ? "" : "Not inside an Omega VI checkout: updates are off."));
+  $$(".u-check").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.busy && !u.verifying); });
+  $$(".u-verify").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.verifying); });
+  $$(".u-force").forEach(b => b.disabled = off);
+  $$(".u-now").forEach(b => {
+    b.hidden = !(u.waiting > 0 || u.upToDate);
+    b.textContent = u.waiting > 0 ? "Update now" : "Rebuild";
+    b.disabled = off;
+  });
   const pill = $("#updatePill");
   pill.hidden = !(u.waiting > 0);
   pill.textContent = `Update available · ${u.waiting} new commit${u.waiting === 1 ? "" : "s"}`;
@@ -723,7 +725,7 @@ call("ready").then(r => {
   $("#heroVersion").textContent = version;
   $("#railVersion").textContent = r.version ? "v" + r.version : "";
   $("#aboutVersion").textContent = r.versionText;
-  $("#versionText").textContent = r.versionText;
+  $$(".u-version").forEach(e => e.textContent = r.versionText);
   refreshAll();
   filter();
   renderState();
