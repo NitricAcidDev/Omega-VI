@@ -984,3 +984,29 @@ only the CPU's moment of each call is later.
 - Off in diagnostics builds. The frame line gets "the second stage per frame" (calls made,
   time in them and in the Present, and what the preparing thread waited for it).
 - Gameplay frame times: not measured unattended; for playing and comparing with F1 OFF.
+
+### Ideas from Darner (3 December 2026)
+
+Darner (codefloe.com/TrustNo1/Darner, GPL-3.0) is VIctory-NVIDIA continued under a new name by
+the same author; our runner is pinned to its 27 November commit `8fc22547`. Its 2026.12.02.01
+release measured 14.1 -> 16.5 fps on an RTX 5070 (native 1440p DLAA city route) from the graphics
+heap kept as watched memory with a card twin (`DARNER_HEAP_TWIN`), 256-byte constant buffers
+(`DARNER_CBV_ALIGN=1`), watched write sites, write-watch asks joined by their measured cost
+(`DARNER_ASK_JOIN_COST`), page buffers mode 3, split sending, the present queue, free title affinity
+and no copy-back of non-coherent memory. Those build on code that came after our pinned commit
+(Darner's 1 December snapshot differs from it in about 355 files), so they cannot be ported one at
+a time; taking them means moving the runner's base.
+
+Ported to our base:
+
+- The title's thread priorities capped at normal, time critical (audio) kept
+  (`scripts/nvidia-title-priority-cap.patch`, after `DARNER_TITLE_PRIORITY_MAX`). Ten of the
+  title's job threads ask for "highest" and spin while they wait, above the submitting thread and
+  its helpers (above normal). Darner measured 44.7 -> 40.8 ms a frame in the heavy part and p99
+  55.6 -> 50.5 ms on a Ryzen 5 7500X3D + RTX 5070, with textures shown in time more often. On by
+  default; `VICTORY_TITLE_PRIORITY_CAP=0`: as before, `=1`: capped at above normal. Not measured on
+  Omega yet.
+
+Looked at and not applicable to our base: hardware ray tracing's DRED breadcrumbs (ours only in
+diagnostics builds), the read-only alias pre-check lock (our `map_aliases_by_page` has no such
+pre-check), the BC6H/BC7 history ring reuse (a different decoder; one small allocation a call).
