@@ -53,10 +53,10 @@ foreach ($patch in $patches) {
         "Could not apply $($patch.Name) to Darner $commit."
     Write-Host "Applied $($patch.Name)"
 }
-# Omega's icon (the launcher's) in place of Darner's: the file's icon in Explorer and on the
-# taskbar (apps/darner/build.rs embeds darner.ico), and the window's (DARNER_ICON, play.ps1).
+# Use the original Omega runner icon for both the executable and the game window.
 $iconDir = Join-Path $SourceDir 'target/omega-icon'
-& (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $iconDir
+$runnerIcon = Join-Path $repo 'crates/victory-gpu/assets/omega.png'
+& (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $iconDir -ImagePath $runnerIcon
 Copy-Item -LiteralPath (Join-Path $iconDir 'omega.ico') -Destination (Join-Path $SourceDir 'apps/darner/darner.ico') -Force
 
 $omegaCount = git -C $repo rev-list --count HEAD
