@@ -211,6 +211,8 @@ internal sealed partial class Backend
                 settings = Normalize(node.Deserialize<Settings>() ?? settings);
                 if (key == "Nvidia" && !NvidiaInstalled) settings = settings with { Nvidia = false };
                 SaveSettings();
+                // Switching to Darner hands it every picture setting the launcher holds.
+                if (key == "DarnerRunner" && settings.DarnerRunner) MirrorToDarner(ReadFile());
                 if (key == "Folder") trainerMessage = null;
             }
             if (!launchPending) statusNote = null;
@@ -268,7 +270,32 @@ internal sealed partial class Backend
     /// one, new ones at the end, and every other line (the F1 menu's comments too) as it was.
     private void WriteFile(Dictionary<string, string> changes)
     {
-        string file = SettingsFile;
+        WriteLines(SettingsFile, changes);
+        if (settings.DarnerRunner) MirrorToDarner(changes);
+        // A change F1 made since the last look is taken in too, not passed over.
+        if (TryReadFile(out var now))
+            Reconcile(now, changes.Keys);
+    }
+
+    /// Darner reads its picture settings from %LOCALAPPDATA%\darner\darner-settings.txt under
+    /// DARNER_ names (the same suffixes), not from victory-settings.txt.
+    /// OMEGA_LAUNCHER_DARNER_FILE replaces it for tests.
+    internal static readonly string DarnerSettingsFile = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test ? test
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "darner", "darner-settings.txt");
+
+    private static void MirrorToDarner(Dictionary<string, string> changes)
+    {
+        var darner = changes.Where(pair => pair.Key.StartsWith("VICTORY_", StringComparison.Ordinal))
+            .ToDictionary(pair => "DARNER_" + pair.Key["VICTORY_".Length..], pair => pair.Value, StringComparer.Ordinal);
+        if (darner.Count == 0) return;
+        try { WriteLines(DarnerSettingsFile, darner); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// Writes the given keys into a settings file: each in its own line where the file has
+    /// one, new ones at the end, and every other line (the F1 menu's comments too) as it was.
+    private static void WriteLines(string file, Dictionary<string, string> changes)
+    {
         List<string> lines;
         try { lines = [.. File.ReadAllLines(file)]; }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { lines = ["# Shared by Omega VI Launcher and the F1 menu."]; }
@@ -292,9 +319,6 @@ internal sealed partial class Backend
             File.Move(pending, file, overwrite: true);
         }
         finally { File.Delete(pending); }
-        // A change F1 made since the last look is taken in too, not passed over.
-        if (TryReadFile(out var now))
-            Reconcile(now, changes.Keys);
     }
 
     /// F1 changes while the launcher is open: shown at once.
