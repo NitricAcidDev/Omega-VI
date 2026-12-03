@@ -261,7 +261,7 @@ fn fullscreen(hwnd: HWND) {
 
 '@
     $text.Replace('    if message == wm::WM_SETFOCUS {', @'
-    if victory_gpu::omega_window::handle_fullscreen_message(hwnd, message, wparam) {
+    if victory_gpu::omega_window::handle_message(hwnd, message, wparam, lparam) {
         return 0;
     }
     if message == wm::WM_SETFOCUS {
@@ -283,7 +283,7 @@ $nvidiaHostChanges = {
     $text = & $brandHostWindow $text
     $text = $text.Replace('            p.menu.frame();', '            p.menu.frame(p.hwnd.0);')
     $text = $text.Replace('    // SAFETY: the default handling for our window.', @'
-    if crate::omega_window::handle_fullscreen_message(hwnd.0, message, wparam.0) {
+    if crate::omega_window::handle_message(hwnd.0, message, wparam.0, lparam.0) {
         return LRESULT(0);
     }
     // SAFETY: the default handling for our window.
@@ -312,22 +312,19 @@ $frameRateMenu = {
 $fullscreenMenu = {
     param($text)
     $text = & $frameRateMenu $text
-    $text = $text.Replace('VK_ESCAPE, VK_F1, VK_LEFT', 'VK_ESCAPE, VK_F1, VK_F11, VK_LEFT')
-    $text = $text.Replace('[u16; 7] = [VK_F1, VK_UP', '[u16; 8] = [VK_F1, VK_F11, VK_UP')
     $text = $text.Replace('var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false',
         'var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (F11)", values: UNSET_ON, live: true')
     $text = $text.Replace('pub(super) fn frame(&mut self) {',
         'pub(super) fn frame(&mut self, hwnd: windows_sys::Win32::Foundation::HWND) {')
     $text = $text.Replace("        for vk in pressed {`n            let open = Self::open();", @'
         let fullscreen = ITEMS.iter().position(|item| item.var == "VICTORY_FULLSCREEN").unwrap();
+        if let Some(enabled) = crate::omega_window::take_fullscreen_shortcut() {
+            self.values[fullscreen] = if enabled { "1" } else { "" }.to_owned();
+            self.apply_live(fullscreen);
+            self.changed = true;
+        }
         let previous_fullscreen = self.values[fullscreen].clone();
         for vk in pressed {
-            if vk == VK_F11 {
-                let step = if self.values[fullscreen] == "1" { 1 } else { -1 };
-                self.change(fullscreen, step);
-                self.changed = true;
-                continue;
-            }
             let open = Self::open();
 '@)
     $text.Replace(@'
