@@ -17,6 +17,7 @@ param(
     [switch]$LowMemory,
     [switch]$OriginalGraphics,
     [switch]$PerformanceLog,
+    [switch]$WindowTitleStats,
     [switch]$PipelineTrace,
     [switch]$AudioTrace,
     [switch]$Nvidia,
@@ -188,21 +189,16 @@ if ($darner) {
         }
         [IO.File]::Replace($pending, $victory, [NullString]::Value)
     }
-    if ($PrepareShadersOnly) {
-        # The background warm-up (darner-06-warm-up-progress.patch): every known pipeline built,
-        # its progress as JSON in %LOCALAPPDATA%\darner\logs\warm-up.json for the launcher's
-        # Warm-up page, its lines in warm-up.json.log; a file warm-up.json.cancel stops it.
-        $progress = Join-Path $darnerHome 'logs\warm-up.json'
-        & $victory warm-up (Split-Path -LiteralPath $Exe) --progress $progress
-        exit $LASTEXITCODE
-    }
     $useDlss = !$OriginalGraphics -and $Dlss -ne 'off'
-    $launch = @('play', $Exe, '--dlss', $(if ($useDlss) { $Dlss } else { 'off' }), '--fg-type', 'dlss')
+    $launch = @($(if ($PrepareShadersOnly) { 'warm-up' } else { 'play' }), $Exe,
+        '--dlss', $(if ($useDlss) { $Dlss } else { 'off' }), '--fg-type', 'dlss')
+    if ($PrepareShadersOnly) { $launch += '--progress', (Join-Path $darnerHome 'logs\warm-up.json') }
     if ($Console -eq 'series-s') { $launch += '--series-s' }
     if ($useDlss -and $FrameGeneration -gt 0) { $launch += '--framegen', $FrameGeneration }
     if ($FrameLimit) { $launch += '--fps', $(if ($FrameLimit -eq 'unlimited') { '1000' } else { $FrameLimit }) }
     if ($PreloadShaders) { $launch += '--preload' }
     if ($PerformanceLog) { $launch += '--set', 'DARNER_PANEL=1' }
+    if ($WindowTitleStats) { $launch += '--set', 'DARNER_OMEGA_TITLE_STATS=1' }
     # --set survives Darner's environment cleanup and its F1 restart.
     $omegaIcon = Join-Path $directory 'omega-icon.png'
     if ([IO.File]::Exists($omegaIcon)) { $launch += '--set', "DARNER_ICON=$omegaIcon" }

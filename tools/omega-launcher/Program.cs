@@ -679,6 +679,7 @@ internal sealed partial class Launcher : Form
                 if (selection.Trainer && trainer.Enabled) start.ArgumentList.Add("-Trainer");
                 start.ArgumentList.Add("-Runner");
                 start.ArgumentList.Add(UsesDarner(selection) ? "darner" : "classic");
+                if (UsesDarner(selection) && selection.WindowTitleStats) start.ArgumentList.Add("-WindowTitleStats");
                 if (!UsesDarner(selection) && selection.WarmupRestart && !shadersOnly) start.ArgumentList.Add("-WarmupRestart");
                 start.ArgumentList.Add("-Dlss");
                 start.ArgumentList.Add(selection.Dlss!);
@@ -819,7 +820,8 @@ internal sealed partial class Launcher : Form
         FrameLimits[frameLimit.SelectedIndex], audioTrace.Checked, nvidia.Checked,
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
         unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked,
-        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim(), warmupRestart.Checked, lastSaved.DarnerRunner);
+        cacheFolder.Text.Trim(), streamlineFolder.Text.Trim(), warmupRestart.Checked, lastSaved.DarnerRunner,
+        lastSaved.WindowTitleStats);
 
     private void SaveSettings(Settings selection)
     {
@@ -874,5 +876,6 @@ internal sealed partial class Launcher : Form
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
         bool WaterWave64 = false, bool ShowPowerShell = false, string? CacheFolder = null,
-        string? StreamlineFolder = null, bool WarmupRestart = true, bool DarnerRunner = true);
+        string? StreamlineFolder = null, bool WarmupRestart = true, bool DarnerRunner = true,
+        bool WindowTitleStats = false);
 }

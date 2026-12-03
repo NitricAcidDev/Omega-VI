@@ -1,0 +1,141 @@
+diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -494,8 +494,8 @@
+     /// stops it; what was made is kept.
+     #[cfg(windows)]
+     WarmUp {
+-        /// The title's folder.
+-        folder: PathBuf,
++        #[command(flatten)]
++        options: play::Play,
+         /// The progress file.
+         #[arg(long)]
+         progress: PathBuf,
+@@ -702,7 +702,9 @@
+     #[cfg(windows)]
+     if matches!(cli.command, Command::Shaders { .. } | Command::Warm { .. } | Command::Preload { .. }) {
+         let named_cache = darner_core::folders::cache_named();
+-        play::apply_defaults();
++        if std::env::var("DARNER_OMEGA_WARMUP_SETTINGS").as_deref() != Ok("1") {
++            play::apply_defaults();
++        }
+         if !matches!(cli.command, Command::Warm { these: Some(_), .. }) {
+             play::clear_stale_shaders(named_cache);
+         }
+@@ -785,7 +787,11 @@
+         #[cfg(windows)]
+         Command::GetDlss => play::get_dlss(),
+         #[cfg(windows)]
+-        Command::WarmUp { folder, progress } => warm_up::run(&std::env::current_exe()?, &folder, &progress),
++        Command::WarmUp { options, progress } => {
++            let program = std::env::current_exe()?;
++            let (folder, settings) = play::warm_up_plan(&program, &options)?;
++            warm_up::run(&program, &folder, &progress, settings.as_ref())
++        },
+         #[cfg(windows)]
+         Command::GetFsr => play::get_fsr(),
+         #[cfg(windows)]
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -2055,6 +2055,33 @@
+     pipelines.join("known-pipelines.bin").is_file() && !made_in(pipelines)
+ }
+ 
++/// Selects the same graphics switches as play without offering downloads, writing
++/// game settings or starting the title.
++pub(crate) fn warm_up_plan(program: &Path, o: &Play) -> Result<(PathBuf, Option<BTreeMap<String, String>>)> {
++    let title = o.exe.as_deref().context("Name the title's executable or folder for warm-up")?;
++    let title = title.canonicalize().with_context(|| format!("finding {}", title.display()))?;
++    let folder = if title.is_dir() {
++        title
++    } else {
++        title.parent().context("The title executable has no folder")?.to_path_buf()
++    };
++    if std::env::var("DARNER_OMEGA_MATCH_WARMUP").as_deref() == Ok("0")
++        || o.more.iter().any(|arg| arg.eq_ignore_ascii_case("DARNER_OMEGA_MATCH_WARMUP=0"))
++    {
++        return Ok((folder, None));
++    }
++    let file = home()?.join("darner-settings.txt");
++    let menu = match std::fs::read_to_string(&file) {
++        Ok(text) => parse_menu(&text),
++        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
++        Err(error) => return Err(error).with_context(|| format!("reading {}", file.display())),
++    };
++    let here = program.parent().unwrap_or_else(|| Path::new("."));
++    let streamline = streamline_dir(here);
++    let (switches, _) = settings(o, &menu, streamline.as_deref());
++    Ok((folder, Some(switches)))
++}
++
+ /// Finds the title, puts the settings into the environment and names the
+ /// log file (`DARNER_LOG_FILE`). Called first thing, before any thread of
+ /// ours is started and before logging is set up.
+diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
+--- a/apps/darner/src/warm_up.rs
++++ b/apps/darner/src/warm_up.rs
+@@ -18,6 +18,7 @@
+ //! warm-up, and so does a file `<file>.cancel` (checked every quarter second; removed at the
+ //! end). What was made is kept either way, and the next warm-up goes on from there.
+ 
++use std::collections::BTreeMap;
+ use std::io::{BufRead, BufReader, Write};
+ use std::path::{Path, PathBuf};
+ use std::process::{Command, Stdio};
+@@ -124,7 +125,12 @@
+ }
+ 
+ /// Runs the warm-up of `folder` with `program`, writing its progress to `progress`.
+-pub(crate) fn run(program: &Path, folder: &Path, progress: &Path) -> anyhow::Result<()> {
++pub(crate) fn run(
++    program: &Path,
++    folder: &Path,
++    progress: &Path,
++    switches: Option<&BTreeMap<String, String>>,
++) -> anyhow::Result<()> {
+     if let Some(dir) = progress.parent().filter(|d| !d.as_os_str().is_empty()) {
+         std::fs::create_dir_all(dir)?;
+     }
+@@ -142,7 +148,11 @@
+     write(None);
+ 
+     let mut out = std::fs::File::create(&log)?;
+-    let mut child = Command::new(program)
++    let mut command = Command::new(program);
++    if let Some(switches) = switches {
++        command.envs(switches).env("DARNER_OMEGA_WARMUP_SETTINGS", "1");
++    }
++    let mut child = command
+         .arg("preload")
+         .arg(folder)
+         .arg("--all")
+diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
+--- a/apps/darner/src/warm.rs
++++ b/apps/darner/src/warm.rs
+@@ -415,7 +415,23 @@
+ }
+ 
+ fn library_workers(jobs: Option<usize>, pipelines: usize) -> usize {
+-    let requested = jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3);
++    let requested = jobs.unwrap_or_else(|| {
++        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
++        let default = std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3;
++        if std::env::var("DARNER_WARM_LIBRARY_LOW_MEMORY").as_deref() == Ok("0") {
++            return default;
++        }
++        let mut status = MEMORYSTATUSEX {
++            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
++            ..Default::default()
++        };
++        // SAFETY: the structure is initialized and lives for the call.
++        if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 && status.ullAvailPhys < 4 << 30 {
++            default.min(2)
++        } else {
++            default
++        }
++    });
+     requested.max(1).min(pipelines)
+ }
+ 
