@@ -292,7 +292,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL"])
+  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL", "__resolution"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";

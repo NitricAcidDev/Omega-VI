@@ -360,6 +360,10 @@ internal sealed partial class Backend
             "1440p-native" => ("series-x", "1440", "dlaa", "2560x1440", "1.0"),
             "1080p-native-x" when runner1080p => ("series-x", "1080", "dlaa", "1920x1080", "1.0"),
             "4k-native" => ("series-x", "4k", "dlaa", "3840x2160", "1.0"),
+            "720p-1080p-x" when runner1080p => ("series-x", "1080", "quality", "1920x1080", ""),
+            "540p-1080p-x" when runner1080p => ("series-x", "1080", "performance", "1920x1080", ""),
+            "720p-1440p" => ("series-x", "1440", "performance", "2560x1440", ""),
+            "1080p-4k" => ("series-x", "4k", "performance", "3840x2160", ""),
             _ => null,
         };
         if (preset is not { } p) throw new ArgumentException("Unknown preset " + key);
