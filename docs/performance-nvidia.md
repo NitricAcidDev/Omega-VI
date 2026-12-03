@@ -1025,3 +1025,72 @@ It keeps CPU-read descriptors in RAM and uses a separate mirror for the cached p
 graphics heap twin uses its own synchronization and address model, so adopting SandBar's pool
 would change allocation and lifetime behavior across the renderer. SandBar's 28.9 FPS result was
 measured at native 720p while stationary on an RTX 3080. Omega gameplay FPS is pending.
+
+## Handoff: the classic NVIDIA runner, as of 3 December 2026 evening
+
+For whoever takes over (Codex or another session). The runner is being moved onto Darner's code
+(scripts/Build-OmegaDarner.ps1, scripts/darner-*.patch, owned by the Darner work); the classic
+runner below stays the fallback.
+
+### How it is built
+- Source: `%LOCALAPPDATA%\victory\nvidia-source-8fc22547` (pinned commit 8fc22547 plus Omega's
+  branding and patches). `scripts/Build-OmegaNvidia.ps1` undoes every patch in one list, refreshes
+  the branded files (`Update-NvidiaSource` blocks, with `-PreviousHash` lists), then applies every
+  patch in the second list, in order; new patches go last in the apply list and first in the undo
+  list. `-OverwriteSourceChanges` resets the source to the pinned commit when a patch cannot be
+  undone (a backup patch goes to the source's `.git`). The build stages `victory.next`, which the
+  launcher or `scripts/play.ps1` puts in place at the next start.
+- Run every build hidden and non-interactive, no `-NoExit` (Tommy had 20 windows open on 3 Dec):
+  `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'E:\Omega\repo\scripts\Build-OmegaNvidia.ps1' -OverwriteSourceChanges"`.
+- A diagnostics runner (timelines, pop watch, lock counters, GPU timing) builds into
+  `<source>\target-diag` with `cargo build --release -p victory --features diagnostics`; see the
+  measuring notes above for the log filters each needs.
+
+### Patches of the FPS work, and their state
+- `nvidia-perf-batch1` (quick-clean buckets per 64 KiB page, indexed card-step holders, sends in one
+  job set, `VICTORY_SEND_TOGETHER`): on. Submitting thread 48 -> 37 ms.
+- `nvidia-perf-batch2` (fill lookups one lock per list; runner default
+  `VICTORY_LEAVE_OUT=02384a60fda6f2d0`, the decal heap defrag left out, 6.7 ms of the card): on.
+- `nvidia-perf-batch3` (`VICTORY_JOIN_PARTS=16`, F1 value): on.
+- `nvidia-gpu-read-only` (ProjectLeonida/mandy port): built, measured 53 vs 60 ms, but OFF by
+  default since the flicker hunt (`VICTORY_GPU_READ_ONLY_NO_BACK=1` turns it on). Probably innocent.
+- `nvidia-waterfall-exec-phi` (victory-shader structure pass; decal classification shader 148 -> 40
+  barriers): OFF (`VICTORY_WATERFALL_EXEC_PHI=1`), unmeasured.
+- `nvidia-state-cache` (mandy rootcache port): OFF (`VICTORY_STATE_CACHE=1`); a flicker suspect.
+- `nvidia-send-stage` (two-stage submitting thread): OFF (`VICTORY_SEND_STAGE=1`).
+- `nvidia-restart-warning`: on (warm-up restart countdown on screen and in F1; a staged
+  `victory.next` is said for 20 s).
+- `nvidia-warmup-always`: warm-up restart after a new build also with frame generation off.
+- `nvidia-title-priority-cap` (Darner): on (`VICTORY_TITLE_PRIORITY_CAP=0` off).
+- `nvidia-safe-defaults`: the runner's default settings (play.rs `SETTINGS`) that hold all the
+  "off" switches above, plus the nine overnight changes below. This is where defaults live.
+- Codex batches 5-10 (holder tree, card-step lists/slots, heap-record rounds, ahead index,
+  under-writes bulk runs, recycle thread) were tested without a clear gain and kept out of the build;
+  copies are in `E:\Omega\codex-batches` (not in git).
+
+### The 3 December flicker (black walls, limbs, road patches)
+Nine runner commits pushed on 3 Dec between 00:01 and 00:28, all on by default, are now OFF in
+`nvidia-safe-defaults` (each `=1` turns it on): `VICTORY_TEXTURE_IDENTITY_ONLY` (974c1400, first
+suspect: a neutral view while a texture's replacement waits), `VICTORY_AHEAD_INDEX`,
+`VICTORY_ROOM_BOUND_DEPTH`, `VICTORY_RECYCLE_WORKER`, `VICTORY_SEND_PLAN_SINGLE_PASS`,
+`VICTORY_BUFFER_SLOT_MASK`, `VICTORY_RELAY_FETCH_INDEX`, `VICTORY_TEXTURE_DUE_INDEX`,
+`VICTORY_LIST_INDEX`. With them off Tommy reported the flicker mostly gone (3 Dec 18:48). Bring
+any back one at a time, only with Tommy's OK, so he can say which one breaks the picture.
+
+### Open issues
+- Some trees lose their foliage; a rare one-frame flash over the whole screen (3 Dec, not traced).
+- The 14.0 FPS lock (71.4 ms flat, 84 shown with 6x frame generation) seen on some launches of
+  this runner and of mandy; after the warm-up restart on 3 Dec 20:33 the rate was 14-15 FPS but
+  varying (the scene's own rate, not the lock). Tommy's monitor refresh, G-Sync and whether he
+  streams were asked and not answered; Windows lists only a virtual display on that PC.
+- The launcher started the warm-up's first run with `VICTORY_MENU_FPS=30` (a 30 cap) and the
+  restart with 1000.
+- The Series X 1440p start crash of 3 Dec 00:10 left nothing in crashes.log (the 1080p one was the
+  screen buffer pool, fixed in 42f4561).
+
+### What limits the frame rate (Series S, RTX 5060 Ti, Ryzen 5 9600X)
+CPU near full (about 8 of 12 hardware threads busy), the serial submitting thread (36-50 ms a
+frame), and the card (about 47 ms busy before the read-only rule, about half busy after it, then
+waiting for the title's own submissions). ProjectLeonida/mandy hits the same wall (11-15 FPS in the
+same save). Tommy's rules: no unattended benchmarks; make a change, build it into the installed
+runner with an off switch, give him a one-line change list, and he judges by playing.
