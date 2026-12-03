@@ -1,0 +1,254 @@
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 8d7f261..2903d4f 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -55,7 +55,9 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
+ const SETTINGS: &[(&str, &str)] = &[
+     // Submission and copy machinery
+     ("DARNER_THIN", "1"),
+-    ("DARNER_JOIN_PARTS", "8"),
++    // Omega: 16 (2026-12-02, RTX 5060 Ti on the classic runner: 3-6 % shorter frames than 8
++    // in two A/B rounds); 8 in the F1 menu as before.
++    ("DARNER_JOIN_PARTS", "16"),
+     ("DARNER_RELAY", "2"),
+     ("DARNER_RELAY_COPY", "1"),
+     ("DARNER_WIDE_BACK", "1"),
+diff --git a/crates/darner-gpu/src/host/card_steps.rs b/crates/darner-gpu/src/host/card_steps.rs
+index 1b2f268..81b5382 100644
+--- a/crates/darner-gpu/src/host/card_steps.rs
++++ b/crates/darner-gpu/src/host/card_steps.rs
+@@ -1112,8 +1112,87 @@ fn elsewhere(does: &[Does], shadow: usize, from: usize, to: usize) -> bool {
+ /// write is there: the one they all write it through, or without any the
+ /// one shaders would be given.
+ fn holder(writers: &[Writer], from: usize, to: usize) -> Result<Arc<Shadow>, &'static str> {
++    holder_of(writers.iter().filter(|w| meet((w.from, w.to), (from, to))), from, to)
++}
++
++/// Omega: whether the steps of a submission look for what holds their bytes
++/// through an index ([`Holders`]) and find where their fills go with each
++/// list locked once (`DARNER_STEP_INDEX=0`: a walk over every writer, and a
++/// lock a fill, as before).
++fn step_index() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_STEP_INDEX").is_none_or(|v| v != "0"))
++}
++
++/// Omega: [`holder`] over `writers` with an index by where they begin: the
++/// steps of a submission look for the holders of some hundreds of places,
++/// each over every range the flights in the air write (thousands).
++struct Holders {
++    writers: Vec<Writer>,
++    /// Whether [`Holders::holder`] uses the index ([`step_index`]).
++    indexed: bool,
++    /// `writers` by where they begin.
++    by_from: Vec<usize>,
++    /// Per place in `by_from`, the furthest end of those up to it.
++    reach: Vec<usize>,
++}
++
++impl Holders {
++    fn new(writers: Vec<Writer>, indexed: bool) -> Holders {
++        let mut holders = Holders { writers, indexed, by_from: Vec::new(), reach: Vec::new() };
++        holders.index();
++        holders
++    }
++
++    fn index(&mut self) {
++        if !self.indexed {
++            return;
++        }
++        let writers = &self.writers;
++        self.by_from = (0..writers.len()).collect();
++        self.by_from.sort_unstable_by_key(|&i| writers[i].from);
++        let mut most = 0;
++        self.reach = self
++            .by_from
++            .iter()
++            .map(|&i| {
++                most = most.max(writers[i].to);
++                most
++            })
++            .collect();
++    }
++
++    fn push(&mut self, writer: Writer) {
++        self.writers.push(writer);
++        self.index();
++    }
++
++    fn holder(&self, from: usize, to: usize) -> Result<Arc<Shadow>, &'static str> {
++        if !self.indexed {
++            return holder(&self.writers, from, to);
++        }
++        // Those that begin before `to`; of them, back from the last, those
++        // whose reach is past `from`. In the order of `writers`, as the walk
++        // over all of them: the first one in the way decides the refusal.
++        let end = self.by_from.partition_point(|&i| self.writers[i].from < to);
++        let mut met: Vec<usize> = Vec::new();
++        for k in (0..end).rev() {
++            if self.reach[k] <= from {
++                break;
++            }
++            let i = self.by_from[k];
++            if meet((self.writers[i].from, self.writers[i].to), (from, to)) {
++                met.push(i);
++            }
++        }
++        met.sort_unstable();
++        holder_of(met.into_iter().map(|i| &self.writers[i]), from, to)
++    }
++}
++
++fn holder_of<'a>(met: impl Iterator<Item = &'a Writer>, from: usize, to: usize) -> Result<Arc<Shadow>, &'static str> {
+     let mut found: Option<&Arc<Shadow>> = None;
+-    for w in writers.iter().filter(|w| meet((w.from, w.to), (from, to))) {
++    for w in met {
+         match (&w.shadow, found) {
+             (None, _) => return Err("a read-back or a value behind a flight is written there"),
+             (Some(s), Some(f)) if !Arc::ptr_eq(s, f) => return Err("flights write it through two host copies"),
+@@ -2064,15 +2143,19 @@ impl Host {
+         // is recorded or written.
+         let shown = show_placed(written, runs, &does, &steps, &served)?;
+         spent.next("steps on the card: what holds their bytes");
+-        let mut writers = {
+-            let line = line();
+-            let mut all = writers(&line.line);
+-            all.extend(line.landing.iter().map(|w| Writer {
+-                shadow: w.shadow.clone(),
+-                ..*w
+-            }));
+-            all
+-        };
++        let indexed = step_index();
++        let mut writers = Holders::new(
++            {
++                let line = line();
++                let mut all = writers(&line.line);
++                all.extend(line.landing.iter().map(|w| Writer {
++                    shadow: w.shadow.clone(),
++                    ..*w
++                }));
++                all
++            },
++            indexed,
++        );
+         let mut ops: Vec<Op> = Vec::with_capacity(chosen.len());
+         // The places read (host copy, address, bytes, level), by their number
+         // in `read_at`: where in the buffer between their bytes are is laid
+@@ -2086,6 +2169,30 @@ impl Host {
+         // is looked for once, as long as no copy is added to the writers.
+         let mut held: HashMap<(usize, usize), Arc<Shadow>> = HashMap::default();
+         let mut room = HashMap::default();
++        // Omega: where each chosen fill's bytes go, each list's steps locked
++        // once (one lock a fill: some hundreds a submission).
++        let mut fill_places: HashMap<(usize, usize), Option<FillTo>> = HashMap::default();
++        if indexed {
++            let mut lists: Vec<usize> = Vec::new();
++            for list in runs {
++                let at = std::ptr::from_ref::<HostList>(list) as usize;
++                if lists.contains(&at) {
++                    continue;
++                }
++                lists.push(at);
++                let deferred = list.deferred();
++                for &(i, _) in &chosen {
++                    if steps[i].0 != at || !matches!(does[i], Does::Fill { .. }) {
++                        continue;
++                    }
++                    let to = match deferred.copies.get(steps[i].1) {
++                        Some(Step::Fill(_, _, _, to)) => to.clone(),
++                        _ => None,
++                    };
++                    fill_places.insert(steps[i], to);
++                }
++            }
++        }
+         for &(i, level) in &chosen {
+             let Some(((src, _), (dst, _))) = reads_writes(&does[i]) else {
+                 continue;
+@@ -2099,14 +2206,14 @@ impl Host {
+             let from = match held.get(&(src, len)) {
+                 Some(from) => from.clone(),
+                 None => {
+-                    let from = holder(&writers, src, src + len)?;
++                    let from = writers.holder(src, src + len)?;
+                     held.insert((src, len), from.clone());
+                     from
+                 }
+             };
+             let to = match does[i] {
+                 Does::Copy { .. } => {
+-                    let to = holder(&writers, dst, dst + len)?;
++                    let to = writers.holder(dst, dst + len)?;
+                     if elsewhere(&does, Arc::as_ptr(&to) as usize, dst, dst + len) {
+                         return Err("another host copy of what it writes is read");
+                     }
+@@ -2124,7 +2231,7 @@ impl Host {
+                     held.clear();
+                     To::Copy(to, dst)
+                 }
+-                _ => match fill_to(runs, steps[i]) {
++                _ => match if indexed { fill_places.get(&steps[i]).cloned().flatten() } else { fill_to(runs, steps[i]) } {
+                     Some(FillTo::Slot(heap, index)) => To::Slot(heap, index),
+                     Some(FillTo::Buffer(buffer, offset)) => To::Buffer(buffer, offset),
+                     None => continue,
+@@ -3143,6 +3250,37 @@ mod tests {
+         assert!(holder(&writers, 104, 120).is_err());
+     }
+ 
++    /// Omega: the index finds what the walk over every writer finds.
++    #[test]
++    fn the_holder_index_finds_what_the_walk_finds() {
++        let mut seed = 0x2545_f491_4f6c_dd1du64;
++        let mut next = move |n: usize| {
++            seed ^= seed << 13;
++            seed ^= seed >> 7;
++            seed ^= seed << 17;
++            (seed % n as u64) as usize
++        };
++        for _ in 0..200 {
++            let base = 0x7000_0000usize;
++            let writers: Vec<Writer> = (0..next(40))
++                .map(|_| {
++                    let from = base + next(4000);
++                    Writer { shadow: None, from, to: from + next(300), copy: false }
++                })
++                .collect();
++            let mut holders = Holders::new(writers.iter().map(|w| Writer { shadow: None, ..*w }).collect(), true);
++            for _ in 0..50 {
++                let from = base + next(4400);
++                let to = from + 1 + next(200);
++                assert_eq!(holders.holder(from, to).err(), holder(&holders.writers, from, to).err(), "{from:#x}..{to:#x}");
++            }
++            let from = base + next(4000);
++            holders.push(Writer { shadow: None, from, to: from + 64, copy: true });
++            assert!(holders.holder(from + 10, from + 20).is_err());
++            assert_eq!(holders.holder(from + 10, from + 20).err(), holder(&holders.writers, from + 10, from + 20).err());
++        }
++    }
++
+     /// A flight's `texture_back_ranges` reach title memory only when `texback::land`
+     /// runs at landing: `writers` records `Writer { shadow: None }` for them so
+     /// `holder` refuses to serve stale `Shadow` bytes over `[from, to)`.
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 5d7ea7a..cced0c2 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -536,7 +536,7 @@ const ITEMS: &[Item] = &[
+     // (23.6 frames a second against 21.1, warm cache). Frame generation needs the line of submissions:
+     // without THIN, ASYNC SUBMIT gives it.
+     Item { var: "DARNER_THIN", label: "THIN LISTS", values: ON_UNSET, live: false },
+-    Item { var: "DARNER_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("", "1 (OFF)")], live: false },
++    Item { var: "DARNER_JOIN_PARTS", label: "JOIN PARTS", values: &[("16", "16"), ("8", "8"), ("", "1 (OFF)")], live: false },
+     Item { var: "DARNER_ASYNC_SUBMIT", label: "ASYNC SUBMIT (FRAME GEN WITHOUT THIN)", values: UNSET_ON, live: false },
+     // TOOLS: where our files are kept (`folder_choices`).
+     Item { var: HOME_ROW, label: "DARNER FOLDER", values: &[("", "DEFAULT (APPDATA ON C:)")], live: false },
+@@ -840,7 +840,7 @@ fn about_item(var: &str) -> [&'static str; 3] {
+         ],
+         "DARNER_JOIN_PARTS" => [
+             "HOW MANY PARTS OF THE GAME WORK ARE SENT TO THE CARD AS",
+-            "ONE. 8 SENDS FEWER, BIGGER PIECES: LESS CPU TIME.",
++            "ONE. 16 OR 8 SEND FEWER, BIGGER PIECES: LESS CPU TIME.",
+             "",
+         ],
+         "DARNER_ASYNC_SUBMIT" => [
