@@ -1,8 +1,8 @@
 diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
-index a691d6c..1494fd3 100644
+index a691d6c..bddd711 100644
 --- a/apps/victory/src/play.rs
 +++ b/apps/victory/src/play.rs
-@@ -58,6 +58,12 @@ const SETTINGS: &[(&str, &str)] = &[
+@@ -58,6 +58,13 @@ const SETTINGS: &[(&str, &str)] = &[
      // Omega: 16 (2026-12-02, RTX 5060 Ti: 3-6 % shorter frames than 8 in two A/B rounds,
      // the slowest tenth 62-67 ms against 70-79).
      ("VICTORY_JOIN_PARTS", "16"),
@@ -12,6 +12,7 @@ index a691d6c..1494fd3 100644
 +    ("VICTORY_STATE_CACHE", "0"),
 +    ("VICTORY_SEND_STAGE", "0"),
 +    ("VICTORY_WATERFALL_EXEC_PHI", "0"),
++    ("VICTORY_GPU_READ_ONLY_NO_BACK", "0"),
      ("VICTORY_RELAY", "2"),
      ("VICTORY_RELAY_COPY", "1"),
      ("VICTORY_WIDE_BACK", "1"),
