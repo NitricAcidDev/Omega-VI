@@ -16,7 +16,7 @@
 //   when     an info flag that must be true for the setting to be shown
 "use strict";
 
-const FPS = [["", "Game default"], ["15", "15 FPS"], ["30", "30 FPS"], ["40", "40 FPS (experimental)"], ["45", "45 FPS (experimental)"],
+const FPS = [["", "No cap (runner default)"], ["15", "15 FPS"], ["30", "30 FPS"], ["40", "40 FPS (experimental)"], ["45", "45 FPS (experimental)"],
   ["50", "50 FPS (experimental)"], ["60", "60 FPS (experimental)"], ["120", "120 FPS (experimental)"], ["1000", "Unlimited"]];
 const STAGES = [["2", "2"], ["1", "1"], ["0", "Off"]];
 const ON = ["", "1"];
