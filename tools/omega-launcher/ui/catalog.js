@@ -63,6 +63,7 @@ const NEEDS_TEXT = {
   shadowBoost: "Only with the built-in runner, ray tracing and Original graphics off.",
   waterWave64: "Only with the built-in runner.",
   warmupRestart: "Needs the NVIDIA runner.",
+  darnerRunner: "Needs the NVIDIA runner and the Darner runner built (scripts\Build-OmegaDarner.ps1).",
   nvidia: "Build the NVIDIA runner first (System → Update or Build-OmegaNvidia).",
   trainer: "Install ScriptHook VI first (Mods).",
 };
@@ -207,6 +208,7 @@ const SECTIONS = [
     id: "runner", title: "Runner and launch", icon: "rocket",
     items: [
       { key: "Nvidia", label: "Use the NVIDIA runner", type: "toggle", needs: "nvidia", help: "DLSS, frame generation and the F1 menu. Most settings here need it." },
+      { key: "DarnerRunner", label: "Use the Darner runner (new, faster)", type: "toggle", needs: "darnerRunner", help: "Darner's newer engine with Omega's changes. Its own folder and a copy of your saves; its F1 menu holds its picture settings. Off: the classic runner." },
       { key: "WarmupRestart", label: "Restart once after a new runner build", type: "toggle", needs: "warmupRestart", help: "A new build's first run otherwise stays near 14 FPS." },
       { key: "ShowPowerShell", label: "Show the PowerShell window", type: "toggle" },
       { key: "AudioTrace", label: "Audio tracing", type: "toggle", help: "Leave off for performance comparisons." },
@@ -226,4 +228,4 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = { OriginalGraphics: false, ShadowBoost: false, UnifiedTuning: true, LowMemory: false, Nvidia: false,
-  WarmupRestart: true, ShowPowerShell: false, AudioTrace: false, WaterWave64: false, CacheFolder: "", StreamlineFolder: "" };
+  WarmupRestart: true, DarnerRunner: false, ShowPowerShell: false, AudioTrace: false, WaterWave64: false, CacheFolder: "", StreamlineFolder: "" };

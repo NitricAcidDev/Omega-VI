@@ -26,6 +26,9 @@ param(
     [switch]$PrepareShadersOnly,
     [switch]$UnifiedTuning,
     [switch]$Trainer,
+    # With -Nvidia: classic (Build-OmegaNvidia.ps1, the fallback) or darner (Build-OmegaDarner.ps1:
+    # Darner, VIctory-NVIDIA continued, with Omega's darner-*.patch files).
+    [ValidateSet('classic', 'darner')][string]$Runner = 'classic',
     # The NVIDIA runner's one-time warm-up: the first start of a new victory.exe
     # restarts by itself 10 s after it reaches the world, since a new build's
     # first run otherwise stays at about 14 fps with DLSS Frame Generation.
@@ -98,7 +101,15 @@ if ($FrameLimit) {
 if ($WaterWave64) { $settings.VICTORY_WAVE_WIDE_ONLY = 'water-base' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
-$victory = if ($Nvidia) {
+$darner = $Nvidia -and $Runner -eq 'darner'
+$victory = if ($darner) {
+    $directory = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
+    if (!(Test-Path -LiteralPath (Join-Path $directory 'omega-darner-v1') -PathType Leaf)) {
+        throw 'Build the Darner runner with scripts/Build-OmegaDarner.ps1 first.'
+    }
+    Join-Path $directory 'darner.exe'
+}
+elseif ($Nvidia) {
     $directory = Join-Path $env:LOCALAPPDATA 'victory/nvidia-runner/omega-options-v1'
     if (!(Test-Path -LiteralPath (Join-Path $directory 'omega-branding-v1') -PathType Leaf)) {
         throw 'Build the Omega NVIDIA runner with scripts/Build-OmegaNvidia.ps1 first.'
@@ -132,6 +143,52 @@ $paths = 'VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DAT
 if ($Nvidia) { $paths += 'VICTORY_STREAMLINE_DIR' }
 Get-ChildItem Env:VICTORY_* | Where-Object { $_.Name -notin $paths } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
+if ($darner) {
+    if ($Trainer) { Write-Warning 'The trainer is not ported to the Darner runner yet; starting without it.' }
+    Get-ChildItem Env:DARNER_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+    # Darner keeps its own folder (%LOCALAPPDATA%\darner): its settings file, shader cache, logs and
+    # saves. The classic runner's %LOCALAPPDATA%\victory is never moved or written by it; the saves
+    # are copied over once, so progress made with Darner stays in Darner's folder.
+    $darnerHome = Join-Path $env:LOCALAPPDATA 'darner'
+    $darnerData = Join-Path $darnerHome 'data'
+    $victoryData = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'victory/data' }
+    if (!(Test-Path -LiteralPath $darnerData) -and (Test-Path -LiteralPath $victoryData)) {
+        if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Close Victory normally before the first Darner start copies the saves.' }
+        $null = [IO.Directory]::CreateDirectory($darnerHome)
+        $copying = Join-Path $darnerHome ('.data-copy-' + [Guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath $victoryData -Destination $copying -Recurse
+        Rename-Item -LiteralPath $copying -NewName 'data'
+        Write-Output "Copied the saves from $victoryData to $darnerData for the Darner runner."
+    }
+    $env:DARNER_DATA_DIR = $darnerData
+    $env:DARNER_CACHE_DIR = if ($CacheDirectory) { Join-Path ([IO.Path]::GetFullPath($CacheDirectory)) 'cache-darner' } else { Join-Path $darnerHome 'cache' }
+    # NVIDIA's DLSS files: the folder chosen in the launcher, else the classic runner's copy.
+    $sdk = if ($StreamlineDirectory) { [IO.Path]::GetFullPath($StreamlineDirectory) } else { Join-Path $env:LOCALAPPDATA 'victory/nvidia-sdk/Streamline/bin/x64' }
+    if (Test-Path -LiteralPath (Join-Path $sdk 'sl.interposer.dll') -PathType Leaf) { $env:DARNER_STREAMLINE_DIR = $sdk }
+    if ($settings.VICTORY_LOG) { $env:DARNER_LOG = $settings.VICTORY_LOG -replace 'victory_', 'darner_' }
+    foreach ($name in 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_CONFIG') { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+    $pending = Join-Path $directory 'darner.next'
+    if ([IO.File]::Exists($pending)) {
+        if (Get-Process darner -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $victory }) {
+            throw 'Close the game normally before starting the updated Darner runner.'
+        }
+        [IO.File]::Replace($pending, $victory, [NullString]::Value)
+    }
+    if ($PrepareShadersOnly) {
+        & $victory preload (Split-Path -LiteralPath $Exe)
+        exit $LASTEXITCODE
+    }
+    $useDlss = !$OriginalGraphics -and $Dlss -ne 'off'
+    $launch = @('play', $Exe, '--dlss', $(if ($useDlss) { $Dlss } else { 'off' }), '--fg-type', 'dlss')
+    if ($Console -eq 'series-s') { $launch += '--series-s' }
+    if ($useDlss -and $FrameGeneration -gt 0) { $launch += '--framegen', $FrameGeneration }
+    if ($FrameLimit) { $launch += '--fps', $(if ($FrameLimit -eq 'unlimited') { '1000' } else { $FrameLimit }) }
+    if ($PreloadShaders) { $launch += '--preload' }
+    if ($PerformanceLog) { $launch += '--set', 'DARNER_PANEL=1' }
+    foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }
+    & $victory @launch
+    exit $LASTEXITCODE
+}
 if ($Nvidia) {
     if ($Trainer) {
         $trainerRoot = Join-Path (Split-Path -LiteralPath $Exe) 'shvi'

@@ -1,0 +1,91 @@
+# Build the Darner-based NVIDIA runner (codefloe.com/TrustNo1/Darner, GPL-3.0: VIctory-NVIDIA
+# continued under a new name) with Omega's darner-*.patch files, and install it beside the classic
+# runner. The classic runner (Build-OmegaNvidia.ps1) stays the fallback; play.ps1 -Runner darner
+# and the launcher's runner choice pick this one.
+param(
+    [string]$SourceDir,
+    [switch]$BuildOnly,
+    [switch]$OptimizedBuild
+)
+
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
+$repo = Split-Path $PSScriptRoot -Parent
+# Darner v2026.12.02.02 (the stable release of 3 December 2026).
+$commit = 'fa84f7e6168c9ec0b8e5245738456d5ddefcd138'
+$release = 'v2026.12.02.02'
+# A read-only mirror that clones without an account; the commit is checked, whatever the host.
+$origin = 'https://git.gtahub.st/github/codefloe.com--TrustNo1--Darner.git'
+if (!$SourceDir) {
+    $SourceDir = Join-Path $env:LOCALAPPDATA ('victory/darner-source-' + $commit.Substring(0, 8))
+}
+$env:GIT_TERMINAL_PROMPT = '0'
+
+if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git'))) {
+    git -c credential.helper= clone --no-checkout $origin $SourceDir
+    if ($LASTEXITCODE) { throw "Could not clone Darner from $origin." }
+    [IO.File]::WriteAllText((Join-Path $SourceDir '.git/omega-darner-source'), "Managed by Omega's Build-OmegaDarner.ps1: reset to $commit at every build.`n")
+}
+if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git/omega-darner-source'))) {
+    throw "$SourceDir is not a source folder this script made; pass an empty -SourceDir or delete it."
+}
+git -C $SourceDir cat-file -e "$commit^{commit}" 2>$null
+if ($LASTEXITCODE) {
+    git -c credential.helper= -C $SourceDir fetch --tags $origin
+    if ($LASTEXITCODE) { throw "Could not fetch Darner from $origin." }
+}
+# The folder is this script's: back to the pinned commit (the build cache in target stays).
+git -C $SourceDir checkout --force --detach $commit
+if ($LASTEXITCODE) { throw "Could not check out Darner $commit." }
+git -C $SourceDir clean -fd --quiet
+if ((git -C $SourceDir rev-parse HEAD) -ne $commit) { throw "Darner source is not at $commit." }
+
+# Omega's changes, in name order.
+$patches = Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'darner-*.patch' | Sort-Object Name
+foreach ($patch in $patches) {
+    git -C $SourceDir apply --whitespace=nowarn -- $patch.FullName
+    if ($LASTEXITCODE) { throw "Could not apply $($patch.Name) to Darner $commit." }
+    Write-Host "Applied $($patch.Name)"
+}
+
+$omegaCount = git -C $repo rev-list --count HEAD
+$omegaCommit = git -C $repo rev-parse --short=7 HEAD
+# Not a release tag, so Darner's update check (which would point at Darner's own downloads)
+# never runs; the window caption and F3 panel name this build.
+$buildName = "Omega V$omegaCount ($omegaCommit) on Darner $release"
+$old = @{ Name = $env:DARNER_BUILD_NAME; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS }
+Push-Location $SourceDir
+try {
+    $env:DARNER_BUILD_NAME = $buildName
+    if ($OptimizedBuild) {
+        $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
+        $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
+    }
+    cargo build --release --locked -p darner
+    if ($LASTEXITCODE) { throw 'The Omega Darner runner build failed.' }
+} finally {
+    $env:DARNER_BUILD_NAME = $old.Name
+    $env:CARGO_PROFILE_RELEASE_LTO = $old.Lto
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $old.Units
+    Pop-Location
+}
+Write-Host "Built $buildName"
+if ($BuildOnly) { return }
+
+# Installed beside the classic runner; a running game finishes its session (darner.next).
+$target = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
+$null = [IO.Directory]::CreateDirectory($target)
+$active = Join-Path $target 'darner.exe'
+$pending = Join-Path $target 'darner.next'
+$running = Get-Process darner -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $active }
+$install = if ($running) { $pending } else { $active }
+$stage = Join-Path $target ('.omega-install-' + [Guid]::NewGuid())
+try {
+    [IO.File]::Copy((Join-Path $SourceDir 'target/release/darner.exe'), $stage)
+    if ([IO.File]::Exists($install)) { [IO.File]::Replace($stage, $install, [NullString]::Value) }
+    else { [IO.File]::Move($stage, $install) }
+    if ($running) { Write-Output 'The update will be installed at the next launch.' }
+    else { [IO.File]::Delete($pending) }
+} finally { [IO.File]::Delete($stage) }
+[IO.File]::WriteAllText((Join-Path $target 'omega-darner-v1'), "$commit`n$buildName`n")
+Write-Host "Installed $install"

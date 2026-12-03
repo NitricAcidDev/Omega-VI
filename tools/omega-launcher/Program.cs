@@ -41,6 +41,11 @@ internal sealed partial class Launcher : Form
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "nvidia-runner", "omega-options-v1");
     internal static bool NvidiaInstalled => File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe"))
         && File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1"));
+    /// The Darner-based runner (scripts/Build-OmegaDarner.ps1), installed beside the classic one.
+    internal static readonly string DarnerRunnerDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "darner-runner", "omega-v1");
+    internal static bool DarnerInstalled => File.Exists(Path.Combine(DarnerRunnerDir, "darner.exe"))
+        && File.Exists(Path.Combine(DarnerRunnerDir, "omega-darner-v1"));
     private readonly string? repo;
     private readonly TextBox folder = new();
     private readonly DarkChoice profile = new();
@@ -858,5 +863,5 @@ internal sealed partial class Launcher : Form
         string? FrameLimit = null, bool AudioTrace = false, bool Nvidia = false, string? Dlss = null,
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
         bool WaterWave64 = false, bool ShowPowerShell = false, string? CacheFolder = null,
-        string? StreamlineFolder = null, bool WarmupRestart = true);
+        string? StreamlineFolder = null, bool WarmupRestart = true, bool DarnerRunner = false);
 }

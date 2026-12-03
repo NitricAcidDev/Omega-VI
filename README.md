@@ -58,6 +58,15 @@ Reopen Omega VI Launcher, turn on **Use the NVIDIA runner**, and select **Launch
 .\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-s -Nvidia -Dlss quality -FrameGeneration 0
 ```
 
+#### The Darner runner (new)
+
+[Darner](https://codefloe.com/TrustNo1/Darner) (GPL-3.0) is the NVIDIA runner's upstream continued under a new name; its December releases measured about 15-18 % more FPS than the code our classic runner is pinned to. `Build-OmegaDarner.ps1` builds its release v2026.12.02.02 with Omega's `scripts\darner-*.patch` files and installs it beside the classic runner, which stays the fallback. Turn on **Settings → Runner and launch → Use the Darner runner**, or add `-Runner darner` to `play.ps1 -Nvidia`. Darner keeps its own folder, `%LOCALAPPDATA%\darner` (settings file `darner-settings.txt`, shader cache, logs), and its first start copies the saves from `%LOCALAPPDATA%\victory\data`; progress made with Darner stays in its folder. It never moves `%LOCALAPPDATA%\victory`. Its F1 menu holds its picture settings; the launcher passes the console, DLSS mode, frame generation and frame limit.
+
+```powershell
+.\scripts\Build-OmegaDarner.ps1
+.\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-s -Nvidia -Runner darner -Dlss quality
+```
+
 For a fresh NVIDIA launch, Omega VI Launcher applies the console, ray tracing, graphics, low-memory and diagnostics choices. Game default uses 30 FPS. Original graphics uses the game's upscaler and lighting. F1 still saves its settings and can restart the game when requested. The launcher skips the automatic first-run restart and gives streamed textures more time to catch up when the queue is large. Series X defaults to 1440p in the NVIDIA runner. [RTX 5060 Ti performance report](docs/performance-nvidia.md)
 
 In Omega VI Launcher, select **Settings → Prepare shaders** to translate shaders
