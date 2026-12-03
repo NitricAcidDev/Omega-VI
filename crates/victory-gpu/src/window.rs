@@ -4,13 +4,16 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
-use windows_sys::Win32::UI::{Input::KeyboardAndMouse::VK_RETURN, WindowsAndMessaging as wm};
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::{VK_F11, VK_RETURN},
+    WindowsAndMessaging as wm,
+};
 
 /// The game's desktop window name.
 pub const TITLE: &str = "Omega VI";
@@ -70,6 +73,16 @@ thread_local! {
 }
 
 const SET_FULLSCREEN: u32 = wm::WM_APP + 0x4f;
+static FULLSCREEN_SHORTCUT: AtomicU8 = AtomicU8::new(0);
+
+/// The latest change made with a shortcut, for the NVIDIA runner's F1 menu.
+pub fn take_fullscreen_shortcut() -> Option<bool> {
+    match FULLSCREEN_SHORTCUT.swap(0, Ordering::Relaxed) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
 
 /// Queue a borderless mode change on the window's owner thread.
 pub fn request_fullscreen(hwnd: HWND, enabled: bool) -> bool {
@@ -93,20 +106,55 @@ pub fn handle_fullscreen_message(hwnd: HWND, message: u32, state: WPARAM) -> boo
     false
 }
 
-/// Handle Alt+Enter on the window's own thread. Borderless mode keeps the
+fn fullscreen_key(message: u32, key: WPARAM, flags: LPARAM, f11: bool) -> bool {
+    match message {
+        wm::WM_KEYDOWN | wm::WM_KEYUP => f11 && key == usize::from(VK_F11),
+        wm::WM_SYSKEYDOWN | wm::WM_SYSKEYUP | wm::WM_SYSCHAR => {
+            key == usize::from(VK_RETURN) && flags & (1 << 29) != 0
+        }
+        _ => false,
+    }
+}
+
+/// Handle F11 and Alt+Enter on the window's own thread. Borderless mode keeps the
 /// swap chain windowed while Windows scales the picture to the monitor.
 pub fn handle_message(hwnd: HWND, message: u32, key: WPARAM, flags: LPARAM) -> bool {
     if handle_fullscreen_message(hwnd, message, key) {
         return true;
     }
-    if message != wm::WM_SYSKEYDOWN || key != usize::from(VK_RETURN) || flags & (1 << 29) == 0 {
+    static F11: OnceLock<bool> = OnceLock::new();
+    let f11 = *F11.get_or_init(|| {
+        std::env::var_os("VICTORY_F11_FULLSCREEN").is_none_or(|value| value != "0")
+    });
+    if !fullscreen_key(message, key, flags, f11) {
         return false;
     }
-    if flags & (1 << 30) == 0 {
-        let enabled = WINDOWED.with(|windows| windows.borrow().contains_key(&(hwnd as usize)));
-        set_fullscreen(hwnd, !enabled);
+    if matches!(message, wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN) && flags & (1 << 30) == 0 {
+        let enabled = || WINDOWED.with(|windows| windows.borrow().contains_key(&(hwnd as usize)));
+        let before = enabled();
+        set_fullscreen(hwnd, !before);
+        let after = enabled();
+        if after != before {
+            FULLSCREEN_SHORTCUT.store(if after { 2 } else { 1 }, Ordering::Relaxed);
+        }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fullscreen_shortcuts_leave_plain_enter_alone() {
+        let f11 = usize::from(VK_F11);
+        let enter = usize::from(VK_RETURN);
+        assert!(fullscreen_key(wm::WM_KEYDOWN, f11, 0, true));
+        assert!(fullscreen_key(wm::WM_KEYUP, f11, 0, true));
+        assert!(!fullscreen_key(wm::WM_KEYDOWN, f11, 0, false));
+        assert!(fullscreen_key(wm::WM_SYSKEYDOWN, enter, 1 << 29, false));
+        assert!(!fullscreen_key(wm::WM_KEYDOWN, enter, 0, true));
+    }
 }
 
 /// Apply borderless mode from the window's owner thread.

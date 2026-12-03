@@ -1,0 +1,84 @@
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -418,6 +418,12 @@
+ 
+ /// Alt+Enter as the window procedure sees it: the key's down, up or
+ /// character message with Alt held (bit 29 of `lparam`). Pure, for testing.
++fn is_fullscreen_key(message: u32, wparam: WPARAM, lparam: LPARAM, f11: bool) -> bool {
++    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F11;
++    (f11 && matches!(message, wm::WM_KEYDOWN | wm::WM_KEYUP) && wparam == usize::from(VK_F11))
++        || is_alt_enter(message, wparam, lparam)
++}
++
+ fn is_alt_enter(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+     use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+     let alt = lparam & (1 << 29) != 0;
+@@ -1030,13 +1036,13 @@
+         }
+         _ => {}
+     }
+-    // Alt+Enter toggles borderless full screen; the title does not see it,
+-    // and the system's own switch to exclusive full screen is off
+-    // (`DXGI_MWA_NO_ALT_ENTER` on every swap chain the host makes).
+-    if is_alt_enter(message, wparam, lparam) {
++    // Both shortcuts use the same borderless transition on the window thread.
++    static F11: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let f11 = *F11.get_or_init(|| std::env::var_os("DARNER_F11_FULLSCREEN").is_none_or(|v| v != "0"));
++    if is_fullscreen_key(message, wparam, lparam, f11) {
+         // Not on key repeat (bit 30), and only for a top-level window.
+         // SAFETY: a plain query on the window of this call.
+-        if message == wm::WM_SYSKEYDOWN && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() {
++        if matches!(message, wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN) && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() {
+             toggle_fullscreen(hwnd);
+         }
+         return 0;
+@@ -1699,6 +1705,18 @@
+     }
+ 
+     #[test]
++    fn fullscreen_shortcuts_respect_the_f11_switch() {
++        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_F11, VK_RETURN};
++        let f11 = usize::from(VK_F11);
++        let enter = usize::from(VK_RETURN);
++        assert!(is_fullscreen_key(wm::WM_KEYDOWN, f11, 0, true));
++        assert!(is_fullscreen_key(wm::WM_KEYUP, f11, 0, true));
++        assert!(!is_fullscreen_key(wm::WM_KEYDOWN, f11, 0, false));
++        assert!(is_fullscreen_key(wm::WM_SYSKEYDOWN, enter, 1 << 29, false));
++        assert!(!is_fullscreen_key(wm::WM_KEYDOWN, enter, 0, true));
++    }
++
++    #[test]
+     fn alt_enter_is_told_from_enter_and_other_keys() {
+         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_F4, VK_RETURN};
+         let alt = 1isize << 29;
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -58,7 +58,7 @@
+ #[cfg(test)]
+ const LINES: u32 = ROWS as u32 + 9;
+ /// The box's title.
+-const TITLE: &str = "OMEGA VI SETTINGS";
++const TITLE: &str = "OMEGA GRAPHICS";
+ /// The action that preloads shaders, and what is said of it while it is picked.
+ const PRELOAD: usize = 0;
+ const ABOUT_PRELOAD: [&str; 3] = [
+@@ -484,7 +484,7 @@
+     Item { var: "DARNER_PANEL_SPECS", label: "PC SPECS (CPU, RAM, GPU)", values: SHOWN_HIDDEN, live: true },
+     Item { var: "DARNER_PANEL_GRAPHS", label: "GRAPHS", values: SHOWN_HIDDEN, live: true },
+     Item { var: "DARNER_PANEL_COST", label: "WHAT THE PANEL COSTS", values: UNSET_ON, live: true },
+-    Item { var: "DARNER_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
++    Item { var: "DARNER_FULLSCREEN", label: "BORDERLESS FULLSCREEN", values: UNSET_ON, live: false },
+     Item { var: "DARNER_CONTROLS", label: "CONTROLS", values: &[("", "AUTO"), ("keyboard", "KEYBOARD"), ("gamepad", "GAMEPAD"), ("dualsense", "DUALSENSE (NATIVE)")], live: false },
+     Item { var: "DARNER_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
+     // Keys and sensitivity in bindings.ini in %LOCALAPPDATA%\darner (apps\darner\src\play.rs).
+@@ -665,7 +665,7 @@
+         "DARNER_FULLSCREEN" => [
+             "ON: THE GAME FILLS THE SCREEN IN A WINDOW WITH NO BORDER.",
+             "OFF: A NORMAL WINDOW YOU CAN MOVE AND RESIZE.",
+-            "",
++            "F11 OR ALT+ENTER SWITCHES BETWEEN THEM.",
+         ],
+         "DARNER_CONTROLS" => [
+             "AUTO: CONTROLLER PROMPTS, KEYBOARD ONES WHEN MOUSE AND",
