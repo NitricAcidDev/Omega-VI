@@ -1007,6 +1007,21 @@ Ported to our base:
   default; `VICTORY_TITLE_PRIORITY_CAP=0`: as before, `=1`: capped at above normal. Not measured on
   Omega yet.
 
-Looked at and not applicable to our base: hardware ray tracing's DRED breadcrumbs (ours only in
-diagnostics builds), the read-only alias pre-check lock (our `map_aliases_by_page` has no such
-pre-check), the BC6H/BC7 history ring reuse (a different decoder; one small allocation a call).
+The classic base uses a different texture decoder and lacks Darner's read-only alias pre-check.
+Darner's hardware ray tracing breadcrumbs are also separate from the classic diagnostics build.
+
+#### Follow-up changes on the Darner runner
+
+- [BC6H and BC7 history reuse](https://git.gtahub.st/TrustNo1/Darner/commit/bfc8c50dde8240b8533b94a991ddca2a712f916f)
+  keeps one history buffer per decoder thread. `DARNER_BCPACK_REUSE_HISTORY=0` restores a fresh
+  buffer per request. The reference-decoder tests compare output across formats and strip boundaries.
+- [Buffer range indexing](https://git.gtahub.st/TrustNo1/Darner/commit/1f84fae53f29265b1cee1979e20860f5f93c19d8)
+  replaces repeated buffer scans in draw preparation. `DARNER_FIND_INDEX=0` restores the scan.
+  The index equivalence test exercises overlapping ranges and buffer replacement and removal.
+
+The [SandBar memory model](https://github.com/SandBar-developer/VIctory-SandBar/blob/c58c1cf2368e4af6efaf0c11ca5d029d9484b176/docs/memory.md)
+maps the write-combined part of a title allocation into a GPU upload heap through Resizable BAR.
+It keeps CPU-read descriptors in RAM and uses a separate mirror for the cached part. Darner's
+graphics heap twin uses its own synchronization and address model, so adopting SandBar's pool
+would change allocation and lifetime behavior across the renderer. SandBar's 28.9 FPS result was
+measured at native 720p while stationary on an RTX 3080. Omega gameplay FPS is pending.
