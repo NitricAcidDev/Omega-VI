@@ -1,0 +1,114 @@
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -2995,9 +2995,35 @@
+     pieces
+ }
+
++fn relay_fetch_index() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("VICTORY_RELAY_FETCH_INDEX").is_none_or(|v| v != "0"))
++}
++
++/// Local piece offsets in this range. Start at its lower bound once, then
++/// walk only the wanted pieces. The old path scans every piece.
++fn flagged_offsets(
++    fetched: &[(usize, u32)],
++    copy: usize,
++    first: u32,
++    pieces: u32,
++    indexed: bool,
++) -> impl Iterator<Item = u32> + '_ {
++    let (wanted, scan) = if indexed {
++        let start = fetched.partition_point(|&piece| piece < (copy, first));
++        (&fetched[start..], 0..0)
++    } else {
++        (&fetched[..0], 0..pieces)
++    };
++    wanted.iter().copied()
++        .take_while(move |&(which, piece)| which == copy && piece - first < pieces)
++        .map(move |(_, piece)| piece - first)
++        .chain(scan.filter(move |&offset| fetched.binary_search(&(copy, first + offset)).is_ok()))
++}
++
+ #[cfg(test)]
+ mod relay_tests {
+-    use super::{flagged_pieces, landable};
++    use super::{flagged_offsets, flagged_pieces, landable};
+
+     /// Two flights and what follows each: nothing of the second lands
+     /// before the card has run it, and nothing behind a flight lands
+@@ -3033,6 +3059,25 @@
+         assert!(!fetch.contains(&(b, 3)));
+         assert!(fetch.contains(&(b, 9)));
+         assert_eq!(fetch.len(), 2);
++    }
++
++    #[test]
++    fn indexed_fetch_matches_the_full_scan_for_overlapping_ranges() {
++        let fetched = [(1, 3), (1, 5), (1, 12), (2, 3), (3, u32::MAX)];
++        for (copy, first, len, expected) in [
++            (0, 0, 4, &[][..]),
++            (1, 0, 0, &[]),
++            (1, 2, 4, &[1, 3]),
++            (1, 3, 2, &[0]),
++            (1, 4, 9, &[1, 8]),
++            (2, 2, 4, &[1]),
++            (3, u32::MAX, 1, &[0]),
++            (4, 0, 2, &[]),
++        ] {
++            let collect = |on| flagged_offsets(&fetched, copy, first, len, on).collect::<Vec<_>>();
++            assert_eq!(collect(true), expected);
++            assert_eq!(collect(true), collect(false));
++        }
+     }
+ }
+
+@@ -5236,28 +5281,31 @@
+             let mut seen = std::collections::HashSet::new();
+             for &(plan, behind) in plans {
+                 plan.picked_found(differs);
+-                let flags: Vec<(usize, u32, bool)> = plan
+-                    .ranges
+-                    .iter()
+-                    .filter(|r| !r.picked)
+-                    .flat_map(|r| {
+-                        (0..r.span.pieces).map(move |p| {
+-                            let flagged = !r.compared || differs.get((r.at + p) as usize).is_none_or(|&d| torn::flagged(d));
+-                            let wanted = suspects.map_or(flagged, |s| s.wanted((r.shadow.id(), r.span.first + p), flagged));
+-                            (std::sync::Arc::as_ptr(&r.shadow) as usize, r.span.first + p, wanted)
+-                        })
++                let indexed = relay_fetch_index();
++                let flags = plan.ranges.iter().filter(|r| !r.picked).flat_map(|r| {
++                    let copy = std::sync::Arc::as_ptr(&r.shadow) as usize;
++                    let id = r.shadow.id();
++                    (0..r.span.pieces).map(move |p| {
++                        let flagged = !r.compared || differs.get((r.at + p) as usize).is_none_or(|&d| torn::flagged(d));
++                        let piece = r.span.first + p;
++                        let wanted = suspects.map_or(flagged, |s| s.wanted((id, piece), flagged));
++                        (copy, piece, wanted)
+                     })
+-                    .collect();
+-                let fetched = flagged_pieces(&flags);
++                });
++                let fetched = if indexed {
++                    let mut wanted: Vec<_> = flags.filter_map(|(copy, piece, wanted)| wanted.then_some((copy, piece))).collect();
++                    wanted.sort_unstable();
++                    wanted.dedup();
++                    wanted
++                } else {
++                    flagged_pieces(&flags.collect::<Vec<_>>())
++                };
+                 for r in plan.ranges.iter().filter(|r| !r.picked) {
+                     let copy = std::sync::Arc::as_ptr(&r.shadow) as usize;
+                     if upcheck::on() {
+                         upcheck::declared(r.shadow.id(), r.span.from as usize, r.span.to as usize);
+                     }
+-                    for p in 0..r.span.pieces {
+-                        if fetched.binary_search(&(copy, r.span.first + p)).is_err() {
+-                            continue;
+-                        }
++                    for p in flagged_offsets(&fetched, copy, r.span.first, r.span.pieces, indexed) {
+                         let (lo, hi) = r.shadow.card_piece(&r.span, p);
+                         if lo < hi && !seen.contains(&(copy, lo, hi)) {
+                             let key = (r.shadow.id(), r.shadow.span().0 as usize + lo, hi - lo);

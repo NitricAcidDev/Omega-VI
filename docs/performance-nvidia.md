@@ -927,3 +927,27 @@ day change between launches; compare only within one round.
   pointing at the executable (not the folder) start it.
 - The 14.0 FPS lock (71.4 ms flat, 84 frames shown with 6x generation) comes and goes between
   launches of either runtime; seen with 6x frame generation. Cause not found yet.
+
+### Buffer uploads, heap sweeps, and readbacks (3 December 2026)
+
+The previous Series S gameplay log ended with two 67–69 ms intervals.
+CPU submission preparation took 52–55 ms per frame, including 29–30 ms
+for buffer copies. The upload staging counter was about 5.5 ms in those
+intervals. The buffer heap pass took 5.7–13.0 ms per frame. These are
+pre-change timings and may include work that overlaps on other threads.
+
+- The upload planner counts short word pairs and lays out aligned byte
+  ranges in one scan. Pair order, alignment, and the upload contents
+  are preserved. Use `VICTORY_SEND_PLAN_SINGLE_PASS=0` for the previous
+  planning path.
+- The buffer heap sweep masks each word to the requested part before
+  enumerating slot indices. The usual 16-part sweep only enumerates set
+  bits in the current part. Use `VICTORY_BUFFER_SLOT_MASK=0` for the
+  previous scan.
+- Relay readback planning keeps only flagged or suspected pieces. Each
+  overlapping range still sees the same sorted union of flagged pieces.
+  Use `VICTORY_RELAY_FETCH_INDEX=0` for the previous scan.
+
+The offline checks compare the upload layout, slot selections, and
+readback piece selections with their previous paths. Gameplay frame
+times for this build are pending.
