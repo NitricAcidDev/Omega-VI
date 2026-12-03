@@ -31,6 +31,7 @@ const PRESETS = [
   { key: "720p-1080p", output: "1920x1080", scale: "", label: "720p → 1080p", note: "Series S · 1080p output · DLSS Quality", console: "series-s", dlss: "quality", tag: "Fastest look" },
   { key: "540p-1080p", output: "1920x1080", scale: "", label: "540p → 1080p", note: "Series S · 1080p output · DLSS Performance", console: "series-s", dlss: "performance", tag: "Most FPS" },
   { key: "1080p-native", output: "1920x1080", scale: "1.0", label: "1080p native", note: "Series S · DLAA", console: "series-s", dlss: "dlaa" },
+  { key: "1080p-native-x", output: "1920x1080", scale: "1.0", label: "1080p native", note: "Series X · 1080p · DLAA", console: "series-x", res: "1080", dlss: "dlaa", when: "runner1080p" },
   { key: "1440p-native", output: "2560x1440", scale: "1.0", label: "1440p native", note: "Series X · 1440p · DLAA", console: "series-x", res: "1440", dlss: "dlaa" },
   { key: "4k-native", output: "3840x2160", scale: "1.0", label: "4K native", note: "Series X · 4K · DLAA", console: "series-x", res: "4k", dlss: "dlaa", tag: "Heaviest" },
 ];
@@ -63,9 +64,15 @@ const NEEDS_TEXT = {
 
 // Longer tooltip text (docs/nvidia-settings.md), for settings without a help line.
 const TIPS = {
-  VICTORY_MENU_RES: "Series X only: 2560 × 1440 output, a 1080p scene upscaled to 1440p, or the stock 3840 × 2160. In 1440p, turn DLSS off for native 1440p.",
+  VICTORY_MENU_RES: "Series X only: 2560 × 1440 output, a 1080p scene upscaled to 1440p, the stock 3840 × 2160, or a native 1920 × 1080 output (needs the latest NVIDIA runner). In 1440p or 1080p, DLAA or DLSS off renders at the output size.",
   VICTORY_MENU_DLSS: "NVIDIA upscaling. DLAA renders at the output size with NVIDIA's anti-aliasing; Quality, Balanced and Performance render smaller and upscale.",
   VICTORY_DLSS_PRESET: "The DLSS model asked of Streamline. Default lets the driver pick.",
+  VICTORY_MFG_UNLOCKER: "The optional third-party frame generation mod for older RTX cards.",
+  VICTORY_ACTIVATE_RAYS: "The screen probes' ray requests. Off leaves them out: probes keep stale light and surfaces turn magenta. Keep it on.",
+  VICTORY_BVH_QUARANTINE: "With the full BVH: nothing the builder stores comes back to the game's memory. Safer (a half-working builder crashed the game), but the game cannot read the structures' sizes.",
+  VICTORY_OMEGA_MOUSE_DEADZONE: "The part of a stick push the mouse skips, so slow moves still turn.",
+  VICTORY_OMEGA_MOUSE_CURVE: "How mouse speed maps to stick push. Lower is gentler for small moves.",
+  VICTORY_SHADER_CACHE_DIR: "Holds the translated shaders and pipelines. Unset keeps them in the cache folder.",
   VICTORY_MENU_FG_TYPE: "DLSS or FSR 3 frame generation. Auto picks the one the card supports.",
   VICTORY_FPS_LINE: "The small base FPS and frame generation counter at the top.",
   VICTORY_OMEGA_KEYS: "GTA V's PC keys with on-foot and driving tables (from mandy), or the runner's classic layout. Caps Lock switches tables by hand.",
@@ -107,12 +114,13 @@ const SECTIONS = [
     id: "display", title: "Display and upscaling", icon: "display",
     items: [
       { key: "VICTORY_MENU_CONSOLE", label: "Console profile", type: "choice", choices: [["series-s", "Series S · 1080p (faster)"], ["series-x", "Series X"]], def: "series-s", help: "The emulated console's graphics profile." },
-      { key: "VICTORY_MENU_RES", label: "Series X picture", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1080p upscaled to 1440p"], ["4k", "3840 × 2160"]], def: "1440" },
-      { key: "VICTORY_OUTPUT", label: "Output size", type: "choice", choices: [["", "Console default"], ["1920x1080", "1920 × 1080"], ["2560x1440", "2560 × 1440"], ["3840x2160", "3840 × 2160"]], def: "", when: "runnerOutput", help: "The window's picture size, whatever the console." },
+      { key: "VICTORY_MENU_RES", label: "Series X picture", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1080p upscaled to 1440p"], ["4k", "3840 × 2160"], ["1080", "1920 × 1080 (native)"]], def: "1440" },
+      { key: "VICTORY_OUTPUT", label: "Output size", type: "choice", choices: [["", "Console default"], ["1920x1080", "1920 × 1080"], ["2560x1440", "2560 × 1440"], ["3840x2160", "3840 × 2160"], ["1664x936", "1664 × 936"], ["1280x720", "1280 × 720"]], def: "", when: "runnerOutput", help: "The window's picture size, whatever the console." },
       { key: "VICTORY_RENDER_SCALE", label: "Render scale", type: "choice", choices: [["", "2/3 (the game's)"], ["0.5", "1/2"], ["0.75", "3/4"], ["1.0", "Native"]], def: "", when: "runnerOutput", help: "Used with DLSS off; with DLSS on, its mode picks the render size." },
       { key: "VICTORY_MENU_DLSS", label: "DLSS", type: "choice", choices: [["off", "Off"], ["dlaa", "DLAA (native)"], ["quality", "Quality"], ["balanced", "Balanced"], ["performance", "Performance"]], def: "quality", needs: "dlss" },
       { key: "VICTORY_DLSS_PRESET", label: "DLSS model", type: "choice", choices: [["", "Default"], ["k", "K"], ["j", "J"], ["m", "M"], ["l", "L"]], def: "", needs: "dlss" },
       { key: "VICTORY_MENU_FRAMEGEN", label: "Frame generation", type: "choice", choices: [["0", "Off"], ["2", "2×"], ["3", "3×"], ["4", "4×"], ["5", "5×"], ["6", "6× (most)"]], def: "0", needs: "frameGeneration", help: "Frames shown per rendered frame. Input still runs at the base rate." },
+      { key: "VICTORY_MFG_UNLOCKER", label: "MFG unlocker", type: "toggle", choices: ON, def: "", probe: true, needs: "frameGeneration" },
       { key: "VICTORY_MENU_FG_TYPE", label: "Frame generation type", type: "choice", choices: [["auto", "Auto"], ["dlss", "DLSS"], ["fsr", "FSR 3 (older cards)"]], def: "auto", needs: "frameGeneration" },
       { key: "VICTORY_MENU_FPS", label: "Frame rate cap", type: "choice", choices: FPS, def: "", help: "Above 30 is experimental." },
       { key: "VICTORY_FULLSCREEN", label: "Borderless fullscreen", type: "toggle", choices: ON, def: "", live: true, help: "F11 in game." },
@@ -128,6 +136,8 @@ const SECTIONS = [
       { key: "VICTORY_OMEGA_MOUSE_LOOK", label: "Mouse look", type: "toggle", choices: ON, def: "", live: true, help: "Click in the game to hold the mouse; Esc gives it back." },
       { key: "VICTORY_OMEGA_MOUSE_SPEED", label: "Mouse look speed", type: "choice", choices: [["0.5", "0.5"], ["0.75", "0.75"], ["", "1"], ["1.5", "1.5"], ["2", "2"], ["3", "3"]], def: "" },
       { key: "VICTORY_OMEGA_MOUSE_INVERT_Y", label: "Invert mouse Y", type: "toggle", choices: ON, def: "" },
+      { key: "VICTORY_OMEGA_MOUSE_DEADZONE", label: "Mouse look dead zone", type: "choice", choices: [["0.1", "0.1"], ["0.16", "0.16"], ["", "0.24"], ["0.32", "0.32"], ["0.4", "0.4"]], def: "", probe: true },
+      { key: "VICTORY_OMEGA_MOUSE_CURVE", label: "Mouse look curve", type: "choice", choices: [["0.4", "0.4"], ["0.5", "0.5"], ["", "0.6"], ["0.8", "0.8"], ["1", "1 (straight)"]], def: "", probe: true },
       { key: "VICTORY_MOUSE_CAPTURE", label: "Mouse capture", type: "toggle", choices: ON, def: "" },
       { key: "VICTORY_IME_ENGLISH", label: "English keyboard layout", type: "toggle", choices: ON, def: "", help: "Selects an installed US English layout at start." },
     ],
@@ -135,6 +145,11 @@ const SECTIONS = [
   {
     id: "lighting", title: "Lighting and materials", icon: "sun",
     items: [
+      { key: "VICTORY_RT_RESOLVE", label: "Ray resolve without BVH (slower)", type: "toggle", choices: ON, def: "", probe: true,
+        help: "The game's ray-traced light resolve even without the BVH. On, the light, reflection and fog estimates turn off; off, they come back.",
+        tied: [["VICTORY_AMBIENT", ["0.8", ""]], ["VICTORY_AMBIENT_AIR", ["1.5", ""]], ["VICTORY_AMBIENT_SPECULAR", ["", ""]]] },
+      { key: "VICTORY_ACTIVATE_RAYS", label: "Probe ray activation", type: "toggle", choices: ["0", ""], def: "", probe: true },
+      { key: "VICTORY_BVH_QUARANTINE", label: "BVH: keep its writes on the card", type: "toggle", choices: ON, def: "", probe: true, test: true },
       { key: "VICTORY_BVH_BUILDER", label: "Ray tracing", type: "toggle", choices: ON, def: "", help: "Experimental. Leave off if you see rendering artifacts." },
       { key: "OriginalGraphics", label: "Original graphics", type: "toggle", help: "The game's own lighting, without Omega's estimates. Turns DLSS off." },
       { key: "ShadowBoost", label: "Shadow boost", type: "toggle", needs: "shadowBoost", help: "Lifts dark areas (built-in runner, ray tracing and original graphics off)." },
@@ -188,6 +203,8 @@ const SECTIONS = [
   {
     id: "folders", title: "Folders", icon: "folder",
     items: [
+      { key: "VICTORY_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\victory\data", probe: true, help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
+      { key: "VICTORY_SHADER_CACHE_DIR", label: "Shader and pipeline folder", type: "folder", placeholder: "Default: inside the cache folder", probe: true },
       { key: "CacheFolder", label: "Shader cache folder", type: "folder", placeholder: "Default: Local AppData\\victory", help: "The two runners keep separate subfolders inside it." },
       { key: "StreamlineFolder", label: "Streamline (DLSS) folder", type: "folder", placeholder: "Default NVIDIA SDK location", help: "Must contain sl.interposer.dll." },
     ],

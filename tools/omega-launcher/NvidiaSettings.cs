@@ -208,7 +208,7 @@ internal sealed partial class Launcher
         AddRendererChoice(display, "DLSS model", "VICTORY_DLSS_PRESET", new DarkChoice(),
             [("", "Default"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")], defaultIndex: 0);
         AddRendererChoice(display, "Series X resolution", "VICTORY_MENU_RES", new DarkChoice(),
-            [("1440", "2560 x 1440"), ("1080to1440", "1080p upscaled to 1440p"), ("4k", "3840 x 2160")], defaultIndex: 0);
+            [("1440", "2560 x 1440"), ("1080to1440", "1080p upscaled to 1440p"), ("4k", "3840 x 2160"), ("1080", "1920 x 1080 (native)")], defaultIndex: 0);
         AddRendererToggle(display, "Borderless fullscreen", "VICTORY_FULLSCREEN");
         AddRendererToggle(display, "FPS counter", "VICTORY_FPS_LINE", defaultOn: true, off: "0");
         AddRendererToggle(display, "Game keyboard", "VICTORY_GAME_KEYBOARD", defaultOn: true, on: "", off: "0");

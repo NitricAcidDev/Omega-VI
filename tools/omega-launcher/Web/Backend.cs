@@ -112,6 +112,8 @@ internal sealed partial class Backend
         repo,
         nvidiaInstalled = NvidiaInstalled,
         runnerOutput,
+        runner1080p,
+        runnerHas,
         settingsFile = SettingsFile,
         values = Values(),
         state = State(),
@@ -312,6 +314,13 @@ internal sealed partial class Backend
     /// Whether the installed NVIDIA runner reads VICTORY_OUTPUT and VICTORY_RENDER_SCALE
     /// (Whiplash's output size and render scale): its exe names the switches it reads.
     private volatile bool runnerOutput;
+    /// Whether the installed NVIDIA runner has Omega's Series X 1080p output (VICTORY_MENU_RES=1080).
+    private volatile bool runner1080p;
+    /// The settings of ui/catalog.js marked `probe` that the installed runner reads
+    /// (docs/nvidia-settings.md "Settings file"): only those are shown.
+    private static readonly string[] ProbeKeys = ["VICTORY_MFG_UNLOCKER", "VICTORY_RT_RESOLVE", "VICTORY_ACTIVATE_RAYS", "VICTORY_BVH_QUARANTINE",
+        "VICTORY_OMEGA_MOUSE_DEADZONE", "VICTORY_OMEGA_MOUSE_CURVE", "VICTORY_DATA_DIR", "VICTORY_SHADER_CACHE_DIR"];
+    private volatile string[] runnerHas = [];
 
     private void DetectRunnerFeatures()
     {
@@ -321,10 +330,14 @@ internal sealed partial class Backend
             if (!File.Exists(exe)) return;
             byte[] bytes = File.ReadAllBytes(exe);
             bool found = bytes.AsSpan().IndexOf("VICTORY_RENDER_SCALE"u8) >= 0 && bytes.AsSpan().IndexOf("VICTORY_OUTPUT"u8) >= 0;
-            if (found != runnerOutput)
+            bool found1080p = bytes.AsSpan().IndexOf("VICTORY_NATIVE_1080P"u8) >= 0;
+            string[] has = ProbeKeys.Where(key => bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(key)) >= 0).ToArray();
+            if (found != runnerOutput || found1080p != runner1080p || !has.SequenceEqual(runnerHas))
             {
                 runnerOutput = found;
-                window.OnUi(() => window.Emit("caps", new { runnerOutput }));
+                runner1080p = found1080p;
+                runnerHas = has;
+                window.OnUi(() => window.Emit("caps", new { runnerOutput, runner1080p, runnerHas = has }));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OutOfMemoryException or InvalidOperationException) { }
@@ -345,6 +358,7 @@ internal sealed partial class Backend
             "1080p-1440p" => ("series-x", "1080to1440", "off", "", ""),
             "1080p-native" => ("series-s", "", "dlaa", "1920x1080", "1.0"),
             "1440p-native" => ("series-x", "1440", "dlaa", "2560x1440", "1.0"),
+            "1080p-native-x" when runner1080p => ("series-x", "1080", "dlaa", "1920x1080", "1.0"),
             "4k-native" => ("series-x", "4k", "dlaa", "3840x2160", "1.0"),
             _ => null,
         };

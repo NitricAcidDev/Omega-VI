@@ -220,7 +220,13 @@ function row(item, compact) {
   if (item.help && !compact) text.append(el("small", "help", item.help));
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
-  const change = v => set(item.key, v);
+  // `tied`: settings that follow this one, as in the F1 menu ([key, [value per choice]]).
+  const change = v => {
+    const done = set(item.key, v);
+    const at = (item.choices || ON).indexOf(v);
+    if (item.tied && at >= 0) for (const [key, vals] of item.tied) if (current(byKey[key]) !== vals[at]) set(key, vals[at]);
+    return done;
+  };
   const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
@@ -237,12 +243,17 @@ function row(item, compact) {
     const changed = !isDefault(item);
     r.classList.toggle("changed", changed);
     reset.hidden = !changed;
-    r.hidden = !!(item.when && !info[item.when]) || r.filtered;
+    r.hidden = hiddenItem(item) || r.filtered;
   };
   if (!rows.has(item.key)) rows.set(item.key, []);
   rows.get(item.key).push({ refresh, row: r });
   refresh();
   return r;
+}
+
+// Shown only when the runner reads it: `when` names a flag of info, `probe` a key found in the runner's exe.
+function hiddenItem(item) {
+  return !!(item.when && !info[item.when]) || !!(item.probe && !(info.runnerHas || []).includes(item.key));
 }
 
 function refreshAll() {
@@ -339,7 +350,7 @@ function buildGame() {
     key: "__res", label: "Resolution", emptyLabel: "Custom mix",
     get choices() {
       const c = current(byKey.VICTORY_MENU_CONSOLE);
-      return PRESETS.filter(p => p.console === c).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
+      return PRESETS.filter(p => p.console === c && (!p.when || info[p.when])).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
     },
     get: activePreset,
   };
@@ -464,7 +475,7 @@ function filter() {
     $$(".setting", card).forEach(r => {
       r.filtered = q && !r.search.includes(q);
       const item = byKey[r.dataset.key];
-      r.hidden = r.filtered || !!(item.when && !info[item.when]);
+      r.hidden = r.filtered || hiddenItem(item);
       const label = $(".label", r);
       label.textContent = item.label;
       if (q && !r.filtered) {

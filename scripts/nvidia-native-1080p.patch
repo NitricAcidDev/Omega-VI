@@ -1,0 +1,231 @@
+diff --git a/apps/victory/src/native_1440p.rs b/apps/victory/src/native_1440p.rs
+--- a/apps/victory/src/native_1440p.rs
++++ b/apps/victory/src/native_1440p.rs
+@@ -26,6 +26,10 @@
+ pub(super) const RETAIL_BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
+ pub(super) const WIDTH: u32 = 2560;
+ pub(super) const HEIGHT: u32 = 1440;
++/// Omega's Series X 1080p output (`VICTORY_NATIVE_1080P=1`): the 1440p
++/// patch at 1920x1080, the scene drawn at the output size.
++pub(super) const WIDTH_1080P: u32 = 1920;
++pub(super) const HEIGHT_1080P: u32 = 1080;
+ const SDR_MODE: u32 = 0x0615_c100;
+ const STOCK_SDR_MODE: &str = "abfb5438d8153b6a0b8d08f33f4f0066e5383925b55aacc5f669131f3f51d4cf";
+ const SCANOUT_RESERVATION: u32 = 0x0247_ad4a;
+@@ -34,30 +38,42 @@
+ 
+ /// Patches `image` for a 2560x1440 output; the scene is drawn at 2560x1440,
+ /// or at 1920x1080 with `render_1080p`. Returns the scene's size.
++#[cfg(test)]
+ pub(super) fn prepare(image: &mut PreparedImage, render_1080p: bool) -> Result<(u32, u32)> {
++    prepare_output(image, WIDTH, HEIGHT, render_1080p)
++}
++
++/// Patches `image` for a `width` x `height` output (2560x1440, or Omega's
++/// 1920x1080 with `VICTORY_NATIVE_1080P=1`); the scene is drawn at the
++/// output size, or at 1920x1080 with `render_1080p` (1440p only). The same
++/// four fields as the 1440p output: the SDR mode, the scanout reservation
++/// sized for it, the temporal scene scale (1: the scene is the output) and
++/// the Settings viewport load. Returns the scene's size.
++pub(super) fn prepare_output(image: &mut PreparedImage, width: u32, height: u32, render_1080p: bool) -> Result<(u32, u32)> {
+     ensure!(
+         image.original_hash.to_hex().as_str() == RETAIL_BUILD,
+-        "1440p output is only known for the retail build {RETAIL_BUILD}"
++        "a {width}x{height} output is only known for the retail build {RETAIL_BUILD}"
+     );
++    ensure!(!render_1080p || (width, height) == (WIDTH, HEIGHT), "a 1080p scene is upscaled to 1440p only");
+ 
+     let mode = field::<16>(image, SDR_MODE)?;
+     ensure!(same(&mode[..], STOCK_SDR_MODE), "unexpected Series X SDR mode");
+-    mode[..4].copy_from_slice(&WIDTH.to_le_bytes());
+-    mode[4..8].copy_from_slice(&HEIGHT.to_le_bytes());
++    mode[..4].copy_from_slice(&width.to_le_bytes());
++    mode[4..8].copy_from_slice(&height.to_le_bytes());
+ 
+     // Two 64 KiB-aligned, tiled RGBA8 scanout buffers. The reservation is
+     // rounded to 2 MiB, matching the title's allocation check.
+     let texture = Texture::new(&TextureDesc {
+         dimension: Dimension::Tex2d,
+-        width: WIDTH,
+-        height: HEIGHT,
++        width,
++        height,
+         depth_or_array: 1,
+         mips: 1,
+         format: 28,
+         samples: 1,
+         swizzle: Swizzle::SW_64KB_D_X,
+     })
+-    .map_err(|error| anyhow::anyhow!("1440p scanout layout: {error:?}"))?;
++    .map_err(|error| anyhow::anyhow!("{width}x{height} scanout layout: {error:?}"))?;
+     let pool_size =
+         u32::try_from((texture.size.next_multiple_of(64 * 1024) * 2).next_multiple_of(2 << 20))?;
+     let reservation = field::<5>(image, SCANOUT_RESERVATION)?;
+@@ -66,11 +82,11 @@
+ 
+     let scale = field::<4>(image, TEMPORAL_SCALE)?;
+     ensure!(*scale == (2.0f32 / 3.0).to_le_bytes(), "unexpected Series X temporal scene scale");
+-    let (render_width, render_height) = if render_1080p { (1920, 1080) } else { (WIDTH, HEIGHT) };
+-    *scale = (render_width as f32 / WIDTH as f32).to_le_bytes();
++    let (render_width, render_height) = if render_1080p { (1920, 1080) } else { (width, height) };
++    *scale = (render_width as f32 / width as f32).to_le_bytes();
+ 
+     // Settings lays out its preview panels with a viewport setter of its
+-    // own that loads the legacy UI size (3840x2160) even when a 1440p UI
++    // own that loads the legacy UI size (3840x2160) even when a smaller UI
+     // surface was made: it reads the selected SDR mode instead.
+     let viewport = field::<8>(image, UI_VIEWPORT_LOAD)?;
+     ensure!(
+diff --git a/apps/victory/src/run.rs b/apps/victory/src/run.rs
+--- a/apps/victory/src/run.rs
++++ b/apps/victory/src/run.rs
+@@ -168,40 +168,42 @@
+         None => println!("build          unknown ({hash})"),
+     }
+ 
+-    // A 1440p output instead of the Series X's 4K one (`native_1440p`): the
++    // A 1440p output instead of the Series X's 4K one (`native_1440p`), or
++    // Omega's 1080p one (`VICTORY_NATIVE_1080P=1`, off unless asked for): the
+     // patched image goes to a folder of its own, beside the stock one.
+-    let render_1080p = std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
+-    let native_1440p = render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
++    let native_1080p = std::env::var("VICTORY_NATIVE_1080P").as_deref() == Ok("1");
++    let render_1080p = !native_1080p && std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
++    let native_1440p = native_1080p || render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
++    let (out_w, out_h, out_name) = if native_1080p {
++        (native_1440p::WIDTH_1080P, native_1440p::HEIGHT_1080P, "1080p")
++    } else {
++        (native_1440p::WIDTH, native_1440p::HEIGHT, "1440p")
++    };
+     let images = if native_1440p {
+-        anyhow::ensure!(matches!(console, Console::SeriesX), "1440p output needs the Series X profile");
++        anyhow::ensure!(matches!(console, Console::SeriesX), "a {out_name} output needs the Series X profile");
+         if upscaler.is_some() && render_1080p {
+             println!("display        VICTORY_RENDER_1080P is left out: VICTORY_DLSS_MODE sets the scene's size");
+         }
+-        let (w, h) = native_1440p::prepare(&mut prepared, render_1080p && upscaler.is_none())
++        let (w, h) = native_1440p::prepare_output(&mut prepared, out_w, out_h, render_1080p && upscaler.is_none())
+             .map_err(|e| if victory_game::identify(&hash).is_some() { e } else { e.context(changed_copy(exe)) })?;
+         // SAFETY: nothing else runs yet; the title and the display mode list
+         // read these later.
+         unsafe {
+-            std::env::set_var("VICTORY_DISPLAY_MODE", format!("{}x{}", native_1440p::WIDTH, native_1440p::HEIGHT));
++            std::env::set_var("VICTORY_DISPLAY_MODE", format!("{out_w}x{out_h}"));
+             std::env::set_var("VICTORY_NATIVE_1440P", "1");
+         }
+         match upscaler.map(|mode| (mode, native_1440p::prepare_upscaler(&mut prepared, mode))) {
+             Some((mode, Ok(()))) => {
+-                let [rw, rh] = mode.render_size([native_1440p::WIDTH, native_1440p::HEIGHT]);
+-                println!(
+-                    "display        {}x{} SDR, scene {rw}x{rh} through the title's FidelityFX path ({})",
+-                    native_1440p::WIDTH,
+-                    native_1440p::HEIGHT,
+-                    mode.name()
+-                );
+-                cfg.cache_subdir(&format!("images/native-1440p-upscaler-{}-sdr", mode.name()))?
++                let [rw, rh] = mode.render_size([out_w, out_h]);
++                println!("display        {out_w}x{out_h} SDR, scene {rw}x{rh} through the title's FidelityFX path ({})", mode.name());
++                cfg.cache_subdir(&format!("images/native-{out_name}-upscaler-{}-sdr", mode.name()))?
+             }
+             other => {
+                 if let Some((_, Err(e))) = other {
+                     println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                 }
+-                println!("display        {}x{} SDR, scene {w}x{h}", native_1440p::WIDTH, native_1440p::HEIGHT);
+-                cfg.cache_subdir(if render_1080p { "images/1080p-to-1440p-sdr" } else { "images/native-1440p-sdr" })?
++                println!("display        {out_w}x{out_h} SDR, scene {w}x{h}");
++                cfg.cache_subdir(if render_1080p { "images/1080p-to-1440p-sdr" } else if native_1080p { "images/native-1080p-sdr" } else { "images/native-1440p-sdr" })?
+             }
+         }
+     } else if let Some(mode) = upscaler {
+diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
+--- a/apps/victory/src/play.rs
++++ b/apps/victory/src/play.rs
+@@ -145,7 +145,7 @@
+ 
+ const FG_TYPES: [&str; 3] = ["auto", "dlss", "fsr"];
+ 
+-const RESOLUTIONS: [&str; 3] = ["1440", "1080to1440", "4k"];
++const RESOLUTIONS: [&str; 4] = ["1440", "1080to1440", "4k", "1080"];
+ const DLSS_MODES: [&str; 5] = ["off", "dlaa", "quality", "balanced", "performance"];
+ 
+ #[derive(clap::Args, Clone, Debug)]
+@@ -157,7 +157,8 @@
+     #[arg(long)]
+     series_s: bool,
+     /// 1440: output and scene 2560x1440; 1080to1440: scene 1920x1080
+-    /// upscaled by the title; 4k: the stock 3840x2160 output.
++    /// upscaled by the title; 4k: the stock 3840x2160 output; 1080: output
++    /// and scene 1920x1080 (Omega).
+     #[arg(long, default_value = "1440", value_parser = RESOLUTIONS)]
+     res: String,
+     /// DLSS in place of the title's upscaling (needs NVIDIA's files).
+@@ -323,6 +324,7 @@
+         match res {
+             "1440" => set("VICTORY_NATIVE_1440P", "1"),
+             "1080to1440" => set("VICTORY_RENDER_1080P", "1"),
++            "1080" => set("VICTORY_NATIVE_1080P", "1"),
+             _ => {}
+         }
+     }
+diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/menu.rs
+--- a/crates/victory-gpu/src/host/menu.rs
++++ b/crates/victory-gpu/src/host/menu.rs
+@@ -156,7 +156,7 @@
+     Item { var: "VICTORY_OMEGA_KEYS", label: "KEY LAYOUT", values: &[("", "GTA V (LIKE MANDY)"), ("classic", "CLASSIC")], live: false },
+     Item { var: "VICTORY_IME_ENGLISH", label: "ENGLISH KEYBOARD", values: UNSET_ON, live: false },
+     Item { var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-x", "SERIES X"), ("series-s", "SERIES S (FASTER)")], live: false },
+-    Item { var: "VICTORY_MENU_RES", label: "SERIES X PICTURE", values: &[("1440", "2560X1440"), ("1080to1440", "1080P TO 1440P"), ("4k", "3840X2160")], live: false },
++    Item { var: "VICTORY_MENU_RES", label: "SERIES X PICTURE", values: &[("1440", "2560X1440"), ("1080to1440", "1080P TO 1440P"), ("4k", "3840X2160"), ("1080", "1920X1080")], live: false },
+     Item { var: "VICTORY_GAME_KEYBOARD", label: "GAME KEYBOARD", values: &[("", "ON"), ("0", "OFF")], live: true },
+     // The layer's switches.
+     Item { var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")], live: false },
+diff --git a/crates/victory-gpu/src/draw.rs b/crates/victory-gpu/src/draw.rs
+--- a/crates/victory-gpu/src/draw.rs
++++ b/crates/victory-gpu/src/draw.rs
+@@ -5154,17 +5154,31 @@
+     /// the projection lands on the 2560x1440 target. The scissor and target
+     /// stay 1440p. From DexNom's fork (`State::native_frontend_viewport`,
+     /// GPL-3.0-or-later).
++    /// Omega: with the 1080p output the runner sets `VICTORY_NATIVE_1440P=1`
++    /// too, and the output's size is `VICTORY_DISPLAY_MODE`'s.
+     fn native_frontend_viewport(&self) -> Option<D3D12_VIEWPORT> {
+-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-        if !*ENABLED.get_or_init(|| std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1"))
+-            || self.depth != 0
+-        {
++        static OUTPUT: std::sync::OnceLock<Option<(f32, f32)>> = std::sync::OnceLock::new();
++        let output = *OUTPUT.get_or_init(|| {
++            (std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1")).then(|| {
++                std::env::var("VICTORY_DISPLAY_MODE")
++                    .ok()
++                    .and_then(|mode| {
++                        let (w, h) = mode.split_once('x')?;
++                        Some((w.trim().parse::<u32>().ok()? as f32, h.trim().parse::<u32>().ok()? as f32))
++                    })
++                    .unwrap_or((2560.0, 1440.0))
++            })
++        });
++        let Some((output_width, output_height)) = output else {
++            return None;
++        };
++        if self.depth != 0 {
+             return None;
+         }
+         let [viewport] = self.viewports.as_slice() else {
+             return None;
+         };
+-        if (viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height) != (0.0, 0.0, 2560.0, 1440.0) {
++        if (viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height) != (0.0, 0.0, output_width, output_height) {
+             return None;
+         }
+         let pipeline = crate::pipeline::host_pipeline(self.pipeline as This)?;
+@@ -5195,7 +5209,7 @@
+             return None;
+         }
+         static FIRST: std::sync::Once = std::sync::Once::new();
+-        FIRST.call_once(|| tracing::info!("the frontend's legacy 4K projection drawn on the 1440p target"));
++        FIRST.call_once(|| tracing::info!("the frontend's legacy 4K projection drawn on the {output_width}x{output_height} target"));
+         Some(D3D12_VIEWPORT { Width: 3840.0, Height: 2160.0, ..*viewport })
+     }
+ 
