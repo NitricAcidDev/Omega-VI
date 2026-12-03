@@ -959,3 +959,28 @@ pre-change timings and may include work that overlaps on other threads.
 The offline checks compare the upload layout, slot selections, and
 readback piece selections with their previous paths. Gameplay frame
 times for this build are pending.
+
+### The submitting thread in two stages (3 December 2026)
+
+`nvidia-send-stage.patch` (`VICTORY_SEND_STAGE`, on unless `0`; F1 "SEND STAGE (TWO
+THREADS)"). The thread that prepares submissions spent 56-61 ms of a frame in them, and
+the host's Present (6-18 ms a frame with 6x frame generation) ran on it too, while sending
+the lists took about 1.7 ms. Now it only prepares, in order as before, and a thread of its
+own (`victory-send`, `host/stage.rs`) makes every call to the host's queue in the order
+they were asked for: the submissions' `ExecuteCommandLists` and fence signals, the card
+copies' send-ups, the relay's fetches on the drawing queue, the card clock's signals, and
+the swap chain's Present with frame generation's end of frame. The card sees the same order;
+only the CPU's moment of each call is later.
+
+- Stays on the preparing thread: the copy into the back buffer, frame generation's tags and
+  constants (they carry the states the submissions before the present leave), the F1 menu,
+  the panel and the frame meter (now just before the Present rather than after it).
+- The next present begins only after the Present before it was made, so the back buffer
+  index and frame generation's frame are never used by two threads at once.
+- `Host::queue()` (the levels' tiles, the copy check) and making or resizing the swap chain
+  wait until the line is empty first.
+- Preparing two submissions at once was not done: host copies' snapshots, the card copies'
+  changed ranges and the ranges flights write are kept per host copy, not per submission.
+- Off in diagnostics builds. The frame line gets "the second stage per frame" (calls made,
+  time in them and in the Present, and what the preparing thread waited for it).
+- Gameplay frame times: not measured unattended; for playing and comparing with F1 OFF.
