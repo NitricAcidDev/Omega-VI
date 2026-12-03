@@ -109,7 +109,6 @@ has two front ends:
   update, Update now/Rebuild), then the PC checks with one-click fixes.
 - **About:** the same Updates card, both icons (launcher and runner), and
   credits. Leila and Whiplash supplied ideas only; no code from either.
-  Credits are also in README and CREDITS.md.
 
 The rail's version number (bottom left) is a button. It opens System and
 checks for updates, and it shows a dot when an update is waiting.

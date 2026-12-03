@@ -8,8 +8,8 @@ F1 menu, stats panel and folder settings from Darner itself.
 ## What Whiplash is
 
 Whiplash is a GPL-3.0 build of VIctory (after VIctory `13091f6e`), in `E:\Whiplash`
-(`Whiplash-NVIDIA`, `Whiplash-AMD`, `Whiplash-Launcher`). It is credited in `CREDITS.md`
-("Code adapted from other projects") and in the code comments of each ported piece.
+(`Whiplash-NVIDIA`, `Whiplash-AMD`, `Whiplash-Launcher`). The code comments of each
+ported piece credit Whiplash.
 
 ## What was ported (three patches, applied by Build-OmegaNvidia.ps1)
 
