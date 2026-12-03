@@ -1,0 +1,138 @@
+diff --git a/crates/victory-gpu/src/host/panel.rs b/crates/victory-gpu/src/host/panel.rs
+index 314a61c..4450d8d 100644
+--- a/crates/victory-gpu/src/host/panel.rs
++++ b/crates/victory-gpu/src/host/panel.rs
+@@ -419,6 +419,18 @@ pub(super) struct Notice {
+     buffers: Option<Buffers>,
+     written: bool,
+     done: bool,
++    /// The lines shown are a [`warn`]ing's (shown while it stands, not for [`NOTICE_FOR`]).
++    warning: bool,
++}
++
++/// A warning shown at the top in the middle while it stands (Omega): that the game is about to
++/// restart by itself, or that a new runner build waits for the next start. `None`: none.
++static WARNING: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
++
++/// Shows `lines` at the top while they stand; `None` takes the warning away.
++pub(super) fn warn(lines: Option<Vec<String>>) {
++    let lines = lines.map(|l| l.into_iter().map(|l| l.to_ascii_uppercase()).collect());
++    *WARNING.lock().unwrap_or_else(|e| e.into_inner()) = lines;
+ }
+ 
+ impl Notice {
+@@ -429,17 +441,37 @@ impl Notice {
+             warmup.into_iter().chain(crate::streamline::notice()).map(|l| l.to_ascii_uppercase()).collect();
+         let columns = lines.iter().map(|l| l.len() as u32).max().unwrap_or(0).min(NOTICE_COLUMNS);
+         let shape = Shape { columns, lines: lines.len() as u32 };
+-        Notice { done: lines.is_empty(), lines, shape, since: None, buffers: None, written: false }
++        Notice { done: lines.is_empty(), lines, shape, since: None, buffers: None, written: false, warning: false }
+     }
+ 
+     /// Records the copy of the notice onto `back` (as [`Panel::draw`]), at
+     /// the top in the middle, while it is due.
+     pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
++        // A warning that stands replaces what is shown; one taken away ends it.
++        let warning = WARNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
++        match warning {
++            Some(lines) if !(self.warning && lines == self.lines) => {
++                let columns = lines.iter().map(|l| l.len() as u32).max().unwrap_or(0).min(NOTICE_COLUMNS);
++                self.shape = Shape { columns, lines: lines.len() as u32 };
++                self.lines = lines;
++                // (Its buffers stay: the card may still read them.)
++                std::mem::forget(self.buffers.take());
++                self.written = false;
++                self.done = false;
++                self.warning = true;
++            }
++            None if self.warning => {
++                std::mem::forget(self.buffers.take());
++                self.warning = false;
++                self.done = true;
++            }
++            _ => {}
++        }
+         if self.done {
+             return;
+         }
+         let since = *self.since.get_or_insert_with(Instant::now);
+-        if since.elapsed() > NOTICE_FOR {
++        if !self.warning && since.elapsed() > NOTICE_FOR {
+             // (Its buffers stay: the card may still read them.)
+             std::mem::forget(self.buffers.take());
+             self.done = true;
+diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/menu.rs
+index ebeec43..78e67a7 100644
+--- a/crates/victory-gpu/src/host/menu.rs
++++ b/crates/victory-gpu/src/host/menu.rs
+@@ -421,6 +421,40 @@ fn mark_written(mark: &std::path::Path) -> bool {
+     std::fs::write(mark, "this victory.exe was warmed up (its first start, then a restart)\r\n").is_ok()
+ }
+ 
++/// Omega: a new runner build staged beside this one (`victory.next`, which the launcher puts in
++/// place at the next start) is said on screen, looked for every five seconds.
++fn staged_build() {
++    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
++    static SHOWN: AtomicBool = AtomicBool::new(false);
++    if warmup_seconds().is_some() {
++        return;
++    }
++    {
++        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
++            return;
++        }
++        *last = Some(std::time::Instant::now());
++    }
++    let program = std::path::PathBuf::from(get("VICTORY_MENU_PLAY"));
++    let staged = program.parent().is_some_and(|dir| dir.join("victory.next").is_file());
++    // Shown for 20 seconds from when it is found, then out of the way.
++    static FOUND: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
++    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
++    if staged != SHOWN.swap(staged, Ordering::Relaxed) {
++        *found = staged.then(std::time::Instant::now);
++        super::panel::warn(staged.then(|| {
++            vec![
++                "A NEW RUNNER BUILD IS READY".to_owned(),
++                "IT RUNS AFTER A RESTART (F1: SAVE AND RESTART NOW)".to_owned(),
++            ]
++        }));
++    } else if found.is_some_and(|t| t.elapsed() > Duration::from_secs(20)) {
++        *found = None;
++        super::panel::warn(None);
++    }
++}
++
+ /// The start's notice lines for the warm-up start ([`warmup_seconds`]).
+ pub(crate) fn warmup_notice(seconds: u64) -> Vec<String> {
+     vec![
+@@ -921,10 +955,20 @@ impl Menu {
+         if BEGAN.get().is_none() && this_frame < SCENE_DRAWS {
+             return;
+         }
+-        if BEGAN.get_or_init(std::time::Instant::now).elapsed() < Duration::from_secs(seconds) {
++        let elapsed = BEGAN.get_or_init(std::time::Instant::now).elapsed();
++        if elapsed < Duration::from_secs(seconds) {
++            // Omega: said on screen while it counts down, not only at the start.
++            let left = seconds.saturating_sub(elapsed.as_secs());
++            super::panel::warn(Some(vec![
++                "FIRST START OF THIS NEW VERSION: ONE-TIME WARM-UP".to_owned(),
++                format!("THE GAME RESTARTS BY ITSELF IN {left} S"),
++            ]));
++            // And in the F1 menu's last line.
++            self.note = format!("ONE-TIME WARM-UP: THE GAME RESTARTS BY ITSELF IN {left} S");
+             return;
+         }
+         DONE.store(true, Ordering::Relaxed);
++        super::panel::warn(Some(vec!["THE GAME IS RESTARTING (ONE-TIME WARM-UP)".to_owned()]));
+         let mark = std::path::PathBuf::from(get("VICTORY_WARMUP_MARK"));
+         let marked = mark.as_os_str().is_empty() || mark_written(&mark);
+         if marked {
+@@ -1023,6 +1067,7 @@ impl Menu {
+     /// A frame was presented: the keys pressed since the last one.
+     pub(super) fn frame(&mut self, hwnd: windows_sys::Win32::Foundation::HWND) {
+         self.warmup();
++        staged_build();
+         let pressed = std::mem::take(&mut *keys().lock().unwrap_or_else(|e| e.into_inner()));
+         if pressed.is_empty() {
+             return;
