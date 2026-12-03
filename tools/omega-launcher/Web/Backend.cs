@@ -36,7 +36,7 @@ internal sealed partial class Backend
         settings = lastSaved = Normalize(ReadSettings());
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
-        if (!NvidiaInstalled)
+        if (!NvidiaRunnerAvailable)
             settings = settings with { Nvidia = false };
         fileValues = TryReadFile(out var file) ? file : [];
         // The F1 menu's saved values win over the launcher's own, as in the classic window.
@@ -125,7 +125,7 @@ internal sealed partial class Backend
         commit = BuiltCommit ?? Git("rev-parse", "--short=7", "HEAD"),
         versionText = VersionText(),
         repo,
-        nvidiaInstalled = NvidiaInstalled,
+        nvidiaInstalled = NvidiaRunnerAvailable,
         runnerOutput,
         runner1080p,
         runnerHas,
@@ -209,10 +209,10 @@ internal sealed partial class Backend
                     throw new KeyNotFoundException("Unknown setting " + key);
                 node[key] = value?.DeepClone();
                 settings = Normalize(node.Deserialize<Settings>() ?? settings);
-                if (key == "Nvidia" && !NvidiaInstalled) settings = settings with { Nvidia = false };
+                if (key == "Nvidia" && !NvidiaRunnerAvailable) settings = settings with { Nvidia = false };
                 SaveSettings();
                 // Switching to Darner hands it every picture setting the launcher holds.
-                if (key == "DarnerRunner" && settings.DarnerRunner) MirrorToDarner(ReadFile());
+                if (key is "DarnerRunner" or "Nvidia" && UsesDarner(settings)) MirrorToDarner(ReadFile());
                 if (key == "Folder") trainerMessage = null;
             }
             if (!launchPending) statusNote = null;
@@ -271,7 +271,7 @@ internal sealed partial class Backend
     private void WriteFile(Dictionary<string, string> changes)
     {
         WriteLines(SettingsFile, changes);
-        if (settings.DarnerRunner) MirrorToDarner(changes);
+        if (UsesDarner(settings)) MirrorToDarner(changes);
         // A change F1 made since the last look is taken in too, not passed over.
         if (TryReadFile(out var now))
             Reconcile(now, changes.Keys);
@@ -505,7 +505,7 @@ internal sealed partial class Backend
     // ---- What can run now ----
 
     private string? BuildProfile() => repo is null ? null :
-        settings.Nvidia ? (NvidiaInstalled ? "release" : null) :
+        settings.Nvidia ? (NvidiaRunnerAvailable ? "release" : null) :
         (settings.Diagnostics ? new[] { "diag" } : new[] { "release", "diag" })
             .FirstOrDefault(p => File.Exists(Path.Combine(repo, "target", p, "victory.exe")));
 
@@ -553,7 +553,7 @@ internal sealed partial class Backend
                 waterWave64 = !settings.Nvidia,
                 warmupRestart = settings.Nvidia,
                 darnerRunner = settings.Nvidia && DarnerInstalled,
-                nvidia = NvidiaInstalled,
+                nvidia = NvidiaRunnerAvailable,
                 trainer = trainerReady,
             },
             shaders = new
@@ -627,8 +627,8 @@ internal sealed partial class Backend
         }
 
         var selection = settings with { Folder = Path.GetDirectoryName(exe) };
-        if (selection.Nvidia && selection.DarnerRunner && !DarnerInstalled)
-            return Note(shadersOnly, "Build the Darner runner or switch to the classic runner in Settings.");
+        if (selection.Nvidia && !UsesDarner(selection) && !NvidiaInstalled)
+            return Note(shadersOnly, "Enable the Darner runner in Settings or build the classic runner.");
         if (selection.Nvidia && selection.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
         if (selection.Nvidia && !ReadFile().ContainsKey(WaterLightKey))
@@ -656,7 +656,7 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
-        string? warmup = selection.Nvidia && !selection.DarnerRunner && selection.WarmupRestart
+        string? warmup = selection.Nvidia && !UsesDarner(selection) && selection.WarmupRestart
             ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
         TrackRun(start);
         if (warmup is not null)
@@ -680,10 +680,10 @@ internal sealed partial class Backend
         {
             if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
             list.Add("-Nvidia");
-            if (s.DarnerRunner) list.AddRange(["-Runner", "darner"]);
+            list.AddRange(["-Runner", UsesDarner(s) ? "darner" : "classic"]);
             if (s.UnifiedTuning && !s.LowMemory) list.Add("-UnifiedTuning");
             if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
-            if (!s.DarnerRunner && s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
+            if (!UsesDarner(s) && s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
             list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
             list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
         }
@@ -943,7 +943,7 @@ internal sealed partial class Backend
         if (apply && pendingRecommendation is { } shown)
             return ApplyRecommendation(shown.Nvidia, shown.SeriesX, shown.Mode);
         var adapter = NvidiaInstalled ? await ReadNvidiaAdapter() : null;
-        bool useNvidia = NvidiaInstalled && (adapter.HasValue || settings.Nvidia);
+        bool useNvidia = NvidiaRunnerAvailable && (adapter.HasValue || settings.Nvidia || DarnerInstalled);
         int memoryMb = adapter?.MemoryMb ?? 0;
         bool seriesX = useNvidia && settings.SeriesX && memoryMb >= 12 * 1024;
         var sdk = settings.StreamlineFolder?.Trim() ?? "";
@@ -1002,7 +1002,7 @@ internal sealed partial class Backend
     {
         if (what == "shaderLog")
         {
-            string log = settings.DarnerRunner && File.Exists(DarnerWarmupLog) ? DarnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
+            string log = UsesDarner(settings) && File.Exists(DarnerWarmupLog) ? DarnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
             if (!File.Exists(log)) return new { toast = "No warm-up has written a log yet." };
             Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
             return null;

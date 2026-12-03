@@ -228,4 +228,4 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = { OriginalGraphics: false, ShadowBoost: false, UnifiedTuning: true, LowMemory: false, Nvidia: false,
-  WarmupRestart: true, DarnerRunner: false, ShowPowerShell: false, AudioTrace: false, WaterWave64: false, CacheFolder: "", StreamlineFolder: "" };
+  WarmupRestart: true, DarnerRunner: true, ShowPowerShell: false, AudioTrace: false, WaterWave64: false, CacheFolder: "", StreamlineFolder: "" };

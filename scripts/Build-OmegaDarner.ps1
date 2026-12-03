@@ -53,6 +53,11 @@ foreach ($patch in $patches) {
         "Could not apply $($patch.Name) to Darner $commit."
     Write-Host "Applied $($patch.Name)"
 }
+# Omega's icon (the launcher's) in place of Darner's: the file's icon in Explorer and on the
+# taskbar (apps/darner/build.rs embeds darner.ico), and the window's (DARNER_ICON, play.ps1).
+$iconDir = Join-Path $SourceDir 'target/omega-icon'
+& (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $iconDir
+Copy-Item -LiteralPath (Join-Path $iconDir 'omega.ico') -Destination (Join-Path $SourceDir 'apps/darner/darner.ico') -Force
 
 $omegaCount = git -C $repo rev-list --count HEAD
 $omegaCommit = git -C $repo rev-parse --short=7 HEAD
@@ -94,5 +99,6 @@ try {
     if ($running) { Write-Output 'The update will be installed at the next launch.' }
     else { [IO.File]::Delete($pending) }
 } finally { [IO.File]::Delete($stage) }
+Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $target 'omega-icon.png') -Force
 [IO.File]::WriteAllText((Join-Path $target 'omega-darner-v1'), "$commit`n$buildName`n")
 Write-Host "Installed $install"
