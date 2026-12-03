@@ -571,7 +571,7 @@ internal sealed partial class Backend
         if (exe is null || build is null || repo is null || trainerPending || launchPending)
             return null;
         if (VictoryIsRunning())
-            return Note(shadersOnly, "Victory is already running.");
+            return Note(shadersOnly, "An Omega VI runner is already running.");
         if (shadersOnly && !settings.Nvidia)
             return Note(true, "Shader preparation uses the NVIDIA runner. Turn it on in Settings first.");
         if (!confirmed)
@@ -593,6 +593,8 @@ internal sealed partial class Backend
         }
 
         var selection = settings with { Folder = Path.GetDirectoryName(exe) };
+        if (selection.Nvidia && selection.DarnerRunner && !DarnerInstalled)
+            return Note(shadersOnly, "Build the Darner runner or switch to the classic runner in Settings.");
         if (selection.Nvidia && selection.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
         if (selection.Nvidia && !ReadFile().ContainsKey(WaterLightKey))
@@ -619,7 +621,8 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
-        string? warmup = selection.Nvidia && selection.WarmupRestart ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
+        string? warmup = selection.Nvidia && !selection.DarnerRunner && selection.WarmupRestart
+            ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
         TrackRun(start);
         if (warmup is not null)
         {
@@ -642,10 +645,10 @@ internal sealed partial class Backend
         {
             if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
             list.Add("-Nvidia");
-            if (s.DarnerRunner && DarnerInstalled) list.AddRange(["-Runner", "darner"]);
+            if (s.DarnerRunner) list.AddRange(["-Runner", "darner"]);
             if (s.UnifiedTuning && !s.LowMemory) list.Add("-UnifiedTuning");
             if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
-            if (s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
+            if (!s.DarnerRunner && s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
             list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
             list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
         }
@@ -668,13 +671,6 @@ internal sealed partial class Backend
         if (shaders) shaderText = text; else statusNote = text;
         PushState();
         return new { toast = text };
-    }
-
-    private static bool VictoryIsRunning()
-    {
-        var active = Process.GetProcessesByName("victory");
-        foreach (var process in active) process.Dispose();
-        return active.Length != 0;
     }
 
     private async void TrackRun(ProcessStartInfo start)

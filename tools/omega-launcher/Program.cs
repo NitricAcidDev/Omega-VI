@@ -488,12 +488,17 @@ internal sealed partial class Launcher : Form
         return File.Exists(exe) ? Path.GetFullPath(exe) : null;
     }
 
-    private static bool VictoryIsRunning()
+    internal static bool VictoryIsRunning()
     {
-        var active = Process.GetProcessesByName("victory");
-        foreach (var process in active)
-            process.Dispose();
-        return active.Length != 0;
+        foreach (var name in new[] { "victory", "darner" })
+        {
+            var active = Process.GetProcessesByName(name);
+            foreach (var process in active)
+                process.Dispose();
+            if (active.Length != 0)
+                return true;
+        }
+        return false;
     }
 
     private async Task UpdateTrainerAsync()
