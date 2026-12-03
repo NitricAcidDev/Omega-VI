@@ -556,10 +556,13 @@ function renderWarmup(w, sh) {
   $("#warmSpeed").textContent = w.running && w.speed ? `${w.speed}/s` : "–";
   $("#warmLeft").textContent = w.running ? span(w.left) : "–";
   $("#warmRam").textContent = w.freeRam ? gb(w.freeRam) : "–";
-  $("#warmTabPct").textContent = w.running ? pct + "%" : "";
+  const tabPct = $("#warmTabPct");
+  const tabHeightChanged = !!tabPct.textContent !== !!w.running;
+  tabPct.textContent = w.running ? pct + "%" : "";
   $("#railWarm").hidden = !w.running;
   $("#railWarmPct").textContent = pct + "%";
   $("#railWarm .seg-bar i").style.width = pct + "%";
+  if (tabHeightChanged) moveIndicator();
   const rows = (w.runs || []).map(r => {
     const tr = el("tr");
     const res = el("td", "result " + (r.result === "Done" ? "good" : r.result === "Cancelled" ? "" : "bad"), r.result);
