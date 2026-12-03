@@ -3,6 +3,7 @@ param(
     [string]$SourceDir,
     [string]$TrainerGameDirectory,
     [switch]$OptimizedBuild,
+    [switch]$BuildOnly,
     # Back up and replace NVIDIA source files that have changes of their own
     # (the launcher's update with "overwrite local changes").
     [switch]$OverwriteSourceChanges
@@ -112,12 +113,22 @@ $gpuReadOnlyPatch = Join-Path $PSScriptRoot 'nvidia-gpu-read-only.patch'
 # Descriptor waterfalls collapse after loop restructuring on 32-lane hosts (Codex; VICTORY_WATERFALL_EXEC_PHI=0:
 # as before; part of the shader cache key).
 $waterfallPatch = Join-Path $PSScriptRoot 'nvidia-waterfall-exec-phi.patch'
+$aheadIndexPatch = Join-Path $PSScriptRoot 'nvidia-ahead-index.patch'
 # Each patch is undone with the copy that was applied (kept in .git/omega-applied), not
 # only with the file in this checkout: after an update changed a patch, the new file could
 # not undo the old one, the source looked edited by hand and the build stopped with
 # "Preserving local modifications" (the launcher's update failed that way, 2026-12-01).
-$appliedDir = Join-Path $SourceDir '.git/omega-applied'
+$sourceGitDir = git -C $SourceDir rev-parse --absolute-git-dir
+if ($LASTEXITCODE) { throw 'Could not locate the runner checkout metadata.' }
+$appliedDir = Join-Path $sourceGitDir 'omega-applied'
+
+# A pristine pinned checkout has nothing to reverse. Some patches depend on
+# managed source changes, so neither direction can apply to the pristine tree.
+git -C $SourceDir diff --quiet HEAD --
+if ($LASTEXITCODE -gt 1) { throw 'Could not inspect the runner checkout.' }
+$sourceClean = $LASTEXITCODE -eq 0
 function Undo-OmegaPatch([string]$Path) {
+    if ($sourceClean) { return }
     $saved = Join-Path $appliedDir (Split-Path $Path -Leaf)
     foreach ($candidate in @($saved, $Path)) {
         if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
@@ -131,7 +142,7 @@ function Undo-OmegaPatch([string]$Path) {
     # No saved copy (a build before this one) and the file changed: the patch's earlier
     # versions in this checkout's history, newest first.
     $relative = 'scripts/' + (Split-Path $Path -Leaf)
-    $older = Join-Path ([IO.Path]::GetTempPath()) ('omega-older-' + (Split-Path $Path -Leaf))
+    $older = Join-Path ([IO.Path]::GetTempPath()) ('omega-older-' + [Guid]::NewGuid() + '.patch')
     foreach ($revision in @(git -C $repo log --format=%H -n 30 -- $relative)) {
         # Written by cmd's redirection, byte for byte: through PowerShell the patch lost its
         # CR line ends and no longer matched what was applied.
@@ -157,7 +168,7 @@ function Save-OmegaPatch([string]$Path) {
     $null = [IO.Directory]::CreateDirectory($appliedDir)
     Copy-Item -LiteralPath $Path -Destination (Join-Path $appliedDir (Split-Path $Path -Leaf)) -Force
 }
-foreach ($patchPath in @($waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+foreach ($patchPath in @($aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -181,7 +192,7 @@ if ($undoFailed.Count) {
     if (!$OverwriteSourceChanges) {
         throw "The NVIDIA source has changes these patches cannot undo ($names). Use the launcher's Verify files > Repair (or -OverwriteSourceChanges): the source then goes back to the pinned commit, with a backup of its changes."
     }
-    $backup = Join-Path $SourceDir ('.git/omega-source-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.patch')
+    $backup = Join-Path $sourceGitDir ('omega-source-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.patch')
     cmd /c "git -C `"$SourceDir`" diff --binary > `"$backup`""
     git -C $SourceDir checkout $commit -- .
     if ($LASTEXITCODE) { throw 'Could not put the NVIDIA source back to the pinned commit.' }
@@ -1239,7 +1250,7 @@ $omegaRun = {
 }
 Update-NvidiaSource 'apps/victory/src/run.rs' $omegaRun -Previous $scriptHookRun
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath
@@ -1271,6 +1282,8 @@ try {
     $env:OMEGA_MENU_FOOTER = $oldFooter
     Pop-Location
 }
+
+if ($BuildOnly) { return }
 
 # Install beside older builds so an active game can finish its session.
 $target = Join-Path $env:LOCALAPPDATA 'victory/nvidia-runner/omega-options-v1'
