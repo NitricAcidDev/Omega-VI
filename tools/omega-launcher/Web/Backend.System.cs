@@ -284,6 +284,7 @@ internal sealed partial class Backend
         Task.Run(() =>
         {
             var problems = new List<string>();
+            DropBrokenRemoteHeads();
             if (Git(TimeSpan.FromMinutes(3), "fsck", "--no-progress", "--connectivity-only") is null)
                 problems.Add("git reports damaged or missing objects in the checkout.");
             string? changes = Git("status", "--porcelain", "--untracked-files=no");
@@ -328,6 +329,25 @@ internal sealed partial class Backend
                 cmd = "update", args = new { overwrite = true, confirmed = true },
             });
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// A remote's HEAD that points at a branch the remote no longer has (left behind
+    /// when a remote is removed or renamed) makes `git fsck` fail on every check,
+    /// and the repair could never clear it. It is only a pointer, so it is removed;
+    /// `git remote set-head <remote> -a` makes it again.
+    private void DropBrokenRemoteHeads()
+    {
+        // for-each-ref skips a broken ref, so the remotes' folders are read instead.
+        if (Git("rev-parse", "--path-format=absolute", "--git-common-dir") is not { Length: > 0 } common) return;
+        string remotes = Path.Combine(common, "refs", "remotes");
+        if (!Directory.Exists(remotes)) return;
+        foreach (string folder in Directory.GetDirectories(remotes))
+        {
+            string head = $"refs/remotes/{Path.GetFileName(folder)}/HEAD";
+            if (File.Exists(Path.Combine(folder, "HEAD"))
+                && Git("symbolic-ref", "-q", head) is { Length: > 0 } target && Git("rev-parse", "-q", "--verify", target) is null)
+                Git("symbolic-ref", "--delete", head);
+        }
     }
 
     private string? Git(params string[] args) => Git(TimeSpan.FromSeconds(15), args);
