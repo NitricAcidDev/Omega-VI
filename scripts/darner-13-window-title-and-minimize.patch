@@ -1,0 +1,78 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -18920,17 +18920,17 @@
+             self.caption = Some(buffer);
+         }
+         let Some(caption) = &self.caption else { return };
+-        // Omega: keep the window caption fixed. The stats panel still shows frame rates.
+-        // `DARNER_OMEGA_CAPTION=0` restores the title's own text and rates.
++        // `DARNER_OMEGA_CAPTION=0` restores the title's original name and rates.
+         static OMEGA_CAPTION: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        static TITLE_STATS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+         let omega = *OMEGA_CAPTION.get_or_init(|| std::env::var_os("DARNER_OMEGA_CAPTION").is_none_or(|v| v != "0"));
++        let stats = *TITLE_STATS.get_or_init(|| std::env::var_os("DARNER_OMEGA_TITLE_STATS").is_some_and(|v| v == "1"));
+         let caption: &[u16] = if omega { &[] } else { caption };
+-        let lead = " | Omega VI ";
+-        // With frame generation showing more frames than are rendered, both rates.
+-        let text = match (omega, crate::streamline::shown_per_frame()) {
++        let lead = if omega { "Omega | " } else { " | Omega VI " };
++        let text = match (omega && !stats, crate::streamline::shown_per_frame()) {
+             (true, _) => "Omega".to_owned(),
+             (false, 1) => format!("{lead}{fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
+-            (false, per) => format!("{lead}{fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
++            (false, per) => format!("{lead}{fps:.0} fps ({:.0} shown) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
+         };
+         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+         text.push(0);
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -613,6 +613,38 @@
+     hwnd
+ }
+ 
++// The title can request a minimize when focus moves. Let Windows and the
++// player's minimize control work as usual; protect only the borderless
++// title window from minimize requests made by the title itself.
++fn keep_borderless_visible(hwnd: HWND, command: i32) -> bool {
++    if !matches!(command, wm::SW_MINIMIZE | wm::SW_SHOWMINIMIZED | wm::SW_SHOWMINNOACTIVE) {
++        return false;
++    }
++    static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *KEEP.get_or_init(|| std::env::var_os("DARNER_OMEGA_KEEP_VISIBLE").is_none_or(|v| v != "0"))
++        && WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|w| w.window == hwnd as usize)
++}
++
++pub extern "system" fn ShowWindow(hwnd: HWND, command: i32) -> i32 {
++    // SAFETY: forwarded Win32 arguments. For a suppressed call, return the previous visibility.
++    unsafe {
++        if keep_borderless_visible(hwnd, command) {
++            tracing::debug!("ignored a title minimize request for the borderless window");
++            wm::IsWindowVisible(hwnd)
++        } else {
++            wm::ShowWindow(hwnd, command)
++        }
++    }
++}
++
++pub extern "system" fn ShowWindowAsync(hwnd: HWND, command: i32) -> i32 {
++    if keep_borderless_visible(hwnd, command) {
++        return 1;
++    }
++    // SAFETY: forwarded Win32 arguments.
++    unsafe { wm::ShowWindowAsync(hwnd, command) }
++}
++
+ /// Whether the title's window is kept off every screen
+ /// (`DARNER_WINDOW_OFFSCREEN=1`; off by default): background test runs
+ /// (nothing of a test may show on the user's screen). The top-level window
+@@ -1223,6 +1255,8 @@
+             hle_export!(UnregisterAppConstrainedChangeNotification),
+             hle_export!(CreateWindowExW),
+             hle_export!(CreateWindowExA),
++            hle_export!(ShowWindow),
++            hle_export!(ShowWindowAsync),
+         ],
+     }
+ }

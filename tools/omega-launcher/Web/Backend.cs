@@ -553,6 +553,7 @@ internal sealed partial class Backend
                 waterWave64 = !settings.Nvidia,
                 warmupRestart = settings.Nvidia,
                 darnerRunner = settings.Nvidia && DarnerInstalled,
+                windowTitleStats = UsesDarner(settings),
                 nvidia = NvidiaRunnerAvailable,
                 trainer = trainerReady,
             },
@@ -681,6 +682,7 @@ internal sealed partial class Backend
             if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
             list.Add("-Nvidia");
             list.AddRange(["-Runner", UsesDarner(s) ? "darner" : "classic"]);
+            if (UsesDarner(s) && s.WindowTitleStats) list.Add("-WindowTitleStats");
             if (s.UnifiedTuning && !s.LowMemory) list.Add("-UnifiedTuning");
             if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
             if (!UsesDarner(s) && s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
