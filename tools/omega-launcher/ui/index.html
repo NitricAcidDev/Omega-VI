@@ -18,7 +18,7 @@
     <button class="tab" data-page="system"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>System</span><b class="badge" hidden></b></button>
     <button class="tab" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></button>
   </div>
-  <div class="rail-foot"><span class="version" id="railVersion"></span></div>
+  <div class="rail-foot"><button class="version" id="railVersion" data-tip="Version and updates. Click to check for updates."></button></div>
 </nav>
 
 <main id="pages">
@@ -113,10 +113,7 @@
       <div><h2>System check</h2><p class="muted">Your PC and your Omega install. Red must be fixed before Omega can run; amber is worth a look.</p></div>
       <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
     </header>
-    <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
-    <p class="muted small" id="checkProgress" hidden></p>
-    <div class="card checks" id="checkList"></div>
-    <div class="card">
+    <div class="card" id="updatesCard">
       <div class="card-head"><h3>Updates</h3><span class="muted small" id="versionText"></span></div>
       <div class="row-actions">
         <span id="updateText" class="muted">…</span>
@@ -126,6 +123,9 @@
         <button class="btn primary" id="updateNow">Update now</button>
       </div>
     </div>
+    <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
+    <p class="muted small" id="checkProgress" hidden></p>
+    <div class="card checks" id="checkList"></div>
     <div class="card">
       <div class="card-head"><h3>Folders</h3></div>
       <div class="buttons">

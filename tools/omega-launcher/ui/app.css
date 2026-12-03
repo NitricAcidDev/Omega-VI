@@ -90,6 +90,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   animation: pop var(--slow) var(--spring); }
 @keyframes pop { from { transform: scale(0); } }
 .rail-foot { margin-top: auto; font-size: 11px; color: var(--faint); text-align: center; }
+.rail-foot .version { font: inherit; color: inherit; background: none; border: 0; padding: 4px 8px; border-radius: 8px; cursor: pointer; position: relative; }
+.rail-foot .version:hover { color: var(--ink); background: rgba(255,255,255,.06); }
+.rail-foot .version.has-update { color: var(--accent); }
+.rail-foot .version.has-update::after { content: ""; position: absolute; top: 2px; right: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
 /* Pages */
 main { position: relative; z-index: 1; flex: 1; min-width: 0; height: 100%; }
