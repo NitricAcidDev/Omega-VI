@@ -121,6 +121,7 @@ $sendPlanPatch = Join-Path $PSScriptRoot 'nvidia-send-plan-single-pass.patch'
 $bufferSlotMaskPatch = Join-Path $PSScriptRoot 'nvidia-buffer-slot-mask.patch'
 $relayFetchIndexPatch = Join-Path $PSScriptRoot 'nvidia-relay-fetch-index.patch'
 $textureDueIndexPatch = Join-Path $PSScriptRoot 'nvidia-texture-due-index.patch'
+$listIndexPatch = Join-Path $PSScriptRoot 'nvidia-list-index.patch'
 # Each patch is undone with the copy that was applied (kept in .git/omega-applied), not
 # only with the file in this checkout: after an update changed a patch, the new file could
 # not undo the old one, the source looked edited by hand and the build stopped with
@@ -175,7 +176,7 @@ function Save-OmegaPatch([string]$Path) {
     $null = [IO.Directory]::CreateDirectory($appliedDir)
     Copy-Item -LiteralPath $Path -Destination (Join-Path $appliedDir (Split-Path $Path -Leaf)) -Force
 }
-foreach ($patchPath in @($textureDueIndexPatch, $relayFetchIndexPatch, $bufferSlotMaskPatch, $sendPlanPatch, $recycleWorkerPatch, $reflectionBoundDepthPatch, $textureIdentityPatch, $aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+foreach ($patchPath in @($listIndexPatch, $textureDueIndexPatch, $relayFetchIndexPatch, $bufferSlotMaskPatch, $sendPlanPatch, $recycleWorkerPatch, $reflectionBoundDepthPatch, $textureIdentityPatch, $aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -1257,7 +1258,7 @@ $omegaRun = {
 }
 Update-NvidiaSource 'apps/victory/src/run.rs' $omegaRun -Previous $scriptHookRun
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch, $textureIdentityPatch, $reflectionBoundDepthPatch, $recycleWorkerPatch, $sendPlanPatch, $bufferSlotMaskPatch, $relayFetchIndexPatch, $textureDueIndexPatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch, $textureIdentityPatch, $reflectionBoundDepthPatch, $recycleWorkerPatch, $sendPlanPatch, $bufferSlotMaskPatch, $relayFetchIndexPatch, $textureDueIndexPatch, $listIndexPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath

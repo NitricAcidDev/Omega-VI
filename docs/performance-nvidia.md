@@ -948,6 +948,14 @@ pre-change timings and may include work that overlaps on other threads.
   overlapping range still sees the same sorted union of flagged pieces.
   Use `VICTORY_RELAY_FETCH_INDEX=0` for the previous scan.
 
+- The texture queue indexes slots by due frame. It visits the due entries
+  when they are sparse, retains the old selection order, and uses the
+  previous scan for dense backlogs. Use `VICTORY_TEXTURE_DUE_INDEX=0` to
+  disable maintenance and use of the index.
+- Large command list submissions index each detached list by identity.
+  Recycling uses sequential membership or a mask to locate completed
+  lists. Use `VICTORY_LIST_INDEX=0` for linear membership checks.
+
 The offline checks compare the upload layout, slot selections, and
 readback piece selections with their previous paths. Gameplay frame
 times for this build are pending.
