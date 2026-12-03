@@ -106,30 +106,34 @@ pub fn handle_fullscreen_message(hwnd: HWND, message: u32, state: WPARAM) -> boo
     false
 }
 
-fn fullscreen_key(message: u32, key: WPARAM, flags: LPARAM, f11: bool) -> bool {
-    match message {
-        wm::WM_KEYDOWN | wm::WM_KEYUP => f11 && key == usize::from(VK_F11),
-        wm::WM_SYSKEYDOWN | wm::WM_SYSKEYUP | wm::WM_SYSCHAR => {
-            key == usize::from(VK_RETURN) && flags & (1 << 29) != 0
-        }
-        _ => false,
-    }
+fn fullscreen_key(message: u32, key: WPARAM, f11: bool) -> bool {
+    f11 && key == usize::from(VK_F11) && matches!(message, wm::WM_KEYDOWN | wm::WM_KEYUP)
 }
 
-/// Handle F11 and Alt+Enter on the window's own thread. Borderless mode keeps the
+fn is_alt_enter(message: u32, key: WPARAM, flags: LPARAM) -> bool {
+    key == usize::from(VK_RETURN)
+        && flags & (1 << 29) != 0
+        && matches!(message, wm::WM_SYSKEYDOWN | wm::WM_SYSKEYUP | wm::WM_SYSCHAR)
+}
+
+/// Handle F11 on the window's own thread. Borderless mode keeps the
 /// swap chain windowed while Windows scales the picture to the monitor.
 pub fn handle_message(hwnd: HWND, message: u32, key: WPARAM, flags: LPARAM) -> bool {
     if handle_fullscreen_message(hwnd, message, key) {
+        return true;
+    }
+    // Eat Alt+Enter before the title or the default window procedure sees it.
+    if is_alt_enter(message, key, flags) {
         return true;
     }
     static F11: OnceLock<bool> = OnceLock::new();
     let f11 = *F11.get_or_init(|| {
         std::env::var_os("VICTORY_F11_FULLSCREEN").is_none_or(|value| value != "0")
     });
-    if !fullscreen_key(message, key, flags, f11) {
+    if !fullscreen_key(message, key, f11) {
         return false;
     }
-    if matches!(message, wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN) && flags & (1 << 30) == 0 {
+    if message == wm::WM_KEYDOWN && flags & (1 << 30) == 0 {
         let enabled = || WINDOWED.with(|windows| windows.borrow().contains_key(&(hwnd as usize)));
         let before = enabled();
         set_fullscreen(hwnd, !before);
@@ -146,14 +150,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fullscreen_shortcuts_leave_plain_enter_alone() {
+    fn only_f11_can_toggle_fullscreen() {
         let f11 = usize::from(VK_F11);
         let enter = usize::from(VK_RETURN);
-        assert!(fullscreen_key(wm::WM_KEYDOWN, f11, 0, true));
-        assert!(fullscreen_key(wm::WM_KEYUP, f11, 0, true));
-        assert!(!fullscreen_key(wm::WM_KEYDOWN, f11, 0, false));
-        assert!(fullscreen_key(wm::WM_SYSKEYDOWN, enter, 1 << 29, false));
-        assert!(!fullscreen_key(wm::WM_KEYDOWN, enter, 0, true));
+        assert!(fullscreen_key(wm::WM_KEYDOWN, f11, true));
+        assert!(fullscreen_key(wm::WM_KEYUP, f11, true));
+        assert!(!fullscreen_key(wm::WM_KEYDOWN, f11, false));
+        for message in [wm::WM_SYSKEYDOWN, wm::WM_SYSKEYUP, wm::WM_SYSCHAR] {
+            assert!(!fullscreen_key(message, enter, true));
+            assert!(is_alt_enter(message, enter, 1 << 29));
+        }
+        assert!(!is_alt_enter(wm::WM_KEYDOWN, enter, 0));
+        assert!(!fullscreen_key(wm::WM_KEYDOWN, enter, true));
     }
 }
 
