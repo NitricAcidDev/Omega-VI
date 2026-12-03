@@ -494,7 +494,9 @@ internal sealed partial class Launcher
         }
         if ($ok) { Start-Sleep -Seconds 4 } else {
             Write-Host '  The update did not finish; the launcher was opened as it was.' -ForegroundColor Yellow
-            Read-Host '  Press Enter to close this window'
+            # Closes by itself (a window left waiting for Enter piled up behind the game).
+            Write-Host '  This window closes in 60 seconds. The full log stays in Open logs.' -ForegroundColor DarkGray
+            Start-Sleep -Seconds 60
         }
         Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -ErrorAction SilentlyContinue
         """;
