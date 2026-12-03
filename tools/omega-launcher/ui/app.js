@@ -42,7 +42,7 @@ function handle(r) {
 let info = {}, values = {}, state = { enabled: {}, checks: { list: [] }, shaders: {}, trainer: {}, update: {} };
 const rows = new Map();          // key -> [refresh functions]
 const recent = new Map();        // keys this page set in the last second (no flash for those)
-const allItems = SECTIONS.flatMap(s => s.items);
+const allItems = [...SECTIONS.flatMap(s => s.items), ...HIDDEN_ITEMS];
 const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
@@ -53,6 +53,7 @@ function current(item) {
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
 }
 function isDefault(item) {
+  if (item.virtual) return true;
   if (item.key.startsWith("VICTORY_")) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || (item.type === "folder" && !raw(item.key));
 }
@@ -221,12 +222,12 @@ function row(item, compact) {
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
   // `tied`: settings that follow this one, as in the F1 menu ([key, [value per choice]]).
-  const change = v => {
+  const change = item.onChange || (v => {
     const done = set(item.key, v);
     const at = (item.choices || ON).indexOf(v);
     if (item.tied && at >= 0) for (const [key, vals] of item.tied) if (current(byKey[key]) !== vals[at]) set(key, vals[at]);
     return done;
-  };
+  });
   const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
@@ -328,6 +329,14 @@ function applyPreset(key) {
   return run("preset", { key });
 }
 const gameRefresh = [];
+// The Resolution choice (Home and Settings): the presets of the selected console.
+Object.defineProperty(byKey.__resolution, "choices", {
+  get() {
+    const c = current(byKey.VICTORY_MENU_CONSOLE);
+    return PRESETS.filter(p => p.console === c && (!p.when || info[p.when])).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
+  },
+});
+Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
 function buildGame() {
   const profile = {
     key: "__profile", label: "Profile", emptyLabel: "Custom",
@@ -346,15 +355,8 @@ function buildGame() {
   $("#profileBox").append(profileSelect);
   gameRefresh.push(profileSelect.refresh);
 
-  const res = {
-    key: "__res", label: "Resolution", emptyLabel: "Custom mix",
-    get choices() {
-      const c = current(byKey.VICTORY_MENU_CONSOLE);
-      return PRESETS.filter(p => p.console === c && (!p.when || info[p.when])).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
-    },
-    get: activePreset,
-  };
-  const resSelect = select(res, v => { customPinned = false; applyPreset(v); });
+  const res = byKey.__resolution;
+  const resSelect = select(res, res.onChange);
   $("#resBox").append(resSelect);
   gameRefresh.push(() => {
     resSelect.refresh();
@@ -398,15 +400,15 @@ function tipNodes(text, when, need, key) {
   return box;
 }
 function settingTip(item) {
-  const victory = item.key.startsWith("VICTORY_");
+  const victory = item.key.startsWith("VICTORY_") || !!item.virtual;
   const text = TIPS[item.key] || item.help || `${item.label}.`;
   const when = !victory ? "Used when you press Launch."
     : item.live ? "Live: changes at once, also while the game runs."
     : "Applies the next time the game starts. F1 in game changes it too.";
   let need = null;
   if (!enabled(item)) need = victory && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia ? NEEDS_TEXT.usingNvidia : NEEDS_TEXT[item.needs] || null;
-  const def = victory ? (item.choices && item.type !== "toggle" ? (item.choices.find(c => c[0] === (item.def ?? "")) || [, item.def || "default"])[1] : (item.def ?? "") === (item.choices || ON)[0] ? "Off" : "On") : null;
-  return tipNodes(text, when + (def ? ` Default: ${def}.` : ""), need, victory ? item.key : null);
+  const def = victory && !item.virtual ? (item.choices && item.type !== "toggle" ? (item.choices.find(c => c[0] === (item.def ?? "")) || [, item.def || "default"])[1] : (item.def ?? "") === (item.choices || ON)[0] ? "Off" : "On") : null;
+  return tipNodes(text, when + (def ? ` Default: ${def}.` : ""), need, item.key.startsWith("VICTORY_") ? item.key : null);
 }
 const tip = el("div", "tip");
 tip.setAttribute("role", "tooltip");
