@@ -987,7 +987,7 @@ only the CPU's moment of each call is later.
 
 ### Ideas from Darner (3 December 2026)
 
-Darner (codefloe.com/TrustNo1/Darner, GPL-3.0) is VIctory-NVIDIA continued under a new name by
+Darner (git.gtahub.st/TrustNo1/Darner, GPL-3.0) is VIctory-NVIDIA continued under a new name by
 the same author; our runner is pinned to its 27 November commit `8fc22547`. Its 2026.12.02.01
 release measured 14.1 -> 16.5 fps on an RTX 5070 (native 1440p DLAA city route) from the graphics
 heap kept as watched memory with a card twin (`DARNER_HEAP_TWIN`), 256-byte constant buffers
