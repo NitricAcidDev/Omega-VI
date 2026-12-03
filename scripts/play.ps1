@@ -234,7 +234,9 @@ if ($Nvidia) {
         VICTORY_MENU_CONSOLE = $Console
         VICTORY_MENU_DLSS = $(if ($useDlss) { $Dlss } else { 'off' })
         VICTORY_MENU_FRAMEGEN = $(if ($useDlss) { $FrameGeneration } else { 0 })
-        VICTORY_MENU_FPS = $(if ($FrameLimit -eq 'unlimited') { '1000' } elseif ($FrameLimit) { $FrameLimit } else { '30' })
+        # No -FrameLimit: the runner's own default, as the warm-up restart (which
+        # reads only victory-settings.txt) gets it; a fixed 30 here capped only the first run.
+        VICTORY_MENU_FPS = $(if ($FrameLimit -eq 'unlimited') { '1000' } elseif ($FrameLimit) { $FrameLimit } else { '' })
         VICTORY_BVH_BUILDER = $(if ($RayTracing) { '1' } else { '' })
         VICTORY_AMBIENT_ONCE = $(if ($estimate) { '1' } else { '' })
         VICTORY_WINDOW_KB = $(if ($LowMemory) { '2048' } else { '' })
@@ -244,6 +246,7 @@ if ($Nvidia) {
         VICTORY_TEXTURE_CATCHUP = '1'
     }
 
+    if (!$options.VICTORY_MENU_FPS) { $options.Remove('VICTORY_MENU_FPS') }
     if ($settings.VICTORY_FRAME_INTERVAL_MS) {
         $options.VICTORY_FRAME_INTERVAL_MS = $settings.VICTORY_FRAME_INTERVAL_MS
     }
