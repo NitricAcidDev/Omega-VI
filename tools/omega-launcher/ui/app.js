@@ -542,11 +542,30 @@ const gb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.rou
 const span = sec => sec == null ? "–" : sec < 60 ? Math.round(sec) + " s" : sec < 3600 ? `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s` : `${Math.floor(sec / 3600)} h ${Math.floor(sec / 60) % 60} min`;
 function renderWarmup(w, sh) {
   const pct = w.total ? Math.floor(w.done * 100 / w.total) : (sh.fraction >= 1 ? 100 : 0);
+  const latest = w.running ? null : w.runs?.[0];
+  const complete = latest?.result === "Done";
+  const skipped = complete && (latest.shadersFailed > 0 || latest.total > latest.pipelines);
   $("#warmSpin").hidden = !w.running;
   $("#warmTitle").textContent = w.running ? `Pre-caching shaders with the ${w.runner.split(" · ")[0]}` : "Shader warm-up";
   const st = $("#warmState");
-  st.textContent = w.running ? "Running" : "Idle";
+  st.textContent = w.running ? "Running" : complete ? (skipped ? "Complete with skips" : "Complete") : latest?.result || "Idle";
   st.classList.toggle("on", !!w.running);
+  st.classList.toggle("good", complete && !skipped);
+  $("#warmProgress").hidden = !w.running;
+  $("#warmStats").hidden = !w.running;
+  const result = $("#warmResult");
+  result.hidden = !latest;
+  const summary = [];
+  if (latest) {
+    if (latest.shadersCached != null) {
+      const failed = latest.shadersFailed ?? 0;
+      summary.push(`${latest.shadersCached.toLocaleString()} / ${(latest.shadersCached + failed).toLocaleString()} shaders cached`);
+      if (failed) summary.push(`${failed.toLocaleString()} could not translate`);
+    }
+    if (latest.total > 0) summary.push(`${latest.pipelines.toLocaleString()} / ${latest.total.toLocaleString()} pipeline library entries ready`);
+  }
+  const resultText = latest ? (summary.join(" · ") || "See the warm-up log for details.") : "";
+  if (result.textContent !== resultText) result.textContent = resultText;
   $("#warmGame").textContent = w.game || "Your game";
   $("#warmRunner").textContent = w.runner + (w.running ? " · " + ((sh.text || "").split(" · ")[0] || "Starting") : "");
   $("#warmPhase").textContent = (sh.text || "").includes("library") ? "Building pipeline library" : "Building pipelines";

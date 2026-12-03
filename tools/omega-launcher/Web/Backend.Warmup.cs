@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -17,7 +18,8 @@ internal sealed partial class Backend
     /// (time, pipelines done) over the last few seconds, for the speed.
     private readonly Queue<(DateTime When, int Done)> shaderSamples = new();
 
-    private sealed record WarmupRun(DateTime When, string Runner, int Pipelines, int Total, double Seconds, string Result);
+    private sealed record WarmupRun(DateTime When, string Runner, int Pipelines, int Total, double Seconds,
+        string Result, int? ShadersCached = null, int? ShadersFailed = null);
 
     private static readonly string DarnerLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "darner", "logs");
     private static readonly string DarnerProgressFile = Path.Combine(DarnerLogs, "warm-up.json");
@@ -26,6 +28,7 @@ internal sealed partial class Backend
     /// The warm-up runs on the Darner runner, which reports through warm-up.json.
     private bool shaderDarner;
     private double? darnerSpeed, darnerLeft;
+    private string? darnerProgressState;
 
     /// Darner's warm-up.json (format 1): state, step of steps, stepName, done, total,
     /// perSecond, secondsLeft, updatedAt. A file older than this run is ignored.
@@ -39,6 +42,7 @@ internal sealed partial class Backend
             double? Num(string key) => p[key] is { } v && v.GetValueKind() == JsonValueKind.Number ? v.GetValue<double>() : null;
             int done = Int("done"), total = Int("total"), step = Int("step"), steps = Int("steps");
             string name = p["stepName"]?.GetValue<string>() ?? "";
+            darnerProgressState = p["state"]?.GetValue<string>();
             if (total != shaderTotal) shaderSamples.Clear();
             shaderDone = done;
             shaderTotal = total;
@@ -69,6 +73,7 @@ internal sealed partial class Backend
     {
         shaderDarner = UsesDarner(s);
         darnerSpeed = darnerLeft = null;
+        darnerProgressState = null;
         // A cancel left from a run that ended first must not stop this one.
         if (shaderDarner)
             try { File.Delete(DarnerProgressFile + ".cancel"); }
@@ -103,14 +108,33 @@ internal sealed partial class Backend
 
     private void WarmupFinished(string result)
     {
+        var (cached, failed) = WarmupShaderTotals();
         var runs = ReadWarmupRuns();
-        runs.Insert(0, new WarmupRun(shaderStarted, shaderRunner, shaderDone, shaderTotal, (DateTime.Now - shaderStarted).TotalSeconds, result));
+        runs.Insert(0, new WarmupRun(shaderStarted, shaderRunner, shaderDone, shaderTotal,
+            (DateTime.Now - shaderStarted).TotalSeconds, result, cached, failed));
         try
         {
             Directory.CreateDirectory(StateDir);
             File.WriteAllText(WarmupRunsFile, JsonSerializer.Serialize(runs.Take(KeptRuns).ToList()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private (int? Cached, int? Failed) WarmupShaderTotals()
+    {
+        string log = shaderDarner ? DarnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
+        try
+        {
+            if (File.GetLastWriteTime(log) < shaderStarted) return (null, null);
+            foreach (string line in File.ReadLines(log))
+            {
+                var match = Regex.Match(line, @"^(\d+) shaders in the cache(?:, (\d+) do not translate)?, \d+ s$");
+                if (match.Success)
+                    return (Number(match.Groups[1].Value), match.Groups[2].Success ? Number(match.Groups[2].Value) : 0);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return (null, null);
     }
 
     private static List<WarmupRun> ReadWarmupRuns()
@@ -144,6 +168,8 @@ internal sealed partial class Backend
                 r.Total,
                 took = Took(r.Seconds),
                 r.Result,
+                r.ShadersCached,
+                r.ShadersFailed,
             }),
         };
     }

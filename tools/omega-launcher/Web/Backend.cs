@@ -781,15 +781,18 @@ internal sealed partial class Backend
             shaderProcess = run;
             PushState();
             await Task.WhenAll(ReadLines(run.StandardOutput, stdout, ShaderLine), ReadLines(run.StandardError, stderr, null), run.WaitForExitAsync());
-            if (run.ExitCode == 0 && !shaderCancelled) SetShaderProgress(1, 1);
+            // The last progress update may arrive after the last timer tick.
+            if (shaderDarner) ReadDarnerProgress();
+            shaderCancelled |= darnerProgressState == "cancelled";
             WarmupFinished(shaderCancelled ? "Cancelled" : run.ExitCode == 0 ? "Done" : $"Failed ({run.ExitCode})");
             shaderText = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
-                : run.ExitCode == 0 ? "Shader preparation finished. See shader-stdout.log for results."
+                : run.ExitCode == 0 ? "Shader preparation finished."
                 : $"Shader preparation exited with code {run.ExitCode}. See shader-stderr.log.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             shaderText = "Shader preparation could not finish. " + e.Message;
+            WarmupFinished("Failed");
         }
         finally
         {
