@@ -519,6 +519,7 @@ internal sealed partial class Backend
                 shadowBoost = !settings.Nvidia && !settings.RayTracing && !settings.OriginalGraphics,
                 waterWave64 = !settings.Nvidia,
                 warmupRestart = settings.Nvidia,
+                darnerRunner = settings.Nvidia && DarnerInstalled,
                 nvidia = NvidiaInstalled,
                 trainer = trainerReady,
             },
@@ -641,6 +642,7 @@ internal sealed partial class Backend
         {
             if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
             list.Add("-Nvidia");
+            if (s.DarnerRunner && DarnerInstalled) list.AddRange(["-Runner", "darner"]);
             if (s.UnifiedTuning && !s.LowMemory) list.Add("-UnifiedTuning");
             if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
             if (s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
