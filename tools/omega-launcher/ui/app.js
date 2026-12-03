@@ -788,8 +788,14 @@ call("ready").then(r => {
   refreshAll();
   filter();
   renderState();
-  requestAnimationFrame(moveIndicator);
-}, e => toast(e.message));
+  requestAnimationFrame(() => {
+    moveIndicator();
+    host?.postMessage({ cmd: "rendered" });
+  });
+}).catch(e => {
+  if (host) host.postMessage({ cmd: "startupFailed" });
+  else toast(e.message);
+});
 window.addEventListener("resize", moveIndicator);
 
 // ---- Outside the launcher (a browser, for working on the look): sample data ----
