@@ -535,7 +535,45 @@ function filter() {
     shown += n;
   });
   $("#noResults").hidden = shown > 0;
-  $(".shader-card").hidden = !!q && !state.shaders.running;
+}
+
+// ---- Warm-up ----
+const gb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB";
+const span = sec => sec == null ? "–" : sec < 60 ? Math.round(sec) + " s" : sec < 3600 ? `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s` : `${Math.floor(sec / 3600)} h ${Math.floor(sec / 60) % 60} min`;
+function renderWarmup(w, sh) {
+  const pct = w.total ? Math.floor(w.done * 100 / w.total) : (sh.fraction >= 1 ? 100 : 0);
+  $("#warmSpin").hidden = !w.running;
+  $("#warmTitle").textContent = w.running ? `Pre-caching shaders with the ${w.runner.split(" · ")[0]}` : "Shader warm-up";
+  const st = $("#warmState");
+  st.textContent = w.running ? "Running" : "Idle";
+  st.classList.toggle("on", !!w.running);
+  $("#warmGame").textContent = w.game || "Your game";
+  $("#warmRunner").textContent = w.runner + (w.running ? " · " + ((sh.text || "").split(" · ")[0] || "Starting") : "");
+  $("#warmPhase").textContent = (sh.text || "").includes("library") ? "Building pipeline library" : "Building pipelines";
+  $("#warmCount").textContent = w.total ? `${w.done.toLocaleString()} / ${w.total.toLocaleString()}` : "";
+  $("#warmPct").textContent = pct + "%";
+  $("#warmBar i").style.width = pct + "%";
+  $("#warmSpeed").textContent = w.running && w.speed ? `${w.speed}/s` : "–";
+  $("#warmLeft").textContent = w.running ? span(w.left) : "–";
+  $("#warmRam").textContent = w.freeRam ? gb(w.freeRam) : "–";
+  $("#warmTabPct").textContent = w.running ? pct + "%" : "";
+  $("#railWarm").hidden = !w.running;
+  $("#railWarmPct").textContent = pct + "%";
+  $("#railWarm .seg-bar i").style.width = pct + "%";
+  const rows = (w.runs || []).map(r => {
+    const tr = el("tr");
+    const res = el("td", "result " + (r.result === "Done" ? "good" : r.result === "Cancelled" ? "" : "bad"), r.result);
+    tr.append(el("td", null, r.runner), el("td", "num", r.total ? `${r.pipelines.toLocaleString()} / ${r.total.toLocaleString()}` : "–"),
+      el("td", "num", r.took), res, el("td", "num muted", r.when));
+    return tr;
+  });
+  if (w.running) {
+    const tr = el("tr", "live");
+    tr.append(el("td", null, w.runner), el("td", "num", w.done.toLocaleString()), el("td", "num", span(w.elapsed)), el("td", "result run", "Running"), el("td", "num muted", "Now"));
+    rows.unshift(tr);
+  }
+  $("#warmRuns").replaceChildren(...rows);
+  $("#warmNoRuns").hidden = rows.length > 0;
 }
 
 // ---- Mods ----
@@ -623,13 +661,12 @@ function renderState() {
 
   const sh = s.shaders;
   const btn = $("#shaders");
-  btn.textContent = sh.running ? "Cancel" : "Prepare shaders";
+  btn.textContent = sh.running ? "Cancel" : "Start warm-up";
   btn.disabled = !sh.canStart;
   btn.classList.toggle("busy", !!sh.running);
-  $("#shaderText").textContent = sh.text || "Translates and warms every shader for the current settings, so the first run does not stutter.";
+  $("#shaderText").textContent = sh.text || "Translates and builds every shader for the current settings.";
   $("#shaderCounts").textContent = sh.counts || "";
-  $("#shaderBar").hidden = !sh.bar;
-  $("#shaderBar i").style.transform = `scaleX(${sh.fraction || 0})`;
+  renderWarmup(s.warmup || {}, sh);
 
   const t = s.trainer;
   $("#trainerText").textContent = t.text || "";

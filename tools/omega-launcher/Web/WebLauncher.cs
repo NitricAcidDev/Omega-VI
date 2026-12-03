@@ -136,9 +136,9 @@ internal sealed partial class WebLauncher : Form
         var core = view.CoreWebView2;
         string path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
         if (path.Length == 0) path = "index.html";
-        if (path == "omega.png")
+        if (path is "omega.png" or "launcher.png")
         {
-            e.Response = core.Environment.CreateWebResourceResponse(Resource("omega.png"), 200, "OK", "Content-Type: image/png");
+            e.Response = core.Environment.CreateWebResourceResponse(Resource(path), 200, "OK", "Content-Type: image/png");
             return;
         }
         var stream = Resource("ui/" + path);

@@ -25,6 +25,7 @@
     <AssemblyMetadata Include="OmegaVersion" Value="$(OmegaVersion)" Condition="'$(OmegaVersion)' != ''" />
     <AssemblyMetadata Include="OmegaCommit" Value="$(OmegaCommit)" Condition="'$(OmegaCommit)' != ''" />
     <EmbeddedResource Include="../../crates/victory-gpu/assets/omega.png" LogicalName="omega.png" />
+    <EmbeddedResource Include="obj/launcher.png" LogicalName="launcher.png" />
     <!-- The new launcher's page (HTML, CSS, JavaScript), served from inside the exe. -->
     <EmbeddedResource Include="ui/**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

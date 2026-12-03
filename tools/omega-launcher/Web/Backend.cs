@@ -42,7 +42,16 @@ internal sealed partial class Backend
         // The F1 menu's saved values win over the launcher's own, as in the classic window.
         foreach (var (key, value) in fileValues)
             ApplyMirror(key, value);
-        sync.Tick += (_, _) => SyncFile();
+        sync.Tick += (_, _) =>
+        {
+            SyncFile();
+            // Speed, time left and free memory move on the Warm-up page between lines.
+            if (shaderProcess is not null)
+            {
+                if (shaderDarner) ReadDarnerProgress();
+                PushState();
+            }
+        };
         sync.Start();
         updateTimer.Tick += (_, _) => CheckForUpdates(quiet: true);
         updateTimer.Start();
@@ -532,6 +541,7 @@ internal sealed partial class Backend
                 fraction = shaderFraction,
                 bar = shaderBar,
             },
+            warmup = WarmupState(),
             trainer = new
             {
                 pending = trainerPending,
@@ -618,6 +628,7 @@ internal sealed partial class Backend
         }
         if (shadersOnly)
         {
+            WarmupStarted(selection);
             _ = TrackShaders(start);
             return null;
         }
@@ -745,6 +756,7 @@ internal sealed partial class Backend
             PushState();
             await Task.WhenAll(ReadLines(run.StandardOutput, stdout, ShaderLine), ReadLines(run.StandardError, stderr, null), run.WaitForExitAsync());
             if (run.ExitCode == 0 && !shaderCancelled) SetShaderProgress(1, 1);
+            WarmupFinished(shaderCancelled ? "Cancelled" : run.ExitCode == 0 ? "Done" : $"Failed ({run.ExitCode})");
             shaderText = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
                 : run.ExitCode == 0 ? "Shader preparation finished. See shader-stdout.log for results."
                 : $"Shader preparation exited with code {run.ExitCode}. See shader-stderr.log.";
@@ -792,6 +804,7 @@ internal sealed partial class Backend
             bool library = queued.Groups[2].Success;
             int total = Number(queued.Groups[library ? 2 : 1].Value);
             SetShaderProgress(0, total);
+            WarmupCounted(0, total);
             shaderText = library ? $"Building pipeline library · 0 / {total:N0}" : $"Warming pipelines · 0 / {total:N0}";
         }
         else if (Regex.Match(line, @"^(\d+) of (\d+)(,| in (?:the )?(?:pipeline )?library\b)") is { Success: true } progress)
@@ -800,6 +813,7 @@ internal sealed partial class Backend
             int total = Number(progress.Groups[2].Value);
             string phase = progress.Groups[3].Value == "," ? "Warming pipelines" : "Building pipeline library";
             SetShaderProgress(done, total);
+            WarmupCounted(done, total);
             shaderText = $"{phase} · {done:N0} / {total:N0}";
         }
         else return;
@@ -821,6 +835,19 @@ internal sealed partial class Backend
     private object? CancelShaders()
     {
         if (shaderProcess is not { } run) return null;
+        if (shaderDarner && DarnerCancel())
+        {
+            shaderCancelled = true;
+            shaderText = "Cancelling: the runner keeps what it has built…";
+            PushState();
+            // Darner stops within a moment; if it doesn't, it is ended.
+            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ =>
+            {
+                try { if (!run.HasExited) run.Kill(entireProcessTree: true); }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            });
+            return null;
+        }
         try
         {
             run.Kill(entireProcessTree: true);
@@ -949,6 +976,13 @@ internal sealed partial class Backend
 
     private object? Open(string what)
     {
+        if (what == "shaderLog")
+        {
+            string log = settings.DarnerRunner && File.Exists(DarnerWarmupLog) ? DarnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
+            if (!File.Exists(log)) return new { toast = "No warm-up has written a log yet." };
+            Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
+            return null;
+        }
         string victory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
         string? path = what switch
         {
