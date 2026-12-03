@@ -39,7 +39,7 @@ diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/m
          ["THE SERIES X OUTPUT WHEN OUTPUT RESOLUTION IS NOT PICKED.", "", ""]),
      item(GRAPHICS, "VICTORY_FULLSCREEN", "BORDERLESS FULLSCREEN (F11)", UNSET_ON,
 -        ["A BORDERLESS WINDOW THAT COVERS THE DISPLAY. F11 SWITCHES IT.", "", ""]).live(),
-+        ["F11 OR ALT+ENTER SWITCHES BORDERLESS FULLSCREEN.", "", ""]).live(),
++        ["F11 SWITCHES BORDERLESS FULLSCREEN.", "", ""]).live(),
      item(FRAME_RATE, "VICTORY_MENU_FRAMEGEN", "FRAME GENERATION", &[("0", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")],
          ["GENERATED FRAMES BETWEEN RENDERED ONES: 2X DOUBLES THE FRAMES", "SHOWN. THE GAME STILL RUNS AT THE RENDERED RATE AND INPUT LAG", "RISES. ABOVE 2X NEEDS MULTI FRAME GENERATION (RTX 50)."]),
      // DLSS Frame Generation where it runs (RTX 40 and later), else AMD's FSR 3 (2X only).
