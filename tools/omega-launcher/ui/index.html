@@ -6,24 +6,21 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="backdrop" aria-hidden="true"></div>
+<div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 
 <nav class="rail" aria-label="Pages">
-  <div class="brand"><button class="mark" data-page="about" title="About Omega VI"><img src="launcher.png" alt="Omega VI Launcher"></button><span>Omega VI</span></div>
+  <button class="mark" data-page="about" title="About Omega VI"><img src="launcher.png" alt="Omega VI Launcher"></button>
   <div class="tabs">
     <span class="indicator" aria-hidden="true"></span>
-    <span class="group">Play</span>
     <button class="tab" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
     <button class="tab" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
     <button class="tab" data-page="mods"><svg viewBox="0 0 24 24"><path d="M9 3h4a2 2 0 0 1 2 2v1a2 2 0 1 0 0 4v1h3a2 2 0 0 1 2 2v3a2 2 0 1 0 0 4v1H5a2 2 0 0 1-2-2v-5h1a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2h2a2 2 0 1 0 2 0z"/></svg><span>Mods</span></button>
-    <span class="group">Build</span>
     <button class="tab" data-page="warmup"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Warm-up</span><em class="tab-meta" id="warmTabPct"></em></button>
     <button class="tab" data-page="system"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>System</span><b class="badge" hidden></b></button>
-    <span class="group">App</span>
     <button class="tab" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></button>
   </div>
   <div class="rail-foot">
-    <button class="mini" id="railWarm" data-go="warmup" hidden><span class="mini-row"><b id="railWarmText">Pre-caching</b><em id="railWarmPct">0%</em></span><span class="seg-bar small"><i></i></span></button>
+    <button class="mini" id="railWarm" data-go="warmup" hidden><span class="mini-row"><b id="railWarmText">Shaders</b><em id="railWarmPct">0%</em></span><span class="seg-bar small"><i></i></span></button>
     <button class="version" id="railVersion" data-tip="Version and updates. Click to check for updates."></button>
   </div>
 </nav>
