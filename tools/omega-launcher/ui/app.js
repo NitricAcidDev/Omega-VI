@@ -292,7 +292,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL", "__resolution"])
+  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL", "__target", "VICTORY_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -306,10 +306,17 @@ function buildHome() {
 const RT = "VICTORY_BVH_BUILDER";
 let customPinned = false;
 const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
+// With the runner's output size: an unset size follows the picture, and the render
+// scale counts only with DLSS off (DLSS's mode picks the render size).
+function presetSized(p) {
+  if (!info.runnerOutput) return true;
+  const out = current(byKey.VICTORY_OUTPUT);
+  return (!out || out === p.output) && (p.dlss !== "off" || current(byKey.VICTORY_RENDER_SCALE) === p.scale);
+}
 function activePreset() {
   const c = current(byKey.VICTORY_MENU_CONSOLE), d = current(byKey.VICTORY_MENU_DLSS), r = current(byKey.VICTORY_MENU_RES);
   const p = PRESETS.find(p => presetUsable(p) && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r)
-    && (!info.runnerOutput || (current(byKey.VICTORY_OUTPUT) === p.output && current(byKey.VICTORY_RENDER_SCALE) === p.scale)));
+    && presetSized(p));
   return p ? p.key : "";
 }
 // A profile whose preset needs something the runner lacks (Series X 1080p) is left out.
@@ -342,6 +349,35 @@ Object.defineProperty(byKey.__resolution, "choices", {
   },
 });
 Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
+// Target resolution (Quick settings): the output size DLSS upscales to. With the
+// runner's VICTORY_OUTPUT it is that; else the console and the Series X picture.
+const OUTPUT_SIZES = { "1920x1080": "1080", "2560x1440": "1440", "3840x2160": "4k" };
+Object.defineProperty(byKey.__target, "choices", {
+  get() {
+    const list = [["1080", "1920 × 1080 (1080p)"], ["1440", "2560 × 1440 (1440p)"], ["4k", "3840 × 2160 (4K)"]];
+    return list;
+  },
+});
+Object.assign(byKey.__target, {
+  emptyLabel: "Console default",
+  get() {
+    if (info.runnerOutput && current(byKey.VICTORY_OUTPUT)) return OUTPUT_SIZES[current(byKey.VICTORY_OUTPUT)] || "";
+    if (current(byKey.VICTORY_MENU_CONSOLE) === "series-s") return "1080";
+    const res = current(byKey.VICTORY_MENU_RES);
+    return res === "1080to1440" ? "1440" : res;
+  },
+  async onChange(v) {
+    customPinned = false;
+    if (info.runnerOutput) {
+      const size = Object.keys(OUTPUT_SIZES).find(k => OUTPUT_SIZES[k] === v);
+      if (v !== "1080" && current(byKey.VICTORY_MENU_CONSOLE) === "series-s") await set("VICTORY_MENU_CONSOLE", "series-x");
+      return set("VICTORY_OUTPUT", size);
+    }
+    if (v === "1080" && !info.runner1080p) return set("VICTORY_MENU_CONSOLE", "series-s");
+    if (current(byKey.VICTORY_MENU_CONSOLE) !== "series-x") await set("VICTORY_MENU_CONSOLE", "series-x");
+    if (current(byKey.VICTORY_MENU_RES) !== v && !(v === "1440" && current(byKey.VICTORY_MENU_RES) === "1080to1440")) return set("VICTORY_MENU_RES", v);
+  },
+});
 function buildGame() {
   const profile = {
     key: "__profile", label: "Profile", emptyLabel: "Custom",

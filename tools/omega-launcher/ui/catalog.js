@@ -69,6 +69,7 @@ const NEEDS_TEXT = {
 
 // Longer tooltip text (docs/nvidia-settings.md), for settings without a help line.
 const TIPS = {
+  __target: "The size DLSS upscales to (the picture's output size). The DLSS mode picks the size it renders at. Series S always outputs 1080p, so 1440p and 4K switch to Series X.",
   __resolution: "Internal render size → output size, as on Home. Each choice sets the console, the Series X picture and DLSS (see the values under Game settings on Home).",
   VICTORY_MENU_RES: "Series X only: 2560 × 1440 output, a 1080p scene upscaled to 1440p, the stock 3840 × 2160, or a native 1920 × 1080 output (needs the latest NVIDIA runner). In 1440p or 1080p, DLAA or DLSS off renders at the output size.",
   VICTORY_MENU_DLSS: "NVIDIA upscaling. DLAA renders at the output size with NVIDIA's anti-aliasing; Quality, Balanced and Performance render smaller and upscale.",
@@ -117,6 +118,7 @@ const TIPS = {
 
 // Settings without a row of their own: the Resolution row sets them through the presets.
 const HIDDEN_ITEMS = [
+  { key: "__target", label: "Target resolution", type: "choice", virtual: true },
   { key: "VICTORY_MENU_RES", label: "Series X picture", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1080p upscaled to 1440p"], ["4k", "3840 × 2160"], ["1080", "1920 × 1080 (native)"]], def: "1440" },
 ];
 
@@ -125,7 +127,7 @@ const SECTIONS = [
     id: "display", title: "Display and upscaling", icon: "display",
     items: [
       { key: "VICTORY_MENU_CONSOLE", label: "Console profile", type: "choice", choices: [["series-s", "Series S · 1080p (faster)"], ["series-x", "Series X"]], def: "series-s", help: "The emulated console's graphics profile." },
-      { key: "__resolution", label: "Resolution", type: "choice", virtual: true },
+      { key: "__resolution", label: "Resolution preset", type: "choice", virtual: true },
       { key: "VICTORY_OUTPUT", label: "Output size", type: "choice", choices: [["", "Console default"], ["1920x1080", "1920 × 1080"], ["2560x1440", "2560 × 1440"], ["3840x2160", "3840 × 2160"], ["1664x936", "1664 × 936"], ["1280x720", "1280 × 720"]], def: "", when: "runnerOutput", help: "The window's picture size, whatever the console." },
       { key: "VICTORY_RENDER_SCALE", label: "Render scale", type: "choice", choices: [["", "2/3 (the game's)"], ["0.5", "1/2"], ["0.75", "3/4"], ["1.0", "Native"]], def: "", when: "runnerOutput", help: "Used with DLSS off; with DLSS on, its mode picks the render size." },
       { key: "VICTORY_MENU_DLSS", label: "DLSS", type: "choice", choices: [["off", "Off"], ["dlaa", "DLAA (native)"], ["quality", "Quality"], ["balanced", "Balanced"], ["performance", "Performance"]], def: "quality", needs: "dlss" },
