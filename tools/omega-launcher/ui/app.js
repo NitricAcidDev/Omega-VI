@@ -312,10 +312,15 @@ function activePreset() {
     && (!info.runnerOutput || (current(byKey.VICTORY_OUTPUT) === p.output && current(byKey.VICTORY_RENDER_SCALE) === p.scale)));
   return p ? p.key : "";
 }
+// A profile whose preset needs something the runner lacks (Series X 1080p) is left out.
+function profileUsable(p) {
+  const preset = PRESETS.find(x => x.key === p.preset);
+  return !!preset && (!preset.when || !!info[preset.when]);
+}
 function activeProfile() {
   if (customPinned) return "custom";
   const preset = activePreset(), rt = current(byKey[RT]) === "1";
-  const p = PROFILES.find(p => p.preset === preset && p.rt === rt);
+  const p = PROFILES.find(p => profileUsable(p) && p.preset === preset && p.rt === rt);
   return p ? p.key : "custom";
 }
 function applyPreset(key) {
@@ -340,7 +345,7 @@ Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset,
 function buildGame() {
   const profile = {
     key: "__profile", label: "Profile", emptyLabel: "Custom",
-    get choices() { return [...PROFILES.map(p => [p.key, p.label, p.note]), ["custom", "Custom", "Pick the console, resolution and ray tracing yourself."]]; },
+    get choices() { return [...PROFILES.filter(profileUsable).map(p => [p.key, p.label, p.note]), ["custom", "Custom", "Pick the console, resolution and ray tracing yourself."]]; },
     get: activeProfile,
   };
   const profileSelect = select(profile, async v => {

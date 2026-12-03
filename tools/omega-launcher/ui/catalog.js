@@ -44,6 +44,7 @@ const BOTH_RUNNERS = new Set(["VICTORY_MENU_CONSOLE", "VICTORY_BVH_BUILDER", "VI
 const PROFILES = [
   { key: "performance", label: "Performance", note: "Series S · 540p → 1080p · ray tracing off", preset: "540p-1080p", rt: false },
   { key: "balanced", label: "Balanced", note: "Series S · 720p → 1080p · ray tracing off", preset: "720p-1080p", rt: false },
+  { key: "x1080", label: "Series X 1080p", note: "Series X · 1080p native · DLAA · ray tracing off", preset: "1080p-native-x", rt: false },
   { key: "quality", label: "Quality", note: "Series X · 960p → 1440p · ray tracing off", preset: "960p-1440p", rt: false },
   { key: "ultra", label: "Ultra", note: "Series X · 1440p → 4K · ray tracing off", preset: "1440p-4k", rt: false },
   { key: "raytracing", label: "Ray tracing", note: "Series X · 960p → 1440p · ray tracing on (experimental)", preset: "960p-1440p", rt: true },
