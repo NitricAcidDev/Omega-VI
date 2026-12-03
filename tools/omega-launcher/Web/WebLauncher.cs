@@ -22,8 +22,11 @@ internal sealed partial class WebLauncher : Form
     private const string Origin = "https://omega.local/";
     private static readonly Color Background = Color.FromArgb(18, 13, 26);
     private readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
+    private readonly TableLayoutPanel loading = new() { Dock = DockStyle.Fill, BackColor = Background, ColumnCount = 1, RowCount = 4 };
+    private readonly System.Windows.Forms.Timer loadTimeout = new() { Interval = 30000 };
     private readonly string[] args;
     private bool pageReady;
+    private bool reloadAttempted;
     private bool screenshotsTaken;
 
     /// True when WebView2 could not start, so Program opens the classic window.
@@ -46,6 +49,7 @@ internal sealed partial class WebLauncher : Form
         MinimumSize = SizeFromClientSize(new Size(860, 580));
         StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(view);
+        AddLoadingScreen();
         if (ScreenshotMode)
         {
             // Off screen and never in front, so taking pictures does not disturb whoever is at the PC.
@@ -58,7 +62,38 @@ internal sealed partial class WebLauncher : Form
                 ClientSize = new Size(width, height);
         }
         backend = new Backend(this);
-        Load += async (_, _) => await StartPage();
+        loadTimeout.Tick += (_, _) => OpenClassic();
+        Shown += async (_, _) =>
+        {
+            loadTimeout.Start();
+            await StartPage();
+        };
+    }
+
+    private void AddLoadingScreen()
+    {
+        loading.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        loading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        loading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        loading.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        using var stream = Resource("launcher.png");
+        using var image = stream is null ? Icon?.ToBitmap() : Image.FromStream(stream);
+        var logo = new PictureBox
+        {
+            Anchor = AnchorStyles.None, Size = new Size(64, 64), SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new Padding(0, 0, 0, 14), Image = image is null ? null : new Bitmap(image),
+        };
+        var font = new Font("Segoe UI", 15, FontStyle.Bold);
+        var status = new Label
+        {
+            Anchor = AnchorStyles.None, AutoSize = true, Font = font,
+            ForeColor = Color.FromArgb(241, 234, 246), Text = "Opening Omega VI…",
+        };
+        loading.Controls.Add(logo, 0, 1);
+        loading.Controls.Add(status, 0, 2);
+        loading.Disposed += (_, _) => { logo.Image?.Dispose(); font.Dispose(); };
+        Controls.Add(loading);
+        loading.BringToFront();
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -80,16 +115,19 @@ internal sealed partial class WebLauncher : Form
         {
             Directory.CreateDirectory(Launcher.StateDir);
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Launcher.StateDir, "WebView2"));
+            if (IsDisposed) return;
             await view.EnsureCoreWebView2Async(environment);
+            if (!IsDisposed) ConfigurePage();
         }
         catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException
             or UnauthorizedAccessException or IOException or ArgumentException)
         {
-            FellBack = true;
-            Close();
-            return;
+            OpenClassic();
         }
+    }
 
+    private void ConfigurePage()
+    {
         var core = view.CoreWebView2;
         bool devtools = args.Contains("--devtools", StringComparer.OrdinalIgnoreCase);
         core.Settings.AreDevToolsEnabled = devtools;
@@ -116,10 +154,41 @@ internal sealed partial class WebLauncher : Form
         };
         core.ProcessFailed += (_, e) =>
         {
-            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
-                BeginInvoke(() => core.Reload());
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                OnUi(OpenClassic);
+            else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                OnUi(ReloadPage);
+        };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (loading.Visible && !e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                OnUi(OpenClassic);
         };
         core.Navigate(Origin + "index.html");
+    }
+
+    private void ReloadPage()
+    {
+        if (reloadAttempted)
+        {
+            OpenClassic();
+            return;
+        }
+        reloadAttempted = true;
+        pageReady = false;
+        loading.Show();
+        loading.BringToFront();
+        loadTimeout.Stop();
+        loadTimeout.Start();
+        try { view.CoreWebView2.Reload(); }
+        catch (Exception e) when (e is COMException or InvalidOperationException) { OpenClassic(); }
+    }
+
+    private void OpenClassic()
+    {
+        if (IsDisposed) return;
+        FellBack = true;
+        Close();
     }
 
     internal static void OpenExternal(string url)
@@ -183,9 +252,19 @@ internal sealed partial class WebLauncher : Form
             string cmd = message["cmd"] is JsonValue cmdValue && cmdValue.TryGetValue(out string? c) ? c ?? "" : "";
             var args = message["args"] as JsonObject ?? [];
             if (cmd == "ready")
-            {
                 pageReady = true;
+            if (cmd == "rendered" && pageReady)
+            {
+                loadTimeout.Stop();
+                loading.Hide();
+                reloadAttempted = false;
                 Screenshots();
+                return;
+            }
+            if (cmd == "startupFailed")
+            {
+                OpenClassic();
+                return;
             }
             object? result = await backend.Handle(cmd, args);
             if (id is not null)
@@ -279,6 +358,7 @@ internal sealed partial class WebLauncher : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        loadTimeout.Dispose();
         backend.Closing(FellBack);
         base.OnFormClosing(e);
     }
