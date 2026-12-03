@@ -181,7 +181,15 @@ function Save-OmegaPatch([string]$Path) {
 # The submitting thread in two stages: a thread of its own makes the calls to the card's queue and the
 # Present, in the same order, while the next submission is prepared (VICTORY_SEND_STAGE=0: as before).
 $sendStagePatch = Join-Path $PSScriptRoot 'nvidia-send-stage.patch'
-foreach ($patchPath in @($sendStagePatch, $native1080pPatch, $listIndexPatch, $textureDueIndexPatch, $relayFetchIndexPatch, $bufferSlotMaskPatch, $sendPlanPatch, $recycleWorkerPatch, $reflectionBoundDepthPatch, $textureIdentityPatch, $aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
+# From Whiplash (GPL-3, after VIctory 13091f6e): VICTORY_OUTPUT (WxH) and VICTORY_RENDER_SCALE under their
+# Whiplash names and meaning, and VICTORY_SHADER_CACHE_DIR for the shaders and pipelines folders.
+$outputFoldersPatch = Join-Path $PSScriptRoot 'nvidia-output-and-folders.patch'
+# Whiplash's shader fixes: one interpolation mode per signature row and the level query's layer coordinate
+# (more shaders validate; part of the shader cache key).
+$whiplashShadersPatch = Join-Path $PSScriptRoot 'nvidia-whiplash-shaders.patch'
+# F1 menu in Whiplash's style: groups, a help line per row, ray tracing and lighting rows, folder rows.
+$menuGroupsPatch = Join-Path $PSScriptRoot 'nvidia-menu-groups.patch'
+foreach ($patchPath in @($menuGroupsPatch, $whiplashShadersPatch, $outputFoldersPatch, $sendStagePatch, $native1080pPatch, $listIndexPatch, $textureDueIndexPatch, $relayFetchIndexPatch, $bufferSlotMaskPatch, $sendPlanPatch, $recycleWorkerPatch, $reflectionBoundDepthPatch, $textureIdentityPatch, $aheadIndexPatch, $waterfallPatch, $gpuReadOnlyPatch, $perfBatch3Patch, $perfBatch2Patch, $perfBatch1Patch, $warmupAlwaysPatch, $xorTilingPatch, $roomOtherLayersPatch, $standInPatch, $submitSplitPatch, $wcAlonePatch, $textureBackModesPatch, $dropReasonsPatch, $quickCleanPatch, $sweepFirstPatch, $meshOneDimPatch, $indoorReflectionFallbackPatch, $textureBackDrawnPatch, $recheckEveryPatch, $runnerDefaultsPatch, $photoCapturePatch, $nanScrubPatch, $wideEachItemsPatch, $textureRecheckPatch, $wavePairWaitPatch, $partialTexturePatch, $reflectionRadianceMaskPatch, $ramTexturePreludePatch, $preloadOnlyPatch, $refreshBatchPatch, $indoorRadiancePatch, $refreshPatch, $frameReflectionPatch)) {
     Undo-OmegaPatch $patchPath
 }
 
@@ -1263,7 +1271,7 @@ $omegaRun = {
 }
 Update-NvidiaSource 'apps/victory/src/run.rs' $omegaRun -Previous $scriptHookRun
 
-foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch, $textureIdentityPatch, $reflectionBoundDepthPatch, $recycleWorkerPatch, $sendPlanPatch, $bufferSlotMaskPatch, $relayFetchIndexPatch, $textureDueIndexPatch, $listIndexPatch, $native1080pPatch, $sendStagePatch)) {
+foreach ($patchPath in @($frameReflectionPatch, $refreshPatch, $indoorRadiancePatch, $refreshBatchPatch, $preloadOnlyPatch, $ramTexturePreludePatch, $reflectionRadianceMaskPatch, $partialTexturePatch, $wavePairWaitPatch, $textureRecheckPatch, $wideEachItemsPatch, $nanScrubPatch, $photoCapturePatch, $runnerDefaultsPatch, $recheckEveryPatch, $textureBackDrawnPatch, $indoorReflectionFallbackPatch, $meshOneDimPatch, $sweepFirstPatch, $quickCleanPatch, $dropReasonsPatch, $textureBackModesPatch, $wcAlonePatch, $submitSplitPatch, $standInPatch, $roomOtherLayersPatch, $xorTilingPatch, $warmupAlwaysPatch, $perfBatch1Patch, $perfBatch2Patch, $perfBatch3Patch, $gpuReadOnlyPatch, $waterfallPatch, $aheadIndexPatch, $textureIdentityPatch, $reflectionBoundDepthPatch, $recycleWorkerPatch, $sendPlanPatch, $bufferSlotMaskPatch, $relayFetchIndexPatch, $textureDueIndexPatch, $listIndexPatch, $native1080pPatch, $sendStagePatch, $outputFoldersPatch, $whiplashShadersPatch, $menuGroupsPatch)) {
     git -C $SourceDir apply --whitespace=error -- $patchPath
     if ($LASTEXITCODE) { throw "Could not apply $patchPath." }
     Save-OmegaPatch $patchPath

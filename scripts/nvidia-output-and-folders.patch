@@ -1,0 +1,711 @@
+diff --git a/apps/victory/src/main.rs b/apps/victory/src/main.rs
+index 766492a..582d214 100644
+--- a/apps/victory/src/main.rs
++++ b/apps/victory/src/main.rs
+@@ -564,6 +564,10 @@ fn show_config() -> Result<()> {
+     println!("game_dir    : {}", status(&cfg.game_dir));
+     println!("cache_dir   : {}", cfg.cache_dir.display());
+     println!("data_dir    : {}", cfg.data_dir.display());
++    match std::env::var_os("VICTORY_SHADER_CACHE_DIR").filter(|v| !v.is_empty()) {
++        Some(dir) => println!("shader_dir  : {} (VICTORY_SHADER_CACHE_DIR)", std::path::Path::new(&dir).join("shaders").display()),
++        None => println!("shader_dir  : {}", cfg.cache_dir.join("shaders").display()),
++    }
+     for t in &cfg.test_titles {
+         println!("test_title  : {}", status(&Some(t.clone())));
+     }
+diff --git a/apps/victory/src/native_1440p.rs b/apps/victory/src/native_1440p.rs
+index 596e709..1d80161 100644
+--- a/apps/victory/src/native_1440p.rs
++++ b/apps/victory/src/native_1440p.rs
+@@ -36,25 +36,24 @@ const SCANOUT_RESERVATION: u32 = 0x0247_ad4a;
+ const TEMPORAL_SCALE: u32 = 0x028f_1e7e;
+ const UI_VIEWPORT_LOAD: u32 = 0x0580_48d4;
+ 
+-/// Patches `image` for a 2560x1440 output; the scene is drawn at 2560x1440,
+-/// or at 1920x1080 with `render_1080p`. Returns the scene's size.
++/// Patches `image` for a 2560x1440 output; the scene is drawn at `scale` of it
++/// (1: 2560x1440, 0.75: 1920x1080). Returns the scene's size.
+ #[cfg(test)]
+-pub(super) fn prepare(image: &mut PreparedImage, render_1080p: bool) -> Result<(u32, u32)> {
+-    prepare_output(image, WIDTH, HEIGHT, render_1080p)
++pub(super) fn prepare(image: &mut PreparedImage, scale: f32) -> Result<(u32, u32)> {
++    prepare_output(image, WIDTH, HEIGHT, scale)
+ }
+ 
+ /// Patches `image` for a `width` x `height` output (2560x1440, or Omega's
+-/// 1920x1080 with `VICTORY_NATIVE_1080P=1`); the scene is drawn at the
+-/// output size, or at 1920x1080 with `render_1080p` (1440p only). The same
+-/// four fields as the 1440p output: the SDR mode, the scanout reservation
+-/// sized for it, the temporal scene scale (1: the scene is the output) and
+-/// the Settings viewport load. Returns the scene's size.
+-pub(super) fn prepare_output(image: &mut PreparedImage, width: u32, height: u32, render_1080p: bool) -> Result<(u32, u32)> {
++/// 1920x1080 with `VICTORY_NATIVE_1080P=1`); the scene is drawn at `scale` of
++/// it (1: the output size; Whiplash's `VICTORY_RENDER_SCALE`). The same four
++/// fields as the 1440p output: the SDR mode, the scanout reservation sized for
++/// it, the temporal scene scale and the Settings viewport load. Returns the
++/// scene's size.
++pub(super) fn prepare_output(image: &mut PreparedImage, width: u32, height: u32, scale: f32) -> Result<(u32, u32)> {
+     ensure!(
+         image.original_hash.to_hex().as_str() == RETAIL_BUILD,
+         "a {width}x{height} output is only known for the retail build {RETAIL_BUILD}"
+     );
+-    ensure!(!render_1080p || (width, height) == (WIDTH, HEIGHT), "a 1080p scene is upscaled to 1440p only");
+ 
+     let mode = field::<16>(image, SDR_MODE)?;
+     ensure!(same(&mode[..], STOCK_SDR_MODE), "unexpected Series X SDR mode");
+@@ -80,10 +79,9 @@ pub(super) fn prepare_output(image: &mut PreparedImage, width: u32, height: u32,
+     ensure!(*reservation == [0xb9, 0, 0, 0, 4], "unexpected Series X scanout reservation");
+     reservation[1..].copy_from_slice(&pool_size.to_le_bytes());
+ 
+-    let scale = field::<4>(image, TEMPORAL_SCALE)?;
+-    ensure!(*scale == (2.0f32 / 3.0).to_le_bytes(), "unexpected Series X temporal scene scale");
+-    let (render_width, render_height) = if render_1080p { (1920, 1080) } else { (width, height) };
+-    *scale = (render_width as f32 / width as f32).to_le_bytes();
++    ensure!(*field::<4>(image, TEMPORAL_SCALE)? == (2.0f32 / 3.0).to_le_bytes(), "unexpected Series X temporal scene scale");
++    let (render_width, render_height) = ((width as f32 * scale).round() as u32, (height as f32 * scale).round() as u32);
++    *field::<4>(image, TEMPORAL_SCALE)? = scale.to_le_bytes();
+ 
+     // Settings lays out its preview panels with a viewport setter of its
+     // own that loads the legacy UI size (3840x2160) even when a smaller UI
+@@ -184,9 +182,9 @@ mod tests {
+             return;
+         };
+         let bytes = std::fs::read(path).unwrap();
+-        for (render_1080p, scene) in [(false, (2560, 1440)), (true, (1920, 1080))] {
++        for (scale, scene) in [(1.0, (2560, 1440)), (0.75, (1920, 1080)), (0.5, (1280, 720))] {
+             let mut image = victory_loader::prepare(&bytes).unwrap();
+-            assert_eq!(prepare(&mut image, render_1080p).unwrap(), scene);
++            assert_eq!(prepare(&mut image, scale).unwrap(), scene);
+             let mode = *field::<16>(&mut image, SDR_MODE).unwrap();
+             assert_eq!(mode[..4], WIDTH.to_le_bytes());
+             assert_eq!(mode[4..8], HEIGHT.to_le_bytes());
+@@ -196,7 +194,24 @@ mod tests {
+             let disp = i32::from_le_bytes(load[4..].try_into().unwrap());
+             assert_eq!(UI_VIEWPORT_LOAD.wrapping_add(8).wrapping_add_signed(disp), SDR_MODE);
+             // Patched once, the image is no longer the stock one: refused.
+-            assert!(prepare(&mut image, render_1080p).is_err());
++            assert!(prepare(&mut image, scale).is_err());
++        }
++    }
++
++    /// Every output size `VICTORY_OUTPUT` names goes through the same four
++    /// fields: the SDR mode holds that size, the scene is its scaled size.
++    #[test]
++    fn patches_the_retail_image_for_each_output() {
++        let Some(path) = std::env::var_os("VICTORY_DISPLAY_PROFILE_TEST_IMAGE") else {
++            return;
++        };
++        let bytes = std::fs::read(path).unwrap();
++        for (w, h, scale, scene) in [(1920, 1080, 1.0, (1920, 1080)), (1920, 1080, 2.0 / 3.0, (1280, 720)), (1280, 720, 1.0, (1280, 720)), (1664, 936, 0.75, (1248, 702))] {
++            let mut image = victory_loader::prepare(&bytes).unwrap();
++            assert_eq!(prepare_output(&mut image, w, h, scale).unwrap(), scene);
++            let mode = *field::<16>(&mut image, SDR_MODE).unwrap();
++            assert_eq!(mode[..4], w.to_le_bytes());
++            assert_eq!(mode[4..8], h.to_le_bytes());
+         }
+     }
+ 
+@@ -214,7 +229,7 @@ mod tests {
+             for mode in [Mode::Dlaa, Mode::Quality, Mode::Balanced, Mode::Performance, Mode::UltraPerformance] {
+                 let mut image = victory_loader::prepare(&bytes).unwrap();
+                 if native {
+-                    prepare(&mut image, false).unwrap();
++                    prepare(&mut image, 1.0).unwrap();
+                 }
+                 prepare_upscaler(&mut image, mode).unwrap();
+                 assert_eq!(*field::<8>(&mut image, RENDERER_SELECTION).unwrap(), [0xb8, 7, 0, 0, 0, 0x90, 0x90, 0x90]);
+@@ -234,4 +249,23 @@ mod tests {
+             }
+         }
+     }
++
++    /// With the retail executable (as above): the places `VICTORY_OUTPUT` and
++    /// `VICTORY_RENDER_SCALE` change once it is mapped hold the bytes they are
++    /// compared with, and the render scale's constant is the one the 1440p
++    /// patch writes.
++    #[test]
++    fn the_output_sites_are_the_retail_images() {
++        use victory_loader::resolution::{OUTPUT, OWN_SCALE, POOL_CHECK};
++        let Some(path) = std::env::var_os("VICTORY_DISPLAY_PROFILE_TEST_IMAGE") else {
++            return;
++        };
++        let mut image = victory_loader::prepare(&std::fs::read(path).unwrap()).unwrap();
++        for site in [&OUTPUT, &POOL_CHECK, &OWN_SCALE] {
++            let offset = image.info.rva_to_file_offset(site.at as u32).unwrap() as usize;
++            assert_eq!(&image.bytes[offset..offset + site.bytes.len()], site.bytes, "{}", site.what);
++        }
++        assert_eq!(OWN_SCALE.at as u32 + 6, TEMPORAL_SCALE);
++        assert_eq!(*field::<4>(&mut image, TEMPORAL_SCALE).unwrap(), (2.0f32 / 3.0).to_le_bytes());
++    }
+ }
+diff --git a/apps/victory/src/play.rs b/apps/victory/src/play.rs
+index 632e875..a691d6c 100644
+--- a/apps/victory/src/play.rs
++++ b/apps/victory/src/play.rs
+@@ -138,6 +138,7 @@ const KEPT: &[&str] = &[
+     "VICTORY_GAME_DIR",
+     "VICTORY_CACHE_DIR",
+     "VICTORY_DATA_DIR",
++    "VICTORY_SHADER_CACHE_DIR",
+     "VICTORY_STREAMLINE_DIR",
+     "VICTORY_FIDELITYFX_DIR",
+     "VICTORY_LOG",
+diff --git a/apps/victory/src/run.rs b/apps/victory/src/run.rs
+index f5f1656..e058951 100644
+--- a/apps/victory/src/run.rs
++++ b/apps/victory/src/run.rs
+@@ -171,20 +171,47 @@ pub fn run(
+     // A 1440p output instead of the Series X's 4K one (`native_1440p`), or
+     // Omega's 1080p one (`VICTORY_NATIVE_1080P=1`, off unless asked for): the
+     // patched image goes to a folder of its own, beside the stock one.
+-    let native_1080p = std::env::var("VICTORY_NATIVE_1080P").as_deref() == Ok("1");
+-    let render_1080p = !native_1080p && std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
+-    let native_1440p = native_1080p || render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
+-    let (out_w, out_h, out_name) = if native_1080p {
+-        (native_1440p::WIDTH_1080P, native_1440p::HEIGHT_1080P, "1080p")
+-    } else {
+-        (native_1440p::WIDTH, native_1440p::HEIGHT, "1440p")
++    // `VICTORY_OUTPUT` and `VICTORY_RENDER_SCALE` (Whiplash's switches, `victory_loader::resolution`)
++    // decide over the older ones when set: 3840x2160 is the stock output; every other size is
++    // this image patch at that size (2560x1440 as before, 1920x1080 as VICTORY_NATIVE_1080P).
++    // The render scale is the title's own upscaler's (2/3 unset); with DLSS on, DLSS's mode
++    // decides it.
++    let output = victory_loader::resolution::asked_output();
++    let render_scale = victory_loader::resolution::asked_render_scale();
++    let series_x = matches!(console, Console::SeriesX);
++    if output.is_some() && !series_x {
++        println!("display        VICTORY_OUTPUT is left out: the Series S profile keeps its own 1920x1080 output");
++    }
++    let output = output.filter(|_| series_x);
++    let native_1080p = output.is_none() && std::env::var("VICTORY_NATIVE_1080P").as_deref() == Ok("1");
++    let render_1080p = output.is_none() && !native_1080p && std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
++    let native_1440p = match output {
++        Some(size) => size != (3840, 2160),
++        None => native_1080p || render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1"),
++    };
++    let (out_w, out_h) = match output {
++        Some(size) => size,
++        None if native_1080p => (native_1440p::WIDTH_1080P, native_1440p::HEIGHT_1080P),
++        None => (native_1440p::WIDTH, native_1440p::HEIGHT),
++    };
++    let out_name = format!("{out_h}p");
++    if upscaler.is_some() && render_scale.is_some() {
++        println!("display        VICTORY_RENDER_SCALE is left out: VICTORY_DLSS_MODE sets the scene's size");
++    }
++    // The scene's scale of the output: VICTORY_RENDER_SCALE (2/3 unset) with VICTORY_OUTPUT, else
++    // 3/4 (VICTORY_RENDER_1080P) or 1 as before; 1 under DLSS, which sets its own.
++    let scene_scale = match (upscaler, output) {
++        (Some(_), _) => 1.0,
++        (None, Some(_)) => render_scale.unwrap_or(2.0 / 3.0),
++        (None, None) if render_1080p => 0.75,
++        (None, None) => 1.0,
+     };
+     let images = if native_1440p {
+-        anyhow::ensure!(matches!(console, Console::SeriesX), "a {out_name} output needs the Series X profile");
++        anyhow::ensure!(series_x, "a {out_name} output needs the Series X profile");
+         if upscaler.is_some() && render_1080p {
+             println!("display        VICTORY_RENDER_1080P is left out: VICTORY_DLSS_MODE sets the scene's size");
+         }
+-        let (w, h) = native_1440p::prepare_output(&mut prepared, out_w, out_h, render_1080p && upscaler.is_none())
++        let (w, h) = native_1440p::prepare_output(&mut prepared, out_w, out_h, scene_scale)
+             .map_err(|e| if victory_game::identify(&hash).is_some() { e } else { e.context(changed_copy(exe)) })?;
+         // SAFETY: nothing else runs yet; the title and the display mode list
+         // read these later.
+@@ -203,7 +230,13 @@ pub fn run(
+                     println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                 }
+                 println!("display        {out_w}x{out_h} SDR, scene {w}x{h}");
+-                cfg.cache_subdir(if render_1080p { "images/1080p-to-1440p-sdr" } else if native_1080p { "images/native-1080p-sdr" } else { "images/native-1440p-sdr" })?
++                cfg.cache_subdir(&if scene_scale == 1.0 {
++                    format!("images/native-{out_name}-sdr")
++                } else if render_1080p {
++                    "images/1080p-to-1440p-sdr".to_owned()
++                } else {
++                    format!("images/{out_name}-scene-{w}x{h}-sdr")
++                })?
+             }
+         }
+     } else if let Some(mode) = upscaler {
+@@ -220,7 +253,7 @@ pub fn run(
+     } else {
+         cfg.cache_subdir("images")?
+     };
+-    victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
++    victory_hle::modules::d3d12x::use_shader_cache(cfg.shader_dir()?);
+     let image = victory_loader::load(&prepared, &images)?;
+     // The program is mapped from the copy `load` wrote: the file's bytes
+     // and their patched copy are not read again, and were held for the
+@@ -338,6 +371,13 @@ pub fn run(
+         let size = image.info().size_of_image as usize;
+         // SAFETY: the image stays mapped, and nothing of it has run yet.
+         unsafe { victory_loader::write_sites::apply_asked(&image_name, image.base(), size) };
++        // The render scale of the stock 4K output (the output image patch above makes its own).
++        let picture = victory_loader::resolution::Asked {
++            output: None,
++            render_scale: if native_1440p || upscaler.is_some() { None } else { render_scale },
++        };
++        // SAFETY: the image stays mapped, and nothing of it has run yet.
++        unsafe { victory_loader::resolution::apply(image.base(), size, &picture) };
+     }
+     // The frame rate (VICTORY_FRAME_INTERVAL_MS, off without it): our frame
+     // clock ticks at that interval (victory-gpu), and the title is given
+diff --git a/apps/victory/src/translate.rs b/apps/victory/src/translate.rs
+index a86ab3e..789dc74 100644
+--- a/apps/victory/src/translate.rs
++++ b/apps/victory/src/translate.rs
+@@ -175,7 +175,7 @@ pub fn warm(paths: Vec<PathBuf>, file: &Path, jobs: Option<usize>) -> Result<()>
+     // (what is done stays in the cache; the next warm-up goes on from there).
+     let limit = std::env::var("VICTORY_WARM_SECONDS").ok().and_then(|v| v.trim().parse::<u64>().ok());
+     let cfg = victory_core::Config::load()?;
+-    victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
++    victory_hle::modules::d3d12x::use_shader_cache(cfg.shader_dir()?);
+     let paths = crate::default_paths(paths)?;
+     let threads = jobs.unwrap_or(4).max(1);
+     let began = std::time::Instant::now();
+@@ -419,7 +419,7 @@ fn may_hold_shaders(path: &std::path::Path) -> bool {
+ /// Every shader found into the cache runs translate from.
+ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
+     let cfg = victory_core::Config::load()?;
+-    victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
++    victory_hle::modules::d3d12x::use_shader_cache(cfg.shader_dir()?);
+     let paths = crate::default_paths(paths)?;
+     let threads =
+         jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
+diff --git a/apps/victory/src/warm.rs b/apps/victory/src/warm.rs
+index 6d3ee9f..6698a90 100644
+--- a/apps/victory/src/warm.rs
++++ b/apps/victory/src/warm.rs
+@@ -23,7 +23,7 @@ const SLOW_MS: f64 = 1000.0;
+ 
+ fn folder() -> Result<PathBuf> {
+     let cfg = victory_core::Config::load()?;
+-    Ok(cfg.cache_subdir("shaders")?.with_file_name("pipelines"))
++    Ok(cfg.shader_dir()?.with_file_name("pipelines"))
+ }
+ 
+ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, these: Option<String>) -> Result<()> {
+@@ -160,7 +160,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+ pub fn into_library(jobs: Option<usize>) -> Result<()> {
+     let dir = folder()?;
+     let cfg = victory_core::Config::load()?;
+-    known::use_library(cfg.cache_subdir("shaders")?);
++    known::use_library(cfg.shader_dir()?);
+     let keys = known::keys(&dir);
+     let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+     let (bad, early, slow) = (read("warm-bad.txt"), read("early-pipelines.txt"), read("slow-pipelines.txt"));
+@@ -269,7 +269,7 @@ fn child(these: &[usize], mut each: impl FnMut(usize, f64, bool)) -> (usize, Opt
+ fn make(dir: &Path, these: &str) -> Result<()> {
+     let these: Vec<usize> = these.split(',').map(|n| n.parse().context("--these")).collect::<Result<_>>()?;
+     let cfg = victory_core::Config::load()?;
+-    victory_hle::known_pipelines::use_translations(cfg.cache_subdir("shaders")?);
++    victory_hle::known_pipelines::use_translations(cfg.shader_dir()?);
+     let mut out = std::io::stdout();
+     known::make(dir, &these, |n, came| {
+         let told = match came {
+diff --git a/crates/victory-core/src/config.rs b/crates/victory-core/src/config.rs
+index 9ba316c..b42f9df 100644
+--- a/crates/victory-core/src/config.rs
++++ b/crates/victory-core/src/config.rs
+@@ -125,6 +125,20 @@ impl Config {
+     pub fn data_subdir(&self, sub: &str) -> Result<PathBuf> {
+         subdir(&self.data_dir, sub)
+     }
++
++    /// The translated shaders' folder, `shaders` (the host pipelines go beside it, in
++    /// `pipelines`): under `VICTORY_SHADER_CACHE_DIR` when it names a folder (Omega: to keep the
++    /// shader cache on another drive than the rest of the cache), else under the cache.
++    pub fn shader_dir(&self) -> Result<PathBuf> {
++        shader_dir_in(&self.cache_dir, std::env::var_os("VICTORY_SHADER_CACHE_DIR"))
++    }
++}
++
++fn shader_dir_in(cache_dir: &Path, named: Option<std::ffi::OsString>) -> Result<PathBuf> {
++    match named.filter(|v| !v.is_empty()).map(PathBuf::from) {
++        Some(root) => subdir(&root, "shaders"),
++        None => subdir(cache_dir, "shaders"),
++    }
+ }
+ 
+ /// The config file explicitly named by the environment, if any. An empty
+@@ -284,4 +298,15 @@ mod tests {
+         let data = tmp.path().join("data");
+         assert!(resolve_dirs(&data.join("cache"), &data).is_ok());
+     }
++
++    #[test]
++    fn shader_dir_follows_its_own_setting() {
++        let tmp = tempfile::tempdir().unwrap();
++        let cache = tmp.path().join("cache");
++        assert_eq!(shader_dir_in(&cache, None).unwrap(), cache.join("shaders"));
++        assert_eq!(shader_dir_in(&cache, Some(OsString::new())).unwrap(), cache.join("shaders"));
++        let own = tmp.path().join("fast-drive");
++        assert_eq!(shader_dir_in(&cache, Some(own.clone().into())).unwrap(), own.join("shaders"));
++        assert!(own.join("shaders").is_dir());
++    }
+ }
+diff --git a/crates/victory-loader/src/lib.rs b/crates/victory-loader/src/lib.rs
+index 5366e17..75f005f 100644
+--- a/crates/victory-loader/src/lib.rs
++++ b/crates/victory-loader/src/lib.rs
+@@ -26,6 +26,7 @@ mod console_insn;
+ mod crash;
+ pub mod frame_rate;
+ pub mod prepare;
++pub mod resolution;
+ pub(crate) mod publish;
+ pub mod resolve;
+ #[cfg(all(windows, feature = "diagnostics"))]
+diff --git a/crates/victory-loader/src/resolution.rs b/crates/victory-loader/src/resolution.rs
+new file mode 100644
+index 0000000..986ed5b
+--- /dev/null
++++ b/crates/victory-loader/src/resolution.rs
+@@ -0,0 +1,348 @@
++//! The title's output size and render scale (`VICTORY_OUTPUT`,
++//! `VICTORY_RENDER_SCALE`; each off without it): places in the title's code
++//! changed once it is mapped, each compared byte for byte first and left
++//! alone, said so, if it differs (another build of the title).
++//!
++//! Adapted from Whiplash (Whiplash-AMD, `crates/victory-loader/src/resolution.rs`,
++//! GPL-3.0-or-later) for the Omega NVIDIA runner: the same switches, names and
++//! meaning, without its FidelityFX scale and upscaler picker (here DLSS takes
++//! the title's FidelityFX path). 2560x1440 is not patched here: the runner's
++//! native 1440p image patch (`apps/victory/src/native_1440p.rs`) makes that one.
++//!
++//! What the title does (game_scarlett_master.exe 1.0.2.1, image offsets):
++//!
++//! - **Output size.** Its settings (`settings.xml` in its storage,
++//!   `video/resolutionFullscreen`, 3840x2160 as a Series X wrote it; read
++//!   into the live settings at +0x204/+0x208, the defaults' 1920x1080 at
++//!   +0x5b37a20 overwritten) are applied by +0x22434a0: from +0x224352b it
++//!   hands them to +0x2478130, the one writer of the screen size
++//!   (+0xa9438cc/+0xa9438d0), and when the height changes calls +0xd8c3a0.
++//!   The back buffers (+0x247ad10, by +0x501f4a0 and +0xcc2780) take that
++//!   size through the copy +0x5eb24f0 makes (+0x75e6fe0). The display mode
++//!   list it matches against is its own (+0x5a38910: 1280x720, 1664x936,
++//!   1920x1080, 2560x1440, 3840x2160 at 60 Hz, table +0x615c0c0), not the
++//!   DXGI output's, which is why `VICTORY_DISPLAY_MODE` changes nothing.
++//!   Here that block becomes: write the size asked for into the settings
++//!   (+0x204/+0x208), then the title's own else-path (screen size set,
++//!   +0xd8c3a0 if the height changed). Everything that reads the settings
++//!   after it (the device parameters +0x1e0fb30, the render size +0x7b4e10)
++//!   sees the same size. The back buffers' pool (64 MB on Series X) is
++//!   checked to be used up but for 2 MB (+0x247af25, an `int3`); for another
++//!   size that check is jumped over.
++//! - **Render scale.** The upscaler the title picks (+0x7e93f0: 6, its own,
++//!   except on Series S with a flag, 7, AMD FidelityFX) gives the render
++//!   size from the output size (+0x7e92f0 → the upscaler's +0x50 method):
++//!   its own (+0x7e9440) multiplies by a scale at +0x90 of it, set to 2/3 at
++//!   +0x28f1e78 (so 2560x1440 for 4K, 1280x720 for 1080p);
++//!   `VICTORY_RENDER_SCALE` replaces that constant (Series X; Whiplash's run
++//!   res-4 at 1.0). With DLSS on, DLSS's mode gives the render size instead.
++
++use crate::frame_rate::Patched;
++
++/// Sizes the title has a display mode for (its own list, +0x615c0c0).
++pub const MODES: [(u32, u32); 5] = [(1280, 720), (1664, 936), (1920, 1080), (2560, 1440), (3840, 2160)];
++
++/// `VICTORY_OUTPUT=<w>x<h>`: one of [`MODES`]. `None` if unset or not one
++/// (said why).
++pub fn asked_output() -> Option<(u32, u32)> {
++    let spec = std::env::var("VICTORY_OUTPUT").ok()?;
++    let size = parse_output(&spec);
++    if size.is_none() {
++        eprintln!("VIctory: VICTORY_OUTPUT={spec}: expected one of the title's modes: 1920x1080, 2560x1440, 1280x720, 1664x936, 3840x2160");
++    }
++    size
++}
++
++pub fn parse_output(spec: &str) -> Option<(u32, u32)> {
++    let (w, h) = spec.trim().split_once(['x', 'X'])?;
++    let size = (w.trim().parse().ok()?, h.trim().parse().ok()?);
++    MODES.contains(&size).then_some(size)
++}
++
++/// `VICTORY_RENDER_SCALE=<s>`, 0.5 to 1.0 (0.5: half the output's width and
++/// height): the title's own upscaler's scale (Series X; 2/3 without it).
++/// Tested at 1.0 (run res-4); below 2/3 the title's largest render size
++/// (+0x94, max(2/3, scale)) stays at 2/3. `None` if unset or out of range
++/// (said why).
++pub fn asked_render_scale() -> Option<f32> {
++    let spec = std::env::var("VICTORY_RENDER_SCALE").ok()?;
++    let scale = parse_render_scale(&spec);
++    if scale.is_none() {
++        eprintln!("VIctory: VICTORY_RENDER_SCALE={spec}: expected 0.5 to 1.0");
++    }
++    scale
++}
++
++pub fn parse_render_scale(spec: &str) -> Option<f32> {
++    spec.trim().parse::<f32>().ok().filter(|s| (0.5..=1.0).contains(s))
++}
++
++/// A place to change: its offset in the image and the bytes there
++/// (compared first; the replacement is at most as long).
++pub struct Site {
++    pub at: usize,
++    pub what: &'static str,
++    pub bytes: &'static [u8],
++}
++
++/// The screen size setter, its screen height, and what +0x22434a0 calls when
++/// the height changed.
++pub const SET_SCREEN_SIZE: usize = 0x2478130;
++pub const SCREEN_HEIGHT: usize = 0xa9438d0;
++pub const HEIGHT_CHANGED: usize = 0xd8c3a0;
++
++/// +0x22434a0 from +0x224352b to +0x2243568: the settings' size handed to
++/// the screen size.
++pub const OUTPUT: Site = Site {
++    at: 0x224352b,
++    what: "settings' output size applied",
++    bytes: &[
++        0x8b, 0x0d, 0x9b, 0x03, 0x70, 0x08, // mov ecx, [+0xa9438cc]
++        0x8b, 0x86, 0x04, 0x02, 0x00, 0x00, // mov eax, [rsi+204h]
++        0x39, 0xc1, 0x75, 0x0d, // cmp ecx, eax ; jne
++        0x8b, 0x96, 0x08, 0x02, 0x00, 0x00, // mov edx, [rsi+208h]
++        0xe8, 0xea, 0x4b, 0x23, 0x00, 0xeb, 0x20, // call +0x2478130 ; jmp +0x2243568
++        0x8b, 0xbe, 0x08, 0x02, 0x00, 0x00, // mov edi, [rsi+208h]
++        0x8b, 0x2d, 0x7c, 0x03, 0x70, 0x08, // mov ebp, [+0xa9438d0]
++        0x89, 0xc1, 0x89, 0xfa, // mov ecx, eax ; mov edx, edi
++        0xe8, 0xd3, 0x4b, 0x23, 0x00, // call +0x2478130
++        0x39, 0xfd, 0x74, 0x07, 0xb1, 0x01, // cmp ebp, edi ; je ; mov cl, 1
++        0xe8, 0x38, 0x8e, 0xb4, 0xfe, // call +0xd8c3a0
++    ],
++};
++
++/// +0x247ad10, after the back buffers are made in their pool (64 MB on
++/// Series X, 82 MB on Series S, from +0x247ad45): `int3` unless less than
++/// 2 MB of the pool is left over. Sized for 3840x2160; at 1920x1080 49 MB
++/// are left (run res-1 stopped here). With another output size the check
++/// becomes a jump over the `int3`; the pool stays as large.
++pub const POOL_CHECK: Site = Site {
++    at: 0x247af25,
++    what: "back buffer pool's left-over check",
++    bytes: &[0x48, 0x3d, 0xff, 0xff, 0x1f, 0x00, 0x76, 0x01, 0xcc], // cmp rax, 1FFFFFh ; jbe +1 ; int3
++};
++
++/// What goes at [`POOL_CHECK`]: `jmp +1` in place of `jbe +1`.
++pub fn pool_check_code() -> Vec<u8> {
++    let mut c = POOL_CHECK.bytes[..8].to_vec();
++    c[6] = 0xeb;
++    c
++}
++
++/// The title's own upscaler, its method +0x28f1e70: `mov dword [rcx+90h],
++/// 2/3` (the scale +0x7e9440 renders at).
++pub const OWN_SCALE: Site = Site {
++    at: 0x28f1e78,
++    what: "the title's own upscaler's render scale",
++    bytes: &[0xc7, 0x81, 0x90, 0x00, 0x00, 0x00, 0xab, 0xaa, 0x2a, 0x3f],
++};
++
++/// `rel32` from the end of an instruction at image offset `next` to `to`.
++fn rel(to: usize, next: usize) -> [u8; 4] {
++    ((to as i64 - next as i64) as i32).to_le_bytes()
++}
++
++/// What goes at [`OUTPUT`] for `width` x `height` (the same length).
++pub fn output_code(width: u32, height: u32) -> Vec<u8> {
++    let at = OUTPUT.at;
++    let mut c = Vec::with_capacity(OUTPUT.bytes.len());
++    c.push(0xb8); // mov eax, width
++    c.extend(width.to_le_bytes());
++    c.extend([0x89, 0x86, 0x04, 0x02, 0x00, 0x00]); // mov [rsi+204h], eax
++    c.push(0xbf); // mov edi, height
++    c.extend(height.to_le_bytes());
++    c.extend([0x89, 0xbe, 0x08, 0x02, 0x00, 0x00]); // mov [rsi+208h], edi
++    c.extend([0x8b, 0x2d]); // mov ebp, [screen height]
++    c.extend(rel(SCREEN_HEIGHT, at + c.len() + 4));
++    c.extend([0x89, 0xc1, 0x89, 0xfa]); // mov ecx, eax ; mov edx, edi
++    c.push(0xe8); // call the setter
++    c.extend(rel(SET_SCREEN_SIZE, at + c.len() + 4));
++    let end = OUTPUT.bytes.len();
++    c.extend([0x39, 0xfd, 0x74, (end - (c.len() + 4)) as u8]); // cmp ebp, edi ; je end
++    c.extend([0xb1, 0x01, 0xe8]); // mov cl, 1 ; call
++    c.extend(rel(HEIGHT_CHANGED, at + c.len() + 4));
++    c.extend([0xeb, (end - (c.len() + 2)) as u8]); // jmp end
++    c.resize(end, 0xcc);
++    c
++}
++
++/// What goes at [`OWN_SCALE`] for `scale`.
++pub fn own_scale_code(scale: f32) -> Vec<u8> {
++    let mut c = OWN_SCALE.bytes[..6].to_vec();
++    c.extend(scale.to_le_bytes());
++    c
++}
++
++/// Compares `site`'s bytes in the image of `size` bytes at `base`.
++///
++/// # Safety
++/// The image is mapped.
++pub unsafe fn matches(base: usize, size: usize, site: &Site) -> Patched {
++    if site.at.checked_add(site.bytes.len()).is_none_or(|end| end > size) {
++        return Patched::Failed("outside the image");
++    }
++    // SAFETY: inside the mapped image (checked above).
++    let there = unsafe { std::slice::from_raw_parts((base + site.at) as *const u8, site.bytes.len()) };
++    if there == site.bytes { Patched::Done } else { Patched::Differs }
++}
++
++/// Writes `code` over `site` if its bytes are the expected ones.
++///
++/// # Safety
++/// The image stays mapped and no thread runs its code yet.
++#[cfg(windows)]
++pub unsafe fn write(base: usize, size: usize, site: &Site, code: &[u8]) -> Patched {
++    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
++    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
++    use windows_sys::Win32::System::Threading::GetCurrentProcess;
++    if code.len() > site.bytes.len() {
++        return Patched::Failed("replacement longer than the bytes compared");
++    }
++    // SAFETY: the caller's promise.
++    let found = unsafe { matches(base, size, site) };
++    if found != Patched::Done {
++        return found;
++    }
++    let at = base + site.at;
++    let mut old = 0;
++    // SAFETY: inside the image (checked); made writable for this and put
++    // back; nothing runs it yet.
++    unsafe {
++        if VirtualProtect(at as *const _, code.len(), PAGE_EXECUTE_READWRITE, &mut old) == 0 {
++            return Patched::Failed("Windows would not make it writable");
++        }
++        std::ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, code.len());
++        VirtualProtect(at as *const _, code.len(), old, &mut old);
++        FlushInstructionCache(GetCurrentProcess(), at as *const _, code.len());
++    }
++    Patched::Done
++}
++
++/// What to patch: an output size other than the title's (one of [`MODES`]),
++/// and the title's own upscaler's render scale.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub struct Asked {
++    pub output: Option<(u32, u32)>,
++    pub render_scale: Option<f32>,
++}
++
++/// Applies `asked`; a line each in the log and on standard output.
++///
++/// # Safety
++/// The image of `size` bytes at `base` stays mapped and no thread runs its
++/// code yet.
++#[cfg(windows)]
++pub unsafe fn apply(base: usize, size: usize, asked: &Asked) {
++    let mut sites: Vec<(&Site, Vec<u8>, String)> = Vec::new();
++    if let Some((w, h)) = asked.output {
++        sites.push((&OUTPUT, output_code(w, h), format!("{w}x{h}")));
++        if (w, h) != (3840, 2160) {
++            sites.push((&POOL_CHECK, pool_check_code(), format!("{w}x{h}")));
++        }
++    }
++    if let Some(s) = asked.render_scale {
++        sites.push((&OWN_SCALE, own_scale_code(s), format!("{s}")));
++    }
++    for (site, code, value) in sites {
++        // SAFETY: the caller's promise.
++        let done = unsafe { write(base, size, site, &code) };
++        let offset = format!("{:#x}", site.at);
++        match done {
++            Patched::Done => tracing::info!(site = %offset, what = site.what, value, "resolution: patched"),
++            Patched::Differs => tracing::warn!(site = %offset, what = site.what, "resolution: not patched, the title's bytes there are not the ones expected (another build?)"),
++            Patched::Failed(why) => tracing::warn!(site = %offset, what = site.what, why, "resolution: not patched"),
++        }
++        println!("resolution     {} ({value}) at title+{offset}: {done:?}", site.what);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn switches_parse() {
++        assert_eq!(parse_output("1920x1080"), Some((1920, 1080)));
++        assert_eq!(parse_output(" 2560X1440 "), Some((2560, 1440)));
++        assert_eq!(parse_output("1600x900"), None);
++        assert_eq!(parse_output("1080p"), None);
++        assert_eq!(parse_render_scale("0.67"), Some(0.67));
++        assert_eq!(parse_render_scale("0.5"), Some(0.5));
++        assert_eq!(parse_render_scale("1"), Some(1.0));
++        assert_eq!(parse_render_scale("0.4"), None);
++        assert_eq!(parse_render_scale("1.5"), None);
++    }
++
++    /// The calls and loads in the bytes compared are the ones the
++    /// replacement keeps.
++    #[test]
++    fn the_output_block_is_the_titles() {
++        let b = OUTPUT.bytes;
++        assert_eq!(b.len(), 61);
++        let target = |op_end: usize| (OUTPUT.at + op_end) as i64 + i64::from(i32::from_le_bytes(b[op_end - 4..op_end].try_into().unwrap()));
++        assert_eq!(target(27), SET_SCREEN_SIZE as i64);
++        assert_eq!(target(50), SET_SCREEN_SIZE as i64);
++        assert_eq!(target(61), HEIGHT_CHANGED as i64);
++        assert_eq!(target(41), SCREEN_HEIGHT as i64);
++        assert_eq!(target(6), (SCREEN_HEIGHT - 4) as i64, "the width before it");
++        // jne to the else path at 29; jmp +0x20 and je +7 both land at the end.
++        assert_eq!((b[14], 16 + b[15] as usize), (0x75, 29));
++        assert_eq!((b[27], 29 + b[28] as usize), (0xeb, 61));
++        assert_eq!((b[52], 54 + b[53] as usize), (0x74, 61));
++    }
++
++    #[test]
++    fn the_output_code_keeps_the_titles_else_path() {
++        let c = output_code(1920, 1080);
++        assert_eq!(c.len(), OUTPUT.bytes.len());
++        assert_eq!(c[0], 0xb8);
++        assert_eq!(c[1..5], 1920u32.to_le_bytes());
++        assert_eq!(c[5..11], [0x89, 0x86, 0x04, 0x02, 0x00, 0x00]);
++        assert_eq!(c[12..16], 1080u32.to_le_bytes());
++        assert_eq!(c[16..22], [0x89, 0xbe, 0x08, 0x02, 0x00, 0x00]);
++        let target = |op_end: usize| (OUTPUT.at + op_end) as i64 + i64::from(i32::from_le_bytes(c[op_end - 4..op_end].try_into().unwrap()));
++        assert_eq!(c[22..24], [0x8b, 0x2d]);
++        assert_eq!(target(28), SCREEN_HEIGHT as i64);
++        assert_eq!(c[32], 0xe8);
++        assert_eq!(target(37), SET_SCREEN_SIZE as i64);
++        assert_eq!(c[37..40], [0x39, 0xfd, 0x74]);
++        assert_eq!(41 + c[40] as usize, 61, "je lands at the end");
++        assert_eq!(c[43], 0xe8);
++        assert_eq!(target(48), HEIGHT_CHANGED as i64);
++        assert_eq!(c[48], 0xeb);
++        assert_eq!(50 + c[49] as usize, 61, "jmp lands at the end");
++        assert!(c[50..].iter().all(|&x| x == 0xcc));
++    }
++
++    #[test]
++    fn the_scale_codes() {
++        let own = own_scale_code(0.5);
++        assert_eq!(own[..6], OWN_SCALE.bytes[..6]);
++        assert_eq!(own[6..], 0.5f32.to_le_bytes());
++        assert_eq!(OWN_SCALE.bytes[6..], (2.0f32 / 3.0).to_le_bytes());
++        assert_eq!(pool_check_code(), [0x48, 0x3d, 0xff, 0xff, 0x1f, 0x00, 0xeb, 0x01]);
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn a_site_is_written_only_over_its_bytes() {
++        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READ, VirtualAlloc, VirtualFree};
++        // SAFETY: fresh memory of our own, read-only to code as the image's is.
++        unsafe {
++            let place = VirtualAlloc(std::ptr::null(), 0x1000, MEM_COMMIT | MEM_RESERVE, 0x40) as *mut u8;
++            assert!(!place.is_null());
++            let site = Site { at: 0x100, what: "test", bytes: OWN_SCALE.bytes };
++            std::ptr::copy_nonoverlapping(site.bytes.as_ptr(), place.add(0x100), site.bytes.len());
++            let mut old = 0;
++            windows_sys::Win32::System::Memory::VirtualProtect(place.cast(), 0x1000, PAGE_EXECUTE_READ, &mut old);
++            assert_eq!(write(place as usize, 0x1000, &site, &own_scale_code(0.5)), Patched::Done);
++            assert_eq!(std::slice::from_raw_parts(place.add(0x106), 4), 0.5f32.to_le_bytes());
++            // Already changed: its bytes differ now, nothing is written again.
++            assert_eq!(write(place as usize, 0x1000, &site, &own_scale_code(0.75)), Patched::Differs);
++            assert_eq!(std::slice::from_raw_parts(place.add(0x106), 4), 0.5f32.to_le_bytes());
++            let far = Site { at: 0xffa, what: "test", bytes: OWN_SCALE.bytes };
++            assert!(matches!(write(place as usize, 0x1000, &far, &own_scale_code(0.5)), Patched::Failed(_)));
++            VirtualFree(place.cast(), 0, MEM_RELEASE);
++        }
++    }
++}

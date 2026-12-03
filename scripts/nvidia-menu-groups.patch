@@ -1,0 +1,587 @@
+diff --git a/apps/victory/src/run.rs b/apps/victory/src/run.rs
+index e058951..436448c 100644
+--- a/apps/victory/src/run.rs
++++ b/apps/victory/src/run.rs
+@@ -253,7 +253,23 @@ pub fn run(
+     } else {
+         cfg.cache_subdir("images")?
+     };
+-    victory_hle::modules::d3d12x::use_shader_cache(cfg.shader_dir()?);
++    let shaders = cfg.shader_dir()?;
++    // The folders the F1 menu shows (FOLDERS: Enter opens one).
++    let home = victory_core::config::home_override()
++        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("victory")));
++    victory_hle::set_menu_folders(
++        [
++            ("VICTORY_GAME_DIR", exe.parent().map(Path::to_path_buf)),
++            ("VICTORY_DATA_DIR", Some(cfg.data_dir.clone())),
++            ("VICTORY_CACHE_DIR", Some(cfg.cache_dir.clone())),
++            ("VICTORY_SHADER_CACHE_DIR", Some(shaders.clone())),
++            ("VICTORY_HOME", home),
++        ]
++        .into_iter()
++        .filter_map(|(k, v)| Some((k, v?)))
++        .collect(),
++    );
++    victory_hle::modules::d3d12x::use_shader_cache(shaders);
+     let image = victory_loader::load(&prepared, &images)?;
+     // The program is mapped from the copy `load` wrote: the file's bytes
+     // and their patched copy are not read again, and were held for the
+diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
+index 14797ed..a34c94c 100644
+--- a/crates/victory-gpu/src/host.rs
++++ b/crates/victory-gpu/src/host.rs
+@@ -4332,6 +4332,7 @@ mod card_steps;
+ pub(crate) mod indirects;
+ mod font;
+ mod menu;
++pub use menu::set_folders as set_menu_folders;
+ mod panel;
+ mod place;
+ mod send;
+diff --git a/crates/victory-gpu/src/host/font.rs b/crates/victory-gpu/src/host/font.rs
+index 84dce4c..7c957ec 100644
+--- a/crates/victory-gpu/src/host/font.rs
++++ b/crates/victory-gpu/src/host/font.rs
+@@ -59,6 +59,8 @@ pub(super) const fn glyph(c: u8) -> [u8; 7] {
+         b',' => [0, 0, 0, 0, 0b01100, 0b00100, 0b01000],
+         b'!' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0, 0b00100],
+         b'?' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0, 0b00100],
++        // (Omega: the apostrophe, as Whiplash's menu font has it.)
++        b'\'' => [0b00100, 0b00100, 0b01000, 0, 0, 0, 0],
+         b' ' => [0; 7],
+         _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
+     }
+diff --git a/crates/victory-gpu/src/host/menu.rs b/crates/victory-gpu/src/host/menu.rs
+index 4d2ca78..ddf0b15 100644
+--- a/crates/victory-gpu/src/host/menu.rs
++++ b/crates/victory-gpu/src/host/menu.rs
+@@ -37,11 +37,11 @@ use super::{Host, HostList, transition};
+ 
+ const GLYPH: (u32, u32) = (5, 7);
+ const CELL: (u32, u32) = (6, 9);
+-const COLUMNS: u32 = 60;
+-/// Lines of the box: a title, a help line, a blank, the settings shown, a
+-/// blank, what the line picked does (`ABOUT`, else blank), a note and the
+-/// repository's link.
+-const ROWS: usize = 20;
++const COLUMNS: u32 = 80;
++/// Lines of the box: a title, a help line, a blank, the list shown (group
++/// headings and settings), a blank, what the line picked does (its help, or
++/// `ABOUT_...`), a note and the repository's link.
++const ROWS: usize = 26;
+ const LINES: u32 = ROWS as u32 + 9;
+ /// The action that preloads shaders, and what is said of it while it is picked.
+ const PRELOAD: usize = 2;
+@@ -111,6 +111,8 @@ const ABOUT_FRAMEGEN_RESTART: [&str; 3] = [
+     "AFTER THAT IT CHANGES, OR TURNS OFF, LIVE.",
+ ];
+ const FRAMEGEN: &str = "VICTORY_MENU_FRAMEGEN";
++/// What Left or Right on a FOLDERS row says.
++const FOLDER_NOTE: &str = "CHANGE FOLDERS IN THE LAUNCHER OR VICTORY-SETTINGS.TXT";
+ /// The note after the first Enter on it: the second one does it.
+ const CONFIRM_PRELOAD: &str = "ENTER AGAIN: SAVE, CLOSE THE GAME AND PRELOAD";
+ /// The last line of the box: where this build comes from.
+@@ -122,68 +124,172 @@ const RIM: u32 = 4;
+ const UPLOADS: usize = 4;
+ 
+ /// A setting: the variable, its name in the menu, the values it takes
+-/// (`""`: not set, the build's own default), and whether a change applies at once.
++/// (`""`: not set, the build's own default), whether a change applies at once,
++/// the group it is shown in, and what is said of it while it is picked.
++/// A setting with no values is a folder: shown, opened with Enter, changed in
++/// the launcher or the settings file (`FOLDERS`).
+ struct Item {
+     var: &'static str,
+     label: &'static str,
+     values: &'static [(&'static str, &'static str)],
+     live: bool,
++    group: &'static str,
++    help: [&'static str; 3],
++    /// Other settings this one sets with each of its values (by value index), as Whiplash's
++    /// menu ties its bounce-light row to the estimates it replaces.
++    ties: &'static [(&'static str, &'static [&'static str])],
++}
++
++const fn item(group: &'static str, var: &'static str, label: &'static str, values: &'static [(&'static str, &'static str)], help: [&'static str; 3]) -> Item {
++    Item { var, label, values, live: false, group, help, ties: &[] }
++}
++
++impl Item {
++    const fn live(self) -> Item {
++        Item { live: true, ..self }
++    }
++
++    const fn tied(self, ties: &'static [(&'static str, &'static [&'static str])]) -> Item {
++        Item { ties, ..self }
++    }
++
++    fn folder(&self) -> bool {
++        self.values.is_empty()
++    }
+ }
+ 
+ const ON_UNSET: &[(&str, &str)] = &[("1", "ON"), ("", "OFF")];
+ const UNSET_ON: &[(&str, &str)] = &[("", "OFF"), ("1", "ON")];
+ const STAGES: &[(&str, &str)] = &[("2", "2"), ("1", "1"), ("0", "0 OFF")];
++const FOLDER: &[(&str, &str)] = &[];
++
++// The groups, in the order shown (after Whiplash's menu: a heading over each group's rows).
++const GRAPHICS: &str = "GRAPHICS";
++const FRAME_RATE: &str = "FRAME RATE";
++const RAYS: &str = "RAY TRACING AND LIGHTING";
++const WATER: &str = "WATER AND EFFECTS";
++const OVERLAY: &str = "OVERLAY";
++const INPUT: &str = "KEYBOARD AND MOUSE";
++const FOLDERS: &str = "FOLDERS (CHANGE IN THE LAUNCHER OR VICTORY-SETTINGS.TXT)";
++const ADVANCED: &str = "ADVANCED";
++const SUBMISSION: &str = "ADVANCED: COMMAND SUBMISSION";
++
++/// The row that runs the title's own ray-traced light resolve (`pipeline::make`, left out by
++/// default without the structure builder): on, the light, reflection and fog estimates it would
++/// be mixed with are turned off; off, they go back to the play defaults (Whiplash's "real bounce
++/// light" row).
++const RT_RESOLVE: &str = "VICTORY_RT_RESOLVE";
+ 
+-/// The first value of each is what the launcher starts with.
++/// The first value of each is what the launcher starts with. In the order shown: each group's
++/// rows together.
+ #[rustfmt::skip]
+ const ITEMS: &[Item] = &[
+-    // The launcher's own choices.
+-    Item { var: "VICTORY_MENU_DLSS", label: "DLSS", values: &[("quality", "QUALITY"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE"), ("dlaa", "DLAA (NATIVE)"), ("off", "OFF")], live: false },
+-    Item { var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")], live: false },
++    item(GRAPHICS, "VICTORY_MENU_DLSS", "DLSS SUPER RESOLUTION", &[("quality", "QUALITY"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE"), ("dlaa", "DLAA (NATIVE)"), ("off", "OFF")],
++        ["NVIDIA DLSS: RENDERS BELOW THE OUTPUT AND RECONSTRUCTS IT.", "DLAA RENDERS AT THE OUTPUT SIZE WITH DLSS ANTI-ALIASING.", "NEEDS AN RTX CARD AND NVIDIA'S FILES."]),
++    item(GRAPHICS, "VICTORY_DLSS_PRESET", "DLSS MODEL", &[("", "DEFAULT"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")],
++        ["WHICH DLSS MODEL PRESET IS USED.", "DEFAULT LETS THE INSTALLED DLSS VERSION CHOOSE.", ""]),
++    item(GRAPHICS, "VICTORY_MENU_CONSOLE", "CONSOLE PROFILE", &[("series-x", "SERIES X (FULL DETAIL)"), ("series-s", "SERIES S (LESS DETAIL, FASTER)")],
++        ["WHICH CONSOLE THE GAME RUNS AS: IT SETS THE GAME'S OWN DETAIL", "AND RESOLUTION TARGETS. SERIES S OUTPUTS 1920 X 1080.", ""]),
++    item(GRAPHICS, "VICTORY_OUTPUT", "OUTPUT RESOLUTION (SERIES X)", &[("", "FROM SERIES X PICTURE"), ("2560x1440", "2560 X 1440"), ("3840x2160", "3840 X 2160"), ("1920x1080", "1920 X 1080 (NEW)"), ("1280x720", "1280 X 720 (NEW)")],
++        ["THE SIZE THE GAME OUTPUTS ON SERIES X. FROM SERIES X PICTURE:", "THE ROW BELOW DECIDES. 1080P AND 720P ARE NEW: IF THE PICTURE", "IS WRONG, GO BACK TO 1440P. (WHIPLASH'S VICTORY_OUTPUT.)"]),
++    item(GRAPHICS, "VICTORY_RENDER_SCALE", "RENDER SCALE (DLSS OFF)", &[("", "GAME DEFAULT (2/3)"), ("1.0", "1.0 (NATIVE)"), ("0.75", "0.75"), ("0.5", "0.5 (FASTEST)")],
++        ["WITH DLSS OFF AND AN OUTPUT RESOLUTION PICKED: THE SHARE OF IT", "THE GAME RENDERS AT, THEN UPSCALES WITH ITS OWN PASS.", "WITH DLSS ON, THE DLSS MODE DECIDES INSTEAD."]),
++    item(GRAPHICS, "VICTORY_MENU_RES", "SERIES X PICTURE", &[("1440", "2560 X 1440"), ("1080to1440", "1080P UPSCALED TO 1440P"), ("4k", "3840 X 2160"), ("1080", "1920 X 1080")],
++        ["THE SERIES X OUTPUT WHEN OUTPUT RESOLUTION IS NOT PICKED.", "", ""]),
++    item(GRAPHICS, "VICTORY_FULLSCREEN", "BORDERLESS FULLSCREEN (F11)", UNSET_ON,
++        ["A BORDERLESS WINDOW THAT COVERS THE DISPLAY. F11 SWITCHES IT.", "", ""]).live(),
++    item(FRAME_RATE, "VICTORY_MENU_FRAMEGEN", "FRAME GENERATION", &[("0", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")],
++        ["GENERATED FRAMES BETWEEN RENDERED ONES: 2X DOUBLES THE FRAMES", "SHOWN. THE GAME STILL RUNS AT THE RENDERED RATE AND INPUT LAG", "RISES. ABOVE 2X NEEDS MULTI FRAME GENERATION (RTX 50)."]),
+     // DLSS Frame Generation where it runs (RTX 40 and later), else AMD's FSR 3 (2X only).
+-    Item { var: "VICTORY_MENU_FG_TYPE", label: "FRAME GEN TYPE", values: &[("auto", "AUTO"), ("dlss", "DLSS"), ("fsr", "FSR 3 (OLDER CARDS)")], live: false },
++    item(FRAME_RATE, "VICTORY_MENU_FG_TYPE", "FRAME GENERATION TYPE", &[("auto", "AUTO"), ("dlss", "DLSS"), ("fsr", "FSR 3 (OLDER CARDS)")],
++        ["DLSS FRAME GENERATION (RTX 40 AND 50) OR AMD FSR 3 (OTHER", "CARDS, 2X AT MOST). AUTO USES DLSS WHERE IT RUNS.", ""]),
+     // Someone else's mod (apps\victory\src\play.rs): downloaded at the next start, then loaded.
+-    Item { var: MFG, label: "MFG UNLOCKER (MOD, RTX 20/30)", values: UNSET_ON, live: false },
+-    Item { var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("50", "50 (EXPERIMENTAL)"), ("45", "45 (EXPERIMENTAL)"), ("40", "40 (EXPERIMENTAL)"), ("30", "30 (THE GAME)"), ("15", "15 FPS")], live: false },
+-    Item { var: "VICTORY_FPS_LINE", label: "FPS AT THE TOP", values: &[("1", "ON"), ("0", "OFF")], live: true },
+-    Item { var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("0", "OFF"), ("1", "ON")], live: true },
+-    Item { var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (F11)", values: UNSET_ON, live: true },
+-    Item { var: "VICTORY_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
++    item(FRAME_RATE, MFG, "MFG UNLOCKER (MOD, RTX 20/30)", UNSET_ON, ["", "", ""]),
++    item(FRAME_RATE, "VICTORY_MENU_FPS", "FPS LIMIT", &[("1000", "UNLIMITED"), ("120", "120"), ("60", "60"), ("50", "50 (EXPERIMENTAL)"), ("45", "45 (EXPERIMENTAL)"), ("40", "40 (EXPERIMENTAL)"), ("30", "30 (CONSOLE DEFAULT)"), ("15", "15")],
++        ["CAPS THE RENDERED FRAME RATE. 30 IS THE CONSOLE'S OWN CAP.", "", ""]),
++    item(RAYS, "VICTORY_BVH_BUILDER", "RAY TRACING: FULL BVH (EXPERIMENTAL)", UNSET_ON,
++        ["BUILDS THE GAME'S OWN RAY-TRACING STRUCTURES ON THE CARD, SO ITS", "RAYS HIT: REAL BOUNCE LIGHT AND REFLECTIONS. VERY SLOW FOR NOW", "(A FEW FRAMES A SECOND). THE ESTIMATES BELOW TURN OFF WITH IT."]),
++    item(RAYS, RT_RESOLVE, "RAY RESOLVE WITHOUT BVH (SLOWER)", UNSET_ON,
++        ["RUNS THE GAME'S RAY-TRACED LIGHT RESOLVE EVEN WITHOUT THE BVH.", "ON, THE LIGHT, REFLECTION AND FOG ESTIMATES TURN OFF. OFF, THEY", "COME BACK. COSTS FRAME RATE AND FIRST-START SHADERS."])
++        .tied(&[
++            ("VICTORY_AMBIENT", &["0.8", ""]),
++            ("VICTORY_AMBIENT_AIR", &["1.5", ""]),
++            ("VICTORY_AMBIENT_SPECULAR", &["", ""]),
++        ]),
++    item(RAYS, "VICTORY_ACTIVATE_RAYS", "PROBE RAY ACTIVATION", &[("", "ON"), ("0", "OFF")],
++        ["THE SCREEN PROBES' RAY REQUESTS. OFF LEAVES THEM OUT: PROBES", "THEN KEEP STALE LIGHT AND SURFACES TURN MAGENTA. KEEP IT ON.", ""]),
++    item(RAYS, "VICTORY_BVH_QUARANTINE", "BVH: KEEP ITS WRITES ON THE CARD", UNSET_ON,
++        ["WITH THE FULL BVH: NOTHING THE BUILDER STORES COMES BACK TO THE", "GAME'S MEMORY. SAFER (A HALF-WORKING BUILDER CRASHED THE GAME),", "BUT THE GAME CANNOT READ THE STRUCTURES' SIZES."]),
++    item(RAYS, "VICTORY_AMBIENT", "LIGHT ESTIMATE (NO RAYS)", &[("0.8", "ON (0.8)"), ("1", "BRIGHTER (1.0)"), ("0.5", "DIMMER (0.5)"), ("", "OFF")],
++        ["WITHOUT THE BVH THE GAME'S RAYS FIND NOTHING AND SHADE IS BLACK:", "AN ESTIMATE OF THE BOUNCE LIGHT FROM THE FRAME TAKES ITS PLACE.", "THE NUMBER IS ITS STRENGTH."]),
++    item(RAYS, "VICTORY_AMBIENT_SPECULAR", "REFLECTION ESTIMATE", ON_UNSET,
++        ["THE SAME ESTIMATE ALONG REFLECTED RAYS THAT FOUND NOTHING.", "OFF BY DEFAULT: IT MADE CHARACTERS PALE IN SHADE AND INDOORS.", ""]),
++    item(RAYS, "VICTORY_AMBIENT_AIR", "FOG BRIGHTNESS CLAMP", &[("1.5", "1.5"), ("1", "1"), ("2", "2"), ("", "NONE")],
++        ["CLAMPS HOW BRIGHT VOLUMETRIC FOG GETS WITH THE LIGHT ESTIMATE", "(WITHOUT IT A BROWN VEIL FILLS ROOMS AT SUNSET).", ""]),
++    item(WATER, "VICTORY_WATER_LIGHT", "WATER LIGHTING", &[("", "OFF"), ("base", "TRANSMISSION ONLY"), ("1", "BOTH PASSES")],
++        ["THE WATER'S OWN TILED LIGHTING PASSES ON 32-LANE CARDS.", "", ""]),
++    item(WATER, "VICTORY_OMEGA_WATER_WAVE64", "WATER WAVE64", &[("1", "ON"), ("0", "OFF")],
++        ["WATER PROGRAMS WRITTEN FOR 64-LANE WAVES RUN IN THEIR EXACT FORM.", "", ""]),
++    item(WATER, "VICTORY_LEAVE_OUT", "HEAT HAZE AND DECAL DEFRAG", &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("731a39171b568298", "DECALS ONLY"), ("02384a60fda6f2d0", "HEAT HAZE ONLY (FASTER)"), ("", "RUN BOTH")],
++        ["TWO EFFECTS THAT ARE EXPENSIVE FOR NOW. HEAT HAZE ONLY LEAVES", "OUT THE DECAL DEFRAG (ABOUT 2 FPS) AND KEEPS THE HAZE.", ""]),
++    item(OVERLAY, "VICTORY_FPS_LINE", "FPS COUNTER", &[("1", "ON"), ("0", "OFF")],
++        ["THE FPS COUNTER IN THE TOP-LEFT CORNER.", "", ""]).live(),
++    item(OVERLAY, "VICTORY_PANEL", "PERFORMANCE OVERLAY (F3)", &[("0", "OFF"), ("1", "ON")],
++        ["FRAME TIME, CPU AND GPU TIMINGS AND DRAWS, FOR TROUBLESHOOTING.", "", ""]).live(),
++    item(INPUT, "VICTORY_MOUSE_CAPTURE", "LOCK CURSOR TO WINDOW", UNSET_ON,
++        ["CONFINES THE MOUSE CURSOR TO THE GAME WINDOW.", "", ""]),
+     // Omega: mouse look and GTA V's key layout, adapted from mandy (Leonida, GPL-3.0): scripts/omega-kbm.rs.
+-    Item { var: "VICTORY_OMEGA_MOUSE_LOOK", label: "MOUSE LOOK (CLICK IN GAME, ESC FREES)", values: UNSET_ON, live: true },
+-    Item { var: "VICTORY_OMEGA_MOUSE_SPEED", label: "MOUSE LOOK SPEED", values: &[("", "1"), ("1.5", "1.5"), ("2", "2"), ("3", "3"), ("0.5", "0.5"), ("0.75", "0.75")], live: true },
+-    Item { var: "VICTORY_OMEGA_MOUSE_INVERT_Y", label: "MOUSE LOOK INVERT Y", values: UNSET_ON, live: true },
+-    Item { var: "VICTORY_OMEGA_KEYS", label: "KEY LAYOUT", values: &[("", "GTA V (LIKE MANDY)"), ("classic", "CLASSIC")], live: false },
+-    Item { var: "VICTORY_IME_ENGLISH", label: "ENGLISH KEYBOARD", values: UNSET_ON, live: false },
+-    Item { var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-x", "SERIES X"), ("series-s", "SERIES S (FASTER)")], live: false },
+-    Item { var: "VICTORY_MENU_RES", label: "SERIES X PICTURE", values: &[("1440", "2560X1440"), ("1080to1440", "1080P TO 1440P"), ("4k", "3840X2160"), ("1080", "1920X1080")], live: false },
+-    Item { var: "VICTORY_GAME_KEYBOARD", label: "GAME KEYBOARD", values: &[("", "ON"), ("0", "OFF")], live: true },
+-    // The layer's switches.
+-    Item { var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")], live: false },
+-    Item { var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1"), ("0.5", "0.5"), ("", "OFF")], live: false },
+-    Item { var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: ON_UNSET, live: false },
+-    Item { var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.5", "1.5"), ("1", "1"), ("2", "2"), ("", "NONE")], live: false },
+-    Item { var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (SLOW, BROKEN)", values: UNSET_ON, live: false },
+-    Item { var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF"), ("base", "TRANSMISSION ONLY"), ("1", "BOTH PASSES")], live: false },
+-    Item { var: "VICTORY_OMEGA_WATER_WAVE64", label: "WATER WAVE64", values: &[("1", "ON"), ("0", "OFF")], live: false },
+-    Item { var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECAL DEFRAG", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("731a39171b568298", "DECALS ONLY"), ("02384a60fda6f2d0", "HEAT HAZE ONLY (FASTER)"), ("", "RUN BOTH")], live: false },
+-    Item { var: "VICTORY_EARLY_DEPTH", label: "EARLY DEPTH TEST", values: ON_UNSET, live: false },
+-    Item { var: "VICTORY_WC_NO_BACK", label: "SKIP BIG COPY-BACKS", values: ON_UNSET, live: false },
+-    Item { var: "VICTORY_SOFT_VIEWS", label: "SOFT VIEWS (NO CUT FREEZES)", values: &[("copies", "ON"), ("", "OFF")], live: false },
+-    Item { var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: ON_UNSET, live: false },
+-    Item { var: "VICTORY_RELAY", label: "RELAY (SPEED, TRIANGLES)", values: STAGES, live: false },
+-    Item { var: "VICTORY_CARD_STEPS", label: "CARD STEPS", values: STAGES, live: false },
+-    Item { var: "VICTORY_INDIRECT_BATCH", label: "INDIRECT BATCH", values: STAGES, live: false },
+-    Item { var: "VICTORY_CARD_BUFFERS_MIN_KB", label: "CARD COMPARES FROM (KB)", values: &[("64", "64"), ("1024", "1024")], live: false },
+-    Item { var: "VICTORY_PORT_CONSTANTS", label: "CONSTANTS HEAP IN PLACE", values: UNSET_ON, live: false },
++    item(INPUT, "VICTORY_OMEGA_MOUSE_LOOK", "MOUSE LOOK (CLICK IN GAME, ESC FREES)", UNSET_ON,
++        ["A CLICK IN THE GAME WINDOW HOLDS THE MOUSE AND IT TURNS THE", "CAMERA. ESC, F1 OR ANOTHER WINDOW FREES IT.", ""]).live(),
++    item(INPUT, "VICTORY_OMEGA_MOUSE_SPEED", "MOUSE LOOK SPEED", &[("", "1"), ("1.5", "1.5"), ("2", "2"), ("3", "3"), ("0.5", "0.5"), ("0.75", "0.75")],
++        ["HOW FAST THE CAMERA TURNS WITH MOUSE LOOK.", "", ""]).live(),
++    item(INPUT, "VICTORY_OMEGA_MOUSE_INVERT_Y", "MOUSE LOOK INVERT Y", UNSET_ON,
++        ["MOUSE UP LOOKS DOWN.", "", ""]).live(),
++    item(INPUT, "VICTORY_OMEGA_KEYS", "KEY LAYOUT", &[("", "GTA V (LIKE MANDY)"), ("classic", "CLASSIC")],
++        ["GTA V'S PC KEYS, ON FOOT AND IN VEHICLES, OR THE OLD LAYOUT.", "", ""]),
++    item(INPUT, "VICTORY_IME_ENGLISH", "FORCE ENGLISH KEYBOARD LAYOUT", UNSET_ON,
++        ["TYPES WITH THE ENGLISH LAYOUT WHATEVER THE WINDOWS LANGUAGE IS.", "", ""]),
++    item(INPUT, "VICTORY_GAME_KEYBOARD", "GAME KEYBOARD", &[("", "ON"), ("0", "OFF")],
++        ["THE KEYBOARD DRIVES THE GAME. OFF: ONLY A PAD DOES.", "", ""]).live(),
++    item(FOLDERS, "VICTORY_GAME_DIR", "GAME FOLDER (READ ONLY)", FOLDER,
++        ["YOUR OWN COPY OF THE GAME. NOTHING IS WRITTEN IN IT BUT SAVES.", "ENTER OPENS IT IN EXPLORER.", ""]),
++    item(FOLDERS, "VICTORY_DATA_DIR", "SAVES AND DATA", FOLDER,
++        ["WHAT THE GAME SAVES. NEVER INSIDE THE CACHE.", "VICTORY_DATA_DIR IN THE SETTINGS FILE MOVES IT. ENTER OPENS IT.", ""]),
++    item(FOLDERS, "VICTORY_CACHE_DIR", "CACHE", FOLDER,
++        ["PATCHED GAME IMAGES AND OTHER DERIVED FILES: SAFE TO DELETE.", "VICTORY_CACHE_DIR IN THE SETTINGS FILE MOVES IT. ENTER OPENS IT.", ""]),
++    item(FOLDERS, "VICTORY_SHADER_CACHE_DIR", "SHADER CACHE", FOLDER,
++        ["TRANSLATED SHADERS AND PIPELINES (PRELOAD FILLS IT). PUT IT ON", "A FAST DRIVE: VICTORY_SHADER_CACHE_DIR IN THE SETTINGS FILE.", "ENTER OPENS IT."]),
++    item(FOLDERS, "VICTORY_HOME", "SETTINGS AND LOGS", FOLDER,
++        ["VICTORY-SETTINGS.TXT AND THE LOGS. MOVED ONLY BY THE VICTORY_HOME", "ENVIRONMENT VARIABLE (THE LAUNCHER SETS IT). ENTER OPENS IT.", ""]),
++    item(ADVANCED, "VICTORY_EARLY_DEPTH", "EARLY DEPTH TEST", ON_UNSET,
++        ["LETS THE CARD SKIP HIDDEN PIXELS BEFORE SHADING THEM. FASTER.", "", ""]),
++    item(ADVANCED, "VICTORY_WC_NO_BACK", "SKIP BIG COPY-BACKS", ON_UNSET,
++        ["KEEPS LARGE BUFFERS ON THE CARD INSTEAD OF COPYING THEM BACK.", "", ""]),
++    item(ADVANCED, "VICTORY_SOFT_VIEWS", "SOFT VIEWS (NO CUT FREEZES)", &[("copies", "ON"), ("", "OFF")],
++        ["AVOIDS A SHORT HITCH WHEN A CUTSCENE CHANGES SCENE.", "", ""]),
++    item(ADVANCED, "VICTORY_TEXTURE_NO_WAIT", "ASYNC TEXTURE UPLOADS", ON_UNSET,
++        ["THE GAME GOES ON WHILE A TEXTURE UPLOADS: IT MAY POP IN LATE.", "", ""]),
++    item(ADVANCED, "VICTORY_RELAY", "COMMAND RELAY", STAGES,
++        ["HOW DRAW COMMANDS ARE HANDED TO THE CARD. 2 IS FASTEST.", "OFF TURNS FRAME GENERATION OFF: IT NEEDS THE RELAY.", ""]),
++    item(ADVANCED, "VICTORY_CARD_STEPS", "CARD-SIDE COPIES", STAGES,
++        ["MOVES SMALL MEMORY COPIES FROM THE CPU TO THE CARD. 2 IS FASTEST.", "", ""]),
++    item(ADVANCED, "VICTORY_INDIRECT_BATCH", "INDIRECT BATCHING", STAGES,
++        ["SENDS SMALL PIECES OF DRAWING TOGETHER. 2 IS FASTEST.", "", ""]),
++    item(ADVANCED, "VICTORY_CARD_BUFFERS_MIN_KB", "COMPARE ON THE CARD FROM (KB)", &[("64", "64"), ("1024", "1024")],
++        ["BUFFERS THIS SIZE OR LARGER ARE COMPARED ON THE CARD.", "", ""]),
++    item(ADVANCED, "VICTORY_PORT_CONSTANTS", "CONSTANTS HEAP IN PLACE", UNSET_ON,
++        ["THE GAME'S CONSTANTS HEAP IS READ WHERE IT IS (EXPERIMENTAL).", "", ""]),
+     // THIN records the title's list calls on our threads. On an RTX 5080 with a 6-core CPU heads did not
+     // draw with it and frames were slower (14 a second with it, 21 to 28 without): switches for it and for
+     // what goes with it. Frame generation needs the line of submissions: without THIN, ASYNC SUBMIT gives it.
+-    Item { var: "VICTORY_THIN", label: "THIN LISTS (HEADS MAY BE MISSING)", values: ON_UNSET, live: false },
+-    Item { var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("16", "16"), ("8", "8"), ("", "1 (OFF)")], live: false },
+-    Item { var: "VICTORY_ASYNC_SUBMIT", label: "ASYNC SUBMIT (FRAME GEN WITHOUT THIN)", values: UNSET_ON, live: false },
+-    // The submitting thread in two stages: the calls to the card's queue and the Present on a thread of their own.
+-    Item { var: "VICTORY_SEND_STAGE", label: "SEND STAGE (TWO THREADS)", values: &[("", "ON"), ("0", "OFF")], live: false },
++    item(SUBMISSION, "VICTORY_THIN", "THIN COMMAND LISTS", ON_UNSET,
++        ["THE GAME'S LIST CALLS ONLY WRITE DOWN THEIR ARGUMENTS. IF HEADS", "ARE MISSING, TURN IT OFF WITH ASYNC SUBMISSION ON: BOTH OFF", "TURNS FRAME GENERATION OFF."]),
++    item(SUBMISSION, "VICTORY_JOIN_PARTS", "JOIN SUBMISSION PARTS", &[("16", "16"), ("8", "8"), ("", "1 (OFF)")],
++        ["PREPARES UP TO THIS MANY PARTS OF A SUBMISSION TOGETHER.", "", ""]),
++    item(SUBMISSION, "VICTORY_ASYNC_SUBMIT", "ASYNC SUBMISSION", UNSET_ON,
++        ["SUBMISSIONS PREPARED ON A THREAD OF OUR OWN. FRAME GENERATION", "WITHOUT THIN LISTS NEEDS IT.", ""]),
++    item(SUBMISSION, "VICTORY_SEND_STAGE", "SEND STAGE (TWO THREADS)", &[("", "ON"), ("0", "OFF")],
++        ["THE CALLS TO THE CARD'S QUEUE AND THE PRESENT RUN ON A THREAD OF", "THEIR OWN WHILE THE NEXT SUBMISSION IS PREPARED.", "OFF: ONE THREAD AS BEFORE."]),
+ ];
+ /// The lines after the settings.
+ const ACTIONS: [&str; 7] = [
+@@ -196,6 +302,81 @@ const ACTIONS: [&str; 7] = [
+     "CLOSE",
+ ];
+ 
++/// The width of the labels' column: the longest label.
++const LABEL: usize = {
++    let mut i = 0;
++    let mut most = 0;
++    while i < ITEMS.len() {
++        if ITEMS[i].label.len() > most {
++            most = ITEMS[i].label.len();
++        }
++        i += 1;
++    }
++    most
++};
++
++/// A line of the list: a group's heading, a blank, or a line the cursor can rest on (an item, or
++/// an action after them, as `Menu::at` counts them).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Row {
++    Heading(&'static str),
++    Blank,
++    Pick(usize),
++}
++
++/// The list's lines in order: each group's heading before its items, a blank, the actions.
++fn rows() -> Vec<Row> {
++    let mut out = Vec::with_capacity(ITEMS.len() + ACTIONS.len() + 12);
++    let mut group = "";
++    for (i, item) in ITEMS.iter().enumerate() {
++        if item.group != group {
++            group = item.group;
++            out.push(Row::Heading(group));
++        }
++        out.push(Row::Pick(i));
++    }
++    out.push(Row::Blank);
++    out.extend((0..ACTIONS.len()).map(|a| Row::Pick(ITEMS.len() + a)));
++    out
++}
++
++/// The folders the start resolved (`victory run` gives them: [`set_folders`]), by variable.
++fn folders() -> &'static Mutex<Vec<(String, std::path::PathBuf)>> {
++    static FOLDERS: OnceLock<Mutex<Vec<(String, std::path::PathBuf)>>> = OnceLock::new();
++    FOLDERS.get_or_init(|| Mutex::new(Vec::new()))
++}
++
++/// The folders this start uses, for the menu's FOLDERS rows: (variable, folder).
++pub fn set_folders(given: Vec<(&'static str, std::path::PathBuf)>) {
++    *folders().lock().unwrap_or_else(|e| e.into_inner()) = given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
++}
++
++/// The folder a FOLDERS row shows: the one the start gave, else the variable's value.
++fn folder_of(var: &str) -> Option<std::path::PathBuf> {
++    let given = folders().lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == var).map(|(_, v)| v.clone());
++    given.or_else(|| std::env::var_os(var).filter(|v| !v.is_empty()).map(std::path::PathBuf::from))
++}
++
++/// A folder in the menu's letters, its end kept when it is too long for `room`.
++fn shown_folder(path: &std::path::Path, room: usize) -> String {
++    let text: String = path
++        .to_string_lossy()
++        .chars()
++        .map(|c| c.to_ascii_uppercase())
++        .map(|c| if c == '\\' { '/' } else if c == ' ' || (c.is_ascii() && glyph(c as u8) != glyph(b'#')) { c } else { '-' })
++        .collect();
++    if text.len() <= room {
++        text
++    } else {
++        format!("...{}", &text[text.len() - room.saturating_sub(3)..])
++    }
++}
++
++/// Opens `path` in Explorer (a FOLDERS row's Enter).
++fn open_folder(path: &std::path::Path) -> bool {
++    std::process::Command::new("explorer.exe").arg(path).spawn().is_ok()
++}
++
+ fn get(var: &str) -> String {
+     let value = std::env::var(var).unwrap_or_default();
+     if var == "VICTORY_OMEGA_WATER_WAVE64" && value.is_empty() { "1".to_owned() } else { value }
+@@ -498,22 +679,35 @@ impl Menu {
+         if self.picking {
+             return self.pick_lines();
+         }
+-        let total = ITEMS.len() + ACTIONS.len();
+-        let first = self.at.saturating_sub(ROWS / 2).min(total.saturating_sub(ROWS));
++        let rows = rows();
++        let here = rows.iter().position(|r| *r == Row::Pick(self.at)).unwrap_or(0);
++        let first = here.saturating_sub(ROWS / 2).min(rows.len().saturating_sub(ROWS));
+         let mut out = vec![
+-            "OMEGA GRAPHICS                 F1 OR ESC CLOSES".to_owned(),
+-            "UP/DOWN PICK  LEFT/RIGHT CHANGE  ENTER DOES IT".to_owned(),
++            format!("{:<width$}F1 OR ESC CLOSES", "OMEGA SETTINGS", width = COLUMNS as usize - 16),
++            "UP/DOWN MOVE  LEFT/RIGHT CHANGE  ENTER SELECT".to_owned(),
+             String::new(),
+         ];
+-        for row in first..(first + ROWS).min(total) {
+-            let cursor = if row == self.at { '>' } else { ' ' };
+-            let line = if let Some(item) = ITEMS.get(row) {
+-                let value = &self.values[row];
+-                let shown = shown_value(item, value);
+-                let mark = if *value != self.started[row] { if live(item) { " *LIVE" } else { " *" } } else if live(item) { " LIVE" } else { "" };
+-                format!("{cursor} {:<27} < {shown} >{mark}", item.label)
+-            } else {
+-                format!("{cursor} {}", ACTIONS[row - ITEMS.len()])
++        for row in &rows[first..(first + ROWS).min(rows.len())] {
++            let line = match *row {
++                Row::Heading(group) => group.to_owned(),
++                Row::Blank => String::new(),
++                Row::Pick(at) => {
++                    let cursor = if at == self.at { '>' } else { ' ' };
++                    match ITEMS.get(at) {
++                        Some(item) if item.folder() => {
++                            let room = COLUMNS as usize - LABEL - 5;
++                            let shown = folder_of(item.var).map_or_else(|| "NOT SET".to_owned(), |p| shown_folder(&p, room));
++                            format!("{cursor} {:<LABEL$}   {shown}", item.label)
++                        }
++                        Some(item) => {
++                            let value = &self.values[at];
++                            let shown = shown_value(item, value);
++                            let mark = if *value != self.started[at] { if live(item) { " *LIVE" } else { " *" } } else if live(item) { " LIVE" } else { "" };
++                            format!("{cursor} {:<LABEL$} < {shown} >{mark}", item.label)
++                        }
++                        None => format!("{cursor} {}", ACTIONS[at - ITEMS.len()]),
++                    }
++                }
+             };
+             out.push(line.chars().take(COLUMNS as usize).collect());
+         }
+@@ -538,6 +732,8 @@ impl Menu {
+             && !matches!(self.values[self.at].as_str(), "" | "0")
+         {
+             ABOUT_FRAMEGEN_RESTART
++        } else if let Some(item) = ITEMS.get(self.at) {
++            item.help
+         } else {
+             [""; 3]
+         };
+@@ -574,6 +770,10 @@ impl Menu {
+     /// Changes item `i` by `step` (+1 / -1) through its values.
+     fn change(&mut self, i: usize, step: isize) {
+         let item = &ITEMS[i];
++        if item.folder() {
++            FOLDER_NOTE.clone_into(&mut self.note);
++            return;
++        }
+         let n = item.values.len() as isize;
+         let now = index_of(item, &self.values[i]).map_or(-1, |x| x as isize);
+         let next = if now < 0 { if step > 0 { 0 } else { n - 1 } } else { (now + step).rem_euclid(n) };
+@@ -581,6 +781,12 @@ impl Menu {
+         if live(item) {
+             self.apply_live(i);
+         }
++        // The rows this one sets with it (saved with it: they differ from the start now).
++        for (var, values) in item.ties {
++            if let (Some(t), Some(value)) = (ITEMS.iter().position(|o| o.var == *var), values.get(next as usize)) {
++                (*value).clone_into(&mut self.values[t]);
++            }
++        }
+         self.note.clear();
+         if item.var == FRAMEGEN && !live(item) && !matches!(self.values[i].as_str(), "" | "0") {
+             "RESTART REQUIRED TO ENABLE FRAME GENERATION".clone_into(&mut self.note);
+@@ -802,6 +1008,10 @@ impl Menu {
+     /// Changes a setting and saves it at once: many players changed settings and closed the
+     /// menu without the save lines, and lost them. The save lines stay (and restart, preload).
+     fn change_and_save(&mut self, i: usize, step: isize) {
++        if ITEMS[i].folder() {
++            FOLDER_NOTE.clone_into(&mut self.note);
++            return;
++        }
+         self.change(i, step);
+         if self.save() && live(&ITEMS[i]) {
+             self.note = "SAVED. ON NOW".to_owned();
+@@ -869,6 +1079,12 @@ impl Menu {
+                 VK_DOWN => self.at = (self.at + 1) % total,
+                 VK_LEFT if self.at < ITEMS.len() => self.change_and_save(self.at, -1),
+                 VK_RIGHT if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
++                VK_RETURN if ITEMS.get(self.at).is_some_and(Item::folder) => {
++                    self.note = match folder_of(ITEMS[self.at].var) {
++                        Some(path) if open_folder(&path) => "OPENED IN EXPLORER".to_owned(),
++                        _ => "THAT FOLDER IS NOT KNOWN IN THIS START".to_owned(),
++                    };
++                }
+                 VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
+                 VK_RETURN => match self.at - ITEMS.len() {
+                     0 => {
+@@ -1056,6 +1272,12 @@ mod tests {
+                     assert_eq!(about, ABOUT_IMPORT);
+                 } else if at < ITEMS.len() && ITEMS[at].var == MFG {
+                     assert_eq!(about, ABOUT_MFG);
++                } else if at < ITEMS.len() && ITEMS[at].var == DLSS {
++                    // (DLSS on without NVIDIA's files says so: below.)
++                } else if at < ITEMS.len() {
++                    // Every other setting says what it does while it is picked.
++                    assert_eq!(about, ITEMS[at].help, "{}", ITEMS[at].var);
++                    assert!(!ITEMS[at].help[0].is_empty(), "{} has no help", ITEMS[at].var);
+                 } else {
+                     assert!(about.iter().all(String::is_empty), "{about:?}");
+                 }
+@@ -1082,7 +1304,7 @@ mod tests {
+         assert_eq!(&lines[lines.len() - 5..lines.len() - 2], ABOUT_NO_DLSS);
+         menu.values[dlss] = "off".to_owned();
+         let lines = menu.lines();
+-        assert!(lines[lines.len() - 5..lines.len() - 2].iter().all(String::is_empty));
++        assert_eq!(&lines[lines.len() - 5..lines.len() - 2], ITEMS[dlss].help);
+         assert_eq!(ITEMS.iter().filter(|i| i.var == MFG).count(), 1);
+         // Frame generation turned on in a run started without it (no Streamline in tests): a
+         // restart is required, and the menu says so; OFF needs no word.
+@@ -1100,12 +1322,50 @@ mod tests {
+         menu.change(fg, -1);
+         assert!(menu.note.is_empty());
+         let lines = menu.lines();
+-        assert!(lines[lines.len() - 5..lines.len() - 2].iter().all(String::is_empty));
++        assert_eq!(&lines[lines.len() - 5..lines.len() - 2], ITEMS[fg].help);
++    }
++
++    /// Groups as Whiplash's menu has them: each heading once, before its rows; the help and
++    /// headings fit and have their letters; the ray resolve sets the estimates with it.
++    #[test]
++    fn groups_help_and_ties() {
++        let headings: Vec<&str> = rows().iter().filter_map(|r| if let Row::Heading(h) = r { Some(*h) } else { None }).collect();
++        assert_eq!(headings, [GRAPHICS, FRAME_RATE, RAYS, WATER, OVERLAY, INPUT, FOLDERS, ADVANCED, SUBMISSION]);
++        assert_eq!(rows().iter().filter(|r| matches!(r, Row::Pick(_))).count(), ITEMS.len() + ACTIONS.len());
++        for text in ITEMS.iter().flat_map(|i| i.help.iter().copied().chain([i.label])).chain(headings.iter().copied()).chain([FOLDER_NOTE]) {
++            assert!(text.len() <= COLUMNS as usize, "{text}");
++            assert!(text.bytes().all(|c| glyph(c) != glyph(b'#')), "{text}");
++        }
++        let vars: Vec<&str> = ITEMS.iter().map(|i| i.var).collect();
++        for item in ITEMS {
++            assert_eq!(vars.iter().filter(|v| **v == item.var).count(), 1, "{}", item.var);
++            for (var, values) in item.ties {
++                assert!(vars.contains(var), "{var}");
++                assert_eq!(values.len(), item.values.len(), "{var}");
++            }
++        }
++        let mut menu = Menu { values: ITEMS.iter().map(|i| i.values.first().map_or("", |v| v.0).to_owned()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, painted: None, buffers: None, failed: false, imports: Vec::new(), import_at: 0, picking: false };
++        menu.started = menu.values.clone();
++        let at = |var: &str| ITEMS.iter().position(|i| i.var == var).unwrap();
++        menu.change(at(RT_RESOLVE), 1);
++        assert_eq!(menu.values[at(RT_RESOLVE)], "1");
++        assert_eq!((menu.values[at("VICTORY_AMBIENT")].as_str(), menu.values[at("VICTORY_AMBIENT_AIR")].as_str()), ("", ""));
++        menu.change(at(RT_RESOLVE), 1);
++        assert_eq!((menu.values[at("VICTORY_AMBIENT")].as_str(), menu.values[at("VICTORY_AMBIENT_AIR")].as_str()), ("0.8", "1.5"));
++        // A folder is shown, not changed.
++        let data = at("VICTORY_DATA_DIR");
++        menu.change(data, 1);
++        assert_eq!(menu.note, FOLDER_NOTE);
++        set_folders(vec![("VICTORY_DATA_DIR", std::path::PathBuf::from(r"C:\Users\Someone With A Very Long Name Indeed\AppData\Local\victory\data"))]);
++        menu.at = data;
++        let line = menu.lines().into_iter().find(|l| l.starts_with("> SAVES AND DATA")).unwrap();
++        assert!(line.len() <= COLUMNS as usize && line.ends_with("/VICTORY/DATA"), "{line}");
++        assert_eq!(shown_folder(std::path::Path::new(r"E:\GTA6 Dump"), 40), "E:/GTA6 DUMP");
+     }
+ 
+     #[test]
+     fn values_cycle_both_ways() {
+-        let mut menu = Menu { values: ITEMS.iter().map(|i| i.values[0].0.to_owned()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, painted: None, buffers: None, failed: false, imports: Vec::new(), import_at: 0, picking: false };
++        let mut menu = Menu { values: ITEMS.iter().map(|i| i.values.first().map_or("", |v| v.0).to_owned()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, painted: None, buffers: None, failed: false, imports: Vec::new(), import_at: 0, picking: false };
+         menu.started = menu.values.clone();
+         let n = ITEMS[0].values.len();
+         for _ in 0..n {
+diff --git a/crates/victory-gpu/src/lib.rs b/crates/victory-gpu/src/lib.rs
+index 341d2e6..35478dd 100644
+--- a/crates/victory-gpu/src/lib.rs
++++ b/crates/victory-gpu/src/lib.rs
+@@ -111,6 +111,7 @@ mod texback;
+ 
+ #[cfg(windows)]
+ pub use host::on_failure;
++pub use host::set_menu_folders;
+ /// Reserves the address space for memory shaders read by address; call it
+ /// first thing, before the process's other allocations can fill [4 GiB, 2^37).
+ #[cfg(windows)]
+diff --git a/crates/victory-hle/src/lib.rs b/crates/victory-hle/src/lib.rs
+index acd0592..f753df0 100644
+--- a/crates/victory-hle/src/lib.rs
++++ b/crates/victory-hle/src/lib.rs
+@@ -28,6 +28,7 @@ pub use victory_gpu::console;
+ #[cfg(windows)]
+ pub use victory_gpu::streamline;
+ pub use victory_gpu::save_share;
++pub use victory_gpu::set_menu_folders;
+ #[cfg(windows)]
+ pub use victory_gpu::reserve_upload_space;
+ #[cfg(all(windows, feature = "diagnostics"))]

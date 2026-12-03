@@ -4,6 +4,123 @@ The F1 menu marks settings that apply immediately with **Live**. Other changes
 take effect on the next start. The Omega VI Launcher's **Settings** page (the
 **NVIDIA** tab in the classic window) shows changes from F1 while the launcher is open. Launcher changes apply when you start the game.
 
+## Settings file
+
+Every setting below is one line `NAME=value` in `victory-settings.txt`, in
+`%VICTORY_HOME%` (default `%LOCALAPPDATA%\victory`). An empty value, or no
+line, means unset. Names that start with `VICTORY_MENU_` are launcher choices
+that the runner turns into its own switches; every other name is set as an
+environment variable for the game. A variable already set in the environment
+wins for the folder settings. **Default** is the first value, what the launcher
+and **Reset All to Play Defaults** start with. **Live** settings apply at once
+from F1; the rest apply at the next start. **Section** is the launcher's
+**Settings** page section the setting belongs on.
+
+### Display and upscaling
+
+| Name | Type | Default | Allowed values | Applies |
+| --- | --- | --- | --- | --- |
+| `VICTORY_MENU_DLSS` | choice | `quality` | `quality`, `balanced`, `performance`, `dlaa`, `off` | restart |
+| `VICTORY_DLSS_PRESET` | choice | unset | unset (default model), `k`, `j`, `m`, `l` | restart |
+| `VICTORY_MENU_CONSOLE` | choice | `series-x` | `series-x`, `series-s` | restart |
+| `VICTORY_OUTPUT` | size `WxH` | unset | unset (follow `VICTORY_MENU_RES`), `2560x1440`, `3840x2160`, `1920x1080`, `1280x720`, `1664x936` | restart |
+| `VICTORY_RENDER_SCALE` | number | unset | unset (the game's 2/3), `0.5` to `1.0`; the menu offers `1.0`, `0.75`, `0.5` | restart |
+| `VICTORY_MENU_RES` | choice | `1440` | `1440`, `1080to1440`, `4k`, `1080` | restart |
+| `VICTORY_FULLSCREEN` | on/off | unset | unset (off), `1` | live (F11) |
+
+`VICTORY_OUTPUT` and `VICTORY_RENDER_SCALE` have Whiplash's names and meaning
+(the launcher detects them by these names in the exe). `VICTORY_OUTPUT` picks
+the game's output size on Series X and decides over `VICTORY_MENU_RES` when set;
+Series S ignores it and says so in the log. `3840x2160` is the stock picture.
+Every other size uses the same image patch as the 1440p picture, at that size:
+`2560x1440` is `VICTORY_MENU_RES=1440` and `1920x1080` is `VICTORY_MENU_RES=1080`
+(scene at the render scale, see below); `1280x720` and `1664x936` are new and not
+yet checked in game. With DLSS on, the DLSS mode sets the render size and
+`VICTORY_RENDER_SCALE` is ignored; with DLSS off it is the share of the output
+the game renders at before its own upscaler (`1.0` renders at the output size,
+unset is the game's 2/3). Without `VICTORY_OUTPUT` the `VICTORY_MENU_RES`
+pictures render at the output size as before (`1080to1440`: 0.75).
+
+### Frame rate
+
+| Name | Type | Default | Allowed values | Applies |
+| --- | --- | --- | --- | --- |
+| `VICTORY_MENU_FRAMEGEN` | choice | `0` | `0`, `2`, `3`, `4`, `5`, `6` | live when frame generation started on, else restart |
+| `VICTORY_MENU_FG_TYPE` | choice | `auto` | `auto`, `dlss`, `fsr` | restart |
+| `VICTORY_MFG_UNLOCKER` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_MENU_FPS` | choice | `1000` | `1000` (unlimited), `120`, `60`, `50`, `45`, `40`, `30`, `15` | restart |
+
+### Lighting and materials
+
+| Name | Type | Default | Allowed values | Applies |
+| --- | --- | --- | --- | --- |
+| `VICTORY_BVH_BUILDER` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_RT_RESOLVE` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_ACTIVATE_RAYS` | on/off | unset | unset (on), `0` (off) | restart |
+| `VICTORY_BVH_QUARANTINE` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_AMBIENT` | choice | `0.8` | `0.8`, `1`, `0.5`, unset (off) | restart |
+| `VICTORY_AMBIENT_SPECULAR` | on/off | `1` | `1`, unset (off) | restart |
+| `VICTORY_AMBIENT_AIR` | choice | `1.5` | `1.5`, `1`, `2`, unset (no clamp) | restart |
+| `VICTORY_WATER_LIGHT` | choice | unset | unset (off), `base`, `1` (both passes) | restart |
+| `VICTORY_OMEGA_WATER_WAVE64` | on/off | `1` | `1`, `0` | restart |
+| `VICTORY_LEAVE_OUT` | choice | `02384a60fda6f2d0,731a39171b568298` | that (both left out), `731a39171b568298` (decals only), `02384a60fda6f2d0` (heat haze only), unset (run both) | restart |
+
+`VICTORY_RT_RESOLVE=1` runs the game's ray-traced light resolve without the BVH
+(Whiplash's "real bounce light"). It is tied to the estimates it would be mixed
+with: turning it on sets `VICTORY_AMBIENT`, `VICTORY_AMBIENT_AIR` and
+`VICTORY_AMBIENT_SPECULAR` to unset; turning it off puts back `0.8`, `1.5` and
+unset. A launcher should do the same.
+
+### Keyboard and mouse
+
+| Name | Type | Default | Allowed values | Applies |
+| --- | --- | --- | --- | --- |
+| `VICTORY_MOUSE_CAPTURE` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_OMEGA_MOUSE_LOOK` | on/off | unset | unset (off), `1` | live |
+| `VICTORY_OMEGA_MOUSE_SPEED` | number | unset | unset (1), `0.1` to `10`; the menu offers `1.5`, `2`, `3`, `0.5`, `0.75` | live |
+| `VICTORY_OMEGA_MOUSE_INVERT_Y` | on/off | unset | unset (off), `1` | live |
+| `VICTORY_OMEGA_KEYS` | choice | unset | unset (GTA V keys), `classic` | restart |
+| `VICTORY_IME_ENGLISH` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_GAME_KEYBOARD` | on/off | unset | unset (on), `0` (off) | live |
+
+### Performance
+
+| Name | Type | Default | Allowed values | Applies |
+| --- | --- | --- | --- | --- |
+| `VICTORY_FPS_LINE` | on/off | `1` | `1`, `0` | live |
+| `VICTORY_PANEL` | on/off | `0` | `0`, `1` | live (F3) |
+| `VICTORY_EARLY_DEPTH` | on/off | `1` | `1`, unset (off) | restart |
+| `VICTORY_WC_NO_BACK` | on/off | `1` | `1`, unset (off) | restart |
+| `VICTORY_SOFT_VIEWS` | choice | `copies` | `copies` (on), unset (off) | restart |
+| `VICTORY_TEXTURE_NO_WAIT` | on/off | `1` | `1`, unset (off) | restart |
+| `VICTORY_RELAY` | stage | `2` | `2`, `1`, `0` (off) | restart |
+| `VICTORY_CARD_STEPS` | stage | `2` | `2`, `1`, `0` (off) | restart |
+| `VICTORY_INDIRECT_BATCH` | stage | `2` | `2`, `1`, `0` (off) | restart |
+| `VICTORY_CARD_BUFFERS_MIN_KB` | number | `64` | `64`, `1024` | restart |
+| `VICTORY_PORT_CONSTANTS` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_THIN` | on/off | `1` | `1`, unset (off) | restart |
+| `VICTORY_JOIN_PARTS` | choice | `16` | `16`, `8`, unset (1, off) | restart |
+| `VICTORY_ASYNC_SUBMIT` | on/off | unset | unset (off), `1` | restart |
+| `VICTORY_SEND_STAGE` | on/off | unset | unset (on), `0` (off) | restart |
+
+### Folders
+
+| Name | Type | Default | Allowed values | Applies |
+| --- | --- | --- | --- | --- |
+| `VICTORY_GAME_DIR` | folder | the folder of the game's exe | the game dump (read only) | restart |
+| `VICTORY_DATA_DIR` | folder | `%VICTORY_HOME%\data` | any folder outside the cache | restart |
+| `VICTORY_CACHE_DIR` | folder | `%LOCALAPPDATA%\victory\cache-nvidia` from the launcher, else `%VICTORY_HOME%\cache` | any folder | restart |
+| `VICTORY_SHADER_CACHE_DIR` | folder | unset (the cache folder) | any folder; holds `shaders` and `pipelines` | restart |
+| `VICTORY_HOME` | folder | `%LOCALAPPDATA%\victory` | environment only (it is where the settings file lives) | restart |
+
+The F1 menu shows each folder and opens it in Explorer with Enter; folders are
+changed in the launcher or the settings file. The saves folder must not be the
+cache or inside it, since the cache can be deleted at any time. Moving the
+shader cache folder means the first start translates the shaders again unless
+the old `shaders` and `pipelines` folders are moved with it.
+
+## What each setting does
+
 | Setting | What it does |
 | --- | --- |
 | DLSS | Chooses the NVIDIA upscaling mode. DLAA uses native rendering resolution with NVIDIA anti-aliasing. |

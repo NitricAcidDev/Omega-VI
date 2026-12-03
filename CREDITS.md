@@ -136,6 +136,7 @@ The commits after `Init` keep their original authors.
 
 ## Code adapted from other projects
 
+- **Whiplash**, a GPL-3.0 build of the VIctory runner (NVIDIA, AMD and launcher; after VIctory 13091f6e), like this project. The NVIDIA runner's `VICTORY_OUTPUT` (output size) and `VICTORY_RENDER_SCALE` (the game's own upscaler's scale) are ported from Whiplash-AMD's `resolution.rs`, keeping its names and meaning; the shader translator's one interpolation mode per signature row and the level query reading only the spatial coordinates are Whiplash's fixes; and the F1 menu's layout (groups with headings, a help line per row) and its ray-traced light resolve row without the BVH follow Whiplash's menu. Our copies are `scripts/nvidia-output-and-folders.patch`, `scripts/nvidia-whiplash-shaders.patch` and `scripts/nvidia-menu-groups.patch`.
 - **mandy** (Leonida), https://github.com/ProjectLeonida/mandy, GPL-3.0 like this project. The NVIDIA runner's keyboard layout (Grand Theft Auto V's PC keys, with one table on foot and one in a vehicle and the hand-over between them), its mouse look (click in the game window to hold the mouse, its motion turning the camera through the pad's right stick) and the reading of what the player is in (the title's global of the player's vehicle) are adapted from mandy's `gameinput/kbm.rs`, `gameinput.rs` (`MouseLook`) and `player_context.rs`, with the patterns from its `game_actions.rs`. Our copies are `scripts/omega-kbm.rs` and `scripts/omega-player-context.rs`.
 
 ## Ideas from other launchers
