@@ -114,13 +114,14 @@
       <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
     </header>
     <div class="card" id="updatesCard">
-      <div class="card-head"><h3>Updates</h3><span class="muted small" id="versionText"></span></div>
+      <div class="card-head"><h3>Updates</h3><span class="muted small u-version"></span></div>
       <div class="row-actions">
-        <span id="updateText" class="muted">…</span>
+        <span class="muted u-text">…</span>
         <span class="spacer"></span>
-        <button class="btn" id="checkUpdates">Check for updates</button>
-        <button class="btn" id="verify">Verify files</button>
-        <button class="btn primary" id="updateNow">Update now</button>
+        <button class="btn u-check" data-tip="Ask GitHub now. The launcher also checks by itself every 5 minutes while it is open.">Check for updates</button>
+        <button class="btn u-verify" data-tip="Check the checkout and the built files, then offer a repair: download, rebuild and reinstall everything.">Repair</button>
+        <button class="btn u-force" data-tip="Download the newest version and rebuild everything, even if it is up to date. Local changes are kept in a git stash.">Force update</button>
+        <button class="btn primary u-now">Update now</button>
       </div>
     </div>
     <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
@@ -146,6 +147,17 @@
       <img class="hero-logo" src="omega.png" alt="">
       <div><h1>Omega VI Launcher</h1><p class="muted" id="aboutVersion"></p></div>
     </header>
+    <div class="card" id="aboutUpdates">
+      <div class="card-head"><h3>Updates</h3><span class="muted small u-version"></span></div>
+      <div class="row-actions">
+        <span class="muted u-text">…</span>
+        <span class="spacer"></span>
+        <button class="btn u-check" data-tip="Ask GitHub now. The launcher also checks by itself every 5 minutes while it is open.">Check for updates</button>
+        <button class="btn u-verify" data-tip="Check the checkout and the built files, then offer a repair: download, rebuild and reinstall everything.">Repair</button>
+        <button class="btn u-force" data-tip="Download the newest version and rebuild everything, even if it is up to date. Local changes are kept in a git stash.">Force update</button>
+        <button class="btn primary u-now">Update now</button>
+      </div>
+    </div>
     <div class="card prose">
       <h3>About</h3>
       <p>Omega VI runs your own copy of the game on a Windows PC. It does not include the game or any of its files. Omega VI is free software under the GNU General Public License, version 3 or later.</p>

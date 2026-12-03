@@ -24,6 +24,8 @@ internal sealed partial class Backend
     private readonly WebLauncher window;
     private readonly string? repo = FindCheckout();
     private readonly System.Windows.Forms.Timer sync = new() { Interval = 1000 };
+    /// Checks GitHub for updates while the launcher is open, not only at start.
+    private readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 5 * 60 * 1000 };
     private Settings settings;
     private Settings lastSaved;
     private Dictionary<string, string> fileValues;
@@ -42,6 +44,8 @@ internal sealed partial class Backend
             ApplyMirror(key, value);
         sync.Tick += (_, _) => SyncFile();
         sync.Start();
+        updateTimer.Tick += (_, _) => CheckForUpdates(quiet: true);
+        updateTimer.Start();
         _ = Task.Run(DetectRunnerFeatures);
     }
 
@@ -62,6 +66,7 @@ internal sealed partial class Backend
     public void Closing(bool fellBack)
     {
         sync.Stop();
+        updateTimer.Stop();
         if (fellBack || settings == lastSaved) return;
         try { SaveSettings(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -92,6 +97,7 @@ internal sealed partial class Backend
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "checkUpdates": CheckForUpdates(); return null;
             case "update": return StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"));
+            case "forceUpdate": return ForceUpdate();
             case "verify": VerifyFiles(); return null;
             case "recommend": return await Recommend(Bool(args, "apply"));
             case "classic": return OpenClassic();
