@@ -47,6 +47,7 @@ const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
 function current(item) {
+  if (item.get) return item.get();
   const v = raw(item.key);
   if (item.key.startsWith("VICTORY_")) return v == null ? item.def ?? "" : String(v);
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
@@ -108,7 +109,7 @@ function select(item, onChange) {
   b.setAttribute("aria-haspopup", "listbox");
   b.setAttribute("aria-label", item.label);
   wrap.append(b);
-  const label = v => (item.choices.find(c => c[0] === v) || [v, v === "" ? "Default" : `Custom (${v})`])[1];
+  const label = v => (item.choices.find(c => c[0] === v) || [v, v === "" ? item.emptyLabel || "Default" : `Custom (${v})`])[1];
   b.onclick = () => {
     if (openMenu && openMenu.wrap === wrap) return closeMenu();
     closeMenu();
@@ -116,8 +117,9 @@ function select(item, onChange) {
     menu.setAttribute("role", "listbox");
     const v = current(item);
     let hot = Math.max(0, item.choices.findIndex(c => c[0] === v));
-    item.choices.forEach(([value, text], i) => {
+    item.choices.forEach(([value, text, tip], i) => {
       const o = el("button", value === v ? "on" : "", text);
+      if (tip) o.dataset.tip = tip;
       o.setAttribute("role", "option");
       o.onclick = () => { closeMenu(); if (value !== current(item)) onChange(value); b.focus(); };
       o.onpointerenter = () => mark(i);
@@ -216,6 +218,8 @@ function row(item, compact) {
   if (item.test) name.append(el("span", "chip test", "TEST"));
   text.append(name);
   if (item.help && !compact) text.append(el("small", "help", item.help));
+  text.dataset.tip = "";
+  text.tip = () => settingTip(item);
   const change = v => set(item.key, v);
   const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : select(item, change);
   const reset = el("button", "reset");
@@ -274,23 +278,9 @@ document.addEventListener("click", e => {
 
 // ---- Home ----
 function buildHome() {
-  const box = $("#presets");
-  for (const p of PRESETS) {
-    const b = el("button", "preset");
-    b.dataset.key = p.key;
-    b.append(el("b", null, p.label), el("small", null, p.note));
-    if (p.tag) b.append(el("em", null, p.tag));
-    b.onclick = () => {
-      for (const [k, v] of [["VICTORY_MENU_CONSOLE", p.console], ["VICTORY_MENU_DLSS", p.dlss]]) values[k] = v;
-      if (p.res) values.VICTORY_MENU_RES = p.res;
-      ["VICTORY_MENU_CONSOLE", "VICTORY_MENU_DLSS", "VICTORY_MENU_RES"].forEach(k => recent.set(k, Date.now()));
-      refreshAll();
-      run("preset", { key: p.key });
-    };
-    box.append(b);
-  }
+  buildGame();
   const quick = $("#quick");
-  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_BVH_BUILDER", "VICTORY_FULLSCREEN", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL"])
+  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -300,22 +290,143 @@ function buildHome() {
   $("#launch").onclick = () => run("launch");
   $("#updatePill").onclick = () => run("update");
 }
-function refreshPresets() {
+// ---- Game settings card: profile, console, resolution, ray tracing ----
+const RT = "VICTORY_BVH_BUILDER";
+let customPinned = false;
+const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
+function activePreset() {
   const c = current(byKey.VICTORY_MENU_CONSOLE), d = current(byKey.VICTORY_MENU_DLSS), r = current(byKey.VICTORY_MENU_RES);
-  let any = false;
-  $$(".preset").forEach(b => {
-    const p = PRESETS.find(x => x.key === b.dataset.key);
-    const usable = p.dlss === "off" || !!state.enabled.dlss;
-    const sized = !info.runnerOutput || (current(byKey.VICTORY_OUTPUT) === p.output && current(byKey.VICTORY_RENDER_SCALE) === p.scale);
-    const on = usable && sized && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r);
-    any ||= on;
-    b.classList.toggle("active", on);
-    b.classList.toggle("dim", !usable);
-  });
-  $("#presetNote").textContent = !state.enabled.dlss
-    ? (state.enabled.usingNvidia ? "Original graphics is on: DLSS presets apply once it is off" : "Presets use DLSS: turn on the NVIDIA runner for the full set")
-    : any ? "Pick an output and how it is upscaled" : "Custom picture: your own mix of console, picture and DLSS";
+  const p = PRESETS.find(p => presetUsable(p) && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r)
+    && (!info.runnerOutput || (current(byKey.VICTORY_OUTPUT) === p.output && current(byKey.VICTORY_RENDER_SCALE) === p.scale)));
+  return p ? p.key : "";
 }
+function activeProfile() {
+  if (customPinned) return "custom";
+  const preset = activePreset(), rt = current(byKey[RT]) === "1";
+  const p = PROFILES.find(p => p.preset === preset && p.rt === rt);
+  return p ? p.key : "custom";
+}
+function applyPreset(key) {
+  const p = PRESETS.find(x => x.key === key);
+  if (!p) return Promise.resolve();
+  const changes = [["VICTORY_MENU_CONSOLE", p.console], ["VICTORY_MENU_DLSS", p.dlss]];
+  if (p.res) changes.push(["VICTORY_MENU_RES", p.res]);
+  if (info.runnerOutput) changes.push(["VICTORY_OUTPUT", p.output], ["VICTORY_RENDER_SCALE", p.scale]);
+  for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
+  refreshAll();
+  return run("preset", { key });
+}
+const gameRefresh = [];
+function buildGame() {
+  const profile = {
+    key: "__profile", label: "Profile", emptyLabel: "Custom",
+    get choices() { return [...PROFILES.map(p => [p.key, p.label, p.note]), ["custom", "Custom", "Pick the console, resolution and ray tracing yourself."]]; },
+    get: activeProfile,
+  };
+  const profileSelect = select(profile, async v => {
+    customPinned = v === "custom";
+    const p = PROFILES.find(x => x.key === v);
+    if (p) {
+      await applyPreset(p.preset);
+      if ((current(byKey[RT]) === "1") !== p.rt) await set(RT, p.rt ? "1" : "");
+    }
+    refreshAll();
+  });
+  $("#profileBox").append(profileSelect);
+  gameRefresh.push(profileSelect.refresh);
+
+  const res = {
+    key: "__res", label: "Resolution", emptyLabel: "Custom mix",
+    get choices() {
+      const c = current(byKey.VICTORY_MENU_CONSOLE);
+      return PRESETS.filter(p => p.console === c).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
+    },
+    get: activePreset,
+  };
+  const resSelect = select(res, v => { customPinned = false; applyPreset(v); });
+  $("#resBox").append(resSelect);
+  gameRefresh.push(() => {
+    resSelect.refresh();
+    resSelect.dataset.tip = "";
+    resSelect.tip = () => tipNodes("Internal render size → output size. DLSS presets need the NVIDIA runner; the rest of the picture settings are in Settings → Display and upscaling.");
+  });
+
+  const seg = $("#consoleSeg");
+  seg.querySelectorAll("button").forEach(b => b.onclick = () => { if (current(byKey.VICTORY_MENU_CONSOLE) !== b.dataset.v) set("VICTORY_MENU_CONSOLE", b.dataset.v); });
+  gameRefresh.push(() => {
+    const c = current(byKey.VICTORY_MENU_CONSOLE);
+    seg.querySelectorAll("button").forEach(b => { const on = b.dataset.v === c; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  });
+
+  const rt = row(byKey[RT], true);
+  rt.classList.add("bare");
+  $("#rtBox").append(rt);
+  const rtLabel = $(".field.rt .field-label");
+  rtLabel.dataset.tip = "";
+  rtLabel.tip = () => settingTip(byKey[RT]);
+}
+function refreshPresets() {
+  gameRefresh.forEach(f => f());
+  const keys = ["VICTORY_MENU_CONSOLE", "VICTORY_MENU_RES", "VICTORY_MENU_DLSS"];
+  if (info.runnerOutput) keys.push("VICTORY_OUTPUT", "VICTORY_RENDER_SCALE");
+  keys.push(RT);
+  $("#presetSets").textContent = "Sets " + keys.map(k => `${k}=${current(byKey[k]) || "(default)"}`).join(", ");
+  $("#presetNote").textContent = !state.enabled.dlss
+    ? (state.enabled.usingNvidia ? "Original graphics is on: the DLSS resolutions apply once it is off." : "Most resolutions use DLSS: turn on the NVIDIA runner for all of them.")
+    : current(byKey.VICTORY_MENU_CONSOLE) === "series-s" ? "Series S always outputs 1080p. Series X picks 1440p or 4K."
+    : "";
+}
+
+// ---- Tooltips ----
+function tipNodes(text, when, need, key) {
+  const box = document.createDocumentFragment();
+  box.append(el("span", null, text));
+  if (need) box.append(el("span", "need", need));
+  if (when) box.append(el("span", "when", when));
+  if (key) box.append(el("span", "k", key));
+  return box;
+}
+function settingTip(item) {
+  const victory = item.key.startsWith("VICTORY_");
+  const text = TIPS[item.key] || item.help || `${item.label}.`;
+  const when = !victory ? "Used when you press Launch."
+    : item.live ? "Live: changes at once, also while the game runs."
+    : "Applies the next time the game starts. F1 in game changes it too.";
+  let need = null;
+  if (!enabled(item)) need = victory && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia ? NEEDS_TEXT.usingNvidia : NEEDS_TEXT[item.needs] || null;
+  const def = victory ? (item.choices && item.type !== "toggle" ? (item.choices.find(c => c[0] === (item.def ?? "")) || [, item.def || "default"])[1] : (item.def ?? "") === (item.choices || ON)[0] ? "Off" : "On") : null;
+  return tipNodes(text, when + (def ? ` Default: ${def}.` : ""), need, victory ? item.key : null);
+}
+const tip = el("div", "tip");
+tip.setAttribute("role", "tooltip");
+document.body.append(tip);
+let tipFor = null, tipTimer = 0;
+function hideTip() { clearTimeout(tipTimer); tip.classList.remove("shown"); tipFor = null; }
+document.addEventListener("pointerover", e => {
+  const t = e.target.closest("[data-tip]");
+  if (t === tipFor) return;
+  hideTip();
+  if (!t || (openMenu && !openMenu.menu.contains(t))) return;
+  tipFor = t;
+  tipTimer = setTimeout(() => {
+    tip.replaceChildren(t.tip ? t.tip() : t.dataset.tip);
+    const r = t.getBoundingClientRect();
+    tip.style.left = "0px"; tip.style.top = "0px";
+    tip.classList.add("measure");
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.classList.remove("measure");
+    const inMenu = openMenu && openMenu.menu.contains(t);
+    let x = inMenu ? r.right + 10 : r.left, y = inMenu ? r.top : r.bottom + 8;
+    if (inMenu && x + w > innerWidth - 8) x = r.left - w - 10;
+    if (!inMenu && y + h > innerHeight - 8) y = r.top - h - 8;
+    tip.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
+    tip.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+    tip.classList.add("shown");
+  }, 380);
+});
+document.addEventListener("pointerdown", hideTip);
+document.addEventListener("scroll", hideTip, true);
+document.addEventListener("keydown", hideTip);
 
 // ---- Settings ----
 function buildSettings() {

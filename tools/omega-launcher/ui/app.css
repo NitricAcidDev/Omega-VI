@@ -169,6 +169,36 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
 .update-pill:hover { background: rgba(140, 232, 225, .2); }
 
 /* Presets: the picture size and its upscale, as cards. */
+/* Game settings card (after Whiplash's) */
+.game-grid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px 22px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.field-label { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+.field .select { max-width: none; width: 100%; }
+.field.rt .setting.bare { padding: 0; border: 0; min-height: 38px; }
+.field.rt .setting.bare .text { display: none; }
+.seg { display: inline-flex; padding: 3px; border-radius: 11px; background: var(--input); border: 1px solid var(--line); }
+.seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  transition: background var(--med) var(--ease), color var(--med); }
+.seg button:hover { color: var(--ink); }
+.seg button.on { background: linear-gradient(135deg, rgba(140, 232, 225, .22), rgba(182, 133, 247, .2)); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(140, 232, 225, .35); }
+.profile { display: flex; align-items: center; gap: 10px; }
+.profile .select { min-width: 170px; }
+.game-card .sets { display: block; margin-top: 12px; color: var(--faint); font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.game-card .note { display: block; margin-top: 4px; }
+.game-card .note:empty { display: none; }
+
+/* Tooltips */
+.tip { position: fixed; z-index: 100; max-width: 340px; padding: 9px 12px; border-radius: 10px; background: rgba(30, 22, 44, .97); border: 1px solid rgba(182, 133, 247, .35);
+  box-shadow: 0 14px 40px -12px rgba(0, 0, 0, .8); font-size: 12.5px; line-height: 1.45; color: var(--ink); pointer-events: none;
+  opacity: 0; transform: translateY(4px); transition: opacity var(--fast), transform var(--fast) var(--ease); }
+.tip.measure { visibility: hidden; opacity: 1; }
+.tip.shown { opacity: 1; transform: none; }
+.tip span { display: block; }
+.tip .when { margin-top: 5px; color: var(--accent); font-size: 11.5px; }
+.tip .need { margin-top: 5px; color: var(--warn); font-size: 11.5px; }
+.tip .k { margin-top: 6px; color: var(--faint); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.setting .text[data-tip] { cursor: help; }
+
 .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .preset { position: relative; text-align: left; padding: 12px 13px 11px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .035); cursor: pointer; overflow: hidden;
   transition: border-color var(--med) var(--ease), background var(--med) var(--ease), transform var(--med) var(--spring), box-shadow var(--med); }

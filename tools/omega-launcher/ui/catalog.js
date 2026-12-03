@@ -38,6 +38,70 @@ const PRESETS = [
 // The VICTORY_ settings the built-in runner reads too (through its own switches).
 const BOTH_RUNNERS = new Set(["VICTORY_MENU_CONSOLE", "VICTORY_BVH_BUILDER", "VICTORY_PANEL", "VICTORY_MENU_FPS"]);
 
+// Profiles on Home: each picks a resolution preset and ray tracing. Changing
+// any of them by hand shows Custom.
+const PROFILES = [
+  { key: "performance", label: "Performance", note: "Series S · 540p → 1080p · ray tracing off", preset: "540p-1080p", rt: false },
+  { key: "balanced", label: "Balanced", note: "Series S · 720p → 1080p · ray tracing off", preset: "720p-1080p", rt: false },
+  { key: "quality", label: "Quality", note: "Series X · 960p → 1440p · ray tracing off", preset: "960p-1440p", rt: false },
+  { key: "ultra", label: "Ultra", note: "Series X · 1440p → 4K · ray tracing off", preset: "1440p-4k", rt: false },
+  { key: "raytracing", label: "Ray tracing", note: "Series X · 960p → 1440p · ray tracing on (experimental)", preset: "960p-1440p", rt: true },
+];
+
+// Tooltip lines for a setting that is greyed out.
+const NEEDS_TEXT = {
+  usingNvidia: "Needs the NVIDIA runner (Settings → Runner and launch).",
+  dlss: "Needs the NVIDIA runner with Original graphics off.",
+  frameGeneration: "Needs DLSS on.",
+  unifiedTuning: "Needs the NVIDIA runner with Low memory off.",
+  shadowBoost: "Only with the built-in runner, ray tracing and Original graphics off.",
+  waterWave64: "Only with the built-in runner.",
+  warmupRestart: "Needs the NVIDIA runner.",
+  nvidia: "Build the NVIDIA runner first (System → Update or Build-OmegaNvidia).",
+  trainer: "Install ScriptHook VI first (Mods).",
+};
+
+// Longer tooltip text (docs/nvidia-settings.md), for settings without a help line.
+const TIPS = {
+  VICTORY_MENU_RES: "Series X only: 2560 × 1440 output, a 1080p scene upscaled to 1440p, or the stock 3840 × 2160. In 1440p, turn DLSS off for native 1440p.",
+  VICTORY_MENU_DLSS: "NVIDIA upscaling. DLAA renders at the output size with NVIDIA's anti-aliasing; Quality, Balanced and Performance render smaller and upscale.",
+  VICTORY_DLSS_PRESET: "The DLSS model asked of Streamline. Default lets the driver pick.",
+  VICTORY_MENU_FG_TYPE: "DLSS or FSR 3 frame generation. Auto picks the one the card supports.",
+  VICTORY_FPS_LINE: "The small base FPS and frame generation counter at the top.",
+  VICTORY_OMEGA_KEYS: "GTA V's PC keys with on-foot and driving tables (from mandy), or the runner's classic layout. Caps Lock switches tables by hand.",
+  VICTORY_OMEGA_MOUSE_SPEED: "How far the mouse turns the camera. Higher turns faster.",
+  VICTORY_OMEGA_MOUSE_INVERT_Y: "Moving the mouse up looks down.",
+  VICTORY_MOUSE_CAPTURE: "Keeps mouse movement for the game while its window has focus.",
+  VICTORY_WATER_LIGHT: "On NVIDIA: Off skips both experimental tiled water passes, Transmission Only runs the base pass, Both Passes adds tiled local lighting.",
+  VICTORY_OMEGA_WATER_WAVE64: "Paired-wave lowering for three water transmission shaders on 32-lane GPUs.",
+  VICTORY_LEAVE_OUT: "Left Out skips heat haze and decal defrag; Decals Only runs decal relocation; Run Both adds heat haze.",
+  VICTORY_AMBIENT: "Strength of Omega's estimate for indirect lighting.",
+  VICTORY_AMBIENT_SPECULAR: "The reflection fallback: uses scene depth along the reflection ray and nearby surfaces' light.",
+  VICTORY_ROOM_REFLECTION_LEVEL: "Indoors, the share of the reflection estimate kept. Lower it if clothes or skin look washed out. Needs Reflection estimate.",
+  VICTORY_AMBIENT_AIR: "Limits the lighting fed into the fog estimate.",
+  VICTORY_ROOM_DEBUG: "Test: draws indoor pixels magenta and outdoor ones green instead of reflections.",
+  VICTORY_TEXTURE_BACK_PROBE: "Test: logs textures drawn into or written, for the phone photo investigation.",
+  VICTORY_VRAM_BUDGET_MB: "How much video memory the runner plans to use. Automatic reads the card.",
+  VICTORY_LEVELS_ON_DEMAND: "Which texture detail levels load.",
+  VICTORY_TEXTURES_IN_PC: "New textures use system RAM when video memory is full, instead of waiting (green or black walls and props).",
+  VICTORY_PRELOAD_JOBS: "Workers used to prepare shaders. Auto lets the runner choose.",
+  VICTORY_EARLY_DEPTH: "Lets supported shaders reject hidden pixels before shading.",
+  VICTORY_WC_NO_BACK: "Avoids some large GPU-to-CPU copies of write-combined memory.",
+  VICTORY_WC_NO_BACK_ALONE_KB: "Test: unshared write-combined copies from this size also stay on the card.",
+  VICTORY_SOFT_VIEWS: "Keeps eligible resource views in the runner's books and makes them when needed, fewer waits while copying.",
+  VICTORY_TEXTURE_NO_WAIT: "Nonblocking texture memory locks. A new texture can appear a frame later.",
+  VICTORY_RELAY: "Overlaps submissions and GPU readback. Higher stages send more ahead and can show sync artifacts.",
+  VICTORY_CARD_STEPS: "Does eligible constant-buffer work, and at stage 2 copies, on the GPU to avoid CPU waits.",
+  VICTORY_INDIRECT_BATCH: "Groups indirect GPU commands. Higher stages keep more in one batch.",
+  VICTORY_CARD_BUFFERS_MIN_KB: "Buffers from this size get their comparisons done on the GPU, instead of reading them across the bus.",
+  VICTORY_PORT_CONSTANTS: "Lets eligible shader constants use the shared title-memory heap directly.",
+  VICTORY_THIN: "Records the title's command list calls on the runner's own threads. Frame generation needs it or Async submit.",
+  VICTORY_JOIN_PARTS: "How many submission parts are joined into one (16 measured 3–6 % shorter frames than 8).",
+  VICTORY_ASYNC_SUBMIT: "Submits GPU work in order from a thread of its own. Gives frame generation its line of submissions without Thin lists.",
+  ShowPowerShell: "Shows play.ps1's window while the game runs, with its log lines.",
+  WaterWave64: "The built-in runner's paired-wave water lowering.",
+};
+
 const SECTIONS = [
   {
     id: "display", title: "Display and upscaling", icon: "display",
