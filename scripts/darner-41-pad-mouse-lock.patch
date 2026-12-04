@@ -1,0 +1,25 @@
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -480,8 +480,20 @@
+     MOUSE_DRAGGING.load(Ordering::Relaxed)
+ }
+ 
++/// Omega: MOUSE CAPTURE keeps the cursor inside the window with a pad too. With GAMEPAD or
++/// DUALSENSE controls, or the launcher's Game keyboard off, the mouse does not drive the title
++/// ([`mouse_capture_enabled`] stays false for [`captured_mouse_delta`]), but the cursor is still
++/// hidden and held to the window while it is in front, so a click cannot leave it.
++/// `DARNER_OMEGA_PAD_MOUSE_LOCK=0`: no lock without mouse input, as before.
++fn mouse_lock_wanted() -> bool {
++    static PAD_LOCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
++        std::env::var_os("DARNER_OMEGA_PAD_MOUSE_LOCK").is_none_or(|v| v != "0")
++    });
++    mouse_capture_enabled() || (*PAD_LOCK && enabled("DARNER_MOUSE_CAPTURE"))
++}
++
+ fn capture_mouse(hwnd: HWND, active: bool) {
+-    if super::gameinput::native_mouse_enabled() || !mouse_capture_enabled() || offscreen() { return; }
++    if super::gameinput::native_mouse_enabled() || !mouse_lock_wanted() || offscreen() { return; }
+     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
+     // SAFETY: runs on the window thread; local geometry, balanced cursor count.
+     unsafe {
