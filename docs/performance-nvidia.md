@@ -598,6 +598,16 @@ the new ones) took a median of 33 ms and at most 72 ms per 5 seconds, about
 0.35 ms a frame at 18 fps. Not yet checked on the signs themselves, which needs a
 drive through the city.
 
+The V247 electronic road sign capture came from a gameplay interval at
+22.2 base FPS (45.1 ms), with zero direct draw drops or pipelines being
+built. The same run logged aliased textures changing on the final regular
+check. It does not identify the texture or draw that supplies this sign's
+LED message. Darner now keeps a 240-frame recheck for textures up to 1 MiB
+with memory still mapped through another view. It uses the existing queue
+and only uploads when the fingerprint changes. Set
+`DARNER_OMEGA_LATE_PAINT_FRAMES=0` for the old schedule. Confirm at a sign
+known to display an active message before closing the road sign item.
+
 ### Flicker: not seen at Jason's house
 
 A burst tool (scratchpad `burst.ps1`: PrintWindow captures every 50-100 ms,
