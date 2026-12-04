@@ -178,6 +178,8 @@ const SECTIONS = [
       { key: "VICTORY_AMBIENT_AIR", label: "Fog cap", type: "choice", choices: [["1.5", "1.5"], ["1", "1.0"], ["2", "2.0"], ["", "None"]], def: "1.5" },
       { key: "VICTORY_ROOM_DEBUG", label: "Room flags view", type: "toggle", choices: ON, def: "", test: true },
       { key: "VICTORY_TEXTURE_BACK_PROBE", label: "Phone photo probe", type: "toggle", choices: ON, def: "", test: true },
+      { key: "VICTORY_FLICKER_DETECT", label: "Flicker capture", type: "toggle", choices: ON, def: "", needs: "usingDarner", test: true,
+        help: "On the next launch, saves small before-and-after images of detected flashes in Darner's logs folder." },
     ],
   },
   {
