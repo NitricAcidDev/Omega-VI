@@ -1329,3 +1329,19 @@ The card was a median 52% busy. `DARNER_ASK_FAST=0` (`play.ps1 -More @{DARNER_AS
 restores the resetting asking. Not yet measured in game: compare "asking the write watch" in the
 "preparing per frame" line and the base frame time for the same warmed save and view.
 
+Model corruption lead, not yet changed: Darner's play defaults set `DARNER_KEEP_SHOWN=2`. With
+that setting, a slot rewritten with another texture of the same dimension keeps showing the old
+texture until the new upload runs. The V253–V264 logs show 21,000–27,600 textures waiting
+throughout play. This fits the green cars and dark facades described above.
+`DARNER_KEEP_SHOWN=3` keeps the same behavior but hurries that slot's upload before the next draw
+that reads the heap. Test it separately with `play.ps1 -More @{DARNER_KEEP_SHOWN='3'}` after the
+asking change has been judged.
+
+A read-only Codex review of mode 3 (descriptor/host.rs `Hurry`, `hurry_pass`; draw.rs) found that it
+runs up to four extra texture passes per heap per frame on the recording thread
+(`DARNER_HURRY_PASSES`, `0` disables them), sharing the 8 ms texture loop budget. It can therefore
+add frame time. The triggering draw may still see the stand-in, because deferred flips wait for GPU
+completion. The review found no new device-removal, wrong-texture or deadlock path. The cap
+check runs before the lock, so concurrent callers can exceed it. Unit tests cover `meanwhile` and
+`hurry_due`, but no end-to-end mode 3 path. If mode 3 helps the models but costs frames, try
+`DARNER_HURRY_PASSES=1`.
