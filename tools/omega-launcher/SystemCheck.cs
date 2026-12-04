@@ -296,22 +296,16 @@ internal sealed partial class Launcher
         checks.Add(inputs.GameDirectory is { } game
             ? new("Game files", Level.Ok, game)
             : new("Game files", Level.Required, $"Choose your own Xbox game folder with {GameExe} on Home.", "game", "Choose folder"));
-        string? runner = inputs.Repo is null ? null : new[] { "release", "diag" }
-            .Select(p => Path.Combine(inputs.Repo, "target", p, "victory.exe")).FirstOrDefault(File.Exists);
-        bool nvidiaRunner = NvidiaInstalled;
-        checks.Add(new("Omega VI runner", runner is not null || nvidiaRunner ? Level.Ok : Level.Required,
-            runner ?? (nvidiaRunner ? "Only the NVIDIA runner is built" : inputs.Repo is null
-                ? "The launcher is not inside an Omega VI checkout" : "Not built. Run Build-Victory.ps1 or Verify files, Repair."),
-            runner is null && !nvidiaRunner && inputs.Repo is not null ? "repair" : null, "Repair"));
-        bool nvidiaCard = gpu?.Vendor == "NVIDIA";
-        if (nvidiaCard || nvidiaRunner)
+        // Darner is the only runner (Build-Victory.ps1 builds and installs it).
+        bool nvidiaRunner = DarnerInstalled;
+        checks.Add(new("Omega VI runner (Darner)", nvidiaRunner ? Level.Ok : Level.Required,
+            nvidiaRunner ? DarnerRunnerDir : inputs.Repo is null
+                ? "The launcher is not inside an Omega VI checkout" : "Not built. Run Build-Victory.ps1 or Verify files, Repair.",
+            !nvidiaRunner && inputs.Repo is not null ? "repair" : null, "Repair"));
         {
-            checks.Add(new("NVIDIA runner", nvidiaRunner ? Level.Ok : Level.Warning,
-                nvidiaRunner ? NvidiaRunnerDir : "Not installed. Run scripts\\Build-OmegaNvidia.ps1 for DLSS and the F1 menu."));
             if (nvidiaRunner)
             {
-                string slDir = inputs.StreamlineFolder.Length > 0 ? inputs.StreamlineFolder
-                    : Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR") ?? Path.Combine(victory, "nvidia-sdk", "Streamline", "bin", "x64");
+                string slDir = StreamlineDir(inputs.StreamlineFolder);
                 bool sl = File.Exists(Path.Combine(slDir, "sl.interposer.dll"));
                 checks.Add(new("NVIDIA DLSS files (Streamline)", sl ? Level.Ok : Level.Warning,
                     sl ? slDir : "Not downloaded. DLSS and Frame Generation stay off without them.", sl ? null : "dlss", "Download"));
@@ -565,17 +559,18 @@ internal sealed partial class Launcher
         checkProgress.Text = installer.ExitCode == 3010 ? "Installed. Restart Windows to finish." : "";
     }
 
-    /// The NVIDIA runner's own `get-dlss`, which downloads Streamline from NVIDIA.
+    /// The Darner runner's own `get-dlss`, which downloads Streamline from NVIDIA into
+    /// Darner's folder, where it looks for them.
     private async Task DownloadDlss()
     {
         checkProgress.Text = "Downloading the DLSS files from NVIDIA (about 120 MB)…";
-        var start = new ProcessStartInfo(Path.Combine(NvidiaRunnerDir, "victory.exe"))
+        var start = new ProcessStartInfo(Path.Combine(DarnerRunnerDir, "darner.exe"))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = NvidiaRunnerDir
+            WorkingDirectory = DarnerRunnerDir
         };
         start.ArgumentList.Add("get-dlss");
-        using var run = Process.Start(start) ?? throw new IOException("Could not start the NVIDIA runner.");
+        using var run = Process.Start(start) ?? throw new IOException("Could not start the Darner runner.");
         Directory.CreateDirectory(StateDir);
         var output = run.StandardOutput.ReadToEndAsync();
         var errors = run.StandardError.ReadToEndAsync();

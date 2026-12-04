@@ -58,16 +58,16 @@ const PROFILES = [
 
 // Tooltip lines for a setting that is greyed out.
 const NEEDS_TEXT = {
-  usingNvidia: "Needs the NVIDIA runner (Settings → Runner and launch).",
-  dlss: "Needs the NVIDIA runner with Original graphics off.",
+  usingNvidia: "Needs the Darner runner: run Build-Victory.ps1 or System → Update.",
+  dlss: "Needs Original graphics off.",
   frameGeneration: "Needs DLSS on.",
-  unifiedTuning: "Needs the NVIDIA runner with Low memory off.",
+  unifiedTuning: "Needs Low memory off.",
   shadowBoost: "Only with the built-in runner, ray tracing and Original graphics off.",
   waterWave64: "Only with the built-in runner.",
   warmupRestart: "Needs the NVIDIA runner.",
   darnerRunner: "Needs the NVIDIA runner and the Darner runner built (scripts\Build-OmegaDarner.ps1).",
-  windowTitleStats: "Select the Darner runner to use this setting.",
-  nvidia: "Build the NVIDIA runner first (System → Update or Build-OmegaNvidia).",
+  windowTitleStats: "Needs the Darner runner: run Build-Victory.ps1 or System → Update.",
+  nvidia: "Build the Darner runner first: run Build-Victory.ps1 or System → Update.",
   trainer: "Install ScriptHook VI first (Mods).",
 };
 
@@ -168,7 +168,6 @@ const SECTIONS = [
       { key: "VICTORY_BVH_QUARANTINE", label: "BVH: keep its writes on the card", type: "toggle", choices: ON, def: "", probe: true, test: true },
       { key: "VICTORY_BVH_BUILDER", label: "Ray tracing", type: "toggle", choices: ON, def: "", help: "Experimental. Leave off if you see rendering artifacts." },
       { key: "OriginalGraphics", label: "Original graphics", type: "toggle", help: "The game's own lighting, without Omega's estimates. Turns DLSS off." },
-      { key: "ShadowBoost", label: "Shadow boost", type: "toggle", needs: "shadowBoost", help: "Lifts dark areas (built-in runner, ray tracing and original graphics off)." },
       { key: "VICTORY_WATER_LIGHT", label: "Water light", type: "choice", choices: [["", "Off"], ["base", "Transmission only"], ["1", "Both passes"]], def: "1" },
       { key: "VICTORY_OMEGA_WATER_WAVE64", label: "Water Wave64", type: "toggle", choices: ["0", "1"], def: "1" },
       { key: "VICTORY_GPU_PIPES", label: "Ocean tile layout", type: "choice", choices: [["", "8×4 (Series S guess)"], ["8x8", "8×8"], ["16x8", "16×8 (Series X?)"], ["16x16", "16×16"]], def: "", test: true, help: "If boats bob or sink wrong, try 8×8, then 16×8." },
@@ -211,15 +210,11 @@ const SECTIONS = [
   {
     id: "runner", title: "Runner and launch", icon: "rocket",
     items: [
-      { key: "Nvidia", label: "Use the NVIDIA runner", type: "toggle", needs: "nvidia", help: "DLSS, frame generation and the F1 menu. Most settings here need it." },
-      { key: "DarnerRunner", label: "Use the Darner runner (new, faster)", type: "toggle", needs: "darnerRunner", help: "Darner's newer engine with Omega's changes. Same saves as the classic runner. The picture settings here go to its darner-settings.txt too. Off: the classic runner." },
       { key: "WindowTitleStats", label: "Stats in window title", type: "toggle", needs: "windowTitleStats", help: "Show rendered FPS, frame time, shown FPS with frame generation, and draw calls in Darner's window title." },
       { key: "CpuLimit", label: "CPU limit", type: "choice", choices: [["", "Off"], ...[50, 60, 70, 75, 80, 85, 90, 95].map(n => [String(n), n + "%"])], help: "Caps the share of CPU time the game and its child processes can use." },
       { key: "RamLimit", label: "RAM commit limit", type: "choice", choices: [["", "Off"], ...[12, 16, 20, 24, 28, 32, 40, 48, 56, 64].map(n => [String(n), n + " GiB"])], help: "Caps committed memory, including memory backed by the page file. The game can crash if the cap is too low." },
-      { key: "WarmupRestart", label: "Restart once after a new runner build", type: "toggle", needs: "warmupRestart", help: "A new build's first run otherwise stays near 14 FPS." },
       { key: "ShowPowerShell", label: "Show the PowerShell window", type: "toggle" },
       { key: "AudioTrace", label: "Audio tracing", type: "toggle", help: "Leave off for performance comparisons." },
-      { key: "WaterWave64", label: "Water Wave64 (built-in runner)", type: "toggle", needs: "waterWave64" },
     ],
   },
   {
@@ -227,12 +222,12 @@ const SECTIONS = [
     items: [
       { key: "VICTORY_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\victory\data", probe: true, help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
       { key: "VICTORY_SHADER_CACHE_DIR", label: "Shader and pipeline folder", type: "folder", placeholder: "Default: inside the cache folder", probe: true },
-      { key: "CacheFolder", label: "Shader cache folder", type: "folder", placeholder: "Default: Local AppData\\victory", help: "The two runners keep separate subfolders inside it." },
+      { key: "CacheFolder", label: "Shader cache folder", type: "folder", placeholder: "Default: Local AppData\\victory", help: "Darner keeps its shader cache in a cache-darner subfolder inside it." },
       { key: "StreamlineFolder", label: "Streamline (DLSS) folder", type: "folder", placeholder: "Default NVIDIA SDK location", help: "Must contain sl.interposer.dll." },
     ],
   },
 ];
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
-const LAUNCHER_DEFAULTS = { OriginalGraphics: false, ShadowBoost: false, UnifiedTuning: true, LowMemory: false, Nvidia: false,
+const LAUNCHER_DEFAULTS = { OriginalGraphics: false, ShadowBoost: false, UnifiedTuning: true, LowMemory: false, Nvidia: true,
   WarmupRestart: true, DarnerRunner: true, WindowTitleStats: false, ShowPowerShell: false, AudioTrace: false, WaterWave64: false, CacheFolder: "", StreamlineFolder: "", CpuLimit: "", RamLimit: "" };

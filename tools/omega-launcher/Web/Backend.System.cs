@@ -118,17 +118,18 @@ internal sealed partial class Backend
         Progress(installer.ExitCode == 3010 ? "Installed. Restart Windows to finish." : "");
     }
 
-    /// The NVIDIA runner's own `get-dlss`, which downloads Streamline from NVIDIA.
+    /// The Darner runner's own `get-dlss`, which downloads Streamline from NVIDIA into
+    /// Darner's folder, where it looks for them.
     private async Task DownloadDlss()
     {
         Progress("Downloading the DLSS files from NVIDIA (about 120 MB)…");
-        var start = new ProcessStartInfo(Path.Combine(NvidiaRunnerDir, "victory.exe"))
+        var start = new ProcessStartInfo(Path.Combine(DarnerRunnerDir, "darner.exe"))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = NvidiaRunnerDir,
+            WorkingDirectory = DarnerRunnerDir,
         };
         start.ArgumentList.Add("get-dlss");
-        using var run = Process.Start(start) ?? throw new IOException("Could not start the NVIDIA runner.");
+        using var run = Process.Start(start) ?? throw new IOException("Could not start the Darner runner.");
         Directory.CreateDirectory(StateDir);
         var output = run.StandardOutput.ReadToEndAsync();
         var errors = run.StandardError.ReadToEndAsync();
@@ -216,7 +217,7 @@ internal sealed partial class Backend
         {
             confirm = new
             {
-                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the game runner, the launcher and the NVIDIA runner, even if it is up to date. Local changes to the checkout are kept in a git stash first.",
+                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the Darner runner and the launcher, even if it is up to date. Local changes to the checkout are kept in a git stash first.",
                 yes = "Force update", no = "Cancel", danger = true,
                 cmd = "update", args = new { overwrite = true, confirmed = true },
             },
@@ -235,7 +236,7 @@ internal sealed partial class Backend
             {
                 confirm = new
                 {
-                    title = "Rebuild Omega VI", text = "Omega VI is up to date with GitHub. Rebuild and reinstall the game runner, the launcher and the NVIDIA runner anyway?",
+                    title = "Rebuild Omega VI", text = "Omega VI is up to date with GitHub. Rebuild and reinstall the Darner runner and the launcher anyway?",
                     yes = "Rebuild", no = "Cancel", cmd = "update", args = new { confirmed = true },
                 },
             };
@@ -299,13 +300,12 @@ internal sealed partial class Backend
             }
             foreach ((string path, string name) in new[]
             {
-                (Path.Combine(repo, "target", "release", "victory.exe"), "Victory (target\\release\\victory.exe)"),
+                (Path.Combine(DarnerRunnerDir, "darner.exe"), "The Darner runner (darner.exe)"),
+                (Path.Combine(DarnerRunnerDir, "omega-darner-v1"), "The Darner runner's install mark"),
                 (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "The launcher"),
             })
                 if (!File.Exists(path))
                     problems.Add($"{name} is missing.");
-            if (File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1")) && !File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe")))
-                problems.Add("The NVIDIA runner (victory.exe) is missing.");
             string? behind = Git("rev-list", "--count", "HEAD..@{u}");
             if (behind is not null && behind != "0")
                 problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
@@ -322,7 +322,7 @@ internal sealed partial class Backend
             {
                 title,
                 text = problems.Count == 0
-                    ? "Everything checks out: the checkout matches its commit and Victory, the launcher and the NVIDIA runner are built. Rebuild and reinstall everything anyway?"
+                    ? "Everything checks out: the checkout matches its commit and the Darner runner and the launcher are built. Rebuild and reinstall everything anyway?"
                     : "Repair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.",
                 list = problems,
                 yes = problems.Count == 0 ? "Rebuild" : "Repair", no = "Close", danger = problems.Count > 0,

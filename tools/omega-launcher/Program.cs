@@ -41,13 +41,25 @@ internal sealed partial class Launcher : Form
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "nvidia-runner", "omega-options-v1");
     internal static bool NvidiaInstalled => File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe"))
         && File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1"));
-    /// The Darner-based runner (scripts/Build-OmegaDarner.ps1), installed beside the classic one.
+    /// Omega's Darner runner (Build-Victory.ps1 builds it with scripts/Build-OmegaDarner.ps1): the
+    /// only runner the launcher starts. The classic NVIDIA runner is left to play.ps1 -Runner classic.
     internal static readonly string DarnerRunnerDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "darner-runner", "omega-v1");
     internal static bool DarnerInstalled => File.Exists(Path.Combine(DarnerRunnerDir, "darner.exe"))
         && File.Exists(Path.Combine(DarnerRunnerDir, "omega-darner-v1"));
-    internal static bool NvidiaRunnerAvailable => NvidiaInstalled || DarnerInstalled;
-    internal static bool UsesDarner(Settings settings) => settings.Nvidia && settings.DarnerRunner && DarnerInstalled;
+    internal static bool NvidiaRunnerAvailable => DarnerInstalled;
+    internal static bool UsesDarner(Settings settings) => DarnerInstalled;
+    /// Where the DLSS files are: the folder chosen, VICTORY_STREAMLINE_DIR, the classic runner's
+    /// download, or Darner's own (`darner get-dlss`, darner\nvidia-sdk under %LOCALAPPDATA%).
+    internal static string StreamlineDir(string? chosen)
+    {
+        if (chosen?.Trim() is { Length: > 0 } folder) return folder;
+        if (Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR") is { Length: > 0 } named) return named;
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string classic = Path.Combine(local, "victory", "nvidia-sdk", "Streamline", "bin", "x64");
+        string darner = Path.Combine(local, "darner", "nvidia-sdk", "Streamline", "bin", "x64");
+        return File.Exists(Path.Combine(classic, "sl.interposer.dll")) || !File.Exists(Path.Combine(darner, "sl.interposer.dll")) ? classic : darner;
+    }
     private readonly string? repo;
     private readonly TextBox folder = new();
     private readonly DarkChoice profile = new();
@@ -125,7 +137,7 @@ internal sealed partial class Launcher : Form
         unifiedTuning.Checked = saved.UnifiedTuning;
         trainer.Checked = saved.Trainer;
         warmupRestart.Checked = saved.WarmupRestart;
-        nvidia.Checked = saved.Nvidia && NvidiaRunnerAvailable;
+        nvidia.Checked = NvidiaRunnerAvailable;
         dlss.SelectedIndex = Math.Max(0, Array.IndexOf(DlssModes, saved.Dlss ?? "quality"));
         frameGeneration.SelectedIndex = Math.Max(0, Array.IndexOf(FrameMultipliers, saved.FrameGeneration));
         folder.Text = saved.Folder ?? FindLocalGame() ?? "";
@@ -317,8 +329,8 @@ internal sealed partial class Launcher : Form
     private Control RunnerCard()
     {
         var card = Card();
-        nvidia.Text = NvidiaRunnerAvailable ? "Use NVIDIA runner" : "NVIDIA runner is not installed";
-        nvidia.Enabled = NvidiaRunnerAvailable;
+        nvidia.Text = NvidiaRunnerAvailable ? "Darner runner (the only runner)" : "Darner runner is not built: run Build-Victory.ps1";
+        nvidia.Enabled = false;
         nvidia.Dock = DockStyle.Fill;
         card.Controls.Add(nvidia, 0, 0);
         card.SetColumnSpan(nvidia, 2);
@@ -593,7 +605,7 @@ internal sealed partial class Launcher : Form
         updateTrainer.Enabled = repo is not null && gameDirectory is not null && !trainerUpdatePending && !launchPending;
         trainerStatus.Text = trainerUpdatePending ? "Building the supported ScriptHook VI version…"
             : gameDirectory is null ? "Select your Xbox game folder on Home."
-            : trainerUpdateMessage ?? (!nvidia.Checked ? "Select Use NVIDIA runner on Home to use the trainer."
+            : trainerUpdateMessage ?? (!nvidia.Checked ? "Build the Darner runner (Build-Victory.ps1) to use the trainer."
             : trainer.Enabled ? "Press F4 in offline story mode."
             : "Use Install / update ScriptHook VI to install the trainer.");
         shadowBoost.Enabled = !nvidia.Checked && !rays.Checked && !original.Checked;
@@ -607,7 +619,7 @@ internal sealed partial class Launcher : Form
         status.Text = repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
             : BuildProfile() is null ? diagnostics.Checked ? "Build the diagnostics executable to use the FPS HUD." : "Build Omega VI before launching."
             : GamePath() is null ? "Select the folder with the game executable."
-            : nvidia.Checked ? "NVIDIA runner ready. Press F1 in game."
+            : nvidia.Checked ? "Darner runner ready. Press F1 in game."
             : rays.Checked ? "Ready. Ray tracing is experimental."
             : "Ready to launch.";
     }

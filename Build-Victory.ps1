@@ -1,7 +1,10 @@
 param(
     [string]$ShortcutDirectory = $PSScriptRoot,
+    # Also this checkout's own target\diag\victory.exe (play.ps1 -Runner victory -Build diag).
     [switch]$Diagnostics,
-    [switch]$LauncherOnly
+    [switch]$LauncherOnly,
+    # Also this checkout's own target\release\victory.exe (play.ps1 -Runner victory -Build release).
+    [switch]$Victory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,12 +12,18 @@ $shortcutRoot = (Resolve-Path -LiteralPath $ShortcutDirectory).Path
 Push-Location $PSScriptRoot
 try {
     if (!$LauncherOnly) {
+        # The runner: Omega's Darner (scripts/Build-OmegaDarner.ps1), installed in
+        # %LOCALAPPDATA%\victory\darner-runner\omega-v1. It is the launcher's only runner.
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/Build-OmegaDarner.ps1')
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
         if ($Diagnostics) {
             cargo build --locked --profile diag --features diagnostics -p victory
-        } else {
-            cargo build --locked --release -p victory
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
         }
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if ($Victory) {
+            cargo build --locked --release -p victory
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
     }
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'tools/omega-launcher/build.ps1')
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
