@@ -1,0 +1,20 @@
+diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
+--- a/crates/darner-gpu/src/texback.rs
++++ b/crates/darner-gpu/src/texback.rs
+@@ -316,7 +316,15 @@
+ pub(crate) fn extra(resource: This) -> bool {
+     static KINDS: OnceLock<Vec<(u64, u32, u32)>> = OnceLock::new();
+     let kinds = KINDS.get_or_init(|| parse_kinds(&std::env::var("DARNER_OMEGA_TEXTURE_BACK_EXTRA").unwrap_or_default()));
+-    !kinds.is_empty() && crate::resource::texture_kind(resource).is_some_and(|kind| kinds.contains(&kind))
++    // The phone writes this RGBA8 target before encoding its photo and thumbnail.
++    // Avoid the similarly sized scene buffers, which stay on the GPU.
++    const PHONE_CAPTURE: (u64, u32, u32) = (960, 536, 28);
++    let phone = crate::toggled!("DARNER_OMEGA_PHONE_PHOTO_READBACK");
++    if !phone && kinds.is_empty() {
++        return false;
++    }
++    crate::resource::texture_kind(resource)
++        .is_some_and(|kind| (phone && kind == PHONE_CAPTURE) || kinds.contains(&kind))
+ }
+ 
+ /// The launcher probe records the kind and write path of a texture, without
