@@ -986,6 +986,25 @@ the existing water readbacks. Photo Studio screenshots use a separate
 capture path. Phone photos need a shutter-correlated trace to confirm
 which texture to read back.
 
+### Phone photo capture and foliage flicker, 4 December 2026
+
+The V262 phone viewfinder showed the car correctly. The saved 960×536
+photo and 536×536 thumbnail both decoded to black. At 20:45:25 the
+probe recorded a single-sample 960×536 RGBA8 draw target in title
+memory, about a second before the files were written. Darner now queues
+that target for copy-back through its existing texture readback path,
+even with the logging probe off. Set `DARNER_OMEGA_PHONE_PHOTO_READBACK=0`
+to restore the earlier behavior. A fresh saved photo needs to be checked.
+
+The same Series X run recorded recurring foliage flicker with zero
+dropped direct draws in the nearby log intervals. The launcher now
+offers **Flicker capture** with Darner. It logs suspicious changes in
+three successive base frames and saves small greyscale strips in
+`%LOCALAPPDATA%\darner\logs\flicker`. The option is off by default and
+applies on launch. A clean strip can help narrow the search when a flash
+is seen with frame generation on, but this tool samples base frames and
+can miss small or colour-only changes.
+
 ### Series X output, RT reflections and frame generation, 4 December 2026
 
 V259 recorded `DARNER_MENU_RES=1440` although the launcher had saved
