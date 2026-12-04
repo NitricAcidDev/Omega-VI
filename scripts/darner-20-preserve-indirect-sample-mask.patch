@@ -1,0 +1,100 @@
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -2239,7 +2239,10 @@
+     /// `OMSetSampleMaskX(mask)`: the mask later draws are made under
+     /// ([`State::pixel_mask`]).
+     pub(crate) fn set_sample_mask(&mut self, mask: u64) {
++        let previous = self.pixel_mask();
+         self.sample_mask = (mask != u64::MAX).then_some(mask);
++        // A held indirect draw must retain the pixel-mask constant it bound.
++        self.rebound(CONSTANTS, sample_mask_on() && self.pixel_mask() != previous);
+     }
+
+     /// The pixels of each 2x2 quad the sample mask keeps, as the masked
+@@ -2795,10 +2798,11 @@
+
+     /// As [`State::prepare`], for draws (`mesh` false) or mesh dispatches.
+     fn prepare_for(&mut self, list: &HostList, indexed: bool, mesh: bool) -> bool {
+-        #[cfg(feature = "diagnostics")]
+-        if crate::pipeline::is_skipped(self.pipeline as This) {
+-            return false;
+-        }
++        let Some(pipeline) = self.draw_pipeline() else { return false };
++        self.prepare_graphics(list, indexed, mesh, pipeline)
++    }
++
++    fn draw_pipeline(&self) -> Option<&'static HostPipeline> {
+         // Under a sample mask: the pipeline whose pixel shader discards the
+         // pixels it leaves out, once made (the plain one meanwhile).
+         // (`DARNER_SAMPLE_MASK=0`: the plain one always, as before #1407.)
+@@ -2806,9 +2810,14 @@
+             .pixel_mask()
+             .filter(|_| sample_mask_on())
+             .and_then(|_| crate::pipeline::host_pipeline_masked(self.pipeline as This));
+-        let Some(p) = masked.or_else(|| crate::pipeline::host_pipeline(self.pipeline as This)) else {
++        masked.or_else(|| crate::pipeline::host_pipeline(self.pipeline as This))
++    }
++
++    fn prepare_graphics(&mut self, list: &HostList, indexed: bool, mesh: bool, p: &HostPipeline) -> bool {
++        #[cfg(feature = "diagnostics")]
++        if crate::pipeline::is_skipped(self.pipeline as This) {
+             return false;
+-        };
++        }
+         // The tracking of what the host list already has (`host_roots` and the
+         // rest) is valid for one recording of one host list: another list, or
+         // the same list after a reset began a new recording, has none of it
+@@ -7478,7 +7487,14 @@
+         let why = |what: &str| crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
+         #[cfg(not(feature = "diagnostics"))]
+         let why = |_: &str| {};
+-        let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
++        // The merge key must name the same host pipeline that records the
++        // execution, including a sample-mask variant that just became ready.
++        let pipeline = if kind == DISPATCH {
++            crate::pipeline::host_pipeline(self.pipeline as This)
++        } else {
++            self.draw_pipeline()
++        };
++        let Some(p) = pipeline else {
+             #[cfg(feature = "diagnostics")]
+             crate::pipeline::note_drop(self.pipeline as This);
+             return false;
+@@ -7705,8 +7721,7 @@
+         crate::copystat::stage("ei.window_bound", &mut mark);
+         if !joined {
+             let ran = match kind {
+-                DRAW | INDEXED => self.prepare(list, kind == INDEXED),
+-                MESH => self.prepare_for(list, false, true),
++                DRAW | INDEXED | MESH => self.prepare_graphics(list, kind == INDEXED, kind == MESH, p),
+                 DISPATCH => {
+                     let bound = self.bind(list, p, true);
+                     if bound {
+@@ -9085,6 +9100,26 @@
+     /// draw runs with them (dropped draws or later target switches) and the
+     /// title releases the resources before submission, the list must keep both
+     /// host textures alive until `reset` releases them cleanly.
++    #[test]
++    fn sample_mask_changes_break_held_indirect_runs() {
++        use super::{CONSTANTS, OTHERS, State, sample_mask_on};
++        let mut state = State::default();
++        let start = state.rebinds();
++        state.set_sample_mask(u64::MAX);
++        assert_eq!(state.rebinds(), start);
++
++        state.set_sample_mask(0xffff_0000_0000_ffff);
++        assert_eq!(state.pixel_mask(), Some(9));
++        let first = state.rebinds();
++        assert_eq!(first[CONSTANTS], start[CONSTANTS] + u64::from(sample_mask_on()));
++        state.set_sample_mask(0x0001_0000_0000_0001);
++        assert_eq!(state.rebinds(), first);
++        state.set_sample_mask(0x0000_ffff_0000_ffff);
++        assert_eq!(state.pixel_mask(), Some(5));
++        assert_eq!(state.rebinds()[CONSTANTS], first[CONSTANTS] + u64::from(sample_mask_on()));
++        assert_eq!(state.rebinds()[OTHERS], start[OTHERS]);
++    }
++
+     #[test]
+     fn render_and_depth_targets_stay_alive_until_list_reset() {
+         use super::State;
