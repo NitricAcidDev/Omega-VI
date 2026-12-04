@@ -1,0 +1,20 @@
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -4726,5 +4726,5 @@
+
+ /// Whether guards of neighbouring blocks go in one change of protection
+-/// (`DARNER_GUARD_MERGE=1`; off unless asked for): the other views of the
++/// (`DARNER_GUARD_MERGE`; defaults to on with hardware ray tracing): the other views of the
+ /// pages a run guards ([`cover`]), made read-only a block at a time before,
+ /// are made so a run at a time where they lie side by side in one view; and
+@@ -4749,5 +4749,8 @@
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+     *ON.get_or_init(|| {
+-        let on = std::env::var_os("DARNER_GUARD_MERGE").is_some_and(|v| v == "1");
++        let on = std::env::var_os("DARNER_GUARD_MERGE").map_or_else(
++            || std::env::var_os("DARNER_HW_RT").is_some_and(|v| v == "1"),
++            |v| v == "1",
++        );
+         if on {
+             tracing::info!("guards of neighbouring blocks of one view go in one change of protection (DARNER_GUARD_MERGE=1)");
