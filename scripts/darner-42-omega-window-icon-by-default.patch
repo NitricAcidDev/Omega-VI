@@ -1,0 +1,28 @@
+diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+--- a/crates/darner-hle/src/modules/icon.rs
++++ b/crates/darner-hle/src/modules/icon.rs
+@@ -184,13 +184,23 @@
+         crate::runtime::image_path(base)?.parent().map(Path::to_path_buf)
+     }
+ 
++    /// `omega-icon.png` beside the running executable, if it is there.
++    fn omega_icon() -> Option<PathBuf> {
++        let icon = std::env::current_exe().ok()?.parent()?.join("omega-icon.png");
++        icon.is_file().then_some(icon)
++    }
++
+     /// Called for the first top-level window. Returns at once.
+     pub fn start(hwnd: HWND) {
+         let setting = std::env::var_os("DARNER_ICON");
+         let setting = setting.as_deref().and_then(|s| s.to_str()).map(str::trim);
+         let source = match setting {
+             Some("0") => return,
+-            None | Some("") | Some("game") => None,
++            // Omega: unset, the Omega icon installed beside this runner (`omega-icon.png`,
++            // Build-OmegaDarner.ps1), so every start shows it, not only the launcher's;
++            // `game` asks for the title's logo.
++            None | Some("") => omega_icon(),
++            Some("game") => None,
+             Some(path) => Some(PathBuf::from(path)),
+         };
+         let hwnd = hwnd as usize;
