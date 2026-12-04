@@ -1,0 +1,295 @@
+diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+--- a/crates/darner-gpu/src/ambient.rs
++++ b/crates/darner-gpu/src/ambient.rs
+@@ -86,6 +86,8 @@
+     /// Gives the reflection rays that found nothing the sky's light
+     /// (`CS_RayMiss`, not `CS_RayMiss_Volumetrics` nor the screen probes').
+     Miss,
++    /// The denoiser output consumed by the material pass.
++    ReflectionHistory,
+ }
+
+ /// The program's part in this, by its name in the container.
+@@ -99,6 +101,8 @@
+         Some(Role::Air)
+     } else if is_miss(container) {
+         Some(Role::Miss)
++    } else if has(b"CS_UpdateHistory_e877ef6e") || has(b"CS_BilateralBlurAndUpdateHistory_e877ef6e") {
++        Some(Role::ReflectionHistory)
+     } else {
+         None
+     }
+@@ -116,6 +120,7 @@
+ /// and reads the scene's depth, and where the other writes the light of
+ /// visible surfaces: root parameter and place in its table, in dwords.
+ pub(crate) const LIGHT: (u8, u32) = (1, 176);
++pub(crate) const REFLECTION_HISTORY: (u8, u32) = (1, 40);
+ pub(crate) const DEPTH: (u8, u32) = (0, 464);
+ pub(crate) const RADIANCE: (u8, u32) = (1, 16);
+ /// Where the light the air scatters is.
+@@ -157,6 +162,9 @@
+ /// no stand-in set the builder is not asked (asking it can make its
+ /// pipelines).
+ pub(crate) fn on(role: Role) -> bool {
++    if role == Role::ReflectionHistory && !room_reflections() {
++        return false;
++    }
+     let set = set();
+     if set == Set::Off && specular().is_none() {
+         return false;
+@@ -532,6 +540,8 @@
+
+ #ifdef REFLECT
+ RWTexture2D<float3> reflected : register(u0);
++#endif
++#if defined(REFLECT) || defined(REFLECTION_HISTORY)
+ #ifdef ROOM_STENCIL
+ float3 indoor_miss(int2 pixel, float2 size, float z) {
+     float2 grid = (float2(pixel) + 0.5) / size * float2(CX, CY) - 0.5;
+@@ -556,6 +566,8 @@
+     return any(isnan(found)) || any(isinf(found)) ? 0.0 : max(found, 0.0);
+ }
+ #endif
++#endif
++#ifdef REFLECT
+ // Each texel of the reflections' image (half the picture's size): the light
+ // the points around send along the reflected direction, as `raise` takes it
+ // along the normal; `level` is the share, `constant` the share of the
+@@ -650,7 +662,7 @@
+ }
+ #endif
+
+-#ifdef RAISE
++#if defined(RAISE) || defined(REFLECTION_HISTORY)
+ RWTexture2D<uint> light : register(u0);
+ float3 unpack(uint v) {
+     return float3(v & 511, (v >> 9) & 511, (v >> 18) & 511) * exp2(float(v >> 27) - 24.0);
+@@ -664,6 +676,28 @@
+     uint3 m = min(uint3(c * scale + 0.5), 511u);
+     return m.r | (m.g << 9) | (m.b << 18) | (uint(e) << 27);
+ }
++#endif
++#ifdef REFLECTION_HISTORY
++[RootSignature(RS)]
++[numthreads(8, 8, 1)]
++void bound_reflection_history(uint3 at : SV_DispatchThreadID) {
++    uint w, h;
++    light.GetDimensions(w, h);
++    if (at.x >= w || at.y >= h) return;
++    float2 size = float2(width, height);
++    int2 p = int2((float2(at.xy) + 0.5) * size / float2(w, h));
++    if (!inside_room(p)) return;
++    float z = seen(p, size).z;
++    if (z >= 999.0) return;
++    float3 found = indoor_miss(p, size, z);
++    float3 history = unpack(light[at.xy]);
++    // Preserve dim detail and real highlights supported by the room's light.
++    float limit = max(0.03, 4.0 * max(found.r, max(found.g, found.b)));
++    float peak = max(history.r, max(history.g, history.b));
++    if (peak > limit) light[at.xy] = pack(history * (limit / peak));
++}
++#endif
++#ifdef RAISE
+ [RootSignature(RS)]
+ [numthreads(8, 8, 1)]
+ void raise(uint3 at : SV_DispatchThreadID) {
+@@ -799,6 +833,7 @@
+     mean: ID3D12PipelineState,
+     reflect: ID3D12PipelineState,
+     only: ID3D12PipelineState,
++    history: ID3D12PipelineState,
+ }
+
+ // SAFETY: D3D12 objects are free-threaded.
+@@ -829,6 +864,7 @@
+             mean: pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room"))?,
+             reflect: pipeline("REFLECT\n#define ROOM_STENCIL", s!("reflect_light"))?,
+             only: pipeline("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light"))?,
++            history: pipeline("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history"))?,
+         })
+     }).transpose().unwrap_or_else(|e| {
+         tracing::warn!(error = %e, "no indoor stencil correction for reflections");
+@@ -1254,14 +1290,14 @@
+     // The share of the estimate, and the constant (for reflections: the
+     // share of the title's sky kept); the keep runs for either stand-in.
+     let (level, constant) = match (role, set(), specular()) {
+-        (Role::Miss, _, Some(s)) => (s.share, s.sky),
+-        (Role::Miss, _, None) => return false,
++        (Role::Miss | Role::ReflectionHistory, _, Some(s)) => (s.share, s.sky),
++        (Role::Miss | Role::ReflectionHistory, _, None) => return false,
+         (Role::Radiance, Set::Off, Some(_)) => (0.0, 0.0),
+         (_, Set::Off, _) => return false,
+         (_, Set::Estimate(level), _) => (level, 0.0f32),
+         (_, Set::Constant(level), _) => (0.0, level),
+     };
+-    let estimate = role == Role::Miss || constant == 0.0;
++    let estimate = matches!(role, Role::Miss | Role::ReflectionHistory) || constant == 0.0;
+     if role != Role::Radiance && estimate && !KEPT.load(Ordering::Relaxed) {
+         if role == Role::Miss {
+             note_miss(MissNote::NotReady);
+@@ -1328,6 +1364,14 @@
+                 }
+                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
+             }
++            Role::ReflectionHistory => {
++                if let Some((stencil, room)) = room {
++                    l.SetComputeRootDescriptorTable(5, stencil);
++                    run(&room.mask, 8, 9, 1);
++                    run(&room.mean, 1, 1, 1);
++                    run(&room.history, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++                }
++            }
+             Role::Miss => {
+                 if !views.rooms_only {
+                     // Refresh the directional estimate for outdoor pixels.
+@@ -1367,6 +1411,7 @@
+             ("AIR", s!("clear_air")),
+             ("REFLECT", s!("reflect_light")),
+             ("BOUND", s!("bound_light")),
++            ("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history")),
+             ("KEEP\n#define KEEP_ROOM_SAMPLES", s!("keep")),
+             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room")),
+             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room")),
+@@ -1595,6 +1640,9 @@
+         assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
+         assert_eq!(role(b"CS_TemporalResolve"), None);
+         assert_eq!(role(b"..CS_RayMiss_de6b91a6_Wrapped.."), Some(Role::Miss));
++        assert_eq!(role(b"CS_UpdateHistory_e877ef6e_Wrapped"), Some(Role::ReflectionHistory));
++        assert_eq!(role(b"CS_BilateralBlurAndUpdateHistory_e877ef6e"), Some(Role::ReflectionHistory));
++        assert_eq!(role(b"CS_UpdateHistory_00000000"), None);
+         assert_eq!(role(b"..CS_RayMiss_Volumetrics_3c5d8c00_Wrapped.."), None);
+         assert_eq!(role(b"..CS_ScreenProbe_RayMiss_80a88544_Wrapped.."), None);
+     }
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -625,7 +625,6 @@
+ #[derive(Clone, Copy)]
+ struct RoomTarget {
+     frame: u64,
+-    heap: usize,
+     resource: usize,
+     serial: u64,
+     formats: [u32; 2],
+@@ -5509,7 +5508,6 @@
+         let copy = made_copy(held.get())?;
+         Some(RoomTarget {
+             frame: crate::frame::current(),
+-            heap: self.heaps[0],
+             resource,
+             serial: copy.serial,
+             formats: [depth, stencil],
+@@ -5531,31 +5529,33 @@
+         rays: &D3D12_RESOURCE_DESC,
+         image: D3D12_GPU_DESCRIPTOR_HANDLE,
+         rooms_only: bool,
++        history: bool,
+     ) -> Option<(crate::ambient::Views, u32)> {
+         use crate::ambient::Views;
+         use crate::resource::{hold_texture, made_copy};
+
+-        if rays.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || rays.Format.0 != 26 {
++        let format = if history { 42 } else { 26 };
++        if rays.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || rays.Format.0 != format {
+             return None;
+         }
+         let title_heap = self.heaps[0];
+         let frame = crate::frame::current();
+         let in_table = self.scene_room_target();
+         let target = in_table.or_else(|| {
+-            // A later miss layer can omit the pair. Reacquire it only for this
+-            // frame and heap, then check the host texture's unique identity.
++            // The scene resource is independent of which descriptor heap the
++            // later pass uses. Always create fresh views in the bound heap.
+             if !rooms_only {
+                 return None;
+             }
+             ROOM_TARGET.lock().unwrap_or_else(|e| e.into_inner())
+-                .filter(|target| target.frame == frame && target.heap == title_heap)
++                .filter(|target| target.frame <= frame && frame - target.frame <= 1)
+         })?;
+         let address = target.resource;
+         let formats = target.formats;
+         let held = hold_texture(address)?;
+         let resource = held.get();
+         let copy = made_copy(resource)?;
+-        if target.serial != copy.serial {
++        if target.serial != copy.serial || (target.frame != frame && copy.aliased_rt.is_some()) {
+             return None;
+         }
+         // SAFETY: the copy is held and names a live D3D12 resource.
+@@ -5602,7 +5602,7 @@
+     /// The stand-in for the indirect light after a dispatch of `p`
+     /// (`crate::ambient`). Whether it recorded anything.
+     fn ambient(&mut self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
+-        use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
++        use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, REFLECTION_HISTORY, Role, Views};
+         let Some(t) = p.stages.first().map(|s| s.translated()) else {
+             return false;
+         };
+@@ -5624,8 +5624,9 @@
+         let alpha_too = !std::env::var("DARNER_AMBIENT_SPECULAR_ALPHA").is_ok_and(|v| v.trim() == "0");
+         // The extra reflection layer still needs the sky outdoors. Correct it
+         // only at indoor pixels, and only with the validated frame stencil.
+-        let rooms = role == Role::Miss && crate::ambient::room_reflections();
+-        let rooms_only = rooms && layer == crate::ambient::MISS_WATER;
++        let history = role == Role::ReflectionHistory;
++        let rooms = (role == Role::Miss || history) && crate::ambient::room_reflections();
++        let rooms_only = history || (rooms && layer == crate::ambient::MISS_WATER);
+         if role == Role::Miss
+             && !(layer == crate::ambient::MISS_OPAQUE || (alpha_too && layer == crate::ambient::MISS_ALPHA) || rooms_only)
+         {
+@@ -5674,6 +5675,7 @@
+             Role::Radiance => RADIANCE,
+             Role::Air => AIR,
+             Role::Miss => MISS_LIGHT,
++            Role::ReflectionHistory => REFLECTION_HISTORY,
+         };
+         // Variants of the miss program bind the rays' image and the depth at
+         // other places of their tables than the one found first (run
+@@ -5738,19 +5740,23 @@
+         };
+         if rooms {
+             if let Some((rays, image)) = image.as_ref()
+-                && let Some((views, index)) = self.room_reflection_views(list, heap, rays, *image, rooms_only)
++                && let Some((views, index)) = self.room_reflection_views(list, heap, rays, *image, rooms_only, history)
+             {
+                 self.dynamic.push((self.heaps[0], heap.id(), index, 2));
+                 let ran = crate::ambient::after(list, role, &views);
+-                if ran {
++                if ran && history {
++                    once!("indoor reflection history bounded");
++                } else if ran {
+                     crate::ambient::note_miss(MissNote::Masked(layer, rooms_only));
+                     once!(depth = ?views.depth_size, "reflection misses use the scene's indoor stencil");
+                 }
+                 return ran;
+             }
+             if rooms_only {
+-                once!(layer, "reflection miss layer has no compatible indoor stencil");
+-                crate::ambient::note_miss(MissNote::Water);
++                if !history {
++                    once!(layer, "reflection miss layer has no compatible indoor stencil");
++                    crate::ambient::note_miss(MissNote::Water);
++                }
+                 return false;
+             }
+         }
+@@ -5866,7 +5872,7 @@
+                 }
+                 plain
+             }),
+-            Role::Radiance | Role::Air => image,
++            Role::Radiance | Role::Air | Role::ReflectionHistory => image,
+         };
+         // The rays' image alone, for a miss program whose tables hold no depth
+         // of the picture (`crate::ambient::without_depth`).
+@@ -7780,7 +7786,7 @@
+         // the run before: the tables noted are another program's.)
+         if kind == DISPATCH
+             && !joined
+-            && let Some(role @ crate::ambient::Role::Miss) = p.stages.first().and_then(|s| s.shader.ambient)
++            && let Some(role @ (crate::ambient::Role::Miss | crate::ambient::Role::ReflectionHistory)) = p.stages.first().and_then(|s| s.shader.ambient)
+             && crate::ambient::on(role)
+         {
+             unsettle_indirect(list);

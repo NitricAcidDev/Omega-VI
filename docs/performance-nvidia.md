@@ -858,6 +858,15 @@ the closed blinds and door panels during a pan, and a view across outdoor
 water from the same save. The reflection log counts the passes with a valid
 stencil and those limited to the indoor pixels.
 
+The V244 follow-up used the same Series S profile. The alpha pass found
+the room stencil, but layer 2 left 218–244 misses untouched per ten seconds
+while only 22–35 received the indoor estimate in the same late-house samples.
+V245 binds fresh descriptors using the validated scene target if a later
+pass switches heaps. It can also recover the preceding frame's non-aliased
+target after checking resource identity and dimensions. The indoor estimate
+also bounds excessive brightness in the reflection-denoiser output.
+Outdoor pixels and dim reflections stay as the game resolved them.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
