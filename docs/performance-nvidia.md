@@ -1345,3 +1345,23 @@ completion. The review found no new device-removal, wrong-texture or deadlock pa
 check runs before the lock, so concurrent callers can exceed it. Unit tests cover `meanwhile` and
 `hurry_due`, but no end-to-end mode 3 path. If mode 3 helps the models but costs frames, try
 `DARNER_HURRY_PASSES=1`.
+
+## Flicker after V269; write-watch and cold-pool changes made opt-in, 4 December 2026
+
+The Darner flicker detector counted 62 one-frame events in the 21:40 V269 Series X run
+(368 seconds) and 8 in the 21:48 run (103 seconds). The 21:05 V264 run with the same profile
+counted 3 in 179 seconds. The events were small, 3–9 tiles each, across the whole session.
+V269 added patches 36, 37 and 38 over V264. Patch 36 changes only how a cache range is drained
+and how timings are counted. The asking time did not clearly fall with patch 38: medians of
+nonzero samples were 5.0 ms (V264) against 3.9 and 6.2 ms (V269), and these runs were GPU-bound
+with hardware RT on.
+
+The detector's strips from the V269 run show camera motion indoors and outdoors and a TV screen changing for one frame, not foliage. The counts therefore depend on what was played and do not show that patch 37 or 38 caused flicker. Following the 3 December rule for flicker suspects, patch 38 is removed (`DARNER_ASK_FAST` is
+off again; `play.ps1 -More @{DARNER_ASK_FAST='1'}` still turns it on), and
+`scripts/darner-39-cold-pool-trim-opt-in.patch` makes patch 37's `DARNER_OMEGA_TRIM_COLD_POOLS`
+opt-in (`=1`). Compare the flicker counts on the same profile. Then bring each change back
+separately with the owner's agreement.
+
+The same runs had hardware RT on although the launcher showed it off: Darner's
+`DARNER_MENU_RT=hardware` in darner-settings.txt overrode the launcher's `DARNER_BVH_BUILDER=`.
+The launcher now writes `DARNER_MENU_RT` with its toggle and at every Darner start.

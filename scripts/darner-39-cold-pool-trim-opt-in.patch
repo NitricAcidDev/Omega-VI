@@ -1,0 +1,24 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -4169,7 +4169,7 @@
+ /// Periodic idle-pool trim; the first sweep establishes a low-water mark.
+ fn idle_pool_sweep() -> bool {
+     static SWEEPS: AtomicU64 = AtomicU64::new(0);
+-    crate::toggled!("DARNER_OMEGA_TRIM_COLD_POOLS")
++    crate::asked_for!("DARNER_OMEGA_TRIM_COLD_POOLS")
+         && SWEEPS.fetch_add(1, Ordering::Relaxed).is_multiple_of(5)
+ }
+ 
+diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+--- a/crates/darner-gpu/src/pool.rs
++++ b/crates/darner-gpu/src/pool.rs
+@@ -75,7 +75,7 @@
+     // A busy allocator observes the new limit on its next allocation or tick.
+     // (A pool passed by is counted on the sweep's thread's line,
+     // `crate::host::sweeper`.)
+-    let cold_texture_limit = crate::toggled!("DARNER_OMEGA_TRIM_COLD_POOLS")
++    let cold_texture_limit = crate::asked_for!("DARNER_OMEGA_TRIM_COLD_POOLS")
+         .then(|| ahead().max(1));
+     for textures in [&TEXTURES, &SMALL] {
+         reclaim_with_cold_limit(textures, tick, texture_limit, cold_texture_limit);
