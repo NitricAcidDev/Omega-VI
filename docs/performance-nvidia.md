@@ -834,6 +834,30 @@ it is still a live texture of the same format and size, from this frame or
 the two before. A noon run at the strip mall saw only layers 0 and 1. A
 daylight check at Jason's house is still pending.
 
+### Darner indoor reflection fallback, 4 December 2026
+
+The V243 Series S bedroom capture used 1920×1080 output with DLSS Quality
+and ray tracing off. The closest ten-second reflection sample followed
+236 alpha-layer misses and left another 236 misses with the game's sky.
+The gameplay interval at the capture was 24.4 base FPS (40.9 ms), with no
+direct draw drops and no pipelines compiling. Copy preparation took
+6.6 ms and copy-back took 8.7 ms per frame. The capture shows bright
+reflections on the bedding and door, but does not identify individual rays.
+
+`darner-17-indoor-reflection-occlusion.patch` ports the classic runner's
+indoor stencil filter to Darner. It binds matching depth and stencil planes
+from the scene and builds the indoor estimate only from stencil-marked
+radiance samples. Layer 2 keeps the game's fallback outside and uses room
+light inside, with a validated same-frame mask available when that layer
+omits the scene views. Screen-space hits still resolve after the fallback.
+Set `DARNER_OMEGA_ROOM_REFLECTIONS=0` to restore Darner's earlier behavior.
+
+The ambient shader and pipeline tests passed offline with the room path
+enabled. The daylight check still needs the bedroom through the doorway,
+the closed blinds and door panels during a pan, and a view across outdoor
+water from the same save. The reflection log counts the passes with a valid
+stencil and those limited to the indoor pixels.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
