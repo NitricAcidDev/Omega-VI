@@ -1,0 +1,142 @@
+diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
+--- a/crates/darner-gpu/src/texback.rs
++++ b/crates/darner-gpu/src/texback.rs
+@@ -276,4 +276,12 @@
+
+ /// The kinds copied back: (width, height, format).
++fn parse_kinds(list: &str) -> Vec<(u64, u32, u32)> {
++    list.split(',').filter_map(|k| {
++        let (size, format) = k.trim().split_once('f')?;
++        let (w, h) = size.split_once('x')?;
++        Some((w.parse().ok()?, h.parse().ok()?, format.parse().ok()?))
++    }).collect()
++}
++
+ fn kinds() -> &'static [(u64, u32, u32)] {
+     #[cfg(test)]
+@@ -289,12 +297,5 @@
+             Ok(spec) => spec.to_owned(),
+         };
+-        let kinds: Vec<(u64, u32, u32)> = list
+-            .split(',')
+-            .filter_map(|k| {
+-                let (size, format) = k.trim().split_once('f')?;
+-                let (w, h) = size.split_once('x')?;
+-                Some((w.parse().ok()?, h.parse().ok()?, format.parse().ok()?))
+-            })
+-            .collect();
++        let kinds = parse_kinds(&list);
+         if !kinds.is_empty() {
+             tracing::info!(?kinds, "textures of these kinds that shaders write are copied back into title memory (DARNER_TEXTURE_BACK)");
+@@ -309,4 +310,51 @@
+     !kinds.is_empty()
+         && crate::resource::texture_kind(resource).is_some_and(|k| kinds.contains(&k))
++}
++
++/// Additional kinds whose contents the title's CPU reads. The normal
++/// list stays intact; these also support GPU copy and resolve destinations.
++pub(crate) fn extra(resource: This) -> bool {
++    static KINDS: OnceLock<Vec<(u64, u32, u32)>> = OnceLock::new();
++    let kinds = KINDS.get_or_init(|| parse_kinds(&std::env::var("DARNER_OMEGA_TEXTURE_BACK_EXTRA").unwrap_or_default()));
++    !kinds.is_empty() && crate::resource::texture_kind(resource).is_some_and(|kind| kinds.contains(&kind))
++}
++
++/// The launcher probe records the kind and write path of a texture, without
++/// copying any of its contents unless separately requested.
++pub(crate) fn probe(resource: This, operation: &'static str) {
++    static ON: OnceLock<bool> = OnceLock::new();
++    if !*ON.get_or_init(|| std::env::var_os("DARNER_TEXTURE_BACK_PROBE").is_some_and(|value| value == "1")) {
++        return;
++    }
++    let Some(texture) = crate::resource::host_resource(resource) else { return };
++    // SAFETY: the host resource is live.
++    let desc = unsafe { texture.GetDesc() };
++    if desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D {
++        return;
++    }
++    let frame = crate::frame::current();
++    use windows::core::Interface;
++    let owner = texture.as_raw() as usize;
++    type Key = (usize, u64, u32, i32, &'static str);
++    static SEEN: Mutex<Option<(HashMap<Key, u64>, usize)>> = Mutex::new(None);
++    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
++    let (entries, logged) = seen.get_or_insert_with(Default::default);
++    if *logged >= 4000 {
++        return;
++    }
++    let last = entries.insert((owner, desc.Width, desc.Height, desc.Format.0, operation), frame);
++    if last.is_some_and(|last| frame.saturating_sub(last) < 30) {
++        return;
++    }
++    *logged += 1;
++    drop(seen);
++    let _mapping = crate::watch::title_memory_reading();
++    let at = crate::resource::title_texture(resource).map(|(_, at, _)| at);
++    tracing::info!(
++        target: "darner_gpu::host", frame, operation, title_address = ?at,
++        kind = %format_args!("{}x{}f{}", desc.Width, desc.Height, desc.Format.0),
++        samples = desc.SampleDesc.Count,
++        "texture back probe"
++    );
+ }
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -13247,4 +13247,5 @@
+     /// ([`crate::texback`]), the list copies it when it closes.
+     pub(crate) fn texture_written(&self, resource: crate::object::This) {
++        crate::texback::probe(resource, "unordered write");
+         self.want_back(resource);
+     }
+@@ -13258,6 +13259,15 @@
+     /// (#4533). `DARNER_TEXTURE_BACK_TARGETS=0`: targets are not copied back.
+     pub(crate) fn target_written(&self, resource: crate::object::This) {
++        crate::texback::probe(resource, "draw or clear");
+         if crate::toggled!("DARNER_TEXTURE_BACK_TARGETS") {
+             self.want_back(resource);
++        }
++    }
++
++    /// A copy or resolve writes a texture whose result the title may read on the CPU.
++    pub(crate) fn copied_texture(&self, resource: crate::object::This, operation: &'static str) {
++        crate::texback::probe(resource, operation);
++        if crate::texback::extra(resource) {
++            self.queue_texture_back(resource);
+         }
+     }
+@@ -13266,7 +13276,10 @@
+     /// copied back ([`crate::texback`]), the list copies it when it closes.
+     fn want_back(&self, resource: crate::object::This) {
+-        if !crate::texback::wanted(resource) {
+-            return;
+-        }
++        if crate::texback::wanted(resource) || crate::texback::extra(resource) {
++            self.queue_texture_back(resource);
++        }
++    }
++
++    fn queue_texture_back(&self, resource: crate::object::This) {
+         let mut deferred = self.deferred();
+         // A target whose ticket went stale (the title reused or remapped the
+diff --git a/crates/darner-gpu/src/list.rs b/crates/darner-gpu/src/list.rs
+--- a/crates/darner-gpu/src/list.rs
++++ b/crates/darner-gpu/src/list.rs
+@@ -1735,4 +1735,5 @@
+                 return;
+             }
++            list.copied_texture(dst, "resource copy");
+             ensure_state(list, dst, COPY_DEST);
+             ensure_state(list, src, COPY_SOURCE);
+@@ -2009,4 +2010,5 @@
+             return;
+         }
++        list.copied_texture(dst.resource, "region copy");
+         ensure_state(list, dst.resource, COPY_DEST);
+         let mut to_location = dst;
+@@ -2283,4 +2285,5 @@
+         crate::texture::host_written(dst);
+         crate::texture::host_write_listed(list, dst);
++        list.copied_texture(dst, "resolve");
+         #[cfg(feature = "diagnostics")]
+         list.note_op(|| format!("resolve {src:?} to {dst:?} format {format}"));
