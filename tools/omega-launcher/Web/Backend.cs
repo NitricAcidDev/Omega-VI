@@ -436,10 +436,10 @@ internal sealed partial class Backend
             "1080p-1440p" => ("series-x", "1080to1440", "off", "", ""),
             "1080p-native" => ("series-s", "", "dlaa", "1920x1080", "1.0"),
             "1440p-native" => ("series-x", "1440", "dlaa", "2560x1440", "1.0"),
-            "1080p-native-x" when runner1080p => ("series-x", "1080", "dlaa", "1920x1080", "1.0"),
+            "1080p-native-x" when runner1080p || UsesDarner(settings) => ("series-x", "1080", "dlaa", "1920x1080", "1.0"),
             "4k-native" => ("series-x", "4k", "dlaa", "3840x2160", "1.0"),
-            "720p-1080p-x" when runner1080p => ("series-x", "1080", "quality", "1920x1080", ""),
-            "540p-1080p-x" when runner1080p => ("series-x", "1080", "performance", "1920x1080", ""),
+            "720p-1080p-x" when runner1080p || UsesDarner(settings) => ("series-x", "1080", "quality", "1920x1080", ""),
+            "540p-1080p-x" when runner1080p || UsesDarner(settings) => ("series-x", "1080", "performance", "1920x1080", ""),
             "720p-1440p" => ("series-x", "1440", "performance", "2560x1440", ""),
             "1080p-4k" => ("series-x", "4k", "performance", "3840x2160", ""),
             _ => null,
@@ -451,7 +451,7 @@ internal sealed partial class Backend
         };
         // Series S has one picture size: the Series X picture is left as it was.
         if (p.Res.Length > 0) changes["VICTORY_MENU_RES"] = p.Res;
-        if (runnerOutput)
+        if (runnerOutput && !UsesDarner(settings))
         {
             changes["VICTORY_OUTPUT"] = p.Output;
             changes["VICTORY_RENDER_SCALE"] = p.Scale;
@@ -586,6 +586,7 @@ internal sealed partial class Backend
             {
                 dlss = settings.Nvidia && !settings.OriginalGraphics,
                 usingNvidia = settings.Nvidia,
+                usingDarner = UsesDarner(settings),
                 frameGeneration = settings.Nvidia && !settings.OriginalGraphics && (settings.Dlss ?? "quality") != "off",
                 unifiedTuning = settings.Nvidia && !settings.LowMemory,
                 shadowBoost = !settings.Nvidia && !settings.RayTracing && !settings.OriginalGraphics,
