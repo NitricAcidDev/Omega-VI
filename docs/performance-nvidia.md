@@ -1379,3 +1379,53 @@ off. `DARNER_RT_SKIP_DEAD=0` runs the passes again.
 Darner lists the gain as unmeasured. Check base FPS and card time on Series S and Series X with RT
 off. Also check characters (skinning), hair and indoor lighting from the screen probes against
 `=0`, at the same view.
+
+## Series X native 1080p toward 30 base FPS, 4 December 2026
+
+Goal: a steady 30 base FPS (rendered frames, frame generation not counted) on Series X native
+1080p with ray tracing off, with Tommy's own settings kept (DLAA with ray reconstruction, 6×
+frame generation, water lighting, the rest of his `darner-settings.txt`). RTX 5060 Ti 16 GB,
+239 Hz 1080p display. Each run is Darner's `scripts/bench.ps1` on its diagnostics build: the same
+save (Jason standing beside a car at night, outside the motel), 30 s warm-up, 150 s window, the
+game keyboard switches so the start screen passes. Numbers are medians of the per-second frame
+lines; traffic makes the draw count vary between runs, so compare within the same draw band.
+
+| Build and switch | Base FPS | ms/frame | p99 | Card busy | Flicker/min |
+| --- | --- | --- | --- | --- | --- |
+| Diag before patch 40 | 19.4 | 51.7 | 76.9 ms | 93 % | 0.8 |
+| … `DARNER_LOOPS_WAVE=1` (his file has 2) | 19.1 | 52.4 | 75.8 ms | 94 % | 0.4 |
+| V278 (patches 40–42) | 21.1 | 47.4 | 62.6 ms | 89 % | 1.6 |
+| … `DARNER_INDIRECT_BATCH=3` | 21.6 | 46.4 | 54.9 ms | 92 % | 0 |
+| … `DARNER_NARROW_BARRIERS=1` | 21.1 | 47.5 | 62.2 ms | 93 % | 0.8 |
+| … `DARNER_ALIAS_SHARE=1` | **23.1** | **43.4** | **51.3 ms** | 89 % | 1.6 |
+| … `DARNER_BARRIER_TEST=both` (timing only) | 22.0 | 45.6 | 57.3 ms | 89 % | 3.2 |
+| … `DARNER_ASYNC_QUEUE=plan` (plan only) | 20.3 | 49.2 | 60.5 ms | 91 % | 0 |
+
+What the runs show:
+
+- Patch 40 (dead ray-tracing passes left out with RT off) is worth about 4 ms a frame here.
+- `DARNER_ALIAS_SHARE=1` is worth another 4 ms: the title's HDR light textures share one
+  castable host copy instead of 85 alias copies a frame (2.3 ms of card time in the timing run).
+  Captures at the same view match the base run. Upstream keeps it opt-in because Windows 11 23H2
+  removed the device; Darner itself holds it off below build 26100, and this PC (26300) reached
+  the world without trouble. `scripts/darner-43-alias-share-default.patch` makes it an Omega
+  default; `DARNER_ALIAS_SHARE=0` turns it off.
+- The loop fix level, batch level 3 and narrow barriers are within noise. Narrow barriers did
+  narrow 963 barrier groups a frame (2 stayed global) without a gain: on this card a narrowed
+  wait drains like a global one.
+- Barriers are not where the frame goes. Dropping every wait for the title's 884 barrier groups
+  a frame and around the 188–217 clamp passes (`DARNER_BARRIER_TEST=both`, which may show wrong
+  pictures and is only for timing) gained about 2 ms and doubled flicker.
+- The card is busy but half loaded: in gameplay nvidia-smi shows 86–99 % utilization at the full
+  2.8 GHz clock and only about 90 W of its 180 W limit. About 5,500 indirect executions a frame
+  each follow a change of binding by the title, so none can be joined
+  (`indirect::merge`'s counters: 0 of 5,535). The cost is spread over ~1,200 kinds of command,
+  the largest 2.3 ms. The remaining gains are in how efficiently translated shaders run
+  (occupancy and latency), not in single passes.
+- The title's compute queues send 10 submissions a frame (27 lists). All 10 could move to a host
+  compute queue beside the direct one, with about 13 waits between the queues a frame; only 1.5
+  would need none. Darner has only the plan (`host/two_queues.rs`), not the queue.
+
+Next: upstream's `DARNER_SCRATCH_CARD` (ed995bd, list scratch in resizable-BAR card memory) ported
+onto the pinned source, `DARNER_SCREEN_EARLY=1`, and a frame-generation-off run to measure what 6×
+generation costs the base frame.

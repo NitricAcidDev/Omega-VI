@@ -1,0 +1,18 @@
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -112,6 +112,14 @@
+     // the structures, BVH probe traces and the ray-traced visibility buffer (every ray misses
+     // without structures). Ignored with ray tracing on. `DARNER_RT_SKIP_DEAD=0` runs them again.
+     ("DARNER_RT_SKIP_DEAD", "1"),
++    // Omega: the title's HDR light textures (R9G9B9E5 views over R32_UINT textures its compute
++    // shaders write) share one castable host copy instead of a copy and a copy pass between them
++    // (`DARNER_ALIAS_SHARE`, crates/darner-gpu/src/resource.rs). RTX 5060 Ti, Series X native
++    // 1080p DLAA, RT off, frame generation 6x, 4 December 2026 (V278 diag, 150 s each): 23.1 fps,
++    // 43.4 ms, p99 51.3 ms against 21.1 fps, 47.4 ms, p99 62.6 ms; flicker 1.6 a minute in both,
++    // no device removal. Windows builds before 26100 keep it off by themselves (#226).
++    // `DARNER_ALIAS_SHARE=0` turns it off.
++    ("DARNER_ALIAS_SHARE", "1"),
+     // The card-side hashes of copies share one buffer instead of 64 KiB each (196 MB -> 4 MB).
+     // USER TEST BUILD 2026-12-01: off while the rainbow-texture fault is bisected.
+     // ("DARNER_PACK_SMALL", "1"),
