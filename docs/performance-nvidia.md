@@ -1313,3 +1313,19 @@ frame), and the card (about 47 ms busy before the read-only rule, about half bus
 waiting for the title's own submissions). ProjectLeonida/mandy hits the same wall (11-15 FPS in the
 same save). Tommy's rules: no unattended benchmarks; make a change, build it into the installed
 runner with an off switch, give him a one-line change list, and he judges by playing.
+
+## Darner write-watch asking without the reset, 4 December 2026
+
+`scripts/darner-38-ask-write-watch-without-reset.patch` adds `DARNER_ASK_FAST=1` to Darner's
+play defaults. The submitting thread then asks `GetWriteWatch` without
+`WRITE_WATCH_FLAG_RESET`, and Darner's `darner-ask-reset` helper resets the found ranges behind
+it. Darner's `askfast.rs` documents why no write is missed and offers `DARNER_ASK_FAST=check` to
+compare both methods. Each resetting call interrupts every core to flush address translations. On
+the Ryzen 5 9600X the title keeps the cores busy, so those calls are costly.
+
+Baseline from the V253 Series S DLSS Quality log of 4 December, RT off: the submitting thread
+spent 31–39 ms per frame on submissions, of which 5.7–11.2 ms went to the write-watch asking.
+The card was a median 52% busy. `DARNER_ASK_FAST=0` (`play.ps1 -More @{DARNER_ASK_FAST='0'}`)
+restores the resetting asking. Not yet measured in game: compare "asking the write watch" in the
+"preparing per frame" line and the base frame time for the same warmed save and view.
+
