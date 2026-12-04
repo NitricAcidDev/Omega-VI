@@ -992,9 +992,13 @@ The V262 phone viewfinder showed the car correctly. The saved 960×536
 photo and 536×536 thumbnail both decoded to black. At 20:45:25 the
 probe recorded a single-sample 960×536 RGBA8 draw target in title
 memory, about a second before the files were written. Darner now queues
-that target for copy-back through its existing texture readback path,
-even with the logging probe off. Set `DARNER_OMEGA_PHONE_PHOTO_READBACK=0`
-to restore the earlier behavior. A fresh saved photo needs to be checked.
+that target for copy-back through its existing texture readback path.
+Set `DARNER_OMEGA_PHONE_PHOTO_READBACK=0` to restore the earlier behavior.
+In the V264 Series X run at 21:07:37, the newly saved 960×536 photo and
+536×536 thumbnail both decoded with scene colours, and the in-game phone
+gallery displayed the saved shot. The probe was on for this check. The
+readback is gated separately, so the probe only determines whether
+diagnostic lines are written.
 
 The same Series X run recorded recurring foliage flicker with zero
 dropped direct draws in the nearby log intervals. The launcher now
