@@ -59,6 +59,8 @@ function isDefault(item) {
 }
 function enabled(item) {
   if (item.key.startsWith("VICTORY_") && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia) return false;
+  if (current(byKey.VICTORY_RT_RESOLVE) === "1" &&
+      ["VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
 }
 function set(key, value) {
@@ -221,13 +223,7 @@ function row(item, compact) {
   if (item.help && !compact) text.append(el("small", "help", item.help));
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
-  // `tied`: settings that follow this one, as in the F1 menu ([key, [value per choice]]).
-  const change = item.onChange || (v => {
-    const done = set(item.key, v);
-    const at = (item.choices || ON).indexOf(v);
-    if (item.tied && at >= 0) for (const [key, vals] of item.tied) if (current(byKey[key]) !== vals[at]) set(key, vals[at]);
-    return done;
-  });
+  const change = item.onChange || (v => set(item.key, v));
   const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;

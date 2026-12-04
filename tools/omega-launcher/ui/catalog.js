@@ -161,8 +161,7 @@ const SECTIONS = [
     id: "lighting", title: "Lighting and materials", icon: "sun",
     items: [
       { key: "VICTORY_RT_RESOLVE", label: "Ray resolve without BVH (slower)", type: "toggle", choices: ON, def: "", probe: true,
-        help: "The game's ray-traced light resolve even without the BVH. On, the light, reflection and fog estimates turn off; off, they come back.",
-        tied: [["VICTORY_AMBIENT", ["0.8", ""]], ["VICTORY_AMBIENT_AIR", ["1.5", ""]], ["VICTORY_AMBIENT_SPECULAR", ["", ""]]] },
+        help: "Temporarily turns off the light, reflection and fog estimates while the ray resolve runs without a BVH." },
       { key: "VICTORY_ACTIVATE_RAYS", label: "Probe ray activation", type: "toggle", choices: ["0", ""], def: "", probe: true },
       { key: "VICTORY_BVH_QUARANTINE", label: "BVH: keep its writes on the card", type: "toggle", choices: ON, def: "", probe: true, test: true },
       { key: "VICTORY_BVH_BUILDER", label: "Ray tracing", type: "toggle", choices: ON, def: "", help: "Experimental. Leave off if you see rendering artifacts." },
