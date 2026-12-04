@@ -1,0 +1,241 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -19452,6 +19452,8 @@
+                     size: [width, height],
+                 },
+                 video,
++                // SAFETY: a plain window query on the live presenter's window.
++                crate::streamline::swap_chain_proxied() && GetForegroundWindow() == p.hwnd,
+             );
+             // Ready early, and nothing reads the frame's textures at the
+             // call (no frame generation, no swap chain of Streamline's or
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -317,6 +317,8 @@
+     framegen_on: bool,
+     framegen_times: u32,
+     simulating: Option<u32>,
++    rearm_next_present: bool,
++    stall_guard: FramegenStallGuard,
+     /// Whether Reflex low latency is on ([`set_reflex`]).
+     reflex_on: bool,
+ }
+@@ -327,6 +329,8 @@
+     framegen_on: false,
+     framegen_times: 0,
+     simulating: None,
++    rearm_next_present: false,
++    stall_guard: FramegenStallGuard::new(),
+     reflex_on: false,
+ });
+
+@@ -2687,13 +2691,14 @@
+     token: *mut abi::FrameToken,
+     frame: u32,
+     snapshot: Option<Arc<FgSnapshot>>,
++    focused: bool,
+ }
+
+ /// Before our swap chain's Present of title frame `frame`: with frame
+ /// generation, the frame's latency markers, constants and tags, and whether
+ /// frame generation runs on it (it does when an upscaling was submitted
+ /// since the last present, and the present is not a movie plane).
+-pub(crate) fn present_begins(frame: u64, planes: Planes<'_>, video: bool) -> Option<Presenting> {
++pub(crate) fn present_begins(frame: u64, planes: Planes<'_>, video: bool, focused: bool) -> Option<Presenting> {
+     if !FG_READY.load(Acquire) || !SWAP_CHAIN_PROXIED.load(Acquire) {
+         return None;
+     }
+@@ -2840,11 +2845,23 @@
+         }
+     }
+     let wanted = framegen_wanted();
+-    if (wanted != 0) != calls.reflex_on {
+-        set_reflex(functions, wanted != 0);
+-        calls.reflex_on = wanted != 0;
+-    }
+-    let on = on && wanted != 0;
++    let rearm_off = std::mem::take(&mut calls.rearm_next_present) && focused;
++    let was_suspended = calls.stall_guard.suspended;
++    let was_generating = calls.framegen_on;
++    let suspended = framegen_stall_guard()
++        && calls.stall_guard.update(began, wanted, focused && on, was_generating);
++    if suspended != was_suspended {
++        tracing::warn!(target: "darner_gpu::host", frame, suspended, wanted,
++            "Omega DLSS frame generation stall recovery (suspended=true shows base frames only)");
++    }
++    let reflex_on = wanted != 0 && !suspended;
++    if reflex_on != calls.reflex_on {
++        set_reflex(functions, reflex_on);
++        calls.reflex_on = reflex_on;
++    }
++    // Give Streamline a full present in the off state before the watchdog
++    // allows a new enable. Both option calls belong to their own frames.
++    let on = on && wanted != 0 && !suspended && !rearm_off;
+     let times = if on { wanted } else { 0 };
+     if on != calls.framegen_on || times != calls.framegen_times {
+         let mut options = abi::DlssgOptions::new(if on { abi::DLSSG_ON } else { abi::DLSSG_OFF });
+@@ -2919,7 +2936,7 @@
+     drop(calls);
+     mark(abi::PRESENT_START);
+     spent(T_BEFORE, began);
+-    Some(Presenting { token, frame, snapshot })
++    Some(Presenting { token, frame, snapshot, focused })
+ }
+
+ // Since the last frame-rate line, microseconds: on the presenting thread
+@@ -3074,7 +3091,7 @@
+ /// After our swap chain's Present: the frame's last marker, the next
+ /// frame's first, and what frame generation reports.
+ pub(crate) fn present_ends(presenting: Option<Presenting>) {
+-    let Some(Presenting { token, frame, snapshot }) = presenting else { return };
++    let Some(Presenting { token, frame, snapshot, focused }) = presenting else { return };
+     snapshot_presented(snapshot.as_deref());
+     let (Some(sl), Some(functions)) = (SL.get(), FUNCTIONS.get()) else { return };
+     let (Some(marker), Some(get_state)) = (functions.pcl_set_marker, functions.dlssg_get_state) else { return };
+@@ -3122,6 +3139,13 @@
+                     "DLSS Frame Generation status changed (0 ok, 1 output too small, 2 Reflex not seen, 4 HDR format, 8 constants invalid, 16 back buffer index not asked)"
+                 );
+             }
++            if !focused {
++                // Streamline intentionally shows only the base frame in the background.
++                FG_STUCK.store(0, Relaxed);
++                FG_TRIES.store(0, Relaxed);
++                spent(T_AFTER, began);
++                return;
++            }
+             let before = Stuck { count: FG_STUCK.load(Relaxed), tries: FG_TRIES.load(Relaxed) };
+             let (after, rearm) = stuck_step(before, calls.framegen_times, state.num_frames_actually_presented, rearm_after());
+             FG_STUCK.store(after.count, Relaxed);
+@@ -3132,26 +3156,65 @@
+                     "DLSS Frame Generation still showed one frame a present after being switched again that many times in a row (the title's window without focus does so too): left as it is until it shows more again"
+                 );
+             }
+-            if rearm && let Some(set_options) = functions.dlssg_set_options {
+-                // Off now; the next present with an upscaling asks it on again, as after a resize.
+-                let options = abi::DlssgOptions::new(abi::DLSSG_OFF);
+-                // SAFETY: filled options for viewport 0, on the presenting thread.
+-                let code = unsafe { set_options(&viewport, &options) };
+-                calls.framegen_on = false;
+-                calls.framegen_times = 0;
+-                FG_PER.store(1, Relaxed);
++            if rearm {
++                calls.rearm_next_present = true;
+                 let rearms = FG_REARMS.fetch_add(1, Relaxed) + 1;
+                 tracing::warn!(
+                     frame,
+                     presents = rearm_after(),
+                     rearms,
+-                    code,
+-                    "DLSS Frame Generation showed one frame a present that long with more asked (status 0): switched off to be asked on again"
++                    "DLSS Frame Generation showed only base frames while focused: pausing generation for the next present"
+                 );
+             }
+         }
+     }
+     spent(T_AFTER, began);
++}
++
++/// Don't keep interpolating through severe frame stalls. Wait for consecutive
++/// healthy foreground frames before restoring the user's requested multiplier.
++#[derive(Default)]
++struct FramegenStallGuard {
++    wanted: u32,
++    last_frame: Option<std::time::Instant>,
++    suspended: bool,
++    stable_frames: u32,
++}
++
++impl FramegenStallGuard {
++    const STALL: std::time::Duration = std::time::Duration::from_millis(500);
++    const HEALTHY: std::time::Duration = std::time::Duration::from_millis(100);
++    const RECOVERY_FRAMES: u32 = 60;
++
++    const fn new() -> Self {
++        Self { wanted: 0, last_frame: None, suspended: false, stable_frames: 0 }
++    }
++
++    fn update(&mut self, now: std::time::Instant, wanted: u32, eligible: bool, generating: bool) -> bool {
++        if self.wanted != wanted {
++            *self = Self { wanted, ..Self::new() };
++        }
++        if wanted == 0 || !eligible {
++            self.last_frame = None;
++            self.stable_frames = 0;
++            return self.suspended;
++        }
++        let Some(last) = self.last_frame.replace(now) else { return self.suspended };
++        let elapsed = now.saturating_duration_since(last);
++        if self.suspended {
++            self.stable_frames = if elapsed < Self::HEALTHY { self.stable_frames + 1 } else { 0 };
++            self.suspended = self.stable_frames < Self::RECOVERY_FRAMES;
++        } else if generating && elapsed >= Self::STALL {
++            self.suspended = true;
++            self.stable_frames = 0;
++        }
++        self.suspended
++    }
++}
++
++fn framegen_stall_guard() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var("DARNER_OMEGA_FG_STALL_GUARD").as_deref() != Ok("0"))
+ }
+
+ /// Presents in a row in which DLSS Frame Generation, on and asked for 2 or more frames,
+@@ -3978,5 +4041,54 @@
+ }
+
+ #[cfg(test)]
++mod stall_guard_tests {
++    use std::time::{Duration, Instant};
++
++    use super::FramegenStallGuard;
++
++    #[test]
++    fn only_stable_foreground_frames_restore_generation_after_a_stall() {
++        let mut guard = FramegenStallGuard::new();
++        let mut now = Instant::now();
++        assert!(!guard.update(now, 6, true, true));
++        now += Duration::from_millis(1348);
++        assert!(guard.update(now, 6, true, true));
++        for _ in 0..FramegenStallGuard::RECOVERY_FRAMES {
++            now += Duration::from_millis(40);
++            assert!(guard.update(now, 6, false, false));
++        }
++        assert!(guard.update(now, 6, true, false));
++        for _ in 1..FramegenStallGuard::RECOVERY_FRAMES {
++            now += Duration::from_millis(40);
++            assert!(guard.update(now, 6, true, false));
++        }
++        now += Duration::from_millis(300);
++        assert!(guard.update(now, 6, true, false));
++        for _ in 1..FramegenStallGuard::RECOVERY_FRAMES {
++            now += Duration::from_millis(40);
++            assert!(guard.update(now, 6, true, false));
++        }
++        now += Duration::from_millis(40);
++        assert!(!guard.update(now, 6, true, false));
++    }
++
++    #[test]
++    fn focus_changes_and_manual_options_do_not_inherit_a_stall() {
++        let mut guard = FramegenStallGuard::new();
++        let mut now = Instant::now();
++        assert!(!guard.update(now, 6, true, true));
++        now += Duration::from_secs(1);
++        assert!(!guard.update(now, 6, false, true));
++        now += Duration::from_secs(1);
++        assert!(!guard.update(now, 6, true, true));
++        now += Duration::from_secs(1);
++        assert!(guard.update(now, 6, true, true));
++        assert!(!guard.update(now, 2, true, true));
++        now += Duration::from_secs(1);
++        assert!(!guard.update(now, 0, true, false));
++    }
++}
++
++#[cfg(test)]
+ mod rearm_tests {
+     use super::{REARM_TRIES, Stuck, stuck_step};

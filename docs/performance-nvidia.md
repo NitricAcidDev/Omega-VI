@@ -910,6 +910,26 @@ when scene depth and stencil are unavailable or when
 `DARNER_OMEGA_INDOOR_FOG=0` is set. Recheck the same corridor while panning
 toward an opening and compare it with outdoor fog under the same weather.
 
+### Darner frame generation after severe stalls
+
+In the V247 Series S session with 1080p output, ray tracing off and DLSS
+Frame Generation set to 6x, the reported gasoline-fire slowdown reached
+0.7 base FPS (1,344 ms per frame) with 17 ms spent preparing submissions.
+Nearby samples reached 3.1 base FPS (321 ms) and spent 275 ms waiting for
+queued GPU work. No direct draws were dropped or waiting for pipelines.
+The slowdown eased when the game lost focus. Streamline repeatedly
+reset its frame timer and logged duplicate option calls during recovery.
+These samples did not measure the cost of the individual fire passes.
+
+When consecutive eligible foreground presents are at least 500 ms apart
+while DLSS Frame Generation is on, the runner temporarily presents base
+frames with Reflex disabled. It restores the chosen multiplier after 60
+consecutive foreground intervals under 100 ms. The separate DLSS
+watchdog now ignores background frames and leaves generation disabled
+for one full present before re-enabling it. Set
+`DARNER_OMEGA_FG_STALL_GUARD=0` to disable the slow-frame fallback.
+In-game validation of the fire scene and focus changes is pending.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
