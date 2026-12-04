@@ -965,6 +965,27 @@ memory while keeping the existing reserve for new texture uploads.
 `DARNER_SPARE_SCALE=0` restores the old empty-heap policy. The changes
 need a matched gameplay check before claiming memory or FPS gains.
 
+### Hardware ray-tracing stalls and phone photo readback
+
+The V253 Series S hardware RT session logged 1,055 ms across three frame
+intervals during one spike. On average the GPU queue was idle for 318 ms
+per frame across that window, with no CPU wait for the GPU. Submission
+preparation took 120 ms per frame, including 72 ms for Windows write
+tracking. Hardware RT now uses Darner's tested batching for neighbouring
+page-protection changes. It still marks the same pages dirty and falls
+back to individual calls when needed. Set `DARNER_GUARD_MERGE=0` to compare
+the previous behavior. Recheck base frame time with Frame Generation off.
+
+The old phone-camera report found that photo files contained mostly zero
+image data. Darner already supports copying selected render targets back
+to title memory. The launcher’s Phone photo probe now reports draw,
+copy, resolve and unordered-write destinations in Darner. After the
+photo destination is identified, `DARNER_OMEGA_TEXTURE_BACK_EXTRA` adds
+its width, height and format to the readback list without replacing
+the existing water readbacks. Photo Studio screenshots use a separate
+capture path. Phone photos need a shutter-correlated trace to confirm
+which texture to read back.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
