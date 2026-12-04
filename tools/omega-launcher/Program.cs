@@ -68,6 +68,8 @@ internal sealed partial class Launcher : Form
     private string? trainerUpdateMessage;
     private readonly CheckBox nvidia = new DarkCheckBox();
     private readonly DarkChoice frameLimit = new();
+    private readonly DarkChoice cpuLimit = new();
+    private readonly DarkChoice ramLimit = new();
     private readonly TextBox cacheFolder = new();
     private readonly TextBox streamlineFolder = new();
     private readonly DarkChoice dlss = new();
@@ -78,6 +80,8 @@ internal sealed partial class Launcher : Form
     private Settings lastSaved;
     private bool launchPending;
     internal static readonly string?[] FrameLimits = [null, "15", "30", "40", "45", "50", "60", "120", "unlimited"];
+    internal static readonly string[] CpuLimits = ["", "50", "60", "70", "75", "80", "85", "90", "95"];
+    internal static readonly string[] RamLimits = ["", "12", "16", "20", "24", "28", "32", "40", "48", "56", "64"];
     internal static readonly string[] DlssModes = ["off", "dlaa", "quality", "balanced", "performance"];
     internal static readonly int[] FrameMultipliers = [0, 2, 3, 4, 5, 6];
 
@@ -113,6 +117,8 @@ internal sealed partial class Launcher : Form
         cacheFolder.Text = saved.CacheFolder ?? "";
         streamlineFolder.Text = saved.StreamlineFolder ?? "";
         frameLimit.SelectedIndex = Math.Max(0, Array.IndexOf(FrameLimits, saved.FrameLimit));
+        cpuLimit.SelectedIndex = Math.Max(0, Array.IndexOf(CpuLimits, saved.CpuLimit));
+        ramLimit.SelectedIndex = Math.Max(0, Array.IndexOf(RamLimits, saved.RamLimit));
         audioTrace.Checked = saved.AudioTrace;
         showPowerShell.Checked = saved.ShowPowerShell;
         waterWave64.Checked = saved.WaterWave64;
@@ -290,7 +296,22 @@ internal sealed partial class Launcher : Form
         options.VisibleChanged += FitOptions;
         waterWave64.VisibleChanged += FitOptions;
         FitOptions(null, EventArgs.Empty);
+        AddLimit("CPU limit", cpuLimit, CpuLimits, "%", 2);
+        AddLimit("RAM commit limit", ramLimit, RamLimits, " GiB", 3);
+        var limitsHelp = LabelFor("Optional limits for the game and its child processes. A low RAM limit can prevent the game from allocating memory.", 9, Muted);
+        card.Controls.Add(limitsHelp, 0, 4);
+        card.SetColumnSpan(limitsHelp, 2);
+        WrapLabel(limitsHelp, card);
         return card;
+
+        void AddLimit(string label, DarkChoice choice, string[] values, string suffix, int row)
+        {
+            choice.AccessibleName = label;
+            choice.Dock = DockStyle.Fill;
+            choice.Items.AddRange(values.Select(value => value.Length == 0 ? "Off" : value + suffix).ToArray());
+            card.Controls.Add(LabelFor(label, 10, Ink), 0, row);
+            card.Controls.Add(choice, 1, row);
+        }
     }
 
     private Control RunnerCard()
@@ -708,6 +729,7 @@ internal sealed partial class Launcher : Form
             }
             else
             {
+                AddResourceLimits(start.ArgumentList, selection);
                 string? warmup = selection.Nvidia && !UsesDarner(selection) && selection.WarmupRestart
                     ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
                 TrackRun(start);
@@ -821,7 +843,21 @@ internal sealed partial class Launcher : Form
         DlssModes[dlss.SelectedIndex], FrameMultipliers[frameGeneration.SelectedIndex],
         unifiedTuning.Checked, trainer.Checked, waterWave64.Checked, showPowerShell.Checked,
         cacheFolder.Text.Trim(), streamlineFolder.Text.Trim(), warmupRestart.Checked, lastSaved.DarnerRunner,
-        lastSaved.WindowTitleStats);
+        lastSaved.WindowTitleStats, CpuLimits[cpuLimit.SelectedIndex], RamLimits[ramLimit.SelectedIndex]);
+
+    internal static void AddResourceLimits(ICollection<string> arguments, Settings selection)
+    {
+        if (selection.CpuLimit is { Length: > 0 } cpu && CpuLimits.Contains(cpu))
+        {
+            arguments.Add("-CpuLimitPercent");
+            arguments.Add(cpu);
+        }
+        if (selection.RamLimit is { Length: > 0 } ram && RamLimits.Contains(ram))
+        {
+            arguments.Add("-RamLimitGiB");
+            arguments.Add(ram);
+        }
+    }
 
     private void SaveSettings(Settings selection)
     {
@@ -877,5 +913,5 @@ internal sealed partial class Launcher : Form
         int FrameGeneration = 0, bool UnifiedTuning = true, bool Trainer = false,
         bool WaterWave64 = false, bool ShowPowerShell = false, string? CacheFolder = null,
         string? StreamlineFolder = null, bool WarmupRestart = true, bool DarnerRunner = true,
-        bool WindowTitleStats = false);
+        bool WindowTitleStats = false, string CpuLimit = "", string RamLimit = "");
 }

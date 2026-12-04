@@ -37,6 +37,8 @@ param(
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGeneration = 0,
     [ValidateSet('15', '30', '40', '45', '50', '60', '120', 'unlimited')][string]$FrameLimit,
+    [ValidateRange(0, 100)][int]$CpuLimitPercent,
+    [ValidateRange(0, 1024)][int]$RamLimitGiB,
     [string]$LegacyRoot,
     [string]$CacheDirectory,
     [string]$StreamlineDirectory,
@@ -44,6 +46,26 @@ param(
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
+
+function Invoke-OmegaRunner {
+    param([string]$RunnerPath, [string[]]$RunnerArguments)
+
+    if ($PrepareShadersOnly -or (!$CpuLimitPercent -and !$RamLimitGiB)) {
+        & $RunnerPath @RunnerArguments
+        return
+    }
+    if (!('OmegaProcessLimits' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'OmegaProcessLimits.cs') -ErrorAction Stop
+    }
+    try {
+        $runnerFile = (Resolve-Path -LiteralPath $RunnerPath -ErrorAction Stop).ProviderPath
+        $global:LASTEXITCODE = [OmegaProcessLimits]::Run(
+            $runnerFile, $RunnerArguments, (Get-Location).ProviderPath, $CpuLimitPercent, $RamLimitGiB)
+    }
+    catch {
+        throw $_.Exception.GetBaseException()
+    }
+}
 if (!$Nvidia -and ($WaterLight -or $PreloadShaders -or $PrepareShadersOnly -or $UnifiedTuning -or $Trainer)) {
     throw 'Water Light, shader preload, Unified tuning and the trainer require -Nvidia.'
 }
@@ -205,7 +227,7 @@ if ($darner) {
     # ScriptHook VI from <game folder>\shvi (darner-07-scripthook-trainer.patch).
     if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
     foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }
-    & $victory @launch
+    Invoke-OmegaRunner $victory $launch
     exit $LASTEXITCODE
 }
 if ($Nvidia) {
@@ -294,10 +316,10 @@ if ($Nvidia) {
     elseif ($PreloadShaders) { $launch += '--preload' }
     if ($Trainer) { $launch += '--set', 'VICTORY_OMEGA_TRAINER=1' }
     foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }
-    try { & $victory @launch } finally { Remove-Item Env:VICTORY_OMEGA_LAUNCH }
+    try { Invoke-OmegaRunner $victory $launch } finally { Remove-Item Env:VICTORY_OMEGA_LAUNCH }
     exit $LASTEXITCODE
 }
 foreach ($k in $settings.Keys) { Set-Item "Env:$k" $settings[$k] }
 Push-Location (Join-Path $PSScriptRoot '..')   # victory.toml is looked for here
-try { & $victory run $Exe --console $Console --execute } finally { Pop-Location }
+try { Invoke-OmegaRunner $victory @('run', $Exe, '--console', $Console, '--execute') } finally { Pop-Location }
 exit $LASTEXITCODE

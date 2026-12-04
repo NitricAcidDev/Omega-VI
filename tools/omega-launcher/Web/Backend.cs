@@ -63,6 +63,8 @@ internal sealed partial class Backend
     private static Settings Normalize(Settings s) => s with
     {
         FrameLimit = FrameLimits.Contains(s.FrameLimit) ? s.FrameLimit : null,
+        CpuLimit = CpuLimits.Contains(s.CpuLimit) ? s.CpuLimit : "",
+        RamLimit = RamLimits.Contains(s.RamLimit) ? s.RamLimit : "",
         FrameGeneration = FrameMultipliers.Contains(s.FrameGeneration) ? s.FrameGeneration : 0,
         Dlss = s.Dlss is null ? "quality" : DlssModes.Contains(s.Dlss) ? s.Dlss : "off",
         CacheFolder = s.CacheFolder?.Trim(),
@@ -700,6 +702,7 @@ internal sealed partial class Backend
         if (s.FrameLimit is not null) list.AddRange(["-FrameLimit", s.FrameLimit]);
         if (LocalRoot() is { } root) list.AddRange(["-LegacyRoot", root]);
         if (shadersOnly) list.Add("-PrepareShadersOnly");
+        else AddResourceLimits(list, s);
         return list;
     }
 
