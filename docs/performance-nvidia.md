@@ -936,14 +936,34 @@ The slowdown eased when the game lost focus. Streamline repeatedly
 reset its frame timer and logged duplicate option calls during recovery.
 These samples did not measure the cost of the individual fire passes.
 
-When consecutive eligible foreground presents are at least 500 ms apart
-while DLSS Frame Generation is on, the runner temporarily presents base
-frames with Reflex disabled. It restores the chosen multiplier after 60
-consecutive foreground intervals under 100 ms. The separate DLSS
-watchdog now ignores background frames and leaves generation disabled
-for one full present before re-enabling it. Set
+On V253, isolated foreground stalls repeatedly disabled 6x generation
+for 5–23 seconds, and once for more than a minute. The fallback now first
+tries 2x. A further stall at 2x can suspend generation. It steps back up
+after 30 consecutive eligible foreground intervals under 100 ms. The
+separate DLSS watchdog ignores background frames and leaves generation
+off for one full present before re-enabling it. Set
 `DARNER_OMEGA_FG_STALL_GUARD=0` to disable the slow-frame fallback.
 In-game validation of the fire scene and focus changes is pending.
+
+### Darner buffer preparation and idle memory, 4 December 2026
+
+During the V253 Series S session the runner reported roughly 25,000 MiB
+committed, 11,900 MiB local out of a 14,900 MiB GPU budget, and 2,400–2,700
+MiB of shared GPU memory. Gameplay samples of 12.6–24.3 base FPS reported
+20–38 ms preparing submissions, including 7–10 ms preparing buffer
+copies. The heap preparation pass reached 7.7 ms in one interval.
+One sweep found 264 MiB of spare submission memory alongside 112 MiB
+needed at once in that sweep.
+
+The indexed heap scan enumerates only the slots in the current partition
+and returns the same slots in the same order. Set
+`DARNER_OMEGA_INDEXED_HEAP=0` to restore the full scan. Idle submission
+buffers are now trimmed outside memory pressure while retaining recent
+peak demand. Set `DARNER_OMEGA_TRIM_IDLE_SEND=0` for pressure-only
+trimming. The empty texture-heap budget now scales with available video
+memory while keeping the existing reserve for new texture uploads.
+`DARNER_SPARE_SCALE=0` restores the old empty-heap policy. The changes
+need a matched gameplay check before claiming memory or FPS gains.
 
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
