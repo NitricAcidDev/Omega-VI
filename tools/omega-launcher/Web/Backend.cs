@@ -201,7 +201,12 @@ internal sealed partial class Backend
             {
                 string text = value is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : value?.ToJsonString() ?? "";
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
-                WriteFile(new() { [key] = text });
+                if (key == RayResolveKey)
+                {
+                    if (!TryReadFile(out var active)) throw new IOException("Could not read the current lighting settings.");
+                    WriteFile(RayResolveChanges(active, text));
+                }
+                else WriteFile(new() { [key] = text });
                 ApplyMirror(key, text);
                 if (settings != before) SaveSettings();
             }
@@ -243,6 +248,37 @@ internal sealed partial class Backend
         {
             if (File.Exists(pending)) File.Delete(pending);
         }
+    }
+
+    private const string RayResolveKey = "VICTORY_RT_RESOLVE";
+    private const string SavedEstimatePrefix = "VICTORY_OMEGA_SAVED_ESTIMATE_";
+    private static readonly (string Key, string Default)[] LightingEstimates =
+        [("VICTORY_AMBIENT", "0.8"), ("VICTORY_AMBIENT_AIR", "1.5"), ("VICTORY_AMBIENT_SPECULAR", "")];
+
+    internal static Dictionary<string, string> RayResolveChanges(IReadOnlyDictionary<string, string> active, string value)
+    {
+        var changes = new Dictionary<string, string>(StringComparer.Ordinal) { [RayResolveKey] = value };
+        bool before = active.GetValueOrDefault(RayResolveKey) == "1";
+        bool after = value == "1";
+        if (before == after) return changes;
+
+        foreach (var (key, defaultValue) in LightingEstimates)
+        {
+            string snapshot = SavedEstimatePrefix + key["VICTORY_".Length..];
+            if (after)
+            {
+                // The prefix distinguishes a deliberately empty estimate from an absent snapshot.
+                changes[snapshot] = ":" + active.GetValueOrDefault(key, defaultValue);
+                changes[key] = "";
+            }
+            else
+            {
+                string saved = active.GetValueOrDefault(snapshot, "");
+                changes[key] = saved.StartsWith(':') ? saved[1..] : defaultValue;
+                changes[snapshot] = "";
+            }
+        }
+        return changes;
     }
 
     private static Dictionary<string, string> ReadFile() => TryReadFile(out var values) ? values : [];
@@ -287,7 +323,8 @@ internal sealed partial class Backend
 
     private static void MirrorToDarner(Dictionary<string, string> changes)
     {
-        var darner = changes.Where(pair => pair.Key.StartsWith("VICTORY_", StringComparison.Ordinal))
+        var darner = changes.Where(pair => pair.Key.StartsWith("VICTORY_", StringComparison.Ordinal)
+                && !pair.Key.StartsWith(SavedEstimatePrefix, StringComparison.Ordinal))
             .ToDictionary(pair => "DARNER_" + pair.Key["VICTORY_".Length..], pair => pair.Value, StringComparer.Ordinal);
         if (darner.Count == 0) return;
         try { WriteLines(DarnerSettingsFile, darner); }
