@@ -327,8 +327,29 @@ internal sealed partial class Backend
                 && !pair.Key.StartsWith(SavedEstimatePrefix, StringComparison.Ordinal))
             .ToDictionary(pair => "DARNER_" + pair.Key["VICTORY_".Length..], pair => pair.Value, StringComparer.Ordinal);
         if (darner.Count == 0) return;
+        // Darner's F1 keeps one ray-tracing row, DARNER_MENU_RT (off, software, hardware), and
+        // that row wins over DARNER_BVH_BUILDER at the start: the launcher's toggle sets it too.
+        if (darner.TryGetValue("DARNER_BVH_BUILDER", out var rays))
+            darner["DARNER_MENU_RT"] = rays == "1" ? DarnerRayTracingOn() : "off";
         try { WriteLines(DarnerSettingsFile, darner); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// The kind of ray tracing F1 last picked (software or hardware), else hardware.
+    private static string DarnerRayTracingOn()
+    {
+        try
+        {
+            foreach (var line in File.ReadLines(DarnerSettingsFile))
+            {
+                int split = line.IndexOf('=');
+                if (split < 0 || line[..split].Trim() != "DARNER_MENU_RT") continue;
+                string kind = line[(split + 1)..].Trim();
+                if (kind is "software" or "hardware") return kind;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return "hardware";
     }
 
     /// Writes the given keys into a settings file: each in its own line where the file has
@@ -674,6 +695,10 @@ internal sealed partial class Backend
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
         if (selection.Nvidia && !ReadFile().ContainsKey(WaterLightKey))
             WriteFile(new() { [WaterLightKey] = DefaultWaterLight });
+        // The launcher's ray-tracing toggle is what this start uses: an older or F1-written
+        // DARNER_MENU_RT would otherwise turn ray tracing on while the toggle shows it off.
+        if (UsesDarner(selection))
+            MirrorToDarner(new() { ["VICTORY_BVH_BUILDER"] = selection.RayTracing ? "1" : "" });
         settings = selection;
         SaveSettings();
 
