@@ -1,0 +1,261 @@
+diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+--- a/crates/darner-gpu/src/ambient.rs
++++ b/crates/darner-gpu/src/ambient.rs
+@@ -280,6 +280,11 @@
+     *SET.get_or_init(|| parse_specular(&std::env::var("DARNER_AMBIENT_SPECULAR").unwrap_or_default()))
+ }
+
++/// Extend the exact room stencil to receivers surrounded by indoor geometry.
++fn room_receivers() -> bool {
++    !std::env::var_os("DARNER_OMEGA_ROOM_RECEIVERS").is_some_and(|v| v == "0")
++}
++
+ /// Use the scene's indoor stencil to keep exterior sky out of reflected misses.
+ pub(crate) fn room_reflections() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+@@ -369,6 +374,7 @@
+ #define ROOM_SIZE (ROOM_SAMPLES + 25 * CELLS)
+ #define ROOM_LIGHT (ROOM_SIZE + 1)
+ #define ROOM_MEAN (ROOM_LIGHT + CELLS)
++#define ROOM_DEPTH (ROOM_MEAN + 1)
+ RWStructuredBuffer<float4> cells : register(u1);
+ // Three a point: red, green and blue, each a mean and a direction.
+ RWStructuredBuffer<float4> points : register(u2);
+@@ -445,6 +451,11 @@
+     uint cell = at.y * CX + at.x;
+     uint2 radiance_size = uint2(cells[ROOM_SIZE].xy);
+     cells[ROOM_LIGHT + cell] = 0.0;
++#ifdef ROOM_RECEIVERS
++    cells[ROOM_DEPTH + cell] = 0.0;
++    float nearest = 1000.0;
++    float furthest = 0.0;
++#endif
+     if (any(radiance_size == 0)) return;
+     float3 sum = 0.0;
+     uint count = 0;
+@@ -452,11 +463,20 @@
+         uint2 p = radiance_pixel(at.xy, uint2(x, y), radiance_size);
+         int2 scene = int2((float2(p) + 0.5) * float2(width, height) / float2(radiance_size));
+         if (inside_room(scene)) {
++#ifdef ROOM_RECEIVERS
++            float z = seen(scene, float2(width, height)).z;
++            if (z >= 999.0) continue;
++            nearest = min(nearest, z);
++            furthest = max(furthest, z);
++#endif
+             sum += cells[ROOM_SAMPLES + cell * 25 + y * 5 + x].rgb;
+             count++;
+         }
+     }
+     cells[ROOM_LIGHT + cell] = float4(sum / max(count, 1u), float(count) / 25.0);
++#ifdef ROOM_RECEIVERS
++    cells[ROOM_DEPTH + cell] = float4(nearest, furthest, float(count) / 25.0, 0.0);
++#endif
+ }
+
+ [RootSignature(RS)]
+@@ -543,6 +563,38 @@
+ #endif
+ #if defined(REFLECT) || defined(REFLECTION_HISTORY)
+ #ifdef ROOM_STENCIL
++bool indoor_receiver(int2 pixel, float2 size, float z) {
++    if (inside_room(pixel)) return true;
++#ifdef ROOM_RECEIVERS
++    // A half-resolution sample can land just outside the room bit on trim
++    // or an untagged material. Look for nearby, similarly deep anchors
++    // before inferring a room. Background seen through a pane is deeper.
++    float edge = max(0.03, 0.02 * z);
++    for (int i = 0; i < 4; i++) {
++        int2 delta = i < 2 ? int2(1 - 2 * i, 0) : int2(0, 5 - 2 * i);
++        int2 q = clamp(pixel + delta, int2(0, 0), int2(size) - 1);
++        if (inside_room(q) && abs(seen(q, size).z - z) < edge) return true;
++    }
++    float2 grid = (float2(pixel) + 0.5) / size * float2(CX, CY) - 0.5;
++    int2 base = int2(floor(grid));
++    float2 f = frac(grid);
++    float support = 0.0;
++    for (int i = 0; i < 4; i++) {
++        int2 q = clamp(base + int2(i & 1, i >> 1), int2(0, 0), int2(CX - 1, CY - 1));
++        float3 span = cells[ROOM_DEPTH + q.y * CX + q.x].xyz;
++        if (span.z < 0.5 || span.y - span.x > max(0.45, 0.20 * span.x)) continue;
++        float near_margin = max(0.30, 0.12 * span.x);
++        float far_margin = max(0.05, 0.035 * span.y);
++        if (z < span.x - near_margin || z > span.y + far_margin) continue;
++        float2 b = float2(i & 1 ? f.x : 1 - f.x, i >> 1 ? f.y : 1 - f.y);
++        support += b.x * b.y * span.z;
++    }
++    return support >= 0.55;
++#else
++    return false;
++#endif
++}
++
+ float3 indoor_miss(int2 pixel, float2 size, float z) {
+     float2 grid = (float2(pixel) + 0.5) / size * float2(CX, CY) - 0.5;
+     int2 cell = int2(floor(grid));
+@@ -584,7 +636,7 @@
+     // Nothing is reflected by the sky.
+     if (c.z >= 999.0) return;
+ #ifdef ROOM_STENCIL
+-    if (inside_room(p)) {
++    if (indoor_receiver(p, size, c.z)) {
+         reflected[at.xy] = indoor_miss(p, size, c.z);
+         return;
+     }
+@@ -686,13 +738,16 @@
+     if (at.x >= w || at.y >= h) return;
+     float2 size = float2(width, height);
+     int2 p = int2((float2(at.xy) + 0.5) * size / float2(w, h));
+-    if (!inside_room(p)) return;
+     float z = seen(p, size).z;
+-    if (z >= 999.0) return;
++    if (z >= 999.0 || !indoor_receiver(p, size, z)) return;
+     float3 found = indoor_miss(p, size, z);
+     float3 history = unpack(light[at.xy]);
+     // Preserve dim detail and real highlights supported by the room's light.
++#ifdef ROOM_RECEIVERS
++    float limit = max(0.03, 2.0 * max(found.r, max(found.g, found.b)));
++#else
+     float limit = max(0.03, 4.0 * max(found.r, max(found.g, found.b)));
++#endif
+     float peak = max(history.r, max(history.g, history.b));
+     if (peak > limit) light[at.xy] = pack(history * (limit / peak));
+ }
+@@ -838,6 +893,7 @@
+ const CELLS: u64 = 64 * 36;
+ const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS) * 16;
+ const ROOM_CELL_BYTES: u64 = CELL_BYTES + (26 * CELLS + 2) * 16;
++const ROOM_RECEIVER_BYTES: u64 = ROOM_CELL_BYTES + CELLS * 16;
+ const POINT_BYTES: u64 = 160 * 90 * 48;
+
+ struct Pass {
+@@ -885,13 +941,18 @@
+             device.CreateComputePipelineState(&desc)
+         }
+     };
++    let receivers = room_receivers();
++    let room_source = |part: &str| {
++        let suffix = if receivers { "\n#define ROOM_RECEIVERS" } else { "" };
++        format!("{part}\n#define ROOM_STENCIL{suffix}")
++    };
+     let room = room_reflections().then(|| -> windows::core::Result<RoomPass> {
+         Ok(RoomPass {
+-            mask: pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room"))?,
+-            mean: pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room"))?,
+-            reflect: pipeline("REFLECT\n#define ROOM_STENCIL", s!("reflect_light"))?,
+-            only: pipeline("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light"))?,
+-            history: pipeline("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history"))?,
++            mask: pipeline(&room_source("MASK_ROOM"), s!("mask_room"))?,
++            mean: pipeline(&room_source("MASK_ROOM"), s!("mean_room"))?,
++            reflect: pipeline(&room_source("REFLECT"), s!("reflect_light"))?,
++            only: pipeline(&room_source("REFLECT\n#define ROOMS_ONLY"), s!("reflect_light"))?,
++            history: pipeline(&room_source("REFLECTION_HISTORY"), s!("bound_reflection_history"))?,
+         })
+     }).transpose().unwrap_or_else(|e| {
+         tracing::warn!(error = %e, "no indoor stencil correction for reflections");
+@@ -914,7 +975,11 @@
+         .inspect_err(|e| tracing::warn!(error = %e, "no stand-in for reflections without the scene's depth"))
+         .ok();
+     let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
+-    let cell_bytes = if room.is_some() { ROOM_CELL_BYTES } else { CELL_BYTES };
++    let cell_bytes = match (room.is_some(), receivers) {
++        (true, true) => ROOM_RECEIVER_BYTES,
++        (true, false) => ROOM_CELL_BYTES,
++        (false, _) => CELL_BYTES,
++    };
+     Ok(Pass {
+         root: root.ok_or_else(windows::core::Error::empty)?,
+         keep,
+@@ -1150,6 +1215,8 @@
+     not_ready: AtomicU64,
+     room_masked: AtomicU64,
+     rooms_only: AtomicU64,
++    history_masked: AtomicU64,
++    history_unmasked: AtomicU64,
+     /// Those followed without a depth ([`without_depth`]).
+     bound: AtomicU64,
+     last_frame: AtomicU64,
+@@ -1164,6 +1231,8 @@
+     not_ready: AtomicU64::new(0),
+     room_masked: AtomicU64::new(0),
+     rooms_only: AtomicU64::new(0),
++    history_masked: AtomicU64::new(0),
++    history_unmasked: AtomicU64::new(0),
+     bound: AtomicU64::new(0),
+     last_frame: AtomicU64::new(u64::MAX),
+     layers: AtomicU64::new(0),
+@@ -1174,6 +1243,7 @@
+ pub(crate) enum MissNote {
+     Ran(u32),
+     Masked(u32, bool),
++    History(bool),
+     Water,
+     NotReady,
+     /// Followed without a depth ([`without_depth`]).
+@@ -1201,6 +1271,11 @@
+                 s.frames.fetch_add(1, Relaxed);
+             }
+         }
++        MissNote::History(applied) => {
++            let counter = if applied { &s.history_masked } else { &s.history_unmasked };
++            counter.fetch_add(1, Relaxed);
++            return;
++        }
+         MissNote::Water => {
+             s.water.fetch_add(1, Relaxed);
+         }
+@@ -1234,7 +1309,8 @@
+          {} masked by the indoor stencil ({} indoors only); {} frames, {} dispatches of CS_RayMiss followed before CS_ResolveScreenSpace \
+          (surfaces: {}); {} of water or the alpha layer \
+          and {} before a frame's light was kept left as the title had them; {} without a depth among their tables \
+-         given the light around instead, whatever its direction (DARNER_AMBIENT_SPECULAR_BOUND=1: now {})",
++         given the light around instead, whatever its direction (DARNER_AMBIENT_SPECULAR_BOUND=1: now {}); \
++         reflection history bounded {} times, {} without a validated scene mask",
+         now.duration_since(since).as_secs_f32(),
+         s.room_masked.swap(0, Relaxed),
+         s.rooms_only.swap(0, Relaxed),
+@@ -1245,6 +1321,8 @@
+         s.not_ready.swap(0, Relaxed),
+         s.bound.swap(0, Relaxed),
+         if bound_asked() { "on" } else { "off" },
++        s.history_masked.swap(0, Relaxed),
++        s.history_unmasked.swap(0, Relaxed),
+     );
+ }
+
+@@ -1445,6 +1523,10 @@
+             ("REFLECT", s!("reflect_light")),
+             ("BOUND", s!("bound_light")),
+             ("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history")),
++            ("REFLECTION_HISTORY\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS", s!("bound_reflection_history")),
++            ("MASK_ROOM\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS", s!("mask_room")),
++            ("REFLECT\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS", s!("reflect_light")),
++            ("REFLECT\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS\n#define ROOMS_ONLY", s!("reflect_light")),
+             ("KEEP\n#define KEEP_ROOM_SAMPLES", s!("keep")),
+             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room")),
+             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room")),
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -5753,8 +5753,8 @@
+             {
+                 self.dynamic.push((self.heaps[0], heap.id(), index, 2));
+                 let ran = crate::ambient::after(list, role, &views);
+-                if ran && history {
+-                    once!("indoor reflection history bounded");
++                if history {
++                    crate::ambient::note_miss(MissNote::History(ran));
+                 } else if ran {
+                     crate::ambient::note_miss(MissNote::Masked(layer, rooms_only));
+                     once!(depth = ?views.depth_size, "reflection misses use the scene's indoor stencil");
+@@ -5762,7 +5762,9 @@
+                 return ran;
+             }
+             if rooms_only {
+-                if !history {
++                if history {
++                    crate::ambient::note_miss(MissNote::History(false));
++                } else {
+                     once!(layer, "reflection miss layer has no compatible indoor stencil");
+                     crate::ambient::note_miss(MissNote::Water);
+                 }
