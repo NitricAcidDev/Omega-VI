@@ -1005,6 +1005,32 @@ applies on launch. A clean strip can help narrow the search when a flash
 is seen with frame generation on, but this tool samples base frames and
 can miss small or colour-only changes.
 
+### Captured foliage flicker and submission memory, 4 December 2026
+
+In the V264 Series X 1080p session, captures at base frames 36073 and
+36134 show a one-frame change in the outdoor area beside the stairs.
+The character and interior wall remain stable. The capture reads before
+frame generation. Around those frames the log reports no dropped direct
+draws and no indirect mesh records rejected for their list budget. The
+third capture, at frame 38084, shows a smaller street change. None
+provides a readable electronic road-sign message.
+
+The heavier street interval ran at 12.0 base FPS (83.2 ms). The process
+had about 28,700 MiB committed, 12,900 MiB in local GPU memory and
+3,450 MiB shared. One preceding sample spent 38.8 ms in write tracking.
+The write-watch reservation cache now removes invalid entries in one
+ordered traversal without allocating a temporary key list. Submission
+refresh timing also avoids a two-element heap allocation per flush.
+`DARNER_OMEGA_WATCH_RANGE_DRAIN=0` restores the old cache path.
+
+The idle sweep releases unborrowed scratch and upload chunks above a
+warm floor outside memory pressure. Empty local texture blocks trim
+after the pool settles, leaving its prewarmed allowance or one block
+when prewarming is disabled. Live resources, in-flight references and
+texture detail are outside this policy. Set
+`DARNER_OMEGA_TRIM_COLD_POOLS=0` to restore earlier trimming.
+The FPS and memory difference still needs a matched gameplay check.
+
 ### Series X output, RT reflections and frame generation, 4 December 2026
 
 V259 recorded `DARNER_MENU_RES=1440` although the launcher had saved

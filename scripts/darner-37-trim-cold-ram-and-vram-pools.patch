@@ -1,0 +1,89 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -981,6 +981,10 @@
+     }
+     if !pressured {
+         send::trim_idle();
++        if idle_pool_sweep() {
++            trim_upload_spares(SPARE_FLOOR, false);
++            trim_scratch_spares(SPARE_FLOOR);
++        }
+     }
+     crate::shadow::trim_snapshot_pool(pressured);
+     slice("the UAV spares");
+@@ -4162,6 +4166,13 @@
+     drop(freed);
+ }
+ 
++/// Periodic idle-pool trim; the first sweep establishes a low-water mark.
++fn idle_pool_sweep() -> bool {
++    static SWEEPS: AtomicU64 = AtomicU64::new(0);
++    crate::toggled!("DARNER_OMEGA_TRIM_COLD_POOLS")
++        && SWEEPS.fetch_add(1, Ordering::Relaxed).is_multiple_of(5)
++}
++
+ /// Under memory pressure: the kept copy sources down to [`SPARE_MOST`] of
+ /// each kind, the ones given last kept, while plenty of the PC's memory is
+ /// free ([`keeps_under_pressure`]); else the unborrowed low-water surplus
+@@ -4169,7 +4180,10 @@
+ /// ([`spare_trim_to`]).
+ fn trim_spare_uploads() {
+     let critical = crate::residency::critical_commit();
+-    let most = spare_trim_to(keeps_under_pressure(), critical);
++    trim_upload_spares(spare_trim_to(keeps_under_pressure(), critical), critical);
++}
++
++fn trim_upload_spares(most: u64, critical: bool) {
+     for spare in &UPLOAD_SPARE {
+         let mut s = spare.lock().unwrap_or_else(|e| e.into_inner());
+         let freed = if critical {
+@@ -4227,7 +4241,10 @@
+         trim_spare_chunks();
+         return;
+     }
+-    let mut left = spare_trim_to(keeps_under_pressure(), false);
++    trim_scratch_spares(spare_trim_to(keeps_under_pressure(), false));
++}
++
++fn trim_scratch_spares(mut left: u64) {
+     let mut freed: Vec<(Chunk, u64)> = Vec::new();
+     for pool in [&SPARE, &SPARE_SHARED] {
+         let mut spare = pool.lock().unwrap_or_else(|e| e.into_inner());
+diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+--- a/crates/darner-gpu/src/pool.rs
++++ b/crates/darner-gpu/src/pool.rs
+@@ -75,8 +75,10 @@
+     // A busy allocator observes the new limit on its next allocation or tick.
+     // (A pool passed by is counted on the sweep's thread's line,
+     // `crate::host::sweeper`.)
++    let cold_texture_limit = crate::toggled!("DARNER_OMEGA_TRIM_COLD_POOLS")
++        .then(|| ahead().max(1));
+     for textures in [&TEXTURES, &SMALL] {
+-        reclaim_outside_lock(textures, tick, texture_limit);
++        reclaim_with_cold_limit(textures, tick, texture_limit, cold_texture_limit);
+     }
+     // The parked pools are the PC's memory: one empty block each at most,
+     // and none under host or shared-GPU-memory pressure.
+@@ -113,8 +115,20 @@
+ }
+ 
+ fn reclaim_outside_lock<B: Clone>(pool: &Mutex<Pool<B>>, tick: u64, limit: usize) {
++    reclaim_with_cold_limit(pool, tick, limit, None);
++}
++
++fn reclaim_with_cold_limit<B: Clone>(pool: &Mutex<Pool<B>>, tick: u64, limit: usize, cold_limit: Option<usize>) {
+     let retired = match pool.try_lock() {
+-        Ok(mut pool) => pool.reclaim(tick, limit, true),
++        Ok(mut pool) => {
++            // Keep prewarmed blocks for the next upload burst. Check growth
++            // under the same lock as reclaim, alongside concurrent allocations.
++            let limit = match cold_limit {
++                Some(cold) if tick.saturating_sub(pool.grew) >= trim_ms() => limit.min(cold),
++                _ => limit,
++            };
++            pool.reclaim(tick, limit, true)
++        }
+         Err(_) => {
+             // Passed by when busy: counted on the sweep's thread's line.
+             crate::host::sweeper::skipped();
