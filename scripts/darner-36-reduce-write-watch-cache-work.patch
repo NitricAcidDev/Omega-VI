@@ -1,0 +1,54 @@
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -1223,9 +1223,13 @@
+         if let Some((key, _)) = covering {
+             cache.remove(&key);
+         }
+-        let keys: Vec<usize> = cache.range(first..last).map(|(&k, _)| k).collect();
+-        for key in keys {
+-            cache.remove(&key);
++        if crate::toggled!("DARNER_OMEGA_WATCH_RANGE_DRAIN") {
++            cache.extract_if(first..last, |_, _| true).for_each(drop);
++        } else {
++            let keys: Vec<usize> = cache.range(first..last).map(|(&k, _)| k).collect();
++            for key in keys {
++                cache.remove(&key);
++            }
+         }
+     }
+     RES_COUNT.store(cache.len(), std::sync::atomic::Ordering::Release);
+@@ -1347,9 +1351,13 @@
+                             if let Some((key, _)) = covering {
+                                 cache.remove(&key);
+                             }
+-                            let keys: Vec<usize> = cache.range(start..span.end).map(|(&k, _)| k).collect();
+-                            for key in keys {
+-                                cache.remove(&key);
++                            if crate::toggled!("DARNER_OMEGA_WATCH_RANGE_DRAIN") {
++                                cache.extract_if(start..span.end, |_, _| true).for_each(drop);
++                            } else {
++                                let keys: Vec<usize> = cache.range(start..span.end).map(|(&k, _)| k).collect();
++                                for key in keys {
++                                    cache.remove(&key);
++                                }
+                             }
+                             cache.insert(start, span);
+                             RES_COUNT.store(cache.len(), std::sync::atomic::Ordering::Release);
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -16087,9 +16087,10 @@
+         }
+         // The time counted is the time it took, not the threads' sum.
+         let took = started.elapsed().as_micros() as u64;
+-        let summed = [0, 2].map(|i| PREPARING[i].load(Ordering::Relaxed)).iter().zip(before).map(|(now, was)| now.saturating_sub(was)).collect::<Vec<_>>();
+-        PREPARING[2].fetch_sub(summed[1], Ordering::Relaxed);
+-        PREPARING[0].fetch_sub(summed[0], Ordering::Relaxed);
++        let after = [0, 2].map(|i| PREPARING[i].load(Ordering::Relaxed));
++        PREPARING[2].fetch_sub(after[1].saturating_sub(before[1]), Ordering::Relaxed);
++        PREPARING[0].fetch_sub(after[0].saturating_sub(before[0]), Ordering::Relaxed);
++        // The worker times are replaced with elapsed time below.
+         PREPARING[0].fetch_add(took, Ordering::Relaxed);
+         SPLIT[6].fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+     }
