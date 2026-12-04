@@ -1,0 +1,285 @@
+diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
+index 0991fa8..7b71504 100644
+--- a/apps/darner/src/warm.rs
++++ b/apps/darner/src/warm.rs
+@@ -160,7 +160,6 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+     }
+     let done_file = dir.join("warm-done.txt");
+     let bad_file = dir.join("warm-bad.txt");
+-    let keys = known::keys(&dir);
+     let listed = std::fs::read_to_string(&done_file).unwrap_or_default();
+     // A shared mark means "stored in the library": without the library's file it is not trusted.
+     let library_dir = library_folder(&dir, std::env::var_os("DARNER_LIBRARY_DIR"));
+@@ -178,14 +177,13 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+     let bad = bad_keys(&listed_bad, &fingerprint);
+     let early = std::fs::read_to_string(dir.join("early-pipelines.txt")).unwrap_or_default();
+     let early: HashSet<&str> = early.lines().collect();
++    let keys = known::warm_keys(&dir, &early);
+     // Those earlier runs drew with first, the others in no order (by key).
+-    let mut candidates: Vec<usize> = (0..keys.len())
+-        .filter(|&n| {
+-            let key = keys[n].as_str();
+-            !bad.contains(key) && (!used || early.contains(key))
+-        })
++    let mut candidates: Vec<usize> = keys.iter()
++        .filter(|(_, key)| !bad.contains(key.as_str()) && (!used || early.contains(key.as_str())))
++        .map(|(&n, _)| n)
+         .collect();
+-    candidates.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
++    candidates.sort_by_key(|n| (!early.contains(keys[n].as_str()), &keys[n]));
+     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+     let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
+     let naming = Instant::now();
+@@ -229,7 +227,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+                         while !rest.is_empty() {
+                             let (made, ended) = child(rest, |n, ms, there| {
+                                 if ms >= SLOW_MS {
+-                                    let _ = writeln!(lock(&slow_out), "\n{} {ms:.0}", keys[n]);
++                                    let _ = writeln!(lock(&slow_out), "\n{} {ms:.0}", keys[&n]);
+                                 }
+                                 lock(&answered).insert(n);
+                                 let mut state = lock(&state);
+@@ -257,8 +255,8 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+                             match (ended, rest.split_first()) {
+                                 (Some(why), Some((&n, after))) => {
+                                     // The one it was at.
+-                                    println!("pipeline {n} {}: {why}", keys[n]);
+-                                    let _ = writeln!(lock(&bad_out), "{} fp={fingerprint} {why}", keys[n]);
++                                    println!("pipeline {n} {}: {why}", keys[&n]);
++                                    let _ = writeln!(lock(&bad_out), "{} fp={fingerprint} {why}", keys[&n]);
+                                     lock(&answered).insert(n);
+                                     lock(&state).2 += 1;
+                                     rest = after;
+@@ -467,7 +465,6 @@ pub fn into_library(jobs: Option<usize>) -> Result<()> {
+     let dir = folder()?;
+     let cfg = darner_core::Config::load()?;
+     known::use_library(cfg.cache_subdir("shaders")?);
+-    let keys = known::keys(&dir);
+     let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+     let (bad, early, slow) = (read("warm-bad.txt"), read("early-pipelines.txt"), read("slow-pipelines.txt"));
+     // As `run` took them: one that ended a process for another translator,
+@@ -475,13 +472,15 @@ pub fn into_library(jobs: Option<usize>) -> Result<()> {
+     let bad = bad_keys(&bad, &fingerprint().0);
+     let early: HashSet<&str> = early.lines().collect();
+     let slow: HashSet<&str> = slow.lines().filter_map(|l| l.split(' ').next()).filter(|k| !k.is_empty()).collect();
+-    let mut all: Vec<usize> = (0..keys.len())
+-        .filter(|&n| {
+-            let key = keys[n].as_str();
++    let keys = known::warm_keys(&dir, &early);
++    let mut all: Vec<usize> = keys.iter()
++        .filter(|(_, key)| {
++            let key = key.as_str();
+             !bad.contains(key) && (early.contains(key) || slow.contains(key))
+         })
++        .map(|(&n, _)| n)
+         .collect();
+-    all.sort_by_key(|&n| (!early.contains(keys[n].as_str()), &keys[n]));
++    all.sort_by_key(|n| (!early.contains(keys[n].as_str()), &keys[n]));
+     let threads = library_workers(jobs, all.len());
+     println!("into the pipeline library: {} pipelines (loading and slow ones), {threads} threads", all.len());
+     let began = Instant::now();
+diff --git a/crates/darner-gpu/src/pipeline/known.rs b/crates/darner-gpu/src/pipeline/known.rs
+index 4510824..2c1a57e 100644
+--- a/crates/darner-gpu/src/pipeline/known.rs
++++ b/crates/darner-gpu/src/pipeline/known.rs
+@@ -18,7 +18,7 @@
+ //! hashes, and the graphics state). They hold the title's own code: they stay
+ //! in the cache folder.
+
+-use std::collections::{HashMap, HashSet, VecDeque};
++use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+ use std::ffi::CString;
+ use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+ use std::path::{Path, PathBuf};
+@@ -39,6 +39,8 @@ const STAGES: [&str; 8] =
+ /// In a pipeline recipe only, the pixel shader also applies the guest sample mask.
+ /// Shader blobs and their hashes are shared with the original unmasked recipe.
+ const MASKED_STAGE: u8 = 0x80;
++/// A warm worker can read a masked variant of an older, ordinary recipe by index.
++const WARM_MASKED: usize = 1 << (usize::BITS - 1);
+
+ /// `DARNER_PIPELINE_BOOK=1`: the pipelines the title creates are kept.
+ fn on() -> bool {
+@@ -431,6 +433,76 @@ pub fn keys(dir: &Path) -> Vec<String> {
+     all
+ }
+
++/// Recipes previously used with a sample mask were in the early list even
++/// before the book recorded the variants. Recover only those exact keys.
++/// The worker's index names the original entry, so an append to the book
++/// cannot change which recipe it compiles, and no cache file needs rewriting.
++pub fn warm_keys(dir: &Path, early: &HashSet<&str>) -> BTreeMap<usize, String> {
++    let mut keys: BTreeMap<_, _> = keys(dir).into_iter().enumerate().collect();
++    if !super::warm_masked() {
++        return keys;
++    }
++    let known: HashSet<_> = keys.values().map(String::as_str).collect();
++    let mut missing: HashSet<_> = early.difference(&known).copied().collect();
++    let mut recovered = Vec::new();
++    if !missing.is_empty() && walk_pipelines(dir, |n, entry| {
++        if missing.is_empty() {
++            return;
++        }
++        if let Some(key) = legacy_mask_key(entry) && missing.remove(key.as_str()) {
++            recovered.push((n | WARM_MASKED, key));
++        }
++    }).is_ok() {
++        tracing::info!(pipelines = recovered.len(), "previously used sample-mask pipelines recovered for warm-up");
++        keys.extend(recovered);
++    }
++    keys
++}
++
++/// The location of the pixel stage in an ordinary graphics recipe.
++fn maskable(entry: &[u8]) -> Option<usize> {
++    let count = usize::from(*entry.get(16)?);
++    let end = 17 + count * 33;
++    let mut stages = entry.get(17..end)?.chunks_exact(33);
++    if *entry.get(end)? != 1 || stages.clone().any(|stage| stage[0] & MASKED_STAGE != 0) {
++        return None;
++    }
++    let pixel = stages.position(|stage| STAGES.get(usize::from(stage[0])) == Some(&"pixel"))?;
++    Some(17 + pixel * 33)
++}
++
++fn legacy_mask_key(entry: &[u8]) -> Option<String> {
++    let pixel = maskable(entry)?;
++    let count = usize::from(*entry.get(16)?);
++    let end = 17 + count * 33;
++    let mut shaders = blake3::Hasher::new();
++    for at in (17..end).step_by(33) {
++        let stage = *STAGES.get(usize::from(entry[at]))?;
++        let hash = blake3::Hash::from_bytes(entry[at + 1..at + 33].try_into().ok()?);
++        shaders.update(stage.as_bytes());
++        shaders.update(hash.to_hex()[..16].as_bytes());
++        if at == pixel {
++            shaders.update(b"-mask");
++        }
++    }
++    let graphics = GraphicsState::get(entry.get(end + 1..)?)?;
++    Some(super::make::recipe_key(shaders, Some(&graphics)))
++}
++
++/// Reads both ordinary and recovered recipes selected by this warm worker.
++fn walk_warm_entries(dir: &Path, which: &[usize], mut f: impl FnMut(usize, &[u8])) -> io::Result<u64> {
++    let masked: HashSet<_> = which.iter().filter(|&&n| n & WARM_MASKED != 0)
++        .map(|&n| n & !WARM_MASKED).collect();
++    walk_pipelines(dir, |n, entry| {
++        f(n, entry);
++        if masked.contains(&n) && let Some(pixel) = maskable(entry) {
++            let mut entry = entry.to_vec();
++            entry[pixel] |= MASKED_STAGE;
++            f(n | WARM_MASKED, &entry);
++        }
++    })
++}
++
+ /// What a driver's cached pipelines depend on besides the title's: the
+ /// translator with its settings, and the driver.
+ pub fn fingerprint() -> String {
+@@ -470,7 +542,7 @@ pub fn names(dir: &Path, which: &[usize], threads: usize) -> Vec<Option<String>>
+     });
+     let wanted: HashMap<usize, usize> = which.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+     let mut entries = vec![Vec::new(); which.len()];
+-    if walk_pipelines(dir, |n, bytes| {
++    if walk_warm_entries(dir, which, |n, bytes| {
+         if let Some(&i) = wanted.get(&n) {
+             entries[i] = bytes.to_vec();
+         }
+@@ -550,7 +622,7 @@ pub fn make(dir: &Path, which: &[usize], mut each: impl FnMut(usize, Option<(f64
+     let Ok(mut file) = std::fs::File::open(dir.join(SHADERS)) else { return };
+     let wanted: HashSet<usize> = which.iter().copied().collect();
+     let mut entries = HashMap::new();
+-    if walk_pipelines(dir, |n, bytes| {
++    if walk_warm_entries(dir, which, |n, bytes| {
+         if wanted.contains(&n) {
+             entries.insert(n, bytes.to_vec());
+         }
+@@ -805,6 +877,52 @@ mod tests {
+         );
+     }
+
++    #[test]
++    fn warm_recovers_only_used_masked_recipes_from_old_books() {
++        let dir = tempfile::tempdir().unwrap();
++        let graphics = GraphicsState::default();
++        let mut state = Vec::new();
++        graphics.put(&mut state);
++        let pixel = super::super::shader("pixel", b"legacy masked warm-up");
++        let other = super::super::shader("pixel", b"unused mask warm-up");
++        let masked = pixel.masked();
++        let hashed = super::super::make::Pending::new(
++            vec![masked.clone()], Some(Box::new(graphics.clone())),
++        );
++        let early = HashSet::from([hashed.key(), "not-a-pipeline"]);
++        let book = Mutex::new(Book::new(dir.path().to_owned()));
++        {
++            let mut records = book.lock().unwrap();
++            records.read(HashSet::new(), HashSet::new());
++            records.note([1; 16], &[pixel], Some(&state));
++            records.note([2; 16], &[other], Some(&state));
++        }
++        flush(&book);
++        let found = warm_keys(dir.path(), &early);
++        assert_eq!(found.len(), 3);
++        assert_eq!(found[&WARM_MASKED], hashed.key());
++        assert!(!found.contains_key(&(WARM_MASKED | 1)));
++
++        let mut saw_mask = false;
++        walk_warm_entries(dir.path(), &[WARM_MASKED], |n, entry| {
++            if n == WARM_MASKED {
++                let (shaders, _) = parse(entry, &mut |_| Some(masked.container.clone())).unwrap();
++                assert_eq!(shaders[0].hash, masked.hash);
++                saw_mask = true;
++            }
++        }).unwrap();
++        assert!(saw_mask);
++        assert_eq!(count(dir.path()), 2, "recovery must not modify the shared book");
++
++        let id = blake3::Hash::from_hex(format!("{}{}", hashed.key(), "0".repeat(32))).unwrap();
++        book.lock().unwrap().note(id.as_bytes()[..16].try_into().unwrap(), &[masked], Some(&state));
++        flush(&book);
++        let found = warm_keys(dir.path(), &early);
++        assert_eq!(found.len(), 3);
++        assert_eq!(found[&2], hashed.key());
++        assert!(!found.contains_key(&WARM_MASKED));
++    }
++
+     #[test]
+     fn a_state_comes_back_as_it_was() {
+         let mut g = GraphicsState { sample_mask: 7, depth_bounds: true, ..Default::default() };
+diff --git a/crates/darner-gpu/src/pipeline/make.rs b/crates/darner-gpu/src/pipeline/make.rs
+index 4bd1f42..b526350 100644
+--- a/crates/darner-gpu/src/pipeline/make.rs
++++ b/crates/darner-gpu/src/pipeline/make.rs
+@@ -345,6 +345,12 @@ unsafe impl Send for Pending {}
+ // SAFETY: as above.
+ unsafe impl Sync for Pending {}
+
++/// Completes the recipe key once the shader stages and hashes have been added.
++pub(super) fn recipe_key(mut shaders: blake3::Hasher, graphics: Option<&GraphicsState>) -> String {
++    shaders.update(graphics.map(GraphicsState::describe).unwrap_or_default().as_bytes());
++    shaders.finalize().to_hex()[..32].to_owned()
++}
++
+ impl Pending {
+     pub(crate) fn new(shaders: Vec<Arc<Shader>>, graphics: Option<Box<GraphicsState>>) -> Pending {
+         Self::new_with(shaders, graphics, DeadRtPolicy::current())
+@@ -361,7 +367,7 @@ impl Pending {
+             key.update(s.hash.as_bytes());
+         }
+         let family = family_of(&key);
+-        key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
++        let key = recipe_key(key, graphics.as_deref());
+         let scene_input = scene_input(&shaders);
+         let screen = (graphics.as_ref().is_some_and(|g| g.screen_pass())
+             && shaders.iter().all(|s| s.stage != "mesh"))
+@@ -393,7 +399,7 @@ impl Pending {
+             ran_out: AtomicBool::new(false),
+             waited_ms: AtomicU64::new(0),
+             made: OnceLock::new(),
+-            key: key.finalize().to_hex()[..32].to_owned(),
++            key,
+             used: AtomicBool::new(false),
+             maker: AtomicU64::new(0),
+             waiters: AtomicU32::new(0),
