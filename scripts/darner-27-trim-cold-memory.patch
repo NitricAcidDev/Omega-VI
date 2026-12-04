@@ -1,0 +1,63 @@
+diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+--- a/crates/darner-gpu/src/pool.rs
++++ b/crates/darner-gpu/src/pool.rs
+@@ -243,8 +243,8 @@
+ }
+
+-/// Caps empty texture blocks by the DXGI budget only with DARNER_SPARE_SCALE=1.
++/// Caps the empty texture blocks by the DXGI budget. The ripe-block reserve stays intact.
+ fn spare_scale() -> bool {
+     static SCALE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *SCALE.get_or_init(|| std::env::var_os("DARNER_SPARE_SCALE").is_some_and(|v| v == "1"))
++    *SCALE.get_or_init(|| std::env::var_os("DARNER_SPARE_SCALE").is_none_or(|v| v != "0"))
+ }
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -979,4 +979,7 @@
+         send::trim();
+         crate::texture::trim_spare_linear();
++    }
++    if !pressured {
++        send::trim_idle();
+     }
+     crate::shadow::trim_snapshot_pool(pressured);
+diff --git a/crates/darner-gpu/src/host/send.rs b/crates/darner-gpu/src/host/send.rs
+--- a/crates/darner-gpu/src/host/send.rs
++++ b/crates/darner-gpu/src/host/send.rs
+@@ -371,4 +371,25 @@
+     let free = if critical { 0 } else { crate::residency::physical_free() };
+     let line = trim_line(critical, &SEEN.lock().unwrap_or_else(|e| e.into_inner()), free, kept());
++    trim_to(line);
++    if critical {
++        SPARE_PLANS.lock().unwrap_or_else(|e| e.into_inner()).clear();
++    }
++}
++
++/// Trim buffers left by an old upload burst even when RAM pressure has cleared.
++pub(super) fn trim_idle() {
++    static ON: OnceLock<bool> = OnceLock::new();
++    static SWEEPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++    const ROOM: u64 = 64 << 20;
++    if !*ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_TRIM_IDLE_SEND").is_none_or(|v| v != "0"))
++        || !SWEEPS.fetch_add(1, Ordering::Relaxed).is_multiple_of(5) {
++        return;
++    }
++    let line = trim_line(false, &SEEN.lock().unwrap_or_else(|e| e.into_inner()),
++        crate::residency::physical_free(), kept().min(ROOM));
++    trim_to(line);
++}
++
++fn trim_to(line: Line) {
+     let going: Vec<Memory> = {
+         let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
+@@ -381,8 +402,5 @@
+     };
+     let_go(going);
+-    if critical {
+-        SPARE_PLANS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+-    }
+ }
+
+ /// What a trim keeps ([`staying`]).
