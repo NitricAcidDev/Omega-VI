@@ -250,6 +250,7 @@ function row(item, compact) {
 
 // Shown only when the runner reads it: `when` names a flag of info, `probe` a key found in the runner's exe.
 function hiddenItem(item) {
+  if (state.enabled.usingDarner && (item.key === "VICTORY_OUTPUT" || item.key === "VICTORY_RENDER_SCALE")) return true;
   return !!(item.when && !info[item.when]) || !!(item.probe && !(info.runnerHas || []).includes(item.key));
 }
 
@@ -302,10 +303,13 @@ function buildHome() {
 const RT = "VICTORY_BVH_BUILDER";
 let customPinned = false;
 const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
+const hasSeriesX1080 = () => state.enabled.usingDarner || !!info.runner1080p;
+const hasCustomOutput = () => !state.enabled.usingDarner && !!info.runnerOutput;
+const hasPresetProfile = p => !p.when || (p.when === "runner1080p" ? hasSeriesX1080() : !!info[p.when]);
 // With the runner's output size: an unset size follows the picture, and the render
 // scale counts only with DLSS off (DLSS's mode picks the render size).
 function presetSized(p) {
-  if (!info.runnerOutput) return true;
+  if (!hasCustomOutput()) return true;
   const out = current(byKey.VICTORY_OUTPUT);
   return (!out || out === p.output) && (p.dlss !== "off" || current(byKey.VICTORY_RENDER_SCALE) === p.scale);
 }
@@ -318,7 +322,7 @@ function activePreset() {
 // A profile whose preset needs something the runner lacks (Series X 1080p) is left out.
 function profileUsable(p) {
   const preset = PRESETS.find(x => x.key === p.preset);
-  return !!preset && (!preset.when || !!info[preset.when]);
+  return !!preset && hasPresetProfile(preset);
 }
 function activeProfile() {
   if (customPinned) return "custom";
@@ -331,7 +335,7 @@ function applyPreset(key) {
   if (!p) return Promise.resolve();
   const changes = [["VICTORY_MENU_CONSOLE", p.console], ["VICTORY_MENU_DLSS", p.dlss]];
   if (p.res) changes.push(["VICTORY_MENU_RES", p.res]);
-  if (info.runnerOutput) changes.push(["VICTORY_OUTPUT", p.output], ["VICTORY_RENDER_SCALE", p.scale]);
+  if (hasCustomOutput()) changes.push(["VICTORY_OUTPUT", p.output], ["VICTORY_RENDER_SCALE", p.scale]);
   for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
   refreshAll();
   return run("preset", { key });
@@ -341,7 +345,7 @@ const gameRefresh = [];
 Object.defineProperty(byKey.__resolution, "choices", {
   get() {
     const c = current(byKey.VICTORY_MENU_CONSOLE);
-    return PRESETS.filter(p => p.console === c && (!p.when || info[p.when])).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
+    return PRESETS.filter(p => p.console === c && hasPresetProfile(p)).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
   },
 });
 Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
@@ -357,19 +361,19 @@ Object.defineProperty(byKey.__target, "choices", {
 Object.assign(byKey.__target, {
   emptyLabel: "Console default",
   get() {
-    if (info.runnerOutput && current(byKey.VICTORY_OUTPUT)) return OUTPUT_SIZES[current(byKey.VICTORY_OUTPUT)] || "";
+    if (hasCustomOutput() && current(byKey.VICTORY_OUTPUT)) return OUTPUT_SIZES[current(byKey.VICTORY_OUTPUT)] || "";
     if (current(byKey.VICTORY_MENU_CONSOLE) === "series-s") return "1080";
     const res = current(byKey.VICTORY_MENU_RES);
     return res === "1080to1440" ? "1440" : res;
   },
   async onChange(v) {
     customPinned = false;
-    if (info.runnerOutput) {
+    if (hasCustomOutput()) {
       const size = Object.keys(OUTPUT_SIZES).find(k => OUTPUT_SIZES[k] === v);
       if (v !== "1080" && current(byKey.VICTORY_MENU_CONSOLE) === "series-s") await set("VICTORY_MENU_CONSOLE", "series-x");
       return set("VICTORY_OUTPUT", size);
     }
-    if (v === "1080" && !info.runner1080p) return set("VICTORY_MENU_CONSOLE", "series-s");
+    if (v === "1080" && (current(byKey.VICTORY_MENU_CONSOLE) === "series-s" || !hasSeriesX1080())) return set("VICTORY_MENU_CONSOLE", "series-s");
     if (current(byKey.VICTORY_MENU_CONSOLE) !== "series-x") await set("VICTORY_MENU_CONSOLE", "series-x");
     if (current(byKey.VICTORY_MENU_RES) !== v && !(v === "1440" && current(byKey.VICTORY_MENU_RES) === "1080to1440")) return set("VICTORY_MENU_RES", v);
   },
@@ -418,7 +422,7 @@ function buildGame() {
 function refreshPresets() {
   gameRefresh.forEach(f => f());
   const keys = ["VICTORY_MENU_CONSOLE", "VICTORY_MENU_RES", "VICTORY_MENU_DLSS"];
-  if (info.runnerOutput) keys.push("VICTORY_OUTPUT", "VICTORY_RENDER_SCALE");
+  if (hasCustomOutput()) keys.push("VICTORY_OUTPUT", "VICTORY_RENDER_SCALE");
   keys.push(RT);
   $("#presetSets").textContent = "Sets " + keys.map(k => `${k}=${current(byKey[k]) || "(default)"}`).join(", ");
   $("#presetNote").textContent = !state.enabled.dlss
