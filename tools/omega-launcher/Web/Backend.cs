@@ -36,8 +36,6 @@ internal sealed partial class Backend
         settings = lastSaved = Normalize(ReadSettings());
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
-        if (!NvidiaRunnerAvailable)
-            settings = settings with { Nvidia = false };
         fileValues = TryReadFile(out var file) ? file : [];
         // The F1 menu's saved values win over the launcher's own, as in the classic window.
         foreach (var (key, value) in fileValues)
@@ -70,6 +68,9 @@ internal sealed partial class Backend
         CacheFolder = s.CacheFolder?.Trim(),
         StreamlineFolder = s.StreamlineFolder?.Trim(),
         Folder = s.Folder?.Trim(),
+        // Darner is the only runner: the classic and NVIDIA-runner choices are gone.
+        Nvidia = true,
+        DarnerRunner = true,
     };
 
     /// On close: settings.json only when something changed (another launcher window may
@@ -216,7 +217,6 @@ internal sealed partial class Backend
                     throw new KeyNotFoundException("Unknown setting " + key);
                 node[key] = value?.DeepClone();
                 settings = Normalize(node.Deserialize<Settings>() ?? settings);
-                if (key == "Nvidia" && !NvidiaRunnerAvailable) settings = settings with { Nvidia = false };
                 SaveSettings();
                 // Switching to Darner hands it every picture setting the launcher holds.
                 if (key is "DarnerRunner" or "Nvidia" && UsesDarner(settings)) MirrorToDarner(ReadFile());
@@ -588,9 +588,9 @@ internal sealed partial class Backend
         bool trainerReady = !trainerPending && settings.Nvidia && TrainerInstalled(gameDirectory);
         string status = launchPending && statusNote is not null ? statusNote
             : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
-            : build is null ? settings.Diagnostics && !settings.Nvidia ? "Build the diagnostics executable to use the FPS HUD." : "Build Omega VI before launching."
+            : build is null ? "Build the Darner runner before launching: run Build-Victory.ps1, or System → Update."
             : game is null ? "Select the folder with the game executable."
-            : statusNote ?? (settings.Nvidia ? "NVIDIA runner ready. Press F1 in game." : settings.RayTracing ? "Ready. Ray tracing is experimental." : "Ready to launch.");
+            : statusNote ?? "Darner runner ready. Press F1 in game.";
         int required = checks.Count(c => c.Level == Level.Required);
         int warnings = checks.Count(c => c.Level == Level.Warning);
         return new
@@ -689,8 +689,8 @@ internal sealed partial class Backend
         }
 
         var selection = settings with { Folder = Path.GetDirectoryName(exe) };
-        if (selection.Nvidia && !UsesDarner(selection) && !NvidiaInstalled)
-            return Note(shadersOnly, "Enable the Darner runner in Settings or build the classic runner.");
+        if (!UsesDarner(selection))
+            return Note(shadersOnly, "Build the Darner runner first: run Build-Victory.ps1, or System → Update.");
         if (selection.Nvidia && selection.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
         if (selection.Nvidia && !ReadFile().ContainsKey(WaterLightKey))
@@ -1013,14 +1013,11 @@ internal sealed partial class Backend
     {
         if (apply && pendingRecommendation is { } shown)
             return ApplyRecommendation(shown.Nvidia, shown.SeriesX, shown.Mode);
-        var adapter = NvidiaInstalled ? await ReadNvidiaAdapter() : null;
+        var adapter = NvidiaRunnerAvailable ? await ReadNvidiaAdapter() : null;
         bool useNvidia = NvidiaRunnerAvailable && (adapter.HasValue || settings.Nvidia || DarnerInstalled);
         int memoryMb = adapter?.MemoryMb ?? 0;
         bool seriesX = useNvidia && settings.SeriesX && memoryMb >= 12 * 1024;
-        var sdk = settings.StreamlineFolder?.Trim() ?? "";
-        if (sdk.Length == 0)
-            sdk = Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "nvidia-sdk", "Streamline", "bin", "x64");
+        var sdk = StreamlineDir(settings.StreamlineFolder);
         bool useDlss = useNvidia && File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
         string mode = useDlss ? memoryMb is > 0 and < 10 * 1024 ? "balanced" : "quality" : "off";
         if (!apply)

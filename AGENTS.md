@@ -11,9 +11,9 @@
 
 ## Build and run
 
-- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Victory.ps1 -Diagnostics` to build the runner and launcher and create `Omega VI Launcher.lnk`. Omit `-Diagnostics` for the release profile. Use `-ShortcutDirectory` for an existing install root.
-- From PowerShell, run `.\scripts\play.ps1 -Exe '<game executable>' -Console series-s -Build diag -PerformanceLog` for diagnostics.
-- For the optional NVIDIA runner, run `.\scripts\Build-OmegaNvidia.ps1`, then run `& "$env:LOCALAPPDATA\victory\nvidia-runner\omega-options-v1\victory.exe" get-dlss` to install Streamline. Check **Use NVIDIA runner** in Omega VI Launcher or add `-Nvidia` to `play.ps1`. Verify the console and effective settings in the NVIDIA play log before comparing runs.
+- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Victory.ps1` to build and install the Darner runner (`scripts\Build-OmegaDarner.ps1` with the `scripts\darner-*.patch` files) and the launcher, and create `Omega VI Launcher.lnk`. Darner is the default and the launcher's only runner. Add `-Diagnostics` or `-Victory` to also build this checkout's own `victory.exe`. Use `-ShortcutDirectory` for an existing install root.
+- From PowerShell, run `.\scripts\play.ps1 -Exe '<game executable>' -Console series-s -PerformanceLog` for diagnostics. It starts Darner; `-Runner victory -Build diag` starts this checkout's own runner instead.
+- Darner downloads the DLSS files (Streamline) once with `& "$env:LOCALAPPDATA\victory\darner-runner\omega-v1\darner.exe" get-dlss`, or **System → Download** in the launcher. The classic NVIDIA runner (`.\scripts\Build-OmegaNvidia.ps1`, `play.ps1 -Runner classic`) is kept only for comparisons and is no longer offered in the launcher. Verify the console and effective settings in the Darner play log (`%LOCALAPPDATA%\darner\logs`) before comparing runs.
 - Pass `-TrainerGameDirectory '<Xbox game folder>'` to the NVIDIA build to install the pinned ScriptHook VI trainer if it is missing. Use `play.ps1 -Nvidia -PreloadShaders` with the selected game executable and launch options to precompile shaders into the NVIDIA cache before launch.
 
 ## Series S renderer checklist

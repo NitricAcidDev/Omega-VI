@@ -6,7 +6,10 @@
 # -ShadowBoost  lift the darkest areas with ray tracing off
 # -LowMemory    use smaller memory windows for buffer copies
 # -Build        target\diag (the default, the build all measurements are of) or target\release
-# -Nvidia       use the installed NVIDIA runner for DLSS and its F1 menu
+# -Runner       darner (the default and the launcher's only runner: Omega's Darner, built by
+#               Build-Victory.ps1), classic (the old NVIDIA runner, Build-OmegaNvidia.ps1, kept for
+#               comparisons) or victory (this checkout's target\<Build>\victory.exe)
+# -Nvidia       kept for older command lines: darner and classic are the NVIDIA runners
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
@@ -27,9 +30,9 @@ param(
     [switch]$PrepareShadersOnly,
     [switch]$UnifiedTuning,
     [switch]$Trainer,
-    # With -Nvidia: classic (Build-OmegaNvidia.ps1, the fallback) or darner (Build-OmegaDarner.ps1:
-    # Darner, VIctory-NVIDIA continued, with Omega's darner-*.patch files).
-    [ValidateSet('classic', 'darner')][string]$Runner,
+    # darner (Build-Victory.ps1 / Build-OmegaDarner.ps1: Darner, VIctory-NVIDIA continued, with
+    # Omega's darner-*.patch files), classic (Build-OmegaNvidia.ps1) or victory (target\<Build>).
+    [ValidateSet('darner', 'classic', 'victory')][string]$Runner = 'darner',
     # The NVIDIA runner's one-time warm-up: the first start of a new victory.exe
     # restarts by itself 10 s after it reaches the world, since a new build's
     # first run otherwise stays at about 14 fps with DLSS Frame Generation.
@@ -66,8 +69,13 @@ function Invoke-OmegaRunner {
         throw $_.Exception.GetBaseException()
     }
 }
+# Darner and the classic runner are both NVIDIA runners (DLSS, frame generation, the F1 menu).
+if ($Runner -eq 'victory') {
+    if ($Nvidia) { throw '-Nvidia starts the darner or classic runner; leave it out for -Runner victory.' }
+}
+else { $Nvidia = [switch]$true }
 if (!$Nvidia -and ($WaterLight -or $PreloadShaders -or $PrepareShadersOnly -or $UnifiedTuning -or $Trainer)) {
-    throw 'Water Light, shader preload, Unified tuning and the trainer require -Nvidia.'
+    throw 'Water Light, shader preload, Unified tuning and the trainer need the darner or classic runner.'
 }
 
 if ($UnifiedTuning -and $LowMemory) {
@@ -125,15 +133,11 @@ if ($WaterWave64) { $settings.VICTORY_WAVE_WIDE_ONLY = 'water-base' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
 $darnerDir = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
-if (!$Runner) {
-    $Runner = if ($Nvidia -and (Test-Path -LiteralPath (Join-Path $darnerDir 'omega-darner-v1') -PathType Leaf) -and
-        (Test-Path -LiteralPath (Join-Path $darnerDir 'darner.exe') -PathType Leaf)) { 'darner' } else { 'classic' }
-}
-$darner = $Nvidia -and $Runner -eq 'darner'
+$darner = $Runner -eq 'darner'
 $victory = if ($darner) {
     $directory = $darnerDir
     if (!(Test-Path -LiteralPath (Join-Path $directory 'omega-darner-v1') -PathType Leaf)) {
-        throw 'Build the Darner runner with scripts/Build-OmegaDarner.ps1 first.'
+        throw 'Build the Darner runner first: .\Build-Victory.ps1 (or scripts\Build-OmegaDarner.ps1).'
     }
     Join-Path $directory 'darner.exe'
 }
@@ -221,7 +225,8 @@ if ($darner) {
     if ($PreloadShaders) { $launch += '--preload' }
     if ($PerformanceLog) { $launch += '--set', 'DARNER_PANEL=1' }
     if ($WindowTitleStats) { $launch += '--set', 'DARNER_OMEGA_TITLE_STATS=1' }
-    # --set survives Darner's environment cleanup and its F1 restart.
+    # --set survives Darner's environment cleanup and its F1 restart. (Without it the runner
+    # still shows omega-icon.png from its own folder: darner-42-omega-window-icon-by-default.patch.)
     $omegaIcon = Join-Path $directory 'omega-icon.png'
     if ([IO.File]::Exists($omegaIcon)) { $launch += '--set', "DARNER_ICON=$omegaIcon" }
     # ScriptHook VI from <game folder>\shvi (darner-07-scripthook-trainer.patch).

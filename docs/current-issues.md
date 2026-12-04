@@ -33,4 +33,4 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 - The Darner install is under `%LOCALAPPDATA%\victory\darner-runner\omega-v1`. Build with `scripts\Build-OmegaDarner.ps1`. Runner changes are numbered patches under `scripts`.
 - Play logs are under `%LOCALAPPDATA%\darner\logs`. The launcher’s **Flicker capture** saves greyscale strips under its `flicker` subfolder. Each strip shows the base frame before, during and after an event. Thin or colour-only flicker can be missed.
-- The launcher source is under `tools\omega-launcher`. Preserve Darner and classic runner routing when changing settings or defaults.
+- The launcher source is under `tools\omega-launcher`. Darner is the launcher's only runner from V277; `Build-Victory.ps1` builds and installs it. The classic NVIDIA runner remains reachable only through `play.ps1 -Runner classic`.

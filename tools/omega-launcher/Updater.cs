@@ -40,7 +40,7 @@ internal sealed partial class Launcher
             {
                 // Nothing new on GitHub (or this checkout is ahead of it): the click
                 // used to only check again, which looked like a button that did nothing.
-                if (MessageBox.Show(this, "Omega VI is up to date with GitHub.\n\nRebuild and reinstall the game runner, the launcher and the NVIDIA runner anyway?",
+                if (MessageBox.Show(this, "Omega VI is up to date with GitHub.\n\nRebuild and reinstall the Darner runner and the launcher anyway?",
                         "Omega VI Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                     StartUpdate();
                 else
@@ -228,13 +228,12 @@ internal sealed partial class Launcher
             }
             foreach ((string path, string name) in new[]
             {
-                (Path.Combine(repo, "target", "release", "victory.exe"), "Victory (target\\release\\victory.exe)"),
+                (Path.Combine(DarnerRunnerDir, "darner.exe"), "the Darner runner (darner.exe)"),
+                (Path.Combine(DarnerRunnerDir, "omega-darner-v1"), "the Darner runner's install mark"),
                 (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "the launcher"),
             })
                 if (!File.Exists(path))
                     problems.Add($"{name} is missing.");
-            if (File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1")) && !File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe")))
-                problems.Add("The NVIDIA runner (victory.exe) is missing.");
             string? behind = Git("rev-list", "--count", "HEAD..@{u}");
             if (behind is not null && behind != "0")
                 problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
@@ -247,7 +246,7 @@ internal sealed partial class Launcher
             verifyLink.Enabled = true;
             List<string> problems = task.IsCompletedSuccessfully ? task.Result : ["The check itself failed."];
             string text = problems.Count == 0
-                ? "Everything checks out: the checkout matches its commit and Victory, the launcher and the NVIDIA runner are built.\n\nRebuild and reinstall everything anyway?"
+                ? "Everything checks out: the checkout matches its commit and the Darner runner and the launcher are built.\n\nRebuild and reinstall everything anyway?"
                 : "Found:\n\n• " + string.Join("\n• ", problems)
                   + "\n\nRepair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.";
             status.Text = problems.Count == 0 ? "Files verified: no problems found." : $"Files verified: {problems.Count} problem{(problems.Count == 1 ? "" : "s")} found.";
@@ -310,9 +309,8 @@ internal sealed partial class Launcher
         $log = Join-Path $StateDir 'update.log'
         [IO.File]::WriteAllText($log, "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n")
         $launcher = Join-Path $Repo 'target\omega-launcher\Omega Launcher.exe'
-        $steps = @('Download the update', 'Build Victory', 'Build the launcher')
-        if (Test-Path (Join-Path $Repo 'target\diag\victory.exe')) { $steps += 'Build the diagnostics version' }
-        if (Test-Path (Join-Path $env:LOCALAPPDATA 'victory\nvidia-runner\omega-options-v1\omega-branding-v1')) { $steps += 'Build and install the NVIDIA runner' }
+        # Darner is the only runner: Build-OmegaDarner.ps1 builds Omega's patched Darner and installs it.
+        $steps = @('Download the update', 'Build and install the Darner runner', 'Build the launcher')
         $step = 0
         $failed = $null
         $ok = $false
@@ -425,11 +423,21 @@ internal sealed partial class Launcher
             $lock = Join-Path $Repo 'Cargo.lock'
 
             Next
-            Run 'cargo' @('build', '--locked', '--release', '-p', 'victory') $Repo (CargoProgress $lock)
+            # The managed Darner source is the pinned commit and Omega's patches, reset at every build.
+            $source = Join-Path $env:LOCALAPPDATA 'victory\darner-source-fa84f7e6'
+            $cargo = CargoProgress $(if (Test-Path (Join-Path $source 'Cargo.lock')) { Join-Path $source 'Cargo.lock' } else { $lock })
+            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaDarner.ps1')) $Repo {
+                param($lines)
+                $state = & $cargo $lines
+                if ($lines | Where-Object { $_ -match '^Installed ' }) { @(0.99, 'Installed') }
+                elseif ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
+                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.05, 'Applying Omega''s Darner patches') }
+                else { @((0.05 + 0.9 * $state[0]), $state[1]) }
+            }.GetNewClosure()
             Finish ''
 
             Next
-            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Victory.ps1'), '-ShortcutDirectory', $ShortcutDir) $Repo {
+            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Victory.ps1'), '-LauncherOnly', '-ShortcutDirectory', $ShortcutDir) $Repo {
                 param($lines)
                 $text = $lines -join "`n"
                 if ($text -match 'Omega (VI )?Launcher\.lnk') { @(0.98, 'Updating the shortcut') }
@@ -437,34 +445,9 @@ internal sealed partial class Launcher
                 elseif ($text -match 'Omega Launcher\.dll') { @(0.75, 'Compiling the launcher') }
                 elseif ($text -match 'Restored') { @(0.5, 'Compiling the launcher') }
                 elseif ($text -match 'Determining projects') { @(0.3, 'Restoring the launcher''s packages') }
-                else { @(0.1, 'Checking that Victory is built') }
+                else { @(0.1, 'Building the launcher') }
             }
             Finish ''
-
-            if ($steps -contains 'Build the diagnostics version') {
-                Next
-                Run 'cargo' @('build', '--locked', '--profile', 'diag', '--features', 'diagnostics', '-p', 'victory') $Repo (CargoProgress $lock)
-                Finish ''
-            }
-
-            if ($steps -contains 'Build and install the NVIDIA runner') {
-                Next
-                $source = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'victory') -Directory -Filter 'nvidia-source-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
-                $cargo = CargoProgress $(if ($source) { Join-Path $source.FullName 'Cargo.lock' } else { $lock })
-                $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaNvidia.ps1'))
-                # Always: the update rebuilds the runner, and the NVIDIA source is only the pinned
-                # commit and our patches. A patch an update changed could not be undone and stopped
-                # the update ("Preserving local modifications"); the source's changes are backed up.
-                $buildArgs += '-OverwriteSourceChanges'
-                Run 'powershell.exe' $buildArgs $Repo {
-                    param($lines)
-                    $state = & $cargo $lines
-                    if ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
-                    elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.05, 'Applying the NVIDIA patches') }
-                    else { @((0.05 + 0.9 * $state[0]), $state[1]) }
-                }.GetNewClosure()
-                Finish ''
-            }
 
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
             Write-Progress -Id 2 -Activity 'Done' -Completed
