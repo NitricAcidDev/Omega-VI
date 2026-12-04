@@ -52,6 +52,8 @@ const PROFILES = [
   { key: "quality", label: "Quality", note: "Series X · 960p → 1440p · ray tracing off", preset: "960p-1440p", rt: false },
   { key: "ultra", label: "Ultra", note: "Series X · 1440p → 4K · ray tracing off", preset: "1440p-4k", rt: false },
   { key: "raytracing", label: "Ray tracing", note: "Series X · 960p → 1440p · ray tracing on (experimental)", preset: "960p-1440p", rt: true },
+  { key: "s-raytracing", label: "Series S ray tracing", note: "Series S · 720p → 1080p · ray tracing on (experimental)", preset: "720p-1080p", rt: true },
+  { key: "x1080-rt", label: "Series X 1080p ray tracing", note: "Series X · 1080p native · DLAA · ray tracing on (experimental)", preset: "1080p-native-x", rt: true },
 ];
 
 // Tooltip lines for a setting that is greyed out.
