@@ -884,6 +884,22 @@ tagged and untagged indoor pixels at the same depth and preserved deeper
 outdoor pixels. Check the same hallway view and a pan across the door glass
 before closing the item.
 
+### Darner indoor fog, 4 December 2026
+
+The blue hallway capture came from the V247 Series S session at 1080p
+output with the fog estimate at 1.5. The closest gameplay sample was
+25.5 base FPS (39.3 ms), with no dropped direct draws or pending pipelines.
+Buffer copy preparation took 6.2 ms and copy-back took 7.7 ms. The existing
+fog pass used radiance from the whole screen, including exterior light.
+
+The room fog correction uses the validated scene stencil and room-only
+radiance for interior fog columns. It bounds bright scatter and limits sky
+colour unsupported by the room. Fog density, transmittance, and outdoor
+columns keep the existing behavior. The basic fog pass remains available
+when scene depth and stencil are unavailable or when
+`DARNER_OMEGA_INDOOR_FOG=0` is set. Recheck the same corridor while panning
+toward an opening and compare it with outdoor fog under the same weather.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
