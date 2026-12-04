@@ -867,6 +867,23 @@ target after checking resource identity and dimensions. The indoor estimate
 also bounds excessive brightness in the reflection-denoiser output.
 Outdoor pixels and dim reflections stay as the game resolved them.
 
+The V247 gameplay log at the follow-up capture showed 22.9 base FPS
+(43.7 ms), 7.2 ms preparing copies, 9.3 ms copying them back, no dropped
+direct draws, and no pipelines being built. Both miss layers used the mask
+around the capture and the history pass had bound it. The door panels looked
+correct, but the trim and bedding still showed blue-white glare.
+
+The depth-aware receiver patch extends the stencil to pixels supported by nearby indoor surfaces at
+similar depth. Only marked pixels contribute room radiance. This keeps the
+window's exterior view out of the estimate, even when some interior trim or
+bedding pixels have no room bit. The history pass permits up to twice the
+local estimate above its minimum brightness floor and logs how often it ran
+with a valid mask. `DARNER_OMEGA_ROOM_RECEIVERS=0` restores the exact stencil
+and previous history limit. In a synthetic D3D12 test the shader bounded
+tagged and untagged indoor pixels at the same depth and preserved deeper
+outdoor pixels. Check the same hallway view and a pan across the door glass
+before closing the item.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
