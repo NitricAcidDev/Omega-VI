@@ -1365,3 +1365,17 @@ separately with the owner's agreement.
 The same runs had hardware RT on although the launcher showed it off: Darner's
 `DARNER_MENU_RT=hardware` in darner-settings.txt overrode the launcher's `DARNER_BVH_BUILDER=`.
 The launcher now writes `DARNER_MENU_RT` with its toggle and at every Darner start.
+
+## Darner leaves out dead ray-tracing passes when RT is off, 4 December 2026
+
+`scripts/darner-40-skip-dead-rt-passes.patch` adds `DARNER_RT_SKIP_DEAD=1` to Darner's play
+defaults. With ray tracing off (no `DARNER_BVH_BUILDER`, no hardware RT), Darner leaves out the
+compute passes that only feed or trace ray-tracing structures. It finds them by shader name:
+`CSComputeSkinning`, `CSGenerateHairVB`, BVH `CS_ScreenProbes_TraceRays` and `CS_RaytraceVBuffer`,
+excluding the voxel and fallback variants (`pipeline/make.rs`, `dead_rt_kind`). Every ray misses
+without structures. The policy is ignored with ray tracing on. `DARNER_RT_SKIP_GATHER_COPY` stays
+off. `DARNER_RT_SKIP_DEAD=0` runs the passes again.
+
+Darner lists the gain as unmeasured. Check base FPS and card time on Series S and Series X with RT
+off. Also check characters (skinning), hair and indoor lighting from the screen probes against
+`=0`, at the same view.

@@ -1,0 +1,15 @@
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -107,6 +107,11 @@
+     // 2026-12-02, three each: 15.89/16.45/15.80 fps against 15.56/16.04/15.77, the submitting
+     // thread's asking 27.5 ms a frame against 30.1, flicker counts the same.
+     ("DARNER_ASK_JOIN_COST", "1"),
++    // Omega: with ray tracing off (no structure builder, no hardware RT), the compute passes
++    // that only feed or trace ray-tracing structures are left out: skinning and hair made for
++    // the structures, BVH probe traces and the ray-traced visibility buffer (every ray misses
++    // without structures). Ignored with ray tracing on. `DARNER_RT_SKIP_DEAD=0` runs them again.
++    ("DARNER_RT_SKIP_DEAD", "1"),
+     // The card-side hashes of copies share one buffer instead of 64 KiB each (196 MB -> 4 MB).
+     // USER TEST BUILD 2026-12-01: off while the rainbow-texture fault is bisected.
+     // ("DARNER_PACK_SMALL", "1"),
