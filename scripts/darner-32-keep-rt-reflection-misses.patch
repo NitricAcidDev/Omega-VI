@@ -1,0 +1,22 @@
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -5510,7 +5510,7 @@
+     }
+
+     /// Whether this dispatch of `p` is the reflections' miss program for opaque surfaces, which
+-    /// is left out (`DARNER_RAYMISS_KEEP=1`: run, as before). Without the ray-tracing structures
++    /// can be left out when there are no rays (`DARNER_RAYMISS_KEEP=1`: always run). Without the ray-tracing structures
+     /// nearly every ray the screen-space march does not resolve reaches it, and it gives each the
+     /// sky's light: on floors seen at a grazing angle, a white grain the title's denoiser cannot
+     /// smooth (play session 2026-11-27, the house's parquet). Left out, those rays keep what the
+@@ -5521,7 +5521,8 @@
+         static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+         let skip = !*KEEP.get_or_init(|| crate::switch::on("DARNER_RAYMISS_KEEP"))
+             && p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
+-            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE;
++            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE
++            && !crate::pipeline::rays_found();
+         // The opaque miss can precede layer 2 even when it is skipped. Keep
+         // only its scene target identity so the later layer can bind the pair.
+         if skip && crate::ambient::room_reflections()
