@@ -986,6 +986,24 @@ the existing water readbacks. Photo Studio screenshots use a separate
 capture path. Phone photos need a shutter-correlated trace to confirm
 which texture to read back.
 
+### Series X output, RT reflections and frame generation, 4 December 2026
+
+V259 recorded `DARNER_MENU_RES=1440` although the launcher had saved
+Series X at 1080p. Darner now accepts the 1080p resolution in the launcher
+and F1. It uses a 1920×1080 output, the matching UI pool and the existing
+legacy 4K frontend projection. Series S keeps its own display setup.
+Gameplay and shader warm-up resolve the same saved picture setting.
+
+The Series X log showed the opaque reflection miss pass being skipped
+while Hardware RT was active. The skip now only applies without working
+ray-tracing structures. The same session showed severe stalls sending
+DLSS Frame Generation from 6x to 2x and then off. The fallback now keeps
+2x enabled by default and still returns to the requested multiplier
+when base frames recover. `DARNER_OMEGA_FG_ALLOW_SUSPEND=1` restores the
+option to suspend during a repeated stall. Streamline can still withhold
+generated frames during a slow present. The hood reflections and
+frame-generation behavior need a matched gameplay check.
+
 ### Stand-ins for waiting textures: limited, grey not black, served first
 
 Green cars (one panel at a time), green trees and dark facades fit slots that

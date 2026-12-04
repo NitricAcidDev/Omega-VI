@@ -1,0 +1,119 @@
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -2849,7 +2849,7 @@
+     let previous = calls.stall_guard.reduction;
+     let active = calls.framegen_times;
+     let effective = if framegen_stall_guard() {
+-        calls.stall_guard.update(began, wanted, focused && on, active)
++        calls.stall_guard.update(began, wanted, focused && on, active, framegen_allow_suspend())
+     } else {
+         wanted
+     };
+@@ -3193,7 +3193,7 @@
+         Self { wanted: 0, last_frame: None, reduction: None, stable_frames: 0 }
+     }
+
+-    fn update(&mut self, now: std::time::Instant, wanted: u32, eligible: bool, active: u32) -> u32 {
++    fn update(&mut self, now: std::time::Instant, wanted: u32, eligible: bool, active: u32, allow_suspend: bool) -> u32 {
+         if self.wanted != wanted {
+             *self = Self { wanted, ..Self::new() };
+         }
+@@ -3203,9 +3203,14 @@
+         } else if let Some(last) = self.last_frame.replace(now) {
+             let elapsed = now.saturating_duration_since(last);
+             // The previous interval ran with the multiplier last accepted by Streamline.
+-            // If its present stalled, go to 2x before turning generation off.
++            // Step down during a stall. Keep 2x available unless the user
++            // selected the more aggressive recovery for repeated stalls.
+             if elapsed >= Self::STALL && active > 0 {
+-                self.reduction = Some(if active > 2 && self.reduction.is_none() { 2 } else { 0 });
++                if active > 2 && self.reduction.is_none() {
++                    self.reduction = Some(2);
++                } else if allow_suspend {
++                    self.reduction = Some(0);
++                }
+                 self.stable_frames = 0;
+             } else if let Some(reduction) = self.reduction {
+                 self.stable_frames = if elapsed < Self::HEALTHY { self.stable_frames + 1 } else { 0 };
+@@ -3222,6 +3227,11 @@
+ fn framegen_stall_guard() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| std::env::var("DARNER_OMEGA_FG_STALL_GUARD").as_deref() != Ok("0"))
++}
++
++fn framegen_allow_suspend() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_FG_ALLOW_SUSPEND").is_some_and(|v| v == "1"))
+ }
+
+ /// Presents in a row in which DLSS Frame Generation, on and asked for 2 or more frames,
+@@ -4057,39 +4067,53 @@
+     fn repeated_stalls_step_down_then_recover_through_two_x() {
+         let mut guard = FramegenStallGuard::new();
+         let mut now = Instant::now();
+-        assert_eq!(guard.update(now, 6, true, 6), 6);
++        assert_eq!(guard.update(now, 6, true, 6, true), 6);
+         now += Duration::from_millis(1348);
+-        assert_eq!(guard.update(now, 6, true, 6), 2);
++        assert_eq!(guard.update(now, 6, true, 6, true), 2);
+         now += Duration::from_millis(788);
+-        assert_eq!(guard.update(now, 6, true, 2), 0);
++        assert_eq!(guard.update(now, 6, true, 2, true), 0);
+         for _ in 0..FramegenStallGuard::RECOVERY_FRAMES {
+             now += Duration::from_millis(40);
+-            assert_eq!(guard.update(now, 6, false, 0), 0);
+-        }
+-        assert_eq!(guard.update(now, 6, true, 0), 0);
++            assert_eq!(guard.update(now, 6, false, 0, true), 0);
++        }
++        assert_eq!(guard.update(now, 6, true, 0, true), 0);
+         for (active, resumed) in [(0, 2), (2, 6)] {
+             for _ in 1..FramegenStallGuard::RECOVERY_FRAMES {
+                 now += Duration::from_millis(40);
+-                assert_eq!(guard.update(now, 6, true, active), active);
++                assert_eq!(guard.update(now, 6, true, active, true), active);
+             }
+             now += Duration::from_millis(40);
+-            assert_eq!(guard.update(now, 6, true, active), resumed);
+-        }
++            assert_eq!(guard.update(now, 6, true, active, true), resumed);
++        }
++    }
++
++    #[test]
++    fn keeping_two_x_does_not_disable_generation_during_repeated_stalls() {
++        let mut guard = FramegenStallGuard::new();
++        let mut now = Instant::now();
++        assert_eq!(guard.update(now, 6, true, 6, false), 6);
++        now += Duration::from_millis(700);
++        assert_eq!(guard.update(now, 6, true, 6, false), 2);
++        for _ in 0..4 {
++            now += Duration::from_millis(700);
++            assert_eq!(guard.update(now, 6, true, 2, false), 2);
++        }
++        assert_eq!(guard.update(now, 0, true, 2, false), 0);
+     }
+
+     #[test]
+     fn focus_changes_and_manual_options_do_not_inherit_a_stall() {
+         let mut guard = FramegenStallGuard::new();
+         let mut now = Instant::now();
+-        assert_eq!(guard.update(now, 6, true, 6), 6);
++        assert_eq!(guard.update(now, 6, true, 6, true), 6);
+         now += Duration::from_secs(1);
+-        assert_eq!(guard.update(now, 6, false, 6), 6);
++        assert_eq!(guard.update(now, 6, false, 6, true), 6);
+         now += Duration::from_secs(1);
+-        assert_eq!(guard.update(now, 6, true, 6), 6);
++        assert_eq!(guard.update(now, 6, true, 6, true), 6);
+         now += Duration::from_secs(1);
+-        assert_eq!(guard.update(now, 6, true, 6), 2);
+-        assert_eq!(guard.update(now, 2, true, 2), 2);
++        assert_eq!(guard.update(now, 6, true, 6, true), 2);
++        assert_eq!(guard.update(now, 2, true, 2, true), 2);
+         now += Duration::from_secs(1);
+-        assert_eq!(guard.update(now, 0, true, 0), 0);
++        assert_eq!(guard.update(now, 0, true, 0, true), 0);
+     }
+ }
