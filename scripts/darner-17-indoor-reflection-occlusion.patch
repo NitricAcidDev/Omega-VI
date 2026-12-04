@@ -1,0 +1,627 @@
+diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+--- a/crates/darner-gpu/src/ambient.rs
++++ b/crates/darner-gpu/src/ambient.rs
+@@ -128,6 +128,7 @@
+ /// The miss program's first root constant: which surfaces its rays are of.
+ pub(crate) const MISS_OPAQUE: u32 = 0;
+ pub(crate) const MISS_ALPHA: u32 = 1;
++pub(crate) const MISS_WATER: u32 = 2;
+
+ #[derive(Clone, Copy, PartialEq, Debug)]
+ enum Set {
+@@ -269,6 +270,13 @@
+ fn specular() -> Option<Specular> {
+     static SET: OnceLock<Option<Specular>> = OnceLock::new();
+     *SET.get_or_init(|| parse_specular(&std::env::var("DARNER_AMBIENT_SPECULAR").unwrap_or_default()))
++}
++
++/// Use the scene's indoor stencil to keep exterior sky out of reflected misses.
++pub(crate) fn room_reflections() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    specular().is_some()
++        && *ON.get_or_init(|| !std::env::var_os("DARNER_OMEGA_ROOM_REFLECTIONS").is_some_and(|v| v == "0"))
+ }
+
+ /// `DARNER_AMBIENT_ONCE=1`: the estimate is one bounce of the light the
+@@ -331,7 +339,7 @@
+ }
+
+ const SOURCE: &str = r#"
+-#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
++#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), DescriptorTable(SRV(t1, flags=DESCRIPTORS_VOLATILE))"
+ #define CX 64
+ #define CY 36
+ #define CELLS (CX * CY)
+@@ -349,6 +357,10 @@
+ // CELLS + 1 on where they are, from SHARES on the share of the title's own
+ // light at each of the 25 places of a cell the keep reads (x; y: written).
+ #define SHARES (2 * CELLS + 1)
++#define ROOM_SAMPLES (SHARES + 25 * CELLS)
++#define ROOM_SIZE (ROOM_SAMPLES + 25 * CELLS)
++#define ROOM_LIGHT (ROOM_SIZE + 1)
++#define ROOM_MEAN (ROOM_LIGHT + CELLS)
+ RWStructuredBuffer<float4> cells : register(u1);
+ // Three a point: red, green and blue, each a mean and a direction.
+ RWStructuredBuffer<float4> points : register(u2);
+@@ -361,6 +373,20 @@
+     float2 ndc = (float2(p) + 0.5) / size * 2.0 - 1.0;
+     return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
+ }
++
++#ifdef ROOM_STENCIL
++Texture2D<uint4> room_stencil : register(t1);
++
++bool inside_room(int2 pixel) {
++    return (room_stencil.Load(int3(pixel, 0)).g & 8u) != 0u;
++}
++#endif
++
++#if defined(KEEP) || defined(MASK_ROOM)
++uint2 radiance_pixel(uint2 cell, uint2 tap, uint2 size) {
++    return uint2((float2(cell) + (float2(tap) + 0.5) / 5.0) * float2(size) / float2(CX, CY));
++}
++#endif
+
+ #ifdef KEEP
+ RWTexture2D<float3> radiance : register(u0);
+@@ -369,18 +395,27 @@
+ void keep(uint3 at : SV_DispatchThreadID) {
+     uint w, h;
+     radiance.GetDimensions(w, h);
++    uint cell = at.y * CX + at.x;
++#ifdef KEEP_ROOM_SAMPLES
++    if (cell == 0) cells[ROOM_SIZE] = float4(w, h, 0.0, 0.0);
++#endif
+     float3 sum = 0;
+     for (uint y = 0; y < 5; y++) for (uint x = 0; x < 5; x++) {
+-        uint2 p = uint2((float2(at.xy) + (float2(x, y) + 0.5) / 5.0) * float2(w, h) / float2(CX, CY));
++        uint2 p = radiance_pixel(at.xy, uint2(x, y), uint2(w, h));
+         float3 c = max(radiance[p], 0.0);
+         c = any(isnan(c)) || any(isinf(c)) ? 0.0 : c;
+         // Lamps and glints count, but not for everything.
+         c /= max(1.0, dot(c, LUMA) / 20.0);
+         // Not the stand-in's own light, reflected (`once`).
+-        float4 share = cells[SHARES + (at.y * CX + at.x) * 25 + y * 5 + x];
+-        sum += once > 0.0 && share.y > 0.0 ? c * saturate(share.x) : c;
+-    }
+-    cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
++        uint tap = cell * 25 + y * 5 + x;
++        float4 share = cells[SHARES + tap];
++        c *= once > 0.0 && share.y > 0.0 ? saturate(share.x) : 1.0;
++        sum += c;
++#ifdef KEEP_ROOM_SAMPLES
++        cells[ROOM_SAMPLES + tap] = float4(c, 0.0);
++#endif
++    }
++    cells[cell] = float4(sum / 25.0, 1.0);
+ }
+ [RootSignature(RS)]
+ [numthreads(1, 1, 1)]
+@@ -390,6 +425,43 @@
+     float4 was = cells[CELLS];
+     float3 now = sum / CELLS;
+     cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, follow) : now, 1.0);
++}
++#endif
++
++#ifdef MASK_ROOM
++// Apply the reflection dispatch's stencil before averaging. A cell straddling
++// a window must not mix its exterior radiance into the room estimate.
++[RootSignature(RS)]
++[numthreads(8, 4, 1)]
++void mask_room(uint3 at : SV_DispatchThreadID) {
++    uint cell = at.y * CX + at.x;
++    uint2 radiance_size = uint2(cells[ROOM_SIZE].xy);
++    cells[ROOM_LIGHT + cell] = 0.0;
++    if (any(radiance_size == 0)) return;
++    float3 sum = 0.0;
++    uint count = 0;
++    for (uint y = 0; y < 5; y++) for (uint x = 0; x < 5; x++) {
++        uint2 p = radiance_pixel(at.xy, uint2(x, y), radiance_size);
++        int2 scene = int2((float2(p) + 0.5) * float2(width, height) / float2(radiance_size));
++        if (inside_room(scene)) {
++            sum += cells[ROOM_SAMPLES + cell * 25 + y * 5 + x].rgb;
++            count++;
++        }
++    }
++    cells[ROOM_LIGHT + cell] = float4(sum / max(count, 1u), float(count) / 25.0);
++}
++
++[RootSignature(RS)]
++[numthreads(1, 1, 1)]
++void mean_room() {
++    float3 sum = 0.0;
++    float weight = 0.0;
++    for (uint i = 0; i < CELLS; i++) {
++        float4 sample_light = cells[ROOM_LIGHT + i];
++        sum += sample_light.rgb * sample_light.a;
++        weight += sample_light.a;
++    }
++    cells[ROOM_MEAN] = float4(sum / max(weight, 1e-6), 0.0);
+ }
+ #endif
+
+@@ -460,6 +532,30 @@
+
+ #ifdef REFLECT
+ RWTexture2D<float3> reflected : register(u0);
++#ifdef ROOM_STENCIL
++float3 indoor_miss(int2 pixel, float2 size, float z) {
++    float2 grid = (float2(pixel) + 0.5) / size * float2(CX, CY) - 0.5;
++    int2 cell = int2(floor(grid));
++    float2 f = frac(grid);
++    float3 sum = 0.0;
++    float weight = 0.0;
++    for (int i = 0; i < 4; i++) {
++        int2 q = clamp(cell + int2(i & 1, i >> 1), int2(0, 0), int2(CX - 1, CY - 1));
++        float4 light = cells[ROOM_LIGHT + q.y * CX + q.x];
++        float sample_z = seen(int2((float2(q) + 0.5) * size / float2(CX, CY)), size).z;
++        float2 b = float2(i & 1 ? f.x : 1 - f.x, i >> 1 ? f.y : 1 - f.y);
++        float w = b.x * b.y * light.a / (0.02 + abs(sample_z - z) / max(z, 1e-6));
++        sum += light.rgb * w;
++        weight += w;
++    }
++    float3 room = cells[ROOM_MEAN].rgb;
++    float3 found = weight > 1e-6 ? sum / weight : room;
++    float cap = 6.0 * dot(room, LUMA);
++    found *= min(1.0, cap / max(dot(found, LUMA), 1e-6));
++    found *= 0.6 * level;
++    return any(isnan(found)) || any(isinf(found)) ? 0.0 : max(found, 0.0);
++}
++#endif
+ // Each texel of the reflections' image (half the picture's size): the light
+ // the points around send along the reflected direction, as `raise` takes it
+ // along the normal; `level` is the share, `constant` the share of the
+@@ -475,6 +571,15 @@
+     float3 c = seen(p, size);
+     // Nothing is reflected by the sky.
+     if (c.z >= 999.0) return;
++#ifdef ROOM_STENCIL
++    if (inside_room(p)) {
++        reflected[at.xy] = indoor_miss(p, size, c.z);
++        return;
++    }
++#endif
++#ifdef ROOMS_ONLY
++    return;
++#else
+     float3 l = seen(p + int2(-1, 0), size), r = seen(p + int2(1, 0), size);
+     float3 u = seen(p + int2(0, -1), size), d = seen(p + int2(0, 1), size);
+     float3 dx = abs(l.z - c.z) < abs(r.z - c.z) ? c - l : r - c;
+@@ -511,6 +616,7 @@
+     float has = dot(was, LUMA);
+     was *= min(1.0, dot(found, LUMA) / max(has, 1e-6));
+     reflected[at.xy] = lerp(found, was, constant);
++#endif
+ }
+ #endif
+
+@@ -670,6 +776,7 @@
+ /// Bytes of the cells' buffer and of the points'.
+ const CELLS: u64 = 64 * 36;
+ const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS) * 16;
++const ROOM_CELL_BYTES: u64 = CELL_BYTES + (26 * CELLS + 2) * 16;
+ const POINT_BYTES: u64 = 160 * 90 * 48;
+
+ struct Pass {
+@@ -681,11 +788,19 @@
+     raise: ID3D12PipelineState,
+     air: ID3D12PipelineState,
+     reflect: ID3D12PipelineState,
++    room: Option<RoomPass>,
+     /// `None`: it did not compile (the others stand all the same).
+     bound: Option<ID3D12PipelineState>,
+     cells: ID3D12Resource,
+     points: ID3D12Resource,
+ }
++struct RoomPass {
++    mask: ID3D12PipelineState,
++    mean: ID3D12PipelineState,
++    reflect: ID3D12PipelineState,
++    only: ID3D12PipelineState,
++}
++
+ // SAFETY: D3D12 objects are free-threaded.
+ unsafe impl Send for Pass {}
+ // SAFETY: as above.
+@@ -708,7 +823,19 @@
+             device.CreateComputePipelineState(&desc)
+         }
+     };
+-    let keep = pipeline("KEEP", s!("keep"))?;
++    let room = room_reflections().then(|| -> windows::core::Result<RoomPass> {
++        Ok(RoomPass {
++            mask: pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room"))?,
++            mean: pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room"))?,
++            reflect: pipeline("REFLECT\n#define ROOM_STENCIL", s!("reflect_light"))?,
++            only: pipeline("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light"))?,
++        })
++    }).transpose().unwrap_or_else(|e| {
++        tracing::warn!(error = %e, "no indoor stencil correction for reflections");
++        None
++    });
++    let keep_source = if room.is_some() { "KEEP\n#define KEEP_ROOM_SAMPLES" } else { "KEEP" };
++    let keep = pipeline(keep_source, s!("keep"))?;
+     let mean = pipeline("KEEP", s!("mean"))?;
+     let place = pipeline("PLACE", s!("place"))?;
+     let gather = pipeline("GATHER", s!("gather"))?;
+@@ -719,6 +846,7 @@
+         .inspect_err(|e| tracing::warn!(error = %e, "no stand-in for reflections without the scene's depth"))
+         .ok();
+     let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
++    let cell_bytes = if room.is_some() { ROOM_CELL_BYTES } else { CELL_BYTES };
+     Ok(Pass {
+         root: root.ok_or_else(windows::core::Error::empty)?,
+         keep,
+@@ -728,8 +856,9 @@
+         raise,
+         air,
+         reflect,
++        room,
+         bound,
+-        cells: made(CELL_BYTES)?,
++        cells: made(cell_bytes)?,
+         points: made(POINT_BYTES)?,
+     })
+ }
+@@ -936,6 +1065,10 @@
+     pub(crate) slices: u32,
+     /// The size of the depth (the image's but for [`Role::Miss`]).
+     pub(crate) depth_size: [u32; 2],
++    /// The stencil plane of this same scene depth target.
++    pub(crate) room_stencil: Option<D3D12_GPU_DESCRIPTOR_HANDLE>,
++    /// Extra miss layers may contribute to outdoor water. Change only indoor pixels.
++    pub(crate) rooms_only: bool,
+ }
+
+ /// For the line every ten seconds: what the stand-in for reflections did.
+@@ -947,6 +1080,8 @@
+     frames: AtomicU64,
+     water: AtomicU64,
+     not_ready: AtomicU64,
++    room_masked: AtomicU64,
++    rooms_only: AtomicU64,
+     /// Those followed without a depth ([`without_depth`]).
+     bound: AtomicU64,
+     last_frame: AtomicU64,
+@@ -959,6 +1094,8 @@
+     frames: AtomicU64::new(0),
+     water: AtomicU64::new(0),
+     not_ready: AtomicU64::new(0),
++    room_masked: AtomicU64::new(0),
++    rooms_only: AtomicU64::new(0),
+     bound: AtomicU64::new(0),
+     last_frame: AtomicU64::new(u64::MAX),
+     layers: AtomicU64::new(0),
+@@ -968,6 +1105,7 @@
+ #[derive(Clone, Copy, PartialEq, Debug)]
+ pub(crate) enum MissNote {
+     Ran(u32),
++    Masked(u32, bool),
+     Water,
+     NotReady,
+     /// Followed without a depth ([`without_depth`]).
+@@ -983,7 +1121,11 @@
+     }
+     let s = &SAID_MISS;
+     match note {
+-        MissNote::Ran(layer) => {
++        MissNote::Ran(layer) | MissNote::Masked(layer, _) => {
++            if let MissNote::Masked(_, only) = note {
++                s.room_masked.fetch_add(1, Relaxed);
++                s.rooms_only.fetch_add(u64::from(only), Relaxed);
++            }
+             s.ran.fetch_add(1, Relaxed);
+             s.layers.fetch_or(1 << layer.min(3), Relaxed);
+             let frame = crate::frame::current();
+@@ -1021,11 +1163,13 @@
+     let Specular { share, sky } = specular().unwrap_or(Specular { share: 0.0, sky: 0.0 });
+     tracing::info!(
+         "a stand-in for reflections (DARNER_AMBIENT_SPECULAR={share},{sky}) in the last {:.0} s: \
+-         {} frames, {} dispatches of CS_RayMiss followed (surfaces: {}), each by an estimate along \
+-         the reflected direction put in right after it (before CS_ResolveScreenSpace); {} of water or the alpha layer \
++         {} masked by the indoor stencil ({} indoors only); {} frames, {} dispatches of CS_RayMiss followed before CS_ResolveScreenSpace \
++         (surfaces: {}); {} of water or the alpha layer \
+          and {} before a frame's light was kept left as the title had them; {} without a depth among their tables \
+          given the light around instead, whatever its direction (DARNER_AMBIENT_SPECULAR_BOUND=1: now {})",
+         now.duration_since(since).as_secs_f32(),
++        s.room_masked.swap(0, Relaxed),
++        s.rooms_only.swap(0, Relaxed),
+         s.frames.swap(0, Relaxed),
+         s.ran.swap(0, Relaxed),
+         if named.is_empty() { "none".to_owned() } else { named.join(", ") },
+@@ -1103,6 +1247,10 @@
+     let Some(pass) = pass() else {
+         return false;
+     };
++    let room = views.room_stencil.zip(pass.room.as_ref());
++    if views.rooms_only && room.is_none() {
++        return false;
++    }
+     // The share of the estimate, and the constant (for reflections: the
+     // share of the title's sky kept); the keep runs for either stand-in.
+     let (level, constant) = match (role, set(), specular()) {
+@@ -1181,12 +1329,21 @@
+                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
+             }
+             Role::Miss => {
+-                // The points afresh, from this frame's depth: the diffuse
+-                // stand-in makes them later in the frame.
+-                run(&pass.place, 8, 9, 1);
+-                run(&pass.gather, 20, 45, 1);
+-                GATHERED.store(true, Ordering::Relaxed);
+-                run(&pass.reflect, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++                if !views.rooms_only {
++                    // Refresh the directional estimate for outdoor pixels.
++                    run(&pass.place, 8, 9, 1);
++                    run(&pass.gather, 20, 45, 1);
++                    GATHERED.store(true, Ordering::Relaxed);
++                }
++                let reflect = if let Some((stencil, room)) = room {
++                    l.SetComputeRootDescriptorTable(5, stencil);
++                    run(&room.mask, 8, 9, 1);
++                    run(&room.mean, 1, 1, 1);
++                    if views.rooms_only { &room.only } else { &room.reflect }
++                } else {
++                    &pass.reflect
++                };
++                run(reflect, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
+             }
+         }
+     }
+@@ -1210,6 +1367,11 @@
+             ("AIR", s!("clear_air")),
+             ("REFLECT", s!("reflect_light")),
+             ("BOUND", s!("bound_light")),
++            ("KEEP\n#define KEEP_ROOM_SAMPLES", s!("keep")),
++            ("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room")),
++            ("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room")),
++            ("REFLECT\n#define ROOM_STENCIL", s!("reflect_light")),
++            ("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light")),
+         ];
+         for (part, entry) in passes {
+             let code = crate::host::compile(&format!("#define {part}
+@@ -1501,7 +1663,8 @@
+         let Some(host) = host() else {
+             return;
+         };
+-        make(&host.device, |bytes| host.uav_buffer(bytes)).expect("the passes");
++        let pass = make(&host.device, |bytes| host.uav_buffer(bytes)).expect("the passes");
++        assert_eq!(pass.room.is_some(), room_reflections());
+     }
+
+     fn pack_rgb9e5(c: [f32; 3]) -> u32 {
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -621,6 +621,17 @@
+         .collect();
+     live.iter().map(|s| (s.id(), s.buffer.clone())).collect()
+ }
++
++#[derive(Clone, Copy)]
++struct RoomTarget {
++    frame: u64,
++    heap: usize,
++    resource: usize,
++    serial: u64,
++    formats: [u32; 2],
++}
++
++static ROOM_TARGET: std::sync::Mutex<Option<RoomTarget>> = std::sync::Mutex::new(None);
+
+ /// What one title list has set, and what its host list was last given.
+ #[derive(Default)]
+@@ -5464,14 +5475,133 @@
+     /// them its reflections hold earlier frames' bytes.
+     fn sky_miss_left_out(&self, p: &HostPipeline) -> bool {
+         static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-        !*KEEP.get_or_init(|| crate::switch::on("DARNER_RAYMISS_KEEP"))
++        let skip = !*KEEP.get_or_init(|| crate::switch::on("DARNER_RAYMISS_KEEP"))
+             && p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
+-            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE
++            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE;
++        // The opaque miss can precede layer 2 even when it is skipped. Keep
++        // only its scene target identity so the later layer can bind the pair.
++        if skip && crate::ambient::room_reflections()
++            && let Some(target) = self.scene_room_target()
++        {
++            Self::remember_room_target(target);
++        }
++        skip
++    }
++
++    /// The frame table's depth and stencil SRVs must be two planes of the
++    /// same target. A size match alone could select a depth-only copy.
++    fn scene_room_target(&self) -> Option<RoomTarget> {
++        use crate::resource::{hold_texture, made_copy, pc_format};
++        let Some(Root::Table(table)) = self.roots_ref(true).first() else { return None };
++        let plane = |offset, expected| {
++            let view = crate::descriptor::view(table + offset * 4)?;
++            let view = crate::descriptor::host::placed_texture(&view).unwrap_or(view);
++            let View::Shader(resource, Some(words)) = view else { return None };
++            (words[1] == D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32 && words[4] == 0 && words[6] == expected)
++                .then(|| (resource, pc_format(words[0])))
++        };
++        let (resource, depth) = plane(752u64, 0)?;
++        let (stencil_resource, stencil) = plane(448u64, 1)?;
++        if resource != stencil_resource || !matches!((depth, stencil), (21, 22) | (46, 47)) {
++            return None;
++        }
++        let held = hold_texture(resource)?;
++        let copy = made_copy(held.get())?;
++        Some(RoomTarget {
++            frame: crate::frame::current(),
++            heap: self.heaps[0],
++            resource,
++            serial: copy.serial,
++            formats: [depth, stencil],
++        })
++    }
++
++    fn remember_room_target(target: RoomTarget) {
++        let mut remembered = ROOM_TARGET.lock().unwrap_or_else(|e| e.into_inner());
++        if remembered.is_none_or(|t| t.frame <= target.frame) {
++            *remembered = Some(target);
++        }
++    }
++
++    /// Bind a fresh pair of descriptors instead of reusing another list's slots.
++    fn room_reflection_views(
++        &self,
++        list: &HostList,
++        heap: &crate::descriptor::host::HostHeap,
++        rays: &D3D12_RESOURCE_DESC,
++        image: D3D12_GPU_DESCRIPTOR_HANDLE,
++        rooms_only: bool,
++    ) -> Option<(crate::ambient::Views, u32)> {
++        use crate::ambient::Views;
++        use crate::resource::{hold_texture, made_copy};
++
++        if rays.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || rays.Format.0 != 26 {
++            return None;
++        }
++        let title_heap = self.heaps[0];
++        let frame = crate::frame::current();
++        let in_table = self.scene_room_target();
++        let target = in_table.or_else(|| {
++            // A later miss layer can omit the pair. Reacquire it only for this
++            // frame and heap, then check the host texture's unique identity.
++            if !rooms_only {
++                return None;
++            }
++            ROOM_TARGET.lock().unwrap_or_else(|e| e.into_inner())
++                .filter(|target| target.frame == frame && target.heap == title_heap)
++        })?;
++        let address = target.resource;
++        let formats = target.formats;
++        let held = hold_texture(address)?;
++        let resource = held.get();
++        let copy = made_copy(resource)?;
++        if target.serial != copy.serial {
++            return None;
++        }
++        // SAFETY: the copy is held and names a live D3D12 resource.
++        let scene = unsafe { copy.texture.GetDesc() };
++        let same_size = (scene.Width, scene.Height) == (rays.Width, rays.Height);
++        let twice_size = scene.Width.abs_diff(rays.Width * 2) <= 1 && scene.Height.abs_diff(rays.Height * 2) <= 1;
++        if scene.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
++            || !matches!((scene.Format.0, formats[0]), (19, 21) | (44, 46))
++            || scene.DepthOrArraySize != 1
++            || scene.SampleDesc.Count != 1
++            || !scene.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
++            || scene.Flags.contains(D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)
++            || !(same_size || twice_size)
++            || !list.layer_may_read(resource, crate::alias_rt::Site::Ambient)
++        {
++            return None;
++        }
++        if in_table.is_some() {
++            Self::remember_room_target(target);
++        }
++        let index = heap.dynamic(2)?;
++        let view = |format, plane| View::Shader(address, Some([
++            format, D3D12_SRV_DIMENSION_TEXTURE2D.0 as u32, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++            0, 0, 1, plane, 0, 0, 0,
++        ]));
++        if !(heap.make_at(index, &view(formats[0], 0)) && heap.make_at(index + 1, &view(formats[1], 1))) {
++            crate::descriptor::release_dynamic(title_heap, heap.id(), index, 2, true);
++            return None;
++        }
++        crate::alias_rt::layer(crate::alias_rt::Site::Ambient, || {
++            crate::list::ensure_state(list, resource, DEPTH_READ | SHADER_RESOURCE);
++        });
++        Some((Views {
++            image,
++            depth: heap.gpu_handle(index),
++            room_stencil: Some(heap.gpu_handle(index + 1)),
++            rooms_only,
++            size: [rays.Width as u32, rays.Height],
++            slices: 1,
++            depth_size: [scene.Width as u32, scene.Height],
++        }, index))
+     }
+
+     /// The stand-in for the indirect light after a dispatch of `p`
+     /// (`crate::ambient`). Whether it recorded anything.
+-    fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
++    fn ambient(&mut self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
+         use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
+         let Some(t) = p.stages.first().map(|s| s.translated()) else {
+             return false;
+@@ -5492,8 +5622,12 @@
+         // list had dropped (`DARNER_LOOPS_WAVE`), not this; without it glass in a dark room
+         // mirrors the bright sky (run fix2, spectacles 75 s into the opening). `=0`: off.
+         let alpha_too = !std::env::var("DARNER_AMBIENT_SPECULAR_ALPHA").is_ok_and(|v| v.trim() == "0");
++        // The extra reflection layer still needs the sky outdoors. Correct it
++        // only at indoor pixels, and only with the validated frame stencil.
++        let rooms = role == Role::Miss && crate::ambient::room_reflections();
++        let rooms_only = rooms && layer == crate::ambient::MISS_WATER;
+         if role == Role::Miss
+-            && !(layer == crate::ambient::MISS_OPAQUE || (alpha_too && layer == crate::ambient::MISS_ALPHA))
++            && !(layer == crate::ambient::MISS_OPAQUE || (alpha_too && layer == crate::ambient::MISS_ALPHA) || rooms_only)
+         {
+             crate::ambient::note_miss(MissNote::Water);
+             return false;
+@@ -5602,6 +5736,24 @@
+             }),
+             _ => entry(ResourceType::Uav, at),
+         };
++        if rooms {
++            if let Some((rays, image)) = image.as_ref()
++                && let Some((views, index)) = self.room_reflection_views(list, heap, rays, *image, rooms_only)
++            {
++                self.dynamic.push((self.heaps[0], heap.id(), index, 2));
++                let ran = crate::ambient::after(list, role, &views);
++                if ran {
++                    crate::ambient::note_miss(MissNote::Masked(layer, rooms_only));
++                    once!(depth = ?views.depth_size, "reflection misses use the scene's indoor stencil");
++                }
++                return ran;
++            }
++            if rooms_only {
++                once!(layer, "reflection miss layer has no compatible indoor stencil");
++                crate::ambient::note_miss(MissNote::Water);
++                return false;
++            }
++        }
+         // The optional neutral probe pass has no depth dependency. It has
+         // its own root signature and must also work when real depth exists.
+         let neutral_view = || {
+@@ -5728,6 +5880,8 @@
+                     size: [of.Width as u32, of.Height],
+                     slices: 1,
+                     depth_size: [of.Width as u32, of.Height],
++                    room_stencil: None,
++                    rooms_only: false,
+                 })
+         };
+         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
+@@ -5836,6 +5990,8 @@
+             size: [of.Width as u32, of.Height],
+             slices: u32::from(of.DepthOrArraySize),
+             depth_size: [seen.Width as u32, seen.Height],
++            room_stencil: None,
++            rooms_only: false,
+         });
+         if ran && role == Role::Miss {
+             crate::ambient::note_miss(MissNote::Ran(layer));
+diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -2625,6 +2625,15 @@
+     fn drop(&mut self) {
+         crate::object::release_boxed::<Resource>(self.0);
+     }
++}
++
++/// Take an owned reference under the registry lock. A texture can leave
++/// the registry while a later reflection layer still holds its identity.
++#[cfg(windows)]
++pub(crate) fn hold_texture(address: usize) -> Option<Held> {
++    let textures = textures();
++    let this = address as This;
++    (textures.contains(&address) && crate::object::add_ref_alive(this)).then(|| Held(this))
+ }
+
+ /// The title textures the host renders to or writes (targets, depth,
