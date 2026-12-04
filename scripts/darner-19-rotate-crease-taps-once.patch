@@ -1,0 +1,69 @@
+diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+--- a/crates/darner-gpu/src/ambient.rs
++++ b/crates/darner-gpu/src/ambient.rs
+@@ -698,6 +698,23 @@
+ }
+ #endif
+ #ifdef RAISE
++#ifdef ROTATE_CREASE_OFFSETS
++// The same 12 spiral taps as below, rotated once by the per-pixel noise.
++static const float2 crease_offsets[12] = {
++    float2(0.2041241452, 0.0000000000),
++    float2(-0.2606992121, 0.2388219437),
++    float2(0.0399039924, -0.4546878102),
++    float2(0.3285948361, 0.4285931641),
++    float2(-0.6030114935, -0.1066636711),
++    float2(0.5712246176, -0.3633672655),
++    float2(-0.1910626154, 0.7107473135),
++    float2(-0.3643801251, -0.7015889996),
++    float2(0.7905572032, 0.2887085760),
++    float2(-0.8224417843, 0.3394940030),
++    float2(0.3964696782, -0.8472377436),
++    float2(0.2929848062, 0.9340734643),
++};
++#endif
+ [RootSignature(RS)]
+ [numthreads(8, 8, 1)]
+ void raise(uint3 at : SV_DispatchThreadID) {
+@@ -718,9 +735,19 @@
+     if (strength > 0.0 && px >= 1.5 && c.z < 400.0) {
+         float sum = 0.0;
+         const int N = 12;
++#ifdef ROTATE_CREASE_OFFSETS
++        float sine, cosine;
++        sincos(noise * 6.2831853, sine, cosine);
++        [unroll]
++#endif
+         for (int i = 0; i < N; i++) {
++#ifdef ROTATE_CREASE_OFFSETS
++            float2 tap = crease_offsets[i];
++            float2 o = float2(dot(tap, float2(cosine, -sine)), dot(tap, float2(sine, cosine))) * px;
++#else
+             float a = i * 2.399963 + noise * 6.2831853;
+             float2 o = float2(cos(a), sin(a)) * (sqrt((i + 0.5) / N) * px);
++#endif
+             float3 v = seen(p + int2(round(o)), size) - c;
+             float vv = dot(v, v);
+             float over = dot(v, n) - 0.004 * c.z - 0.005;
+@@ -875,7 +902,12 @@
+     let mean = pipeline("KEEP", s!("mean"))?;
+     let place = pipeline("PLACE", s!("place"))?;
+     let gather = pipeline("GATHER", s!("gather"))?;
+-    let raise = pipeline("RAISE", s!("raise"))?;
++    let raise_source = if std::env::var_os("DARNER_OMEGA_FAST_CREASES").is_some_and(|v| v == "0") {
++        "RAISE"
++    } else {
++        "RAISE\n#define ROTATE_CREASE_OFFSETS"
++    };
++    let raise = pipeline(raise_source, s!("raise"))?;
+     let air = pipeline("AIR", s!("clear_air"))?;
+     let reflect = pipeline("REFLECT", s!("reflect_light"))?;
+     let bound = pipeline("BOUND", s!("bound_light"))
+@@ -1408,6 +1440,7 @@
+             ("PLACE", s!("place")),
+             ("GATHER", s!("gather")),
+             ("RAISE", s!("raise")),
++            ("RAISE\n#define ROTATE_CREASE_OFFSETS", s!("raise")),
+             ("AIR", s!("clear_air")),
+             ("REFLECT", s!("reflect_light")),
+             ("BOUND", s!("bound_light")),
