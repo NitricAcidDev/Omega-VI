@@ -189,6 +189,13 @@ keeps a 30 FPS target, Frame Generation and ray tracing off,
 and all texture levels enabled. Clear a folder field to return to the default.
 A custom cache folder keeps the two renderers' caches in separate subfolders.
 
+Under **Settings → Runner and launch**, **CPU limit** caps the share of
+system CPU time the game and its child processes can use. **RAM commit
+limit** caps their total committed memory, including memory backed by the
+page file. Windows rejects allocations above that limit, so a low value
+can make the game exit. Both controls default to Off and apply on the next
+game launch. The classic launcher shows them under **Launch options**.
+
 If Series S exits during startup with DLAA selected, try **DLSS → Quality**
 in the launcher's Settings and launch again. An RTX 5060 Ti test reached the menu with
 Quality and 2× Frame Generation after startup failed twice with DLAA.
