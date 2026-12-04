@@ -1,0 +1,104 @@
+diff --git a/crates/darner-gpu/src/pipeline.rs b/crates/darner-gpu/src/pipeline.rs
+index 27b7797..09bace3 100644
+--- a/crates/darner-gpu/src/pipeline.rs
++++ b/crates/darner-gpu/src/pipeline.rs
+@@ -588,6 +588,12 @@ pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
+     make::ready(&pipeline(this).host)
+ }
+
++#[cfg(windows)]
++fn warm_masked() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_WARM_MASKED").is_none_or(|v| v != "0"))
++}
++
+ /// The host pipeline of a title pipeline for a draw under the console's
+ /// sample mask: its pixel shader discards the pixels the mask leaves out
+ /// (`darner_shader::emit::with_pixel_mask`). `None` while it is being made
+@@ -606,7 +612,13 @@ pub(crate) fn host_pipeline_masked<'a>(this: This) -> Option<&'a host::HostPipel
+             let mut shaders = p.shaders.clone();
+             shaders[ps] = shaders[ps].masked();
+             let graphics = p.host.graphics.as_deref().map(|g| Box::new(g.clone()));
+-            Some(Arc::new(make::Pending::new(shaders, graphics)))
++            let masked = make::Pending::new(shaders.clone(), graphics);
++            if warm_masked() {
++                known::note(masked.key(), &shaders, masked.graphics.as_deref());
++                Some(make::adopt(masked))
++            } else {
++                Some(Arc::new(masked))
++            }
+         })
+         .as_ref()?;
+     make::made_or_start(masked)
+diff --git a/crates/darner-gpu/src/pipeline/known.rs b/crates/darner-gpu/src/pipeline/known.rs
+index e569ac4..4510824 100644
+--- a/crates/darner-gpu/src/pipeline/known.rs
++++ b/crates/darner-gpu/src/pipeline/known.rs
+@@ -36,6 +36,9 @@ const PIPELINES: &str = "known-pipelines.bin";
+ /// Stages by their number in the files.
+ const STAGES: [&str; 8] =
+     ["vertex", "pixel", "domain", "hull", "geometry", "compute", "amplification", "mesh"];
++/// In a pipeline recipe only, the pixel shader also applies the guest sample mask.
++/// Shader blobs and their hashes are shared with the original unmasked recipe.
++const MASKED_STAGE: u8 = 0x80;
+
+ /// `DARNER_PIPELINE_BOOK=1`: the pipelines the title creates are kept.
+ fn on() -> bool {
+@@ -134,7 +137,7 @@ impl Book {
+         pending.pipeline.extend(id);
+         pending.pipeline.push(shaders.len() as u8);
+         for (shader, (hash, stage, new)) in shaders.iter().zip(prepared) {
+-            pending.pipeline.push(stage);
++            pending.pipeline.push(stage | if shader.masked { MASKED_STAGE } else { 0 });
+             pending.pipeline.extend(hash);
+             if new {
+                 self.shaders.insert(hash);
+@@ -611,7 +614,13 @@ fn parse(
+         rest = after;
+         let mut hash = [0; 32];
+         hash.copy_from_slice(&head[1..]);
+-        shaders.push(super::shader(STAGES.get(usize::from(head[0]))?, &read(&hash)?));
++        let stage = *STAGES.get(usize::from(head[0] & !MASKED_STAGE))?;
++        let masked = head[0] & MASKED_STAGE != 0;
++        if masked && (stage != "pixel" || !super::warm_masked()) {
++            return None;
++        }
++        let shader = super::shader(stage, &read(&hash)?);
++        shaders.push(if masked { shader.masked() } else { shader });
+     }
+     let (&graphics, rest) = rest.split_first()?;
+     let g = match graphics {
+@@ -769,6 +778,33 @@ impl GraphicsState {
+ mod tests {
+     use super::*;
+
++    #[test]
++    fn masked_and_plain_pipelines_share_shader_bytes_but_keep_their_variants() {
++        let shader = super::super::shader("pixel", b"known sample mask test");
++        let mut book = Book::new(PathBuf::new());
++        book.read(HashSet::new(), HashSet::new());
++        book.note([1; 16], std::slice::from_ref(&shader), None);
++        book.note([2; 16], &[shader.masked()], None);
++        let mut records = book.pending.iter();
++        let plain = records.next().unwrap();
++        let masked = records.next().unwrap();
++        assert_eq!(plain.shaders.len(), 37 + shader.container.len());
++        assert!(masked.shaders.is_empty());
++        assert_eq!(&plain.pipeline[22..54], &masked.pipeline[22..54]);
++
++        let mut read = |_: &[u8; 32]| Some(shader.container.clone());
++        let (plain, _) = parse(&plain.pipeline[4..], &mut read).unwrap();
++        let (masked, _) = parse(&masked.pipeline[4..], &mut read).unwrap();
++        assert_eq!(plain[0].hash, shader.hash);
++        assert_eq!(masked[0].hash, format!("{}-mask", shader.hash));
++        assert!(!plain[0].masked);
++        assert!(masked[0].masked);
++        assert_ne!(
++            super::super::make::Pending::new(plain, None).key(),
++            super::super::make::Pending::new(masked, None).key(),
++        );
++    }
++
+     #[test]
+     fn a_state_comes_back_as_it_was() {
+         let mut g = GraphicsState { sample_mask: 7, depth_bounds: true, ..Default::default() };
