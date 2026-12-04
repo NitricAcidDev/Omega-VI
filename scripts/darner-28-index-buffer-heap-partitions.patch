@@ -1,0 +1,12 @@
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -5541,5 +5541,7 @@
+     /// slot is in the same part each time.
+     pub(crate) fn buffer_slots_of(&self, part: u32, parts: u32) -> Vec<u32> {
+-        if crate::asked_for!("DARNER_RYZEN_PREP") {
++        static INDEXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        if *INDEXED.get_or_init(|| std::env::var_os("DARNER_OMEGA_INDEXED_HEAP").is_none_or(|value| value != "0"))
++            || crate::asked_for!("DARNER_RYZEN_PREP") {
+             self.buffers.partition(part, parts)
+         } else {
