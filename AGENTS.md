@@ -1,5 +1,6 @@
 # Working on Omega VI
 
+- Read [Current issues](docs/current-issues.md) before working on a bug. Update that file in the same change when you discover a new issue, learn something that changes an existing diagnosis, or verify a fix. Remove verified issues from the active list and leave the evidence in the relevant test notes.
 - Fetch the destination branch before starting and again before publishing. Check `git status` and `git worktree list` first. Preserve other contributors' changes and use a separate branch or worktree for concurrent edits.
 - Commit each coherent change separately. Stage explicit files or hunks. Push each verified commit to `Main` with a normal push unless the owner directs another destination. If the remote advances, review the new commits and integrate them before retrying.
 - For rendering work on NVIDIA, start with Series S at 1080p and ray tracing off unless the task asks for another profile. Test the same save, camera view, resolution, and cache state before attributing a change in performance to a patch.
