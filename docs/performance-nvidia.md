@@ -910,6 +910,21 @@ when scene depth and stencil are unavailable or when
 `DARNER_OMEGA_INDOOR_FOG=0` is set. Recheck the same corridor while panning
 toward an opening and compare it with outdoor fog under the same weather.
 
+### Darner dust and particle highlights
+
+Omega enables Darner's existing highlight curve for the identified dust
+shader at a linear knee of 0.25. The shader dims very small bright motes
+and adjusts their matching transmission so they do not leave dark dots on
+windows. The curve fades to the original material for larger sprites.
+`DARNER_PARTICLE_KNEE=0` restores the original dust material. Warm-up and
+gameplay use the same shader cache setting.
+
+Test the motes near and away from windows. General smoke uses other
+materials and still needs a scene trace to identify where it receives
+bright sky light. The existing local-wave translation for the sprite and
+trail light atlases stays enabled, as it avoids the documented cost of
+running those loops folded.
+
 ### Darner frame generation after severe stalls
 
 In the V247 Series S session with 1080p output, ray tracing off and DLSS
