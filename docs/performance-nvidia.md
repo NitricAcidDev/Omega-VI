@@ -1573,3 +1573,37 @@ strips still show the foliage flash, so it is not caused by frame generation
 5.6 ms over the 33.3 ms budget; the meshlet culling kernels above are the
 largest single target.
 
+## Thin-list threads and larp's switches, Series X RT, 5 December 2026 evening
+
+V320 on the RTX 5060 Ti and Ryzen 5 9600X: Series X native 1080p, DLAA with ray reconstruction,
+hardware RT, frame generation off, 150 s from the same save (Tommy's 17:46 autosave, which starts
+in the water; frozen copy `%LOCALAPPDATA%\Omega\bench-seed-1205`), stationary bench
+(`scripts/bench.ps1 -RayTracing on -FrameGen off`, flicker detector on).
+
+| Run | Switch | Median FPS | ms/frame | 1 % low | Card busy | Private RAM |
+| --- | --- | --- | --- | --- | --- | --- |
+| v320-base5 | (3 thin threads, patch 51 then) | 14.1 | 70.9 | 9.4 | 70.8 % | 26.4 GB |
+| v320-thr5 | `DARNER_THIN_THREADS=5` | 21.1 | 47.5 | 12.7 | 85.7 % | 24.9 GB |
+| v320-thr8 | `DARNER_THIN_THREADS=8` | 22.6 | 44.3 | 14.0 | 87.5 % | 24.3 GB |
+| v320-hooks | `DARNER_HEAP_HOOKS=1` | 18.0 | 55.9 | 10.9 | 74 % | 24.3 GB |
+| v320-gpuowned | `DARNER_GPU_OWNED=1` | crashed at start (title breakpoint, exit -2147483645) | | | | |
+| v326-thr-default | (V326: patch 51 default, 8 threads on 12 logical processors) | 23.4 | 42.7 | 15.0 | 73.7 % | 24.3 GB |
+
+The card meter put 38 ms of card work in a 63 ms frame with 3 threads; the thin-list line put
+translation at 190 ms of CPU a frame (61,000 calls, about 3 µs each). Patch 51 now defaults to
+all but four logical processors, 2 to 8 threads. `DARNER_PAINTED_EVERY=2` with
+`DARNER_OMEGA_LATE_PAINT_FRAMES=60` cost 10 ms of preparing a frame and fixed no flicker on the
+same save (59 events against 1). Flicker counts from this save include Jason's motion in the
+water, so judge flicker by the strips.
+
+larp (github.com/gamingwithhomie/larp at 0f03265, GPL-3, D3D12, Victory lineage) reported 22.4 FPS
+with RT and 11 GB RAM on PortsWatch. Its main difference is the graphics-heap feed
+(`heapfeed.rs`, hooks in `apps/larp/src/heap_events.rs`): the title's announced writes go to one
+card buffer over the copy queue, with no page guards, comparing or copy-back. Darner spends about
+13 ms a frame on card copies, 5 ms on the write watch and 11 ms on copy-back (another thread),
+and keeps about 5 GB of host copies. Porting the feed is the next large step.
+
+V326 (patch 51 with the new default, rebuilt diagnostics build, frozen save, same profile):
+`threads=8` in the log, 23.4 FPS median, 1 % low 15.0, processor 80.8 % of all cores, 12 flicker
+events against 49 for the stale 3-thread build in the run before. A Codex build may have shared
+the processor for part of the run, so this is the lower bound.
