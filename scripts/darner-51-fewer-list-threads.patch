@@ -1,43 +1,47 @@
-Omega: at most 3 threads translate thin lists by default (was half the logical processors,
-up to 8). Lists translated at the same time race, and the more threads the more often trees
-and bushes vanish for one frame: 12-16 events in 4 minutes with 6 threads, 1-2 with 3, at
-about the same base frame rate (stationary Series X RT view, 5 December 2026).
+Omega: thin lists are translated by all but four of the logical processors, 2 to 8 threads
+(upstream: half of them, 2 to 8). On Tommy's 12-thread Ryzen 5 9600X (RTX 5060 Ti, Series X 1080p
+DLAA, hardware RT, frame generation off, same save) translation took 190 ms of CPU a frame, and
+with this patch's earlier cap of 3 threads that was the frame (14.1 FPS, 1 % low 9.4, card 71 %
+busy). 5 threads: 21.1 FPS, 1 % low 12.7; 8 threads: 22.6 FPS, 1 % low 14.0, card 87.5 % busy
+(5 December 2026, evening). The cap of 3 (morning) was against trees vanishing for one frame;
+upstream's fix for thin workers and unbuilt TLASes (v2026.12.04.01) came since, and the 8-thread
+run had 11 flicker events against 72 for 3 threads on the same water start (motion counts too).
 DARNER_THIN_THREADS=<n>: that many, as before.
 
 diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
-index 8c81e7c..e57faa9 100644
 --- a/crates/darner-gpu/src/list/thin.rs
 +++ b/crates/darner-gpu/src/list/thin.rs
-@@ -40,6 +40,10 @@ use windows::Win32::Graphics::Direct3D12::D3D12_VIEWPORT;
+@@ -40,6 +40,15 @@
  /// Words after which a stream is handed to the translating threads.
  const CHUNK: usize = 1024;
  
 +/// The most threads that translate lists unless `DARNER_THIN_THREADS` says
-+/// otherwise (Omega; was 8). See [`start`].
-+const DEFAULT_MOST_THREADS: usize = 3;
++/// otherwise. See [`start`].
++const DEFAULT_MOST_THREADS: usize = 8;
++
++/// Logical processors left to the title's own threads, the submitting
++/// thread and the copy-back thread when the default count is worked out
++/// (Omega). See [`start`].
++const LEFT_FOR_OTHERS: usize = 4;
 +
  /// Whether list calls are only written down (`DARNER_THIN=1`; needs the line
  /// of submissions, which it turns on).
  pub(crate) fn on() -> bool {
-@@ -493,11 +497,17 @@ fn back_list(kind: u32) -> This {
+@@ -493,10 +502,14 @@
  }
  
  fn start() {
 -    // Cap default workers at half the logical processors (2..=8) so 8-vCPU
 -    // machines are not oversubscribed while 16+-vCPU rigs keep 8 workers.
-+    // Default workers: half the logical processors, at most
-+    // `DEFAULT_MOST_THREADS` (Omega). Lists translated at the same time race:
-+    // on a 12-thread Ryzen (RTX 5060 Ti, Series X RT, stationary porch view,
-+    // frame generation off) trees and bushes vanished for one frame 12-16
-+    // times in 4 minutes with 6 workers, 8 with 4, 1-2 with 3 and none with 2,
-+    // while the base frame rate stayed within a frame a second from 6 down to
-+    // 3 (25.4-26.4 against 24.4-25.7 FPS). `DARNER_THIN_THREADS` still sets
-+    // any count.
++    // Default workers (Omega): all but `LEFT_FOR_OTHERS` logical processors,
++    // 2 to `DEFAULT_MOST_THREADS`. With hardware RT a frame's lists took 190 ms
++    // of translating on a 12-thread Ryzen 5 9600X, and 3 workers made that the
++    // frame: 14.1 FPS; 5 gave 21.1 and 8 gave 22.6 (RTX 5060 Ti, Series X
++    // 1080p DLAA, frame generation off, same save, 5 December 2026).
++    // `DARNER_THIN_THREADS` still sets any count.
      let default_threads = std::thread::available_parallelism()
 -        .map(|n| (n.get() / 2).clamp(2, 8))
--        .unwrap_or(4);
-+        .map(|n| (n.get() / 2).clamp(2, DEFAULT_MOST_THREADS))
-+        .unwrap_or(DEFAULT_MOST_THREADS);
++        .map(|n| n.get().saturating_sub(LEFT_FOR_OTHERS).clamp(2, DEFAULT_MOST_THREADS))
+         .unwrap_or(4);
      let threads = std::env::var("DARNER_THIN_THREADS")
          .ok()
-         .and_then(|v| v.trim().parse().ok())
