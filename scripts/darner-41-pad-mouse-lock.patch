@@ -1,7 +1,8 @@
 diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index 4782e64..a81b2cc 100644
 --- a/crates/darner-hle/src/modules/lifecycle.rs
 +++ b/crates/darner-hle/src/modules/lifecycle.rs
-@@ -480,8 +480,20 @@
+@@ -490,8 +490,20 @@ pub(crate) fn mouse_dragging() -> bool {
      MOUSE_DRAGGING.load(Ordering::Relaxed)
  }
  

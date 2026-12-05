@@ -1,10 +1,11 @@
 diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 17998d0..54a64c1 100644
 --- a/apps/darner/src/play.rs
 +++ b/apps/darner/src/play.rs
-@@ -160,6 +160,9 @@
-     // Light without the title's ray tracing
-     ("DARNER_AMBIENT", "0.8"),
-     ("DARNER_AMBIENT_AIR", "1"),
+@@ -175,6 +175,9 @@ const SETTINGS: &[(&str, &str)] = &[
+     // dheerajc8073's #1395 fix), in place of Omega's earlier indoor fog stencil (patch 22 before
+     // Darner v2026.12.04.01): no milky veil indoors at night.
+     ("DARNER_AMBIENT_AIR_ROOM", "1"),
 +    // Soften bright motes in the identified dust material; the lowerer
 +    // leaves larger particles and other materials on their original path.
 +    ("DARNER_PARTICLE_KNEE", "0.25"),

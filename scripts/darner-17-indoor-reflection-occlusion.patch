@@ -1,38 +1,39 @@
 diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+index b7ce80c..0e817aa 100644
 --- a/crates/darner-gpu/src/ambient.rs
 +++ b/crates/darner-gpu/src/ambient.rs
-@@ -128,6 +128,7 @@
+@@ -137,6 +137,7 @@ pub(crate) const MISS_DEPTH: (u8, u32) = (0, 1000);
  /// The miss program's first root constant: which surfaces its rays are of.
  pub(crate) const MISS_OPAQUE: u32 = 0;
  pub(crate) const MISS_ALPHA: u32 = 1;
 +pub(crate) const MISS_WATER: u32 = 2;
-
+ 
  #[derive(Clone, Copy, PartialEq, Debug)]
  enum Set {
-@@ -269,6 +270,13 @@
- fn specular() -> Option<Specular> {
-     static SET: OnceLock<Option<Specular>> = OnceLock::new();
+@@ -302,6 +303,13 @@ fn specular() -> Option<Specular> {
      *SET.get_or_init(|| parse_specular(&std::env::var("DARNER_AMBIENT_SPECULAR").unwrap_or_default()))
-+}
-+
+ }
+ 
 +/// Use the scene's indoor stencil to keep exterior sky out of reflected misses.
 +pub(crate) fn room_reflections() -> bool {
 +    static ON: OnceLock<bool> = OnceLock::new();
 +    specular().is_some()
 +        && *ON.get_or_init(|| !std::env::var_os("DARNER_OMEGA_ROOM_REFLECTIONS").is_some_and(|v| v == "0"))
- }
-
++}
++
  /// `DARNER_AMBIENT_ONCE=1`: the estimate is one bounce of the light the
-@@ -331,7 +339,7 @@
+ /// title's own lighting put there, not of the stand-in's too.
+ ///
+@@ -382,7 +390,7 @@ fn shade() -> [f32; 2] {
  }
-
+ 
  const SOURCE: &str = r#"
 -#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
 +#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0, flags=DESCRIPTORS_VOLATILE)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), DescriptorTable(SRV(t1, flags=DESCRIPTORS_VOLATILE))"
  #define CX 64
  #define CY 36
  #define CELLS (CX * CY)
-@@ -349,6 +357,10 @@
+@@ -400,6 +408,10 @@ Texture2D<float> depth : register(t0);
  // CELLS + 1 on where they are, from SHARES on the share of the title's own
  // light at each of the 25 places of a cell the keep reads (x; y: written).
  #define SHARES (2 * CELLS + 1)
@@ -43,11 +44,10 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  RWStructuredBuffer<float4> cells : register(u1);
  // Three a point: red, green and blue, each a mean and a direction.
  RWStructuredBuffer<float4> points : register(u2);
-@@ -361,6 +373,20 @@
-     float2 ndc = (float2(p) + 0.5) / size * 2.0 - 1.0;
+@@ -421,6 +433,20 @@ float3 seen(int2 p, float2 size) {
      return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
  }
-+
+ 
 +#ifdef ROOM_STENCIL
 +Texture2D<uint4> room_stencil : register(t1);
 +
@@ -61,10 +61,11 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +    return uint2((float2(cell) + (float2(tap) + 0.5) / 5.0) * float2(size) / float2(CX, CY));
 +}
 +#endif
-
++
  #ifdef KEEP
  RWTexture2D<float3> radiance : register(u0);
-@@ -369,18 +395,27 @@
+ [RootSignature(RS)]
+@@ -428,18 +454,27 @@ RWTexture2D<float3> radiance : register(u0);
  void keep(uint3 at : SV_DispatchThreadID) {
      uint w, h;
      radiance.GetDimensions(w, h);
@@ -83,8 +84,6 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          // Not the stand-in's own light, reflected (`once`).
 -        float4 share = cells[SHARES + (at.y * CX + at.x) * 25 + y * 5 + x];
 -        sum += once > 0.0 && share.y > 0.0 ? c * saturate(share.x) : c;
--    }
--    cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
 +        uint tap = cell * 25 + y * 5 + x;
 +        float4 share = cells[SHARES + tap];
 +        c *= once > 0.0 && share.y > 0.0 ? saturate(share.x) : 1.0;
@@ -92,18 +91,16 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +#ifdef KEEP_ROOM_SAMPLES
 +        cells[ROOM_SAMPLES + tap] = float4(c, 0.0);
 +#endif
-+    }
+     }
+-    cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
 +    cells[cell] = float4(sum / 25.0, 1.0);
  }
  [RootSignature(RS)]
  [numthreads(1, 1, 1)]
-@@ -390,6 +425,43 @@
-     float4 was = cells[CELLS];
-     float3 now = sum / CELLS;
-     cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, follow) : now, 1.0);
-+}
-+#endif
-+
+@@ -453,6 +488,43 @@ void mean() {
+ }
+ #endif
+ 
 +#ifdef MASK_ROOM
 +// Apply the reflection dispatch's stencil before averaging. A cell straddling
 +// a window must not mix its exterior radiance into the room estimate.
@@ -138,11 +135,14 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +        weight += sample_light.a;
 +    }
 +    cells[ROOM_MEAN] = float4(sum / max(weight, 1e-6), 0.0);
- }
- #endif
-
-@@ -460,6 +532,30 @@
-
++}
++#endif
++
+ #ifdef PLACE
+ [RootSignature(RS)]
+ [numthreads(8, 4, 1)]
+@@ -539,6 +611,30 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
+ 
  #ifdef REFLECT
  RWTexture2D<float3> reflected : register(u0);
 +#ifdef ROOM_STENCIL
@@ -172,7 +172,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  // Each texel of the reflections' image (half the picture's size): the light
  // the points around send along the reflected direction, as `raise` takes it
  // along the normal; `level` is the share, `constant` the share of the
-@@ -475,6 +571,15 @@
+@@ -555,6 +651,15 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
      float3 c = seen(p, size);
      // Nothing is reflected by the sky.
      if (c.z >= 999.0) return;
@@ -188,23 +188,23 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      float3 l = seen(p + int2(-1, 0), size), r = seen(p + int2(1, 0), size);
      float3 u = seen(p + int2(0, -1), size), d = seen(p + int2(0, 1), size);
      float3 dx = abs(l.z - c.z) < abs(r.z - c.z) ? c - l : r - c;
-@@ -511,6 +616,7 @@
+@@ -591,6 +696,7 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
      float has = dot(was, LUMA);
      was *= min(1.0, dot(found, LUMA) / max(has, 1e-6));
      reflected[at.xy] = lerp(found, was, constant);
 +#endif
  }
  #endif
-
-@@ -670,6 +776,7 @@
+ 
+@@ -754,6 +860,7 @@ const LEAST: usize = 13;
  /// Bytes of the cells' buffer and of the points'.
  const CELLS: u64 = 64 * 36;
  const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS) * 16;
 +const ROOM_CELL_BYTES: u64 = CELL_BYTES + (26 * CELLS + 2) * 16;
- const POINT_BYTES: u64 = 160 * 90 * 48;
-
- struct Pass {
-@@ -681,11 +788,19 @@
+ // Includes the readiness element at POINTS_READY in the shaders.
+ const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
+ 
+@@ -779,11 +886,19 @@ struct Pass {
      raise: ID3D12PipelineState,
      air: ID3D12PipelineState,
      reflect: ID3D12PipelineState,
@@ -224,7 +224,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  // SAFETY: D3D12 objects are free-threaded.
  unsafe impl Send for Pass {}
  // SAFETY: as above.
-@@ -708,7 +823,19 @@
+@@ -806,7 +921,19 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
              device.CreateComputePipelineState(&desc)
          }
      };
@@ -245,7 +245,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      let mean = pipeline("KEEP", s!("mean"))?;
      let place = pipeline("PLACE", s!("place"))?;
      let gather = pipeline("GATHER", s!("gather"))?;
-@@ -719,6 +846,7 @@
+@@ -817,6 +944,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
          .inspect_err(|e| tracing::warn!(error = %e, "no stand-in for reflections without the scene's depth"))
          .ok();
      let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
@@ -253,7 +253,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      Ok(Pass {
          root: root.ok_or_else(windows::core::Error::empty)?,
          keep,
-@@ -728,8 +856,9 @@
+@@ -826,8 +954,9 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
          raise,
          air,
          reflect,
@@ -264,7 +264,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          points: made(POINT_BYTES)?,
      })
  }
-@@ -936,6 +1065,10 @@
+@@ -1042,6 +1171,10 @@ pub(crate) struct Views {
      pub(crate) slices: u32,
      /// The size of the depth (the image's but for [`Role::Miss`]).
      pub(crate) depth_size: [u32; 2],
@@ -273,9 +273,9 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +    /// Extra miss layers may contribute to outdoor water. Change only indoor pixels.
 +    pub(crate) rooms_only: bool,
  }
-
+ 
  /// For the line every ten seconds: what the stand-in for reflections did.
-@@ -947,6 +1080,8 @@
+@@ -1052,6 +1185,8 @@ struct Said {
      frames: AtomicU64,
      water: AtomicU64,
      not_ready: AtomicU64,
@@ -284,7 +284,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      /// Those followed without a depth ([`without_depth`]).
      bound: AtomicU64,
      last_frame: AtomicU64,
-@@ -959,6 +1094,8 @@
+@@ -1064,6 +1199,8 @@ static SAID_MISS: Said = Said {
      frames: AtomicU64::new(0),
      water: AtomicU64::new(0),
      not_ready: AtomicU64::new(0),
@@ -293,7 +293,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      bound: AtomicU64::new(0),
      last_frame: AtomicU64::new(u64::MAX),
      layers: AtomicU64::new(0),
-@@ -968,6 +1105,7 @@
+@@ -1073,6 +1210,7 @@ static SAID_MISS: Said = Said {
  #[derive(Clone, Copy, PartialEq, Debug)]
  pub(crate) enum MissNote {
      Ran(u32),
@@ -301,7 +301,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      Water,
      NotReady,
      /// Followed without a depth ([`without_depth`]).
-@@ -983,7 +1121,11 @@
+@@ -1088,7 +1226,11 @@ pub(crate) fn note_miss(note: MissNote) {
      }
      let s = &SAID_MISS;
      match note {
@@ -314,23 +314,21 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
              s.ran.fetch_add(1, Relaxed);
              s.layers.fetch_or(1 << layer.min(3), Relaxed);
              let frame = crate::frame::current();
-@@ -1021,11 +1163,13 @@
+@@ -1126,10 +1268,13 @@ pub(crate) fn note_miss(note: MissNote) {
      let Specular { share, sky } = specular().unwrap_or(Specular { share: 0.0, sky: 0.0 });
      tracing::info!(
          "a stand-in for reflections (DARNER_AMBIENT_SPECULAR={share},{sky}) in the last {:.0} s: \
--         {} frames, {} dispatches of CS_RayMiss followed (surfaces: {}), each by an estimate along \
--         the reflected direction put in right after it (before CS_ResolveScreenSpace); {} of water or the alpha layer \
-+         {} masked by the indoor stencil ({} indoors only); {} frames, {} dispatches of CS_RayMiss followed before CS_ResolveScreenSpace \
-+         (surfaces: {}); {} of water or the alpha layer \
-          and {} before a frame's light was kept left as the title had them; {} without a depth among their tables \
-          given the light around instead, whatever its direction (DARNER_AMBIENT_SPECULAR_BOUND=1: now {})",
++         {} masked by the indoor stencil ({} indoors only); \
+          {} frames, {} directional passes recorded after CS_RayMiss (surfaces: {}); {} of water or the alpha layer \
+          and {} without usable views left as the title had them; {} depth-free passes recorded \
+          (DARNER_AMBIENT_SPECULAR_BOUND=1: now {})",
          now.duration_since(since).as_secs_f32(),
 +        s.room_masked.swap(0, Relaxed),
 +        s.rooms_only.swap(0, Relaxed),
          s.frames.swap(0, Relaxed),
          s.ran.swap(0, Relaxed),
          if named.is_empty() { "none".to_owned() } else { named.join(", ") },
-@@ -1103,6 +1247,10 @@
+@@ -1205,6 +1350,10 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
      let Some(pass) = pass() else {
          return false;
      };
@@ -341,7 +339,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      // The share of the estimate, and the constant (for reflections: the
      // share of the title's sky kept); the keep runs for either stand-in.
      let (level, constant) = match (role, set(), specular()) {
-@@ -1181,12 +1329,21 @@
+@@ -1279,11 +1428,20 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                  run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
              }
              Role::Miss => {
@@ -349,13 +347,11 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 -                // stand-in makes them later in the frame.
 -                run(&pass.place, 8, 9, 1);
 -                run(&pass.gather, 20, 45, 1);
--                GATHERED.store(true, Ordering::Relaxed);
 -                run(&pass.reflect, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
 +                if !views.rooms_only {
 +                    // Refresh the directional estimate for outdoor pixels.
 +                    run(&pass.place, 8, 9, 1);
 +                    run(&pass.gather, 20, 45, 1);
-+                    GATHERED.store(true, Ordering::Relaxed);
 +                }
 +                let reflect = if let Some((stencil, room)) = room {
 +                    l.SetComputeRootDescriptorTable(5, stencil);
@@ -369,8 +365,8 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
              }
          }
      }
-@@ -1210,6 +1367,11 @@
-             ("AIR", s!("clear_air")),
+@@ -1308,6 +1466,11 @@ mod tests {
+             ("AIR\n#define AIR_ROOM", s!("clear_air")),
              ("REFLECT", s!("reflect_light")),
              ("BOUND", s!("bound_light")),
 +            ("KEEP\n#define KEEP_ROOM_SAMPLES", s!("keep")),
@@ -381,7 +377,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          ];
          for (part, entry) in passes {
              let code = crate::host::compile(&format!("#define {part}
-@@ -1501,7 +1663,8 @@
+@@ -1650,7 +1813,8 @@ mod tests {
          let Some(host) = host() else {
              return;
          };
@@ -389,16 +385,16 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +        let pass = make(&host.device, |bytes| host.uav_buffer(bytes)).expect("the passes");
 +        assert_eq!(pass.room.is_some(), room_reflections());
      }
-
+ 
      fn pack_rgb9e5(c: [f32; 3]) -> u32 {
 diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 0427c15..bbef25b 100644
 --- a/crates/darner-gpu/src/draw.rs
 +++ b/crates/darner-gpu/src/draw.rs
-@@ -621,6 +621,17 @@
-         .collect();
+@@ -717,6 +717,17 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
      live.iter().map(|s| (s.id(), s.buffer.clone())).collect()
  }
-+
+ 
 +#[derive(Clone, Copy)]
 +struct RoomTarget {
 +    frame: u64,
@@ -409,18 +405,23 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
 +}
 +
 +static ROOM_TARGET: std::sync::Mutex<Option<RoomTarget>> = std::sync::Mutex::new(None);
-
++
  /// What one title list has set, and what its host list was last given.
  #[derive(Default)]
-@@ -5464,14 +5475,133 @@
-     /// them its reflections hold earlier frames' bytes.
+ pub(crate) struct State {
+@@ -5626,15 +5637,135 @@ impl State {
+     /// (`crate::ambient::fill_asked`).
      fn sky_miss_left_out(&self, p: &HostPipeline) -> bool {
-         static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
--        !*KEEP.get_or_init(|| crate::switch::on("DARNER_RAYMISS_KEEP"))
-+        let skip = !*KEEP.get_or_init(|| crate::switch::on("DARNER_RAYMISS_KEEP"))
-             && p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
--            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE
-+            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE;
+         static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+-        p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
++        let skip = p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
+             && self.miss_layer(p) == crate::ambient::MISS_OPAQUE
+             && miss_left_out(*ASKED.get_or_init(|| std::env::var_os("DARNER_RAYMISS_KEEP").map(|v| v != "0")), || {
+                 (crate::asked_for!("DARNER_RAYMISS_ESTIMATED") && crate::ambient::specular_on()
+                     || crate::ambient::fill_asked())
+                     && crate::ambient::on(crate::ambient::Role::Miss)
+-            })
++            });
 +        // The opaque miss can precede layer 2 even when it is skipped. Keep
 +        // only its scene target identity so the later layer can bind the pair.
 +        if skip && crate::ambient::room_reflections()
@@ -541,15 +542,21 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
 +            depth_size: [scene.Width as u32, scene.Height],
 +        }, index))
      }
-
+ 
++
+     /// `DARNER_RAYMISS_CLEAR=1` (off by default): in place of a left-out dispatch of the
+     /// reflections' miss program ([`Self::sky_miss_left_out`]), its image (`crate::ambient::MISS_LIGHT`,
+     /// else the first 2D R11G11B10 image among its tables' views) is cleared to zero.
+@@ -5704,7 +5835,7 @@ impl State {
+ 
      /// The stand-in for the indirect light after a dispatch of `p`
      /// (`crate::ambient`). Whether it recorded anything.
 -    fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
 +    fn ambient(&mut self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
-         use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
+         use crate::ambient::{AIR, ALPHA, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
          let Some(t) = p.stages.first().map(|s| s.translated()) else {
              return false;
-@@ -5492,8 +5622,12 @@
+@@ -5725,8 +5856,12 @@ impl State {
          // list had dropped (`DARNER_LOOPS_WAVE`), not this; without it glass in a dark room
          // mirrors the bright sky (run fix2, spectacles 75 s into the opening). `=0`: off.
          let alpha_too = !std::env::var("DARNER_AMBIENT_SPECULAR_ALPHA").is_ok_and(|v| v.trim() == "0");
@@ -563,7 +570,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          {
              crate::ambient::note_miss(MissNote::Water);
              return false;
-@@ -5602,6 +5736,24 @@
+@@ -5836,6 +5971,24 @@ impl State {
              }),
              _ => entry(ResourceType::Uav, at),
          };
@@ -588,7 +595,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          // The optional neutral probe pass has no depth dependency. It has
          // its own root signature and must also work when real depth exists.
          let neutral_view = || {
-@@ -5728,6 +5880,8 @@
+@@ -5962,6 +6115,8 @@ impl State {
                      size: [of.Width as u32, of.Height],
                      slices: 1,
                      depth_size: [of.Width as u32, of.Height],
@@ -596,8 +603,8 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
 +                    rooms_only: false,
                  })
          };
-         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
-@@ -5836,6 +5990,8 @@
+         // The light around in every texel of the rays' image, whatever depth the tables hold
+@@ -6079,6 +6234,8 @@ impl State {
              size: [of.Width as u32, of.Height],
              slices: u32::from(of.DepthOrArraySize),
              depth_size: [seen.Width as u32, seen.Height],
@@ -607,14 +614,13 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          if ran && role == Role::Miss {
              crate::ambient::note_miss(MissNote::Ran(layer));
 diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+index 5d90ef0..6fa0d6c 100644
 --- a/crates/darner-gpu/src/resource.rs
 +++ b/crates/darner-gpu/src/resource.rs
-@@ -2625,6 +2625,15 @@
-     fn drop(&mut self) {
-         crate::object::release_boxed::<Resource>(self.0);
+@@ -2673,6 +2673,15 @@ impl Drop for Held {
      }
-+}
-+
+ }
+ 
 +/// Take an owned reference under the registry lock. A texture can leave
 +/// the registry while a later reflection layer still holds its identity.
 +#[cfg(windows)]
@@ -622,6 +628,8 @@ diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.
 +    let textures = textures();
 +    let this = address as This;
 +    (textures.contains(&address) && crate::object::add_ref_alive(this)).then(|| Held(this))
- }
-
++}
++
  /// The title textures the host renders to or writes (targets, depth,
+ /// unordered access), by the address of their memory: what a view the
+ /// title places in that memory in another format shows ([`alias_of`]). A

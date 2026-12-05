@@ -1,6 +1,6 @@
-# DLSS and DLSS Frame Generation (NVIDIA Streamline)
+# DLSS, DLSS Frame Generation, and NVIDIA Reflex (NVIDIA Streamline)
 
-Two switches, both off by default:
+Three switches, all off by default:
 
 - `DARNER_DLSS=1`: DLSS Super Resolution does the title's FidelityFX upscaling
   (its `ffxDispatch`), from the same colour, depth, motion vectors, exposure and
@@ -8,6 +8,9 @@ Two switches, both off by default:
   list.
 - `DARNER_FRAMEGEN=1`: DLSS Frame Generation (2x) on our present, from the depth
   and motion vectors of the last upscaling submitted before the present.
+- `DARNER_REFLEX=off|on|boost`: NVIDIA Reflex low latency (`slReflexSleep`,
+  `slReflexSetOptions`, and PCL markers), standalone or alongside DLSS, ray
+  tracing, FSR, or frame generation (`boost` keeps GPU clocks higher).
 
 Nothing NVIDIA ships is in this repository. The library is loaded at run time
 from a folder you name; if anything is missing (the folder, a signature, a
@@ -75,6 +78,7 @@ the logs and what to include.
 |---|---|---|---|
 | `DARNER_DLSS` | `1` | off | DLSS in place of the title's FidelityFX upscaling |
 | `DARNER_FRAMEGEN` | `1` | off | DLSS Frame Generation on our present; needs `DARNER_THIN=1` or `DARNER_ASYNC_SUBMIT=1` (the line of submissions) |
+| `DARNER_REFLEX` | `off`, `on`, `boost` (`1`/`2`) | `off` | NVIDIA Reflex low latency (`slReflexSleep`, PCL markers, `pace` delay bypass); live in F1 (`NVIDIA REFLEX`) once started with Reflex or frame generation (`darner play --reflex on\|boost`) |
 | `DARNER_DLSS_MODE` | `dlaa`, `quality`, `balanced`, `performance`, `ultraperformance` | `quality` (`dlaa` with frame generation alone) | the scene's size: 1, 2/3, 0.58, 1/2, 1/3 of the output; the DLSS mode follows the sizes the title then passes |
 | `DARNER_DLSS_PRESET` | `default`, `auto`, `j`, `k`, `l`, `m` (`e`, `f` deprecated) | `default` | the DLSS model: one letter for every mode, or `auto` for what NVIDIA's own override recommends per mode (`m` at performance, `l` at ultra performance, `k` elsewhere). `m`/`l` cost extra tensor work without native FP8 (RTX 20 and 30), so `default` stays the shipped default |
 | `DARNER_STREAMLINE_DIR` | a folder | see above | where `sl.interposer.dll` and the rest are |
@@ -84,7 +88,8 @@ the logs and what to include.
 | `DARNER_DLSS_REACTIVE` | `0` | on | `0`: the title's reactive mask is not given to DLSS |
 | `DARNER_FSR_PATH` | `1` | off | the title's FidelityFX path at `DARNER_DLSS_MODE`'s scale with its own FidelityFX (no Streamline): the comparison for DLSS; Series S only, at `quality` or `dlaa` (see Frame generation alone) |
 | `DARNER_FRAMEGEN_HUDLESS` | `0` | on (with `DARNER_FRAMEGEN=1`) | `0`: no colour without the interface is copied or tagged on Series X (generated frames then warp the interface) |
-| `DARNER_SHARPEN` | `0`..`1` | `0` (off) | NIS NVSharpen on the DLSS output, before the title's tone mapping and interface (`sharpen.rs`); live (F1 PICTURE page, SHARPEN (NIS); saved at once); nothing without DLSS. The output is linear HDR here, so NIS's HDR linear mode is used (`DARNER_SHARPEN_HDR=0`: the SDR mode) |
+| `DARNER_SHARPEN` | `0`..`2` (above `1`: past each filter's own most) | `0` (off) | NIS NVSharpen on the scene plane at the present, after the title's tone mapping and before the interface, when the title presents two planes (Series S); else, or with `DARNER_SHARPEN_AT=dlss`, on the DLSS output before the tone mapping (`sharpen.rs`); live (F1 PICTURE page, SHARPEN AMOUNT in steps of 0.05 up to 1, then 0.1; saved at once); nothing without DLSS. The plane is 8-bit display colour (NIS's SDR mode); the DLSS output is linear HDR, so NIS's HDR linear mode is used on it (`DARNER_SHARPEN_HDR=0`: the SDR mode) |
+| `DARNER_SHARPENER` | `cas` | NIS | AMD CAS instead of NIS, at `DARNER_SHARPEN`'s amount (1 = AMD's most; above it the edge gain grows on, 8x at 2 against 4x at 1), only where the picture is 8-bit display colour, as the scene plane at the present is when the title presents two planes (else NIS); live (F1 PICTURE page, SHARPENER) |
 | `DARNER_STREAMLINE_PRESENT` | `1` | off | DLSS without frame generation: our swap chain is Streamline's proxy of it, so Streamline sees the presents (no "presentCommon() was not observed") |
 
 ## How it works
@@ -115,6 +120,11 @@ pairs them (2/3 each). Every patched instruction is checked against the stock
 bytes first (the test `patches_the_upscaler_path` does so with the retail
 executable). Image caches: `images\native-1440p-upscaler-<mode>-sdr` (with
 `DARNER_NATIVE_1440P=1`), `images\upscaler-<mode>` (otherwise).
+On Series S, `DARNER_NATIVE_1440P=1` with DLSS (experimental) keeps the scene
+at 1280x720 at most (`Mode::for_series_s_output`: performance at 2560x1440,
+ultra performance at 3840x2160 with `DARNER_NATIVE_SIZE=3840x2160`, where the
+start also gives the title the Series X's render-target heap and scene pool,
+`heap_budget`): `images\native-<W>x<H>-upscaler-<mode>-sdr-s`.
 
 **At the dispatch.** On the title's thread the dispatch's textures are checked
 (host copies, states a shader can read or write); then a step is put into the
@@ -148,13 +158,24 @@ frame number, the latency markers (simulation, render submit, present), the
 constants and the depth and motion-vector tags in the states the submissions
 left them in (viewport 0), and frame generation is switched on; a present
 without a new upscaling (menus, loads) switches it off and clears the tags.
-Reflex low latency is on while frame generation is asked for (it needs it),
-and off while it is ready but off: its pacing put the submitting thread to
-sleep in the present, with the card idle behind it (first boat mission, RTX
-4080, 4K with DLSS Performance, frame generation ready but off: 25.0 frames a
-second with Reflex on, 26.8 with it off, three runs each); `slReflexSleep` is
-not called. On Series S, whose interface is a second plane, the scene plane is
-the colour without the interface and the interface plane its colour and alpha
+**Latency and NVIDIA Reflex.** Reflex cuts CPU-to-GPU queue lag across the
+full frame pipeline rather than only feeding frame generation:
+
+- `frame::wait` invokes `slReflexSleep` immediately before `SIMULATION_START` so
+  sleep pacing excludes itself from simulation time; `queue::present` emits
+  `SIMULATION_END`; host command-list submission (`ExecuteCommandLists` /
+  `behind`) emits `RENDER_SUBMIT_START`; and `present_begins`/`present_ends`
+  emit `RENDER_SUBMIT_END`, `PRESENT_START`, and `PRESENT_END`.
+- Whenever Reflex is active (`on`, `boost`, or automatic `on` during active DLSS
+  Frame Generation), `host.rs` bypasses `pace::on()`'s artificial present-hold
+  delay so completed frames reach DXGI immediately.
+- Use `on` with heavy ray tracing or frame generation to drop queued-frame
+  latency without holding GPU boost clocks needlessly; use `boost` when
+  CPU-bound or chasing lowest click-to-photon latency. In F1 (**Picture → NVIDIA
+  REFLEX**), changes apply live if the run initialized Streamline Reflex/FG, or
+  after **Save and restart now** otherwise.
+On Series S, whose interface is a second plane, the scene plane is the colour
+without the interface and the interface plane its colour and alpha
 (premultiplied, as our composer blends them).
 
 **The colour without the interface on Series X.** There the title keeps the
@@ -318,7 +339,7 @@ NVIDIA's place: Streamline then reports DLSS Frame Generation as supported, and
 the mod makes the frames itself (FSR 3.1 based), so the F1 menu's 2X to 6X run
 on an RTX 20 or 30. NVIDIA does not support this. Tried: DLSS Enabler 4.9.0 on
 an RTX 2080 8 GB, driver 621.40, Windows 11, with the script launcher
-(`PLAY_FRAMEGEN.cmd`, `scripts\play-nvidia.ps1`).
+(`PLAY_FRAMEGEN.cmd`, `scripts\build-darner.ps1`).
 
 1. Its `version.dll` goes beside `target\release\darner.exe` as `winmm.dll`:
    darner.exe imports `winmm.dll`, not `version.dll`, so a `version.dll` there

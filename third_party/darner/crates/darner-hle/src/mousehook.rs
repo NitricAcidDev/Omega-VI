@@ -133,6 +133,9 @@ const FWUI_MGR_SET_TARGET: usize = 0x02a2_8820;
 const FWUI_MGR_SET_TARGET_PROLOGUE: [u8; 8] = [0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57];
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+/// Validated title image base available even when `DARNER_NATIVE_MOUSE=0`
+/// (strictly read-only access to v1.0.2.1 `.data` pause globals; no code hooks).
+static READ_BASE: AtomicUsize = AtomicUsize::new(0);
 static AFTER: AtomicUsize = AtomicUsize::new(0);
 static AUTO_CENTER_AFTER: AtomicUsize = AtomicUsize::new(0);
 static MAP_CAM_AFTER: AtomicUsize = AtomicUsize::new(0);
@@ -855,8 +858,13 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
     });
 }
 
+/// `n` bytes at `rva`, or none when they would end past the image: another
+/// title's image can be smaller than this build's offsets.
 fn bytes(base: usize, rva: usize, n: usize) -> Vec<u8> {
-    // SAFETY: within mapped `.text`.
+    if rva.saturating_add(n) > crate::runtime::image_size(base) {
+        return Vec::new();
+    }
+    // SAFETY: inside the mapped image, whose headers gave its size.
     unsafe { std::slice::from_raw_parts((base + rva) as *const u8, n) }.to_vec()
 }
 
@@ -1458,25 +1466,28 @@ pub fn is_radial_wheel_active() -> bool {
     false
 }
 
-/// Returns `true` when the F1 settings overlay is open, or when the title is on
-/// a pause menu, map, frontend UI, modal UI, or startup screen before a
-/// local player exists.
-pub fn is_menu_or_paused() -> bool {
+/// Returns `true` when the F1 settings overlay is open, or when the title is
+/// in the world (`LOCAL_PLAYER != 0`) and on a pause menu or map.
+/// Never returns `true` during boot, shader precompilation, or initial loading
+/// before a local player exists. Works even when `DARNER_NATIVE_MOUSE=0`.
+pub fn is_pause_menu_open() -> bool {
     if darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed) || is_map_active() {
         return true;
     }
-    let base = BASE.load(Ordering::Acquire);
+    let base = READ_BASE.load(Ordering::Acquire);
     if base == 0 {
         return false;
     }
-    // SAFETY: `BASE` is non-zero only after matching `game_scarlett_master.exe`
+    // SAFETY: `READ_BASE` is non-zero only after matching `game_scarlett_master.exe`
     // 1.0.2.1's prologue; all RVAs lie within its mapped `.data` section.
     unsafe {
-        if *((base + UI_FRONTEND_ACTIVE) as *const u8) != 0
-            || *((base + USER_PAUSE) as *const u8) != 0
+        if ((base + LOCAL_PLAYER) as *const u64).read_unaligned() == 0 {
+            return false;
+        }
+        if *((base + USER_PAUSE) as *const u8) != 0
             || *((base + MENU_PAUSE) as *const u8) != 0
             || *((base + SYS_PAUSE) as *const u8) != 0
-            || ((base + LOCAL_PLAYER) as *const u64).read_unaligned() == 0
+            || ((base + EXTRA_PAUSE) as *const u32).read_unaligned() != 0
         {
             return true;
         }
@@ -1484,26 +1495,84 @@ pub fn is_menu_or_paused() -> bool {
         if ptr_ok(mgr) {
             let entries = ((mgr + 0x20) as *const u64).read_unaligned();
             let count = ((mgr + 0x28) as *const u16).read_unaligned() as usize;
+            if (1..=4096).contains(&count)
+                && ptr_ok(entries)
+                && hud_comp_visible(base, entries, count, HUD_PAUSE_MENU)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Returns `true` when the F1 settings overlay is open, or when the title is on
+/// a pause menu, map, frontend UI, modal UI, or startup screen before a
+/// local player exists.
+pub fn is_menu_or_paused() -> bool {
+    menu_or_paused_cause().is_some()
+}
+
+/// The first check that makes `is_menu_or_paused` true, in the order it tests them, or `None`.
+///
+/// #189: in play, with the window focused, the capture was released for 5.17 s while the player
+/// aimed and pressed Y to rob a store, and the log could only say `in_menu=true`. The name says
+/// which of these the title raised (`f1_menu`, `map`, `frontend`, `user_pause`, `menu_pause`,
+/// `sys_pause`, `no_local_player`, `hud_pause_menu`, `hud_shop_menu`, `extra_pause`, `modal`).
+pub fn menu_or_paused_cause() -> Option<&'static str> {
+    if darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed) {
+        return Some("f1_menu");
+    }
+    if is_map_active() {
+        return Some("map");
+    }
+    let base = BASE.load(Ordering::Acquire);
+    if base == 0 {
+        return None;
+    }
+    // SAFETY: `BASE` is non-zero only after matching `game_scarlett_master.exe`
+    // 1.0.2.1's prologue; all RVAs lie within its mapped `.data` section.
+    unsafe {
+        if *((base + UI_FRONTEND_ACTIVE) as *const u8) != 0 {
+            return Some("frontend");
+        }
+        if *((base + USER_PAUSE) as *const u8) != 0 {
+            return Some("user_pause");
+        }
+        if *((base + MENU_PAUSE) as *const u8) != 0 {
+            return Some("menu_pause");
+        }
+        if *((base + SYS_PAUSE) as *const u8) != 0 {
+            return Some("sys_pause");
+        }
+        if ((base + LOCAL_PLAYER) as *const u64).read_unaligned() == 0 {
+            return Some("no_local_player");
+        }
+        let mgr = ((base + UI_HUD_MGR) as *const u64).read_unaligned();
+        if ptr_ok(mgr) {
+            let entries = ((mgr + 0x20) as *const u64).read_unaligned();
+            let count = ((mgr + 0x28) as *const u16).read_unaligned() as usize;
             if (1..=4096).contains(&count) && ptr_ok(entries) {
-                if hud_comp_visible(base, entries, count, HUD_PAUSE_MENU)
-                    || hud_comp_visible(base, entries, count, HUD_SHOP_MENU)
-                {
-                    return true;
+                if hud_comp_visible(base, entries, count, HUD_PAUSE_MENU) {
+                    return Some("hud_pause_menu");
+                }
+                if hud_comp_visible(base, entries, count, HUD_SHOP_MENU) {
+                    return Some("hud_shop_menu");
                 }
                 if hud_comp_visible(base, entries, count, HUD_QUICK_SELECT) {
-                    return false;
+                    return None;
                 }
             }
         }
         if ((base + EXTRA_PAUSE) as *const u32).read_unaligned() != 0 {
-            return true;
+            return Some("extra_pause");
         }
         let modal_mgr = ((base + UI_MODAL_MGR) as *const u64).read_unaligned();
         if ptr_ok(modal_mgr) && ((modal_mgr + 0x14) as *const u32).read_unaligned() != 0 {
-            return true;
+            return Some("modal");
         }
     }
-    false
+    None
 }
 
 /// Resolves an entity's ECS component pointer from a `(stride, map, pools)` table.
@@ -1767,8 +1836,22 @@ pub fn vehicle_seat() -> VehicleSeat {
 /// # Safety
 /// `base` is the mapped title image and no title thread runs yet.
 pub unsafe fn install(base: usize) {
+    // Validate the exact v1.0.2.1 prologue before enabling read-only
+    // pause-menu queries, or any hook: every offset below is that build's.
+    let known = bytes(base, LOOK_PULL, LOOK_PULL_PROLOGUE.len()) == LOOK_PULL_PROLOGUE;
+    if known {
+        READ_BASE.store(base, Ordering::Release);
+    }
+    darner_gpu::frame::set_pause_probe(is_pause_menu_open);
     if !gameinput::native_mouse_enabled() {
         tracing::info!("native mouse aiming disabled (DARNER_NATIVE_MOUSE=0)");
+        return;
+    }
+    if !known {
+        tracing::warn!(
+            found = ?bytes(base, LOOK_PULL, LOOK_PULL_PROLOGUE.len()),
+            "native mouse camera hook skipped: prologue at 0x140e4e3d0 differs (another title/build?)"
+        );
         return;
     }
     let stub = match callhook::after_stub(look_returned) {
@@ -2012,6 +2095,19 @@ pub unsafe fn install(base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A synthetic image of 0x100 bytes: `e_lfanew` 0x40, `SizeOfImage` at 0x40 + 0x50.
+    #[test]
+    fn bytes_reads_nothing_past_the_image() {
+        let mut image = vec![0u8; 0x100];
+        image[0x3c] = 0x40;
+        image[0x90..0x94].copy_from_slice(&0x100u32.to_le_bytes());
+        image[0xf8..].copy_from_slice(&[7; 8]);
+        let base = image.as_ptr() as usize;
+        assert_eq!(bytes(base, 0xf8, 8), [7; 8]);
+        assert!(bytes(base, 0xf9, 8).is_empty());
+        assert!(bytes(base, LOOK_PULL, LOOK_PULL_PROLOGUE.len()).is_empty());
+    }
 
     #[repr(C)]
     struct HudEntry {

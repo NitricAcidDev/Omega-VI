@@ -1,230 +1,56 @@
-diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
---- a/apps/darner/src/play.rs
-+++ b/apps/darner/src/play.rs
-@@ -387,7 +387,7 @@
-     }
- }
-
--const RESOLUTIONS: [&str; 3] = ["1440", "1080to1440", "4k"];
-+const RESOLUTIONS: [&str; 4] = ["1440", "1080to1440", "4k", "1080"];
- const DLSS_MODES: [&str; 6] = ["off", "dlaa", "quality", "balanced", "performance", "ultraperformance"];
- /// The Series S scene heights the F1 menu offers and the DLSS mode of each: the picture
- /// is 1920x1080, the scene that mode's share of it (720: the game's own size, and what
-@@ -409,7 +409,7 @@
-     #[arg(long)]
-     series_s: bool,
-     /// 1440: output and scene 2560x1440; 1080to1440: scene 1920x1080
--    /// upscaled by the title; 4k: the stock 3840x2160 output.
-+    /// upscaled by the title; 4k: the stock 3840x2160 output; 1080: 1920x1080 output.
-     #[arg(long, default_value = "1440", value_parser = RESOLUTIONS)]
-     res: String,
-     /// DLSS in place of the title's upscaling (needs NVIDIA's files); dlaa is
-@@ -1111,6 +1111,7 @@
-         match res {
-             "1440" => set("DARNER_NATIVE_1440P", "1"),
-             "1080to1440" => set("DARNER_RENDER_1080P", "1"),
-+            "1080" => set("DARNER_NATIVE_1080P", "1"),
-             _ => {}
-         }
-     }
-@@ -2828,6 +2829,23 @@
-     }
-
-     #[test]
-+    fn series_x_honors_the_launchers_saved_1080p_profile() {
-+        let mut o = options();
-+        let dir = Path::new(r"C:\nvidia");
-+        let menu = [("DARNER_MENU_RES".into(), "1080".into()), ("DARNER_MENU_DLSS".into(), "dlaa".into())];
-+        let (s, series_s) = settings(&o, &menu, Some(dir));
-+        assert!(!series_s);
-+        assert_eq!(s["DARNER_MENU_RES"], "1080");
-+        assert_eq!(s["DARNER_NATIVE_1080P"], "1");
-+        assert_eq!(s["DARNER_DLSS_MODE"], "dlaa");
-+        assert!(!s.contains_key("DARNER_NATIVE_1440P"));
-+        o.series_s = true;
-+        let (s, series_s) = settings(&o, &menu, Some(dir));
-+        assert!(series_s);
-+        assert!(!s.contains_key("DARNER_NATIVE_1080P"));
-+    }
-+
-+    #[test]
-     fn a_plain_start_is_the_launchers() {
-         let dir = Path::new(r"C:\nvidia");
-         let (s, series_s) = settings(&options(), &[], Some(dir));
-diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
---- a/apps/darner/src/run.rs
-+++ b/apps/darner/src/run.rs
-@@ -383,8 +383,9 @@
-     }
-     // A full-size scene fits only where it is no larger than the title's own:
-     // Series X with the 1440p output (below), not its 2160p one nor Series S.
--    let output_1440p = ["DARNER_RENDER_1080P", "DARNER_NATIVE_1440P"].iter().any(|v| std::env::var(v).as_deref() == Ok("1"));
--    let full_size_fits = matches!(console, Console::SeriesX) && output_1440p;
-+    let native_1080p = std::env::var("DARNER_NATIVE_1080P").as_deref() == Ok("1");
-+    let reduced_output = native_1080p || ["DARNER_RENDER_1080P", "DARNER_NATIVE_1440P"].iter().any(|v| std::env::var(v).as_deref() == Ok("1"));
-+    let full_size_fits = matches!(console, Console::SeriesX) && reduced_output;
-     let mode = asked.mode.for_scene(full_size_fits);
-     if mode != asked.mode {
-         println!(
-@@ -485,10 +486,9 @@
-
-     // A 1440p output instead of the Series X's 4K one (`native_1440p`): the
-     // patched image goes to a folder of its own, beside the stock one.
--    let render_1080p = std::env::var("DARNER_RENDER_1080P").as_deref() == Ok("1");
--    let native_1440p = render_1080p || std::env::var("DARNER_NATIVE_1440P").as_deref() == Ok("1");
--    let images = if native_1440p {
--        anyhow::ensure!(matches!(console, Console::SeriesX), "1440p output needs the Series X profile");
-+    let render_1080p = !native_1080p && std::env::var("DARNER_RENDER_1080P").as_deref() == Ok("1");
-+    let images = if reduced_output {
-+        anyhow::ensure!(matches!(console, Console::SeriesX), "custom output needs the Series X profile");
-         if upscaler.is_some() && render_1080p {
-             println!("display        DARNER_RENDER_1080P is left out: DARNER_DLSS_MODE sets the scene's size");
-         }
 diff --git a/apps/darner/src/native_1440p.rs b/apps/darner/src/native_1440p.rs
+index 91422e4..5142aee 100644
 --- a/apps/darner/src/native_1440p.rs
 +++ b/apps/darner/src/native_1440p.rs
-@@ -50,6 +50,9 @@
+@@ -54,6 +54,12 @@ fn allow_modded() -> bool {
  pub(super) fn size() -> (u32, u32) {
      static SIZE: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
      *SIZE.get_or_init(|| {
++        // Omega: F1 RESOLUTION 1920X1080 on Series X. The UI pool follows the output
++        // ([`ui_pool_bytes`]), with which this output starts and has been played (Omega VI,
++        // RTX 5060 Ti, 2026-12-03); the other shapes under 1440 lines keep 2560x1440.
 +        if std::env::var("DARNER_NATIVE_1080P").as_deref() == Ok("1") {
-+            return OUTPUT_1080P;
++            return (1920, 1080);
 +        }
          let asked = std::env::var("DARNER_NATIVE_SIZE").ok().and_then(|v| {
              let (w, h) = v.trim().split_once(['x', 'X'])?;
              Some((w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?))
-@@ -70,6 +73,7 @@
-
- /// The output size before this was settable, and still the one for 16:9.
- const DEFAULT: (u32, u32) = (2560, 1440);
-+const OUTPUT_1080P: (u32, u32) = (1920, 1080);
-
- fn usable((w, h): (u32, u32)) -> bool {
-     (1280..=7680).contains(&w) && (720..=4320).contains(&h) && w % 8 == 0 && h % 8 == 0
-@@ -147,7 +151,7 @@
- /// Our code for the cave: the copy's store (as `vmovdqu`, the same store),
- /// then the three settings as Series S has them, with a 2560x1440 output, and
- /// the jump back after the patched site.
--fn settings_cave_bytes() -> Result<Vec<u8>> {
-+fn settings_cave_bytes(output: (u32, u32)) -> Result<Vec<u8>> {
-     let pair = |w: u32, h: u32| (u64::from(h) << 32 | u64::from(w)).to_le_bytes();
-     let mut cave = Vec::with_capacity(SETTINGS_CAVE_LEN);
-     cave.extend_from_slice(&[0xc5, 0xfe, 0x7f, 0x86, 0x38, 0x06, 0, 0]); // vmovdqu [rsi+0x638], ymm0
-@@ -156,7 +160,7 @@
-     cave.extend_from_slice(&pair(LEGACY_UI_WIDTH, LEGACY_UI_HEIGHT));
-     cave.extend_from_slice(&[0x48, 0x89, 0x86, 0x3c, 0x06, 0, 0]); // mov [rsi+0x63c], rax
-     cave.extend_from_slice(&[0x48, 0xb8]); // mov rax, output size
--    cave.extend_from_slice(&pair(width(), height()));
-+    cave.extend_from_slice(&pair(output.0, output.1));
-     cave.extend_from_slice(&[0x48, 0x89, 0x86, 0x54, 0x06, 0, 0]); // mov [rsi+0x654], rax
-     cave.extend_from_slice(&[0xc5, 0xf8, 0x77]); // vzeroupper
-     let back = i64::from(SETTINGS_COPY) + SETTINGS_COPY_LEN as i64 - (i64::from(SETTINGS_CAVE) + cave.len() as i64 + 5);
-@@ -194,9 +198,13 @@
- /// Patches `image` for a 2560x1440 output; the scene is drawn at 2560x1440,
- /// or at 1920x1080 with `render_1080p`. Returns the scene's size.
- pub(super) fn prepare(image: &mut PreparedImage, render_1080p: bool) -> Result<(u32, u32)> {
-+    prepare_for_output(image, size(), render_1080p)
-+}
-+
-+fn prepare_for_output(image: &mut PreparedImage, output: (u32, u32), render_1080p: bool) -> Result<(u32, u32)> {
-     ensure!(
-         allow_modded() || image.original_hash.to_hex().as_str() == RETAIL_BUILD,
--        "1440p output is only known for the retail build {RETAIL_BUILD} (set {ALLOW_MODDED_ENV}=1 to allow a modded copy)"
-+        "custom output is only known for the retail build {RETAIL_BUILD} (set {ALLOW_MODDED_ENV}=1 to allow a modded copy)"
-     );
-
-     // The SDR mode stays at stock 3840x2160: the pause map's targets and the
-@@ -212,8 +220,11 @@
-     // `0x56A2AFD`). The UI targets stay 2560x1440 at every output size: sized
-     // for a wider output (3440x1440: 12.25 MiB more), more than 0x1FFFFF was
-     // left over and every start stopped at that assert (`int3` at `0x247AF2D`).
-+    // The 1080p profile follows the console's smaller UI targets. Keep the
-+    // existing 1440p reservation for other native sizes.
-+    let ui = if output == OUTPUT_1080P { OUTPUT_1080P } else { DEFAULT };
-     let pool_size = u32::try_from(
--        (ui_surface_bytes(LEGACY_UI_WIDTH, LEGACY_UI_HEIGHT)? * 2 + ui_surface_bytes(DEFAULT.0, DEFAULT.1)? * 2)
-+        (ui_surface_bytes(LEGACY_UI_WIDTH, LEGACY_UI_HEIGHT)? * 2 + ui_surface_bytes(ui.0, ui.1)? * 2)
-             .next_multiple_of(2 << 20),
-     )?;
-     let pool = field::<5>(image, UI_POOL)?;
-@@ -228,14 +239,14 @@
-     ensure!(same(&site[..], STOCK_SETTINGS_COPY), "unexpected settings copy");
-     let cave = field::<SETTINGS_CAVE_LEN>(image, SETTINGS_CAVE)?;
-     ensure!(cave.iter().all(|b| *b == 0xcc), "settings cave is not free padding");
--    let code = settings_cave_bytes()?;
-+    let code = settings_cave_bytes(output)?;
-     cave[..code.len()].copy_from_slice(&code);
-     *field::<SETTINGS_COPY_LEN>(image, SETTINGS_COPY)? = settings_copy_bytes()?;
-
-     let scale = field::<4>(image, TEMPORAL_SCALE)?;
-     ensure!(*scale == (2.0f32 / 3.0).to_le_bytes(), "unexpected Series X temporal scene scale");
--    let (render_width, render_height) = if render_1080p { (1920, 1080) } else { (width(), height()) };
--    *scale = (render_width as f32 / width() as f32).to_le_bytes();
-+    let (render_width, render_height) = if render_1080p { OUTPUT_1080P } else { output };
-+    *scale = (render_width as f32 / output.0 as f32).to_le_bytes();
-     // The Settings preview panels' viewport (`0x58048D4`) loads the legacy
-     // UI size, which is right with the legacy flag set: left stock.
-     Ok((render_width, render_height))
-@@ -390,7 +401,7 @@
-             // The settings copy jumps to the cave, whose jump comes back
-             // right after the patched site.
-             assert_eq!(*field::<SETTINGS_COPY_LEN>(&mut image, SETTINGS_COPY).unwrap(), settings_copy_bytes().unwrap());
--            let code = settings_cave_bytes().unwrap();
-+            let code = settings_cave_bytes(DEFAULT).unwrap();
-             let cave = *field::<SETTINGS_CAVE_LEN>(&mut image, SETTINGS_CAVE).unwrap();
-             assert_eq!(cave[..code.len()], code[..]);
-             let back = i32::from_le_bytes(code[code.len() - 4..].try_into().unwrap());
-@@ -398,6 +409,21 @@
-             // Patched once, the image is no longer the stock one: refused.
-             assert!(prepare(&mut image, render_1080p).is_err());
-         }
-+    }
-+
-+    #[test]
-+    fn patches_series_x_to_1080p_with_its_smaller_ui_reservation() {
-+        let code = settings_cave_bytes(OUTPUT_1080P).unwrap();
-+        assert_eq!(&code[34..38], &1920u32.to_le_bytes());
-+        assert_eq!(&code[38..42], &1080u32.to_le_bytes());
-+        let Some(path) = std::env::var_os("DARNER_DISPLAY_PROFILE_TEST_IMAGE") else { return };
-+        let bytes = std::fs::read(path).unwrap();
-+        let mut image = darner_loader::prepare(&bytes).unwrap();
-+        assert_eq!(prepare_for_output(&mut image, OUTPUT_1080P, false).unwrap(), OUTPUT_1080P);
-+        assert_eq!(*field::<5>(&mut image, UI_POOL).unwrap(), [0xb9, 0, 0, 0x20, 0x05]);
-+        assert_eq!(*field::<4>(&mut image, TEMPORAL_SCALE).unwrap(), 1.0f32.to_le_bytes());
-+        prepare_upscaler(&mut image, Mode::Quality).unwrap();
-+        assert_eq!(Mode::Quality.render_size([1920, 1080]), [1280, 720]);
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 54a64c1..fc17405 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -611,7 +611,7 @@ fn default_bindings(file: &Path) -> std::io::Result<()> {
      }
-
-     /// With the retail executable (as above): renderer 6 every time, and a
+ }
+ 
+-const RESOLUTIONS: [&str; 3] = ["1440", "1080to1440", "4k"];
++const RESOLUTIONS: [&str; 4] = ["1440", "1080to1440", "4k", "1080"];
+ const DLSS_MODES: [&str; 6] = ["off", "dlaa", "quality", "balanced", "performance", "ultraperformance"];
+ const REFLEX_MODES: [&str; 3] = ["off", "on", "boost"];
+ /// The Series S scene heights the F1 menu offers and the DLSS mode of each: the picture
+@@ -1425,6 +1425,12 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
+         match res {
+             "1440" => set("DARNER_NATIVE_1440P", "1"),
+             "1080to1440" => set("DARNER_RENDER_1080P", "1"),
++            // Omega: a 1920x1080 output on Series X ([`native_1440p::size`] takes it with
++            // DARNER_NATIVE_1080P; the UI pool follows the output).
++            "1080" => {
++                set("DARNER_NATIVE_1440P", "1");
++                set("DARNER_NATIVE_1080P", "1");
++            }
+             _ => {}
+         }
+     }
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index d1a3ee7..908b0ed 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
-@@ -453,7 +453,7 @@
+@@ -601,7 +601,7 @@ const ITEMS: &[Item] = &[
      // Which rows are shown under it (`page_of`).
-     Item { var: PAGE, label: "PAGE", values: &[("picture", "PICTURE"), ("lighting", "LIGHTING"), ("memory", "MEMORY"), ("framegen", "FRAME GENERATION"), ("display", "DISPLAY AND INFO"), ("stats", "STATS PANEL"), ("controls", "CONTROLS"), ("tools", "TOOLS (SHADERS, SAVES, RESET)"), ("advanced", "ADVANCED (FOR TESTS)")], live: false },
+     Item { var: PAGE, label: "menu.setting.page", values: &[("picture", "menu.page.picture"), ("effects", "menu.page.effects"), ("lighting", "menu.page.lighting"), ("memory", "menu.page.memory"), ("framegen", "menu.page.framegen"), ("display", "menu.page.display"), ("stats", "menu.page.stats"), ("controls", "menu.page.controls"), ("tools", "menu.page.tools"), ("advanced", "menu.page.advanced")], live: false },
      // The size the game draws at: the Series X sizes, or in their place the Series S ones.
--    Item { var: X_RES, label: "RESOLUTION", values: &[("1440", "2560X1440"), ("1080to1440", "1920X1080 TO 2560X1440"), ("4k", "3840X2160")], live: false },
-+    Item { var: X_RES, label: "RESOLUTION", values: &[("1440", "2560X1440"), ("1080to1440", "1920X1080 TO 2560X1440"), ("4k", "3840X2160"), ("1080", "1920X1080")], live: false },
-     Item { var: S_RES, label: "RESOLUTION", values: &[("720", "1280X720 (THE GAME)"), ("626", "1113X626"), ("540", "960X540"), ("360", "640X360 (ARMS FLICKER)")], live: false },
-     Item { var: "DARNER_MENU_CONSOLE", label: "CONSOLE", values: &[("series-x", "SERIES X"), ("series-s", "SERIES S (FASTER)")], live: false },
-     // At the top: what holds the frame rate back, and what helps (panel.rs, `Advisor`; F2).
-diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
---- a/crates/darner-gpu/src/draw.rs
-+++ b/crates/darner-gpu/src/draw.rs
-@@ -7152,7 +7152,15 @@
-         let [viewport] = self.viewports.as_slice() else {
-             return None;
-         };
--        if (viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height) != (0.0, 0.0, 2560.0, 1440.0) {
-+        static OUTPUT: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
-+        let (width, height) = *OUTPUT.get_or_init(|| {
-+            if std::env::var_os("DARNER_NATIVE_1080P").is_some_and(|v| v == "1") {
-+                (1920.0, 1080.0)
-+            } else {
-+                (2560.0, 1440.0)
-+            }
-+        });
-+        if (viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height) != (0.0, 0.0, width, height) {
-             return None;
-         }
-         let pipeline = crate::pipeline::host_pipeline(self.pipeline as This)?;
+-    Item { var: X_RES, label: "menu.setting.resolution", values: &[("1440", "2560X1440"), ("1080to1440", "menu.option.series_x_resolution.1080to1440"), ("4k", "3840X2160")], live: false },
++    Item { var: X_RES, label: "menu.setting.resolution", values: &[("1440", "2560X1440"), ("1080to1440", "menu.option.series_x_resolution.1080to1440"), ("4k", "3840X2160"), ("1080", "1920X1080")], live: false },
+     Item { var: S_RES, label: "menu.setting.resolution", values: &[("720", "menu.option.series_s_resolution.720"), ("626", "1113X626"), ("540", "960X540"), ("360", "menu.option.series_s_resolution.360")], live: false },
+     Item { var: "DARNER_MENU_CONSOLE", label: "menu.setting.console", values: &[("series-x", "menu.option.console.series_x"), ("series-s", "menu.option.console.series_s")], live: false },
+     // The shape of the Series X 1440p picture, under the console it is for.

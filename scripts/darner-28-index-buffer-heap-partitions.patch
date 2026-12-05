@@ -1,7 +1,9 @@
 diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 1bb231a..edfe457 100644
 --- a/crates/darner-gpu/src/descriptor/host.rs
 +++ b/crates/darner-gpu/src/descriptor/host.rs
-@@ -5541,5 +5541,7 @@
+@@ -5582,7 +5582,9 @@ impl HostHeap {
+     /// Of [`HostHeap::buffer_slots`], those of one of `parts` parts: every
      /// slot is in the same part each time.
      pub(crate) fn buffer_slots_of(&self, part: u32, parts: u32) -> Vec<u32> {
 -        if crate::asked_for!("DARNER_RYZEN_PREP") {
@@ -10,3 +12,4 @@ diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/de
 +            || crate::asked_for!("DARNER_RYZEN_PREP") {
              self.buffers.partition(part, parts)
          } else {
+             self.buffers.all(|slot| slot % parts == part)

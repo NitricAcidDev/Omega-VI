@@ -99,6 +99,12 @@ fn build(words: &[u32], buffers: bool) -> HostShader {
 /// hardware GPU and on WARP (each skipped without a device) and returns,
 /// per one that ran, the UAV's 32 dwords.
 pub(super) fn run(shader: &HostShader, views: &[View]) -> Vec<(&'static str, Vec<u32>)> {
+    run_with_strides(shader, views, &[]).into_iter().map(|(label, mut words)| (label, words.remove(0))).collect()
+}
+
+fn run_with_strides(
+    shader: &HostShader, views: &[View], strides: &[u32],
+) -> Vec<(&'static str, Vec<Vec<u32>>)> {
     let samplers = [D3D12_SAMPLER_DESC {
         Filter: D3D12_FILTER_MIN_MAG_MIP_POINT,
         AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
@@ -133,19 +139,25 @@ pub(super) fn run(shader: &HostShader, views: &[View]) -> Vec<(&'static str, Vec
             assert_eq!(u.root, RootType::Table, "{u:?}");
             ud[u.index as usize] = 0;
         }
+        let mut roots = vec![(0, Root::Constants(ud))];
+        if !strides.is_empty() {
+            assert_eq!(shader.root_srvs, [super::SLOT_TABLE_STRIDES]);
+            assert!(shader.root_cbvs.is_empty() && shader.root_uavs.is_empty());
+            roots.push((1, Root::View { srv: true, data: strides.to_vec() }));
+        }
         let words = host
             .dispatch(
                 &root,
                 &pso,
                 &Dispatch {
-                    roots: vec![(0, Root::Constants(ud))],
+                    roots,
                     views,
                     samplers: &samplers,
                     groups: [1, 1, 1],
                 },
             )
             .unwrap_or_else(|e| panic!("{label}: dispatch failed: {e}"));
-        out.push((label, words[0].clone()));
+        out.push((label, words));
     }
     out
 }
@@ -239,6 +251,55 @@ fn lanes_load_from_the_buffer_their_nested_arms_chose() {
             })
             .collect();
         assert_eq!(got, want, "{label}");
+    }
+}
+
+#[test]
+fn lanes_read_and_write_their_own_unaligned_slots() {
+    use crate::resource::tests::WATERFALL_JOINED_BUFFER_WAVE32;
+    let read = build(WATERFALL_JOINED_BUFFER_WAVE32, true);
+    let mut words = WATERFALL_JOINED_BUFFER_WAVE32.to_vec();
+    let load = words.iter().position(|&word| word == 0xe030_1000).expect("waterfall load");
+    words[load..load + 2].copy_from_slice(&[0xe070_1000, 0x8003_0010]); // store v0 to each lane's slot
+    let output = words.iter().position(|&word| word == 0x800a_0c10).expect("output store");
+    words[output] = 0x800a_0010; // v0 also supplies the output
+    let write = build(&words, true);
+    let input = [
+        (100u32..164).collect::<Vec<_>>(),
+        (200u32..264).collect::<Vec<_>>(),
+    ];
+    for pair in [[4u32, 8], [12, 24], [36, 68], [8, 4]] {
+        let mut strides = pair.map(|stride| stride | ((stride & 15) << super::VIEW_START_SHIFT)).to_vec();
+        strides.push(1);
+        for (shader, uav) in [(&read, false), (&write, true)] {
+            let view = |index: usize| View::RawRange {
+                data: &input[index],
+                first: (pair[index] & !15) / 4,
+                count: 32 + (pair[index] & 15) / 4,
+                uav,
+            };
+            let views = [view(0), view(1), View::RawUav(32)];
+            for (label, result) in run_with_strides(shader, &views, &strides) {
+                let ranges = [0..16usize, 16..24];
+                if uav {
+                    for (i, range) in ranges.into_iter().enumerate() {
+                        let mut expected = input[i].clone();
+                        for lane in range {
+                            expected[pair[i] as usize / 4 + lane] = lane as u32;
+                        }
+                        assert_eq!(result[i], expected, "{label} {pair:?} writes in slot {i}");
+                    }
+                } else {
+                    let mut expected = [0u32; 32];
+                    for (i, range) in ranges.into_iter().enumerate() {
+                        for lane in range {
+                            expected[lane] = input[i][pair[i] as usize / 4 + lane];
+                        }
+                    }
+                    assert_eq!(result[0], expected, "{label} {pair:?} reads");
+                }
+            }
+        }
     }
 }
 
@@ -878,6 +939,7 @@ fn sampled_marks_restore_early_depth_only_when_safe_in_pixel_shaders() {
         0x06 << 25 | (vdst as u32) << 17 | (vsrc1 as u32) << 9 | (256 + vsrc0 as u32)
     };
     let exp_mrt0_done = [0xF800_180Fu32, 0x0404_0404]; // exp mrt0, v4, v4, v4, v4 done vm
+    let exp_mrtz = [0xF800_0081u32, 0x0000_0004]; // exp mrtz, v4, off, off, off
     let buf_store: [u32; 2] = [0x38 << 26 | 0x1C << 18, 0x80 << 24 | (20u32 >> 2) << 16 | 4 << 8];
     let buf_load: [u32; 2] = [0x38 << 26 | 0x0C << 18, 0x80 << 24 | (20u32 >> 2) << 16 | 5 << 8];
     let samp: [u32; 4] = [0x0000_0092, 0x00C0_0000, 0x1850_0000, 0];
@@ -1100,7 +1162,17 @@ fn sampled_marks_restore_early_depth_only_when_safe_in_pixel_shaders() {
     assert!(!lower_ps(&opaque, EARLY_Z, vec![target.clone()], true, true, false).1);
 
     // 5. PS exporting SV_Depth: must NOT force Early-Z.
-    assert!(!lower_ps(&opaque, EARLY_Z, vec![target.clone(), depth_out], true, false, false).1);
+    let mut with_depth = ps_preamble();
+    with_depth.extend_from_slice(&sample_lz(4, 8));
+    with_depth.extend_from_slice(&sample_lz(5, 24));
+    with_depth.push(v_add_f32(4, 4, 5));
+    with_depth.extend_from_slice(&exp_mrtz);
+    with_depth.extend_from_slice(&exp_mrt0_done);
+    with_depth.push(0xBF81_0000);
+    let (depth_ps, early_depth, _, _, _) =
+        lower_ps(&with_depth, EARLY_Z, vec![target.clone(), depth_out], true, false, false);
+    assert!(!early_depth);
+    assert!(depth_ps.root_uavs.contains(&SLOT_SAMPLED));
 
     // 6. PS with a real discard branch (LaneExit::End without done export): must NOT force Early-Z.
     let mut discarding = ps_preamble();

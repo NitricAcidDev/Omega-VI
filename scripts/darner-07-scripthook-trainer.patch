@@ -1,6 +1,6 @@
 diff --git a/apps/darner/src/omega_scripthook_host.rs b/apps/darner/src/omega_scripthook_host.rs
 new file mode 100644
-index 0000000..d035518
+index 0000000..8ffe7d6
 --- /dev/null
 +++ b/apps/darner/src/omega_scripthook_host.rs
 @@ -0,0 +1,65 @@
@@ -70,7 +70,7 @@ index 0000000..d035518
 +    eprintln!("ScriptHook VI: hosted start returned {status}");
 +}
 diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
-index c823514..5964d59 100644
+index 543ec3f..652412b 100644
 --- a/apps/darner/src/run.rs
 +++ b/apps/darner/src/run.rs
 @@ -10,6 +10,11 @@ mod native_1440p;
@@ -85,7 +85,7 @@ index c823514..5964d59 100644
  /// The image folder `images` with `suffix` added to its name, made if it is
  /// missing: an image patched further goes beside the others.
  fn image_folder_with(images: &Path, suffix: &str) -> Result<std::path::PathBuf> {
-@@ -871,6 +876,9 @@ pub fn run(
+@@ -1019,6 +1024,9 @@ pub fn run(
          println!("display        the power plan's own screen timeout (DARNER_KEEP_AWAKE=0)");
          None
      };

@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
+index 72989ca..862e149 100644
 --- a/crates/darner-gpu/src/texback.rs
 +++ b/crates/darner-gpu/src/texback.rs
-@@ -316,7 +316,15 @@
+@@ -316,7 +316,15 @@ pub(crate) fn wanted(resource: This) -> bool {
  pub(crate) fn extra(resource: This) -> bool {
      static KINDS: OnceLock<Vec<(u64, u32, u32)>> = OnceLock::new();
      let kinds = KINDS.get_or_init(|| parse_kinds(&std::env::var("DARNER_OMEGA_TEXTURE_BACK_EXTRA").unwrap_or_default()));

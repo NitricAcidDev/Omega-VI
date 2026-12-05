@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 67e09c7..237ac9b 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -981,6 +981,10 @@
+@@ -1013,6 +1013,10 @@ fn sweep_pass(reclaimed_request: bool) {
      }
      if !pressured {
          send::trim_idle();
@@ -12,7 +13,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
      }
      crate::shadow::trim_snapshot_pool(pressured);
      slice("the UAV spares");
-@@ -4162,6 +4166,13 @@
+@@ -4771,6 +4775,13 @@ fn give_uploads(pooled: Vec<(Chunk, u64, bool)>) {
      drop(freed);
  }
  
@@ -26,7 +27,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
  /// Under memory pressure: the kept copy sources down to [`SPARE_MOST`] of
  /// each kind, the ones given last kept, while plenty of the PC's memory is
  /// free ([`keeps_under_pressure`]); else the unborrowed low-water surplus
-@@ -4169,7 +4180,10 @@
+@@ -4778,7 +4789,10 @@ fn give_uploads(pooled: Vec<(Chunk, u64, bool)>) {
  /// ([`spare_trim_to`]).
  fn trim_spare_uploads() {
      let critical = crate::residency::critical_commit();
@@ -38,7 +39,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
      for spare in &UPLOAD_SPARE {
          let mut s = spare.lock().unwrap_or_else(|e| e.into_inner());
          let freed = if critical {
-@@ -4227,7 +4241,10 @@
+@@ -4836,7 +4850,10 @@ fn sweep_spare_chunks() {
          trim_spare_chunks();
          return;
      }
@@ -51,9 +52,10 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
      for pool in [&SPARE, &SPARE_SHARED] {
          let mut spare = pool.lock().unwrap_or_else(|e| e.into_inner());
 diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+index 103133f..726af80 100644
 --- a/crates/darner-gpu/src/pool.rs
 +++ b/crates/darner-gpu/src/pool.rs
-@@ -75,8 +75,10 @@
+@@ -75,8 +75,10 @@ pub(crate) fn room(memory: Option<[u64; 4]>) {
      // A busy allocator observes the new limit on its next allocation or tick.
      // (A pool passed by is counted on the sweep's thread's line,
      // `crate::host::sweeper`.)
@@ -65,7 +67,7 @@ diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
      }
      // The parked pools are the PC's memory: one empty block each at most,
      // and none under host or shared-GPU-memory pressure.
-@@ -113,8 +115,20 @@
+@@ -113,8 +115,20 @@ fn quality_trim() -> bool {
  }
  
  fn reclaim_outside_lock<B: Clone>(pool: &Mutex<Pool<B>>, tick: u64, limit: usize) {

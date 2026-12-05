@@ -1,7 +1,23 @@
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 16915ec..a88f65c 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -889,7 +889,7 @@ fn about_item(var: &str) -> [&'static str; 3] {
+         "DARNER_FULLSCREEN" => [
+             "menu.setting.fullscreen.help.1",
+             "menu.setting.fullscreen.help.2",
+-            "",
++            "menu.setting.fullscreen.help.3",
+         ],
+         "DARNER_HDR" => [
+             "menu.setting.hdr.help.1",
 diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index 1363edb..34f9046 100644
 --- a/crates/darner-hle/src/modules/lifecycle.rs
 +++ b/crates/darner-hle/src/modules/lifecycle.rs
-@@ -418,6 +418,11 @@
+@@ -426,6 +426,11 @@ fn toggle_fullscreen(hwnd: HWND) {
+     }
+ }
  
 +fn is_fullscreen_key(message: u32, wparam: WPARAM, f11: bool) -> bool {
 +    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F11;
@@ -11,18 +27,15 @@ diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/
  /// Alt+Enter as the window procedure sees it: the key's down, up or
  /// character message with Alt held (bit 29 of `lparam`). Pure, for testing.
  fn is_alt_enter(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
-     use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
-     let alt = lparam & (1 << 29) != 0;
-@@ -1030,13 +1035,16 @@
+@@ -1125,13 +1130,16 @@ extern "system" fn window_proc(
          }
          _ => {}
      }
 -    // Alt+Enter toggles borderless full screen; the title does not see it,
 -    // and the system's own switch to exclusive full screen is off
 -    // (`DXGI_MWA_NO_ALT_ENTER` on every swap chain the host makes).
--    if is_alt_enter(message, wparam, lparam) {
 +    // Eat Alt+Enter before the title or the default window procedure sees it.
-+    if is_alt_enter(message, wparam, lparam) {
+     if is_alt_enter(message, wparam, lparam) {
 +        return 0;
 +    }
 +    static F11: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -35,10 +48,11 @@ diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/
              toggle_fullscreen(hwnd);
          }
          return 0;
-@@ -1699,6 +1707,18 @@
+@@ -1834,6 +1842,18 @@ mod tests {
+         assert_eq!(borderless_style(s, e), (s, e));
      }
  
-     #[test]
++    #[test]
 +    fn only_f11_can_toggle_fullscreen() {
 +        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_F11, VK_RETURN};
 +        let f11 = usize::from(VK_F11);
@@ -50,37 +64,43 @@ diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/
 +        assert!(!is_fullscreen_key(wm::WM_KEYDOWN, enter, true));
 +    }
 +
-+    #[test]
+     #[test]
      fn alt_enter_is_told_from_enter_and_other_keys() {
          use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_F4, VK_RETURN};
-         let alt = 1isize << 29;
-diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
---- a/crates/darner-gpu/src/host/menu.rs
-+++ b/crates/darner-gpu/src/host/menu.rs
-@@ -58,7 +58,7 @@
- #[cfg(test)]
- const LINES: u32 = ROWS as u32 + 9;
- /// The box's title.
--const TITLE: &str = "OMEGA VI SETTINGS";
-+const TITLE: &str = "OMEGA GRAPHICS";
- /// The action that preloads shaders, and what is said of it while it is picked.
- const PRELOAD: usize = 0;
- const ABOUT_PRELOAD: [&str; 3] = [
-@@ -484,7 +484,7 @@
-     Item { var: "DARNER_PANEL_SPECS", label: "PC SPECS (CPU, RAM, GPU)", values: SHOWN_HIDDEN, live: true },
-     Item { var: "DARNER_PANEL_GRAPHS", label: "GRAPHS", values: SHOWN_HIDDEN, live: true },
-     Item { var: "DARNER_PANEL_COST", label: "WHAT THE PANEL COSTS", values: UNSET_ON, live: true },
--    Item { var: "DARNER_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
-+    Item { var: "DARNER_FULLSCREEN", label: "BORDERLESS FULLSCREEN", values: UNSET_ON, live: false },
-     Item { var: "DARNER_CONTROLS", label: "CONTROLS", values: &[("", "AUTO"), ("keyboard", "KEYBOARD"), ("gamepad", "GAMEPAD"), ("dualsense", "DUALSENSE (NATIVE)")], live: false },
-     Item { var: "DARNER_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
-     // Keys and sensitivity in bindings.ini in %LOCALAPPDATA%\darner (apps\darner\src\play.rs).
-@@ -665,7 +665,7 @@
-         "DARNER_FULLSCREEN" => [
-             "ON: THE GAME FILLS THE SCREEN IN A WINDOW WITH NO BORDER.",
-             "OFF: A NORMAL WINDOW YOU CAN MOVE AND RESIZE.",
--            "",
-+            "F11 SWITCHES BETWEEN THEM.",
-         ],
-         "DARNER_CONTROLS" => [
-             "AUTO: CONTROLLER PROMPTS, KEYBOARD ONES WHEN MOUSE AND",
+diff --git a/locales/en.json b/locales/en.json
+index 0d32714..e0a37c3 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -472,9 +472,10 @@
+     "menu.setting.frame_rate_cap.help.1": "THE MOST FRAMES A SECOND SHOWN. 30 IS WHAT THE GAME RUNS",
+     "menu.setting.frame_rate_cap.help.2": "AT ON THE CONSOLE. A CAP KEEPS FRAMES EVEN AND THE CARD",
+     "menu.setting.frame_rate_cap.help.3": "COOLER. NONE: AS MANY AS THE PC MAKES.",
+-    "menu.setting.fullscreen": "FULLSCREEN (NO BORDER)",
++    "menu.setting.fullscreen": "BORDERLESS FULLSCREEN",
+     "menu.setting.fullscreen.help.1": "ON: THE GAME FILLS THE SCREEN IN A WINDOW WITH NO BORDER.",
+     "menu.setting.fullscreen.help.2": "OFF: A NORMAL WINDOW YOU CAN MOVE AND RESIZE.",
++    "menu.setting.fullscreen.help.3": "F11 SWITCHES BETWEEN THEM.",
+     "menu.setting.gpu": "GPU",
+     "menu.setting.gpu.help.1": "WHICH GRAPHICS CARD RUNS THE GAME, ON A PC WITH MORE",
+     "menu.setting.gpu.help.2": "THAN ONE. AUTO LETS WINDOWS AND THE GAME PICK.",
+@@ -666,7 +667,7 @@
+     "menu.tab.picture": "PICTURE",
+     "menu.tab.stats": "STATS",
+     "menu.tab.tools": "TOOLS",
+-    "menu.title": "OMEGA VI SETTINGS",
++    "menu.title": "OMEGA GRAPHICS",
+     "menu.value.auto": "AUTO",
+     "menu.value.hidden": "HIDDEN",
+     "menu.value.none": "NONE",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 820decd..6bd8122 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -467,6 +467,7 @@
+     "menu.setting.fullscreen": "无边框全屏",
+     "menu.setting.fullscreen.help.1": "开启后，以无边框窗口铺满屏幕。",
+     "menu.setting.fullscreen.help.2": "关闭时使用可移动、可调整大小的普通窗口。",
++    "menu.setting.fullscreen.help.3": "F11 SWITCHES BETWEEN THEM.",
+     "menu.setting.gpu.help.1": "在多显卡电脑上选择运行游戏的显卡。",
+     "menu.setting.gpu.help.2": "自动模式由 Windows 和游戏决定。",
+     "menu.setting.gray_shadow_lift": "阴影提亮",

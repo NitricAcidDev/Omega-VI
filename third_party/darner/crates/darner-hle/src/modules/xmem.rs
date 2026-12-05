@@ -827,6 +827,15 @@ fn note_protection(protect: u32, kind: u32, flags: u64, at: usize, size: usize) 
             bytes >> 20
         );
     }
+    if at != 0 && size != 0 && (kind & MEM_COMMIT) != 0 {
+        let class = darner_gpu::stream_retire::PoolClass::from_gdkx(flags as u32, protect);
+        darner_gpu::stream_retire::record_mapped(
+            at,
+            size,
+            class,
+            darner_gpu::stream_retire::next_alloc_id(),
+        );
+    }
 }
 
 /// `MEMORY_BASIC_INFORMATION` (the console's first 0x30 bytes are the
@@ -2577,9 +2586,28 @@ pub extern "system" fn XMemMapPhysicalPages(
 /// touched ([`lazy_views`], [`soft_views`]).
 fn map_pages(address: *mut c_void, n: usize, pages: *const usize, lazy: bool) -> *mut c_void {
     let base = address as usize;
+    // The address and the page count are the title's own, and adding them is
+    // not something it keeps inside the address space: a range at the top of
+    // it wraps, and the views starting inside the range would then be
+    // searched backwards ([`unmap`]), which `BTreeMap` panics on. A range
+    // that ends outside the address space is refused the way an unknown page
+    // is below, before anything is touched. The bytes asked for are bounded
+    // with it: the page count times the page is what is added, and the
+    // product can wrap first.
+    let Some(len) = n
+        .checked_mul(PAGE)
+        .filter(|&len| base.checked_add(len).is_some())
+    else {
+        tracing::warn!(
+            n,
+            address = format_args!("{base:#x}"),
+            "XMemMapPhysicalPages: range past the top of the address space, nothing changed"
+        );
+        return std::ptr::null_mut();
+    };
     // In the private graphics heap ([`private_heap`]): its memory stays, the
     // physical pages the title gives for it stay unused.
-    if in_private_heap(base, n * PAGE) {
+    if in_private_heap(base, len) {
         return address;
     }
     // Read before any lock is taken: a fault in title memory may wait for
@@ -2600,7 +2628,7 @@ fn map_pages(address: *mut c_void, n: usize, pages: *const usize, lazy: bool) ->
     // into that gap (`darner_gpu::title_memory_remapping`). Taken before
     // the views, as everywhere: a reader that holds it may fault into a
     // lazy view and need the views to make it real ([`materialize`]).
-    let (_changing, mut physical) = remapping_and_views(&[(base, n * PAGE)]);
+    let (_changing, mut physical) = remapping_and_views(&[(base, len)]);
     if let Some(costed) = &mut costed {
         costed.waited = costed.started.elapsed().as_nanos() as u64;
     }
@@ -2618,7 +2646,7 @@ fn map_pages(address: *mut c_void, n: usize, pages: *const usize, lazy: bool) ->
         return address;
     }
     let Some(pages) = pages else {
-        unmap(&mut physical, base, n * PAGE);
+        unmap(&mut physical, base, len);
         return address;
     };
     // Every page is looked at before the destination is touched: a title
@@ -2634,7 +2662,7 @@ fn map_pages(address: *mut c_void, n: usize, pages: *const usize, lazy: bool) ->
         tracing::warn!(page = pages[i], "XMemMapPhysicalPages: unknown page, nothing changed");
         return std::ptr::null_mut();
     }
-    unmap(&mut physical, base, n * PAGE);
+    unmap(&mut physical, base, len);
     let mut i = 0;
     while i < n {
         let Some(first) = slices[i].clone() else {
@@ -2687,6 +2715,14 @@ pub extern "system" fn XMemMapPhysicalPagesScatter(
         }
     }
     lift_thread();
+    // What is unmapped leaves the ray tracing's tables once, at the end, not
+    // once a page: in a load the title's streaming thread spent a third of
+    // its time walking them (xperf, RTX 4080, 4 Dec 2026), as `map_aliases`.
+    darner_gpu::title_memory_freed_gathered(|| scatter_pages(addresses, n, pages))
+}
+
+/// [`XMemMapPhysicalPagesScatter`], within `darner_gpu::title_memory_freed_gathered`.
+fn scatter_pages(addresses: *const *mut c_void, n: usize, pages: *const usize) -> BOOL {
     if side_by_side() > 1 && n > 1 {
         // Read before any lock is taken, as in `XMemMapPhysicalPages`.
         let wanted: Vec<(usize, usize)> = (0..n)
@@ -2921,6 +2957,12 @@ fn alias_runs() -> bool {
 pub fn map_aliases(ranges: &[(u64, u64, u64)]) -> bool {
     let _costed = Costed::begin(None);
     lift_thread();
+    // What is unmapped leaves the ray tracing's tables once, at the end.
+    darner_gpu::title_memory_freed_gathered(|| map_aliases_gathered(ranges))
+}
+
+/// [`map_aliases`], within `darner_gpu::title_memory_freed_gathered`.
+fn map_aliases_gathered(ranges: &[(u64, u64, u64)]) -> bool {
     if side_by_side() <= 1 {
         return one_after_another(ranges);
     }
@@ -3405,6 +3447,7 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
                     count(Soft::Gone, 1);
                     if op.slice.is_none() {
                         physical.holes.insert(op.at, PAGE);
+                        darner_gpu::stream_retire::record_unmapped(op.at, PAGE);
                     }
                     op.own = true;
                     continue;
@@ -3439,10 +3482,17 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
                 darner_gpu::title_memory_remapped(op.at, PAGE);
                 darner_gpu::title_memory_view(op.at, PAGE, slice.section.handle as usize, (slice.index * PAGE) as u64);
                 real_noted(op.at, PAGE, &slice);
+                darner_gpu::stream_retire::record_mapped(
+                    op.at,
+                    PAGE,
+                    darner_gpu::stream_retire::PoolClass::GpuPrimary,
+                    darner_gpu::stream_retire::next_alloc_id(),
+                );
                 physical.views.insert(op.at, (PAGE, slice));
             }
             None if op.had && done => {
                 physical.holes.insert(op.at, PAGE);
+                darner_gpu::stream_retire::record_unmapped(op.at, PAGE);
             }
             _ => ok &= done,
         }
@@ -3591,6 +3641,12 @@ fn map_as(physical: &mut Physical, base: usize, len: usize, slice: Slice, quiet:
     // What the range shows now, for the GPU side's in-place census.
     darner_gpu::title_memory_view(base, len, slice.section.handle as usize, (slice.index * PAGE) as u64);
     real_noted(base, len, &slice);
+    darner_gpu::stream_retire::record_mapped(
+        base,
+        len,
+        darner_gpu::stream_retire::PoolClass::GpuPrimary,
+        darner_gpu::stream_retire::next_alloc_id(),
+    );
     physical.views.insert(base, (len, slice));
     true
 }
@@ -3774,7 +3830,15 @@ fn unmap(physical: &mut Physical, base: usize, len: usize) {
     if len == 0 {
         return;
     }
-    let end = base + len;
+    // The range must end inside the address space. Both numbers are the
+    // title's own ([`map_pages`], the page-mapping copies), and a range at
+    // the top of the address space wraps: `base + 1` would be above `end`,
+    // and the views starting inside the range would be searched backwards,
+    // which `BTreeMap` panics on. [`map_pages`] refuses such a call before
+    // it gets here; this keeps every other caller from killing the process.
+    let Some(end) = base.checked_add(len) else {
+        return;
+    };
     // Views do not overlap: the one holding `base`, then those starting
     // inside (the GPU's page mappings make one view per page).
     let first = physical
@@ -3803,6 +3867,11 @@ fn unmap(physical: &mut Physical, base: usize, len: usize) {
             // unmap; its own placeholder is there, and what stays of it
             // stays lazy.
             count(Soft::Gone, 1);
+            let un_from = at.max(base);
+            let un_to = (at + size).min(end);
+            if un_to > un_from {
+                darner_gpu::stream_retire::record_unmapped(un_from, un_to - un_from);
+            }
             if at >= base && at + size <= end {
                 physical.holes.insert(at, size);
             }
@@ -3827,9 +3896,14 @@ fn unmap(physical: &mut Physical, base: usize, len: usize) {
         });
         if gone != 0 {
             views_counted(darner_gpu::memcalls::Fix::ViewsUnmapped);
-        }
-        if gone != 0 && at >= base && at + size <= end {
-            physical.holes.insert(at, size);
+            let un_from = at.max(base);
+            let un_to = (at + size).min(end);
+            if un_to > un_from {
+                darner_gpu::stream_retire::record_unmapped(un_from, un_to - un_from);
+            }
+            if at >= base && at + size <= end {
+                physical.holes.insert(at, size);
+            }
         }
         if at < base {
             views_counted(darner_gpu::memcalls::Fix::ViewsRemainder);
@@ -4168,6 +4242,12 @@ fn map_lazy(physical: &mut Physical, base: usize, len: usize, slice: Slice, who:
     shown_mut().note(base, len, &slice);
     darner_gpu::title_memory_remapped(base, len);
     darner_gpu::title_memory_view(base, len, slice.section.handle as usize, (slice.index * PAGE) as u64);
+    darner_gpu::stream_retire::record_mapped(
+        base,
+        len,
+        darner_gpu::stream_retire::PoolClass::GpuPrimary,
+        darner_gpu::stream_retire::next_alloc_id(),
+    );
     physical.views.insert(base, (len, slice));
     if let Some(who) = who {
         count(Soft::Noted, 1);
@@ -4552,7 +4632,10 @@ fn title_memory_own() -> bool {
 fn title_used(process_commit: usize, own: Option<u64>, limit: usize, mode: TitleMemory) -> usize {
     let kept = || process_commit.min(limit / 100 * 85);
     match (mode, own) {
-        (TitleMemory::Own, Some(own)) => usize::try_from(own).unwrap_or(usize::MAX),
+        // Held under the same 85 % as unset: a walk that counted past the limit told the title
+        // 0 MB available (seen at a crash on an RX 9060 XT, Series S, 2026-12-03, available 0 of
+        // 7,776 MB with 6.6 GB committed; that crash itself came without `own` too).
+        (TitleMemory::Own, Some(own)) => usize::try_from(own).unwrap_or(usize::MAX).min(limit / 100 * 85),
         (TitleMemory::Process, _) => process_commit,
         _ => kept(),
     }
@@ -4728,6 +4811,9 @@ extern "system" fn title_virtual_free(address: *mut c_void, size: usize, kind: u
     }
     // SAFETY: the title's own arguments.
     let ok = unsafe { VirtualFree(address, size, kind) };
+    if ok != 0 && kind & (MEM_PRESERVE_PLACEHOLDER | MEM_COALESCE_PLACEHOLDERS) == 0 {
+        darner_gpu::stream_retire::record_unmapped(address as usize, size);
+    }
     if ok != 0
         && kind & MEM_COALESCE_PLACEHOLDERS != 0
         && let Some((page_at, page_size)) = page_aligned_range(address as usize, size)
@@ -5371,6 +5457,11 @@ mod tests {
         assert_eq!(title_used(process, None, limit_bytes, TitleMemory::Own), process.min(limit_bytes / 100 * 85));
         assert_eq!(title_used(1 << 20, None, limit_bytes, TitleMemory::Kept), 1 << 20, "under the limit: as it is");
         assert!(title_used(usize::MAX, Some(own), limit_bytes, TitleMemory::Kept) < limit_bytes);
+        assert_eq!(
+            title_used(process, Some(limit + (1 << 30)), limit_bytes, TitleMemory::Own),
+            limit_bytes / 100 * 85,
+            "its own counted past the limit: still something available"
+        );
         // SAFETY: plain data; zero is a valid value.
         let mut s: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
         title_memory_status(&mut s, limit, process as u64);
@@ -5648,6 +5739,30 @@ mod tests {
         assert!(!map_alias(b as u64, at(a, 1) as u64, PAGE as u64));
         assert_eq!(XMemFreePhysicalPages(3, pages.as_ptr()), 1);
         assert_eq!(XMemIsToolsMemAvailable(), 0);
+    }
+
+    /// An address and a page count the title gives that run past the top of
+    /// the address space are refused, not added: the sum wraps, and the
+    /// views searched for inside the wrapped range run backwards, which
+    /// `BTreeMap` panics on, and a panic on a title thread is the process.
+    /// The call fails as an unknown page does (null), and a scatter of that
+    /// page fails the same way.
+    #[test]
+    fn a_mapping_past_the_top_of_the_address_space_is_refused() {
+        let mut pages = [0usize; 2];
+        let mut n = 2;
+        assert_eq!(XMemAllocatePhysicalPages(0, &mut n, pages.as_mut_ptr()), 1);
+        // The last page of the address space: a page mapped at it ends past
+        // `usize::MAX`, and the range wraps.
+        let top = (usize::MAX & !(PAGE - 1)) as *mut c_void;
+        assert!(XMemMapPhysicalPages(top, 1, pages.as_ptr()).is_null());
+        // A scatter of that page makes the same call, one page at a time.
+        let addresses = [top];
+        assert_eq!(
+            XMemMapPhysicalPagesScatter(addresses.as_ptr(), 1, pages.as_ptr()),
+            0
+        );
+        assert_eq!(XMemFreePhysicalPages(2, pages.as_ptr()), 1);
     }
 
     /// A remap that cannot be served (a page number not in the table, as one
