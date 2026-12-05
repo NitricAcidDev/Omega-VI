@@ -46,19 +46,20 @@ const allItems = [...SECTIONS.flatMap(s => s.items), ...HIDDEN_ITEMS];
 const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
+function runnerSetting(key) { return key.startsWith("VICTORY_") || key.startsWith("DARNER_"); }
 function current(item) {
   if (item.get) return item.get();
   const v = raw(item.key);
-  if (item.key.startsWith("VICTORY_")) return v == null ? item.def ?? "" : String(v);
+  if (runnerSetting(item.key)) return v == null ? item.def ?? "" : String(v);
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
 }
 function isDefault(item) {
   if (item.virtual) return true;
-  if (item.key.startsWith("VICTORY_")) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
+  if (runnerSetting(item.key)) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || (item.type === "folder" && !raw(item.key));
 }
 function enabled(item) {
-  if (item.key.startsWith("VICTORY_") && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia) return false;
+  if (runnerSetting(item.key) && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia) return false;
   if (current(byKey.VICTORY_RT_RESOLVE) === "1" &&
       ["VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
@@ -86,7 +87,7 @@ function toggle(item, onChange) {
   const b = el("button", "switch control");
   b.setAttribute("role", "switch");
   b.setAttribute("aria-label", item.label);
-  const launcher = !item.key.startsWith("VICTORY_");
+  const launcher = !runnerSetting(item.key);
   const [off, on] = item.choices || ON;
   b.onclick = () => {
     const checked = b.getAttribute("aria-checked") === "true";
@@ -228,7 +229,7 @@ function row(item, compact) {
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
   reset.title = "Back to the default";
-  reset.onclick = () => change(item.key.startsWith("VICTORY_") ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
+  reset.onclick = () => change(runnerSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
   r.append(text, reset, control);
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
@@ -300,7 +301,7 @@ function buildHome() {
   $("#updatePill").onclick = () => run("update");
 }
 // ---- Game settings card: profile, console, resolution, ray tracing ----
-const RT = "VICTORY_BVH_BUILDER";
+const RT = "DARNER_MENU_RT";
 let customPinned = false;
 const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
 const hasSeriesX1080 = () => state.enabled.usingDarner || !!info.runner1080p;
@@ -326,11 +327,11 @@ function profileUsable(p) {
 }
 function activeProfile() {
   if (customPinned) return "custom";
-  const preset = activePreset(), rt = current(byKey[RT]) === "1";
+  const preset = activePreset(), rt = current(byKey[RT]) !== "off";
   const p = PROFILES.find(p => profileUsable(p) && p.preset === preset && p.rt === rt);
   return p ? p.key : "custom";
 }
-function applyPreset(key) {
+function applyPreset(key, rayTracing) {
   const p = PRESETS.find(x => x.key === key);
   if (!p) return Promise.resolve();
   const changes = [["VICTORY_MENU_CONSOLE", p.console], ["VICTORY_MENU_DLSS", p.dlss]];
@@ -338,7 +339,7 @@ function applyPreset(key) {
   if (hasCustomOutput()) changes.push(["VICTORY_OUTPUT", p.output], ["VICTORY_RENDER_SCALE", p.scale]);
   for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
   refreshAll();
-  return run("preset", { key });
+  return run("preset", { key, rayTracing });
 }
 const gameRefresh = [];
 // The Resolution choice (Home and Settings): the presets of the selected console.
@@ -387,10 +388,7 @@ function buildGame() {
   const profileSelect = select(profile, async v => {
     customPinned = v === "custom";
     const p = PROFILES.find(x => x.key === v);
-    if (p) {
-      await applyPreset(p.preset);
-      if ((current(byKey[RT]) === "1") !== p.rt) await set(RT, p.rt ? "1" : "");
-    }
+    if (p) await applyPreset(p.preset, p.rt);
     refreshAll();
   });
   $("#profileBox").append(profileSelect);
@@ -441,7 +439,7 @@ function tipNodes(text, when, need, key) {
   return box;
 }
 function settingTip(item) {
-  const victory = item.key.startsWith("VICTORY_") || !!item.virtual;
+  const victory = runnerSetting(item.key) || !!item.virtual;
   const text = TIPS[item.key] || item.help || `${item.label}.`;
   const when = !victory ? "Used when you press Launch."
     : item.live ? "Live: changes at once, also while the game runs."
@@ -449,7 +447,7 @@ function settingTip(item) {
   let need = null;
   if (!enabled(item)) need = victory && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia ? NEEDS_TEXT.usingNvidia : NEEDS_TEXT[item.needs] || null;
   const def = victory && !item.virtual ? (item.choices && item.type !== "toggle" ? (item.choices.find(c => c[0] === (item.def ?? "")) || [, item.def || "default"])[1] : (item.def ?? "") === (item.choices || ON)[0] ? "Off" : "On") : null;
-  return tipNodes(text, when + (def ? ` Default: ${def}.` : ""), need, item.key.startsWith("VICTORY_") ? item.key : null);
+  return tipNodes(text, when + (def ? ` Default: ${def}.` : ""), need, runnerSetting(item.key) ? item.key : null);
 }
 const tip = el("div", "tip");
 tip.setAttribute("role", "tooltip");

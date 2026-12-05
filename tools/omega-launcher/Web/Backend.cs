@@ -14,8 +14,8 @@ internal sealed partial class WebLauncher
 }
 
 /// What the page asks for, done the way the classic window does it: the same
-/// settings files (settings.json beside the launcher's logs, and the runner's
-/// victory-settings.txt that the F1 menu also writes), the same play.ps1
+/// launcher settings (settings.json beside the launcher's logs), Darner's active
+/// settings file that the F1 menu also writes, the same play.ps1
 /// arguments, shader preparation, ScriptHook VI, the System check and its
 /// fixes, and updates. The page holds no state of its own: it shows `Values()`
 /// and `State()`, and sends changes back with `set`.
@@ -36,10 +36,8 @@ internal sealed partial class Backend
         settings = lastSaved = Normalize(ReadSettings());
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
-        fileValues = TryReadFile(out var file) ? file : [];
-        // The F1 menu's saved values win over the launcher's own, as in the classic window.
-        foreach (var (key, value) in fileValues)
-            ApplyMirror(key, value);
+        fileValues = [];
+        if (TryReadFile(out var file)) Reconcile(file);
         sync.Tick += (_, _) =>
         {
             SyncFile();
@@ -96,7 +94,7 @@ internal sealed partial class Backend
                 if (checks.Count == 0) _ = RunChecksAsync();
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
-            case "preset": return ApplyPreset(Str(args, "key"));
+            case "preset": return ApplyPreset(Str(args, "key"), args["rayTracing"]?.GetValue<bool>());
             case "browseGame": return BrowseGame();
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
@@ -132,17 +130,13 @@ internal sealed partial class Backend
         runnerOutput,
         runner1080p,
         runnerHas,
-        settingsFile = SettingsFile,
         values = Values(),
         state = State(),
     };
 
     // ---- Settings ----
 
-    /// The runner's settings file (the F1 menu's): the one play.ps1's runner reads
-    /// (play.ps1 clears VICTORY_HOME). OMEGA_LAUNCHER_RENDERER_FILE points it elsewhere for tests.
-    private static string SettingsFile =>
-        Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_RENDERER_FILE") is { Length: > 0 } test ? test : RendererFile;
+    private const string RayTracingKey = "DARNER_MENU_RT";
 
     /// Keys the launcher keeps in settings.json (they become play.ps1 arguments)
     /// and that the F1 menu also saves: one value shown for both.
@@ -151,12 +145,11 @@ internal sealed partial class Backend
         settings = key switch
         {
             "VICTORY_MENU_CONSOLE" => settings with { SeriesX = value == "series-x" },
-            "VICTORY_BVH_BUILDER" => settings with { RayTracing = value == "1" },
             "VICTORY_PANEL" => settings with { Diagnostics = value == "1" },
-            "VICTORY_MENU_DLSS" when DlssModes.Contains(value) => settings with { Dlss = value },
-            "VICTORY_MENU_FRAMEGEN" when value is "0" or "1" or "2" or "3" or "4" or "5" or "6"
-                => settings with { FrameGeneration = value == "1" ? 2 : int.Parse(value, CultureInfo.InvariantCulture) },
-            "VICTORY_MENU_FPS" when value is "" or "1000" || (value != "unlimited" && FrameLimits.Contains(value))
+            "VICTORY_MENU_DLSS" when value is null || DlssModes.Contains(value) => settings with { Dlss = value ?? "quality" },
+            "VICTORY_MENU_FRAMEGEN" when value is null or "0" or "1" or "2" or "3" or "4" or "5" or "6"
+                => settings with { FrameGeneration = value == "1" ? 2 : int.Parse(value ?? "0", CultureInfo.InvariantCulture) },
+            "VICTORY_MENU_FPS" when value is null or "" or "1000" || (value != "unlimited" && FrameLimits.Contains(value))
                 => settings with { FrameLimit = value switch { "" => null, "1000" => "unlimited", _ => value } },
             _ => settings,
         };
@@ -165,7 +158,6 @@ internal sealed partial class Backend
     private string? Mirrored(string key) => key switch
     {
         "VICTORY_MENU_CONSOLE" => settings.SeriesX ? "series-x" : "series-s",
-        "VICTORY_BVH_BUILDER" => settings.RayTracing ? "1" : "",
         "VICTORY_PANEL" => settings.Diagnostics ? "1" : "0",
         "VICTORY_MENU_DLSS" => settings.Dlss ?? "quality",
         "VICTORY_MENU_FRAMEGEN" => settings.FrameGeneration.ToString(CultureInfo.InvariantCulture),
@@ -174,7 +166,17 @@ internal sealed partial class Backend
     };
 
     private static readonly string[] MirroredKeys =
-        ["VICTORY_MENU_CONSOLE", "VICTORY_BVH_BUILDER", "VICTORY_PANEL", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS"];
+        ["VICTORY_MENU_CONSOLE", "VICTORY_PANEL", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS"];
+
+    private static string RayTracingMode(Dictionary<string, string> values) => values.GetValueOrDefault(RayTracingKey) switch
+    {
+        "off" => "off",
+        "software" => "software",
+        "hardware" => "hardware",
+        _ when values.GetValueOrDefault("VICTORY_HW_RT") == "1" => "hardware",
+        _ when values.GetValueOrDefault("VICTORY_BVH_BUILDER") == "1" => "software",
+        _ => "off",
+    };
 
     /// Every value the page shows: settings.json's fields by name, and the runner's keys
     /// (absent when unset: the page then shows the runner's default).
@@ -188,6 +190,7 @@ internal sealed partial class Backend
             values[key] = value;
         foreach (string key in MirroredKeys)
             values[key] = Mirrored(key);
+        values[RayTracingKey] = RayTracingMode(fileValues);
         return values;
     }
 
@@ -198,17 +201,18 @@ internal sealed partial class Backend
         Settings before = settings;
         try
         {
-            if (key.StartsWith("VICTORY_", StringComparison.Ordinal))
+            if (key == RayTracingKey || key.StartsWith("VICTORY_", StringComparison.Ordinal))
             {
                 string text = value is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : value?.ToJsonString() ?? "";
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
+                if (key == RayTracingKey && text is not ("off" or "software" or "hardware"))
+                    throw new ArgumentException("Unknown ray tracing mode.");
                 if (key == RayResolveKey)
                 {
                     if (!TryReadFile(out var active)) throw new IOException("Could not read the current lighting settings.");
                     WriteFile(RayResolveChanges(active, text));
                 }
                 else WriteFile(new() { [key] = text });
-                ApplyMirror(key, text);
                 if (settings != before) SaveSettings();
             }
             else
@@ -218,16 +222,13 @@ internal sealed partial class Backend
                 node[key] = value?.DeepClone();
                 settings = Normalize(node.Deserialize<Settings>() ?? settings);
                 SaveSettings();
-                // Switching to Darner hands it every picture setting the launcher holds.
-                if (key is "DarnerRunner" or "Nvidia" && UsesDarner(settings)) MirrorToDarner(ReadFile());
                 if (key == "Folder") trainerMessage = null;
             }
             if (!launchPending) statusNote = null;
         }
         catch
         {
-            settings = before;
-            window.Emit("values", Values());
+            RefreshAfterFailure(before);
             throw;
         }
         window.Emit("values", Values());
@@ -281,84 +282,85 @@ internal sealed partial class Backend
         return changes;
     }
 
-    private static Dictionary<string, string> ReadFile() => TryReadFile(out var values) ? values : [];
+    /// Darner keeps folders.txt in its default home even after F1 moves its settings.
+    private static (string File, string? Previous) SettingsPaths()
+    {
+        if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test)
+            return (test, null);
+        const string name = "darner-settings.txt";
+        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } path ? path
+            : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string home = Path.Combine(local, "darner");
+        var folders = ReadKeys(ReadLinesIfPresent(Path.Combine(home, "folders.txt")) ?? []);
+        if (folders.GetValueOrDefault("DARNER_HOME") is { Length: > 0 } picked) home = picked;
+        // Before Darner's first start after a move, it still has to copy the old settings.
+        string? previous = folders.GetValueOrDefault("MOVE_HOME_FROM") is { Length: > 0 } from ? Path.Combine(from, name) : null;
+        return (Path.Combine(home, name), previous);
+    }
 
-    /// The file's VICTORY_ lines; false when it could not be read just now (a missing
-    /// file is read fine: it has no lines).
+    private static string[]? ReadLinesIfPresent(string file)
+    {
+        try { return File.ReadAllLines(file); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+
+    private static string[]? ReadSettingsLines(string file, string? previous) =>
+        ReadLinesIfPresent(file) ?? (previous is null ? null : ReadLinesIfPresent(previous));
+
+    private static Dictionary<string, string> ReadKeys(IEnumerable<string> lines)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in lines)
+        {
+            int split = line.IndexOf('=');
+            if (split < 0) continue;
+            string name = line[..split].Trim();
+            if (!name.StartsWith('#')) values[name] = line[(split + 1)..].Trim();
+        }
+        return values;
+    }
+
+    private static Dictionary<string, string> ReadLauncherValues(IEnumerable<string> lines) => ReadKeys(lines)
+        .Where(pair => pair.Key.StartsWith("DARNER_", StringComparison.Ordinal))
+        .ToDictionary(pair => pair.Key == RayTracingKey ? pair.Key : "VICTORY_" + pair.Key["DARNER_".Length..],
+            pair => pair.Value, StringComparer.Ordinal);
+
+    /// A missing file is empty. A failed read leaves the last known values on screen.
     private static bool TryReadFile(out Dictionary<string, string> values)
     {
-        values = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            foreach (var line in File.ReadLines(SettingsFile))
-            {
-                int split = line.IndexOf('=');
-                if (split < 0) continue;
-                string name = line[..split].Trim();
-                if (name.StartsWith("VICTORY_", StringComparison.Ordinal))
-                    values[name] = line[(split + 1)..].Trim();
-            }
+            var (file, previous) = SettingsPaths();
+            values = ReadLauncherValues(ReadSettingsLines(file, previous) ?? []);
             return true;
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return true; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            values = [];
+            return false;
+        }
     }
 
-    /// Writes the given keys into victory-settings.txt: each in its own line where the file has
-    /// one, new ones at the end, and every other line (the F1 menu's comments too) as it was.
     private void WriteFile(Dictionary<string, string> changes)
-    {
-        WriteLines(SettingsFile, changes);
-        if (UsesDarner(settings)) MirrorToDarner(changes);
-        // A change F1 made since the last look is taken in too, not passed over.
-        if (TryReadFile(out var now))
-            Reconcile(now, changes.Keys);
-    }
-
-    /// Darner reads its picture settings from %LOCALAPPDATA%\darner\darner-settings.txt under
-    /// DARNER_ names (the same suffixes), not from victory-settings.txt.
-    /// OMEGA_LAUNCHER_DARNER_FILE replaces it for tests.
-    internal static readonly string DarnerSettingsFile = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test ? test
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "darner", "darner-settings.txt");
-
-    private static void MirrorToDarner(Dictionary<string, string> changes)
-    {
-        var darner = changes.Where(pair => pair.Key.StartsWith("VICTORY_", StringComparison.Ordinal)
-                && !pair.Key.StartsWith(SavedEstimatePrefix, StringComparison.Ordinal))
-            .ToDictionary(pair => "DARNER_" + pair.Key["VICTORY_".Length..], pair => pair.Value, StringComparer.Ordinal);
-        if (darner.Count == 0) return;
-        // Darner's F1 keeps one ray-tracing row, DARNER_MENU_RT (off, software, hardware), and
-        // that row wins over DARNER_BVH_BUILDER at the start: the launcher's toggle sets it too.
-        if (darner.TryGetValue("DARNER_BVH_BUILDER", out var rays))
-            darner["DARNER_MENU_RT"] = rays == "1" ? DarnerRayTracingOn() : "off";
-        try { WriteLines(DarnerSettingsFile, darner); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
-
-    /// The kind of ray tracing F1 last picked (software or hardware), else hardware.
-    private static string DarnerRayTracingOn()
     {
         try
         {
-            foreach (var line in File.ReadLines(DarnerSettingsFile))
-            {
-                int split = line.IndexOf('=');
-                if (split < 0 || line[..split].Trim() != "DARNER_MENU_RT") continue;
-                string kind = line[(split + 1)..].Trim();
-                if (kind is "software" or "hardware") return kind;
-            }
+            var (file, previous) = SettingsPaths();
+            var darner = changes.ToDictionary(pair => pair.Key == RayTracingKey ? pair.Key : "DARNER_" + pair.Key["VICTORY_".Length..],
+                pair => pair.Value, StringComparer.Ordinal);
+            List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
+            WriteLines(file, lines, darner);
+            Reconcile(ReadLauncherValues(lines));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return "hardware";
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new IOException("Could not save Darner settings. " + e.Message, e);
+        }
     }
 
-    /// Writes the given keys into a settings file: each in its own line where the file has
-    /// one, new ones at the end, and every other line (the F1 menu's comments too) as it was.
-    private static void WriteLines(string file, Dictionary<string, string> changes)
+    /// Replace the settings file after updating the given keys and keeping the other lines.
+    private static void WriteLines(string file, List<string> lines, Dictionary<string, string> changes)
     {
-        List<string> lines;
-        try { lines = [.. File.ReadAllLines(file)]; }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { lines = ["# Shared by Omega VI Launcher and the F1 menu."]; }
         var left = new Dictionary<string, string>(changes, StringComparer.Ordinal);
         for (int i = 0; i < lines.Count; i++)
         {
@@ -387,7 +389,7 @@ internal sealed partial class Backend
         if (!TryReadFile(out var now)) return;
         if (now.Count == fileValues.Count && now.All(pair => fileValues.TryGetValue(pair.Key, out var old) && old == pair.Value))
             return;
-        Reconcile(now, []);
+        Reconcile(now);
         if (settings != lastSaved)
         {
             try { SaveSettings(); }
@@ -397,14 +399,20 @@ internal sealed partial class Backend
         PushState();
     }
 
-    /// Takes the file's values as the ones known, with the mirrored settings of keys that
-    /// changed there (other than the ones just written by this window).
-    private void Reconcile(Dictionary<string, string> now, IEnumerable<string> written)
+    private void RefreshAfterFailure(Settings before)
     {
-        var mine = written.ToHashSet(StringComparer.Ordinal);
-        foreach (var (key, value) in now)
-            if (!mine.Contains(key) && (!fileValues.TryGetValue(key, out var old) || old != value))
+        settings = before;
+        if (TryReadFile(out var now)) Reconcile(now);
+        window.Emit("values", Values());
+        PushState();
+    }
+
+    private void Reconcile(Dictionary<string, string> now)
+    {
+        foreach (string key in MirroredKeys)
+            if (now.TryGetValue(key, out var value) || fileValues.ContainsKey(key))
                 ApplyMirror(key, value);
+        settings = settings with { RayTracing = RayTracingMode(now) != "off" };
         fileValues = now;
     }
 
@@ -445,7 +453,7 @@ internal sealed partial class Backend
     /// The presets the page offers (ui/catalog.js names them): each sets the console,
     /// the Series X picture and the DLSS mode, plus the output size and render scale
     /// when the runner reads them.
-    private object? ApplyPreset(string key)
+    private object? ApplyPreset(string key, bool? rayTracing)
     {
         // (console, picture, dlss, output, scale)
         (string Console, string Res, string Dlss, string Output, string Scale)? preset = key switch
@@ -480,14 +488,19 @@ internal sealed partial class Backend
         Settings before = settings;
         try
         {
+            if (rayTracing is { } enabled)
+            {
+                if (!TryReadFile(out var active)) throw new IOException("Could not read Darner's ray tracing setting.");
+                string mode = RayTracingMode(active);
+                if (enabled && mode == "off") changes[RayTracingKey] = "hardware";
+                if (!enabled && mode == "software") changes[RayTracingKey] = "off";
+            }
             WriteFile(changes);
-            foreach (var (k, v) in changes) ApplyMirror(k, v);
             SaveSettings();
         }
         catch
         {
-            settings = before;
-            window.Emit("values", Values());
+            RefreshAfterFailure(before);
             throw;
         }
         window.Emit("values", Values());
@@ -688,18 +701,14 @@ internal sealed partial class Backend
                 };
         }
 
-        var selection = settings with { Folder = Path.GetDirectoryName(exe) };
-        if (!UsesDarner(selection))
+        if (!UsesDarner(settings))
             return Note(shadersOnly, "Build the Darner runner first: run Build-Victory.ps1, or System → Update.");
-        if (selection.Nvidia && selection.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
+        if (settings.Nvidia && settings.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
-        if (selection.Nvidia && !ReadFile().ContainsKey(WaterLightKey))
+        SyncFile();
+        if (!fileValues.ContainsKey(WaterLightKey))
             WriteFile(new() { [WaterLightKey] = DefaultWaterLight });
-        // The launcher's ray-tracing toggle is what this start uses: an older or F1-written
-        // DARNER_MENU_RT would otherwise turn ray tracing on while the toggle shows it off.
-        if (UsesDarner(selection))
-            MirrorToDarner(new() { ["VICTORY_BVH_BUILDER"] = selection.RayTracing ? "1" : "" });
-        settings = selection;
+        var selection = settings = settings with { Folder = Path.GetDirectoryName(exe) };
         SaveSettings();
 
         bool showConsole = selection.ShowPowerShell && !shadersOnly;
@@ -755,7 +764,7 @@ internal sealed partial class Backend
         }
         else if (s.WaterWave64)
             list.Add("-WaterWave64");
-        if (s.RayTracing) list.Add("-RayTracing");
+        if (s.RayTracing && !UsesDarner(s)) list.Add("-RayTracing");
         if (s.OriginalGraphics) list.Add("-OriginalGraphics");
         if (s.ShadowBoost && !s.Nvidia && !s.RayTracing && !s.OriginalGraphics) list.Add("-ShadowBoost");
         if (s.LowMemory) list.Add("-LowMemory");
@@ -1025,7 +1034,7 @@ internal sealed partial class Backend
             string hardware = adapter is { } gpu ? $"{gpu.Name} · {gpu.MemoryMb / 1024.0:0.#} GiB" : "Graphics memory unavailable";
             var lines = new List<string> { seriesX ? "Series X at 1440p output" : "Series S at 1080p output", "30 FPS target",
                 useDlss ? $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mode)}" : "Game upscaling",
-                "Frame Generation off", "Ray tracing off", "Automatic VRAM budget and all texture levels" };
+                "Frame Generation off", "Automatic VRAM budget and all texture levels" };
             if (useNvidia) lines.Add("Water Light set to Transmission Only");
             return new
             {
@@ -1042,9 +1051,10 @@ internal sealed partial class Backend
     private object? ApplyRecommendation(bool useNvidia, bool seriesX, string mode)
     {
         pendingRecommendation = null;
+        Settings before = settings;
         settings = settings with
         {
-            Nvidia = useNvidia, SeriesX = seriesX, OriginalGraphics = false, RayTracing = false, LowMemory = false,
+            Nvidia = useNvidia, SeriesX = seriesX, OriginalGraphics = false, LowMemory = false,
             UnifiedTuning = useNvidia, FrameLimit = "30", Dlss = mode, FrameGeneration = 0,
         };
         var changes = MirroredKeys.ToDictionary(key => key, key => Mirrored(key)!);
@@ -1055,8 +1065,16 @@ internal sealed partial class Backend
             changes["VICTORY_LEVELS_ON_DEMAND"] = "0";
             changes[WaterLightKey] = "base";
         }
-        WriteFile(changes);
-        SaveSettings();
+        try
+        {
+            WriteFile(changes);
+            SaveSettings();
+        }
+        catch
+        {
+            RefreshAfterFailure(before);
+            throw;
+        }
         statusNote = "Recommended settings applied.";
         window.Emit("values", Values());
         PushState();
@@ -1083,7 +1101,7 @@ internal sealed partial class Backend
             "cache" => settings.CacheFolder is { Length: > 0 } cache ? cache : Path.Combine(victory, settings.Nvidia ? "cache-nvidia" : "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,
-            "settingsFile" => Path.GetDirectoryName(SettingsFile),
+            "settingsFile" => Path.GetDirectoryName(SettingsPaths().File),
             _ => throw new ArgumentException("Unknown folder " + what),
         };
         if (what == "logs") Directory.CreateDirectory(StateDir);
