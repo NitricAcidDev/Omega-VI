@@ -1,0 +1,80 @@
+Omega: a run that makes most of its pipelines afresh (a cold library) saves the library on
+the short clock even while the PC is short of memory, and its busy saves come every 30 s
+instead of every 180 s. A cold run on a 32 GB PC saved only every 10 minutes, so a crash,
+a stop or a benchmark's end lost every pipeline it made, and the next run made them again
+at 1.26 s each while their draws were dropped (log of 5 December 2026: made=1378, loaded=49).
+DARNER_OMEGA_LIBRARY_COLD_SAVE=0: the intervals as before.
+
+diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/pipeline/library.rs
+--- a/crates/darner-gpu/src/pipeline/library.rs
++++ b/crates/darner-gpu/src/pipeline/library.rs
+@@ -1116,6 +1116,7 @@
+         let secs = std::env::var("DARNER_LIBRARY_SAVE_BUSY_S").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(180);
+         std::time::Duration::from_secs(secs)
+     });
++    let every = if compiling() { every.min(COLD_BUSY_EVERY) } else { every };
+     // A cold run is one burst from start to end, so it saved nothing until
+     // its first 180 s: one made 708 pipelines, died 43 s into the game and
+     // left the library as it was at launch (8,262 bytes), and the next run
+@@ -1237,7 +1238,7 @@
+             Err(std::sync::TryLockError::WouldBlock) => return Ok(0),
+         }
+     };
+-    let every = if crate::residency::pressured() {
++    let every = if crate::residency::pressured() && !compiling() {
+         SAVE_EVERY_PRESSURED
+     } else {
+         save_every(SAVED.load(Ordering::Relaxed).max(BLOB.load(Ordering::Relaxed)))
+@@ -1668,6 +1669,35 @@
+ /// in, beside the title's own streaming. The save at the end of a run is
+ /// not held back. `DARNER_LIBRARY_SAVE_S=<seconds>`: that long whatever the size
+ /// (20: as before).
++/// Omega: whether this run makes most of its pipelines afresh instead of
++/// loading them from the library (a cold library: a new driver, a new
++/// translator, a cleared cache), after its first 50. Such a run saves on the
++/// short clock ([`save_every`], 20 s per 256 MB), also while the PC is short
++/// of memory, and its busy saves come every 30 s instead of every 180 s.
++///
++/// Before, a cold run on a 32 GB PC saved every 10 minutes (pressured) and
++/// its first busy save waited 3 minutes: a run that crashed, was stopped, or
++/// was ended by a benchmark before then kept nothing it made, and the next
++/// run made the same pipelines again at 1.26 s each (log of 5 December 2026:
++/// made=1378 loaded=49), with the memory guard letting one compile run at a
++/// time. Its draws were dropped meanwhile: foliage missing for a frame,
++/// frames of seconds. The save is written through a mapping of the file
++/// ([`serialise`]), not the process's own memory.
++/// `DARNER_OMEGA_LIBRARY_COLD_SAVE=0`: the intervals as before.
++fn compiling() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    let on = *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_LIBRARY_COLD_SAVE").is_none_or(|v| v != "0"));
++    on && compiling_for(MADE.load(Ordering::Relaxed), LOADED.load(Ordering::Relaxed))
++}
++
++/// [`compiling`] for `made` pipelines made afresh and `loaded` from the library.
++fn compiling_for(made: u64, loaded: u64) -> bool {
++    made >= 50 && made.saturating_mul(4) > loaded
++}
++
++/// [`save_while_busy`]'s interval in a run that compiles ([`compiling`]).
++const COLD_BUSY_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
++
+ fn save_every(bytes: u64) -> std::time::Duration {
+     static ASKED: OnceLock<Option<u64>> = OnceLock::new();
+     let asked = *ASKED.get_or_init(|| std::env::var("DARNER_LIBRARY_SAVE_S").ok().and_then(|v| v.trim().parse().ok()));
+@@ -1927,6 +1957,16 @@
+     }
+ 
+     #[test]
++    fn a_run_that_makes_most_pipelines_saves_on_the_short_clock() {
++        // The run of 5 December 2026: 1378 made, 49 loaded.
++        assert!(compiling_for(1378, 49));
++        assert!(!compiling_for(49, 0), "not before its first 50");
++        assert!(!compiling_for(100, 5000), "a warm library serves it");
++        assert!(compiling_for(100, 399));
++        assert!(!compiling_for(100, 400));
++    }
++
++    #[test]
+     fn saves_of_large_libraries_wait_longer() {
+         let s = |bytes, asked| save_every_for(bytes, asked).as_secs();
+         assert_eq!(s(0, None), 20);
