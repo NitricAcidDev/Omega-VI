@@ -1,0 +1,238 @@
+Omega: larp's keyboard and mouse extras in the runner's mouse and keyboard bindings (mnk.rs).
+Ported from gamingwithhomie/larp 0f03265 (crates/larp-hle/src/modules/gameinput/mouse.rs,
+by gamingwithhomie and CNF, GPL-3.0-or-later), whose mouse and keyboard code grew out of
+The runner's mnk.rs. The runner's bindings file (DARNER_MNK_BINDINGS, F1 KEY BINDINGS) stays the
+one source; it now also reads larp's controls.ini as it is: a byte order mark, `;` comments,
+`[Controls]` section lines and larp's control names (sprint, jump, reload, enter_vehicle,
+weapon_wheel, cover, crouch, look_behind, aim_key, shoot_key, move_up..., dpad_up...). More
+key names: LSHIFT/RSHIFT, LCTRL/RCTRL, LALT/RALT, F1-F12, NUM0-NUM9, CAPS, INS, DEL, HOME,
+END, PGUP, PGDN and larp's spellings (SPACEBAR, RETURN, ESCAPE, ARROW_UP...). Mouse look
+upside down: `InvertY = 1` in the file or DARNER_MOUSE_INVERT_Y=1. Raw mouse look itself is
+patch 60.
+
+diff --git a/crates/darner-hle/src/modules/mnk.rs b/crates/darner-hle/src/modules/mnk.rs
+--- a/crates/darner-hle/src/modules/mnk.rs
++++ b/crates/darner-hle/src/modules/mnk.rs
+@@ -167,6 +167,8 @@
+     buttons: Vec<(u8, u32)>,
+     axes: [Vec<u8>; 10],
+     sensitivity: f32,
++    /// Mouse look upside down (`InvertY`, `DARNER_MOUSE_INVERT_Y`).
++    invert_y: bool,
+ }
+ 
+ fn key(name: &str) -> Option<u8> {
+@@ -187,36 +189,123 @@
+         "MOUSE5" => 6,
+         "WHEELUP" => WHEEL_UP,
+         "WHEELDOWN" => WHEEL_DOWN,
+-        "BACKSPACE" => 8,
++        "BACKSPACE" | "BACK" => 8,
+         "TAB" => 9,
+-        "ENTER" => 13,
++        "ENTER" | "RETURN" => 13,
+         "SHIFT" => 16,
+-        "CTRL" => 17,
++        "CTRL" | "CONTROL" => 17,
+         "ALT" => 18,
+-        "ESC" => 27,
+-        "SPACE" => 32,
+-        "LEFT" => 37,
+-        "UP" => 38,
+-        "RIGHT" => 39,
+-        "DOWN" => 40,
+-        _ => return None,
++        "CAPSLOCK" | "CAPS" => 0x14,
++        "ESC" | "ESCAPE" => 27,
++        "SPACE" | "SPACEBAR" => 32,
++        "PAGEUP" | "PGUP" => 0x21,
++        "PAGEDOWN" | "PGDN" => 0x22,
++        "END" => 0x23,
++        "HOME" => 0x24,
++        "LEFT" | "ARROW_LEFT" => 37,
++        "UP" | "ARROW_UP" => 38,
++        "RIGHT" | "ARROW_RIGHT" => 39,
++        "DOWN" | "ARROW_DOWN" => 40,
++        "INSERT" | "INS" => 0x2D,
++        "DELETE" | "DEL" => 0x2E,
++        // The left and right keys of each modifier (Omega, after larp's `parse_vk`):
++        // `GetAsyncKeyState` tells them apart, so `LSHIFT` can sprint while `RSHIFT` does
++        // something else.
++        "LSHIFT" | "LEFT_SHIFT" | "LEFTSHIFT" => 0xA0,
++        "RSHIFT" | "RIGHT_SHIFT" | "RIGHTSHIFT" => 0xA1,
++        "LCTRL" | "LCONTROL" | "LEFT_CTRL" | "LEFTCTRL" => 0xA2,
++        "RCTRL" | "RCONTROL" | "RIGHT_CTRL" | "RIGHTCTRL" => 0xA3,
++        "LALT" | "LMENU" | "LEFT_ALT" | "LEFTALT" => 0xA4,
++        "RALT" | "RMENU" | "RIGHT_ALT" | "RIGHTALT" => 0xA5,
++        other => return function_or_pad_key(other),
+     })
+ }
+ 
++/// `F1`…`F12` and `NUM0`…`NUM9` (`NUMPAD0`…), which [`key`] does not list one by one
++/// (Omega, after larp's `parse_vk`).
++fn function_or_pad_key(name: &str) -> Option<u8> {
++    if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u8>().ok())
++        && (1..=12).contains(&n)
++    {
++        return Some(0x6F + n);
++    }
++    let digit = name.strip_prefix("NUMPAD").or_else(|| name.strip_prefix("NUM"))?;
++    let n = digit.parse::<u8>().ok().filter(|n| *n <= 9)?;
++    Some(0x60 + n)
++}
++
++/// larp's `controls.ini` names for the controls, as the names [`parse`] knows (Omega). A
++/// larp file read as `bindings.ini` then works as it is: `sprint = LSHIFT` is `A = LSHIFT`.
++/// Names Darner already knows are not listed (`a`, `lb`, `dpadup`…, any case).
++const LARP_NAMES: &[(&str, &str)] = &[
++    ("start", "Menu"),
++    ("pause", "Menu"),
++    ("map", "Menu"),
++    ("back", "View"),
++    ("select", "View"),
++    ("sprint", "A"),
++    ("confirm", "A"),
++    ("jump", "X"),
++    ("reload", "B"),
++    ("cancel", "B"),
++    ("enter_vehicle", "Y"),
++    ("interact", "DpadRight"),
++    ("weapon_wheel", "LB"),
++    ("cover", "RB"),
++    ("crouch", "LS"),
++    ("look_behind", "RS"),
++    ("dpad_up", "DpadUp"),
++    ("dpad_down", "DpadDown"),
++    ("dpad_left", "DpadLeft"),
++    ("dpad_right", "DpadRight"),
++    ("aim_key", "LT"),
++    ("shoot_key", "RT"),
++    ("move_up", "MoveUp"),
++    ("move_down", "MoveDown"),
++    ("move_left", "MoveLeft"),
++    ("move_right", "MoveRight"),
++];
++
++/// A control's name as [`parse`] knows it: larp's names become Darner's, others stay.
++fn control_name(name: &str) -> &str {
++    LARP_NAMES
++        .iter()
++        .find(|(larp, _)| larp.eq_ignore_ascii_case(name))
++        .map_or(name, |&(_, darner)| darner)
++}
++
++/// Whether mouse look runs upside down: `InvertY = 1` in the bindings file, or
++/// `DARNER_MOUSE_INVERT_Y=1` (Omega, after larp's `LARP_MOUSE_INVERT_Y`).
++fn invert_y_env() -> bool {
++    matches!(
++        std::env::var("DARNER_MOUSE_INVERT_Y").as_deref().map(str::trim),
++        Ok("1") | Ok("true") | Ok("on")
++    )
++}
++
+ fn parse(file: &str) -> Result<Bindings, String> {
+     let mut b = Bindings {
+         buttons: Vec::new(),
+         axes: Default::default(),
+         sensitivity: 0.045,
++        invert_y: invert_y_env(),
+     };
++    // larp's `controls.ini` reads here too (Omega): a byte order mark, `;` comments and
++    // `[Controls]` section lines are skipped, and its control names are Darner's (see
++    // [`LARP_NAMES`]).
++    let file = file.strip_prefix('\u{feff}').unwrap_or(file);
+     for (i, line) in file.lines().enumerate() {
+-        let line = line.split('#').next().unwrap_or("").trim();
+-        if line.is_empty() {
++        let line = line.split(['#', ';']).next().unwrap_or("").trim();
++        if line.is_empty() || (line.starts_with('[') && line.ends_with(']')) {
+             continue;
+         }
+         let err = || format!("Invalid binding on line {}: {}", i + 1, line);
+         let (out, input) = line.split_once('=').ok_or_else(err)?;
+-        let out = out.trim();
++        let out = control_name(out.trim());
++        if out.eq_ignore_ascii_case("InvertY") || out.eq_ignore_ascii_case("invert_y") {
++            b.invert_y = matches!(input.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on" | "yes");
++            continue;
++        }
+         if out.eq_ignore_ascii_case("Sensitivity") {
+             b.sensitivity = input
+                 .trim()
+@@ -420,7 +509,7 @@
+ }
+ 
+ impl Mouse {
+-    fn update_look(&mut self, delta: [i32; 2], now: Instant, elapsed: Duration, sensitivity: f32) {
++    fn update_look(&mut self, delta: [i32; 2], now: Instant, elapsed: Duration, sensitivity: f32, invert_y: bool) {
+         if delta != [0, 0] {
+             self.last_motion = Some(now);
+         }
+@@ -438,7 +527,7 @@
+         for (v, d) in self
+             .velocity
+             .iter_mut()
+-            .zip([delta[0] as f32, -(delta[1] as f32)])
++            .zip([delta[0] as f32, if invert_y { delta[1] as f32 } else { -(delta[1] as f32) }])
+         {
+             let target = d * sensitivity * 0.008 / seconds;
+             *v += weight * (target - *v);
+@@ -488,7 +577,7 @@
+             [0, 0]
+         };
+         m.centered = displacement.is_some();
+-        m.update_look(delta, now, elapsed, b.sensitivity);
++        m.update_look(delta, now, elapsed, b.sensitivity, b.invert_y);
+         m.last = Some(now);
+     }
+     static START: OnceLock<Instant> = OnceLock::new();
+@@ -567,16 +656,16 @@
+         let mut m = Mouse::default();
+         let start = Instant::now();
+         let dt = Duration::from_millis(8);
+-        m.update_look([1, 0], start, dt, 0.135);
++        m.update_look([1, 0], start, dt, 0.135, false);
+         assert!(m.stick[0] > 0.24);
+         for i in 1..12 {
+-            m.update_look([20, -20], start + dt * i, dt, 0.135);
++            m.update_look([20, -20], start + dt * i, dt, 0.135, false);
+         }
+         assert!((m.stick[0] - m.stick[1]).abs() < 0.001);
+         assert!((m.stick[0].hypot(m.stick[1]) - 1.0).abs() < 0.001);
+-        m.update_look([0, 0], start + dt * 12, dt, 0.135);
++        m.update_look([0, 0], start + dt * 12, dt, 0.135, false);
+         assert!(m.stick[0] > 0.0);
+-        m.update_look([0, 0], start + dt * 17, dt, 0.135);
++        m.update_look([0, 0], start + dt * 17, dt, 0.135, false);
+         assert_eq!(m.stick, [0.0; 2]);
+     }
+ 
+@@ -654,4 +743,28 @@
+         w.scroll(120 * 100);
+         assert_eq!(w.queue.len(), WHEEL_QUEUE_MAX);
+     }
++
++    #[test]
++    fn larp_controls_ini_reads() {
++        let b = parse("\u{feff}[Controls]\nsensitivity = 0.06 ; fast\nsprint = LSHIFT\njump = SPACEBAR\naim_key = Mouse2\nmove_up = W\nInvertY = 1\nA = F5, NUM0\n").unwrap();
++        assert!(b.buttons.contains(&(0xA0, A)));
++        assert!(b.buttons.contains(&(0x74, A)));
++        assert!(b.buttons.contains(&(0x60, A)));
++        assert!(b.buttons.contains(&(0x20, X)));
++        assert_eq!(b.axes[0], vec![2]);
++        assert_eq!(b.axes[5], vec![b'W']);
++        assert!(b.invert_y);
++        assert!((b.sensitivity - 0.06).abs() < 1e-6);
++    }
++
++    #[test]
++    fn larp_key_names() {
++        assert_eq!(key("RCTRL"), Some(0xA3));
++        assert_eq!(key("pgdn"), Some(0x22));
++        assert_eq!(key("F12"), Some(0x7B));
++        assert_eq!(key("F13"), None);
++        assert_eq!(key("NUMPAD9"), Some(0x69));
++        assert_eq!(key("Return"), Some(13));
++    }
++
+ }

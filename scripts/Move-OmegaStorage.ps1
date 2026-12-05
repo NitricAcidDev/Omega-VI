@@ -3,13 +3,13 @@ Moves Omega's files to %LOCALAPPDATA%\Omega (5 December 2026). They used to be i
 beside each other:
 
   %LOCALAPPDATA%\victory          ->  %LOCALAPPDATA%\Omega           (runners, saves, caches)
-  %LOCALAPPDATA%\darner           ->  %LOCALAPPDATA%\Omega\darner    (Darner's settings, logs, cache)
+  %LOCALAPPDATA%\darner           ->  %LOCALAPPDATA%\Omega\darner    (the runner's settings, logs, cache)
   %LOCALAPPDATA%\Omega Launcher   ->  %LOCALAPPDATA%\Omega\launcher  (the launcher's settings, logs)
 
 Each entry is moved (the same drive, so nothing is copied); one already in the new place is kept
 there, and the old one stays in the old folder, which is then renamed <name>.moved-to-Omega-<time>
 as a backup. The launcher does the same on its first start (tools/omega-launcher/Storage.cs);
-play.ps1 and Build-OmegaDarner.ps1 call this first, so a build or a play from PowerShell before
+play.ps1 and Build-OmegaRunner.ps1 call this first, so a build or a play from PowerShell before
 that start finds the files in the new place. Nothing is moved while the game runs. Running it
 again with nothing left to move does nothing.
 
@@ -28,7 +28,7 @@ $moves = @(
 if ($IncludeLauncher) { $moves += @{ From = Join-Path $local 'Omega Launcher'; To = Join-Path $root 'launcher' } }
 $pending = @($moves | Where-Object { Test-Path -LiteralPath $_.From -PathType Container })
 if (!$pending) { return }
-if (Get-Process victory, darner -ErrorAction SilentlyContinue) {
+if (Get-Process omega, victory, darner -ErrorAction SilentlyContinue) {
     throw "Omega's files move to $root once: close the game, then try again."
 }
 

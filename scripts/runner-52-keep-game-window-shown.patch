@@ -1,0 +1,128 @@
+Omega: the game's window stays on the screen when something other than player hides or
+minimises it. A move with SWP_HIDEWINDOW keeps the window shown, and a minimise nobody asked
+for while the game had the foreground is undone without taking focus; both are logged with
+the foreground window's process and class. The player's own minimise (SC_MINIMIZE, or the
+taskbar, desktop or task view in front) is left alone. Tommy, 5 December 2026: the game
+sometimes minimised itself and was invisible, with no taskbar button.
+DARNER_OMEGA_KEEP_SHOWN=0: as before.
+
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index a81b2cc..ec10082 100644
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -951,6 +951,7 @@ extern "system" fn window_proc(
+     if message == wm::WM_SETFOCUS {
+         english_input();
+     }
++    keep_window_shown(hwnd, message, wparam, lparam);
+     // The title's own icon is let through; ours arrive the same way.
+     if message == wm::WM_SETICON && !super::icon::is_ours(lparam) {
+         tracing::debug!(big = wparam == wm::ICON_BIG as usize, "icon: the title set its own");
+@@ -1227,6 +1228,107 @@ extern "system" fn window_proc(
+     }
+ }
+ 
++/// Omega: whether the title's top-level window is kept on the screen when
++/// something other than the player minimises or hides it
++/// (`DARNER_OMEGA_KEEP_SHOWN=0`: not). Only `ShowWindow` and
++/// `ShowWindowAsync` from the title are caught ([`keep_borderless_visible`]),
++/// and only while borderless; a move with `SWP_HIDEWINDOW`, a placement or a
++/// minimise from elsewhere left the game minimised or invisible while it ran
++/// (Tommy, 5 December 2026). The player's own minimise (the button, the
++/// taskbar button, Win+Down) arrives as `SC_MINIMIZE` first and is left alone.
++fn keep_shown_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_KEEP_SHOWN").is_none_or(|v| v != "0"))
++}
++
++/// When the player last asked for a minimise ([`keep_window_shown`]).
++static PLAYER_MINIMISED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
++/// Whether the title's window has the foreground ([`keep_window_shown`]).
++static TITLE_ACTIVE: AtomicBool = AtomicBool::new(false);
++/// How long after the player's `SC_MINIMIZE` a minimise counts as theirs.
++const PLAYER_MINIMISE_GRACE: Duration = Duration::from_secs(2);
++
++/// [`keep_shown_on`] for one message of the title's window: a hide is taken
++/// out of the move, and a minimise nobody asked for while the game had the
++/// foreground is undone without taking the keyboard from anything.
++fn keep_window_shown(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) {
++    if !keep_shown_on() || offscreen() {
++        return;
++    }
++    // SAFETY: a plain query of the window this message is for.
++    if !unsafe { wm::GetParent(hwnd) }.is_null() {
++        return;
++    }
++    match message {
++        wm::WM_ACTIVATEAPP => TITLE_ACTIVE.store(wparam != 0, Ordering::Relaxed),
++        wm::WM_SYSCOMMAND if wparam & 0xFFF0 == wm::SC_MINIMIZE as usize => {
++            *PLAYER_MINIMISED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
++        }
++        wm::WM_WINDOWPOSCHANGING if lparam != 0 => {
++            // SAFETY: the system passes a WINDOWPOS with this message.
++            let pos = unsafe { &mut *(lparam as *mut wm::WINDOWPOS) };
++            if pos.flags & wm::SWP_HIDEWINDOW != 0 {
++                pos.flags &= !wm::SWP_HIDEWINDOW;
++                static SEEN: AtomicUsize = AtomicUsize::new(0);
++                if SEEN.fetch_add(1, Ordering::Relaxed) < 8 {
++                    tracing::warn!(foreground = %foreground_owner(), "the game's window was being hidden: kept shown (DARNER_OMEGA_KEEP_SHOWN=0: not)");
++                }
++            }
++        }
++        wm::WM_SIZE if wparam == wm::SIZE_MINIMIZED as usize => {
++            let asked = PLAYER_MINIMISED
++                .lock()
++                .unwrap_or_else(|e| e.into_inner())
++                .take()
++                .is_some_and(|at| at.elapsed() < PLAYER_MINIMISE_GRACE);
++            // The taskbar, the desktop (Win+D, Win+M) or task view in front:
++            // the player's doing, though it came without `SC_MINIMIZE`.
++            let shell = matches!(
++                foreground_class().as_str(),
++                "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW" | "MultitaskingViewFrame"
++                    | "XamlExplorerHostIslandWindow" | "TopLevelWindowForOverflowXamlIsland"
++            );
++            if asked || shell {
++                return;
++            }
++            let active = TITLE_ACTIVE.load(Ordering::Relaxed);
++            static SEEN: AtomicUsize = AtomicUsize::new(0);
++            if SEEN.fetch_add(1, Ordering::Relaxed) < 8 {
++                tracing::warn!(
++                    active,
++                    foreground = %foreground_owner(),
++                    "the game's window was minimised without the player asking: {}",
++                    if active { "restored" } else { "left for the taskbar button (the game was in the background)" }
++                );
++            }
++            if active {
++                // SAFETY: our own window; asynchronous, so not from inside its
++                // own size message.
++                unsafe { wm::ShowWindowAsync(hwnd, wm::SW_SHOWNOACTIVATE) };
++            }
++        }
++        _ => {}
++    }
++}
++
++/// The foreground window's class name.
++fn foreground_class() -> String {
++    // SAFETY: plain queries; the buffer outlives the call.
++    unsafe {
++        let mut class = [0u16; 64];
++        let n = wm::GetClassNameW(wm::GetForegroundWindow(), class.as_mut_ptr(), class.len() as i32).max(0) as usize;
++        String::from_utf16_lossy(&class[..n])
++    }
++}
++
++/// The foreground window's process and class, for the log.
++fn foreground_owner() -> String {
++    let mut pid = 0u32;
++    // SAFETY: a plain query.
++    unsafe { wm::GetWindowThreadProcessId(wm::GetForegroundWindow(), &mut pid) };
++    format!("pid {pid} (ours {}), class {}", std::process::id(), foreground_class())
++}
++
+ /// How a close asked of the window is said in the log, if `message` is one: the
+ /// user's (close button, Alt+F4, the window or taskbar menu: `SC_CLOSE`), or a
+ /// `WM_CLOSE` to the top-level window from another program (`Process.CloseMainWindow`,

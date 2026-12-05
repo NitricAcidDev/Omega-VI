@@ -1,0 +1,58 @@
+Omega port of upstream the runner ed995bd31fb577f3bf54ee87b476f0843f9f00dd
+"perf(host): place pooled list scratch in ReBAR card memory (DARNER_SCRATCH_CARD)"
+by Andreww2009 (2 December 2026; idea from upstream PR #4332 by mstrmoos), GPL-3.0.
+List scratch chunks go to CPU-mapped card memory (D3D12_HEAP_TYPE_GPU_UPLOAD) on discrete
+NVIDIA cards with resizable BAR and 12 GiB or more; DARNER_SCRATCH_CARD=0 turns it off.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 74a13fe..b6ab4c2 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -4399,17 +4399,17 @@ static SPARE_CARD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
+ pub(crate) fn scratch_card(host: &Host) -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| {
+-        // Off until a run of ours checks it (#198; measured only in a combined build):
+-        // `=1` turns it on for discrete NVIDIA cards with resizable BAR and at least
+-        // 12 GiB, `=force` on any resizable-BAR adapter.
++        // Omega: on by default for discrete NVIDIA cards with resizable BAR and at least
++        // 12 GiB (upstream keeps it off until a run checks it, #198); `=0` turns it off,
++        // any other value on for every resizable-BAR adapter.
+         let on = match std::env::var_os("DARNER_SCRATCH_CARD") {
+-            Some(v) if v == "1" => {
++            Some(v) if v == "0" => false,
++            Some(_) => host.mapped_card_memory(),
++            None => {
+                 host.discrete_nvidia()
+                     && host.mapped_card_memory()
+                     && host.video_memory().is_some_and(|v| v[0] >= 12 << 30)
+             }
+-            Some(v) if v == "force" => host.mapped_card_memory(),
+-            _ => false,
+         };
+         if on {
+             let budget_mb = host.video_memory().map_or(0, |v| v[0] >> 20);
+@@ -6446,7 +6446,7 @@ mod relay_tests {
+ fn late_most() -> usize {
+     static MOST: OnceLock<usize> = OnceLock::new();
+     *MOST.get_or_init(|| {
+-        std::env::var("DARNER_LATE_WAIT_LISTS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(256).max(1)
++        std::env::var("DARNER_LATE_WAIT_LISTS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(384).max(1)
+     })
+ }
+ 
+@@ -13154,11 +13154,11 @@ mod made_once_tests {
+ 
+ /// Whether `HostList::defer_refresh` skips a refresh whose `[address, address + len)`
+ /// is already covered by earlier refreshes of the same copy since the last title copy
+-/// (`DARNER_REFRESH_WITHIN=1`; off until a run checks no refresh is lost: #198; idea from
+-/// upstream PR #4877 by Kenzim).
++/// (Omega: `DARNER_REFRESH_WITHIN`, on unless `0`; upstream keeps it off until a run checks no
++/// refresh is lost, #198; idea from upstream PR #4877 by Kenzim).
+ fn refresh_within() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| crate::switch::on("DARNER_REFRESH_WITHIN"))
++    *ON.get_or_init(|| std::env::var_os("DARNER_REFRESH_WITHIN").is_none_or(|v| v != "0"))
+ }
+ 
+ /// Checks whether `[start, end)` is already contained in a sorted, non-overlapping
