@@ -143,8 +143,8 @@ internal sealed partial class Launcher
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    /// Pulls, rebuilds and reinstalls with a script that waits for this
-    /// window to close, then reopens the launcher.
+    /// Pulls, rebuilds and reinstalls in the update window (Web/UpdateWindow.cs),
+    /// which waits for this window to close, then reopens the launcher.
     private void StartUpdate(bool overwrite = false)
     {
         if (repo is null)
@@ -175,23 +175,9 @@ internal sealed partial class Launcher
         }
         string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
             .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
-        string script = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}.ps1");
-        try
+        if (Web.UpdateWindow.Start(repo, shortcuts, overwrite) is { } error)
         {
-            File.WriteAllText(script, UpdateScript);
-            var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = repo };
-            foreach (string argument in new[]
-            {
-                "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-                "-LauncherPid", Environment.ProcessId.ToString(), "-Repo", repo,
-                "-ShortcutDir", shortcuts, "-StateDir", StateDir, "-Overwrite", overwrite ? "1" : "0"
-            })
-                start.ArgumentList.Add(argument);
-            Process.Start(start)?.Dispose();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            MessageBox.Show(this, "Could not start the update. " + e.Message, "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "Could not start the update. " + error, "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         Close();
@@ -291,29 +277,45 @@ internal sealed partial class Launcher
         }
     }
 
-    /// Runs after the launcher closed: pull, build, install, record, reopen.
-    /// Each step shows one line and a bar with a percentage (Write-Progress
-    /// for the one running, a finished bar for the ones done); what git,
-    /// cargo and dotnet print goes to `update.log` beside the settings, and
-    /// only a failed step's last lines are shown.
+    /// Runs after the launcher closed: pull, build, install, record. With -Ui
+    /// the update window (UpdateWindow, a copy of this launcher outside the
+    /// folder being rebuilt) runs it hidden and reads its progress from lines
+    /// starting `@@` (step, progress, finish, log, ok, fail), then reopens the
+    /// launcher itself. Without -Ui (no WebView2) it shows the same steps in
+    /// its own console window with Write-Progress, reopens the launcher and
+    /// closes by itself. What git, cargo and dotnet print goes to `update.log`
+    /// beside the settings either way.
     internal const string UpdateScript = """
-        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0')
+        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0', [switch]$Ui)
         $ErrorActionPreference = 'Stop'
-        $Host.UI.RawUI.WindowTitle = 'Omega VI Launcher update'
         # UTF-8 for this window and the builds run in it: Build-OmegaNvidia.ps1
         # compares files with what `git show` prints, and decoded with the
         # console's own code page (437) a non-ASCII character of the source
         # (gameinput.rs has one) made it refuse ("Preserving local modifications").
         try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
+        if (-not $Ui) { $Host.UI.RawUI.WindowTitle = 'Omega VI Launcher update' }
         New-Item -ItemType Directory -Force $StateDir | Out-Null
         $log = Join-Path $StateDir 'update.log'
-        [IO.File]::WriteAllText($log, "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`r`n")
+        # The log is for reading later: a file held open elsewhere (an editor, a log viewer)
+        # is retried for a few seconds and then skipped, never the reason an update fails.
+        function Log([string[]]$Lines, [switch]$New) {
+            $text = ($Lines -join "`r`n") + "`r`n"
+            for ($i = 0; $i -lt 20; $i++) {
+                try { if ($New) { [IO.File]::WriteAllText($log, $text) } else { [IO.File]::AppendAllText($log, $text) }; return }
+                catch { Start-Sleep -Milliseconds 250 }
+            }
+        }
+        Log -New "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
         $launcher = Join-Path $Repo 'target\omega-launcher\Omega Launcher.exe'
-        # Darner is the only runner: Build-OmegaDarner.ps1 builds Omega's patched Darner and installs it.
-        $steps = @('Download the update', 'Build and install the Darner runner', 'Build the launcher')
+        # The update window shows these names; keep them in step with UpdateWindow.Steps.
+        # The weights are each step's share of the overall bar (the runner build is most of the time).
+        $steps = @('Get ready', 'Download the update', 'Build the Darner runner', 'Build the launcher')
+        $weights = @(0.02, 0.06, 0.80, 0.12)
         $step = 0
         $failed = $null
         $ok = $false
+
+        function Mark([string]$Text) { [Console]::Out.WriteLine('@@' + ($Text -replace '[\r\n]+', ' ')); [Console]::Out.Flush() }
 
         function Bar([double]$Fraction) {
             $f = [math]::Max(0.0, [math]::Min(1.0, $Fraction))
@@ -323,39 +325,66 @@ internal sealed partial class Launcher
 
         function Show([double]$Part, [string]$Detail) {
             $Part = [math]::Max(0.0, [math]::Min(1.0, $Part))
-            $overall = (($step - 1) + $Part) / $steps.Count
+            if ($Ui) { Mark ('progress|{0}|{1}' -f $Part.ToString([Globalization.CultureInfo]::InvariantCulture), $Detail); return }
+            $overall = $weights[$step - 1] * $Part
+            for ($i = 0; $i -lt $step - 1; $i++) { $overall += $weights[$i] }
             Write-Progress -Id 1 -Activity 'Updating Omega VI' -Status ('{0,3}%  Step {1} of {2}: {3}' -f [int]($overall * 100), $step, $steps.Count, $steps[$step - 1]) -PercentComplete ([int]($overall * 100))
             Write-Progress -Id 2 -ParentId 1 -Activity $steps[$step - 1] -Status ('{0,3}%  {1}' -f [int]($Part * 100), $Detail) -PercentComplete ([int]($Part * 100))
         }
 
-        function Next { $script:step++; Show 0 'Starting...' }
+        function Next {
+            $script:step++
+            if ($Ui) { Mark ('step|' + $script:step) }
+            Show 0 'Starting...'
+        }
 
         function Finish([string]$Note) {
+            if ($Ui) { Mark ('finish|' + $Note); return }
             Write-Host ('  {0}  {1}' -f (Bar 1), $steps[$step - 1]) -ForegroundColor Green -NoNewline
             if ($Note) { Write-Host "  ($Note)" -ForegroundColor DarkGray } else { Write-Host '' }
         }
 
+        function Note([string]$Text) {
+            Log $Text
+            if ($Ui) { Mark ('log|' + $Text) }
+        }
+
         # Runs a program with its output kept in the log; $Watch turns what it
         # has printed so far into this step's progress (a fraction and a line).
+        # The update window also gets each new line as it is printed.
         function Run([string]$File, [string[]]$Arguments, [string]$Directory, [scriptblock]$Watch) {
             $exe = Get-Command $File -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $exe) { throw "'$File' was not found." }
-            Add-Content -LiteralPath $log -Value ("`r`n---- " + $steps[$step - 1] + ": " + $exe.Source)
+            Note ("---- " + $steps[$step - 1] + ": " + $exe.Source + ' ' + ($Arguments -join ' '))
             $out = [IO.Path]::GetTempFileName()
             $err = [IO.Path]::GetTempFileName()
             $quoted = $Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }
             $p = Start-Process -FilePath $exe.Source -ArgumentList $quoted -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
             $null = $p.Handle
+            $seen = @{ $out = 0; $err = 0 }
+            # New lines of both files, the last (perhaps half-written) one only once the program has ended.
+            $flush = {
+                param([bool]$All)
+                foreach ($f in @($out, $err)) {
+                    $got = @(Get-Content -LiteralPath $f -ErrorAction SilentlyContinue)
+                    $end = if ($All) { $got.Count } else { $got.Count - 1 }
+                    for ($i = $seen[$f]; $i -lt $end; $i++) { Mark ('log|' + $got[$i]) }
+                    if ($end -gt $seen[$f]) { $seen[$f] = $end }
+                }
+            }
             while (-not $p.HasExited) {
                 Start-Sleep -Milliseconds 250
-                $state = & $Watch @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
+                $lines = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
+                $state = & $Watch $lines
                 Show $state[0] $state[1]
+                if ($Ui) { & $flush $false }
             }
             $p.WaitForExit()
+            if ($Ui) { & $flush $true }
             $lines = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
-            if ($lines.Count) { Add-Content -LiteralPath $log -Value $lines }
+            if ($lines.Count) { Log $lines }
             Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
-            if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed.' -f $steps[$step - 1]) }
+            if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
         }
 
         # A cargo build's progress: crates compiled out of those in its lock
@@ -372,19 +401,29 @@ internal sealed partial class Launcher
         }
 
         try {
-            Write-Host ''
-            Write-Host '  Omega VI Launcher update' -ForegroundColor Cyan
-            Write-Host ''
-            try { Wait-Process -Id $LauncherPid -Timeout 60 } catch { }
+            if (-not $Ui) {
+                Write-Host ''
+                Write-Host '  Omega VI Launcher update' -ForegroundColor Cyan
+                Write-Host ''
+            }
+            Next
+            if ($LauncherPid -gt 0) {
+                Show 0.2 'Waiting for the launcher to close'
+                try { Wait-Process -Id $LauncherPid -Timeout 60 } catch { }
+            }
             # Any other launcher window of this checkout (a second one, or the one a failed
             # update reopened) keeps its executable locked and the launcher build failed
-            # ("Access to the path is denied"): closed, given 10 s, then ended.
+            # ("Access to the path is denied"): closed, given 10 s, then ended. The update
+            # window runs from its own copy elsewhere, so it is not among them.
+            Show 0.5 'Closing other launcher windows'
             $others = @(Get-Process 'Omega Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $launcher })
             foreach ($o in $others) { [void]$o.CloseMainWindow() }
             foreach ($o in $others) { if (-not $o.WaitForExit(10000)) { Stop-Process -Id $o.Id -Force -ErrorAction SilentlyContinue } }
             # Darner (darner.exe) is the runner; victory.exe is a diagnostics build of the checkout's own.
+            Show 0.8 'Checking that the game is closed'
             if (Get-Process victory, darner -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
             $before = (git -C $Repo rev-parse --short=7 HEAD)
+            Finish ''
 
             Next
             if ($Overwrite -eq '1' -and (git -C $Repo status --porcelain --untracked-files=no)) {
@@ -393,8 +432,11 @@ internal sealed partial class Launcher
             Run 'git' @('-C', $Repo, 'pull', '--ff-only') $Repo { param($lines) @(0.5, 'Downloading the new commits from GitHub') }
             $after = (git -C $Repo rev-parse --short=7 HEAD)
             $count = (git -C $Repo rev-list --count "$before..$after")
-            Finish ('{0} new commit{1}, {2} -> {3}' -f $count, $(if ($count -eq '1') { '' } else { 's' }), $before, $after)
+            if ($count -eq '0') { Finish ('Already up to date ({0})' -f $after) }
+            else { Finish ('{0} new commit{1}, {2} -> {3}' -f $count, $(if ($count -eq '1') { '' } else { 's' }), $before, $after) }
 
+            Next
+            Show 0.01 'Finding the Rust toolchain'
             if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
                 # A toolchain kept beside the checkout (runtime\build\victory-tools, or
                 # VICTORY_TOOLS), else rustup's own folder when it is not on PATH.
@@ -417,13 +459,11 @@ internal sealed partial class Launcher
                 if ($lld) { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $lld.FullName }
                 $sdk = Join-Path $tools 'sdk'
                 if (Test-Path $sdk) { $env:LIB = "$sdk\crt\lib\x86_64;$sdk\sdk\lib\um\x86_64;$sdk\sdk\lib\ucrt\x86_64" }
-                Add-Content -LiteralPath $log -Value "Rust toolchain: $tools"
+                Note "Rust toolchain: $tools"
             }
             Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
-            Add-Content -LiteralPath $log -Value ("cargo: " + (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue).Source + "; RUSTUP_HOME: " + $env:RUSTUP_HOME)
+            Note ("cargo: " + (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue).Source + "; RUSTUP_HOME: " + $env:RUSTUP_HOME)
             $lock = Join-Path $Repo 'Cargo.lock'
-
-            Next
             # The managed Darner source is the vendored release (third_party\darner) and Omega's
             # patches, reset at every build: its crates are the vendored Cargo.lock's.
             $vendoredLock = Join-Path $Repo 'third_party\darner\Cargo.lock'
@@ -452,26 +492,35 @@ internal sealed partial class Launcher
             Finish ''
 
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
-            Write-Progress -Id 2 -Activity 'Done' -Completed
-            Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
             $version = (git -C $Repo rev-list --count HEAD)
-            Write-Host ''
-            Write-Host ('  Omega VI is up to date: v{0} ({1}).' -f $version, $after) -ForegroundColor Green
-            Write-Host '  If the shaders changed, the first start prepares them again.' -ForegroundColor DarkGray
+            Log ('', ('Up to date: v{0} ({1})' -f $version, $after))
+            if ($Ui) { Mark ('ok|{0}|{1}|{2}|{3}' -f $version, $after, $before, $count) } else {
+                Write-Progress -Id 2 -Activity 'Done' -Completed
+                Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
+                Write-Host ''
+                Write-Host ('  Omega VI is up to date: v{0} ({1}).' -f $version, $after) -ForegroundColor Green
+                Write-Host '  If the shaders changed, the first start prepares them again.' -ForegroundColor DarkGray
+            }
             $ok = $true
         } catch {
-            Write-Progress -Id 2 -Activity 'Stopped' -Completed
-            Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
-            Write-Host ''
-            if ($step -ge 1 -and $step -le $steps.Count) { Write-Host ('  {0}  {1}' -f (Bar 0), $steps[$step - 1]) -ForegroundColor Red }
-            Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Red
-            if ($failed) {
-                Write-Host '  Its last lines:' -ForegroundColor DarkGray
-                $failed | Select-Object -Last 20 | ForEach-Object { Write-Host ('    ' + $_) -ForegroundColor DarkGray }
+            $why = $_.Exception.Message
+            if ($Ui) { Mark ('fail|' + $why) }
+            Log ('', ('FAILED: ' + $why))
+            if (-not $Ui) {
+                Write-Progress -Id 2 -Activity 'Stopped' -Completed
+                Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
+                Write-Host ''
+                if ($step -ge 1 -and $step -le $steps.Count) { Write-Host ('  {0}  {1}' -f (Bar 0), $steps[$step - 1]) -ForegroundColor Red }
+                Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Red
+                if ($failed) {
+                    Write-Host '  Its last lines:' -ForegroundColor DarkGray
+                    $failed | Select-Object -Last 20 | ForEach-Object { Write-Host ('    ' + $_) -ForegroundColor DarkGray }
+                }
+                Write-Host ('  Full log: ' + $log) -ForegroundColor DarkGray
             }
-            Write-Host ('  Full log: ' + $log) -ForegroundColor DarkGray
-            Add-Content -LiteralPath $log -Value ("`r`nFAILED: " + $_.Exception.Message)
         }
+        # The update window reopens the launcher itself (and offers Retry after a failure).
+        if ($Ui) { if ($ok) { exit 0 } else { exit 1 } }
         Write-Host ''
         if (Test-Path $launcher) {
             Write-Host '  Opening the launcher...' -ForegroundColor Cyan

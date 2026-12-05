@@ -157,17 +157,34 @@ had.
   quietly (`updateTimer`, `CheckForUpdates(quiet: true)`). It runs
   `git fetch` and then `rev-list --count HEAD..@{u}`, both hidden with
   timeouts. The Home pill and the rail dot update live.
-- **Update now:** `StartUpdate`. It writes `UpdateScript` to a temp .ps1
-  and starts PowerShell with a visible progress window, then closes the
-  launcher. The script:
-  - waits for the launcher to close
+- **Update now:** `StartUpdate` calls `UpdateWindow.Start`
+  (`Web/UpdateWindow.cs`). It copies the launcher exe to
+  `%TEMP%\omega-update-<id>\` and starts that copy with `--update`, then
+  closes the launcher. Because the copy runs outside
+  `target\omega-launcher`, the launcher there can be rebuilt and replaced
+  while the update window is open. The window (`ui/update.html`,
+  `update.css`, `update.js`, in the launcher's look) runs `UpdateScript`
+  with `-Ui`, hidden (no console window), and reads its `@@` lines:
+  `step`, `progress`, `finish`, `log`, `ok` and `fail`. It shows the
+  overall bar (each step weighted, the runner build is 80 %), the
+  current step and its detail (the cargo crate count), the step list,
+  the time taken and a folded live log. The script:
+  - waits for the launcher to close and checks that the game is closed
   - stashes local changes when asked
   - pulls
-  - builds the game runner, the launcher and the NVIDIA runner
-  - reopens the launcher
+  - builds and installs the Darner runner (`Build-OmegaDarner.ps1`)
+  - builds the launcher (`Build-Victory.ps1 -LauncherOnly`)
 
-  The window closes by itself: after 4 s on success, after 60 s on
-  failure. It never waits for Enter.
+  On success the window opens the new launcher after 5 s, or at once from
+  its button. On failure it opens the log and offers Retry, Open the
+  launcher and Open log file. Closing the window, after it asks, stops
+  the build and opens the launcher. Each launcher start deletes earlier
+  copies from `%TEMP%`. Without WebView2 the script runs in its own
+  console window as before, reopens the launcher, and closes by itself
+  (after 4 s on success, after 60 s on failure). To check the look
+  without building, run
+  `"Omega Launcher.exe" --update --demo running|ok|failed`, optionally with
+  `--screenshot <png>`.
 - **Force update:** asks first, then runs the same script with overwrite
   even when it is up to date.
 - **Repair:** `VerifyFiles`.

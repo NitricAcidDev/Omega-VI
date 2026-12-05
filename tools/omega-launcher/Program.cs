@@ -13,6 +13,14 @@ internal static class Program
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        // The update window, run from a copy of this launcher (Web/UpdateWindow.cs).
+        if (args.Contains("--update", StringComparer.OrdinalIgnoreCase))
+        {
+            Application.Run(new Web.UpdateWindow(args));
+            return;
+        }
+        // Copies earlier updates left in %TEMP%.
+        Web.UpdateWindow.CleanOldCopies();
         if (!args.Contains("--classic", StringComparer.OrdinalIgnoreCase) && Web.WebLauncher.RuntimeVersion() is not null)
         {
             var web = new Web.WebLauncher(args);
