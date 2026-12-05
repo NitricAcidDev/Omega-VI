@@ -110,7 +110,7 @@ Licenses: Darner, SandBar, Whiplash and Omega are all GPL-3.0.
 fa84f7e6 with local commits "omega 01-04", "omega 05", "omega 06" and "omega 07", plus
 uncommitted edits that equal darner-08 and darner-09. To make a new patch: edit there, then
 `git diff -- <files> > E:\Omega\repo\scripts\darner-NN-name.patch`. Tests:
-`$env:CARGO_TARGET_DIR="$env:LOCALAPPDATA\victory\darner-source-fa84f7e6\target"; cargo test --release --locked -p darner-gpu --lib -- <filter>`.
+`$env:CARGO_TARGET_DIR="$env:LOCALAPPDATA\victory\darner-target"; cargo test --release --locked -p darner-gpu --lib -- <filter>`.
 A Temp folder can vanish, and the patches in scripts/ are the source of truth.
 
 ## Unfinished work at the moment of handoff
