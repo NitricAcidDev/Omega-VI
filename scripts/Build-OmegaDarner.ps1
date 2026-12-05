@@ -1,6 +1,6 @@
 # Build the Darner-based NVIDIA runner (git.gtahub.st/TrustNo1/Darner, GPL-3.0: VIctory-NVIDIA
-# continued under a new name) with Omega's darner-*.patch files, and install it beside the classic
-# runner. The classic runner (Build-OmegaNvidia.ps1) stays the fallback; play.ps1 -Runner darner
+# continued under a new name) from its source in this repository (third_party/darner) with Omega's
+# darner-*.patch files, and install it beside the classic runner. The classic runner (Build-OmegaNvidia.ps1) stays the fallback; play.ps1 -Runner darner
 # and the launcher's runner choice pick this one.
 param(
     [string]$SourceDir,
@@ -23,30 +23,71 @@ $repo = Split-Path $PSScriptRoot -Parent
 # Darner v2026.12.02.02 (the stable release of 3 December 2026).
 $commit = 'fa84f7e6168c9ec0b8e5245738456d5ddefcd138'
 $release = 'v2026.12.02.02'
-# The source lives here. The exact release commit above determines what gets built.
+# Darner's source is part of this repository: third_party/darner is the release above as it
+# was published, less its two pictures (docs/darner-runner.md), so a build downloads nothing.
+# $vendoredTree is that folder as git stores it; a copy that differs from it by one byte is
+# refused, since Omega's changes belong in scripts/darner-*.patch. Only a checkout without the
+# folder fetches the release from $origin.
+$vendored = Join-Path $repo 'third_party/darner'
+$vendoredTree = '7f2636d5fe68fb69fbfb26140b90c11d3ecaf4d4'
 $origin = 'https://git.gtahub.st/TrustNo1/Darner.git'
 if (!$SourceDir) {
     $SourceDir = Join-Path $env:LOCALAPPDATA ('victory/darner-source-' + $commit.Substring(0, 8))
 }
 $env:GIT_TERMINAL_PROMPT = '0'
+$fromRepo = Test-Path -LiteralPath (Join-Path $vendored 'Cargo.toml')
 
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git'))) {
-    Invoke-CheckedNative $git @('-c', 'credential.helper=', 'clone', '--no-checkout', $origin, $SourceDir) `
-        "Could not clone Darner from $origin."
-    [IO.File]::WriteAllText((Join-Path $SourceDir '.git/omega-darner-source'), "Managed by Omega's Build-OmegaDarner.ps1: reset to $commit at every build.`n")
+    if ($fromRepo) {
+        $null = [IO.Directory]::CreateDirectory($SourceDir)
+        Invoke-CheckedNative $git @('-C', $SourceDir, 'init', '--quiet') "Could not make the Darner source folder $SourceDir."
+    } else {
+        Invoke-CheckedNative $git @('-c', 'credential.helper=', 'clone', '--no-checkout', $origin, $SourceDir) `
+            "Could not clone Darner from $origin."
+    }
+    [IO.File]::WriteAllText((Join-Path $SourceDir '.git/omega-darner-source'), "Managed by Omega's Build-OmegaDarner.ps1: reset to Darner $commit at every build.`n")
 }
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git/omega-darner-source'))) {
     throw "$SourceDir is not a source folder this script made; pass an empty -SourceDir or delete it."
 }
-& $git -C $SourceDir rev-parse --verify --quiet "$commit^{commit}" | Out-Null
-if ($LASTEXITCODE) {
-    Invoke-CheckedNative $git @('-c', 'credential.helper=', '-C', $SourceDir, 'fetch', '--tags', $origin) `
-        "Could not fetch Darner from $origin."
+$gitDir = (Resolve-Path -LiteralPath (Join-Path $SourceDir '.git')).Path
+if ($fromRepo) {
+    # The repository's copy goes into the source folder's own store through an index of its own;
+    # a commit with fixed names and dates makes the same commit at every build.
+    $index = Join-Path $gitDir 'omega-vendored-index'
+    $saved = @{}
+    foreach ($name in 'GIT_INDEX_FILE', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_DATE', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+    }
+    try {
+        [IO.File]::Delete($index)
+        $env:GIT_INDEX_FILE = $index
+        Invoke-CheckedNative $git @("--git-dir=$gitDir", "--work-tree=$vendored", 'add', '--all', '.') "Could not read $vendored."
+        $tree = (& $git "--git-dir=$gitDir" write-tree)
+        if ($LASTEXITCODE -or $tree -ne $vendoredTree) {
+            throw "third_party/darner is not Darner $release as vendored (tree $tree, expected $vendoredTree). Put Omega's changes in scripts/darner-*.patch and restore the folder from git."
+        }
+        $env:GIT_AUTHOR_NAME = 'Darner'; $env:GIT_COMMITTER_NAME = 'Omega VI'
+        $env:GIT_AUTHOR_EMAIL = 'darner@invalid'; $env:GIT_COMMITTER_EMAIL = 'omega@invalid'
+        $env:GIT_AUTHOR_DATE = '2026-12-03T00:00:00Z'; $env:GIT_COMMITTER_DATE = '2026-12-03T00:00:00Z'
+        $base = (& $git "--git-dir=$gitDir" commit-tree $vendoredTree -m "Darner $release ($commit) as vendored in Omega VI")
+        if ($LASTEXITCODE -or !$base) { throw 'Could not record the vendored Darner source.' }
+    } finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+        [IO.File]::Delete($index)
+    }
+} else {
+    & $git -C $SourceDir rev-parse --verify --quiet "$commit^{commit}" | Out-Null
+    if ($LASTEXITCODE) {
+        Invoke-CheckedNative $git @('-c', 'credential.helper=', '-C', $SourceDir, 'fetch', '--tags', $origin) `
+            "Could not fetch Darner from $origin."
+    }
+    $base = $commit
 }
-# The folder is this script's: back to the pinned commit (the build cache in target stays).
-Invoke-CheckedNative $git @('-C', $SourceDir, 'checkout', '--force', '--detach', $commit) "Could not check out Darner $commit."
+# The folder is this script's: back to the release (the build cache in target stays).
+Invoke-CheckedNative $git @('-C', $SourceDir, 'checkout', '--force', '--detach', $base) "Could not check out Darner $release."
 Invoke-CheckedNative $git @('-C', $SourceDir, 'clean', '-fd', '--quiet') "Could not clean the managed Darner source folder."
-if ((& $git -C $SourceDir rev-parse HEAD) -ne $commit) { throw "Darner source is not at $commit." }
+if ((& $git -C $SourceDir rev-parse HEAD) -ne $base) { throw "Darner source is not at $release." }
 
 # Omega's changes, in name order.
 $patches = Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'darner-*.patch' | Sort-Object Name
