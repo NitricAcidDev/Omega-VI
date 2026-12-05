@@ -1510,7 +1510,12 @@ from 688 to 1,400, so it is not the lists. No 6 MB size appears in
 not the texture park, which held 92 textures in 16 MB. The card reported
 about 2.4 GB of the PC's memory shared with it while its own memory stood at
 13.1 GB of a 15 GB budget, so the driver probably keeps these resources in
-system memory. Lowering video memory use would then also lower RAM. Under 2 GB free, the memory guard runs
+system memory. Lowering video memory use would then also lower RAM.
+
+`DARNER_WINDOW_TAKE=1` does not reduce the duplication on this route: two
+stationary RT runs kept 5.0 GB of windows over 3.6 GB of title memory, 26.7 GB
+private and about 3.3 GB in the 6 MB group, at the same 20.8-20.9 FPS, and
+flagged 56 and 34 flicker events against 18 and 16 without it. It stays off. Under 2 GB free, the memory guard runs
 one pipeline compile at a time, so RAM pressure turns a cold cache into
 seconds-long frames and dropped draws (see patch 50).
 
