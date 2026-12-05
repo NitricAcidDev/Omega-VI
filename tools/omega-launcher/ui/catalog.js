@@ -75,7 +75,6 @@ const TIPS = {
   OMEGA_FPS_LINE: "The small base FPS and frame generation counter at the top.",
   DARNER_MOUSE_SENS: "How far the mouse turns the camera. Higher turns faster.",
   DARNER_MOUSE_INVERT_Y: "Moving the mouse up looks down.",
-  OMEGA_MOUSE_CAPTURE: "Keeps mouse movement for the game while its window has focus.",
   OMEGA_WATER_LIGHT: "On NVIDIA: Off skips both experimental tiled water passes, Transmission Only runs the base pass, Both Passes adds tiled local lighting.",
   OMEGA_LEAVE_OUT: "Two steps of the game: the face relocation (02384a60fda6f2d0) and the heat haze (731a39171b568298). Left out skips both: faster, and they broke the picture on some cards. Each can be left out alone. Run: the game does both.",
   OMEGA_AMBIENT: "Strength of Omega's estimate for indirect lighting.",
@@ -231,18 +230,13 @@ const SECTIONS = [
   {
     id: "controls", title: "Controls", icon: "keyboard",
     items: [
-      { key: "__mnk", label: "Mouse and keyboard (all of it)", type: "toggle", virtual: true,
-        help: "Launcher shortcut. On: play with the mouse and keyboard (Controls on Auto, Mouse and keyboard, Game keyboard and Mouse capture on). Off: controller only." },
-      { key: "OMEGA_CONTROLS", label: "Controls", type: "choice", choices: [["", "Auto"], ["keyboard", "Keyboard"], ["gamepad", "Gamepad"], ["dualsense", "DualSense (native)"]], def: "", help: "Auto: a controller, and the keyboard and mouse when Mouse and keyboard is on. Gamepad ignores the keyboard and mouse in game." },
-      { key: "OMEGA_MOUSE_CAPTURE", label: "Mouse capture", type: "choice", choices: [["", "Auto"], ["1", "On"], ["0", "Off"]], def: "", help: "Keeps mouse movement for the game while its window has focus. Auto: the runner decides from the controls." },
-      { key: "DARNER_MNK", label: "Mouse and keyboard", type: "toggle", choices: ON, def: "", help: "Mouse look and the keys of the key bindings below (raw mouse movement, no edge). Needs Controls on Auto or Keyboard, and Game keyboard on." },
+      { key: "OMEGA_CONTROLS", label: "Controls", type: "choice", choices: [["", "Auto"], ["keyboard", "Mouse and keyboard"], ["gamepad", "Controller only"], ["dualsense", "DualSense (native)"]], def: "", help: "Auto: a controller and the mouse and keyboard; prompts follow the last one used. Mouse look, the key bindings and mouse capture are on with Auto and Mouse and keyboard, off with Controller only and DualSense." },
       ...BINDINGS.map(([name, label, def], i) => ({ key: "BIND_" + name, label: "Key: " + label, type: "key", def,
-        help: i ? undefined : "F1's key bindings (bindings.ini, saved at once). Click, then press a key or mouse button; Esc cancels. Needs Mouse and keyboard on." })),
+        help: i ? undefined : "F1's key bindings (bindings.ini, saved at once). Click, then press a key or mouse button; Esc cancels. Used with Controls on Auto or Mouse and keyboard." })),
       { key: "BIND_Sensitivity", label: "Mouse sensitivity", type: "choice", choices: SENS, def: "0.135", help: "Stick deflection per cursor pixel (bindings.ini). F1 steps it by 0.015." },
       { key: "OMEGA_VEHICLE_AUTO_CENTER", label: "Vehicle auto-center", type: "toggle", choices: ["", "1"], def: "", live: true, help: "On: The game swings the camera back behind a vehicle you drive. Off: The camera stays where you turned it." },
       { key: "OMEGA_KEY_STICK_MENU", label: "Map key speed", type: "choice", choices: [["0.25", "0.25"], ["0.4", "0.4"], ["", "0.5 (default)"], ["0.75", "0.75"], ["1", "1 (full)"]], def: "", live: true, help: "How far the keys push the stick in the map and menus, so WASD moves the selection slower. 1 is full speed, as the game has it. Default 0.5. On foot keys are not changed." },
       { key: "OMEGA_IME_ENGLISH", label: "English keyboard", type: "toggle", choices: ON, def: "", help: "Selects an installed US English layout at start." },
-      { key: "OMEGA_GAME_KEYBOARD", label: "Game keyboard", type: "toggle", choices: ["0", ""], def: "", live: true, help: "Keyboard to controller. Pads and ScriptHook VI have their own input." },
       { key: "OMEGA_PROMPTS", label: "Button prompts", type: "choice", choices: [["", "Auto"], ["keys", "Keyboard keys"], ["playstation", "PlayStation"], ["xbox", "Xbox"]], def: "", help: "Auto: keys with Mouse and keyboard, PlayStation buttons when a PlayStation controller is connected at start, Xbox otherwise." },
       { key: "OMEGA_DS_TRIGGERS", label: "DualSense adaptive triggers", type: "toggle", choices: ["0", ""], def: "", help: "Trigger resistance and rumble from the game on a PlayStation 5 controller." },
       { key: "OMEGA_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
@@ -289,7 +283,6 @@ const SECTIONS = [
     items: [
       { key: "StorageRoot", label: "Storage location", type: "storage", placeholder: "Default: Local AppData\\Omega", onChange: v => run("storage", { to: v || "" }), help: "Runners, saves, shader caches and settings. Move… moves them to another folder (the launcher restarts) and Local AppData\\Omega links there; ✕ moves them back." },
       { key: "OMEGA_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\\Omega\\data", help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
-      { key: "CacheFolder", label: "Shader cache folder", type: "folder", placeholder: "Default: Local AppData\\Omega", help: "Passed to the runner at launch; wins over the runner shader cache folder under Tools." },
       { key: "StreamlineFolder", label: "Streamline (DLSS) folder", type: "folder", placeholder: "Default NVIDIA SDK location", help: "Must contain sl.interposer.dll." },
     ],
   },
@@ -298,4 +291,4 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = { OriginalGraphics: false,
-  WindowTitleStats: false, ShowPowerShell: false, AudioTrace: false, CacheFolder: "", StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
+  WindowTitleStats: false, ShowPowerShell: false, AudioTrace: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
