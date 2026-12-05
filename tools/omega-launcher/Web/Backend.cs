@@ -97,6 +97,8 @@ internal sealed partial class Backend
             case "preset": return ApplyPreset(Str(args, "key"), args["rayTracing"]?.GetValue<bool>());
             case "browseGame": return BrowseGame();
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
+            case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
+            case "storageGo": return MoveStorage(Str(args, "to"));
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
@@ -193,6 +195,8 @@ internal sealed partial class Backend
         foreach (string key in MirroredKeys)
             values[key] = Mirrored(key);
         values[RayTracingKey] = RayTracingMode(fileValues);
+        // Where Omega's files are: "" while they are in %LOCALAPPDATA%\Omega itself.
+        values["StorageRoot"] = StorageLocation.Custom ?? "";
         return values;
     }
 
@@ -1109,6 +1113,53 @@ internal sealed partial class Backend
             return new { toast = "That folder does not exist yet." };
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         return null;
+    }
+
+    /// Settings → Folders → Storage location: checks the folder and asks before moving.
+    private object? AskStorage(bool pick, string to)
+    {
+        if (pick)
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Choose where Omega keeps its files (runners, saves, caches)",
+                UseDescriptionForTitle = true,
+                SelectedPath = StorageLocation.Custom ?? "",
+            };
+            if (dialog.ShowDialog(window) != DialogResult.OK) return null;
+            to = dialog.SelectedPath;
+        }
+        string? destination;
+        try { destination = StorageLocation.Destination(to); }
+        catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return new { toast = e.Message };
+        }
+        if (destination is null) return new { toast = "Omega's files are already there." };
+        if (VictoryIsRunning()) return new { toast = "Close the game before moving Omega's files." };
+        string from = StorageLocation.Current;
+        bool back = StorageLocation.Same(destination, OmegaPaths.Root);
+        return new
+        {
+            confirm = new
+            {
+                title = back ? "Move Omega's files back to the default?" : "Move Omega's files?",
+                text = $"Everything in {from} ({StorageLocation.Gb(StorageLocation.SizeOf(from))}: runners, saves, shader caches, settings) moves to {destination}. "
+                    + "The launcher restarts and shows the progress; another drive takes a few minutes."
+                    + (back ? "" : $" {OmegaPaths.Root} stays as a link to the new folder."),
+                yes = "Move and restart",
+                cmd = "storageGo",
+                args = new { to = destination },
+            },
+        };
+    }
+
+    private object MoveStorage(string to)
+    {
+        if (VictoryIsRunning()) return new { toast = "Close the game before moving Omega's files." };
+        StorageLocation.Request(to);
+        window.OnUi(window.Close);
+        return new { };
     }
 
     private object OpenClassic()

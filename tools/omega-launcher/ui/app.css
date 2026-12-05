@@ -344,7 +344,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
   border: 1px solid rgba(182, 133, 247, .3); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .8); animation: modal-in var(--slow) var(--spring); }
 @keyframes modal-in { from { opacity: 0; transform: translateY(10px) scale(.95); } }
 .modal-card h3 { font-size: 18px; }
-.modal-card p { color: var(--muted); margin-top: 10px; white-space: pre-line; }
+.modal-card p { color: var(--muted); margin-top: 10px; white-space: pre-line; overflow-wrap: anywhere; }
 .modal-card ul { margin: 10px 0 0; padding-left: 18px; color: var(--ink); }
 .modal-card ul:empty { display: none; }
 .modal-card li { margin: 3px 0; overflow-wrap: anywhere; }

@@ -56,7 +56,7 @@ function current(item) {
 function isDefault(item) {
   if (item.virtual) return true;
   if (runnerSetting(item.key)) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
-  return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || (item.type === "folder" && !raw(item.key));
+  return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
   if (runnerSetting(item.key) && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia) return false;
@@ -212,6 +212,16 @@ function folder(item, onChange) {
   return wrap;
 }
 
+// Storage location: the folder control, but its buttons move all of Omega's files (Backend.AskStorage).
+function storage(item, onChange) {
+  const wrap = folder(item, onChange);
+  const [path, browse] = wrap.children;
+  path.readOnly = true;
+  browse.textContent = "Move…";
+  browse.onclick = () => run("storage", { pick: true });
+  return wrap;
+}
+
 function row(item, compact) {
   const r = el("div", "setting");
   r.dataset.key = item.key;
@@ -225,7 +235,7 @@ function row(item, compact) {
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
   const change = item.onChange || (v => set(item.key, v));
-  const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : select(item, change);
+  const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : item.type === "storage" ? storage(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
   reset.title = "Back to the default";
