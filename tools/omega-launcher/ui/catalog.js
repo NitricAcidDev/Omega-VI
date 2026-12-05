@@ -48,7 +48,6 @@ const NEEDS_TEXT = {
 
 // Longer tooltip text (docs/runner.md), for settings without a help line.
 const TIPS = {
-  __target: "The size DLSS upscales to (the picture's output size). The DLSS mode picks the size it renders at. Series S always outputs 1080p, so 1440p and 4K switch to Series X.",
   __render: "The size the game draws at. Series S: F1's Series S resolution; with DLSS on it also picks the DLSS mode. Series X: F1's Series X resolution, paired with the output size.",
   __output: "The picture's size. Series S: 4K needs DLSS and may struggle or crash on cards under 10 GB. Series X: 1080p renders 1080p; 1440p renders 1080p or 1440p; 4K renders 4K.",
   __resolution: "Internal render size → output size, as on Home. Each choice sets the console, the Series X picture and DLSS (see the values under Game settings on Home).",
@@ -89,7 +88,6 @@ const TIPS = {
 // Settings without a row of their own: the Resolution preset sets them. F1 still changes
 // them; the launcher keeps what F1 saved and shows Custom when no preset matches.
 const HIDDEN_ITEMS = [
-  { key: "__target", label: "Target resolution", type: "choice", virtual: true },
   { key: "OMEGA_MENU_RES", label: "Series X resolution", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1920 × 1080 to 2560 × 1440"], ["4k", "3840 × 2160"], ["1080", "1920 × 1080"]], def: "1440", help: "Series X only: the size the game draws at. In 1440p or 1080p, DLAA or DLSS off renders at the output size." },
   { key: "OMEGA_MENU_S_RES", label: "Series S resolution", type: "choice", choices: [["720", "1280 × 720 (the game)"], ["626", "1113 × 626"], ["540", "960 × 540"], ["360", "640 × 360 (arms flicker)"]], def: "720", help: "Series S only: the size the game draws at before DLSS makes the 1920 × 1080 picture. With DLSS on it also picks the DLSS mode. The resolution presets set it." },
   { key: "OMEGA_ASPECT", label: "Aspect ratio", type: "choice", choices: [["", "16:9"], ["16:10", "16:10 (2304 × 1440)"], ["21:9", "21:9 (3440 × 1440)"], ["32:9", "32:9 (5120 × 1440)"], ["4:3", "4:3 (1920 × 1440)"]], def: "", help: "The shape of the picture (Series X at 1440 lines; not at 3840 × 2160). Pick your monitor's shape to fill it; another shape is shown with black bars. 16:9 is 2560 × 1440." },

@@ -87,9 +87,9 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
     console, `MENU_RES` and DLSS (`PRESETS` in catalog.js and
     `ApplyPreset` in C#). Recommended settings pick a preset from the
     primary monitor and the card's memory.
-  - Quick settings has two columns of 10 items. `__target` (Target
-    resolution, the output DLSS upscales to) is a virtual item with its own
-    `onChange`.
+  - Render resolution sits beside Profile on Home, and Quick settings
+    has Output resolution: the same virtual items (`__render`,
+    `__output`) as Settings → Picture.
 - **Settings:** every catalog section, with search, section chips, a
   reset button per row, tooltips and folder pickers (data, shader cache,
   pipeline, Streamline).

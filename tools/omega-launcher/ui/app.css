@@ -187,6 +187,7 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
   transition: background var(--med) var(--ease), color var(--med); }
 .seg button:hover { color: var(--ink); }
 .seg button.on { background: linear-gradient(135deg, rgba(140, 232, 225, .22), rgba(182, 133, 247, .2)); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(140, 232, 225, .35); }
+.head-controls { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: flex-end; }
 .profile { display: flex; align-items: center; gap: 10px; }
 .profile .select { min-width: 170px; }
 .game-card .sets { display: block; margin-top: 12px; color: var(--faint); font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
