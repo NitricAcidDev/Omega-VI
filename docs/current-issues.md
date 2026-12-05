@@ -52,6 +52,13 @@ Two RT-off walking runs on the same route (9 and 11 events, 16.8 and 17.9
 FPS) show the same flash: the hedge in front of a lit building is missing
 for one frame while the building and the character stay. The foliage flash
 does not depend on ray tracing.
+The gray stand-in texture (alpha 0x80) is not the cause either. A warm run
+showed it to 57,486 draws in four minutes. With `DARNER_NO_NEUTRAL=1` and `=2`
+the counter reads CLEAN, yet the stage 1 strips still show a bush in front of
+the camera missing for one frame. Stage 2 also cost 5 to 8 FPS. Remaining
+leads: the title's GPU-driven foliage path (instance culling, LOD and
+streaming swaps of foliage batches) and resource lifetime of its instance and
+indirect buffers across frames.
 
 | Issue | Evidence and what to check |
 | --- | --- |
