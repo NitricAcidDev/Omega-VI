@@ -107,7 +107,8 @@ if ($LowMemory) {
     $settings.VICTORY_WINDOW_KB = '2048'
 }
 if ($PerformanceLog) {
-    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::ambient=info'
+    # victory_gpu::hwrt: Darner's hardware ray tracing status every 5 s (builds, BLAS memory).
+    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::ambient=info,victory_gpu::hwrt=info'
     if (!$Nvidia) { $settings.VICTORY_LOG += ',victory_gpu::pipeline=info' }
 }
 # Per-shader and pipeline logs are useful for diagnosing rendering, but the
@@ -237,8 +238,10 @@ if ($darner) {
     # itself after 10 s of scenes and writes this build's mark (DARNER_WARMUP_RESTART, kept to
     # one restart by darner-45-warmup-restart-once.patch). -More @{DARNER_WARMUP_RESTART='0'}: none.
     if (!$PrepareShadersOnly) {
-        $build = (Get-FileHash -LiteralPath $victory -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()
-        $warmed = Join-Path $darnerHome "warmed\omega-$build"
+        # (Not $build: PowerShell names are not case-sensitive, so that is the -Build parameter,
+        # whose ValidateSet refused the hash and left every build's mark named omega-release.)
+        $runnerHash = (Get-FileHash -LiteralPath $victory -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()
+        $warmed = Join-Path $darnerHome "warmed\omega-$runnerHash"
         if (!(Test-Path -LiteralPath $warmed -PathType Leaf)) {
             $launch += '--set', 'DARNER_WARMUP_RESTART=10', '--set', "DARNER_WARMUP_MARK=$warmed"
         }
