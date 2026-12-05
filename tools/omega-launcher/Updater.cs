@@ -387,16 +387,36 @@ internal sealed partial class Launcher
             if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
         }
 
-        # A cargo build's progress: crates compiled out of those in its lock
-        # file (a build that has most of them already ends at once).
+        # The Darner build's progress as a fraction of its step. Since the shared build cache
+        # (%LOCALAPPDATA%ictory\darner-target) an update compiles only Darner's own crates
+        # (the lock's path packages, without a `source =` line), so those are what it counts
+        # unless crates from crates.io compile too (an empty cache). The last crate, the darner
+        # binary, then optimises and links with fat LTO on one core for minutes without a word:
+        # a stage of its own from 85 % that creeps on toward 96 %, so it never looks stuck.
         function CargoProgress([string]$Lock) {
-            $crates = [math]::Max(1, @(Select-String -LiteralPath $Lock -Pattern '^\[\[package\]\]' -ErrorAction SilentlyContinue).Count)
+            $text = Get-Content -Raw -LiteralPath $Lock -ErrorAction SilentlyContinue
+            $local = @{}
+            $all = 0
+            foreach ($block in @(($text -split '\[\[package\]\]') | Select-Object -Skip 1)) {
+                $all++
+                if ($block -notmatch '(?m)^source = ' -and $block -match 'name = "([^"]+)"' -and $Matches[1] -ne 'xtask') { $local[$Matches[1]] = $true }
+            }
+            $all = [math]::Max(1, $all)
+            $own = [math]::Max(1, $local.Count)
+            $memo = @{ LinkAt = $null }
             {
                 param($lines)
                 if ($lines | Where-Object { $_ -match '^\s*Finished ' }) { return @(1.0, 'Done') }
-                $compiled = @($lines | Where-Object { $_ -match '^\s*Compiling ' })
-                $last = if ($compiled.Count) { $compiled[-1] -replace '^\s*Compiling\s+(\S+).*$', '$1' } else { 'checking what changed' }
-                @([math]::Min(0.97, $compiled.Count / $crates), ('Compiling {0} ({1} of about {2} crates)' -f $last, $compiled.Count, $crates))
+                $names = @($lines | Where-Object { $_ -match '^\s*Compiling ' } | ForEach-Object { $_ -replace '^\s*Compiling\s+(\S+).*$', '$1' })
+                if (-not $names.Count) { return @(0.05, 'Checking what changed') }
+                if ($names -contains 'darner') {
+                    if (-not $memo.LinkAt) { $memo.LinkAt = [DateTime]::UtcNow }
+                    $seconds = ([DateTime]::UtcNow - $memo.LinkAt).TotalSeconds
+                    return @((0.85 + 0.11 * (1 - [math]::Exp(-$seconds / 240))), 'Optimising and linking the runner (takes a few minutes)')
+                }
+                $theirs = @($names | Where-Object { -not $local.ContainsKey($_) }).Count
+                $total = if ($theirs -gt 0) { $all } else { $own }
+                @((0.05 + 0.80 * [math]::Min(1.0, $names.Count / $total)), ('Compiling {0} ({1} of about {2} crates)' -f $names[-1], $names.Count, $total))
             }.GetNewClosure()
         }
 
@@ -473,8 +493,8 @@ internal sealed partial class Launcher
                 $state = & $cargo $lines
                 if ($lines | Where-Object { $_ -match '^Installed ' }) { @(0.99, 'Installed') }
                 elseif ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
-                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.05, 'Applying Omega''s Darner patches') }
-                else { @((0.05 + 0.9 * $state[0]), $state[1]) }
+                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.04, 'Applying Omega''s Darner patches') }
+                else { $state }
             }.GetNewClosure()
             Finish ''
 

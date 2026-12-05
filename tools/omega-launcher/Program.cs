@@ -12,6 +12,8 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // One taskbar button for the launcher and its update window (a copy of this exe elsewhere).
+        Taskbar.ClaimAppId();
         ApplicationConfiguration.Initialize();
         // The update window, run from a copy of this launcher (Web/UpdateWindow.cs).
         if (args.Contains("--update", StringComparer.OrdinalIgnoreCase))
@@ -21,6 +23,12 @@ internal static class Program
         }
         // Copies earlier updates left in %TEMP%.
         Web.UpdateWindow.CleanOldCopies();
+        // The shortcuts that start this launcher (target\omega-launcher in the checkout) carry the same ID.
+        if (Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
+        {
+            string current = Environment.CurrentDirectory;
+            Task.Run(() => Taskbar.TagShortcuts(exe, [checkout, Directory.GetParent(checkout)?.FullName, current]));
+        }
         if (!args.Contains("--classic", StringComparer.OrdinalIgnoreCase) && Web.WebLauncher.RuntimeVersion() is not null)
         {
             var web = new Web.WebLauncher(args);
