@@ -33,10 +33,31 @@ const ALLOWED_NAMES: &[&str] = &[
 ];
 
 /// Paths explicitly exempted, with a reason. Keep this empty if at all possible.
-const EXCEPTIONS: &[(&str, &str)] = &[(
-    "crates/victory-formats/src/bcpack-tables.bin",
-    "the BCPack format's constant tables: nothing decodes without them and they cannot be derived (owner's decision, 2026-11-23; docs/asset-policy.md)",
-)];
+const EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "crates/victory-formats/src/bcpack-tables.bin",
+        "the BCPack format's constant tables: nothing decodes without them and they cannot be derived (owner's decision, 2026-11-23; docs/asset-policy.md)",
+    ),
+    (
+        "third_party/darner/crates/darner-formats/src/bcpack-tables.bin",
+        "the same BCPack tables, byte for byte, in the vendored Darner runner (owner's decision to vendor Darner, 2026-12-05)",
+    ),
+];
+
+/// The Darner runner's source, vendored as it was released (docs/darner-runner.md): its own
+/// rule #1 is ours, so it holds no game files either, but its upstream layout keeps a few file
+/// types and sizes our own code does not use.
+const VENDORED_DARNER: &str = "third_party/darner/";
+/// File types of the vendored Darner source on top of [`ALLOWED_EXTENSIONS`]: its Python
+/// tools, one C++ bridge and its key bindings file.
+const VENDORED_EXTENSIONS: &[&str] = &["py", "cpp", "ini"];
+/// Names of the vendored Darner source on top of [`ALLOWED_NAMES`].
+const VENDORED_NAMES: &[&str] = &[".darner-root"];
+/// The vendored Darner source's largest file (`crates/darner-gpu/src/host.rs`) is 1.1 MB.
+const VENDORED_MAX_FILE_SIZE: usize = 2 * 1024 * 1024;
+/// Vendored Darner files whose long hex runs are allowed: per-build offsets and BLAKE3 tags of
+/// the title's code, which docs/asset-policy.md allows (no bytes of the title).
+const VENDORED_HEX_TABLES: &[&str] = &["third_party/darner/crates/darner-loader/src/heap_sites/frame_users.rs"];
 
 /// Signatures of formats that must never be committed.
 const FORBIDDEN_MAGIC: &[(&[u8], &str)] = &[
@@ -160,18 +181,18 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
     let mut problems = Vec::new();
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    let vendored = path.starts_with(VENDORED_DARNER);
     let allowed = ALLOWED_NAMES.contains(&name)
-        || ext
-            .as_deref()
-            .is_some_and(|e| ALLOWED_EXTENSIONS.contains(&e));
+        || (vendored && VENDORED_NAMES.contains(&name))
+        || ext.as_deref().is_some_and(|e| {
+            ALLOWED_EXTENSIONS.contains(&e) || (vendored && VENDORED_EXTENSIONS.contains(&e))
+        });
     if !allowed {
         problems.push("file type not on the allowlist".to_owned());
     }
-    if content.len() > MAX_FILE_SIZE {
-        problems.push(format!(
-            "{} bytes exceeds the {MAX_FILE_SIZE}-byte limit",
-            content.len()
-        ));
+    let max = if vendored { VENDORED_MAX_FILE_SIZE } else { MAX_FILE_SIZE };
+    if content.len() > max {
+        problems.push(format!("{} bytes exceeds the {max}-byte limit", content.len()));
     }
     for (magic, what) in FORBIDDEN_MAGIC {
         if content.starts_with(magic) {
@@ -184,7 +205,7 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
         && run > MAX_ENCODED_RUN
     {
         problems.push(format!("{run}-character hex/base64 run (embedded data?)"));
-    } else {
+    } else if !VENDORED_HEX_TABLES.contains(&path) {
         let digits = longest_hex_literal_run(content);
         if digits > MAX_ENCODED_RUN {
             problems.push(format!(
@@ -248,6 +269,16 @@ mod tests {
         assert!(check("crates/x/src/lib.rs", b"fn main() {}\n").is_empty());
         assert!(check(".gitignore", b"/target/\n").is_empty());
         assert!(check(".githooks/pre-commit", b"#!/bin/sh\n").is_empty());
+    }
+
+    #[test]
+    fn vendored_darner_has_its_own_types_and_size_only_in_its_folder() {
+        assert!(check("third_party/darner/tools/gen.py", b"print(1)\n").is_empty());
+        assert!(!check("tools/gen.py", b"print(1)\n").is_empty());
+        let big: Vec<u8> = (0..700 * 1024).map(|i| if i % 64 == 63 { b'\n' } else { b'a' }).collect();
+        assert!(check("third_party/darner/crates/x/src/host.rs", &big).is_empty());
+        assert!(!check("crates/x/src/host.rs", &big).is_empty());
+        assert!(!check("third_party/darner/logo.png", b"\x89PNG\0").is_empty());
     }
 
     #[test]

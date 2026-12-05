@@ -2,7 +2,8 @@
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 # Fixtures are standalone crates built on demand by integration tests.
-exclude = ["tests/fixtures"]
+# third_party/darner is the Darner runner, a workspace of its own (scripts/Build-OmegaDarner.ps1).
+exclude = ["tests/fixtures", "third_party/darner"]
 
 [workspace.package]
 version = "0.1.0"

@@ -64,3 +64,10 @@ user's dump), `test_titles`, and `cache_dir` for everything derived
 A follow-up commit is not enough. Rewrite history
 (`git filter-repo --path <file> --invert-paths`), force-push, and have
 everyone re-clone.
+
+## Vendored Darner runner
+
+`third_party/darner` is the Darner runner's published source (GPL-3.0), which follows
+the same rule. `xtask/src/policy.rs` allows its own file types, its larger source files,
+its generated offset table and the BCPack tables there; see
+[the Darner runner](darner-runner.md).
