@@ -405,3 +405,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .runs .result.good { color: var(--good); }
 .runs .result.bad { color: var(--bad); }
 .runs .result.run { color: var(--accent); }
+
+/* Key bindings (F1's KEY BINDINGS): the key shown on a button that waits for a key when clicked. */
+.keycap { min-width: 150px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
+.keycap.waiting { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(182, 133, 247, .25); animation: flash 900ms var(--ease) infinite alternate; }

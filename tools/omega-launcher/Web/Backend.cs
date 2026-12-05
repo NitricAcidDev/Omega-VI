@@ -213,6 +213,8 @@ internal sealed partial class Backend
         {
             "VICTORY_MENU_CONSOLE" => settings with { SeriesX = value == "series-x" },
             "VICTORY_PANEL" => settings with { Diagnostics = value == "1" },
+            // F1's Ultra performance: play.ps1 has no such mode; the saved menu value wins in the runner.
+            "VICTORY_MENU_DLSS" when value == "ultraperformance" => settings with { Dlss = "performance" },
             "VICTORY_MENU_DLSS" when value is null || DlssModes.Contains(value) => settings with { Dlss = value ?? "quality" },
             "VICTORY_MENU_FRAMEGEN" when value is null or "0" or "1" or "2" or "3" or "4" or "5" or "6"
                 => settings with { FrameGeneration = value == "1" ? 2 : int.Parse(value ?? "0", CultureInfo.InvariantCulture) },
@@ -226,7 +228,7 @@ internal sealed partial class Backend
     {
         "VICTORY_MENU_CONSOLE" => settings.SeriesX ? "series-x" : "series-s",
         "VICTORY_PANEL" => settings.Diagnostics ? "1" : "0",
-        "VICTORY_MENU_DLSS" => settings.Dlss ?? "quality",
+        "VICTORY_MENU_DLSS" => fileValues.GetValueOrDefault("VICTORY_MENU_DLSS") == "ultraperformance" ? "ultraperformance" : settings.Dlss ?? "quality",
         "VICTORY_MENU_FRAMEGEN" => settings.FrameGeneration.ToString(CultureInfo.InvariantCulture),
         "VICTORY_MENU_FPS" => settings.FrameLimit switch { null => "", "unlimited" => "1000", var f => f },
         _ => null,
@@ -270,7 +272,12 @@ internal sealed partial class Backend
         Settings before = settings;
         try
         {
-            if (DirectDarnerKey(key) || key.StartsWith("VICTORY_", StringComparison.Ordinal))
+            if (F1FileKey(key))
+            {
+                SetF1File(key, value is JsonValue fv && fv.TryGetValue(out string? fs) ? fs ?? "" : "");
+                if (TryReadFile(out var now)) Reconcile(now);
+            }
+            else if (DirectDarnerKey(key) || key.StartsWith("VICTORY_", StringComparison.Ordinal))
             {
                 string text = value is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : value?.ToJsonString() ?? "";
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
@@ -400,6 +407,7 @@ internal sealed partial class Backend
         {
             var (file, previous) = SettingsPaths();
             values = ReadLauncherValues(ReadSettingsLines(file, previous) ?? []);
+            AddF1Files(values);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -418,7 +426,9 @@ internal sealed partial class Backend
                 pair => pair.Value, StringComparer.Ordinal);
             List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, darner);
-            Reconcile(ReadLauncherValues(lines));
+            var now = ReadLauncherValues(lines);
+            AddF1Files(now);
+            Reconcile(now);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -634,7 +644,7 @@ internal sealed partial class Backend
 
     private object BrowseFolder(string key, string title)
     {
-        if (key is not ("CacheFolder" or "StreamlineFolder") && !key.StartsWith("VICTORY_", StringComparison.Ordinal))
+        if (key is not ("CacheFolder" or "StreamlineFolder" or "F1_HOME" or "F1_CACHE") && !key.StartsWith("VICTORY_", StringComparison.Ordinal))
             throw new ArgumentException("Not a folder setting: " + key);
         string current = Values().GetValueOrDefault(key)?.ToString() ?? "";
         using var dialog = new FolderBrowserDialog

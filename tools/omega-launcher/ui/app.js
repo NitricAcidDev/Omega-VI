@@ -47,15 +47,17 @@ const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
 function runnerSetting(key) { return key.startsWith("VICTORY_") || key.startsWith("DARNER_"); }
+// F1 rows kept in the runner's other files: folders.txt (F1_) and bindings.ini (BIND_), Backend.F1.cs.
+function fileSetting(key) { return key.startsWith("F1_") || key.startsWith("BIND_"); }
 function current(item) {
   if (item.get) return item.get();
   const v = raw(item.key);
-  if (runnerSetting(item.key)) return v == null ? item.def ?? "" : String(v);
+  if (runnerSetting(item.key) || fileSetting(item.key)) return v == null ? item.def ?? "" : String(v);
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
 }
 function isDefault(item) {
   if (item.virtual) return true;
-  if (runnerSetting(item.key)) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
+  if (runnerSetting(item.key) || fileSetting(item.key)) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
@@ -244,6 +246,49 @@ function folder(item, onChange) {
   return wrap;
 }
 
+// A key binding (F1's KEY BINDINGS): click, then the key or mouse button pressed is the
+// line's key, named as bindings.ini names it (menu.rs binds::name). Esc cancels; F1 is left out.
+const KEY_NAMES = { 8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 17: "Ctrl", 18: "Alt", 32: "Space", 37: "Left", 38: "Up", 39: "Right", 40: "Down" };
+const keyName = code => (code >= 65 && code <= 90) || (code >= 48 && code <= 57) ? String.fromCharCode(code)
+  : KEY_NAMES[code] || "0x" + code.toString(16).toUpperCase().padStart(2, "0");
+let listening = null;
+function stopListening() {
+  if (!listening) return;
+  const l = listening;
+  listening = null;
+  window.removeEventListener("keydown", l.key, true);
+  window.removeEventListener("mousedown", l.mouse, true);
+  window.removeEventListener("contextmenu", l.menu, true);
+  l.b.classList.remove("waiting");
+  l.b.refresh();
+}
+function keyCapture(item, onChange) {
+  const b = el("button", "btn keycap control");
+  b.setAttribute("aria-label", item.label);
+  b.onclick = () => {
+    const same = listening && listening.b === b;
+    stopListening();
+    if (same) return;
+    b.classList.add("waiting");
+    b.textContent = "Press a key…";
+    const done = name => { stopListening(); if (name !== current(item)) onChange(name); };
+    const l = { b,
+      key: e => { e.preventDefault(); e.stopPropagation(); if (e.keyCode === 27) stopListening(); else if (e.keyCode !== 112) done(keyName(e.keyCode)); },
+      mouse: e => { e.preventDefault(); e.stopPropagation(); done(["Mouse1", "Mouse3", "Mouse2", "Mouse4", "Mouse5"][e.button] || "Mouse1"); },
+      menu: e => e.preventDefault() };
+    // After this click: its own button press is not the key.
+    setTimeout(() => {
+      if (!b.classList.contains("waiting")) return;
+      listening = l;
+      window.addEventListener("keydown", l.key, true);
+      window.addEventListener("mousedown", l.mouse, true);
+      window.addEventListener("contextmenu", l.menu, true);
+    });
+  };
+  b.refresh = () => { if (!b.classList.contains("waiting")) b.textContent = current(item) || "Not bound"; };
+  return b;
+}
+
 // Storage location: the folder control, but its buttons move all of Omega's files (Backend.AskStorage).
 function storage(item, onChange) {
   const wrap = folder(item, onChange);
@@ -267,11 +312,11 @@ function row(item, compact) {
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
   const change = item.onChange || (v => set(item.key, v));
-  const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : item.type === "storage" ? storage(item, change) : select(item, change);
+  const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : item.type === "storage" ? storage(item, change) : item.type === "key" ? keyCapture(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
   reset.title = "Back to the default";
-  reset.onclick = () => change(runnerSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
+  reset.onclick = () => change(runnerSetting(item.key) || fileSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
   r.append(text, reset, control);
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
@@ -401,6 +446,8 @@ Object.assign(byKey.__mnk, {
     && current(byKey.VICTORY_GAME_KEYBOARD) !== "0" && current(byKey.VICTORY_MOUSE_CAPTURE) === "1" ? "1" : "",
   onChange: on => setMany(on ? MNK_ON : MNK_OFF),
 });
+// F1's precompile workers: Auto, then 1 to the PC's thread count (menu.rs preload_workers).
+Object.defineProperty(byKey.VICTORY_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
 // F1's GPU row: Auto, then the PC's cards (Backend.GraphicsCards).
 Object.defineProperty(byKey.VICTORY_ADAPTER, "choices", { get: () => [["", "Auto"], ...(info.adapters || []).map(n => [n, n])] });
 // Target resolution (Quick settings): the output size DLSS upscales to. With the

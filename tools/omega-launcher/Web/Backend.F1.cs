@@ -1,0 +1,156 @@
+using System.Text;
+
+namespace OmegaLauncher.Web;
+
+/// The F1 rows kept outside the runner's settings file: TOOLS' two folders (folders.txt
+/// in the runner's default home, menu.rs `save_folders`) and the key bindings
+/// (bindings.ini in the home in use, menu.rs `binds`). The page sees them as F1_HOME,
+/// F1_CACHE and BIND_<name>; they are read with the settings file every second, so a
+/// change made in F1 shows here too.
+internal sealed partial class Backend
+{
+    /// The names of bindings.ini's lines, as F1 lists them (menu.rs `binds::ROWS`).
+    private static readonly string[] BindingNames = ["MoveUp", "MoveDown", "MoveLeft", "MoveRight", "RT", "LT", "A", "B", "X", "Y",
+        "LB", "RB", "LS", "RS", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LookUp", "LookDown", "LookLeft", "LookRight", "Sensitivity"];
+
+    /// What the runner writes the first time (the repository's bindings.ini).
+    private const string DefaultBindings = """
+        # Edit while the game is closed, or save for your next launch.
+        # Multiple keys for one button are separated by commas. Mouse1 = left, Mouse2 = right.
+        # A-Z, 0-9, named keys below, or Windows virtual key codes such as 0xA2.
+        # WheelUp and WheelDown are the mouse wheel: each notch is one short press (about 70 ms,
+        # 40 ms apart when queued), e.g. "DpadUp = Up, WheelUp". Bound to nothing by default.
+        # Sensitivity is stick deflection per cursor pixel over an 8 ms polling interval.
+        # LookUp, LookDown, LookLeft and LookRight push the right stick from keys (the mouse still
+        # looks), e.g. "LookUp = I". Bound to nothing by default.
+        Sensitivity = 0.135
+        MoveUp = W
+        MoveDown = S
+        MoveLeft = A
+        MoveRight = D
+        RT = Mouse1
+        LT = Mouse2
+        A = Shift, Enter
+        B = R, Backspace
+        X = Space
+        Y = F
+        LB = Tab
+        RB = Q
+        LS = Ctrl
+        RS = Mouse3
+        Menu = Esc
+        View = V
+        DpadUp = Up
+        DpadDown = Down
+        DpadLeft = Left
+        DpadRight = Right
+
+        """;
+
+    private static bool F1FileKey(string key) => key is "F1_HOME" or "F1_CACHE" || key.StartsWith("BIND_", StringComparison.Ordinal);
+
+    private static string? TestFolder() =>
+        Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test ? Path.GetDirectoryName(Path.GetFullPath(test)) : null;
+
+    private static string FoldersFile() => Path.Combine(TestFolder() ?? OmegaPaths.DarnerHome, "folders.txt");
+
+    private static string BindingsFile() => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SettingsPaths().File))!, "bindings.ini");
+
+    /// The F1 values of folders.txt and bindings.ini, added to the settings file's.
+    private static void AddF1Files(Dictionary<string, string> values)
+    {
+        var folders = ReadKeys(ReadLinesIfPresent(FoldersFile()) ?? []);
+        values["F1_HOME"] = folders.GetValueOrDefault("DARNER_HOME", "");
+        values["F1_CACHE"] = folders.GetValueOrDefault("DARNER_CACHE_DIR", "");
+        foreach (string line in ReadLinesIfPresent(BindingsFile()) ?? [])
+        {
+            if (BindingLine(line) is not var (name, value)) continue;
+            // The first line of a name counts, as in F1 (`Binds::value`).
+            values.TryAdd("BIND_" + name, value);
+        }
+    }
+
+    /// A `name = value` line of bindings.ini (case aside, comments cut), by F1's name.
+    private static (string Name, string Value)? BindingLine(string line)
+    {
+        string code = line.Split('#')[0];
+        int eq = code.IndexOf('=');
+        if (eq < 0) return null;
+        string name = code[..eq].Trim();
+        string? known = BindingNames.FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return known is null ? null : (known, code[(eq + 1)..].Trim());
+    }
+
+    private void SetF1File(string key, string text)
+    {
+        if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
+        if (key.StartsWith("BIND_", StringComparison.Ordinal)) SetBinding(key["BIND_".Length..], text);
+        else SaveFolder(key == "F1_HOME", text);
+    }
+
+    /// As F1's KEY BINDINGS: the name's first line replaced (others of it dropped), else added.
+    private static void SetBinding(string name, string value)
+    {
+        string known = BindingNames.FirstOrDefault(n => n == name) ?? throw new ArgumentException("Unknown key binding " + name);
+        if (known == "Sensitivity" && !(float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s) && s > 0 && float.IsFinite(s)))
+            throw new ArgumentException("The mouse sensitivity is a number above 0.");
+        string file = BindingsFile();
+        string text = File.Exists(file) ? File.ReadAllText(file) : DefaultBindings.Replace("\n", "\r\n");
+        string end = text.Contains("\r\n") ? "\r\n" : "\n";
+        var lines = new List<string>();
+        bool done = false;
+        foreach (string line in text.Split('\n').Select(l => l.TrimEnd('\r')))
+        {
+            if (BindingLine(line) is var (n, _) && n == known)
+            {
+                if (!done) lines.Add($"{known} = {value}");
+                done = true;
+                continue;
+            }
+            lines.Add(line);
+        }
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        if (!done) lines.Add($"{known} = {value}");
+        WriteWhole(file, string.Join(end, lines) + end);
+    }
+
+    /// As F1's TOOLS rows (`save_folders`): the folder picked, and where the next start moves
+    /// the files from (an earlier pick's, when no start has moved them yet, is kept).
+    private void SaveFolder(bool home, string value)
+    {
+        string file = FoldersFile();
+        var lines = new List<(string Key, string Value)>();
+        foreach (string line in ReadLinesIfPresent(file) ?? [])
+        {
+            if (line.StartsWith('#')) continue;
+            int eq = line.IndexOf('=');
+            if (eq < 0) continue;
+            string k = line[..eq].Trim();
+            lines.RemoveAll(l => l.Key == k);
+            lines.Add((k, line[(eq + 1)..].Trim()));
+        }
+        string Picked(string k) => lines.FirstOrDefault(l => l.Key == k).Value ?? "";
+        string homeNow = Picked("DARNER_HOME") is { Length: > 0 } h ? h : TestFolder() ?? OmegaPaths.DarnerHome;
+        string? cacheNow = Picked("DARNER_CACHE_DIR") is { Length: > 0 } c ? c
+            : settings.CacheFolder is { Length: > 0 } lc ? lc
+            : Directory.Exists(Path.Combine(homeNow, "cache")) ? Path.Combine(homeNow, "cache") : null;
+        var (key, from, now) = home ? ("DARNER_HOME", "MOVE_HOME_FROM", homeNow) : ("DARNER_CACHE_DIR", "MOVE_CACHE_FROM", cacheNow);
+        lines.RemoveAll(l => l.Key == key);
+        lines.Add((key, value));
+        if (now is not null && !lines.Any(l => l.Key == from)) lines.Add((from, now));
+        // A cache in the runner's folder goes along when that folder moves.
+        if (home && cacheNow is not null && !lines.Any(l => l.Key == "MOVE_CACHE_FROM")) lines.Add(("MOVE_CACHE_FROM", cacheNow));
+        var text = new StringBuilder("# The folders picked in F1 (TOOLS). Empty: the default.\r\n");
+        foreach (var (k, v) in lines) text.Append(k).Append('=').Append(v).Append("\r\n");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        WriteWhole(file, text.ToString());
+    }
+
+    /// Written beside it, then put in its place: the file is the old one or the new one.
+    private static void WriteWhole(string file, string text)
+    {
+        string temp = file + ".omega-" + Environment.ProcessId + ".tmp";
+        File.WriteAllText(temp, text, new UTF8Encoding(false));
+        File.Move(temp, file, overwrite: true);
+    }
+}
