@@ -1426,6 +1426,32 @@ What the runs show:
   compute queue beside the direct one, with about 13 waits between the queues a frame; only 1.5
   would need none. Darner has only the plan (`host/two_queues.rs`), not the queue.
 
-Next: upstream's `DARNER_SCRATCH_CARD` (ed995bd, list scratch in resizable-BAR card memory) ported
-onto the pinned source, `DARNER_SCREEN_EARLY=1`, and a frame-generation-off run to measure what 6×
-generation costs the base frame.
+Second set, on a diagnostics build of V278 with patch 43 and upstream's `DARNER_SCRATCH_CARD`
+(ed995bd, list scratch in resizable-BAR card memory) ported as patch 44:
+
+| Switch | Base FPS | ms/frame | p99 | Card busy | Flicker/min |
+| --- | --- | --- | --- | --- | --- |
+| Scratch in card memory (default with patch 44) | 22.5 | 44.5 | 52.2 ms | 90 % | 0.4 |
+| `DARNER_SCRATCH_CARD=0` | 21.7 | 46.2 | 55.4 ms | 89 % | 1.2 |
+| `DARNER_SCREEN_EARLY=1` | 21.2 | 47.1 | 64.4 ms | 89 % | 1.6 |
+| Frame generation off (measurement only) | 26.1 | 38.3 | 68.2 ms | 93 % | 1.6 |
+
+- Scratch in card memory is worth about 1.7 ms here and is kept (patch 44, upstream credit in
+  the patch header). `DARNER_SCREEN_EARLY=1` gained nothing in the same draw band (20.6 against
+  22.5 FPS at 4,500–7,000 draws) and stays off.
+- 6× frame generation takes about 6 ms of each base frame on this card (38.3 against 44.5 ms
+  at the same draws). With it on, 30 base FPS means about 27 ms for everything else.
+- Where the 33.3 ms target stands after patches 40, 43 and 44: about 44 ms with frame
+  generation, 38 ms without. The levers left are translated shader efficiency (the card at
+  full clock and half power) and a host compute queue for the title's compute work.
+
+Foliage flicker remains open. The bench detector's strips are 192×108 thumbnails and showed
+camera and character motion, not leaves. Tommy saw foliage flicker in these runs, more in
+cutscenes. None of upstream's foliage suspects is on (submit split, present queue,
+`DARNER_SAMPLED_EVICT`, `DARNER_LEVELS_ON_DEMAND`, `DARNER_POOL_SMALL`). His
+`darner-settings.txt` leaves out only `02384a60fda6f2d0` (the heap defrag), so the heat-haze and
+in-scattering pass `731a39171b568298` runs; Darner's default leaves out both, and its notes
+say that pass read the wrong distance behind hair and glass. Patch 40 also leaves out
+`CSComputeSkinning` and `CSGenerateHairVB` with RT off. Test the same cutscene with
+`-More @{DARNER_LEAVE_OUT='02384a60fda6f2d0,731a39171b568298'}` and then with
+`-More @{DARNER_RT_SKIP_DEAD='0'}`.
