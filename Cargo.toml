@@ -1,9 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*", "xtask"]
-# Fixtures are standalone crates built on demand by integration tests.
-# third_party/darner is the Darner runner, a workspace of its own (scripts/Build-OmegaDarner.ps1).
-exclude = ["tests/fixtures", "third_party/darner"]
+members = ["xtask"]
+# third_party/runner is the runner's upstream source, a workspace of its own (scripts/Build-OmegaRunner.ps1).
+exclude = ["third_party/runner"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,17 +12,6 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
-# Internal crates
-victory-core = { path = "crates/victory-core" }
-victory-pe = { path = "crates/victory-pe" }
-victory-loader = { path = "crates/victory-loader" }
-victory-hle = { path = "crates/victory-hle" }
-victory-gpu = { path = "crates/victory-gpu" }
-victory-shader = { path = "crates/victory-shader" }
-victory-formats = { path = "crates/victory-formats" }
-victory-pipeline = { path = "crates/victory-pipeline" }
-victory-game = { path = "crates/victory-game" }
-
 # External crates
 anyhow = "1.0.104"
 thiserror = "2.0.21"
@@ -73,8 +61,6 @@ opt-level = 2
 [profile.release]
 debug = "line-tables-only"
 
-# The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p victory --features diagnostics`),
-# kept in its own folder so it does not evict the plain release build.
+# Release code generation in its own folder.
 [profile.diag]
 inherits = "release"
