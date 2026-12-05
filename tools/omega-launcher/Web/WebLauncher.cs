@@ -191,6 +191,19 @@ internal sealed partial class WebLauncher : Form
         Close();
     }
 
+    /// Why the page could not start, in web-startup.log beside settings.json, for a report.
+    private static void LogStartupFailure(string? error)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(Launcher.StateDir, "web-startup.log"),
+                $"Omega VI Launcher {Launcher.BuiltVersion ?? "(unknown version)"}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}"
+                + "The launcher page could not start, so the classic window opened instead." + Environment.NewLine
+                + (string.IsNullOrWhiteSpace(error) ? "(no reason given)" : error) + Environment.NewLine);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     internal static void OpenExternal(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
@@ -263,6 +276,7 @@ internal sealed partial class WebLauncher : Form
             }
             if (cmd == "startupFailed")
             {
+                LogStartupFailure(args["error"] is JsonValue errorValue && errorValue.TryGetValue(out string? error) ? error : null);
                 OpenClassic();
                 return;
             }
