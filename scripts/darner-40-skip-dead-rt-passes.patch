@@ -1,7 +1,8 @@
 diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index fc17405..df503bf 100644
 --- a/apps/darner/src/play.rs
 +++ b/apps/darner/src/play.rs
-@@ -107,6 +107,11 @@
+@@ -119,6 +119,11 @@ const SETTINGS: &[(&str, &str)] = &[
      // 2026-12-02, three each: 15.89/16.45/15.80 fps against 15.56/16.04/15.77, the submitting
      // thread's asking 27.5 ms a frame against 30.1, flicker counts the same.
      ("DARNER_ASK_JOIN_COST", "1"),

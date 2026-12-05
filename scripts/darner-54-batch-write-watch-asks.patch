@@ -1,0 +1,461 @@
+Omega (written by Codex, 5 December 2026): DARNER_OMEGA_WATCH_BATCH=1 (off) packs the write
+watch's answers straight into the pass's list, and the incremental DARNER_SUBMIT_PIPE and
+DARNER_ASK_FIRST asks leave out what the journal already covers at 64 KiB, with the main pass's
+reservation-aware batching; with DARNER_ASK_FAST=1 those asks reset behind the submitting
+thread. Aimed at the F1 panel's WW (asking the write watch) share of the submitting thread.
+
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+index 262472f..2d7fcea 100644
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -993,10 +993,47 @@ fn refusals<T>(f: impl FnOnce(&mut std::collections::HashSet<(usize, usize)>) ->
+ /// Ordered strictly after [`ASKING`] (`ASKING` -> `KERNEL_WATCH_LOCK`).
+ static KERNEL_WATCH_LOCK: Mutex<()> = Mutex::new(());
+ 
++/// Reuse the packed answer across a batch and keep valid prior coverage out
++/// of incremental kernel queries.
++fn batch_watch() -> bool {
++    crate::asked_for!("DARNER_OMEGA_WATCH_BATCH")
++}
++
+ /// The pages of `[first, last)` the kernel says were written since it was
+ /// last asked, in order, each once, with their written parts; `None` if the range is not write-watched
+ /// memory of one reservation. The caller holds the range ([`Asking`]).
+ fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
++    with_kernel_written(first, last, |found| {
++        let mut pages = Vec::new();
++        append_written(found, &mut pages);
++        pages
++    })
++}
++
++/// Appends one successful query to the pass's packed answer.
++fn kernel_written_append(first: usize, last: usize, written: &mut Vec<(usize, u16)>) -> bool {
++    if batch_watch() {
++        return with_kernel_written(first, last, |found| append_written(found, written)).is_some();
++    }
++    let Some(pages) = kernel_written(first, last) else { return false };
++    written.extend(pages);
++    true
++}
++
++fn append_written(found: &[usize], pages: &mut Vec<(usize, u16)>) {
++    let start = pages.len();
++    for &at in found {
++        let (page, part) = (at / PAGE, 1u16 << (at % PAGE / KERNEL_PAGE));
++        match pages[start..].last_mut() {
++            Some((last, parts)) if *last == page => *parts |= part,
++            _ => pages.push((page, part)),
++        }
++    }
++}
++
++/// The raw addresses are kept in thread-local scratch until `use_found`
++/// returns. A refused query does not modify the caller's answer.
++fn with_kernel_written<T>(first: usize, last: usize, use_found: impl FnOnce(&[usize]) -> T) -> Option<T> {
+     const WRITE_WATCH_FLAG_RESET: u32 = 1;
+     if keep_refusals() && refusals(|r| r.contains(&(first, last))) {
+         crate::askline::kernel((last - first) as u64, None, 0);
+@@ -1101,15 +1138,7 @@ fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
+             tally(0, 1);
+             tally(1, ((last - first) * (PAGE >> 10)) as u64);
+         }
+-        let mut pages: Vec<(usize, u16)> = Vec::new();
+-        for &at in &found[..count] {
+-            let (page, part) = (at / PAGE, 1u16 << (at % PAGE / KERNEL_PAGE));
+-            match pages.last_mut() {
+-                Some((last, parts)) if *last == page => *parts |= part,
+-                _ => pages.push((page, part)),
+-            }
+-        }
+-        Some(pages)
++        Some(use_found(&found[..count]))
+     })
+ }
+ 
+@@ -1158,15 +1187,20 @@ fn once_gap() -> usize {
+ }
+ 
+ /// The runs [`ask_ahead`] asks about: of sorted `pieces` (first page, last), those no further than
+-/// `gap` pages apart, [`AHEAD_MAX`] at most together; each run its pieces `[i, k)` and its pages.
+-fn ahead_runs(pieces: &[(usize, usize)], gap: usize) -> Vec<(usize, usize, usize, usize)> {
++/// `gap` pages apart, [`AHEAD_MAX`] at most together, without crossing a
++/// `kept` range; each run its pieces `[i, k)` and its pages.
++fn ahead_runs(pieces: &[(usize, usize)], gap: usize, kept: &[(usize, usize)]) -> Vec<(usize, usize, usize, usize)> {
+     let mut runs = Vec::new();
+     let mut i = 0;
+     while i < pieces.len() {
+         let first = pieces[i].0;
+         let mut last = pieces[i].1;
+         let mut k = i + 1;
+-        while k < pieces.len() && pieces[k].0 <= last + gap && last.max(pieces[k].1) - first <= AHEAD_MAX {
++        while k < pieces.len()
++            && pieces[k].0 <= last + gap
++            && last.max(pieces[k].1) - first <= AHEAD_MAX
++            && (pieces[k].0 <= last || !overlaps(kept, last, pieces[k].0))
++        {
+             last = last.max(pieces[k].1);
+             k += 1;
+         }
+@@ -1384,8 +1418,9 @@ fn res_clip_pieces(pieces: &[(usize, usize)]) -> Vec<(usize, usize, usize)> {
+ }
+ 
+ /// Groups sorted `(first, last, res_id)` into runs of one reservation, no
+-/// further apart than `gap` pages and no longer than [`AHEAD_MAX`].
+-fn res_runs(pieces: &[(usize, usize, usize)], gap: usize) -> Vec<(usize, usize, usize, usize)> {
++/// further apart than `gap` pages, no longer than [`AHEAD_MAX`] and without
++/// crossing any `kept` pages.
++fn res_runs(pieces: &[(usize, usize, usize)], gap: usize, kept: &[(usize, usize)]) -> Vec<(usize, usize, usize, usize)> {
+     let mut runs = Vec::new();
+     let mut i = 0;
+     while i < pieces.len() {
+@@ -1397,6 +1432,7 @@ fn res_runs(pieces: &[(usize, usize, usize)], gap: usize) -> Vec<(usize, usize,
+             && pieces[k].2 == res_id
+             && pieces[k].0 <= last.saturating_add(gap)
+             && last.max(pieces[k].1) - first <= AHEAD_MAX
++            && (pieces[k].0 <= last || !overlaps(kept, last, pieces[k].0))
+         {
+             last = last.max(pieces[k].1);
+             k += 1;
+@@ -1418,16 +1454,12 @@ fn ask_by_res_runs(
+ ) -> (Vec<(usize, usize)>, Vec<(usize, u16)>) {
+     let (mut asked, mut written) = (Vec::new(), Vec::new());
+     for &(i, k, first, last) in runs {
+-        match kernel_written(first, last) {
+-            Some(pages) => {
+-                written.extend(pages);
+-                asked.push((first, last));
+-            }
+-            None => {
+-                res_invalidate(first * PAGE, (last - first) * PAGE);
+-                let pieces: Vec<(usize, usize)> = tagged[i..k].iter().map(|&(first, last, _)| (first, last)).collect();
+-                fallback(&pieces, &mut asked, &mut written);
+-            }
++        if kernel_written_append(first, last, &mut written) {
++            asked.push((first, last));
++        } else {
++            res_invalidate(first * PAGE, (last - first) * PAGE);
++            let pieces: Vec<(usize, usize)> = tagged[i..k].iter().map(|&(first, last, _)| (first, last)).collect();
++            fallback(&pieces, &mut asked, &mut written);
+         }
+     }
+     (asked, written)
+@@ -1475,14 +1507,14 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
+         tagged.sort_unstable();
+         tagged.dedup();
+         let runs: Vec<(usize, usize, usize, usize)> =
+-            res_runs(&tagged, ahead_gap()).into_iter().filter(|&(i, k, ..)| k - i >= 2).collect();
++            res_runs(&tagged, ahead_gap(), &[]).into_iter().filter(|&(i, k, ..)| k - i >= 2).collect();
+         if runs.is_empty() {
+             return;
+         }
+         held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
+         ask_by_res_runs(&tagged, &runs, ask_run)
+     } else {
+-        let runs = ahead_runs(&pieces, ahead_gap());
++        let runs = ahead_runs(&pieces, ahead_gap(), &[]);
+         held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
+         let (mut asked, mut written) = (Vec::new(), Vec::new());
+         for &(i, k, ..) in &runs {
+@@ -1735,6 +1767,7 @@ fn once_pieces(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+ /// pages are in the journal. `None` if nothing of them is write-watched.
+ fn ask_pieces(
+     pieces: &[(usize, usize)],
++    kept: &[(usize, usize)],
+ ) -> Option<(Vec<(usize, usize)>, Vec<(usize, u16)>, Result<Askings, Asking>)> {
+     let gap = crate::askcost::gap(once_gap());
+     crate::askline::add(crate::askline::PIECES, pieces.len() as u64);
+@@ -1745,7 +1778,7 @@ fn ask_pieces(
+         }
+         tagged.sort_unstable();
+         tagged.dedup();
+-        let runs = res_runs(&tagged, gap);
++        let runs = res_runs(&tagged, gap, kept);
+         crate::askline::add(crate::askline::RUNS, runs.len() as u64);
+         let holding = std::time::Instant::now();
+         let held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
+@@ -1753,7 +1786,7 @@ fn ask_pieces(
+         let (asked, written) = ask_by_res_runs(&tagged, &runs, ask_run_all);
+         Some((merged(asked), written, held))
+     } else {
+-        let runs = ahead_runs(pieces, gap);
++        let runs = ahead_runs(pieces, gap, kept);
+         crate::askline::add(crate::askline::RUNS, runs.len() as u64);
+         let holding = std::time::Instant::now();
+         let held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
+@@ -1796,7 +1829,7 @@ fn ask_once_body(ranges: &[(usize, usize)]) {
+     let (ahead, written, held) = match (pieces.is_empty(), held_ahead.is_empty()) {
+         (true, true) => return,
+         (true, false) => (Vec::new(), Vec::new(), None),
+-        (false, _) => match ask_pieces(&pieces) {
++        (false, _) => match ask_pieces(&pieces, &[]) {
+             Some((ahead, written, held)) => (ahead, written, Some(held)),
+             None if held_ahead.is_empty() => return,
+             None => (Vec::new(), Vec::new(), None),
+@@ -1845,7 +1878,7 @@ pub(crate) fn pre_ask(ranges: &[(usize, usize)]) -> Option<(Vec<(usize, usize)>,
+         return None;
+     }
+     let fast = crate::askfast::Scope::begin();
+-    let (asked, written, held) = ask_pieces(&pieces)?;
++    let (asked, written, held) = ask_pieces(&pieces, &[])?;
+     note_hot(&written);
+     map_title_writes(&written);
+     {
+@@ -1898,9 +1931,7 @@ fn reset_now(ranges: Vec<(usize, usize)>) {
+             // range alone, as its own find-only call asked it.)
+             None if parts.len() > 1 => {
+                 for (a, b) in parts {
+-                    if let Some(pages) = kernel_written(a, b) {
+-                        written.extend(pages);
+-                    }
++                    kernel_written_append(a, b, &mut written);
+                 }
+                 written.sort_unstable_by_key(|&(page, _)| page);
+                 written.dedup_by(|b, a| {
+@@ -1929,6 +1960,34 @@ fn reset_now(ranges: Vec<(usize, usize)>) {
+     }
+ }
+ 
++/// Trim already answered pages from each piece while retaining the boundaries
++/// of overlapping pieces for the fallback when a joined query is refused.
++/// `kept` contains sorted, merged page ranges.
++fn pieces_outside(pieces: &[(usize, usize)], kept: &[(usize, usize)]) -> Vec<(usize, usize)> {
++    let mut out = Vec::new();
++    for &(mut first, last) in pieces {
++        let begin = kept.partition_point(|&(_, end)| end <= first);
++        for &(start, end) in &kept[begin..] {
++            if start >= last {
++                break;
++            }
++            if first < start {
++                out.push((first, start));
++            }
++            first = end;
++            if first >= last {
++                break;
++            }
++        }
++        if first < last {
++            out.push((first, last));
++        }
++    }
++    out.sort_unstable();
++    out.dedup();
++    out
++}
++
+ /// Incrementally asks `uncovered` and re-asks `reask` (carving overlapping
+ /// page spans out of `journal().ahead` so previously cached pages are
+ /// refreshed) without resetting unaffected ranges already gathered by
+@@ -1983,17 +2042,29 @@ pub(crate) fn ask_once_delta_reask_direct(uncovered: &[(usize, usize)], reask: &
+         .map(|&(start, end)| (start / PAGE, end.div_ceil(PAGE)))
+         .filter(|&(first, last)| !ahead_contains(&existing, first, last) && !owned_in(&owned_ranges, first, last))
+         .collect();
++    let batch = batch_watch();
++    if batch && !existing.is_empty() {
++        pieces = pieces_outside(&pieces, &existing);
++    } else {
++        pieces.sort_unstable();
++        pieces.dedup();
++    }
+     if pieces.is_empty() {
+         return;
+     }
+-    pieces.sort_unstable();
+-    pieces.dedup();
+-    let runs = ahead_runs(&pieces, once_gap());
+-    let _held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
+-    let (mut asked, mut written) = (Vec::new(), Vec::new());
+-    for &(i, k, ..) in &runs {
+-        ask_run_all(&pieces[i..k], &mut asked, &mut written);
+-    }
++    let fast = batch.then(crate::askfast::Scope::begin);
++    let (asked, written, held) = if batch {
++        let Some(answer) = ask_pieces(&pieces, &existing) else { return };
++        answer
++    } else {
++        let runs = ahead_runs(&pieces, once_gap(), &[]);
++        let held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
++        let (mut asked, mut written) = (Vec::new(), Vec::new());
++        for &(i, k, ..) in &runs {
++            ask_run_all(&pieces[i..k], &mut asked, &mut written);
++        }
++        (asked, written, held)
++    };
+     note_hot(&written);
+     map_title_writes(&written);
+     let mut j = journal_mut();
+@@ -2008,6 +2079,11 @@ pub(crate) fn ask_once_delta_reask_direct(uncovered: &[(usize, usize)], reask: &
+     KEPT.store(j.kept, std::sync::atomic::Ordering::Release);
+     j.ahead = ahead;
+     bump_ahead_gen();
++    drop(j);
++    drop(held);
++    if let Some(fast) = fast {
++        reset_behind(fast.found());
++    }
+ }
+ 
+ /// `DARNER_ASK_FIRST=1` (off by default; with [`once`]): a submission's one
+@@ -2141,8 +2217,17 @@ fn ask_rest(ranges: &[(usize, usize)]) {
+             !ahead_contains(&ahead, first, last) && !owned_in(&owned_ranges, first, last) && !not_write_watched(first, last)
+         })
+         .collect();
+-    pieces.sort_unstable();
+-    pieces.dedup();
++    let batch = batch_watch();
++    if batch && !ahead.is_empty() {
++        pieces = pieces_outside(&pieces, &ahead);
++    } else {
++        pieces.sort_unstable();
++        pieces.dedup();
++    }
++    if batch && pieces.is_empty() {
++        return;
++    }
++    let fast = batch.then(crate::askfast::Scope::begin);
+     let held;
+     let (mut written, mut added) = (Vec::new(), Vec::new());
+     if ask_by_res() {
+@@ -2152,19 +2237,17 @@ fn ask_rest(ranges: &[(usize, usize)]) {
+         }
+         tagged.sort_unstable();
+         tagged.dedup();
+-        let runs = res_runs(&tagged, 0);
++        let runs = res_runs(&tagged, 0, &[]);
+         held = Askings::hold_or_all(merged(runs.iter().map(|&(.., first, last)| (first, last)).collect()));
+         for &(i, k, first, last) in &runs {
+-            if let Some(pages) = kernel_written(first, last) {
+-                written.extend(pages);
++            if kernel_written_append(first, last, &mut written) {
+                 added.push((first, last));
+                 continue;
+             }
+             res_invalidate(first * PAGE, (last - first) * PAGE);
+             let mut covered_to = first;
+             for &(a, b, _) in &tagged[i..k] {
+-                if covered_to < b && let Some(pages) = kernel_written(a, b) {
+-                    written.extend(pages);
++                if covered_to < b && kernel_written_append(a, b, &mut written) {
+                     added.push((a, b));
+                     covered_to = b;
+                 }
+@@ -2174,8 +2257,7 @@ fn ask_rest(ranges: &[(usize, usize)]) {
+         let alone = merged(pieces.clone());
+         held = Askings::hold_or_all(alone.clone());
+         for (first, last) in alone {
+-            if let Some(pages) = kernel_written(first, last) {
+-                written.extend(pages);
++            if kernel_written_append(first, last, &mut written) {
+                 added.push((first, last));
+                 continue;
+             }
+@@ -2186,8 +2268,7 @@ fn ask_rest(ranges: &[(usize, usize)]) {
+             let end = begin + pieces[begin..].partition_point(|&(a, _)| a < last);
+             let mut covered_to = first;
+             for &(a, b) in &pieces[begin..end] {
+-                if covered_to < b && let Some(pages) = kernel_written(a, b) {
+-                    written.extend(pages);
++                if covered_to < b && kernel_written_append(a, b, &mut written) {
+                     added.push((a, b));
+                     covered_to = b;
+                 }
+@@ -2214,7 +2295,11 @@ fn ask_rest(ranges: &[(usize, usize)]) {
+     KEPT.store(j.kept, std::sync::atomic::Ordering::Release);
+     j.ahead = ahead;
+     bump_ahead_gen();
++    drop(j);
+     drop(held);
++    if let Some(fast) = fast {
++        reset_behind(fast.found());
++    }
+ }
+ 
+ /// The submission's one asking stands no longer: its refreshes are done,
+@@ -2307,8 +2392,7 @@ fn ask_run(pieces: &[(usize, usize)], asked: &mut Vec<(usize, usize)>, written:
+     }
+     let first = pieces[0].0;
+     let last = pieces.iter().map(|p| p.1).max().unwrap_or(first);
+-    if let Some(pages) = kernel_written(first, last) {
+-        written.extend(pages);
++    if kernel_written_append(first, last, written) {
+         asked.push((first, last));
+         return;
+     }
+@@ -2328,8 +2412,7 @@ fn ask_run_all(pieces: &[(usize, usize)], asked: &mut Vec<(usize, usize)>, writt
+     if asked.iter().rev().take(4).any(|&(x, y)| x <= first && last <= y) {
+         return;
+     }
+-    if let Some(pages) = kernel_written(first, last) {
+-        written.extend(pages);
++    if kernel_written_append(first, last, written) {
+         asked.push((first, last));
+         return;
+     }
+@@ -6571,13 +6654,42 @@ mod tests {
+         // Pieces 1 MiB apart: one asking at a gap of 8 MiB, two at 512 KiB (the first lies alone).
+         let mib = (1 << 20) / PAGE;
+         let pieces = [(0, 1), (1 + mib, 2 + mib), (4 + mib, 5 + mib)];
+-        assert_eq!(ahead_runs(&pieces, AHEAD_GAP), [(0, 3, 0, 5 + mib)]);
+-        assert_eq!(ahead_runs(&pieces, gap_pages(512)), [(0, 1, 0, 1), (1, 3, 1 + mib, 5 + mib)]);
++        assert_eq!(ahead_runs(&pieces, AHEAD_GAP, &[]), [(0, 3, 0, 5 + mib)]);
++        assert_eq!(ahead_runs(&pieces, gap_pages(512), &[]), [(0, 1, 0, 1), (1, 3, 1 + mib, 5 + mib)]);
+         assert_eq!((gap_pages(8192), gap_pages(512), gap_pages(0), gap_pages(usize::MAX)), (AHEAD_GAP, mib / 2, 0, usize::MAX / PAGE));
+         // Touching pieces are one asking whatever the gap, up to the most one asking covers.
+-        assert_eq!(ahead_runs(&[(0, 2), (2, 3)], 0), [(0, 2, 0, 3)]);
+-        assert_eq!(ahead_runs(&[(0, AHEAD_MAX), (AHEAD_MAX, AHEAD_MAX + 1)], 8 * mib).len(), 2);
+-        assert!(ahead_runs(&[], 8 * mib).is_empty());
++        assert_eq!(ahead_runs(&[(0, 2), (2, 3)], 0, &[]), [(0, 2, 0, 3)]);
++        assert_eq!(ahead_runs(&[(0, AHEAD_MAX), (AHEAD_MAX, AHEAD_MAX + 1)], 8 * mib, &[]).len(), 2);
++        assert!(ahead_runs(&[], 8 * mib, &[]).is_empty());
++    }
++
++    #[test]
++    fn incremental_queries_keep_answered_pages_out_but_join_other_gaps() {
++        let kept = [(10, 30), (40, 50)];
++        let pieces = pieces_outside(&[(8, 31), (12, 48), (15, 16), (49, 52), (54, 55)], &kept);
++        assert_eq!(pieces, [(8, 10), (30, 31), (30, 40), (50, 52), (54, 55)]);
++        // The gap between 52 and 54 is cheaper to walk than to split here.
++        // The other gaps contain an answer we already have, so stay split.
++        let runs = [(0, 1, 8, 10), (1, 3, 30, 40), (3, 5, 50, 55)];
++        assert_eq!(ahead_runs(&pieces, 100, &kept), runs);
++        let tagged: Vec<_> = pieces.iter().map(|&(a, b)| (a, b, 1)).collect();
++        assert_eq!(res_runs(&tagged, 100, &kept), runs);
++    }
++
++    #[test]
++    fn incremental_query_keeps_holes_carved_for_rewrites() {
++        // An early answer covered [10, 60), but a write invalidated page 25.
++        let kept = [(10, 25), (26, 60)];
++        assert_eq!(pieces_outside(&[(12, 58), (58, 62)], &kept), [(25, 26), (60, 62)]);
++        assert_eq!(pieces_outside(&[(25, 26)], &[]), [(25, 26)]);
++    }
++
++    #[test]
++    fn packed_answers_append_parts_without_changing_earlier_answers() {
++        let mut pages = vec![(4, 0b100)];
++        append_written(&[4 * PAGE, 4 * PAGE + 15 * KERNEL_PAGE, 5 * PAGE + KERNEL_PAGE], &mut pages);
++        append_written(&[], &mut pages);
++        assert_eq!(pages, [(4, 0b100), (4, 0x8001), (5, 0b10)]);
+     }
+ 
+     #[test]
+@@ -8746,14 +8858,14 @@ mod tests {
+     #[test]
+     fn res_runs_splits_reservations_and_respects_gap_and_max() {
+         let pieces = [(0usize, 1usize, 7usize), (1, 2, 7), (100, 101, 8), (103, 104, 8), (200, 201, 9)];
+-        assert_eq!(res_runs(&pieces, 8), vec![(0, 2, 0, 2), (2, 4, 100, 104), (4, 5, 200, 201)]);
++        assert_eq!(res_runs(&pieces, 8, &[]), vec![(0, 2, 0, 2), (2, 4, 100, 104), (4, 5, 200, 201)]);
+         // Adjacent pieces of different reservations never join.
+-        assert_eq!(res_runs(&[(0, 1, 7), (1, 2, 8)], 8), vec![(0, 1, 0, 1), (1, 2, 1, 2)]);
++        assert_eq!(res_runs(&[(0, 1, 7), (1, 2, 8)], 8, &[]), vec![(0, 1, 0, 1), (1, 2, 1, 2)]);
+         // A gap larger than asked splits.
+-        assert_eq!(res_runs(&[(0, 1, 7), (3, 4, 7)], 1), vec![(0, 1, 0, 1), (1, 2, 3, 4)]);
++        assert_eq!(res_runs(&[(0, 1, 7), (3, 4, 7)], 1, &[]), vec![(0, 1, 0, 1), (1, 2, 3, 4)]);
+         // At most AHEAD_MAX pages one run.
+         assert_eq!(
+-            res_runs(&[(0, 1, 7), (1, AHEAD_MAX + 2, 7)], 8),
++            res_runs(&[(0, 1, 7), (1, AHEAD_MAX + 2, 7)], 8, &[]),
+             vec![(0, 1, 0, 1), (1, 2, 1, AHEAD_MAX + 2)]
+         );
+     }

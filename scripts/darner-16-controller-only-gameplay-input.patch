@@ -1,16 +1,16 @@
 diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
-index c20b4b5..234071a 100644
+index 9902b25..7d94361 100644
 --- a/crates/darner-hle/src/modules/gameinput.rs
 +++ b/crates/darner-hle/src/modules/gameinput.rs
-@@ -981,6 +981,7 @@ impl Hub {
-
+@@ -1069,6 +1069,7 @@ impl Hub {
+ 
      /// Reads the host once; device callbacks run on the calling thread.
      fn poll(&self) {
 +        let block_kbm = gameplay_kbm_disabled();
          let (pads, keys, mouse, overlay, scripted) = {
              let mut source = lock(&self.source);
              let mut pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-@@ -996,14 +997,20 @@ impl Hub {
+@@ -1084,14 +1085,20 @@ impl Hub {
              for pad in pads.iter_mut().flatten() {
                  pad.buttons &= !held;
              }
@@ -34,7 +34,7 @@ index c20b4b5..234071a 100644
              menu_open: darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed),
              scripted,
          };
-@@ -1051,6 +1058,7 @@ impl Hub {
+@@ -1147,6 +1154,7 @@ impl Hub {
  struct InputRouting {
      one_pad: bool,
      pads_only: bool,
@@ -42,7 +42,7 @@ index c20b4b5..234071a 100644
      menu_open: bool,
      /// A `DARNER_REMOTE` pad record is the pad in some slot (mode 1).
      scripted: bool,
-@@ -1068,14 +1076,20 @@ impl State {
+@@ -1164,14 +1172,20 @@ impl State {
      ) -> Vec<Event> {
          let now = now();
          let mut events = std::mem::take(&mut self.pending);
@@ -68,7 +68,7 @@ index c20b4b5..234071a 100644
          if routing.one_pad {
              let pad = pads
                  .into_iter()
-@@ -1205,7 +1219,21 @@ pub(super) fn controls() -> Controls {
+@@ -1301,7 +1315,21 @@ pub(super) fn controls() -> Controls {
  #[cfg(windows)]
  pub(crate) fn pads_only() -> bool {
      // The device tests feed keys and a mouse whatever the switches say.
@@ -89,9 +89,9 @@ index c20b4b5..234071a 100644
 +pub(crate) fn gameplay_kbm_disabled() -> bool {
 +    *STRICT_KBM && pads_only()
  }
-
+ 
  /// [`pads_only`] for a CONTROLS mode and MOUSE AND KEYBOARD.
-@@ -1221,7 +1249,7 @@ fn pads_only_for(controls: Controls, mnk: bool) -> bool {
+@@ -1317,7 +1345,7 @@ fn pads_only_for(controls: Controls, mnk: bool) -> bool {
  /// Whether the active input path uses the keys pictured by the stock prompt renderer.
  #[cfg(windows)]
  pub fn uses_stock_key_prompts() -> bool {
@@ -100,7 +100,7 @@ index c20b4b5..234071a 100644
          controls(), mnk_on(), native_mouse_enabled(),
          std::env::var_os("DARNER_MNK_BINDINGS").is_some(),
      )
-@@ -1249,7 +1277,7 @@ pub(crate) fn pads_only() -> bool {
+@@ -1345,7 +1373,7 @@ pub(crate) fn pads_only() -> bool {
  /// KEYBOARD, the opposite of [`pads_only`]. GAMEPAD and DUALSENSE never.
  #[cfg(windows)]
  pub fn key_prompts() -> bool {
@@ -109,25 +109,25 @@ index c20b4b5..234071a 100644
  }
  #[cfg(not(windows))]
  pub fn key_prompts() -> bool {
-@@ -2678,7 +2706,7 @@ fn map_drag_stick_fallback(dx: i32, dy: i32, sens: f32, invert: bool) -> (f32, f
+@@ -2820,7 +2848,7 @@ fn wheel_hold_step(latch: &mut bool, rmb: bool, wheel_active: bool) -> bool {
  }
-
+ 
  pub fn native_mouse_enabled() -> bool {
 -    *NATIVE_MOUSE_ON
 +    !gameplay_kbm_disabled() && *NATIVE_MOUSE_ON
  }
-
+ 
  pub fn menu_mouse_enabled() -> bool {
-@@ -3989,7 +4017,7 @@ mod host {
+@@ -4156,7 +4184,7 @@ mod host {
          }
-
+ 
          fn pad(&mut self, slot: usize) -> Option<PadState> {
 -            if controls() == Controls::Keyboard {
 +            if controls() == Controls::Keyboard && !super::launcher_keyboard_off() {
                  return None;
              }
              // XInput first; HID pads take the slots XInput leaves free: PlayStation pads (PS4
-@@ -4002,7 +4030,7 @@ mod host {
+@@ -4169,7 +4197,7 @@ mod host {
                  let route = XInputRoute::for_poll(
                      dualsense_only,
                      super::native_mouse_enabled(),
@@ -136,7 +136,7 @@ index c20b4b5..234071a 100644
                  );
                  let xinput = if route == XInputRoute::Gameplay {
                      std::array::from_fn(|slot| self.xinput(slot))
-@@ -4109,7 +4137,9 @@ mod host {
+@@ -4276,7 +4304,9 @@ mod host {
                  }
                  return;
              }
@@ -147,10 +147,10 @@ index c20b4b5..234071a 100644
                  return;
              }
              let speeds = XINPUT_VIBRATION {
-@@ -4887,12 +4917,46 @@ mod tests {
+@@ -5137,12 +5167,46 @@ mod tests {
          assert!(stock_key_prompts_for(Controls::Auto, true, false, false));
      }
-
+ 
 +    #[test]
 +    fn controller_only_ignores_keys_mouse_and_overlay_but_keeps_physical_pads() {
 +        let (hub, _) = fake_with(true);
@@ -196,18 +196,18 @@ index c20b4b5..234071a 100644
              assert_eq!(current(hub, MOUSE_KIND, MOUSE), Err(DEVICE_DISCONNECTED));
              assert_eq!(current(hub, KEYBOARD_KIND, KEYBOARD), Err(DEVICE_DISCONNECTED));
 diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
-index 41aa08d..f6f31df 100644
+index c51c220..4782e64 100644
 --- a/crates/darner-hle/src/modules/lifecycle.rs
 +++ b/crates/darner-hle/src/modules/lifecycle.rs
-@@ -463,7 +463,10 @@ static MOUSE_CAPTURE: std::sync::LazyLock<Mutex<MouseCapture>> =
+@@ -473,7 +473,10 @@ static MOUSE_CAPTURE: std::sync::LazyLock<Mutex<MouseCapture>> =
      std::sync::LazyLock::new(|| Mutex::new(MouseCapture::default()));
-
+ 
  fn mouse_capture_enabled() -> bool {
 -    use super::gameinput::{Controls, controls};
 +    use super::gameinput::{Controls, controls, gameplay_kbm_disabled};
 +    if gameplay_kbm_disabled() {
 +        return false;
 +    }
-
+ 
      match controls() {
          Controls::Auto | Controls::Keyboard => enabled("DARNER_MOUSE_CAPTURE"),

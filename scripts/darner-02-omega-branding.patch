@@ -1,19 +1,22 @@
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
-index b31e214..428ef3f 100644
+index c98c0af..4729cfd 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -18922,8 +18922,8 @@ impl Meter {
+@@ -19984,11 +19984,9 @@ impl Meter {
+         }
          let Some(caption) = &self.caption else { return };
          // With frame generation showing more frames than are rendered, both rates.
+-        // (With the build's name, so a player can tell which exe runs: #306, #307.)
+-        let build = crate::start_notice::BUILD;
          let text = match crate::streamline::shown_per_frame() {
--            1 => format!(" | Darner {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
--            per => format!(" | Darner {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
+-            1 => format!(" | Darner {build} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
+-            per => format!(" | Darner {build} {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
 +            1 => format!(" | Omega VI {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
 +            per => format!(" | Omega VI {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
          };
          let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
          text.push(0);
-@@ -21000,7 +21000,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+@@ -22164,7 +22162,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
          CreateWindowExW(
              ex,
              CLASS,
@@ -23,15 +26,15 @@ index b31e214..428ef3f 100644
              at,
              at,
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index 699f6bc..543ca5b 100644
+index 79fddc4..4117353 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
-@@ -200,8 +200,12 @@ const ABOUT_S_RES: [&str; 3] = [
+@@ -313,8 +313,12 @@ const ABOUT_S_RES: [&str; 3] = [
  ];
  /// The note after the first Enter on it: the second one does it.
- const CONFIRM_PRELOAD: &str = "ENTER AGAIN: SAVE, CLOSE THE GAME AND PRELOAD";
+ const CONFIRM_PRELOAD: &str = "menu.confirm.preload";
 -/// The last line of the box: where this build comes from.
--const REPO: &str = "CODEFLOE.COM/TRUSTNO1/DARNER";
+-const REPO: &str = "GIT.GTAHUB.ST/TRUSTNO1/DARNER";
 +/// The last line of the box: where this build comes from (Omega: its repository and version,
 +/// `OMEGA_MENU_FOOTER` from Build-OmegaDarner.ps1; Darner is credited in Omega's README).
 +const REPO: &str = match option_env!("OMEGA_MENU_FOOTER") {

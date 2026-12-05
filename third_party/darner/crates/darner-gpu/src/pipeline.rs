@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::mem::offset_of;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::object::{self, E_INVALIDARG, E_NOTIMPL, HRESULT, Iid, Object, PIPELINE, Table, This, guid};
+use crate::object::{self, E_INVALIDARG, HRESULT, Iid, Object, PIPELINE, Table, This, guid};
 use crate::resource::PAGEABLE_IIDS;
 
 const PIPELINE_IIDS: [Iid; 4] = [
@@ -537,6 +537,9 @@ struct Pipeline {
     /// `None` without a pixel shader.
     #[cfg(windows)]
     masked: OnceLock<Option<Arc<make::Pending>>>,
+    /// A draw asked for the masked variant (noted for the next run once).
+    #[cfg(windows)]
+    masked_noted: std::sync::atomic::AtomicBool,
     /// One of the ray-tracing structure builder's ([`Builder`]).
     #[cfg(windows)]
     builder: bool,
@@ -568,6 +571,13 @@ pub(crate) fn bound(this: This) {
     for shader in &p.shaders {
         tracing::info!(pipeline = ?this, frame, stage = shader.stage, size = shader.container.len(), hash = %shader.hash, "first bind");
     }
+    // In the trail a device removal reports: a pipeline first drawn with just before a removal
+    // is the first suspect (#297: two mesh shaders first bound 13 s before it).
+    #[cfg(windows)]
+    crate::host::trail(|| {
+        let shaders: Vec<String> = p.shaders.iter().map(|s| format!("{} {}", s.stage, s.hash)).collect();
+        format!("first bind, frame {frame}: [{}]", shaders.join(", "))
+    });
     #[cfg(windows)]
     loose_trace::first_bind(this, p.trace_creation, &p.shaders);
 }
@@ -599,17 +609,30 @@ pub(crate) fn host_pipeline_masked<'a>(this: This) -> Option<&'a host::HostPipel
         return None;
     }
     let p = pipeline(this);
-    let masked = p
-        .masked
-        .get_or_init(|| {
-            let ps = p.shaders.iter().position(|s| s.stage == "pixel")?;
-            let mut shaders = p.shaders.clone();
-            shaders[ps] = shaders[ps].masked();
-            let graphics = p.host.graphics.as_deref().map(|g| Box::new(g.clone()));
-            Some(Arc::new(make::Pending::new(shaders, graphics)))
-        })
-        .as_ref()?;
+    let masked = p.masked_pending(true)?;
     make::made_or_start(masked)
+}
+
+#[cfg(windows)]
+impl Pipeline {
+    /// The sample-mask variant's pending host pipeline (`None` without a pixel shader). `drawn`:
+    /// asked for by a draw, which notes it for the next run ([`make::masked_drawn`]).
+    fn masked_pending(&self, drawn: bool) -> Option<&Arc<make::Pending>> {
+        let masked = self
+            .masked
+            .get_or_init(|| {
+                let ps = self.shaders.iter().position(|s| s.stage == "pixel")?;
+                let mut shaders = self.shaders.clone();
+                shaders[ps] = shaders[ps].masked();
+                let graphics = self.host.graphics.as_deref().map(|g| Box::new(g.clone()));
+                Some(Arc::new(make::Pending::new(shaders, graphics)))
+            })
+            .as_ref();
+        if drawn && masked.is_some() && !self.masked_noted.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            make::masked_drawn(&self.host);
+        }
+        masked
+    }
 }
 
 /// Whether one of the containers of the title pipeline `this` is one `f`
@@ -791,12 +814,21 @@ fn hand_out(
         #[cfg(windows)]
         masked: OnceLock::new(),
         #[cfg(windows)]
+        masked_noted: std::sync::atomic::AtomicBool::new(false),
+        #[cfg(windows)]
         builder,
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
         #[cfg(windows)]
         trace_creation: trace.as_ref().map_or(0, loose_trace::Created::seq),
     });
+    // Drawn under a sample mask in an earlier run: its masked variant is started now too.
+    #[cfg(windows)]
+    if make::masked_wanted(&pipeline.host)
+        && let Some(masked) = pipeline.masked_pending(false)
+    {
+        make::early(masked);
+    }
     #[cfg(windows)]
     let pointer = std::ptr::from_ref(&*pipeline) as usize;
     let result = object::hand_out(PIPELINE, pipeline, iid, &PIPELINE_IIDS, out);
@@ -883,11 +915,6 @@ pub(crate) extern "system" fn create_compute_x(
     compute(desc, iid, out, true)
 }
 
-/// The largest part of a console pipeline that is believed (the biggest seen
-/// is 127 KiB of code).
-#[allow(dead_code)]
-const MAX_LOOSE_PART: usize = 16 << 20;
-
 /// A container holding one `ACCC` part: an `FSPX` of `entries` (kind, data), as
 /// the console compiler stores a compute program that another compiler made
 /// (`darner_shader::native::fspx_program` reads it back).
@@ -922,61 +949,6 @@ fn fspx_container(entries: &[(u32, &[u8])]) -> Vec<u8> {
     out.extend(size.to_le_bytes());
     out.extend(fspx);
     out
-}
-
-/// The container of a description of device method 0x218: the root signature
-/// and (address, size) pairs of a compute pipeline's registers (0x1c bytes),
-/// hash (0x14), GFX10 code and program metadata, then its registers again.
-/// `None` when a part is missing or implausible.
-///
-/// # Safety
-/// Every pair names bytes of the title that are mapped.
-#[allow(dead_code)]
-unsafe fn loose_compute(desc: &[u64; 11]) -> Option<Vec<u8>> {
-    let part = |at: usize| -> Option<&[u8]> {
-        let (address, size) = (desc[at], desc[at + 1] as usize);
-        // SAFETY: the caller's.
-        (address != 0 && (1..=MAX_LOOSE_PART).contains(&size))
-            .then(|| unsafe { std::slice::from_raw_parts(address as *const u8, size) })
-    };
-    Some(fspx_container(&[(0, part(1)?), (1, part(3)?), (6, part(5)?), (7, part(7)?)]))
-}
-
-/// Device method 0x218 `(this, description, iid, out)`: a compute pipeline
-/// whose console parts come loose, not in a container. They are put into one
-/// and the pipeline goes on as any other.
-#[allow(dead_code)]
-pub(crate) extern "system" fn create_loose_compute(
-    _: This,
-    desc: *const [u64; 11],
-    iid: *const Iid,
-    out: *mut This,
-) -> HRESULT {
-    // Off unless `DARNER_LOOSE_COMPUTE=1`. Answering `E_NOTIMPL` is not going without the
-    // pipeline: the title then makes it from a container through method 0x1f0
-    // ([`create_compute_x`]), and those containers translate far better than the loose
-    // parts do (a play session: 765 compute programs translated with the fallback, 225
-    // with this, and 3 % of the draws dropped for want of a host pipeline against 29 %).
-    // A 0x218 that succeeds makes the title skip the fallback.
-    static ON: OnceLock<bool> = OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var_os("DARNER_LOOSE_COMPUTE").is_some_and(|v| v == "1")) {
-        return E_NOTIMPL;
-    }
-    // SAFETY: the title passes a description (null is tolerated); its pairs
-    // name its own mapped bytes.
-    let container = unsafe { desc.as_ref().and_then(|desc| loose_compute(desc)) };
-    let Some(container) = container else {
-        return E_INVALIDARG;
-    };
-    hand_out(
-        vec![shader("compute", &container)],
-        #[cfg(windows)]
-        None,
-        #[cfg(windows)]
-        None,
-        iid,
-        out,
-    )
 }
 
 /// One stage of a deserialize description: the native code and its
@@ -1320,6 +1292,14 @@ pub(crate) mod host;
 pub mod known;
 #[cfg(windows)]
 mod library;
+
+/// Saves the host pipeline library now (a process that is about to end at
+/// once, as the settings menu's save and close or restart ends it, would
+/// otherwise lose every pipeline made since the last save).
+pub(crate) fn save_library_now() {
+    #[cfg(windows)]
+    library::save(true);
+}
 #[cfg(windows)]
 pub(crate) mod loose_trace;
 #[cfg(windows)]
@@ -1336,6 +1316,13 @@ pub(crate) fn trim_library() {
     library::trim();
 }
 
+/// For a crash report: the pipeline library calls running (the crashing thread's
+/// marked), or nothing. A driver's compiler that faults names no pipeline itself.
+#[cfg(windows)]
+pub fn running_calls_at_crash() -> String {
+    library::running_calls_at_crash()
+}
+
 /// The pipeline library's part of the report when the host device is
 /// removed (`library::removal_note`).
 #[cfg(windows)]
@@ -1347,7 +1334,15 @@ pub(crate) fn library_removal_note() -> String {
 /// early, in `dir` (a folder of the cache) across runs.
 #[cfg(windows)]
 pub fn use_pipeline_cache(dir: std::path::PathBuf) {
-    library::use_pipeline_cache(dir);
+    // A title can change the working directory after the cache is configured.
+    library::use_pipeline_cache(std::path::absolute(&dir).unwrap_or(dir));
+}
+
+/// The configured cache root shared by the pipelines and shaders.
+#[cfg(windows)]
+pub(crate) fn cache_root() -> Option<std::path::PathBuf> {
+    let dir = library::folder()?;
+    dir.parent().filter(|root| root.is_absolute()).map(std::path::Path::to_path_buf)
 }
 
 /// Saves the pipeline cache now if anything was added (at the end of a

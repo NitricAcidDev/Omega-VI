@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index 400a349..7124d58 100644
 --- a/crates/darner-gpu/src/hwrt.rs
 +++ b/crates/darner-gpu/src/hwrt.rs
-@@ -1731,8 +1731,8 @@
+@@ -2001,8 +2001,8 @@ struct HostAs {
      update_scratch: u64,
      geom_keys: Vec<GeomKey>,
      num_descs: u32,
@@ -11,8 +12,8 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
 +    refs: Option<Arc<TlasRefs>>,
      /// A BLAS: its bytes in the budget's ledger ([`BlasMemory`]).
      memory: Option<Arc<BlasMemory>>,
- }
-@@ -1751,7 +1751,26 @@
+     /// Set when the list that records a build into it is submitted ([`HostList::at_submit`]);
+@@ -2033,7 +2033,26 @@ impl Drop for HostAs {
              Some(memory) => retire((self.buffer.clone(), memory)),
              None => retire_resource(self.buffer.clone()),
          }
@@ -40,33 +41,33 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
              retire(refs);
          }
      }
-@@ -2400,7 +2419,7 @@
+@@ -3449,7 +3468,7 @@ impl HwRtManager {
              update_scratch: 0,
              geom_keys: Vec::new(),
              num_descs: 0,
 -            refs: Mutex::new(None),
 +            refs: None,
              memory: None,
-         }))
-     }
-@@ -2695,7 +2714,7 @@
+             // Built above, and waited for.
+             built: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+@@ -3755,7 +3774,7 @@ impl HwRtManager {
              update_scratch,
              geom_keys,
              num_descs,
 -            refs: Mutex::new(None),
 +            refs: (kind == AsKind::Tlas).then(|| Arc::new(TlasRefs::default())),
              memory: (kind == AsKind::Blas).then(|| Arc::new(BlasMemory::new(alloc_size, &LEDGER))),
-         });
-         {
-@@ -3923,6 +3942,7 @@
+             built: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+             copied: std::sync::atomic::AtomicBool::new(false),
+@@ -5057,6 +5076,7 @@ impl HwRtManager {
              let n = b.num_descs;
              let mut host_inst_va = 0u64;
              let mut dst_inst_used: Option<ID3D12Resource> = None;
 +            let mut build_refs = None;
-             if n > 0 && b.instance_descs_va != 0 {
+             if n > 0 && b.instance_descs_va != 0 && tlas_instances_on() {
                  let ibytes = u64::from(n) * 64;
                  let Some(src_shadow) = crate::shadow::find(b.instance_descs_va, ibytes) else {
-@@ -3952,7 +3972,6 @@
+@@ -5086,7 +5106,6 @@ impl HwRtManager {
                      + self.as_map.read().unwrap_or_else(|e| e.into_inner()).len();
                  let cap = ((approx_blas + 1024) * 2).next_power_of_two().max(4096) as u32;
                  let table_bytes = u64::from(cap) * 16;
@@ -74,7 +75,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
                  // The marks of the BLASes its instances name (#3706): a
                  // word per slot, copied back, read when the list is reset.
                  let Some((used_buf, used_va)) = self.lease(list, u64::from(cap) * 4) else {
-@@ -3963,32 +3982,23 @@
+@@ -5097,32 +5116,23 @@ impl HwRtManager {
                  };
                  let given: Arc<Mutex<Option<Arc<BlasRefs>>>> = Arc::new(Mutex::new(None));
                  let given_fill = given.clone();
@@ -114,7 +115,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
                  list.keep(&table_buf);
                  let stamp = self.lru.lock().unwrap_or_else(|e| e.into_inner()).submit(crate::frame::current());
                  list.keep(&readback);
-@@ -4076,6 +4086,9 @@
+@@ -5210,6 +5220,9 @@ impl HwRtManager {
              ) else {
                  return;
              };

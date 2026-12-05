@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 237ac9b..74a13fe 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -4169,7 +4169,7 @@
+@@ -4778,7 +4778,7 @@ fn give_uploads(pooled: Vec<(Chunk, u64, bool)>) {
  /// Periodic idle-pool trim; the first sweep establishes a low-water mark.
  fn idle_pool_sweep() -> bool {
      static SWEEPS: AtomicU64 = AtomicU64::new(0);
@@ -11,9 +12,10 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
  }
  
 diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+index 726af80..ac88786 100644
 --- a/crates/darner-gpu/src/pool.rs
 +++ b/crates/darner-gpu/src/pool.rs
-@@ -75,7 +75,7 @@
+@@ -75,7 +75,7 @@ pub(crate) fn room(memory: Option<[u64; 4]>) {
      // A busy allocator observes the new limit on its next allocation or tick.
      // (A pool passed by is counted on the sweep's thread's line,
      // `crate::host::sweeper`.)

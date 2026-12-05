@@ -1,7 +1,8 @@
 diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+index 0f8fed4..2101afe 100644
 --- a/crates/darner-hle/src/modules/icon.rs
 +++ b/crates/darner-hle/src/modules/icon.rs
-@@ -184,13 +184,23 @@
+@@ -184,13 +184,23 @@ mod imp {
          crate::runtime::image_path(base)?.parent().map(Path::to_path_buf)
      }
  

@@ -424,9 +424,10 @@ internal sealed partial class Launcher
             $lock = Join-Path $Repo 'Cargo.lock'
 
             Next
-            # The managed Darner source is the pinned commit and Omega's patches, reset at every build.
-            $source = Join-Path $env:LOCALAPPDATA 'victory\darner-source-fa84f7e6'
-            $cargo = CargoProgress $(if (Test-Path (Join-Path $source 'Cargo.lock')) { Join-Path $source 'Cargo.lock' } else { $lock })
+            # The managed Darner source is the vendored release (third_party\darner) and Omega's
+            # patches, reset at every build: its crates are the vendored Cargo.lock's.
+            $vendoredLock = Join-Path $Repo 'third_party\darner\Cargo.lock'
+            $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
             Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaDarner.ps1')) $Repo {
                 param($lines)
                 $state = & $cargo $lines

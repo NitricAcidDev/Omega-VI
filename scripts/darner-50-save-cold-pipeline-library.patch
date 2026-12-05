@@ -6,9 +6,10 @@ at 1.26 s each while their draws were dropped (log of 5 December 2026: made=1378
 DARNER_OMEGA_LIBRARY_COLD_SAVE=0: the intervals as before.
 
 diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/pipeline/library.rs
+index 8b16cdd..0f3c4cb 100644
 --- a/crates/darner-gpu/src/pipeline/library.rs
 +++ b/crates/darner-gpu/src/pipeline/library.rs
-@@ -1116,6 +1116,7 @@
+@@ -1233,6 +1233,7 @@ pub(crate) fn save_while_busy() {
          let secs = std::env::var("DARNER_LIBRARY_SAVE_BUSY_S").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(180);
          std::time::Duration::from_secs(secs)
      });
@@ -16,7 +17,7 @@ diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/p
      // A cold run is one burst from start to end, so it saved nothing until
      // its first 180 s: one made 708 pipelines, died 43 s into the game and
      // left the library as it was at launch (8,262 bytes), and the next run
-@@ -1237,7 +1238,7 @@
+@@ -1367,7 +1368,7 @@ fn save_inner(now: bool) -> std::io::Result<usize> {
              Err(std::sync::TryLockError::WouldBlock) => return Ok(0),
          }
      };
@@ -25,7 +26,7 @@ diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/p
          SAVE_EVERY_PRESSURED
      } else {
          save_every(SAVED.load(Ordering::Relaxed).max(BLOB.load(Ordering::Relaxed)))
-@@ -1668,6 +1669,35 @@
+@@ -1815,6 +1816,35 @@ pub(crate) fn finish() {
  /// in, beside the title's own streaming. The save at the end of a run is
  /// not held back. `DARNER_LIBRARY_SAVE_S=<seconds>`: that long whatever the size
  /// (20: as before).
@@ -61,10 +62,11 @@ diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/p
  fn save_every(bytes: u64) -> std::time::Duration {
      static ASKED: OnceLock<Option<u64>> = OnceLock::new();
      let asked = *ASKED.get_or_init(|| std::env::var("DARNER_LIBRARY_SAVE_S").ok().and_then(|v| v.trim().parse().ok()));
-@@ -1927,6 +1957,16 @@
+@@ -2129,6 +2159,16 @@ mod tests {
+         eprintln!("checked a D3D12 library of {size} bytes in the legacy root");
      }
  
-     #[test]
++    #[test]
 +    fn a_run_that_makes_most_pipelines_saves_on_the_short_clock() {
 +        // The run of 5 December 2026: 1378 made, 49 loaded.
 +        assert!(compiling_for(1378, 49));
@@ -74,7 +76,6 @@ diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/p
 +        assert!(!compiling_for(100, 400));
 +    }
 +
-+    #[test]
+     #[test]
      fn saves_of_large_libraries_wait_longer() {
          let s = |bytes, asked| save_every_for(bytes, asked).as_secs();
-         assert_eq!(s(0, None), 20);

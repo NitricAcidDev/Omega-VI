@@ -1,0 +1,187 @@
+Omega: frame generation gets back the multiplier the player chose. Two things kept 2X with 6X
+chosen until the F1 menu or a change of focus asked again (Tommy, 5 December 2026):
+- The driver's most frames (num_frames_to_generate_max) drop while the card's memory is past
+  its budget, and the smaller count it gave was kept until the wanted count changed. The
+  options are now asked again every 5 seconds while fewer frames are given than asked.
+- The stall guard (patches 24/26/33) dropped to 2X after a 500 ms stall and needed 30 frames in
+  a row each under 100 ms apart to step back up: at slow or uneven base frame rates that never
+  finished (one stall took 15.5 s). It now steps up after 2 s and 10 frames without a stall.
+DARNER_OMEGA_FG_STALL_GUARD=0 still turns the guard off.
+
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+index b1afd1e..78c04d3 100644
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -390,6 +390,9 @@ struct Calls {
+     reflex_mode: u32,
+     rearm_next_present: bool,
+     stall_guard: FramegenStallGuard,
++    /// When the driver last gave frame generation fewer frames than asked (Omega): the
++    /// options are asked again [`FG_CLAMP_RETRY`] later.
++    framegen_clamped: Option<std::time::Instant>,
+ }
+ 
+ static CALLS: Mutex<Calls> = Mutex::new(Calls {
+@@ -400,8 +403,15 @@ static CALLS: Mutex<Calls> = Mutex::new(Calls {
+     reflex_mode: abi::REFLEX_OFF,
+     rearm_next_present: false,
+     stall_guard: FramegenStallGuard::new(),
++    framegen_clamped: None,
+ });
+ 
++/// How long frame generation given fewer frames than asked stays so before the options are
++/// asked again (Omega). The driver's most (`num_frames_to_generate_max`) drops while the
++/// card's memory is past its budget; once given, the smaller count was kept until the F1 menu
++/// or a change of focus asked again: 2X for minutes with 6X chosen (Tommy, 5 December 2026).
++const FG_CLAMP_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
++
+ fn calls() -> std::sync::MutexGuard<'static, Calls> {
+     CALLS.lock().unwrap_or_else(|e| e.into_inner())
+ }
+@@ -3316,7 +3326,8 @@ pub(crate) fn present_begins(frame: u64, planes: Planes<'_>, video: bool, focuse
+     }
+     if fg_active && let Some(set_options) = functions.dlssg_set_options {
+         let times = if on { effective } else { 0 };
+-        if on != calls.framegen_on || times != calls.framegen_times {
++        let retry_clamped = on && calls.framegen_clamped.is_some_and(|at| at.elapsed() >= FG_CLAMP_RETRY);
++        if on != calls.framegen_on || times != calls.framegen_times || retry_clamped {
+             let mut options = abi::DlssgOptions::new(if on { abi::DLSSG_ON } else { abi::DLSSG_OFF });
+             // `DARNER_FRAMEGEN_X=2..6`: frames shown for each one rendered (2 unless set), no more
+             // than this card and driver generate (the state says how many: 5 on an RTX 50).
+@@ -3335,8 +3346,12 @@ pub(crate) fn present_begins(frame: u64, planes: Planes<'_>, video: bool, focuse
+                     most_generated(code, state.num_frames_to_generate_max)
+                 })
+             });
+-            if let Some(asked) = clamped_from {
+-                tracing::warn!(asked = asked + 1, given = generated + 1, "DLSS Frame Generation: more frames asked than this card generates");
++            if let Some(asked) = clamped_from
++                && calls.framegen_clamped.is_none()
++            {
++                tracing::warn!(asked = asked + 1, given = generated + 1, "DLSS Frame Generation: more frames asked than this card generates (asked again every 5 s)");
++            } else if clamped_from.is_none() && calls.framegen_clamped.is_some() && on {
++                tracing::info!(times = generated + 1, "DLSS Frame Generation: the frames asked are given again");
+             }
+             options.num_frames_to_generate = generated;
+             FG_TIMES.store(if on { generated + 1 } else { 1 }, Relaxed);
+@@ -3367,8 +3382,10 @@ pub(crate) fn present_begins(frame: u64, planes: Planes<'_>, video: bool, focuse
+             }
+             if code == abi::RESULT_OK || code == abi::RESULT_WARN_OUT_OF_VRAM {
+                 calls.framegen_on = on;
+-                // What was asked (the driver may give fewer): not set again until that changes.
++                // What was asked (the driver may give fewer): not set again until that changes,
++                // or until [`FG_CLAMP_RETRY`] has passed with fewer given.
+                 calls.framegen_times = times;
++                calls.framegen_clamped = (on && clamped_from.is_some()).then(std::time::Instant::now);
+                 FG_PER.store(if on { FG_AWAITING_SAMPLE } else { FG_DISABLED }, Relaxed);
+             }
+         }
+@@ -3673,23 +3690,31 @@ pub(crate) fn present_ends(presenting: Option<Presenting>) {
+     spent(T_AFTER, began);
+ }
+ 
+-/// Don't keep interpolating through severe frame stalls. Wait for consecutive
+-/// healthy foreground frames before increasing the multiplier.
++/// Don't keep interpolating through severe frame stalls. Step the multiplier back up once
++/// the foreground has gone [`Self::RECOVERY_TIME`] and [`Self::RECOVERY_FRAMES`] frames
++/// without another stall.
++///
++/// Omega: recovery used to need 30 frames in a row each under 100 ms apart. At 20 base frames
++/// a second one slower frame started the count again, and below 10 a second it never ended:
++/// 2X stayed with 6X chosen until the F1 menu or a change of focus (Tommy, 5 December 2026;
++/// one stall took 15.5 s to recover).
+ #[derive(Default)]
+ struct FramegenStallGuard {
+     wanted: u32,
+     last_frame: Option<std::time::Instant>,
+     reduction: Option<u32>,
+     stable_frames: u32,
++    /// The last stall or step up, from which the calm is counted.
++    calm_since: Option<std::time::Instant>,
+ }
+ 
+ impl FramegenStallGuard {
+     const STALL: std::time::Duration = std::time::Duration::from_millis(500);
+-    const HEALTHY: std::time::Duration = std::time::Duration::from_millis(100);
+-    const RECOVERY_FRAMES: u32 = 30;
++    const RECOVERY_TIME: std::time::Duration = std::time::Duration::from_secs(2);
++    const RECOVERY_FRAMES: u32 = 10;
+ 
+     const fn new() -> Self {
+-        Self { wanted: 0, last_frame: None, reduction: None, stable_frames: 0 }
++        Self { wanted: 0, last_frame: None, reduction: None, stable_frames: 0, calm_since: None }
+     }
+ 
+     fn update(&mut self, now: std::time::Instant, wanted: u32, eligible: bool, active: u32, allow_suspend: bool) -> u32 {
+@@ -3711,11 +3736,14 @@ impl FramegenStallGuard {
+                     self.reduction = Some(0);
+                 }
+                 self.stable_frames = 0;
++                self.calm_since = Some(now);
+             } else if let Some(reduction) = self.reduction {
+-                self.stable_frames = if elapsed < Self::HEALTHY { self.stable_frames + 1 } else { 0 };
+-                if self.stable_frames == Self::RECOVERY_FRAMES {
++                self.stable_frames += 1;
++                let calm = *self.calm_since.get_or_insert(last);
++                if self.stable_frames >= Self::RECOVERY_FRAMES && now.saturating_duration_since(calm) >= Self::RECOVERY_TIME {
+                     self.reduction = if reduction == 0 && wanted > 2 { Some(2) } else { None };
+                     self.stable_frames = 0;
++                    self.calm_since = Some(now);
+                 }
+             }
+         }
+@@ -4597,6 +4625,20 @@ mod stall_guard_tests {
+ 
+     use super::FramegenStallGuard;
+ 
++    /// Frames `step` apart (with a `hitch` every tenth frame, if any) until the guard
++    /// gives something other than `active`: what it gave and how long that took.
++    fn run_until_change(guard: &mut FramegenStallGuard, now: &mut Instant, active: u32, step: Duration, hitch: Option<Duration>) -> (u32, Duration) {
++        let began = *now;
++        for frame in 1..10_000u32 {
++            *now += if frame % 10 == 0 { hitch.unwrap_or(step) } else { step };
++            let given = guard.update(*now, 6, true, active, true);
++            if given != active {
++                return (given, now.saturating_duration_since(began));
++            }
++        }
++        panic!("the guard never stepped up from {active}");
++    }
++
+     #[test]
+     fn repeated_stalls_step_down_then_recover_through_two_x() {
+         let mut guard = FramegenStallGuard::new();
+@@ -4612,12 +4654,28 @@ mod stall_guard_tests {
+         }
+         assert_eq!(guard.update(now, 6, true, 0, true), 0);
+         for (active, resumed) in [(0, 2), (2, 6)] {
+-            for _ in 1..FramegenStallGuard::RECOVERY_FRAMES {
+-                now += Duration::from_millis(40);
+-                assert_eq!(guard.update(now, 6, true, active, true), active);
+-            }
+-            now += Duration::from_millis(40);
+-            assert_eq!(guard.update(now, 6, true, active, true), resumed);
++            let (given, took) = run_until_change(&mut guard, &mut now, active, Duration::from_millis(40), None);
++            assert_eq!(given, resumed);
++            // The calm counts from the stall, so the frames spent ineligible above shorten the
++            // first step; the second counts from the first.
++            let least = if active == 2 { FramegenStallGuard::RECOVERY_TIME } else { Duration::ZERO };
++            assert!(took >= least && took < FramegenStallGuard::RECOVERY_TIME * 2, "{took:?}");
++        }
++    }
++
++    /// Slow base frames (7 a second) and hitches under the stall limit no longer keep 2X:
++    /// the old run of 30 frames each under 100 ms never finished there.
++    #[test]
++    fn slow_or_uneven_base_frames_recover_six_x() {
++        for (step, hitch) in [(Duration::from_millis(150), None), (Duration::from_millis(45), Some(Duration::from_millis(300)))] {
++            let mut guard = FramegenStallGuard::new();
++            let mut now = Instant::now();
++            assert_eq!(guard.update(now, 6, true, 6, false), 6);
++            now += Duration::from_millis(900);
++            assert_eq!(guard.update(now, 6, true, 6, false), 2);
++            let (given, took) = run_until_change(&mut guard, &mut now, 2, step, hitch);
++            assert_eq!(given, 6);
++            assert!(took < Duration::from_secs(4), "{step:?} {hitch:?}: {took:?}");
+         }
+     }
+ 

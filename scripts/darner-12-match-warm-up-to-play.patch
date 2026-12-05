@@ -1,7 +1,8 @@
 diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+index 7183c2f..c7946f2 100644
 --- a/apps/darner/src/main.rs
 +++ b/apps/darner/src/main.rs
-@@ -494,8 +494,8 @@
+@@ -459,8 +459,8 @@ enum Command {
      /// stops it; what was made is kept.
      #[cfg(windows)]
      WarmUp {
@@ -12,7 +13,7 @@ diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
          /// The progress file.
          #[arg(long)]
          progress: PathBuf,
-@@ -702,7 +702,9 @@
+@@ -768,7 +768,9 @@ fn main() -> Result<()> {
      #[cfg(windows)]
      if matches!(cli.command, Command::Shaders { .. } | Command::Warm { .. } | Command::Preload { .. }) {
          let named_cache = darner_core::folders::cache_named();
@@ -23,7 +24,7 @@ diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
          if !matches!(cli.command, Command::Warm { these: Some(_), .. }) {
              play::clear_stale_shaders(named_cache);
          }
-@@ -785,7 +787,11 @@
+@@ -865,7 +867,11 @@ fn main() -> Result<()> {
          #[cfg(windows)]
          Command::GetDlss => play::get_dlss(),
          #[cfg(windows)]
@@ -37,9 +38,10 @@ diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
          Command::GetFsr => play::get_fsr(),
          #[cfg(windows)]
 diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index f6006a8..00d3842 100644
 --- a/apps/darner/src/play.rs
 +++ b/apps/darner/src/play.rs
-@@ -2055,6 +2055,33 @@
+@@ -2632,6 +2632,33 @@ fn needs_pipelines(pipelines: &Path) -> bool {
      pipelines.join("known-pipelines.bin").is_file() && !made_in(pipelines)
  }
  
@@ -73,48 +75,11 @@ diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
  /// Finds the title, puts the settings into the environment and names the
  /// log file (`DARNER_LOG_FILE`). Called first thing, before any thread of
  /// ours is started and before logging is set up.
-diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
---- a/apps/darner/src/warm_up.rs
-+++ b/apps/darner/src/warm_up.rs
-@@ -18,6 +18,7 @@
- //! warm-up, and so does a file `<file>.cancel` (checked every quarter second; removed at the
- //! end). What was made is kept either way, and the next warm-up goes on from there.
- 
-+use std::collections::BTreeMap;
- use std::io::{BufRead, BufReader, Write};
- use std::path::{Path, PathBuf};
- use std::process::{Command, Stdio};
-@@ -124,7 +125,12 @@
- }
- 
- /// Runs the warm-up of `folder` with `program`, writing its progress to `progress`.
--pub(crate) fn run(program: &Path, folder: &Path, progress: &Path) -> anyhow::Result<()> {
-+pub(crate) fn run(
-+    program: &Path,
-+    folder: &Path,
-+    progress: &Path,
-+    switches: Option<&BTreeMap<String, String>>,
-+) -> anyhow::Result<()> {
-     if let Some(dir) = progress.parent().filter(|d| !d.as_os_str().is_empty()) {
-         std::fs::create_dir_all(dir)?;
-     }
-@@ -142,7 +148,11 @@
-     write(None);
- 
-     let mut out = std::fs::File::create(&log)?;
--    let mut child = Command::new(program)
-+    let mut command = Command::new(program);
-+    if let Some(switches) = switches {
-+        command.envs(switches).env("DARNER_OMEGA_WARMUP_SETTINGS", "1");
-+    }
-+    let mut child = command
-         .arg("preload")
-         .arg(folder)
-         .arg("--all")
 diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
+index 55e6f80..f810720 100644
 --- a/apps/darner/src/warm.rs
 +++ b/apps/darner/src/warm.rs
-@@ -415,7 +415,23 @@
+@@ -530,7 +530,23 @@ fn fill_library(
  }
  
  fn library_workers(jobs: Option<usize>, pipelines: usize) -> usize {
@@ -139,3 +104,42 @@ diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
      requested.max(1).min(pipelines)
  }
  
+diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
+index 3d1ee4f..43b819c 100644
+--- a/apps/darner/src/warm_up.rs
++++ b/apps/darner/src/warm_up.rs
+@@ -18,6 +18,7 @@
+ //! warm-up, and so does a file `<file>.cancel` (checked every quarter second; removed at the
+ //! end). What was made is kept either way, and the next warm-up goes on from there.
+ 
++use std::collections::BTreeMap;
+ use std::io::{BufRead, BufReader, Write};
+ use std::path::{Path, PathBuf};
+ use std::process::{Command, Stdio};
+@@ -124,7 +125,12 @@ fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
+ }
+ 
+ /// Runs the warm-up of `folder` with `program`, writing its progress to `progress`.
+-pub(crate) fn run(program: &Path, folder: &Path, progress: &Path) -> anyhow::Result<()> {
++pub(crate) fn run(
++    program: &Path,
++    folder: &Path,
++    progress: &Path,
++    switches: Option<&BTreeMap<String, String>>,
++) -> anyhow::Result<()> {
+     if let Some(dir) = progress.parent().filter(|d| !d.as_os_str().is_empty()) {
+         std::fs::create_dir_all(dir)?;
+     }
+@@ -142,7 +148,11 @@ pub(crate) fn run(program: &Path, folder: &Path, progress: &Path) -> anyhow::Res
+     write(None);
+ 
+     let mut out = std::fs::File::create(&log)?;
+-    let mut child = Command::new(program)
++    let mut command = Command::new(program);
++    if let Some(switches) = switches {
++        command.envs(switches).env("DARNER_OMEGA_WARMUP_SETTINGS", "1");
++    }
++    let mut child = command
+         .arg("preload")
+         .arg(folder)
+         .arg("--all")

@@ -1,32 +1,23 @@
-diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
---- a/crates/darner-gpu/src/pool.rs
-+++ b/crates/darner-gpu/src/pool.rs
-@@ -243,8 +243,8 @@
- }
-
--/// Caps empty texture blocks by the DXGI budget only with DARNER_SPARE_SCALE=1.
-+/// Caps the empty texture blocks by the DXGI budget. The ripe-block reserve stays intact.
- fn spare_scale() -> bool {
-     static SCALE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
--    *SCALE.get_or_init(|| std::env::var_os("DARNER_SPARE_SCALE").is_some_and(|v| v == "1"))
-+    *SCALE.get_or_init(|| std::env::var_os("DARNER_SPARE_SCALE").is_none_or(|v| v != "0"))
- }
-
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index acde175..58400d4 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -979,4 +979,7 @@
+@@ -1011,6 +1011,9 @@ fn sweep_pass(reclaimed_request: bool) {
          send::trim();
          crate::texture::trim_spare_linear();
-+    }
+     }
 +    if !pressured {
 +        send::trim_idle();
-     }
++    }
      crate::shadow::trim_snapshot_pool(pressured);
+     slice("the UAV spares");
+     uav_pool::sweep_uav_spare();
 diff --git a/crates/darner-gpu/src/host/send.rs b/crates/darner-gpu/src/host/send.rs
+index 9de40aa..bdcf56b 100644
 --- a/crates/darner-gpu/src/host/send.rs
 +++ b/crates/darner-gpu/src/host/send.rs
-@@ -371,4 +371,25 @@
+@@ -381,6 +381,27 @@ pub(super) fn trim() {
+     let critical = crate::residency::critical_commit();
      let free = if critical { 0 } else { crate::residency::physical_free() };
      let line = trim_line(critical, &SEEN.lock().unwrap_or_else(|e| e.into_inner()), free, kept());
 +    trim_to(line);
@@ -52,12 +43,31 @@ diff --git a/crates/darner-gpu/src/host/send.rs b/crates/darner-gpu/src/host/sen
 +fn trim_to(line: Line) {
      let going: Vec<Memory> = {
          let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
-@@ -381,8 +402,5 @@
+         let sizes: Vec<u64> = spare.iter().map(|m| m.size).collect();
+@@ -390,9 +411,6 @@ pub(super) fn trim() {
+         going.into_iter().map(|(m, _)| m).collect()
      };
      let_go(going);
 -    if critical {
 -        SPARE_PLANS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 -    }
  }
-
+ 
  /// What a trim keeps ([`staying`]).
+diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+index dcf129a..103133f 100644
+--- a/crates/darner-gpu/src/pool.rs
++++ b/crates/darner-gpu/src/pool.rs
+@@ -242,10 +242,10 @@ pub(crate) fn ledger_line() -> String {
+     line
+ }
+ 
+-/// Caps empty texture blocks by the DXGI budget only with DARNER_SPARE_SCALE=1.
++/// Caps the empty texture blocks by the DXGI budget. The ripe-block reserve stays intact.
+ fn spare_scale() -> bool {
+     static SCALE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *SCALE.get_or_init(|| std::env::var_os("DARNER_SPARE_SCALE").is_some_and(|v| v == "1"))
++    *SCALE.get_or_init(|| std::env::var_os("DARNER_SPARE_SCALE").is_none_or(|v| v != "0"))
+ }
+ 
+ fn texture_spares(memory: Option<[u64; 4]>, limit: usize, ripe_ahead: Option<usize>) -> usize {

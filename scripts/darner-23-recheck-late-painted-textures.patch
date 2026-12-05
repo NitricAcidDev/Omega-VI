@@ -1,10 +1,12 @@
 diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 3fc1b0f..eb305f9 100644
 --- a/crates/darner-gpu/src/draw.rs
 +++ b/crates/darner-gpu/src/draw.rs
-@@ -1402,6 +1402,16 @@
+@@ -1502,6 +1502,16 @@ mod first_upload_window_tests {
+         assert_eq!(window.1, 12 << 10);
      }
-
-     #[test]
+ 
++    #[test]
 +    fn late_paint_rechecks_only_small_alias_candidates_after_the_regular_schedule() {
 +        let last = (super::RECHECK_FRAMES.len() - 1) as u8;
 +        assert_eq!(super::next_texture_look(0, 0, 240, || panic!("no alias test during initial checks")), Some((12, 1)));
@@ -14,11 +16,10 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
 +        assert_eq!(super::next_texture_look(last, 0, 0, || panic!("disabled")), None);
 +    }
 +
-+    #[test]
+     #[test]
      fn placed_buffer_is_excluded_from_texture_check() {
          let mut buf = [0u32; 14];
-         buf[0] = 1; // D3D12_RESOURCE_DIMENSION_BUFFER
-@@ -1416,6 +1426,33 @@
+@@ -1517,6 +1527,33 @@ mod first_upload_window_tests {
  /// ([`painted_every`]): looked at again every so many frames for good,
  /// not by [`RECHECK_FRAMES`].
  const PAINTED: u8 = u8::MAX;
@@ -49,10 +50,10 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
 +    }
 +    None
 +}
-
+ 
  /// How many frames apart a texture picked by index is looked at once a look
  /// found it changed with nothing to tell of it (`DARNER_PAINTED_EVERY=<frames>`;
-@@ -4731,11 +4768,10 @@
+@@ -4882,11 +4919,10 @@ impl State {
                  if looked == print {
                      HEAP_TEXTURES_RECHECKED[0].fetch_add(1, Ordering::Relaxed);
                      outcome(slot_outcome::UNCHANGED);

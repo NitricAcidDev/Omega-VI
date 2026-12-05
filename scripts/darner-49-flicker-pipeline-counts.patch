@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index eb305f9..963d0c5 100644
 --- a/crates/darner-gpu/src/draw.rs
 +++ b/crates/darner-gpu/src/draw.rs
-@@ -5478,6 +5478,7 @@
+@@ -5630,6 +5630,7 @@ impl State {
          }
          // SAFETY: an open list with everything set.
          unsafe { list.list.Dispatch(x, y, z) };
@@ -9,7 +10,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          if crate::barstat::on() {
              let access = self.barstat_access(p, true);
              self.bar.dispatch(access, false);
-@@ -6362,6 +6363,7 @@
+@@ -6584,6 +6585,7 @@ impl State {
                      }
                      // SAFETY: an open list with the pipeline bound and a grid within host limits.
                      unsafe { l6.DispatchMesh(x, y, z) };
@@ -17,7 +18,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
                      self.drew(crate::pipeline::host_pipeline(self.pipeline as This));
                      self.mesh_scissor(list, false);
                      self.finish_depth_writes(list);
-@@ -7095,6 +7097,7 @@
+@@ -7411,6 +7413,7 @@ impl State {
              if count == 3 && instances == 1 {
                  self.record_framegen_camera(list);
              }
@@ -25,7 +26,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
              self.drew(crate::pipeline::host_pipeline(self.pipeline as This));
              self.finish_depth_writes(list);
              DRAWN.fetch_add(1, Ordering::Relaxed);
-@@ -7283,6 +7286,7 @@
+@@ -7595,6 +7598,7 @@ impl State {
                  list.list
                      .DrawIndexedInstanced(indices, instances, first, base, first_instance)
              };
@@ -33,7 +34,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
              self.drew(crate::pipeline::host_pipeline(self.pipeline as This));
              self.finish_depth_writes(list);
              DRAWN.fetch_add(1, Ordering::Relaxed);
-@@ -7846,6 +7850,7 @@
+@@ -8164,6 +8168,7 @@ impl State {
                  }
              }
          }
@@ -41,10 +42,42 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          #[cfg(feature = "diagnostics")]
          list.ran_indirect(p.pso.as_raw() as usize, &p.name, kind, max, &self.user);
          if kind == DISPATCH {
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index b6ab4c2..4c8df70 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -20092,6 +20092,7 @@ impl Host {
+         video: bool,
+     ) -> Option<bool> {
+         let PresentComposition { placement, output_format } = composition;
++        crate::passlog::presented(frame);
+         // SAFETY: a live resource.
+         let desc = unsafe { texture.GetDesc() };
+         let base_view = crate::compose::view(&desc);
+diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
+index b6060fa..7106966 100644
+--- a/crates/darner-gpu/src/host/flicker.rs
++++ b/crates/darner-gpu/src/host/flicker.rs
+@@ -341,6 +341,14 @@ fn work(frames: mpsc::Receiver<Frame>) {
+                 if let Err(error) = write_pgm(&folder.join(&name), &classifier.around(e)) {
+                     tracing::warn!(%error, name, "flicker: frames not kept");
+                 }
++                if crate::passlog::on() {
++                    let frames = [e.index - 1, e.index, e.index + 1]
++                        .map(|i| classifier.recent[i].frame);
++                    let text = crate::passlog::report(frames);
++                    if let Err(error) = std::fs::write(folder.join(format!("{name}.passes.txt")), text) {
++                        tracing::warn!(%error, name, "flicker: the pipelines' counts not kept");
++                    }
++                }
+             }
+             seen += 1;
+         }
 diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index b016bde..dbf187e 100644
 --- a/crates/darner-gpu/src/lib.rs
 +++ b/crates/darner-gpu/src/lib.rs
-@@ -250,6 +250,8 @@
+@@ -269,6 +269,8 @@ pub mod list;
  pub mod object;
  pub mod pipeline;
  #[cfg(windows)]
@@ -53,37 +86,9 @@ diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
  mod picked;
  #[cfg(windows)]
  mod pool;
-diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
---- a/crates/darner-gpu/src/host.rs
-+++ b/crates/darner-gpu/src/host.rs
-@@ -19301,6 +19301,7 @@
-         frame: u64,
-         video: bool,
-     ) -> Option<bool> {
-+        crate::passlog::presented(frame);
-         // SAFETY: a live resource.
-         let desc = unsafe { texture.GetDesc() };
-         let base_view = crate::compose::view(&desc);
-diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
---- a/crates/darner-gpu/src/host/flicker.rs
-+++ b/crates/darner-gpu/src/host/flicker.rs
-@@ -340,6 +340,14 @@
-                 let name = format!("t{:09.3}-f{}-{}-{}.pgm", e.at, e.frame, e.kind.name(), e.mask.hex());
-                 if let Err(error) = write_pgm(&folder.join(&name), &classifier.around(e)) {
-                     tracing::warn!(%error, name, "flicker: frames not kept");
-+                }
-+                if crate::passlog::on() {
-+                    let frames = [e.index - 1, e.index, e.index + 1]
-+                        .map(|i| classifier.recent[i].frame);
-+                    let text = crate::passlog::report(frames);
-+                    if let Err(error) = std::fs::write(folder.join(format!("{name}.passes.txt")), text) {
-+                        tracing::warn!(%error, name, "flicker: the pipelines' counts not kept");
-+                    }
-                 }
-             }
-             seen += 1;
 diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
 new file mode 100644
+index 0000000..ce09f7b
 --- /dev/null
 +++ b/crates/darner-gpu/src/passlog.rs
 @@ -0,0 +1,171 @@

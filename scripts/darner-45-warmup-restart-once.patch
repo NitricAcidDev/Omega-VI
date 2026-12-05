@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 908b0ed..20fd5b4 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
-@@ -970,6 +970,19 @@
+@@ -1450,6 +1450,19 @@ pub(crate) fn settings_file() -> Option<std::path::PathBuf> {
  const SCENE_DRAWS: u64 = 100;
  
  pub(crate) fn warmup_seconds() -> Option<u64> {

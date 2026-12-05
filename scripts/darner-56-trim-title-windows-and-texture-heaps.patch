@@ -1,0 +1,532 @@
+Omega (written by Codex, 5 December 2026): three opt-in VRAM trims, each off by default.
+DARNER_OMEGA_WINDOW_REUSE=1: a sized vertex or index read takes a card window that already
+covers it (of its cell or the one before) instead of making another. DARNER_OMEGA_WINDOW_IDLE_MS
+=<ms>: card copies of title memory nothing reads go after at most that long (1 s at least).
+DARNER_OMEGA_VRAM_TRIM=1: from the card's budget less 5% (512 MiB at most), idle windows go
+after 5 s, one empty texture heap a pool is kept, sparse heaps are emptied sooner and spare GPU
+detile buffers are let go. Aimed at frame generation dropping to 2X when the card is full.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 963d0c5..59b6a13 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -3002,7 +3002,7 @@ impl State {
+             if v.address == 0 || v.size == 0 {
+                 continue;
+             }
+-            let Some(shadow) = crate::shadow::find_any(v.address, u64::from(v.size)) else {
++            let Some(shadow) = crate::shadow::find_input(v.address, u64::from(v.size)) else {
+                 continue;
+             };
+             shadow.refresh(list, v.address, u64::from(v.size));
+@@ -3020,7 +3020,7 @@ impl State {
+         }
+         if indexed {
+             let v = self.index;
+-            let Some(shadow) = crate::shadow::find_any(v.address, u64::from(v.size)) else {
++            let Some(shadow) = crate::shadow::find_input(v.address, u64::from(v.size)) else {
+                 return false;
+             };
+             shadow.refresh(list, v.address, u64::from(v.size));
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index d7867f1..8479338 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -241,6 +241,16 @@ pub(crate) fn vram_keep_below(budget: u64, used: u64, line: u64) -> (u64, u64) {
+     }
+ }
+ 
++/// Trim recoverable caches before their allocations reach the DXGI budget.
++/// `video_memory` already applies any configured cap to that budget.
++pub(crate) fn vram_cache_pressure(memory: Option<[u64; 4]>) -> bool {
++    crate::asked_for!("DARNER_OMEGA_VRAM_TRIM") && vram_cache_pressure_at(memory)
++}
++
++fn vram_cache_pressure_at(memory: Option<[u64; 4]>) -> bool {
++    memory.is_some_and(|[budget, used, ..]| budget != 0 && used >= budget - (budget / 20).min(512 << 20))
++}
++
+ /// Effective idle timeout (in milliseconds) for VRAM-backed host textures,
+ /// scaled down under VRAM pressure. Never returns less than 1,000 ms so
+ /// handles not yet recorded into a list or slot remain protected.
+@@ -1031,10 +1041,14 @@ fn sweep_pass(reclaimed_request: bool) {
+     let video = host().and_then(|h| h.video_memory());
+     crate::resource::commit_cut_tick(video);
+     crate::pool::room(video);
++    let card_tight = vram_cache_pressure(video);
++    if card_tight && !pressured {
++        crate::texture::trim_spare_linear();
++    }
+     memory_now(video);
+     crate::pipeline::trim_library();
+     slice("the windows");
+-    crate::shadow::let_go_idle();
++    crate::shadow::let_go_idle(card_tight);
+     slice("the staging buffers");
+     crate::texture::let_go_idle();
+     slice("the textures");
+@@ -23951,6 +23965,20 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at
+         );
+     }
+ 
++    #[test]
++    fn vram_cache_pressure_uses_local_usage_and_leaves_bounded_headroom() {
++        use super::vram_cache_pressure_at;
++        const MIB: u64 = 1 << 20;
++        for (budget, headroom) in [(4096 * MIB, (4096 * MIB) / 20), (16_384 * MIB, 512 * MIB)] {
++            let line = budget - headroom;
++            assert!(!vram_cache_pressure_at(Some([budget, line - 1, 1, u64::MAX])));
++            assert!(vram_cache_pressure_at(Some([budget, line, 0, 0])));
++            assert!(vram_cache_pressure_at(Some([budget, budget + 1, 0, 0])));
++        }
++        assert!(!vram_cache_pressure_at(Some([0, u64::MAX, 0, 0])));
++        assert!(!vram_cache_pressure_at(None));
++    }
++
+     #[test]
+     fn vram_idle_ms_scales_with_pressure() {
+         let vram_idle_ms = |memory| super::vram_idle_for(memory, false);
+diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+index ac88786..94affe5 100644
+--- a/crates/darner-gpu/src/pool.rs
++++ b/crates/darner-gpu/src/pool.rs
+@@ -52,7 +52,6 @@ pub(crate) fn room(memory: Option<[u64; 4]>) {
+     let host_low = crate::residency::host_room_low();
+     let limit = if host_low { SPARE } else { spares(memory, crate::host::keep_freed() && !pressure) };
+     let texture_limit = texture_spares(memory, limit, spare_scale().then(ahead));
+-    SPARES.store(texture_limit, Ordering::Relaxed);
+     let critical = crate::residency::critical_commit();
+     let (staging_limit, buffers_limit) = host_spares(limit, pressure, host_low, critical);
+     STAGING_SPARES.store(staging_limit, Ordering::Relaxed);
+@@ -67,9 +66,8 @@ pub(crate) fn room(memory: Option<[u64; 4]>) {
+     // they empty.
+     let park_trim = park_on() && card_over(memory, park_card_target());
+     let texture_limit = if texture_trim && card_over_target(memory) || park_trim { 0 } else { texture_limit };
+-    if texture_trim || park_trim {
+-        SPARES.store(texture_limit, Ordering::Relaxed);
+-    }
++    let texture_limit = budget_texture_spares(texture_limit, crate::host::vram_cache_pressure(memory));
++    SPARES.store(texture_limit, Ordering::Relaxed);
+     let tick = now();
+     // A full pool can become idle while another subsystem needs the VRAM.
+     // A busy allocator observes the new limit on its next allocation or tick.
+@@ -277,6 +275,12 @@ fn texture_spares(memory: Option<[u64; 4]>, limit: usize, ripe_ahead: Option<usi
+     }
+ }
+ 
++/// Keep one spare per local pool for the next placement when approaching the
++/// DXGI budget. With a nonzero ripe target it can still age behind submissions.
++fn budget_texture_spares(limit: usize, card_tight: bool) -> usize {
++    if card_tight { limit.min(1) } else { limit }
++}
++
+ /// The independent idle-block budgets for CPU-visible storage. No live
+ /// allocations or pieces still within REST are affected.
+ fn host_spares(texture_limit: usize, pressure: bool, host_low: bool, critical: bool) -> (usize, usize) {
+@@ -3772,6 +3776,19 @@ mod tests {
+         assert_eq!(pool.blocks(), 1);
+     }
+ 
++    #[test]
++    fn local_budget_trim_returns_empty_heaps_and_keeps_one_spare() {
++        let mut pool = Pool::new(2);
++        let (held, _, _) = pool.take(BLOCK / 2, 1, 0, || Some(1)).unwrap();
++        pool.add(2, BLOCK, 0);
++        pool.add(3, BLOCK, 0);
++        assert!(pool.reclaim(0, budget_texture_spares(2, false), true).is_empty());
++        assert_eq!(pool.reclaim(0, budget_texture_spares(2, true), true), vec![3]);
++        assert_eq!(pool.census().empty, 1);
++        assert_eq!(pool.blocks[held.block].as_ref().unwrap().held, held.len);
++        assert_eq!(budget_texture_spares(0, true), 0);
++    }
++
+     #[test]
+     fn budget_tick_reclaims_idle_blocks_without_reusing_live_or_resting_pieces() {
+         let mut pool = Pool::new(STAGING_KEPT);
+diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+index 6fa0d6c..8879d00 100644
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -5285,6 +5285,10 @@ const COMPACT_MOST_US: u128 = 3000;
+ /// Free bytes in texture blocks under which there is nothing to compact.
+ #[cfg(windows)]
+ const COMPACT_HOLES: u64 = 512 << 20;
++/// Two local blocks' worth of free space is enough to look for a block to
++/// return while approaching the DXGI budget.
++#[cfg(windows)]
++const COMPACT_BUDGET_HOLES: u64 = 128 << 20;
+ 
+ /// The PC's commit left under which compaction runs
+ /// (`DARNER_COMPACT_COMMIT_FLOOR_MB`, 4096 by default, where the layer's
+@@ -5320,7 +5324,7 @@ const COMPACT_EVERY_MS: u64 = 5000;
+ 
+ /// The sparse blocks to empty now, or `None`: compaction off, too little free
+ /// in texture blocks, or neither the PC short of commit nor the card over its
+-/// budget.
++/// budget (or close to it with `DARNER_OMEGA_VRAM_TRIM=1`).
+ ///
+ /// The card over its budget is the second reason (run of 2026-11-30, RTX 5070,
+ /// Series X 1440p, frame generation 2x, 32 minutes): 12.0 GB in use of a
+@@ -5336,7 +5340,8 @@ fn compact_plan(memory: Option<[u64; 4]>) -> Option<std::collections::HashSet<(u
+     if !compact_on() || !crate::pool::on() {
+         return None;
+     }
+-    let card_holes = crate::pool::texture_room() >= COMPACT_HOLES;
++    let card_tight = crate::host::vram_cache_pressure(memory);
++    let card_holes = crate::pool::texture_room() >= if card_tight { COMPACT_BUDGET_HOLES } else { COMPACT_HOLES };
+     let park_holes = crate::pool::park_on() && crate::pool::parked_room() >= COMPACT_HOLES;
+     if !card_holes && !park_holes {
+         return None;
+@@ -5351,7 +5356,7 @@ fn compact_plan(memory: Option<[u64; 4]>) -> Option<std::collections::HashSet<(u
+         let [blocks, free, ..] = crate::pool::park_blocks();
+         park_wasteful(blocks * crate::pool::PARK_BLOCK, free)
+     };
+-    let do_card = card_holes && (short_of_commit || card_over);
++    let do_card = card_holes && (short_of_commit || card_over || card_tight);
+     let do_park = park_holes && (short_of_commit || park_tight || park_waste);
+     if !do_card && !do_park {
+         return None;
+@@ -5364,7 +5369,7 @@ fn compact_plan(memory: Option<[u64; 4]>) -> Option<std::collections::HashSet<(u
+     LAST.store(now, Relaxed);
+     let mut sparse = std::collections::HashSet::new();
+     if do_card {
+-        let per_mille = if card_over { COMPACT_SPARSE_PER_MILLE_CARD } else { COMPACT_SPARSE_PER_MILLE };
++        let per_mille = if card_over || card_tight { COMPACT_SPARSE_PER_MILLE_CARD } else { COMPACT_SPARSE_PER_MILLE };
+         sparse.extend(crate::pool::sparse_texture_blocks(per_mille));
+     }
+     if do_park {
+@@ -5465,7 +5470,7 @@ fn compact_sparse(all: &std::collections::BTreeSet<usize>, sparse: &std::collect
+     COMPACTED[2].fetch_add(bytes, Relaxed);
+     if looks.is_power_of_two() || looks.is_multiple_of(30) {
+         tracing::info!(
+-            "texture compaction (DARNER_COMPACT_SPARSE; the PC short of commit or the card over its budget): {went} idle \
++            "texture compaction (DARNER_COMPACT_SPARSE): {went} idle \
+              textures ({} MB) let go from {} sparse blocks; since the start {} looks, {} textures, {} MB",
+             bytes >> 20,
+             sparse.len(),
+diff --git a/crates/darner-gpu/src/shadow.rs b/crates/darner-gpu/src/shadow.rs
+index 4385dd6..e421284 100644
+--- a/crates/darner-gpu/src/shadow.rs
++++ b/crates/darner-gpu/src/shadow.rs
+@@ -2008,6 +2008,24 @@ fn card_windows_idle_ms() -> u64 {
+     })
+ }
+ 
++/// Idle age for device-local copies that can be rebuilt from title memory.
++/// Zero or unset keeps the regular sweep's age outside VRAM pressure.
++fn omega_window_idle_ms() -> Option<u64> {
++    static MS: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
++    *MS.get_or_init(|| {
++        std::env::var("DARNER_OMEGA_WINDOW_IDLE_MS")
++            .ok()
++            .and_then(|v| v.trim().parse::<u64>().ok())
++            .filter(|&ms| ms > 0)
++            .map(|ms| ms.max(1000))
++    })
++}
++
++fn local_window_idle_ms(regular: u64, configured: Option<u64>, card_tight: bool) -> u64 {
++    let idle = regular.min(configured.unwrap_or(regular));
++    if card_tight { idle.min(5000) } else { idle }
++}
++
+ /// What went up, by send: its number, and the offsets, in order and joined
+ /// (a refresh sends thousands of runs of a few words).
+ #[derive(Default)]
+@@ -7831,13 +7849,13 @@ pub(crate) fn window_use() -> [u64; 8] {
+ /// - only the copy holds its host buffer: no descriptor slot views it (a
+ ///   slot keeps the buffer it views, `HostHeap::kept`), so no draw can read
+ ///   it through a slot made earlier;
+-/// - nothing asked for it for `IDLE_MS` and `IDLE_FRAMES` frames.
++/// - nothing asked for it for the applicable idle time and `IDLE_FRAMES` frames.
+ ///
+ /// The next read of that memory makes a new copy and copies the window
+ /// again. Called before a submission starts, by the thread that submits, or
+ /// by the sweep's thread (`crate::host::sweeper`, why that holds is said
+ /// there).
+-pub(crate) fn let_go_idle() {
++pub(crate) fn let_go_idle(card_tight: bool) {
+     // A copy the card owned for long enough is brought back, so nothing of
+     // ours holds it and it can be let go below.
+     crate::gpu_owned::sweep_idle(300);
+@@ -7862,12 +7880,20 @@ pub(crate) fn let_go_idle() {
+             idle_ms = idle_ms.min(shared_ms);
+         }
+         let card_ms = card_windows_idle_ms();
++        let omega_ms = omega_window_idle_ms();
+         let idle: Vec<(u64, u64)> = map
+             .iter()
+             .filter(|(_, s)| {
+-                let ms = if card_ms > 0 && s.card.is_some() { idle_ms.min(card_ms) } else { idle_ms };
+-                Arc::strong_count(s) == 1
+-                    && crate::host::long_ago(s.used.load(Ordering::Relaxed), ms, IDLE_FRAMES)
++                if Arc::strong_count(s) != 1 {
++                    return false;
++                }
++                let regular = if card_ms > 0 && s.card.is_some() { idle_ms.min(card_ms) } else { idle_ms };
++                let ms = if (omega_ms.is_some() || card_tight) && s.reusable_local_window() {
++                    local_window_idle_ms(regular, omega_ms, card_tight)
++                } else {
++                    regular
++                };
++                crate::host::long_ago(s.used.load(Ordering::Relaxed), ms, IDLE_FRAMES)
+                     && crate::host::references(&s.buffer) == 1
+                     // Slots made before a window went to the card late
+                     // show its CPU's side ([`card_late_windows`]).
+@@ -10762,6 +10788,15 @@ impl Shadow {
+         self.written.load(Ordering::Relaxed)
+     }
+ 
++    /// A loose WIN allocation whose bytes can be refreshed from the title.
++    /// Paged and placed windows have different backing and accounting.
++    fn reusable_local_window(&self) -> bool {
++        (self.mapped || self.card.as_ref().is_some_and(|c| !c.system && c.paged.is_none()))
++            && !self.written()
++            && !self.left.load(Ordering::Relaxed)
++            && !self.has_pending.load(Ordering::Acquire)
++    }
++
+     /// Shaders write `[address, address + len)` and what they write stays on
+     /// the card ([`wc_no_back`]): from here on a refresh of the copy sends
+     /// only what the title changed where the title wrote nothing since
+@@ -12176,7 +12211,7 @@ pub(crate) fn spans() -> Vec<(u64, u64, bool)> {
+ /// len)`, made on first use. A `len` of 0 or 1 is an ask without a length
+ /// (a root view: the caller reads on to the copy's end).
+ pub(crate) fn find(address: u64, len: u64) -> Option<Arc<Shadow>> {
+-    lookup(address, len, false)
++    lookup(address, len, LooseLookup::Named)
+ }
+ 
+ /// As [`find`], for an ask that is done with the copy when its list has
+@@ -12205,7 +12240,19 @@ pub(crate) fn find_any(address: u64, len: u64) -> Option<Arc<Shadow>> {
+     if !fine() && !take_longer() {
+         return find(address, len);
+     }
+-    lookup(address, len, true)
++    lookup(address, len, LooseLookup::AnyInCell)
++}
++
++/// Vertex and index bindings refresh the exact bytes they bind and keep that
++/// copy with their list. When a lookup would allocate, they can share an
++/// existing window ending past this cell's start. Heap slots and indirect
++/// bindings keep their existing lookup and range rules.
++pub(crate) fn find_input(address: u64, len: u64) -> Option<Arc<Shadow>> {
++    if len > 1 && crate::asked_for!("DARNER_OMEGA_WINDOW_REUSE") {
++        lookup(address, len, LooseLookup::Input)
++    } else {
++        find_any(address, len)
++    }
+ }
+ 
+ /// `DARNER_WINDOW_TAKE=1`: on whole windows, a draw takes a longer window
+@@ -12287,7 +12334,7 @@ pub(crate) enum RootCbv {
+ }
+ 
+ /// Bytes remaining from `address` to the end of the unsized loose window that
+-/// `loose(address, address + 1, true, false)` would return when `!grow()`
++/// the named `loose` lookup would return when `!grow()`
+ /// (without allocating a window).
+ fn unsized_window_left(address: u64, reach: u64) -> u64 {
+     let (start, len) = unsized_window(address, reach);
+@@ -12309,10 +12356,9 @@ fn unsized_window_left(address: u64, reach: u64) -> u64 {
+ ///   [`LOOSE`].
+ /// - Otherwise (256-byte-aligned loose addresses, or `DARNER_WINDOW_GROW=1`,
+ ///   where a previously grown window in the cell can extend further than a
+-///   fresh unsized cell), uses the existing unsized loose lookup
+-///   (`loose(address, address + 1, true, false)`) so aligned loose root CBVs
+-///   keep the exact same window identity and GPU-write coherence as root UAVs
+-///   and root SRVs and grown windows keep their exact `shadow.left(address)`.
++///   fresh unsized cell), uses the existing unsized loose lookup so aligned
++///   loose root CBVs keep the same window identity and GPU-write coherence as
++///   root UAVs and SRVs. Grown windows keep their exact `shadow.left(address)`.
+ pub(crate) fn find_root_cbv(address: u64) -> Option<RootCbv> {
+     match lookup_buffer(address, 1) {
+         BufferHit::Found(shadow) => shadow.map(RootCbv::Shadow),
+@@ -12322,7 +12368,7 @@ pub(crate) fn find_root_cbv(address: u64) -> Option<RootCbv> {
+                 return Some(RootCbv::Scratch(len));
+             }
+             let end = address.checked_add(1)?;
+-            loose(address, end, true, false).map(RootCbv::Shadow)
++            loose(address, end, true, LooseLookup::Named).map(RootCbv::Shadow)
+         }
+     }
+ }
+@@ -12365,12 +12411,19 @@ enum BufferHit {
+     Miss,
+ }
+ 
+-fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum LooseLookup {
++    Named,
++    AnyInCell,
++    Input,
++}
++
++fn lookup(address: u64, len: u64, kind: LooseLookup) -> Option<Arc<Shadow>> {
+     match lookup_buffer(address, len) {
+         BufferHit::Found(shadow) => shadow,
+         BufferHit::Miss => {
+             let end = address.checked_add(len.max(1))?;
+-            loose(address, end, len <= 1, any)
++            loose(address, end, len <= 1, kind)
+         }
+     }
+ }
+@@ -12965,9 +13018,11 @@ pub(crate) fn heap_used(shadow: &Shadow) {
+     }
+ }
+ 
+-fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Shadow>> {
++fn loose(address: u64, end: u64, unsized_ask: bool, kind: LooseLookup) -> Option<Arc<Shadow>> {
+     let (cell, _) = window_of(address, end, WINDOW);
+     let named = named_window(address, end, unsized_ask, window(), reach());
++    let any = kind != LooseLookup::Named;
++    let reuse = kind == LooseLookup::Input;
+     // Under the lock, with the handing out: see `let_go_idle`.
+     let note = |shadow: &Shadow| {
+         // (Read first: the lines are shared by all recording threads.)
+@@ -12993,7 +13048,7 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
+         }
+     };
+     if grow() {
+-        return grown(address, end, unsized_ask, &note);
++        return grown(address, end, unsized_ask, reuse, &note);
+     }
+     // The window is there already (nearly always): readers share the lock.
+     if !(unsized_ask && tails()) && !(any && fine() && !unsized_ask) {
+@@ -13002,6 +13057,14 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
+             note(shadow);
+             return Some(shadow.clone());
+         }
++        // On the default grid a recurring overlap hit can keep sharing
++        // the read lock even though no window was made under `named`.
++        if reuse && !take_longer()
++            && let Some(shadow) = input_cover(&map, cell, address, end, |s| s.reusable_local_window())
++        {
++            note(shadow);
++            return Some(shadow.clone());
++        }
+     }
+     let mut map = LOOSE.write().unwrap_or_else(|e| e.into_inner());
+     let (start, len) = if unsized_ask && tails() {
+@@ -13029,6 +13092,10 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
+         note(shadow);
+         return Some(shadow.clone());
+     }
++    if reuse && let Some(shadow) = input_cover(&map, cell, address, end, |s| s.reusable_local_window()) {
++        note(shadow);
++        return Some(shadow.clone());
++    }
+     let shadow = made_window(start, len)?;
+     note(&shadow);
+     map.insert((start, len), shadow.clone());
+@@ -13152,6 +13219,22 @@ fn holding_in<T: Clone>(map: &BTreeMap<(u64, u64), T>, cell: u64, address: u64,
+         .map(|(_, window)| window.clone())
+ }
+ 
++/// An existing window in this cell or the preceding one that covers the
++/// whole binding. Limit the search by start address and use the closest
++/// start first. Ordinary named lookups never take this path.
++fn input_cover<T>(
++    map: &BTreeMap<(u64, u64), T>,
++    cell: u64,
++    address: u64,
++    end: u64,
++    reusable: impl Fn(&T) -> bool,
++) -> Option<&T> {
++    map.range((cell.saturating_sub(WINDOW), 0)..=(address, u64::MAX))
++        .rev()
++        .find(|&(&(start, len), value)| start.saturating_add(len) >= end && reusable(value))
++        .map(|(_, value)| value)
++}
++
+ /// The chain of the window that takes the place of `old`: those of `old`'s
+ /// chain `before` that are still held, then `old`.
+ fn chained<T>(before: &[std::sync::Weak<T>], old: &Arc<T>) -> Vec<std::sync::Weak<T>> {
+@@ -13186,7 +13269,7 @@ fn buffer_end() -> bool {
+ 
+ /// [`loose`] with [`grow`]: the window of the ask's cell, grown first if it
+ /// does not hold the ask.
+-fn grown(address: u64, end: u64, unsized_ask: bool, note: &dyn Fn(&Shadow)) -> Option<Arc<Shadow>> {
++fn grown(address: u64, end: u64, unsized_ask: bool, reuse: bool, note: &dyn Fn(&Shadow)) -> Option<Arc<Shadow>> {
+     let (cell, _) = window_of(address, end, WINDOW);
+     let buffer = (unsized_ask && buffer_end()).then(|| in_buffer(address, 1)).flatten();
+     let reach = grow_reach_in(cell, end, unsized_ask, reach(), buffer);
+@@ -13195,10 +13278,22 @@ fn grown(address: u64, end: u64, unsized_ask: bool, note: &dyn Fn(&Shadow)) -> O
+     // the cell has a window of its own and this one from then on, and a slot
+     // made on the first would show a window nothing brings up to date (it
+     // was not taken over). One window per cell, changed only by a takeover;
+-    // memory at a cell's line may be in two windows.
+-    if let Some(shadow) = holding_in(&LOOSE.read().unwrap_or_else(|e| e.into_inner()), cell, address, reach) {
+-        note(&shadow);
+-        return Some(shadow);
++    // memory at a cell's line may be in two windows. Omega
++    // (`DARNER_OMEGA_WINDOW_REUSE`): vertex and index bindings refresh the copy
++    // they use, so they can also borrow a neighbour for an empty cell.
++    let cell_keys = (cell, 0)..(cell + WINDOW, 0);
++    {
++        let map = LOOSE.read().unwrap_or_else(|e| e.into_inner());
++        if let Some(shadow) = holding_in(&map, cell, address, reach) {
++            note(&shadow);
++            return Some(shadow);
++        }
++        if reuse && map.range(cell_keys.clone()).next().is_none()
++            && let Some(shadow) = input_cover(&map, cell, address, reach, |s| s.reusable_local_window())
++        {
++            note(shadow);
++            return Some(shadow.clone());
++        }
+     }
+     let mut map = LOOSE.write().unwrap_or_else(|e| e.into_inner());
+     if let Some(shadow) = holding_in(&map, cell, address, reach) {
+@@ -13207,7 +13302,13 @@ fn grown(address: u64, end: u64, unsized_ask: bool, note: &dyn Fn(&Shadow)) -> O
+     }
+     // The cell's window now (one at most begins in a cell), which the new
+     // one takes in.
+-    let now = map.range((cell, 0)..(cell + WINDOW, 0)).next().map(|(&key, shadow)| (key, shadow.clone()));
++    let now = map.range(cell_keys).next().map(|(&key, shadow)| (key, shadow.clone()));
++    if reuse && now.is_none()
++        && let Some(shadow) = input_cover(&map, cell, address, reach, |s| s.reusable_local_window())
++    {
++        note(shadow);
++        return Some(shadow.clone());
++    }
+     let (from, to) = grown_extent(address, reach, now.as_ref().map(|(key, _)| *key));
+     let shadow = made_window(from, to - from)?;
+     if let Some((key, old)) = now {
+@@ -14255,6 +14356,34 @@ mod window_tests {
+         }
+     }
+ 
++    #[test]
++    fn local_window_idle_caps_never_extend_the_regular_timeout() {
++        use super::local_window_idle_ms;
++        assert_eq!(local_window_idle_ms(300_000, None, false), 300_000);
++        assert_eq!(local_window_idle_ms(300_000, Some(30_000), false), 30_000);
++        assert_eq!(local_window_idle_ms(300_000, None, true), 5_000);
++        assert_eq!(local_window_idle_ms(30_000, Some(2_000), true), 2_000);
++        assert_eq!(local_window_idle_ms(2_000, Some(30_000), true), 2_000);
++    }
++
++    #[test]
++    fn input_reuses_a_covering_window_from_the_preceding_cell() {
++        use super::input_cover;
++        const MIB: u64 = 1 << 20;
++        let cell = 8 * MIB;
++        let ask = cell + MIB / 2;
++        let end = cell + MIB;
++        let windows = std::collections::BTreeMap::from([
++            ((0, 16 * MIB), "too far back"),
++            ((4 * MIB, 6 * MIB), "preceding"),
++            ((cell, MIB / 2 + 1), "partial"),
++            ((ask + 1, MIB), "starts too late"),
++        ]);
++        assert_eq!(input_cover(&windows, cell, ask, end, |_| true), Some(&"preceding"));
++        assert_eq!(input_cover(&windows, cell, ask, end, |&s| s != "preceding"), None);
++        assert_eq!(input_cover(&windows, cell, ask, cell + 2 * MIB + 1, |_| true), None);
++    }
++
+     #[test]
+     fn window_room_follows_the_budget() {
+         const GIB: u64 = 1 << 30;

@@ -1,17 +1,18 @@
 diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+index 0e817aa..52c2ff8 100644
 --- a/crates/darner-gpu/src/ambient.rs
 +++ b/crates/darner-gpu/src/ambient.rs
-@@ -86,6 +86,8 @@
+@@ -90,6 +90,8 @@ pub(crate) enum Role {
      /// Gives the reflection rays that found nothing the sky's light
      /// (`CS_RayMiss`, not `CS_RayMiss_Volumetrics` nor the screen probes').
      Miss,
 +    /// The denoiser output consumed by the material pass.
 +    ReflectionHistory,
  }
-
+ 
  /// The program's part in this, by its name in the container.
-@@ -99,6 +101,8 @@
-         Some(Role::Air)
+@@ -105,6 +107,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
+         Some(Role::Alpha)
      } else if is_miss(container) {
          Some(Role::Miss)
 +    } else if has(b"CS_UpdateHistory_e877ef6e") || has(b"CS_BilateralBlurAndUpdateHistory_e877ef6e") {
@@ -19,7 +20,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      } else {
          None
      }
-@@ -116,6 +120,7 @@
+@@ -122,6 +126,7 @@ fn is_miss(container: &[u8]) -> bool {
  /// and reads the scene's depth, and where the other writes the light of
  /// visible surfaces: root parameter and place in its table, in dwords.
  pub(crate) const LIGHT: (u8, u32) = (1, 176);
@@ -27,7 +28,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  pub(crate) const DEPTH: (u8, u32) = (0, 464);
  pub(crate) const RADIANCE: (u8, u32) = (1, 16);
  /// Where the light the air scatters is.
-@@ -157,6 +162,9 @@
+@@ -166,6 +171,9 @@ fn set() -> Set {
  /// no stand-in set the builder is not asked (asking it can make its
  /// pipelines).
  pub(crate) fn on(role: Role) -> bool {
@@ -37,8 +38,8 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      let set = set();
      if set == Set::Off && specular().is_none() {
          return false;
-@@ -532,6 +540,8 @@
-
+@@ -611,6 +619,8 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
+ 
  #ifdef REFLECT
  RWTexture2D<float3> reflected : register(u0);
 +#endif
@@ -46,7 +47,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  #ifdef ROOM_STENCIL
  float3 indoor_miss(int2 pixel, float2 size, float z) {
      float2 grid = (float2(pixel) + 0.5) / size * float2(CX, CY) - 0.5;
-@@ -556,6 +566,8 @@
+@@ -635,6 +645,8 @@ float3 indoor_miss(int2 pixel, float2 size, float z) {
      return any(isnan(found)) || any(isinf(found)) ? 0.0 : max(found, 0.0);
  }
  #endif
@@ -55,16 +56,16 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  // Each texel of the reflections' image (half the picture's size): the light
  // the points around send along the reflected direction, as `raise` takes it
  // along the normal; `level` is the share, `constant` the share of the
-@@ -650,7 +662,7 @@
+@@ -732,7 +744,7 @@ void bound_light(uint3 at : SV_DispatchThreadID) {
  }
  #endif
-
+ 
 -#ifdef RAISE
 +#if defined(RAISE) || defined(REFLECTION_HISTORY)
  RWTexture2D<uint> light : register(u0);
  float3 unpack(uint v) {
      return float3(v & 511, (v >> 9) & 511, (v >> 18) & 511) * exp2(float(v >> 27) - 24.0);
-@@ -664,6 +676,28 @@
+@@ -746,6 +758,28 @@ uint pack(float3 c) {
      uint3 m = min(uint3(c * scale + 0.5), 511u);
      return m.r | (m.g << 9) | (m.b << 18) | (uint(e) << 27);
  }
@@ -93,15 +94,15 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  [RootSignature(RS)]
  [numthreads(8, 8, 1)]
  void raise(uint3 at : SV_DispatchThreadID) {
-@@ -799,6 +833,7 @@
+@@ -897,6 +931,7 @@ struct RoomPass {
      mean: ID3D12PipelineState,
      reflect: ID3D12PipelineState,
      only: ID3D12PipelineState,
 +    history: ID3D12PipelineState,
  }
-
+ 
  // SAFETY: D3D12 objects are free-threaded.
-@@ -829,6 +864,7 @@
+@@ -927,6 +962,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
              mean: pipeline("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room"))?,
              reflect: pipeline("REFLECT\n#define ROOM_STENCIL", s!("reflect_light"))?,
              only: pipeline("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light"))?,
@@ -109,7 +110,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          })
      }).transpose().unwrap_or_else(|e| {
          tracing::warn!(error = %e, "no indoor stencil correction for reflections");
-@@ -1254,14 +1290,14 @@
+@@ -1357,8 +1393,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
      // The share of the estimate, and the constant (for reflections: the
      // share of the title's sky kept); the keep runs for either stand-in.
      let (level, constant) = match (role, set(), specular()) {
@@ -120,14 +121,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          (Role::Radiance, Set::Off, Some(_)) => (0.0, 0.0),
          (_, Set::Off, _) => return false,
          (_, Set::Estimate(level), _) => (level, 0.0f32),
-         (_, Set::Constant(level), _) => (0.0, level),
-     };
--    let estimate = role == Role::Miss || constant == 0.0;
-+    let estimate = matches!(role, Role::Miss | Role::ReflectionHistory) || constant == 0.0;
-     if role != Role::Radiance && estimate && !KEPT.load(Ordering::Relaxed) {
-         if role == Role::Miss {
-             note_miss(MissNote::NotReady);
-@@ -1328,6 +1364,14 @@
+@@ -1427,6 +1463,14 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                  }
                  run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
              }
@@ -142,16 +136,16 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
              Role::Miss => {
                  if !views.rooms_only {
                      // Refresh the directional estimate for outdoor pixels.
-@@ -1367,6 +1411,7 @@
-             ("AIR", s!("clear_air")),
-             ("REFLECT", s!("reflect_light")),
-             ("BOUND", s!("bound_light")),
-+            ("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history")),
-             ("KEEP\n#define KEEP_ROOM_SAMPLES", s!("keep")),
-             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room")),
+@@ -1471,6 +1515,7 @@ mod tests {
              ("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room")),
-@@ -1595,6 +1640,9 @@
-         assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
+             ("REFLECT\n#define ROOM_STENCIL", s!("reflect_light")),
+             ("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light")),
++            ("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history")),
+         ];
+         for (part, entry) in passes {
+             let code = crate::host::compile(&format!("#define {part}
+@@ -1745,6 +1790,9 @@ mod tests {
+         assert_eq!(role(b"..CS_VarianceFilterAlpha_b92710bc_Wrapped.."), None);
          assert_eq!(role(b"CS_TemporalResolve"), None);
          assert_eq!(role(b"..CS_RayMiss_de6b91a6_Wrapped.."), Some(Role::Miss));
 +        assert_eq!(role(b"CS_UpdateHistory_e877ef6e_Wrapped"), Some(Role::ReflectionHistory));
@@ -161,9 +155,10 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          assert_eq!(role(b"..CS_ScreenProbe_RayMiss_80a88544_Wrapped.."), None);
      }
 diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index bbef25b..87033c2 100644
 --- a/crates/darner-gpu/src/draw.rs
 +++ b/crates/darner-gpu/src/draw.rs
-@@ -625,7 +625,6 @@
+@@ -720,7 +720,6 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
  #[derive(Clone, Copy)]
  struct RoomTarget {
      frame: u64,
@@ -171,7 +166,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
      resource: usize,
      serial: u64,
      formats: [u32; 2],
-@@ -5509,7 +5508,6 @@
+@@ -5675,7 +5674,6 @@ impl State {
          let copy = made_copy(held.get())?;
          Some(RoomTarget {
              frame: crate::frame::current(),
@@ -179,7 +174,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
              resource,
              serial: copy.serial,
              formats: [depth, stencil],
-@@ -5531,31 +5529,33 @@
+@@ -5697,31 +5695,33 @@ impl State {
          rays: &D3D12_RESOURCE_DESC,
          image: D3D12_GPU_DESCRIPTOR_HANDLE,
          rooms_only: bool,
@@ -187,7 +182,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
      ) -> Option<(crate::ambient::Views, u32)> {
          use crate::ambient::Views;
          use crate::resource::{hold_texture, made_copy};
-
+ 
 -        if rays.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || rays.Format.0 != 26 {
 +        let format = if history { 42 } else { 26 };
 +        if rays.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || rays.Format.0 != format {
@@ -218,16 +213,16 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
              return None;
          }
          // SAFETY: the copy is held and names a live D3D12 resource.
-@@ -5602,7 +5602,7 @@
+@@ -5836,7 +5836,7 @@ impl State {
      /// The stand-in for the indirect light after a dispatch of `p`
      /// (`crate::ambient`). Whether it recorded anything.
      fn ambient(&mut self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
--        use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
-+        use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, REFLECTION_HISTORY, Role, Views};
+-        use crate::ambient::{AIR, ALPHA, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
++        use crate::ambient::{AIR, ALPHA, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, REFLECTION_HISTORY, Role, Views};
          let Some(t) = p.stages.first().map(|s| s.translated()) else {
              return false;
          };
-@@ -5624,8 +5624,9 @@
+@@ -5858,8 +5858,9 @@ impl State {
          let alpha_too = !std::env::var("DARNER_AMBIENT_SPECULAR_ALPHA").is_ok_and(|v| v.trim() == "0");
          // The extra reflection layer still needs the sky outdoors. Correct it
          // only at indoor pixels, and only with the validated frame stencil.
@@ -239,15 +234,15 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          if role == Role::Miss
              && !(layer == crate::ambient::MISS_OPAQUE || (alpha_too && layer == crate::ambient::MISS_ALPHA) || rooms_only)
          {
-@@ -5674,6 +5675,7 @@
-             Role::Radiance => RADIANCE,
+@@ -5909,6 +5910,7 @@ impl State {
              Role::Air => AIR,
+             Role::Alpha => ALPHA,
              Role::Miss => MISS_LIGHT,
 +            Role::ReflectionHistory => REFLECTION_HISTORY,
          };
          // Variants of the miss program bind the rays' image and the depth at
          // other places of their tables than the one found first (run
-@@ -5738,19 +5740,23 @@
+@@ -5973,19 +5975,23 @@ impl State {
          };
          if rooms {
              if let Some((rays, image)) = image.as_ref()
@@ -275,16 +270,16 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
                  return false;
              }
          }
-@@ -5866,7 +5872,7 @@
+@@ -6101,7 +6107,7 @@ impl State {
                  }
                  plain
              }),
--            Role::Radiance | Role::Air => image,
-+            Role::Radiance | Role::Air | Role::ReflectionHistory => image,
+-            Role::Radiance | Role::Air | Role::Alpha => image,
++            Role::Radiance | Role::Air | Role::Alpha | Role::ReflectionHistory => image,
          };
          // The rays' image alone, for a miss program whose tables hold no depth
          // of the picture (`crate::ambient::without_depth`).
-@@ -7780,7 +7786,7 @@
+@@ -8128,7 +8134,7 @@ impl State {
          // the run before: the tables noted are another program's.)
          if kind == DISPATCH
              && !joined

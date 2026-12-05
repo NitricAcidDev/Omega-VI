@@ -1,7 +1,8 @@
 diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index df503bf..f91774c 100644
 --- a/apps/darner/src/play.rs
 +++ b/apps/darner/src/play.rs
-@@ -112,6 +112,14 @@
+@@ -124,6 +124,14 @@ const SETTINGS: &[(&str, &str)] = &[
      // the structures, BVH probe traces and the ray-traced visibility buffer (every ray misses
      // without structures). Ignored with ray tracing on. `DARNER_RT_SKIP_DEAD=0` runs them again.
      ("DARNER_RT_SKIP_DEAD", "1"),

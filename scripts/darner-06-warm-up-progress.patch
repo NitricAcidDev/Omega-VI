@@ -1,8 +1,8 @@
 diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
-index 421cd99..479336e 100644
+index 6a024e1..7183c2f 100644
 --- a/apps/darner/src/main.rs
 +++ b/apps/darner/src/main.rs
-@@ -16,6 +16,8 @@ mod shader;
+@@ -25,6 +25,8 @@ mod shader;
  mod translate;
  #[cfg(windows)]
  mod warm;
@@ -11,9 +11,9 @@ index 421cd99..479336e 100644
  
  use std::num::NonZeroUsize;
  use std::path::{Path, PathBuf};
-@@ -486,6 +488,18 @@ enum Command {
-     /// without DLSS frame generation.
+@@ -451,6 +453,18 @@ enum Command {
      #[cfg(windows)]
+     #[command(about = i18n::text("cli.command.get_fsr"))]
      GetFsr,
 +    /// Omega: the shader warm-up a launcher runs in the background, `preload <folder> --all`
 +    /// without a window, its progress written to `progress` as JSON about four times a second
@@ -27,10 +27,10 @@ index 421cd99..479336e 100644
 +        #[arg(long)]
 +        progress: PathBuf,
 +    },
-     /// Fetch Microsoft's newer Direct3D 12 runtime (D3D12Core.dll, about
-     /// 22 MB from nuget.org) into `D3D12` beside this program: Windows 10,
-     /// whose own Direct3D 12 does not run the translated shaders. `play`
-@@ -771,6 +785,8 @@ fn main() -> Result<()> {
+     #[cfg(windows)]
+     #[command(about = i18n::text("cli.command.get_d3d12"))]
+     GetD3d12,
+@@ -851,6 +865,8 @@ fn main() -> Result<()> {
          #[cfg(windows)]
          Command::GetDlss => play::get_dlss(),
          #[cfg(windows)]
@@ -40,15 +40,29 @@ index 421cd99..479336e 100644
          #[cfg(windows)]
          Command::GetD3d12 => play::get_d3d12(),
 diff --git a/apps/darner/src/preload_ui.rs b/apps/darner/src/preload_ui.rs
-index c7b66ea..d711c40 100644
+index a4452dd..ef0f764 100644
 --- a/apps/darner/src/preload_ui.rs
 +++ b/apps/darner/src/preload_ui.rs
-@@ -30,16 +30,16 @@ pub(crate) enum Outcome {
- }
+@@ -40,7 +40,7 @@ pub(crate) enum Outcome {
+ use darner_core::i18n::{format as tr_format, text as tr};
  
  /// The steps of a preload, as the window names them.
--const STEPS: [&str; 3] = ["Translating shaders", "Building pipelines", "Storing them for loading"];
-+pub(crate) const STEPS: [&str; 3] = ["Translating shaders", "Building pipelines", "Storing them for loading"];
+-const STEPS: [&str; 3] = [
++pub(crate) const STEPS: [&str; 3] = [
+     "preload.step.translate",
+     "preload.step.build",
+     "preload.step.store",
+@@ -48,7 +48,7 @@ const STEPS: [&str; 3] = [
+ 
+ /// What the preload is doing, from the last line that said.
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+-enum Activity {
++pub(crate) enum Activity {
+     None,
+     /// Opening the saved pipeline library, before the first pipeline is made.
+     Opening,
+@@ -64,24 +64,24 @@ enum Activity {
+ const STILL_AFTER: Duration = Duration::from_secs(60);
  
  #[derive(Clone)]
 -struct Progress {
@@ -63,21 +77,37 @@ index c7b66ea..d711c40 100644
      /// When the step's first count came, for the time left.
 -    since: Option<Instant>,
 +    pub(crate) since: Option<Instant>,
+     /// When the step began, for the time in it.
+-    step_since: Option<Instant>,
++    pub(crate) step_since: Option<Instant>,
+     /// When the count last changed.
+-    changed: Option<Instant>,
+-    activity: Activity,
++    pub(crate) changed: Option<Instant>,
++    pub(crate) activity: Activity,
+     /// A `compile memory` line was seen: the compiles are going on.
+-    compiling: bool,
++    pub(crate) compiling: bool,
  }
  
- static PROGRESS: Mutex<Progress> = Mutex::new(Progress { step: 0, done: 0, total: 0, since: None });
-@@ -69,7 +69,7 @@ fn number_before(line: &str, word: &str) -> Option<u64> {
+ impl Progress {
+-    const NEW: Progress = Progress {
++    pub(crate) const NEW: Progress = Progress {
+         step: 0,
+         done: 0,
+         total: 0,
+@@ -148,7 +148,7 @@ fn number_before(line: &str, word: &str) -> Option<u64> {
  }
  
  /// What a line the preload printed says of its progress.
 -fn note(line: &str, p: &mut Progress) {
 +pub(crate) fn note(line: &str, p: &mut Progress) {
      let at = |step: usize, done: u64, total: u64, p: &mut Progress| {
+         let now = Instant::now();
          if p.step != step {
-             p.since = None;
 diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
 new file mode 100644
-index 0000000..ad3edce
+index 0000000..3d1ee4f
 --- /dev/null
 +++ b/apps/darner/src/warm_up.rs
 @@ -0,0 +1,251 @@
@@ -170,8 +200,8 @@ index 0000000..ad3edce
 +/// The progress file's text ([module docs](self)).
 +#[allow(clippy::too_many_arguments)]
 +pub(crate) fn json(state: State, p: &Progress, now: Instant, runner: &str, pid: u32, started: u64, updated: u64, exit: Option<i32>, log: &Path) -> String {
-+    let step_name = if p.step == 0 { "Getting started" } else { STEPS[p.step - 1] };
-+    let percent = if p.total == 0 { 0 } else { (p.done.min(p.total) * 100 / p.total) as u32 };
++    let step_name = if p.step == 0 { "Getting started" } else { darner_core::i18n::text(STEPS[p.step - 1]) };
++    let percent = (p.done.min(p.total) * 100).checked_div(p.total).unwrap_or(0) as u32;
 +    let (per_second, left) = match pace(p, now) {
 +        Some((rate, left)) if state == State::Running => (format!("{rate:.1}"), left.to_string()),
 +        _ => ("null".to_owned(), "null".to_owned()),
@@ -217,7 +247,7 @@ index 0000000..ad3edce
 +    let runner = darner_hle::start_notice::BUILD;
 +    let pid = std::process::id();
 +    let started = unix_now();
-+    let state = Mutex::new((State::Starting, Progress { step: 0, done: 0, total: 0, since: None }));
++    let state = Mutex::new((State::Starting, Progress::NEW));
 +    let write = |exit: Option<i32>| {
 +        let (s, p) = state.lock().unwrap_or_else(|e| e.into_inner()).clone();
 +        put(progress, &json(s, &p, Instant::now(), runner, pid, started, unix_now(), exit, &log));
@@ -313,7 +343,7 @@ index 0000000..ad3edce
 +    #[test]
 +    fn progress_json_has_the_documented_fields() {
 +        let now = Instant::now();
-+        let p = Progress { step: 2, done: 30000, total: 58339, since: now.checked_sub(Duration::from_secs(600)) };
++        let p = Progress { step: 2, done: 30000, total: 58339, since: now.checked_sub(Duration::from_secs(600)), ..Progress::NEW };
 +        let text = json(State::Running, &p, now, "Omega \"V1\"", 7, 100, 700, None, Path::new("C:\\logs\\w.json.log"));
 +        assert!(text.starts_with("{\"format\":1,\"runner\":\"Omega \\\"V1\\\"\",\"pid\":7,\"state\":\"running\",\"step\":2,\"steps\":3,"));
 +        assert!(text.contains("\"stepName\":\"Building pipelines\",\"done\":30000,\"total\":58339,\"percent\":51,\"perSecond\":50.0,\"secondsLeft\":567,"));
@@ -323,12 +353,12 @@ index 0000000..ad3edce
 +    #[test]
 +    fn no_pace_before_eight_seconds_or_once_ended() {
 +        let now = Instant::now();
-+        let early = Progress { step: 1, done: 10, total: 100, since: now.checked_sub(Duration::from_secs(2)) };
++        let early = Progress { step: 1, done: 10, total: 100, since: now.checked_sub(Duration::from_secs(2)), ..Progress::NEW };
 +        assert!(json(State::Running, &early, now, "r", 1, 0, 0, None, Path::new("l")).contains("\"perSecond\":null,\"secondsLeft\":null"));
-+        let late = Progress { step: 3, done: 100, total: 100, since: now.checked_sub(Duration::from_secs(60)) };
++        let late = Progress { step: 3, done: 100, total: 100, since: now.checked_sub(Duration::from_secs(60)), ..Progress::NEW };
 +        let done = json(State::Done, &late, now, "r", 1, 0, 0, Some(0), Path::new("l"));
 +        assert!(done.contains("\"state\":\"done\"") && done.contains("\"percent\":100") && done.contains("\"exitCode\":0"));
-+        let start = Progress { step: 0, done: 0, total: 0, since: None };
++        let start = Progress::NEW;
 +        assert!(json(State::Starting, &start, now, "r", 1, 0, 0, None, Path::new("l")).contains("\"step\":0,\"steps\":3,\"stepName\":\"Getting started\",\"done\":0,\"total\":0,\"percent\":0"));
 +    }
 +}

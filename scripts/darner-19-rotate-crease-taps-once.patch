@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+index 52c2ff8..77b4d9b 100644
 --- a/crates/darner-gpu/src/ambient.rs
 +++ b/crates/darner-gpu/src/ambient.rs
-@@ -698,6 +698,23 @@
+@@ -780,6 +780,23 @@ void bound_reflection_history(uint3 at : SV_DispatchThreadID) {
  }
  #endif
  #ifdef RAISE
@@ -25,7 +26,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  [RootSignature(RS)]
  [numthreads(8, 8, 1)]
  void raise(uint3 at : SV_DispatchThreadID) {
-@@ -718,9 +735,19 @@
+@@ -800,9 +817,19 @@ void raise(uint3 at : SV_DispatchThreadID) {
      if (strength > 0.0 && px >= 1.5 && c.z < 400.0) {
          float sum = 0.0;
          const int N = 12;
@@ -45,7 +46,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
              float3 v = seen(p + int2(round(o)), size) - c;
              float vv = dot(v, v);
              float over = dot(v, n) - 0.004 * c.z - 0.005;
-@@ -875,7 +902,12 @@
+@@ -973,7 +1000,12 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
      let mean = pipeline("KEEP", s!("mean"))?;
      let place = pipeline("PLACE", s!("place"))?;
      let gather = pipeline("GATHER", s!("gather"))?;
@@ -56,14 +57,14 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +        "RAISE\n#define ROTATE_CREASE_OFFSETS"
 +    };
 +    let raise = pipeline(raise_source, s!("raise"))?;
-     let air = pipeline("AIR", s!("clear_air"))?;
+     let air = pipeline(if air_room_asked() { "AIR\n#define AIR_ROOM" } else { "AIR" }, s!("clear_air"))?;
      let reflect = pipeline("REFLECT", s!("reflect_light"))?;
      let bound = pipeline("BOUND", s!("bound_light"))
-@@ -1408,6 +1440,7 @@
+@@ -1506,6 +1538,7 @@ mod tests {
              ("PLACE", s!("place")),
              ("GATHER", s!("gather")),
              ("RAISE", s!("raise")),
 +            ("RAISE\n#define ROTATE_CREASE_OFFSETS", s!("raise")),
              ("AIR", s!("clear_air")),
+             ("AIR\n#define AIR_ROOM", s!("clear_air")),
              ("REFLECT", s!("reflect_light")),
-             ("BOUND", s!("bound_light")),

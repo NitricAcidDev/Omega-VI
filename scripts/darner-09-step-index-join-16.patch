@@ -1,8 +1,8 @@
 diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
-index 8d7f261..2903d4f 100644
+index 34fbcbe..f6006a8 100644
 --- a/apps/darner/src/play.rs
 +++ b/apps/darner/src/play.rs
-@@ -55,7 +55,9 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
+@@ -67,7 +67,9 @@ const EXACT64_RT: &str = "1";
  const SETTINGS: &[(&str, &str)] = &[
      // Submission and copy machinery
      ("DARNER_THIN", "1"),
@@ -14,10 +14,10 @@ index 8d7f261..2903d4f 100644
      ("DARNER_RELAY_COPY", "1"),
      ("DARNER_WIDE_BACK", "1"),
 diff --git a/crates/darner-gpu/src/host/card_steps.rs b/crates/darner-gpu/src/host/card_steps.rs
-index 1b2f268..81b5382 100644
+index ddadf97..f51f414 100644
 --- a/crates/darner-gpu/src/host/card_steps.rs
 +++ b/crates/darner-gpu/src/host/card_steps.rs
-@@ -1112,8 +1112,87 @@ fn elsewhere(does: &[Does], shadow: usize, from: usize, to: usize) -> bool {
+@@ -1137,8 +1137,87 @@ fn elsewhere(does: &[Does], shadow: usize, from: usize, to: usize) -> bool {
  /// write is there: the one they all write it through, or without any the
  /// one shaders would be given.
  fn holder(writers: &[Writer], from: usize, to: usize) -> Result<Arc<Shadow>, &'static str> {
@@ -106,7 +106,7 @@ index 1b2f268..81b5382 100644
          match (&w.shadow, found) {
              (None, _) => return Err("a read-back or a value behind a flight is written there"),
              (Some(s), Some(f)) if !Arc::ptr_eq(s, f) => return Err("flights write it through two host copies"),
-@@ -2064,15 +2143,19 @@ impl Host {
+@@ -2097,15 +2176,19 @@ impl Host {
          // is recorded or written.
          let shown = show_placed(written, runs, &does, &steps, &served)?;
          spent.next("steps on the card: what holds their bytes");
@@ -135,7 +135,7 @@ index 1b2f268..81b5382 100644
          let mut ops: Vec<Op> = Vec::with_capacity(chosen.len());
          // The places read (host copy, address, bytes, level), by their number
          // in `read_at`: where in the buffer between their bytes are is laid
-@@ -2086,6 +2169,30 @@ impl Host {
+@@ -2119,6 +2202,30 @@ impl Host {
          // is looked for once, as long as no copy is added to the writers.
          let mut held: HashMap<(usize, usize), Arc<Shadow>> = HashMap::default();
          let mut room = HashMap::default();
@@ -166,7 +166,7 @@ index 1b2f268..81b5382 100644
          for &(i, level) in &chosen {
              let Some(((src, _), (dst, _))) = reads_writes(&does[i]) else {
                  continue;
-@@ -2099,14 +2206,14 @@ impl Host {
+@@ -2132,14 +2239,14 @@ impl Host {
              let from = match held.get(&(src, len)) {
                  Some(from) => from.clone(),
                  None => {
@@ -183,7 +183,7 @@ index 1b2f268..81b5382 100644
                      if elsewhere(&does, Arc::as_ptr(&to) as usize, dst, dst + len) {
                          return Err("another host copy of what it writes is read");
                      }
-@@ -2124,7 +2231,7 @@ impl Host {
+@@ -2157,7 +2264,7 @@ impl Host {
                      held.clear();
                      To::Copy(to, dst)
                  }
@@ -192,7 +192,7 @@ index 1b2f268..81b5382 100644
                      Some(FillTo::Slot(heap, index)) => To::Slot(heap, index),
                      Some(FillTo::Buffer(buffer, offset)) => To::Buffer(buffer, offset),
                      None => continue,
-@@ -3143,6 +3250,37 @@ mod tests {
+@@ -3176,6 +3283,37 @@ mod tests {
          assert!(holder(&writers, 104, 120).is_err());
      }
  
@@ -231,24 +231,41 @@ index 1b2f268..81b5382 100644
      /// runs at landing: `writers` records `Writer { shadow: None }` for them so
      /// `holder` refuses to serve stale `Shadow` bytes over `[from, to)`.
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index 5d7ea7a..cced0c2 100644
+index 4117353..16915ec 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
-@@ -536,7 +536,7 @@ const ITEMS: &[Item] = &[
+@@ -698,7 +698,7 @@ const ITEMS: &[Item] = &[
      // (23.6 frames a second against 21.1, warm cache). Frame generation needs the line of submissions:
      // without THIN, ASYNC SUBMIT gives it.
-     Item { var: "DARNER_THIN", label: "THIN LISTS", values: ON_UNSET, live: false },
--    Item { var: "DARNER_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("", "1 (OFF)")], live: false },
-+    Item { var: "DARNER_JOIN_PARTS", label: "JOIN PARTS", values: &[("16", "16"), ("8", "8"), ("", "1 (OFF)")], live: false },
-     Item { var: "DARNER_ASYNC_SUBMIT", label: "ASYNC SUBMIT (FRAME GEN WITHOUT THIN)", values: UNSET_ON, live: false },
-     // TOOLS: where our files are kept (`folder_choices`).
-     Item { var: HOME_ROW, label: "DARNER FOLDER", values: &[("", "DEFAULT (APPDATA ON C:)")], live: false },
-@@ -840,7 +840,7 @@ fn about_item(var: &str) -> [&'static str; 3] {
-         ],
-         "DARNER_JOIN_PARTS" => [
-             "HOW MANY PARTS OF THE GAME WORK ARE SENT TO THE CARD AS",
--            "ONE. 8 SENDS FEWER, BIGGER PIECES: LESS CPU TIME.",
-+            "ONE. 16 OR 8 SEND FEWER, BIGGER PIECES: LESS CPU TIME.",
-             "",
-         ],
-         "DARNER_ASYNC_SUBMIT" => [
+     Item { var: "DARNER_THIN", label: "menu.setting.thin_lists", values: ON_UNSET, live: false },
+-    Item { var: "DARNER_JOIN_PARTS", label: "menu.setting.join_parts", values: &[("8", "8"), ("", "menu.option.join_parts.default")], live: false },
++    Item { var: "DARNER_JOIN_PARTS", label: "menu.setting.join_parts", values: &[("16", "16"), ("8", "8"), ("", "menu.option.join_parts.default")], live: false },
+     Item { var: "DARNER_ASYNC_SUBMIT", label: "menu.setting.async_submit", values: UNSET_ON, live: false },
+     // SCREEN EFFECTS: read at the start (`shader_cache`, `darner_loader::vi_patch`).
+     Item { var: "DARNER_NO_VIGNETTE", label: "menu.setting.vignette", values: EFFECT, live: false },
+diff --git a/locales/en.json b/locales/en.json
+index 8a8d431..0d32714 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -496,7 +496,7 @@
+     "menu.setting.interface_language.help.2": "SAVE AND RESTART TO APPLY.",
+     "menu.setting.join_parts": "JOIN PARTS",
+     "menu.setting.join_parts.help.1": "HOW MANY PARTS OF THE GAME WORK ARE SENT TO THE CARD AS",
+-    "menu.setting.join_parts.help.2": "ONE. 8 SENDS FEWER, BIGGER PIECES: LESS CPU TIME.",
++    "menu.setting.join_parts.help.2": "ONE. 16 OR 8 SEND FEWER, BIGGER PIECES: LESS CPU TIME.",
+     "menu.setting.key_bindings": "KEY BINDINGS",
+     "menu.setting.key_bindings.help.1": "ENTER OPENS THE LIST OF ACTIONS AND THEIR KEYS, TO PUT",
+     "menu.setting.key_bindings.help.2": "ANOTHER KEY OR MOUSE BUTTON ON ONE. NEEDS MOUSE AND",
+diff --git a/scripts/build-darner.ps1 b/scripts/build-darner.ps1
+index c03a415..1d66bd0 100644
+--- a/scripts/build-darner.ps1
++++ b/scripts/build-darner.ps1
+@@ -153,7 +153,7 @@ $settings = @{
+     # Left off: DARNER_RELAY=2, as fast as off on an RTX 5070 Ti (26.9 against 27.4 fps, the first cutscene's diner
+     # and the prologue's cell, release, every pipeline warmed) with more frames over 50 ms, and the switch
+     # fxceless/victory-fork #89 found characters' skin missing with on an RTX 5070 Laptop.
+-    DARNER_THIN = '1'; DARNER_JOIN_PARTS = '8'; DARNER_RELAY_COPY = '1'; DARNER_WIDE_BACK = '1'
++    DARNER_THIN = '1'; DARNER_JOIN_PARTS = '16'; DARNER_RELAY_COPY = '1'; DARNER_WIDE_BACK = '1'
+     DARNER_CARD_REHASH_RUNS = '1'; DARNER_JOIN_COPIES = '1'; DARNER_CARD_STEPS = '2'
+     # Not DARNER_CARD_AWAKE (a compute job kept running between submissions): slower in the game, 17.4 fps against
+     # 19.0 on an RTX 4070 Ti SUPER, and it held a menu back (#771). -More @{DARNER_CARD_AWAKE='1'} turns it on.

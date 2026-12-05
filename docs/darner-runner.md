@@ -6,15 +6,15 @@ depends on another server being up.
 
 ## Layout
 
-- `third_party/darner/` is Darner release v2026.12.02.02 (commit `fa84f7e6`) as it was
+- `third_party/darner/` is Darner release v2026.12.04.01 (commit `9b288a70`) as it was
   published, less `apps/darner/darner.ico` and `docs/darner-logo.png`. The build puts the
   Omega icon in place of the first one, and the second one is only used by Darner's README.
   Darner's own `AGENTS.md`, `CLAUDE.md` and `README.md` there describe upstream Darner,
   not Omega VI.
 - `scripts/darner-*.patch` are Omega's changes, applied in name order on top of that copy.
 - `scripts/Build-OmegaDarner.ps1` copies `third_party/darner` into its managed source
-  folder (`%LOCALAPPDATA%\victory\darner-source-fa84f7e6`), checks that the copy is the
-  vendored release byte for byte (its git tree, `7f2636d5`), applies the patches, builds
+  folder (`%LOCALAPPDATA%\victory\darner-source-<commit>`, now `darner-source-9b288a70`), checks that
+  the copy is the vendored release byte for byte (its git tree, `b997374a`), applies the patches, builds
   and installs `darner.exe`. Only a checkout without `third_party/darner` still fetches
   the release from Darner's server.
 
@@ -33,3 +33,22 @@ depends on another server being up.
   byte for byte the ones `crates/victory-formats` already holds. Darner follows the same
   rule: no game files.
 - Building still downloads Rust crates from crates.io (`Cargo.lock` pins them).
+
+## Moving to v2026.12.04.01 (5 December 2026)
+
+Darner v2026.12.04.01 is 760 commits past v2026.12.02.02. Omega's patches were ported onto it
+one by one. Where Darner now does the same thing, the Omega patch was dropped:
+
+| Patch | Now |
+| --- | --- |
+| 03 BCPack history | Darner keeps the history rings itself. |
+| 04 buffer index | In Darner. |
+| 14, 15 sample-mask pipelines | Darner makes the masked variants an earlier run drew with at creation (`DARNER_MASKED_EARLY`). |
+| 22 indoor fog | Replaced by Darner's `DARNER_AMBIENT_AIR_ROOM`, which the patch now turns on. |
+| 26, 33 frame generation | Folded into 24. |
+| 32 ray-miss with RT | In Darner (`miss_left_out` keeps the miss pass when rays are found). |
+| 46 fresh TLAS buffers | In Darner (`DARNER_HW_RT_TLAS_FRESH`), with PR #279, which stops two thin-list workers from making the GPU trace an unbuilt TLAS. |
+
+Patch 31 (Series X 1920x1080 output) now uses Darner's output-sized UI pool; Darner alone still
+refuses outputs under 1440 lines. Patches 53-57 were added with the move: 53 recovers the frame
+generation multiplier, 54-57 are Codex's opt-in write-watch, RAM, VRAM and TLAS-view changes.

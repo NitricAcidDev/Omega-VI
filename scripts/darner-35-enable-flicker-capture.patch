@@ -1,7 +1,10 @@
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 85619b4..db37449 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -8201,8 +8201,5 @@
+@@ -8886,10 +8886,7 @@ mod specs;
+ pub(crate) mod place;
+ mod pacing;
  mod smooth;
 -// Its judging is tested in every build; the present path that drives it is
 -// in diagnostics builds only, so without them the driving half is unused.
@@ -11,7 +14,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
  mod flicker;
  mod recycle;
  mod reserve;
-@@ -17947,7 +17945,6 @@
+@@ -18922,7 +18919,6 @@ struct Presenter {
      /// When each present was issued and shown ([`smooth`]).
      smooth: Option<smooth::Smoothness>,
      /// What each present shows, shrunk and judged ([`flicker`]).
@@ -19,7 +22,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
      flicker: Option<flicker::Detector>,
      /// Presents shown at an even pace ([`pace`]).
      pace: pace::Pace,
-@@ -19367,14 +19364,11 @@
+@@ -20491,7 +20487,6 @@ impl Host {
              present_seen::read(&self.device, list, &back);
              // What the screen will show of the title's, before our own
              // panel, notice, advisor and menu go over it (`DARNER_FLICKER_DETECT=1`).
@@ -27,6 +30,8 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
              let flicker_slot = p.flicker.as_mut().and_then(|d| d.record(self, list, &back, format, (width, height), frame));
              p.panel.draw(self, copy, &back, (width, height), format);
              p.notice.draw(self, copy, &back, (width, height), format);
+@@ -20502,8 +20497,6 @@ impl Host {
+             }
              p.advisor.draw(self, copy, &back, (width, height), format, p.notice.showing());
              p.menu.draw(self, copy, &back, (width, height), format);
 -            #[cfg(not(feature = "diagnostics"))]
@@ -34,7 +39,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
              if composed {
                  crate::barstat::rb(list, &[transition(
                      &back,
-@@ -19434,7 +19428,6 @@
+@@ -20563,7 +20556,6 @@ impl Host {
              if let Some(taken) = watched {
                  crate::popwatch::sent(taken, flown, frame);
              }
@@ -42,7 +47,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
              if let (Some(detector), Some(slot)) = (p.flicker.as_mut(), flicker_slot) {
                  detector.sent(slot, flown);
              }
-@@ -19690,7 +19683,6 @@
+@@ -20827,7 +20819,6 @@ impl Host {
                      windows_sys::Win32::System::Performance::QueryPerformanceFrequency(&mut hz);
                      smooth::Smoothness::new(hz)
                  }),
@@ -50,7 +55,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
                  flicker: flicker::Detector::asked(),
                  pace: pace::Pace::default(),
              })
-@@ -19702,7 +19694,6 @@
+@@ -20839,7 +20830,6 @@ impl Host {
  /// buffer, so the swap chain is asked for buffers shaders may read; without
  /// it, nothing about the swap chain changes.
  fn flicker_usage() -> DXGI_USAGE {
@@ -59,6 +64,7 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
          return DXGI_USAGE_SHADER_INPUT;
      }
 diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
+index 17c8396..b6060fa 100644
 --- a/crates/darner-gpu/src/host/flicker.rs
 +++ b/crates/darner-gpu/src/host/flicker.rs
 @@ -1,5 +1,5 @@

@@ -1,13 +1,26 @@
-diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index 543ca5b..5d7ea7a 100644
---- a/crates/darner-gpu/src/host/menu.rs
-+++ b/crates/darner-gpu/src/host/menu.rs
-@@ -58,7 +58,7 @@ const ROWS: usize = 20;
- #[cfg(test)]
- const LINES: u32 = ROWS as u32 + 9;
- /// The box's title.
--const TITLE: &str = "DARNER SETTINGS";
-+const TITLE: &str = "OMEGA VI SETTINGS";
- /// The action that preloads shaders, and what is said of it while it is picked.
- const PRELOAD: usize = 0;
- const ABOUT_PRELOAD: [&str; 3] = [
+diff --git a/locales/en.json b/locales/en.json
+index 4b01e5b..8a8d431 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -666,7 +666,7 @@
+     "menu.tab.picture": "PICTURE",
+     "menu.tab.stats": "STATS",
+     "menu.tab.tools": "TOOLS",
+-    "menu.title": "DARNER SETTINGS",
++    "menu.title": "OMEGA VI SETTINGS",
+     "menu.value.auto": "AUTO",
+     "menu.value.hidden": "HIDDEN",
+     "menu.value.none": "NONE",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 66414e8..820decd 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -657,7 +657,7 @@
+     "menu.tab.picture": "画面",
+     "menu.tab.stats": "统计",
+     "menu.tab.tools": "工具",
+-    "menu.title": "Darner 设置",
++    "menu.title": "Omega VI 设置",
+     "menu.value.auto": "自动",
+     "menu.value.hidden": "隐藏",
+     "menu.value.none": "无",

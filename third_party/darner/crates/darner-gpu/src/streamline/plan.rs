@@ -112,6 +112,22 @@ impl Mode {
     pub fn on_console(self, series_s: bool) -> Self {
         if series_s && self == Mode::Dlaa { Mode::Quality } else { self }
     }
+
+    /// This mode, or the one taken in its place with the Series S profile at
+    /// a larger `output` (`DARNER_NATIVE_1440P=1`): the largest scene not
+    /// above the 1280x720 the title has room for (performance's at 2560x1440,
+    /// ultra performance's at 3840x2160). Where none fits, ultra performance,
+    /// the smallest.
+    pub fn for_series_s_output(self, output: [u32; 2]) -> Self {
+        let fits = |mode: Mode| mode.render_size(output).iter().zip([1280, 720]).all(|(&v, most)| v <= most);
+        if fits(self) {
+            return self;
+        }
+        [Mode::Quality, Mode::Balanced, Mode::Performance]
+            .into_iter()
+            .find(|&mode| fits(mode))
+            .unwrap_or(Mode::UltraPerformance)
+    }
 }
 
 /// The one render size DLSS answered for every mode, if it answered the same for all.
@@ -311,6 +327,15 @@ impl Camera {
         camera
     }
 
+    /// The camera DLSS upscaling is told about: [`Self::planes_in_order`]
+    /// when `in_order` (`DARNER_DLSS_PLANES_ORDER=1`, from stasadance's
+    /// PR #3743 on the old GitHub repo), else the planes as the title names
+    /// them (as upscaling was told before). Frame generation always takes them in
+    /// order.
+    pub fn for_upscaling(&self, in_order: bool) -> Camera {
+        if in_order { self.planes_in_order() } else { *self }
+    }
+
     /// The size the motion vectors cover.
     pub fn motion_size(&self) -> [u32; 2] {
         if self.display_motion_vectors() { self.output } else { self.render }
@@ -503,7 +528,18 @@ mod tests {
             // never above the Series S title's own 1280x720 scene
             let [w, h] = mode.on_console(true).render_size([1920, 1080]);
             assert!(w <= 1280 && h <= 720, "{mode:?}: {w}x{h}");
+            // nor at the 1440p and 2160p outputs
+            for output in [[2560, 1440], [3840, 2160]] {
+                let taken = mode.for_series_s_output(output);
+                let [w, h] = taken.render_size(output);
+                assert!(w <= 1280 && h <= 720, "{mode:?} at {output:?}: {w}x{h}");
+                assert_eq!(taken.for_series_s_output(output), taken);
+            }
+            assert_eq!(mode.for_series_s_output([3840, 2160]), Mode::UltraPerformance);
         }
+        assert_eq!(Mode::UltraPerformance.render_size([3840, 2160]), [1280, 720]);
+        assert_eq!(Mode::Quality.for_series_s_output([2560, 1440]), Mode::Performance);
+        assert_eq!(Mode::UltraPerformance.for_series_s_output([2560, 1440]), Mode::UltraPerformance);
     }
 
     #[test]
@@ -664,6 +700,21 @@ mod tests {
         assert_eq!(endless.planes_in_order(), endless);
         (endless.near, endless.far) = (0.15, 0.0);
         assert_eq!(endless.planes_in_order(), endless);
+    }
+
+    /// `DARNER_DLSS_PLANES_ORDER` (#3743): on, upscaling takes the planes in
+    /// order; off, as the title names them (far first), unchanged.
+    #[test]
+    fn upscaling_planes_in_order_only_when_asked() {
+        let mut named = camera(FFX_DEPTH_INVERTED);
+        (named.near, named.far) = (10_000.0, 0.05);
+        assert_eq!(named.for_upscaling(false), named);
+        let on = named.for_upscaling(true);
+        assert_eq!((on.near, on.far), (0.05, 10_000.0));
+        let c = on.constants([1.0, 1.0], [1.0, 1.0]);
+        assert_eq!((c.camera_near, c.camera_far), (0.05, 10_000.0));
+        let off = named.for_upscaling(false).constants([1.0, 1.0], [1.0, 1.0]);
+        assert_eq!((off.camera_near, off.camera_far), (10_000.0, 0.05));
     }
 
     #[test]

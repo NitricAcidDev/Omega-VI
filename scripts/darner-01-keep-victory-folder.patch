@@ -1,15 +1,14 @@
 diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
-index c3c243a..e03ffcf 100644
+index b889699..6a024e1 100644
 --- a/apps/darner/src/main.rs
 +++ b/apps/darner/src/main.rs
-@@ -607,7 +607,10 @@ fn main() -> Result<()> {
-     // Settings, saves and caches kept under the project's earlier name are found under this one.
+@@ -624,7 +624,9 @@ fn main() -> Result<()> {
      // Not for a look at the help or the version (codeberg #171): those moved the old folder.
-     let only_looking = std::env::args().skip(1).any(|a| matches!(a.as_str(), "-h" | "--help" | "-V" | "--version" | "help"));
+     let only_looking = command_line.iter().skip(1).filter_map(|arg| arg.to_str())
+         .any(|arg| matches!(arg, "-h" | "--help" | "-V" | "--version" | "help"));
 -    darner_core::renamed::carry_over_with(!only_looking);
-+    // Omega: %LOCALAPPDATA%\victory stays where it is (Omega's classic runner and launcher use
++    // Omega: %LOCALAPPDATA%ictory stays where it is (Omega's classic runner and launcher use
 +    // it); Omega's play script copies the saves to %LOCALAPPDATA%\darner once instead.
-+    let _ = only_looking;
 +    darner_core::renamed::carry_over_with(false);
      // The folders picked in F1 (TOOLS), and the first start after a pick moves the old ones' files.
      if !only_looking {

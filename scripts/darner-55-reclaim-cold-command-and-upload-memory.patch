@@ -1,0 +1,330 @@
+Omega (written by Codex, 5 December 2026): three opt-in RAM trims, each off by default.
+DARNER_OMEGA_RECLAIM_IDLE_COMMANDS=1: host lists and preludes idle over 10 s go (32 kept warm
+a pool, 16 at most a sweep); the thin recorder keeps 256 word vectors, not 1,024.
+DARNER_OMEGA_COMPACT_LIST_UPLOADS=1: list copy sources over 4 MiB round to 1 MiB, and the idle
+pool is capped at 128 MiB a heap kind. DARNER_OMEGA_TRIM_CLEAN_STAGING=1: clean texture staging
+that only its table holds goes after 5 s and four frames.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 4c8df70..d7867f1 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -1012,6 +1012,12 @@ fn sweep_pass(reclaimed_request: bool) {
+         crate::texture::trim_spare_linear();
+     }
+     if !pressured {
++        if reclaim_idle_commands() {
++            slice("idle command allocators");
++            let now = now_ms();
++            crate::list::trim_cold_idle(now);
++            trim_cold_preludes(now);
++        }
+         send::trim_idle();
+         if idle_pool_sweep() {
+             trim_upload_spares(SPARE_FLOOR, false);
+@@ -3041,6 +3047,8 @@ pub(crate) struct HostList {
+ 
+ /// A list's prelude: an allocator and a closed list.
+ type Prelude = (ID3D12CommandAllocator, ID3D12GraphicsCommandList);
++/// The pair, when its allocator was made, and when it was returned.
++type SparePrelude = ((Prelude, u64), u64);
+ 
+ /// Preludes no list holds. Each host list kept its own from its first
+ /// submission that needed one until the list went: 1,140 alive in a
+@@ -3049,8 +3057,13 @@ type Prelude = (ID3D12CommandAllocator, ID3D12GraphicsCommandList);
+ /// prelude is used only while its list's submission runs, so a list takes
+ /// one then and gives it back at its reset; the lists in the air hold
+ /// theirs. `DARNER_PRELUDE_POOL=0`: each list keeps its own, as before.
+-/// (Each with when its allocator was made, for [`allocator_trim`].)
+-static PRELUDES: Mutex<Vec<(Prelude, u64)>> = Mutex::new(Vec::new());
++static PRELUDES: Mutex<Vec<SparePrelude>> = Mutex::new(Vec::new());
++
++/// Give GPU-complete cold command objects back even without host pressure.
++pub(crate) fn reclaim_idle_commands() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_RECLAIM_IDLE_COMMANDS").is_some_and(|v| v == "1"))
++}
+ 
+ impl Drop for HostList {
+     fn drop(&mut self) {
+@@ -3087,15 +3100,48 @@ fn preludes_kept() -> usize {
+ /// so a spike of lists left hundreds of allocators of the driver's memory
+ /// for good. Returns how many went.
+ pub(crate) fn trim_preludes(keep: usize) -> usize {
+-    let gone: Vec<(Prelude, u64)> = {
++    let gone = {
+         let mut kept = PRELUDES.lock().unwrap_or_else(|e| e.into_inner());
+         if kept.len() <= keep {
+             return 0;
+         }
+         // Newest allocators first: those past `keep` are the oldest.
+-        kept.sort_by_key(|&(_, made)| std::cmp::Reverse(made));
++        kept.sort_by_key(|&((_, made), _)| std::cmp::Reverse(made));
+         kept.drain(keep..).collect()
+     };
++    release_preludes(gone)
++}
++
++fn trim_cold_preludes(now: u64) {
++    let gone = {
++        let mut kept = PRELUDES.lock().unwrap_or_else(|e| e.into_inner());
++        take_cold_preludes(&mut kept, now)
++    };
++    release_preludes(gone);
++}
++
++fn take_cold_preludes<T>(kept: &mut Vec<(T, u64)>, now: u64) -> Vec<(T, u64)> {
++    let limit = kept.len().saturating_sub(32).min(16);
++    // The pressure trim can reorder the pool by allocator creation time.
++    kept.extract_if(.., |(_, returned)| now.saturating_sub(*returned) > 10_000)
++        .take(limit)
++        .collect()
++}
++
++#[cfg(test)]
++#[test]
++fn cold_preludes_keep_recent_pairs_and_a_warm_reserve() {
++    let mut kept: Vec<_> = (0..50).map(|i| (i, if i % 10 == 0 { 11_000 } else { 1 })).collect();
++    let gone = take_cold_preludes(&mut kept, 21_000);
++    assert_eq!(gone.len(), 16);
++    assert!(gone.iter().all(|&(_, returned)| returned == 1));
++    assert_eq!(take_cold_preludes(&mut kept, 21_000).len(), 2);
++    assert_eq!(kept.len(), 32);
++    assert_eq!(kept.iter().filter(|&&(_, returned)| returned == 11_000).count(), 5);
++    assert!(take_cold_preludes(&mut kept, 21_000).is_empty());
++}
++
++fn release_preludes(gone: Vec<SparePrelude>) -> usize {
+     let n = gone.len();
+     PRELUDES_ALIVE.fetch_sub(n as u64, Ordering::Relaxed);
+     // Released outside the lock.
+@@ -4738,7 +4784,8 @@ pub(crate) static SPARE_TRIMMED: std::sync::atomic::AtomicU64 = std::sync::atomi
+ static UPLOAD_SPARE: [Mutex<Spare<Chunk>>; 2] = [const { Mutex::new(Spare::new()) }; 2];
+ 
+ /// The most bytes [`UPLOAD_SPARE`] keeps of each kind
+-/// (`DARNER_UPLOAD_POOL_MB`, 1024, 128 on a small host; 0: no pool, a
++/// (`DARNER_UPLOAD_POOL_MB`, 1024, 128 on a small host or with compact
++/// list uploads; 0: no pool, a
+ /// buffer per copy as before). Every copy a list recorded made a buffer of
+ /// its own and waited for it to be resident: 19,324 shared buffers and 9.3 s
+ /// of waits in a 5-minute session (RTX 4090). Two kinds of it sit in L0:
+@@ -4750,11 +4797,41 @@ fn upload_pool_most() -> u64 {
+         crate::residency::scaled_default(
+             std::env::var("DARNER_UPLOAD_POOL_MB").ok().and_then(|v| v.trim().parse().ok()),
+             128,
+-            1024,
++            if compact_list_uploads() { 128 } else { 1024 },
+         )
+     }) << 20
+ }
+ 
++fn compact_list_uploads() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_COMPACT_LIST_UPLOADS").is_some_and(|v| v == "1"))
++}
++
++/// Avoid committing up to a second copy's worth of padding for large
++/// footprints. Small uploads still share the same bins as before.
++fn list_upload_class(size: u64, compact: bool) -> Option<u64> {
++    if compact && size > SCRATCH_CHUNK {
++        size.checked_next_multiple_of(1 << 20)
++    } else {
++        size.max(64 << 10).checked_next_power_of_two()
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn large_list_uploads_round_up_with_less_padding() {
++    const MIB: u64 = 1 << 20;
++    for size in [0, 1, 64 << 10, (64 << 10) + 1, 4 * MIB] {
++        assert_eq!(list_upload_class(size, true), list_upload_class(size, false));
++    }
++    assert_eq!(list_upload_class(4 * MIB + 1, true), Some(5 * MIB));
++    assert_eq!(list_upload_class(6 * MIB, false), Some(8 * MIB));
++    assert_eq!(list_upload_class(6 * MIB, true), Some(6 * MIB));
++    assert_eq!(list_upload_class(8 * MIB, true), Some(8 * MIB));
++    assert_eq!(list_upload_class(8 * MIB + 1, true), Some(9 * MIB));
++    assert_eq!(list_upload_class(u64::MAX, true), None);
++}
++
+ fn take_upload(shared: bool, class: u64) -> Option<Chunk> {
+     UPLOAD_SPARE[usize::from(shared)].lock().unwrap_or_else(|e| e.into_inner()).take_if(class, |c| !c.wb)
+ }
+@@ -13509,7 +13586,8 @@ impl HostList {
+         };
+         let mut kept = PRELUDES.lock().unwrap_or_else(|e| e.into_inner());
+         if kept.len() < preludes_kept() {
+-            kept.push(prelude);
++            let returned = if reclaim_idle_commands() { now_ms() } else { 0 };
++            kept.push((prelude, returned));
+         } else {
+             drop(kept);
+             drop(prelude);
+@@ -14452,7 +14530,11 @@ impl HostList {
+     fn record_prelude(&self, plan: &PreludePlan) -> Option<ID3D12CommandList> {
+         let mut held = self.prelude.lock().unwrap_or_else(|e| e.into_inner());
+         if held.is_none() {
+-            let kept = if prelude_pool() { PRELUDES.lock().unwrap_or_else(|e| e.into_inner()).pop() } else { None };
++            let kept = if prelude_pool() {
++                PRELUDES.lock().unwrap_or_else(|e| e.into_inner()).pop().map(|(prelude, _)| prelude)
++            } else {
++                None
++            };
+             *held = kept.or_else(|| host().and_then(|h| h.make_prelude()).map(|p| (p, now_ms())));
+         }
+         let Some(((allocator, list), made)) = held.as_mut() else {
+@@ -14939,7 +15021,7 @@ impl HostList {
+         // With [`card_steps`] the card may be the one that fills it.
+         let shared = card_steps::stage() > 1;
+         if upload_pool_most() > 0 {
+-            let class = size.max(64 << 10).next_power_of_two();
++            let class = list_upload_class(size, compact_list_uploads())?;
+             let chunk = match take_upload(shared, class) {
+                 Some(chunk) => chunk,
+                 None => {
+diff --git a/crates/darner-gpu/src/list.rs b/crates/darner-gpu/src/list.rs
+index c3a050c..3e6b0d6 100644
+--- a/crates/darner-gpu/src/list.rs
++++ b/crates/darner-gpu/src/list.rs
+@@ -374,13 +374,22 @@ pub(crate) fn idle() -> (usize, u64) {
+ /// reserve stay reusable; only reset, GPU-complete lists are in IDLE.
+ #[cfg(windows)]
+ pub(crate) fn trim_idle(now: u64) {
+-    const WARM: usize = 16;
+-    const REST_MS: u64 = 2_000;
++    trim_idle_lists(now, 2_000, 16, usize::MAX);
++}
++
++/// Reclaim cold surplus while host RAM is still available. Limit the work
++/// per sweep so a loading spike cannot put hundreds of releases on one tick.
++#[cfg(windows)]
++pub(crate) fn trim_cold_idle(now: u64) {
++    trim_idle_lists(now, 10_000, 32, 16);
++}
++
++#[cfg(windows)]
++fn trim_idle_lists(now: u64, rest_ms: u64, warm: usize, batch: usize) {
+     let retired = {
+         let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+-        // Share the upstream age calculation; pressure adds a warm reserve.
+-        let n = stale(idle.0.iter().map(|entry| entry.2), now, REST_MS)
+-            .min(idle.0.len().saturating_sub(WARM));
++        let limit = idle.0.len().saturating_sub(warm).min(batch);
++        let n = stale(idle.0.iter().take(limit).map(|entry| entry.2), now, rest_ms);
+         let retired: Vec<Idle> = idle.0.drain(..n).collect();
+         idle.1 -= retired.iter().map(|entry| entry.1).sum::<u64>();
+         retired
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index e57faa9..1398fb6 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -272,6 +272,8 @@ impl Front {
+ 
+ /// Streams' memory to use again.
+ static WORDS: Mutex<Vec<Vec<u64>>> = Mutex::new(Vec::new());
++/// A loading burst can return many more streams than active workers need.
++const WORDS_KEPT: usize = 256;
+ /// Recordings with words to translate.
+ static READY: Mutex<VecDeque<Arc<Recording>>> = Mutex::new(VecDeque::new());
+ static WORK: Condvar = Condvar::new();
+@@ -468,13 +470,18 @@ impl Drop for Recording {
+ }
+ 
+ fn give_back(streams: Vec<Vec<u64>>) {
+-    let mut words = held(&WORDS);
+-    for mut s in streams {
+-        if words.len() < 1024 && s.capacity() <= 16 * CHUNK {
+-            s.clear();
+-            words.push(s);
+-        }
+-    }
++    let most = if crate::host::reclaim_idle_commands() { WORDS_KEPT } else { 1024 };
++    let mut streams = streams.into_iter();
++    keep_words(&mut held(&WORDS), streams.by_ref(), most);
++    // Surplus streams are dropped outside the pool lock.
++}
++
++fn keep_words(words: &mut Vec<Vec<u64>>, streams: impl Iterator<Item = Vec<u64>>, most: usize) {
++    let room = most.saturating_sub(words.len());
++    words.extend(streams.filter(|s| s.capacity() <= 16 * CHUNK).take(room).map(|mut s| {
++        s.clear();
++        s
++    }));
+ }
+ 
+ /// A list of ours, closed (in the tests: none).
+@@ -1479,6 +1486,16 @@ mod tests {
+     use super::*;
+     use std::cell::Cell;
+ 
++    #[test]
++    fn idle_words_leave_oversized_and_surplus_streams_out_of_the_pool() {
++        let mut words = vec![Vec::new()];
++        let oversized = Vec::with_capacity(16 * CHUNK + 1);
++        let mut incoming = [oversized, vec![1, 2], vec![3]].into_iter();
++        keep_words(&mut words, incoming.by_ref(), 2);
++        assert_eq!(words.len(), 2);
++        assert!(words.iter().all(Vec::is_empty));
++        assert_eq!(incoming.next(), Some(vec![3]));
++    }
+     /// The pipeline the tests take for one of the bake's.
+     pub(super) const BAKE: This = 0x1000 as This;
+ 
+diff --git a/crates/darner-gpu/src/texture.rs b/crates/darner-gpu/src/texture.rs
+index 48a7250..f5844bb 100644
+--- a/crates/darner-gpu/src/texture.rs
++++ b/crates/darner-gpu/src/texture.rs
+@@ -938,11 +938,33 @@ pub(crate) fn let_go() -> [u64; 2] {
+ /// Called before a submission starts, by the thread that submits, or by the
+ /// sweep's thread (`crate::host::sweeper`, why that holds is said there).
+ pub(crate) fn let_go_idle() {
+-    let_go_staging(crate::host::ram_idle_ms(crate::residency::headroom()));
++    static CLEAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let clean = *CLEAN.get_or_init(|| std::env::var_os("DARNER_OMEGA_TRIM_CLEAN_STAGING").is_some_and(|v| v == "1"));
++    sweep_staging(crate::host::ram_idle_ms(crate::residency::headroom()), clean);
+ }
+ 
+ /// [`let_go_idle`] with the idle time given; how many went and their bytes.
+ pub(crate) fn let_go_staging(idle_ms: u64) -> (u64, u64) {
++    sweep_staging(idle_ms, false)
++}
++
++const CLEAN_STAGING_MS: u64 = 5_000;
++
++fn staging_idle_ms(idle_ms: u64, uploaded: bool, dirty: bool, waiting: bool) -> u64 {
++    if uploaded && !dirty && !waiting { idle_ms.min(CLEAN_STAGING_MS) } else { idle_ms }
++}
++
++#[cfg(test)]
++#[test]
++fn only_clean_uploaded_staging_gets_the_shorter_idle_time() {
++    assert_eq!(staging_idle_ms(300_000, true, false, false), 5_000);
++    assert_eq!(staging_idle_ms(2_000, true, false, false), 2_000);
++    assert_eq!(staging_idle_ms(300_000, false, false, false), 300_000);
++    assert_eq!(staging_idle_ms(300_000, true, true, false), 300_000);
++    assert_eq!(staging_idle_ms(300_000, true, false, true), 300_000);
++}
++
++fn sweep_staging(idle_ms: u64, clean: bool) -> (u64, u64) {
+     use std::sync::atomic::Ordering::Relaxed;
+     const IDLE_FRAMES: u64 = 4;
+     let mut map = STAGING.lock().unwrap_or_else(|e| e.into_inner());
+@@ -957,8 +979,15 @@ pub(crate) fn let_go_staging(idle_ms: u64) -> (u64, u64) {
+     // running.
+     let (mut went, mut bytes) = (0u64, 0u64);
+     map.retain(|_, s| {
+-        let keep = Arc::strong_count(s) > 1
+-            || !crate::host::long_ago(s.used.load(Relaxed), idle_ms, IDLE_FRAMES);
++        if Arc::strong_count(s) > 1 {
++            return true;
++        }
++        let age = if clean && idle_ms > CLEAN_STAGING_MS {
++            staging_idle_ms(idle_ms, s.uploaded.load(Relaxed), s.dirty.load(Relaxed), s.waiting.load(Relaxed) != 0)
++        } else {
++            idle_ms
++        };
++        let keep = !crate::host::long_ago(s.used.load(Relaxed), age, IDLE_FRAMES);
+         if !keep {
+             LET_GO[0].fetch_add(1, Relaxed);
+             LET_GO[1].fetch_add(s.bytes, Relaxed);

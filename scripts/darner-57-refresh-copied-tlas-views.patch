@@ -1,0 +1,172 @@
+Omega (written by Codex, 5 December 2026): DARNER_OMEGA_TLAS_COPY_VIEWS=1 (off): when a TLAS
+copy points its destination at another host buffer, the heap views already made of the
+destination are made again, each under its slot's lock, so a ray query through a heap slot no
+longer traces an older or empty TLAS. A lead for the shadow on a balcony corner toggling
+between frames (Tommy, 5 December 2026).
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index edfe457..38e73f3 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -7168,7 +7168,7 @@ impl HostHeap {
+ 
+     /// Makes every slot whose view names the console structure at
+     /// `console_va` a view of the host structure at `host_va` (just built,
+-    /// or made again in a larger buffer).
++    /// made again in a larger buffer or given a new buffer by a copy).
+     pub(crate) fn refresh_tlas(&self, console_va: u64, host_va: u64, kept: &ID3D12Resource) {
+         if self.sampler || !self.has_tlas_slots.load(std::sync::atomic::Ordering::Acquire) {
+             return;
+@@ -7181,7 +7181,7 @@ impl HostHeap {
+             return;
+         }
+         let Some(host) = host() else { return };
+-        let desc = tlas_srv(host_va);
++        let resolve_current = crate::hwrt::refresh_copied_tlas_views();
+         for index in matching {
+             let _held = self.made.lock(index);
+             let still = {
+@@ -7191,8 +7191,12 @@ impl HostHeap {
+             if !still {
+                 continue;
+             }
++            // A build and a copy can reach the same slot in reverse order on two workers.
++            // Read the current mapping under the slot lock so a late refresh does not restore an old one.
++            let current = if resolve_current { crate::hwrt::tlas_for_descriptor(console_va, false) } else { None };
++            let (va, kept) = current.as_ref().map_or((host_va, kept), |(va, buffer)| (*va, buffer));
+             // SAFETY: a slot of this heap and a live host structure.
+-            unsafe { host.device.CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), self.at(index)) };
++            unsafe { host.device.CreateShaderResourceView(None::<&ID3D12Resource>, Some(&tlas_srv(va)), self.at(index)) };
+             self.put(index);
+             self.keep(index, Some(kept.clone()));
+         }
+@@ -8404,7 +8408,7 @@ fn make_twinned(
+             if let Some(console_va) = tlas_view_va(view)
+                 && crate::hwrt::active()
+             {
+-                let (host_va, kept) = crate::hwrt::tlas_for_descriptor(console_va)?;
++                let (host_va, kept) = crate::hwrt::tlas_for_descriptor(console_va, true)?;
+                 // SAFETY: a slot of our heap and a live host structure.
+                 unsafe { device.CreateShaderResourceView(None::<&ID3D12Resource>, Some(&tlas_srv(host_va)), at) };
+                 return Some(Some(kept));
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index 6ed96a5..3d77f32 100644
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -322,6 +322,11 @@ fn tlas_instances_on() -> bool {
+     })
+ }
+ 
++/// Refresh heap SRVs when a TLAS copy changes the host buffer named by its destination.
++pub(crate) fn refresh_copied_tlas_views() -> bool {
++    crate::asked_for!("DARNER_OMEGA_TLAS_COPY_VIEWS")
++}
++
+ /// Converts a slice of `XboxGeometryDesc` (array or array-of-pointers) into
+ /// owned geometry descriptions.
+ ///
+@@ -1910,6 +1915,10 @@ enum AsKind {
+     Tlas,
+ }
+ 
++fn copied_tlas_changed(kind: AsKind, gpu_va: u64, previous: Option<(AsKind, u64)>) -> bool {
++    kind == AsKind::Tlas && previous != Some((kind, gpu_va))
++}
++
+ #[derive(Clone, PartialEq, Eq, Debug)]
+ enum GeomKey {
+     Triangles {
+@@ -5497,26 +5506,34 @@ impl HwRtManager {
+         if dest == 0 || src == 0 || dest == src {
+             return;
+         }
+-        let mut is_blas = false;
+-        {
++        let (is_blas, refresh) = {
+             let mut map = self.as_map.write().unwrap_or_else(|e| e.into_inner());
+-            if let Some(existing) = map.get(&src).cloned() {
+-                is_blas = existing.kind == AsKind::Blas;
+-                existing.copied.store(true, Ordering::Release);
+-                // Zero-overhead Arc copy; `alloc_or_reuse_as` checks `copied`
+-                // (TLAS) or `Arc::strong_count` (BLAS) so a future build/update
+-                // at `src` allocates a fresh buffer without mutating `dest`!
+-                if is_blas {
+-                    self.show_copy(list, dest, src);
+-                }
+-                map.insert(dest, existing);
+-                STATS[4].fetch_add(1, Ordering::Relaxed);
+-            }
++            let Some(existing) = map.get(&src).cloned() else { return };
++            let is_blas = existing.kind == AsKind::Blas;
++            existing.copied.store(true, Ordering::Release);
++            // Zero-overhead Arc copy; `alloc_or_reuse_as` checks `copied`
++            // (TLAS) or `Arc::strong_count` (BLAS) so a future build/update
++            // at `src` allocates a fresh buffer without mutating `dest`!
++            let refresh = if is_blas {
++                self.show_copy(list, dest, src);
++                None
++            } else if refresh_copied_tlas_views()
++                && copied_tlas_changed(existing.kind, existing.gpu_va, map.get(&dest).map(|a| (a.kind, a.gpu_va)))
++            {
++                Some(existing.clone())
++            } else {
++                None
++            };
++            map.insert(dest, existing);
++            STATS[4].fetch_add(1, Ordering::Relaxed);
++            (is_blas, refresh)
++        };
++        if let Some(tlas) = refresh {
++            // Heap writes take a slot lock and may look up the current mapping.
++            crate::descriptor::refresh_tlas_views(dest, tlas.gpu_va, &tlas.buffer);
+         }
+         if is_blas {
+             self.as_map_version.fetch_add(1, Ordering::Release);
+-        }
+-        if is_blas {
+             self.lru.lock().unwrap_or_else(|e| e.into_inner()).copied(dest, src, crate::frame::current());
+         }
+     }
+@@ -5928,17 +5945,22 @@ pub(crate) fn tlas_gpu_va(list: &HostList, console_tlas_va: u64) -> u64 {
+ }
+ 
+ /// Returns `(host_tlas_gpu_va, kept_resource)` for a host descriptor heap SRV.
+-pub(crate) fn tlas_for_descriptor(console_tlas_va: u64) -> Option<(u64, ID3D12Resource)> {
++/// A refresh of an existing slot does not count as a new lookup by the title.
++pub(crate) fn tlas_for_descriptor(console_tlas_va: u64, count_lookup: bool) -> Option<(u64, ID3D12Resource)> {
+     let mgr = manager()?;
+     if console_tlas_va != 0 {
+         let map = mgr.as_map.read().unwrap_or_else(|e| e.into_inner());
+         if let Some(entry) = map.get(&console_tlas_va)
+             && entry.kind == AsKind::Tlas
+         {
+-            STATS[6].fetch_add(1, Ordering::Relaxed);
++            if count_lookup {
++                STATS[6].fetch_add(1, Ordering::Relaxed);
++            }
+             return Some((entry.gpu_va, entry.buffer.clone()));
+         }
+-        STATS[7].fetch_add(1, Ordering::Relaxed);
++        if count_lookup {
++            STATS[7].fetch_add(1, Ordering::Relaxed);
++        }
+     }
+     Some((mgr.empty_tlas.gpu_va, mgr.empty_tlas.buffer.clone()))
+ }
+@@ -6033,6 +6055,16 @@ mod tests {
+ 
+     const SMALL: Caps = Caps { builds: 2, bytes: 100, refits: 3 };
+ 
++    #[test]
++    fn only_a_changed_tlas_copy_needs_a_heap_view_refresh() {
++        use super::{AsKind, copied_tlas_changed};
++        let va = 0x1000;
++        assert!(copied_tlas_changed(AsKind::Tlas, va, None));
++        assert!(copied_tlas_changed(AsKind::Tlas, va, Some((AsKind::Tlas, 0x2000))));
++        assert!(!copied_tlas_changed(AsKind::Tlas, va, Some((AsKind::Tlas, va))));
++        assert!(!copied_tlas_changed(AsKind::Blas, va, None));
++    }
++
+     /// #3706: every size the title is told, at prebuild and after a build,
+     /// is a multiple of 256, so what the title places after a structure
+     /// keeps its alignment, whatever the host's own numbers are.

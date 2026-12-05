@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index 7124d58..6ed96a5 100644
 --- a/crates/darner-gpu/src/hwrt.rs
 +++ b/crates/darner-gpu/src/hwrt.rs
-@@ -1927,6 +1927,7 @@
+@@ -2265,6 +2265,7 @@ struct HwRtManager {
      /// mapping is inserted, replaced with a new GPU VA, copied, or evicted.
      as_map_version: AtomicU64,
      blas_table: Mutex<CachedBlasTable>,
@@ -9,7 +10,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
      /// Per console address, the bottom structure whose build or copy lies in lists submitted so
      /// far: what a top level's instances are given. `as_map` is written as lists are recorded,
      /// up to a frame ahead of the submitting thread, and a top level's table is filled as its
-@@ -1960,6 +1961,9 @@
+@@ -2298,6 +2299,9 @@ unsafe impl Send for HwRtManager {}
  // SAFETY: as above.
  unsafe impl Sync for HwRtManager {}
  
@@ -19,7 +20,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
  static STATS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
  // 0: blas_builds, 1: blas_refits, 2: tlas_builds, 3: rehydrates, 4: copies,
  // 5: evictions, 6: tlas_hits, 7: tlas_misses, 8: decoded_quant24_vbs,
-@@ -2036,6 +2040,11 @@
+@@ -2374,6 +2378,11 @@ pub(crate) fn report_line(frames: f64) {
          map.values().fold((0u32, 0u32), |(b, t), e| if e.kind == AsKind::Blas { (b + 1, t) } else { (b, t + 1) })
      };
      let s = |i: usize| STATS[i].load(Ordering::Relaxed);
@@ -31,7 +32,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
      tracing::info!(
          "hardware RT: BLAS live {blas} (built {}, refit {}, refit->rebuild {}, rehydrated {}), TLAS live {tlas} \
           (builds {}), TLAS asked {} found / {} misses (console TLAS with no host one), copies {}, evicted {}, \
-@@ -2332,6 +2341,7 @@
+@@ -3381,6 +3390,7 @@ impl HwRtManager {
              as_map_version: AtomicU64::new(1),
              shown: RwLock::new(HashMap::new()),
              blas_table: Mutex::new(CachedBlasTable::default()),
@@ -39,7 +40,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
              decoded_ibs: RwLock::new(MeshletCache::new(MESHLET_CACHE_BYTES)),
              validated_ibs: RwLock::new(HashMap::new()),
              pool: Mutex::new(ScratchPool {
-@@ -3910,6 +3920,49 @@
+@@ -5044,6 +5054,49 @@ impl HwRtManager {
          ))
      }
  
@@ -89,7 +90,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
      /// `bound`: set when it bound a pipeline of its own (the title's are set
      /// again before its next dispatch, `crate::list::external`).
      fn execute_build(&self, list: &HostList, bound: &mut bool, b: &OwnedBuild) {
-@@ -4067,9 +4120,7 @@
+@@ -5201,9 +5254,7 @@ impl HwRtManager {
                      InstanceDescs: host_inst_va,
                  },
              };
@@ -100,7 +101,7 @@ diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
              let Some((_, scratch_va)) = self.lease(list, info.ScratchDataSizeInBytes) else {
                  return;
              };
-@@ -4475,7 +4526,11 @@
+@@ -5619,7 +5670,11 @@ pub fn prebuild_info(
      };
      let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
      // SAFETY: valid inputs and out pointer.

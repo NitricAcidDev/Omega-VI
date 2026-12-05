@@ -1,13 +1,16 @@
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index a88f65c..d1a3ee7 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
-@@ -1232,7 +1232,8 @@
-                     let down = ours && unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
-                     let is_mouse = vk == VK_LBUTTON || vk == VK_RBUTTON;
-                     let repeats = open && matches!(vk, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT);
--                    if key_press(&mut held[i], down, now, repeats) && (!is_mouse || open) {
-+                    let menu_key = vk != VK_RETURN || unsafe { GetAsyncKeyState(i32::from(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU)) } >= 0;
-+                    if key_press(&mut held[i], down, now, repeats) && (!is_mouse || open) && menu_key {
-                         MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner()).push(MenuKey::Keyboard(vk));
+@@ -1859,7 +1859,10 @@ fn watch_keys() {
+                                     position: mouse_client_position(),
+                                 });
+                             }
+-                        } else if pressed {
++                        } else if pressed
++                            // Omega: Alt+Enter switches fullscreen; its Enter is not the menu's.
++                            && (vk != VK_RETURN || unsafe { GetAsyncKeyState(i32::from(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU)) } >= 0)
++                        {
+                             MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner()).push(MenuKey::Keyboard(vk));
+                         }
                      }
-                 }

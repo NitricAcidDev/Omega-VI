@@ -1,8 +1,82 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 58400d4..85619b4 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -14107,6 +14107,7 @@ impl HostList {
+     /// through unordered access: if it is of a kind copied back
+     /// ([`crate::texback`]), the list copies it when it closes.
+     pub(crate) fn texture_written(&self, resource: crate::object::This) {
++        crate::texback::probe(resource, "unordered write");
+         self.want_back(resource);
+     }
+ 
+@@ -14118,17 +14119,29 @@ impl HostList {
+     /// had written, so rivers and pools pushed the player and vehicles out
+     /// (#4533). `DARNER_TEXTURE_BACK_TARGETS=0`: targets are not copied back.
+     pub(crate) fn target_written(&self, resource: crate::object::This) {
++        crate::texback::probe(resource, "draw or clear");
+         if crate::toggled!("DARNER_TEXTURE_BACK_TARGETS") {
+             self.want_back(resource);
+         }
+     }
+ 
++    /// A copy or resolve writes a texture whose result the title may read on the CPU.
++    pub(crate) fn copied_texture(&self, resource: crate::object::This, operation: &'static str) {
++        crate::texback::probe(resource, operation);
++        if crate::texback::extra(resource) {
++            self.queue_texture_back(resource);
++        }
++    }
++
+     /// Title texture `resource` is written on the card: if it is of a kind
+     /// copied back ([`crate::texback`]), the list copies it when it closes.
+     fn want_back(&self, resource: crate::object::This) {
+-        if !crate::texback::wanted(resource) {
+-            return;
++        if crate::texback::wanted(resource) || crate::texback::extra(resource) {
++            self.queue_texture_back(resource);
+         }
++    }
++
++    fn queue_texture_back(&self, resource: crate::object::This) {
+         let mut deferred = self.deferred();
+         // A target whose ticket went stale (the title reused or remapped the
+         // memory it tiles into) must be re-registered, or the read-back
+diff --git a/crates/darner-gpu/src/list.rs b/crates/darner-gpu/src/list.rs
+index 3078788..c3a050c 100644
+--- a/crates/darner-gpu/src/list.rs
++++ b/crates/darner-gpu/src/list.rs
+@@ -1734,6 +1734,7 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
+                 });
+                 return;
+             }
++            list.copied_texture(dst, "resource copy");
+             ensure_state(list, dst, COPY_DEST);
+             ensure_state(list, src, COPY_SOURCE);
+             #[cfg(feature = "diagnostics")]
+@@ -2008,6 +2009,7 @@ extern "system" fn copy_texture_region(
+             SELF_COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+             return;
+         }
++        list.copied_texture(dst.resource, "region copy");
+         ensure_state(list, dst.resource, COPY_DEST);
+         let mut to_location = dst;
+         to_location.resource = to.as_raw().cast_const().cast();
+@@ -2282,6 +2284,7 @@ extern "system" fn resolve(
+         ensure_state(list, src, RESOLVE_SOURCE);
+         crate::texture::host_written(dst);
+         crate::texture::host_write_listed(list, dst);
++        list.copied_texture(dst, "resolve");
+         #[cfg(feature = "diagnostics")]
+         list.note_op(|| format!("resolve {src:?} to {dst:?} format {format}"));
+         // SAFETY: an open list and live textures; the region is inside both.
 diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
+index 02a61dc..72989ca 100644
 --- a/crates/darner-gpu/src/texback.rs
 +++ b/crates/darner-gpu/src/texback.rs
-@@ -276,4 +276,12 @@
-
+@@ -275,6 +275,14 @@ thread_local! {
+ }
+ 
  /// The kinds copied back: (width, height, format).
 +fn parse_kinds(list: &str) -> Vec<(u64, u32, u32)> {
 +    list.split(',').filter_map(|k| {
@@ -14,7 +88,9 @@ diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
 +
  fn kinds() -> &'static [(u64, u32, u32)] {
      #[cfg(test)]
-@@ -289,12 +297,5 @@
+     if let Some(kinds) = TEST_KINDS.get() {
+@@ -288,14 +296,7 @@ fn kinds() -> &'static [(u64, u32, u32)] {
+             Ok("1") | Err(_) => DEFAULT.to_owned(),
              Ok(spec) => spec.to_owned(),
          };
 -        let kinds: Vec<(u64, u32, u32)> = list
@@ -28,11 +104,11 @@ diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
 +        let kinds = parse_kinds(&list);
          if !kinds.is_empty() {
              tracing::info!(?kinds, "textures of these kinds that shaders write are copied back into title memory (DARNER_TEXTURE_BACK)");
-@@ -309,4 +310,51 @@
-     !kinds.is_empty()
+         }
+@@ -310,6 +311,53 @@ pub(crate) fn wanted(resource: This) -> bool {
          && crate::resource::texture_kind(resource).is_some_and(|k| kinds.contains(&k))
-+}
-+
+ }
+ 
 +/// Additional kinds whose contents the title's CPU reads. The normal
 +/// list stays intact; these also support GPU copy and resolve destinations.
 +pub(crate) fn extra(resource: This) -> bool {
@@ -78,65 +154,8 @@ diff --git a/crates/darner-gpu/src/texback.rs b/crates/darner-gpu/src/texback.rs
 +        samples = desc.SampleDesc.Count,
 +        "texture back probe"
 +    );
- }
-
-diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
---- a/crates/darner-gpu/src/host.rs
-+++ b/crates/darner-gpu/src/host.rs
-@@ -13247,4 +13247,5 @@
-     /// ([`crate::texback`]), the list copies it when it closes.
-     pub(crate) fn texture_written(&self, resource: crate::object::This) {
-+        crate::texback::probe(resource, "unordered write");
-         self.want_back(resource);
-     }
-@@ -13258,6 +13259,15 @@
-     /// (#4533). `DARNER_TEXTURE_BACK_TARGETS=0`: targets are not copied back.
-     pub(crate) fn target_written(&self, resource: crate::object::This) {
-+        crate::texback::probe(resource, "draw or clear");
-         if crate::toggled!("DARNER_TEXTURE_BACK_TARGETS") {
-             self.want_back(resource);
-+        }
-+    }
++}
 +
-+    /// A copy or resolve writes a texture whose result the title may read on the CPU.
-+    pub(crate) fn copied_texture(&self, resource: crate::object::This, operation: &'static str) {
-+        crate::texback::probe(resource, operation);
-+        if crate::texback::extra(resource) {
-+            self.queue_texture_back(resource);
-         }
-     }
-@@ -13266,7 +13276,10 @@
-     /// copied back ([`crate::texback`]), the list copies it when it closes.
-     fn want_back(&self, resource: crate::object::This) {
--        if !crate::texback::wanted(resource) {
--            return;
--        }
-+        if crate::texback::wanted(resource) || crate::texback::extra(resource) {
-+            self.queue_texture_back(resource);
-+        }
-+    }
-+
-+    fn queue_texture_back(&self, resource: crate::object::This) {
-         let mut deferred = self.deferred();
-         // A target whose ticket went stale (the title reused or remapped the
-diff --git a/crates/darner-gpu/src/list.rs b/crates/darner-gpu/src/list.rs
---- a/crates/darner-gpu/src/list.rs
-+++ b/crates/darner-gpu/src/list.rs
-@@ -1735,4 +1735,5 @@
-                 return;
-             }
-+            list.copied_texture(dst, "resource copy");
-             ensure_state(list, dst, COPY_DEST);
-             ensure_state(list, src, COPY_SOURCE);
-@@ -2009,4 +2010,5 @@
-             return;
-         }
-+        list.copied_texture(dst.resource, "region copy");
-         ensure_state(list, dst.resource, COPY_DEST);
-         let mut to_location = dst;
-@@ -2283,4 +2285,5 @@
-         crate::texture::host_written(dst);
-         crate::texture::host_write_listed(list, dst);
-+        list.copied_texture(dst, "resolve");
-         #[cfg(feature = "diagnostics")]
-         list.note_op(|| format!("resolve {src:?} to {dst:?} format {format}"));
+ /// An outstanding write to a specific allocation. Mapping and resource
+ /// changes invalidate only the writes that could touch the replaced memory.
+ struct Ticket {

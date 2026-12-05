@@ -1,8 +1,8 @@
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
-index 428ef3f..465b132 100644
+index 4729cfd..af4afef 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -18920,10 +18920,17 @@ impl Meter {
+@@ -19983,10 +19983,17 @@ impl Meter {
              self.caption = Some(buffer);
          }
          let Some(caption) = &self.caption else { return };
@@ -24,10 +24,10 @@ index 428ef3f..465b132 100644
          let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
          text.push(0);
 diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
-index 47c17e3..5da9ca4 100644
+index b10276a..1363edb 100644
 --- a/crates/darner-hle/src/modules/lifecycle.rs
 +++ b/crates/darner-hle/src/modules/lifecycle.rs
-@@ -542,6 +542,14 @@ fn mouse_motion(reference: &mut Option<(i32, i32)>, point: (i32, i32), warped: O
+@@ -552,6 +552,14 @@ fn mouse_motion(reference: &mut Option<(i32, i32)>, point: (i32, i32), warped: O
      delta
  }
  
@@ -42,7 +42,7 @@ index 47c17e3..5da9ca4 100644
  pub extern "system" fn CreateWindowExW(
      ex_style: u32,
      class: PCWSTR,
-@@ -559,6 +567,7 @@ pub extern "system" fn CreateWindowExW(
+@@ -569,6 +577,7 @@ pub extern "system" fn CreateWindowExW(
      let (orig_w, orig_h) = (width, height);
      let (x, y, width, height) = fit(parent, x, y, width, height);
      let (ex_style, x, y) = offscreen_at_creation(parent, ex_style, x, y);
@@ -50,7 +50,7 @@ index 47c17e3..5da9ca4 100644
      // SAFETY: the title's own arguments, forwarded (the size fitted).
      let hwnd = unsafe {
          wm::CreateWindowExW(
-@@ -587,6 +596,7 @@ pub extern "system" fn CreateWindowExA(
+@@ -597,6 +606,7 @@ pub extern "system" fn CreateWindowExA(
      let (orig_w, orig_h) = (width, height);
      let (x, y, width, height) = fit(parent, x, y, width, height);
      let (ex_style, x, y) = offscreen_at_creation(parent, ex_style, x, y);

@@ -1,7 +1,8 @@
 diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 87033c2..fe32611 100644
 --- a/crates/darner-gpu/src/draw.rs
 +++ b/crates/darner-gpu/src/draw.rs
-@@ -2239,7 +2239,10 @@
+@@ -2341,7 +2341,10 @@ impl State {
      /// `OMSetSampleMaskX(mask)`: the mask later draws are made under
      /// ([`State::pixel_mask`]).
      pub(crate) fn set_sample_mask(&mut self, mask: u64) {
@@ -10,10 +11,10 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
 +        // A held indirect draw must retain the pixel-mask constant it bound.
 +        self.rebound(CONSTANTS, sample_mask_on() && self.pixel_mask() != previous);
      }
-
+ 
      /// The pixels of each 2x2 quad the sample mask keeps, as the masked
-@@ -2795,10 +2798,11 @@
-
+@@ -2897,10 +2900,11 @@ impl State {
+ 
      /// As [`State::prepare`], for draws (`mesh` false) or mesh dispatches.
      fn prepare_for(&mut self, list: &HostList, indexed: bool, mesh: bool) -> bool {
 -        #[cfg(feature = "diagnostics")]
@@ -28,7 +29,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          // Under a sample mask: the pipeline whose pixel shader discards the
          // pixels it leaves out, once made (the plain one meanwhile).
          // (`DARNER_SAMPLE_MASK=0`: the plain one always, as before #1407.)
-@@ -2806,9 +2810,14 @@
+@@ -2908,9 +2912,14 @@ impl State {
              .pixel_mask()
              .filter(|_| sample_mask_on())
              .and_then(|_| crate::pipeline::host_pipeline_masked(self.pipeline as This));
@@ -45,7 +46,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
          // The tracking of what the host list already has (`host_roots` and the
          // rest) is valid for one recording of one host list: another list, or
          // the same list after a reset began a new recording, has none of it
-@@ -7478,7 +7487,14 @@
+@@ -7825,7 +7834,14 @@ impl State {
          let why = |what: &str| crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
          #[cfg(not(feature = "diagnostics"))]
          let why = |_: &str| {};
@@ -61,7 +62,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
              #[cfg(feature = "diagnostics")]
              crate::pipeline::note_drop(self.pipeline as This);
              return false;
-@@ -7705,8 +7721,7 @@
+@@ -8053,8 +8069,7 @@ impl State {
          crate::copystat::stage("ei.window_bound", &mut mark);
          if !joined {
              let ran = match kind {
@@ -71,7 +72,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
                  DISPATCH => {
                      let bound = self.bind(list, p, true);
                      if bound {
-@@ -9085,6 +9100,26 @@
+@@ -9433,6 +9448,26 @@ mod tests {
      /// draw runs with them (dropped draws or later target switches) and the
      /// title releases the resources before submission, the list must keep both
      /// host textures alive until `reset` releases them cleanly.

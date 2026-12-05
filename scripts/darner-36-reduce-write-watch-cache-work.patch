@@ -1,44 +1,8 @@
-diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
---- a/crates/darner-gpu/src/watch.rs
-+++ b/crates/darner-gpu/src/watch.rs
-@@ -1223,9 +1223,13 @@
-         if let Some((key, _)) = covering {
-             cache.remove(&key);
-         }
--        let keys: Vec<usize> = cache.range(first..last).map(|(&k, _)| k).collect();
--        for key in keys {
--            cache.remove(&key);
-+        if crate::toggled!("DARNER_OMEGA_WATCH_RANGE_DRAIN") {
-+            cache.extract_if(first..last, |_, _| true).for_each(drop);
-+        } else {
-+            let keys: Vec<usize> = cache.range(first..last).map(|(&k, _)| k).collect();
-+            for key in keys {
-+                cache.remove(&key);
-+            }
-         }
-     }
-     RES_COUNT.store(cache.len(), std::sync::atomic::Ordering::Release);
-@@ -1347,9 +1351,13 @@
-                             if let Some((key, _)) = covering {
-                                 cache.remove(&key);
-                             }
--                            let keys: Vec<usize> = cache.range(start..span.end).map(|(&k, _)| k).collect();
--                            for key in keys {
--                                cache.remove(&key);
-+                            if crate::toggled!("DARNER_OMEGA_WATCH_RANGE_DRAIN") {
-+                                cache.extract_if(start..span.end, |_, _| true).for_each(drop);
-+                            } else {
-+                                let keys: Vec<usize> = cache.range(start..span.end).map(|(&k, _)| k).collect();
-+                                for key in keys {
-+                                    cache.remove(&key);
-+                                }
-                             }
-                             cache.insert(start, span);
-                             RES_COUNT.store(cache.len(), std::sync::atomic::Ordering::Release);
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index db37449..67e09c7 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -16087,9 +16087,10 @@
+@@ -17045,9 +17045,10 @@ impl Batch {
          }
          // The time counted is the time it took, not the threads' sum.
          let took = started.elapsed().as_micros() as u64;
@@ -52,3 +16,45 @@ diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
          PREPARING[0].fetch_add(took, Ordering::Relaxed);
          SPLIT[6].fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
      }
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+index 01ace2a..262472f 100644
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -1223,9 +1223,15 @@ fn res_invalidate(at: usize, len: usize) {
+         if let Some((key, _)) = covering {
+             cache.remove(&key);
+         }
+-        let keys: Vec<usize> = cache.range(first..last).map(|(&k, _)| k).collect();
+-        for key in keys {
+-            cache.remove(&key);
++        if crate::toggled!("DARNER_OMEGA_WATCH_RANGE_DRAIN") {
++            // The pinned toolchain has it (rust-toolchain.toml); the declared MSRV is older.
++            #[allow(clippy::incompatible_msrv)]
++            cache.extract_if(first..last, |_, _| true).for_each(drop);
++        } else {
++            let keys: Vec<usize> = cache.range(first..last).map(|(&k, _)| k).collect();
++            for key in keys {
++                cache.remove(&key);
++            }
+         }
+     }
+     RES_COUNT.store(cache.len(), std::sync::atomic::Ordering::Release);
+@@ -1347,9 +1353,15 @@ fn res_clip_pieces(pieces: &[(usize, usize)]) -> Vec<(usize, usize, usize)> {
+                             if let Some((key, _)) = covering {
+                                 cache.remove(&key);
+                             }
+-                            let keys: Vec<usize> = cache.range(start..span.end).map(|(&k, _)| k).collect();
+-                            for key in keys {
+-                                cache.remove(&key);
++                            if crate::toggled!("DARNER_OMEGA_WATCH_RANGE_DRAIN") {
++                                // The pinned toolchain has it (rust-toolchain.toml); the declared MSRV is older.
++                                #[allow(clippy::incompatible_msrv)]
++                                cache.extract_if(start..span.end, |_, _| true).for_each(drop);
++                            } else {
++                                let keys: Vec<usize> = cache.range(start..span.end).map(|(&k, _)| k).collect();
++                                for key in keys {
++                                    cache.remove(&key);
++                                }
+                             }
+                             cache.insert(start, span);
+                             RES_COUNT.store(cache.len(), std::sync::atomic::Ordering::Release);

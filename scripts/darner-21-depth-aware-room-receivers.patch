@@ -1,10 +1,11 @@
 diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
+index 77b4d9b..c19a8d8 100644
 --- a/crates/darner-gpu/src/ambient.rs
 +++ b/crates/darner-gpu/src/ambient.rs
-@@ -280,6 +280,11 @@
+@@ -311,6 +311,11 @@ fn specular() -> Option<Specular> {
      *SET.get_or_init(|| parse_specular(&std::env::var("DARNER_AMBIENT_SPECULAR").unwrap_or_default()))
  }
-
+ 
 +/// Extend the exact room stencil to receivers surrounded by indoor geometry.
 +fn room_receivers() -> bool {
 +    !std::env::var_os("DARNER_OMEGA_ROOM_RECEIVERS").is_some_and(|v| v == "0")
@@ -13,7 +14,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  /// Use the scene's indoor stencil to keep exterior sky out of reflected misses.
  pub(crate) fn room_reflections() -> bool {
      static ON: OnceLock<bool> = OnceLock::new();
-@@ -369,6 +374,7 @@
+@@ -420,6 +425,7 @@ Texture2D<float> depth : register(t0);
  #define ROOM_SIZE (ROOM_SAMPLES + 25 * CELLS)
  #define ROOM_LIGHT (ROOM_SIZE + 1)
  #define ROOM_MEAN (ROOM_LIGHT + CELLS)
@@ -21,7 +22,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  RWStructuredBuffer<float4> cells : register(u1);
  // Three a point: red, green and blue, each a mean and a direction.
  RWStructuredBuffer<float4> points : register(u2);
-@@ -445,6 +451,11 @@
+@@ -505,6 +511,11 @@ void mask_room(uint3 at : SV_DispatchThreadID) {
      uint cell = at.y * CX + at.x;
      uint2 radiance_size = uint2(cells[ROOM_SIZE].xy);
      cells[ROOM_LIGHT + cell] = 0.0;
@@ -33,7 +34,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      if (any(radiance_size == 0)) return;
      float3 sum = 0.0;
      uint count = 0;
-@@ -452,11 +463,20 @@
+@@ -512,11 +523,20 @@ void mask_room(uint3 at : SV_DispatchThreadID) {
          uint2 p = radiance_pixel(at.xy, uint2(x, y), radiance_size);
          int2 scene = int2((float2(p) + 0.5) * float2(width, height) / float2(radiance_size));
          if (inside_room(scene)) {
@@ -52,9 +53,9 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +    cells[ROOM_DEPTH + cell] = float4(nearest, furthest, float(count) / 25.0, 0.0);
 +#endif
  }
-
+ 
  [RootSignature(RS)]
-@@ -543,6 +563,38 @@
+@@ -622,6 +642,38 @@ RWTexture2D<float3> reflected : register(u0);
  #endif
  #if defined(REFLECT) || defined(REFLECTION_HISTORY)
  #ifdef ROOM_STENCIL
@@ -93,7 +94,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
  float3 indoor_miss(int2 pixel, float2 size, float z) {
      float2 grid = (float2(pixel) + 0.5) / size * float2(CX, CY) - 0.5;
      int2 cell = int2(floor(grid));
-@@ -584,7 +636,7 @@
+@@ -664,7 +716,7 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
      // Nothing is reflected by the sky.
      if (c.z >= 999.0) return;
  #ifdef ROOM_STENCIL
@@ -102,7 +103,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          reflected[at.xy] = indoor_miss(p, size, c.z);
          return;
      }
-@@ -686,13 +738,16 @@
+@@ -768,13 +820,16 @@ void bound_reflection_history(uint3 at : SV_DispatchThreadID) {
      if (at.x >= w || at.y >= h) return;
      float2 size = float2(width, height);
      int2 p = int2((float2(at.xy) + 0.5) * size / float2(w, h));
@@ -121,15 +122,15 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      float peak = max(history.r, max(history.g, history.b));
      if (peak > limit) light[at.xy] = pack(history * (limit / peak));
  }
-@@ -838,6 +893,7 @@
+@@ -922,6 +977,7 @@ const LEAST: usize = 13;
  const CELLS: u64 = 64 * 36;
  const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS) * 16;
  const ROOM_CELL_BYTES: u64 = CELL_BYTES + (26 * CELLS + 2) * 16;
 +const ROOM_RECEIVER_BYTES: u64 = ROOM_CELL_BYTES + CELLS * 16;
- const POINT_BYTES: u64 = 160 * 90 * 48;
-
- struct Pass {
-@@ -885,13 +941,18 @@
+ // Includes the readiness element at POINTS_READY in the shaders.
+ const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
+ 
+@@ -983,13 +1039,18 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
              device.CreateComputePipelineState(&desc)
          }
      };
@@ -153,7 +154,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          })
      }).transpose().unwrap_or_else(|e| {
          tracing::warn!(error = %e, "no indoor stencil correction for reflections");
-@@ -914,7 +975,11 @@
+@@ -1012,7 +1073,11 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
          .inspect_err(|e| tracing::warn!(error = %e, "no stand-in for reflections without the scene's depth"))
          .ok();
      let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
@@ -166,7 +167,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      Ok(Pass {
          root: root.ok_or_else(windows::core::Error::empty)?,
          keep,
-@@ -1150,6 +1215,8 @@
+@@ -1255,6 +1320,8 @@ struct Said {
      not_ready: AtomicU64,
      room_masked: AtomicU64,
      rooms_only: AtomicU64,
@@ -175,7 +176,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      /// Those followed without a depth ([`without_depth`]).
      bound: AtomicU64,
      last_frame: AtomicU64,
-@@ -1164,6 +1231,8 @@
+@@ -1269,6 +1336,8 @@ static SAID_MISS: Said = Said {
      not_ready: AtomicU64::new(0),
      room_masked: AtomicU64::new(0),
      rooms_only: AtomicU64::new(0),
@@ -184,7 +185,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      bound: AtomicU64::new(0),
      last_frame: AtomicU64::new(u64::MAX),
      layers: AtomicU64::new(0),
-@@ -1174,6 +1243,7 @@
+@@ -1279,6 +1348,7 @@ static SAID_MISS: Said = Said {
  pub(crate) enum MissNote {
      Ran(u32),
      Masked(u32, bool),
@@ -192,7 +193,7 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
      Water,
      NotReady,
      /// Followed without a depth ([`without_depth`]).
-@@ -1201,6 +1271,11 @@
+@@ -1306,6 +1376,11 @@ pub(crate) fn note_miss(note: MissNote) {
                  s.frames.fetch_add(1, Relaxed);
              }
          }
@@ -204,17 +205,17 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
          MissNote::Water => {
              s.water.fetch_add(1, Relaxed);
          }
-@@ -1234,7 +1309,8 @@
-          {} masked by the indoor stencil ({} indoors only); {} frames, {} dispatches of CS_RayMiss followed before CS_ResolveScreenSpace \
-          (surfaces: {}); {} of water or the alpha layer \
-          and {} before a frame's light was kept left as the title had them; {} without a depth among their tables \
--         given the light around instead, whatever its direction (DARNER_AMBIENT_SPECULAR_BOUND=1: now {})",
-+         given the light around instead, whatever its direction (DARNER_AMBIENT_SPECULAR_BOUND=1: now {}); \
+@@ -1339,7 +1414,8 @@ pub(crate) fn note_miss(note: MissNote) {
+          {} masked by the indoor stencil ({} indoors only); \
+          {} frames, {} directional passes recorded after CS_RayMiss (surfaces: {}); {} of water or the alpha layer \
+          and {} without usable views left as the title had them; {} depth-free passes recorded \
+-         (DARNER_AMBIENT_SPECULAR_BOUND=1: now {})",
++         (DARNER_AMBIENT_SPECULAR_BOUND=1: now {}); \
 +         reflection history bounded {} times, {} without a validated scene mask",
          now.duration_since(since).as_secs_f32(),
          s.room_masked.swap(0, Relaxed),
          s.rooms_only.swap(0, Relaxed),
-@@ -1245,6 +1321,8 @@
+@@ -1350,6 +1426,8 @@ pub(crate) fn note_miss(note: MissNote) {
          s.not_ready.swap(0, Relaxed),
          s.bound.swap(0, Relaxed),
          if bound_asked() { "on" } else { "off" },
@@ -222,22 +223,23 @@ diff --git a/crates/darner-gpu/src/ambient.rs b/crates/darner-gpu/src/ambient.rs
 +        s.history_unmasked.swap(0, Relaxed),
      );
  }
-
-@@ -1445,6 +1523,10 @@
-             ("REFLECT", s!("reflect_light")),
-             ("BOUND", s!("bound_light")),
+ 
+@@ -1549,6 +1627,10 @@ mod tests {
+             ("REFLECT\n#define ROOM_STENCIL", s!("reflect_light")),
+             ("REFLECT\n#define ROOM_STENCIL\n#define ROOMS_ONLY", s!("reflect_light")),
              ("REFLECTION_HISTORY\n#define ROOM_STENCIL", s!("bound_reflection_history")),
 +            ("REFLECTION_HISTORY\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS", s!("bound_reflection_history")),
 +            ("MASK_ROOM\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS", s!("mask_room")),
 +            ("REFLECT\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS", s!("reflect_light")),
 +            ("REFLECT\n#define ROOM_STENCIL\n#define ROOM_RECEIVERS\n#define ROOMS_ONLY", s!("reflect_light")),
-             ("KEEP\n#define KEEP_ROOM_SAMPLES", s!("keep")),
-             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mask_room")),
-             ("MASK_ROOM\n#define ROOM_STENCIL", s!("mean_room")),
+         ];
+         for (part, entry) in passes {
+             let code = crate::host::compile(&format!("#define {part}
 diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index fe32611..3fc1b0f 100644
 --- a/crates/darner-gpu/src/draw.rs
 +++ b/crates/darner-gpu/src/draw.rs
-@@ -5753,8 +5753,8 @@
+@@ -5988,8 +5988,8 @@ impl State {
              {
                  self.dynamic.push((self.heaps[0], heap.id(), index, 2));
                  let ran = crate::ambient::after(list, role, &views);
@@ -248,7 +250,7 @@ diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
                  } else if ran {
                      crate::ambient::note_miss(MissNote::Masked(layer, rooms_only));
                      once!(depth = ?views.depth_size, "reflection misses use the scene's indoor stencil");
-@@ -5762,7 +5762,9 @@
+@@ -5997,7 +5997,9 @@ impl State {
                  return ran;
              }
              if rooms_only {

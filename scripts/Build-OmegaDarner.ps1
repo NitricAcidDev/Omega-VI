@@ -20,16 +20,16 @@ function Invoke-CheckedNative {
 }
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
 $repo = Split-Path $PSScriptRoot -Parent
-# Darner v2026.12.02.02 (the stable release of 3 December 2026).
-$commit = 'fa84f7e6168c9ec0b8e5245738456d5ddefcd138'
-$release = 'v2026.12.02.02'
+# Darner v2026.12.04.01 (the release of 5 December 2026).
+$commit = '9b288a707e4a0e0ced054d53d7da00178c9d0a59'
+$release = 'v2026.12.04.01'
 # Darner's source is part of this repository: third_party/darner is the release above as it
 # was published, less its two pictures (docs/darner-runner.md), so a build downloads nothing.
 # $vendoredTree is that folder as git stores it; a copy that differs from it by one byte is
 # refused, since Omega's changes belong in scripts/darner-*.patch. Only a checkout without the
 # folder fetches the release from $origin.
 $vendored = Join-Path $repo 'third_party/darner'
-$vendoredTree = '7f2636d5fe68fb69fbfb26140b90c11d3ecaf4d4'
+$vendoredTree = 'b997374a321971d6d817c640c57aa7fcc0f1a358'
 $origin = 'https://git.gtahub.st/TrustNo1/Darner.git'
 if (!$SourceDir) {
     $SourceDir = Join-Path $env:LOCALAPPDATA ('victory/darner-source-' + $commit.Substring(0, 8))
