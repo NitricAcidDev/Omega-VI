@@ -27,7 +27,7 @@ internal sealed class UpdateWindow : Form
     [
         ("Get ready", 0.02),
         ("Download the update", 0.06),
-        ("Build the Darner runner", 0.80),
+        ("Build the runner", 0.80),
         ("Build the launcher", 0.12),
     ];
 
@@ -507,7 +507,7 @@ internal sealed class UpdateWindow : Form
     /// Made-up progress through the steps, for `--demo`.
     private async Task Demo()
     {
-        string[] crates = ["proc-macro2", "syn", "serde", "ash", "wgpu-types", "naga", "windows-sys", "darner-gpu", "darner"];
+        string[] crates = ["proc-macro2", "syn", "serde", "ash", "wgpu-types", "naga", "windows-sys", "runner-gpu", "omega"];
         for (int s = 1; s <= Steps.Length; s++)
         {
             Line("@@step|" + s);
@@ -520,7 +520,7 @@ internal sealed class UpdateWindow : Form
                 {
                     Line("@@log|error[E0425]: cannot find value `queue` in this scope");
                     Line("@@log|  --> src/gpu/submit.rs:212:9");
-                    Line("@@fail|Build the Darner runner failed (exit code 101).");
+                    Line("@@fail|Build the runner failed (exit code 101).");
                     Fail(message);
                     return;
                 }

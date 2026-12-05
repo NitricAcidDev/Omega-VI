@@ -52,7 +52,7 @@ internal sealed partial class Backend
     private static string? TestFolder() =>
         Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test ? Path.GetDirectoryName(Path.GetFullPath(test)) : null;
 
-    private static string FoldersFile() => Path.Combine(TestFolder() ?? OmegaPaths.DarnerHome, "folders.txt");
+    private static string FoldersFile() => Path.Combine(TestFolder() ?? OmegaPaths.RunnerHome, "folders.txt");
 
     private static string BindingsFile() => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SettingsPaths().File))!, "bindings.ini");
 
@@ -130,7 +130,7 @@ internal sealed partial class Backend
             lines.Add((k, line[(eq + 1)..].Trim()));
         }
         string Picked(string k) => lines.FirstOrDefault(l => l.Key == k).Value ?? "";
-        string homeNow = Picked("DARNER_HOME") is { Length: > 0 } h ? h : TestFolder() ?? OmegaPaths.DarnerHome;
+        string homeNow = Picked("DARNER_HOME") is { Length: > 0 } h ? h : TestFolder() ?? OmegaPaths.RunnerHome;
         string? cacheNow = Picked("DARNER_CACHE_DIR") is { Length: > 0 } c ? c
             : settings.CacheFolder is { Length: > 0 } lc ? lc
             : Directory.Exists(Path.Combine(homeNow, "cache")) ? Path.Combine(homeNow, "cache") : null;

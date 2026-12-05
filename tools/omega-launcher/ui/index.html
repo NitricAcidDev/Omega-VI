@@ -94,7 +94,7 @@
 
   <!-- Mods -->
   <section class="page" id="page-mods">
-    <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the NVIDIA runner.</p></div></header>
+    <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
     <div class="card">
       <div class="card-head"><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
       <p class="muted" id="trainerText"></p>
@@ -160,7 +160,7 @@
       <div class="buttons">
         <button class="btn" data-open="logs">Launcher logs</button>
         <button class="btn" data-open="gameLogs">Game logs</button>
-        <button class="btn" data-open="data">Victory data</button>
+        <button class="btn" data-open="data">Omega data</button>
         <button class="btn" data-open="cache">Shader cache</button>
         <button class="btn" data-open="settingsFile">Settings file</button>
         <button class="btn" data-open="game">Game folder</button>
@@ -194,12 +194,13 @@
       <h3>Launcher credits</h3>
       <p>This launcher is a page drawn by Windows' own WebView2 runtime inside a small .NET window, the idea of <a href="https://github.com/tshadofr/Leila">Leila</a> by tshado (a Tauri app, GPL-3.0). The side rail, the System check with its one-click fixes and the Home status card were also inspired by Leila. No Leila code is included.</p>
       <p>The picture presets, the motion timings and following Windows' "Animation effects" setting come from the Whiplash launcher by JordanFromIT (MIT licence). They were written for Omega after studying it; no Whiplash code is included.</p>
-      <p>The game runner, the NVIDIA runner and the trainer stand on VIctory, Foxhound, mandy (Leonida), ScriptHook VI, NVIDIA Streamline and the other projects in the README's credits. <a href="https://github.com/NitricAcidDev/Omega-VI#credits">Full credits</a></p>
+      <p>Omega's runner is built on Darner (GPL-3.0) by its authors; Omega VI began as a fork of fxceless's victory-fork.</p>
+      <p>The runner and the trainer also stand on Foxhound, mandy (Leonida), ScriptHook VI, NVIDIA Streamline and the other projects in the README's credits. <a href="https://github.com/NitricAcidDev/Omega-VI#credits">Full credits</a></p>
     </div>
     <div class="card prose">
       <h3>Reporting a problem</h3>
       <p>Open System, select Copy system report, and paste it with the newest log from Game logs.</p>
-      <div class="buttons"><button class="btn" data-go="system">Open System check</button><button class="btn ghost" id="classic">Open the classic launcher</button></div>
+      <div class="buttons"><button class="btn" data-go="system">Open System check</button></div>
     </div>
   </section>
 </main>

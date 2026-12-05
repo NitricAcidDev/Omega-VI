@@ -3,14 +3,14 @@ using System.Diagnostics;
 namespace OmegaLauncher;
 
 /// Where Omega keeps its files: one folder, %LOCALAPPDATA%\Omega (since 5 December 2026).
-/// The runners, saves and caches are in it, Darner's home in Omega\darner (play.ps1 and the
-/// launcher set DARNER_HOME) and the launcher's own files in Omega\launcher.
+/// The runner, saves and caches are in it, the runner's home in Omega\darner (its upstream
+/// name; play.ps1 and the launcher set DARNER_HOME) and the launcher's own files in Omega\launcher.
 internal static class OmegaPaths
 {
     internal static readonly string Local = Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } path
         ? path : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     internal static readonly string Root = Path.Combine(Local, "Omega");
-    internal static readonly string DarnerHome = Path.Combine(Root, "darner");
+    internal static readonly string RunnerHome = Path.Combine(Root, "darner");
     internal static readonly string Launcher = Path.Combine(Root, "launcher");
 }
 
@@ -24,7 +24,7 @@ internal static class StorageMove
     private static (string From, string To)[] Moves() =>
     [
         (Path.Combine(OmegaPaths.Local, "victory"), OmegaPaths.Root),
-        (Path.Combine(OmegaPaths.Local, "darner"), OmegaPaths.DarnerHome),
+        (Path.Combine(OmegaPaths.Local, "darner"), OmegaPaths.RunnerHome),
         (Path.Combine(OmegaPaths.Local, "Omega Launcher"), OmegaPaths.Launcher),
     ];
 
@@ -36,7 +36,7 @@ internal static class StorageMove
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 }) return null;
         var pending = Moves().Where(m => Directory.Exists(m.From)).ToArray();
         if (pending.Length == 0) return null;
-        foreach (var name in new[] { "victory", "darner" })
+        foreach (var name in Launcher.RunnerProcessNames)
         {
             var running = Process.GetProcessesByName(name);
             foreach (var p in running) p.Dispose();

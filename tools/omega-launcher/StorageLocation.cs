@@ -5,7 +5,7 @@ namespace OmegaLauncher;
 /// Where Omega's files really are (Settings → Folders → Storage location). The default is the
 /// folder itself, %LOCALAPPDATA%\Omega. A folder the player chooses (another drive, say) holds
 /// them instead, and %LOCALAPPDATA%\Omega becomes a junction to it: the runner, play.ps1, the
-/// runner build and Darner's home (DARNER_HOME) keep using %LOCALAPPDATA%\Omega unchanged.
+/// runner build and the runner's home (DARNER_HOME) keep using %LOCALAPPDATA%\Omega unchanged.
 ///
 /// A move runs at the launcher's start, before anything opens a file there: the setting writes
 /// %LOCALAPPDATA%\Omega-move.txt (the destination, then the source once the move began) and
@@ -96,7 +96,7 @@ internal static class StorageLocation
             try { using var old = Process.GetProcessById(pid); old.WaitForExit(30000); }
             catch (ArgumentException) { }
         }
-        foreach (var name in new[] { "victory", "darner" })
+        foreach (var name in Launcher.RunnerProcessNames)
         {
             var running = Process.GetProcessesByName(name);
             foreach (var p in running) p.Dispose();
