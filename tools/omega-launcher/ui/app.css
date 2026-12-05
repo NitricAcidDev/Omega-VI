@@ -296,7 +296,7 @@ mark { background: rgba(140, 232, 225, .25); color: inherit; border-radius: 3px;
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Launch bar */
-.launch-bar { position: sticky; bottom: -28px; margin: 4px -34px -28px; padding: 16px 34px 22px; display: flex; align-items: center; gap: 12px; z-index: 4;
+.launch-bar { position: sticky; bottom: -28px; margin: auto -34px -28px; padding: 16px 34px 22px; display: flex; align-items: center; gap: 12px; z-index: 4;
   background: linear-gradient(transparent, rgba(18, 13, 26, .92) 30%); }
 .launch-status { flex: 1; display: flex; align-items: center; gap: 10px; color: var(--muted); min-width: 0; }
 .launch-status span:last-child { overflow: hidden; text-overflow: ellipsis; }
