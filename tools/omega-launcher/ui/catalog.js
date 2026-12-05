@@ -48,8 +48,8 @@ const NEEDS_TEXT = {
 
 // Longer tooltip text (docs/runner.md), for settings without a help line.
 const TIPS = {
-  __render: "The size the game draws at. Series S: F1's Series S resolution; with DLSS on it also picks the DLSS mode. Series X: F1's Series X resolution, paired with the output size.",
-  __output: "The picture's size. Series S: 4K needs DLSS and may struggle or crash on cards under 10 GB. Series X: 1080p renders 1080p; 1440p renders 1080p or 1440p; 4K renders 4K.",
+  __output: "The picture's size. Series S: larger than 1920 × 1080 needs DLSS and forces a smaller DLSS mode (the game has room for a 1280 × 720 scene); 3840 × 2160 may struggle or crash on cards under 10 GB. Series X: 1920 × 1080, 2560 × 1440 (in the Aspect ratio's shape) or 3840 × 2160.",
+  __dlss: "Each mode with the size the game really renders at, for this console and output resolution (the runner's own rules). Series S has no DLAA (it runs as Quality) and its mode also sets F1's Series S resolution. Series X: DLAA at a 3840 × 2160 output runs as Quality. Off at a 1440p output: the full size, or 1920 × 1080 scaled up by the game.",
   __resolution: "Internal render size → output size, as on Home. Each choice sets the console, the Series X picture and DLSS (see the values under Game settings on Home).",
   OMEGA_MENU_RES: "Series X only: 2560 × 1440 output, a 1080p scene upscaled to 1440p, the stock 3840 × 2160, or a native 1920 × 1080 output. In 1440p or 1080p, DLAA or DLSS off renders at the output size.",
   OMEGA_MENU_DLSS: "NVIDIA upscaling. DLAA renders at the output size with NVIDIA's anti-aliasing; Quality, Balanced and Performance render smaller and upscale.",
@@ -88,6 +88,7 @@ const TIPS = {
 // Settings without a row of their own: the Resolution preset sets them. F1 still changes
 // them; the launcher keeps what F1 saved and shows Custom when no preset matches.
 const HIDDEN_ITEMS = [
+  { key: "OMEGA_MENU_DLSS", label: "DLSS", type: "choice", choices: [["quality", "Quality"], ["balanced", "Balanced"], ["performance", "Performance"], ["ultraperformance", "Ultra performance"], ["dlaa", "DLAA (native)"], ["off", "Off"]], def: "quality", needs: "dlss" },
   { key: "OMEGA_MENU_RES", label: "Series X resolution", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1920 × 1080 to 2560 × 1440"], ["4k", "3840 × 2160"], ["1080", "1920 × 1080"]], def: "1440", help: "Series X only: the size the game draws at. In 1440p or 1080p, DLAA or DLSS off renders at the output size." },
   { key: "OMEGA_MENU_S_RES", label: "Series S resolution", type: "choice", choices: [["720", "1280 × 720 (the game)"], ["626", "1113 × 626"], ["540", "960 × 540"], ["360", "640 × 360 (arms flicker)"]], def: "720", help: "Series S only: the size the game draws at before DLSS makes the 1920 × 1080 picture. With DLSS on it also picks the DLSS mode. The resolution presets set it." },
   { key: "OMEGA_ASPECT", label: "Aspect ratio", type: "choice", choices: [["", "16:9"], ["16:10", "16:10 (2304 × 1440)"], ["21:9", "21:9 (3440 × 1440)"], ["32:9", "32:9 (5120 × 1440)"], ["4:3", "4:3 (1920 × 1440)"]], def: "", help: "The shape of the picture (Series X at 1440 lines; not at 3840 × 2160). Pick your monitor's shape to fill it; another shape is shown with black bars. 16:9 is 2560 × 1440." },
@@ -121,9 +122,8 @@ const SECTIONS = [
         def: "custom", emptyLabel: "Custom", help: "F1's presets, also on Home: each sets the console, resolution, DLSS, ray tracing, light estimates and texture quality. Changing one of those rows by hand shows Custom.", onChange: v => applyF1Preset(v) },
       { key: "OMEGA_MENU_CONSOLE", label: "Console", type: "choice", choices: [["series-s", "Series S (faster)"], ["series-x", "Series X"]], def: "series-s", help: "The emulated console's graphics profile." },
       { key: "__resolution", label: "Resolution preset", type: "choice", virtual: true },
-      { key: "__render", label: "Render resolution", type: "choice", virtual: true },
       { key: "__output", label: "Output resolution", type: "choice", virtual: true },
-      { key: "OMEGA_MENU_DLSS", label: "DLSS", type: "choice", choices: [["quality", "Quality"], ["balanced", "Balanced"], ["performance", "Performance"], ["ultraperformance", "Ultra performance"], ["dlaa", "DLAA (native)"], ["off", "Off"]], def: "quality", needs: "dlss" },
+      { key: "__dlss", label: "DLSS", type: "choice", virtual: true, needs: "dlss" },
       { key: "DARNER_MENU_RT", label: "Ray tracing", type: "choice", choices: [["off", "Off"], ["software", "Software"], ["hardware", "Hardware"]], def: "off", help: "Off by default; Hardware is being measured." },
       { key: "OMEGA_REFLEX", label: "NVIDIA Reflex", type: "choice", choices: [["", "Off"], ["on", "On"], ["boost", "On + boost"]], def: "", help: "Cuts input lag by pacing CPU submission to the GPU and bypassing extra frame queueing. Helps GPU-bound play, ray tracing and frame gen. Boost keeps GPU clocks up." },
       { key: "OMEGA_ADAPTER", label: "GPU", type: "choice", choices: [["", "Auto"]], def: "", help: "Which graphics card runs the game, on a PC with more than one. Auto lets Windows and the game pick." },

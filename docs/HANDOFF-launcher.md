@@ -87,9 +87,13 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
     console, `MENU_RES` and DLSS (`PRESETS` in catalog.js and
     `ApplyPreset` in C#). Recommended settings pick a preset from the
     primary monitor and the card's memory.
-  - Render resolution sits beside Profile on Home, and Quick settings
-    has Output resolution: the same virtual items (`__render`,
-    `__output`) as Settings → Picture.
+  - DLSS sits beside Profile on Home and in Quick settings, and Output
+    resolution in Quick settings: the same virtual items (`__dlss`,
+    `__output`) as Settings → Picture. DLSS lists each mode with the size
+    it really renders at for the console and output (app.js `takenMode`,
+    after run.rs, streamline plan.rs and native_1440p.rs); on Series S it
+    also writes F1's Series S resolution, and Series X's 1080-line scene at
+    1440p is its "Off" choice (`off-1080`, MENU_RES=1080to1440).
 - **Settings:** every catalog section, with search, section chips, a
   reset button per row, tooltips and folder pickers (data, shader cache,
   pipeline, Streamline).
