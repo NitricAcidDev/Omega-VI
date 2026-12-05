@@ -1,0 +1,167 @@
+Omega (5 December 2026): with DARNER_FLICKER_PASSES=1 and DARNER_FLICKER_DETECT=1, each flicker
+event's <strip>.passes.txt also lists how much a set of counters grew in the event's frame beside
+the frames before and after it (* where the event's frame stands out): texture slots shown late
+(DARNER_SHOW_AFTER / DARNER_SHOW_NEW_LATER), given the neutral texture meanwhile, flipped after
+their upload, made stale or found unmapped; textures uploaded by index, rechecked and found
+changed; dropped draws; BLAS builds, refits, refits built again, rehydrates and evictions, TLAS
+builds and TLASes asked for with no host one. For Tommy's foliage shadows that vanish for one
+frame in daylight with RT (5 December 2026). Read at each present, only with the switches on.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -13887,3 +13887,20 @@
+     /// Whether this thread is in [`HostHeap::mirror_for_pass`].
+     static FOR_PASS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+ }
++
++/// Omega (`DARNER_FLICKER_PASSES=1`): the texture slot counters the flicker
++/// report sets beside each event's frames, all counted since the start.
++pub(crate) fn passlog_gauges(out: &mut Vec<(&'static str, u64)>) {
++    use std::sync::atomic::Ordering::Relaxed;
++    out.extend([
++        ("slots: shown late (DARNER_SHOW_AFTER)", LATE[0].load(Relaxed)),
++        ("slots: neutral texture until shown", LATE[3].load(Relaxed)),
++        ("slots: not shown any more when due", LATE[4].load(Relaxed)),
++        ("slots: shown later (DARNER_SHOW_NEW_LATER)", NEW_LATER.load(Relaxed)),
++        ("slots: flipped after their upload", FLIPPED[0].load(Relaxed)),
++        ("slots: flipped, written again by then", FLIPPED[1].load(Relaxed)),
++        ("slots: made stale by newer views", STALE[0].load(Relaxed)),
++        ("slots: found unmapped (made null)", STALE[4].load(Relaxed)),
++        ("slots: streamed out, neutral", GONE_NEUTRAL[0].load(Relaxed)),
++    ]);
++}
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -10959,3 +10959,15 @@
+         }
+     }
+ }
++
++/// Omega (`DARNER_FLICKER_PASSES=1`): the texture pass counters the flicker
++/// report sets beside each event's frames, all counted since the start.
++pub(crate) fn passlog_gauges(out: &mut Vec<(&'static str, u64)>) {
++    out.extend([
++        ("textures: uploaded by index", HEAP_TEXTURES.load(Ordering::Relaxed)),
++        ("textures: unchanged, nothing uploaded", HEAP_TEXTURES_SAME.load(Ordering::Relaxed)),
++        ("textures: rechecked, same", HEAP_TEXTURES_RECHECKED[0].load(Ordering::Relaxed)),
++        ("textures: rechecked, changed (uploaded again)", HEAP_TEXTURES_RECHECKED[1].load(Ordering::Relaxed)),
++        ("draws: dropped", DROPPED.load(Ordering::Relaxed)),
++    ]);
++}
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -6778,3 +6778,20 @@
+         assert_eq!(wanted[0].1.dest_va, 0xC);
+     }
+ }
++
++/// Omega (`DARNER_FLICKER_PASSES=1`): the counters the flicker report sets
++/// beside each event's frames, all counted since the start.
++pub(crate) fn passlog_gauges(out: &mut Vec<(&'static str, u64)>) {
++    let s = |i: usize| STATS[i].load(Ordering::Relaxed);
++    out.extend([
++        ("rt: BLAS builds", s(0)),
++        ("rt: BLAS refits", s(1)),
++        ("rt: BLAS refits built again", s(10)),
++        ("rt: TLAS builds", s(2)),
++        ("rt: TLAS asked with no host one", s(7)),
++        ("rt: BLAS rehydrated", s(3)),
++        ("rt: BLAS evicted", LRU[0].load(Ordering::Relaxed)),
++        ("rt: BLAS built again after eviction", LRU[2].load(Ordering::Relaxed)),
++        ("rt: BLAS named again after eviction", LRU[3].load(Ordering::Relaxed)),
++    ]);
++}
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -66,9 +66,71 @@
+ pub(crate) fn presented(frame: u64) {
+     if on() {
+         FRAME.fetch_max(frame + 1, Ordering::Relaxed);
++        keep_gauges(frame);
+     }
+ }
+ 
++/// Omega: counters since the start (texture slots shown late or given a
++/// stand-in, textures uploaded again, BLAS builds, refits and evictions,
++/// dropped draws), read as each title frame is presented. The report gives
++/// how much each grew in the event's frame beside the frames around it, so
++/// an event that lines up with, say, slots shown late or BLASes evicted says
++/// which path to look at.
++fn gauges() -> Gauges {
++    let mut out = Vec::with_capacity(32);
++    crate::draw::passlog_gauges(&mut out);
++    crate::descriptor::host::passlog_gauges(&mut out);
++    crate::hwrt::passlog_gauges(&mut out);
++    out
++}
++
++type Gauges = Vec<(&'static str, u64)>;
++
++fn gauge_ring() -> &'static [Mutex<(u64, Gauges)>] {
++    static RINGS: OnceLock<Vec<Mutex<(u64, Gauges)>>> = OnceLock::new();
++    RINGS.get_or_init(|| (0..RING).map(|_| Mutex::new((u64::MAX, Vec::new()))).collect())
++}
++
++fn keep_gauges(frame: u64) {
++    let now = gauges();
++    *gauge_ring()[(frame as usize) % RING].lock().unwrap_or_else(|e| e.into_inner()) = (frame, now);
++}
++
++fn gauges_at(frame: u64) -> Option<Gauges> {
++    let slot = gauge_ring()[(frame as usize) % RING].lock().unwrap_or_else(|e| e.into_inner());
++    (slot.0 == frame).then(|| slot.1.clone())
++}
++
++/// How much each counter grew in `frame` (from the end of the frame before).
++fn grew(frame: u64) -> Option<Gauges> {
++    let (was, now) = (gauges_at(frame.checked_sub(1)?)?, gauges_at(frame)?);
++    Some(now.iter().zip(was.iter()).map(|(&(name, n), &(_, w))| (name, n.saturating_sub(w))).collect())
++}
++
++fn gauge_report(frames: [u64; 3]) -> String {
++    use std::fmt::Write;
++    let rows = frames.map(grew);
++    let mut out = String::new();
++    let Some(names) = rows.iter().flatten().next().map(|g| g.iter().map(|&(n, _)| n).collect::<Vec<_>>()) else {
++        let _ = writeln!(out, "\ncounters: none kept for frames {frames:?}");
++        return out;
++    };
++    let _ = writeln!(out, "\ncounters, how much each grew per frame: before / at / after (* where the event's frame stands out)");
++    for (i, name) in names.iter().enumerate() {
++        let v = rows.each_ref().map(|r| r.as_ref().and_then(|g| g.get(i)).map(|&(_, n)| n));
++        if v.iter().all(|n| n.unwrap_or(0) == 0) {
++            continue;
++        }
++        let show = |n: Option<u64>| n.map_or_else(|| "-".to_string(), |n| n.to_string());
++        let mark = match v {
++            [Some(b), Some(m), Some(a)] if m > b.max(a) || m < b.min(a) => "*",
++            _ => " ",
++        };
++        let _ = writeln!(out, "{mark} {:>8} / {:>8} / {:>8}  {name}", show(v[0]), show(v[1]), show(v[2]));
++    }
++    out
++}
++
+ fn add(pipeline: usize, name: impl FnOnce() -> Option<String>, what: usize, amount: u64) {
+     if pipeline == 0 {
+         return;
+@@ -127,7 +189,7 @@
+     let snapshots = frames.map(snapshot);
+     let [Some(before), Some(at), Some(after)] = snapshots else {
+         let available = snapshots.each_ref().map(Option::is_some);
+-        return format!("frames {frames:?} (before, event, after): recorded counts available {available:?}\n");
++        return format!("frames {frames:?} (before, event, after): recorded counts available {available:?}\n{}", gauge_report(frames));
+     };
+     let names = names().lock().unwrap_or_else(|e| e.into_inner()).clone();
+     let mut keys: Vec<usize> = before.keys().chain(at.keys()).chain(after.keys()).copied().collect();
+@@ -167,5 +229,6 @@
+             get(&after, k)
+         );
+     }
++    out.push_str(&gauge_report(frames));
+     out
+ }
