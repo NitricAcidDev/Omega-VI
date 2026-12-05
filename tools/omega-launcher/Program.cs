@@ -742,8 +742,7 @@ internal sealed partial class Launcher : Form
             else
             {
                 AddResourceLimits(start.ArgumentList, selection);
-                string? warmup = selection.Nvidia && !UsesDarner(selection) && selection.WarmupRestart
-                    ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
+                string? warmup = UsesDarner(selection) ? NewRunnerNotice() : null;
                 TrackRun(start);
                 if (warmup is not null)
                 {

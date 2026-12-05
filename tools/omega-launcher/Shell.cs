@@ -160,29 +160,22 @@ internal sealed partial class Launcher
         card.SetColumnSpan(link, 2);
     }
 
-    /// When the NVIDIA runner about to start is a build this launcher has not
-    /// started before, a line saying the runner restarts once by itself (its
-    /// warm-up: a new build's first run otherwise stays at about 14 FPS). The
-    /// runner keeps its own mark per build, so this only explains what follows.
-    internal static string? NewRunnerNotice(bool frameGeneration)
+    /// When the Darner build about to start has not had its warm-up yet, a line saying
+    /// the game restarts once by itself (a new build's first run otherwise can stay at
+    /// about 14 FPS). play.ps1 arms that restart while the build's mark
+    /// (darner\warmed\omega-<first 16 hex digits of its SHA-256>) is missing, and the
+    /// runner writes the mark, so this only explains what follows.
+    internal static string? NewRunnerNotice()
     {
-        string exe = Path.Combine(NvidiaRunnerDir, "victory.exe");
-        string record = Path.Combine(StateDir, "runner-launched.txt");
         try
         {
             string hash;
-            using (var stream = File.OpenRead(exe))
-                hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
-            string? previous = File.Exists(record) ? File.ReadAllText(record).Trim() : null;
-            if (previous == hash)
-                return null;
-            Directory.CreateDirectory(StateDir);
-            File.WriteAllText(record, hash);
-            if (previous is null)
-                return null;
-            return frameGeneration
-                ? "New runner build: the game restarts once by itself 10 seconds after it loads into the world, so it runs at full speed."
-                : "New runner build started. If it stays near 14 FPS, close the game and press Launch again.";
+            using (var stream = File.OpenRead(Path.Combine(DarnerRunnerDir, "darner.exe")))
+                hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream))[..16].ToLowerInvariant();
+            string mark = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "darner", "warmed", "omega-" + hash);
+            return File.Exists(mark) ? null
+                : "New runner build: the game restarts once by itself 10 seconds after it loads into the world, so it runs at full speed.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }

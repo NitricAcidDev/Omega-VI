@@ -1,0 +1,23 @@
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -970,6 +970,19 @@
+ const SCENE_DRAWS: u64 = 100;
+ 
+ pub(crate) fn warmup_seconds() -> Option<u64> {
++    // Omega: the restart starts the game with this start's `--set` switches, the warm-up's
++    // among them, so the run it starts would warm up and restart again, for ever. A mark that
++    // was there when this run started means this darner.exe has had its warm-up: no restart
++    // and no notice (darner-45-warmup-restart-once.patch). Read once: the warm-up writes the
++    // mark just before it restarts.
++    static WARMED: OnceLock<bool> = OnceLock::new();
++    let warmed = *WARMED.get_or_init(|| {
++        let mark = get("DARNER_WARMUP_MARK");
++        !mark.is_empty() && std::path::Path::new(&mark).is_file()
++    });
++    if warmed {
++        return None;
++    }
+     get("DARNER_WARMUP_RESTART").parse().ok().filter(|s| *s > 0)
+ }
+ 
