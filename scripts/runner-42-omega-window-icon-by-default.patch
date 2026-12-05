@@ -20,7 +20,7 @@ index 0f8fed4..2101afe 100644
              Some("0") => return,
 -            None | Some("") | Some("game") => None,
 +            // Omega: unset, the Omega icon installed beside this runner (`omega-icon.png`,
-+            // Build-OmegaDarner.ps1), so every start shows it, not only the launcher's;
++            // Build-OmegaRunner.ps1), so every start shows it, not only the launcher's;
 +            // `game` asks for the title's logo.
 +            None | Some("") => omega_icon(),
 +            Some("game") => None,

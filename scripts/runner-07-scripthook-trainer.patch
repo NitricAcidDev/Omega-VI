@@ -77,7 +77,7 @@ index 543ec3f..652412b 100644
  #[path = "heap_budget.rs"]
  mod heap_budget;
  
-+// Omega: the ScriptHook VI trainer (scripts/omega-scripthook-host.rs).
++// Omega: the ScriptHook VI trainer (omega_scripthook_host.rs, this patch).
 +#[cfg(windows)]
 +#[path = "omega_scripthook_host.rs"]
 +mod omega_scripthook_host;
