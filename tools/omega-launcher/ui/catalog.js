@@ -181,6 +181,8 @@ const SECTIONS = [
       { key: "VICTORY_TEXTURE_BACK_PROBE", label: "Phone photo probe", type: "toggle", choices: ON, def: "", test: true },
       { key: "VICTORY_FLICKER_DETECT", label: "Flicker capture", type: "toggle", choices: ON, def: "", needs: "usingDarner", test: true,
         help: "On the next launch, saves small before-and-after images of detected flashes in Darner's logs folder." },
+      { key: "VICTORY_FLICKER_PASSES", label: "Flicker draw counts", type: "toggle", choices: ON, def: "", needs: "usingDarner", test: true,
+        help: "Use with Flicker capture. Saves draw and dispatch counts beside each captured flash on the next launch." },
     ],
   },
   {

@@ -1,0 +1,260 @@
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -5478,6 +5478,7 @@
+         }
+         // SAFETY: an open list with everything set.
+         unsafe { list.list.Dispatch(x, y, z) };
++        crate::passlog::groups(self.pipeline, || Some(p.name.to_string()), [x, y, z]);
+         if crate::barstat::on() {
+             let access = self.barstat_access(p, true);
+             self.bar.dispatch(access, false);
+@@ -6362,6 +6363,7 @@
+                     }
+                     // SAFETY: an open list with the pipeline bound and a grid within host limits.
+                     unsafe { l6.DispatchMesh(x, y, z) };
++                    crate::passlog::groups(self.pipeline, || crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.to_string()), [x, y, z]);
+                     self.drew(crate::pipeline::host_pipeline(self.pipeline as This));
+                     self.mesh_scissor(list, false);
+                     self.finish_depth_writes(list);
+@@ -7095,6 +7097,7 @@
+             if count == 3 && instances == 1 {
+                 self.record_framegen_camera(list);
+             }
++            crate::passlog::draw(self.pipeline, || crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.to_string()), instances);
+             self.drew(crate::pipeline::host_pipeline(self.pipeline as This));
+             self.finish_depth_writes(list);
+             DRAWN.fetch_add(1, Ordering::Relaxed);
+@@ -7283,6 +7286,7 @@
+                 list.list
+                     .DrawIndexedInstanced(indices, instances, first, base, first_instance)
+             };
++            crate::passlog::draw(self.pipeline, || crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.to_string()), instances);
+             self.drew(crate::pipeline::host_pipeline(self.pipeline as This));
+             self.finish_depth_writes(list);
+             DRAWN.fetch_add(1, Ordering::Relaxed);
+@@ -7846,6 +7850,7 @@
+                 }
+             }
+         }
++        crate::passlog::indirect(self.pipeline, || Some(p.name.to_string()));
+         #[cfg(feature = "diagnostics")]
+         list.ran_indirect(p.pso.as_raw() as usize, &p.name, kind, max, &self.user);
+         if kind == DISPATCH {
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -250,6 +250,8 @@
+ pub mod object;
+ pub mod pipeline;
+ #[cfg(windows)]
++mod passlog;
++#[cfg(windows)]
+ mod picked;
+ #[cfg(windows)]
+ mod pool;
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -19301,6 +19301,7 @@
+         frame: u64,
+         video: bool,
+     ) -> Option<bool> {
++        crate::passlog::presented(frame);
+         // SAFETY: a live resource.
+         let desc = unsafe { texture.GetDesc() };
+         let base_view = crate::compose::view(&desc);
+diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
+--- a/crates/darner-gpu/src/host/flicker.rs
++++ b/crates/darner-gpu/src/host/flicker.rs
+@@ -340,6 +340,14 @@
+                 let name = format!("t{:09.3}-f{}-{}-{}.pgm", e.at, e.frame, e.kind.name(), e.mask.hex());
+                 if let Err(error) = write_pgm(&folder.join(&name), &classifier.around(e)) {
+                     tracing::warn!(%error, name, "flicker: frames not kept");
++                }
++                if crate::passlog::on() {
++                    let frames = [e.index - 1, e.index, e.index + 1]
++                        .map(|i| classifier.recent[i].frame);
++                    let text = crate::passlog::report(frames);
++                    if let Err(error) = std::fs::write(folder.join(format!("{name}.passes.txt")), text) {
++                        tracing::warn!(%error, name, "flicker: the pipelines' counts not kept");
++                    }
+                 }
+             }
+             seen += 1;
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -0,0 +1,171 @@
++//! Omega: what each title pipeline drew in the frames around a flicker event
++//! (`DARNER_FLICKER_PASSES=1`, with `DARNER_FLICKER_DETECT=1`).
++//!
++//! The flicker detector's strips show that something vanished for one frame
++//! (whole trees and bushes, 5 December 2026), not which pass lost it. This
++//! keeps, per title frame, the draws, the instances they asked for, the
++//! indirect calls and the compute groups of every title pipeline, in a ring
++//! of the last frames. For each flicker event the detector writes the
++//! frame's counts beside the frames before and after it, only the pipelines
++//! whose counts differ, into a text file next to the event's strip
++//! (`<strip>.passes.txt`).
++//!
++//! Counts describe recorded work. Indirect calls do not expose their GPU-produced
++//! arguments, and recording can overlap presents, so use the report alongside
++//! the pipeline backlog and the base images.
++
++use std::collections::HashMap;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::{Mutex, OnceLock};
++
++/// Frames kept: the detector reads its frames back a few frames late and
++/// needs the frame after the event too.
++const RING: usize = 64;
++
++/// What a pipeline did in a frame: draws, instances asked for, indirect
++/// calls, compute (and mesh) groups.
++type Counts = [u64; 4];
++const DRAWS: usize = 0;
++const INSTANCES: usize = 1;
++const INDIRECT: usize = 2;
++const GROUPS: usize = 3;
++
++struct Slot {
++    frame: u64,
++    counts: HashMap<usize, Counts>,
++}
++
++/// The title frame being recorded: one more than the last presented.
++static FRAME: AtomicU64 = AtomicU64::new(0);
++
++fn ring() -> &'static [Mutex<Slot>] {
++    static RINGS: OnceLock<Vec<Mutex<Slot>>> = OnceLock::new();
++    RINGS.get_or_init(|| (0..RING).map(|_| Mutex::new(Slot { frame: u64::MAX, counts: HashMap::new() })).collect())
++}
++
++/// Pipeline names, taken once per pipeline when it first draws (the
++/// pipeline may be gone by the time an event is written).
++fn names() -> &'static Mutex<HashMap<usize, String>> {
++    static NAMES: OnceLock<Mutex<HashMap<usize, String>>> = OnceLock::new();
++    NAMES.get_or_init(|| Mutex::new(HashMap::new()))
++}
++
++pub(crate) fn on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_FLICKER_PASSES").is_some_and(|v| v == "1")
++            && std::env::var_os("DARNER_FLICKER_DETECT").is_some_and(|v| v == "1");
++        if on {
++            tracing::info!("flicker: each event's frames get the draws of every pipeline beside them (DARNER_FLICKER_PASSES=1)");
++        }
++        on
++    })
++}
++
++/// The title presented `frame`: what is recorded from now on is the next.
++pub(crate) fn presented(frame: u64) {
++    if on() {
++        FRAME.fetch_max(frame + 1, Ordering::Relaxed);
++    }
++}
++
++fn add(pipeline: usize, name: impl FnOnce() -> Option<String>, what: usize, amount: u64) {
++    if pipeline == 0 {
++        return;
++    }
++    let frame = FRAME.load(Ordering::Relaxed);
++    {
++        let mut slot = ring()[(frame as usize) % RING].lock().unwrap_or_else(|e| e.into_inner());
++        if slot.frame != frame {
++            slot.frame = frame;
++            slot.counts.clear();
++        }
++        let counts = slot.counts.entry(pipeline).or_default();
++        if what == INSTANCES {
++            counts[DRAWS] += 1;
++        }
++        counts[what] += amount;
++    }
++    let mut names = names().lock().unwrap_or_else(|e| e.into_inner());
++    if !names.contains_key(&pipeline)
++        && let Some(n) = name()
++    {
++        names.insert(pipeline, n);
++    }
++}
++
++/// A direct draw of `instances` instances.
++pub(crate) fn draw(pipeline: usize, name: impl FnOnce() -> Option<String>, instances: u32) {
++    if on() {
++        add(pipeline, name, INSTANCES, u64::from(instances));
++    }
++}
++
++/// An indirect call (draws or dispatches decided on the card).
++pub(crate) fn indirect(pipeline: usize, name: impl FnOnce() -> Option<String>) {
++    if on() {
++        add(pipeline, name, INDIRECT, 1);
++    }
++}
++
++/// A dispatch (compute or mesh) of `groups` groups.
++pub(crate) fn groups(pipeline: usize, name: impl FnOnce() -> Option<String>, grid: [u32; 3]) {
++    if on() {
++        let groups = grid.into_iter().map(u64::from).fold(1, u64::saturating_mul);
++        add(pipeline, name, GROUPS, groups);
++    }
++}
++
++fn snapshot(frame: u64) -> Option<HashMap<usize, Counts>> {
++    let slot = ring()[(frame as usize) % RING].lock().unwrap_or_else(|e| e.into_inner());
++    (slot.frame == frame).then(|| slot.counts.clone())
++}
++
++/// Compare the actual frame numbers from the image strip, including skipped IDs.
++pub(crate) fn report(frames: [u64; 3]) -> String {
++    use std::fmt::Write;
++    let snapshots = frames.map(snapshot);
++    let [Some(before), Some(at), Some(after)] = snapshots else {
++        let available = snapshots.each_ref().map(Option::is_some);
++        return format!("frames {frames:?} (before, event, after): recorded counts available {available:?}\n");
++    };
++    let names = names().lock().unwrap_or_else(|e| e.into_inner()).clone();
++    let mut keys: Vec<usize> = before.keys().chain(at.keys()).chain(after.keys()).copied().collect();
++    keys.sort_unstable();
++    keys.dedup();
++    let get = |m: &HashMap<usize, Counts>, k: usize| m.get(&k).copied().unwrap_or_default();
++    let total = |m: &HashMap<usize, Counts>| m.values().fold([0u64; 4], |mut t, c| {
++        (0..4).for_each(|i| t[i] += c[i]);
++        t
++    });
++    // A pipeline's change: how far the middle frame stands from both sides
++    // (a dip or a spike, in draws, instances and groups together).
++    let mut rows: Vec<(u64, usize)> = keys
++        .iter()
++        .filter_map(|&k| {
++            let (b, m, a) = (get(&before, k), get(&at, k), get(&after, k));
++            // (The nearer side: a pipeline that only began or ended there scores low.)
++            let off = (0..4)
++                .map(|i| m[i].abs_diff(b[i]).min(m[i].abs_diff(a[i])))
++                .sum::<u64>();
++            (b != m || m != a).then_some((off, k))
++        })
++        .collect();
++    rows.sort_unstable_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
++    let mut out = String::new();
++    let [tb, tm, ta] = [total(&before), total(&at), total(&after)];
++    let _ = writeln!(out, "flicker across title frames {frames:?}: draws / instances / indirect calls / compute groups per pipeline");
++    let _ = writeln!(out, "all pipelines   before {tb:?}   at {tm:?}   after {ta:?}");
++    let _ = writeln!(out, "pipelines {} / {} / {}; those that differ: {}", before.len(), at.len(), after.len(), rows.len());
++    for &(off, k) in rows.iter().take(60) {
++        let name = names.get(&k).map_or("?", String::as_str);
++        let _ = writeln!(
++            out,
++            "{off:>8}  before {:?}  at {:?}  after {:?}  {name}",
++            get(&before, k),
++            get(&at, k),
++            get(&after, k)
++        );
++    }
++    out
++}

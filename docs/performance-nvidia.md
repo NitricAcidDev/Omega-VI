@@ -1009,6 +1009,35 @@ applies on launch. A clean strip can help narrow the search when a flash
 is seen with frame generation on, but this tool samples base frames and
 can miss small or colour-only changes.
 
+### Series X hardware RT and foliage, 5 December 2026
+
+The 01:17 V278 capture at frame 15474 shows branches disappearing while the
+billboard stays visible. The matching log reports 18 draws across four
+pipelines still being built. The 01:34 V284 frame 18880 logged a 4.9-second
+mesh pipeline wait and another nine drops. The V264 stairs event occurred
+with zero dropped direct draws. Compare warmed gameplay against the same
+view before attributing the two symptoms to one cause.
+
+On the hardware ray tracing path, two workers can record two generations
+of a top-level acceleration structure for the same console address. A
+deferred upload used to look that address up again while submitting, which
+could attach the bottom-level geometry references to a newer structure.
+It now pins those references to the buffer the upload serves. Darner's
+upstream fresh-TLAS experiment remains opt-in with
+`DARNER_HW_RT_TLAS_FRESH=1`. The available comparison sessions spent too
+much time loading to judge its effect on house-corner shadows.
+
+Repeated DXR size queries for the same TLAS build inputs now reuse the
+driver's answer on that device. The cache uses flags, instance count and
+whether the instance address is null, and logs hits and misses.
+`DARNER_OMEGA_TLAS_PREBUILD_CACHE=0` selects the direct driver query.
+The cache leaves the actual build inputs and output sizes intact.
+
+**Flicker draw counts** adds a text report beside each strip when both
+capture options are enabled. It compares the actual three frames in the
+strip and marks any missing counts. Indirect counts record submitted work
+requests. The arguments calculated by the GPU still need separate tracing.
+
 ### Captured foliage flicker and submission memory, 4 December 2026
 
 In the V264 Series X 1080p session, captures at base frames 36073 and
