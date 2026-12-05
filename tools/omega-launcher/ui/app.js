@@ -289,7 +289,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["Nvidia", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL", "__target", "VICTORY_DLSS_PRESET"])
+  for (const key of ["VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "VICTORY_OMEGA_MOUSE_LOOK", "VICTORY_PANEL", "__target", "VICTORY_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -771,12 +771,16 @@ $("#modal").addEventListener("cancel", e => { e.preventDefault(); closeModal(fal
 $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) closeModal(false); });
 
 // ---- Start ----
-buildHome();
-buildSettings();
-buildMods();
-buildSystem();
-show("home");
-call("ready").then(r => {
+// A mistake while building the page goes to the window as startupFailed too, with
+// its reason (logged in web-startup.log), instead of a 30-second wait for the classic window.
+Promise.resolve().then(() => {
+  buildHome();
+  buildSettings();
+  buildMods();
+  buildSystem();
+  show("home");
+  return call("ready");
+}).then(r => {
   info = r;
   values = r.values;
   state = r.state;
@@ -793,8 +797,8 @@ call("ready").then(r => {
     host?.postMessage({ cmd: "rendered" });
   });
 }).catch(e => {
-  if (host) host.postMessage({ cmd: "startupFailed" });
-  else toast(e.message);
+  if (host) host.postMessage({ cmd: "startupFailed", args: { error: String((e && e.stack) || e) } });
+  else { console.error(e); toast(e.message); }
 });
 window.addEventListener("resize", moveIndicator);
 
@@ -802,8 +806,8 @@ window.addEventListener("resize", moveIndicator);
 function mock(id, cmd, args) {
   const reply = result => setTimeout(() => receive({ id, ok: true, result }), 30);
   if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionText: "v173 · abc1234 · 02 Dec 2026 22:10", runnerOutput: false,
-    values: { Folder: "E:\\Games\\Dump", Nvidia: true, UnifiedTuning: true, WarmupRestart: true, VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_DLSS: "quality", VICTORY_MENU_RES: "1440", VICTORY_MENU_FRAMEGEN: "2", VICTORY_MENU_FPS: "30", VICTORY_PANEL: "0" },
-    state: { status: "NVIDIA runner ready. Press F1 in game.", canLaunch: true, gameValid: true, enabled: { usingNvidia: true, dlss: true, frameGeneration: true, unifiedTuning: true, nvidia: true, warmupRestart: true, trainer: true },
+    values: { Folder: "E:\\Games\\Dump", Nvidia: true, UnifiedTuning: true, VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_DLSS: "quality", VICTORY_MENU_RES: "1440", VICTORY_MENU_FRAMEGEN: "2", VICTORY_MENU_FPS: "30", VICTORY_PANEL: "0" },
+    state: { status: "Darner runner ready. Press F1 in game.", canLaunch: true, gameValid: true, enabled: { usingNvidia: true, dlss: true, frameGeneration: true, unifiedTuning: true, nvidia: true, trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
       shaders: { canStart: true }, trainer: { installed: true, canInstall: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
