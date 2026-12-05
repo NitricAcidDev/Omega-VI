@@ -1542,7 +1542,21 @@ The costliest passes by card time per frame:
 
 `CS_BatchCullMeshlets` translates on the first try without wave lowering
 (`DARNER_WAVE_WHY=1` prints nothing for it), so its cost is the translated
-code itself. Profile that kernel's host code next.
+code itself.
+
+Its host DXIL (translated offline with `translate --warm` into an empty cache,
+disassembled with `dxc -dumpbin`) shows no translation overhead worth a
+patch. It runs 64 threads per group with no wave operations and no group
+shared memory, so the 32-lane host runs it as written. Its 7,090 lines hold
+four unrolled copies of the same body, one per item a thread handles. Each
+copy reads 52 uniform descriptor words, issues about 16 depth-pyramid
+`TextureLoad`s for occlusion, and does the frustum and cone math (402 binary,
+333 multiply-add). There are 183 single-word buffer loads and 3 four-word
+loads, 17 `GetDimensions` and three atomics. The only additions from the
+translator are the index clamps (`UMin` against the heap size), which cost
+little. The 7.9 ms is the title's own culling work over three lists, so a
+gain here would need an NVIDIA GPU profiler (Nsight is not installed) or a
+change to how often the title culls, not a translator fix.
 
 Frame generation costs about 9 ms per base frame whatever the multiplier.
 Same stationary RT view, V294, warm cache:
