@@ -17,9 +17,9 @@ depends on another server being up.
   the copy is the vendored release byte for byte (its git tree, `b997374a`), applies the patches, builds
   and installs `darner.exe`. Only a checkout without `third_party/darner` still fetches
   the release from Darner's server.
-- Every release builds in one cache, `%LOCALAPPDATA%ictory\darner-target`, so a new
+- Every release builds in one cache, `%LOCALAPPDATA%\victory\darner-target`, so a new
   release recompiles only what changed. Its first build takes over the newest
-  `darner-source-*	arget` when no build is using it.
+  `darner-source-*\target` when no build is using it.
 
 ## Rules
 
