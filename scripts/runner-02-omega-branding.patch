@@ -36,7 +36,7 @@ index 79fddc4..4117353 100644
 -/// The last line of the box: where this build comes from.
 -const REPO: &str = "GIT.GTAHUB.ST/TRUSTNO1/DARNER";
 +/// The last line of the box: where this build comes from (Omega: its repository and version,
-+/// `OMEGA_MENU_FOOTER` from Build-OmegaDarner.ps1; Darner is credited in Omega's README).
++/// `OMEGA_MENU_FOOTER` from Build-OmegaRunner.ps1; Darner is credited in Omega's README).
 +const REPO: &str = match option_env!("OMEGA_MENU_FOOTER") {
 +    Some(footer) => footer,
 +    None => "GITHUB.COM/NITRICACIDDEV/OMEGA-VI ON DARNER",
