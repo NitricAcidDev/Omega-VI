@@ -96,8 +96,27 @@ foreach ($patch in $patches) {
         "Could not apply $($patch.Name) to Darner $commit."
     Write-Host "Applied $($patch.Name)"
 }
+# One build cache for every Darner release. Each release has a source folder of its own, and
+# a cache inside it started empty: the update to v2026.12.04.01 compiled every crate again.
+# The first build with the shared cache takes over the newest release's cache, when no build
+# is using it.
+$targetDir = Join-Path $env:LOCALAPPDATA 'victory/darner-target'
+if (!(Test-Path -LiteralPath $targetDir)) {
+    $previous = Get-ChildItem -Directory -Path (Join-Path $env:LOCALAPPDATA 'victory') -Filter 'darner-source-*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'target' } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'release') } |
+        Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending | Select-Object -First 1
+    if ($previous) {
+        try {
+            [IO.Directory]::Move($previous, $targetDir)
+            Write-Host "Build cache moved from $previous"
+        } catch {
+            Write-Host "Build cache starts empty ($previous is in use)."
+        }
+    }
+}
+$null = [IO.Directory]::CreateDirectory($targetDir)
 # Use the original Omega runner icon for both the executable and the game window.
-$targetDir = Join-Path (Resolve-Path -LiteralPath $SourceDir).Path 'target'
 $iconDir = Join-Path $targetDir 'omega-icon'
 $runnerIcon = Join-Path $repo 'crates/victory-gpu/assets/omega.png'
 & (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $iconDir -ImagePath $runnerIcon
