@@ -1503,8 +1503,10 @@ the end of the run, committed (in RAM):
 
 The write-combined groups are 80 of 64 MB (5,107 MB, 734 MB in RAM), 124 of
 32 MB (3,874 MB, 1,143 MB), and 518 of 6 MB (3,060 MB, 2,890 MB). The
-6 MB group is almost all resident. Identify which of Darner's buffers make
-each group before reducing them. Under 2 GB free, the memory guard runs
+6 MB group is almost all resident. It appears at once during loading (5 blocks
+at 04:55:58, 518 at 04:56:03) and stays constant while live host lists grow
+from 688 to 1,400, so it is not the lists. No 6 MB size appears in
+`darner-gpu`. Identify which buffers make each group before reducing them. Under 2 GB free, the memory guard runs
 one pipeline compile at a time, so RAM pressure turns a cold cache into
 seconds-long frames and dropped draws (see patch 50).
 
