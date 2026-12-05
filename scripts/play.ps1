@@ -225,7 +225,7 @@ if ($darner) {
         [IO.File]::WriteAllText($backedUp, "Saves backed up to victory\save-backups (*-before-darner-$stamp) before Darner first used $victoryData.`r`n")
     }
     $env:DARNER_DATA_DIR = $victoryData
-    $env:DARNER_CACHE_DIR = if ($CacheDirectory) { Join-Path ([IO.Path]::GetFullPath($CacheDirectory)) 'cache-darner' } else { Join-Path $darnerHome 'cache' }
+    if ($CacheDirectory) { $env:DARNER_CACHE_DIR = Join-Path $cacheRoot 'cache-darner' }
     # NVIDIA's DLSS files: the folder chosen in the launcher, else the classic runner's copy.
     $sdk = if ($StreamlineDirectory) { [IO.Path]::GetFullPath($StreamlineDirectory) } else { Join-Path $env:LOCALAPPDATA 'victory/nvidia-sdk/Streamline/bin/x64' }
     if (Test-Path -LiteralPath (Join-Path $sdk 'sl.interposer.dll') -PathType Leaf) { $env:DARNER_STREAMLINE_DIR = $sdk }
