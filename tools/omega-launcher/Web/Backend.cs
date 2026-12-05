@@ -528,13 +528,11 @@ internal sealed partial class Backend
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OutOfMemoryException or InvalidOperationException) { }
     }
 
-    /// The presets the page offers (ui/catalog.js names them): each sets the console,
-    /// the Series X picture and the DLSS mode, plus the output size and render scale
-    /// when the runner reads them.
-    private object? ApplyPreset(string key, bool? rayTracing)
+    /// A preset's (console, picture, dlss, output, scale), null for an unknown one.
+    private (string Console, string Res, string Dlss, string Output, string Scale)? PresetChanges(string key)
     {
         // (console, picture, dlss, output, scale)
-        (string Console, string Res, string Dlss, string Output, string Scale)? preset = key switch
+        return key switch
         {
             "1440p-4k" => ("series-x", "4k", "quality", "3840x2160", ""),
             "720p-1080p" => ("series-s", "", "quality", "1920x1080", ""),
@@ -551,7 +549,11 @@ internal sealed partial class Backend
             "1080p-4k" => ("series-x", "4k", "performance", "3840x2160", ""),
             _ => null,
         };
-        if (preset is not { } p) throw new ArgumentException("Unknown preset " + key);
+    }
+
+    /// The settings file lines a preset sets.
+    private Dictionary<string, string> PictureChanges((string Console, string Res, string Dlss, string Output, string Scale) p)
+    {
         var changes = new Dictionary<string, string>
         {
             ["VICTORY_MENU_CONSOLE"] = p.Console, ["VICTORY_MENU_DLSS"] = p.Dlss,
@@ -569,6 +571,16 @@ internal sealed partial class Backend
             changes["VICTORY_OUTPUT"] = p.Output;
             changes["VICTORY_RENDER_SCALE"] = p.Scale;
         }
+        return changes;
+    }
+
+    /// The presets the page offers (ui/catalog.js names them): each sets the console,
+    /// the Series X picture and the DLSS mode, plus the output size and render scale
+    /// when the runner reads them.
+    private object? ApplyPreset(string key, bool? rayTracing)
+    {
+        if (PresetChanges(key) is not { } p) throw new ArgumentException("Unknown preset " + key);
+        var changes = PictureChanges(p);
         Settings before = settings;
         try
         {
@@ -1098,27 +1110,33 @@ internal sealed partial class Backend
     // ---- Recommended settings ----
 
     /// What the last Recommended settings box showed, so Apply applies exactly that.
-    private (bool Nvidia, bool SeriesX, string Mode)? pendingRecommendation;
+    private (bool Nvidia, string Preset, string Aspect)? pendingRecommendation;
 
     private async Task<object?> Recommend(bool apply)
     {
         if (apply && pendingRecommendation is { } shown)
-            return ApplyRecommendation(shown.Nvidia, shown.SeriesX, shown.Mode);
+            return ApplyRecommendation(shown.Nvidia, shown.Preset, shown.Aspect);
         var adapter = NvidiaRunnerAvailable ? await ReadNvidiaAdapter() : null;
         bool useNvidia = NvidiaRunnerAvailable && (adapter.HasValue || settings.Nvidia || DarnerInstalled);
         int memoryMb = adapter?.MemoryMb ?? 0;
-        bool seriesX = useNvidia && settings.SeriesX && memoryMb >= 12 * 1024;
         var sdk = StreamlineDir(settings.StreamlineFolder);
         bool useDlss = useNvidia && File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
-        string mode = useDlss ? memoryMb is > 0 and < 10 * 1024 ? "balanced" : "quality" : "off";
+        var monitor = PrimaryMonitor();
+        var (preset, aspect) = RecommendedPicture(monitor, memoryMb, useDlss);
         if (!apply)
         {
-            pendingRecommendation = (useNvidia, seriesX, mode);
+            pendingRecommendation = (useNvidia, preset, aspect);
             string hardware = adapter is { } gpu ? $"{gpu.Name} · {gpu.MemoryMb / 1024.0:0.#} GiB" : "Graphics memory unavailable";
-            var lines = new List<string> { seriesX ? "Series X at 1440p output" : "Series S at 1080p output", "30 FPS target",
-                useDlss ? $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mode)}" : "Game upscaling",
-                "Frame Generation off", "Automatic VRAM budget and all texture levels" };
-            if (useNvidia) lines.Add("Water Light set to Transmission Only");
+            if (monitor is { } m) hardware += $" · Monitor {m.Width} × {m.Height}";
+            var p = PresetChanges(preset)!.Value;
+            string console = p.Console == "series-x" ? "Series X" : "Series S";
+            var lines = new List<string>
+            {
+                $"{console} · {PresetLabels[preset]}" + (aspect.Length > 0 ? $" · {aspect}" : ""),
+                "30 FPS target",
+                useDlss ? $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(p.Dlss == "dlaa" ? "DLAA" : p.Dlss)}" : "Game upscaling",
+                "Frame Generation off", "Automatic VRAM budget and all texture levels",
+            };
             return new
             {
                 confirm = new
@@ -1128,25 +1146,82 @@ internal sealed partial class Backend
                 },
             };
         }
-        return ApplyRecommendation(useNvidia, seriesX, mode);
+        return ApplyRecommendation(useNvidia, preset, aspect);
     }
 
-    private object? ApplyRecommendation(bool useNvidia, bool seriesX, string mode)
+    private static readonly Dictionary<string, string> PresetLabels = new()
+    {
+        ["1440p-4k"] = "1440p → 4K", ["1080p-4k"] = "1080p → 4K", ["960p-1440p"] = "960p → 1440p", ["720p-1440p"] = "720p → 1440p",
+        ["720p-1080p"] = "720p → 1080p", ["540p-1080p"] = "540p → 1080p",
+    };
+
+    /// The resolution preset (render size → output size) for the primary monitor and the card's
+    /// memory: the output follows the monitor's height (4K, 1440p, else 1080p), the render size
+    /// what the memory holds. Without DLSS: Series S's own 1080p. 0 MB (unknown) counts as 8 GB.
+    /// A 1440-line picture also gets the monitor's shape (F1's ASPECT RATIO: 16:10, 21:9, 32:9).
+    internal static (string Preset, string Aspect) RecommendedPicture((int Width, int Height)? monitor, int memoryMb, bool dlss)
+    {
+        if (!dlss) return ("720p-1080p", "");
+        int gb = memoryMb > 0 ? memoryMb / 1024 : 8;
+        int height = monitor?.Height ?? 1080;
+        string preset = height >= 2160 ? gb >= 12 ? "1440p-4k" : gb >= 8 ? "1080p-4k" : "540p-1080p"
+            : height >= 1440 ? gb >= 10 ? "960p-1440p" : gb >= 6 ? "720p-1440p" : "540p-1080p"
+            : gb >= 6 ? "720p-1080p" : "540p-1080p";
+        string aspect = "";
+        if (monitor is { } m && preset is "960p-1440p" or "720p-1440p")
+        {
+            double ratio = (double)m.Width / m.Height;
+            aspect = ratio >= 3.4 ? "32:9" : ratio >= 2.3 ? "21:9" : ratio is >= 1.55 and < 1.7 ? "16:10" : ratio < 1.45 ? "4:3" : "";
+        }
+        return (preset, aspect);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct DevMode
+    {
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        public short SpecVersion, DriverVersion, Size, DriverExtra;
+        public int Fields, PositionX, PositionY, DisplayOrientation, DisplayFixedOutput;
+        public short Color, Duplex, YResolution, TTOption, Collate;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+        public short LogPixels;
+        public int BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency;
+        public int IcmMethod, IcmIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool EnumDisplaySettingsW(string? device, int mode, ref DevMode devMode);
+
+    /// The primary monitor's mode in real pixels (not scaled by Windows' display scaling).
+    private static (int Width, int Height)? PrimaryMonitor()
+    {
+        try
+        {
+            var mode = new DevMode { Size = (short)System.Runtime.InteropServices.Marshal.SizeOf<DevMode>() };
+            if (EnumDisplaySettingsW(Screen.PrimaryScreen?.DeviceName, -1, ref mode) && mode.PelsWidth > 0 && mode.PelsHeight > 0)
+                return (mode.PelsWidth, mode.PelsHeight);
+            return Screen.PrimaryScreen?.Bounds is { Width: > 0 } b ? (b.Width, b.Height) : null;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
+    }
+
+    private object? ApplyRecommendation(bool useNvidia, string preset, string aspect)
     {
         pendingRecommendation = null;
+        var p = PresetChanges(preset)!.Value;
         Settings before = settings;
         settings = settings with
         {
-            Nvidia = useNvidia, SeriesX = seriesX, OriginalGraphics = false, LowMemory = false,
-            UnifiedTuning = useNvidia, FrameLimit = "30", Dlss = mode, FrameGeneration = 0,
+            Nvidia = useNvidia, SeriesX = p.Console == "series-x", OriginalGraphics = false, LowMemory = false,
+            UnifiedTuning = useNvidia, FrameLimit = "30", Dlss = p.Dlss, FrameGeneration = 0,
         };
         var changes = MirroredKeys.ToDictionary(key => key, key => Mirrored(key)!);
+        foreach (var (key, value) in PictureChanges(p)) changes[key] = value;
+        changes["VICTORY_ASPECT"] = aspect;
         if (useNvidia)
         {
-            changes["VICTORY_MENU_RES"] = "1440";
             changes["VICTORY_VRAM_BUDGET_MB"] = "";
             changes["VICTORY_LEVELS_ON_DEMAND"] = "0";
-            changes[WaterLightKey] = "base";
         }
         try
         {
