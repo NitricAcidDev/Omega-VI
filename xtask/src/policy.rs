@@ -20,6 +20,8 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
     "patch",
     // The launcher's page (tools/omega-launcher/ui), drawn by WebView2.
     "html", "css", "js",
+    // Pictures we draw as text, such as the README's progress card (docs/images).
+    "svg",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",
@@ -268,6 +270,7 @@ mod tests {
     fn accepts_source() {
         assert!(check("crates/x/src/lib.rs", b"fn main() {}\n").is_empty());
         assert!(check(".gitignore", b"/target/\n").is_empty());
+        assert!(check("docs/images/card.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n").is_empty());
         assert!(check(".githooks/pre-commit", b"#!/bin/sh\n").is_empty());
     }
 
