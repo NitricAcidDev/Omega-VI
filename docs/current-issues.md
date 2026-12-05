@@ -59,6 +59,10 @@ the camera missing for one frame. Stage 2 also cost 5 to 8 FPS. Remaining
 leads: the title's GPU-driven foliage path (instance culling, LOD and
 streaming swaps of foliage batches) and resource lifetime of its instance and
 indirect buffers across frames.
+Frame generation is not the cause. With it off (`-FrameGen off`, V294, RT on),
+two warm walking runs gave 2 and 35 events at 23.5 and 24.3 base FPS, and all
+eight strips still show the lit bush beside the porch replaced by bare branches
+for one frame, with the porch lighting changed in the same frame.
 
 | Issue | Evidence and what to check |
 | --- | --- |

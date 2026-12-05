@@ -1544,3 +1544,18 @@ The costliest passes by card time per frame:
 (`DARNER_WAVE_WHY=1` prints nothing for it), so its cost is the translated
 code itself. Profile that kernel's host code next.
 
+Frame generation costs about 9 ms per base frame whatever the multiplier.
+Same stationary RT view, V294, warm cache:
+
+| Frame generation | Base FPS | Frame time | Flicker events |
+| --- | --- | --- | --- |
+| off | 25.7 | 38.9 ms | 7 |
+| 3x | 20.9 | 47.8 ms | 26 |
+| 6x (Tommy's) | 20.2-20.7 | 48.4-49.4 ms | 16-25 |
+
+Walking with frame generation off gave 23.5 and 24.3 base FPS. The flicker
+strips still show the foliage flash, so it is not caused by frame generation
+(see the current issues). Even with frame generation off the RT profile is
+5.6 ms over the 33.3 ms budget; the meshlet culling kernels above are the
+largest single target.
+
