@@ -190,6 +190,8 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
 .head-controls { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: flex-end; }
 .profile { display: flex; align-items: center; gap: 10px; }
 .profile .select { min-width: 170px; }
+#renderBox .select { min-width: 330px; }
+#quick [data-key="__dlss"] .select { min-width: 300px; }
 .game-card .sets { display: block; margin-top: 12px; color: var(--faint); font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
 .game-card .note { display: block; margin-top: 4px; }
 .game-card .note:empty { display: none; }

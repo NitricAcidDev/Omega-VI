@@ -388,7 +388,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__output", "OMEGA_DLSS_PRESET"])
+  for (const key of ["__dlss", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__output", "OMEGA_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -431,37 +431,88 @@ Object.defineProperty(byKey.__resolution, "choices", {
   },
 });
 Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => applyPreset(v) });
-// Render and Output resolution (Settings → Picture): F1's rows for the selected console
-// (menu.rs). Series S: OMEGA_MENU_S_RES and OMEGA_MENU_S_OUT. Series X: both stand for
-// OMEGA_MENU_RES, whose values are the four valid render → output pairs.
-const X_PAIRS = { "1080": ["1080", "1080"], "1080to1440": ["1080", "1440"], "1440": ["1440", "1440"], "4k": ["2160", "2160"] };
-const X_SIZES = [["1080", "1920 × 1080"], ["1440", "2560 × 1440"], ["2160", "3840 × 2160"]];
+// DLSS and Output resolution (Settings → Picture, Home, Quick settings). DLSS lists each mode
+// with the size the game really renders at for the selected console and output, by the
+// runner's own rules: run.rs (no DLAA on Series S; DLAA at Series X's 3840 × 2160 output runs
+// as Quality; Series S at a larger picture keeps a scene of 1280 × 720 at most), streamline
+// plan.rs (the scale of each mode, the title truncating as f32) and native_1440p.rs (the
+// Series X outputs, and DLSS off: 1440 is the full size, 1080to1440 a 1080-line scene).
+const DLSS_SCALE = { dlaa: 1, quality: 2 / 3, balanced: 0.58, performance: 0.5, ultraperformance: 1 / 3 };
+const DLSS_NAME = { dlaa: "DLAA", quality: "Quality", balanced: "Balanced", performance: "Performance", ultraperformance: "Ultra performance" };
+// F1's Series S resolution of each mode (menu.rs S_MODES; DLAA and Off keep the game's 720).
+const S_RES_OF = { quality: "720", balanced: "626", performance: "540", ultraperformance: "360", dlaa: "720", off: "720" };
+const ASPECT_1440 = { "": [2560, 1440], "16:10": [2304, 1440], "21:9": [3440, 1440], "32:9": [5120, 1440], "4:3": [1920, 1440] };
+const S_OUT_SIZE = { "": [1920, 1080], "1440": [2560, 1440], "4k": [3840, 2160] };
+const X_OUT = { "1080": "1080", "1080to1440": "1440", "1440": "1440", "4k": "2160" };
 const isSeriesS = () => current(byKey.OMEGA_MENU_CONSOLE) === "series-s";
-const xPair = () => X_PAIRS[current(byKey.OMEGA_MENU_RES)] || X_PAIRS["1440"];
-const xKey = (render, output) => Object.keys(X_PAIRS).find(k => X_PAIRS[k][0] === render && X_PAIRS[k][1] === output);
-function setResRow(key, v) {
-  if (current(byKey[key]) === v) return Promise.resolve();
-  return set(key, v);
+const px = ([w, h]) => `${w} × ${h}`;
+const scaled = (mode, size) => size.map(v => Math.trunc(Math.fround(Math.fround(v) * Math.fround(DLSS_SCALE[mode]))));
+function outputSize() {
+  if (isSeriesS()) return S_OUT_SIZE[current(byKey.OMEGA_MENU_S_OUT)] || S_OUT_SIZE[""];
+  const res = current(byKey.OMEGA_MENU_RES);
+  return res === "1080" ? [1920, 1080] : res === "4k" ? [3840, 2160] : ASPECT_1440[current(byKey.OMEGA_ASPECT)] || ASPECT_1440[""];
 }
-Object.defineProperty(byKey.__render, "choices", { get: () => isSeriesS() ? byKey.OMEGA_MENU_S_RES.choices : X_SIZES });
-Object.defineProperty(byKey.__output, "choices", { get: () => isSeriesS() ? byKey.OMEGA_MENU_S_OUT.choices : X_SIZES });
-Object.defineProperty(byKey.__render, "help", { get: () => isSeriesS()
-  ? "Series S: the size the game draws at before DLSS makes the picture. With DLSS on it also picks the DLSS mode."
-  : "Series X: 1080p renders for a 1080p or 1440p output; 1440p for 1440p; 4K for 4K. A size that doesn't fit the output also sets the output." });
-Object.defineProperty(byKey.__output, "help", { get: () => isSeriesS()
-  ? "Series S: the picture's size. Larger needs DLSS, next start. 3840 × 2160 may struggle or crash on cards under 10 GB."
-  : "Series X: 1080p and 4K render at the same size; 1440p renders at 1080p or 1440p. An output the render size doesn't fit also sets the render size." });
-Object.assign(byKey.__render, {
-  get: () => isSeriesS() ? current(byKey.OMEGA_MENU_S_RES) : xPair()[0],
-  // Series X: 1080p keeps a 1080p or 1440p output; 1440p and 4K need their own size.
-  onChange: v => isSeriesS() ? setResRow("OMEGA_MENU_S_RES", v)
-    : setResRow("OMEGA_MENU_RES", v === "1080" ? xKey("1080", xPair()[1] === "2160" ? "1080" : xPair()[1]) : xKey(v, v)),
+// The mode the runner takes for the one asked (Mode::on_console, for_scene, for_series_s_output).
+function takenMode(mode) {
+  const out = outputSize();
+  if (isSeriesS()) {
+    const m = mode === "dlaa" ? "quality" : mode;
+    if (out[1] <= 1080) return m;
+    const fits = x => scaled(x, out).every((v, i) => v <= [1280, 720][i]);
+    return fits(m) ? m : ["quality", "balanced", "performance"].find(fits) || "ultraperformance";
+  }
+  return mode === "dlaa" && current(byKey.OMEGA_MENU_RES) === "4k" ? "quality" : mode;
+}
+function dlssChoices() {
+  const out = outputSize(), list = [];
+  for (const mode of ["dlaa", "quality", "balanced", "performance", "ultraperformance"]) {
+    const taken = takenMode(mode);
+    list.push([mode, `${DLSS_NAME[mode]}${taken === mode ? "" : ` (runs as ${DLSS_NAME[taken]})`} · ${px(scaled(taken, out))}`]);
+  }
+  if (isSeriesS()) list.push(["off", "Off · 1280 × 720 (the game's)"]);
+  else if (current(byKey.OMEGA_MENU_RES) === "4k") list.push(["off", "Off · 2560 × 1440 (the game's upscale to 4K)"]);
+  else {
+    list.push(["off", `Off · ${px(out)}`]);
+    if (out[1] === 1440) list.push(["off-1080", `Off · ${Math.round(out[0] * 1080 / out[1])} × 1080 → ${out[1]}p (the game's upscale)`]);
+  }
+  return list;
+}
+// Several rows at once; as in F1, a row of a profile changed by hand makes it Custom.
+function setRows(changes) {
+  const rows = Object.fromEntries(Object.entries(changes).filter(([k, v]) => current(byKey[k]) !== v));
+  if (!Object.keys(rows).length) return Promise.resolve();
+  const preset = raw("OMEGA_MENU_PRESET");
+  if (Object.keys(rows).some(k => F1_PRESET_ROWS.has(k)) && preset && preset !== "custom") rows.OMEGA_MENU_PRESET = "custom";
+  return setMany(rows);
+}
+Object.defineProperty(byKey.__dlss, "choices", { get: dlssChoices });
+Object.assign(byKey.__dlss, {
+  get() {
+    const mode = current(byKey.OMEGA_MENU_DLSS);
+    return mode === "off" && !isSeriesS() && current(byKey.OMEGA_MENU_RES) === "1080to1440" ? "off-1080" : mode;
+  },
+  onChange(v) {
+    const mode = v === "off-1080" ? "off" : v;
+    // Series S: F1 keeps its Series S resolution with the mode (menu.rs S_MODES).
+    if (isSeriesS()) return setRows({ OMEGA_MENU_DLSS: mode, OMEGA_MENU_S_RES: S_RES_OF[mode] });
+    const res = current(byKey.OMEGA_MENU_RES);
+    // Series X at 1440p: the 1080-line scene is a choice of DLSS off; any other leaves it.
+    const nextRes = v === "off-1080" ? "1080to1440" : res === "1080to1440" ? "1440" : res;
+    return setRows({ OMEGA_MENU_DLSS: mode, OMEGA_MENU_RES: nextRes });
+  },
 });
+Object.defineProperty(byKey.__output, "choices", { get: () => isSeriesS() ? byKey.OMEGA_MENU_S_OUT.choices
+  : [["1080", "1920 × 1080"], ["1440", px(ASPECT_1440[current(byKey.OMEGA_ASPECT)] || ASPECT_1440[""])], ["2160", "3840 × 2160"]] });
+Object.defineProperty(byKey.__output, "help", { get: () => isSeriesS()
+  ? "Series S: the picture's size. Larger than 1920 × 1080 needs DLSS and forces a smaller DLSS mode; 3840 × 2160 may struggle or crash on cards under 10 GB."
+  : "Series X: the picture's size. DLSS shows what each mode renders at for it." });
 Object.assign(byKey.__output, {
-  get: () => isSeriesS() ? current(byKey.OMEGA_MENU_S_OUT) : xPair()[1],
-  // Series X: 1440p keeps a 1080p or 1440p render; 1080p and 4K need their own size.
-  onChange: v => isSeriesS() ? setResRow("OMEGA_MENU_S_OUT", v)
-    : setResRow("OMEGA_MENU_RES", v === "1440" ? xKey(xPair()[0] === "2160" ? "1440" : xPair()[0], "1440") : xKey(v, v)),
+  get: () => isSeriesS() ? current(byKey.OMEGA_MENU_S_OUT) : X_OUT[current(byKey.OMEGA_MENU_RES)] || "1440",
+  onChange(v) {
+    if (isSeriesS()) return setRows({ OMEGA_MENU_S_OUT: v });
+    const res = current(byKey.OMEGA_MENU_RES);
+    return setRows({ OMEGA_MENU_RES: v === "1080" ? "1080" : v === "2160" ? "4k" : res === "1080to1440" ? "1080to1440" : "1440" });
+  },
 });
 // F1's precompile workers: Auto, then 1 to the PC's thread count (menu.rs preload_workers).
 Object.defineProperty(byKey.OMEGA_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
@@ -473,10 +524,10 @@ function buildGame() {
   const profileSelect = select(profileItem, profileItem.onChange);
   $("#profileBox").append(profileSelect);
   gameRefresh.push(profileSelect.refresh);
-  // Render resolution: the same control as Settings → Picture's (by console, Series X's pairs).
-  const renderSelect = select(byKey.__render, byKey.__render.onChange);
-  $("#renderBox").append(renderSelect);
-  gameRefresh.push(renderSelect.refresh);
+  // DLSS with the size each mode renders at: the same control as Settings → Picture's.
+  const dlssSelect = select(byKey.__dlss, byKey.__dlss.onChange);
+  $("#renderBox").append(dlssSelect);
+  gameRefresh.push(dlssSelect.refresh);
 
   const res = byKey.__resolution;
   const resSelect = select(res, res.onChange);
@@ -508,7 +559,6 @@ function refreshPresets() {
   $("#presetSets").textContent = "Sets " + keys.map(k => `${k}=${current(byKey[k]) || "(default)"}`).join(", ");
   $("#presetNote").textContent = !state.enabled.dlss
     ? "Original graphics is on: the DLSS resolutions apply once it is off."
-    : current(byKey.OMEGA_MENU_CONSOLE) === "series-s" ? "Series S always outputs 1080p. Series X picks 1440p or 4K."
     : "";
 }
 
