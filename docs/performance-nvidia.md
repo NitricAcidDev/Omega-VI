@@ -1519,3 +1519,28 @@ flagged 56 and 34 flicker events against 18 and 16 without it. It stays off. Und
 one pipeline compile at a time, so RAM pressure turns a cold cache into
 seconds-long frames and dropped draws (see patch 50).
 
+### What limits the Series X RT frame, 5 December 2026
+
+In the stationary V294 RT run (`darner-play-20261205-045138`, 20.2-21.0 FPS,
+48-49 ms) the card was about 94 % busy. The title's lists took 35-37 ms of
+card time per frame. The presenting thread spent 25.6 ms inside DLSS Frame
+Generation's present call. Our submitting thread was busy 47 ms, but the
+relay thread waited 30.8 ms of that for the card. The write watch cost only
+3.1 ms on the submitting thread. This profile is GPU-bound, unlike the
+CPU-bound Series S profile.
+
+The costliest passes by card time per frame:
+
+| Pass | Card time |
+| --- | --- |
+| `meshlet_culling:CS_BatchCullMeshlets` and `CS_BatchCullInitArgs` (three lists) | 7.9 ms |
+| `indirect_light_probes:CS_IrradianceCache_IntegrateIrradianceSH` | 3.3 ms |
+| a vertex/pixel list (`1d7b30217b395cd8`) | 2.1 ms |
+| `indirect_light_probes:CS_Primary_RegisterAllocationRequests` | 2.0 ms |
+| `sr_tracing:CS_RayBudgeting_Cull_RayBinning` | 1.8 ms |
+| `indirect_diffuse_lighting:CS_FinalGather` and `CS_ScreenProbes_TemporalResolve` | 1.7 ms |
+
+`CS_BatchCullMeshlets` translates on the first try without wave lowering
+(`DARNER_WAVE_WHY=1` prints nothing for it), so its cost is the translated
+code itself. Profile that kernel's host code next.
+
