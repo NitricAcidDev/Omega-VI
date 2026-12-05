@@ -1,0 +1,43 @@
+Omega: at most 3 threads translate thin lists by default (was half the logical processors,
+up to 8). Lists translated at the same time race, and the more threads the more often trees
+and bushes vanish for one frame: 12-16 events in 4 minutes with 6 threads, 1-2 with 3, at
+about the same base frame rate (stationary Series X RT view, 5 December 2026).
+DARNER_THIN_THREADS=<n>: that many, as before.
+
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index 8c81e7c..e57faa9 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -40,6 +40,10 @@ use windows::Win32::Graphics::Direct3D12::D3D12_VIEWPORT;
+ /// Words after which a stream is handed to the translating threads.
+ const CHUNK: usize = 1024;
+ 
++/// The most threads that translate lists unless `DARNER_THIN_THREADS` says
++/// otherwise (Omega; was 8). See [`start`].
++const DEFAULT_MOST_THREADS: usize = 3;
++
+ /// Whether list calls are only written down (`DARNER_THIN=1`; needs the line
+ /// of submissions, which it turns on).
+ pub(crate) fn on() -> bool {
+@@ -493,11 +497,17 @@ fn back_list(kind: u32) -> This {
+ }
+ 
+ fn start() {
+-    // Cap default workers at half the logical processors (2..=8) so 8-vCPU
+-    // machines are not oversubscribed while 16+-vCPU rigs keep 8 workers.
++    // Default workers: half the logical processors, at most
++    // `DEFAULT_MOST_THREADS` (Omega). Lists translated at the same time race:
++    // on a 12-thread Ryzen (RTX 5060 Ti, Series X RT, stationary porch view,
++    // frame generation off) trees and bushes vanished for one frame 12-16
++    // times in 4 minutes with 6 workers, 8 with 4, 1-2 with 3 and none with 2,
++    // while the base frame rate stayed within a frame a second from 6 down to
++    // 3 (25.4-26.4 against 24.4-25.7 FPS). `DARNER_THIN_THREADS` still sets
++    // any count.
+     let default_threads = std::thread::available_parallelism()
+-        .map(|n| (n.get() / 2).clamp(2, 8))
+-        .unwrap_or(4);
++        .map(|n| (n.get() / 2).clamp(2, DEFAULT_MOST_THREADS))
++        .unwrap_or(DEFAULT_MOST_THREADS);
+     let threads = std::env::var("DARNER_THIN_THREADS")
+         .ok()
+         .and_then(|v| v.trim().parse().ok())
