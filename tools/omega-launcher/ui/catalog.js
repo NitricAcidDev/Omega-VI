@@ -139,7 +139,11 @@ const SECTIONS = [
     id: "input", title: "Keyboard and mouse", icon: "keyboard",
     items: [
       { key: "VICTORY_GAME_KEYBOARD", label: "Game keyboard", type: "toggle", choices: ["0", ""], def: "", live: true, help: "Keyboard to controller. Pads and ScriptHook VI have their own input." },
-      { key: "DARNER_MNK", label: "Mouse look", type: "toggle", choices: ON, def: "", help: "Enables Darner's mouse and keyboard controls." },
+      { key: "VICTORY_CONTROLS", label: "Controls", type: "choice", choices: [["", "Auto"], ["keyboard", "Keyboard and mouse"], ["gamepad", "Controller only"], ["dualsense", "DualSense"]], def: "", help: "Auto: a controller, and the keyboard and mouse when Mouse look is on. Controller only ignores the keyboard and mouse in game." },
+      { key: "DARNER_MNK", label: "Mouse look", type: "toggle", choices: ON, def: "", help: "Turns the camera with the mouse (raw mouse movement, no edge). Needs Controls on Auto or Keyboard and mouse, and Game keyboard on." },
+      { key: "VICTORY_PROMPTS", label: "Button prompts", type: "choice", choices: [["", "Auto"], ["keys", "Keyboard keys"], ["playstation", "PlayStation"], ["xbox", "Xbox"]], def: "", help: "Auto: keys with Mouse look, PlayStation buttons when a PlayStation controller is connected at start, Xbox otherwise." },
+      { key: "VICTORY_DS_TRIGGERS", label: "DualSense adaptive triggers", type: "toggle", choices: ["0", ""], def: "", help: "Trigger resistance and rumble from the game on a PlayStation 5 controller." },
+      { key: "VICTORY_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
       { key: "DARNER_MOUSE_SENS", label: "Mouse look speed", type: "choice", choices: [["0.00075", "0.5×"], ["0.001125", "0.75×"], ["0.0015", "1×"], ["0.00225", "1.5×"], ["0.003", "2×"], ["0.0045", "3×"]], def: "0.0015" },
       { key: "DARNER_MOUSE_INVERT_Y", label: "Invert mouse Y", type: "toggle", choices: ON, def: "" },
       { key: "VICTORY_MOUSE_CAPTURE", label: "Mouse capture", type: "toggle", choices: ON, def: "" },
