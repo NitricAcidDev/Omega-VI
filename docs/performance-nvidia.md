@@ -1484,3 +1484,27 @@ say that pass read the wrong distance behind hair and glass. Patch 40 also leave
 `CSComputeSkinning` and `CSGenerateHairVB` with RT off. Test the same cutscene with
 `-More @{DARNER_LEAVE_OUT='02384a60fda6f2d0,731a39171b568298'}` and then with
 `-More @{DARNER_RT_SKIP_DEAD='0'}`.
+
+### Where the RAM goes, Series X RT, 5 December 2026
+
+The V294 stationary RT run (`darner-play-20261205-045547`) reached about
+27 GB private and 54 GB committed on the 32 GB PC. Darner's memory map near
+the end of the run, committed (in RAM):
+
+| Region | Committed | In RAM |
+| --- | --- | --- |
+| Write-combined buffers shared with the card | 14,764 MB | 5,548 MB |
+| Files and other mappings at host addresses | 10,029 MB | 5,652 MB |
+| The title's heaps (private, console addresses) | 5,006 MB | 2,156 MB |
+| Views of the title's pages | 4,856 MB | 2,799 MB |
+| The title's page pool | 6,236 MB | 0 MB |
+| Other private allocations of 1 MB and more | 3,745 MB | 3,121 MB |
+| Process heap segments | 3,572 MB | 3,544 MB |
+
+The write-combined groups are 80 of 64 MB (5,107 MB, 734 MB in RAM), 124 of
+32 MB (3,874 MB, 1,143 MB), and 518 of 6 MB (3,060 MB, 2,890 MB). The
+6 MB group is almost all resident. Identify which of Darner's buffers make
+each group before reducing them. Under 2 GB free, the memory guard runs
+one pipeline compile at a time, so RAM pressure turns a cold cache into
+seconds-long frames and dropped draws (see patch 50).
+
