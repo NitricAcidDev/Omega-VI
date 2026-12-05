@@ -61,6 +61,8 @@ function isDefault(item) {
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
+  if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
+      ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
 }
 // The rows an F1 preset sets (the runner's menu.rs PRESETS), by the launcher's names.
@@ -144,15 +146,26 @@ function select(item, onChange) {
   b.setAttribute("aria-haspopup", "listbox");
   b.setAttribute("aria-label", item.label);
   wrap.append(b);
-  const label = v => (item.choices.find(c => c[0] === v) || [v, v === "" ? item.emptyLabel || "Default" : `Custom (${v})`])[1];
+  // A runner row lists its unset value (with the label the closed box shows) and a value F1 or a
+  // hand edit left that is not a choice, so either can be seen and picked back.
+  const listed = () => {
+    let list = item.choices;
+    if (item.virtual) return list;
+    if ((item.def ?? "") === "" && !list.some(c => c[0] === "")) list = [["", item.emptyLabel || "Not set"], ...list];
+    const v = current(item);
+    if (!list.some(c => c[0] === v)) list = [...list, [v, v === "" ? item.emptyLabel || "Not set" : `Custom (${v})`]];
+    return list;
+  };
+  const label = v => (listed().find(c => c[0] === v) || [v, v === "" ? item.emptyLabel || "Default" : `Custom (${v})`])[1];
   b.onclick = () => {
     if (openMenu && openMenu.wrap === wrap) return closeMenu();
     closeMenu();
     const menu = el("div", "menu");
     menu.setAttribute("role", "listbox");
     const v = current(item);
-    let hot = Math.max(0, item.choices.findIndex(c => c[0] === v));
-    item.choices.forEach(([value, text, tip], i) => {
+    const choices = listed();
+    let hot = Math.max(0, choices.findIndex(c => c[0] === v));
+    choices.forEach(([value, text, tip], i) => {
       const o = el("button", value === v ? "on" : "", text);
       if (tip) o.dataset.tip = tip;
       o.setAttribute("role", "option");
@@ -173,11 +186,11 @@ function select(item, onChange) {
     mark(hot);
     menu.children[hot]?.scrollIntoView({ block: "nearest" });
     openMenu = { wrap, menu, key(e) {
-      if (e.key === "ArrowDown") mark(Math.min(item.choices.length - 1, hot + 1));
+      if (e.key === "ArrowDown") mark(Math.min(choices.length - 1, hot + 1));
       else if (e.key === "ArrowUp") mark(Math.max(0, hot - 1));
       else if (e.key === "Enter" || e.key === " ") menu.children[hot].click();
       else if (e.key === "Home") mark(0);
-      else if (e.key === "End") mark(item.choices.length - 1);
+      else if (e.key === "End") mark(choices.length - 1);
       else if (e.key === "Escape") { closeMenu(); b.focus(); }
       else if (e.key === "Tab") { closeMenu(); return; }
       else return;
@@ -188,16 +201,17 @@ function select(item, onChange) {
   // On the closed control: Alt+Down or F4 opens it, Up/Down/Home/End step through the choices.
   b.onkeydown = e => {
     if (openMenu && openMenu.wrap === wrap) return;
-    const at = item.choices.findIndex(c => c[0] === current(item));
+    const choices = listed();
+    const at = choices.findIndex(c => c[0] === current(item));
     let to = null;
     if ((e.altKey && e.key === "ArrowDown") || e.key === "F4") { e.preventDefault(); b.click(); return; }
-    if (e.key === "ArrowDown") to = Math.min(item.choices.length - 1, at + 1);
+    if (e.key === "ArrowDown") to = Math.min(choices.length - 1, at + 1);
     else if (e.key === "ArrowUp") to = Math.max(0, at < 0 ? 0 : at - 1);
     else if (e.key === "Home") to = 0;
-    else if (e.key === "End") to = item.choices.length - 1;
+    else if (e.key === "End") to = choices.length - 1;
     else return;
     e.preventDefault();
-    if (to !== at && item.choices[to]) onChange(item.choices[to][0]);
+    if (to !== at && choices[to]) onChange(choices[to][0]);
   };
   wrap.refresh = () => { b.firstChild.textContent = label(current(item)); };
   return wrap;

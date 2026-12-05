@@ -273,7 +273,12 @@ internal sealed partial class Backend
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
                 if (key == RayTracingKey && text is not ("off" or "software" or "hardware"))
                     throw new ArgumentException("Unknown ray tracing mode.");
-                WriteFile(new() { [key] = text });
+                if (key == RayResolveKey)
+                {
+                    if (!TryReadFile(out var active)) throw new IOException("Could not read the current lighting settings.");
+                    WriteFile(RayResolveChanges(active, text));
+                }
+                else WriteFile(new() { [key] = text });
                 if (settings != before) SaveSettings();
             }
             else
@@ -310,6 +315,37 @@ internal sealed partial class Backend
         {
             if (File.Exists(pending)) File.Delete(pending);
         }
+    }
+
+    private const string RayResolveKey = "OMEGA_RT_RESOLVE";
+    private const string SavedEstimatePrefix = "OMEGA_OMEGA_SAVED_ESTIMATE_";
+    private static readonly (string Key, string Default)[] LightingEstimates =
+        [("OMEGA_AMBIENT", "0.8"), ("OMEGA_AMBIENT_AIR", "1.5"), ("OMEGA_AMBIENT_SPECULAR", "")];
+
+    internal static Dictionary<string, string> RayResolveChanges(IReadOnlyDictionary<string, string> active, string value)
+    {
+        var changes = new Dictionary<string, string>(StringComparer.Ordinal) { [RayResolveKey] = value };
+        bool before = active.GetValueOrDefault(RayResolveKey) == "1";
+        bool after = value == "1";
+        if (before == after) return changes;
+
+        foreach (var (key, defaultValue) in LightingEstimates)
+        {
+            string snapshot = SavedEstimatePrefix + key["OMEGA_".Length..];
+            if (after)
+            {
+                // The prefix distinguishes a deliberately empty estimate from an absent snapshot.
+                changes[snapshot] = ":" + active.GetValueOrDefault(key, defaultValue);
+                changes[key] = "";
+            }
+            else
+            {
+                string saved = active.GetValueOrDefault(snapshot, "");
+                changes[key] = saved.StartsWith(':') ? saved[1..] : defaultValue;
+                changes[snapshot] = "";
+            }
+        }
+        return changes;
     }
 
     /// The runner keeps folders.txt in its default home even after F1 moves its settings.
