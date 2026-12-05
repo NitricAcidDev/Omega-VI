@@ -388,7 +388,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__target", "OMEGA_DLSS_PRESET"])
+  for (const key of ["OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__output", "OMEGA_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -467,33 +467,16 @@ Object.assign(byKey.__output, {
 Object.defineProperty(byKey.OMEGA_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
 // F1's GPU row: Auto, then the PC's cards (Backend.GraphicsCards).
 Object.defineProperty(byKey.OMEGA_ADAPTER, "choices", { get: () => [["", "Auto"], ...(info.adapters || []).map(n => [n, n])] });
-// Target resolution (Quick settings): the output size DLSS upscales to, from the
-// console and the Series X picture.
-Object.defineProperty(byKey.__target, "choices", {
-  get() {
-    const list = [["1080", "1920 × 1080 (1080p)"], ["1440", "2560 × 1440 (1440p)"], ["4k", "3840 × 2160 (4K)"]];
-    return list;
-  },
-});
-Object.assign(byKey.__target, {
-  emptyLabel: "Console default",
-  get() {
-    if (current(byKey.OMEGA_MENU_CONSOLE) === "series-s") return "1080";
-    const res = current(byKey.OMEGA_MENU_RES);
-    return res === "1080to1440" ? "1440" : res;
-  },
-  async onChange(v) {
-    if (v === "1080" && current(byKey.OMEGA_MENU_CONSOLE) === "series-s") return set("OMEGA_MENU_CONSOLE", "series-s");
-    if (current(byKey.OMEGA_MENU_CONSOLE) !== "series-x") await set("OMEGA_MENU_CONSOLE", "series-x");
-    if (current(byKey.OMEGA_MENU_RES) !== v && !(v === "1440" && current(byKey.OMEGA_MENU_RES) === "1080to1440")) return set("OMEGA_MENU_RES", v);
-  },
-});
 function buildGame() {
   // Profile: the same control as Settings → Picture → Profile (F1's presets, OMEGA_MENU_PRESET).
   const profileItem = byKey.OMEGA_MENU_PRESET;
   const profileSelect = select(profileItem, profileItem.onChange);
   $("#profileBox").append(profileSelect);
   gameRefresh.push(profileSelect.refresh);
+  // Render resolution: the same control as Settings → Picture's (by console, Series X's pairs).
+  const renderSelect = select(byKey.__render, byKey.__render.onChange);
+  $("#renderBox").append(renderSelect);
+  gameRefresh.push(renderSelect.refresh);
 
   const res = byKey.__resolution;
   const resSelect = select(res, res.onChange);
