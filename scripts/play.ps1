@@ -231,6 +231,18 @@ if ($darner) {
     if ([IO.File]::Exists($omegaIcon)) { $launch += '--set', "DARNER_ICON=$omegaIcon" }
     # ScriptHook VI from <game folder>\shvi (darner-07-scripthook-trainer.patch).
     if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
+    # A new darner.exe's first run can stay at a flat frame rate (often 14 fps, Present about
+    # 40 ms) for as long as it runs, while every later run is normal (Darner's notes: likely the
+    # driver's cache of the program). The first start of each build therefore restarts once by
+    # itself after 10 s of scenes and writes this build's mark (DARNER_WARMUP_RESTART, kept to
+    # one restart by darner-45-warmup-restart-once.patch). -More @{DARNER_WARMUP_RESTART='0'}: none.
+    if (!$PrepareShadersOnly) {
+        $build = (Get-FileHash -LiteralPath $victory -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()
+        $warmed = Join-Path $darnerHome "warmed\omega-$build"
+        if (!(Test-Path -LiteralPath $warmed -PathType Leaf)) {
+            $launch += '--set', 'DARNER_WARMUP_RESTART=10', '--set', "DARNER_WARMUP_MARK=$warmed"
+        }
+    }
     foreach ($key in $More.Keys) { $launch += '--set', "$key=$($More[$key])" }
     Invoke-OmegaRunner $victory $launch
     exit $LASTEXITCODE

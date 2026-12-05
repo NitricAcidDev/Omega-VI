@@ -722,8 +722,7 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
-        string? warmup = selection.Nvidia && !UsesDarner(selection) && selection.WarmupRestart
-            ? NewRunnerNotice(selection.FrameGeneration > 0) : null;
+        string? warmup = UsesDarner(selection) ? NewRunnerNotice() : null;
         TrackRun(start);
         if (warmup is not null)
         {
