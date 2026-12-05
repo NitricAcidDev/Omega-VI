@@ -85,8 +85,8 @@ said "just do it, you have permission".
 | Build environment | `runtime\build\victory-env.sh` (Git Bash: `. victory-env.sh`, gives `$CARGO`) |
 | The exe the launchers start | `target-v2\diag\victory.exe`; the one before: `victory-25004ee.exe` |
 | Launchers | `runtime\build`, outside Git: `Launch VIctory.bat`, `(ray tracing test)`, `(safe, to compare)`, `(7900 XTX fork)`, `(cool_fox)`. Every other one is in `runtime\build\Other launchers`, with a `README.txt` |
-| Logs | `%LOCALAPPDATA%\victory-nitric\logs\launch-*.log` (strip the colour codes) |
-| Settings and caches | `%LOCALAPPDATA%\victory-nitric` (`light.txt` tunes the stand-in light live) |
+| Logs | `%LOCALAPPDATA%\Omega-nitric\logs\launch-*.log` (strip the colour codes) |
+| Settings and caches | `%LOCALAPPDATA%\Omega-nitric` (`light.txt` tunes the stand-in light live) |
 | Ray tracing build | `runtime\build\victory-rt-test` (a git worktree, section 6) |
 | The RX 7900 XTX fork as it is | `runtime\build\victory-xtx`, branch `xtx-base` (local) at `avatarmanz/VIctory-7900XTX` `39031cb`; exe `target-xtx\diag\victory.exe`; `Launch VIctory (7900 XTX fork).bat` starts it with its `play.ps1` settings and both renderer patches, cache `cache-7900xtx`, saves copied to `data-7900xtx`, logs `xtx-*.log`. Its 386 GPU tests pass on the RTX 5080. Replaced as the base by cool_fox (next row) |
 | cool_fox (CGBJ), the base now | `runtime\build\victory-coolfox`, branch `coolfox-speed` (local; `coolfox-base` is `f4b48ad` plus three small changes) with the 7900 XTX fork's later speed work merged in and three switches (section 5, "cool_fox"); exe `target-cf\release\victory.exe` (`victory-unchanged.exe` beside it: `f4b48ad` alone); `Launch VIctory (cool_fox).bat` starts it with the settings of its `Play-VIctory.cmd` (Series S profile), `VICTORY_NAN_SCRUB=1`, `VICTORY_FPS_LIMIT=0`, `VICTORY_AMBIENT_FLOOR=0.05`, `VICTORY_TEXTURE_DROP_MIPS=1`, `VICTORY_LANE_CORE=1`, `VICTORY_SYNC_FINE=1`; cache `cache-coolfox`, saves copied to `data-coolfox`, logs `coolfox-*.log`. Remote `coolfox` = `medicthewanted/cool_fox` (a mirror) |
@@ -392,7 +392,7 @@ over the old tip `d7dd13d`, which is in `primary`'s history):**
   party boat) to the first boat control in ~7 minutes: a scripted route
   (`VICTORY_KEYS` Enter at the start screen) for visual checks outdoors.
 - Saves: the owner's were copied to
-  `%LOCALAPPDATA%\victory-nitric\save-backups\saves-20261126-191238`; in a
+  `%LOCALAPPDATA%\Omega-nitric\save-backups\saves-20261126-191238`; in a
   mission "Save Game" is greyed, the title saves when the mission ends.
 
 **Round 8 (27 Nov): Belobug's ideas on NVIDIA.** The owner pointed at

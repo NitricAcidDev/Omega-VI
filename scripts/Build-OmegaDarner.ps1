@@ -20,6 +20,8 @@ function Invoke-CheckedNative {
 }
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
 $repo = Split-Path $PSScriptRoot -Parent
+# Omega's files (and this build's source and cache) are in %LOCALAPPDATA%\Omega: brought over once.
+& (Join-Path $PSScriptRoot 'Move-OmegaStorage.ps1')
 # Darner v2026.12.04.01 (the release of 5 December 2026).
 $commit = '9b288a707e4a0e0ced054d53d7da00178c9d0a59'
 $release = 'v2026.12.04.01'
@@ -32,7 +34,7 @@ $vendored = Join-Path $repo 'third_party/darner'
 $vendoredTree = 'b997374a321971d6d817c640c57aa7fcc0f1a358'
 $origin = 'https://git.gtahub.st/TrustNo1/Darner.git'
 if (!$SourceDir) {
-    $SourceDir = Join-Path $env:LOCALAPPDATA ('victory/darner-source-' + $commit.Substring(0, 8))
+    $SourceDir = Join-Path $env:LOCALAPPDATA ('Omega/darner-source-' + $commit.Substring(0, 8))
 }
 $env:GIT_TERMINAL_PROMPT = '0'
 $fromRepo = Test-Path -LiteralPath (Join-Path $vendored 'Cargo.toml')
@@ -100,9 +102,9 @@ foreach ($patch in $patches) {
 # a cache inside it started empty: the update to v2026.12.04.01 compiled every crate again.
 # The first build with the shared cache takes over the newest release's cache, when no build
 # is using it.
-$targetDir = Join-Path $env:LOCALAPPDATA 'victory/darner-target'
+$targetDir = Join-Path $env:LOCALAPPDATA 'Omega/darner-target'
 if (!(Test-Path -LiteralPath $targetDir)) {
-    $previous = Get-ChildItem -Directory -Path (Join-Path $env:LOCALAPPDATA 'victory') -Filter 'darner-source-*' -ErrorAction SilentlyContinue |
+    $previous = Get-ChildItem -Directory -Path (Join-Path $env:LOCALAPPDATA 'Omega') -Filter 'darner-source-*' -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName 'target' } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'release') } |
         Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending | Select-Object -First 1
@@ -148,7 +150,7 @@ Write-Host "Built $buildName"
 if ($BuildOnly) { return }
 
 # Installed beside the classic runner; a running game finishes its session (darner.next).
-$target = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
+$target = Join-Path $env:LOCALAPPDATA 'Omega/darner-runner/omega-v1'
 $null = [IO.Directory]::CreateDirectory($target)
 $active = Join-Path $target 'darner.exe'
 $pending = Join-Path $target 'darner.next'

@@ -44,7 +44,7 @@ function Save-Window([IntPtr]$hwnd, [string]$path) {
 for ($i = 0; $i -lt 20 -and (Get-Process victory -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 3 }
 if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Victory is already running.' }
 $null = New-Item -ItemType Directory -Force $OutDir
-$logs = Join-Path $env:LOCALAPPDATA 'victory\logs'
+$logs = Join-Path $env:LOCALAPPDATA 'Omega\logs'
 foreach ($name in $Variants.Keys) {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format HH:mm:ss), $name) -ForegroundColor Cyan
     $more = @{ VICTORY_KEYS = '10:Enter,14:Enter,18:Enter,22:Enter'; VICTORY_GAME_KEYBOARD = '1' }

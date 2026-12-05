@@ -7,7 +7,7 @@ take effect on the next start. The Omega VI Launcher's **Settings** page (the
 ## Settings file
 
 Every setting below is one line `NAME=value` in `victory-settings.txt`, in
-`%VICTORY_HOME%` (default `%LOCALAPPDATA%\victory`). An empty value, or no
+`%VICTORY_HOME%` (default `%LOCALAPPDATA%\Omega`). An empty value, or no
 line, means unset. Names that start with `VICTORY_MENU_` are launcher choices
 that the runner turns into its own switches; every other name is set as an
 environment variable for the game. A variable already set in the environment
@@ -118,9 +118,9 @@ unset. A launcher should do the same.
 | --- | --- | --- | --- | --- |
 | `VICTORY_GAME_DIR` | folder | the folder of the game's exe | the game dump (read only) | restart |
 | `VICTORY_DATA_DIR` | folder | `%VICTORY_HOME%\data` | any folder outside the cache | restart |
-| `VICTORY_CACHE_DIR` | folder | `%LOCALAPPDATA%\victory\cache-nvidia` from the launcher, else `%VICTORY_HOME%\cache` | any folder | restart |
+| `VICTORY_CACHE_DIR` | folder | `%LOCALAPPDATA%\Omega\cache-nvidia` from the launcher, else `%VICTORY_HOME%\cache` | any folder | restart |
 | `VICTORY_SHADER_CACHE_DIR` | folder | unset (the cache folder) | any folder; holds `shaders` and `pipelines` | restart |
-| `VICTORY_HOME` | folder | `%LOCALAPPDATA%\victory` | environment only (it is where the settings file lives) | restart |
+| `VICTORY_HOME` | folder | `%LOCALAPPDATA%\Omega` | environment only (it is where the settings file lives) | restart |
 
 The F1 menu shows each folder and opens it in Explorer with Enter; folders are
 changed in the launcher or the settings file. The saves folder must not be the

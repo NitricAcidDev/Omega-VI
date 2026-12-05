@@ -49,6 +49,8 @@ param(
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
+# Omega's files are in %LOCALAPPDATA%\Omega since 5 December 2026: brought over once.
+& (Join-Path $PSScriptRoot 'Move-OmegaStorage.ps1')
 
 function Invoke-OmegaRunner {
     param([string]$RunnerPath, [string[]]$RunnerArguments)
@@ -133,7 +135,7 @@ if ($FrameLimit) {
 if ($WaterWave64) { $settings.VICTORY_WAVE_WIDE_ONLY = 'water-base' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 
-$darnerDir = Join-Path $env:LOCALAPPDATA 'victory/darner-runner/omega-v1'
+$darnerDir = Join-Path $env:LOCALAPPDATA 'Omega/darner-runner/omega-v1'
 $darner = $Runner -eq 'darner'
 $victory = if ($darner) {
     $directory = $darnerDir
@@ -143,7 +145,7 @@ $victory = if ($darner) {
     Join-Path $directory 'darner.exe'
 }
 elseif ($Nvidia) {
-    $directory = Join-Path $env:LOCALAPPDATA 'victory/nvidia-runner/omega-options-v1'
+    $directory = Join-Path $env:LOCALAPPDATA 'Omega/nvidia-runner/omega-options-v1'
     if (!(Test-Path -LiteralPath (Join-Path $directory 'omega-branding-v1') -PathType Leaf)) {
         throw 'Build the Omega NVIDIA runner with scripts/Build-OmegaNvidia.ps1 first.'
     }
@@ -165,8 +167,8 @@ if ($Nvidia -and $StreamlineDirectory) {
     $env:VICTORY_STREAMLINE_DIR = $sdk
 }
 if ($LegacyRoot) {
-    $data = if (!$env:VICTORY_DATA_DIR) { Join-Path $env:LOCALAPPDATA 'victory/data' }
-    $cache = if (!$env:VICTORY_CACHE_DIR) { Join-Path $env:LOCALAPPDATA 'victory/cache' } else { $env:VICTORY_CACHE_DIR }
+    $data = if (!$env:VICTORY_DATA_DIR) { Join-Path $env:LOCALAPPDATA 'Omega/data' }
+    $cache = if (!$env:VICTORY_CACHE_DIR) { Join-Path $env:LOCALAPPDATA 'Omega/cache' } else { $env:VICTORY_CACHE_DIR }
     & (Join-Path $PSScriptRoot 'Migrate-VictoryStorage.ps1') -LegacyRoot $LegacyRoot -DataDirectory $data -CacheDirectory $cache
     if ($data) { $env:VICTORY_DATA_DIR = $data }
     if ($cache) { $env:VICTORY_CACHE_DIR = $cache }
@@ -200,20 +202,20 @@ if ($Trainer) {
 }
 if ($darner) {
     Get-ChildItem Env:DARNER_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
-    # Darner keeps its own folder (%LOCALAPPDATA%\darner) for its settings file, shader cache and
+    # Darner keeps its own folder (%LOCALAPPDATA%\Omega\darner) for its settings file, shader cache and
     # logs, but plays the same saves as the classic runner: its data folder is the classic one
-    # (%LOCALAPPDATA%\victory\data, or VICTORY_DATA_DIR), nothing copied. %LOCALAPPDATA%\victory
+    # (%LOCALAPPDATA%\Omega\data, or VICTORY_DATA_DIR), nothing copied. %LOCALAPPDATA%\Omega
     # itself is never moved (darner-01-keep-victory-folder.patch). Before Darner's first start the
     # saves are backed up once to victory\save-backups\<title>-before-darner-<time>.
-    $darnerHome = Join-Path $env:LOCALAPPDATA 'darner'
-    $victoryData = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'victory/data' }
+    $darnerHome = Join-Path $env:LOCALAPPDATA 'Omega/darner'
+    $victoryData = if ($env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'Omega/data' }
     $null = [IO.Directory]::CreateDirectory($darnerHome)
     $backedUp = Join-Path $darnerHome 'omega-saves-backed-up'
     if (!(Test-Path -LiteralPath $backedUp) -and (Test-Path -LiteralPath $victoryData)) {
         if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Close the game normally before the first Darner start backs up the saves.' }
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         foreach ($title in Get-ChildItem -LiteralPath $victoryData -Directory) {
-            $backup = Join-Path $env:LOCALAPPDATA "victory/save-backups/$($title.Name)-before-darner-$stamp"
+            $backup = Join-Path $env:LOCALAPPDATA "Omega/save-backups/$($title.Name)-before-darner-$stamp"
             foreach ($part in 'saves', 'storage') {
                 $from = Join-Path $title.FullName $part
                 if (Test-Path -LiteralPath $from) {
@@ -225,9 +227,11 @@ if ($darner) {
         [IO.File]::WriteAllText($backedUp, "Saves backed up to victory\save-backups (*-before-darner-$stamp) before Darner first used $victoryData.`r`n")
     }
     $env:DARNER_DATA_DIR = $victoryData
+    # Darner's home is in Omega's folder (scripts/Move-OmegaStorage.ps1), not its default.
+    $env:DARNER_HOME = $darnerHome
     if ($CacheDirectory) { $env:DARNER_CACHE_DIR = Join-Path $cacheRoot 'cache-darner' }
     # NVIDIA's DLSS files: the folder chosen in the launcher, else the classic runner's copy.
-    $sdk = if ($StreamlineDirectory) { [IO.Path]::GetFullPath($StreamlineDirectory) } else { Join-Path $env:LOCALAPPDATA 'victory/nvidia-sdk/Streamline/bin/x64' }
+    $sdk = if ($StreamlineDirectory) { [IO.Path]::GetFullPath($StreamlineDirectory) } else { Join-Path $env:LOCALAPPDATA 'Omega/nvidia-sdk/Streamline/bin/x64' }
     if (Test-Path -LiteralPath (Join-Path $sdk 'sl.interposer.dll') -PathType Leaf) { $env:DARNER_STREAMLINE_DIR = $sdk }
     if ($settings.VICTORY_LOG) { $env:DARNER_LOG = $settings.VICTORY_LOG -replace 'victory_', 'darner_' }
     foreach ($name in 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_STREAMLINE_DIR', 'VICTORY_CONFIG') { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
@@ -282,9 +286,9 @@ if ($Nvidia) {
     }
     # The two renderers use separate compiled caches and the same title saves.
     if (!$env:VICTORY_CACHE_DIR) {
-        $env:VICTORY_CACHE_DIR = Join-Path $env:LOCALAPPDATA 'victory/cache-nvidia'
+        $env:VICTORY_CACHE_DIR = Join-Path $env:LOCALAPPDATA 'Omega/cache-nvidia'
     }
-    $sdk = Join-Path $env:LOCALAPPDATA 'victory/nvidia-sdk/Streamline/bin/x64'
+    $sdk = Join-Path $env:LOCALAPPDATA 'Omega/nvidia-sdk/Streamline/bin/x64'
     if (!$env:VICTORY_STREAMLINE_DIR -and (Test-Path -LiteralPath (Join-Path $sdk 'sl.interposer.dll') -PathType Leaf)) {
         $env:VICTORY_STREAMLINE_DIR = $sdk
     }

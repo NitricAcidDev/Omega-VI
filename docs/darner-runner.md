@@ -13,11 +13,11 @@ depends on another server being up.
   not Omega VI.
 - `scripts/darner-*.patch` are Omega's changes, applied in name order on top of that copy.
 - `scripts/Build-OmegaDarner.ps1` copies `third_party/darner` into its managed source
-  folder (`%LOCALAPPDATA%\victory\darner-source-<commit>`, now `darner-source-9b288a70`), checks that
+  folder (`%LOCALAPPDATA%\Omega\darner-source-<commit>`, now `darner-source-9b288a70`), checks that
   the copy is the vendored release byte for byte (its git tree, `b997374a`), applies the patches, builds
   and installs `darner.exe`. Only a checkout without `third_party/darner` still fetches
   the release from Darner's server.
-- Every release builds in one cache, `%LOCALAPPDATA%\victory\darner-target`, so a new
+- Every release builds in one cache, `%LOCALAPPDATA%\Omega\darner-target`, so a new
   release recompiles only what changed. Its first build takes over the newest
   `darner-source-*\target` when no build is using it.
 

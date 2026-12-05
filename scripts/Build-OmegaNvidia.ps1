@@ -19,7 +19,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 $sourceHelp = 'https://github.com/NitricAcidDev/Omega-VI#nvidia-fork-features-and-omega-support'
 $commit = '8fc22547c81a0ae6e2e9d0669f776854016fb8a1'
 if (!$SourceDir) {
-    $SourceDir = Join-Path $env:LOCALAPPDATA ("victory/nvidia-source-" + $commit.Substring(0, 8))
+    $SourceDir = Join-Path $env:LOCALAPPDATA ("Omega/nvidia-source-" + $commit.Substring(0, 8))
 }
 
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git'))) {
@@ -1321,7 +1321,7 @@ try {
 if ($BuildOnly) { return }
 
 # Install beside older builds so an active game can finish its session.
-$target = Join-Path $env:LOCALAPPDATA 'victory/nvidia-runner/omega-options-v1'
+$target = Join-Path $env:LOCALAPPDATA 'Omega/nvidia-runner/omega-options-v1'
 $null = [IO.Directory]::CreateDirectory($target)
 $active = Join-Path $target 'victory.exe'
 $pending = Join-Path $target 'victory.next'
