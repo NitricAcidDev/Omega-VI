@@ -130,6 +130,7 @@ Tommy's house corner itself.
 
 | Issue | Evidence and what to check |
 | --- | --- |
+| Cold shader cache after a Darner release change | V317 (Darner v2026.12.04.01) found none of the v2026.12.02.02 translations: the first stationary RT bench (5 December, 15:50) logged `hits=0`, an 18.4-second stall and a median of 0.3 FPS, and wrote its translations beside the old ones in `darner\cache\shaders`. A full warm-up with the Series X profile was started at 16:00. The update should prepare shaders before the first launch (the First-launch shader preparation item in AGENTS.md). Recheck the stationary bench against the V312 result (6 and 1 flash events) once the warm-up ends. |
 | Darner F1 settings in the web launcher | At `30c74366`, the web launcher reads the classic settings file and can reset Darner's hardware RT at launch. The fix reads Darner's picked home and uses the old settings as the starting point if the F1 move is still pending. A temporary-file check covered default and moved homes, RT preservation and a locked settings file. Verify in the launcher with a live F1 frame-cap save and a hardware RT start after moving the Darner home. |
 
 ## Local evidence
