@@ -42,6 +42,12 @@ late passes have run.
 The five `CS_Tree_BatchCull` kernels translate in the exact folded form (two
 console lanes per host lane, `WAVE64-RETRY folded` with `DARNER_WAVE_WHY=1`),
 not the LDS write-only fallback, so their translation is not a lead.
+Two warm walking A/Bs on V294 changed neither the flashes nor what the strips
+show (trees in front of lit buildings missing for one frame). `DARNER_RELAY=1`
+gave 4 and 4 events against 11 and 3 at the default stage 2, at 2-3 FPS less.
+`DARNER_INDIRECT_BATCH=1` gave 18 and 3 events against 7 and 5 with Tommy's
+stage 2, at about 6 FPS less. The event counts vary from 3 to 22 between
+identical runs, so judge a fix by the strips, not by a single count.
 
 | Issue | Evidence and what to check |
 | --- | --- |
