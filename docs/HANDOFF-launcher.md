@@ -52,7 +52,7 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
 | `Web/Backend.cs` | Commands (`Handle`), settings read and write (the runner's settings file), Launch, shader preparation, Open, the runner mirror |
 | `Web/Backend.System.cs` | System checks and fixes, versions and updates (`CheckForUpdates`, `StartUpdate`, `ForceUpdate`, `VerifyFiles`, `DropBrokenRemoteHeads`), get-dlss |
 | `Web/Backend.Warmup.cs` | Warm-up page state: speed, time left, free RAM, recent runs, the runner `warm-up.json` progress and cancel |
-| `ui/catalog.js` | Every setting: sections, keys, choices, defaults, help, tooltips (`TIPS`, `NEEDS_TEXT`), `PRESETS`, `PROFILES`, `HIDDEN_ITEMS` |
+| `ui/catalog.js` | Every setting: sections, keys, choices, defaults, help, tooltips (`TIPS`, `NEEDS_TEXT`), `PRESETS`, `HIDDEN_ITEMS` |
 | `ui/app.js` | Rendering: pages, rows, drop-downs, the Game settings card, tooltips, dialog, Warm-up page, updates |
 | `build.ps1` | Draws the icon (`obj/launcher.png`, `obj/omega.ico`), bakes `OmegaVersion` (commit count) and `OmegaCommit`, then publishes to `target/omega-launcher` |
 
@@ -78,12 +78,15 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
 
 - **Home:** status card (system check summary), game folder, the Game
   settings card, Quick settings, and the Launch bar.
-  - The Game settings card has profiles (Performance, Balanced, Series X
-    1080p, Quality, Ultra, Ray tracing) plus Custom, a Series X/S switch,
-    a Resolution preset and Ray tracing. A profile is a preset plus ray
-    tracing (`PROFILES`). A preset sets console, `MENU_RES` and DLSS
-    (`PRESETS` in catalog.js and `ApplyPreset` in C#). Recommended settings
-    pick a preset from the primary monitor and the card's memory.
+  - The Game settings card has Profile, a Series X/S switch, a Resolution
+    preset and Ray tracing. Profile is the same control as Settings →
+    Picture → Profile: F1's presets (`OMEGA_MENU_PRESET`, `F1_PRESETS` in
+    app.js, menu.rs `PRESETS`), which set the console, resolution, DLSS,
+    ray tracing, light estimates and texture quality. A hand change to one
+    of those rows writes `custom`, as F1 does. A Resolution preset sets
+    console, `MENU_RES` and DLSS (`PRESETS` in catalog.js and
+    `ApplyPreset` in C#). Recommended settings pick a preset from the
+    primary monitor and the card's memory.
   - Quick settings has two columns of 10 items. `__target` (Target
     resolution, the output DLSS upscales to) is a virtual item with its own
     `onChange`.
