@@ -138,6 +138,8 @@ internal sealed partial class Backend
 
     private const string RayTracingKey = "DARNER_MENU_RT";
 
+    private static bool DirectDarnerKey(string key) => key is RayTracingKey or "DARNER_MNK" or "DARNER_MOUSE_SENS" or "DARNER_MOUSE_INVERT_Y";
+
     /// Keys the launcher keeps in settings.json (they become play.ps1 arguments)
     /// and that the F1 menu also saves: one value shown for both.
     private void ApplyMirror(string key, string? value)
@@ -201,7 +203,7 @@ internal sealed partial class Backend
         Settings before = settings;
         try
         {
-            if (key == RayTracingKey || key.StartsWith("VICTORY_", StringComparison.Ordinal))
+            if (DirectDarnerKey(key) || key.StartsWith("VICTORY_", StringComparison.Ordinal))
             {
                 string text = value is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : value?.ToJsonString() ?? "";
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
@@ -322,8 +324,9 @@ internal sealed partial class Backend
 
     private static Dictionary<string, string> ReadLauncherValues(IEnumerable<string> lines) => ReadKeys(lines)
         .Where(pair => pair.Key.StartsWith("DARNER_", StringComparison.Ordinal))
-        .ToDictionary(pair => pair.Key == RayTracingKey ? pair.Key : "VICTORY_" + pair.Key["DARNER_".Length..],
-            pair => pair.Value, StringComparer.Ordinal);
+        .ToDictionary(pair => DirectDarnerKey(pair.Key) ? pair.Key : "VICTORY_" + pair.Key["DARNER_".Length..],
+            pair => (pair.Key is "DARNER_MNK" or "DARNER_MOUSE_INVERT_Y") && pair.Value != "1" ? "" : pair.Value,
+            StringComparer.Ordinal);
 
     /// A missing file is empty. A failed read leaves the last known values on screen.
     private static bool TryReadFile(out Dictionary<string, string> values)
@@ -346,7 +349,7 @@ internal sealed partial class Backend
         try
         {
             var (file, previous) = SettingsPaths();
-            var darner = changes.ToDictionary(pair => pair.Key == RayTracingKey ? pair.Key : "DARNER_" + pair.Key["VICTORY_".Length..],
+            var darner = changes.ToDictionary(pair => DirectDarnerKey(pair.Key) ? pair.Key : "DARNER_" + pair.Key["VICTORY_".Length..],
                 pair => pair.Value, StringComparer.Ordinal);
             List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, darner);
@@ -426,7 +429,7 @@ internal sealed partial class Backend
     /// The settings of ui/catalog.js marked `probe` that the installed runner reads
     /// (docs/nvidia-settings.md "Settings file"): only those are shown.
     private static readonly string[] ProbeKeys = ["VICTORY_MFG_UNLOCKER", "VICTORY_RT_RESOLVE", "VICTORY_ACTIVATE_RAYS", "VICTORY_BVH_QUARANTINE",
-        "VICTORY_OMEGA_MOUSE_DEADZONE", "VICTORY_OMEGA_MOUSE_CURVE", "VICTORY_DATA_DIR", "VICTORY_SHADER_CACHE_DIR"];
+        "VICTORY_DATA_DIR"];
     private volatile string[] runnerHas = [];
 
     private void DetectRunnerFeatures()
