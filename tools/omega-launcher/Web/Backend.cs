@@ -94,6 +94,7 @@ internal sealed partial class Backend
                 if (checks.Count == 0) _ = RunChecksAsync();
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
+            case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
             case "preset": return ApplyPreset(Str(args, "key"), args["rayTracing"]?.GetValue<bool>());
             case "browseGame": return BrowseGame();
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
@@ -132,9 +133,71 @@ internal sealed partial class Backend
         runnerOutput,
         runner1080p,
         runnerHas,
+        adapters = GraphicsCards(),
         values = Values(),
         state = State(),
     };
+
+    /// The PC's graphics cards with 2 GB of their own memory or more, by the names Windows gives
+    /// them: the values of F1's GPU row (`DARNER_ADAPTER`, a part of the card's name), which lists
+    /// them the same way through DXGI.
+    private static string[] GraphicsCards()
+    {
+        var names = new List<string>();
+        try
+        {
+            using var display = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            foreach (string sub in display?.GetSubKeyNames() ?? [])
+            {
+                if (sub.Length != 4 || !sub.All(char.IsDigit)) continue;
+                using var card = display!.OpenSubKey(sub);
+                if (card?.GetValue("DriverDesc") is not string name || name.Trim().Length == 0) continue;
+                long memory = card.GetValue("HardwareInformation.qwMemorySize") switch
+                {
+                    long l => l,
+                    byte[] b when b.Length >= 8 => BitConverter.ToInt64(b, 0),
+                    byte[] b when b.Length >= 4 => BitConverter.ToUInt32(b, 0),
+                    int i => (uint)i,
+                    _ => 0,
+                };
+                if (memory < 2L << 30 || names.Contains(name.Trim())) continue;
+                names.Add(name.Trim());
+            }
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        return [.. names];
+    }
+
+    /// Several settings in one write of Darner's file, for a choice that sets more than one
+    /// (Mouse and keyboard, F1's presets): the file never holds half of it.
+    private void SetMany(JsonObject values)
+    {
+        Settings before = settings;
+        var changes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, node) in values)
+        {
+            if (!DirectDarnerKey(key) && !key.StartsWith("VICTORY_", StringComparison.Ordinal))
+                throw new ArgumentException("Not a Darner setting: " + key);
+            string text = node is JsonValue v && v.TryGetValue(out string? str) ? str ?? "" : node?.ToJsonString() ?? "";
+            if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
+            if (key == RayTracingKey && text is not ("off" or "software" or "hardware")) throw new ArgumentException("Unknown ray tracing mode.");
+            changes[key] = text;
+        }
+        if (changes.Count == 0) return;
+        try
+        {
+            WriteFile(changes);
+            if (settings != before) SaveSettings();
+            if (!launchPending) statusNote = null;
+        }
+        catch
+        {
+            RefreshAfterFailure(before);
+            throw;
+        }
+        window.Emit("values", Values());
+        PushState();
+    }
 
     // ---- Settings ----
 
@@ -485,6 +548,12 @@ internal sealed partial class Backend
         };
         // Series S has one picture size: the Series X picture is left as it was.
         if (p.Res.Length > 0) changes["VICTORY_MENU_RES"] = p.Res;
+        // F1's Series S scene size picks the DLSS mode when it is saved (Darner's play.rs), so it
+        // follows the preset's mode; otherwise a size F1 saved earlier undid the preset at launch.
+        if (p.Console == "series-s")
+            changes["VICTORY_MENU_S_RES"] = p.Dlss switch { "balanced" => "626", "performance" => "540", "ultraperformance" => "360", _ => "720" };
+        // A row changed by hand: F1's own preset shows CUSTOM (and ULTRA PERFORMANCE stops forcing its rows).
+        changes["VICTORY_MENU_PRESET"] = "custom";
         if (runnerOutput && !UsesDarner(settings))
         {
             changes["VICTORY_OUTPUT"] = p.Output;
