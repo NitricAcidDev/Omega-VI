@@ -73,6 +73,12 @@ snapshot to the host TLAS that actually uses it. The optional fresh-TLAS test
 also gives each build a separate buffer. Verify the same house corner in
 warmed Series X with RT on, stationary and during a slow camera pan. The two
 overnight comparisons stalled during loading and cannot establish a result.
+On V294 four warm stationary RT runs at the bench checkpoint gave 18 and 16
+events without `DARNER_HW_RT_TLAS_FRESH=1` and 21 and 25 with it, at the same
+20.2-20.7 FPS and memory. The events repeat the same few tiles on a lit
+building every few hundred frames, which looks periodic rather than like the
+house-corner shadow. The fresh-TLAS test stays off. Judge the shadow at
+Tommy's house corner itself.
 
 | Issue | Evidence and what to check |
 | --- | --- |
