@@ -38,19 +38,6 @@ const PRESETS = [
   { key: "4k-native", output: "3840x2160", scale: "1.0", label: "4K native", note: "Series X · 4K · DLAA", console: "series-x", res: "4k", dlss: "dlaa", tag: "Heaviest" },
 ];
 
-// Profiles on Home: each picks a resolution preset and ray tracing. Changing
-// any of them by hand shows Custom.
-const PROFILES = [
-  { key: "performance", label: "Performance", note: "Series S · 540p → 1080p · ray tracing off", preset: "540p-1080p", rt: false },
-  { key: "balanced", label: "Balanced", note: "Series S · 720p → 1080p · ray tracing off", preset: "720p-1080p", rt: false },
-  { key: "x1080", label: "Series X 1080p", note: "Series X · 1080p native · DLAA · ray tracing off", preset: "1080p-native-x", rt: false },
-  { key: "quality", label: "Quality", note: "Series X · 960p → 1440p · ray tracing off", preset: "960p-1440p", rt: false },
-  { key: "ultra", label: "Ultra", note: "Series X · 1440p → 4K · ray tracing off", preset: "1440p-4k", rt: false },
-  { key: "raytracing", label: "Ray tracing", note: "Series X · 960p → 1440p · ray tracing on (experimental)", preset: "960p-1440p", rt: true },
-  { key: "s-raytracing", label: "Series S ray tracing", note: "Series S · 720p → 1080p · ray tracing on (experimental)", preset: "720p-1080p", rt: true },
-  { key: "x1080-rt", label: "Series X 1080p ray tracing", note: "Series X · 1080p native · DLAA · ray tracing on (experimental)", preset: "1080p-native-x", rt: true },
-];
-
 // Tooltip lines for a setting that is greyed out.
 const NEEDS_TEXT = {
   dlss: "Needs Original graphics off.",
@@ -125,7 +112,15 @@ const SECTIONS = [
   {
     id: "picture", title: "Picture", icon: "display",
     items: [
-      { key: "OMEGA_MENU_PRESET", label: "Graphics preset", type: "choice", choices: [["custom", "Custom"], ["ultra", "Ultra performance"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["veryhigh", "Very high"], ["max", "Max (highest quality)"]], def: "custom", help: "F1's presets: each sets the console, picture, DLSS, ray tracing, light estimates and texture quality, as F1 does. Changing one of those rows by hand shows Custom.", onChange: v => applyF1Preset(v) },
+      { key: "OMEGA_MENU_PRESET", label: "Profile", type: "choice", choices: [
+        ["custom", "Custom", "Your own mix of the rows below."],
+        ["ultra", "Ultra performance", "Series S · 540p → 1080p · DLSS Performance · ray tracing off · no light estimates · low textures"],
+        ["low", "Low", "Series S · 540p → 1080p · DLSS Performance · ray tracing off · half textures"],
+        ["medium", "Medium", "Series S · 720p → 1080p · DLSS Quality · ray tracing off · half textures"],
+        ["high", "High", "Series X · 1080p → 1440p · DLSS Quality · ray tracing off · medium textures"],
+        ["veryhigh", "Very high", "Series X · 1440p · DLAA · software ray tracing · full textures"],
+        ["max", "Max (highest quality)", "Series X · 4K · DLAA · hardware ray tracing · full textures, repainted every 4 frames"]],
+        def: "custom", emptyLabel: "Custom", help: "F1's presets, also on Home: each sets the console, resolution, DLSS, ray tracing, light estimates and texture quality. Changing one of those rows by hand shows Custom.", onChange: v => applyF1Preset(v) },
       { key: "OMEGA_MENU_CONSOLE", label: "Console", type: "choice", choices: [["series-s", "Series S (faster)"], ["series-x", "Series X"]], def: "series-s", help: "The emulated console's graphics profile." },
       { key: "__resolution", label: "Resolution preset", type: "choice", virtual: true },
       { key: "__render", label: "Render resolution", type: "choice", virtual: true },

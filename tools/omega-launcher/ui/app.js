@@ -98,7 +98,6 @@ function set(key, value) {
   return run("set", { key, value });
 }
 function applyF1Preset(key) {
-  customPinned = false;
   return setMany({ ...(F1_PRESETS[key] || {}), OMEGA_MENU_PRESET: key });
 }
 
@@ -401,7 +400,6 @@ function buildHome() {
 }
 // ---- Game settings card: profile, console, resolution, ray tracing ----
 const RT = "DARNER_MENU_RT";
-let customPinned = false;
 const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
 // The Series S scene size each DLSS mode gives (Backend.PresetChanges).
 const S_RES_FOR = { balanced: "626", performance: "540", ultraperformance: "360" };
@@ -412,21 +410,14 @@ function activePreset() {
   if (p && c === "series-s" && (current(byKey.OMEGA_MENU_S_OUT) || current(byKey.OMEGA_MENU_S_RES) !== (S_RES_FOR[d] || "720"))) return "";
   return p ? p.key : "";
 }
-function profileUsable(p) {
-  return PRESETS.some(x => x.key === p.preset);
-}
-function activeProfile() {
-  if (customPinned) return "custom";
-  const preset = activePreset(), rt = current(byKey[RT]) !== "off";
-  const p = PROFILES.find(p => profileUsable(p) && p.preset === preset && p.rt === rt);
-  return p ? p.key : "custom";
-}
 function applyPreset(key, rayTracing) {
   const p = PRESETS.find(x => x.key === key);
   if (!p) return Promise.resolve();
   const changes = [["OMEGA_MENU_CONSOLE", p.console], ["OMEGA_MENU_DLSS", p.dlss]];
   if (p.res) changes.push(["OMEGA_MENU_RES", p.res]);
   if (p.console === "series-s") changes.push(["OMEGA_MENU_S_RES", S_RES_FOR[p.dlss] || "720"], ["OMEGA_MENU_S_OUT", ""]);
+  // As in F1: a row of a profile changed by hand makes the profile Custom (Backend.PresetChanges).
+  changes.push(["OMEGA_MENU_PRESET", "custom"]);
   for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
   refreshAll();
   return run("preset", { key, rayTracing });
@@ -439,7 +430,7 @@ Object.defineProperty(byKey.__resolution, "choices", {
     return PRESETS.filter(p => p.console === c).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
   },
 });
-Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
+Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => applyPreset(v) });
 // Render and Output resolution (Settings → Picture): F1's rows for the selected console
 // (menu.rs). Series S: OMEGA_MENU_S_RES and OMEGA_MENU_S_OUT. Series X: both stand for
 // OMEGA_MENU_RES, whose values are the four valid render → output pairs.
@@ -449,7 +440,6 @@ const isSeriesS = () => current(byKey.OMEGA_MENU_CONSOLE) === "series-s";
 const xPair = () => X_PAIRS[current(byKey.OMEGA_MENU_RES)] || X_PAIRS["1440"];
 const xKey = (render, output) => Object.keys(X_PAIRS).find(k => X_PAIRS[k][0] === render && X_PAIRS[k][1] === output);
 function setResRow(key, v) {
-  customPinned = false;
   if (current(byKey[key]) === v) return Promise.resolve();
   return set(key, v);
 }
@@ -493,24 +483,15 @@ Object.assign(byKey.__target, {
     return res === "1080to1440" ? "1440" : res;
   },
   async onChange(v) {
-    customPinned = false;
     if (v === "1080" && current(byKey.OMEGA_MENU_CONSOLE) === "series-s") return set("OMEGA_MENU_CONSOLE", "series-s");
     if (current(byKey.OMEGA_MENU_CONSOLE) !== "series-x") await set("OMEGA_MENU_CONSOLE", "series-x");
     if (current(byKey.OMEGA_MENU_RES) !== v && !(v === "1440" && current(byKey.OMEGA_MENU_RES) === "1080to1440")) return set("OMEGA_MENU_RES", v);
   },
 });
 function buildGame() {
-  const profile = {
-    key: "__profile", label: "Profile", emptyLabel: "Custom",
-    get choices() { return [...PROFILES.filter(profileUsable).map(p => [p.key, p.label, p.note]), ["custom", "Custom", "Pick the console, resolution and ray tracing yourself."]]; },
-    get: activeProfile,
-  };
-  const profileSelect = select(profile, async v => {
-    customPinned = v === "custom";
-    const p = PROFILES.find(x => x.key === v);
-    if (p) await applyPreset(p.preset, p.rt);
-    refreshAll();
-  });
+  // Profile: the same control as Settings → Picture → Profile (F1's presets, OMEGA_MENU_PRESET).
+  const profileItem = byKey.OMEGA_MENU_PRESET;
+  const profileSelect = select(profileItem, profileItem.onChange);
   $("#profileBox").append(profileSelect);
   gameRefresh.push(profileSelect.refresh);
 
