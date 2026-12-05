@@ -77,6 +77,21 @@ in the thin path: a texture upload claimed by a list translated earlier but
 submitted later (the race `DARNER_THIN_BAKE` fixes for bake draws only), and
 per-frame caches keyed by `frame::current()`, such as the shared descriptor
 tables, read by lists translated after the title began the next frame.
+The flash follows the number of threads that translate the lists
+(`DARNER_THIN_THREADS`, default half the logical processors, 6 here), so it
+is a race between lists translated at the same time. Same stationary view,
+frame generation off, base FPS in brackets: 6 threads 14, 16 and 12 events
+(25.4-26.4); 4 threads 8 (25.4); 3 threads 1, 1 and 2 (24.4-25.7); 2 threads 0
+(20.3); 1 thread 0 and 0 (10.9-11.4). The strip left at 3 threads still shows
+the bush missing for one frame. None of these changed it, with 6 threads:
+`DARNER_TEX_PARK=0` (11), `DARNER_TEXTURE_NO_WAIT=0` (10),
+`DARNER_SHOW_AFTER=0` with `DARNER_SHOW_NEW_LATER=0` (10),
+`DARNER_KEEP_SHOWN=0` (10), `DARNER_SUBMIT_FRAMES=0` (9). Nor did `DARNER_TABLED_REREAD=0` (19) or `DARNER_TABLE_SAME=0` (7).
+Patch 51 (`darner-51-fewer-list-threads.patch`) makes 3 the most translating
+threads by default (`DARNER_THIN_THREADS` still sets any count). Verified on
+V308 with no override: the log reads `threads=3`, and two stationary runs gave
+6 and 1 events at 24.7 base FPS. That is a mitigation, not a fix: keep this
+item open until the race between translating threads is found.
 
 | Issue | Evidence and what to check |
 | --- | --- |
