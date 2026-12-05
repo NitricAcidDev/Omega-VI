@@ -13,7 +13,7 @@ internal sealed partial class Launcher
     private const string DecalDefrag = "02384a60fda6f2d0";
     private const string SkipBoth = DecalDefrag + "," + HeatHaze;
     internal static readonly string RendererFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "victory-settings.txt");
+        OmegaPaths.Root, "victory-settings.txt");
     private readonly System.Windows.Forms.Timer rendererSync = new() { Interval = 1000 };
     private readonly List<Control> nvidiaOnlyControls = [];
     private readonly List<RendererBinding> rendererBindings = [];
@@ -300,8 +300,7 @@ internal sealed partial class Launcher
         if (sdk.Length == 0)
         {
             sdk = Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "victory", "nvidia-sdk", "Streamline", "bin", "x64");
+                ?? Path.Combine(OmegaPaths.Root, "nvidia-sdk", "Streamline", "bin", "x64");
         }
         bool useDlss = useNvidia && File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
         string mode = useDlss ? memoryMb is > 0 and < 10 * 1024 ? "balanced" : "quality" : "off";

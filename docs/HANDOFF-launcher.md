@@ -55,18 +55,18 @@ has two front ends:
 
 ## Where things are stored
 
-- `%LOCALAPPDATA%\Omega Launcher\settings.json`: the `Settings` record
+- `%LOCALAPPDATA%\Omega\launcher\settings.json`: the `Settings` record
   (game folder, NVIDIA runner on or off, DLSS, frame generation, frame
   limit, cache and Streamline folders, WarmupRestart, DarnerRunner,
   ShowPowerShell and so on). Logs go in the same folder:
   `game-stdout.log`, `game-stderr.log`, `shader-stdout.log`,
   `shader-stderr.log`, `warmup-runs.json`, `updated.txt` and `dry-run.txt`.
-- `%LOCALAPPDATA%\victory\victory-settings.txt`: the `VICTORY_*` keys,
+- `%LOCALAPPDATA%\Omega\victory-settings.txt`: the `VICTORY_*` keys,
   shared with the runner's F1 menu. The launcher keeps comments and line
   order, polls the file every second (`SyncFile`, `Reconcile`), and keeps
   F1 changes. Some keys mirror `Settings` fields (`ApplyMirror` and the
   `VICTORY_MENU_FPS`, `FRAMEGEN` and `DLSS` cases).
-- `%LOCALAPPDATA%\darner\darner-settings.txt`: when `DarnerRunner` is on,
+- `%LOCALAPPDATA%\Omega\darner\darner-settings.txt`: when `DarnerRunner` is on,
   every `VICTORY_X` write is also written there as `DARNER_X`, and turning
   the switch on copies every key. This is one-way: the launcher does not
   read Darner's F1 saves back.
@@ -100,7 +100,7 @@ has two front ends:
   - Classic NVIDIA runner: the launcher runs `play.ps1 -PrepareShadersOnly`
     hidden and parses its stdout (`ShaderLine`).
   - Darner runner: the launcher polls
-    `%LOCALAPPDATA%\darner\logs\warm-up.json` each second (format 1:
+    `%LOCALAPPDATA%\Omega\darner\logs\warm-up.json` each second (format 1:
     state, step/steps, stepName, done, total, perSecond, secondsLeft). It
     ignores a file older than the run. Cancel creates `warm-up.json.cancel`
     (a stale one is deleted at start), and the process is killed if it
@@ -254,9 +254,9 @@ html, css and js. A new file type needs adding there.
   `branches/Secondary`, `C:\Users\Tommy\.codex\worktrees\...`) belong to
   other sessions or to earlier Codex runs. Leave them alone unless Tommy
   says otherwise.
-- `%LOCALAPPDATA%\victory\darner-runner\omega-v1`: the installed Darner
+- `%LOCALAPPDATA%\Omega\darner-runner\omega-v1`: the installed Darner
   runner, detected through `darner.exe` plus `omega-darner-v1`.
-  `%LOCALAPPDATA%\victory\nvidia-runner\omega-options-v1`: the classic
+  `%LOCALAPPDATA%\Omega\nvidia-runner\omega-options-v1`: the classic
   NVIDIA runner.
 
 ## Already done: don't redo
@@ -286,7 +286,7 @@ html, css and js. A new file type needs adding there.
 - The update window is visible on purpose, because the launcher is closed
   while it runs. It closes itself.
 - The default NVIDIA runner source
-  (`%LOCALAPPDATA%\victory\nvidia-source-8fc22547`) can't undo
+  (`%LOCALAPPDATA%\Omega\nvidia-source-8fc22547`) can't undo
   `nvidia-texture-due-index.patch`. Fixing it needs
   `Build-OmegaNvidia.ps1 -OverwriteSourceChanges`, which needs Tommy's OK.
   A clean clone with `-SourceDir` works instead (E:\Omega\runner-1080p

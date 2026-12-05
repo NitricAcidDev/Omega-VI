@@ -1,7 +1,7 @@
 param(
     [string]$LegacyRoot,
-    [string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'victory/data'),
-    [string]$CacheDirectory = (Join-Path $env:LOCALAPPDATA 'victory/cache')
+    [string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'Omega/data'),
+    [string]$CacheDirectory = (Join-Path $env:LOCALAPPDATA 'Omega/cache')
 )
 
 $ErrorActionPreference = 'Stop'

@@ -23,6 +23,16 @@ internal static class Program
         }
         // Copies earlier updates left in %TEMP%.
         Web.UpdateWindow.CleanOldCopies();
+        // Omega's files are in %LOCALAPPDATA%\Omega: the first start brings them over from the
+        // folders they were in (victory, darner, Omega Launcher), before anything reads them.
+        if (StorageMove.Run() is { } moveProblem)
+        {
+            MessageBox.Show(moveProblem, "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        // Darner's home is Omega\darner, for every Darner this launcher starts (play.ps1 sets it too).
+        if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
+            Environment.SetEnvironmentVariable("DARNER_HOME", OmegaPaths.DarnerHome);
         // The shortcuts that start this launcher (target\omega-launcher in the checkout) carry the same ID.
         if (Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
         {
@@ -51,29 +61,26 @@ internal sealed partial class Launcher : Form
     private static readonly Color Accent = Color.FromArgb(140, 232, 225);
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.
     internal static readonly string StateDir = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
-        ? state : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Omega Launcher");
+        ? state : OmegaPaths.Launcher;
     internal static readonly string StateFile = Path.Combine(StateDir, "settings.json");
-    internal static readonly string NvidiaRunnerDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "nvidia-runner", "omega-options-v1");
+    internal static readonly string NvidiaRunnerDir = Path.Combine(OmegaPaths.Root, "nvidia-runner", "omega-options-v1");
     internal static bool NvidiaInstalled => File.Exists(Path.Combine(NvidiaRunnerDir, "victory.exe"))
         && File.Exists(Path.Combine(NvidiaRunnerDir, "omega-branding-v1"));
     /// Omega's Darner runner (Build-Victory.ps1 builds it with scripts/Build-OmegaDarner.ps1): the
     /// only runner the launcher starts. The classic NVIDIA runner is left to play.ps1 -Runner classic.
-    internal static readonly string DarnerRunnerDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "darner-runner", "omega-v1");
+    internal static readonly string DarnerRunnerDir = Path.Combine(OmegaPaths.Root, "darner-runner", "omega-v1");
     internal static bool DarnerInstalled => File.Exists(Path.Combine(DarnerRunnerDir, "darner.exe"))
         && File.Exists(Path.Combine(DarnerRunnerDir, "omega-darner-v1"));
     internal static bool NvidiaRunnerAvailable => DarnerInstalled;
     internal static bool UsesDarner(Settings settings) => DarnerInstalled;
     /// Where the DLSS files are: the folder chosen, VICTORY_STREAMLINE_DIR, the classic runner's
-    /// download, or Darner's own (`darner get-dlss`, darner\nvidia-sdk under %LOCALAPPDATA%).
+    /// download, or Darner's own (`darner get-dlss`, nvidia-sdk in Darner's home, Omega\darner).
     internal static string StreamlineDir(string? chosen)
     {
         if (chosen?.Trim() is { Length: > 0 } folder) return folder;
         if (Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR") is { Length: > 0 } named) return named;
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string classic = Path.Combine(local, "victory", "nvidia-sdk", "Streamline", "bin", "x64");
-        string darner = Path.Combine(local, "darner", "nvidia-sdk", "Streamline", "bin", "x64");
+        string classic = Path.Combine(OmegaPaths.Root, "nvidia-sdk", "Streamline", "bin", "x64");
+        string darner = Path.Combine(OmegaPaths.DarnerHome, "nvidia-sdk", "Streamline", "bin", "x64");
         return File.Exists(Path.Combine(classic, "sl.interposer.dll")) || !File.Exists(Path.Combine(darner, "sl.interposer.dll")) ? classic : darner;
     }
     private readonly string? repo;
@@ -830,8 +837,7 @@ internal sealed partial class Launcher : Form
         var root = LocalRoot();
         try
         {
-            var current = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "victory", "data", "last-game-executable.txt");
+            var current = Path.Combine(OmegaPaths.Root, "data", "last-game-executable.txt");
             if (File.Exists(current))
                 return Path.GetDirectoryName(File.ReadAllText(current).Trim());
             return root is null ? null : Path.GetDirectoryName(

@@ -17,7 +17,7 @@ if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathT
 }
 
 $revision = '57b1946d1a72ef055766ac76f2145151ee53feb6'
-$source = Join-Path $env:LOCALAPPDATA 'victory/scripthook-vi-source'
+$source = Join-Path $env:LOCALAPPDATA 'Omega/scripthook-vi-source'
 $build = Join-Path $source 'omega-build-status-off'
 if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
     git init $source

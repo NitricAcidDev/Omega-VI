@@ -172,8 +172,7 @@ internal sealed partial class Launcher
             string hash;
             using (var stream = File.OpenRead(Path.Combine(DarnerRunnerDir, "darner.exe")))
                 hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream))[..16].ToLowerInvariant();
-            string mark = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "darner", "warmed", "omega-" + hash);
+            string mark = Path.Combine(OmegaPaths.DarnerHome, "warmed", "omega-" + hash);
             return File.Exists(mark) ? null
                 : "New runner build: the game restarts once by itself 10 seconds after it loads into the world, so it runs at full speed.";
         }

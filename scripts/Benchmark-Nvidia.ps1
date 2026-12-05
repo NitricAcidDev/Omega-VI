@@ -41,7 +41,7 @@ if ($running) { throw "Close these first (kernel anti-cheat): $($running -join '
 for ($i = 0; $i -lt 20 -and (Get-Process victory -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 3 }
 if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'Victory is already running.' }
 
-$logs = Join-Path $env:LOCALAPPDATA 'victory\logs'
+$logs = Join-Path $env:LOCALAPPDATA 'Omega\logs'
 $results = [ordered]@{}
 for ($round = 1; $round -le $Rounds; $round++) {
     foreach ($name in $Variants.Keys) {

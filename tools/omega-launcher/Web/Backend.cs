@@ -290,9 +290,7 @@ internal sealed partial class Backend
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test)
             return (test, null);
         const string name = "darner-settings.txt";
-        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } path ? path
-            : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string home = Path.Combine(local, "darner");
+        string home = OmegaPaths.DarnerHome;
         var folders = ReadKeys(ReadLinesIfPresent(Path.Combine(home, "folders.txt")) ?? []);
         if (folders.GetValueOrDefault("DARNER_HOME") is { Length: > 0 } picked) home = picked;
         // Before Darner's first start after a move, it still has to copy the old settings.
@@ -536,8 +534,7 @@ internal sealed partial class Backend
     {
         try
         {
-            var current = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "victory", "data", "last-game-executable.txt");
+            var current = Path.Combine(OmegaPaths.Root, "data", "last-game-executable.txt");
             if (File.Exists(current))
                 return Path.GetDirectoryName(File.ReadAllText(current).Trim());
             var root = LocalRoot();
@@ -1095,7 +1092,7 @@ internal sealed partial class Backend
             Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
             return null;
         }
-        string victory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
+        string victory = OmegaPaths.Root;
         string? path = what switch
         {
             "logs" => StateDir,

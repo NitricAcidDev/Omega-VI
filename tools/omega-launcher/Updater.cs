@@ -388,7 +388,7 @@ internal sealed partial class Launcher
         }
 
         # The Darner build's progress as a fraction of its step. Since the shared build cache
-        # (%LOCALAPPDATA%ictory\darner-target) an update compiles only Darner's own crates
+        # (%LOCALAPPDATA%\Omega\darner-target) an update compiles only Darner's own crates
         # (the lock's path packages, without a `source =` line), so those are what it counts
         # unless crates from crates.io compile too (an empty cache). The last crate, the darner
         # binary, then optimises and links with fat LTO on one core for minutes without a word:

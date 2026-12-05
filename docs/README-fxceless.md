@@ -245,7 +245,7 @@ target\release\victory.exe run <game dir>\<the title's exe> --execute
 ```
 
 The window caption shows the framerate. Saves, settings and `crashes.log`
-are kept under the data folder (default `%LOCALAPPDATA%\victory\data`), derived
+are kept under the data folder (default `%LOCALAPPDATA%\Omega\data`), derived
 data under the cache folder.
 
 Set `VICTORY_WINDOW_MAX=1920x1080` before launching to limit the title's

@@ -87,7 +87,7 @@ internal sealed partial class Launcher
 
         var helpers = RendererCard(stack, "Helpers");
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        string victory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
+        string victory = OmegaPaths.Root;
         foreach (var (label, path) in new (string, Func<string?>)[]
         {
             ("Launcher logs", () => StateDir),
@@ -240,7 +240,7 @@ internal sealed partial class Launcher
     internal static List<Check> CollectChecks(CheckInputs inputs)
     {
         var checks = new List<Check>();
-        string victory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
+        string victory = OmegaPaths.Root;
 
         // Windows
         int build = Environment.OSVersion.Version.Build;

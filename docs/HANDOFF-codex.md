@@ -16,7 +16,7 @@ picks the work up here. This file is the index. The detailed handoffs are:
   scripts/Shots-Nvidia.ps1 or Benchmark-Nvidia.ps1 unless he asks.
 - **Every script runs hidden and exits by itself.** Use no `-NoExit` and leave no terminals
   open. Use `powershell -NoProfile -NonInteractive -WindowStyle Hidden -File ...`, write logs
-  to `%LOCALAPPDATA%\victory\logs`, and set a timeout.
+  to `%LOCALAPPDATA%\Omega\logs`, and set a timeout.
 - **Every change has an off switch.** Use an env setting where `=0` (or another value) gives
   the old behaviour. Build the change into the installed runner and give Tommy a short,
   plain change list. He decides what stays.
@@ -52,13 +52,13 @@ picks the work up here. This file is the index. The detailed handoffs are:
 | Base | VIctory-NVIDIA pinned at `8fc22547` | Darner (the same author, continued) pinned at release `v2026.12.02.02` = `fa84f7e6168c9ec0b8e5245738456d5ddefcd138` from `https://git.gtahub.st/TrustNo1/Darner.git` (use this URL, per Tommy) |
 | Omega patches | `scripts/nvidia-*.patch` (about 60) | `scripts/darner-*.patch` (applied in name order) |
 | Build script | `scripts/Build-OmegaNvidia.ps1` | `scripts/Build-OmegaDarner.ps1` (`-BuildOnly`, `-OptimizedBuild`) |
-| Source folder | `%LOCALAPPDATA%\victory\nvidia-source-8fc22547` | `%LOCALAPPDATA%\victory\darner-source-fa84f7e6` (marker `.git\omega-darner-source`; each build does a forced checkout and `clean -fd`, keeping `target`) |
-| Installed exe | `%LOCALAPPDATA%\victory\nvidia-runner\omega-options-v1\victory.exe` | `%LOCALAPPDATA%\victory\darner-runner\omega-v1\darner.exe` (+ marker `omega-darner-v1`, + `omega-icon.png`); `darner.next` while the game runs |
+| Source folder | `%LOCALAPPDATA%\Omega\nvidia-source-8fc22547` | `%LOCALAPPDATA%\Omega\darner-source-fa84f7e6` (marker `.git\omega-darner-source`; each build does a forced checkout and `clean -fd`, keeping `target`) |
+| Installed exe | `%LOCALAPPDATA%\Omega\nvidia-runner\omega-options-v1\victory.exe` | `%LOCALAPPDATA%\Omega\darner-runner\omega-v1\darner.exe` (+ marker `omega-darner-v1`, + `omega-icon.png`); `darner.next` while the game runs |
 | Env prefix | `VICTORY_*` | `DARNER_*` (play.ps1 maps what it needs) |
-| Settings file | `%LOCALAPPDATA%\victory\victory-settings.txt` | `%LOCALAPPDATA%\darner\darner-settings.txt` (the launcher writes its picture settings here too) |
-| Saves | `%LOCALAPPDATA%\victory\data` | **the same folder** (`DARNER_DATA_DIR`), with a one-time backup first in `victory\save-backups\<title>-before-darner-<stamp>` (marker `%LOCALAPPDATA%\darner\omega-saves-backed-up`). Tommy's backup: `7952987A-before-darner-20261203-212549` |
-| Cache | `%LOCALAPPDATA%\victory\cache` | `%LOCALAPPDATA%\darner\cache` (or `<CacheDirectory>\cache-darner`) |
-| Logs | `%LOCALAPPDATA%\victory\logs` | `%LOCALAPPDATA%\darner\logs\darner-play-*.log` |
+| Settings file | `%LOCALAPPDATA%\Omega\victory-settings.txt` | `%LOCALAPPDATA%\Omega\darner\darner-settings.txt` (the launcher writes its picture settings here too) |
+| Saves | `%LOCALAPPDATA%\Omega\data` | **the same folder** (`DARNER_DATA_DIR`), with a one-time backup first in `victory\save-backups\<title>-before-darner-<stamp>` (marker `%LOCALAPPDATA%\Omega\darner\omega-saves-backed-up`). Tommy's backup: `7952987A-before-darner-20261203-212549` |
+| Cache | `%LOCALAPPDATA%\Omega\cache` | `%LOCALAPPDATA%\Omega\darner\cache` (or `<CacheDirectory>\cache-darner`) |
+| Logs | `%LOCALAPPDATA%\Omega\logs` | `%LOCALAPPDATA%\Omega\darner\logs\darner-play-*.log` |
 | Pick it | the default | launcher Settings > Runner and launch > "Darner runner" (setting `DarnerRunner`), or `play.ps1 -Nvidia -Runner darner` |
 
 The classic runner stays the fallback. **Darner becomes the default only after Tommy says it
@@ -67,7 +67,7 @@ plays well.** He first ran it at 21:37 on 3 December.
 Run a build hidden, for example:
 
 ```powershell
-powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& E:\Omega\repo\scripts\Build-OmegaDarner.ps1 *>&1 | Out-File -Encoding utf8 $env:LOCALAPPDATA\victory\logs\darner-build.log"
+powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& E:\Omega\repo\scripts\Build-OmegaDarner.ps1 *>&1 | Out-File -Encoding utf8 $env:LOCALAPPDATA\Omega\logs\darner-build.log"
 ```
 
 A full Darner build takes about 6 to 8 minutes. The launcher is built with
@@ -81,7 +81,7 @@ Build-OmegaDarner.ps1 therefore uses `Continue` for the native steps.
 
 | Patch | What it does | Switch / default |
 |---|---|---|
-| darner-01-keep-victory-folder | Stock Darner moves `%LOCALAPPDATA%\victory` to `\darner` on first start. This stops that. | always on |
+| darner-01-keep-victory-folder | Stock Darner moves `%LOCALAPPDATA%\Omega` to `\darner` on first start. This stops that. | always on |
 | darner-02-omega-branding | F1 footer from `OMEGA_MENU_FOOTER` (build time), window class/title text "Omega VI", caption " \| Omega VI {fps} fps" | always on |
 | darner-03-bcpack-history | BC6H/BC7 decoder history reuse (written by a Codex run) | `DARNER_BCPACK_REUSE_HISTORY=0` off |
 | darner-04-buffer-index | Buffer range index in shadow.rs (written by a Codex run) | `DARNER_FIND_INDEX=0` off |
@@ -110,7 +110,7 @@ Licenses: Darner, SandBar, Whiplash and Omega are all GPL-3.0.
 fa84f7e6 with local commits "omega 01-04", "omega 05", "omega 06" and "omega 07", plus
 uncommitted edits that equal darner-08 and darner-09. To make a new patch: edit there, then
 `git diff -- <files> > E:\Omega\repo\scripts\darner-NN-name.patch`. Tests:
-`$env:CARGO_TARGET_DIR="$env:LOCALAPPDATA\victory\darner-target"; cargo test --release --locked -p darner-gpu --lib -- <filter>`.
+`$env:CARGO_TARGET_DIR="$env:LOCALAPPDATA\Omega\darner-target"; cargo test --release --locked -p darner-gpu --lib -- <filter>`.
 A Temp folder can vanish, and the patches in scripts/ are the source of truth.
 
 ## Unfinished work at the moment of handoff
@@ -134,7 +134,7 @@ A Temp folder can vanish, and the patches in scripts/ are the source of truth.
    Then commit these files (two commits: window/icon, perf ports), push, and tell Tommy to
    check the window title and icon.
 2. **White screen Tommy saw (819 fps, 1 draw/frame).** From his log
-   `%LOCALAPPDATA%\darner\logs\darner-play-20261203-213731-10352.log`, the game was still on its
+   `%LOCALAPPDATA%\Omega\darner\logs\darner-play-20261203-213731-10352.log`, the game was still on its
    start screens. For about 30 s, its one draw was held back by Darner's **memory guard**
    ("host pipeline not made: memory guard"), because the PC had only 718 MB RAM free at launch
    (a build had just finished). After that, 11 draws/frame at ~650 fps with 0 dropped. He
@@ -150,7 +150,7 @@ A Temp folder can vanish, and the patches in scripts/ are the source of truth.
 
 ## Warm-up progress file (darner-06)
 
-`darner warm-up <game folder> --progress %LOCALAPPDATA%\darner\logs\warm-up.json` (play.ps1
+`darner warm-up <game folder> --progress %LOCALAPPDATA%\Omega\darner\logs\warm-up.json` (play.ps1
 `-PrepareShadersOnly` with `-Runner darner` runs it; the launcher's Warm-up page polls the file
 once a second). The file is written whole about four times a second (`.pending`, then rename):
 
@@ -219,7 +219,7 @@ not adopted (docs/performance-nvidia.md, "Ideas from Darner").
   threads.
 - `E:\Whiplash`: Whiplash builds (GPL-3), for reading only.
 - The game: Tommy's Xbox game folder (the trainer lives in `<game folder>\shvi`). Crash log:
-  `%LOCALAPPDATA%\victory\data\7952987A\crashes.log`.
+  `%LOCALAPPDATA%\Omega\data\7952987A\crashes.log`.
 
 ## Input (classic runner)
 

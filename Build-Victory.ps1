@@ -13,7 +13,7 @@ Push-Location $PSScriptRoot
 try {
     if (!$LauncherOnly) {
         # The runner: Omega's Darner (scripts/Build-OmegaDarner.ps1), installed in
-        # %LOCALAPPDATA%\victory\darner-runner\omega-v1. It is the launcher's only runner.
+        # %LOCALAPPDATA%\Omega\darner-runner\omega-v1. It is the launcher's only runner.
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/Build-OmegaDarner.ps1')
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         if ($Diagnostics) {

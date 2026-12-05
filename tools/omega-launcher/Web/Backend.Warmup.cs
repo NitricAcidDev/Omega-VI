@@ -21,7 +21,7 @@ internal sealed partial class Backend
     private sealed record WarmupRun(DateTime When, string Runner, int Pipelines, int Total, double Seconds,
         string Result, int? ShadersCached = null, int? ShadersFailed = null);
 
-    private static readonly string DarnerLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "darner", "logs");
+    private static readonly string DarnerLogs = Path.Combine(OmegaPaths.DarnerHome, "logs");
     private static readonly string DarnerProgressFile = Path.Combine(DarnerLogs, "warm-up.json");
     private static readonly string DarnerWarmupLog = DarnerProgressFile + ".log";
 

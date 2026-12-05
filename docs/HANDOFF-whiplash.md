@@ -74,7 +74,7 @@ the same names.
 
 ## How to change these patches
 
-- Work in a private copy, never in the shared source `%LOCALAPPDATA%\victory\nvidia-source-8fc22547`
+- Work in a private copy, never in the shared source `%LOCALAPPDATA%\Omega\nvidia-source-8fc22547`
   (other threads build there). Mine is `E:\Omega\whiplash-runner` (a clone at `8fc22547`), with
   `E:\Omega\whiplash-repo` as a private clone of this repo.
 - Prep a copy: `git -C <copy> reset --hard 8fc2254; git -C <copy> clean -fd`, then run
@@ -89,13 +89,13 @@ the same names.
   terminals open):
   `timeout 900 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\Build-OmegaNvidia.ps1 -SourceDir <copy> -OverwriteSourceChanges > log 2>&1`.
   Calling it from PowerShell with `2>&1` fails, because cargo's stderr is treated as an error.
-  The script installs to `%LOCALAPPDATA%\victory\nvidia-runner\omega-options-v1\victory.exe`
+  The script installs to `%LOCALAPPDATA%\Omega\nvidia-runner\omega-options-v1\victory.exe`
   (`victory.next` if the game runs). The F1 footer shows `V<commit count> (<commit>)`.
 - Tests: `cargo test -p victory-gpu menu`, `cargo test -p victory-shader container`, and
   `VICTORY_DISPLAY_PROFILE_TEST_IMAGE="E:/GTA6 Dump/game_scarlett_master.exe" cargo test -p victory`.
 - Pushing from a second clone needs `git config credential.https://github.com.username NitricAcidDev`,
   or Git Credential Manager waits for a sign-in.
-- Crash reports from the game are in `%LOCALAPPDATA%\victory\data\7952987A\crashes.log` (the
+- Crash reports from the game are in `%LOCALAPPDATA%\Omega\data\7952987A\crashes.log` (the
   play logs often show nothing). Symbols: dbghelp `SymFromAddrW` on `target\release\victory.pdb`.
 - No game launches for measuring: Tommy plays and judges. Rebase onto `origin/Main` before
   pushing and push straight to `Main`. Commits have Tommy as author, plus the co-author trailer
