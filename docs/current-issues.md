@@ -19,6 +19,27 @@ V264 flashes had no dropped direct draws, so both cases still need checking.
 Enable **Flicker capture** and **Flicker draw counts** together to record the
 pipeline counts beside each base-frame strip.
 
+The walking benches of V284 ran from a cold pipeline library. The cache was
+recreated at 01:09, and the run at 01:16 made 1,378 pipelines at 1.26 s each
+and loaded 49. With 28 GB private and under 2 GB free, the memory guard ran
+one compile at a time and D3D returned `E_OUTOFMEMORY` for others. Draws
+waited and were dropped, up to 47,520 in a run, and frames took seconds. A
+cold run saved the library every 10 minutes under memory pressure, so a crash
+or a stopped benchmark kept nothing. Patch 50 saves such a run on the short
+interval and its busy saves every 30 s (`DARNER_OMEGA_LIBRARY_COLD_SAVE=0`
+restores the old intervals). Verified on V294 with patch 50: three consecutive walking runs saved every
+30 s while cold (338 to 381 MB), dropped 3, 0 and 0 draws, and ran at 18, 19.2
+and 18.3 base FPS (the cold V284 runs ran at 0.5 to 1.1 FPS). The second run
+loaded 4,773 pipelines and made 358.
+
+Flicker events still rose (3, 9 and 22) without dropped draws, so the foliage
+flash has a second cause. In every **Flicker draw counts** report from these
+runs the flash frame holds almost none of the scene's work (23 draws against
+about 600) and a neighbouring frame holds twice its share. The submitting
+thread presented two frames back to back, so the flash falls on a catch-up
+present. Check whether such a present can show an image before its frame's
+late passes have run.
+
 | Issue | Evidence and what to check |
 | --- | --- |
 | Foliage and world flicker | V264 base-frame strips at `f36073` and `f36134` show a one-frame change outdoors beside a steady wall and character. These frames were sampled before frame generation. Around the captures there were no dropped direct draws or rejected indirect mesh records. Identify the affected depth, lighting, material or streaming pass. Check the same porch view stationary and while panning, then repeat on Series S and during a city drive. V269 counted 62 small one-frame events in 368 seconds, against 3 in 179 seconds for V264 on the same Series X RT profile. Its strips show camera motion and a TV screen, so the counts depend on what was played. Patch 38 (`DARNER_ASK_FAST`) is removed and patch 37's cold-pool trim is opt-in from V270. Compare the flicker counts before bringing either back. On 5 December Tommy saw foliage flicker during the V278 benches, more often in cutscenes. Leads: the heat-haze pass `731a39171b568298`, which his settings run and Darner's default leaves out, and patch 40's skipped skinning and hair passes. The test commands are in the performance notes. |
