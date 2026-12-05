@@ -484,8 +484,12 @@ internal sealed partial class Backend
         if (p.Res.Length > 0) changes["OMEGA_MENU_RES"] = p.Res;
         // F1's Series S scene size picks the DLSS mode when it is saved (the runner's play.rs), so it
         // follows the preset's mode; otherwise a size F1 saved earlier undid the preset at launch.
+        // A preset is the 1920 × 1080 Series S picture too.
         if (p.Console == "series-s")
+        {
             changes["OMEGA_MENU_S_RES"] = p.Dlss switch { "balanced" => "626", "performance" => "540", "ultraperformance" => "360", _ => "720" };
+            changes["OMEGA_MENU_S_OUT"] = "";
+        }
         // A row changed by hand: F1's own preset shows CUSTOM (and ULTRA PERFORMANCE stops forcing its rows).
         changes["OMEGA_MENU_PRESET"] = "custom";
         return changes;
