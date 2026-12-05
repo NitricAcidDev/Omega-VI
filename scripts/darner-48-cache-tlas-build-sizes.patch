@@ -1,0 +1,115 @@
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -1927,6 +1927,7 @@
+     /// mapping is inserted, replaced with a new GPU VA, copied, or evicted.
+     as_map_version: AtomicU64,
+     blas_table: Mutex<CachedBlasTable>,
++    tlas_prebuild: Mutex<HashMap<(i32, u32, bool), D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO>>,
+     /// Per console address, the bottom structure whose build or copy lies in lists submitted so
+     /// far: what a top level's instances are given. `as_map` is written as lists are recorded,
+     /// up to a frame ahead of the submitting thread, and a top level's table is filled as its
+@@ -1960,6 +1961,9 @@
+ // SAFETY: as above.
+ unsafe impl Sync for HwRtManager {}
+ 
++static TLAS_PREBUILD_HITS: AtomicU64 = AtomicU64::new(0);
++static TLAS_PREBUILD_MISSES: AtomicU64 = AtomicU64::new(0);
++
+ static STATS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+ // 0: blas_builds, 1: blas_refits, 2: tlas_builds, 3: rehydrates, 4: copies,
+ // 5: evictions, 6: tlas_hits, 7: tlas_misses, 8: decoded_quant24_vbs,
+@@ -2036,6 +2040,11 @@
+         map.values().fold((0u32, 0u32), |(b, t), e| if e.kind == AsKind::Blas { (b + 1, t) } else { (b, t + 1) })
+     };
+     let s = |i: usize| STATS[i].load(Ordering::Relaxed);
++    let hits = TLAS_PREBUILD_HITS.swap(0, Ordering::Relaxed);
++    let misses = TLAS_PREBUILD_MISSES.swap(0, Ordering::Relaxed);
++    if hits != 0 || misses != 0 {
++        tracing::info!(hits, misses, "hardware RT: TLAS size cache for the last interval");
++    }
+     tracing::info!(
+         "hardware RT: BLAS live {blas} (built {}, refit {}, refit->rebuild {}, rehydrated {}), TLAS live {tlas} \
+          (builds {}), TLAS asked {} found / {} misses (console TLAS with no host one), copies {}, evicted {}, \
+@@ -2332,6 +2341,7 @@
+             as_map_version: AtomicU64::new(1),
+             shown: RwLock::new(HashMap::new()),
+             blas_table: Mutex::new(CachedBlasTable::default()),
++            tlas_prebuild: Mutex::new(HashMap::new()),
+             decoded_ibs: RwLock::new(MeshletCache::new(MESHLET_CACHE_BYTES)),
+             validated_ibs: RwLock::new(HashMap::new()),
+             pool: Mutex::new(ScratchPool {
+@@ -3910,6 +3920,49 @@
+         ))
+     }
+ 
++    /// Prebuild sizes are device-specific. For TLAS array inputs the driver may
++    /// inspect the flags, instance count and whether InstanceDescs is null.
++    fn tlas_prebuild_info(
++        &self,
++        flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS,
++        count: u32,
++        instances: u64,
++    ) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO {
++        let query = || {
++            let inputs = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
++                Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL,
++                Flags: flags,
++                NumDescs: count,
++                DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
++                Anonymous: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_0 {
++                    InstanceDescs: instances,
++                },
++            };
++            let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
++            // SAFETY: valid inputs and output pointer.
++            unsafe { self.device5.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &mut info) };
++            info
++        };
++        if !crate::toggled!("DARNER_OMEGA_TLAS_PREBUILD_CACHE") {
++            return query();
++        }
++        let key = (flags.0, count, instances != 0);
++        if let Some(&info) = self.tlas_prebuild.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
++            TLAS_PREBUILD_HITS.fetch_add(1, Ordering::Relaxed);
++            return info;
++        }
++        let info = query();
++        TLAS_PREBUILD_MISSES.fetch_add(1, Ordering::Relaxed);
++        if info.ResultDataMaxSizeInBytes != 0 {
++            let mut cache = self.tlas_prebuild.lock().unwrap_or_else(|e| e.into_inner());
++            if cache.len() >= 1024 {
++                cache.clear();
++            }
++            cache.insert(key, info);
++        }
++        info
++    }
++
+     /// `bound`: set when it bound a pipeline of its own (the title's are set
+     /// again before its next dispatch, `crate::list::external`).
+     fn execute_build(&self, list: &HostList, bound: &mut bool, b: &OwnedBuild) {
+@@ -4067,9 +4120,7 @@
+                     InstanceDescs: host_inst_va,
+                 },
+             };
+-            let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
+-            // SAFETY: valid inputs and out pointer.
+-            unsafe { self.device5.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &mut info) };
++            let info = self.tlas_prebuild_info(flags, inputs.NumDescs, host_inst_va);
+             let Some((_, scratch_va)) = self.lease(list, info.ScratchDataSizeInBytes) else {
+                 return;
+             };
+@@ -4475,7 +4526,11 @@
+     };
+     let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
+     // SAFETY: valid inputs and out pointer.
+-    unsafe { mgr.device5.GetRaytracingAccelerationStructurePrebuildInfo(&host_inputs, &mut info) };
++    if inp.kind == 0 {
++        info = mgr.tlas_prebuild_info(host_inputs.Flags, host_inputs.NumDescs, 0);
++    } else {
++        unsafe { mgr.device5.GetRaytracingAccelerationStructurePrebuildInfo(&host_inputs, &mut info) };
++    }
+     // Return aligned sizes; keep title scratch tiny since host manages its own VRAM scratch.
+     out.result_data_max_size = told_size(info.ResultDataMaxSizeInBytes);
+     out.scratch_data_size = 256;
