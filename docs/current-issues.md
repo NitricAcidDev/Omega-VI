@@ -48,6 +48,10 @@ gave 4 and 4 events against 11 and 3 at the default stage 2, at 2-3 FPS less.
 `DARNER_INDIRECT_BATCH=1` gave 18 and 3 events against 7 and 5 with Tommy's
 stage 2, at about 6 FPS less. The event counts vary from 3 to 22 between
 identical runs, so judge a fix by the strips, not by a single count.
+Two RT-off walking runs on the same route (9 and 11 events, 16.8 and 17.9
+FPS) show the same flash: the hedge in front of a lit building is missing
+for one frame while the building and the character stay. The foliage flash
+does not depend on ray tracing.
 
 | Issue | Evidence and what to check |
 | --- | --- |
