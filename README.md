@@ -16,7 +16,7 @@ or publisher.
 
 <img src="docs/images/omega-progress.svg" alt="Omega VI progress card: overall score, stages reached and the measured frame rate, fidelity, memory, shader and stability scores" width="100%">
 
-Measured on Tommy's PC: AMD Ryzen 5 9600X (6 cores, 12 threads), 31 GB DDR5-6000
+Measured on @NitricAcidDev's PC: AMD Ryzen 5 9600X (6 cores, 12 threads), 31 GB DDR5-6000
 (two sticks), GeForce RTX 5060 Ti 16 GB, with the profile Omega aims at: **Series X,
 native 1080p, hardware ray tracing on, DLAA plus Ray Reconstruction**, in warmed
 story gameplay. Frame rates are base FPS with Frame Generation off. The open
