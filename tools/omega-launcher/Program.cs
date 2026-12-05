@@ -30,6 +30,9 @@ internal static class Program
             MessageBox.Show(moveProblem, "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
+        // A storage location chosen in Settings → Folders: the files move before anything opens them.
+        if (!StorageLocation.RunPending(args))
+            return;
         // Darner's home is Omega\darner, for every Darner this launcher starts (play.ps1 sets it too).
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
             Environment.SetEnvironmentVariable("DARNER_HOME", OmegaPaths.DarnerHome);

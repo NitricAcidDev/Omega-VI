@@ -203,8 +203,9 @@ const SECTIONS = [
   {
     id: "folders", title: "Folders", icon: "folder",
     items: [
-      { key: "VICTORY_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\victory\data", probe: true, help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
-      { key: "CacheFolder", label: "Shader cache folder", type: "folder", placeholder: "Default: Local AppData\\victory", help: "Darner keeps its shader cache in a cache-darner subfolder inside it." },
+      { key: "StorageRoot", label: "Storage location", type: "storage", placeholder: "Default: Local AppData\\Omega", onChange: v => run("storage", { to: v || "" }), help: "Runners, saves, shader caches and settings. Move… moves them to another folder (the launcher restarts) and Local AppData\\Omega links there; ✕ moves them back." },
+      { key: "VICTORY_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\\Omega\\data", probe: true, help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
+      { key: "CacheFolder", label: "Shader cache folder", type: "folder", placeholder: "Default: Local AppData\\Omega", help: "Darner keeps its shader cache in a cache-darner subfolder inside it." },
       { key: "StreamlineFolder", label: "Streamline (DLSS) folder", type: "folder", placeholder: "Default NVIDIA SDK location", help: "Must contain sl.interposer.dll." },
     ],
   },
