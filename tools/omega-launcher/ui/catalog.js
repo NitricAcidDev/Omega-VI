@@ -98,9 +98,14 @@ const TIPS = {
   ShowPowerShell: "Shows play.ps1's window while the game runs, with its log lines.",
 };
 
-// Settings without a row of their own: the Resolution row sets them through the presets.
+// Settings without a row of their own: the Resolution preset sets them. F1 still changes
+// them; the launcher keeps what F1 saved and shows Custom when no preset matches.
 const HIDDEN_ITEMS = [
   { key: "__target", label: "Target resolution", type: "choice", virtual: true },
+  { key: "OMEGA_MENU_RES", label: "Series X resolution", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1920 × 1080 to 2560 × 1440"], ["4k", "3840 × 2160"], ["1080", "1920 × 1080"]], def: "1440", help: "Series X only: the size the game draws at. In 1440p or 1080p, DLAA or DLSS off renders at the output size." },
+  { key: "OMEGA_MENU_S_RES", label: "Series S resolution", type: "choice", choices: [["720", "1280 × 720 (the game)"], ["626", "1113 × 626"], ["540", "960 × 540"], ["360", "640 × 360 (arms flicker)"]], def: "720", help: "Series S only: the size the game draws at before DLSS makes the 1920 × 1080 picture. With DLSS on it also picks the DLSS mode. The resolution presets set it." },
+  { key: "OMEGA_ASPECT", label: "Aspect ratio", type: "choice", choices: [["", "16:9"], ["16:10", "16:10 (2304 × 1440)"], ["21:9", "21:9 (3440 × 1440)"], ["32:9", "32:9 (5120 × 1440)"], ["4:3", "4:3 (1920 × 1440)"]], def: "", help: "The shape of the picture (Series X at 1440 lines; not at 3840 × 2160). Pick your monitor's shape to fill it; another shape is shown with black bars. 16:9 is 2560 × 1440." },
+  { key: "OMEGA_MENU_S_OUT", label: "Picture size (Series S)", type: "choice", choices: [["", "1920 × 1080 (the game)"], ["1440", "2560 × 1440"], ["4k", "3840 × 2160"]], def: "", help: "The picture's size. Larger needs DLSS, next start. 3840 × 2160 (ultra perf) may struggle or crash on cards under 10 GB: It used 5.6 GB in a short test." },
 ];
 
 // F1's key bindings (menu.rs `binds::ROWS`): the name in bindings.ini, the label, the default.
@@ -122,10 +127,6 @@ const SECTIONS = [
       { key: "OMEGA_MENU_PRESET", label: "Graphics preset", type: "choice", choices: [["custom", "Custom"], ["ultra", "Ultra performance"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["veryhigh", "Very high"], ["max", "Max (highest quality)"]], def: "custom", help: "F1's presets: each sets the console, picture, DLSS, ray tracing, light estimates and texture quality, as F1 does. Changing one of those rows by hand shows Custom.", onChange: v => applyF1Preset(v) },
       { key: "OMEGA_MENU_CONSOLE", label: "Console", type: "choice", choices: [["series-s", "Series S (faster)"], ["series-x", "Series X"]], def: "series-s", help: "The emulated console's graphics profile." },
       { key: "__resolution", label: "Resolution preset", type: "choice", virtual: true },
-      { key: "OMEGA_MENU_RES", label: "Series X resolution", type: "choice", choices: [["1440", "2560 × 1440"], ["1080to1440", "1920 × 1080 to 2560 × 1440"], ["4k", "3840 × 2160"], ["1080", "1920 × 1080"]], def: "1440", help: "Series X only: the size the game draws at. In 1440p or 1080p, DLAA or DLSS off renders at the output size." },
-      { key: "OMEGA_MENU_S_RES", label: "Series S resolution", type: "choice", choices: [["720", "1280 × 720 (the game)"], ["626", "1113 × 626"], ["540", "960 × 540"], ["360", "640 × 360 (arms flicker)"]], def: "720", help: "Series S only: the size the game draws at before DLSS makes the 1920 × 1080 picture. With DLSS on it also picks the DLSS mode. The resolution presets set it." },
-      { key: "OMEGA_ASPECT", label: "Aspect ratio", type: "choice", choices: [["", "16:9"], ["16:10", "16:10 (2304 × 1440)"], ["21:9", "21:9 (3440 × 1440)"], ["32:9", "32:9 (5120 × 1440)"], ["4:3", "4:3 (1920 × 1440)"]], def: "", help: "The shape of the picture (Series X at 1440 lines; not at 3840 × 2160). Pick your monitor's shape to fill it; another shape is shown with black bars. 16:9 is 2560 × 1440." },
-      { key: "OMEGA_MENU_S_OUT", label: "Picture size (Series S)", type: "choice", choices: [["", "1920 × 1080 (the game)"], ["1440", "2560 × 1440"], ["4k", "3840 × 2160"]], def: "", help: "The picture's size. Larger needs DLSS, next start. 3840 × 2160 (ultra perf) may struggle or crash on cards under 10 GB: It used 5.6 GB in a short test." },
       { key: "OMEGA_MENU_DLSS", label: "DLSS", type: "choice", choices: [["quality", "Quality"], ["balanced", "Balanced"], ["performance", "Performance"], ["ultraperformance", "Ultra performance"], ["dlaa", "DLAA (native)"], ["off", "Off"]], def: "quality", needs: "dlss" },
       { key: "DARNER_MENU_RT", label: "Ray tracing", type: "choice", choices: [["off", "Off"], ["software", "Software"], ["hardware", "Hardware"]], def: "off", help: "Off by default; Hardware is being measured." },
       { key: "OMEGA_REFLEX", label: "NVIDIA Reflex", type: "choice", choices: [["", "Off"], ["on", "On"], ["boost", "On + boost"]], def: "", help: "Cuts input lag by pacing CPU submission to the GPU and bypassing extra frame queueing. Helps GPU-bound play, ray tracing and frame gen. Boost keeps GPU clocks up." },

@@ -387,9 +387,13 @@ function buildHome() {
 const RT = "DARNER_MENU_RT";
 let customPinned = false;
 const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
+// The Series S scene size each DLSS mode gives (Backend.PresetChanges).
+const S_RES_FOR = { balanced: "626", performance: "540", ultraperformance: "360" };
 function activePreset() {
   const c = current(byKey.OMEGA_MENU_CONSOLE), d = current(byKey.OMEGA_MENU_DLSS), r = current(byKey.OMEGA_MENU_RES);
   const p = PRESETS.find(p => presetUsable(p) && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r));
+  // F1's Series S rows the presets don't set: another picture size or scene size is Custom.
+  if (p && c === "series-s" && (current(byKey.OMEGA_MENU_S_OUT) || current(byKey.OMEGA_MENU_S_RES) !== (S_RES_FOR[d] || "720"))) return "";
   return p ? p.key : "";
 }
 function profileUsable(p) {
@@ -406,6 +410,7 @@ function applyPreset(key, rayTracing) {
   if (!p) return Promise.resolve();
   const changes = [["OMEGA_MENU_CONSOLE", p.console], ["OMEGA_MENU_DLSS", p.dlss]];
   if (p.res) changes.push(["OMEGA_MENU_RES", p.res]);
+  if (p.console === "series-s") changes.push(["OMEGA_MENU_S_RES", S_RES_FOR[p.dlss] || "720"], ["OMEGA_MENU_S_OUT", ""]);
   for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
   refreshAll();
   return run("preset", { key, rayTracing });
