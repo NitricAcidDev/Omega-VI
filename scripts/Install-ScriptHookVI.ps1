@@ -5,12 +5,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-function Assert-VictoryClosed {
-    if ($RequireClosed -and (Get-Process victory -ErrorAction SilentlyContinue)) {
-        throw 'Close Victory before updating ScriptHook VI.'
+function Assert-RunnerClosed {
+    if ($RequireClosed -and (Get-Process victory,darner -ErrorAction SilentlyContinue)) {
+        throw 'Close the game before updating ScriptHook VI.'
     }
 }
-Assert-VictoryClosed
+Assert-RunnerClosed
 $game = (Resolve-Path -LiteralPath $GameDirectory).Path
 if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathType Leaf)) {
     throw 'Select the Xbox game folder containing game_scarlett_master.exe.'
@@ -96,7 +96,7 @@ foreach ($relative in $files.Keys) {
         }
     }
 }
-Assert-VictoryClosed
+Assert-RunnerClosed
 foreach ($relative in $files.Keys) {
     $target = Join-Path $game $relative
     $null = [IO.Directory]::CreateDirectory((Split-Path $target))
@@ -104,7 +104,7 @@ foreach ($relative in $files.Keys) {
         [IO.File]::Copy($files[$relative], $target)
     } elseif ($target -eq $trainerTarget -and
         (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $trainerBinary).Hash) {
-        if (Get-Process victory -ErrorAction SilentlyContinue) {
+        if (Get-Process victory,darner -ErrorAction SilentlyContinue) {
             $oldHash = (Get-FileHash -LiteralPath $target).Hash
             [IO.File]::Copy($trainerBinary, "$target.next", $true)
             $newHash = (Get-FileHash -LiteralPath $trainerBinary).Hash
@@ -123,7 +123,7 @@ foreach ($relative in $files.Keys) {
     }
 }
 if ($deferred) {
-    Write-Output 'ScriptHook VI update staged. Close Victory and launch with the trainer enabled to install it.'
+    Write-Output 'ScriptHook VI update staged. Close the game and launch with the trainer enabled to install it.'
     return
 }
 [IO.File]::WriteAllText($trainerMarker, (Get-FileHash -LiteralPath $trainerTarget).Hash)
