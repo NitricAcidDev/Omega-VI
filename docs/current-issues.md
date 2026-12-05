@@ -39,6 +39,9 @@ about 600) and a neighbouring frame holds twice its share. The submitting
 thread presented two frames back to back, so the flash falls on a catch-up
 present. Check whether such a present can show an image before its frame's
 late passes have run.
+The five `CS_Tree_BatchCull` kernels translate in the exact folded form (two
+console lanes per host lane, `WAVE64-RETRY folded` with `DARNER_WAVE_WHY=1`),
+not the LDS write-only fallback, so their translation is not a lead.
 
 | Issue | Evidence and what to check |
 | --- | --- |
