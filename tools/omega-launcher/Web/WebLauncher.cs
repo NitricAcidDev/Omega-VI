@@ -8,7 +8,7 @@ using Microsoft.Web.WebView2.WinForms;
 namespace OmegaLauncher.Web;
 
 /// The launcher window: a WebView2 page (ui/, embedded in the exe and served
-/// from https://omega.local/) over the same C# work the classic window does
+/// from https://omega.local/) over the launcher's C# work
 /// (Backend.cs). The page and this host talk in JSON messages: the page sends
 /// `{id, cmd, args}` and gets `{id, ok, result | error}` back; this host also
 /// sends `{event, data}` when something changes on its side.
@@ -29,7 +29,7 @@ internal sealed partial class WebLauncher : Form
     private bool reloadAttempted;
     private bool screenshotsTaken;
 
-    /// True when WebView2 could not start, so Program opens the classic window.
+    /// True when WebView2 could not start, so Program opens the simple window.
     public bool FellBack { get; private set; }
 
     /// The installed WebView2 runtime's version, or null when there is none.
@@ -62,7 +62,7 @@ internal sealed partial class WebLauncher : Form
                 ClientSize = new Size(width, height);
         }
         backend = new Backend(this);
-        loadTimeout.Tick += (_, _) => OpenClassic();
+        loadTimeout.Tick += (_, _) => OpenSimpleWindow();
         Shown += async (_, _) =>
         {
             loadTimeout.Start();
@@ -127,7 +127,7 @@ internal sealed partial class WebLauncher : Form
         catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException
             or UnauthorizedAccessException or IOException or ArgumentException)
         {
-            OpenClassic();
+            OpenSimpleWindow();
         }
     }
 
@@ -160,14 +160,14 @@ internal sealed partial class WebLauncher : Form
         core.ProcessFailed += (_, e) =>
         {
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
-                OnUi(OpenClassic);
+                OnUi(OpenSimpleWindow);
             else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
                 OnUi(ReloadPage);
         };
         core.NavigationCompleted += (_, e) =>
         {
             if (loading.Visible && !e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                OnUi(OpenClassic);
+                OnUi(OpenSimpleWindow);
         };
         core.Navigate(Origin + "index.html");
     }
@@ -176,7 +176,7 @@ internal sealed partial class WebLauncher : Form
     {
         if (reloadAttempted)
         {
-            OpenClassic();
+            OpenSimpleWindow();
             return;
         }
         reloadAttempted = true;
@@ -186,10 +186,10 @@ internal sealed partial class WebLauncher : Form
         loadTimeout.Stop();
         loadTimeout.Start();
         try { view.CoreWebView2.Reload(); }
-        catch (Exception e) when (e is COMException or InvalidOperationException) { OpenClassic(); }
+        catch (Exception e) when (e is COMException or InvalidOperationException) { OpenSimpleWindow(); }
     }
 
-    private void OpenClassic()
+    private void OpenSimpleWindow()
     {
         if (IsDisposed) return;
         FellBack = true;
@@ -203,7 +203,7 @@ internal sealed partial class WebLauncher : Form
         {
             File.WriteAllText(Path.Combine(Launcher.StateDir, "web-startup.log"),
                 $"Omega VI Launcher {Launcher.BuiltVersion ?? "(unknown version)"}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}"
-                + "The launcher page could not start, so the classic window opened instead." + Environment.NewLine
+                + "The launcher page could not start, so the simple window opened instead." + Environment.NewLine
                 + (string.IsNullOrWhiteSpace(error) ? "(no reason given)" : error) + Environment.NewLine);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -279,7 +279,7 @@ internal sealed partial class WebLauncher : Form
             if (cmd == "startupFailed")
             {
                 LogStartupFailure(args["error"] is JsonValue errorValue && errorValue.TryGetValue(out string? error) ? error : null);
-                OpenClassic();
+                OpenSimpleWindow();
                 return;
             }
             object? result = await backend.Handle(cmd, args);

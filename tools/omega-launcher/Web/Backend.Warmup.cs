@@ -21,34 +21,33 @@ internal sealed partial class Backend
     private sealed record WarmupRun(DateTime When, string Runner, int Pipelines, int Total, double Seconds,
         string Result, int? ShadersCached = null, int? ShadersFailed = null);
 
-    private static readonly string DarnerLogs = Path.Combine(OmegaPaths.DarnerHome, "logs");
-    private static readonly string DarnerProgressFile = Path.Combine(DarnerLogs, "warm-up.json");
-    private static readonly string DarnerWarmupLog = DarnerProgressFile + ".log";
+    private static readonly string RunnerLogs = Path.Combine(OmegaPaths.RunnerHome, "logs");
+    private static readonly string RunnerProgressFile = Path.Combine(RunnerLogs, "warm-up.json");
+    private static readonly string RunnerWarmupLog = RunnerProgressFile + ".log";
 
-    /// The warm-up runs on the Darner runner, which reports through warm-up.json.
-    private bool shaderDarner;
-    private double? darnerSpeed, darnerLeft;
-    private string? darnerProgressState;
+    /// The runner reports the warm-up through warm-up.json.
+    private double? runnerSpeed, runnerLeft;
+    private string? runnerProgressState;
 
-    /// Darner's warm-up.json (format 1): state, step of steps, stepName, done, total,
+    /// The runner's warm-up.json (format 1): state, step of steps, stepName, done, total,
     /// perSecond, secondsLeft, updatedAt. A file older than this run is ignored.
-    private void ReadDarnerProgress()
+    private void ReadRunnerProgress()
     {
         try
         {
-            if (File.GetLastWriteTime(DarnerProgressFile) < shaderStarted) return;
-            if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(DarnerProgressFile)) is not System.Text.Json.Nodes.JsonObject p) return;
+            if (File.GetLastWriteTime(RunnerProgressFile) < shaderStarted) return;
+            if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(RunnerProgressFile)) is not System.Text.Json.Nodes.JsonObject p) return;
             int Int(string key) => p[key] is { } v && v.GetValueKind() == JsonValueKind.Number ? (int)v.GetValue<double>() : 0;
             double? Num(string key) => p[key] is { } v && v.GetValueKind() == JsonValueKind.Number ? v.GetValue<double>() : null;
             int done = Int("done"), total = Int("total"), step = Int("step"), steps = Int("steps");
             string name = p["stepName"]?.GetValue<string>() ?? "";
-            darnerProgressState = p["state"]?.GetValue<string>();
+            runnerProgressState = p["state"]?.GetValue<string>();
             if (total != shaderTotal) shaderSamples.Clear();
             shaderDone = done;
             shaderTotal = total;
             SetShaderProgress(done, total);
-            darnerSpeed = Num("perSecond");
-            darnerLeft = Num("secondsLeft");
+            runnerSpeed = Num("perSecond");
+            runnerLeft = Num("secondsLeft");
             if (name.Length > 0)
                 shaderText = steps > 0 && step > 0 ? $"{name} · step {step} of {steps}" : name;
             if (total > 0)
@@ -57,13 +56,13 @@ internal sealed partial class Backend
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException) { }
     }
 
-    /// Asks Darner to stop (it keeps what it has built). False when the file could not be made.
-    private static bool DarnerCancel()
+    /// Asks the runner to stop (it keeps what it has built). False when the file could not be made.
+    private static bool RunnerCancel()
     {
         try
         {
-            Directory.CreateDirectory(DarnerLogs);
-            File.Create(DarnerProgressFile + ".cancel").Dispose();
+            Directory.CreateDirectory(RunnerLogs);
+            File.Create(RunnerProgressFile + ".cancel").Dispose();
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
@@ -71,18 +70,15 @@ internal sealed partial class Backend
 
     private void WarmupStarted(Settings s)
     {
-        shaderDarner = UsesDarner(s);
-        darnerSpeed = darnerLeft = null;
-        darnerProgressState = null;
+        runnerSpeed = runnerLeft = null;
+        runnerProgressState = null;
         // A cancel left from a run that ended first must not stop this one.
-        if (shaderDarner)
-            try { File.Delete(DarnerProgressFile + ".cancel"); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        try { File.Delete(RunnerProgressFile + ".cancel"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         shaderDone = shaderTotal = 0;
         shaderSamples.Clear();
         shaderStarted = DateTime.Now;
-        string runner = UsesDarner(s) ? "Darner runner" : "NVIDIA runner";
-        shaderRunner = BuiltVersion is null ? runner : $"{runner} · Omega v{BuiltVersion}";
+        shaderRunner = BuiltVersion is null ? "Omega's runner" : $"Omega's runner · v{BuiltVersion}";
     }
 
     private void WarmupCounted(int done, int total)
@@ -122,7 +118,7 @@ internal sealed partial class Backend
 
     private (int? Cached, int? Failed) WarmupShaderTotals()
     {
-        string log = shaderDarner ? DarnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
+        string log = File.Exists(RunnerWarmupLog) ? RunnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
         try
         {
             if (File.GetLastWriteTime(log) < shaderStarted) return (null, null);
@@ -146,9 +142,9 @@ internal sealed partial class Backend
     private object WarmupState()
     {
         bool running = shaderProcess is not null;
-        double speed = !running ? 0 : shaderDarner ? darnerSpeed ?? 0 : WarmupSpeed();
-        double? left = !running ? null : shaderDarner ? darnerLeft
-            : speed > 0 && shaderTotal > shaderDone ? (shaderTotal - shaderDone) / speed : null;
+        double speed = !running ? 0 : runnerSpeed ?? WarmupSpeed();
+        double? left = !running ? null : runnerLeft
+            ?? (speed > 0 && shaderTotal > shaderDone ? (shaderTotal - shaderDone) / speed : null);
         return new
         {
             running,
@@ -158,7 +154,7 @@ internal sealed partial class Backend
             left,
             elapsed = running ? (DateTime.Now - shaderStarted).TotalSeconds : 0,
             freeRam = FreeMemoryBytes(),
-            runner = running ? shaderRunner : (UsesDarner(settings) ? "Darner runner" : "NVIDIA runner"),
+            runner = running ? shaderRunner : "Omega's runner",
             game = string.IsNullOrWhiteSpace(settings.Folder) ? "" : Path.GetFileName(settings.Folder.TrimEnd('\\', '/')),
             runs = ReadWarmupRuns().Select(r => new
             {

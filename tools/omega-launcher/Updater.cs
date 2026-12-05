@@ -2,74 +2,12 @@ using System.Diagnostics;
 
 namespace OmegaLauncher;
 
-/// The launcher's version (commit count, commit, its date and when this copy
-/// was last updated) in a small tag at the bottom left, and updates from the
-/// checkout's upstream branch: checked at start, then pulled, rebuilt,
-/// installed and the launcher reopened by a script that runs after the
-/// launcher has closed (it cannot rebuild its own executable while running).
+/// The launcher's build metadata and the update script: the checkout's upstream branch
+/// pulled, rebuilt, installed and the launcher reopened by a script that runs after the
+/// launcher has closed (it cannot rebuild its own executable while running; Web/UpdateWindow.cs).
 internal sealed partial class Launcher
 {
-    private readonly Label versionTag = new();
-    private readonly LinkLabel updateLink = new();
-    private readonly LinkLabel verifyLink = new();
-    private int updatesWaiting;
-    private bool upToDate;
     internal static readonly string UpdatedFile = Path.Combine(StateDir, "updated.txt");
-
-    /// The bottom strip; called once the rest of the window is made.
-    private void InitializeUpdates()
-    {
-        var strip = new Panel { Dock = DockStyle.Bottom, Height = 24, Padding = new Padding(10, 4, 10, 2), BackColor = BackColor };
-        versionTag.AutoSize = true;
-        versionTag.Dock = DockStyle.Left;
-        versionTag.Font = new Font("Segoe UI", 8);
-        versionTag.ForeColor = Muted;
-        versionTag.Text = VersionText();
-        updateLink.AutoSize = true;
-        updateLink.Dock = DockStyle.Right;
-        updateLink.Font = new Font("Segoe UI", 8);
-        updateLink.LinkColor = Accent;
-        updateLink.ActiveLinkColor = Ink;
-        updateLink.VisitedLinkColor = Accent;
-        updateLink.Text = repo is null ? "" : "Check for updates";
-        updateLink.LinkClicked += (_, _) =>
-        {
-            if (updatesWaiting > 0)
-                StartUpdate();
-            else if (upToDate)
-            {
-                // Nothing new on GitHub (or this checkout is ahead of it): the click
-                // used to only check again, which looked like a button that did nothing.
-                if (MessageBox.Show(this, "Omega VI is up to date with GitHub.\n\nRebuild and reinstall the Darner runner and the launcher anyway?",
-                        "Omega VI Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                    StartUpdate();
-                else
-                    CheckForUpdates();
-            }
-            else
-                CheckForUpdates();
-        };
-        verifyLink.AutoSize = true;
-        verifyLink.Dock = DockStyle.Right;
-        verifyLink.Font = updateLink.Font;
-        verifyLink.LinkColor = Accent;
-        verifyLink.ActiveLinkColor = Ink;
-        verifyLink.VisitedLinkColor = Accent;
-        verifyLink.Padding = new Padding(0, 0, 14, 0);
-        verifyLink.Text = repo is null ? "" : "Verify files";
-        verifyLink.LinkClicked += (_, _) => VerifyFiles();
-        strip.Controls.Add(versionTag);
-        strip.Controls.Add(verifyLink);
-        strip.Controls.Add(updateLink);
-        Controls.Add(strip);
-        // The page fills what the strip leaves.
-        foreach (Control control in Controls)
-            if (control.Dock == DockStyle.Fill)
-                control.BringToFront();
-        if (ShortVersion() is { } version)
-            Text = $"Omega VI Launcher {version}";
-        CheckForUpdates();
-    }
 
     /// What build.ps1 baked in: the checkout's commit count and short commit
     /// when this launcher was built (`null` for a build without them).
@@ -80,202 +18,6 @@ internal sealed partial class Launcher
 
     internal static readonly string? BuiltVersion = BuiltMetadata("OmegaVersion");
     internal static readonly string? BuiltCommit = BuiltMetadata("OmegaCommit");
-
-    /// `v<commits>`: the version this launcher was built from, else the checkout's.
-    private string? ShortVersion() =>
-        (BuiltVersion ?? Git("rev-list", "--count", "HEAD")) is { } count ? $"v{count}" : null;
-
-    /// `v<commits> · <commit> · <commit date> · updated <date>`, for the
-    /// commit this launcher was built from; a checkout that has moved on
-    /// since (pulled but not rebuilt) is named after it.
-    private string VersionText()
-    {
-        string? head = Git("rev-parse", "--short=7", "HEAD");
-        string? sha = BuiltCommit ?? head;
-        if (sha is null)
-            return "Omega VI Launcher · version unknown (not a git checkout)";
-        string? count = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
-        string? date = Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha);
-        string text = $"v{count} · {sha}" + (date is null ? "" : $" · {date}");
-        if (BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
-            text += $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update";
-        try
-        {
-            string[] lines = File.ReadAllLines(UpdatedFile);
-            if (lines.Length > 0 && DateTime.TryParse(lines[0], null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime when))
-                text += $" · updated {when.ToLocalTime():dd MMM yyyy HH:mm}";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
-        return text;
-    }
-
-    /// Asks the upstream branch, in the background, how many commits it has
-    /// that this checkout does not.
-    private void CheckForUpdates()
-    {
-        if (repo is null)
-            return;
-        updateLink.Text = "Checking for updates…";
-        Task.Run(() =>
-        {
-            bool fetched = Git(TimeSpan.FromSeconds(60), "fetch", "--quiet") is not null;
-            string? behind = fetched ? Git("rev-list", "--count", "HEAD..@{u}") : null;
-            return behind;
-        }).ContinueWith(task =>
-        {
-            if (IsDisposed)
-                return;
-            string? behind = task.IsCompletedSuccessfully ? task.Result : null;
-            if (behind is null || !int.TryParse(behind, out int n))
-            {
-                updatesWaiting = 0;
-                upToDate = false;
-                updateLink.Text = "Could not check for updates · retry";
-                return;
-            }
-            updatesWaiting = n;
-            upToDate = n == 0;
-            updateLink.Text = n > 0
-                ? $"Update available: {n} new commit{(n == 1 ? "" : "s")} · update now"
-                : "Up to date · check again";
-        }, TaskScheduler.FromCurrentSynchronizationContext());
-    }
-
-    /// Pulls, rebuilds and reinstalls in the update window (Web/UpdateWindow.cs),
-    /// which waits for this window to close, then reopens the launcher.
-    private void StartUpdate(bool overwrite = false)
-    {
-        if (repo is null)
-            return;
-        if (VictoryIsRunning())
-        {
-            MessageBox.Show(this, "Close the game before updating.", "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        string? changes = Git("status", "--porcelain", "--untracked-files=no");
-        if (changes is null)
-        {
-            MessageBox.Show(this, "Could not read the checkout with git, so the update was not started.", "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        if (changes.Length > 0 && !overwrite)
-        {
-            string list = string.Join("\n", changes.Split('\n').Take(12));
-            if (MessageBox.Show(this,
-                    "These files of the checkout have local changes:\n\n" + list +
-                    "\n\nOverwrite them with the update? They are kept in a git stash first (git stash list), so nothing is lost.",
-                    "Omega VI Launcher update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-            {
-                status.Text = "The update was not started (nothing was changed).";
-                return;
-            }
-            overwrite = true;
-        }
-        string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
-            .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
-        if (Web.UpdateWindow.Start(repo, shortcuts, overwrite) is { } error)
-        {
-            MessageBox.Show(this, "Could not start the update. " + error, "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
-        }
-        Close();
-    }
-
-    /// Checks the checkout (git's objects, local changes to tracked files,
-    /// commits waiting upstream) and the built files, and offers a repair: the
-    /// update with local changes overwritten (stashed first), which rebuilds
-    /// and reinstalls everything even when nothing new was downloaded.
-    private void VerifyFiles()
-    {
-        if (repo is null)
-            return;
-        if (VictoryIsRunning())
-        {
-            status.Text = "Close the game before verifying the files.";
-            return;
-        }
-        verifyLink.Text = "Verifying…";
-        verifyLink.Enabled = false;
-        Task.Run(() =>
-        {
-            var problems = new List<string>();
-            if (Git(TimeSpan.FromMinutes(3), "fsck", "--no-progress", "--connectivity-only") is null)
-                problems.Add("git reports damaged or missing objects in the checkout.");
-            string? changes = Git("status", "--porcelain", "--untracked-files=no");
-            if (changes is null)
-                problems.Add("git could not read the checkout.");
-            else if (changes.Length > 0)
-            {
-                string[] lines = changes.Split('\n');
-                problems.Add($"{lines.Length} file{(lines.Length == 1 ? "" : "s")} of the checkout differ from the commit:\n  "
-                    + string.Join("\n  ", lines.Take(8)) + (lines.Length > 8 ? "\n  …" : ""));
-            }
-            foreach ((string path, string name) in new[]
-            {
-                (Path.Combine(DarnerRunnerDir, "darner.exe"), "the Darner runner (darner.exe)"),
-                (Path.Combine(DarnerRunnerDir, "omega-darner-v1"), "the Darner runner's install mark"),
-                (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "the launcher"),
-            })
-                if (!File.Exists(path))
-                    problems.Add($"{name} is missing.");
-            string? behind = Git("rev-list", "--count", "HEAD..@{u}");
-            if (behind is not null && behind != "0")
-                problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
-            return problems;
-        }).ContinueWith(task =>
-        {
-            if (IsDisposed)
-                return;
-            verifyLink.Text = "Verify files";
-            verifyLink.Enabled = true;
-            List<string> problems = task.IsCompletedSuccessfully ? task.Result : ["The check itself failed."];
-            string text = problems.Count == 0
-                ? "Everything checks out: the checkout matches its commit and the Darner runner and the launcher are built.\n\nRebuild and reinstall everything anyway?"
-                : "Found:\n\n• " + string.Join("\n• ", problems)
-                  + "\n\nRepair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.";
-            status.Text = problems.Count == 0 ? "Files verified: no problems found." : $"Files verified: {problems.Count} problem{(problems.Count == 1 ? "" : "s")} found.";
-            if (MessageBox.Show(this, text, "Omega VI Launcher: verify files", MessageBoxButtons.YesNo,
-                    problems.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning) == DialogResult.Yes)
-                StartUpdate(overwrite: true);
-        }, TaskScheduler.FromCurrentSynchronizationContext());
-    }
-
-    private string? Git(params string[] args) => Git(TimeSpan.FromSeconds(15), args);
-
-    /// `git <args>` in the checkout: its output, or `null` if it failed.
-    private string? Git(TimeSpan timeout, params string[] args)
-    {
-        if (repo is null)
-            return null;
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = repo,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        };
-        foreach (string arg in args)
-            start.ArgumentList.Add(arg);
-        try
-        {
-            using var git = Process.Start(start);
-            if (git is null)
-                return null;
-            Task<string> output = git.StandardOutput.ReadToEndAsync();
-            if (!git.WaitForExit(timeout))
-            {
-                git.Kill(true);
-                return null;
-            }
-            return git.ExitCode == 0 ? output.Result.Trim() : null;
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-        {
-            return null;
-        }
-    }
 
     /// Runs after the launcher closed: pull, build, install, record. With -Ui
     /// the update window (UpdateWindow, a copy of this launcher outside the
@@ -288,10 +30,8 @@ internal sealed partial class Launcher
     internal const string UpdateScript = """
         param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0', [switch]$Ui)
         $ErrorActionPreference = 'Stop'
-        # UTF-8 for this window and the builds run in it: Build-OmegaNvidia.ps1
-        # compares files with what `git show` prints, and decoded with the
-        # console's own code page (437) a non-ASCII character of the source
-        # (gameinput.rs has one) made it refuse ("Preserving local modifications").
+        # UTF-8 for this window and the builds run in it: git and the builds print file
+        # names and source lines, which the console's own code page (437) garbled.
         try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
         if (-not $Ui) { $Host.UI.RawUI.WindowTitle = 'Omega VI Launcher update' }
         New-Item -ItemType Directory -Force $StateDir | Out-Null
@@ -309,7 +49,7 @@ internal sealed partial class Launcher
         $launcher = Join-Path $Repo 'target\omega-launcher\Omega Launcher.exe'
         # The update window shows these names; keep them in step with UpdateWindow.Steps.
         # The weights are each step's share of the overall bar (the runner build is most of the time).
-        $steps = @('Get ready', 'Download the update', 'Build the Darner runner', 'Build the launcher')
+        $steps = @('Get ready', 'Download the update', 'Build the runner', 'Build the launcher')
         $weights = @(0.02, 0.06, 0.80, 0.12)
         $step = 0
         $failed = $null
@@ -387,11 +127,11 @@ internal sealed partial class Launcher
             if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
         }
 
-        # The Darner build's progress as a fraction of its step. Since the shared build cache
-        # (%LOCALAPPDATA%\Omega\darner-target) an update compiles only Darner's own crates
+        # The runner build's progress as a fraction of its step. Since the shared build cache
+        # (%LOCALAPPDATA%\Omega\darner-target) an update compiles only the runner's own crates
         # (the lock's path packages, without a `source =` line), so those are what it counts
-        # unless crates from crates.io compile too (an empty cache). The last crate, the darner
-        # binary, then optimises and links with fat LTO on one core for minutes without a word:
+        # unless crates from crates.io compile too (an empty cache). The last crate, the runner
+        # binary (its upstream package is named darner), then optimises and links with fat LTO on one core for minutes without a word:
         # a stage of its own from 85 % that creeps on toward 96 %, so it never looks stuck.
         function CargoProgress([string]$Lock) {
             $text = Get-Content -Raw -LiteralPath $Lock -ErrorAction SilentlyContinue
@@ -439,9 +179,9 @@ internal sealed partial class Launcher
             $others = @(Get-Process 'Omega Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $launcher })
             foreach ($o in $others) { [void]$o.CloseMainWindow() }
             foreach ($o in $others) { if (-not $o.WaitForExit(10000)) { Stop-Process -Id $o.Id -Force -ErrorAction SilentlyContinue } }
-            # Darner (darner.exe) is the runner; victory.exe is a diagnostics build of the checkout's own.
+            # omega.exe is the runner (darner.exe in an install from before the rename).
             Show 0.8 'Checking that the game is closed'
-            if (Get-Process victory, darner -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
+            if (Get-Process omega, darner -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
             $before = (git -C $Repo rev-parse --short=7 HEAD)
             Finish ''
 
@@ -458,12 +198,12 @@ internal sealed partial class Launcher
             Next
             Show 0.01 'Finding the Rust toolchain'
             if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
-                # A toolchain kept beside the checkout (runtime\build\victory-tools, or
-                # VICTORY_TOOLS), else rustup's own folder when it is not on PATH.
+                # A toolchain kept beside the checkout (omega-tools or OMEGA_TOOLS; victory-tools and
+                # VICTORY_TOOLS from before the rename), else rustup's own folder when not on PATH.
                 $places = @()
-                if ($env:VICTORY_TOOLS) { $places += $env:VICTORY_TOOLS }
+                foreach ($named in @($env:OMEGA_TOOLS, $env:VICTORY_TOOLS)) { if ($named) { $places += $named } }
                 $dir = Split-Path $Repo -Parent
-                while ($dir) { $places += (Join-Path $dir 'victory-tools'); $dir = Split-Path $dir -Parent }
+                while ($dir) { $places += (Join-Path $dir 'omega-tools'), (Join-Path $dir 'victory-tools'); $dir = Split-Path $dir -Parent }
                 $tools = $places | Where-Object { Test-Path (Join-Path $_ 'cargo\bin\cargo.exe') } | Select-Object -First 1
                 $rustup = Join-Path $env:USERPROFILE '.cargo\bin'
                 if (-not $tools -and (Test-Path (Join-Path $rustup 'cargo.exe'))) {
@@ -484,22 +224,22 @@ internal sealed partial class Launcher
             Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
             Note ("cargo: " + (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue).Source + "; RUSTUP_HOME: " + $env:RUSTUP_HOME)
             $lock = Join-Path $Repo 'Cargo.lock'
-            # The managed Darner source is the vendored release (third_party\darner) and Omega's
+            # The runner's managed source is the vendored release (third_party\runner) and Omega's
             # patches, reset at every build: its crates are the vendored Cargo.lock's.
-            $vendoredLock = Join-Path $Repo 'third_party\darner\Cargo.lock'
+            $vendoredLock = Join-Path $Repo 'third_party\runner\Cargo.lock'
             $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
-            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaDarner.ps1')) $Repo {
+            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaRunner.ps1')) $Repo {
                 param($lines)
                 $state = & $cargo $lines
                 if ($lines | Where-Object { $_ -match '^Installed ' }) { @(0.99, 'Installed') }
                 elseif ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
-                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.04, 'Applying Omega''s Darner patches') }
+                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.04, 'Applying Omega''s runner patches') }
                 else { $state }
             }.GetNewClosure()
             Finish ''
 
             Next
-            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Victory.ps1'), '-LauncherOnly', '-ShortcutDirectory', $ShortcutDir) $Repo {
+            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Omega.ps1'), '-LauncherOnly', '-ShortcutDirectory', $ShortcutDir) $Repo {
                 param($lines)
                 $text = $lines -join "`n"
                 if ($text -match 'Omega (VI )?Launcher\.lnk') { @(0.98, 'Updating the shortcut') }

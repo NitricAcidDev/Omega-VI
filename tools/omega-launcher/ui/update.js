@@ -78,7 +78,7 @@ function render(s) {
   const current = s.steps[n - 1];
   $("kicker").textContent = s.status === "ok" ? "Done" : `Step ${n} of ${s.steps.length}`;
   $("stepName").textContent = s.status === "ok" ? "Everything is up to date" : current.name;
-  const detail = s.status === "ok" ? "The Darner runner and the launcher were rebuilt and installed."
+  const detail = s.status === "ok" ? "The runner and the launcher were rebuilt and installed."
     : s.status === "failed" ? "Stopped at this step." : s.detail || "";
   if (detail !== detailText) { detailText = detail; detailSince = performance.now(); }
   renderSteps(s);
@@ -100,7 +100,7 @@ function render(s) {
     $("bannerText").textContent = "Retry runs the update again from the start. The full log is in " + s.log;
   } else {
     $("title").textContent = "Updating Omega VI";
-    $("subtitle").textContent = "Downloading and rebuilding the Darner runner and the launcher.";
+    $("subtitle").textContent = "Downloading and rebuilding the runner and the launcher.";
     banner.hidden = true;
   }
 

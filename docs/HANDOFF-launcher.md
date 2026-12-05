@@ -1,8 +1,8 @@
 # Omega VI Launcher handoff
 
-State on 3 December 2026 (Main at 9d3048d2 and later). This is written for a
-Codex session picking up the launcher with no other context. The runner and
-The runner side is in [HANDOFF-codex.md](HANDOFF-codex.md).
+State on 5 December 2026 (after the launcher rebrand). This is written for a
+session picking up the launcher with no other context. The runner side is in
+[runner.md](runner.md).
 
 ## Ground rules from the owner (Tommy)
 
@@ -26,51 +26,53 @@ The runner side is in [HANDOFF-codex.md](HANDOFF-codex.md).
 ## What the launcher is
 
 `tools/omega-launcher` is a .NET 10 WinForms exe, `Omega Launcher.exe`. It
-has two front ends:
+starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
+(built on Darner, GPL-3.0); there is no runner choice. It has two front ends:
 
 - **The web launcher (default):** a WebView2 page in a WinForms window. Its
   files, `ui/index.html`, `app.css`, `app.js` and `catalog.js`, are embedded
   as resources and served at `https://omega.local/` by
   `Web/WebLauncher.cs` (`ServePage`). The page talks to C# through a JSON
   bridge: the page calls `run(cmd, args)`, and C# replies or pushes events
-  such as `state`, `values`, `toast`, `confirm` and `caps`.
-- **The classic window:** the older WinForms UI (`Program.cs`, `Shell.cs`,
-  `NvidiaSettings.cs`, `SystemCheck.cs`, `DarkControls.cs`). It opens with
-  `--classic`, when the WebView2 runtime is missing or fails to start, or
-  from About. Keep it working.
+  such as `state`, `values`, `toast` and `confirm`.
+- **The simple window:** a small WinForms window (`Program.cs`) shown only
+  when the WebView2 runtime is missing or fails to start. It offers Install
+  WebView2, Try again and Open logs. The old classic window, with its own
+  settings and runner choice, is gone.
 
 ### Files
 
 | File | What it holds |
 |---|---|
-| `Program.cs` | `Launcher` class: paths (`StateDir`, `SettingsFile`, `NvidiaRunnerDir`, `DarnerRunnerDir`), the `Settings` record, `FrameLimits`/`DlssModes`/`FrameMultipliers`, the classic window |
+| `Program.cs` | `Launcher` class: paths (`StateDir`, `StateFile`, `RunnerDir`, `RunnerExe`, `RunnerMark`, `RunnerHome`), `RunnerProcessNames`, the `Settings` record, `FrameLimits`/`DlssModes`/`FrameMultipliers`, the simple window |
+| `Runner.cs` | `NewRunnerNotice` (first start of a new runner build) |
+| `SystemCheck.cs` | The System check's checks (`CollectChecks`) |
 | `Updater.cs` | `UpdateScript`: the PowerShell update and repair script, plus `BuiltVersion` and `BuiltCommit` |
 | `Web/WebLauncher.cs` | WebView2 host, resource serving, the bridge (`Receive`, `Post`, `OnUi`), test switches |
-| `Web/Backend.cs` | Commands (`Handle`), settings read and write, `victory-settings.txt` mirror, Launch, shader preparation, Open, the runner mirror |
-| `Web/Backend.System.cs` | System checks and fixes, versions and updates (`CheckForUpdates`, `StartUpdate`, `ForceUpdate`, `VerifyFiles`, `DropBrokenRemoteHeads`), runner feature detection |
+| `Web/Backend.cs` | Commands (`Handle`), settings read and write (the runner's settings file), Launch, shader preparation, Open, the runner mirror |
+| `Web/Backend.System.cs` | System checks and fixes, versions and updates (`CheckForUpdates`, `StartUpdate`, `ForceUpdate`, `VerifyFiles`, `DropBrokenRemoteHeads`), get-dlss |
 | `Web/Backend.Warmup.cs` | Warm-up page state: speed, time left, free RAM, recent runs, the runner `warm-up.json` progress and cancel |
-| `ui/catalog.js` | Every setting: sections, keys, choices, defaults, help, tooltips (`TIPS`, `NEEDS_TEXT`), `PRESETS`, `PROFILES`, `BOTH_RUNNERS`, `HIDDEN_ITEMS` |
+| `ui/catalog.js` | Every setting: sections, keys, choices, defaults, help, tooltips (`TIPS`, `NEEDS_TEXT`), `PRESETS`, `PROFILES`, `HIDDEN_ITEMS` |
 | `ui/app.js` | Rendering: pages, rows, drop-downs, the Game settings card, tooltips, dialog, Warm-up page, updates |
 | `build.ps1` | Draws the icon (`obj/launcher.png`, `obj/omega.ico`), bakes `OmegaVersion` (commit count) and `OmegaCommit`, then publishes to `target/omega-launcher` |
 
 ## Where things are stored
 
 - `%LOCALAPPDATA%\Omega\launcher\settings.json`: the `Settings` record
-  (game folder, NVIDIA runner on or off, DLSS, frame generation, frame
-  limit, cache and Streamline folders, WarmupRestart, DarnerRunner,
-  ShowPowerShell and so on). Logs go in the same folder:
+  (game folder, DLSS, frame generation, frame limit, cache and Streamline
+  folders, ShowPowerShell and so on). Fields of older launchers (`Nvidia`,
+  `DarnerRunner`, `LowMemory`, `UnifiedTuning` and the like) are ignored on
+  read. Logs go in the same folder:
   `game-stdout.log`, `game-stderr.log`, `shader-stdout.log`,
   `shader-stderr.log`, `warmup-runs.json`, `updated.txt` and `dry-run.txt`.
-- `%LOCALAPPDATA%\Omega\victory-settings.txt`: the `DARNER_*` keys,
-  shared with the runner's F1 menu. The launcher keeps comments and line
-  order, polls the file every second (`SyncFile`, `Reconcile`), and keeps
-  F1 changes. Some keys mirror `Settings` fields (`ApplyMirror` and the
-  `DARNER_MENU_FPS`, `FRAMEGEN` and `DLSS` cases).
-- `%LOCALAPPDATA%\Omega\darner\darner-settings.txt`: when `DarnerRunner` is on,
-  every `DARNER_X` write is also written there as `DARNER_X`, and turning
-  the switch on copies every key. This is one-way: the launcher does not
-  read the runner's F1 saves back.
-- Setting keys must match `docs/nvidia-settings.md`.
+- `%LOCALAPPDATA%\Omega\darner\darner-settings.txt` (the runner's home
+  keeps its upstream name): the runner's settings, shared with its F1 menu.
+  The page calls a line `OMEGA_X` and the file holds it as `DARNER_X`;
+  `DirectRunnerKey` keys (`DARNER_MENU_RT`, `DARNER_MNK`,
+  `DARNER_MOUSE_SENS`, `DARNER_MOUSE_INVERT_Y`) keep their file names on
+  the page. The launcher keeps comments and line order and reads F1's
+  changes back, so both stay in step. `F1_` rows live in folders.txt and
+  `BIND_` rows in bindings.ini (`Backend.F1.cs`).
 
 ## Pages (web launcher)
 
@@ -79,27 +81,24 @@ has two front ends:
   - The Game settings card has profiles (Performance, Balanced, Series X
     1080p, Quality, Ultra, Ray tracing) plus Custom, a Series X/S switch,
     a Resolution preset and Ray tracing. A profile is a preset plus ray
-    tracing (`PROFILES`). A preset sets console, `MENU_RES`, DLSS, output
-    and scale (`PRESETS` in catalog.js and `ApplyPreset` in C#).
+    tracing (`PROFILES`). A preset sets console, `MENU_RES` and DLSS
+    (`PRESETS` in catalog.js and `ApplyPreset` in C#). Recommended settings
+    pick a preset from the primary monitor and the card's memory.
   - Quick settings has two columns of 10 items. `__target` (Target
     resolution, the output DLSS upscales to) is a virtual item with its own
     `onChange`.
 - **Settings:** every catalog section, with search, section chips, a
   reset button per row, tooltips and folder pickers (data, shader cache,
   pipeline, Streamline).
-  - A row is greyed out when its `needs` is not met. DARNER_ keys need
-    the NVIDIA runner, except `BOTH_RUNNERS`.
-  - Items marked `probe` show only when the installed runner exe contains
-    that key's string (`ProbeKeys` in C#).
+  - A row is greyed out when its `needs` (a flag of `state.enabled`) is
+    not met.
 - **Mods:** the ScriptHook VI trainer (install or update) and mods.
 - **Warm-up:** shader preparation.
   - Start/Cancel button, a segmented progress bar showing done/total and
     percent, speed, time left, free RAM, Show log, and the last 20 runs.
   - While a run is going, its percent shows under the tab and in a small
     card at the bottom of the rail.
-  - Classic NVIDIA runner: the launcher runs `play.ps1 -PrepareShadersOnly`
-    hidden and parses its stdout (`ShaderLine`).
-  - runner: the launcher polls
+  - The launcher runs `play.ps1 -PrepareShadersOnly` hidden and polls
     `%LOCALAPPDATA%\Omega\darner\logs\warm-up.json` each second (format 1:
     state, step/steps, stepName, done, total, perSecond, secondsLeft). It
     ignores a file older than run. Cancel creates `warm-up.json.cancel`
@@ -108,7 +107,9 @@ has two front ends:
 - **System:** an Updates card at the top (Check for updates, Repair, Force
   update, Update now/Rebuild), then the PC checks with one-click fixes.
 - **About:** the same Updates card, both icons (launcher and runner), and
-  credits. Leila and Whiplash supplied ideas only; no code from either.
+  credits, including that Omega's runner is built on Darner (GPL-3.0) and
+  that Omega VI began as a fork of fxceless's victory-fork. Leila and
+  Whiplash supplied ideas only; no code from either.
 
 The rail's version number (bottom left) is a button. It opens System and
 checks for updates, and it shows a dot when an update is waiting.
@@ -124,32 +125,21 @@ in the checkout.
 - Otherwise the window is hidden, and output goes to `game-stdout.log` and
   `game-stderr.log`.
 
-play.ps1 flags the launcher uses:
+play.ps1 flags the launcher uses (`PlayArguments`):
 
 - `-Exe` and `-Console series-x|series-s`
-- `-Nvidia`, and `-Runner darner` when DarnerRunner is on
 - `-Dlss`, `-FrameGeneration` and `-FrameLimit` (omitted when the cap is
   "No cap")
-- `-RayTracing`, `-OriginalGraphics`, `-LowMemory`, `-ShadowBoost`,
-  `-AudioTrace` and `-UnifiedTuning`
-- `-Trainer`, `-WaterWave64` and `-WarmupRestart` (classic NVIDIA runner
-  only)
-- `-CacheDirectory` and `-StreamlineDirectory`
-- `-PrepareShadersOnly` for Warm-up
-- `-Build diag` with Diagnostics
+- `-OriginalGraphics`, `-PerformanceLog` (Diagnostics), `-AudioTrace`,
+  `-WindowTitleStats` and `-Trainer`
+- `-CacheDirectory` (the runner uses `<dir>\cache-runner`) and
+  `-StreamlineDirectory`
+- `-LegacyRoot`, and `-PrepareShadersOnly` for Warm-up
 
-The full list of play.ps1 parameters: Safe, RayTracing, ShadowBoost,
-LowMemory, OriginalGraphics, PerformanceLog, PipelineTrace, AudioTrace,
-Nvidia, WaterLight, WaterWave64, PreloadShaders, PrepareShadersOnly,
-UnifiedTuning, Trainer, Runner, WarmupRestart, Dlss, FrameGeneration,
-FrameLimit, LegacyRoot, CacheDirectory, StreamlineDirectory, Console,
-Build, More.
-
-For the NVIDIA runner, play.ps1 hands the launch values to the runner in
-`DARNER_OMEGA_LAUNCH`. The warm-up restart reads only
-victory-settings.txt. That is why the first run must not add values the
-file lacks: cb25ea70 removed a hidden 30 FPS cap that only the first run
-had.
+The runner choice and its switches (`-Nvidia`, `-Runner`, `-Build`,
+`-UnifiedTuning`, `-WaterWave64`, `-LowMemory`, `-ShadowBoost`,
+`-RayTracing`) are gone; ray tracing is the runner's own `DARNER_MENU_RT`.
+play.ps1 starts omega.exe, swapping in `omega.next` first when one waits.
 
 ## Updates, Repair, Force update
 
@@ -172,7 +162,7 @@ had.
   - waits for the launcher to close and checks that the game is closed
   - stashes local changes when asked
   - pulls
-  - builds and installs the runner (`Build-OmegaRunner.ps1`)
+  - builds and installs the runner (`scripts\Build-OmegaRunner.ps1`)
   - builds the launcher (`Build-Omega.ps1 -LauncherOnly`)
 
   On success the window opens the new launcher after 5 s, or at once from
@@ -192,8 +182,8 @@ had.
     (`DropBrokenRemoteHeads`; `refs/remotes/upstream/HEAD` pointing at a
     missing branch made every check fail).
   - Then it runs `git fsck --connectivity-only` and `git status`.
-  - It checks that `target\release\omega.exe`, the launcher and the
-    NVIDIA runner exist, and counts waiting commits.
+  - It checks that the runner (`omega.exe` and its install mark) and the
+    launcher exist, and counts waiting commits.
   - Finally it offers Repair, which is the update script with overwrite.
 
 ## Build, install, test
@@ -201,7 +191,7 @@ had.
 Run these from the worktree:
 
 ```powershell
-powershell -NoProfile -NonInteractive -File tools\omega-launcher\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\omega-launcher\build.ps1
 ```
 
 That builds to `<worktree>\target\omega-launcher`. To install into Tommy's
@@ -214,15 +204,13 @@ Rename-Item 'Omega Launcher.exe' 'Omega Launcher.old.exe'; Rename-Item 'Omega La
 Copy-Item E:\Omega\new-launcher\target\omega-launcher\'Omega Launcher.exe',E:\Omega\new-launcher\target\omega-launcher\'Omega Launcher.pdb' .
 ```
 
-The last pre-web exe is kept as `Omega Launcher.classic-backup.exe`. A full
-launcher build from the shared checkout is
+A full launcher build from the shared checkout is
 `Build-Omega.ps1 -LauncherOnly -ShortcutDirectory 'E:\Omega'`.
 
 Isolated tests never touch Tommy's files:
 
 - Environment variables:
   - `OMEGA_LAUNCHER_STATE` (folder for settings.json and logs)
-  - `OMEGA_LAUNCHER_RENDERER_FILE` (stands in for victory-settings.txt)
   - `OMEGA_LAUNCHER_DARNER_FILE` (stands in for darner-settings.txt)
   - `OMEGA_LAUNCHER_DRY_RUN=1` (writes the play.ps1 arguments to
     dry-run.txt instead of launching)
@@ -240,12 +228,6 @@ html, css and js. A new file type needs adding there.
   `new-launcher`, always pushed to Main). It has nothing uncommitted apart
   from this file, until this file is pushed. Reuse it, or make a new
   worktree from Main.
-- `E:\Omega\runner-1080p`: a throwaway clone of the NVIDIA runner source
-  (the old NVIDIA runner 8fc22547) with the Omega patches applied by
-  `Build-OmegaNvidia.ps1 -SourceDir`. Its modified files are only those
-  applied patches. The real change lives in
-  `scripts/nvidia-native-1080p.patch` on Main. Don't commit from it. It
-  can be deleted once the default source is reset.
 - `E:\Omega\repo`: Tommy's shared checkout. The launcher he uses is
   installed in its `target\omega-launcher`. Other sessions leave
   uncommitted work there (on 3 Dec: the runner thread's
@@ -254,14 +236,14 @@ html, css and js. A new file type needs adding there.
   `branches/Secondary`, `C:\Users\Tommy\.codex\worktrees\...`) belong to
   other sessions or to earlier Codex runs. Leave them alone unless Tommy
   says otherwise.
-- `%LOCALAPPDATA%\Omega\runner`: the installed the runner
-  runner, detected through `omega.exe` plus `omega-darner-v1`.
-  `%LOCALAPPDATA%\Omega\nvidia-runner\omega-options-v1`: the classic
-  NVIDIA runner.
+- `%LOCALAPPDATA%\Omega\runner`: the installed runner, detected through
+  `omega.exe` plus the `omega-runner-v1` mark. An older install in
+  `darner-runner\omega-v1` (`darner.exe` plus `omega-darner-v1`) is still
+  found. Process checks look for `omega` and `darner`.
 
 ## Already done: don't redo
 
-- The web launcher, classic fallback, settings catalog, tooltips, profiles
+- The web launcher, simple fallback window, settings catalog, tooltips, profiles
   and presets, and Series X 1080p presets (1b455a0f to 619a0df7).
 - Updates on System and About, the 5-minute background check, Force
   update, and the update window closing by itself (fcdda23a, adb07f1a,
@@ -272,35 +254,17 @@ html, css and js. A new file type needs adding there.
 - The Warm-up page, including the runner progress and cancel (269ba375), the
   previous look restored (c4ec46af), and the runner settings mirror
   (9d3048d2).
-- The runner's native 1080p patch (f9c08348). It is built and installed
-  from `E:\Omega\runner-1080p`.
+- The rebrand: one runner, `OMEGA_` page keys, no classic window (5 Dec).
 
 ## Known issues and loose ends
 
-- The runner's F1 saves are not read back into the launcher (one-way mirror).
-- The runner warm-up needs the runner thread's play.ps1 change
-  (`omega.exe warm-up <folder> --progress ...`), which was uncommitted
-  in `E:\Omega\repo` on 3 Dec. Until it lands, `E:\Omega\repo` can't be
-  fast-forwarded, so the FPS fix in play.ps1 (cb25ea70) is on Main but not
-  in Tommy's working copy.
 - The update window is visible on purpose, because the launcher is closed
   while it runs. It closes itself.
-- The default NVIDIA runner source
-  (`%LOCALAPPDATA%\Omega\nvidia-source-8fc22547`) can't undo
-  `nvidia-texture-due-index.patch`. Fixing it needs
-  `Build-OmegaNvidia.ps1 -OverwriteSourceChanges`, which needs Tommy's OK.
-  A clean clone with `-SourceDir` works instead (E:\Omega\runner-1080p
-  was used for the 1080p patch).
-- Series X native 1080p needs `scripts/nvidia-native-1080p.patch` in the
-  runner. The launcher offers the 1080p presets only when the runner exe
-  contains `DARNER_NATIVE_1080P`.
 - The renderer and visual bugs (flicker, black textures, water, mirrors,
   FPS) belong to the runner threads, not to the launcher.
 
 ## Ideas not done yet
 
-- Read darner-settings.txt back, so the two F1 menus and the launcher stay
-  in step.
 - Run the first-launch shader preparation automatically for each runner
   version (AGENTS.md, Foxhound checklist), with a Getting ready dialog
   that reuses the Warm-up page.

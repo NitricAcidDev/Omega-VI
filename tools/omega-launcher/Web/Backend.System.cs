@@ -3,7 +3,7 @@ using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
 
-/// The System check (the classic window's checks, run as they are), its
+/// The System check (Launcher.CollectChecks), its
 /// fixes, and updates: checking GitHub, Verify files, and the update script
 /// that pulls, rebuilds and reopens the launcher after it has closed.
 internal sealed partial class Backend
@@ -23,8 +23,6 @@ internal sealed partial class Backend
         try
         {
             checks = await Task.Run(() => CollectChecks(inputs));
-            // A rebuilt NVIDIA runner may read the output size and render scale now.
-            _ = Task.Run(DetectRunnerFeatures);
         }
         catch (Exception error) { checks = [new("System check", Level.Warning, "The check itself failed: " + error.Message)]; }
         checking = false;
@@ -118,18 +116,18 @@ internal sealed partial class Backend
         Progress(installer.ExitCode == 3010 ? "Installed. Restart Windows to finish." : "");
     }
 
-    /// The Darner runner's own `get-dlss`, which downloads Streamline from NVIDIA into
-    /// Darner's folder, where it looks for them.
+    /// The runner's own `get-dlss`, which downloads Streamline from NVIDIA into the
+    /// runner's home, where it looks for them.
     private async Task DownloadDlss()
     {
         Progress("Downloading the DLSS files from NVIDIA (about 120 MB)…");
-        var start = new ProcessStartInfo(Path.Combine(DarnerRunnerDir, "darner.exe"))
+        var start = new ProcessStartInfo(RunnerExe)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = DarnerRunnerDir,
+            WorkingDirectory = RunnerDir,
         };
         start.ArgumentList.Add("get-dlss");
-        using var run = Process.Start(start) ?? throw new IOException("Could not start the Darner runner.");
+        using var run = Process.Start(start) ?? throw new IOException("Could not start the runner.");
         Directory.CreateDirectory(StateDir);
         var output = run.StandardOutput.ReadToEndAsync();
         var errors = run.StandardError.ReadToEndAsync();
@@ -149,7 +147,7 @@ internal sealed partial class Backend
     private bool verifying;
     private string updateText = "";
 
-    /// `v<commits> · <commit> · <commit date> · updated <date>` (as the classic window shows it).
+    /// `v<commits> · <commit> · <commit date> · updated <date>`.
     private string VersionText()
     {
         string? head = Git("rev-parse", "--short=7", "HEAD");
@@ -211,13 +209,13 @@ internal sealed partial class Backend
     private object? ForceUpdate()
     {
         if (repo is null) return null;
-        if (VictoryIsRunning())
+        if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };
         return new
         {
             confirm = new
             {
-                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the Darner runner and the launcher, even if it is up to date. Local changes to the checkout are kept in a git stash first.",
+                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the runner and the launcher, even if it is up to date. Local changes to the checkout are kept in a git stash first.",
                 yes = "Force update", no = "Cancel", danger = true,
                 cmd = "update", args = new { overwrite = true, confirmed = true },
             },
@@ -229,14 +227,14 @@ internal sealed partial class Backend
     private object? StartUpdate(bool overwrite, bool confirmed)
     {
         if (repo is null) return null;
-        if (VictoryIsRunning())
+        if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };
         if (updatesWaiting == 0 && !confirmed && !overwrite)
             return new
             {
                 confirm = new
                 {
-                    title = "Rebuild Omega VI", text = "Omega VI is up to date with GitHub. Rebuild and reinstall the Darner runner and the launcher anyway?",
+                    title = "Rebuild Omega VI", text = "Omega VI is up to date with GitHub. Rebuild and reinstall the runner and the launcher anyway?",
                     yes = "Rebuild", no = "Cancel", cmd = "update", args = new { confirmed = true },
                 },
             };
@@ -266,9 +264,9 @@ internal sealed partial class Backend
     private void VerifyFiles()
     {
         if (repo is null || verifying) return;
-        if (VictoryIsRunning())
+        if (RunnerIsRunning())
         {
-            window.Emit("toast", "Close Victory before verifying the files.");
+            window.Emit("toast", "Close the game before verifying the files.");
             return;
         }
         verifying = true;
@@ -291,8 +289,8 @@ internal sealed partial class Backend
             }
             foreach ((string path, string name) in new[]
             {
-                (Path.Combine(DarnerRunnerDir, "darner.exe"), "The Darner runner (darner.exe)"),
-                (Path.Combine(DarnerRunnerDir, "omega-darner-v1"), "The Darner runner's install mark"),
+                (RunnerExe, "The runner (omega.exe)"),
+                (RunnerMark, "The runner's install mark"),
                 (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "The launcher"),
             })
                 if (!File.Exists(path))
@@ -313,8 +311,8 @@ internal sealed partial class Backend
             {
                 title,
                 text = problems.Count == 0
-                    ? "Everything checks out: the checkout matches its commit and the Darner runner and the launcher are built. Rebuild and reinstall everything anyway?"
-                    : "Repair? Local changes are kept in a git stash (and NVIDIA source changes in backups beside the files), then everything is downloaded, rebuilt and reinstalled.",
+                    ? "Everything checks out: the checkout matches its commit and the runner and the launcher are built. Rebuild and reinstall everything anyway?"
+                    : "Repair? Local changes are kept in a git stash, then everything is downloaded, rebuilt and reinstalled.",
                 list = problems,
                 yes = problems.Count == 0 ? "Rebuild" : "Repair", no = "Close", danger = problems.Count > 0,
                 cmd = "update", args = new { overwrite = true, confirmed = true },

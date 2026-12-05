@@ -1,7 +1,7 @@
 // The launcher's page. It keeps no settings of its own: it shows what the
 // window (Web/Backend.cs) sends and sends changes back. Messages:
 //   page -> window  {id, cmd, args}       window -> page  {id, ok, result|error}
-//   window -> page  {event, data}         events: values, state, caps, toast, confirm
+//   window -> page  {event, data}         events: values, state, toast, confirm
 "use strict";
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -46,7 +46,7 @@ const allItems = [...SECTIONS.flatMap(s => s.items), ...HIDDEN_ITEMS];
 const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
-function runnerSetting(key) { return key.startsWith("VICTORY_") || key.startsWith("DARNER_"); }
+function runnerSetting(key) { return key.startsWith("OMEGA_") || key.startsWith("DARNER_"); }
 // F1 rows kept in the runner's other files: folders.txt (F1_) and bindings.ini (BIND_), Backend.F1.cs.
 function fileSetting(key) { return key.startsWith("F1_") || key.startsWith("BIND_"); }
 function current(item) {
@@ -61,29 +61,26 @@ function isDefault(item) {
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
-  if (runnerSetting(item.key) && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia) return false;
-  if (current(byKey.VICTORY_RT_RESOLVE) === "1" &&
-      ["VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
 }
-// The rows an F1 preset sets (Darner's menu.rs PRESETS), by the launcher's names.
+// The rows an F1 preset sets (the runner's menu.rs PRESETS), by the launcher's names.
 const F1_PRESETS = {
-  ultra: { VICTORY_MENU_CONSOLE: "series-s", VICTORY_MENU_S_RES: "540", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
-    VICTORY_AMBIENT: "", VICTORY_AMBIENT_SPECULAR: "", VICTORY_AMBIENT_AIR: "", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "low" },
-  low: { VICTORY_MENU_CONSOLE: "series-s", VICTORY_MENU_S_RES: "540", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
-    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "half" },
-  medium: { VICTORY_MENU_CONSOLE: "series-s", VICTORY_MENU_S_RES: "720", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
-    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "half" },
-  high: { VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_S_RES: "720", VICTORY_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
-    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "medium" },
-  veryhigh: { VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_RES: "1440", VICTORY_MENU_S_RES: "720", VICTORY_MENU_DLSS: "dlaa", DARNER_MENU_RT: "software",
-    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "" },
-  max: { VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_RES: "4k", VICTORY_MENU_S_RES: "720", VICTORY_MENU_DLSS: "dlaa", DARNER_MENU_RT: "hardware",
-    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "4", VICTORY_TEXTURE_QUALITY: "" },
+  ultra: { OMEGA_MENU_CONSOLE: "series-s", OMEGA_MENU_S_RES: "540", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
+    OMEGA_AMBIENT: "", OMEGA_AMBIENT_SPECULAR: "", OMEGA_AMBIENT_AIR: "", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "low" },
+  low: { OMEGA_MENU_CONSOLE: "series-s", OMEGA_MENU_S_RES: "540", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
+    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "half" },
+  medium: { OMEGA_MENU_CONSOLE: "series-s", OMEGA_MENU_S_RES: "720", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
+    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "half" },
+  high: { OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_S_RES: "720", OMEGA_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
+    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "medium" },
+  veryhigh: { OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_RES: "1440", OMEGA_MENU_S_RES: "720", OMEGA_MENU_DLSS: "dlaa", DARNER_MENU_RT: "software",
+    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "" },
+  max: { OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_RES: "4k", OMEGA_MENU_S_RES: "720", OMEGA_MENU_DLSS: "dlaa", DARNER_MENU_RT: "hardware",
+    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "4", OMEGA_TEXTURE_QUALITY: "" },
 };
 const F1_PRESET_ROWS = new Set(Object.values(F1_PRESETS).flatMap(Object.keys));
 
-// Several Darner settings in one write (Backend.SetMany).
+// Several runner settings in one write (Backend.SetMany).
 function setMany(changes) {
   for (const [k, v] of Object.entries(changes)) { recent.set(k, Date.now()); values[k] = v; }
   refreshAll();
@@ -91,8 +88,8 @@ function setMany(changes) {
 }
 function set(key, value) {
   // As in F1: a row of a preset changed by hand makes the preset Custom.
-  const preset = raw("VICTORY_MENU_PRESET");
-  if (F1_PRESET_ROWS.has(key) && preset && preset !== "custom") return setMany({ [key]: value, VICTORY_MENU_PRESET: "custom" });
+  const preset = raw("OMEGA_MENU_PRESET");
+  if (F1_PRESET_ROWS.has(key) && preset && preset !== "custom") return setMany({ [key]: value, OMEGA_MENU_PRESET: "custom" });
   recent.set(key, Date.now());
   values[key] = value;
   refreshAll();
@@ -100,7 +97,7 @@ function set(key, value) {
 }
 function applyF1Preset(key) {
   customPinned = false;
-  return setMany({ ...(F1_PRESETS[key] || {}), VICTORY_MENU_PRESET: key });
+  return setMany({ ...(F1_PRESETS[key] || {}), OMEGA_MENU_PRESET: key });
 }
 
 // ---- Controls ----
@@ -336,10 +333,9 @@ function row(item, compact) {
   return r;
 }
 
-// Shown only when the runner reads it: `when` names a flag of info, `probe` a key found in the runner's exe.
+// Shown only when `when` names a flag of info that is true.
 function hiddenItem(item) {
-  if (state.enabled.usingDarner && (item.key === "VICTORY_OUTPUT" || item.key === "VICTORY_RENDER_SCALE")) return true;
-  return !!(item.when && !info[item.when]) || !!(item.probe && !(info.runnerHas || []).includes(item.key));
+  return !!(item.when && !info[item.when]);
 }
 
 function refreshAll() {
@@ -377,7 +373,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "__mnk", "VICTORY_PANEL", "__target", "VICTORY_DLSS_PRESET"])
+  for (const key of ["OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "__mnk", "OMEGA_PANEL", "__target", "OMEGA_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -391,26 +387,13 @@ function buildHome() {
 const RT = "DARNER_MENU_RT";
 let customPinned = false;
 const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
-const hasSeriesX1080 = () => state.enabled.usingDarner || !!info.runner1080p;
-const hasCustomOutput = () => !state.enabled.usingDarner && !!info.runnerOutput;
-const hasPresetProfile = p => !p.when || (p.when === "runner1080p" ? hasSeriesX1080() : !!info[p.when]);
-// With the runner's output size: an unset size follows the picture, and the render
-// scale counts only with DLSS off (DLSS's mode picks the render size).
-function presetSized(p) {
-  if (!hasCustomOutput()) return true;
-  const out = current(byKey.VICTORY_OUTPUT);
-  return (!out || out === p.output) && (p.dlss !== "off" || current(byKey.VICTORY_RENDER_SCALE) === p.scale);
-}
 function activePreset() {
-  const c = current(byKey.VICTORY_MENU_CONSOLE), d = current(byKey.VICTORY_MENU_DLSS), r = current(byKey.VICTORY_MENU_RES);
-  const p = PRESETS.find(p => presetUsable(p) && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r)
-    && presetSized(p));
+  const c = current(byKey.OMEGA_MENU_CONSOLE), d = current(byKey.OMEGA_MENU_DLSS), r = current(byKey.OMEGA_MENU_RES);
+  const p = PRESETS.find(p => presetUsable(p) && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r));
   return p ? p.key : "";
 }
-// A profile whose preset needs something the runner lacks (Series X 1080p) is left out.
 function profileUsable(p) {
-  const preset = PRESETS.find(x => x.key === p.preset);
-  return !!preset && hasPresetProfile(preset);
+  return PRESETS.some(x => x.key === p.preset);
 }
 function activeProfile() {
   if (customPinned) return "custom";
@@ -421,9 +404,8 @@ function activeProfile() {
 function applyPreset(key, rayTracing) {
   const p = PRESETS.find(x => x.key === key);
   if (!p) return Promise.resolve();
-  const changes = [["VICTORY_MENU_CONSOLE", p.console], ["VICTORY_MENU_DLSS", p.dlss]];
-  if (p.res) changes.push(["VICTORY_MENU_RES", p.res]);
-  if (hasCustomOutput()) changes.push(["VICTORY_OUTPUT", p.output], ["VICTORY_RENDER_SCALE", p.scale]);
+  const changes = [["OMEGA_MENU_CONSOLE", p.console], ["OMEGA_MENU_DLSS", p.dlss]];
+  if (p.res) changes.push(["OMEGA_MENU_RES", p.res]);
   for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
   refreshAll();
   return run("preset", { key, rayTracing });
@@ -432,27 +414,26 @@ const gameRefresh = [];
 // The Resolution choice (Home and Settings): the presets of the selected console.
 Object.defineProperty(byKey.__resolution, "choices", {
   get() {
-    const c = current(byKey.VICTORY_MENU_CONSOLE);
-    return PRESETS.filter(p => p.console === c && hasPresetProfile(p)).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
+    const c = current(byKey.OMEGA_MENU_CONSOLE);
+    return PRESETS.filter(p => p.console === c).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
   },
 });
 Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
 // Mouse and keyboard (Quick settings): one switch for the rows that make the mouse and keyboard
 // play (Controls on Auto, Mouse look, Game keyboard and Mouse capture); off is controller only.
-const MNK_ON = { VICTORY_CONTROLS: "", DARNER_MNK: "1", VICTORY_GAME_KEYBOARD: "", VICTORY_MOUSE_CAPTURE: "1" };
-const MNK_OFF = { VICTORY_CONTROLS: "gamepad", DARNER_MNK: "", VICTORY_MOUSE_CAPTURE: "" };
+const MNK_ON = { OMEGA_CONTROLS: "", DARNER_MNK: "1", OMEGA_GAME_KEYBOARD: "", OMEGA_MOUSE_CAPTURE: "1" };
+const MNK_OFF = { OMEGA_CONTROLS: "gamepad", DARNER_MNK: "", OMEGA_MOUSE_CAPTURE: "" };
 Object.assign(byKey.__mnk, {
-  get: () => current(byKey.DARNER_MNK) === "1" && ["", "auto", "keyboard"].includes(current(byKey.VICTORY_CONTROLS))
-    && current(byKey.VICTORY_GAME_KEYBOARD) !== "0" && current(byKey.VICTORY_MOUSE_CAPTURE) === "1" ? "1" : "",
+  get: () => current(byKey.DARNER_MNK) === "1" && ["", "auto", "keyboard"].includes(current(byKey.OMEGA_CONTROLS))
+    && current(byKey.OMEGA_GAME_KEYBOARD) !== "0" && current(byKey.OMEGA_MOUSE_CAPTURE) === "1" ? "1" : "",
   onChange: on => setMany(on ? MNK_ON : MNK_OFF),
 });
 // F1's precompile workers: Auto, then 1 to the PC's thread count (menu.rs preload_workers).
-Object.defineProperty(byKey.VICTORY_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
+Object.defineProperty(byKey.OMEGA_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
 // F1's GPU row: Auto, then the PC's cards (Backend.GraphicsCards).
-Object.defineProperty(byKey.VICTORY_ADAPTER, "choices", { get: () => [["", "Auto"], ...(info.adapters || []).map(n => [n, n])] });
-// Target resolution (Quick settings): the output size DLSS upscales to. With the
-// runner's VICTORY_OUTPUT it is that; else the console and the Series X picture.
-const OUTPUT_SIZES = { "1920x1080": "1080", "2560x1440": "1440", "3840x2160": "4k" };
+Object.defineProperty(byKey.OMEGA_ADAPTER, "choices", { get: () => [["", "Auto"], ...(info.adapters || []).map(n => [n, n])] });
+// Target resolution (Quick settings): the output size DLSS upscales to, from the
+// console and the Series X picture.
 Object.defineProperty(byKey.__target, "choices", {
   get() {
     const list = [["1080", "1920 × 1080 (1080p)"], ["1440", "2560 × 1440 (1440p)"], ["4k", "3840 × 2160 (4K)"]];
@@ -462,21 +443,15 @@ Object.defineProperty(byKey.__target, "choices", {
 Object.assign(byKey.__target, {
   emptyLabel: "Console default",
   get() {
-    if (hasCustomOutput() && current(byKey.VICTORY_OUTPUT)) return OUTPUT_SIZES[current(byKey.VICTORY_OUTPUT)] || "";
-    if (current(byKey.VICTORY_MENU_CONSOLE) === "series-s") return "1080";
-    const res = current(byKey.VICTORY_MENU_RES);
+    if (current(byKey.OMEGA_MENU_CONSOLE) === "series-s") return "1080";
+    const res = current(byKey.OMEGA_MENU_RES);
     return res === "1080to1440" ? "1440" : res;
   },
   async onChange(v) {
     customPinned = false;
-    if (hasCustomOutput()) {
-      const size = Object.keys(OUTPUT_SIZES).find(k => OUTPUT_SIZES[k] === v);
-      if (v !== "1080" && current(byKey.VICTORY_MENU_CONSOLE) === "series-s") await set("VICTORY_MENU_CONSOLE", "series-x");
-      return set("VICTORY_OUTPUT", size);
-    }
-    if (v === "1080" && (current(byKey.VICTORY_MENU_CONSOLE) === "series-s" || !hasSeriesX1080())) return set("VICTORY_MENU_CONSOLE", "series-s");
-    if (current(byKey.VICTORY_MENU_CONSOLE) !== "series-x") await set("VICTORY_MENU_CONSOLE", "series-x");
-    if (current(byKey.VICTORY_MENU_RES) !== v && !(v === "1440" && current(byKey.VICTORY_MENU_RES) === "1080to1440")) return set("VICTORY_MENU_RES", v);
+    if (v === "1080" && current(byKey.OMEGA_MENU_CONSOLE) === "series-s") return set("OMEGA_MENU_CONSOLE", "series-s");
+    if (current(byKey.OMEGA_MENU_CONSOLE) !== "series-x") await set("OMEGA_MENU_CONSOLE", "series-x");
+    if (current(byKey.OMEGA_MENU_RES) !== v && !(v === "1440" && current(byKey.OMEGA_MENU_RES) === "1080to1440")) return set("OMEGA_MENU_RES", v);
   },
 });
 function buildGame() {
@@ -500,13 +475,13 @@ function buildGame() {
   gameRefresh.push(() => {
     resSelect.refresh();
     resSelect.dataset.tip = "";
-    resSelect.tip = () => tipNodes("Internal render size → output size. DLSS presets need the NVIDIA runner; the rest of the picture settings are in Settings → Display and upscaling.");
+    resSelect.tip = () => tipNodes("Internal render size → output size. The rest of the picture settings are in Settings → Display and upscaling.");
   });
 
   const seg = $("#consoleSeg");
-  seg.querySelectorAll("button").forEach(b => b.onclick = () => { if (current(byKey.VICTORY_MENU_CONSOLE) !== b.dataset.v) set("VICTORY_MENU_CONSOLE", b.dataset.v); });
+  seg.querySelectorAll("button").forEach(b => b.onclick = () => { if (current(byKey.OMEGA_MENU_CONSOLE) !== b.dataset.v) set("OMEGA_MENU_CONSOLE", b.dataset.v); });
   gameRefresh.push(() => {
-    const c = current(byKey.VICTORY_MENU_CONSOLE);
+    const c = current(byKey.OMEGA_MENU_CONSOLE);
     seg.querySelectorAll("button").forEach(b => { const on = b.dataset.v === c; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   });
 
@@ -519,13 +494,12 @@ function buildGame() {
 }
 function refreshPresets() {
   gameRefresh.forEach(f => f());
-  const keys = ["VICTORY_MENU_CONSOLE", "VICTORY_MENU_RES", "VICTORY_MENU_DLSS"];
-  if (hasCustomOutput()) keys.push("VICTORY_OUTPUT", "VICTORY_RENDER_SCALE");
+  const keys = ["OMEGA_MENU_CONSOLE", "OMEGA_MENU_RES", "OMEGA_MENU_DLSS"];
   keys.push(RT);
   $("#presetSets").textContent = "Sets " + keys.map(k => `${k}=${current(byKey[k]) || "(default)"}`).join(", ");
   $("#presetNote").textContent = !state.enabled.dlss
-    ? (state.enabled.usingNvidia ? "Original graphics is on: the DLSS resolutions apply once it is off." : "Most resolutions use DLSS: turn on the NVIDIA runner for all of them.")
-    : current(byKey.VICTORY_MENU_CONSOLE) === "series-s" ? "Series S always outputs 1080p. Series X picks 1440p or 4K."
+    ? "Original graphics is on: the DLSS resolutions apply once it is off."
+    : current(byKey.OMEGA_MENU_CONSOLE) === "series-s" ? "Series S always outputs 1080p. Series X picks 1440p or 4K."
     : "";
 }
 
@@ -539,14 +513,14 @@ function tipNodes(text, when, need, key) {
   return box;
 }
 function settingTip(item) {
-  const victory = runnerSetting(item.key) || !!item.virtual;
+  const runnerRow = runnerSetting(item.key) || !!item.virtual;
   const text = TIPS[item.key] || item.help || `${item.label}.`;
-  const when = !victory ? "Used when you press Launch."
+  const when = !runnerRow ? "Used when you press Launch."
     : item.live ? "Live: changes at once, also while the game runs."
     : "Applies the next time the game starts. F1 in game changes it too.";
   let need = null;
-  if (!enabled(item)) need = victory && !BOTH_RUNNERS.has(item.key) && !state.enabled.usingNvidia ? NEEDS_TEXT.usingNvidia : NEEDS_TEXT[item.needs] || null;
-  const def = victory && !item.virtual ? (item.choices && item.type !== "toggle" ? (item.choices.find(c => c[0] === (item.def ?? "")) || [, item.def || "default"])[1] : (item.def ?? "") === (item.choices || ON)[0] ? "Off" : "On") : null;
+  if (!enabled(item)) need = NEEDS_TEXT[item.needs] || null;
+  const def = runnerRow && !item.virtual ? (item.choices && item.type !== "toggle" ? (item.choices.find(c => c[0] === (item.def ?? "")) || [, item.def || "default"])[1] : (item.def ?? "") === (item.choices || ON)[0] ? "Off" : "On") : null;
   return tipNodes(text, when + (def ? ` Default: ${def}.` : ""), need, runnerSetting(item.key) ? item.key : null);
 }
 const tip = el("div", "tip");
@@ -717,7 +691,6 @@ function buildSystem() {
   $$(".u-verify").forEach(b => b.onclick = () => run("verify"));
   $$(".u-force").forEach(b => b.onclick = () => run("forceUpdate"));
   $$(".u-now").forEach(b => b.onclick = () => run("update"));
-  $("#classic").onclick = () => run("classic");
 }
 function renderChecks() {
   const c = state.checks;
@@ -828,7 +801,6 @@ const events = {
     renderState();
   },
   state(s) { state = s; renderState(); },
-  caps(c) { Object.assign(info, c); refreshAll(); filter(); },
   toast(t) { toast(t); },
   confirm(c) { confirmBox(c); },
 };
@@ -870,7 +842,7 @@ $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) close
 
 // ---- Start ----
 // A mistake while building the page goes to the window as startupFailed too, with
-// its reason (logged in web-startup.log), instead of a 30-second wait for the classic window.
+// its reason (logged in web-startup.log), instead of a 30-second wait for the simple window.
 Promise.resolve().then(() => {
   buildHome();
   buildSettings();
@@ -903,9 +875,9 @@ window.addEventListener("resize", moveIndicator);
 // ---- Outside the launcher (a browser, for working on the look): sample data ----
 function mock(id, cmd, args) {
   const reply = result => setTimeout(() => receive({ id, ok: true, result }), 30);
-  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionText: "v173 · abc1234 · 02 Dec 2026 22:10", runnerOutput: false,
-    values: { Folder: "E:\\Games\\Dump", Nvidia: true, UnifiedTuning: true, VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_DLSS: "quality", VICTORY_MENU_RES: "1440", VICTORY_MENU_FRAMEGEN: "2", VICTORY_MENU_FPS: "30", VICTORY_PANEL: "0" },
-    state: { status: "Darner runner ready. Press F1 in game.", canLaunch: true, gameValid: true, enabled: { usingNvidia: true, dlss: true, frameGeneration: true, unifiedTuning: true, nvidia: true, trainer: true },
+  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionText: "v173 · abc1234 · 02 Dec 2026 22:10", runnerInstalled: true,
+    values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_DLSS: "quality", OMEGA_MENU_RES: "1440", OMEGA_MENU_FRAMEGEN: "2", OMEGA_MENU_FPS: "30", OMEGA_PANEL: "0" },
+    state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { dlss: true, frameGeneration: true, runner: true, trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
       shaders: { canStart: true }, trainer: { installed: true, canInstall: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });

@@ -13,9 +13,8 @@ internal sealed partial class WebLauncher
     private readonly Backend backend;
 }
 
-/// What the page asks for, done the way the classic window does it: the same
-/// launcher settings (settings.json beside the launcher's logs), Darner's active
-/// settings file that the F1 menu also writes, the same play.ps1
+/// What the page asks for: the launcher settings (settings.json beside the launcher's
+/// logs), the runner's settings file that the F1 menu also writes, play.ps1's
 /// arguments, shader preparation, ScriptHook VI, the System check and its
 /// fixes, and updates. The page holds no state of its own: it shows `Values()`
 /// and `State()`, and sends changes back with `set`.
@@ -44,18 +43,16 @@ internal sealed partial class Backend
             // Speed, time left and free memory move on the Warm-up page between lines.
             if (shaderProcess is not null)
             {
-                if (shaderDarner) ReadDarnerProgress();
+                ReadRunnerProgress();
                 PushState();
             }
         };
         sync.Start();
         updateTimer.Tick += (_, _) => CheckForUpdates(quiet: true);
         updateTimer.Start();
-        _ = Task.Run(DetectRunnerFeatures);
     }
 
-    /// Values a hand edit or an older launcher left that play.ps1 would refuse, made valid
-    /// the way the classic window reads them.
+    /// Values a hand edit or an older launcher left that play.ps1 would refuse, made valid.
     private static Settings Normalize(Settings s) => s with
     {
         FrameLimit = FrameLimits.Contains(s.FrameLimit) ? s.FrameLimit : null,
@@ -66,9 +63,6 @@ internal sealed partial class Backend
         CacheFolder = s.CacheFolder?.Trim(),
         StreamlineFolder = s.StreamlineFolder?.Trim(),
         Folder = s.Folder?.Trim(),
-        // Darner is the only runner: the classic and NVIDIA-runner choices are gone.
-        Nvidia = true,
-        DarnerRunner = true,
     };
 
     /// On close: settings.json only when something changed (another launcher window may
@@ -113,7 +107,6 @@ internal sealed partial class Backend
             case "forceUpdate": return ForceUpdate();
             case "verify": VerifyFiles(); return null;
             case "recommend": return await Recommend(Bool(args, "apply"));
-            case "classic": return OpenClassic();
             case "state": return State();
             case "values": return Values();
             default: throw new NotSupportedException("Unknown command " + cmd);
@@ -129,10 +122,7 @@ internal sealed partial class Backend
         commit = BuiltCommit ?? Git("rev-parse", "--short=7", "HEAD"),
         versionText = VersionText(),
         repo,
-        nvidiaInstalled = NvidiaRunnerAvailable,
-        runnerOutput,
-        runner1080p,
-        runnerHas,
+        runnerInstalled = RunnerInstalled,
         adapters = GraphicsCards(),
         values = Values(),
         state = State(),
@@ -168,7 +158,7 @@ internal sealed partial class Backend
         return [.. names];
     }
 
-    /// Several settings in one write of Darner's file, for a choice that sets more than one
+    /// Several settings in one write of the runner's file, for a choice that sets more than one
     /// (Mouse and keyboard, F1's presets): the file never holds half of it.
     private void SetMany(JsonObject values)
     {
@@ -176,8 +166,8 @@ internal sealed partial class Backend
         var changes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, node) in values)
         {
-            if (!DirectDarnerKey(key) && !key.StartsWith("VICTORY_", StringComparison.Ordinal))
-                throw new ArgumentException("Not a Darner setting: " + key);
+            if (!DirectRunnerKey(key) && !key.StartsWith("OMEGA_", StringComparison.Ordinal))
+                throw new ArgumentException("Not a runner setting: " + key);
             string text = node is JsonValue v && v.TryGetValue(out string? str) ? str ?? "" : node?.ToJsonString() ?? "";
             if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
             if (key == RayTracingKey && text is not ("off" or "software" or "hardware")) throw new ArgumentException("Unknown ray tracing mode.");
@@ -203,7 +193,7 @@ internal sealed partial class Backend
 
     private const string RayTracingKey = "DARNER_MENU_RT";
 
-    private static bool DirectDarnerKey(string key) => key is RayTracingKey or "DARNER_MNK" or "DARNER_MOUSE_SENS" or "DARNER_MOUSE_INVERT_Y";
+    private static bool DirectRunnerKey(string key) => key is RayTracingKey or "DARNER_MNK" or "DARNER_MOUSE_SENS" or "DARNER_MOUSE_INVERT_Y";
 
     /// Keys the launcher keeps in settings.json (they become play.ps1 arguments)
     /// and that the F1 menu also saves: one value shown for both.
@@ -211,14 +201,14 @@ internal sealed partial class Backend
     {
         settings = key switch
         {
-            "VICTORY_MENU_CONSOLE" => settings with { SeriesX = value == "series-x" },
-            "VICTORY_PANEL" => settings with { Diagnostics = value == "1" },
+            "OMEGA_MENU_CONSOLE" => settings with { SeriesX = value == "series-x" },
+            "OMEGA_PANEL" => settings with { Diagnostics = value == "1" },
             // F1's Ultra performance: play.ps1 has no such mode; the saved menu value wins in the runner.
-            "VICTORY_MENU_DLSS" when value == "ultraperformance" => settings with { Dlss = "performance" },
-            "VICTORY_MENU_DLSS" when value is null || DlssModes.Contains(value) => settings with { Dlss = value ?? "quality" },
-            "VICTORY_MENU_FRAMEGEN" when value is null or "0" or "1" or "2" or "3" or "4" or "5" or "6"
+            "OMEGA_MENU_DLSS" when value == "ultraperformance" => settings with { Dlss = "performance" },
+            "OMEGA_MENU_DLSS" when value is null || DlssModes.Contains(value) => settings with { Dlss = value ?? "quality" },
+            "OMEGA_MENU_FRAMEGEN" when value is null or "0" or "1" or "2" or "3" or "4" or "5" or "6"
                 => settings with { FrameGeneration = value == "1" ? 2 : int.Parse(value ?? "0", CultureInfo.InvariantCulture) },
-            "VICTORY_MENU_FPS" when value is null or "" or "1000" || (value != "unlimited" && FrameLimits.Contains(value))
+            "OMEGA_MENU_FPS" when value is null or "" or "1000" || (value != "unlimited" && FrameLimits.Contains(value))
                 => settings with { FrameLimit = value switch { "" => null, "1000" => "unlimited", _ => value } },
             _ => settings,
         };
@@ -226,24 +216,24 @@ internal sealed partial class Backend
 
     private string? Mirrored(string key) => key switch
     {
-        "VICTORY_MENU_CONSOLE" => settings.SeriesX ? "series-x" : "series-s",
-        "VICTORY_PANEL" => settings.Diagnostics ? "1" : "0",
-        "VICTORY_MENU_DLSS" => fileValues.GetValueOrDefault("VICTORY_MENU_DLSS") == "ultraperformance" ? "ultraperformance" : settings.Dlss ?? "quality",
-        "VICTORY_MENU_FRAMEGEN" => settings.FrameGeneration.ToString(CultureInfo.InvariantCulture),
-        "VICTORY_MENU_FPS" => settings.FrameLimit switch { null => "", "unlimited" => "1000", var f => f },
+        "OMEGA_MENU_CONSOLE" => settings.SeriesX ? "series-x" : "series-s",
+        "OMEGA_PANEL" => settings.Diagnostics ? "1" : "0",
+        "OMEGA_MENU_DLSS" => fileValues.GetValueOrDefault("OMEGA_MENU_DLSS") == "ultraperformance" ? "ultraperformance" : settings.Dlss ?? "quality",
+        "OMEGA_MENU_FRAMEGEN" => settings.FrameGeneration.ToString(CultureInfo.InvariantCulture),
+        "OMEGA_MENU_FPS" => settings.FrameLimit switch { null => "", "unlimited" => "1000", var f => f },
         _ => null,
     };
 
     private static readonly string[] MirroredKeys =
-        ["VICTORY_MENU_CONSOLE", "VICTORY_PANEL", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS"];
+        ["OMEGA_MENU_CONSOLE", "OMEGA_PANEL", "OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS"];
 
     private static string RayTracingMode(Dictionary<string, string> values) => values.GetValueOrDefault(RayTracingKey) switch
     {
         "off" => "off",
         "software" => "software",
         "hardware" => "hardware",
-        _ when values.GetValueOrDefault("VICTORY_HW_RT") == "1" => "hardware",
-        _ when values.GetValueOrDefault("VICTORY_BVH_BUILDER") == "1" => "software",
+        _ when values.GetValueOrDefault("OMEGA_HW_RT") == "1" => "hardware",
+        _ when values.GetValueOrDefault("OMEGA_BVH_BUILDER") == "1" => "software",
         _ => "off",
     };
 
@@ -277,18 +267,13 @@ internal sealed partial class Backend
                 SetF1File(key, value is JsonValue fv && fv.TryGetValue(out string? fs) ? fs ?? "" : "");
                 if (TryReadFile(out var now)) Reconcile(now);
             }
-            else if (DirectDarnerKey(key) || key.StartsWith("VICTORY_", StringComparison.Ordinal))
+            else if (DirectRunnerKey(key) || key.StartsWith("OMEGA_", StringComparison.Ordinal))
             {
                 string text = value is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : value?.ToJsonString() ?? "";
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
                 if (key == RayTracingKey && text is not ("off" or "software" or "hardware"))
                     throw new ArgumentException("Unknown ray tracing mode.");
-                if (key == RayResolveKey)
-                {
-                    if (!TryReadFile(out var active)) throw new IOException("Could not read the current lighting settings.");
-                    WriteFile(RayResolveChanges(active, text));
-                }
-                else WriteFile(new() { [key] = text });
+                WriteFile(new() { [key] = text });
                 if (settings != before) SaveSettings();
             }
             else
@@ -327,47 +312,16 @@ internal sealed partial class Backend
         }
     }
 
-    private const string RayResolveKey = "VICTORY_RT_RESOLVE";
-    private const string SavedEstimatePrefix = "VICTORY_OMEGA_SAVED_ESTIMATE_";
-    private static readonly (string Key, string Default)[] LightingEstimates =
-        [("VICTORY_AMBIENT", "0.8"), ("VICTORY_AMBIENT_AIR", "1.5"), ("VICTORY_AMBIENT_SPECULAR", "")];
-
-    internal static Dictionary<string, string> RayResolveChanges(IReadOnlyDictionary<string, string> active, string value)
-    {
-        var changes = new Dictionary<string, string>(StringComparer.Ordinal) { [RayResolveKey] = value };
-        bool before = active.GetValueOrDefault(RayResolveKey) == "1";
-        bool after = value == "1";
-        if (before == after) return changes;
-
-        foreach (var (key, defaultValue) in LightingEstimates)
-        {
-            string snapshot = SavedEstimatePrefix + key["VICTORY_".Length..];
-            if (after)
-            {
-                // The prefix distinguishes a deliberately empty estimate from an absent snapshot.
-                changes[snapshot] = ":" + active.GetValueOrDefault(key, defaultValue);
-                changes[key] = "";
-            }
-            else
-            {
-                string saved = active.GetValueOrDefault(snapshot, "");
-                changes[key] = saved.StartsWith(':') ? saved[1..] : defaultValue;
-                changes[snapshot] = "";
-            }
-        }
-        return changes;
-    }
-
-    /// Darner keeps folders.txt in its default home even after F1 moves its settings.
+    /// The runner keeps folders.txt in its default home even after F1 moves its settings.
     private static (string File, string? Previous) SettingsPaths()
     {
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test)
             return (test, null);
         const string name = "darner-settings.txt";
-        string home = OmegaPaths.DarnerHome;
+        string home = OmegaPaths.RunnerHome;
         var folders = ReadKeys(ReadLinesIfPresent(Path.Combine(home, "folders.txt")) ?? []);
         if (folders.GetValueOrDefault("DARNER_HOME") is { Length: > 0 } picked) home = picked;
-        // Before Darner's first start after a move, it still has to copy the old settings.
+        // Before the runner's first start after a move, it still has to copy the old settings.
         string? previous = folders.GetValueOrDefault("MOVE_HOME_FROM") is { Length: > 0 } from ? Path.Combine(from, name) : null;
         return (Path.Combine(home, name), previous);
     }
@@ -396,7 +350,7 @@ internal sealed partial class Backend
 
     private static Dictionary<string, string> ReadLauncherValues(IEnumerable<string> lines) => ReadKeys(lines)
         .Where(pair => pair.Key.StartsWith("DARNER_", StringComparison.Ordinal))
-        .ToDictionary(pair => DirectDarnerKey(pair.Key) ? pair.Key : "VICTORY_" + pair.Key["DARNER_".Length..],
+        .ToDictionary(pair => DirectRunnerKey(pair.Key) ? pair.Key : "OMEGA_" + pair.Key["DARNER_".Length..],
             pair => (pair.Key is "DARNER_MNK" or "DARNER_MOUSE_INVERT_Y") && pair.Value != "1" ? "" : pair.Value,
             StringComparer.Ordinal);
 
@@ -422,17 +376,17 @@ internal sealed partial class Backend
         try
         {
             var (file, previous) = SettingsPaths();
-            var darner = changes.ToDictionary(pair => DirectDarnerKey(pair.Key) ? pair.Key : "DARNER_" + pair.Key["VICTORY_".Length..],
+            var runner = changes.ToDictionary(pair => DirectRunnerKey(pair.Key) ? pair.Key : "DARNER_" + pair.Key["OMEGA_".Length..],
                 pair => pair.Value, StringComparer.Ordinal);
             List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
-            WriteLines(file, lines, darner);
+            WriteLines(file, lines, runner);
             var now = ReadLauncherValues(lines);
             AddF1Files(now);
             Reconcile(now);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            throw new IOException("Could not save Darner settings. " + e.Message, e);
+            throw new IOException("Could not save the runner settings. " + e.Message, e);
         }
     }
 
@@ -496,38 +450,6 @@ internal sealed partial class Backend
 
     // ---- Resolution presets ----
 
-    /// Whether the installed NVIDIA runner reads VICTORY_OUTPUT and VICTORY_RENDER_SCALE
-    /// (Whiplash's output size and render scale): its exe names the switches it reads.
-    private volatile bool runnerOutput;
-    /// Whether the installed NVIDIA runner has Omega's Series X 1080p output (VICTORY_MENU_RES=1080).
-    private volatile bool runner1080p;
-    /// The settings of ui/catalog.js marked `probe` that the installed runner reads
-    /// (docs/nvidia-settings.md "Settings file"): only those are shown.
-    private static readonly string[] ProbeKeys = ["VICTORY_MFG_UNLOCKER", "VICTORY_RT_RESOLVE", "VICTORY_ACTIVATE_RAYS", "VICTORY_BVH_QUARANTINE",
-        "VICTORY_DATA_DIR"];
-    private volatile string[] runnerHas = [];
-
-    private void DetectRunnerFeatures()
-    {
-        try
-        {
-            string exe = Path.Combine(NvidiaRunnerDir, "victory.exe");
-            if (!File.Exists(exe)) return;
-            byte[] bytes = File.ReadAllBytes(exe);
-            bool found = bytes.AsSpan().IndexOf("VICTORY_RENDER_SCALE"u8) >= 0 && bytes.AsSpan().IndexOf("VICTORY_OUTPUT"u8) >= 0;
-            bool found1080p = bytes.AsSpan().IndexOf("VICTORY_NATIVE_1080P"u8) >= 0;
-            string[] has = ProbeKeys.Where(key => bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(key)) >= 0).ToArray();
-            if (found != runnerOutput || found1080p != runner1080p || !has.SequenceEqual(runnerHas))
-            {
-                runnerOutput = found;
-                runner1080p = found1080p;
-                runnerHas = has;
-                window.OnUi(() => window.Emit("caps", new { runnerOutput, runner1080p, runnerHas = has }));
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OutOfMemoryException or InvalidOperationException) { }
-    }
-
     /// A preset's (console, picture, dlss, output, scale), null for an unknown one.
     private (string Console, string Res, string Dlss, string Output, string Scale)? PresetChanges(string key)
     {
@@ -541,10 +463,10 @@ internal sealed partial class Backend
             "1080p-1440p" => ("series-x", "1080to1440", "off", "", ""),
             "1080p-native" => ("series-s", "", "dlaa", "1920x1080", "1.0"),
             "1440p-native" => ("series-x", "1440", "dlaa", "2560x1440", "1.0"),
-            "1080p-native-x" when runner1080p || UsesDarner(settings) => ("series-x", "1080", "dlaa", "1920x1080", "1.0"),
+            "1080p-native-x" => ("series-x", "1080", "dlaa", "1920x1080", "1.0"),
             "4k-native" => ("series-x", "4k", "dlaa", "3840x2160", "1.0"),
-            "720p-1080p-x" when runner1080p || UsesDarner(settings) => ("series-x", "1080", "quality", "1920x1080", ""),
-            "540p-1080p-x" when runner1080p || UsesDarner(settings) => ("series-x", "1080", "performance", "1920x1080", ""),
+            "720p-1080p-x" => ("series-x", "1080", "quality", "1920x1080", ""),
+            "540p-1080p-x" => ("series-x", "1080", "performance", "1920x1080", ""),
             "720p-1440p" => ("series-x", "1440", "performance", "2560x1440", ""),
             "1080p-4k" => ("series-x", "4k", "performance", "3840x2160", ""),
             _ => null,
@@ -556,27 +478,21 @@ internal sealed partial class Backend
     {
         var changes = new Dictionary<string, string>
         {
-            ["VICTORY_MENU_CONSOLE"] = p.Console, ["VICTORY_MENU_DLSS"] = p.Dlss,
+            ["OMEGA_MENU_CONSOLE"] = p.Console, ["OMEGA_MENU_DLSS"] = p.Dlss,
         };
         // Series S has one picture size: the Series X picture is left as it was.
-        if (p.Res.Length > 0) changes["VICTORY_MENU_RES"] = p.Res;
-        // F1's Series S scene size picks the DLSS mode when it is saved (Darner's play.rs), so it
+        if (p.Res.Length > 0) changes["OMEGA_MENU_RES"] = p.Res;
+        // F1's Series S scene size picks the DLSS mode when it is saved (the runner's play.rs), so it
         // follows the preset's mode; otherwise a size F1 saved earlier undid the preset at launch.
         if (p.Console == "series-s")
-            changes["VICTORY_MENU_S_RES"] = p.Dlss switch { "balanced" => "626", "performance" => "540", "ultraperformance" => "360", _ => "720" };
+            changes["OMEGA_MENU_S_RES"] = p.Dlss switch { "balanced" => "626", "performance" => "540", "ultraperformance" => "360", _ => "720" };
         // A row changed by hand: F1's own preset shows CUSTOM (and ULTRA PERFORMANCE stops forcing its rows).
-        changes["VICTORY_MENU_PRESET"] = "custom";
-        if (runnerOutput && !UsesDarner(settings))
-        {
-            changes["VICTORY_OUTPUT"] = p.Output;
-            changes["VICTORY_RENDER_SCALE"] = p.Scale;
-        }
+        changes["OMEGA_MENU_PRESET"] = "custom";
         return changes;
     }
 
     /// The presets the page offers (ui/catalog.js names them): each sets the console,
-    /// the Series X picture and the DLSS mode, plus the output size and render scale
-    /// when the runner reads them.
+    /// the Series X picture and the DLSS mode.
     private object? ApplyPreset(string key, bool? rayTracing)
     {
         if (PresetChanges(key) is not { } p) throw new ArgumentException("Unknown preset " + key);
@@ -586,7 +502,7 @@ internal sealed partial class Backend
         {
             if (rayTracing is { } enabled)
             {
-                if (!TryReadFile(out var active)) throw new IOException("Could not read Darner's ray tracing setting.");
+                if (!TryReadFile(out var active)) throw new IOException("Could not read the runner's ray tracing setting.");
                 string mode = RayTracingMode(active);
                 if (enabled && mode == "off") changes[RayTracingKey] = "hardware";
                 if (!enabled && mode == "software") changes[RayTracingKey] = "off";
@@ -656,7 +572,7 @@ internal sealed partial class Backend
 
     private object BrowseFolder(string key, string title)
     {
-        if (key is not ("CacheFolder" or "StreamlineFolder" or "F1_HOME" or "F1_CACHE") && !key.StartsWith("VICTORY_", StringComparison.Ordinal))
+        if (key is not ("CacheFolder" or "StreamlineFolder" or "F1_HOME" or "F1_CACHE") && !key.StartsWith("OMEGA_", StringComparison.Ordinal))
             throw new ArgumentException("Not a folder setting: " + key);
         string current = Values().GetValueOrDefault(key)?.ToString() ?? "";
         using var dialog = new FolderBrowserDialog
@@ -672,10 +588,8 @@ internal sealed partial class Backend
 
     // ---- What can run now ----
 
-    private string? BuildProfile() => repo is null ? null :
-        settings.Nvidia ? (NvidiaRunnerAvailable ? "release" : null) :
-        (settings.Diagnostics ? new[] { "diag" } : new[] { "release", "diag" })
-            .FirstOrDefault(p => File.Exists(Path.Combine(repo, "target", p, "victory.exe")));
+    /// Whether the runner can start: inside a checkout (play.ps1) with the runner installed.
+    private bool RunnerReady => repo is not null && RunnerInstalled;
 
     private bool TrainerInstalled(string? gameDirectory) => gameDirectory is not null
         && File.Exists(Path.Combine(gameDirectory, "shvi", "shvi_core.dll"))
@@ -691,14 +605,13 @@ internal sealed partial class Backend
     {
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
-        string? build = BuildProfile();
-        bool ready = repo is not null && build is not null && game is not null;
-        bool trainerReady = !trainerPending && settings.Nvidia && TrainerInstalled(gameDirectory);
+        bool ready = RunnerReady && game is not null;
+        bool trainerReady = !trainerPending && TrainerInstalled(gameDirectory);
         string status = launchPending && statusNote is not null ? statusNote
             : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
-            : build is null ? "Build the Darner runner before launching: run Build-Victory.ps1, or System → Update."
+            : !RunnerInstalled ? "Build the runner before launching: run Build-Omega.ps1, or System → Update."
             : game is null ? "Select the folder with the game executable."
-            : statusNote ?? "Darner runner ready. Press F1 in game.";
+            : statusNote ?? "Ready. Press F1 in game for the runner's menu.";
         int required = checks.Count(c => c.Level == Level.Required);
         int warnings = checks.Count(c => c.Level == Level.Warning);
         return new
@@ -710,26 +623,17 @@ internal sealed partial class Backend
             canLaunch = ready && !launchPending && !trainerPending,
             gameValid = game is not null,
             gameDirectory,
-            build,
             enabled = new
             {
-                dlss = settings.Nvidia && !settings.OriginalGraphics,
-                usingNvidia = settings.Nvidia,
-                usingDarner = UsesDarner(settings),
-                frameGeneration = settings.Nvidia && !settings.OriginalGraphics && (settings.Dlss ?? "quality") != "off",
-                unifiedTuning = settings.Nvidia && !settings.LowMemory,
-                shadowBoost = !settings.Nvidia && !settings.RayTracing && !settings.OriginalGraphics,
-                waterWave64 = !settings.Nvidia,
-                warmupRestart = settings.Nvidia,
-                darnerRunner = settings.Nvidia && DarnerInstalled,
-                windowTitleStats = UsesDarner(settings),
-                nvidia = NvidiaRunnerAvailable,
+                dlss = !settings.OriginalGraphics,
+                frameGeneration = !settings.OriginalGraphics && (settings.Dlss ?? "quality") != "off",
+                runner = RunnerInstalled,
                 trainer = trainerReady,
             },
             shaders = new
             {
                 running = shaderProcess is not null,
-                canStart = shaderProcess is not null || (ready && settings.Nvidia && !launchPending && !trainerPending),
+                canStart = shaderProcess is not null || (ready && !launchPending && !trainerPending),
                 text = shaderText,
                 counts = shaderCounts,
                 fraction = shaderFraction,
@@ -743,8 +647,7 @@ internal sealed partial class Backend
                 canInstall = repo is not null && gameDirectory is not null && !trainerPending && !launchPending,
                 text = trainerPending ? "Building the supported ScriptHook VI version…"
                     : gameDirectory is null ? "Select your Xbox game folder on Home."
-                    : trainerMessage ?? (!settings.Nvidia ? "Turn on the NVIDIA runner to use the trainer."
-                    : trainerReady ? "Press F4 in offline story mode." : "Use Install / update ScriptHook VI to install the trainer."),
+                    : trainerMessage ?? (trainerReady ? "Press F4 in offline story mode." : "Use Install / update ScriptHook VI to install the trainer."),
             },
             checks = new
             {
@@ -771,13 +674,10 @@ internal sealed partial class Backend
     private object? Launch(bool shadersOnly, bool confirmed)
     {
         var exe = GamePath();
-        var build = BuildProfile();
-        if (exe is null || build is null || repo is null || trainerPending || launchPending)
+        if (exe is null || repo is null || trainerPending || launchPending)
             return null;
-        if (VictoryIsRunning())
-            return Note(shadersOnly, "An Omega VI runner is already running.");
-        if (shadersOnly && !settings.Nvidia)
-            return Note(true, "Shader preparation uses the NVIDIA runner. Turn it on in Settings first.");
+        if (RunnerIsRunning())
+            return Note(shadersOnly, "The game is already running.");
         if (!confirmed)
         {
             string[] running = AntiCheatProcesses.Where(name => { var p = Process.GetProcessesByName(name); foreach (var x in p) x.Dispose(); return p.Length > 0; }).ToArray();
@@ -788,7 +688,7 @@ internal sealed partial class Backend
                     {
                         title = "Anti-cheat game running",
                         text = $"An anti-cheat protected game or service is running ({string.Join(", ", running)}).\n\n"
-                            + $"{(shadersOnly ? "Preparing shaders" : "Starting Victory")} while it runs can get you removed from that game's matches "
+                            + $"{(shadersOnly ? "Preparing shaders" : "Starting the game")} while it runs can get you removed from that game's matches "
                             + "(\"Easy Anti-Cheat error: Forbidden Tool\"). Close that game first.",
                         yes = "Start anyway", no = "Cancel", danger = true,
                         cmd = shadersOnly ? "shaders" : "launch", args = new { confirmed = true },
@@ -796,9 +696,9 @@ internal sealed partial class Backend
                 };
         }
 
-        if (!UsesDarner(settings))
-            return Note(shadersOnly, "Build the Darner runner first: run Build-Victory.ps1, or System → Update.");
-        if (settings.Nvidia && settings.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
+        if (!RunnerInstalled)
+            return Note(shadersOnly, "Build the runner first: run Build-Omega.ps1, or System → Update.");
+        if (settings.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
         SyncFile();
         if (!fileValues.ContainsKey(WaterLightKey))
@@ -812,7 +712,7 @@ internal sealed partial class Backend
             WorkingDirectory = repo, UseShellExecute = showConsole, CreateNoWindow = !showConsole,
             RedirectStandardOutput = !showConsole, RedirectStandardError = !showConsole,
         };
-        foreach (string argument in PlayArguments(selection, exe, build, shadersOnly))
+        foreach (string argument in PlayArguments(selection, exe, shadersOnly))
             start.ArgumentList.Add(argument);
         // OMEGA_LAUNCHER_DRY_RUN=1: writes what would run instead of running it (for tests).
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
@@ -826,7 +726,7 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
-        string? warmup = UsesDarner(selection) ? NewRunnerNotice() : null;
+        string? warmup = NewRunnerNotice();
         TrackRun(start);
         if (warmup is not null)
         {
@@ -837,32 +737,20 @@ internal sealed partial class Backend
         return null;
     }
 
-    /// play.ps1's arguments for these settings (the classic window's Launch, the same rules).
-    internal List<string> PlayArguments(Settings s, string exe, string build, bool shadersOnly)
+    /// play.ps1's arguments for these settings.
+    internal List<string> PlayArguments(Settings s, string exe, bool shadersOnly)
     {
         string? gameDirectory = Path.GetDirectoryName(exe);
         var list = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
             "-File", Path.Combine(repo!, "scripts", "play.ps1"), "-Exe", exe,
-            "-Console", s.SeriesX ? "series-x" : "series-s", "-Build", build };
+            "-Console", s.SeriesX ? "series-x" : "series-s" };
         if (s.CacheFolder is { Length: > 0 } cache) list.AddRange(["-CacheDirectory", cache]);
-        if (s.Nvidia)
-        {
-            if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
-            list.Add("-Nvidia");
-            list.AddRange(["-Runner", UsesDarner(s) ? "darner" : "classic"]);
-            if (UsesDarner(s) && s.WindowTitleStats) list.Add("-WindowTitleStats");
-            if (s.UnifiedTuning && !s.LowMemory) list.Add("-UnifiedTuning");
-            if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
-            if (!UsesDarner(s) && s.WarmupRestart && !shadersOnly) list.Add("-WarmupRestart");
-            list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
-            list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
-        }
-        else if (s.WaterWave64)
-            list.Add("-WaterWave64");
-        if (s.RayTracing && !UsesDarner(s)) list.Add("-RayTracing");
+        if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
+        if (s.WindowTitleStats) list.Add("-WindowTitleStats");
+        if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
+        list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
+        list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
         if (s.OriginalGraphics) list.Add("-OriginalGraphics");
-        if (s.ShadowBoost && !s.Nvidia && !s.RayTracing && !s.OriginalGraphics) list.Add("-ShadowBoost");
-        if (s.LowMemory) list.Add("-LowMemory");
         if (s.Diagnostics) list.Add("-PerformanceLog");
         if (s.AudioTrace) list.Add("-AudioTrace");
         if (s.FrameLimit is not null) list.AddRange(["-FrameLimit", s.FrameLimit]);
@@ -887,7 +775,7 @@ internal sealed partial class Backend
         string done;
         try
         {
-            // The logs open first: a locked log must not leave Victory running unwatched.
+            // The logs open first: a locked log must not leave the game running unwatched.
             FileStream? stdout = null, stderr = null;
             if (start.RedirectStandardOutput)
             {
@@ -907,15 +795,15 @@ internal sealed partial class Backend
                 else
                     await run.WaitForExitAsync();
                 int exitCode = run.ExitCode;
-                done = exitCode == 0 ? "Victory exited."
-                    : start.RedirectStandardError ? $"Victory exited with code {exitCode}. See game-stderr.log in Open logs."
-                    : $"Victory exited with code {exitCode}. NVIDIA session logs are in Local AppData under victory/logs.";
+                done = exitCode == 0 ? "The game exited."
+                    : start.RedirectStandardError ? $"The game exited with code {exitCode}. See game-stderr.log in Open logs."
+                    : $"The game exited with code {exitCode}. The runner's logs are in Local AppData under Omega\\darner\\logs.";
             }
         }
         catch (Exception e)
         {
             // async void: nothing may escape, or the whole launcher closes.
-            done = "Could not start Victory. " + e.Message;
+            done = "Could not start the game. " + e.Message;
         }
         finally
         {
@@ -951,8 +839,8 @@ internal sealed partial class Backend
             PushState();
             await Task.WhenAll(ReadLines(run.StandardOutput, stdout, ShaderLine), ReadLines(run.StandardError, stderr, null), run.WaitForExitAsync());
             // The last progress update may arrive after the last timer tick.
-            if (shaderDarner) ReadDarnerProgress();
-            shaderCancelled |= darnerProgressState == "cancelled";
+            ReadRunnerProgress();
+            shaderCancelled |= runnerProgressState == "cancelled";
             WarmupFinished(shaderCancelled ? "Cancelled" : run.ExitCode == 0 ? "Done" : $"Failed ({run.ExitCode})");
             shaderText = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
                 : run.ExitCode == 0 ? "Shader preparation finished."
@@ -985,7 +873,7 @@ internal sealed partial class Backend
 
     private DateTime lastShaderPush;
 
-    /// The preloader's lines as progress (the same patterns as the classic window).
+    /// The preloader's lines as progress.
     private void ShaderLine(string line)
     {
         if (line.StartsWith("Preloading shaders:", StringComparison.Ordinal))
@@ -1033,12 +921,12 @@ internal sealed partial class Backend
     private object? CancelShaders()
     {
         if (shaderProcess is not { } run) return null;
-        if (shaderDarner && DarnerCancel())
+        if (RunnerCancel())
         {
             shaderCancelled = true;
             shaderText = "Cancelling: the runner keeps what it has built…";
             PushState();
-            // Darner stops within a moment; if it doesn't, it is ended.
+            // The runner stops within a moment; if it doesn't, it is ended.
             _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ =>
             {
                 try { if (!run.HasExited) run.Kill(entireProcessTree: true); }
@@ -1066,9 +954,9 @@ internal sealed partial class Backend
     {
         var game = GamePath();
         if (game is null || repo is null || trainerPending || launchPending) return;
-        if (VictoryIsRunning())
+        if (RunnerIsRunning())
         {
-            trainerMessage = "Close Victory before updating ScriptHook VI.";
+            trainerMessage = "Close the game before updating ScriptHook VI.";
             PushState();
             return;
         }
@@ -1110,22 +998,21 @@ internal sealed partial class Backend
     // ---- Recommended settings ----
 
     /// What the last Recommended settings box showed, so Apply applies exactly that.
-    private (bool Nvidia, string Preset, string Aspect)? pendingRecommendation;
+    private (string Preset, string Aspect)? pendingRecommendation;
 
     private async Task<object?> Recommend(bool apply)
     {
         if (apply && pendingRecommendation is { } shown)
-            return ApplyRecommendation(shown.Nvidia, shown.Preset, shown.Aspect);
-        var adapter = NvidiaRunnerAvailable ? await ReadNvidiaAdapter() : null;
-        bool useNvidia = NvidiaRunnerAvailable && (adapter.HasValue || settings.Nvidia || DarnerInstalled);
+            return ApplyRecommendation(shown.Preset, shown.Aspect);
+        var adapter = await ReadGraphicsCard();
         int memoryMb = adapter?.MemoryMb ?? 0;
         var sdk = StreamlineDir(settings.StreamlineFolder);
-        bool useDlss = useNvidia && File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
+        bool useDlss = File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
         var monitor = PrimaryMonitor();
         var (preset, aspect) = RecommendedPicture(monitor, memoryMb, useDlss);
         if (!apply)
         {
-            pendingRecommendation = (useNvidia, preset, aspect);
+            pendingRecommendation = (preset, aspect);
             string hardware = adapter is { } gpu ? $"{gpu.Name} · {gpu.MemoryMb / 1024.0:0.#} GiB" : "Graphics memory unavailable";
             if (monitor is { } m) hardware += $" · Monitor {m.Width} × {m.Height}";
             var p = PresetChanges(preset)!.Value;
@@ -1146,7 +1033,7 @@ internal sealed partial class Backend
                 },
             };
         }
-        return ApplyRecommendation(useNvidia, preset, aspect);
+        return ApplyRecommendation(preset, aspect);
     }
 
     private static readonly Dictionary<string, string> PresetLabels = new()
@@ -1205,24 +1092,21 @@ internal sealed partial class Backend
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
     }
 
-    private object? ApplyRecommendation(bool useNvidia, string preset, string aspect)
+    private object? ApplyRecommendation(string preset, string aspect)
     {
         pendingRecommendation = null;
         var p = PresetChanges(preset)!.Value;
         Settings before = settings;
         settings = settings with
         {
-            Nvidia = useNvidia, SeriesX = p.Console == "series-x", OriginalGraphics = false, LowMemory = false,
-            UnifiedTuning = useNvidia, FrameLimit = "30", Dlss = p.Dlss, FrameGeneration = 0,
+            SeriesX = p.Console == "series-x", OriginalGraphics = false,
+            FrameLimit = "30", Dlss = p.Dlss, FrameGeneration = 0,
         };
         var changes = MirroredKeys.ToDictionary(key => key, key => Mirrored(key)!);
         foreach (var (key, value) in PictureChanges(p)) changes[key] = value;
-        changes["VICTORY_ASPECT"] = aspect;
-        if (useNvidia)
-        {
-            changes["VICTORY_VRAM_BUDGET_MB"] = "";
-            changes["VICTORY_LEVELS_ON_DEMAND"] = "0";
-        }
+        changes["OMEGA_ASPECT"] = aspect;
+        changes["OMEGA_VRAM_BUDGET_MB"] = "";
+        changes["OMEGA_LEVELS_ON_DEMAND"] = "0";
         try
         {
             WriteFile(changes);
@@ -1245,18 +1129,18 @@ internal sealed partial class Backend
     {
         if (what == "shaderLog")
         {
-            string log = UsesDarner(settings) && File.Exists(DarnerWarmupLog) ? DarnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
+            string log = File.Exists(RunnerWarmupLog) ? RunnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
             if (!File.Exists(log)) return new { toast = "No warm-up has written a log yet." };
             Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
             return null;
         }
-        string victory = OmegaPaths.Root;
+        string root = OmegaPaths.Root;
         string? path = what switch
         {
             "logs" => StateDir,
-            "gameLogs" => Path.Combine(victory, "logs"),
-            "data" => victory,
-            "cache" => settings.CacheFolder is { Length: > 0 } cache ? cache : Path.Combine(victory, settings.Nvidia ? "cache-nvidia" : "cache"),
+            "gameLogs" => Path.Combine(OmegaPaths.RunnerHome, "logs"),
+            "data" => root,
+            "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,
             "settingsFile" => Path.GetDirectoryName(SettingsPaths().File),
@@ -1290,7 +1174,7 @@ internal sealed partial class Backend
             return new { toast = e.Message };
         }
         if (destination is null) return new { toast = "Omega's files are already there." };
-        if (VictoryIsRunning()) return new { toast = "Close the game before moving Omega's files." };
+        if (RunnerIsRunning()) return new { toast = "Close the game before moving Omega's files." };
         string from = StorageLocation.Current;
         bool back = StorageLocation.Same(destination, OmegaPaths.Root);
         return new
@@ -1310,15 +1194,8 @@ internal sealed partial class Backend
 
     private object MoveStorage(string to)
     {
-        if (VictoryIsRunning()) return new { toast = "Close the game before moving Omega's files." };
+        if (RunnerIsRunning()) return new { toast = "Close the game before moving Omega's files." };
         StorageLocation.Request(to);
-        window.OnUi(window.Close);
-        return new { };
-    }
-
-    private object OpenClassic()
-    {
-        Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--classic") { UseShellExecute = false, WorkingDirectory = Environment.CurrentDirectory })?.Dispose();
         window.OnUi(window.Close);
         return new { };
     }
