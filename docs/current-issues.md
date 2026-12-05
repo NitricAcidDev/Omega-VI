@@ -11,6 +11,14 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+The 5 December Series X RT investigation separates flashes during shader
+compilation from foliage disappearing in warmed gameplay. V278 frame 15474
+lost foliage while 18 draws across four pipelines were still waiting. V284
+frame 18880 had a similar backlog and a 4.9-second pipeline wait. The earlier
+V264 flashes had no dropped direct draws, so both cases still need checking.
+Enable **Flicker capture** and **Flicker draw counts** together to record the
+pipeline counts beside each base-frame strip.
+
 | Issue | Evidence and what to check |
 | --- | --- |
 | Foliage and world flicker | V264 base-frame strips at `f36073` and `f36134` show a one-frame change outdoors beside a steady wall and character. These frames were sampled before frame generation. Around the captures there were no dropped direct draws or rejected indirect mesh records. Identify the affected depth, lighting, material or streaming pass. Check the same porch view stationary and while panning, then repeat on Series S and during a city drive. V269 counted 62 small one-frame events in 368 seconds, against 3 in 179 seconds for V264 on the same Series X RT profile. Its strips show camera motion and a TV screen, so the counts depend on what was played. Patch 38 (`DARNER_ASK_FAST`) is removed and patch 37's cold-pool trim is opt-in from V270. Compare the flicker counts before bringing either back. On 5 December Tommy saw foliage flicker during the V278 benches, more often in cutscenes. Leads: the heat-haze pass `731a39171b568298`, which his settings run and Darner's default leaves out, and patch 40's skipped skinning and hair passes. The test commands are in the performance notes. |
@@ -18,6 +26,12 @@ This is the active list for agents working on the runner and launcher. Follow [A
 | Orange electronic road signs | The last readable evidence shows a dark LED board. Darner retries late-painted small texture updates, but the active sign message has yet to be seen in a current build. Check a board known to display a message at the same position in daylight and at night. If blank, trace the label texture or emissive draw and check whether it is populated before upload. |
 
 ## Renderer follow-ups
+
+Shadow flicker with hardware RT remains open. Darner now attaches each BLAS
+snapshot to the host TLAS that actually uses it. The optional fresh-TLAS test
+also gives each build a separate buffer. Verify the same house corner in
+warmed Series X with RT on, stationary and during a slow camera pan. The two
+overnight comparisons stalled during loading and cannot establish a result.
 
 | Issue | Evidence and what to check |
 | --- | --- |
