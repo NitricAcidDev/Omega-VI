@@ -64,11 +64,41 @@ function enabled(item) {
       ["VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
 }
+// The rows an F1 preset sets (Darner's menu.rs PRESETS), by the launcher's names.
+const F1_PRESETS = {
+  ultra: { VICTORY_MENU_CONSOLE: "series-s", VICTORY_MENU_S_RES: "540", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
+    VICTORY_AMBIENT: "", VICTORY_AMBIENT_SPECULAR: "", VICTORY_AMBIENT_AIR: "", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "low" },
+  low: { VICTORY_MENU_CONSOLE: "series-s", VICTORY_MENU_S_RES: "540", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
+    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "half" },
+  medium: { VICTORY_MENU_CONSOLE: "series-s", VICTORY_MENU_S_RES: "720", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
+    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "half" },
+  high: { VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_RES: "1080to1440", VICTORY_MENU_S_RES: "720", VICTORY_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
+    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "medium" },
+  veryhigh: { VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_RES: "1440", VICTORY_MENU_S_RES: "720", VICTORY_MENU_DLSS: "dlaa", DARNER_MENU_RT: "software",
+    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "", VICTORY_TEXTURE_QUALITY: "" },
+  max: { VICTORY_MENU_CONSOLE: "series-x", VICTORY_MENU_RES: "4k", VICTORY_MENU_S_RES: "720", VICTORY_MENU_DLSS: "dlaa", DARNER_MENU_RT: "hardware",
+    VICTORY_AMBIENT: "0.8", VICTORY_AMBIENT_SPECULAR: "1", VICTORY_AMBIENT_AIR: "1", VICTORY_PAINTED_EVERY: "4", VICTORY_TEXTURE_QUALITY: "" },
+};
+const F1_PRESET_ROWS = new Set(Object.values(F1_PRESETS).flatMap(Object.keys));
+
+// Several Darner settings in one write (Backend.SetMany).
+function setMany(changes) {
+  for (const [k, v] of Object.entries(changes)) { recent.set(k, Date.now()); values[k] = v; }
+  refreshAll();
+  return run("setMany", { values: changes });
+}
 function set(key, value) {
+  // As in F1: a row of a preset changed by hand makes the preset Custom.
+  const preset = raw("VICTORY_MENU_PRESET");
+  if (F1_PRESET_ROWS.has(key) && preset && preset !== "custom") return setMany({ [key]: value, VICTORY_MENU_PRESET: "custom" });
   recent.set(key, Date.now());
   values[key] = value;
   refreshAll();
   return run("set", { key, value });
+}
+function applyF1Preset(key) {
+  customPinned = false;
+  return setMany({ ...(F1_PRESETS[key] || {}), VICTORY_MENU_PRESET: key });
 }
 
 // ---- Controls ----
@@ -80,6 +110,8 @@ const ICON = {
   sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   gauge: '<svg viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 13 4-5"/></svg>',
   rocket: '<svg viewBox="0 0 24 24"><path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 15l-3-3c1-4 5-9 13-9 0 8-5 12-9 13z"/><circle cx="15" cy="9" r="1.5"/></svg>',
+  stats: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  effects: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v6M20 8l-5 3M19 17l-5-3M12 21v-6M4 16l5-3M5 7l5 3"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
 };
 
@@ -300,7 +332,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "DARNER_MNK", "VICTORY_PANEL", "__target", "VICTORY_DLSS_PRESET"])
+  for (const key of ["VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MENU_FPS", "VICTORY_FULLSCREEN", "VICTORY_FPS_LINE", "__mnk", "VICTORY_PANEL", "__target", "VICTORY_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -360,6 +392,17 @@ Object.defineProperty(byKey.__resolution, "choices", {
   },
 });
 Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
+// Mouse and keyboard (Quick settings): one switch for the rows that make the mouse and keyboard
+// play (Controls on Auto, Mouse look, Game keyboard and Mouse capture); off is controller only.
+const MNK_ON = { VICTORY_CONTROLS: "", DARNER_MNK: "1", VICTORY_GAME_KEYBOARD: "", VICTORY_MOUSE_CAPTURE: "1" };
+const MNK_OFF = { VICTORY_CONTROLS: "gamepad", DARNER_MNK: "", VICTORY_MOUSE_CAPTURE: "" };
+Object.assign(byKey.__mnk, {
+  get: () => current(byKey.DARNER_MNK) === "1" && ["", "auto", "keyboard"].includes(current(byKey.VICTORY_CONTROLS))
+    && current(byKey.VICTORY_GAME_KEYBOARD) !== "0" && current(byKey.VICTORY_MOUSE_CAPTURE) === "1" ? "1" : "",
+  onChange: on => setMany(on ? MNK_ON : MNK_OFF),
+});
+// F1's GPU row: Auto, then the PC's cards (Backend.GraphicsCards).
+Object.defineProperty(byKey.VICTORY_ADAPTER, "choices", { get: () => [["", "Auto"], ...(info.adapters || []).map(n => [n, n])] });
 // Target resolution (Quick settings): the output size DLSS upscales to. With the
 // runner's VICTORY_OUTPUT it is that; else the console and the Series X picture.
 const OUTPUT_SIZES = { "1920x1080": "1080", "2560x1440": "1440", "3840x2160": "4k" };
