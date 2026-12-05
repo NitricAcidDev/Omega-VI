@@ -149,7 +149,7 @@ internal sealed partial class Launcher
     {
         if (repo is null)
             return;
-        if (Process.GetProcessesByName("victory").Length > 0)
+        if (VictoryIsRunning())
         {
             MessageBox.Show(this, "Close the game before updating.", "Omega VI Launcher update", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
@@ -205,9 +205,9 @@ internal sealed partial class Launcher
     {
         if (repo is null)
             return;
-        if (Process.GetProcessesByName("victory").Length > 0)
+        if (VictoryIsRunning())
         {
-            status.Text = "Close Victory before verifying the files.";
+            status.Text = "Close the game before verifying the files.";
             return;
         }
         verifyLink.Text = "Verifying…";
@@ -382,7 +382,8 @@ internal sealed partial class Launcher
             $others = @(Get-Process 'Omega Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $launcher })
             foreach ($o in $others) { [void]$o.CloseMainWindow() }
             foreach ($o in $others) { if (-not $o.WaitForExit(10000)) { Stop-Process -Id $o.Id -Force -ErrorAction SilentlyContinue } }
-            if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
+            # Darner (darner.exe) is the runner; victory.exe is a diagnostics build of the checkout's own.
+            if (Get-Process victory, darner -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
             $before = (git -C $Repo rev-parse --short=7 HEAD)
 
             Next
