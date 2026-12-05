@@ -305,7 +305,8 @@ function row(item, compact) {
   if (item.live) name.append(el("span", "chip live", "LIVE"));
   if (item.test) name.append(el("span", "chip test", "TEST"));
   text.append(name);
-  if (item.help && !compact) text.append(el("small", "help", item.help));
+  const helpEl = item.help && !compact ? el("small", "help", item.help) : null;
+  if (helpEl) text.append(helpEl);
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
   const change = item.onChange || (v => set(item.key, v));
@@ -318,6 +319,7 @@ function row(item, compact) {
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
     control.refresh();
+    if (helpEl && helpEl.textContent !== item.help) helpEl.textContent = item.help;
     const off = !enabled(item);
     r.classList.toggle("off", off);
     $$("button, input", r).forEach(x => { x.disabled = off; });
@@ -432,6 +434,39 @@ Object.assign(byKey.__mnk, {
   get: () => current(byKey.DARNER_MNK) === "1" && ["", "auto", "keyboard"].includes(current(byKey.OMEGA_CONTROLS))
     && current(byKey.OMEGA_GAME_KEYBOARD) !== "0" && current(byKey.OMEGA_MOUSE_CAPTURE) === "1" ? "1" : "",
   onChange: on => setMany(on ? MNK_ON : MNK_OFF),
+});
+// Render and Output resolution (Settings → Picture): F1's rows for the selected console
+// (menu.rs). Series S: OMEGA_MENU_S_RES and OMEGA_MENU_S_OUT. Series X: both stand for
+// OMEGA_MENU_RES, whose values are the four valid render → output pairs.
+const X_PAIRS = { "1080": ["1080", "1080"], "1080to1440": ["1080", "1440"], "1440": ["1440", "1440"], "4k": ["2160", "2160"] };
+const X_SIZES = [["1080", "1920 × 1080"], ["1440", "2560 × 1440"], ["2160", "3840 × 2160"]];
+const isSeriesS = () => current(byKey.OMEGA_MENU_CONSOLE) === "series-s";
+const xPair = () => X_PAIRS[current(byKey.OMEGA_MENU_RES)] || X_PAIRS["1440"];
+const xKey = (render, output) => Object.keys(X_PAIRS).find(k => X_PAIRS[k][0] === render && X_PAIRS[k][1] === output);
+function setResRow(key, v) {
+  customPinned = false;
+  if (current(byKey[key]) === v) return Promise.resolve();
+  return set(key, v);
+}
+Object.defineProperty(byKey.__render, "choices", { get: () => isSeriesS() ? byKey.OMEGA_MENU_S_RES.choices : X_SIZES });
+Object.defineProperty(byKey.__output, "choices", { get: () => isSeriesS() ? byKey.OMEGA_MENU_S_OUT.choices : X_SIZES });
+Object.defineProperty(byKey.__render, "help", { get: () => isSeriesS()
+  ? "Series S: the size the game draws at before DLSS makes the picture. With DLSS on it also picks the DLSS mode."
+  : "Series X: 1080p renders for a 1080p or 1440p output; 1440p for 1440p; 4K for 4K. A size that doesn't fit the output also sets the output." });
+Object.defineProperty(byKey.__output, "help", { get: () => isSeriesS()
+  ? "Series S: the picture's size. Larger needs DLSS, next start. 3840 × 2160 may struggle or crash on cards under 10 GB."
+  : "Series X: 1080p and 4K render at the same size; 1440p renders at 1080p or 1440p. An output the render size doesn't fit also sets the render size." });
+Object.assign(byKey.__render, {
+  get: () => isSeriesS() ? current(byKey.OMEGA_MENU_S_RES) : xPair()[0],
+  // Series X: 1080p keeps a 1080p or 1440p output; 1440p and 4K need their own size.
+  onChange: v => isSeriesS() ? setResRow("OMEGA_MENU_S_RES", v)
+    : setResRow("OMEGA_MENU_RES", v === "1080" ? xKey("1080", xPair()[1] === "2160" ? "1080" : xPair()[1]) : xKey(v, v)),
+});
+Object.assign(byKey.__output, {
+  get: () => isSeriesS() ? current(byKey.OMEGA_MENU_S_OUT) : xPair()[1],
+  // Series X: 1440p keeps a 1080p or 1440p render; 1080p and 4K need their own size.
+  onChange: v => isSeriesS() ? setResRow("OMEGA_MENU_S_OUT", v)
+    : setResRow("OMEGA_MENU_RES", v === "1440" ? xKey(xPair()[0] === "2160" ? "1440" : xPair()[0], "1440") : xKey(v, v)),
 });
 // F1's precompile workers: Auto, then 1 to the PC's thread count (menu.rs preload_workers).
 Object.defineProperty(byKey.OMEGA_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
