@@ -63,6 +63,20 @@ Frame generation is not the cause. With it off (`-FrameGen off`, V294, RT on),
 two warm walking runs gave 2 and 35 events at 23.5 and 24.3 base FPS, and all
 eight strips still show the lit bush beside the porch replaced by bare branches
 for one frame, with the porch lighting changed in the same frame.
+**Thin lists cause the foliage flash.** Stationary RT view, frame generation
+off, V294: Tommy's settings gave 14, 16 and 12 flicker events, and the strips
+show the palm and the bushes in front of the lit building missing in the
+middle frame. With `DARNER_THIN=0` four runs gave 0 events each (two with
+`DARNER_ASYNC_SUBMIT=0` as well, two with it on). `DARNER_ASYNC_SUBMIT=0`
+alone, with thin lists on, gave 12. Without thin lists the view runs at 21.8 to
+22.3 base FPS against 25.4 to 26.4, so turning them off costs about 4 FPS.
+The flash frame's **Flicker draw counts** (406 of about 1,380 pipelines, the
+rest in the next frame) are counted where our threads translate, so with thin
+lists they lag the presents and do not show the frame's real work. Suspects
+in the thin path: a texture upload claimed by a list translated earlier but
+submitted later (the race `DARNER_THIN_BAKE` fixes for bake draws only), and
+per-frame caches keyed by `frame::current()`, such as the shared descriptor
+tables, read by lists translated after the title began the next frame.
 
 | Issue | Evidence and what to check |
 | --- | --- |
