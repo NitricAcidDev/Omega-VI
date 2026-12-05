@@ -1,0 +1,126 @@
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -1731,8 +1731,8 @@
+     update_scratch: u64,
+     geom_keys: Vec<GeomKey>,
+     num_descs: u32,
+-    /// A TLAS: the BLASes its last build may name ([`BlasRefs`]).
+-    refs: Mutex<Option<Arc<BlasRefs>>>,
++    /// Shared by a TLAS and the deferred uploads targeting this exact host buffer.
++    refs: Option<Arc<TlasRefs>>,
+     /// A BLAS: its bytes in the budget's ledger ([`BlasMemory`]).
+     memory: Option<Arc<BlasMemory>>,
+ }
+@@ -1751,7 +1751,26 @@
+             Some(memory) => retire((self.buffer.clone(), memory)),
+             None => retire_resource(self.buffer.clone()),
+         }
+-        if let Some(refs) = self.refs.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
++    }
++}
++
++/// The BLAS snapshot held by one host TLAS buffer. Holding this independently
++/// of HostAs leaves the existing in-place reuse policy intact.
++#[derive(Default)]
++struct TlasRefs(Mutex<Option<Arc<BlasRefs>>>);
++
++impl TlasRefs {
++    fn replace(&self, refs: Arc<BlasRefs>) {
++        let old = self.0.lock().unwrap_or_else(|e| e.into_inner()).replace(refs);
++        if let Some(old) = old {
++            retire(old);
++        }
++    }
++}
++
++impl Drop for TlasRefs {
++    fn drop(&mut self) {
++        if let Some(refs) = self.0.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+             retire(refs);
+         }
+     }
+@@ -2400,7 +2419,7 @@
+             update_scratch: 0,
+             geom_keys: Vec::new(),
+             num_descs: 0,
+-            refs: Mutex::new(None),
++            refs: None,
+             memory: None,
+         }))
+     }
+@@ -2695,7 +2714,7 @@
+             update_scratch,
+             geom_keys,
+             num_descs,
+-            refs: Mutex::new(None),
++            refs: (kind == AsKind::Tlas).then(|| Arc::new(TlasRefs::default())),
+             memory: (kind == AsKind::Blas).then(|| Arc::new(BlasMemory::new(alloc_size, &LEDGER))),
+         });
+         {
+@@ -3923,6 +3942,7 @@
+             let n = b.num_descs;
+             let mut host_inst_va = 0u64;
+             let mut dst_inst_used: Option<ID3D12Resource> = None;
++            let mut build_refs = None;
+             if n > 0 && b.instance_descs_va != 0 {
+                 let ibytes = u64::from(n) * 64;
+                 let Some(src_shadow) = crate::shadow::find(b.instance_descs_va, ibytes) else {
+@@ -3952,7 +3972,6 @@
+                     + self.as_map.read().unwrap_or_else(|e| e.into_inner()).len();
+                 let cap = ((approx_blas + 1024) * 2).next_power_of_two().max(4096) as u32;
+                 let table_bytes = u64::from(cap) * 16;
+-                let tlas_va = b.dest_va;
+                 // The marks of the BLASes its instances name (#3706): a
+                 // word per slot, copied back, read when the list is reset.
+                 let Some((used_buf, used_va)) = self.lease(list, u64::from(cap) * 4) else {
+@@ -3963,32 +3982,23 @@
+                 };
+                 let given: Arc<Mutex<Option<Arc<BlasRefs>>>> = Arc::new(Mutex::new(None));
+                 let given_fill = given.clone();
++                let target_refs = Arc::new(OnceLock::<Arc<TlasRefs>>::new());
++                let target_fill = target_refs.clone();
+                 let Some(table_buf) = list.plane_upload(table_bytes, (0, 0), move |dst_ptr| {
+                     let Some(mgr) = manager() else { return };
+                     let t0 = std::time::Instant::now();
+                     let refs = mgr.fill_blas_table(cap, dst_ptr as *mut [u64; 2]);
+                     *given_fill.lock().unwrap_or_else(|e| e.into_inner()) = Some(refs.clone());
+-                    // The TLAS keeps the BLASes the table names until its
+-                    // next build (those its builds in flight name are
+-                    // retired, past them).
+-                    // Under the map's read lock, with no clone of the TLAS held: a clone
+-                    // raised its count, and a build recorded meanwhile on a worker thread
+-                    // (DARNER_THIN) then took a new buffer and named it in the views before
+-                    // it was built (`alloc_or_reuse_as`). (`refs` is locked only here.)
+-                    let old = {
+-                        let map = mgr.as_map.read().unwrap_or_else(|e| e.into_inner());
+-                        match map.get(&tlas_va).filter(|e| e.kind == AsKind::Tlas) {
+-                            Some(tlas) => tlas.refs.lock().unwrap_or_else(|e| e.into_inner()).replace(refs),
+-                            None => Some(refs),
+-                        }
+-                    };
+-                    if let Some(old) = old {
+-                        retire(old);
++                    // The console address may already name a later build on another worker.
++                    // Pin this snapshot to the host buffer this list actually builds.
++                    if let Some(target) = target_fill.get() {
++                        target.replace(refs);
+                     }
+                     STATS[13].fetch_add(t0.elapsed().as_micros() as u64, Ordering::Relaxed);
+                 }) else {
+                     return;
+                 };
++                build_refs = Some(target_refs);
+                 list.keep(&table_buf);
+                 let stamp = self.lru.lock().unwrap_or_else(|e| e.into_inner()).submit(crate::frame::current());
+                 list.keep(&readback);
+@@ -4076,6 +4086,9 @@
+             ) else {
+                 return;
+             };
++            if let (Some(target), Some(refs)) = (build_refs, dest_as.refs.as_ref()) {
++                let _ = target.set(refs.clone());
++            }
+             list.keep(&dest_as.buffer);
+ 
+             // SAFETY: open list, live resources kept on list.
