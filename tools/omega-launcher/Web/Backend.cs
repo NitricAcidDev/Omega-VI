@@ -36,6 +36,7 @@ internal sealed partial class Backend
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
         fileValues = [];
+        MigrateControls();
         if (TryReadFile(out var file)) Reconcile(file);
         sync.Tick += (_, _) =>
         {
@@ -193,7 +194,7 @@ internal sealed partial class Backend
 
     private const string RayTracingKey = "DARNER_MENU_RT";
 
-    private static bool DirectRunnerKey(string key) => key is RayTracingKey or "DARNER_MNK" or "DARNER_MOUSE_SENS" or "DARNER_MOUSE_INVERT_Y";
+    private static bool DirectRunnerKey(string key) => key is RayTracingKey or "DARNER_MOUSE_SENS" or "DARNER_MOUSE_INVERT_Y";
 
     /// Keys the launcher keeps in settings.json (they become play.ps1 arguments)
     /// and that the F1 menu also saves: one value shown for both.
@@ -387,7 +388,7 @@ internal sealed partial class Backend
     private static Dictionary<string, string> ReadLauncherValues(IEnumerable<string> lines) => ReadKeys(lines)
         .Where(pair => pair.Key.StartsWith("DARNER_", StringComparison.Ordinal))
         .ToDictionary(pair => DirectRunnerKey(pair.Key) ? pair.Key : "OMEGA_" + pair.Key["DARNER_".Length..],
-            pair => (pair.Key is "DARNER_MNK" or "DARNER_MOUSE_INVERT_Y") && pair.Value != "1" ? "" : pair.Value,
+            pair => pair.Key == "DARNER_MOUSE_INVERT_Y" && pair.Value != "1" ? "" : pair.Value,
             StringComparer.Ordinal);
 
     /// A missing file is empty. A failed read leaves the last known values on screen.
@@ -424,6 +425,29 @@ internal sealed partial class Backend
         {
             throw new IOException("Could not save the runner settings. " + e.Message, e);
         }
+    }
+
+    /// The runner's input switches before runner-63, now all in DARNER_CONTROLS.
+    private static readonly string[] OldInputKeys = ["DARNER_MNK", "DARNER_MOUSE_CAPTURE", "DARNER_GAME_KEYBOARD"];
+
+    /// Once, when the file still has the old input switches: Controls takes what they meant and
+    /// they are removed. Controller only or Keyboard stay; Controller only with Mouse and
+    /// keyboard on (a controller and the keys together) becomes Auto.
+    private static void MigrateControls()
+    {
+        try
+        {
+            var (file, previous) = SettingsPaths();
+            if (ReadSettingsLines(file, previous) is not { } read) return;
+            List<string> lines = [.. read];
+            var keys = ReadKeys(lines);
+            if (!OldInputKeys.Any(keys.ContainsKey)) return;
+            string controls = keys.GetValueOrDefault("DARNER_CONTROLS", "");
+            if (controls == "gamepad" && keys.GetValueOrDefault("DARNER_MNK") == "1") controls = "";
+            lines.RemoveAll(line => line.IndexOf('=') is int split and > 0 && OldInputKeys.Contains(line[..split].Trim()));
+            WriteLines(file, lines, new(StringComparer.Ordinal) { ["DARNER_CONTROLS"] = controls });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// Replace the settings file after updating the given keys and keeping the other lines.

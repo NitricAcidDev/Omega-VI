@@ -389,7 +389,7 @@ document.addEventListener("click", e => {
 function buildHome() {
   buildGame();
   const quick = $("#quick");
-  for (const key of ["OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "__mnk", "OMEGA_PANEL", "__target", "OMEGA_DLSS_PRESET"])
+  for (const key of ["OMEGA_MENU_DLSS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__target", "OMEGA_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
@@ -440,15 +440,6 @@ Object.defineProperty(byKey.__resolution, "choices", {
   },
 });
 Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => { customPinned = false; return applyPreset(v); } });
-// Mouse and keyboard (Quick settings): one switch for the rows that make the mouse and keyboard
-// play (Controls on Auto, Mouse look, Game keyboard and Mouse capture); off is controller only.
-const MNK_ON = { OMEGA_CONTROLS: "", DARNER_MNK: "1", OMEGA_GAME_KEYBOARD: "", OMEGA_MOUSE_CAPTURE: "1" };
-const MNK_OFF = { OMEGA_CONTROLS: "gamepad", DARNER_MNK: "", OMEGA_MOUSE_CAPTURE: "" };
-Object.assign(byKey.__mnk, {
-  get: () => current(byKey.DARNER_MNK) === "1" && ["", "auto", "keyboard"].includes(current(byKey.OMEGA_CONTROLS))
-    && current(byKey.OMEGA_GAME_KEYBOARD) !== "0" && current(byKey.OMEGA_MOUSE_CAPTURE) === "1" ? "1" : "",
-  onChange: on => setMany(on ? MNK_ON : MNK_OFF),
-});
 // Render and Output resolution (Settings → Picture): F1's rows for the selected console
 // (menu.rs). Series S: OMEGA_MENU_S_RES and OMEGA_MENU_S_OUT. Series X: both stand for
 // OMEGA_MENU_RES, whose values are the four valid render → output pairs.
