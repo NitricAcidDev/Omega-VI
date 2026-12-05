@@ -224,8 +224,8 @@ internal sealed partial class Backend
         };
     }
 
-    /// Pulls, rebuilds and reinstalls with the classic window's script, which waits for this
-    /// window to close, then reopens the launcher.
+    /// Pulls, rebuilds and reinstalls in the update window (UpdateWindow.cs), which waits
+    /// for this window to close, then reopens the launcher.
     private object? StartUpdate(bool overwrite, bool confirmed)
     {
         if (repo is null) return null;
@@ -255,17 +255,8 @@ internal sealed partial class Backend
             };
         string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
             .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
-        string script = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}.ps1");
-        File.WriteAllText(script, UpdateScript);
-        var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = repo };
-        foreach (string argument in new[]
-        {
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-            "-LauncherPid", Environment.ProcessId.ToString(), "-Repo", repo,
-            "-ShortcutDir", shortcuts, "-StateDir", StateDir, "-Overwrite", overwrite ? "1" : "0",
-        })
-            start.ArgumentList.Add(argument);
-        Process.Start(start)?.Dispose();
+        if (UpdateWindow.Start(repo, shortcuts, overwrite) is { } error)
+            return new { toast = "Could not start the update. " + error };
         window.OnUi(window.Close);
         return new { toast = "Updating: the launcher reopens when it is done." };
     }

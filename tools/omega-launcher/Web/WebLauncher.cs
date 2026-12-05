@@ -99,11 +99,16 @@ internal sealed partial class WebLauncher : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        // A dark title bar (Windows 10 2004+ and 11), and on Windows 11 the caption in the page's colour.
+        DarkTitle(Handle, Background);
+    }
+
+    /// A dark title bar (Windows 10 2004+ and 11), and on Windows 11 the caption in the page's colour.
+    internal static void DarkTitle(IntPtr handle, Color background)
+    {
         int on = 1;
-        _ = DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int));
-        int caption = Background.R | Background.G << 8 | Background.B << 16;
-        _ = DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+        _ = DwmSetWindowAttribute(handle, 20, ref on, sizeof(int));
+        int caption = background.R | background.G << 8 | background.B << 16;
+        _ = DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
     }
 
     [DllImport("dwmapi.dll")]
@@ -213,22 +218,19 @@ internal sealed partial class WebLauncher : Form
     }
 
     /// The page's files, from the exe's embedded resources.
-    private void ServePage(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    private void ServePage(object? sender, CoreWebView2WebResourceRequestedEventArgs e) =>
+        e.Response = Serve(view.CoreWebView2, e.Request.Uri);
+
+    /// One of the page's files (also the update window's), or a 404.
+    internal static CoreWebView2WebResourceResponse Serve(CoreWebView2 core, string uri)
     {
-        var core = view.CoreWebView2;
-        string path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
+        string path = new Uri(uri).AbsolutePath.TrimStart('/');
         if (path.Length == 0) path = "index.html";
         if (path is "omega.png" or "launcher.png")
-        {
-            e.Response = core.Environment.CreateWebResourceResponse(Resource(path), 200, "OK", "Content-Type: image/png");
-            return;
-        }
+            return core.Environment.CreateWebResourceResponse(Resource(path), 200, "OK", "Content-Type: image/png");
         var stream = Resource("ui/" + path);
         if (stream is null)
-        {
-            e.Response = core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
-            return;
-        }
+            return core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
         string type = Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".html" => "text/html; charset=utf-8",
@@ -240,7 +242,7 @@ internal sealed partial class WebLauncher : Form
             ".woff2" => "font/woff2",
             _ => "application/octet-stream",
         };
-        e.Response = core.Environment.CreateWebResourceResponse(stream, 200, "OK",
+        return core.Environment.CreateWebResourceResponse(stream, 200, "OK",
             $"Content-Type: {type}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
     }
 

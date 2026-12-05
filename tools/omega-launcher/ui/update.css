@@ -1,0 +1,77 @@
+/* The update window (UpdateWindow.cs): the launcher's colours, cards, bar and
+   buttons from app.css, laid out as one column. */
+body.update { display: block; overflow: hidden; }
+.u-main { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 22px 26px 18px; }
+.u-main > * { flex-shrink: 0; }
+.u-main > .u-log.open { flex-shrink: 1; }
+
+.u-head { display: flex; align-items: center; gap: 16px; animation: enter var(--slow) var(--ease) both; }
+.u-logo { width: 56px; height: 56px; flex: none; filter: drop-shadow(0 8px 22px rgba(150, 90, 240, .5)); animation: float 6s ease-in-out infinite; }
+.u-titles { flex: 1; min-width: 0; }
+.u-titles h2 { background: linear-gradient(100deg, #fff 30%, #c8b2ff 70%, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.u-titles p { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-clock { font-variant-numeric: tabular-nums; font-size: 13px; padding: 4px 12px; }
+
+/* The step running now and the overall bar. */
+.u-now { padding: 18px 20px 16px; animation: enter var(--slow) var(--ease) 40ms both; }
+.u-now-row { display: flex; align-items: flex-end; gap: 16px; }
+.u-now-text { flex: 1; min-width: 0; }
+.u-kicker { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--violet); font-weight: 600; }
+.u-now h3 { font-size: 20px; margin-top: 2px; }
+.u-detail { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; min-height: 1.45em; }
+.u-pct { font: 700 34px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--accent); }
+.u-bar { height: 10px; border-radius: 5px; margin: 14px 0 0; }
+.u-bar i { border-radius: 5px; }
+body:not([data-status="running"]) .u-bar i::after { display: none; }
+body[data-status="failed"] .u-bar i { background: linear-gradient(90deg, #a2495d, var(--bad)); }
+body[data-status="failed"] .u-pct { color: var(--bad); }
+body[data-status="ok"] .u-bar i { background: linear-gradient(90deg, var(--accent), #b2f4ee); }
+
+.u-banner { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); animation: enter var(--med) var(--ease); }
+.u-banner p { margin-top: 2px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.u-banner-icon { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+body[data-status="ok"] .u-banner { background: rgba(140, 232, 225, .08); border-color: rgba(140, 232, 225, .35); }
+body[data-status="ok"] .u-banner-icon { color: var(--good); }
+body[data-status="failed"] .u-banner { background: rgba(240, 113, 133, .08); border-color: rgba(240, 113, 133, .35); }
+body[data-status="failed"] .u-banner-icon { color: var(--bad); }
+
+/* Steps: done, active, pending, failed. */
+.u-steps { list-style: none; margin: 0; padding: 6px 8px; animation: enter var(--slow) var(--ease) 80ms both; }
+.u-step { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; color: var(--faint); transition: background var(--med) var(--ease), color var(--med) var(--ease); }
+.u-step + .u-step { margin-top: 2px; }
+.u-step .dot { position: relative; width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2px solid rgba(160, 130, 200, .3); display: grid; place-items: center; transition: border-color var(--med) var(--ease), background var(--med) var(--ease); }
+.u-step .dot svg { width: 14px; height: 14px; stroke-width: 2.6; opacity: 0; transform: scale(.4); transition: opacity var(--med) var(--ease), transform var(--med) var(--spring); }
+.u-step .name { flex: 1; min-width: 0; font-weight: 500; }
+.u-step .meta { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.u-step.active { background: rgba(182, 133, 247, .09); color: var(--ink); }
+.u-step.active .dot { border-color: rgba(140, 232, 225, .25); }
+.u-step.active .dot::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent); animation: spin .9s linear infinite; }
+.u-step.active .meta { color: var(--accent); }
+.u-step.done { color: var(--ink); }
+.u-step.done .dot { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.u-step.done .dot svg { opacity: 1; transform: none; }
+.u-step.done .meta { color: var(--muted); }
+.u-step.failed { background: rgba(240, 113, 133, .08); color: var(--ink); }
+.u-step.failed .dot { background: var(--bad); border-color: var(--bad); color: #2a0b12; }
+.u-step.failed .dot svg { opacity: 1; transform: none; }
+.u-step.failed .meta { color: var(--bad); }
+
+/* The log, folded until opened (opened by itself after a failure). */
+.u-log { padding: 0; display: flex; flex-direction: column; min-height: 46px; animation: enter var(--slow) var(--ease) 120ms both; }
+.u-log.open { flex: 1 1 0; min-height: 90px; }
+.u-log-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 16px; border: 0; background: none; cursor: pointer; text-align: left; border-radius: var(--radius); }
+.u-log-toggle:hover { background: rgba(255, 255, 255, .03); }
+.u-log-toggle span { font-weight: 600; }
+.u-log-toggle em { flex: 1; min-width: 0; font-style: normal; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px; }
+.u-caret { width: 16px; height: 16px; transition: transform var(--med) var(--ease); }
+.u-log.open .u-caret { transform: rotate(90deg); }
+.u-log.open .u-log-toggle em { visibility: hidden; }
+.u-log-body { flex: 1; min-height: 0; margin: 0 10px 10px; padding: 10px 12px; overflow: auto; border-radius: 10px; background: rgba(10, 7, 15, .7); border: 1px solid var(--line);
+  font: 11.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.u-log-body .err { color: var(--bad); }
+.u-log-body .warn { color: var(--warn); }
+.u-log-body .head { color: var(--violet); }
+
+.u-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.u-actions > span { flex: 1; min-width: 0; }
+body:not(.log-open) .u-log { flex: none; }

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Updating Omega VI</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="update.css">
+</head>
+<body class="update" data-status="running">
+<div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
+
+<main class="u-main">
+  <header class="u-head">
+    <img class="u-logo" src="launcher.png" alt="">
+    <div class="u-titles">
+      <h2 id="title">Updating Omega VI</h2>
+      <p class="muted" id="subtitle">Downloading and rebuilding the Darner runner and the launcher.</p>
+    </div>
+    <span class="chip u-clock" id="elapsed" title="Time taken">0:00</span>
+  </header>
+
+  <section class="card u-now">
+    <div class="u-now-row">
+      <div class="u-now-text">
+        <span class="u-kicker" id="kicker">Step 1 of 4</span>
+        <h3 id="stepName">Get ready</h3>
+        <p class="muted small u-detail" id="detail">Starting…</p>
+      </div>
+      <b class="u-pct" id="pct">0%</b>
+    </div>
+    <div class="progress u-bar" id="bar"><i></i></div>
+    <div class="u-banner" id="banner" hidden>
+      <svg viewBox="0 0 24 24" class="u-banner-icon"></svg>
+      <div><b id="bannerTitle"></b><p class="small" id="bannerText"></p></div>
+    </div>
+  </section>
+
+  <ol class="card u-steps" id="steps"></ol>
+
+  <section class="card u-log" id="logCard">
+    <button class="u-log-toggle" id="logToggle" aria-expanded="false">
+      <svg viewBox="0 0 24 24" class="u-caret"><path d="m9 6 6 6-6 6"/></svg>
+      <span>Log</span><em class="muted small" id="logLast"></em>
+    </button>
+    <pre class="u-log-body" id="log" hidden></pre>
+  </section>
+
+  <footer class="u-actions">
+    <span class="muted small" id="footNote">The launcher reopens when the update is done.</span>
+    <button class="btn ghost" id="openLog" hidden>Open log file</button>
+    <button class="btn ghost" id="cancel">Stop</button>
+    <button class="btn" id="openOld" hidden>Open the launcher</button>
+    <button class="btn primary" id="retry" hidden>Retry</button>
+    <button class="btn primary" id="openNew" hidden>Open the launcher</button>
+  </footer>
+</main>
+
+<script src="update.js"></script>
+</body>
+</html>
