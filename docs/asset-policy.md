@@ -25,26 +25,25 @@ In any form (files, string literals, fixtures, snapshots, docs):
 
 ## Original project logo
 
-`crates/victory-gpu/assets/omega.png` is original project branding used by
-the README and the Windows build. The policy permits this exact path as a
+`branding/omega.png` is original project branding used by the README, the
+launcher and the runner's window. The policy permits this exact path as a
 256×256 PNG up to 64 KiB.
 
 ## BCPack format exception
 
-`crates/victory-formats/src/bcpack-tables.bin` (about 78 KB): the constant
+`third_party/runner/crates/darner-formats/src/bcpack-tables.bin` (about 78 KB): the constant
 tables of the BCPack format (entropy models, index rank tables, control
 codes, per-format dictionaries). A BCPack stream cannot be decoded without
-exactly these tables and they cannot be derived, so they ship with VIctory
-by the project owner's decision (2026-11-23), entered as an exception in
+exactly these tables and they cannot be derived, so they ship with the runner's
+source by the project owner's decision (2026-11-23, 2026-12-05), entered as an exception in
 `xtask/src/policy.rs`. They are part of the format, not our work, and the
 repository's licence does not cover them. Nothing else of this kind is
 accepted.
 
 ## Where data lives
 
-Outside the repository, configured in `victory.toml`: `game_dir` (the
-user's dump), `test_titles`, and `cache_dir` for everything derived
-(default `%LOCALAPPDATA%\Omega\cache`).
+Outside the repository, in `%LOCALAPPDATA%\Omega` (the launcher's Settings → Folders):
+the user's game folder, saves, and the runner's caches and logs.
 
 ## Enforcement
 
@@ -54,8 +53,8 @@ user's dump), `test_titles`, and `cache_dir` for everything derived
    type, be under 640 KiB, contain no binary data or known binary
    signatures, and hold no long hex/base64 runs. Exceptions need an entry
    with a reason in `xtask/src/policy.rs`.
-3. At runtime, everything that writes derived data calls
-   `victory_core::ensure_outside_repo`.
+3. At runtime the runner writes derived data only to its own folders under
+   `%LOCALAPPDATA%\Omega`, never below a folder holding `.omega-root`.
 4. Tests that need real files take their paths from environment variables
    and skip when unset. They assert on properties, never on snapshots.
 
@@ -65,9 +64,9 @@ A follow-up commit is not enough. Rewrite history
 (`git filter-repo --path <file> --invert-paths`), force-push, and have
 everyone re-clone.
 
-## Vendored Darner runner
+## Vendored runner
 
-`third_party/darner` is the Darner runner's published source (GPL-3.0), which follows
+`third_party/runner` is the runner's published source (GPL-3.0), which follows
 the same rule. `xtask/src/policy.rs` allows its own file types, its larger source files,
 its generated offset table and the BCPack tables there; see
-[the Darner runner](darner-runner.md).
+[the runner](runner.md).

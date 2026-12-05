@@ -90,7 +90,7 @@ scene, with camera movement during the run.
 
 The NVIDIA build now reads the three unpacked debug-text shaders. Each
 passed DXIL validation and D3D12 pipeline creation. An opt-in through
-`play.ps1 -More @{VICTORY_OMEGA_EXTRA_WAVE64='1'}` recovers 18 more
+`play.ps1 -More @{DARNER_OMEGA_EXTRA_WAVE64='1'}` recovers 18 more
 translations on a 32-lane adapter. The set covers seven particle emitters,
 two hair shadow masks and nine projected decal trails. All 18 passed the same standalone
 checks. The opt-in has its own cache fingerprint. Gameplay dispatch and
@@ -154,8 +154,8 @@ cache, and the same DLSS mode. Disable frame generation and select
 **Unlimited** so the base rate is visible. The preset asks for a 1 GiB GPU
 upload budget via Resizable BAR and six recording workers. The runner
 keeps its existing allocation fallback and VRAM-scaled buffer limits.
-Use `-More @{VICTORY_WINDOWS_BAR_MB='0'}` or
-`-More @{VICTORY_THIN_THREADS='8'}` with `play.ps1 -Nvidia -UnifiedTuning`
+Use `-More @{DARNER_WINDOWS_BAR_MB='0'}` or
+`-More @{DARNER_THIN_THREADS='8'}` with `play.ps1 -Nvidia -UnifiedTuning`
 to isolate either setting. Results on Omega are pending.
 
 The follow-up Series S run with audio tracing active recorded 8.9–11.9 FPS across nine late gameplay intervals. Submission preparation took 41–51 ms per frame and buffer copies uploaded 67–82 MB per frame. The pipeline backlog was clear during those intervals. In the same stretch, the mesh dispatch diagnostics recorded zero records rejected by the per-list work budget. The camera moved during the follow-up, so these ranges describe the bottleneck and do not measure the effect of the renderer changes.
@@ -222,7 +222,7 @@ The indoor path never logged a compatible stencil in that run. The new
 binding checks the frame table's scene depth and stencil views for the
 same allocation and matching dimensions before using them together. It
 logs whether it finds a usable input and allows an A/B test through
-VICTORY_ROOM_REFLECTIONS=0. Native screen-space hits are still resolved by
+DARNER_ROOM_REFLECTIONS=0. Native screen-space hits are still resolved by
 the title. Geometry outside the view requires scene geometry from a
 separate reflection path.
 
@@ -301,7 +301,7 @@ the unmasked radiance average from a mixed indoor and outdoor cell.
 The NVIDIA correction stores the radiance samples and classifies them
 with the stencil available at the reflection pass. It uses room samples
 for indoor estimates and preserves the game's input where the estimate
-has no usable room samples. Run with VICTORY_ROOM_REFLECTIONS=0 to compare
+has no usable room samples. Run with DARNER_ROOM_REFLECTIONS=0 to compare
 against the existing unmasked mode. The release build and 507 diagnostics
 GPU tests passed, including compilation of the reflection pipelines.
 The extra mask dispatch and sample traffic still need gameplay timings.
@@ -360,7 +360,7 @@ relocation timing, and black sign lettering still need visual checks.
 ### Water runner mismatch and texture upload ordering
 
 The two Series X launches around 15:03 and 15:05 used the older
-game-folder Victory runner. The latter dropped the base transmission
+game-folder the old runner runner. The latter dropped the base transmission
 and volume-portal water programs even with Water Wave64 enabled. All
 three non-tiled transmission programs validated and created pipelines
 on the current NVIDIA build. Its normal shader-cache path also warmed
@@ -388,14 +388,14 @@ same scripted route (diagnostics build for the matched pair, release for
 the long run). Windows gave the process about 7.8-8.4 GB of the card in
 these runs, so the texture budget was reached within the first minute.
 
-With `VICTORY_TEXTURES_IN_PC` off, textures picked by index stopped at
+With `DARNER_TEXTURES_IN_PC` off, textures picked by index stopped at
 1,410 MB uploaded with 11,900 waiting. From about 100 s on, the siding of
 Jason's house showed another texture (dark green-black with pale
 blotches) and kept it for the rest of the run: the slot went on showing
 another texture of the same kind while its own waited. The house's own
 teal paint never appeared.
 
-With `VICTORY_TEXTURES_IN_PC=1` in the same pair, 3,133 MB were uploaded
+With `DARNER_TEXTURES_IN_PC=1` in the same pair, 3,133 MB were uploaded
 with 3,200 waiting, the siding stayed teal in every capture, and the median
 frame time was 49.4 ms against 50.1 ms. An eight-minute release run with
 it at the budget line (the condition left by the prelude fix above):
@@ -412,21 +412,21 @@ recheck them there before checking off the flickering item.
 
 Three CPU-side changes measured on the cool_fox speed branch (RTX 5080,
 Ryzen 9 9900X) were ported to the NVIDIA runner and A/B'd in one run each
-(diagnostics build, `VICTORY_AB=8`, Series S, DLSS Quality, Frame
-Generation off, Jason's house, the same scripted walk, `VICTORY_TEXTURES_IN_PC=1`):
+(diagnostics build, `DARNER_AB=8`, Series S, DLSS Quality, Frame
+Generation off, Jason's house, the same scripted walk, `DARNER_TEXTURES_IN_PC=1`):
 
 | Switch | Cycles faster on | Median frame | p90 | Kept |
 |---|---:|---|---|---|
-| `VICTORY_EACH_ITEMS` (`wide_each` returns when every item is done) | 12 of 17 | 57.2 -> 54.0 ms | 71.1 -> 68.9 ms | yes, on by default |
-| `VICTORY_GUARD_SPIN=200` (spin before sleeping on the guards' lock) | 10 of 18 | 56.0 -> 56.9 ms | 70.9 -> 70.8 ms | no |
-| `VICTORY_LANE_CORE=1` (the submitting thread alone on one core) | 6 of 15 | 67.4 -> 70.4 ms | 119.7 -> 118.4 ms | no |
+| `DARNER_EACH_ITEMS` (`wide_each` returns when every item is done) | 12 of 17 | 57.2 -> 54.0 ms | 71.1 -> 68.9 ms | yes, on by default |
+| `DARNER_GUARD_SPIN=200` (spin before sleeping on the guards' lock) | 10 of 18 | 56.0 -> 56.9 ms | 70.9 -> 70.8 ms | no |
+| `DARNER_LANE_CORE=1` (the submitting thread alone on one core) | 6 of 15 | 67.4 -> 70.4 ms | 119.7 -> 118.4 ms | no |
 
 `wide_each` queued a job per helper that asked for numbers until none
 were left, and the caller waited for all the jobs: a helper woken while
 every core was busy ran its job when the work was done and found nothing,
 and the submitting thread waited for it anyway. Now the numbers done are
 counted and the caller returns when the last one is done
-(`scripts/nvidia-wide-each-items.patch`, `VICTORY_EACH_ITEMS=0` for the old
+(`scripts/nvidia-wide-each-items.patch`, `DARNER_EACH_ITEMS=0` for the old
 way). No crash in either run (69 and 32 phases). The guard spin and the
 dedicated core were left out: neither helped here, and on the cool_fox
 build the dedicated core never applied outside an A/B run on processors
@@ -434,7 +434,7 @@ whose cores are all alike, such as the 9900X.
 
 ### NaN scrub in the NVIDIA runner
 
-`play.ps1` has always set `VICTORY_NAN_SCRUB=1`, but the pinned NVIDIA
+`play.ps1` has always set `DARNER_NAN_SCRUB=1`, but the pinned NVIDIA
 source never read it: no translation scrubbed NaN or infinite colours, so
 one bad value could spread through the title's blur, bloom and temporal
 passes into the black squares seen on water, around open car doors and on
@@ -444,7 +444,7 @@ store, is 0 where it is NaN and +/-64,000 where it is infinite (finite in
 every target format; an infinity made 0 turned the sun's reflection black
 there). The switch is part of the shader cache key, so the first start after
 this build prepares shaders again (a full NVIDIA preload took 31 minutes on
-the RTX 5080). The victory-shader suite passed with the switch on (294
+the RTX 5080). The darner-shader suite passed with the switch on (294
 tests). A six-minute moving run at night around Jason's house showed no
 change in the lit house, deck and windows, and no crash; the water squares
 still need a daytime check at the dock and in puddles.
@@ -454,9 +454,9 @@ still need a daytime check at the dock and in puddles.
 The submitting thread waited 21-23 ms a frame for flights in one run,
 nearly all of it for fill steps refused with "a copy at its place in a list
 writes what it reads", 0.3-0.45 submissions a frame. Both existing switches
-for that case were measured in one run (`VICTORY_AB=8`, 69 phases, 0.11
-refused submissions a frame in that run): `VICTORY_PLACED_READS` faster in
-7 of 18 cycles (53.1 -> 54.6 ms, worse) and `VICTORY_PLACED_ORDER` faster in
+for that case were measured in one run (`DARNER_AB=8`, 69 phases, 0.11
+refused submissions a frame in that run): `DARNER_PLACED_READS` faster in
+7 of 18 cycles (53.1 -> 54.6 ms, worse) and `DARNER_PLACED_ORDER` faster in
 11 of 17 (55.0 -> 53.6 ms, p90 65.6 -> 62.7). Neither is turned on: the
 first is slower, and the second's gain is within the noise while its own
 notes say the case it handles was never seen in a run. The remaining waits
@@ -465,13 +465,13 @@ are the title's blocking fence waits (0.5 a frame, 5-6 ms).
 ### Dynamic descriptor slots and the bright rail at night
 
 Every run logged "no free dynamic descriptor slots: a table is not made"
-once. With `victory_gpu::copystat` logged (a steered session at Jason's
+once. With `darner_gpu::copystat` logged (a steered session at Jason's
 house, about two minutes): 14,000-16,000 tables a frame were asked for and
 none refused in play; the one window with refusals (83 tables) was the
 world's first load. The slots are not behind the occasional flicker in play.
 
 The top of the deck rail at Jason's house is much brighter than its
-surroundings at night. Flipping `VICTORY_AMBIENT_SPECULAR` (the reflection
+surroundings at night. Flipping `DARNER_AMBIENT_SPECULAR` (the reflection
 estimate) every 6 s on a fixed view (a diagnostics-only A/B hook, not kept)
 left it unchanged, so the estimate is not its cause; it follows the porch
 lamp directly above it.
@@ -480,14 +480,14 @@ lamp directly above it.
 
 With the item-based wait in, the submitting thread's largest share in the
 house scene was its refreshes (12.8 ms a frame in 63 flushes, most of them
-copying nothing), each flush waking the helper threads. `VICTORY_WIDE_SPIN`
+copying nothing), each flush waking the helper threads. `DARNER_WIDE_SPIN`
 keeps a helper awake up to that many microseconds before it sleeps. In-run
 A/B on the NVIDIA runner (diagnostics build with a temporary hook, 100 us,
 Frame Generation off, 69 phases, no crash): faster in 23 of 34 cycles,
 median 57.95 -> 56.30 ms, p90 72.7 -> 70.8 ms. `play.ps1` sets
-`VICTORY_WIDE_SPIN=100`.
+`DARNER_WIDE_SPIN=100`.
 
-A second run of `VICTORY_PLACED_ORDER` alone (35 cycles) was faster in 18
+A second run of `DARNER_PLACED_ORDER` alone (35 cycles) was faster in 18
 and 0.4 ms slower on the median; the case it handles came up 0.01 times a
 frame. It stays off.
 
@@ -499,10 +499,10 @@ supported". `scripts/nvidia-photo-capture.patch` has our window draw its client
 area into a bitmap (`PrintWindow`, client only, full content; on a thread
 of its own, given up after 3 s so a busy window never holds the title),
 saves it as `Omega VI <UTC date and time>.png` in
-`%USERPROFILE%\Pictures\Omega VI` (or `VICTORY_PHOTOS`), and returns
+`%USERPROFILE%\Pictures\Omega VI` (or `DARNER_PHOTOS`), and returns
 success with that name as the capture's id and the SDR flag. Nothing is
 sent anywhere. Tested: PNG structure, result layout and file names
-(victory-hle tests), and in game on 30 Nov (pause menu, Photo Studio, A):
+(darner-hle tests), and in game on 30 Nov (pause menu, Photo Studio, A):
 the PNG holds the game's picture with a browser over the window. The first
 version copied the screen and saved the browser instead. Photo mode shows
 "Currently unavailable" for a few seconds after it opens; A works after that. The phone camera's black pictures
@@ -511,7 +511,7 @@ changed by this.
 
 ### Copy-back skip: what it saves, and the phone camera
 
-`VICTORY_WC_NO_BACK` (the launcher's "Skip big copy-backs", on, from 1 MB)
+`DARNER_WC_NO_BACK` (the launcher's "Skip big copy-backs", on, from 1 MB)
 leaves shader writes into write-combined title memory on the card. In-run
 A/B on the NVIDIA runner (temporary diagnostics hook, 1 MB threshold,
 Frame Generation off, 69 phases, no crash): on, 29 of 34 cycles faster,
@@ -532,14 +532,14 @@ viewfinder itself is right). The photo the game stores (`storage/GA411_*`, 318,5
 bytes; `GA811_*`, 213,724) is nearly all zeros (about 7,000 bytes that are not),
 so the title encoded a black picture: its CPU read pixels nothing had written.
 No texture-to-buffer copy was logged around the photo, so the title reads the
-picture's own memory. `VICTORY_TEXTURE_BACK` (texback) copies back only
+picture's own memory. `DARNER_TEXTURE_BACK` (texback) copies back only
 textures compute shaders write; with 60 square kinds of photo sizes added it
 never started (no "textures of these kinds" line), so the picture is a drawn
 render target. Next step: let texback also copy drawn targets of a wanted kind
 (one line in `draw.rs` where targets enter `RENDER_TARGET`), find the photo's
 kind, and copy only that one: a broad list cost about 20 ms a frame.
 
-The same patch sets `VICTORY_WIDE_SPIN=100` in the runner. `play.ps1` had it
+The same patch sets `DARNER_WIDE_SPIN=100` in the runner. `play.ps1` had it
 in its base settings since 6910393, but its NVIDIA path never passes those
 to the runner (only `-More` and the launch options are), so it had no effect
 there; the log's switch line now lists it.
@@ -560,11 +560,11 @@ has already patched `gameinput.rs` can hit the same refusal.
 
 The dark tiles on water came from lanes that left a loop early running on
 as a wave of their own on NVIDIA, so a ballot or exchange after the loop saw
-part of the wave (the runner's notes on `VICTORY_LOOPS_WAVE`, seen in
+part of the wave (the runner's notes on `DARNER_LOOPS_WAVE`, seen in
 `CS_TransmissionVolumetrics_GenerateTiles`). The runner applies its fix to
 console wave64 compute programs only. The blocky squares testers still see
 (water under boats, and at hair and arm edges in an indoor scene) look like
-the same class of fault in other tiled programs. `VICTORY_LOOPS_WAVE=2`
+the same class of fault in other tiled programs. `DARNER_LOOPS_WAVE=2`
 extends the fix to every compute program: over the 1.0.2.1 shader archive,
 1,304 programs take the form and 28 keep their old one (offline translate,
 host wave 32). A full NVIDIA preload with it took 31.4 minutes. On the deck
@@ -586,7 +586,7 @@ and props that keep a wrong look. In play logs changes were still found at
 the fourth look (173 frames after the upload).
 
 `scripts/nvidia-texture-recheck-every.patch` keeps looking every 400 frames
-after the list (`VICTORY_HEAP_RECHECK_EVERY`, 0: as before). In an
+after the list (`DARNER_HEAP_RECHECK_EVERY`, 0: as before). In an
 eight-minute run at Jason's house (RTX 5080, Series S, DLSS Quality, Frame
 Generation off) six changes were found at the new looks, 976 and 1,376
 frames after their upload (the log names only the first 200 changes); each
@@ -602,7 +602,7 @@ The V247 electronic road sign capture came from a gameplay interval at
 22.2 base FPS (45.1 ms), with zero direct draw drops or pipelines being
 built. The same run logged aliased textures changing on the final regular
 check. It does not identify the texture or draw that supplies this sign's
-LED message. Darner now keeps a 240-frame recheck for textures up to 1 MiB
+LED message. The runner now keeps a 240-frame recheck for textures up to 1 MiB
 with memory still mapped through another view. It uses the existing queue
 and only uploads when the fingerprint changes. Set
 `DARNER_OMEGA_LATE_PAINT_FRAMES=0` for the old schedule. Confirm at a sign
@@ -620,15 +620,15 @@ trees, rocks) needs a drive through the city to reproduce.
 
 ### Phone camera: copy-back of drawn targets and a kind probe
 
-`scripts/nvidia-texture-back-drawn.patch` lets texback (`VICTORY_TEXTURE_BACK`)
+`scripts/nvidia-texture-back-drawn.patch` lets texback (`DARNER_TEXTURE_BACK`)
 also copy back textures the title draws into, not only those compute shaders
-write, with `VICTORY_TEXTURE_BACK_DRAWN=1`, and adds
-`VICTORY_TEXTURE_BACK_PROBE=1`, which logs each kind of written or drawn
+write, with `DARNER_TEXTURE_BACK_DRAWN=1`, and adds
+`DARNER_TEXTURE_BACK_PROBE=1`, which logs each kind of written or drawn
 texture the first time it is written ("texture back probe: first write of
 this kind", with the frame). Both are off by default; without them the
 runner behaves as before. Use: one run with the probe on, one phone photo,
-then the kinds first logged at that moment go into `VICTORY_TEXTURE_BACK`
-with `VICTORY_TEXTURE_BACK_DRAWN=1`; a photo that comes out right confirms
+then the kinds first logged at that moment go into `DARNER_TEXTURE_BACK`
+with `DARNER_TEXTURE_BACK_DRAWN=1`; a photo that comes out right confirms
 the kind, which then becomes a default. Not yet run in game (no game
 launches since 1 Dec).
 
@@ -640,7 +640,7 @@ title address), logs it again when it is written after 30 or more frames
 without a write, and logs once each written kind that can never be copied
 back (more than one sample, or more than one plane, which `texture_kind`
 and `title_texture` refuse). At most 4,000 lines. Type-checked against this
-repository's `victory-gpu` (Windows target); not yet run in game.
+repository's `darner-gpu` (Windows target); not yet run in game.
 
 Two ways the title could read the photo are not covered by this probe and
 need the runner's `list.rs`: a GPU memory copy (`CopyMemoryToMemoryX`,
@@ -652,7 +652,7 @@ probe shows nothing new at the shutter, these are next.
 ### Shared card memory (resizable BAR): measured, not usable as it is
 
 The owner's idea: the console's CPU and GPU share memory, so share it here
-too. `VICTORY_WC_BAR=1` keeps write-combined title buffers in card memory
+too. `DARNER_WC_BAR=1` keeps write-combined title buffers in card memory
 the CPU maps. With a 64 MB minimum (so small results the title reads back
 keep their copy-back) a run on 1 Dec mapped no buffer at all: the copy
 traffic is spread over about 3,700 host copies averaging half a megabyte
@@ -667,7 +667,7 @@ The minimum and the launcher switch were left out.
 ### Indoor reflections: no sky left indoors
 
 The 17:04 and 19:05 Series S runs on 1 December had the reflection estimate
-on (`VICTORY_AMBIENT_SPECULAR=1`, from the saved settings) and bound the
+on (`DARNER_AMBIENT_SPECULAR=1`, from the saved settings) and bound the
 scene stencil (`format=19`). The estimate followed 240–350 `CS_RayMiss`
 dispatches every 10 s into a 640×360 reflection image. Floors, the bed,
 the door, the aquarium and the TV still showed white, noisy sky, and the
@@ -680,10 +680,10 @@ dark corners). Which pixels those were changed with the view.
 
 `nvidia-indoor-reflection-fallback.patch` replaces that early return with
 the room's mean light, kept over a few frames. It limits indoor reflections to six times the
-room's light and scales them by `VICTORY_ROOM_REFLECTION_LEVEL` (0.6). The
+room's light and scales them by `DARNER_ROOM_REFLECTION_LEVEL` (0.6). The
 fog cap uses the room's mean light, not the whole screen's, when most of
 the screen is indoors. Without room flags that frame, the room share is 0
-and the fog cap works as before. `VICTORY_ROOM_DEBUG=1` shows the room
+and the fog cap works as before. `DARNER_ROOM_DEBUG=1` shows the room
 flags in place of the reflection estimate so that the stencil bit can be
 checked. The cost is one single-thread dispatch per `CS_RayMiss`
 dispatch. Shader compilation, the build, and gameplay checks at Jason's
@@ -704,7 +704,7 @@ The same line counts vertex streams that ran without their data: bound
 empty because no host copy holds them (the vertices read zeros: the mesh
 collapses or shades black) and cut short by a copy that ends before the
 title's view (partial meshes). Neither is a drop, and both can look like
-flicker. The pop watch (`VICTORY_POP_WATCH`, diagnostics) now lists,
+flicker. The pop watch (`DARNER_POP_WATCH`, diagnostics) now lists,
 for each frame with blips, the indirect records run empty for want of
 their list's budget, the drops and the empty or short streams of the two
 frames before it. Built for Windows with both feature sets; not yet run
@@ -718,13 +718,13 @@ refresh ranges a frame, 84% copy nothing, and each walked its copy's 64 KiB page
 journal's notes under the copy's lock. `watch::NEWEST` keeps, per 256 KiB of addresses, a
 number at or above the newest note there; a range taken whole at asking R whose buckets say
 nothing newer than R is answered "nothing new" at once. The walk gives the same answer, so
-the picture cannot change. `VICTORY_QUICK_CLEAN=0` walks every range as before. The frame
+the picture cannot change. `DARNER_QUICK_CLEAN=0` walks every range as before. The frame
 line gains "refreshes found to copy nothing per frame: N said at once, M walked".
 
 ### Drop reasons on the NVIDIA frame line (2026-12-01)
 
 `scripts/nvidia-drop-reasons.patch` adds "draws and dispatches dropped per frame by why" to
-the runner's frame line in release builds: no host pipeline, pipeline of another kind,
+The runner's frame line in release builds: no host pipeline, pipeline of another kind,
 descriptor table full, title memory without a view heap, root view table, root unordered
 view, no index buffer copy, rectangles left incomplete, structure builder off, other.
 
@@ -734,19 +734,19 @@ The owner's two latest NVIDIA play logs (30 Nov 01:45 and 1 Dec 19:05,
 Series S, RTX 5060 Ti) contain no "texture readback landed" line. Each
 contains "a texture copied back could not be tiled e=Unsupported". That
 warning was logged once per run, so every water copy-back failed. The
-copy-back only picks single-sampled 2D textures. In `victory_formats`,
+copy-back only picks single-sampled 2D textures. In `darner_formats`,
 `Unsupported` then means a pipe/bank XOR swizzle mode (16 and up), which
 `Layout::tile` does not address. The ocean height and displacement maps
-(`VICTORY_TEXTURE_BACK`) therefore never reach title memory. The title's
+(`DARNER_TEXTURE_BACK`) therefore never reach title memory. The title's
 CPU keeps reading what was there before, the data boats float on and,
 likely, what decides where the player splashes.
 `scripts/nvidia-texture-back-modes.patch` logs each refused layout once
 (size, element bytes, swizzle mode, mips) plus a running count. The
-runner library built with it (`cargo check -p victory-gpu`, Windows
+runner library built with it (`cargo check -p darner-gpu`, Windows
 target). Addressing the XOR modes needs the console GPU's pipe
 configuration. The next play log names the exact mode to implement.
 
-Water Light **Transmission Only** (`VICTORY_WATER_LIGHT=base`) still runs
+Water Light **Transmission Only** (`DARNER_WATER_LIGHT=base`) still runs
 `CS_TransmissionVolumetrics_Tiled` (`5dc3b25986622949`). It leaves out only
 `_Tiled_LocalLights` (`6f225b641c5b0708`). The black squares therefore
 remain in that mode, fainter than with Both Passes. **Off** leaves out both.
@@ -771,23 +771,23 @@ tables (`gfx10SwizzlePattern.h`, generated into `texture_xor.rs`). Each
 address bit is the parity of some x, y and slice bits. Unit tests check
 that every mode, configuration and element size fills each block once, and
 check addresses taken from Mesa's pattern text. The pipe configuration is a
-guess: `VICTORY_GPU_PIPES=8x4` (pipes x packers) by default, for 128-bit
+guess: `DARNER_GPU_PIPES=8x4` (pipes x packers) by default, for 128-bit
 memory with one shader engine of two arrays. Nothing the title hands over
 names it. With a wrong guess the copy lands scrambled inside each block,
-and boats bob on noise. Set the key in `victory-settings.txt`, where the
+and boats bob on noise. Set the key in `darner-settings.txt`, where the
 log's switches line shows it, and try `8x8` and then `16x8`.
-`VICTORY_XOR_TILING=0` restores the old refusal. Once the copy-backs land,
+`DARNER_XOR_TILING=0` restores the old refusal. Once the copy-backs land,
 the log shows "texture readback landed" and no "could not be tiled".
 Uploads of title textures in XOR modes are still skipped
 (`crate::texture`), as before.
 
 ### Copy-back of smaller write-combined copies nothing shares (2026-12-01)
 
-With `VICTORY_WC_NO_BACK_MIN_KB=65536` (the default since the cooler on Jason's deck went
+With `DARNER_WC_NO_BACK_MIN_KB=65536` (the default since the cooler on Jason's deck went
 black at 1 MB), the 1 Dec 19:05 run left 0 MB a frame on the card: every write-combined copy
 is smaller than 64 MB, so the skip does nothing. Copy-back rose from 1.2 MB and 7 ms a frame
 (1 MB minimum, 30 Nov and 1 Dec 17:04) to 9 MB and 14 ms. `scripts/nvidia-wc-alone.patch`
-adds `VICTORY_WC_NO_BACK_ALONE_KB`: copies from that size whose title memory no other copy,
+adds `DARNER_WC_NO_BACK_ALONE_KB`: copies from that size whose title memory no other copy,
 window or placed texture (starting inside it) shares also stay on the card, looked at once a
 frame. The guess is that the black props were another copy of the same bytes that never saw
 the shaders' writes. If the title's CPU itself reads them, this will not help. Off by default;
@@ -798,11 +798,11 @@ The 22:52–23:01 Series S runs used the patch, and the estimate ran about
 twice a frame. In daylight, bluish-white sky speckle remained on the bed,
 door and wooden floor. At night these surfaces looked correct. The bathroom
 mirror still glowed white. The 23:08 run turned off the reflection, light
-and fog estimates and enabled `VICTORY_ROOM_DEBUG=1`. Without the reflection
+and fog estimates and enabled `DARNER_ROOM_DEBUG=1`. Without the reflection
 estimate, the room flags view drew nothing. That run shows that the raw
 `CS_RayMiss` output turns the floor pure white, so the estimate reduces the
 artifact but does not remove it. Next, keep the default estimates on, enable
-only `VICTORY_ROOM_DEBUG=1`, and capture the floor and bed in daylight. Any
+only `DARNER_ROOM_DEBUG=1`, and capture the floor and bed in daylight. Any
 white or blue that remains comes from another path. Candidates are the
 denoiser history after `CS_UpdateHistory_e877ef6e`, which the NVIDIA runner
 does not limit as Main's `hold_reflections` does, or an incorrect stencil
@@ -822,7 +822,7 @@ estimate. Both look like sky that no pass replaced. With the patch, a miss
 dispatch of any other layer runs the estimate again, indoors only
 (`ROOMS_ONLY`: texels whose stencil indoor bit is clear return at once).
 Water outdoors therefore keeps the title's sky, as before. Without room
-flags that frame, the layer is left alone. `VICTORY_ROOM_OTHER_LAYERS=0`
+flags that frame, the layer is left alone. `DARNER_ROOM_OTHER_LAYERS=0`
 restores the old skip. The 10 s line now lists the first root constants
 seen and the last whole frame's miss dispatches in order (for example
 "0 estimate, 1 estimate, 2 estimate indoors"). The next run therefore names
@@ -830,7 +830,7 @@ the layer, and shows whether it came after the opaque one. If speckle
 remains while that line shows the layer handled, the next suspect is the
 denoiser history (`CS_UpdateHistory_e877ef6e`, which Main bounds and this
 runner does not). After that comes the indoor bit itself
-(`VICTORY_ROOM_DEBUG=1` now tints these texels too). Shaders compiled with
+(`DARNER_ROOM_DEBUG=1` now tints these texels too). Shaders compiled with
 fxc (cs_5_1, all four variants).
 
 Today's runs (2 December, runner with the patch) name the layer as 2. It
@@ -844,7 +844,7 @@ it is still a live texture of the same format and size, from this frame or
 the two before. A noon run at the strip mall saw only layers 0 and 1. A
 daylight check at Jason's house is still pending.
 
-### Darner indoor reflection fallback, 4 December 2026
+### The runner indoor reflection fallback, 4 December 2026
 
 The V243 Series S bedroom capture used 1920×1080 output with DLSS Quality
 and ray tracing off. The closest ten-second reflection sample followed
@@ -854,13 +854,13 @@ direct draw drops and no pipelines compiling. Copy preparation took
 6.6 ms and copy-back took 8.7 ms per frame. The capture shows bright
 reflections on the bedding and door, but does not identify individual rays.
 
-`darner-17-indoor-reflection-occlusion.patch` ports the classic runner's
-indoor stencil filter to Darner. It binds matching depth and stencil planes
+`runner-17-indoor-reflection-occlusion.patch` ports the classic runner's
+indoor stencil filter to the runner. It binds matching depth and stencil planes
 from the scene and builds the indoor estimate only from stencil-marked
 radiance samples. Layer 2 keeps the game's fallback outside and uses room
 light inside, with a validated same-frame mask available when that layer
 omits the scene views. Screen-space hits still resolve after the fallback.
-Set `DARNER_OMEGA_ROOM_REFLECTIONS=0` to restore Darner's earlier behavior.
+Set `DARNER_OMEGA_ROOM_REFLECTIONS=0` to restore the runner's earlier behavior.
 
 The ambient shader and pipeline tests passed offline with the room path
 enabled. The daylight check still needs the bedroom through the doorway,
@@ -894,7 +894,7 @@ tagged and untagged indoor pixels at the same depth and preserved deeper
 outdoor pixels. Check the same hallway view and a pan across the door glass
 before closing the item.
 
-### Darner indoor fog, 4 December 2026
+### The runner indoor fog, 4 December 2026
 
 The blue hallway capture came from the V247 Series S session at 1080p
 output with the fog estimate at 1.5. The closest gameplay sample was
@@ -910,9 +910,9 @@ when scene depth and stencil are unavailable or when
 `DARNER_OMEGA_INDOOR_FOG=0` is set. Recheck the same corridor while panning
 toward an opening and compare it with outdoor fog under the same weather.
 
-### Darner dust and particle highlights
+### The runner dust and particle highlights
 
-Omega enables Darner's existing highlight curve for the identified dust
+Omega enables the runner's existing highlight curve for the identified dust
 shader at a linear knee of 0.25. The shader dims very small bright motes
 and adjusts their matching transmission so they do not leave dark dots on
 windows. The curve fades to the original material for larger sprites.
@@ -925,7 +925,7 @@ bright sky light. The existing local-wave translation for the sprite and
 trail light atlases stays enabled, as it avoids the documented cost of
 running those loops folded.
 
-### Darner frame generation after severe stalls
+### The runner frame generation after severe stalls
 
 In the V247 Series S session with 1080p output, ray tracing off and DLSS
 Frame Generation set to 6x, the reported gasoline-fire slowdown reached
@@ -945,7 +945,7 @@ off for one full present before re-enabling it. Set
 `DARNER_OMEGA_FG_STALL_GUARD=0` to disable the slow-frame fallback.
 In-game validation of the fire scene and focus changes is pending.
 
-### Darner buffer preparation and idle memory, 4 December 2026
+### The runner buffer preparation and idle memory, 4 December 2026
 
 During the V253 Series S session the runner reported roughly 25,000 MiB
 committed, 11,900 MiB local out of a 14,900 MiB GPU budget, and 2,400–2,700
@@ -971,15 +971,15 @@ The V253 Series S hardware RT session logged 1,055 ms across three frame
 intervals during one spike. On average the GPU queue was idle for 318 ms
 per frame across that window, with no CPU wait for the GPU. Submission
 preparation took 120 ms per frame, including 72 ms for Windows write
-tracking. Hardware RT now uses Darner's tested batching for neighbouring
+tracking. Hardware RT now uses the runner's tested batching for neighbouring
 page-protection changes. It still marks the same pages dirty and falls
 back to individual calls when needed. Set `DARNER_GUARD_MERGE=0` to compare
 the previous behavior. Recheck base frame time with Frame Generation off.
 
 The old phone-camera report found that photo files contained mostly zero
-image data. Darner already supports copying selected render targets back
+image data. The runner already supports copying selected render targets back
 to title memory. The launcher’s Phone photo probe now reports draw,
-copy, resolve and unordered-write destinations in Darner. After the
+copy, resolve and unordered-write destinations in the runner. After the
 photo destination is identified, `DARNER_OMEGA_TEXTURE_BACK_EXTRA` adds
 its width, height and format to the readback list without replacing
 the existing water readbacks. Photo Studio screenshots use a separate
@@ -991,7 +991,7 @@ which texture to read back.
 The V262 phone viewfinder showed the car correctly. The saved 960×536
 photo and 536×536 thumbnail both decoded to black. At 20:45:25 the
 probe recorded a single-sample 960×536 RGBA8 draw target in title
-memory, about a second before the files were written. Darner now queues
+memory, about a second before the files were written. The runner now queues
 that target for copy-back through its existing texture readback path.
 Set `DARNER_OMEGA_PHONE_PHOTO_READBACK=0` to restore the earlier behavior.
 In the V264 Series X run at 21:07:37, the newly saved 960×536 photo and
@@ -1002,7 +1002,7 @@ diagnostic lines are written.
 
 The same Series X run recorded recurring foliage flicker with zero
 dropped direct draws in the nearby log intervals. The launcher now
-offers **Flicker capture** with Darner. It logs suspicious changes in
+offers **Flicker capture** with the runner. It logs suspicious changes in
 three successive base frames and saves small greyscale strips in
 `%LOCALAPPDATA%\darner\logs\flicker`. The option is off by default and
 applies on launch. A clean strip can help narrow the search when a flash
@@ -1022,7 +1022,7 @@ On the hardware ray tracing path, two workers can record two generations
 of a top-level acceleration structure for the same console address. A
 deferred upload used to look that address up again while submitting, which
 could attach the bottom-level geometry references to a newer structure.
-It now pins those references to the buffer the upload serves. Darner's
+It now pins those references to the buffer the upload serves. The runner's
 upstream fresh-TLAS experiment remains opt-in with
 `DARNER_HW_RT_TLAS_FRESH=1`. The available comparison sessions spent too
 much time loading to judge its effect on house-corner shadows.
@@ -1067,7 +1067,7 @@ The FPS and memory difference still needs a matched gameplay check.
 ### Series X output, RT reflections and frame generation, 4 December 2026
 
 V259 recorded `DARNER_MENU_RES=1440` although the launcher had saved
-Series X at 1080p. Darner now accepts the 1080p resolution in the launcher
+Series X at 1080p. The runner now accepts the 1080p resolution in the launcher
 and F1. It uses a 1920×1080 output, the matching UI pool and the existing
 legacy 4K frontend projection. Series S keeps its own display setup.
 Gameplay and shader warm-up resolve the same saved picture setting.
@@ -1086,7 +1086,7 @@ frame-generation behavior need a matched gameplay check.
 
 Green cars (one panel at a time), green trees and dark facades fit slots that
 went on showing another texture while their own waited: a slot rewritten with
-a texture of the same size and format kept the old one (`VICTORY_KEEP_SHOWN`,
+a texture of the same size and format kept the old one (`DARNER_KEEP_SHOWN`,
 1) until the new upload ran, and once the card was full that took minutes. In
 the owner's screenshots the green cars keep correct shadows and highlights, so
 the shading is right and only the colour source is wrong. A slot rewritten with
@@ -1095,11 +1095,11 @@ lettering that went black as the title changed the sign's texture on approach.
 
 `scripts/nvidia-texture-stand-in.patch` (descriptor/host.rs only):
 
-- `VICTORY_STAND_IN_FRAMES` (60; 0: as before): after that many frames a
+- `DARNER_STAND_IN_FRAMES` (60; 0: as before): after that many frames a
   stand-in shows the neutral grey texture instead.
-- `VICTORY_STAND_IN_GREY` (on; 0: zeros as before): a slot that showed a
+- `DARNER_STAND_IN_GREY` (on; 0: zeros as before): a slot that showed a
   texture and waits for one of another kind shows grey, not black.
-- `VICTORY_STAND_IN_FIRST` (on; 0: queue order as before): those slots are
+- `DARNER_STAND_IN_FIRST` (on; 0: queue order as before): those slots are
   served by the texture pass ahead of first uploads, up to half a pass.
 - A log line ("slots that showed another texture while theirs waited") counts
   stand-ins begun, turned grey, grey instead of black, and served ahead.
@@ -1121,45 +1121,45 @@ day change between launches; compare only within one round.
 - `nvidia-perf-batch1.patch`: quick-clean buckets of one 64 KiB page (refreshes said
   at once 3,600 -> 8,900 of 10,000 a frame), an index of what flights write for the
   card steps' holders, a submission's sends copied in one set of jobs
-  (`VICTORY_SEND_TOGETHER=0`: as before). The submitting thread went from 48 to 37 ms.
+  (`DARNER_SEND_TOGETHER=0`: as before). The submitting thread went from 48 to 37 ms.
 - `nvidia-perf-batch2.patch`: card-step fill destinations with one lock per list; by
   default only the decal heap's defrag (`CS_DefragHeap_ComputeRelocations`,
   02384a60fda6f2d0) is left out: 6.7 ms of the card a frame in a timing run (a wave64
   program on 32-lane waves). 18 -> 20 FPS in the morning save; F1 and the launcher
   have "Heat haze only (faster)".
-- `nvidia-perf-batch3.patch`: `VICTORY_JOIN_PARTS=16` by default. Two rounds: 3-6 %
+- `nvidia-perf-batch3.patch`: `DARNER_JOIN_PARTS=16` by default. Two rounds: 3-6 %
   shorter frames than 8 and a slowest tenth of 62-67 ms against 70-79.
-- No gain, left as they were: `VICTORY_GUARD_HOT` 50 (same) and 200 (12.5 FPS),
-  `VICTORY_THIN_THREADS` 4-5 with `VICTORY_UNDER_THREADS` 4, `VICTORY_HELPER_PRIORITY=0`,
-  `VICTORY_JOIN_LISTS=96`, `VICTORY_CARD_BUFFERS_MIN_KB=1024` (about 14 FPS: worse).
-- `VICTORY_WC_NO_BACK_ALONE_KB=65536` looked about 7 % faster in one pair whose two
+- No gain, left as they were: `DARNER_GUARD_HOT` 50 (same) and 200 (12.5 FPS),
+  `DARNER_THIN_THREADS` 4-5 with `DARNER_UNDER_THREADS` 4, `DARNER_HELPER_PRIORITY=0`,
+  `DARNER_JOIN_LISTS=96`, `DARNER_CARD_BUFFERS_MIN_KB=1024` (about 14 FPS: worse).
+- `DARNER_WC_NO_BACK_ALONE_KB=65536` looked about 7 % faster in one pair whose two
   runs loaded different scenes; not adopted (the 1 MB copy-back minimum once made props
   black).
-- A steady-state timeline (diagnostics runner, `VICTORY_TIMELINE=200+230,3,<file>`)
+- A steady-state timeline (diagnostics runner, `DARNER_TIMELINE=200+230,3,<file>`)
   showed frames bound by the card in one scene (40 ms running submissions, 9.5 ms idle
   between them, 6 ms in the host's Present) and by the submitting thread in another
   (the card idle 14.5 ms a frame behind it). In a timing run the title's own commands
   took about 46 ms of the card a frame; the largest after the defrag were compute
   1f1fbd86759b3da2 (3.6 ms) and mesh fd08d25a8c755b78 (3.3 ms, 72 draws).
-- Pop watch (`VICTORY_POP_WATCH`) does not run with frame generation on (composed
-  presents), and needs `VICTORY_LOG` to include `victory_gpu::popwatch=info`.
-- `VICTORY_GPU_TIMING` needs `victory_gpu::copystat=info` in `VICTORY_LOG` for the
+- Pop watch (`DARNER_POP_WATCH`) does not run with frame generation on (composed
+  presents), and needs `DARNER_LOG` to include `darner_gpu::popwatch=info`.
+- `DARNER_GPU_TIMING` needs `darner_gpu::copystat=info` in `DARNER_LOG` for the
   per-command lines.
 - Screenshots taken with PrintWindow during a run cost frames (17-19 -> 12-14 FPS
   while they are taken); read the frame rate from the lines before the first shot.
 - About one launch in five stays at the account picker (the key presses are missed);
   `Benchmark-Nvidia.ps1` then reports no lines for that variant.
-- `VICTORY_WC_NO_BACK_ALONE_KB=65536` against 1024 in two alternating pairs at the same
+- `DARNER_WC_NO_BACK_ALONE_KB=65536` against 1024 in two alternating pairs at the same
   scene (7,600 draws a frame): 17.0-17.3 FPS against 17.3-17.6. No gain; left at 1024.
-- `VICTORY_INDIRECT_BATCH=1` (58.0 ms) and `VICTORY_SEND_TOGETHER=0` (57.9 ms) against
+- `DARNER_INDIRECT_BATCH=1` (58.0 ms) and `DARNER_SEND_TOGETHER=0` (57.9 ms) against
   the defaults (58.8 and 61.2 ms around them) in one round: within the noise; defaults kept.
 
 ### Lock waits, mandy, and the read-only rule (2 December 2026, evening)
 
-- A diagnostics run's lock counters (`victory_gpu::copystat=info`): about 500 waits a frame
+- A diagnostics run's lock counters (`darner_gpu::copystat=info`): about 500 waits a frame
   for the guards' lock, 95-100 ms a frame summed over all threads; the title's write faults
-  (about 545 a frame) waited 44-49 ms of it. `VICTORY_FAULT_UNLOCKED=1` (faults without that
-  lock) and `VICTORY_GUARD_HOT=50` gave no clear change in two rounds (one before and one
+  (about 545 a frame) waited 44-49 ms of it. `DARNER_FAULT_UNLOCKED=1` (faults without that
+  lock) and `DARNER_GUARD_HOT=50` gave no clear change in two rounds (one before and one
   after the read-only rule; launches that stuck at the account picker or locked at 14.0 FPS
   left the second round noisy).
 - `nvidia-gpu-read-only.patch` (ProjectLeonida/mandy's `LEONIDA_GPU_READ_ONLY_NO_BACK`):
@@ -1186,23 +1186,23 @@ pre-change timings and may include work that overlaps on other threads.
 
 - The upload planner counts short word pairs and lays out aligned byte
   ranges in one scan. Pair order, alignment, and the upload contents
-  are preserved. Use `VICTORY_SEND_PLAN_SINGLE_PASS=0` for the previous
+  are preserved. Use `DARNER_SEND_PLAN_SINGLE_PASS=0` for the previous
   planning path.
 - The buffer heap sweep masks each word to the requested part before
   enumerating slot indices. The usual 16-part sweep only enumerates set
-  bits in the current part. Use `VICTORY_BUFFER_SLOT_MASK=0` for the
+  bits in the current part. Use `DARNER_BUFFER_SLOT_MASK=0` for the
   previous scan.
 - Relay readback planning keeps only flagged or suspected pieces. Each
   overlapping range still sees the same sorted union of flagged pieces.
-  Use `VICTORY_RELAY_FETCH_INDEX=0` for the previous scan.
+  Use `DARNER_RELAY_FETCH_INDEX=0` for the previous scan.
 
 - The texture queue indexes slots by due frame. It visits the due entries
   when they are sparse, retains the old selection order, and uses the
-  previous scan for dense backlogs. Use `VICTORY_TEXTURE_DUE_INDEX=0` to
+  previous scan for dense backlogs. Use `DARNER_TEXTURE_DUE_INDEX=0` to
   disable maintenance and use of the index.
 - Large command list submissions index each detached list by identity.
   Recycling uses sequential membership or a mask to locate completed
-  lists. Use `VICTORY_LIST_INDEX=0` for linear membership checks.
+  lists. Use `DARNER_LIST_INDEX=0` for linear membership checks.
 
 The offline checks compare the upload layout, slot selections, and
 readback piece selections with their previous paths. Gameplay frame
@@ -1210,11 +1210,11 @@ times for this build are pending.
 
 ### The submitting thread in two stages (3 December 2026)
 
-`nvidia-send-stage.patch` (`VICTORY_SEND_STAGE`, on unless `0`; F1 "SEND STAGE (TWO
+`nvidia-send-stage.patch` (`DARNER_SEND_STAGE`, on unless `0`; F1 "SEND STAGE (TWO
 THREADS)"). The thread that prepares submissions spent 56-61 ms of a frame in them, and
 the host's Present (6-18 ms a frame with 6x frame generation) ran on it too, while sending
 the lists took about 1.7 ms. Now it only prepares, in order as before, and a thread of its
-own (`victory-send`, `host/stage.rs`) makes every call to the host's queue in the order
+own (`omega-send`, `host/stage.rs`) makes every call to the host's queue in the order
 they were asked for: the submissions' `ExecuteCommandLists` and fence signals, the card
 copies' send-ups, the relay's fetches on the drawing queue, the card clock's signals, and
 the swap chain's Present with frame generation's end of frame. The card sees the same order;
@@ -1233,16 +1233,16 @@ only the CPU's moment of each call is later.
   time in them and in the Present, and what the preparing thread waited for it).
 - Gameplay frame times: not measured unattended; for playing and comparing with F1 OFF.
 
-### Ideas from Darner (3 December 2026)
+### Ideas from the runner (3 December 2026)
 
-Darner (git.gtahub.st/TrustNo1/Darner, GPL-3.0) is VIctory-NVIDIA continued under a new name by
+The runner (git.gtahub.st/TrustNo1/the runner, GPL-3.0) is the old NVIDIA runner continued under a new name by
 the same author; our runner is pinned to its 27 November commit `8fc22547`. Its 2026.12.02.01
 release measured 14.1 -> 16.5 fps on an RTX 5070 (native 1440p DLAA city route) from the graphics
 heap kept as watched memory with a card twin (`DARNER_HEAP_TWIN`), 256-byte constant buffers
 (`DARNER_CBV_ALIGN=1`), watched write sites, write-watch asks joined by their measured cost
 (`DARNER_ASK_JOIN_COST`), page buffers mode 3, split sending, the present queue, free title affinity
 and no copy-back of non-coherent memory. Those build on code that came after our pinned commit
-(Darner's 1 December snapshot differs from it in about 355 files), so they cannot be ported one at
+(the runner's 1 December snapshot differs from it in about 355 files), so they cannot be ported one at
 a time; taking them means moving the runner's base.
 
 Ported to our base:
@@ -1250,66 +1250,66 @@ Ported to our base:
 - The title's thread priorities capped at normal, time critical (audio) kept
   (`scripts/nvidia-title-priority-cap.patch`, after `DARNER_TITLE_PRIORITY_MAX`). Ten of the
   title's job threads ask for "highest" and spin while they wait, above the submitting thread and
-  its helpers (above normal). Darner measured 44.7 -> 40.8 ms a frame in the heavy part and p99
+  its helpers (above normal). The runner measured 44.7 -> 40.8 ms a frame in the heavy part and p99
   55.6 -> 50.5 ms on a Ryzen 5 7500X3D + RTX 5070, with textures shown in time more often. On by
-  default; `VICTORY_TITLE_PRIORITY_CAP=0`: as before, `=1`: capped at above normal. Not measured on
+  default; `DARNER_TITLE_PRIORITY_CAP=0`: as before, `=1`: capped at above normal. Not measured on
   Omega yet.
 
-The classic base uses a different texture decoder and lacks Darner's read-only alias pre-check.
-Darner's hardware ray tracing breadcrumbs are also separate from the classic diagnostics build.
+The classic base uses a different texture decoder and lacks the runner's read-only alias pre-check.
+The runner's hardware ray tracing breadcrumbs are also separate from the classic diagnostics build.
 
-#### Follow-up changes on the Darner runner
+#### Follow-up changes on the runner
 
-- [BC6H and BC7 history reuse](https://git.gtahub.st/TrustNo1/Darner/commit/bfc8c50dde8240b8533b94a991ddca2a712f916f)
+- [BC6H and BC7 history reuse](https://git.gtahub.st/TrustNo1/the runner/commit/bfc8c50dde8240b8533b94a991ddca2a712f916f)
   keeps one history buffer per decoder thread. `DARNER_BCPACK_REUSE_HISTORY=0` restores a fresh
   buffer per request. The reference-decoder tests compare output across formats and strip boundaries.
-- [Buffer range indexing](https://git.gtahub.st/TrustNo1/Darner/commit/1f84fae53f29265b1cee1979e20860f5f93c19d8)
+- [Buffer range indexing](https://git.gtahub.st/TrustNo1/the runner/commit/1f84fae53f29265b1cee1979e20860f5f93c19d8)
   replaces repeated buffer scans in draw preparation. `DARNER_FIND_INDEX=0` restores the scan.
   The index equivalence test exercises overlapping ranges and buffer replacement and removal.
 
-The [SandBar memory model](https://github.com/SandBar-developer/VIctory-SandBar/blob/c58c1cf2368e4af6efaf0c11ca5d029d9484b176/docs/memory.md)
+The [SandBar memory model](https://github.com/SandBar-developer/the old runner-SandBar/blob/c58c1cf2368e4af6efaf0c11ca5d029d9484b176/docs/memory.md)
 maps the write-combined part of a title allocation into a GPU upload heap through Resizable BAR.
-It keeps CPU-read descriptors in RAM and uses a separate mirror for the cached part. Darner's
+It keeps CPU-read descriptors in RAM and uses a separate mirror for the cached part. The runner's
 graphics heap twin uses its own synchronization and address model, so adopting SandBar's pool
 would change allocation and lifetime behavior across the renderer. SandBar's 28.9 FPS result was
 measured at native 720p while stationary on an RTX 3080. Omega gameplay FPS is pending.
 
 ## Handoff: the classic NVIDIA runner, as of 3 December 2026 evening
 
-For whoever takes over (Codex or another session). The runner is being moved onto Darner's code
-(scripts/Build-OmegaDarner.ps1, scripts/darner-*.patch, owned by the Darner work); the classic
+For whoever takes over (Codex or another session). The runner is being moved onto the runner's code
+(scripts/Build-OmegaRunner.ps1, scripts/runner-*.patch, owned by the runner work); the classic
 runner below stays the fallback.
 
 ### How it is built
-- Source: `%LOCALAPPDATA%\victory\nvidia-source-8fc22547` (pinned commit 8fc22547 plus Omega's
+- Source: `%LOCALAPPDATA%\Omega\nvidia-source-8fc22547` (pinned commit 8fc22547 plus Omega's
   branding and patches). `scripts/Build-OmegaNvidia.ps1` undoes every patch in one list, refreshes
   the branded files (`Update-NvidiaSource` blocks, with `-PreviousHash` lists), then applies every
   patch in the second list, in order; new patches go last in the apply list and first in the undo
   list. `-OverwriteSourceChanges` resets the source to the pinned commit when a patch cannot be
-  undone (a backup patch goes to the source's `.git`). The build stages `victory.next`, which the
+  undone (a backup patch goes to the source's `.git`). The build stages `omega.next`, which the
   launcher or `scripts/play.ps1` puts in place at the next start.
 - Run every build hidden and non-interactive, no `-NoExit` (Tommy had 20 windows open on 3 Dec):
   `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'E:\Omega\repo\scripts\Build-OmegaNvidia.ps1' -OverwriteSourceChanges"`.
 - A diagnostics runner (timelines, pop watch, lock counters, GPU timing) builds into
-  `<source>\target-diag` with `cargo build --release -p victory --features diagnostics`; see the
+  `<source>\target-diag` with `cargo build --release -p darner --features diagnostics`; see the
   measuring notes above for the log filters each needs.
 
 ### Patches of the FPS work, and their state
 - `nvidia-perf-batch1` (quick-clean buckets per 64 KiB page, indexed card-step holders, sends in one
-  job set, `VICTORY_SEND_TOGETHER`): on. Submitting thread 48 -> 37 ms.
+  job set, `DARNER_SEND_TOGETHER`): on. Submitting thread 48 -> 37 ms.
 - `nvidia-perf-batch2` (fill lookups one lock per list; runner default
-  `VICTORY_LEAVE_OUT=02384a60fda6f2d0`, the decal heap defrag left out, 6.7 ms of the card): on.
-- `nvidia-perf-batch3` (`VICTORY_JOIN_PARTS=16`, F1 value): on.
+  `DARNER_LEAVE_OUT=02384a60fda6f2d0`, the decal heap defrag left out, 6.7 ms of the card): on.
+- `nvidia-perf-batch3` (`DARNER_JOIN_PARTS=16`, F1 value): on.
 - `nvidia-gpu-read-only` (ProjectLeonida/mandy port): built, measured 53 vs 60 ms, but OFF by
-  default since the flicker hunt (`VICTORY_GPU_READ_ONLY_NO_BACK=1` turns it on). Probably innocent.
-- `nvidia-waterfall-exec-phi` (victory-shader structure pass; decal classification shader 148 -> 40
-  barriers): OFF (`VICTORY_WATERFALL_EXEC_PHI=1`), unmeasured.
-- `nvidia-state-cache` (mandy rootcache port): OFF (`VICTORY_STATE_CACHE=1`); a flicker suspect.
-- `nvidia-send-stage` (two-stage submitting thread): OFF (`VICTORY_SEND_STAGE=1`).
+  default since the flicker hunt (`DARNER_GPU_READ_ONLY_NO_BACK=1` turns it on). Probably innocent.
+- `nvidia-waterfall-exec-phi` (darner-shader structure pass; decal classification shader 148 -> 40
+  barriers): OFF (`DARNER_WATERFALL_EXEC_PHI=1`), unmeasured.
+- `nvidia-state-cache` (mandy rootcache port): OFF (`DARNER_STATE_CACHE=1`); a flicker suspect.
+- `nvidia-send-stage` (two-stage submitting thread): OFF (`DARNER_SEND_STAGE=1`).
 - `nvidia-restart-warning`: on (warm-up restart countdown on screen and in F1; a staged
-  `victory.next` is said for 20 s).
+  `omega.next` is said for 20 s).
 - `nvidia-warmup-always`: warm-up restart after a new build also with frame generation off.
-- `nvidia-title-priority-cap` (Darner): on (`VICTORY_TITLE_PRIORITY_CAP=0` off).
+- `nvidia-title-priority-cap` (the runner): on (`DARNER_TITLE_PRIORITY_CAP=0` off).
 - `nvidia-safe-defaults`: the runner's default settings (play.rs `SETTINGS`) that hold all the
   "off" switches above, plus the nine overnight changes below. This is where defaults live.
 - Codex batches 5-10 (holder tree, card-step lists/slots, heap-record rounds, ahead index,
@@ -1318,11 +1318,11 @@ runner below stays the fallback.
 
 ### The 3 December flicker (black walls, limbs, road patches)
 Nine runner commits pushed on 3 Dec between 00:01 and 00:28, all on by default, are now OFF in
-`nvidia-safe-defaults` (each `=1` turns it on): `VICTORY_TEXTURE_IDENTITY_ONLY` (974c1400, first
-suspect: a neutral view while a texture's replacement waits), `VICTORY_AHEAD_INDEX`,
-`VICTORY_ROOM_BOUND_DEPTH`, `VICTORY_RECYCLE_WORKER`, `VICTORY_SEND_PLAN_SINGLE_PASS`,
-`VICTORY_BUFFER_SLOT_MASK`, `VICTORY_RELAY_FETCH_INDEX`, `VICTORY_TEXTURE_DUE_INDEX`,
-`VICTORY_LIST_INDEX`. With them off Tommy reported the flicker mostly gone (3 Dec 18:48). Bring
+`nvidia-safe-defaults` (each `=1` turns it on): `DARNER_TEXTURE_IDENTITY_ONLY` (974c1400, first
+suspect: a neutral view while a texture's replacement waits), `DARNER_AHEAD_INDEX`,
+`DARNER_ROOM_BOUND_DEPTH`, `DARNER_RECYCLE_WORKER`, `DARNER_SEND_PLAN_SINGLE_PASS`,
+`DARNER_BUFFER_SLOT_MASK`, `DARNER_RELAY_FETCH_INDEX`, `DARNER_TEXTURE_DUE_INDEX`,
+`DARNER_LIST_INDEX`. With them off Tommy reported the flicker mostly gone (3 Dec 18:48). Bring
 any back one at a time, only with Tommy's OK, so he can say which one breaks the picture.
 
 ### Open issues
@@ -1331,7 +1331,7 @@ any back one at a time, only with Tommy's OK, so he can say which one breaks the
   this runner and of mandy; after the warm-up restart on 3 Dec 20:33 the rate was 14-15 FPS but
   varying (the scene's own rate, not the lock). Tommy's monitor refresh, G-Sync and whether he
   streams were asked and not answered; Windows lists only a virtual display on that PC.
-- The launcher started the warm-up's first run with `VICTORY_MENU_FPS=30` (a 30 cap) and the
+- The launcher started the warm-up's first run with `DARNER_MENU_FPS=30` (a 30 cap) and the
   restart with 1000.
 - The Series X 1440p start crash of 3 Dec 00:10 left nothing in crashes.log (the 1080p one was the
   screen buffer pool, fixed in 42f4561).
@@ -1343,12 +1343,12 @@ waiting for the title's own submissions). ProjectLeonida/mandy hits the same wal
 same save). Tommy's rules: no unattended benchmarks; make a change, build it into the installed
 runner with an off switch, give him a one-line change list, and he judges by playing.
 
-## Darner write-watch asking without the reset, 4 December 2026
+## The runner write-watch asking without the reset, 4 December 2026
 
-`scripts/darner-38-ask-write-watch-without-reset.patch` adds `DARNER_ASK_FAST=1` to Darner's
+`scripts/runner-38-ask-write-watch-without-reset.patch` adds `DARNER_ASK_FAST=1` to the runner's
 play defaults. The submitting thread then asks `GetWriteWatch` without
-`WRITE_WATCH_FLAG_RESET`, and Darner's `darner-ask-reset` helper resets the found ranges behind
-it. Darner's `askfast.rs` documents why no write is missed and offers `DARNER_ASK_FAST=check` to
+`WRITE_WATCH_FLAG_RESET`, and the runner's `darner-ask-reset` helper resets the found ranges behind
+it. The runner's `askfast.rs` documents why no write is missed and offers `DARNER_ASK_FAST=check` to
 compare both methods. Each resetting call interrupts every core to flush address translations. On
 the Ryzen 5 9600X the title keeps the cores busy, so those calls are costly.
 
@@ -1358,7 +1358,7 @@ The card was a median 52% busy. `DARNER_ASK_FAST=0` (`play.ps1 -More @{DARNER_AS
 restores the resetting asking. Not yet measured in game: compare "asking the write watch" in the
 "preparing per frame" line and the base frame time for the same warmed save and view.
 
-Model corruption lead, not yet changed: Darner's play defaults set `DARNER_KEEP_SHOWN=2`. With
+Model corruption lead, not yet changed: the runner's play defaults set `DARNER_KEEP_SHOWN=2`. With
 that setting, a slot rewritten with another texture of the same dimension keeps showing the old
 texture until the new upload runs. The V253–V264 logs show 21,000–27,600 textures waiting
 throughout play. This fits the green cars and dark facades described above.
@@ -1368,7 +1368,7 @@ asking change has been judged.
 
 A read-only Codex review of mode 3 (descriptor/host.rs `Hurry`, `hurry_pass`; draw.rs) found that it
 runs up to four extra texture passes per heap per frame on the recording thread
-(`DARNER_HURRY_PASSES`, `0` disables them), sharing the 8 ms texture loop budget. It can therefore
+(`DARNER_HURRY_PASSES`, `0` disables them), sharing the 8 ms texture loop budget. It canrefore
 add frame time. The triggering draw may still see the stand-in, because deferred flips wait for GPU
 completion. The review found no new device-removal, wrong-texture or deadlock path. The cap
 check runs before the lock, so concurrent callers can exceed it. Unit tests cover `meanwhile` and
@@ -1377,7 +1377,7 @@ check runs before the lock, so concurrent callers can exceed it. Unit tests cove
 
 ## Flicker after V269; write-watch and cold-pool changes made opt-in, 4 December 2026
 
-The Darner flicker detector counted 62 one-frame events in the 21:40 V269 Series X run
+The runner flicker detector counted 62 one-frame events in the 21:40 V269 Series X run
 (368 seconds) and 8 in the 21:48 run (103 seconds). The 21:05 V264 run with the same profile
 counted 3 in 179 seconds. The events were small, 3–9 tiles each, across the whole session.
 V269 added patches 36, 37 and 38 over V264. Patch 36 changes only how a cache range is drained
@@ -1387,25 +1387,25 @@ with hardware RT on.
 
 The detector's strips from the V269 run show camera motion indoors and outdoors and a TV screen changing for one frame, not foliage. The counts therefore depend on what was played and do not show that patch 37 or 38 caused flicker. Following the 3 December rule for flicker suspects, patch 38 is removed (`DARNER_ASK_FAST` is
 off again; `play.ps1 -More @{DARNER_ASK_FAST='1'}` still turns it on), and
-`scripts/darner-39-cold-pool-trim-opt-in.patch` makes patch 37's `DARNER_OMEGA_TRIM_COLD_POOLS`
+`scripts/runner-39-cold-pool-trim-opt-in.patch` makes patch 37's `DARNER_OMEGA_TRIM_COLD_POOLS`
 opt-in (`=1`). Compare the flicker counts on the same profile. Then bring each change back
 separately with the owner's agreement.
 
-The same runs had hardware RT on although the launcher showed it off: Darner's
+The same runs had hardware RT on although the launcher showed it off: the runner's
 `DARNER_MENU_RT=hardware` in darner-settings.txt overrode the launcher's `DARNER_BVH_BUILDER=`.
-The launcher now writes `DARNER_MENU_RT` with its toggle and at every Darner start.
+The launcher now writes `DARNER_MENU_RT` with its toggle and at every the runner start.
 
-## Darner leaves out dead ray-tracing passes when RT is off, 4 December 2026
+## The runner leaves out dead ray-tracing passes when RT is off, 4 December 2026
 
-`scripts/darner-40-skip-dead-rt-passes.patch` adds `DARNER_RT_SKIP_DEAD=1` to Darner's play
-defaults. With ray tracing off (no `DARNER_BVH_BUILDER`, no hardware RT), Darner leaves out the
+`scripts/runner-40-skip-dead-rt-passes.patch` adds `DARNER_RT_SKIP_DEAD=1` to the runner's play
+defaults. With ray tracing off (no `DARNER_BVH_BUILDER`, no hardware RT), the runner leaves out the
 compute passes that only feed or trace ray-tracing structures. It finds them by shader name:
 `CSComputeSkinning`, `CSGenerateHairVB`, BVH `CS_ScreenProbes_TraceRays` and `CS_RaytraceVBuffer`,
 excluding the voxel and fallback variants (`pipeline/make.rs`, `dead_rt_kind`). Every ray misses
 without structures. The policy is ignored with ray tracing on. `DARNER_RT_SKIP_GATHER_COPY` stays
 off. `DARNER_RT_SKIP_DEAD=0` runs the passes again.
 
-Darner lists the gain as unmeasured. Check base FPS and card time on Series S and Series X with RT
+The runner lists the gain as unmeasured. Check base FPS and card time on Series S and Series X with RT
 off. Also check characters (skinning), hair and indoor lighting from the screen probes against
 `=0`, at the same view.
 
@@ -1414,7 +1414,7 @@ off. Also check characters (skinning), hair and indoor lighting from the screen 
 Goal: a steady 30 base FPS (rendered frames, frame generation not counted) on Series X native
 1080p with ray tracing off, with Tommy's own settings kept (DLAA with ray reconstruction, 6×
 frame generation, water lighting, the rest of his `darner-settings.txt`). RTX 5060 Ti 16 GB,
-239 Hz 1080p display. Each run is Darner's `scripts/bench.ps1` on its diagnostics build: the same
+239 Hz 1080p display. Each run is the runner's `scripts/bench.ps1` on its diagnostics build: the same
 save (Jason standing beside a car at night, outside the motel), 30 s warm-up, 150 s window, the
 game keyboard switches so the start screen passes. Numbers are medians of the per-second frame
 lines; traffic makes the draw count vary between runs, so compare within the same draw band.
@@ -1436,8 +1436,8 @@ What the runs show:
 - `DARNER_ALIAS_SHARE=1` is worth another 4 ms: the title's HDR light textures share one
   castable host copy instead of 85 alias copies a frame (2.3 ms of card time in the timing run).
   Captures at the same view match the base run. Upstream keeps it opt-in because Windows 11 23H2
-  removed the device; Darner itself holds it off below build 26100, and this PC (26300) reached
-  the world without trouble. `scripts/darner-43-alias-share-default.patch` makes it an Omega
+  removed the device; the runner itself holds it off below build 26100, and this PC (26300) reached
+  the world without trouble. `scripts/runner-43-alias-share-default.patch` makes it an Omega
   default; `DARNER_ALIAS_SHARE=0` turns it off.
 - The loop fix level, batch level 3 and narrow barriers are within noise. Narrow barriers did
   narrow 963 barrier groups a frame (2 stayed global) without a gain: on this card a narrowed
@@ -1453,7 +1453,7 @@ What the runs show:
   (occupancy and latency), not in single passes.
 - The title's compute queues send 10 submissions a frame (27 lists). All 10 could move to a host
   compute queue beside the direct one, with about 13 waits between the queues a frame; only 1.5
-  would need none. Darner has only the plan (`host/two_queues.rs`), not the queue.
+  would need none. The runner has only the plan (`host/two_queues.rs`), not the queue.
 
 Second set, on a diagnostics build of V278 with patch 43 and upstream's `DARNER_SCRATCH_CARD`
 (ed995bd, list scratch in resizable-BAR card memory) ported as patch 44:
@@ -1479,7 +1479,7 @@ camera and character motion, not leaves. Tommy saw foliage flicker in these runs
 cutscenes. None of upstream's foliage suspects is on (submit split, present queue,
 `DARNER_SAMPLED_EVICT`, `DARNER_LEVELS_ON_DEMAND`, `DARNER_POOL_SMALL`). His
 `darner-settings.txt` leaves out only `02384a60fda6f2d0` (the heap defrag), so the heat-haze and
-in-scattering pass `731a39171b568298` runs; Darner's default leaves out both, and its notes
+in-scattering pass `731a39171b568298` runs; the runner's default leaves out both, and its notes
 say that pass read the wrong distance behind hair and glass. Patch 40 also leaves out
 `CSComputeSkinning` and `CSGenerateHairVB` with RT off. Test the same cutscene with
 `-More @{DARNER_LEAVE_OUT='02384a60fda6f2d0,731a39171b568298'}` and then with
@@ -1488,7 +1488,7 @@ say that pass read the wrong distance behind hair and glass. Patch 40 also leave
 ### Where the RAM goes, Series X RT, 5 December 2026
 
 The V294 stationary RT run (`darner-play-20261205-045547`) reached about
-27 GB private and 54 GB committed on the 32 GB PC. Darner's memory map near
+27 GB private and 54 GB committed on the 32 GB PC. The runner's memory map near
 the end of the run, committed (in RAM):
 
 | Region | Committed | In RAM |
@@ -1596,10 +1596,10 @@ all but four logical processors, 2 to 8 threads. `DARNER_PAINTED_EVERY=2` with
 same save (59 events against 1). Flicker counts from this save include Jason's motion in the
 water, so judge flicker by the strips.
 
-larp (github.com/gamingwithhomie/larp at 0f03265, GPL-3, D3D12, Victory lineage) reported 22.4 FPS
+larp (github.com/gamingwithhomie/larp at 0f03265, GPL-3, D3D12, the old runner lineage) reported 22.4 FPS
 with RT and 11 GB RAM on PortsWatch. Its main difference is the graphics-heap feed
 (`heapfeed.rs`, hooks in `apps/larp/src/heap_events.rs`): the title's announced writes go to one
-card buffer over the copy queue, with no page guards, comparing or copy-back. Darner spends about
+card buffer over the copy queue, with no page guards, comparing or copy-back. The runner spends about
 13 ms a frame on card copies, 5 ms on the write watch and 11 ms on copy-back (another thread),
 and keeps about 5 GB of host copies. Porting the feed is the next large step.
 
