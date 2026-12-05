@@ -1506,7 +1506,11 @@ The write-combined groups are 80 of 64 MB (5,107 MB, 734 MB in RAM), 124 of
 6 MB group is almost all resident. It appears at once during loading (5 blocks
 at 04:55:58, 518 at 04:56:03) and stays constant while live host lists grow
 from 688 to 1,400, so it is not the lists. No 6 MB size appears in
-`darner-gpu`. Identify which buffers make each group before reducing them. Under 2 GB free, the memory guard runs
+`darner-gpu`. The group is the same with RT off (538 blocks, 3,129 MB). It is
+not the texture park, which held 92 textures in 16 MB. The card reported
+about 2.4 GB of the PC's memory shared with it while its own memory stood at
+13.1 GB of a 15 GB budget, so the driver probably keeps these resources in
+system memory. Lowering video memory use would then also lower RAM. Under 2 GB free, the memory guard runs
 one pipeline compile at a time, so RAM pressure turns a cold cache into
 seconds-long frames and dropped draws (see patch 50).
 
