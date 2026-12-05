@@ -44,6 +44,12 @@ overnight comparisons stalled during loading and cannot establish a result.
 | Mouse capture does not hold the cursor | Tommy reported on 4 December that **Mouse capture** hides the cursor but lets it leave the window. Darner only clipped the cursor when mouse input drives the game, so with a pad the cursor was hidden and free. Patch 41 (`DARNER_OMEGA_PAD_MOUSE_LOCK`, on by default) clips it to the window whenever capture is on, without making the mouse steer the game. Check alt-tab, the F1 menu and a second monitor in borderless fullscreen and in a window. |
 | Shader and pipeline coverage | The current Series X log still reports a Wave64 translation failure. Record the affected pass and validate its host pipeline before calling coverage complete. Check that first-launch preparation and manual warm-up use the same settings as gameplay and handle cancellation. |
 
+## Launcher follow-ups
+
+| Issue | Evidence and what to check |
+| --- | --- |
+| Darner F1 settings in the web launcher | At `30c74366`, the web launcher reads the classic settings file and can reset Darner's hardware RT at launch. The fix reads Darner's picked home and uses the old settings as the starting point if the F1 move is still pending. A temporary-file check covered default and moved homes, RT preservation and a locked settings file. Verify in the launcher with a live F1 frame-cap save and a hardware RT start after moving the Darner home. |
+
 ## Local evidence
 
 - The Darner install is under `%LOCALAPPDATA%\victory\darner-runner\omega-v1`. Build with `scripts\Build-OmegaDarner.ps1`. Runner changes are numbered patches under `scripts`.

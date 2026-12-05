@@ -1,6 +1,5 @@
-// Every setting the launcher shows, in one table. Keys that start with
-// VICTORY_ are lines of the runner's victory-settings.txt (the file the F1
-// menu also writes; docs/nvidia-settings.md describes them). The others are
+// Every setting the launcher shows, in one table. DARNER_ keys and VICTORY_
+// aliases are lines of Darner's settings file, shared with its F1 menu. The others are
 // fields of the launcher's own settings.json, passed to scripts/play.ps1.
 //
 //   key      the line or field
@@ -9,7 +8,7 @@
 //   choices  [value, label] pairs; a toggle has [off, on] (default ["", "1"])
 //   def      the value the runner uses when the line is absent
 //   needs    a flag of state.enabled that must be true (else greyed out); every
-//            VICTORY_ row also needs the NVIDIA runner, except BOTH_RUNNERS
+//            runner row also needs the NVIDIA runner, except BOTH_RUNNERS
 //   (the backend writes the same preset values: Web/Backend.cs ApplyPreset)
 //   live     applies while the game runs (F1 shows it as LIVE)
 //   test     an experiment: marked as a test
@@ -41,7 +40,7 @@ const PRESETS = [
 ];
 
 // The VICTORY_ settings the built-in runner reads too (through its own switches).
-const BOTH_RUNNERS = new Set(["VICTORY_MENU_CONSOLE", "VICTORY_BVH_BUILDER", "VICTORY_PANEL", "VICTORY_MENU_FPS"]);
+const BOTH_RUNNERS = new Set(["VICTORY_MENU_CONSOLE", "DARNER_MENU_RT", "VICTORY_PANEL", "VICTORY_MENU_FPS"]);
 
 // Profiles on Home: each picks a resolution preset and ray tracing. Changing
 // any of them by hand shows Custom.
@@ -166,7 +165,7 @@ const SECTIONS = [
         help: "Temporarily turns off the light, reflection and fog estimates while the ray resolve runs without a BVH." },
       { key: "VICTORY_ACTIVATE_RAYS", label: "Probe ray activation", type: "toggle", choices: ["0", ""], def: "", probe: true },
       { key: "VICTORY_BVH_QUARANTINE", label: "BVH: keep its writes on the card", type: "toggle", choices: ON, def: "", probe: true, test: true },
-      { key: "VICTORY_BVH_BUILDER", label: "Ray tracing", type: "toggle", choices: ON, def: "", help: "Experimental. Leave off if you see rendering artifacts." },
+      { key: "DARNER_MENU_RT", label: "Ray tracing", type: "choice", choices: [["off", "Off"], ["software", "Software"], ["hardware", "Hardware"]], def: "off", help: "Profiles keep Hardware enabled. Use this setting to change it." },
       { key: "OriginalGraphics", label: "Original graphics", type: "toggle", help: "The game's own lighting, without Omega's estimates. Turns DLSS off." },
       { key: "VICTORY_WATER_LIGHT", label: "Water light", type: "choice", choices: [["", "Off"], ["base", "Transmission only"], ["1", "Both passes"]], def: "1" },
       { key: "VICTORY_OMEGA_WATER_WAVE64", label: "Water Wave64", type: "toggle", choices: ["0", "1"], def: "1" },
