@@ -1,0 +1,51 @@
+Omega: placed constants' buffers go back to the card's scratch pool once no slot shows them
+(DARNER_PLACED_REUSE on unless 0; upstream off, under test).
+
+Without it a buffer a descriptor slot still showed when its list was reset was let go, so nearly
+every placed constant made a new 64 KiB card buffer and waited for it to be resident. Tommy's
+02:07 log (6 December 2026): 39,685 let go as a slot showed them, the pool 6,021 hits against
+41,024 misses, 144.7 s making them. A/B on his RTX 5060 Ti (Series X 1080p DLAA, hardware RT,
+frame generation off, 8 minutes on the bench save, 13 runs): with it the pool gave 36,762 and
+missed 2,588, 4,097 buffers made in 10.6 s against 35,000-36,600 in 107-137 s, 24.4 FPS against
+23.3-23.8 for the baseline's normal runs, the best of the set. Nothing drawn changes.
+
+diff --git a/README.md b/README.md
+index 25a3ad9..635736e 100644
+--- a/README.md
++++ b/README.md
+@@ -1411,7 +1411,7 @@ For logs and tests:
+ | `DARNER_PICKED_MB` | a number of MB | 32 MB | *Advanced.* With DARNER_PICKED_WRITES, how much of the buffers shaders may write through views they pick themselves is checked each frame, in turn. | Higher checks more per frame (more GPU work). |
+ | `DARNER_PICKED_WRITES` | 0, 1, 2 | 0 (off) | *Advanced.* Finds buffers that shaders write through views they pick themselves, which otherwise never reached the game's memory and were overwritten with older bytes. 1 protects what is found from being overwritten; 2 also copies it back to the game. | Not measured. |
+ | `DARNER_PLACED_CONSTANTS` | 0, 1 (0 = off) | 1 (on) | *Advanced.* Small data a drawing list reads right after a buffer copy earlier in the same list is snapshotted on the card, so it sees what the copy wrote. Only with buffer copies done on the card (DARNER_COPIES_IN_PLACE, on by default). | Not measured. |
+-| `DARNER_PLACED_REUSE` | 1 = on | off (not set) | *Under test.* A buffer of placed constants that a descriptor slot still shows when its list is done waits aside and goes back to the card's scratch pool once the slot lets it go, instead of being let go. Without it nearly every placed constant takes a new buffer (a 10-minute RX 6700 XT run made 34,454, 126 s of making and 37 s waiting for them), which may be what fills a part of RDNA 2 cards' memory before they lose the device. The 10-second memory line counts them ("back later"). | Not measured. |
++| `DARNER_PLACED_REUSE` | 0 = off | on in omega.exe (off upstream) | A buffer of placed constants that a descriptor slot still shows when its list is done waits aside and goes back to the card's scratch pool once the slot lets it go, instead of being let go. Without it nearly every placed constant takes a new buffer (a 10-minute RX 6700 XT run made 34,454, 126 s of making and 37 s waiting for them), which may be what fills a part of RDNA 2 cards' memory before they lose the device. The 10-second memory line counts them ("back later"). | Not measured. |
+ | `DARNER_PORT_CBV_PLACE` | 0, 1 (0 = off) | 1 (on, only matters with DARNER_PORT_CONSTANTS=1) | *Advanced.* With the constants heap used in place, small data buffers in it are given to the card where they are instead of being copied. | Not measured. |
+ | `DARNER_PORT_CONSTANTS` | 0, 1 (1 = on) | not set (AUTO in F1): the card side still looks for the heap, except on RTX 30 cards, but the heap is not arranged for it, so nothing is placed | *Advanced.* The game's small graphics heap is used by the card directly where it lies in memory, instead of as copies, where the memory allows it. In players' logs of v2026.12.02.02 it placed nothing ("refused: not one stretch of a section"), so on or off made no difference there. A test. Also in F1: ADVANCED > CONSTANTS HEAP IN PLACE. | Measured much slower in one earlier test where it took effect (2.6 to 3.3 fps against 18.5 to 18.9 off: the card read it over the bus). Turn it off if the picture breaks. |
+ | `DARNER_QUICK_FIND` | 0, 1 (0 = off) | 1 (on) | *Advanced.* Each drawing thread remembers its last answers to which buffer copy holds an address, instead of searching the shared list each time. | Faster: the search was 7% of the drawing threads' time. |
+diff --git a/crates/darner-gpu/src/host/place.rs b/crates/darner-gpu/src/host/place.rs
+index 3f563f0..957da6d 100644
+--- a/crates/darner-gpu/src/host/place.rs
++++ b/crates/darner-gpu/src/host/place.rs
+@@ -63,16 +63,19 @@ pub(super) static CONSTANTS: std::sync::atomic::AtomicU64 = std::sync::atomic::A
+ /// (`DARNER_PLACED_REUSE=1`).
+ pub(super) static PLACED_POOL: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+ 
+-/// `DARNER_PLACED_REUSE=1` (off, under test): a placed constants' buffer a
++/// `DARNER_PLACED_REUSE` (Omega: on unless `0`; upstream off, under test): a placed constants' buffer a
+ /// descriptor slot still shows when its list is reset is kept aside, and goes
+ /// back to the card's scratch pool once the slot is written again and holds it
+ /// no more, instead of being let go then. Without it nearly every placed
+ /// constant took a new buffer: a 10-minute RX 6700 XT run made 34,454 buffers
+ /// for lists (126 s of making, 37 s waiting for them to be resident) with 640
+ /// taken from the pool and 32,196 let go as held by a slot; RDNA 2 cards lost
+-/// the device in such runs (a lead, after a player's report).
++/// the device in such runs (a lead, after a player's report). Omega, RTX 5060 Ti, Series X
++/// 1080p DLAA with hardware RT, 8 minutes on the bench save (6 December 2026): the pool gave
++/// 36,762 buffers and missed 2,588 (2,300-2,800 against 33,000-35,000 without), 4,097 buffers
++/// made in 10.6 s against 35,000-36,600 in 107-137 s, and 24.4 FPS, the best of 13 runs.
+ fn placed_reuse() -> bool {
+-    crate::asked_for!("DARNER_PLACED_REUSE")
++    crate::toggled!("DARNER_PLACED_REUSE")
+ }
+ 
+ /// The buffers [`placed_back`] keeps aside under [`placed_reuse`], until no slot

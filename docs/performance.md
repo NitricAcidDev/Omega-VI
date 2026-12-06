@@ -1642,3 +1642,27 @@ mark by translator, card and driver instead of omega.exe's bytes, so a new build
 the whole preload again at its first start. Not measured yet: compare the time from Prepare
 shaders to "done" and each step's time in `warm-up.json.log` with the 5 December run.
 
+
+## Eight opt-in switches, Series X RT, 6 December 2026 morning
+
+Build e1d51ba1 (patches 01-83 and 90, diagnostics), Tommy's RTX 5060 Ti, save `bench-seed-1205`
+standing, Series X native 1080p, DLAA, hardware RT, frame generation off, 8 minutes a run. Median
+FPS / median ms / p99 ms (1 % low) / private MB at minutes 1 and 8 / VRAM MB / shared GPU MB:
+
+| Run | Result |
+| --- | --- |
+| A1 baseline | 8.1 / 123.7 / 263 (3.8) / 23,526 → 24,263 / 10,599 / 1,469 (slow mode) |
+| A2 baseline | 23.8 / 42.1 / 69.6 (14.4) / 23,902 → 23,806 / 9,855 / 1,709 |
+| B1, B2 `DARNER_OMEGA_WATCH_BATCH=1` | 22.8 and 23.3 FPS, 1 % low 13.3 and 13.8 |
+| C1, C2 `DARNER_OMEGA_WINDOW_REUSE=1` | 12.2 (slow mode) and 23.7 FPS |
+| D1, D2 `DARNER_OMEGA_RECLAIM_IDLE_COMMANDS`, `_COMPACT_LIST_UPLOADS`, `_TRIM_CLEAN_STAGING` | 23.3 and 15.8 (slow mode) FPS |
+| E1 `DARNER_THIN_THREADS=9` | 23.5 FPS, 1 % low 13.8 |
+| F1 `DARNER_PAGE_BUFFERS=0` | 23.8 FPS, 1 % low 13.8, private 23,645 → 23,658 |
+| G1 `DARNER_REFRESH_ADD_SIFT=1` | 12.0 (slow mode) |
+| H1 `DARNER_PLACED_REUSE=1` | 24.4 / 41.1 / 72 (13.9) / 23,500 → 23,589 / 9,723 / 1,718; scratch pool 36,762 taken, 2,588 not found (others 2,300-2,800 and 33,000-35,000); 4,097 buffers made in 10.6 s (others 35,000-36,600 in 107-137 s) |
+
+In normal runs every switch but H is within noise of the baseline, and none changes private memory
+on this standing view. Patch 86 makes `DARNER_PLACED_REUSE` the default. A slow mode (about 12 FPS,
+82 ms, the card 11-13 % busy, "preparing" only 23-35 ms) hit 4 of 13 runs whatever the switch,
+one of them a baseline: logs `omega-play-20261206-050549-17864` (slow) and `-052450-13908`
+(normal). Normal runs show 18.3 ms a frame waiting for the submission lock.
