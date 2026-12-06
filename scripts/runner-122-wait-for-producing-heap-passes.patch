@@ -1,0 +1,292 @@
+Omega: bind thin-list heap refresh waits to the producing pass of each
+heap a list reads. Do not register a pretend pass for lists that skip it.
+The matching passes retain the same timeout and ready refreshes still run
+before list preparation.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -277,7 +277,7 @@
+     /// not free slots belonging to the new heap.
+     id: u64,
+     pub(crate) buffer_sweep: Mutex<crate::draw::BufferSweep>,
+-    pub(crate) buffer_frame: std::sync::atomic::AtomicU64,
++    pub(crate) buffer_pass: crate::host::heap_order::FramePass,
+     /// Texture slots written after this frame's texture pass, for a pass of
+     /// their own before the next draw that picks from the heap
+     /// (`DARNER_KEEP_SHOWN=3`: [`HostHeap::hurry_pass`]).
+@@ -3716,7 +3716,7 @@
+         let h = HostHeap {
+             id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+             buffer_sweep: Mutex::default(),
+-            buffer_frame: std::sync::atomic::AtomicU64::new(u64::MAX),
++            buffer_pass: Default::default(),
+             hurry: Hurry::default(),
+             heap,
+             cpu,
+@@ -9197,7 +9197,7 @@
+         }
+         let passes = self.hurry.passes.load(Relaxed);
+         let most = hurry_most();
+-        if !hurry_due(self.hurry.pending.load(Relaxed), self.buffer_frame.load(Relaxed) == frame, passes, most) {
++        if !hurry_due(self.hurry.pending.load(Relaxed), self.buffer_pass.started(frame), passes, most) {
+             if passes == most && self.hurry.passes.compare_exchange(most, most + 1, Relaxed, Relaxed).is_ok() {
+                 HURRY[HURRY_CAPPED].fetch_add(1, Relaxed);
+             }
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -3949,18 +3949,16 @@
+         // shortcut: what the title writes into such buffers between lists
+         // of one frame is seen a frame late.
+         let frame = crate::frame::current();
+-        // (`DARNER_THIN_HEAP_ORDER`: opened before the frame's pass is
+-        // marked done, held until what it finds is queued for the next
+-        // submission, `crate::host::heap_order`.)
+-        let ordered = crate::host::heap_order::on().then(crate::host::heap_order::open);
+-        // Seeing the other list's frame mark also sees its opened pass.
+-        if host.buffer_frame.swap(frame, Ordering::AcqRel) == frame {
+-            // (Its submission waits for the pass, `heap_order::take_into`.)
+-            if ordered.is_some() {
+-                list.skipped_heap_pass(crate::host::heap_order::opened());
+-            }
+-            return Some(gpu);
+-        }
++        use crate::host::heap_order::FrameWork;
++        let ordered = match host.buffer_pass.start(frame) {
++            FrameWork::Record(open) => open,
++            FrameWork::Wait(pass) => {
++                if let Some(pass) = pass {
++                    list.skipped_heap_pass(pass);
++                }
++                return Some(gpu);
++            }
++        };
+         let started = std::time::Instant::now();
+         let mut stage = crate::timeline::span("the heap pass: begun, or done here");
+         if crate::host::aside::on() {
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -5832,8 +5832,8 @@
+     #[cfg(feature = "diagnostics")]
+     fed_reads: Vec<(usize, usize)>,
+     framegen_camera: crate::streamline::fsr::camera::Recording,
+-    /// The last pass number observed when the list skipped a heap buffer pass.
+-    heap_pass_mark: Option<u64>,
++    /// The heap buffer passes that this list relies on, by pass number.
++    heap_passes: Vec<u64>,
+     /// Texture passes opened when the list closed (`crate::texture::hoist`):
+     /// its submission waits for those. `None`: not closed through
+     /// [`HostList::close`], all are waited for.
+@@ -6003,7 +6003,7 @@
+         self.texture_backs.clear();
+         self.budget_zeroed = false;
+         self.indirect_readable = 0;
+-        self.heap_pass_mark = None;
++        self.heap_passes.clear();
+         self.upload_mark = None;
+         self.framegen_camera = Default::default();
+         // The list's submissions finished: its frame generation snapshots
+@@ -12083,8 +12083,15 @@
+         if let Some(first) = runs.first()
+             && heap_order::on()
+         {
+-            let before = runs.iter().filter_map(|r| r.deferred().heap_pass_mark).max();
+-            heap_order::take_into(first, before);
++            let mut needed = Vec::new();
++            for run in runs {
++                for &pass in &run.deferred().heap_passes {
++                    if !needed.contains(&pass) {
++                        needed.push(pass);
++                    }
++                }
++            }
++            heap_order::take_into(first, &needed);
+         }
+         next("submit: upscaling bookkeeping");
+         // Upscalings these lists recorded, in submission order: the next
+@@ -15542,9 +15549,8 @@
+ 
+     /// The list read the heap's buffers by index without doing the frame's
+     /// heap buffer pass itself (`heap_order`).
+-    pub(crate) fn skipped_heap_pass(&self, before: u64) {
+-        let mut deferred = self.deferred();
+-        deferred.heap_pass_mark = deferred.heap_pass_mark.max(Some(before));
++    pub(crate) fn skipped_heap_pass(&self, pass: u64) {
++        self.deferred().heap_passes.push(pass);
+     }
+ 
+     /// Whether `key` was asked about ([`HostList::first_use`]) since the
+diff --git a/crates/darner-gpu/src/host/heap_order.rs b/crates/darner-gpu/src/host/heap_order.rs
+--- a/crates/darner-gpu/src/host/heap_order.rs
++++ b/crates/darner-gpu/src/host/heap_order.rs
+@@ -18,10 +18,9 @@
+ //! ([`take_into`]). The same guard as the texture pass's uploads
+ //! (`crate::texture::hoist`): a pass opens it before it marks the frame's
+ //! pass done and holds it until its refreshes are queued (on the thread that
+-//! does the pass aside, `crate::host::aside`); a list can only skip the pass
+-//! after that mark, and is translated whole before it is submitted, so its
+-//! submission waits for passes opened by then (at most `DARNER_THIN_UPLOAD_WAIT_US`) and
+-//! claims their refreshes ahead of it. The pass's own list keeps its steps:
++//! does the pass aside, `crate::host::aside`). A list that skips the pass
++//! records its number so the submission waits for that pass, even if an
++//! unrelated heap's pass is still open. The pass's own list keeps its steps:
+ //! claimed by an earlier submission, they run twice (only pages written
+ //! since are copied again where memory is write-watched).
+ 
+@@ -59,15 +58,47 @@
+     })
+ }
+ 
+-/// Taken before the pass marks the frame's pass done; held until its
+-/// refreshes are queued ([`push`]), on whatever thread does the pass.
+-pub(crate) fn open() -> Open<'static, Pass> {
+-    QUEUED.open_detached()
++/// Starts at most one buffer pass per heap and frame. The lock pairs the
++/// frame and pass number. Texture hurry checks only the frame, without taking
++/// that lock; as before, it can run as soon as the buffer pass is scheduled.
++pub(crate) struct FramePass {
++    frame: AtomicU64,
++    mark: Mutex<Option<u64>>,
+ }
+ 
+-/// The dependency boundary seen by a list that skips the heap pass.
+-pub(crate) fn opened() -> u64 {
+-    QUEUED.opened()
++impl Default for FramePass {
++    fn default() -> Self {
++        Self { frame: AtomicU64::new(u64::MAX), mark: Mutex::new(None) }
++    }
++}
++
++pub(crate) enum FrameWork {
++    Record(Option<Open<'static, Pass>>),
++    Wait(Option<u64>),
++}
++
++impl FramePass {
++    pub(crate) fn started(&self, frame: u64) -> bool {
++        self.frame.load(Ordering::Relaxed) == frame
++    }
++
++    pub(crate) fn start(&self, frame: u64) -> FrameWork {
++        if !on() {
++            return if self.frame.swap(frame, Ordering::AcqRel) == frame {
++                FrameWork::Wait(None)
++            } else {
++                FrameWork::Record(None)
++            };
++        }
++        let mut mark = self.mark.lock().unwrap_or_else(|e| e.into_inner());
++        if self.started(frame) {
++            return FrameWork::Wait(*mark);
++        }
++        let open = QUEUED.open_detached();
++        *mark = Some(open.number());
++        self.frame.store(frame, Ordering::Release);
++        FrameWork::Record(Some(open))
++    }
+ }
+ 
+ /// Counts since the last five-second line: passes queued, their ranges,
+@@ -101,18 +132,15 @@
+ }
+ 
+ /// At a submission, under its lock, before anything looks at its steps:
+-/// what passes queued goes in front of `first`'s steps. Only when one of its
+-/// lists `skipped` the frame's pass does it wait for the passes still open;
+-/// else it takes what is queued, and the open passes stay for the next
+-/// take. Every submission waited: pmfwiw's RTX 4070 Ti, .03 against the
+-/// release, 63 ms a second, 3.2 ms a frame under the submission lock, the
+-/// title 4.8 ms a frame longer at presents, five times as many frames over
+-/// 50 ms ("feels heavy" at the same frame rate).
+-pub(crate) fn take_into(first: &HostList, before: Option<u64>) {
+-    let taken = match before {
+-        Some(mark) if crate::toggled!("DARNER_OMEGA_HEAP_PASS_MARK") => QUEUED.take_before(mark, crate::texture::hoist::wait_limit()),
+-        Some(_) => QUEUED.take(crate::texture::hoist::wait_limit()),
+-        None => QUEUED.take_queued(),
++/// what passes queued goes in front of `first`'s steps. A submission with
++/// no heap dependencies takes only what is ready.
++pub(crate) fn take_into(first: &HostList, needed: &[u64]) {
++    let taken = if needed.is_empty() {
++        QUEUED.take_queued()
++    } else if !crate::toggled!("DARNER_OMEGA_HEAP_PASS_MARK") {
++        QUEUED.take(crate::texture::hoist::wait_limit())
++    } else {
++        QUEUED.take_needed(needed, crate::texture::hoist::wait_limit())
+     };
+     let us = taken.waited.as_micros() as u64;
+     if us > 0 {
+diff --git a/crates/darner-gpu/src/texture/hoist.rs b/crates/darner-gpu/src/texture/hoist.rs
+--- a/crates/darner-gpu/src/texture/hoist.rs
++++ b/crates/darner-gpu/src/texture/hoist.rs
+@@ -218,18 +218,37 @@
+     }
+ }
+ 
++impl<T> Open<'_, T> {
++    pub(crate) fn number(&self) -> u64 {
++        self.number
++    }
++}
++
+ impl<T> Hoist<T> {
+     /// Waits at most `limit` for the passes numbered up to `before` (as
+     /// [`Hoist::opened`] gave it) to end, and takes what is queued. Passes
+     /// opened later are not waited for; what they queue goes to a later
+     /// take. (The epochs are left alone: use this or [`Hoist::take`].)
+     pub(crate) fn take_before(&self, before: u64, limit: Duration) -> Taken<T> {
++        self.take_matching(limit, |live| live.first().is_some_and(|&n| n <= before))
++    }
++
++    /// Waits for the specific producing passes before taking the ready items.
++    pub(crate) fn take_needed(&self, needed: &[u64], limit: Duration) -> Taken<T> {
++        self.take_matching(limit, |live| needed.iter().any(|pass| live.contains(pass)))
++    }
++
++    fn take_matching(
++        &self,
++        limit: Duration,
++        waiting_on: impl Fn(&std::collections::BTreeSet<u64>) -> bool,
++    ) -> Taken<T> {
+         let started = Instant::now();
+         let mut timed_out = false;
+         let mut waited = Duration::ZERO;
+         if HELD.get() == 0 {
+             let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
+-            while live.first().is_some_and(|&n| n <= before) {
++            while waiting_on(&live) {
+                 waited = started.elapsed().max(Duration::from_micros(1));
+                 let left = limit.saturating_sub(started.elapsed());
+                 if left.is_zero() {
+@@ -404,6 +423,29 @@
+         early.join().unwrap();
+     }
+ 
++    #[test]
++    fn only_requested_passes_hold_a_take() {
++        let hoist = Hoist::<u32>::new();
++        let unrelated = hoist.open_detached();
++        let first = hoist.open_detached();
++        let other = hoist.open_detached();
++        let last = hoist.open_detached();
++        let needed = [first.number(), last.number()];
++        hoist.push(1);
++        drop(first);
++        let partial = hoist.take_needed(&needed, Duration::ZERO);
++        assert!(partial.timed_out);
++        assert_eq!(partial.items, [1]);
++
++        hoist.push(2);
++        drop(last);
++        let ready = hoist.take_needed(&needed, Duration::ZERO);
++        assert!(!ready.timed_out);
++        assert_eq!(ready.waited, Duration::ZERO);
++        assert_eq!(ready.items, [2]);
++        assert!(hoist.take_needed(&[unrelated.number(), other.number()], Duration::ZERO).timed_out);
++    }
++
+     /// A take of what is queued does not wait for an open pass, and leaves
+     /// it open for the next take, which waits for it.
+     #[test]
