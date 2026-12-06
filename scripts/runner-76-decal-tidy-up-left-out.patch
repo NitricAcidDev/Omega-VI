@@ -1,0 +1,135 @@
+Omega: the decal heap tidy-up is left out by default and the heat haze runs, as on the console
+(DARNER_LEAVE_OUT=02384a60fda6f2d0; upstream leaves out both). The F1 row was called FACE
+RELOCATION, but 02384a60fda6f2d0 is CS_DefragHeap_ComputeRelocations: it repacks the decal heap
+(tyre marks, bullet holes, blood), draws nothing and took 6.7 to 11.85 ms of the card a frame.
+731a39171b568298 is the heat-haze and in-scattering pass. The row is now DECAL TIDY-UP AND HEAT
+HAZE with all four choices (tidy-up left out, both left out, heat haze left out, run both).
+Tommy, 6 December 2026: "make the default face relocation left out". ULTRA PERFORMANCE still
+leaves out both.
+
+diff --git a/README.md b/README.md
+index 605a8f1..20af0d6 100644
+--- a/README.md
++++ b/README.md
+@@ -575,7 +575,7 @@ some places unlit. They make up for what ray tracing would have provided.
+ | **REFLECTION ESTIMATE** | ON, OFF | **OFF** | Reflections show a stand-in for what they would reflect, instead of just the sky. It can produce odd colors: turn it off if reflections look wrong. | Very small. |
+ | **FOG CAP** | 0.5, 0.6, 0.75, 1, 1.5, 2, NONE | **1** | The brightest fog and haze may get. Lower keeps fog from glowing. NONE leaves fog as the game makes it. | None. |
+ | **WATER LIGHT** | OFF, ON | **OFF** | ON lights the water by its depth. OFF makes the water darker and bluer. It is off by default because ON showed dark blocks underwater on some cards. | OFF is a little faster. |
+-| **FACE RELOCATION AND HEAT HAZE** | LEFT OUT, RUN (SLOWER, SMEARS) | **LEFT OUT** | Two passes of the game: one adjusts faces, the other draws heat shimmer. They are skipped by default because they broke the picture (smears) on some cards. | LEFT OUT is faster. |
++| **DECAL TIDY-UP AND HEAT HAZE** | DECAL TIDY-UP LEFT OUT, BOTH LEFT OUT (FASTEST), HEAT HAZE LEFT OUT, RUN BOTH (SLOWER) | **DECAL TIDY-UP LEFT OUT** | Two passes of the game: the decal heap tidy-up repacks tyre marks and bullet holes in memory (nothing you see), the heat haze draws shimmer over hot roads. The console runs both. | The tidy-up costs 7 to 12 ms a frame. |
+ | **REPAINTED TEXTURES** | OFF, EVERY FRAME, EVERY 4 FRAMES | **OFF** | How often to look for textures the game redraws without saying so (screens, dynamic signs). More often shows changes sooner. | **Costs CPU time**: EVERY FRAME is the most expensive. OFF uses the normal checks. |
+ 
+ ### MEMORY
+@@ -826,7 +826,7 @@ For logs and tests:
+ | `DARNER_AMBIENT_SPECULAR` | 1 = on, or share[,sky] (sky 0 to 1) | off (not set) in darner.exe | Reflections whose rays find nothing show the light estimate in the reflected direction instead of the sky. Off by default because these stand-in reflections took garbage colours (whole vehicles green or purple): turn it off if reflections look wrong. Also in F1: LIGHTING > REFLECTION ESTIMATE. | Very small. |
+ | `DARNER_BVH_BUILDER` | 1 = on | off (not set) | Turns on the game's own ray tracing (software ray tracing in shaders): ray-traced light, shadows and reflections. Off, the light estimate stands in for it. With hardware ray tracing (DARNER_HW_RT=1) also on, hardware ray tracing is kept and this is switched off. Also in F1: PICTURE > RAY TRACING. | Big GPU cost and more VRAM; off is by far the fastest. |
+ | `DARNER_HW_RT` | 0, 1 (1 = on) | off (not set) | Hardware ray tracing: the game's ray-traced light, shadows and reflections run on the card's RT cores (needs a DirectX Raytracing 1.1 card). Still a trial. If DARNER_BVH_BUILDER=1 is also set, hardware ray tracing wins and the software builder is turned off. Also in F1: PICTURE > RAY TRACING (HARDWARE). | Big GPU cost and uses a lot more VRAM (above 10 GB at Max). |
+-| `DARNER_LEAVE_OUT` | a comma list of 16-digit shader hashes, or empty | 02384a60fda6f2d0,731a39171b568298 in darner.exe (face relocation and heat haze left out); empty otherwise | Shaders the program skips. The default skips two passes of the game, face relocation and heat shimmer, which smeared the picture on some cards. Empty runs them. Also in F1: LIGHTING > FACE RELOCATION AND HEAT HAZE. | Leaving them out is faster: the face relocation pass alone took 11.85 ms of GPU time a frame. |
++| `DARNER_LEAVE_OUT` | a comma list of 16-digit shader hashes, or empty | 02384a60fda6f2d0 in omega.exe (the decal heap tidy-up, `CS_DefragHeap_ComputeRelocations`, left out; the heat haze runs, as on the console; upstream leaves out both); empty otherwise | Shaders the program skips. Empty runs them all. Also in F1: LIGHTING > DECAL TIDY-UP AND HEAT HAZE. | Leaving the tidy-up out is faster: it took 6.7 to 11.85 ms of GPU time a frame and draws nothing. |
+ | `DARNER_MIRROR_AMBIENT` | a number from 0 to 16 (0 = off) | 1 | Without ray tracing, rooms seen in mirrors would be black except for sunlight. This adds stand-in light to what mirrors show; higher is brighter, 0 turns it off. | One extra pass when a mirror is on screen; not measured. |
+ | `DARNER_PROBE_NEUTRAL` | a light level above 0, at most 2 (the F1 menu uses 0.3); 0 = off | off (not set); the F1 menu's ON sets 0.3 | Where the light estimate finds no light, uses plain gray light instead of a coloured tint or stale flashing colour. Needs LIGHT ESTIMATE on; no effect with ray tracing on. Also in F1: LIGHTING > NEUTRAL PROBE LIGHT. | None. |
+ | `DARNER_WATER_LIGHT` | 1 = on | off (not set) | ON lights the water by its depth. OFF makes the water darker and bluer. Off by default because on 32-lane cards (NVIDIA) it showed dark blocks on the sea and cost about 15 ms of card time a frame. Also in F1: LIGHTING > WATER LIGHT. | OFF is faster (30 fps instead of 25 on the first boat ride, RTX 5070). |
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 2ccbf33..f718f35 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -213,9 +213,10 @@ const SETTINGS: &[(&str, &str)] = &[
+     ("DARNER_NAN_SCRUB", "1"),
+     // Pixel programs keep the console's early depth test
+     ("DARNER_EARLY_DEPTH", "1"),
+-    // 默认跳过人脸重定位和热浪过程；启用人脸修复的启动器会只保留热浪跳过。
+-    // Left out: the face-relocation compute and the heat-haze pass
+-    ("DARNER_LEAVE_OUT", "02384a60fda6f2d0,731a39171b568298"),
++    // Left out: the decal heap's defrag (CS_DefragHeap_ComputeRelocations, 6.7 to 11.85 ms of
++    // the card a frame). Omega: the heat-haze pass runs, as on the console (upstream leaves
++    // out both: "02384a60fda6f2d0,731a39171b568298").
++    ("DARNER_LEAVE_OUT", "02384a60fda6f2d0"),
+     // Pipelines the title makes are written down, for `darner warm`
+     ("DARNER_PIPELINE_BOOK", "1"),
+     // Memory stack (skornuta): texture slots left unused are given back, old command allocators
+@@ -1148,7 +1149,7 @@ const ULTRA_OFF: &[&str] = &[
+ /// ... the card memory it keeps under (6 GB in all, at most 1.5 GB of it for the title's
+ /// memory arenas, which go to the PC's memory past that) ...
+ const ULTRA_MEMORY: &[(&str, &str)] = &[("DARNER_VRAM_BUDGET_MB", "6144"), ("DARNER_MEMORY_CARD_MB", "1536")];
+-/// ... and the passes it leaves out: face relocation and heat haze (as the default does).
++/// ... and the passes it leaves out: the decal tidy-up and the heat haze.
+ const ULTRA_LEAVE_OUT: &str = "02384a60fda6f2d0,731a39171b568298";
+ 
+ /// The saved choices a safe start leaves out ([`safe_start`]).
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 385fa07..dfe6a8e 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -674,7 +674,7 @@ const ITEMS: &[Item] = &[
+     // Left out by default on 32-lane hosts to avoid dark blocks underwater (#739);
+     // "1" (ON) runs them for testing.
+     Item { var: "DARNER_WATER_LIGHT", label: "menu.setting.water_light", values: UNSET_ON, live: false },
+-    Item { var: "DARNER_LEAVE_OUT", label: "menu.setting.face_relocation_heat_haze", values: &[("02384a60fda6f2d0,731a39171b568298", "menu.option.face_relocation_heat_haze.02384a60fda6f2d0_731a39171b568298"), ("", "menu.option.face_relocation_heat_haze.default")], live: false },
++    Item { var: "DARNER_LEAVE_OUT", label: "menu.setting.face_relocation_heat_haze", values: &[("02384a60fda6f2d0", "menu.option.face_relocation_heat_haze.02384a60fda6f2d0"), ("02384a60fda6f2d0,731a39171b568298", "menu.option.face_relocation_heat_haze.02384a60fda6f2d0_731a39171b568298"), ("731a39171b568298", "menu.option.face_relocation_heat_haze.731a39171b568298"), ("", "menu.option.face_relocation_heat_haze.default")], live: false },
+     Item { var: "DARNER_EARLY_DEPTH", label: "menu.setting.early_depth_test", values: ON_UNSET, live: false },
+     Item { var: "DARNER_WC_NO_BACK", label: "menu.setting.skip_big_copy_backs", values: ON_UNSET, live: false },
+     // The card reads the game's memory where it is, in place of a copy (crate::inplace).
+diff --git a/locales/en.json b/locales/en.json
+index 2f88948..34180a6 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -329,8 +329,10 @@
+     "menu.option.dlss.ultraperformance": "ULTRA PERFORMANCE",
+     "menu.option.dlss_model.auto": "AUTO (BY MODE)",
+     "menu.option.dlss_model.default": "DEFAULT",
+-    "menu.option.face_relocation_heat_haze.02384a60fda6f2d0_731a39171b568298": "LEFT OUT",
+-    "menu.option.face_relocation_heat_haze.default": "RUN (SLOWER, SMEARS)",
++    "menu.option.face_relocation_heat_haze.02384a60fda6f2d0_731a39171b568298": "BOTH LEFT OUT (FASTEST)",
++    "menu.option.face_relocation_heat_haze.02384a60fda6f2d0": "DECAL TIDY-UP LEFT OUT",
++    "menu.option.face_relocation_heat_haze.731a39171b568298": "HEAT HAZE LEFT OUT",
++    "menu.option.face_relocation_heat_haze.default": "RUN BOTH (SLOWER)",
+     "menu.option.frame_generation.6": "6X (MOST)",
+     "menu.option.frame_generation_type.fsr": "FSR 3 (RTX 20/30, NEEDS DLSS)",
+     "menu.option.frame_generation_type.fsr4": "FSR 4.0.2 (EXPERIMENTAL)",
+@@ -445,10 +447,10 @@
+     "menu.setting.english_keyboard": "ENGLISH KEYBOARD",
+     "menu.setting.english_keyboard.help.1": "ON: AN ENGLISH KEYBOARD LAYOUT IS USED IN THE GAME",
+     "menu.setting.english_keyboard.help.2": "WINDOW, SO ANOTHER LANGUAGE INPUT DOES NOT TAKE THE KEYS.",
+-    "menu.setting.face_relocation_heat_haze": "FACE RELOCATION AND HEAT HAZE",
+-    "menu.setting.face_relocation_heat_haze.help.1": "LEFT OUT: TWO STEPS OF THE GAME ARE SKIPPED, THE FACE",
+-    "menu.setting.face_relocation_heat_haze.help.2": "RELOCATION AND THE HEAT HAZE. FASTER, AND THEY BROKE THE",
+-    "menu.setting.face_relocation_heat_haze.help.3": "PICTURE ON SOME CARDS. RUN: THE GAME DOES BOTH.",
++    "menu.setting.face_relocation_heat_haze": "DECAL TIDY-UP AND HEAT HAZE",
++    "menu.setting.face_relocation_heat_haze.help.1": "DECAL TIDY-UP: REPACKS TYRE MARKS IN MEMORY. NOT SEEN,",
++    "menu.setting.face_relocation_heat_haze.help.2": "COSTS 7-12 MS A FRAME. HEAT HAZE: SHIMMER OVER HOT ROADS.",
++    "menu.setting.face_relocation_heat_haze.help.3": "DEFAULT: TIDY-UP LEFT OUT. THE CONSOLE RUNS BOTH.",
+     "menu.setting.fog_cap": "FOG CAP",
+     "menu.setting.fog_cap.help.1": "THE MOST LIGHT THE FOG AND HAZE MAY HAVE. LOWER KEEPS",
+     "menu.setting.fog_cap.help.2": "FOG FROM GLOWING TOO BRIGHT. NONE: AS THE GAME MAKES IT.",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index bfc4fbd..a821a12 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -322,8 +322,10 @@
+     "menu.option.dlss.ultraperformance": "超级性能",
+     "menu.option.dlss_model.auto": "自动（按模式）",
+     "menu.option.dlss_model.default": "默认",
+-    "menu.option.face_relocation_heat_haze.02384a60fda6f2d0_731a39171b568298": "跳过",
+-    "menu.option.face_relocation_heat_haze.default": "执行（较慢，可能拖影）",
++    "menu.option.face_relocation_heat_haze.02384a60fda6f2d0_731a39171b568298": "两者都跳过（最快）",
++    "menu.option.face_relocation_heat_haze.02384a60fda6f2d0": "跳过贴花整理",
++    "menu.option.face_relocation_heat_haze.731a39171b568298": "跳过热浪",
++    "menu.option.face_relocation_heat_haze.default": "两者都运行（较慢）",
+     "menu.option.frame_generation.6": "6 倍（最高）",
+     "menu.option.frame_generation_type.fsr": "FSR 3（旧款显卡）",
+     "menu.option.frame_generation_type.fsr4": "FSR 4.0.2（实验性）",
+@@ -437,10 +439,10 @@
+     "menu.setting.english_keyboard": "英文键盘布局",
+     "menu.setting.english_keyboard.help.1": "开启后，游戏窗口使用英文键盘布局，",
+     "menu.setting.english_keyboard.help.2": "可避免其他语言的输入法拦截按键。",
+-    "menu.setting.face_relocation_heat_haze": "面部重定位与热浪",
+-    "menu.setting.face_relocation_heat_haze.help.1": "跳过面部重定位和热浪两个阶段",
+-    "menu.setting.face_relocation_heat_haze.help.2": "会更快，也可避免部分显卡出现画面异常。",
+-    "menu.setting.face_relocation_heat_haze.help.3": "选择「执行」会保留这两个阶段。",
++    "menu.setting.face_relocation_heat_haze": "贴花整理和热浪",
++    "menu.setting.face_relocation_heat_haze.help.1": "贴花整理：在内存中重排轮胎印和弹孔，画面上看不到，每帧 7-12 毫秒。",
++    "menu.setting.face_relocation_heat_haze.help.2": "热浪：炎热路面上的扭曲效果。",
++    "menu.setting.face_relocation_heat_haze.help.3": "默认跳过贴花整理。主机两者都运行。",
+     "menu.setting.fog_cap": "雾效亮度上限",
+     "menu.setting.fog_cap.help.1": "设置雾和薄霾的最高亮度，降低可防止雾太亮。",
+     "menu.setting.fog_cap.help.2": "选择「无」时采用游戏原本的亮度。",

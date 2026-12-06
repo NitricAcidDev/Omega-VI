@@ -37,6 +37,7 @@ internal sealed partial class Backend
             settings = settings with { Folder = found };
         fileValues = [];
         MigrateControls();
+        MigrateLeaveOut();
         if (TryReadFile(out var file)) Reconcile(file);
         sync.Tick += (_, _) =>
         {
@@ -446,6 +447,32 @@ internal sealed partial class Backend
             if (controls == "gamepad" && keys.GetValueOrDefault("DARNER_MNK") == "1") controls = "";
             lines.RemoveAll(line => line.IndexOf('=') is int split and > 0 && OldInputKeys.Contains(line[..split].Trim()));
             WriteLines(file, lines, new(StringComparer.Ordinal) { ["DARNER_CONTROLS"] = controls });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// The decal heap's defrag (CS_DefragHeap_ComputeRelocations), left out by default since
+    /// runner-76; the heat haze runs, as on the console.
+    private const string DecalTidyUp = "02384a60fda6f2d0";
+
+    /// Once (6 December 2026, Tommy): a file that runs both passes (DARNER_LEAVE_OUT empty, the
+    /// old "Run") leaves out the decal tidy-up, the new default. A marker beside the file keeps
+    /// a later choice of "Run both" as it is.
+    private static void MigrateLeaveOut()
+    {
+        try
+        {
+            var (file, previous) = SettingsPaths();
+            string marker = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, "omega-leave-out-v2");
+            if (File.Exists(marker)) return;
+            if (ReadSettingsLines(file, previous) is { } read)
+            {
+                List<string> lines = [.. read];
+                if (ReadKeys(lines).TryGetValue("DARNER_LEAVE_OUT", out var value) && value.Trim().Length == 0)
+                    WriteLines(file, lines, new(StringComparer.Ordinal) { ["DARNER_LEAVE_OUT"] = DecalTidyUp });
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+            File.WriteAllText(marker, "DARNER_LEAVE_OUT: an empty value became " + DecalTidyUp + Environment.NewLine);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
