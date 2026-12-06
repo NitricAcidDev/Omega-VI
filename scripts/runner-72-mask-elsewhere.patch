@@ -1,0 +1,252 @@
+Omega: a lane mask with lanes outside EXEC read as data where not every lane runs (shader
+dbdbf362, the last compute program that stopped at "a lane mask holding lanes elsewhere read as
+data"). The structure pass now records, for a scalar mask that is not inside EXEC where it is
+written, an EXEC of the writing block outside which every lane's bit is set (the complement of
+a compare, say): Structured::elsewhere. Where one host wave is the whole console wave (a host
+wave of the console's width, or a folded program) such a mask is the ballot of its bit ORed
+with the complement of the ballot of that EXEC, both taken in the writing block; lanes that do
+not reach it or are not launched are outside EXEC on the console too and read as set. Two host
+waves of one console wave (the exchange) still stop as before. A folded test checks the counts
+on the card (Windows, waves of 32); the program failed to lower with exactly that error before.
+
+diff --git a/crates/darner-shader/src/emit/folded_tests.rs b/crates/darner-shader/src/emit/folded_tests.rs
+index 713bc00..79e9cb3 100644
+--- a/crates/darner-shader/src/emit/folded_tests.rs
++++ b/crates/darner-shader/src/emit/folded_tests.rs
+@@ -766,6 +766,54 @@ fn a_mask_with_lanes_outside_exec_is_read_as_the_consoles_number() {
+     }
+ }
+ 
++/// The same complement written and read inside a branch only some lanes take (Omega: the
++/// title's shader `dbdbf362` stopped at "a lane mask holding lanes elsewhere read as data"):
++/// the lanes that do not take the branch are outside EXEC there and count as set too, as do
++/// the lanes that do not exist.
++#[test]
++fn a_mask_with_lanes_outside_exec_is_read_as_the_consoles_number_inside_a_branch() {
++    let mut c = Code::default();
++    c.a.vop1("v_mov_b32", 6, Src::Lit(0xDEAD));
++    c.a.vop1("v_mov_b32", 7, Src::Lit(0xDEAD));
++    c.vopc("v_cmp_gt_u32", sgpr(1), 0); // vcc = s1 > t: the branch's lanes
++    c.a.sop1("s_and_saveexec_b64", 16, sgpr(VCC));
++    c.branch("s_cbranch_execz", "skip");
++    c.vopc("v_cmp_gt_u32", sgpr(0), 0); // vcc = s0 > t, in the branch's lanes
++    c.a.sop1("s_not_b64", 12, sgpr(VCC));
++    c.a.sop1("s_bcnt1_i32_b64", 14, sgpr(12));
++    c.a.sop1("s_ff1_i32_b64", 15, sgpr(12));
++    c.a.vop1("v_mov_b32", 6, sgpr(14));
++    c.a.vop1("v_mov_b32", 7, sgpr(15));
++    c.label("skip");
++    c.a.sop2("s_or_b64", EXEC, sgpr(EXEC), sgpr(16));
++    c.vop2("v_lshlrev_b32", 5, int(3), 0);
++    c.store(6, 5, 0);
++    c.store(7, 5, 4);
++    let shader = folded(&native(&c.words(), 96, 0));
++    for (s0, s1) in [(0u32, 96u32), (20, 40), (70, 80), (96, 96), (10, 0), (50, 33)] {
++        let Some(out) = run(&shader, &[s0, s1], 128 * 2) else { return };
++        check(
++            &out,
++            128,
++            2,
++            |t, j| {
++                if t >= 96 {
++                    return 0;
++                }
++                let wave = t / 64 * 64;
++                let ran = |l: usize| wave + l < 96 && (s1 as usize) > wave + l;
++                if !ran(t - wave) {
++                    return 0xDEAD;
++                }
++                let not: u64 =
++                    (0..64).filter(|&l| !(ran(l) && (s0 as usize) > wave + l)).fold(0, |m, l| m | 1 << l);
++                if j == 0 { not.count_ones() } else if not == 0 { u32::MAX } else { not.trailing_zeros() }
++            },
++            &["bcnt", "ff1"],
++        );
++    }
++}
++
+ /// A compare into an SGPR pair that reads the pair's low dword (`v_cmp_eq_u32 s[16:17],
+ /// s16, v0`, as the title's `CS_HairTileClassify` picks its first lane) and one that
+ /// reads the high dword: each half compares with the console's value, not with what the
+diff --git a/crates/darner-shader/src/emit/lower.rs b/crates/darner-shader/src/emit/lower.rs
+index 1f50248..5c0f627 100644
+--- a/crates/darner-shader/src/emit/lower.rs
++++ b/crates/darner-shader/src/emit/lower.rs
+@@ -4314,6 +4314,18 @@ impl<'a> Lower<'a> {
+         let whole = self.exchange.is_some() && !self.local && made.is_none_or(|b| self.all_lanes(b))
+             || self.every_lane.as_ref().is_some_and(|all| made.is_none_or(|b| all.get(b).copied().unwrap_or(false)));
+         if !self.x.st.active.contains(&lo) && !whole {
++            // Its lanes outside an EXEC of the writing block all set: one host wave that is
++            // the whole console wave (a host wave of the console's width, or a folded
++            // program) ballots that EXEC there too, and the lanes outside it are its
++            // complement (`Structured::elsewhere`). Two host waves would have to exchange
++            // both ballots where not every lane runs.
++            if self.exchange.is_none()
++                && !self.local
++                && let Some(&g) = self.x.st.elsewhere.get(&lo)
++            {
++                let (x, y) = self.ballot_elsewhere(lo, m, g)?;
++                return Ok(if high { y } else { x });
++            }
+             if self.exchange.is_some() && !self.local {
+                 need(made.unwrap_or(0));
+             }
+@@ -4362,6 +4374,42 @@ impl<'a> Lower<'a> {
+         Ok(if high { y } else { x })
+     }
+ 
++    /// [`Self::mask_dword`] of a mask whose lanes outside EXEC `g` of its writing block are
++    /// all set ([`Structured::elsewhere`]): the ballot of its bit there, ORed with
++    /// the complement of the ballot of `g` there. A lane that does not reach the block, or is
++    /// not launched, is outside `g` on the console too, and is set.
++    fn ballot_elsewhere(&mut self, lo: Value, m: Bool, g: Bool) -> Result<(V, V), Why> {
++        if let Some(&xy) = self.ballots.get(&lo) {
++            return Ok(xy);
++        }
++        let at = match self.def_block.get(&lo) {
++            None => self.s.entry,
++            Some(&b) if b == self.cur_ir => self.cur,
++            Some(&b) => self.tail[b].ok_or("a lane mask written after its use")?,
++        };
++        if !self.balloting.insert(lo) {
++            return Err("a lane mask whose lanes depend on its own value");
++        }
++        let bits = self.boolean(m, at).and_then(|bit| Ok((bit, self.boolean(g, at)?)));
++        self.balloting.remove(&lo);
++        let (bit, inside) = bits?;
++        let i32t = self.s.t.i32;
++        let four = self.s.m.named_struct("dx.types.fouri32", vec![i32t; 4]);
++        let set = self.s.op(at, "waveActiveBallot", Attr::NoUnwind, four, 116, &[bit]);
++        let ran = self.s.op(at, "waveActiveBallot", Attr::NoUnwind, four, 116, &[inside]);
++        self.s.flags |= flags::WAVE_OPS;
++        let all = self.s.m.i32(u32::MAX);
++        let dword = |l: &mut Self, k: u32| {
++            let s = l.s.m.extract(at, set, k);
++            let r = l.s.m.extract(at, ran, k);
++            let outside = l.s.m.bin(at, Bin::Xor, r, all);
++            l.s.m.bin(at, Bin::Or, s, outside)
++        };
++        let xy = (dword(self, 0), dword(self, 1));
++        self.ballots.insert(lo, xy);
++        Ok(xy)
++    }
++
+     // ---- operands ----
+ 
+     fn operand(&mut self, inst: &Inst, op: &Operand) -> Result<V, Why> {
+diff --git a/crates/darner-shader/src/structure.rs b/crates/darner-shader/src/structure.rs
+index 05ab23c..c80ac5c 100644
+--- a/crates/darner-shader/src/structure.rs
++++ b/crates/darner-shader/src/structure.rs
+@@ -464,6 +464,12 @@ pub struct Structured {
+     /// ballot there gives the mask as data. No split low dword, as in
+     /// `masks`.
+     pub active: HashSet<Value>,
++    /// Masks (low dwords) not in [`Self::active`] that are set in every lane outside an EXEC
++    /// of the block that writes them (the complement of a compare, say), with that EXEC: a
++    /// lane outside it holds 1, a lane in it its own bit. As data such a mask is the ballot of
++    /// its bit ORed with the complement of the ballot of that EXEC, both taken in the writing
++    /// block, which needs no lane outside it (Omega: shader `dbdbf362`).
++    pub elsewhere: HashMap<Value, Bool>,
+     /// Incoming lane boolean per predecessor edge (in block predecessor order)
+     /// for each [`Atom::Phi`] id.
+     pub phi_masks: HashMap<Value, Vec<Bool>>,
+@@ -582,6 +588,10 @@ struct Lanes<'a> {
+     when: Vec<Option<Bool>>,
+     /// See [`Structured::active`].
+     active: HashSet<Value>,
++    /// See [`Structured::elsewhere`].
++    elsewhere: Map<Value, Bool>,
++    /// EXEC as known at the instructions of the block being gone through, so far.
++    block_execs: Vec<Bool>,
+     /// See [`Structured::wide`].
+     wide: HashSet<usize>,
+     /// See [`Structured::host_wide`].
+@@ -668,6 +678,8 @@ impl<'a> Lanes<'a> {
+             first: vec![Bool::FALSE; blocks.len()],
+             when: vec![None; blocks.len()],
+             active: HashSet::new(),
++            elsewhere: Map::default(),
++            block_execs: Vec::new(),
+             wide: HashSet::new(),
+             host: HashSet::new(),
+             scc_every: HashSet::new(),
+@@ -689,6 +701,8 @@ impl<'a> Lanes<'a> {
+         self.first.fill(Bool::FALSE);
+         self.when.fill(None);
+         self.active.clear();
++        self.elsewhere.clear();
++        self.block_execs.clear();
+     }
+ 
+     /// Lane masks, branch conditions and forward-edge knowledge, block by
+@@ -726,15 +740,20 @@ impl<'a> Lanes<'a> {
+             }
+             // EXEC where known in this block (read or written so far).
+             let mut now = None;
++            self.block_execs.clear();
+             for (i, inst) in p.blocks[b].insts.iter().enumerate() {
+                 if inst.read(Reg::S(EXEC)).is_some() {
+                     let e = self.exec(inst);
+                     execs[b][i] = Some(e);
+                     now = Some(e);
++                    self.block_execs.push(e);
+                 }
+                 self.step(inst, now);
+                 if let Some(k) = self.key(|r| inst.write(r), EXEC) {
+                     now = self.masks.get(&k).or(self.other.get(&k)).copied();
++                    if let Some(e) = now {
++                        self.block_execs.push(e);
++                    }
+                 }
+             }
+             if let Exit::Branch { .. } = p.blocks[b].exit
+@@ -904,6 +923,7 @@ impl<'a> Lanes<'a> {
+         }
+         self.masks.retain(|k, _| !split.contains(&k.0));
+         self.active.retain(|lo| !split.contains(lo));
++        self.elsewhere.retain(|lo, _| !split.contains(lo) && !self.active.contains(lo));
+         Ok(Structured {
+             masks: self.masks.iter().map(|(&(lo, _), &m)| (lo, m)).collect(),
+             highs: self
+@@ -914,6 +934,7 @@ impl<'a> Lanes<'a> {
+                 .collect(),
+             paired_masks: if self.p.wave64 { self.masks } else { Map::default() },
+             active: self.active,
++            elsewhere: self.elsewhere.iter().map(|(&lo, &g)| (lo, g)).collect(),
+             wide: self.wide,
+             host_wide: self.host,
+             wave_any: self.wave_any,
+@@ -1273,6 +1294,20 @@ impl<'a> Lanes<'a> {
+         })
+     }
+ 
++    /// An EXEC of this block so far (`exec`, EXEC at the instruction, first) outside which
++    /// every lane's bit of `m` is set ([`Structured::elsewhere`]). Not EXEC as everything
++    /// (no lane is outside it) nor nothing.
++    fn outside_set(&mut self, m: Bool, exec: Option<Bool>) -> Option<Bool> {
++        let candidates: Vec<Bool> = exec.into_iter().chain(self.block_execs.iter().rev().copied()).collect();
++        candidates.into_iter().find(|&g| {
++            if g == Bool::TRUE || g == Bool::FALSE {
++                return false;
++            }
++            let ng = self.b.not(g);
++            self.b.implies(ng, m)
++        })
++    }
++
+     /// Records the masks `inst` defines; `exec` is EXEC there, if known.
+     fn step(&mut self, inst: &Inst, exec: Option<Bool>) {
+         let name = inst.name();
+@@ -1300,6 +1335,11 @@ impl<'a> Lanes<'a> {
+                             || exec.is_some_and(|e| self.b.implies(m, e))
+                         {
+                             self.active.insert(k.0);
++                            self.elsewhere.remove(&k.0);
++                        } else if let Some(g) = self.outside_set(m, exec) {
++                            self.elsewhere.insert(k.0, g);
++                        } else {
++                            self.elsewhere.remove(&k.0);
+                         }
+                     }
+                     if let (Some(scc), Some(m)) = (inst.write(Reg::Scc), r.scc) {
