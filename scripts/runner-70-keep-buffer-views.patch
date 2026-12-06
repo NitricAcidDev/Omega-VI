@@ -1,0 +1,46 @@
+Omega: a bindless buffer slot keeps showing its old buffer view until the new one is made
+(DARNER_KEEP_BUFFERS, now on unless 0; upstream has it off). Upstream made the slot null when
+the title wrote a new buffer view over a buffer view, until a draw that reads it through a
+table, or the texture pass, made the new one; a shader that picks the slot by index meanwhile
+reads nothing. Upstream's own note: plants and their shadows gone for one picture 2 to 3 times
+in three minutes, not once in 17 minutes with the old view kept. With thin lists the title
+writes the view at once, but the draw that makes it again is translated later by one of our
+threads, often after a list submitted before it has run and picked the slot: the window grows
+with the number of translating threads, as Tommy's foliage flash did (5 December 2026, V294,
+stationary RT view: 6 threads 14 events, 3 threads 1, 1 thread 0, DARNER_THIN=0 0; the strips
+show palms and bushes missing for one frame). DARNER_KEEP_BUFFERS=0: null meanwhile, as before.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 11fc8ec..c2b882e 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -7021,16 +7021,22 @@ impl HostHeap {
+             }
+             // A buffer view written over a buffer view: the slot goes on
+             // showing the old one until a draw or the pass makes the new
+-            // (`DARNER_KEEP_BUFFERS=1`; off). Made null here, a shader that
+-            // picks the slot by index before then reads nothing from it: at
+-            // a hotel car park, standing still, whole groups of plants and
+-            // their shadows were gone for one picture 2 to 3 times in three
+-            // minutes (17 recordings of the window, RTX 5090, Series X
+-            // profile), and not once in 17 minutes with the old view kept.
++            // (`DARNER_KEEP_BUFFERS`; on unless `0`, Omega: upstream has it
++            // off). Made null here, a shader that picks the slot by index
++            // before then reads nothing from it: at a hotel car park,
++            // standing still, whole groups of plants and their shadows were
++            // gone for one picture 2 to 3 times in three minutes (17
++            // recordings of the window, RTX 5090, Series X profile), and not
++            // once in 17 minutes with the old view kept. With thin lists the
++            // draw that makes the new view is translated by one of our
++            // threads, often after a list submitted before it has run and
++            // picked the slot: the null window grows with the number of
++            // translating threads, as the foliage flash did (6 threads 14
++            // events, 3 threads 1, 1 thread 0; `DARNER_THIN=0` 0).
+             if later
+                 && !self.sampler
+                 && view.is_buffer()
+-                && crate::asked_for!("DARNER_KEEP_BUFFERS")
++                && crate::toggled!("DARNER_KEEP_BUFFERS")
+                 && view_at(shown as u32, (shown >> 32) as u32).is_some_and(|old| old.is_buffer())
+             {
+                 drop(held);
