@@ -1,0 +1,217 @@
+Omega: flicker capture also catches whole-picture dark or white flashes of 1 to 8 presents (6 December 2026).
+Flicker capture's BLACK needs tiles at level 10 or under for one or two presents and FLICKER
+needs an A-B-A over exactly one present, so a whole screen that goes dim (not black) for a few
+presents, as Tommy saw, was not counted. The worker now also watches the whole picture: when
+at least 2/3 of the tiles go darker (or brighter) by over 16 levels and 30 % for 1 to 8
+presents and then come back to within 10 %, it logs "flicker: the whole picture went darker
+(or brighter) and came back" with the title frames and mean levels, and with Flicker draw
+counts on writes the counters of before, worst and after to <t>-f<frame>-dip-<how>.passes.txt
+beside the strips. Fades longer than 8 presents, changes that stay and flashes over part of
+the picture are not counted. DARNER_FLICKER_DIP sets the levels (16). Costs nothing on the
+present path (the worker thread, 144 tiles a frame).
+
+diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
+index 7106966..f78f89d 100644
+--- a/crates/darner-gpu/src/host/flicker.rs
++++ b/crates/darner-gpu/src/host/flicker.rs
+@@ -30,6 +30,16 @@
+ //!   stutter the frame times cannot see. A still menu, identical for
+ //!   seconds, is not counted, since nothing on either side moves.
+ //!
++//! - DIP (Omega): most of the picture (at least 2/3 of the tiles) goes
++//!   darker, or brighter, by over `DARNER_FLICKER_DIP` (16) levels and 30 %
++//!   for 1 to 8 presents, then comes back to within 10 % of before: a
++//!   whole-screen dark (or white) flash longer than one present or dimmer
++//!   than BLACK, which the tests above miss. Said on a `flicker: the whole
++//!   picture went ...` line of its own, with the title frames; the counters
++//!   of before, worst and after go to `<...>-dip.passes.txt` beside the
++//!   strips with **Flicker draw counts**. Fades longer than 8 presents and
++//!   changes that stay are not counted.
++//!
+ //! The frames of the first 40 events, then of every 25th, are written as
+ //! one 576x108 PGM each (N-1, N, N+1 side by side; 8-bit grey, no
+ //! dependency) to `DARNER_FLICKER_DIR`, else to `flicker` beside
+@@ -102,6 +112,109 @@ impl Limits {
+     }
+ }
+ 
++/// Omega: whole-picture dips ([`Dips`]): how much darker or brighter a tile
++/// must get (levels, and a share of its level before), how much of the
++/// picture, how long, and how close coming back is.
++const DIP_SHARE: f32 = 0.3;
++const DIP_BACK: f32 = 0.1;
++const DIP_TILES: usize = TILES * 2 / 3;
++const DIP_MOST: usize = 8;
++
++/// A whole-picture dip ([`Dips`]).
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub(crate) struct Dip {
++    pub bright: bool,
++    pub presents: usize,
++    /// Mean luminance of the whole picture before, at the worst and after.
++    pub levels: [f32; 3],
++    /// The title frames of the presents before, at the worst and after.
++    pub frames: [u64; 3],
++    pub at: f64,
++}
++
++/// Omega: watches for most of the picture going darker or brighter for 1 to
++/// [`DIP_MOST`] presents and coming back (the module's DIP).
++pub(crate) struct Dips {
++    levels: f32,
++    /// The present before the run, and the run's presents.
++    before: Option<([f32; TILES], u64, u64, f64)>,
++    run: Vec<(f32, u64)>,
++    bright: bool,
++}
++
++impl Dips {
++    pub(crate) fn new(levels: f32) -> Self {
++        Self { levels, before: None, run: Vec::new(), bright: false }
++    }
++
++    fn mean(tiles: &[f32; TILES]) -> f32 {
++        tiles.iter().sum::<f32>() / TILES as f32
++    }
++
++    /// The next present read; the dip it ends, if any.
++    pub(crate) fn push(&mut self, tiles: &[f32; TILES], frame: u64, seq: u64, at: f64) -> Option<Dip> {
++        let Some((was, was_frame, was_seq, _)) = self.before else {
++            self.restart(tiles, frame, seq, at);
++            return None;
++        };
++        // A present not read: nothing to judge by.
++        if seq != was_seq + 1 + self.run.len() as u64 {
++            self.restart(tiles, frame, seq, at);
++            return None;
++        }
++        let (mut darker, mut brighter, mut back) = (0, 0, 0);
++        for (&now, &then) in tiles.iter().zip(&was) {
++            let d = now - then;
++            if d.abs() > self.levels.max(then * DIP_SHARE) {
++                if d < 0.0 { darker += 1 } else { brighter += 1 }
++            }
++            if d.abs() <= 8f32.max(then * DIP_BACK) {
++                back += 1;
++            }
++        }
++        let mean = Self::mean(tiles);
++        if self.run.is_empty() {
++            if darker >= DIP_TILES || brighter >= DIP_TILES {
++                self.bright = brighter >= DIP_TILES;
++                self.run.push((mean, frame));
++            } else {
++                self.restart(tiles, frame, seq, at);
++            }
++            return None;
++        }
++        let further = if self.bright { brighter } else { darker };
++        if further >= DIP_TILES {
++            self.run.push((mean, frame));
++            if self.run.len() > DIP_MOST {
++                // A change that stays (a fade, another scene).
++                self.restart(tiles, frame, seq, at);
++            }
++            return None;
++        }
++        let dip = (back >= DIP_TILES).then(|| {
++            let worst = if self.bright {
++                self.run.iter().copied().fold((f32::MIN, 0), |a, b| if b.0 > a.0 { b } else { a })
++            } else {
++                self.run.iter().copied().fold((f32::MAX, 0), |a, b| if b.0 < a.0 { b } else { a })
++            };
++            Dip {
++                bright: self.bright,
++                presents: self.run.len(),
++                levels: [Self::mean(&was), worst.0, mean],
++                frames: [was_frame, worst.1, frame],
++                at,
++            }
++        });
++        self.restart(tiles, frame, seq, at);
++        dip
++    }
++
++    fn restart(&mut self, tiles: &[f32; TILES], frame: u64, seq: u64, at: f64) {
++        self.before = Some((*tiles, frame, seq, at));
++        self.run.clear();
++    }
++}
++
+ /// A shrunk presented frame.
+ pub(crate) struct Frame {
+     y: Vec<u8>,
+@@ -326,10 +439,33 @@ fn work(frames: mpsc::Receiver<Frame>) {
+     tracing::info!(?limits, "flicker detection: on (DARNER_FLICKER_DETECT=1); presents shrunk to {WIDTH}x{HEIGHT}, {ACROSS}x{DOWN} tiles");
+     let folder = folder();
+     let mut classifier = Classifier::new(limits);
++    let mut dips = Dips::new(std::env::var("DARNER_FLICKER_DIP").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(16.0));
+     let mut tally = Tally::default();
+     let mut seen = 0u64;
++    let mut dipped = 0u64;
+     while let Ok(f) = frames.recv() {
+         let at = f.at;
++        if let Some(dip) = dips.push(&f.tiles, f.frame, f.seq, at) {
++            dipped += 1;
++            let how = if dip.bright { "brighter" } else { "darker" };
++            tracing::warn!(
++                t = format_args!("{:.3}", dip.at),
++                presents = dip.presents,
++                levels = ?dip.levels.map(|l| l.round() as u32),
++                frames = ?dip.frames,
++                dips = dipped,
++                "flicker: the whole picture went {how} and came back (a dark or white flash)"
++            );
++            if dipped <= 40
++                && crate::passlog::on()
++                && let Some(folder) = &folder
++            {
++                let name = format!("t{:09.3}-f{}-dip-{how}.passes.txt", dip.at, dip.frames[1]);
++                if let Err(error) = std::fs::write(folder.join(&name), crate::passlog::report(dip.frames)) {
++                    tracing::warn!(%error, name, "flicker: the pipelines' counts not kept");
++                }
++            }
++        }
+         let events = classifier.push(f);
+         let judged = classifier.recent.len() >= 3;
+         tally.add(at, judged, &events);
+@@ -765,6 +901,39 @@ mod tests {
+         seq.iter().enumerate().flat_map(|(i, t)| c.push(flat(t, i as u64))).map(|e| (e.kind, e.frame)).collect()
+     }
+ 
++    fn dips(seq: &[[u8; TILES]]) -> Vec<Dip> {
++        let mut d = Dips::new(16.0);
++        seq.iter()
++            .enumerate()
++            .filter_map(|(i, t)| d.push(&flat(t, i as u64).tiles, i as u64, i as u64, i as f64))
++            .collect()
++    }
++
++    #[test]
++    fn the_whole_picture_dark_for_three_presents_is_a_dip() {
++        let (a, b) = (all(120), all(50));
++        let got = dips(&[a, a, b, b, b, a, a]);
++        assert_eq!(got.len(), 1);
++        assert!(!got[0].bright);
++        assert_eq!(got[0].presents, 3);
++        assert_eq!(got[0].frames, [1, 2, 5]);
++    }
++
++    #[test]
++    fn a_white_flash_is_a_dip_and_a_fade_or_a_part_is_not() {
++        assert!(dips(&[all(60), all(200), all(60)])[0].bright);
++        // Darker for longer than eight presents: a fade.
++        let mut fade = vec![all(120)];
++        fade.extend(std::iter::repeat_n(all(40), 9));
++        fade.push(all(120));
++        assert!(dips(&fade).is_empty());
++        // Half the picture: an explosion, a light.
++        let half: Vec<usize> = (0..TILES / 2).collect();
++        assert!(dips(&[all(60), with(60, &half, 200), all(60)]).is_empty());
++        // Darker and staying so: another scene.
++        assert!(dips(&[all(120), all(40), all(40), all(80)]).is_empty());
++    }
++
+     #[test]
+     fn tiles_are_the_means_of_their_pixels() {
+         let f = flat(&with(10, &[0, 143], 200), 0);
