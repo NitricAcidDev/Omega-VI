@@ -53,3 +53,19 @@ The checkout is `E:\Omega\repo` and the installed runner is
 `%LOCALAPPDATA%\Omega\runner\omega.exe`. Use `AGENTS.md` and preserve the
 user's settings. Tommy does gameplay checks. Keep raw logs and game data
 outside Git, and check the local game and build lock before compiling.
+
+## Claude's read of the V425 log (6 December, evening)
+
+- In `omega-play-20261206-190712-2436.log`, the submitting thread's "waiting for the submission
+  lock" was 19.5-34.3 ms a frame. The `thin heap order` lines show 27-37 waits for heap passes in
+  every five seconds, 1.2-1.8 s in all, the longest 80-101 ms. In the normal P95-2 bench (8 min,
+  19.4 FPS) the same wait was about 70 ms per five seconds, and in the slow P94-1 run up to 1.08 s.
+  So the 10 FPS stretch comes from the heap buffer pass being slow, and the submission waits for it.
+- The slow-run timeline tl87-5 had the pass's threads waiting on slot locks held 16-209 ms by
+  title threads copying descriptors that were off the processor. Patches 87 and 88 address that
+  (V425 has both), and patch 115 bounds which passes a submission waits for.
+- Ready for the next matched check, all opt-in: `DARNER_HEAP_PASS_DEFER_BUSY=1` (patch 117: the
+  pass looks at slots another thread is making last in each part, instead of waiting behind
+  them), `DARNER_CRITICAL_HIGHEST=1` (patches 105 and 116: the submitting, prelude and relay
+  threads and their helper pools at highest priority) and `DARNER_OMEGA_HEAP_FEED=1` (patch 90).
+  Compare `thin heap order` wait totals and the "before preparation" bucket with each one.
