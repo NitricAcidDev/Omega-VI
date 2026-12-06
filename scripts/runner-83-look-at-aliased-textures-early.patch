@@ -1,0 +1,134 @@
+Omega: a small texture the title also shows at other addresses is looked at 1 to 8 frames apart
+after its first look until about 46 frames after its upload (DARNER_OMEGA_ALIAS_EARLY, on unless
+0), then by the regular schedule (4, 12, 40, 120, 400 frames) from its third look on.
+
+Why: such a texture is painted through the other view of its pages, which nothing tells of, so
+only a look (a 48 KiB fingerprint) finds the change. Tommy's 02:07 run on 6 December logged 200
+"a texture picked by index changed after its upload with nothing to tell of it" warnings, 127 in
+the last minute as memory pressure peaked, all with blocks shown elsewhere (4 to 6) and found
+about 16 frames after their upload: the schedule's second look (4 + 12). Until then the slot
+showed the texture as it was before: decals, road colours and objects in the wrong colours or
+not loaded for up to 12 frames. Now the change is shown 1 to 2 frames after it lands in the
+frames where these textures change. Only textures of at most 1 MiB with pages shown twice take
+the denser schedule (the same test the late-paint looks use), so the extra looks stay few.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 39cb40b..d694866 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -1538,11 +1538,35 @@ mod first_upload_window_tests {
+     #[test]
+     fn late_paint_rechecks_only_small_alias_candidates_after_the_regular_schedule() {
+         let last = (super::RECHECK_FRAMES.len() - 1) as u8;
+-        assert_eq!(super::next_texture_look(0, 0, 240, || panic!("no alias test during initial checks")), Some((12, 1)));
+-        assert_eq!(super::next_texture_look(last, 0, 240, || true), Some((240, super::LATE_PAINT)));
+-        assert_eq!(super::next_texture_look(last, 0, 240, || false), None);
+-        assert_eq!(super::next_texture_look(super::LATE_PAINT, 0, 240, || false), None);
+-        assert_eq!(super::next_texture_look(last, 0, 0, || panic!("disabled")), None);
++        assert_eq!(super::next_texture_look(0, 0, 240, false, || panic!("no alias test during initial checks")), Some((12, 1)));
++        assert_eq!(super::next_texture_look(last, 0, 240, false, || true), Some((240, super::LATE_PAINT)));
++        assert_eq!(super::next_texture_look(last, 0, 240, false, || false), None);
++        assert_eq!(super::next_texture_look(super::LATE_PAINT, 0, 240, false, || false), None);
++        assert_eq!(super::next_texture_look(last, 0, 0, false, || panic!("disabled")), None);
++    }
++
++    /// Omega: a small texture with pages shown twice is looked at 1 to 8
++    /// frames apart after its first look, then by the regular schedule from
++    /// its third look; others keep the regular schedule.
++    #[test]
++    fn small_alias_textures_are_looked_at_densely_early() {
++        use super::{ALIAS_EARLY, ALIAS_EARLY_WAITS, RECHECK_FRAMES, next_texture_look};
++        assert_eq!(next_texture_look(0, 0, 240, true, || false), Some((RECHECK_FRAMES[1], 1)));
++        assert_eq!(next_texture_look(0, 0, 240, true, || true), Some((ALIAS_EARLY_WAITS[0], ALIAS_EARLY)));
++        // Later looks of the regular schedule ask nothing new.
++        assert_eq!(next_texture_look(1, 0, 240, true, || panic!("not asked")), Some((RECHECK_FRAMES[2], 2)));
++        let mut looks = ALIAS_EARLY;
++        let mut frames = RECHECK_FRAMES[0] + ALIAS_EARLY_WAITS[0];
++        for _ in 1..ALIAS_EARLY_WAITS.len() {
++            let (wait, next) = next_texture_look(looks, 0, 240, true, || panic!("not asked")).unwrap();
++            assert_eq!(next, looks + 1);
++            looks = next;
++            frames += wait;
++        }
++        assert_eq!(frames, 46);
++        assert_eq!(next_texture_look(looks, 0, 240, true, || panic!("not asked")), Some((RECHECK_FRAMES[2], 2)));
++        // Painted textures keep their own pace.
++        assert_eq!(next_texture_look(super::PAINTED, 4, 240, true, || true), Some((4, super::PAINTED)));
+     }
+ 
+     #[test]
+@@ -1574,15 +1598,63 @@ fn late_paint_interval() -> u64 {
+     })
+ }
+ 
+-fn next_texture_look(looks: u8, painted_wait: u64, late_wait: u64, small_alias: impl FnOnce() -> bool) -> Option<(u64, u8)> {
++/// Omega: the look counts of a texture in [`ALIAS_EARLY_WAITS`]'s schedule
++/// (`ALIAS_EARLY` + the index of the wait it was looked at after).
++const ALIAS_EARLY: u8 = 200;
++
++/// Omega: the waits (frames, each from the look before) of a small texture
++/// whose pages the title also shows at other addresses, after its first look
++/// found it unchanged: looked at 1 to 8 frames apart until about 46 frames
++/// after its upload, then by [`RECHECK_FRAMES`] from its third look on.
++///
++/// Why: such a texture is painted through the other view of its pages, which
++/// nothing tells of, so only a look finds the change. Tommy's runs (6 December,
++/// up to 127 a minute under memory pressure) found them changed 16 frames
++/// after their upload, at the schedule's second look (4 + 12): shown as they
++/// were before for up to 12 frames, the decals, road colours and objects in
++/// the wrong colours or not loaded. With these waits the change is shown 1 to
++/// 2 frames after it lands in the frames where they change, at the cost of a
++/// 48 KiB fingerprint a look, for textures of at most 1 MiB with pages shown
++/// twice alone (`DARNER_OMEGA_ALIAS_EARLY=0`: as before).
++const ALIAS_EARLY_WAITS: [u64; 12] = [1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 8, 8];
++
++/// `DARNER_OMEGA_ALIAS_EARLY`: [`ALIAS_EARLY_WAITS`] on unless `0`.
++fn alias_early() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_ALIAS_EARLY").is_none_or(|v| v != "0"))
++}
++
++fn next_texture_look(
++    looks: u8,
++    painted_wait: u64,
++    late_wait: u64,
++    early: bool,
++    small_alias: impl FnOnce() -> bool,
++) -> Option<(u64, u8)> {
+     if looks == PAINTED && painted_wait > 0 {
+         return Some((painted_wait, PAINTED));
+     }
++    let mut small_alias = Some(small_alias);
++    let mut alias = None;
++    let mut is_alias = || *alias.get_or_insert_with(|| small_alias.take().is_some_and(|f| f()));
++    if early {
++        let in_early = usize::from(looks.wrapping_sub(ALIAS_EARLY));
++        if looks >= ALIAS_EARLY && in_early < ALIAS_EARLY_WAITS.len() {
++            return Some(match ALIAS_EARLY_WAITS.get(in_early + 1) {
++                Some(&wait) => (wait, looks + 1),
++                // On by the regular schedule, from its third look.
++                None => (RECHECK_FRAMES[2], 2),
++            });
++        }
++        if looks == 0 && is_alias() {
++            return Some((ALIAS_EARLY_WAITS[0], ALIAS_EARLY));
++        }
++    }
+     let next = usize::from(looks) + 1;
+     if let Some(&wait) = RECHECK_FRAMES.get(next) {
+         return Some((wait, next as u8));
+     }
+-    if late_wait > 0 && (looks == LATE_PAINT || next == RECHECK_FRAMES.len()) && small_alias() {
++    if late_wait > 0 && (looks == LATE_PAINT || next == RECHECK_FRAMES.len()) && is_alias() {
+         return Some((late_wait, LATE_PAINT));
+     }
+     None
+@@ -4956,7 +5028,7 @@ impl State {
+                 if looked == print {
+                     HEAP_TEXTURES_RECHECKED[0].fetch_add(1, Ordering::Relaxed);
+                     outcome(slot_outcome::UNCHANGED);
+-                    let next = next_texture_look(looks, painted_every(), late_paint_interval(), || {
++                    let next = next_texture_look(looks, painted_every(), late_paint_interval(), alias_early(), || {
+                         len <= 1024 * 1024
+                             && !crate::inplace::shown_elsewhere(at as usize & !0xffff, (at + len) as usize).is_empty()
+                     });
