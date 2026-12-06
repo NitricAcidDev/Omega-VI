@@ -1,0 +1,241 @@
+Omega: one Controls setting (5 December 2026).
+F1 had CONTROLS, MOUSE AND KEYBOARD and MOUSE CAPTURE, and the launcher a Game keyboard switch,
+all deciding whether the keys and the mouse reach the game; they could contradict each other
+(CONTROLS gamepad with MOUSE AND KEYBOARD on). Now CONTROLS alone decides:
+- AUTO: a controller and the mouse and keyboard (mouse look, key bindings, mouse captured);
+  button prompts follow the device last used (runner-62).
+- MOUSE AND KEYBOARD (keyboard): keys and mouse, key prompts.
+- CONTROLLER ONLY (gamepad), DUALSENSE: no keys nor mouse, the mouse is left free.
+DARNER_MNK, DARNER_MOUSE_CAPTURE and DARNER_GAME_KEYBOARD are no longer read, and F1 no longer
+shows the two rows. The launcher shows the same single row.
+
+diff --git a/crates/darner-gpu/src/input.rs b/crates/darner-gpu/src/input.rs
+index 2c7e7aa..8015f02 100644
+--- a/crates/darner-gpu/src/input.rs
++++ b/crates/darner-gpu/src/input.rs
+@@ -30,24 +30,21 @@ impl InputSettings {
+         [Controls::Auto, Controls::Keyboard, Controls::Gamepad, Controls::DualSense][usize::from(self.0 & 3)]
+     }
+ 
++    /// Omega: MOUSE AND KEYBOARD follows CONTROLS (AUTO and MOUSE AND KEYBOARD use the keys
++    /// and the mouse; CONTROLLER ONLY and DUALSENSE do not). `DARNER_MNK` is no longer read.
+     pub fn mnk(self) -> bool {
+-        self.0 & 4 != 0
++        matches!(self.controls(), Controls::Auto | Controls::Keyboard)
+     }
+ 
+-    /// An unset capture preference uses the default of the selected mouse path.
++    /// Omega: the mouse is captured whenever the keys and the mouse are used (CONTROLS);
++    /// `DARNER_MOUSE_CAPTURE` is no longer read.
+     pub fn capture(self) -> Option<bool> {
+-        match self.0 & 24 {
+-            8 => Some(true),
+-            16 => Some(false),
+-            _ => None,
+-        }
++        Some(self.mnk())
+     }
+ 
+     fn updated(self, var: &str, value: &str) -> Self {
+         let (mask, bits) = match var {
+             "DARNER_CONTROLS" => (3, Controls::parse(value) as u8),
+-            "DARNER_MNK" => (4, u8::from(value == "1") * 4),
+-            "DARNER_MOUSE_CAPTURE" => (24, match value { "1" => 8, "0" => 16, _ => 0 }),
+             _ => return self,
+         };
+         Self((self.0 & !mask) | bits)
+@@ -55,7 +52,7 @@ impl InputSettings {
+ }
+ 
+ static SETTINGS: LazyLock<AtomicU8> = LazyLock::new(|| {
+-    let settings = ["DARNER_CONTROLS", "DARNER_MNK", "DARNER_MOUSE_CAPTURE"]
++    let settings = ["DARNER_CONTROLS"]
+         .into_iter()
+         .fold(InputSettings(0), |settings, var| {
+             settings.updated(var, &std::env::var(var).unwrap_or_default())
+@@ -93,18 +90,20 @@ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn input_switches_update_independently() {
+-        let start = InputSettings(0).updated("DARNER_CONTROLS", "keyboard");
+-        let on = start.updated("DARNER_MNK", "1").updated("DARNER_MOUSE_CAPTURE", "1");
+-        assert_eq!(on.controls(), Controls::Keyboard);
+-        assert!(on.mnk());
+-        assert_eq!(on.capture(), Some(true));
+-
+-        let off = on.updated("DARNER_MNK", "").updated("DARNER_MOUSE_CAPTURE", "0");
+-        assert_eq!(off.controls(), Controls::Keyboard);
+-        assert!(!off.mnk());
+-        assert_eq!(off.capture(), Some(false));
+-        assert_eq!(off.updated("DARNER_MOUSE_CAPTURE", "").capture(), None);
+-        assert_eq!(off.updated("DARNER_CONTROLS", "").controls(), Controls::Auto);
++    fn controls_decide_keys_mouse_and_capture() {
++        let keys = InputSettings(0).updated("DARNER_CONTROLS", "keyboard");
++        assert_eq!(keys.controls(), Controls::Keyboard);
++        assert!(keys.mnk());
++        assert_eq!(keys.capture(), Some(true));
++        // The old switches change nothing now.
++        assert!(keys.updated("DARNER_MNK", "").updated("DARNER_MOUSE_CAPTURE", "0") == keys);
++        let auto = keys.updated("DARNER_CONTROLS", "");
++        assert_eq!(auto.controls(), Controls::Auto);
++        assert!(auto.mnk());
++        for pad in ["gamepad", "dualsense"] {
++            let pad = keys.updated("DARNER_CONTROLS", pad);
++            assert!(!pad.mnk());
++            assert_eq!(pad.capture(), Some(false));
++        }
+     }
+ }
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index 7bd2484..cf30ab2 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -1316,11 +1316,11 @@ pub(super) fn keyboard_mouse_enabled() -> bool {
+     !launcher_keyboard_off() && !pads_only_for(settings.controls(), settings.mnk())
+ }
+ 
+-/// DARNER_GAME_KEYBOARD mirrors the Omega launcher's Game keyboard switch.
++/// Omega: CONTROLS alone decides whether the keys and the mouse reach the game; the launcher's
++/// old Game keyboard switch (`DARNER_GAME_KEYBOARD`) is no longer read.
+ #[cfg(windows)]
+ fn launcher_keyboard_off() -> bool {
+-    static OFF: LazyLock<bool> = LazyLock::new(|| std::env::var_os("DARNER_GAME_KEYBOARD").is_some_and(|v| v == "0"));
+-    *STRICT_KBM && *OFF
++    false
+ }
+ 
+ static STRICT_KBM: LazyLock<bool> =
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index f66f552..57eb3bc 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -294,7 +294,7 @@ fn page_of(var: &str) -> &'static str {
+         FRAMEGEN | "DARNER_MENU_FG_TYPE" | "DARNER_MOVIE_GATE" | MFG | FORCE_MFG => "framegen",
+         "DARNER_ADVISOR" | "DARNER_FPS_LINE" | HUD_SIDE | "DARNER_FULLSCREEN" | "DARNER_HDR" | LANGUAGE | "DARNER_SKIP_BINK" => "display",
+         v if v == "DARNER_PANEL" || v.starts_with("DARNER_PANEL_") => "stats",
+-        "DARNER_CONTROLS" | "DARNER_MOUSE_CAPTURE" | "DARNER_MNK" | "DARNER_PROMPTS" | BINDS | "DARNER_VEHICLE_AUTO_CENTER"
++        "DARNER_CONTROLS" | "DARNER_PROMPTS" | BINDS | "DARNER_VEHICLE_AUTO_CENTER"
+         | "DARNER_IME_ENGLISH" | "DARNER_KEY_STICK_MENU" => "controls",
+         HOME_ROW | CACHE_ROW | PRELOAD_JOBS => "tools",
+         _ => "advanced",
+@@ -643,9 +643,7 @@ const ITEMS: &[Item] = &[
+     Item { var: "DARNER_FULLSCREEN", label: "menu.setting.fullscreen", values: UNSET_ON, live: false },
+     Item { var: "DARNER_HDR", label: "menu.setting.hdr", values: UNSET_ON, live: false },
+     Item { var: "DARNER_CONTROLS", label: "menu.setting.controls", values: &[("", "menu.value.auto"), ("keyboard", "menu.option.controls.keyboard"), ("gamepad", "menu.option.controls.gamepad"), ("dualsense", "menu.option.controls.dualsense")], live: true },
+-    Item { var: "DARNER_MOUSE_CAPTURE", label: "menu.setting.mouse_capture", values: &[("", "menu.value.auto"), ("1", "menu.value.on"), ("0", "menu.value.off")], live: true },
+     // Keys and sensitivity in bindings.ini in %LOCALAPPDATA%\darner (apps\darner\src\play.rs).
+-    Item { var: "DARNER_MNK", label: "menu.setting.mouse_keyboard", values: UNSET_ON, live: true },
+     Item { var: "DARNER_PROMPTS", label: "BUTTON PROMPTS", values: &[("", "menu.value.auto"), ("keys", "KEYS"), ("xbox", "XBOX"), ("playstation", "PLAYSTATION")], live: false },
+     Item { var: BINDS, label: "menu.setting.key_bindings", values: &[("", "menu.option.key_bindings.default")], live: false },
+     Item { var: "DARNER_VEHICLE_AUTO_CENTER", label: "menu.setting.vehicle_auto_center", values: UNSET_ON, live: true },
+@@ -902,16 +900,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
+             "menu.setting.controls.help.2",
+             "menu.setting.controls.help.3",
+         ],
+-        "DARNER_MOUSE_CAPTURE" => [
+-            "menu.setting.mouse_capture.help.1",
+-            "menu.setting.mouse_capture.help.2",
+-            "",
+-        ],
+-        "DARNER_MNK" => [
+-            "menu.setting.mouse_keyboard.help.1",
+-            "menu.setting.mouse_keyboard.help.2",
+-            "menu.setting.mouse_keyboard.help.3",
+-        ],
+         "DARNER_PROMPTS" => [
+             "AUTO FOLLOWS THE DEVICE WHEN THE GAME LOADS ITS ICONS.",
+             "PICK A FAMILY TO KEEP IT FIXED.",
+@@ -3343,7 +3331,7 @@ impl Menu {
+     fn apply_live(&self, i: usize) {
+         let (var, value) = (ITEMS[i].var, &self.values[i]);
+         match var {
+-            "DARNER_CONTROLS" | "DARNER_MOUSE_CAPTURE" | "DARNER_MNK" => crate::input::set(var, value),
++            "DARNER_CONTROLS" => crate::input::set(var, value),
+             _ => {}
+         }
+         // SAFETY: the variables changed here are read by this build with
+diff --git a/locales/en.json b/locales/en.json
+index e0a37c3..3609da9 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -319,8 +319,8 @@
+     "menu.option.console.series_s": "SERIES S (FASTER)",
+     "menu.option.console.series_x": "SERIES X",
+     "menu.option.controls.dualsense": "DUALSENSE (NATIVE)",
+-    "menu.option.controls.gamepad": "GAMEPAD",
+-    "menu.option.controls.keyboard": "KEYBOARD",
++    "menu.option.controls.gamepad": "CONTROLLER ONLY",
++    "menu.option.controls.keyboard": "MOUSE AND KEYBOARD",
+     "menu.option.data_folder.default": "DEFAULT (APPDATA ON C:)",
+     "menu.option.dlss.balanced": "BALANCED",
+     "menu.option.dlss.dlaa": "DLAA (NATIVE)",
+@@ -420,9 +420,9 @@
+     "menu.setting.constants_heap_in_place.help.2": "IT CAN BE. AUTO PLACES NOTHING: THE HEAP IS NOT ARRANGED",
+     "menu.setting.constants_heap_in_place.help.3": "FOR IT WITHOUT ON. A TEST: OFF IF THE PICTURE BREAKS.",
+     "menu.setting.controls": "CONTROLS",
+-    "menu.setting.controls.help.1": "AUTO: CONTROLLER PROMPTS, KEYBOARD ONES WHEN MOUSE AND",
+-    "menu.setting.controls.help.2": "KEYBOARD IS ON. GAMEPAD, DUALSENSE: CONTROLLERS ONLY,",
+-    "menu.setting.controls.help.3": "DUALSENSE WITH PS PROMPTS. KEYBOARD: KEYS AND MOUSE ALWAYS.",
++    "menu.setting.controls.help.1": "AUTO: A CONTROLLER AND THE MOUSE AND KEYBOARD; THE PROMPTS",
++    "menu.setting.controls.help.2": "FOLLOW THE LAST ONE USED. CONTROLLER ONLY, DUALSENSE: NO",
++    "menu.setting.controls.help.3": "KEYS NOR MOUSE. MOUSE AND KEYBOARD: KEYS AND KEY PROMPTS.",
+     "menu.setting.data_folder": "DARNER FOLDER",
+     "menu.setting.data_folder.help.1": "WHERE SETTINGS, SAVES, LOGS AND DOWNLOADS ARE KEPT. THE",
+     "menu.setting.data_folder.help.2": "NEXT START COPIES THEM OVER AND MOVES THE SHADER CACHE.",
+@@ -514,13 +514,6 @@
+     "menu.setting.map_key_speed.help.2": "WASD MOVES THE SELECTION SLOWER. 1 IS FULL SPEED, AS THE",
+     "menu.setting.map_key_speed.help.3": "GAME HAS IT. DEFAULT 0.5. ON FOOT KEYS ARE NOT CHANGED.",
+     "menu.setting.mfg_unlocker": "MFG UNLOCKER (MOD, RTX 20/30)",
+-    "menu.setting.mouse_capture": "MOUSE CAPTURE",
+-    "menu.setting.mouse_capture.help.1": "ON: THE MOUSE STAYS IN THE GAME WINDOW AND ITS POINTER",
+-    "menu.setting.mouse_capture.help.2": "IS HIDDEN WHILE YOU PLAY. OFF: THE POINTER STAYS FREE.",
+-    "menu.setting.mouse_keyboard": "MOUSE AND KEYBOARD",
+-    "menu.setting.mouse_keyboard.help.1": "ON: PLAY WITH A KEYBOARD AND MOUSE (THE KEYS ARE IN KEY",
+-    "menu.setting.mouse_keyboard.help.2": "BINDINGS), AND THE GAME SHOWS KEYBOARD PROMPTS.",
+-    "menu.setting.mouse_keyboard.help.3": "OFF: CONTROLLERS ONLY, WITH CONTROLLER PROMPTS.",
+     "menu.setting.narrow_gpu_barriers": "NARROW GPU BARRIERS",
+     "menu.setting.narrow_gpu_barriers.help.1": "ON: THE WAITS BETWEEN GPU WORK COVER ONLY WHAT IS USED,",
+     "menu.setting.narrow_gpu_barriers.help.2": "NOT EVERYTHING. CAN BE FASTER. A TEST: OFF IF THE",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 6bd8122..940f9c0 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -312,8 +312,8 @@
+     "menu.option.card_reads_game_memory.default": "关闭（用副本）",
+     "menu.option.console.series_s": "SERIES S（更快）",
+     "menu.option.controls.dualsense": "DualSense（原生）",
+-    "menu.option.controls.gamepad": "手柄",
+-    "menu.option.controls.keyboard": "键盘",
++    "menu.option.controls.gamepad": "仅手柄",
++    "menu.option.controls.keyboard": "键鼠",
+     "menu.option.data_folder.default": "默认（C 盘 AppData）",
+     "menu.option.dlss.balanced": "平衡",
+     "menu.option.dlss.dlaa": "DLAA（原生分辨率）",
+@@ -413,9 +413,9 @@
+     "menu.setting.constants_heap_in_place.help.2": "实验选项，默认自动：自动时不整理该堆，不会就地存放。",
+     "menu.setting.constants_heap_in_place.help.3": "若画面异常，请关闭。",
+     "menu.setting.controls": "操作",
+-    "menu.setting.controls.help.1": "自动模式通常显示手柄提示。启用键鼠时，",
+-    "menu.setting.controls.help.2": "改用键盘提示。手柄和 DualSense 模式仅接受手柄输入。",
+-    "menu.setting.controls.help.3": "DualSense 显示 PS 提示，键盘模式始终使用键鼠。",
++    "menu.setting.controls.help.1": "自动：手柄和键鼠都可用，提示跟随最后使用的设备。",
++    "menu.setting.controls.help.2": "仅手柄和 DualSense：不接受键鼠输入。",
++    "menu.setting.controls.help.3": "键鼠：使用键盘和鼠标，显示键盘提示。",
+     "menu.setting.data_folder": "Darner 数据目录",
+     "menu.setting.data_folder.help.1": "存放设置、存档、日志和下载文件的位置。",
+     "menu.setting.data_folder.help.2": "下次启动将复制数据并迁移着色器缓存。",
+@@ -505,13 +505,6 @@
+     "menu.setting.map_key_speed.help.2": "较低数值让 WASD 移动选项更慢，1 为游戏原速。",
+     "menu.setting.map_key_speed.help.3": "默认 0.5，步行按键不受影响。",
+     "menu.setting.mfg_unlocker": "MFG 解锁模组（RTX 20/30）",
+-    "menu.setting.mouse_capture": "鼠标锁定",
+-    "menu.setting.mouse_capture.help.1": "开启后，游玩时鼠标锁定在游戏窗口内，",
+-    "menu.setting.mouse_capture.help.2": "并隐藏光标。关闭时光标仍可自由移动。",
+-    "menu.setting.mouse_keyboard": "键鼠操作",
+-    "menu.setting.mouse_keyboard.help.1": "开启后使用键盘和鼠标操作，",
+-    "menu.setting.mouse_keyboard.help.2": "游戏会显示键盘提示。可在按键绑定中更改按键。",
+-    "menu.setting.mouse_keyboard.help.3": "关闭时使用手柄及手柄提示。",
+     "menu.setting.narrow_gpu_barriers": "缩小 GPU 屏障范围",
+     "menu.setting.narrow_gpu_barriers.help.1": "开启后，GPU 操作间只等待涉及的资源。",
+     "menu.setting.narrow_gpu_barriers.help.2": "这是测试选项，可能提升速度，",
