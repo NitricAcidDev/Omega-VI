@@ -1,0 +1,161 @@
+Omega: the rest of the shader warm-up made larp's way (follows patch 69).
+
+- Step 1 (translating shaders): with a pipeline book of 1,000 or more pipelines, `preload` no
+  longer reads every title file to translate every shader in it first. larp translates a
+  shader on the pipeline thread that first needs it; here the naming step (`known::names`,
+  which translates what the cache lacks) and the threads that make the pipelines do it, on
+  three quarters of the logical processors, and print `N of M pipelines named` every two
+  seconds so the warm-up's bar moves. Without a book (first start, cleared cache) the
+  shaders are translated first as before. `DARNER_OMEGA_PRECOMPILE=1`: always first.
+  `DARNER_PRECOMPILE_SKIP_DONE=1` is now a default, so a precompile that does run skips title
+  files it finished before.
+- Step 3 (pipeline library): its threads are three quarters of the logical processors (was two
+  thirds), and `DARNER_PRELOAD_SCHEDULE=1` is a default: the pipelines an earlier pass found
+  slow go first and threads take the next chunk when free, so the step's tail is short.
+- No preload again after each update: `DARNER_WARM_SHARED=1` is a default, so a finished
+  preload is marked by translator, card and driver (`warmed\shared-<hash>`) instead of by
+  omega.exe's bytes. Every new omega.exe opened the full preload window at its first start
+  even when nothing had changed for the shaders; now only a translator, card or driver
+  change does. The pipelines a run needs first are in the host pipeline library, which any
+  build of the same translator loads, as larp's per-pipeline blobs survive a new larp.exe.
+  `DARNER_WARM_SHARED=0`: marked by the exe again.
+
+diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+index c2006d2..86c7d8e 100644
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -837,7 +837,14 @@ fn main() -> Result<()> {
+             // The whole title, as the window preloads it: none given (the configured folders), or
+             // each one the title's folder. A subfolder or a file is part of it: not recorded below.
+             let whole_title = paths.iter().all(|p| play::is_title_folder(p));
+-            translate::precompile(paths, jobs)?;
++            // Omega (runner-70): with a pipeline book of earlier runs, the shaders are translated
++            // on the threads that make the pipelines (larp's way), not by reading every title
++            // file first. `DARNER_OMEGA_PRECOMPILE=1` translates them first, as before.
++            if warm::precompile_first() {
++                translate::precompile(paths, jobs)?;
++            } else {
++                println!("Shaders: translated as the pipelines that use them are made (DARNER_OMEGA_PRECOMPILE=1 translates every title file first)");
++            }
+             let recorded = warm::used_pipelines_recorded()?;
+             let used = preload_used(used, all, recorded);
+             println!(
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 6c265c3..2ccbf33 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -132,6 +132,18 @@ const SETTINGS: &[(&str, &str)] = &[
+     // no device removal. Windows builds before 26100 keep it off by themselves (#226).
+     // `DARNER_ALIAS_SHARE=0` turns it off.
+     ("DARNER_ALIAS_SHARE", "1"),
++    // Omega (runner-70), shader warm-up: a finished preload is marked by translator, card and
++    // driver (`warmed\shared-<hash>`), not by omega.exe's bytes, so a new Omega build with the
++    // same translator does not preload again at its first start (the pipelines it needs first
++    // are in the host pipeline library, which any build of the translator loads, as larp's
++    // blobs are). `DARNER_WARM_SHARED=0`: by the exe again.
++    ("DARNER_WARM_SHARED", "1"),
++    // A title file whose shaders were all translated and kept is not read again
++    // (`translate/stamps.rs`); `DARNER_PRECOMPILE_SKIP_DONE=0` reads them all every time.
++    ("DARNER_PRECOMPILE_SKIP_DONE", "1"),
++    // The pipelines an earlier pass found slow go first, longest first, and threads take the
++    // next chunk when free (`warm/schedule.rs`): a shorter tail.
++    ("DARNER_PRELOAD_SCHEDULE", "1"),
+     // The card-side hashes of copies share one buffer instead of 64 KiB each (196 MB -> 4 MB).
+     // USER TEST BUILD 2026-12-01: off while the rainbow-texture fault is bisected.
+     // ("DARNER_PACK_SMALL", "1"),
+diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
+index dd5ca6f..85d94b4 100644
+--- a/apps/darner/src/warm.rs
++++ b/apps/darner/src/warm.rs
+@@ -246,7 +246,10 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+     let jobs_asked = jobs;
+     let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
+     let naming = Instant::now();
+-    let names = known::names(&dir, &candidates, jobs);
++    // Omega (runner-70): naming translates the shaders the cache lacks, on as many threads as
++    // make the pipelines.
++    let naming_threads = if threads::on() { threads::count(jobs_asked, cores) } else { jobs };
++    let names = known::names(&dir, &candidates, naming_threads);
+     let unnamed = names.iter().filter(|n| n.is_none()).count();
+     let (mut all, reused, twins) = to_make(&candidates, &names, &done, again);
+     all.truncate(limit.unwrap_or(usize::MAX));
+@@ -558,10 +561,27 @@ fn fill_library(
+     Ok(())
+ }
+ 
++/// Omega (runner-70): the fewest pipelines the book of earlier runs must hold for a preload to
++/// leave out its first step, reading every title file for its shaders and translating them.
++/// larp translates a shader on the pipeline thread that first needs it; so does `warm` here
++/// (`Shader::translated`, kept in the shader cache), and every shader a known pipeline uses is
++/// then translated by the step that makes them, on all its threads. Without a book (a first
++/// start, or a cleared cache) there is nothing to make, and the shaders are translated first.
++const BOOK_MIN: usize = 1000;
++
++/// Whether a preload translates every shader first (`DARNER_OMEGA_PRECOMPILE=1`, or no book).
++pub fn precompile_first() -> bool {
++    if std::env::var("DARNER_OMEGA_PRECOMPILE").is_ok_and(|v| v.trim() == "1") {
++        return true;
++    }
++    folder().map_or(true, |dir| known::count(&dir) < BOOK_MIN)
++}
++
+ fn library_workers(jobs: Option<usize>, pipelines: usize) -> usize {
+     let requested = jobs.unwrap_or_else(|| {
+         use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+-        let default = std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3;
++        // Omega (runner-70): three quarters of the logical processors, as larp's workers.
++        let default = (std::thread::available_parallelism().map_or(4, |n| n.get()) * 3 / 4).max(1);
+         if std::env::var("DARNER_WARM_LIBRARY_LOW_MEMORY").as_deref() == Ok("0") {
+             return default;
+         }
+diff --git a/crates/darner-gpu/src/pipeline/known.rs b/crates/darner-gpu/src/pipeline/known.rs
+index eed0b55..220645d 100644
+--- a/crates/darner-gpu/src/pipeline/known.rs
++++ b/crates/darner-gpu/src/pipeline/known.rs
+@@ -489,7 +489,30 @@ pub fn names(dir: &Path, which: &[usize], threads: usize) -> Vec<Option<String>>
+     let threads = threads.clamp(1, which.len().max(1));
+     let (places, entries) = (&places, &entries);
+     let mut named = vec![None; which.len()];
++    // Omega (runner-70): naming translates every shader a pipeline uses that the cache does not
++    // have yet (all of them after a translator change, now that the preload no longer translates
++    // every title file first), which takes minutes: a line every two seconds says how far it is.
++    let counted = std::sync::atomic::AtomicUsize::new(0);
++    let over = std::sync::atomic::AtomicBool::new(false);
++    let began = std::time::Instant::now();
++    let counted = &counted;
+     std::thread::scope(|s| {
++        let over = &over;
++        s.spawn(move || {
++            let mut last = std::time::Instant::now();
++            while !over.load(std::sync::atomic::Ordering::Acquire) {
++                std::thread::sleep(std::time::Duration::from_millis(250));
++                if last.elapsed() >= std::time::Duration::from_secs(2) && !over.load(std::sync::atomic::Ordering::Acquire) {
++                    last = std::time::Instant::now();
++                    println!(
++                        "{} of {} pipelines named (their shaders translated where needed), {:.0} s",
++                        counted.load(std::sync::atomic::Ordering::Relaxed),
++                        entries.len(),
++                        began.elapsed().as_secs_f64()
++                    );
++                }
++            }
++        });
+         let workers: Vec<_> = (0..threads)
+             .map(|t| {
+                 s.spawn(move || {
+@@ -507,6 +530,7 @@ pub fn names(dir: &Path, which: &[usize], threads: usize) -> Vec<Option<String>>
+                         .map(|i| {
+                             let name = parse(&entries[i], &mut read, &mut seen)
+                                 .and_then(|(shaders, g)| HostPipeline::name_of(&shaders, g.as_deref()));
++                            counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                             (i, name)
+                         })
+                         .collect()
+@@ -518,6 +542,7 @@ pub fn names(dir: &Path, which: &[usize], threads: usize) -> Vec<Option<String>>
+                 named[i] = name;
+             }
+         }
++        over.store(true, std::sync::atomic::Ordering::Release);
+     });
+     named
+ }
