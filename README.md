@@ -12,6 +12,9 @@ One launcher builds, updates, checks and starts everything.
 copy of the game. It is not affiliated with or endorsed by the game's developer
 or publisher.
 
+If you've tried Omega VI, help others discover it by selecting **Endorse** on our
+[PortWatch VI listing](https://portwatch-vi.xyz/lab/#builds:~:text=Endorse-,Omega%2DVI,-NitricAcidDev/Omega%2DVI).
+
 ## Progress
 
 <img src="docs/images/omega-progress.svg" alt="Omega VI progress card: overall score, stages reached and the measured frame rate, fidelity, memory, shader and stability scores" width="100%">
