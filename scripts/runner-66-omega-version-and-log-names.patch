@@ -1,0 +1,155 @@
+Omega: `omega --version` and the log files name Omega, not Darner (6 December 2026).
+`omega.exe --version` printed the cargo package's "darner 0.1.0"; it now prints "omega" and the
+build's name (`Omega V<count> (<commit>)` from Build-OmegaRunner.ps1). The play logs are
+`omega-play-<time>-<pid>.log` and the preload logs `omega-preload-<time>-<pid>.log`; the older
+`darner-play-` logs still count toward the ten kept, and ZIP LOGS picks either name for
+`omega-logs-<time>.zip`. Unchanged, so settings and folders keep working: the DARNER_* setting
+names, darner-settings.txt, the runner's home folder and the cargo packages.
+
+diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+index c7946f2..c2006d2 100644
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -341,10 +341,12 @@ fn check_d3d12_beside() {
+     );
+ }
+ 
++// Omega: `omega --version` names this build (`Omega V<count> (<commit>)` from
++// Build-OmegaRunner.ps1), not the crate's `darner 0.1.0`.
+ #[derive(Parser)]
+ #[command(
+-    name = "darner",
+-    version,
++    name = "omega",
++    version = darner_hle::start_notice::BUILD,
+     about = i18n::text("cli.about")
+ )]
+ struct Cli {
+@@ -1081,6 +1083,15 @@ mod tests {
+     use super::{Cli, Command};
+     use clap::Parser;
+ 
++    #[test]
++    fn version_names_the_omega_build() {
++        use clap::CommandFactory;
++        let cli = Cli::command();
++        assert_eq!(cli.get_name(), "omega");
++        assert_eq!(cli.get_version(), Some(darner_hle::start_notice::BUILD));
++        assert!(!cli.render_version().contains("0.1.0") || darner_hle::start_notice::BUILD.contains("0.1.0"));
++    }
++
+     const SHADER_COMMANDS: &[&[&str]] = &[
+         &["translate", "synthetic-input"],
+         &["translate", "synthetic-input", "--warm", "synthetic-hashes"],
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index f91774c..b6f4354 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -1687,15 +1687,15 @@ fn log_file(logs: &Path) -> Result<PathBuf> {
+     Ok(logs.join(format!("{LOG_PREFIX}{}-{}.log", stamp(now), std::process::id())))
+ }
+ 
+-/// The start of the built-in launcher's log names (scripts\build-darner.ps1's
+-/// are `darner-nvidia-<date>-<time>-<pid>.log`, kept apart from these).
+-const LOG_PREFIX: &str = "darner-play-";
++/// The start of the play logs' names. Omega: `omega-play-` since 6 December 2026; the
++/// older `darner-play-` logs still count toward the ten kept.
++const LOG_PREFIX: &str = "omega-play-";
+ 
+ /// The stamp of a log name of ours, or of one from before: `play-` until
+-/// 2026-11-27, then `victory-nvidia-play-` until the name was Darner (the
+-/// folder carried over keeps them). `None` for other files.
++/// 2026-11-27, then `victory-nvidia-play-`, then `darner-play-` until Omega's
++/// (the folder carried over keeps them). `None` for other files.
+ fn log_stamp(name: &str) -> Option<&str> {
+-    [LOG_PREFIX, "victory-nvidia-play-", "play-"].iter().find_map(|prefix| name.strip_prefix(prefix))
++    [LOG_PREFIX, "darner-play-", "victory-nvidia-play-", "play-"].iter().find_map(|prefix| name.strip_prefix(prefix))
+ }
+ 
+ /// Preparation can fail before the tracing subscriber has a log file.
+@@ -3157,7 +3157,9 @@ mod tests {
+         for day in 27..30 {
+             names.push(format!("victory-nvidia-play-202611{day}-120000-1.log"));
+         }
+-        for hour in 10..13 {
++        // The Darner-named log sorts with Omega's by its stamp.
++        names.push("darner-play-20261202-100000-1.log".into());
++        for hour in 11..13 {
+             names.push(format!("{LOG_PREFIX}20261202-{hour}0000-1.log"));
+         }
+         names.push("notes.txt".into());
+diff --git a/apps/darner/src/preload_ui.rs b/apps/darner/src/preload_ui.rs
+index 2693595..3913630 100644
+--- a/apps/darner/src/preload_ui.rs
++++ b/apps/darner/src/preload_ui.rs
+@@ -311,11 +311,11 @@ fn lines(p: &Progress, now: Instant) -> (String, String, String) {
+     (step, count, activity)
+ }
+ 
+-/// Where this preload's log goes: `<home>\logs\darner-preload-<time>-<pid>.log`, the five
+-/// newest of those kept. `None` when the folder cannot be made (the preload then logs to
++/// Where this preload's log goes: `<home>\logs\omega-preload-<time>-<pid>.log`, the five
++/// newest of those kept (Omega: `darner-preload-` before 6 December 2026; those are left alone). `None` when the folder cannot be made (the preload then logs to
+ /// the console only).
+ fn log_path() -> Option<std::path::PathBuf> {
+-    const PREFIX: &str = "darner-preload-";
++    const PREFIX: &str = "omega-preload-";
+     let logs = crate::play::home().ok()?.join("logs");
+     std::fs::create_dir_all(&logs).ok()?;
+     let mut old: Vec<_> = std::fs::read_dir(&logs)
+diff --git a/crates/darner-gpu/src/log_zip.rs b/crates/darner-gpu/src/log_zip.rs
+index 5cede59..ddd1bff 100644
+--- a/crates/darner-gpu/src/log_zip.rs
++++ b/crates/darner-gpu/src/log_zip.rs
+@@ -4,11 +4,11 @@
+ //! finding three files in three folders is where reports go wrong. Plain logs are also
+ //! large (tens of MB for a long run) and the issue tracker's storage ran out ("quota
+ //! exceeded", #98), while deflate at level 9 packs one to about a tenth. So this writes
+-//! `<home>\reports\darner-logs-<date>-<time>.zip` with whatever of these exists:
++//! `<home>\reports\omega-logs-<date>-<time>.zip` with whatever of these exists:
+ //!
+ //! - the play log: the one this run writes (`DARNER_LOG_FILE`), else the newest
+-//!   `darner-*.log` in `<home>\logs` (`darner-play-...` from darner.exe,
+-//!   `darner-nvidia-...` from the script launcher);
++//!   `omega-*.log` or `darner-*.log` in `<home>\logs` (`omega-play-...` from omega.exe,
++//!   `darner-play-...` from builds before 6 December 2026);
+ //! - per title folder `<data>\<title id>`: `crashes.log`, and the newest
+ //!   `*.crash.log` in its `temp`.
+ //!
+@@ -77,7 +77,7 @@ pub fn pick(home: &Path, titles: &[PathBuf], current: Option<&Path>) -> Vec<(Str
+     let play = current
+         .filter(|p| p.is_file() && name_of(p).ends_with(".log"))
+         .map(Path::to_path_buf)
+-        .or_else(|| newest(&home.join("logs"), |n| n.starts_with("darner-") && n.ends_with(".log")));
++        .or_else(|| newest(&home.join("logs"), |n| (n.starts_with("omega-") || n.starts_with("darner-")) && n.ends_with(".log")));
+     if let Some(play) = play {
+         out.push((name_of(&play), play));
+     }
+@@ -100,7 +100,7 @@ fn name_of(path: &Path) -> String {
+ 
+ /// The zip's file name at the local time `(year, month, day, hour, minute, second)`.
+ fn zip_name((y, mo, d, h, mi, s): (u16, u16, u16, u16, u16, u16)) -> String {
+-    format!("darner-logs-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}.zip")
++    format!("omega-logs-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}.zip")
+ }
+ 
+ /// What [`hide_profile`] writes for the user's folder in a path, and for the name in `Users\<name>`.
+@@ -282,6 +282,9 @@ mod tests {
+         let back = zip::read(&std::fs::read(zip).unwrap()).unwrap();
+         assert_eq!(back.len(), 3);
+         assert!(back.iter().all(|(n, _)| n.ends_with(".log") || n == "README.txt"), "{back:?}");
++        // Omega's play logs are taken like the Darner-named ones before them.
++        put(&dir.join("logs/omega-play-newest.log"), b"omega", 5);
++        assert_eq!(pick(&dir, &titles, None)[0].0, "omega-play-newest.log");
+         let _ = std::fs::remove_dir_all(&dir);
+     }
+ 
+@@ -360,7 +363,7 @@ mod tests {
+     fn the_zips_name_has_no_word_the_spam_check_takes_for_a_tool() {
+         let toolish = ["fix", "patch", "diag", "check", "tool", "helper", "unlock", "crack", "loader", "setup", "install", "launcher", "repair", "cleaner"];
+         let name = zip_name((2026, 12, 2, 23, 59, 58));
+-        assert_eq!(name, "darner-logs-20261202-235958.zip");
++        assert_eq!(name, "omega-logs-20261202-235958.zip");
+         for word in toolish {
+             assert!(!name.to_ascii_lowercase().contains(word), "{name} has {word}");
+         }
