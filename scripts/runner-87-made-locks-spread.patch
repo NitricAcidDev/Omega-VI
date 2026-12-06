@@ -1,0 +1,111 @@
+Omega: the locks a heap's slots are made under are picked by a hash of the slot number
+(DARNER_MADE_SPREAD on unless 0, read once; upstream picks by the number modulo 512).
+
+The pass over the buffer views looks at every sixteenth slot (DARNER_HEAP_SPREAD), 256 at a time
+on each of eight threads: by the number those all fell on 32 of the 512 locks, so a slot whose
+making waited (for the table of textures or the queue) held up every thread of the pass within a
+few dozen slots. Tommy's slow runs (about 12 FPS, 82 ms frames, 7 of 19 runs of the A/B on
+6 December 2026): the timeline had six list threads 62-69 ms each, and the pass's own job, waiting
+on one lock in HostHeap::mirror_inner under heap_buffer_pass, 1.8 s of waits in three frames.
+Spread, a chunk of the pass meets 256 locks and neighbours still never share one (test).
+Nothing drawn changes: only which mutex guards a slot.
+
+diff --git a/README.md b/README.md
+index 635736e..c741783 100644
+--- a/README.md
++++ b/README.md
+@@ -1152,6 +1152,7 @@ For logs and tests:
+ | `DARNER_HEAP_LOOK_QUIET` | 1 = on | off (not set) | *Advanced.* When the heap pass looks at a slot for a draw, the look itself does not mark the slot to be looked at again next pass. | Not measured. |
+ | `DARNER_HEAP_RECHECK` | 0 = off | on (not set) | *Advanced.* Textures that shaders pick by number are looked at again after their upload, to catch later changes. | Not measured. |
+ | `DARNER_HEAP_SPREAD` | 0 = the old way | on (not set) | *Advanced.* The slots looked at again without a write are spread over passes, each at every sixteenth. 0 looks at all of them every sixteenth pass, about 115 ms at once. | 0 causes a hitch every sixteenth frame. |
++| `DARNER_MADE_SPREAD` | 0 = the old way | on (not set) | *Advanced.* The 512 locks slots of a heap are made under are picked by a hash of the slot number, so the pass over buffer views (every sixteenth slot, on eight threads) meets all of them. 0 picks by the number alone: the pass then shares 32 locks, and one slow slot holds up all its threads (slow frames of 60-70 ms waits). | None known. |
+ | `DARNER_HEAP_TEXTURES` | 0 = off | on (not set) | *Advanced.* Textures that shaders pick by a computed number are made and uploaded within a budget per frame, most recently written first. 0 turns this off. | Not measured. |
+ | `DARNER_HELD_LEVELS` | 0 = off | on (not set) | *Advanced.* A texture the game places in memory is read, kept and uploaded from the first detail level it shows, not whole. The larger levels' memory is usually another texture's. | Less memory and fewer needless uploads. |
+ | `DARNER_KEEP_SHOWN` | 0, 1, 2, checked | checked | *Advanced.* What a texture slot shows while its new texture is still loading. 0: nothing, then plain gray. 1: the old texture if it is the same kind. 2: any old texture of the same shape. checked: like 1, but only when the texture really moved, which avoids rainbow noise or another character's texture showing for a moment. | None. |
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index a113edb..2175c9d 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -171,14 +171,39 @@ impl Made {
+         Made { keys, locks: [const { Mutex::new(()) }; Self::LOCKS] }
+     }
+ 
+-    /// The lock slot `index` is made under. Neighbours have different ones.
++    /// Which of the locks slot `index` is made under. Neighbours have
++    /// different ones, and so do slots 16 apart.
++    ///
++    /// By the slot's number in the 512 (Omega, `DARNER_MADE_SPREAD=0`), the
++    /// pass over the buffer views locked 32 of them: it looks at every
++    /// sixteenth slot at a time (`DARNER_HEAP_SPREAD`), on eight threads. A
++    /// slot whose making waited (for the table of textures, the queue) held
++    /// up every thread of the pass within a few dozen slots: the slow frames
++    /// of a run (12 FPS, 82 ms frames, 7 of 19 runs) had six list threads
++    /// and the pass's own waiting 62-69 ms each on one lock in `mirror_inner`
++    /// (timeline, 6 December 2026, 1.8 s of waits in three frames). Spread
++    /// by a multiplicative hash, the pass's slots meet all 512.
++    ///
++    /// Read once (not an A/B switch: two threads must never find a slot
++    /// under two different locks).
++    #[inline]
++    fn stripe(index: u32) -> usize {
++        static SPREAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        if *SPREAD.get_or_init(|| std::env::var_os("DARNER_MADE_SPREAD").is_none_or(|v| v != "0")) {
++            spread_stripe(index)
++        } else {
++            index as usize % Self::LOCKS
++        }
++    }
++
++    /// The lock slot `index` is made under ([`Made::stripe`]).
+     fn lock(&self, index: u32) -> std::sync::MutexGuard<'_, ()> {
+-        self.locks[index as usize % Self::LOCKS].lock().unwrap_or_else(|e| e.into_inner())
++        self.locks[Self::stripe(index)].lock().unwrap_or_else(|e| e.into_inner())
+     }
+ 
+     /// [`Made::lock`] if no other thread holds it now; `None` if one does.
+     fn try_lock(&self, index: u32) -> Option<std::sync::MutexGuard<'_, ()>> {
+-        match self.locks[index as usize % Self::LOCKS].try_lock() {
++        match self.locks[Self::stripe(index)].try_lock() {
+             Ok(guard) => Some(guard),
+             Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+             Err(std::sync::TryLockError::WouldBlock) => None,
+@@ -197,6 +222,12 @@ impl Made {
+     }
+ }
+ 
++/// [`Made::stripe`] spread: the top 9 bits of the slot's number times the
++/// golden ratio (Fibonacci hashing), one of [`Made::LOCKS`].
++const fn spread_stripe(index: u32) -> usize {
++    (index.wrapping_mul(0x9E37_79B9) >> (32 - Made::LOCKS.trailing_zeros())) as usize
++}
++
+ static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+ 
+ pub(crate) struct HostHeap {
+@@ -9498,6 +9529,26 @@ fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+ mod tests {
+     use super::*;
+ 
++    /// The pass over the buffer views looks at every sixteenth slot, 256 at
++    /// a time on each thread: those meet as many locks as they are slots, and
++    /// neighbours never share one ([`Made::stripe`]).
++    #[test]
++    fn made_locks_spread_the_pass_slots() {
++        for i in 0..200_000u32 {
++            assert_ne!(spread_stripe(i), spread_stripe(i + 1), "neighbours {i}");
++            assert_ne!(spread_stripe(i), spread_stripe(i + 16), "16 apart {i}");
++            assert!(spread_stripe(i) < Made::LOCKS);
++        }
++        for part in 0..16u32 {
++            let chunk: std::collections::HashSet<usize> =
++                (0..256).map(|n| spread_stripe(part + 16 * n)).collect();
++            assert_eq!(chunk.len(), 256, "part {part}");
++            let all: std::collections::HashSet<usize> =
++                (0..4096).map(|n| spread_stripe(part + 16 * n)).collect();
++            assert_eq!(all.len(), Made::LOCKS, "part {part}");
++        }
++    }
++
+     fn rr(size: u64, offset: u64, len: u64) -> (Option<(u64, u32)>, Option<Cut>) {
+         let (range, cut) = raw_range(size, offset, len);
+         (range.map(|v| (v.first, v.elements)), cut)
