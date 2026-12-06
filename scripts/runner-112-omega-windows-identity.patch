@@ -1,0 +1,216 @@
+Omega: identify omega.exe to Windows and use Omega in game-facing labels.
+
+diff --git a/apps/darner/build.rs b/apps/darner/build.rs
+--- a/apps/darner/build.rs
++++ b/apps/darner/build.rs
+@@ -82,7 +82,59 @@
+         group.extend((i as u16 + 1).to_le_bytes());
+     }
+     entry(&mut res, 14, 1, &group);
++    entry(&mut res, 16, 1, &version_info());
+     let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("darner-icon.res");
+     std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
+     println!("cargo:rustc-link-arg-bins={}", out.display());
+ }
++
++// Windows uses this resource for the executable's product, file and hover details.
++fn version_info() -> Vec<u8> {
++    const LANG: u16 = 0x0409;
++    const UTF16: u16 = 1200;
++
++    fn wide(s: &str) -> Vec<u8> {
++        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
++    }
++
++    fn block(key: &str, kind: u16, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> {
++        let mut b = vec![0; 2];
++        let len = if kind == 1 { value.len() / 2 } else { value.len() };
++        b.extend((len as u16).to_le_bytes());
++        b.extend(kind.to_le_bytes());
++        b.extend(wide(key));
++        b.resize(b.len().next_multiple_of(4), 0);
++        b.extend_from_slice(value);
++        for child in children {
++            b.resize(b.len().next_multiple_of(4), 0);
++            b.extend_from_slice(child);
++        }
++        let size = b.len() as u16;
++        b[..2].copy_from_slice(&size.to_le_bytes());
++        b
++    }
++
++    let number = |s: &str| u32::from(s.parse::<u16>().unwrap_or(0));
++    let major_minor = (number(env!("CARGO_PKG_VERSION_MAJOR")) << 16) | number(env!("CARGO_PKG_VERSION_MINOR"));
++    let patch = number(env!("CARGO_PKG_VERSION_PATCH")) << 16;
++    let version = env!("CARGO_PKG_VERSION");
++    let strings = [
++        ("FileDescription", "Omega"),
++        ("ProductName", "Omega VI"),
++        ("InternalName", "omega"),
++        ("OriginalFilename", "omega.exe"),
++        ("FileVersion", version),
++        ("ProductVersion", version),
++    ].map(|(key, text)| block(key, 1, &wide(text), &[]));
++    let table = block(&format!("{LANG:04X}{UTF16:04X}"), 1, &[], &strings);
++    let translation = [LANG, UTF16].into_iter().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
++    let info = [
++        block("StringFileInfo", 1, &[], &[table]),
++        block("VarFileInfo", 1, &[], &[block("Translation", 0, &translation, &[])]),
++    ];
++    let fixed: Vec<u8> = [
++        0xFEEF04BD_u32, 0x00010000, major_minor, patch, major_minor, patch,
++        0x3f, 0, 0x00040004, 1, 0, 0, 0,
++    ].into_iter().flat_map(u32::to_le_bytes).collect();
++    block("VS_VERSION_INFO", 0, &fixed, &info)
++}
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -1493,7 +1493,7 @@
+     if let Some(dir) = mark.parent() {
+         let _ = std::fs::create_dir_all(dir);
+     }
+-    std::fs::write(mark, "this darner.exe was warmed up (its first start, then a restart)\r\n").is_ok()
++    std::fs::write(mark, "omega.exe was warmed up (its first start, then a restart)\r\n").is_ok()
+ }
+ 
+ /// The start's notice lines for the warm-up start ([`warmup_seconds`]).
+@@ -2571,8 +2571,8 @@
+     let link = repo().to_ascii_lowercase();
+     let link_w = c.text_mid(px(w - 36.0), px(674.0), &link, foot, theme::MUTED, true);
+     // The build, as the F3 panel names it, left of the link: what a report should say.
+-    let build = format!("darner {}", crate::start_notice::build());
+-    let link_w = link_w + px(18.0) + c.text_mid(px(w - 36.0) - link_w - px(18.0), px(674.0), &build, foot, theme::LABEL, true);
++    let build = crate::start_notice::build();
++    let link_w = link_w + px(18.0) + c.text_mid(px(w - 36.0) - link_w - px(18.0), px(674.0), build, foot, theme::LABEL, true);
+     let note = sentence(&view.note);
+     let note = c.fitted(&note, foot, px(w - 72.0) - link_w - px(24.0)).to_owned();
+     c.text_mid(px(36.0), px(674.0), &note, foot, theme::AMBER, false);
+@@ -3557,7 +3557,7 @@
+         let marked = mark.as_os_str().is_empty() || mark_written(&mark);
+         if marked {
+             tracing::info!(fps = format!("{fps:.1}"), threshold = warmup_stuck_fps(), "first start of this build held at a low frame rate: restarting once (runner-80)");
+-            tracing::info!(seconds, mark = %mark.display(), "first start of this darner.exe: warmed up; the game starts again");
++            tracing::info!(seconds, mark = %mark.display(), "first start of omega.exe: warmed up; the game starts again");
+             self.restart(Then::Play);
+         } else {
+             // The launcher arms a warm-up whenever no mark exists: one the
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -22344,7 +22344,7 @@
+ }
+ 
+ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+-    const CLASS: PCWSTR = w!("Darner");
++    const CLASS: PCWSTR = w!("OmegaWindow");
+     // SAFETY: registers our class once and creates a window of it.
+     unsafe {
+         let instance = GetModuleHandleW(None)?;
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -20,7 +20,7 @@
+ //! The one thing that goes beside the program: on a PC whose Direct3D 12 runs
+ //! no shader model 6.6 (Windows 10's own stops at 6.5), Microsoft's newer
+ //! runtime, `D3D12\D3D12Core.dll` from Microsoft's NuGet package, after asking
+-//! (`darner get-d3d12`). Windows loads it only from there (main.rs).
++//! (`omega get-d3d12`). Windows loads it only from there (main.rs).
+ //!
+ //! MFG Unlocker, someone else's mod that unlocks DLSS Frame Generation on RTX
+ //! 20 and 30 cards, is an option (F1, MFG UNLOCKER; off by default, asked once
+@@ -1848,7 +1848,7 @@
+         let Ok(out) = curl.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() else { return };
+         let json = String::from_utf8_lossy(&out.stdout);
+         let Some(newer) = tag_name(&json).and_then(|latest| newer_release(crate::BUILD_NAME, latest)) else { return };
+-        println!("A newer Darner is out: {newer} (this is {}). Get it from {DOWNLOAD_AT}", crate::BUILD_NAME);
++        println!("A newer upstream version is out: {newer} (this is {}). Get it from {DOWNLOAD_AT}", crate::BUILD_NAME);
+         let line = format!("NEW VERSION {newer} IS OUT: {}", DOWNLOAD_AT.trim_start_matches("https://").to_ascii_uppercase());
+         darner_hle::start_notice::add(&[&line]);
+     });
+@@ -2087,7 +2087,7 @@
+     println!("This card ({card}) runs DLSS, but NVIDIA's DLSS frame generation only on RTX 40 and later.");
+     println!("MFG Unlocker, someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT licence, about 5 MB),");
+     println!("unlocks it on RTX 20 and 30 cards. NVIDIA does not support that, and it was not tested with");
+-    println!("this game. On, it is downloaded now and loaded by darner.exe at every start with DLSS frame");
++    println!("this game. On, it is downloaded now and loaded by omega.exe at every start with DLSS frame");
+     println!("generation on or ready; F1, MFG UNLOCKER turns it off again. Off, the game uses AMD's FSR 3");
+     println!("frame generation (2x) on this card.");
+     print!("{}", tr("play.mfg.enable_prompt"));
+@@ -2301,7 +2301,7 @@
+ 
+ /// Runs the fetcher: Microsoft's D3D12Core.dll from nuget.org into `to`.
+ fn fetch_d3d12(to: &Path) -> Result<()> {
+-    std::fs::create_dir_all(to).with_context(|| format!("creating {} (beside darner.exe)", to.display()))?;
++    std::fs::create_dir_all(to).with_context(|| format!("creating {} (beside omega.exe)", to.display()))?;
+     let script = std::env::temp_dir().join(format!("darner-get-d3d12-{}.ps1", std::process::id()));
+     std::fs::write(&script, FETCH_D3D12).with_context(|| format!("writing {}", script.display()))?;
+     let status = run_fetcher(&script, to).context("starting Windows PowerShell")?;
+@@ -2313,7 +2313,7 @@
+     Ok(())
+ }
+ 
+-/// `darner get-d3d12`.
++/// `omega get-d3d12`.
+ pub(crate) fn get_d3d12() -> Result<()> {
+     fetch_d3d12(&d3d12_dir()?)
+ }
+@@ -2341,7 +2341,7 @@
+     }
+     let needed = darner_hle::streamline::SHADER_MODEL_NEEDED;
+     // None: no device was made at all (Windows 10 22H2 with main.rs's D3D12SDKVersion and no
+-    // D3D12\ beside darner.exe), so there is no shader model to answer: fetch as below 6.6.
++    // D3D12\ beside omega.exe), so there is no shader model to answer: fetch as below 6.6.
+     let asked = shader_model();
+     let on = asked.as_ref().and_then(|(_, card)| card.as_deref()).map(|c| format!(" on {c}")).unwrap_or_default();
+     let found = asked.map(|(model, _)| model);
+@@ -2400,7 +2400,7 @@
+     }
+     if found.is_some_and(|found| found >= needed) {
+         println!("Starting with Windows 10's own Direct3D 12: the game may close at the start.");
+-        println!("`darner get-d3d12` fetches Microsoft's newer runtime later.");
++        println!("`omega get-d3d12` fetches Microsoft's newer runtime later.");
+         return Ok(());
+     }
+     // No answer either way: the start goes on, as it always did, and the host's log says why.
+@@ -2416,14 +2416,14 @@
+         if to.join("D3D12Core.dll").is_file() {
+             runtime_in_place_advice(crate::windows_build())
+         } else {
+-            "`darner get-d3d12` fetches Microsoft's newer runtime into D3D12 beside darner.exe; \
++            "`omega get-d3d12` fetches Microsoft's newer runtime into D3D12 beside omega.exe; \
+              or use Windows 11"
+                 .to_owned()
+         }
+     )
+ }
+ 
+-/// What to do when Microsoft's runtime is beside darner.exe and the card still runs below 6.6,
++/// What to do when Microsoft's runtime is beside omega.exe and the card still runs below 6.6,
+ /// on Windows `build`. Windows 10 loads that runtime only from version 1909 with its updates
+ /// (build 18363.1350, or 19041.789 for 2004 and 20H2; Microsoft's "Getting started with the
+ /// Agility SDK"), so there an older Windows is as likely as the driver: #1035 had the runtime
+@@ -2431,12 +2431,12 @@
+ fn runtime_in_place_advice(build: Option<u32>) -> String {
+     match build {
+         Some(build) if build < 22000 => format!(
+-            "Microsoft's newer runtime is in place (D3D12 beside darner.exe), and this Windows 10 \
++            "Microsoft's newer runtime is in place (D3D12 beside omega.exe), and this Windows 10 \
+              (build {build}) did not take it. Windows 10 loads it from version 1909 with its updates \
+              (build 18363.1350, or 19041.789 for 2004 and 20H2; 1809 and LTSC 2019 not at all): \
+              update Windows (Windows Update), or the graphics driver"
+         ),
+-        _ => "Microsoft's newer runtime is in place (D3D12 beside darner.exe), so it is the graphics \
++        _ => "Microsoft's newer runtime is in place (D3D12 beside omega.exe), so it is the graphics \
+               driver: update it, or use Windows 11"
+             .to_owned(),
+     }
+@@ -2934,7 +2934,7 @@
+         String::new()
+     } else {
+         println!("Beside this program, loaded in its place by Windows: {} (a mod, e.g. MFG Unlocker).", mods.join(", "));
+-        format!("# beside darner.exe (mods, loaded instead of Windows' own): {}\n", mods.join(" "))
++        format!("# beside omega.exe (mods, loaded instead of Windows' own): {}\n", mods.join(" "))
+     };
+     let note_lines: String = no_dlss_note.lines().map(|l| format!("# {l}\n")).collect();
+     for l in no_dlss_note.lines() {
