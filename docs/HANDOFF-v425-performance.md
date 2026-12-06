@@ -66,6 +66,6 @@ outside Git, and check the local game and build lock before compiling.
   (V425 has both), and patch 115 bounds which passes a submission waits for.
 - Ready for the next matched check, all opt-in: `DARNER_HEAP_PASS_DEFER_BUSY=1` (patch 117: the
   pass looks at slots another thread is making last in each part, instead of waiting behind
-  them), `DARNER_CRITICAL_HIGHEST=1` (patches 105 and 116: the submitting, prelude and relay
-  threads and their helper pools at highest priority) and `DARNER_OMEGA_HEAP_FEED=1` (patch 90).
+  them), `DARNER_CRITICAL_HIGHEST=1` (patches 105, 116 and 118: the submitting, prelude and relay
+  threads, their helper pools, and the heap pass's own thread and views pool at highest priority) and `DARNER_OMEGA_HEAP_FEED=1` (patch 90).
   Compare `thin heap order` wait totals and the "before preparation" bucket with each one.
