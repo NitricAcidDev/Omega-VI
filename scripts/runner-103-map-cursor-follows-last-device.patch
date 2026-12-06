@@ -1,0 +1,134 @@
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index 651b859..d678708 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -2977,6 +2977,39 @@ pub fn map_mouse_cursor_active() -> bool {
+ 
+ pub fn set_map_mouse_cursor_active(active: bool) {
+     MAP_MOUSE_CURSOR_ACTIVE.store(active, Ordering::Relaxed);
++    if !active {
++        *lock(&MAP_MOUSE_FROM) = None;
++    }
++}
++
++/// Omega: where the mouse was at the last move message on the map since the
++/// map opened or the pad took it; `None` until the first. Only a message
++/// somewhere else is a move: Windows also sends one, without movement, when
++/// the cursor is freed or shown, which must not take the map from a pad.
++static MAP_MOUSE_FROM: Mutex<Option<(i32, i32)>> = Mutex::new(None);
++
++/// Omega: whether a move message at `(x, y)` on the map is real movement.
++fn map_mouse_moved(x: i32, y: i32) -> bool {
++    lock(&MAP_MOUSE_FROM).replace((x, y)).is_some_and(|from| from != (x, y))
++}
++
++/// Omega: the pad moved while the map's cursor followed the mouse; the map
++/// thread hands the cursor back to the title (screen centre, as on console).
++static MAP_CURSOR_RELEASED: AtomicBool = AtomicBool::new(false);
++
++/// Omega: the last device used wins on the map: a pad push stops the
++/// cursor following the mouse until the mouse moves or clicks again.
++pub fn release_map_mouse_cursor() {
++    *lock(&MAP_MOUSE_FROM) = None;
++    if MAP_MOUSE_CURSOR_ACTIVE.swap(false, Ordering::Relaxed) {
++        MAP_CURSOR_RELEASED.store(true, Ordering::Relaxed);
++        tracing::debug!("map cursor back to the title: the pad was used");
++    }
++}
++
++/// Omega: whether the map cursor was released since the last call.
++pub fn take_map_cursor_released() -> bool {
++    MAP_CURSOR_RELEASED.swap(false, Ordering::Relaxed)
+ }
+ 
+ fn raw_ui_norm(x: i32, y: i32, client_size: Option<(i32, i32)>) -> [f32; 2] {
+@@ -3537,7 +3570,9 @@ pub fn on_ui_mouse_move(
+     if mode != UiMode::Map {
+         return;
+     }
+-    MAP_MOUSE_CURSOR_ACTIVE.store(true, Ordering::Relaxed);
++    if map_mouse_moved(x, y) {
++        MAP_MOUSE_CURSOR_ACTIVE.store(true, Ordering::Relaxed);
++    }
+     let (dx, dy, drag_started, step_prev_norm) =
+         lock(&UI_STATE).on_mouse_move_with_norm(mode, x, y, raw_norm);
+     if dx != 0 {
+@@ -4324,17 +4359,21 @@ mod host {
+                 {
+                     *free = Some(stadia);
+                 }
+-                if super::prompt::automatic()
+-                    && !darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
+-                    && focused()
+-                {
++                if !darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed) && focused() {
+                     if let Some((slot, _)) = self.pads.iter().enumerate().find(|&(slot, pad)| {
+                         pad.is_some_and(|pad| pad_prompt_activity(pad, previous_pads[slot].unwrap_or_default()))
+                     }) {
+-                        let sony = self.hid_slots[slot].is_some_and(|id| id & super::generic::ID == 0);
+-                        super::prompt::note_pad(sony);
++                        // Omega: the pad is the last device used, so the map
++                        // cursor stops following where the mouse was left.
++                        super::release_map_mouse_cursor();
++                        if super::prompt::automatic() {
++                            let sony = self.hid_slots[slot].is_some_and(|id| id & super::generic::ID == 0);
++                            super::prompt::note_pad(sony);
++                        }
++                    }
++                    if super::prompt::automatic() {
++                        let _ = super::prompt_style();
+                     }
+-                    let _ = super::prompt_style();
+                 }
+                 let mode = darner_gpu::settings_pad_mode();
+                 // XInput and Sony HID can trade slot zero without an empty sample in between.
+@@ -6242,6 +6281,21 @@ mod tests {
+         set_map_mouse_cursor_active(false);
+         assert!(!map_mouse_cursor_active());
+ 
++        // Omega: a move message where the mouse already was is no movement;
++        // a pad push hands the map back once, and the next move takes it.
++        assert!(!map_mouse_moved(300, 200), "the first message after the map opens");
++        assert!(!map_mouse_moved(300, 200));
++        assert!(map_mouse_moved(301, 200));
++        set_map_mouse_cursor_active(true);
++        let _ = take_map_cursor_released();
++        release_map_mouse_cursor();
++        assert!(!map_mouse_cursor_active());
++        assert!(take_map_cursor_released());
++        assert!(!take_map_cursor_released());
++        release_map_mouse_cursor();
++        assert!(!take_map_cursor_released(), "nothing to hand back");
++        assert!(!map_mouse_moved(301, 200), "after the pad, the first message again");
++
+         // Hover cursor sequence only triggers once per actual client XY move.
+         let first = update_ui_cursor(200, 150, Some((1000, 600)), true);
+         assert!((first[0] - 0.2).abs() < 1e-6 && (first[1] - 0.25).abs() < 1e-6);
+diff --git a/crates/darner-hle/src/mousehook.rs b/crates/darner-hle/src/mousehook.rs
+index ef8d286..5315186 100644
+--- a/crates/darner-hle/src/mousehook.rs
++++ b/crates/darner-hle/src/mousehook.rs
+@@ -738,6 +738,23 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
+     let _ = gameinput::take_map_cursor_if_moved();
+     let mouse_cursor = gameinput::map_mouse_cursor_active();
+ 
++    // Omega: the pad took the map from the mouse: the cursor back to the
++    // screen centre and off, as the title keeps it for a pad.
++    if gameinput::take_map_cursor_released() && !mouse_cursor && MAP_HELPERS_OK.load(Ordering::Relaxed) {
++        let _ = std::panic::catch_unwind(|| {
++            // SAFETY: `handler` is the live `MapInputHandler*` validated on this frame and the
++            // helper prologues passed verification in `install`.
++            unsafe {
++                type SetCursorNormFn = unsafe extern "C" fn(u64, *const [f32; 2]);
++                type SetCursorActiveFn = unsafe extern "C" fn(u64, u8);
++                let set_norm: SetCursorNormFn = std::mem::transmute(base + MAP_SET_CURSOR_NORM);
++                let set_active: SetCursorActiveFn = std::mem::transmute(base + MAP_SET_CURSOR_ACTIVE);
++                set_norm(handler, &[0.5, 0.5]);
++                set_active(handler, 0);
++            }
++        });
++    }
++
+     if !mouse_cursor && drag_step.is_none() && wheel_delta == 0 {
+         return;
+     }
