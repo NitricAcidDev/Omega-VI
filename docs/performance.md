@@ -1842,3 +1842,18 @@ with Cargo off PATH. A synthetic launcher-only update also skipped the runner.
 Force update, an old receipt, a changed binary and a local runner patch all
 reached the build path. Changing just the label and F1 footer in a warm
 Cargo check reused both the GPU and HLE crates.
+
+### SmoothLarp comparison (6 December)
+
+SmoothLarp's v1.0.11 release fixes a swap chain that was sized to a 4K HUD
+even in a 1080p window and changes generated-frame scheduling for its own
+presenter. V419 already created a 1920×1080 swap chain in the reported
+Series X session. Omega's NVIDIA path uses Streamline's swap-chain proxy,
+so its presentation path needs a separate comparison with the same base
+and displayed frame rates recorded.
+[SmoothLarp release](https://github.com/a76374915-coder/smoothlarp/releases/tag/v1.0.11-zyanth)
+
+Patch 113 adapts vanya890's mip-layout optimization by moving the layout
+that Omega owns into staging and borrowing the layout in the texture census.
+Both paths keep the same mip levels, footprints, offsets and pixel formats.
+[SmoothLarp source change](https://github.com/a76374915-coder/smoothlarp/commit/8c3374745e1507872bf98b97a6d6781cca19cd34)
