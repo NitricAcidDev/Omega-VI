@@ -1,0 +1,126 @@
+Omega: the pipeline list's walks read and hash each shared shader once (known.rs).
+Ported from gamingwithhomie/larp PR 29 (5e27f49, "Reuse shared shaders while queuing the
+on-disk pipeline list", by yyc160, GPL-3.0-or-later), adapted to the runner's own list
+(known-shaders.bin and known-pipelines.bin). Every walk over the list (`warm`'s child
+processes making pipelines, the library names, the early list at the start) read each
+shader a pipeline names from the file again, hashed the whole container with BLAKE3 and
+took the shader table's lock to find the shader it had already found. Most pipelines
+share their vertex program and many their pixel program, so a warm-up of 75,000 pipelines
+did this a few hundred thousand times. Each walk now keeps the shaders it resolved, by stage
+and stored hash; the first reference still goes through the shader table (hashed from the
+bytes read), so the result is the same shader as before. No switch: nothing else changes.
+
+diff --git a/crates/darner-gpu/src/pipeline/known.rs b/crates/darner-gpu/src/pipeline/known.rs
+index 6bdc2cf..07f72d8 100644
+--- a/crates/darner-gpu/src/pipeline/known.rs
++++ b/crates/darner-gpu/src/pipeline/known.rs
+@@ -494,6 +494,7 @@ pub fn names(dir: &Path, which: &[usize], threads: usize) -> Vec<Option<String>>
+             .map(|t| {
+                 s.spawn(move || {
+                     let Ok(mut file) = std::fs::File::open(dir.join(SHADERS)) else { return Vec::new() };
++                    let mut seen = Seen::new();
+                     let mut read = |hash: &[u8; 32]| {
+                         let &(at, len) = places.get(hash)?;
+                         let mut bytes = vec![0; len as usize];
+@@ -504,7 +505,7 @@ pub fn names(dir: &Path, which: &[usize], threads: usize) -> Vec<Option<String>>
+                     (t..entries.len())
+                         .step_by(threads)
+                         .map(|i| {
+-                            let name = parse(&entries[i], &mut read)
++                            let name = parse(&entries[i], &mut read, &mut seen)
+                                 .and_then(|(shaders, g)| HostPipeline::name_of(&shaders, g.as_deref()));
+                             (i, name)
+                         })
+@@ -569,11 +570,12 @@ pub fn make(dir: &Path, which: &[usize], mut each: impl FnMut(usize, Option<(f64
+         file.read_exact(&mut bytes).ok()?;
+         Some(bytes)
+     };
++    let mut seen = Seen::new();
+     for n in which {
+         let Some(entry) = entries.get(n) else { continue };
+         each(*n, None);
+         let began = std::time::Instant::now();
+-        let made = parse(entry, &mut read)
++        let made = parse(entry, &mut read, &mut seen)
+             .and_then(|(shaders, g)| HostPipeline::new(&shaders, g.as_deref()))
+             .is_some();
+         each(*n, Some((began.elapsed().as_secs_f64() * 1e3, made)));
+@@ -604,13 +606,27 @@ pub(super) fn recipes(dir: &Path, wanted: &HashSet<String>) -> Vec<(Vec<Arc<Shad
+         file.read_exact(&mut bytes).ok()?;
+         Some(bytes)
+     };
+-    entries.iter().filter_map(|entry| parse(entry, &mut read)).collect()
++    let mut seen = Seen::new();
++    entries.iter().filter_map(|entry| parse(entry, &mut read, &mut seen)).collect()
+ }
+ 
++/// Omega (from larp PR 29, "Reuse shared shaders while queuing the on-disk
++/// pipeline list"): the shaders one walk over the list has resolved, by stage
++/// and the hash the file stores. Most pipelines share their vertex program and
++/// many their pixel program with others, and every reference read its
++/// container from the file again, hashed it whole (BLAKE3) and took the shader
++/// table's lock to find the shader it had already found: some 75,000 pipelines
++/// in a warm-up, a few hundred thousand references. A repeat is now a lookup in
++/// a table of the walk's own. The first reference of each container still goes
++/// through [`super::shader`], so the shader is the table's one, hashed from the
++/// bytes read (a damaged file finds no stale entry here).
++type Seen = HashMap<(u8, [u8; 32]), Arc<Shader>>;
++
+ #[allow(clippy::type_complexity)]
+ fn parse(
+     entry: &[u8],
+     read: &mut impl FnMut(&[u8; 32]) -> Option<Vec<u8>>,
++    seen: &mut Seen,
+ ) -> Option<(Vec<Arc<Shader>>, Option<Box<GraphicsState>>)> {
+     let mut rest = entry.get(16..)?;
+     let (&count, after) = rest.split_first()?;
+@@ -621,7 +637,16 @@ fn parse(
+         rest = after;
+         let mut hash = [0; 32];
+         hash.copy_from_slice(&head[1..]);
+-        shaders.push(super::shader(STAGES.get(usize::from(head[0]))?, &read(&hash)?));
++        let stage = STAGES.get(usize::from(head[0]))?;
++        let shader = match seen.get(&(head[0], hash)) {
++            Some(shader) => shader.clone(),
++            None => {
++                let shader = super::shader(stage, &read(&hash)?);
++                seen.insert((head[0], hash), shader.clone());
++                shader
++            }
++        };
++        shaders.push(shader);
+     }
+     let (&graphics, rest) = rest.split_first()?;
+     let g = match graphics {
+@@ -865,6 +890,31 @@ mod tests {
+         let _ = std::fs::remove_dir_all(&dir);
+     }
+ 
++    /// Omega (larp PR 29): a container two entries name is read and
++    /// interned once per walk, and both get the table's one shader.
++    #[test]
++    fn a_shared_container_is_read_once_per_walk() {
++        let bytes = b"omega shared known container".to_vec();
++        let hash = *blake3::hash(&bytes).as_bytes();
++        let stage = STAGES.iter().position(|&s| s == "pixel").unwrap() as u8;
++        let mut entry = vec![0u8; 16];
++        entry.push(1);
++        entry.push(stage);
++        entry.extend(hash);
++        entry.push(0);
++        let mut reads = 0;
++        let mut read = |h: &[u8; 32]| {
++            reads += 1;
++            (h == &hash).then(|| bytes.clone())
++        };
++        let mut seen = Seen::new();
++        let (a, _) = parse(&entry, &mut read, &mut seen).unwrap();
++        let (b, _) = parse(&entry, &mut read, &mut seen).unwrap();
++        assert_eq!(reads, 1);
++        assert!(Arc::ptr_eq(&a[0], &b[0]));
++        assert!(Arc::ptr_eq(&a[0], &super::super::shader("pixel", b"omega shared known container")));
++    }
++
+     fn scratch(name: &str) -> PathBuf {
+         let dir = std::env::temp_dir().join(format!("darner-known-{name}-{}", std::process::id()));
+         let _ = std::fs::remove_dir_all(&dir);
