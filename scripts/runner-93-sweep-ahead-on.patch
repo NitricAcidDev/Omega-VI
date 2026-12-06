@@ -1,0 +1,55 @@
+Omega (as larp 5b29228): the memory sweep goes on with card work in flight (DARNER_SWEEP_AHEAD on
+unless 0; upstream off).
+
+Omega plays with the relay on (DARNER_RELAY=2), so the present is sent ahead and nothing in the
+air is rare: upstream then settles every flight to make a moment for the sweep, once every 15 s,
+and every 1.5 s while the card's memory is near its budget, as it is on Tommy's RTX 5060 Ti with
+Series X RT. Upstream's own notes measured those settles at 107-110 ms frames against about 42.
+Upstream already has the sweep-ahead path and says why it holds: each part of the sweep lets go
+only of what no list in the air holds and drops it by retire, which waits for the submissions
+running. larp made the same change its default on 6 December 2026. DARNER_UPCOPY_CHECK=1 still
+settles. Nothing drawn changes.
+
+diff --git a/README.md b/README.md
+index c741783..c1314b1 100644
+--- a/README.md
++++ b/README.md
+@@ -953,7 +953,7 @@ For logs and tests:
+ | `DARNER_SPARE_BLOCKS` | a number of blocks (2 to 64) | 64 | *Advanced.* How many empty 64 MB texture blocks are kept for reuse while the card has room. 64 blocks are 4 GB, counted against the PC's memory commit. | Lower uses less memory; may make more allocations. |
+ | `DARNER_SPARE_SCALE` | 1 = on | off (not set) | *Advanced.* Caps the number of kept empty texture blocks by the card's memory budget. | Less memory kept on small cards; not measured. |
+ | `DARNER_SWEEP` | 0 = off | on (not set) | *Advanced.* Once a second, lets go of copies, staging buffers and texture copies that nothing uses any more. 0 keeps everything. | 0 uses much more memory. |
+-| `DARNER_SWEEP_AHEAD` | 1 = on | off (not set) | *Advanced.* The memory sweep runs while card work is still in flight, instead of first waiting until the card is idle. | Fewer stutters from the sweep's wait; not measured. |
++| `DARNER_SWEEP_AHEAD` | 0 = off | on (not set; Omega) | *Advanced.* The memory sweep runs while card work is still in flight, instead of first waiting until the card is idle. | Fewer stutters from the sweep's wait (a 107-110 ms frame every 1.5 s while the card's memory is pressed); not measured in Omega yet. |
+ | `DARNER_SWEEP_EVERY_MS` | a number of milliseconds | 15000 ms | *Advanced.* How often the sweep that waits for the card runs while memory is not short (every 1.5 s when it is). Each such sweep made a frame stutter; 1500 was the old value. | Higher: fewer stutters. |
+ | `DARNER_SWEEP_PRESS_BY_ROOM` | 0 = off | on (not set) | *Advanced.* Memory counts as short for the sweep when textures are being held back for room, not only by the card's raw use. Without it, textures could wait up to 32 s in a cutscene. | Textures arrive sooner when VRAM is full. |
+ | `DARNER_TEXTURE_KEEP` | 0, 1 (older rules) | on (not set: keep up to 10 minutes) | *Advanced.* While the card has room, idle texture copies are kept for up to ten minutes instead of a few seconds. 0 or 1 go back to older rules that let idle textures go sooner, so they had to be uploaded again. | Uses more VRAM while there is room; fewer re-uploads. |
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 9692273..f7d781b 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -6188,7 +6188,7 @@ pub(crate) fn late_free_present() -> bool {
+ }
+ 
+ /// The sweep of [`late_free_present`] goes on with flights in the air
+-/// (`DARNER_SWEEP_AHEAD=1`; off by default): no settle every second and a
++/// (`DARNER_SWEEP_AHEAD`; on in Omega, see below): no settle every second and a
+ /// half to make a moment with nothing in the air for it.
+ ///
+ /// That settle stood the submitting thread until the card had run all it
+@@ -6199,9 +6199,15 @@ pub(crate) fn late_free_present() -> bool {
+ /// and drops it by [`retire`], which waits for the submissions running.
+ /// With `DARNER_UPCOPY_CHECK=1` the settle stays: its look needs the card
+ /// at rest.
++///
++/// Omega: on unless `DARNER_SWEEP_AHEAD=0` (larp `5b29228` made the same
++/// change its default). Omega plays with the relay on, so the present goes
++/// ahead and, with the card's memory near its budget, the settle came every
++/// 1.5 s ([`Host::sweep_every_ms`]): each one a frame of 107-110 ms instead
++/// of about 42 in its notes.
+ fn sweep_ahead() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("DARNER_SWEEP_AHEAD").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| std::env::var_os("DARNER_SWEEP_AHEAD").is_none_or(|v| v != "0"))
+ }
+ 
+ /// Whether a submission that finds nothing in the air sweeps whether the
