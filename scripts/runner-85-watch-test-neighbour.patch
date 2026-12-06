@@ -1,0 +1,64 @@
+Omega: the write-watch test ask_rest_falls_back_per_piece_when_touching_unwatched_neighbour no
+longer fails when another test holds the address of its neighbour.
+
+The test made its unwatched neighbour at a fixed address (two pages past a fresh write-watched
+block) without checking that VirtualAlloc gave it. With the tests on many threads another test's
+write-watched block could sit there, and the range the test calls unwatched was then watched
+(failed on Tommy's PC, 6 December 2026, watch.rs "unwatched.is_none()"). The pair is now tried up
+to 16 times, and the neighbour's assert is made only where the neighbour was made. Test only.
+
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+index 2d7fcea..c37a0af 100644
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -7106,13 +7106,32 @@ mod tests {
+         let _view = one_view_test();
+         // SAFETY: a fresh write-watched allocation and optional touching
+         // unwatched allocation, freed at the end.
+-        let p = unsafe {
+-            VirtualAlloc(std::ptr::null(), 2 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
+-        } as usize;
+-        assert_ne!(p, 0);
+-        let q = unsafe {
+-            VirtualAlloc((p + 2 * PAGE) as *mut _, 2 * PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
+-        } as usize;
++        // Omega: the touching neighbour is made at a fixed address, which another test's block
++        // (made on another thread, write-watched too) may hold; then the "unwatched" range was
++        // that block and the last assert failed. Tried a few times, and the neighbour's check is
++        // made only where it was made.
++        let (p, q) = (0..16)
++            .find_map(|_| {
++                let p = unsafe {
++                    VirtualAlloc(std::ptr::null(), 2 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
++                } as usize;
++                assert_ne!(p, 0);
++                let q = unsafe {
++                    VirtualAlloc((p + 2 * PAGE) as *mut _, 2 * PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
++                } as usize;
++                if q != 0 {
++                    return Some((p, q));
++                }
++                unsafe { VirtualFree(p as *mut _, 0, MEM_RELEASE) };
++                None
++            })
++            .unwrap_or_else(|| {
++                let p = unsafe {
++                    VirtualAlloc(std::ptr::null(), 2 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
++                } as usize;
++                assert_ne!(p, 0);
++                (p, 0)
++            });
+         // Clear initial write-watch bits, then write page 1 of `p`.
+         let _ = writes(p, p + 2 * PAGE, false).expect("watched");
+         // SAFETY: committed page of `p`.
+@@ -7128,7 +7147,9 @@ mod tests {
+             got.unwrap().1.iter().any(|&(page, _)| page == p / PAGE + 1),
+             "write to watched piece was not recorded"
+         );
+-        assert!(unwatched.is_none());
++        if q != 0 {
++            assert!(unwatched.is_none());
++        }
+         // SAFETY: our allocations.
+         unsafe {
+             if q != 0 {
