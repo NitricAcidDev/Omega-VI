@@ -1,0 +1,120 @@
+Omega (from larp eab4d21): a null unordered buffer view is raw where its own view would be
+(DARNER_OMEGA_RAW_NULLS on unless 0, read once).
+
+When the host cannot make a title's unordered buffer view, null_for writes a null view in its
+place, and for buffers that null was always a typed R32_UINT view. Raw and structured views are made
+raw on the host (buffer_uav), and translated shaders reach untyped buffers through raw handles, so
+the null under a raw handle was of the wrong kind: GPU-based validation reports exactly that pair
+("UAV Dimension Expected: RawBuffer, UAV Dimension In Descriptor: TypedBuffer"), and what the card
+does with such a descriptor is not defined. The null is now raw (R32_TYPELESS, RAW, one element)
+unless the title's view is typed, which keeps the R32_UINT null (test). The shader resource nulls
+for buffers were already raw.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 2175c9d..356f67d 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -9383,11 +9383,7 @@ fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+         _ => return null_view(at),
+     };
+     let desc = if buffer {
+-        D3D12_UNORDERED_ACCESS_VIEW_DESC {
+-            Format: DXGI_FORMAT_R32_UINT,
+-            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
+-            ..Default::default()
+-        }
++        null_uav_buffer_desc(view)
+     } else {
+         null_uav_desc(dimension)
+     };
+@@ -9402,6 +9398,46 @@ fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+     };
+ }
+ 
++/// Omega (from larp `eab4d21`): whether the null unordered buffer view
++/// standing for `view` is raw. It is unless `view` is typed (a format, no
++/// stride, not raw): raw and structured views are made raw on the host
++/// ([`buffer_uav`]) and translated shaders reach untyped buffers through
++/// raw handles. A view with no description is taken as raw, as most buffer
++/// accesses are.
++fn null_uav_buffer_raw(view: &View) -> bool {
++    !matches!(view_elements(view), Some((0, false, format)) if format != 0)
++}
++
++/// The null unordered buffer view standing for `view`, of the kind its own
++/// view would have been ([`null_uav_buffer_raw`]). A typed null under a raw
++/// handle is a mismatch GPU-based validation reports ("UAV Dimension
++/// Expected: RawBuffer, UAV Dimension In Descriptor: TypedBuffer"), and what
++/// the card reads or writes through it is not defined.
++/// `DARNER_OMEGA_RAW_NULLS=0`: always typed (R32_UINT), as before.
++fn null_uav_buffer_desc(view: &View) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let on = *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_RAW_NULLS").is_none_or(|v| v != "0"));
++    if on && null_uav_buffer_raw(view) {
++        D3D12_UNORDERED_ACCESS_VIEW_DESC {
++            Format: DXGI_FORMAT_R32_TYPELESS,
++            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
++            Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
++                Buffer: D3D12_BUFFER_UAV {
++                    NumElements: 1,
++                    Flags: D3D12_BUFFER_UAV_FLAG_RAW,
++                    ..Default::default()
++                },
++            },
++        }
++    } else {
++        D3D12_UNORDERED_ACCESS_VIEW_DESC {
++            Format: DXGI_FORMAT_R32_UINT,
++            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
++            ..Default::default()
++        }
++    }
++}
++
+ /// A null texture UAV of the title's view dimension (1D, 1D or 2D arrays,
+ /// 3D), 2D if it names none: a 2D null view where the shader writes a 3D
+ /// texture is a mismatch GPU-based validation reports (the world's wind
+@@ -9529,6 +9565,43 @@ fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
+ mod tests {
+     use super::*;
+ 
++    /// A null unordered buffer view is of the kind its own view would have
++    /// been made: raw for a raw or structured view, typed for a typed one.
++    #[test]
++    fn a_null_unordered_buffer_view_is_raw_where_its_view_is() {
++        // Format, dimension (buffer), first element (two words), count,
++        // stride, counter offset (two words), flags.
++        let uav = |format, stride, flags| View::Unordered(0, 0, Some([format, 1, 0, 0, 64, stride, 0, 0, flags, 0]));
++        let placed = |format, stride, flags| {
++            let mut d = [0u32; 16];
++            d[..10].copy_from_slice(&[format, 1, 0, 0, 64, stride, 0, 0, flags, 0]);
++            let mut resource = [0u32; 14];
++            resource[0] = 1;
++            View::Placed(true, resource, d)
++        };
++        let is_raw = |d: D3D12_UNORDERED_ACCESS_VIEW_DESC| {
++            assert_eq!(d.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
++            // SAFETY: a buffer view's union member.
++            let b = unsafe { d.Anonymous.Buffer };
++            let raw = b.Flags.0 & D3D12_BUFFER_UAV_FLAG_RAW.0 != 0;
++            if raw {
++                assert_eq!(d.Format, DXGI_FORMAT_R32_TYPELESS);
++                assert!(b.NumElements > 0);
++            } else {
++                assert_ne!(d.Format, DXGI_FORMAT_UNKNOWN);
++            }
++            raw
++        };
++        let r32_uint = DXGI_FORMAT_R32_UINT.0 as u32;
++        let raw_flag = D3D12_BUFFER_UAV_FLAG_RAW.0 as u32;
++        for make in [&uav as &dyn Fn(u32, u32, u32) -> View, &placed] {
++            assert!(!is_raw(null_uav_buffer_desc(&make(r32_uint, 0, 0))), "typed stays typed");
++            assert!(is_raw(null_uav_buffer_desc(&make(0, 16, 0))), "structured is raw");
++            assert!(is_raw(null_uav_buffer_desc(&make(DXGI_FORMAT_R32_TYPELESS.0 as u32, 0, raw_flag))), "raw is raw");
++        }
++        assert!(is_raw(null_uav_buffer_desc(&View::Unordered(0, 0, None))), "no description: raw");
++    }
++
+     /// The pass over the buffer views looks at every sixteenth slot, 256 at
+     /// a time on each thread: those meet as many locks as they are slots, and
+     /// neighbours never share one ([`Made::stripe`]).
