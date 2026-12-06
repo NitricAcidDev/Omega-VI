@@ -1,0 +1,79 @@
+Omega: with DARNER_CRITICAL_HIGHEST=1 (patch 105; off by default since patch 114) the pools the
+line's threads hand their work to run at highest priority too: the landings' pool (darner-land,
+which the relay waits for) and the preludes' pool (darner-under, which the submitting thread waits
+for, through the preludes' thread). Off, nothing changes.
+
+In timeline tl95-2 (6 December 2026) a pool thread "outside our spans" was 1.3 ms of the card's
+idle time a frame, and the submitting thread waited 10 ms a frame in the preludes' join; patch 105
+raised only the threads that call the pools, which then waited for helpers at the priority of the
+eight busy list threads. The wide workers (darner-wide) stay as they are: they spin while a
+submission is prepared (DARNER_PASSES_HOT), which at highest priority would take processors from
+everything else.
+
+diff --git a/crates/darner-gpu/src/cores.rs b/crates/darner-gpu/src/cores.rs
+index 501e405..0388ecc 100644
+--- a/crates/darner-gpu/src/cores.rs
++++ b/crates/darner-gpu/src/cores.rs
+@@ -603,22 +603,33 @@ fn raised_priority(on: bool, number: Option<i32>) -> i32 {
+ /// each piece of work; it asks the system only when the switch has changed.
+ pub(crate) struct Priority {
+     applied: Option<bool>,
++    /// A helper of a thread of the line ([`critical_raised`]): highest.
++    critical: bool,
+ }
+ 
+ impl Priority {
+     pub(crate) fn new() -> Self {
+-        let mut priority = Self { applied: None };
++        let mut priority = Self { applied: None, critical: false };
++        priority.keep();
++        priority
++    }
++
++    /// [`Priority::new`] for a pool whose work a thread of the line of
++    /// submissions waits for (the preludes' and the landings' pools): at
++    /// highest priority with [`critical_raised`], as the thread it helps.
++    pub(crate) fn critical() -> Self {
++        let mut priority = Self { applied: None, critical: critical_raised() };
+         priority.keep();
+         priority
+     }
+ 
+     pub(crate) fn keep(&mut self) {
+-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
++        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+         let on = helpers_raised();
+         if self.applied == Some(on) {
+             return;
+         }
+-        let priority = raised_priority(on, helper_priority());
++        let priority = if self.critical { THREAD_PRIORITY_HIGHEST } else { raised_priority(on, helper_priority()) };
+         // SAFETY: our own thread.
+         unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+         self.applied = Some(on);
+diff --git a/crates/darner-gpu/src/land.rs b/crates/darner-gpu/src/land.rs
+index 48c83d6..21ab38c 100644
+--- a/crates/darner-gpu/src/land.rs
++++ b/crates/darner-gpu/src/land.rs
+@@ -247,15 +247,18 @@ impl Pool {
+                 } else {
+                     crate::cores::keep_many_on_fast_cores(name);
+                 }
+-                pool.help()
++                pool.help(matches!(name, "darner-land" | "darner-under"))
+             });
+         }
+         pool
+     }
+ 
+-    fn help(&self) {
++    /// `critical`: the pool of the landings or of the preludes, whose work
++    /// the relay or the submitting thread waits for
++    /// ([`crate::cores::critical_raised`]).
++    fn help(&self, critical: bool) {
+         // (The thread that calls `each` waits for this one's share.)
+-        let mut priority = crate::cores::Priority::new();
++        let mut priority = if critical { crate::cores::Priority::critical() } else { crate::cores::Priority::new() };
+         let mut state = self.state();
+         loop {
+             let Some(work) = state.work else {
