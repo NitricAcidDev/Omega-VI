@@ -197,18 +197,23 @@ internal sealed partial class Launcher
 
             Next
             Show 0.01 'Finding the Rust toolchain'
+            # rustup's own folder first (not on the launcher's PATH when it was started before
+            # rustup was installed): the toolchain a build from a terminal uses. A different
+            # toolchain, cargo home or linker gives every crate in the shared build cache a
+            # different fingerprint, so the next build from the other side compiled all of them
+            # (crates.io's too) again.
+            $rustup = Join-Path $env:USERPROFILE '.cargo\bin'
+            if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $rustup 'cargo.exe'))) {
+                $env:Path = $rustup + ';' + $env:Path
+            }
             if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
-                # A toolchain kept beside the checkout (omega-tools or OMEGA_TOOLS; victory-tools and
-                # VICTORY_TOOLS from before the rename), else rustup's own folder when not on PATH.
+                # Else a toolchain kept beside the checkout (omega-tools or OMEGA_TOOLS; victory-tools
+                # and VICTORY_TOOLS from before the rename).
                 $places = @()
                 foreach ($named in @($env:OMEGA_TOOLS, $env:VICTORY_TOOLS)) { if ($named) { $places += $named } }
                 $dir = Split-Path $Repo -Parent
                 while ($dir) { $places += (Join-Path $dir 'omega-tools'), (Join-Path $dir 'victory-tools'); $dir = Split-Path $dir -Parent }
                 $tools = $places | Where-Object { Test-Path (Join-Path $_ 'cargo\bin\cargo.exe') } | Select-Object -First 1
-                $rustup = Join-Path $env:USERPROFILE '.cargo\bin'
-                if (-not $tools -and (Test-Path (Join-Path $rustup 'cargo.exe'))) {
-                    $env:Path = $rustup + ';' + $env:Path
-                }
                 if (-not $tools -and -not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'cargo was not found: install Rust with rustup.' }
             }
             if ($tools) {
