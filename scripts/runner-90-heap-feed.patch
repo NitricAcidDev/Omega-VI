@@ -1,0 +1,3654 @@
+diff --git a/apps/darner/src/heap_events.rs b/apps/darner/src/heap_events.rs
+new file mode 100644
+index 0000000..627eb14
+--- /dev/null
++++ b/apps/darner/src/heap_events.rs
+@@ -0,0 +1,1381 @@
++//! The title's statements that a range of its graphics heap is written,
++//! heard for the heap as a card buffer (`darner_hle::heapfeed`):
++//! each detour turns its function's
++//! arguments into byte ranges of title memory and tells the feed. The table
++//! for the build is `darner_game::heap_events::HeapEvents`. What the feed does
++//! with a range is its own.
++
++//! Ported from gamingwithhomie/larp 0f03265 (heap_events.rs), GPL-3.0-or-later.
++//! Original work by gamingwithhomie and CNF.
++
++use std::cell::Cell;
++use std::collections::BTreeMap;
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering, fence};
++use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
++
++use darner_game::{GraphicsHeap, KnownBuild, heap_events::{Function, HeapEvents}};
++use darner_hle::heapfeed::{self, Event};
++use darner_loader::{callhook::Replacement, tracing};
++
++/// The build's table and the image's base, set before the first detour is
++/// placed.
++static TABLE: OnceLock<(HeapEvents, usize)> = OnceLock::new();
++
++/// The functions as they were, one per hook, by the indices below.
++static ORIGINALS: [AtomicUsize; 17] = [const { AtomicUsize::new(0) }; 17];
++const WRITEBACK: usize = 0;
++const FLIP: usize = 1;
++const ENQUEUE_LISTS: usize = 2;
++const ENQUEUE_BATCH: usize = 3;
++const KICK: usize = 4;
++const KICK_ASYNC: usize = 5;
++const END_PHASE_SUBMIT: usize = 6;
++const MATERIAL_CREATE: usize = 7;
++const MATERIAL_SET_PARAM: usize = 8;
++const MATERIAL_SET_TEXTURE: usize = 9;
++const MATERIAL_REBUILD_TEXTURES: usize = 10;
++const MATERIAL_BIND: usize = 11;
++const RECORD_REBUILD: usize = 12;
++const DRAWPACKET_BUILD: usize = 13;
++const DISCARD_BATCH: usize = 14;
++const VIEW_FINISH: usize = 15;
++const MATERIAL_COPY_PARAM: usize = 16;
++
++/// # Safety
++/// Slot `row` of [`ORIGINALS`] holds the function as it was, of type `F`
++/// (stored by the detour before the hook could be reached).
++unsafe fn original<F: Copy>(row: usize) -> F {
++    let at = ORIGINALS[row].load(Ordering::Acquire);
++    // SAFETY: by the contract, a function pointer of type `F`.
++    unsafe { std::mem::transmute_copy(&at) }
++}
++
++/// A field of a title structure.
++///
++/// # Safety
++/// `address` is readable for a `T`.
++unsafe fn load<T: Copy>(address: usize) -> T {
++    // SAFETY: by the contract.
++    unsafe { (address as *const T).read_unaligned() }
++}
++
++/// A title global, which other threads may store meanwhile (a single
++/// aligned load).
++///
++/// # Safety
++/// `address` is a global of the title's image, aligned for a `T`.
++unsafe fn global<T: Copy>(address: usize) -> T {
++    // SAFETY: by the contract.
++    unsafe { (address as *const T).read_volatile() }
++}
++
++/// What the detours saw that the reading of the title's code says does not
++/// happen, since the start, by the indices below: a walk of a page chain longer than the
++/// pool has pages (stopped there); a page or a kept cursor outside the
++/// transient pool or its page (not marked); a page's mark below its
++/// cursor, so of an earlier lifetime of the page (ignored); the bytes by
++/// which a context's cursor at the nested enqueue of a kick and of an end
++/// of phase stood below its cursor at the outer entry less the trim; the
++/// transient bytes allocated inside an async kick. And how often a
++/// material's bind ended while a setter of material instances ran on
++/// another thread, and of those how often the setter was of the bound
++/// material, so that the bind waited for it ([`setters_done`]).
++static SEEN: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
++const WALK_STOPPED: usize = 0;
++const OUTSIDE: usize = 1;
++const STALE_MARK: usize = 2;
++const KICK_BELOW_TRIM: usize = 3;
++const END_PHASE_BELOW_TRIM: usize = 4;
++const ASYNC_KICK_ALLOCATED: usize = 5;
++const BIND_WHILE_SETTING: usize = 6;
++const BIND_WAITED: usize = 7;
++
++fn seen(what: usize, n: u64) {
++    SEEN[what].fetch_add(n, Ordering::Relaxed);
++}
++
++/// The flips between two lines of [`SEEN`].
++const FLIPS_PER_LINE: u64 = 300;
++static FLIPS: AtomicU64 = AtomicU64::new(0);
++
++/// A walk's bound where the title gives none (the entries of a batch, and
++/// the pages before the pool is known): a guard against a wrong offset on a
++/// title thread, far above what a batch holds.
++const WALK_GUARD: usize = 1 << 16;
++
++/// The transient pool as `transient_pool_init` made it, and per page the
++/// cursor its holder had at its last kick (0: none since its last release).
++struct Pool {
++    base: usize,
++    page: usize,
++    marks: Box<[AtomicUsize]>,
++}
++
++impl Pool {
++    /// The mark of the page at `memory`, if it is a page of the pool.
++    fn mark(&self, memory: usize) -> Option<&AtomicUsize> {
++        let offset = memory.wrapping_sub(self.base);
++        if offset % self.page != 0 {
++            return None;
++        }
++        self.marks.get(offset / self.page)
++    }
++}
++
++/// The detours' own state: how far each frame heap's write-back job went
++/// (per heap of `FrameHeapGlobals::written_back`, the base it wrote back
++/// from and the end of its range; (0, 0) none since the last flip), and the
++/// transient pages' marks. The job writes on its thread and the flip reads
++/// on the update thread; a page's mark is set by its context's thread at a
++/// kick and taken by the enqueuing or discarding thread at its release,
++/// which follows the page's retirement. The enqueues and the discard are
++/// the only releases of a page to the free list.
++struct Marks {
++    heaps: Mutex<[(usize, usize); 3]>,
++    pool: OnceLock<Pool>,
++}
++
++static MARKS: Marks = Marks { heaps: Mutex::new([(0, 0); 3]), pool: OnceLock::new() };
++
++impl Marks {
++    /// The write-back job wrote heap `i` back from its base to `end`.
++    fn job_wrote(&self, i: usize, base: usize, end: usize) {
++        self.heaps.lock().unwrap_or_else(PoisonError::into_inner)[i] = (base, end);
++    }
++
++    /// Where the job's range of heap `i` ended, if it was of the buffer at
++    /// `base`; forgotten either way (the flip moves the heap on).
++    fn job_end(&self, i: usize, base: usize) -> Option<usize> {
++        let (of, end) = std::mem::take(&mut self.heaps.lock().unwrap_or_else(PoisonError::into_inner)[i]);
++        (of == base && base != 0).then_some(end)
++    }
++
++    /// The transient pool, once the title has made it.
++    fn pool(&self, t: &HeapEvents, image: usize) -> Option<&Pool> {
++        if let Some(pool) = self.pool.get() {
++            return Some(pool);
++        }
++        let tp = &t.transient;
++        // SAFETY: the title's globals, aligned, in its mapped image; written
++        // once by `transient_pool_init` before any page is handed out.
++        let (base, page, count) = unsafe {
++            (
++                global::<usize>(image + tp.pool_base),
++                global::<u32>(image + tp.page_size) as usize,
++                global::<u32>(image + tp.page_count) as usize,
++            )
++        };
++        if base == 0 || page == 0 || count == 0 {
++            return None;
++        }
++        let marks = (0..count).map(|_| AtomicUsize::new(0)).collect();
++        let _ = self.pool.set(Pool { base, page, marks });
++        self.pool.get()
++    }
++}
++
++/// In place of `xmem_cache_writeback_range(address, len)`: the range is
++/// final; a range from the current base of a heap the job writes back is
++/// the job's (no other writer starts there), and its end is that heap's
++/// mark. Then the function.
++extern "system" fn written_back(address: usize, len: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize) -> u64 = unsafe { original(WRITEBACK) };
++    if !heapfeed::on() {
++        return original(address, len);
++    }
++    if let Some((t, image)) = TABLE.get() {
++        if len > 0 {
++            heapfeed::written(address, len, Event::WriteBack);
++        }
++        let f = &t.frame_heaps;
++        for (i, &heap) in f.written_back.iter().enumerate() {
++            // SAFETY: the title's global, eight bytes per heap.
++            let base: usize = unsafe { global(image + f.base + size_of::<u64>() * heap) };
++            if base != 0 && base == address {
++                MARKS.job_wrote(i, base, address + len);
++            }
++        }
++    }
++    original(address, len)
++}
++
++/// In place of `frameheap_flip()`: before the function, the bottom-up
++/// ranges of heaps 1 to 3 that the job did not write back (from its mark,
++/// or from the base without one, to the bottom cursor), the buffers of
++/// heap 4 as the card's own, the transient pool, and the flip.
++extern "system" fn flipping() -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn() -> u64 = unsafe { original(FLIP) };
++    if !heapfeed::on() {
++        return original();
++    }
++    if let Some((t, image)) = TABLE.get() {
++        // SAFETY: the table's globals of this image; the flip runs on the
++        // update thread with the render thread idle, so each heap's base and
++        // cursors are those of the ending frame.
++        unsafe { flip_ranges(t, *image) };
++        let flips = FLIPS.fetch_add(1, Ordering::Relaxed) + 1;
++        if flips % FLIPS_PER_LINE == 0 {
++            print_seen();
++        }
++    }
++    original()
++}
++
++/// The names of the frame heaps' buffers, by heap and buffer slot, for the
++/// check's report.
++const FRAME_HEAP_BUFFERS: [[&str; 3]; 6] = [
++    ["frame heap 0, buffer 0", "frame heap 0, buffer 1", "frame heap 0, buffer 2"],
++    ["frame heap 1, buffer 0", "frame heap 1, buffer 1", "frame heap 1, buffer 2"],
++    ["frame heap 2, buffer 0", "frame heap 2, buffer 1", "frame heap 2, buffer 2"],
++    ["frame heap 3, buffer 0", "frame heap 3, buffer 1", "frame heap 3, buffer 2"],
++    ["frame heap 4, buffer 0", "frame heap 4, buffer 1", "frame heap 4, buffer 2"],
++    ["frame heap 5, buffer 0", "frame heap 5, buffer 1", "frame heap 5, buffer 2"],
++];
++
++/// # Safety
++/// `t` is the table of the image at `image`, whose frame heaps and pool are
++/// laid out.
++unsafe fn flip_ranges(t: &HeapEvents, image: usize) {
++    let f = &t.frame_heaps;
++    heapfeed::update_cards();
++    for (i, &heap) in f.written_back.iter().enumerate() {
++        // SAFETY: by the contract, eight bytes per heap each; the state's
++        // low dword is the bottom cursor.
++        let (base, state) = unsafe {
++            (
++                global::<usize>(image + f.base + size_of::<u64>() * heap),
++                global::<u64>(image + f.state + size_of::<u64>() * heap),
++            )
++        };
++        let start = MARKS.job_end(i, base).unwrap_or(base);
++        let end = base + (state as u32) as usize;
++        if base != 0 && end > start {
++            heapfeed::written(start, end - start, Event::Flip);
++        }
++    }
++    if !heapfeed::check_on() {
++        return;
++    }
++    // The heap's parts by name, for the check's report: every buffer of
++    // frame heaps 1 to 5 and the gpupool region.
++    let mut parts = Vec::with_capacity(FRAME_HEAP_BUFFERS.len() * f.buffer_slots + 1);
++    for (heap, names) in FRAME_HEAP_BUFFERS.iter().enumerate().skip(1) {
++        // SAFETY: by the contract, as above.
++        unsafe {
++            let count = (global::<u32>(image + f.counts + size_of::<u32>() * heap) as usize).min(f.buffer_slots);
++            let size = global::<u32>(image + f.sizes + size_of::<u32>() * heap) as usize;
++            for (slot, &name) in names.iter().enumerate().take(count) {
++                let buffer: usize = global(image + f.buffers + f.buffer_stride * heap + size_of::<u64>() * slot);
++                if buffer != 0 && size != 0 {
++                    parts.push(heapfeed::Region { name, from: buffer, to: buffer + size });
++                }
++            }
++        }
++    }
++    // SAFETY: by the contract: the gpupool region's address and size.
++    let (pool, bytes) = unsafe { (global::<usize>(image + f.gpupool), global::<u64>(image + f.gpupool_size) as usize) };
++    if pool != 0 && bytes != 0 {
++        parts.push(heapfeed::Region { name: "the gpupool region", from: pool, to: pool + bytes });
++    }
++    heapfeed::regions(&parts);
++    let tp = &t.transient;
++    // SAFETY: by the contract.
++    let (pool, bytes) = unsafe { (global::<usize>(image + tp.pool_base), global::<u64>(image + tp.pool_size) as usize) };
++    heapfeed::transient_pool((pool, pool + bytes));
++    heapfeed::flipped();
++}
++
++/// Capture the globals even when layout is incomplete, for the wait report.
++fn frame_heaps() -> [heapfeed::FrameHeap; 6] {
++    let Some((t, image)) = TABLE.get() else {
++        return [heapfeed::FrameHeap { base: 0, buffers: [0; 3], size: 0, count: 0 }; 6];
++    };
++    let f = &t.frame_heaps;
++    std::array::from_fn(|heap| {
++        // SAFETY: Installation verified six heaps and three slots per heap,
++        // all within the mapped title image.
++        unsafe {
++            heapfeed::FrameHeap {
++                base: global(image + f.base + size_of::<u64>() * heap),
++                buffers: std::array::from_fn(|slot| {
++                    global(image + f.buffers + f.buffer_stride * heap + size_of::<u64>() * slot)
++                }),
++                size: global::<u32>(image + f.sizes + size_of::<u32>() * heap) as usize,
++                count: global::<u32>(image + f.counts + size_of::<u32>() * heap) as usize,
++            }
++        }
++    })
++}
++
++/// The line of what the detours saw ([`SEEN`]).
++fn print_seen() {
++    let n = |i: usize| SEEN[i].load(Ordering::Relaxed);
++    tracing::debug!(
++        "heap events: since the start: page walks stopped at the pool's length {}, pages or cursors outside the \
++         pool {}, marks of a page's earlier lifetime {}; bytes below the trimmed cursor at the nested enqueue: \
++         kicks {}, ends of phase {}; transient bytes allocated inside an async kick {}; material binds ended while a \
++         material setter ran {}, waiting for a setter of the bound material {}",
++        n(WALK_STOPPED),
++        n(OUTSIDE),
++        n(STALE_MARK),
++        n(KICK_BELOW_TRIM),
++        n(END_PHASE_BELOW_TRIM),
++        n(ASYNC_KICK_ALLOCATED),
++        n(BIND_WHILE_SETTING),
++        n(BIND_WAITED),
++    );
++}
++
++/// Each page on the freed chains of a batch's entries, the pages the title
++/// releases with the batch: `each(pool, memory, page size)`.
++///
++/// # Safety
++/// `batch` is a submit batch the title passed to an enqueue or a discard,
++/// alive for the call, laid out as the table says; `t` is the table of the
++/// image at `image`.
++unsafe fn walk_freed(t: &HeapEvents, image: usize, batch: usize, each: impl FnMut(Option<&Pool>, usize, usize)) {
++    let tp = &t.transient;
++    // SAFETY: by the contract.
++    unsafe { walk_pages(t, image, batch, tp.entry_freed_at, tp.page_next_at, each) };
++}
++
++/// Each page on one chain of a batch's entries: the chain whose head is at
++/// `head_at` of an entry and whose link is at `next_at` of a page record.
++///
++/// # Safety
++/// As [`walk_freed`]; the two offsets are those of one of an entry's page
++/// chains.
++unsafe fn walk_pages(
++    t: &HeapEvents,
++    image: usize,
++    batch: usize,
++    head_at: usize,
++    next_at: usize,
++    mut each: impl FnMut(Option<&Pool>, usize, usize),
++) {
++    let tp = &t.transient;
++    let pool = MARKS.pool(t, image);
++    // SAFETY: by the contract, the title's global.
++    let page = pool.map_or_else(|| unsafe { global::<u32>(image + tp.page_size) } as usize, |p| p.page);
++    if batch == 0 || page == 0 {
++        return;
++    }
++    // A page is on one chain at a time.
++    let most = pool.map_or(WALK_GUARD, |p| p.marks.len());
++    let (mut entries, mut pages) = (0, 0);
++    // SAFETY: by the contract: the batch's entries and their freed page
++    // chains, each ending at 0, every link read only when not 0.
++    unsafe {
++        let mut entry: usize = load(batch + tp.batch_entries_at);
++        while entry != 0 {
++            entries += 1;
++            if entries > WALK_GUARD {
++                seen(WALK_STOPPED, 1);
++                return;
++            }
++            let mut record: usize = load(entry + head_at);
++            while record != 0 {
++                pages += 1;
++                if pages > most {
++                    seen(WALK_STOPPED, 1);
++                    return;
++                }
++                each(pool, load(record + tp.page_memory_at), page);
++                record = load(record + next_at);
++            }
++            entry = load(entry + tp.entry_next_at);
++        }
++    }
++}
++
++/// The pages on the freed chains of a batch's entries are final: each goes
++/// up whole, or below its mark if it was kicked (the bytes above went up
++/// at the kicks), and its mark is forgotten.
++///
++/// # Safety
++/// As [`walk_freed`].
++unsafe fn release_freed(t: &HeapEvents, image: usize, batch: usize) {
++    // SAFETY: by the contract.
++    unsafe { walk_freed(t, image, batch, release_page) };
++}
++
++/// What a keep-enqueue's context holds at its nested enqueue: its kept
++/// page's memory (0: none), and the page it kept at its keep-enqueue
++/// before with the cursor it had there, if it has left that page since.
++#[derive(Clone, Copy, Default)]
++struct Held {
++    kept: usize,
++    left: Option<(usize, usize)>,
++}
++
++/// Per context (its page state's address): the page it kept at its last
++/// keep-enqueue of the graphics queue and its cursor there, which is that
++/// page's mark until the page is released.
++static LAST_KEPT: Mutex<BTreeMap<usize, (usize, usize)>> = Mutex::new(BTreeMap::new());
++
++/// The pages a batch of the graphics queue names, at its enqueue. Its freed
++/// pages are final ([`release_freed`]). So are the pages its context
++/// retired and still holds: a context changes page when the current one is
++/// full and drops only its own reference to the old one
++/// (`transient_alloc_new_page`), while every constants block bound from it
++/// keeps one until its slot is bound again or the context closes
++/// (`gctx_release_slot_page_refs`, which no kick calls). Such a page is on
++/// no freed chain and is not the kept page, and the lists a kick enqueues
++/// read it: with the map on screen the post-processing chain's constants
++/// lie at the top of a task's first page, the map's draws fill the pages
++/// after it, and the kick that follows posts the chain's lists, whose
++/// constants the card then read as the page's earlier lifetime had left
++/// them (one run: in 174 of 299 map frames, the title's bytes right at
++/// the bind and at the submission). The title names those pages at the
++/// enqueue: every page first taken since the context's enqueue before is
++/// on a chain of the batch's entries (`transient_page_take`), and the one
++/// other page written since then is the page kept there, which the layer
++/// knows by its mark. Each that is neither freed nor kept goes up, whole,
++/// or below its mark: nothing but the CPU writes a page of the pool, and
++/// below a retired page's last cursor lie bytes no list of this lifetime
++/// reads. Its release later sends it again.
++///
++/// # Safety
++/// As [`walk_freed`].
++unsafe fn enqueue_pages(t: &HeapEvents, image: usize, batch: usize, held: Held) {
++    let tp = &t.transient;
++    let mut freed = Vec::new();
++    // SAFETY: by the contract.
++    unsafe {
++        walk_freed(t, image, batch, |pool, memory, page| {
++            freed.push(memory);
++            release_page(pool, memory, page);
++        });
++        walk_pages(t, image, batch, tp.entry_taken_at, tp.page_next_taken_at, |_, memory, page| {
++            if memory != 0 && memory != held.kept && !freed.contains(&memory) {
++                heapfeed::written(memory, page, Event::TransientRetired);
++            }
++        });
++    }
++    // The page kept at the keep-enqueue before, left since and not released
++    // with this batch (its mark is still that cursor).
++    if let Some((memory, cursor)) = held.left
++        && cursor > memory
++        && let Some(mark) = MARKS.pool(t, image).and_then(|p| p.mark(memory))
++        && mark.load(Ordering::Acquire) == cursor
++    {
++        heapfeed::written(memory, cursor - memory, Event::TransientRetired);
++    }
++}
++
++/// One released page at `memory`, `page` bytes.
++fn release_page(pool: Option<&Pool>, memory: usize, page: usize) {
++    if memory == 0 {
++        seen(OUTSIDE, 1);
++        return;
++    }
++    let end = memory + page;
++    let mark = match pool.and_then(|p| p.mark(memory)) {
++        Some(mark) => mark.swap(0, Ordering::AcqRel),
++        None => {
++            seen(OUTSIDE, 1);
++            0
++        }
++    };
++    let top = match mark {
++        0 => end,
++        m if (memory..=end).contains(&m) => m,
++        _ => {
++            seen(STALE_MARK, 1);
++            end
++        }
++    };
++    if top > memory {
++        heapfeed::written(memory, top - memory, Event::TransientRelease);
++    }
++}
++
++/// A context's page state as it stands.
++#[derive(Clone, Copy)]
++struct PageState {
++    /// The page record (0: no page), the page's memory and the cursor.
++    record: usize,
++    memory: usize,
++    cursor: usize,
++    /// The bytes left below the cursor.
++    left: usize,
++}
++
++/// # Safety
++/// `cmdbuf` is a context's page state, laid out as `t` says.
++unsafe fn page_state(t: &HeapEvents, cmdbuf: usize) -> PageState {
++    let tp = &t.transient;
++    // SAFETY: by the contract; the record's memory read only when there is
++    // a record.
++    unsafe {
++        let record: usize = load(cmdbuf + tp.page_at);
++        PageState {
++            record,
++            memory: if record == 0 { 0 } else { load(record + tp.page_memory_at) },
++            cursor: load(cmdbuf + tp.cursor_at),
++            left: load::<u32>(cmdbuf + tp.left_at) as usize,
++        }
++    }
++}
++
++/// Where a cursor stands after the trim before a keep-enqueue.
++fn trimmed(t: &HeapEvents, state: PageState) -> usize {
++    state.cursor - (state.cursor % t.transient.trim).min(state.left)
++}
++
++/// The kept page of `cmdbuf` as it stands: from its cursor up to its mark,
++/// or to its end without one, is final, and the mark moves to the cursor.
++/// The state read, if the context has a page in the pool.
++///
++/// # Safety
++/// As [`page_state`]; `t` is the table of the image at `image`.
++unsafe fn kept(t: &HeapEvents, image: usize, cmdbuf: usize) -> Option<PageState> {
++    // SAFETY: by the contract.
++    let state = unsafe { page_state(t, cmdbuf) };
++    if state.record == 0 {
++        return None;
++    }
++    let pool = MARKS.pool(t, image)?;
++    let end = state.memory + pool.page;
++    if state.memory == 0 || !(state.memory..=end).contains(&state.cursor) {
++        seen(OUTSIDE, 1);
++        return None;
++    }
++    // A page outside the pool has no mark: its kicks and its release each
++    // tell it whole.
++    let previous = match pool.mark(state.memory) {
++        Some(mark) => mark.swap(state.cursor, Ordering::AcqRel),
++        None => {
++            seen(OUTSIDE, 1);
++            0
++        }
++    };
++    let top = match previous {
++        0 => end,
++        m if (state.cursor..=end).contains(&m) => m,
++        _ => {
++            seen(STALE_MARK, 1);
++            end
++        }
++    };
++    if top > state.cursor {
++        heapfeed::written(state.cursor, top - state.cursor, Event::TransientKick);
++    }
++    Some(state)
++}
++
++/// A keep-enqueue of the graphics queue running on this thread: its
++/// context's page state, that state at the outer function's entry, and the
++/// count of [`SEEN`] for the cursor's fall beyond the trim.
++#[derive(Clone, Copy)]
++struct Keeping {
++    cmdbuf: usize,
++    entry: PageState,
++    below_trim: usize,
++}
++
++thread_local! {
++    /// The keep-enqueue this thread is in, until the nested enqueue takes
++    /// it or the outer function returns.
++    static KEEPING: Cell<Option<Keeping>> = const { Cell::new(None) };
++}
++
++/// The note of a keep-enqueue, cleared when the outer function returns.
++struct KeepNote(Option<Keeping>);
++
++impl KeepNote {
++    fn new(keeping: Keeping) -> Self {
++        KeepNote(KEEPING.replace(Some(keeping)))
++    }
++}
++
++impl Drop for KeepNote {
++    fn drop(&mut self) {
++        KEEPING.set(self.0);
++    }
++}
++
++/// The note for a keep-enqueue of `cmdbuf` at the outer function's entry.
++///
++/// # Safety
++/// As [`page_state`].
++unsafe fn keep_note(t: &HeapEvents, cmdbuf: usize, below_trim: usize) -> KeepNote {
++    // SAFETY: by the contract.
++    KeepNote::new(Keeping { cmdbuf, entry: unsafe { page_state(t, cmdbuf) }, below_trim })
++}
++
++/// At the nested enqueue of a keep-enqueue on this thread (after the list
++/// close and the trim, before anything is posted): the kept page from the
++/// cursor as it stands now, and how far the cursor fell beyond the trim
++/// since the outer entry, on the same page. What the context holds, for
++/// [`enqueue_pages`].
++///
++/// # Safety
++/// As [`kept`]; the note's page state is the title's, alive while the
++/// outer function runs.
++unsafe fn kept_at_enqueue(t: &HeapEvents, image: usize, keeping: Keeping) -> Held {
++    // SAFETY: by the contract.
++    let now = unsafe { kept(t, image, keeping.cmdbuf) };
++    let mut last = LAST_KEPT.lock().unwrap_or_else(PoisonError::into_inner);
++    let Some(now) = now else {
++        last.remove(&keeping.cmdbuf);
++        return Held::default();
++    };
++    let before = last.insert(keeping.cmdbuf, (now.memory, now.cursor));
++    drop(last);
++    if now.record == keeping.entry.record {
++        let expected = trimmed(t, keeping.entry);
++        if now.cursor < expected {
++            seen(keeping.below_trim, (expected - now.cursor) as u64);
++        }
++    }
++    Held { kept: now.memory, left: before.filter(|b| b.0 != now.memory) }
++}
++
++/// In place of `frame_gpuqueue_enqueue_lists(batch, ...)`: a keep-enqueue
++/// this thread is in reports its context's kept page; the batch's freed
++/// pages are final, and the pages its context retired and still holds
++/// ([`enqueue_pages`]); then the function.
++extern "system" fn enqueueing_lists(batch: usize, b: usize, c: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize) -> u64 = unsafe { original(ENQUEUE_LISTS) };
++    if !heapfeed::on() {
++        return original(batch, b, c);
++    }
++    if let Some((t, image)) = TABLE.get() {
++        // SAFETY: the context of the keep-enqueue this call is nested in,
++        // on this thread.
++        let held = KEEPING.take().map_or_else(Held::default, |keeping| unsafe { kept_at_enqueue(t, *image, keeping) });
++        // SAFETY: the batch the title passed, alive for this call.
++        unsafe { enqueue_pages(t, *image, batch, held) };
++    }
++    original(batch, b, c)
++}
++
++/// In place of `frame_gpuqueue_enqueue_batch(queue, batch, ...)`: the
++/// batch's freed pages are final; then the function.
++extern "system" fn enqueueing_batch(queue: usize, batch: usize, c: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize) -> u64 = unsafe { original(ENQUEUE_BATCH) };
++    if !heapfeed::on() {
++        return original(queue, batch, c);
++    }
++    if let Some((t, image)) = TABLE.get() {
++        // SAFETY: the batch the title passed, alive for this call.
++        unsafe { release_freed(t, *image, batch) };
++    }
++    original(queue, batch, c)
++}
++
++/// In place of `frame_gpuqueue_discard_batch_items_q(queue, batch)`: the
++/// pages on the batch's freed chains go back to the free list unexecuted;
++/// nothing goes up (no list reads them), and their marks are forgotten so
++/// that none outlives the release. Then the function.
++extern "system" fn discarding(queue: usize, batch: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize) -> u64 = unsafe { original(DISCARD_BATCH) };
++    if !heapfeed::on() {
++        return original(queue, batch);
++    }
++    if let Some((t, image)) = TABLE.get() {
++        // SAFETY: the batch the title passed, alive for this call.
++        unsafe {
++            walk_freed(t, *image, batch, |pool, memory, _| {
++                if let Some(mark) = pool.and_then(|p| p.mark(memory)) {
++                    mark.store(0, Ordering::Release);
++                }
++            })
++        };
++    }
++    original(queue, batch)
++}
++
++/// In place of `gctx_kick_q(cmdbuf, &token, ctx)`: the kick is noted on
++/// this thread for the nested `frame_gpuqueue_enqueue_lists`, which
++/// reports the kept page after the close and the trim; then the function.
++extern "system" fn kicking(cmdbuf: usize, token: usize, ctx: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize) -> u64 = unsafe { original(KICK) };
++    if !heapfeed::on() {
++        return original(cmdbuf, token, ctx);
++    }
++    // SAFETY: the context's page state the title passed, alive for this
++    // call.
++    let _note = TABLE.get().map(|(t, _)| unsafe { keep_note(t, cmdbuf, KICK_BELOW_TRIM) });
++    original(cmdbuf, token, ctx)
++}
++
++/// In place of `gctx_end_phase_submit(ctx)`: when the context's flag says
++/// it enqueues, as [`kicking`] for its page state; then the function.
++extern "system" fn phase_submitting(ctx: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize) -> u64 = unsafe { original(END_PHASE_SUBMIT) };
++    if !heapfeed::on() {
++        return original(ctx);
++    }
++    let _note = TABLE.get().and_then(|(t, _)| {
++        let tp = &t.transient;
++        // SAFETY: the context the title passed, alive for this call: its
++        // flag byte and its page state.
++        unsafe {
++            (load::<u8>(ctx + tp.submit_flag_at) == tp.submit_flag)
++                .then(|| keep_note(t, ctx + tp.context_cmdbuf_at, END_PHASE_BELOW_TRIM))
++        }
++    });
++    original(ctx)
++}
++
++/// In place of `cctx_kick_async_q(cmdbuf, &token, cctx)`: the kept page
++/// from its cursor at entry is final (the batch may be enqueued on another
++/// thread before the function returns); then the function, and if the
++/// cursor fell beyond the trim meanwhile on the same page, those bytes too,
++/// counted, with the mark lowered to the cursor.
++extern "system" fn kicking_async(cmdbuf: usize, token: usize, cctx: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize) -> u64 = unsafe { original(KICK_ASYNC) };
++    if !heapfeed::on() {
++        return original(cmdbuf, token, cctx);
++    }
++    let Some((t, image)) = TABLE.get() else {
++        return original(cmdbuf, token, cctx);
++    };
++    // SAFETY: the context's page state the title passed, alive for this
++    // call and after it (its context's).
++    let entry = unsafe { kept(t, *image, cmdbuf) };
++    let result = original(cmdbuf, token, cctx);
++    if let Some(entry) = entry {
++        // SAFETY: as above.
++        let now = unsafe { page_state(t, cmdbuf) };
++        let expected = trimmed(t, entry);
++        if now.record == entry.record && now.cursor < expected {
++            heapfeed::written(now.cursor, entry.cursor - now.cursor, Event::TransientKick);
++            if let Some(mark) = MARKS.pool(t, *image).and_then(|p| p.mark(entry.memory)) {
++                mark.store(now.cursor, Ordering::Release);
++            }
++            seen(ASYNC_KICK_ALLOCATED, (expected - now.cursor) as u64);
++        }
++    }
++    result
++}
++
++/// A material's instances as its structures hold them now.
++struct Instances {
++    /// S, the handles H (0: none), the blocks n and the table's slots t.
++    shader: usize,
++    handles: usize,
++    blocks: usize,
++    slots: usize,
++}
++
++/// # Safety
++/// `material` is 0 or a material the title passed, alive for the call, laid
++/// out as `t` says.
++unsafe fn instances(t: &HeapEvents, material: usize) -> Option<Instances> {
++    let m = &t.materials;
++    if material == 0 {
++        return None;
++    }
++    // SAFETY: by the contract: P at +0, S at P+0, each read only when not 0.
++    unsafe {
++        let p: usize = load(material);
++        if p == 0 {
++            return None;
++        }
++        let shader: usize = load(p);
++        if shader == 0 {
++            return None;
++        }
++        Some(Instances {
++            shader,
++            handles: load(material + m.handles_at),
++            blocks: usize::from(load::<u8>(shader + m.block_count_at)),
++            slots: usize::from(load::<u8>(p + m.table_slots_at)),
++        })
++    }
++}
++
++/// Handle `i` of the instances (its pointer at +0).
++fn handle(t: &HeapEvents, of: &Instances, i: usize) -> usize {
++    of.handles + t.materials.handle * i
++}
++
++/// # Safety
++/// `of` was read by [`instances`] with handles; handle `i` exists.
++unsafe fn stamp(t: &HeapEvents, of: &Instances, i: usize) -> u64 {
++    // SAFETY: by the contract.
++    unsafe { load(handle(t, of, i) + t.materials.stamp_at) }
++}
++
++/// Block `k`'s instance is final.
++///
++/// # Safety
++/// `of` was read by [`instances`] with handles.
++unsafe fn block_written(t: &HeapEvents, of: &Instances, k: usize) {
++    if k >= of.blocks {
++        return;
++    }
++    // SAFETY: by the contract: handle k of n, and the shader's sizes (u16
++    // each), read only when not 0.
++    unsafe {
++        let sizes: usize = load(of.shader + t.materials.block_sizes_at);
++        if sizes == 0 {
++            return;
++        }
++        let size = usize::from(load::<u16>(sizes + size_of::<u16>() * k));
++        let ptr: usize = load(handle(t, of, k));
++        if ptr != 0 && size != 0 {
++            heapfeed::written(ptr, size, Event::Material);
++        }
++    }
++}
++
++/// The texture-index table's instance is final.
++///
++/// # Safety
++/// `of` was read by [`instances`] with handles.
++unsafe fn table_written(t: &HeapEvents, of: &Instances) {
++    if of.slots == 0 {
++        return;
++    }
++    // SAFETY: by the contract: with slots, the handles are n + 1 and the
++    // table's is H[n].
++    let ptr: usize = unsafe { load(handle(t, of, of.blocks)) };
++    if ptr != 0 {
++        heapfeed::written(ptr, t.materials.table_slot * of.slots, Event::Material);
++    }
++}
++
++/// The setters of a material's instances in flight, which can be inside
++/// their function while another thread binds that material
++/// (`gbuf_material_set_cb_param_q`, `gbuf_material_set_texture_index_q`,
++/// `gbuf_material_rebuild_texture_indices_q`), by the material each was
++/// passed, one entry per setter. A setter that replaces a stamped instance
++/// stores the new handle before it fills the new instance
++/// (set_texture_index: handle @0x144F66A7D, copy of the old table
++/// @0x144F66A8E, the slot @0x144F66A2D; rebuild: handle @0x14249A909, the
++/// table @0x14249A929; set_cb_param: handle @0x144F969E6, the block
++/// @0x144F96A0A), and one that finds the instance unstamped writes it in
++/// place; neither holds anything against a bind. A bind in between binds
++/// and stamps the handle as it then stands, and the bytes the bind's detour
++/// took are of an instance still being written. The card reads them when
++/// the list that bound them executes, which can come before the setter's
++/// own announcement at its return; on the console the card reads memory at
++/// that moment, long after the setter is done. So a bind whose material has
++/// a setter in flight ends only when that setter's announcement is queued
++/// ([`setters_done`]): what was queued for the bind is then complete, the
++/// setter's copy taken after the bind's and applied after it. The setters
++/// take only the pool's free-list lock (`xmem_matcb_pool_free_deferred`,
++/// held by it and the deferred-free tick for a few stores, never across a
++/// wait) and the current thread's allocator, and their detours the feed's
++/// lock (never held across a wait); none of them waits for a recording
++/// thread, and none calls a bind, so a waiting bind cannot hold up what it
++/// waits for. The other two writers of the pool are not among them: every
++/// caller found of the instances' creation
++/// (`gbuf_material_cb_instances_create_q`) and of the copy of a parameter
++/// (`gbuf_material_copy_param_q`, which takes texture slot references
++/// before it runs the texture-index setter, itself counted) passes a
++/// material placed, cloned or made in the same call.
++struct Setters {
++    materials: Mutex<Vec<usize>>,
++    done: Condvar,
++}
++
++static SETTERS: Setters = Setters { materials: Mutex::new(Vec::new()), done: Condvar::new() };
++
++/// How many entries [`SETTERS`] holds: read by every bind with no lock, so
++/// that binds take the lock only while some setter is in flight.
++static SETTING: AtomicUsize = AtomicUsize::new(0);
++
++/// A setter of the material's instances in flight on this thread, from
++/// before its function to after its announcement.
++struct Setting(usize);
++
++impl Setting {
++    /// Entered before the title's function: the count's increment is a
++    /// locked instruction, so it is visible before any store or load of
++    /// the function (the handle's store, the stamp's test).
++    fn new(material: usize) -> Self {
++        let mut materials = SETTERS.materials.lock().unwrap_or_else(PoisonError::into_inner);
++        materials.push(material);
++        SETTING.fetch_add(1, Ordering::SeqCst);
++        Setting(material)
++    }
++}
++
++impl Drop for Setting {
++    /// Left after the setter's announcement is queued.
++    fn drop(&mut self) {
++        let mut materials = SETTERS.materials.lock().unwrap_or_else(PoisonError::into_inner);
++        if let Some(i) = materials.iter().position(|&m| m == self.0) {
++            materials.swap_remove(i);
++        }
++        SETTING.fetch_sub(1, Ordering::SeqCst);
++        drop(materials);
++        SETTERS.done.notify_all();
++    }
++}
++
++/// At the end of a bind of `material`, with a setter in flight somewhere:
++/// waits until no setter of `material` is (its announcement is queued).
++fn setters_done(material: usize) {
++    seen(BIND_WHILE_SETTING, 1);
++    let mut materials = SETTERS.materials.lock().unwrap_or_else(PoisonError::into_inner);
++    if !materials.contains(&material) {
++        return;
++    }
++    seen(BIND_WAITED, 1);
++    while materials.contains(&material) {
++        materials = SETTERS.done.wait(materials).unwrap_or_else(PoisonError::into_inner);
++    }
++}
++
++/// The instances of the material at `material`, as its writer left them.
++fn material_written(material: usize, blocks: bool, table: bool) {
++    let Some((t, _)) = TABLE.get() else {
++        return;
++    };
++    // SAFETY: the material the title passed to the writer, alive at its
++    // return; the handles read only when not 0.
++    unsafe {
++        let Some(of) = instances(t, material).filter(|of| of.handles != 0) else {
++            return;
++        };
++        if blocks {
++            for k in 0..of.blocks {
++                block_written(t, &of, k);
++            }
++        }
++        if table {
++            table_written(t, &of);
++        }
++    }
++}
++
++/// In place of `gbuf_material_cb_instances_create_q(material)`: the
++/// function, then every block and the table.
++extern "system" fn material_created(material: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize) -> u64 = unsafe { original(MATERIAL_CREATE) };
++    if !heapfeed::on() {
++        return original(material);
++    }
++    let result = original(material);
++    material_written(material, true, true);
++    result
++}
++
++/// In place of `gbuf_material_set_cb_param_q(material, param, source,
++/// size)`: the function, then the parameter's block (its handle read after
++/// the function, which may have replaced it); parameter 0 writes nothing.
++/// A setter in flight ([`Setting`]) from before the function to after the
++/// block.
++extern "system" fn material_param_set(material: usize, param: usize, source: usize, size: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize, usize) -> u64 = unsafe { original(MATERIAL_SET_PARAM) };
++    if !heapfeed::on() {
++        return original(material, param, source, size);
++    }
++    let _setting = Setting::new(material);
++    let result = original(material, param, source, size);
++    // A byte, in the low byte of its register.
++    let param = param & 0xff;
++    if param != 0
++        && let Some((t, _)) = TABLE.get()
++    {
++        let m = &t.materials;
++        // SAFETY: the material the title passed, alive at the return: its
++        // shader's parameter table (read only when not 0) and the block it
++        // names.
++        unsafe {
++            if let Some(of) = instances(t, material).filter(|of| of.handles != 0) {
++                let params: usize = load(of.shader + m.params_at);
++                if params != 0 {
++                    let k = load::<u16>(params + m.param_stride * (param - 1) + m.param_block_at);
++                    block_written(t, &of, usize::from(k));
++                }
++            }
++        }
++    }
++    result
++}
++
++/// In place of `gbuf_material_copy_param_q(material, param, source, source
++/// param)`: the function, then, for a constant parameter, its block, which
++/// the function wrote whole in place whatever the instance's stamp.
++extern "system" fn material_param_copied(material: usize, param: usize, source: usize, source_param: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize, usize) -> u64 = unsafe { original(MATERIAL_COPY_PARAM) };
++    if !heapfeed::on() {
++        return original(material, param, source, source_param);
++    }
++    let result = original(material, param, source, source_param);
++    // A byte, in the low byte of its register.
++    let param = param & 0xff;
++    if param != 0
++        && let Some((t, _)) = TABLE.get()
++    {
++        let m = &t.materials;
++        // SAFETY: the material the title passed, alive at the return: its
++        // shader's parameter table (read only when not 0), the parameter's
++        // kind and the block it names.
++        unsafe {
++            if let Some(of) = instances(t, material).filter(|of| of.handles != 0) {
++                let params: usize = load(of.shader + m.params_at);
++                if params != 0 {
++                    let record = params + m.param_stride * (param - 1);
++                    if load::<u8>(record + m.param_kind_at) == m.param_constant {
++                        block_written(t, &of, usize::from(load::<u16>(record + m.param_block_at)));
++                    }
++                }
++            }
++        }
++    }
++    result
++}
++
++/// In place of `gbuf_material_set_texture_index_q(material, slot)`: the
++/// function, then the table; its value passed back. A setter in flight
++/// ([`Setting`]) from before the function to after the table.
++extern "system" fn material_texture_set(material: usize, slot: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize) -> u64 = unsafe { original(MATERIAL_SET_TEXTURE) };
++    if !heapfeed::on() {
++        return original(material, slot);
++    }
++    let setting = Setting::new(material);
++    let result = original(material, slot);
++    material_written(material, false, true);
++    drop(setting);
++    result
++}
++
++/// In place of `gbuf_material_rebuild_texture_indices_q(material)`: the
++/// function, then the table. A setter in flight ([`Setting`]) from before
++/// the function to after the table.
++extern "system" fn material_textures_rebuilt(material: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize) -> u64 = unsafe { original(MATERIAL_REBUILD_TEXTURES) };
++    if !heapfeed::on() {
++        return original(material);
++    }
++    let setting = Setting::new(material);
++    let result = original(material);
++    material_written(material, false, true);
++    drop(setting);
++    result
++}
++
++/// In place of `gbuf_material_bind_instances_q(material, ctx, descriptor)`:
++/// each handle the descriptor names whose stamp is 0 (bound for the first
++/// time since it was written; a later writer of a stamped handle replaces
++/// it) is final; then the function, which reads the handles again, binds
++/// and stamps them all; then, while a setter of the material is in flight,
++/// the wait for its announcement ([`setters_done`]). The function's stamps
++/// and the load of [`SETTING`] are kept in order by a full fence: a setter
++/// that the load does not see had not entered when the stamps were stored,
++/// so its stamp test finds them and it writes a new instance this bind did
++/// not name; one that published a handle this bind read had entered before
++/// (the title's stores and loads keep their order on x86-64, and the entry
++/// is a locked instruction). Once per draw: a load per named handle when
++/// there is nothing to copy, the fence, and a load of the count.
++extern "system" fn material_binding(material: usize, ctx: usize, descriptor: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, usize) -> u64 = unsafe { original(MATERIAL_BIND) };
++    if !heapfeed::on() || descriptor == 0 {
++        return original(material, ctx, descriptor);
++    }
++    if let Some((t, _)) = TABLE.get() {
++        let m = &t.materials;
++        // SAFETY: the material and the descriptor the title passed, alive
++        // for this call: the descriptor's bytes as the table lays them out,
++        // the handles it names (which the function stamps).
++        unsafe {
++            if let Some(of) = instances(t, material).filter(|of| of.handles != 0) {
++                let root: u8 = load(descriptor + m.bind_root_at);
++                let view: u8 = load(descriptor + m.bind_view_at);
++                if (root != m.no_root_constant || view != 0) && of.slots != 0 {
++                    if stamp(t, &of, of.blocks) == 0 {
++                        table_written(t, &of);
++                    }
++                }
++                let textures = usize::from(load::<u8>(descriptor + m.bind_textures_at));
++                let blocks_at = descriptor + m.bind_textures_at + 1 + textures;
++                let named = usize::from(load::<u8>(blocks_at));
++                for j in 0..named {
++                    let k = usize::from(load::<u8>(blocks_at + 1 + j));
++                    if k < of.blocks && stamp(t, &of, k) == 0 {
++                        block_written(t, &of, k);
++                    }
++                }
++            }
++        }
++    }
++    let result = original(material, ctx, descriptor);
++    fence(Ordering::SeqCst);
++    if SETTING.load(Ordering::Relaxed) != 0 {
++        setters_done(material);
++    }
++    result
++}
++
++/// In place of `gpupool_record48_rebuild_q(set)`: whether it writes a
++/// record is read at entry; then the function, and the record it wrote, by
++/// the index it returns (passed back).
++extern "system" fn record_rebuilt(set: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize) -> u64 = unsafe { original(RECORD_REBUILD) };
++    if !heapfeed::on() {
++        return original(set);
++    }
++    let Some((t, image)) = TABLE.get() else {
++        return original(set);
++    };
++    let r = &t.record_pool;
++    // SAFETY: the set the title passed, alive for this call.
++    let writes = set != 0 && unsafe { load::<i64>(set + r.rebuild_at) } < 0;
++    let result = original(set);
++    if writes {
++        // SAFETY: the title's global, the pool's descriptor (read only when
++        // not 0): its records' base and stride.
++        unsafe {
++            let pool: usize = global(image + r.pool);
++            if pool != 0 {
++                let records: usize = load(pool + r.records_at);
++                let stride = load::<u32>(pool + r.stride_at) as usize;
++                let index = (result & r.index_mask) as usize;
++                if records != 0 {
++                    heapfeed::written(records + index * stride, r.record, Event::RecordPool);
++                }
++            }
++        }
++    }
++    result
++}
++
++/// In place of `drawpacket_build(item, model, a, b, e)` (the fifth on the
++/// stack, passed on there): the function, then the item's 92-byte draw
++/// record, which it writes on every path after its write-backs.
++extern "system" fn drawpacket_built(item: usize, model: usize, a: u64, b: u64, e: u64) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize, usize, u64, u64, u64) -> u64 = unsafe { original(DRAWPACKET_BUILD) };
++    if !heapfeed::on() {
++        return original(item, model, a, b, e);
++    }
++    let result = original(item, model, a, b, e);
++    if item != 0
++        && let Some((t, _)) = TABLE.get()
++    {
++        // SAFETY: the item the title passed; its caller uses it after the
++        // call, so it is alive at the return.
++        let record: usize = unsafe { load(item + t.draw_record_at) };
++        if record != 0 {
++            heapfeed::written(record, t.draw_record, Event::WriteBack);
++        }
++    }
++    result
++}
++
++/// The drawpacket item of `entity` for `view` with sub-item 0, as the
++/// title's `pass_entity_view_item_find(entity, view, 0)` finds it; 0 if it
++/// has none.
++///
++/// # Safety
++/// `entity` is an entity the title's list for the view names, alive while
++/// the view's finish job runs, laid out as `t` says.
++unsafe fn view_item(t: &HeapEvents, entity: usize, view: u32) -> usize {
++    let v = &t.view_items;
++    // SAFETY: by the contract: the entity's count of items and their
++    // addresses, each item's key read only when the address is not 0.
++    unsafe {
++        let count = (load::<u32>(entity + v.item_count_at) as usize).min(v.items_most);
++        for i in 0..count {
++            let item: usize = load(entity + v.items_at + size_of::<u64>() * i);
++            if item == 0 {
++                continue;
++            }
++            let key: u32 = load(item + v.item_key_at);
++            if key >> v.view_shift == view && (key >> v.sub_shift) & v.sub_mask == 0 {
++                return item;
++            }
++        }
++    }
++    0
++}
++
++/// In place of `frameheap_view_finish_fill_items(vis)`: the function, then
++/// the per-LOD instance lists of the items it filled, final now: the items
++/// of the view's CPU-path entities, each list whole (as many entries as the
++/// item's draw record says; the function fills a part).
++extern "system" fn view_finished(vis: usize) -> u64 {
++    // SAFETY: the function as it was.
++    let original: extern "system" fn(usize) -> u64 = unsafe { original(VIEW_FINISH) };
++    if !heapfeed::on() {
++        return original(vis);
++    }
++    let result = original(vis);
++    let Some((t, image)) = TABLE.get() else {
++        return result;
++    };
++    if vis == 0 {
++        return result;
++    }
++    let v = &t.view_items;
++    // SAFETY: the view the title passed, alive at the return (its finish
++    // job goes on with it); the view's list of CPU-path instances, which the
++    // function has just walked and no other thread changes while the view's
++    // job runs; each entity and item as the function read them.
++    unsafe {
++        let view = load::<i32>(vis + v.view_at);
++        if view < 0 {
++            return result;
++        }
++        let list = image + v.lists + v.list_stride * view as usize;
++        let count = global::<u32>(list + v.count_at) as usize;
++        let entries: usize = global(list + v.entries_at);
++        if entries == 0 {
++            return result;
++        }
++        // Consecutive entries of one entity are the rule: its item is told
++        // once.
++        let (mut last, mut told) = (0, 0);
++        for i in 0..count.min(WALK_GUARD) {
++            let entity: usize = load(entries + v.entry * i + v.entry_entity_at);
++            if entity == 0 || entity == last || load::<u8>(entity + v.skip_at) & v.skip_bit != 0 {
++                continue;
++            }
++            last = entity;
++            let item = view_item(t, entity, view as u32);
++            if item == 0 || item == told {
++                continue;
++            }
++            told = item;
++            let record: usize = load(item + t.draw_record_at);
++            if record == 0 {
++                continue;
++            }
++            let bytes = load::<u32>(record + v.record_count_at) as usize * v.list_entry;
++            for lod in 0..v.lods {
++                let lod_list: usize = load(item + v.lod_lists_at + size_of::<u64>() * lod);
++                if lod_list != 0 && bytes != 0 {
++                    heapfeed::written(lod_list, bytes, Event::InstanceLists);
++                }
++            }
++        }
++        if count > WALK_GUARD {
++            seen(WALK_STOPPED, 1);
++        }
++    }
++    result
++}
++
++/// Installs the announcements together once the build and image agree.
++pub(crate) fn install(build: Option<&KnownBuild>, base: usize, size: usize) {
++    if !heapfeed::asked() {
++        tracing::info!("graphics heap feed off (DARNER_OMEGA_HEAP_FEED is unset or disabled)");
++        return;
++    }
++    let Some((heap, events)) = build.and_then(|b| b.graphics_heap.zip(b.heap_events)) else {
++        tracing::warn!("graphics heap feed off: no heap event table for this title build");
++        return;
++    };
++    if heapfeed::conflicts() {
++        tracing::warn!("graphics heap feed off: DARNER_PORT_CONSTANTS selected the in-place graphics heap");
++        return;
++    }
++    if let Err(why) = install_for(heap, events, base, size) {
++        tracing::warn!(%why, "graphics heap feed off: the heap event detours could not be installed");
++        return;
++    }
++    heapfeed::hooked(heap.kind, heap.total, heap.prefix, events.frame_heaps.cards[0], frame_heaps);
++    tracing::info!(check = heapfeed::check_on(), "graphics heap feed on: 17 verified title hooks installed (DARNER_OMEGA_HEAP_FEED=1)");
++}
++
++fn install_for(heap: GraphicsHeap, events: HeapEvents, base: usize, size: usize) -> anyhow::Result<()> {
++    if !table_fits(&events, size) || heap.prefix == 0 || heap.prefix >= heap.total {
++        anyhow::bail!("invalid graphics heap layout or image globals");
++    }
++    let e = &events;
++    let detours: [(&str, &Function, usize, usize); 17] = [
++        ("frame_gpuqueue_enqueue_lists", &e.enqueue_lists, enqueueing_lists as *const () as usize, ENQUEUE_LISTS),
++        ("frame_gpuqueue_enqueue_batch", &e.enqueue_batch, enqueueing_batch as *const () as usize, ENQUEUE_BATCH),
++        (
++            "frame_gpuqueue_discard_batch_items_q",
++            &e.discard_batch,
++            discarding as *const () as usize,
++            DISCARD_BATCH,
++        ),
++        ("gctx_kick_q", &e.kick, kicking as *const () as usize, KICK),
++        ("gctx_end_phase_submit", &e.end_phase_submit, phase_submitting as *const () as usize, END_PHASE_SUBMIT),
++        ("cctx_kick_async_q", &e.kick_async, kicking_async as *const () as usize, KICK_ASYNC),
++        ("frameheap_flip", &e.flip, flipping as *const () as usize, FLIP),
++        ("xmem_cache_writeback_range", &e.writeback, written_back as *const () as usize, WRITEBACK),
++        ("gbuf_material_cb_instances_create_q", &e.material_create, material_created as *const () as usize, MATERIAL_CREATE),
++        ("gbuf_material_set_cb_param_q", &e.material_set_param, material_param_set as *const () as usize, MATERIAL_SET_PARAM),
++        (
++            "gbuf_material_copy_param_q",
++            &e.material_copy_param,
++            material_param_copied as *const () as usize,
++            MATERIAL_COPY_PARAM,
++        ),
++        (
++            "gbuf_material_set_texture_index_q",
++            &e.material_set_texture,
++            material_texture_set as *const () as usize,
++            MATERIAL_SET_TEXTURE,
++        ),
++        (
++            "gbuf_material_rebuild_texture_indices_q",
++            &e.material_rebuild_textures,
++            material_textures_rebuilt as *const () as usize,
++            MATERIAL_REBUILD_TEXTURES,
++        ),
++        ("gbuf_material_bind_instances_q", &e.material_bind, material_binding as *const () as usize, MATERIAL_BIND),
++        ("gpupool_record48_rebuild_q", &e.record_rebuild, record_rebuilt as *const () as usize, RECORD_REBUILD),
++        ("drawpacket_build", &e.drawpacket_build, drawpacket_built as *const () as usize, DRAWPACKET_BUILD),
++        ("frameheap_view_finish_fill_items", &e.view_finish, view_finished as *const () as usize, VIEW_FINISH),
++    ];
++    let replacements: Vec<_> = detours.iter().map(|&(_, f, hook, row)| Replacement {
++        rva: f.rva, entry: f.entry, rip_relative: f.rip_relative, hook, original: &ORIGINALS[row],
++    }).collect();
++    // SAFETY: run has mapped and bound this exact build. Its entry point has
++    // not been called, and the table gives whole instructions at each entry.
++    unsafe { darner_loader::callhook::replace_entries(base, size, &replacements)? };
++    let _ = TABLE.set((events, base));
++    Ok(())
++}
++
++fn table_fits(t: &HeapEvents, size: usize) -> bool {
++    let f = &t.frame_heaps;
++    let p = &t.transient;
++    let v = &t.view_items;
++    // Structure offsets are relative to the objects passed by the title.
++    // Only offsets relative to the image need to fit here.
++    let globals = [
++        (f.base, 6 * 8), (f.state, 6 * 8), (f.buffers, 6 * 24),
++        (f.sizes, 6 * 4), (f.counts, 6 * 4), (f.gpupool, 8), (f.gpupool_size, 8),
++        (p.pool_base, 8), (p.pool_size, 8), (p.page_count, 4), (p.page_size, 4),
++        (t.record_pool.pool, 8), (v.lists, (1usize << (32 - 25)) * 16),
++    ];
++    f.buffer_slots == 3 && f.buffer_stride == 24 && f.cards[0] < 6 && v.view_shift == 25 && v.list_stride == 16
++        && globals.into_iter().all(|(at, bytes)| at.checked_add(bytes).is_some_and(|end| end <= size))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn heap_events_globals_fit_only_inside_the_image() {
++        let build = darner_game::identify("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93").unwrap();
++        let mut events = build.heap_events.unwrap();
++        assert!(table_fits(&events, 0x1000_0000));
++        assert!(!table_fits(&events, 0x1000));
++        let mut invalid = events;
++        invalid.frame_heaps.cards[0] = 6;
++        assert!(!table_fits(&invalid, 0x1000_0000));
++        events.frame_heaps.buffers = usize::MAX;
++        assert!(!table_fits(&events, 0x1000_0000));
++    }
++}
+diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+index 86c7d8e..f6b0034 100644
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -6,6 +6,8 @@
+ mod census;
+ mod inspect;
+ #[cfg(windows)]
++mod heap_events;
++#[cfg(windows)]
+ mod nvprofile;
+ #[cfg(windows)]
+ mod play;
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index d4ac798..0709682 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -425,6 +425,8 @@ const KEPT: &[&str] = &[
+     "DARNER_MENU_MOUSE",
+     "DARNER_VEHICLE_AUTO_CENTER",
+     "DARNER_PROMPTS",
++    "DARNER_OMEGA_HEAP_FEED",
++    "DARNER_OMEGA_HEAP_FEED_CHECK",
+     "DARNER_VIEW_START_REMAINDER",
+ ];
+ 
+@@ -1243,6 +1245,8 @@ fn players_own(key: &str) -> bool {
+         "DARNER_VEHICLE_AUTO_CENTER",
+         "DARNER_IME_ENGLISH",
+         "DARNER_PROMPTS",
++        "DARNER_OMEGA_HEAP_FEED",
++        "DARNER_OMEGA_HEAP_FEED_CHECK",
+         "DARNER_GENERIC_PADS",
+         "DARNER_DUALSENSE",
+         "DARNER_DLSS_PRESET",
+diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
+index 140aa87..d64ce28 100644
+--- a/apps/darner/src/run.rs
++++ b/apps/darner/src/run.rs
+@@ -834,6 +834,10 @@ pub fn run(
+     if execute && let Some(heap) = build.and_then(|b| b.graphics_heap) {
+         darner_hle::heap_twin_layout(heap.total, heap.prefix, heap.kind);
+     }
++    if execute {
++        crate::heap_events::install(build, image.base(), image.info().size_of_image as usize);
++    }
++
+     // `DARNER_CBV_ALIGN=1|2` with `DARNER_HEAP_TWIN=1` (experimental, off by
+     // default): the known build's constant buffers placed at 256 bytes
+     // (`darner_loader::cbv_align`), each place checked first.
+diff --git a/crates/darner-game/src/heap_events.rs b/crates/darner-game/src/heap_events.rs
+new file mode 100644
+index 0000000..d7e7435
+--- /dev/null
++++ b/crates/darner-game/src/heap_events.rs
+@@ -0,0 +1,391 @@
++//! Graphics heap announcements for the supported title build.
++//!
++//! Ported from gamingwithhomie/larp 0f03265 (hooks.rs), GPL-3.0-or-later.
++//! Original work by gamingwithhomie and CNF.
++
++/// A title function to detour.
++#[derive(Debug, Clone, Copy)]
++pub struct Function {
++    /// Its offset in the image.
++    pub rva: usize,
++    /// Its first whole instructions, five bytes or more: what the detour's
++    /// jump displaces. None is a relative branch or a branch's target.
++    pub entry: &'static [u8],
++    /// Offsets in `entry` of the 32-bit displacements of RIP-relative
++    /// operands.
++    pub rip_relative: &'static [usize],
++}
++
++#[derive(Debug, Clone, Copy)]
++pub struct HeapEvents {
++    /// `xmem_cache_writeback_range(address, len) -> u64`: the only cache
++    /// write-back form for R4; [address, address + len) is final at the
++    /// call (a len of 0 still writes one line back: empty). The frame
++    /// heaps' write-back job calls it with [base, base + bottom cursor) of
++    /// heaps 1 to 3 and the whole gpupool region.
++    pub writeback: Function,
++    /// `frameheap_flip()`: moves each frame heap to its next buffer (new
++    /// base, cursors reset). Runs on the update thread at the sync with the
++    /// render thread idle; at its entry base and cursors of the ending
++    /// frame still stand.
++    pub flip: Function,
++    /// `frame_gpuqueue_enqueue_lists(batch, ...) -> u64`: the graphics
++    /// queue's enqueue. At its entry the pages on the freed chains of the
++    /// batch's entries are final. Also the nested enqueue of `kick` and
++    /// `end_phase_submit`, on their thread, after the list close and the
++    /// trim of the cursor and before anything is posted.
++    pub enqueue_lists: Function,
++    /// `frame_gpuqueue_enqueue_batch(queue, batch, ...) -> u64`: the compute
++    /// queues' enqueue (from the async scheduler); the same chains.
++    pub enqueue_batch: Function,
++    /// `frame_gpuqueue_discard_batch_items_q(queue, batch) -> u64`: a batch
++    /// that is never executed (an async context that recorded nothing): the
++    /// pages on its entries' freed chains go back to the free list through
++    /// `transient_pages_release_marked_q`, the one release besides the
++    /// enqueues'. The same chains as the enqueues; nothing is read there.
++    pub discard_batch: Function,
++    /// `gctx_kick_q(cmdbuf, &token, ctx) -> u64`: a graphics context's
++    /// mid-frame enqueue that keeps its page; closes the list, trims the
++    /// cursor, then calls `enqueue_lists` on the same thread.
++    pub kick: Function,
++    /// `cctx_kick_async_q(cmdbuf, &token, cctx) -> u64`: an async compute
++    /// context's enqueue that keeps its page; hands the batch to the async
++    /// scheduler, which may enqueue it later on another thread.
++    pub kick_async: Function,
++    /// `gctx_end_phase_submit(ctx)`: when the context's flag byte at
++    /// `submit_flag_at` is 1, closes its lists keeping the page and calls
++    /// `enqueue_lists` on the same thread.
++    pub end_phase_submit: Function,
++    /// The four writers of material constants in the matcb pool (R3), each
++    /// `fn(material, ...)`, whose bytes are final at their return:
++    /// `gbuf_material_cb_instances_create_q(material)` (every block and the
++    /// texture-index table), `gbuf_material_set_cb_param_q(material, u8
++    /// param, source, size)` (one block, copy-on-write when stamped),
++    /// `gbuf_material_set_texture_index_q(material, slot) -> u64` and
++    /// `gbuf_material_rebuild_texture_indices_q(material)` (the table).
++    pub material_create: Function,
++    pub material_set_param: Function,
++    /// `gbuf_material_copy_param_q(material, u8 param, source material, u8
++    /// source param)`: a fifth writer. It copies one parameter from another
++    /// material; for a constant parameter it writes the parameter's whole
++    /// block in place into the pool, whatever the instance's stamp (its
++    /// callers write a material they have just made or cloned). The block
++    /// is final at its return. (For a texture parameter it goes on into
++    /// `gbuf_material_set_texture_index_q`.)
++    pub material_copy_param: Function,
++    pub material_set_texture: Function,
++    pub material_rebuild_textures: Function,
++    /// `gbuf_material_bind_instances_q(material, ctx, descriptor)`: binds
++    /// the table and the blocks the descriptor names and stamps each named
++    /// handle with the frame counter, bound or not; a handle not stamped
++    /// since it was written is bound for the first time. Once per draw.
++    pub material_bind: Function,
++    /// `sub_144EE0570(geometry, record, ..)` (six arguments): writes one
++    /// 116-byte ray-tracing hit record at `record`; `*geometry` is the
++    /// material, and the record's dword at `hit_table_at` is not 0 when it
++    /// names the material's texture-index table (H[n], which it stamps).
++    /// Detoured in diagnostics builds only (`larp_gpu` `tableslots`).
++    pub hit_record: Function,
++    pub hit_table_at: usize,
++    /// `gpupool_record48_rebuild_q(set) -> u64`: writes one 48-byte record
++    /// of the record pool (R3) when the set's word at `rebuild_at` is
++    /// negative at entry; returns the record's index in its low bits.
++    pub record_rebuild: Function,
++    /// `drawpacket_build(item, model, u8, u32, u8 on the stack) -> u64`:
++    /// writes the 92-byte draw record at item `record_at` (heap 1, top
++    /// down) after its own write-backs, on every path; nothing writes it
++    /// back.
++    pub drawpacket_build: Function,
++    /// `frameheap_view_finish_fill_items(vis) -> u64`: the first call of a
++    /// view's finish job, on a job worker. For the view's entities that are
++    /// not culled on the card it stores their instances into the per-LOD
++    /// lists of their drawpacket items, which lie in frame heap 5 (R3,
++    /// write-combined: no write-back announces them); the view's phases are
++    /// recorded only after the job that follows releases the view's
++    /// waiters, so at the function's return those lists are final. It ends
++    /// in a jump to another function, whose return is its own.
++    pub view_finish: Function,
++    pub view_items: ViewItems,
++    pub frame_heaps: FrameHeapGlobals,
++    pub transient: TransientPages,
++    pub materials: MaterialInstances,
++    pub record_pool: RecordPool,
++    /// Offset in the drawpacket item of the 92-byte record's address, and
++    /// the record's size.
++    pub draw_record_at: usize,
++    pub draw_record: usize,
++}
++
++/// The instance lists a view's finish job fills on the CPU
++/// (`HeapEvents::view_finish`), as the title's structures hold them.
++#[derive(Debug, Clone, Copy)]
++pub struct ViewItems {
++    /// Offset in `vis` of the view's id (an i32).
++    pub view_at: usize,
++    /// `g_frameheap_view_cpu_instance_lists` (offset in the image): per
++    /// view, `list_stride` bytes apart, a u32 count at `count_at` and the
++    /// address of the entries at `entries_at`.
++    pub lists: usize,
++    pub list_stride: usize,
++    pub count_at: usize,
++    pub entries_at: usize,
++    /// An entry's size, and where it holds its entity.
++    pub entry: usize,
++    pub entry_entity_at: usize,
++    /// An entity is passed over when the byte at `skip_at` has `skip_bit`.
++    pub skip_at: usize,
++    pub skip_bit: u8,
++    /// An entity's drawpacket items: a u32 count at `item_count_at`, their
++    /// addresses from `items_at`, at most `items_most` stored; an address
++    /// of 0 is no item.
++    pub item_count_at: usize,
++    pub items_at: usize,
++    pub items_most: usize,
++    /// The u32 of an item that names its view (the bits from `view_shift`
++    /// up) and its sub-item (`sub_mask` at `sub_shift`): the finish job
++    /// takes the view's item with sub-item 0
++    /// (`pass_entity_view_item_find(entity, view, 0)`).
++    pub item_key_at: usize,
++    pub view_shift: u32,
++    pub sub_shift: u32,
++    pub sub_mask: u32,
++    /// An item's per-LOD lists: `lods` addresses from `lod_lists_at` (0: no
++    /// list), each of as many `list_entry`-byte entries as the u32 at
++    /// `record_count_at` of the item's draw record
++    /// (`HeapEvents::draw_record_at`) says.
++    pub lod_lists_at: usize,
++    pub lods: usize,
++    pub list_entry: usize,
++    pub record_count_at: usize,
++}
++
++/// The frame heaps as the title's globals hold them (offsets in the image),
++/// valid once `frameheap_init_layout` has run.
++#[derive(Debug, Clone, Copy)]
++pub struct FrameHeapGlobals {
++    /// `g_frameheap_base`: per heap (index 0 to 5) the current buffer's
++    /// base, eight bytes; written only by plain stores (the flip, the
++    /// layout).
++    pub base: usize,
++    /// `g_frameheap_state`: per heap eight bytes, the low dword the bottom
++    /// cursor and the high dword the top cursor, both byte offsets from
++    /// the base; written only by `lock cmpxchg` and the flip.
++    pub state: usize,
++    /// `g_frameheap_buffers`: per heap `buffer_slots` buffers of eight
++    /// bytes, `buffer_stride` apart; a slot past the heap's count is 0.
++    pub buffers: usize,
++    pub buffer_stride: usize,
++    pub buffer_slots: usize,
++    /// Per heap its size in bytes and its count of buffers (u32 each).
++    pub sizes: usize,
++    pub counts: usize,
++    /// The heaps the CPU writes bottom up and the write-back job writes
++    /// back (1 to 3, in R4), and the one only the card writes (4, in R3).
++    /// Heap 5 (R3) the CPU writes: the instance lists of [`ViewItems`].
++    pub written_back: [usize; 3],
++    pub cards: [usize; 1],
++    /// The gpupool region (in R4): its address and its size in bytes (u64
++    /// each), which the write-back job writes back whole.
++    pub gpupool: usize,
++    pub gpupool_size: usize,
++}
++
++/// The transient pool (R2) and what the enqueues read of its pages.
++#[derive(Debug, Clone, Copy)]
++pub struct TransientPages {
++    /// Offsets in the image, written once by `transient_pool_init`:
++    /// `g_transient_pool_base` (u64, page 0's address), `g_transient_pool_size`
++    /// (u64 bytes), `g_transient_page_count` and `g_transient_page_size`
++    /// (u32 each). Page i is [base + i * size, + size).
++    pub pool_base: usize,
++    pub pool_size: usize,
++    pub page_count: usize,
++    pub page_size: usize,
++    /// In a submit batch: its first entry (a pointer). In an entry: the
++    /// next entry and the head of its freed page chain (pointers; both
++    /// chains end at 0). In a page record: the next record and the page's
++    /// memory.
++    pub batch_entries_at: usize,
++    pub entry_next_at: usize,
++    pub entry_freed_at: usize,
++    pub page_next_at: usize,
++    pub page_memory_at: usize,
++    /// In an entry: the head of the chain of pages first taken while it was
++    /// its context's newest entry; in a page record: the next on that chain
++    /// (`transient_page_take` links them; the chain ends at 0).
++    pub entry_taken_at: usize,
++    pub page_next_taken_at: usize,
++    /// In a context's page state (`cmdbuf`): the current page record (0
++    /// none), the top-down cursor (a pointer) and the bytes left (u32).
++    pub page_at: usize,
++    pub cursor_at: usize,
++    pub left_at: usize,
++    /// The granule of the trim before a keep-enqueue: the cursor is lowered
++    /// by `min(cursor % trim, bytes left)`.
++    pub trim: usize,
++    /// In a graphics context: its page state, and the byte
++    /// `gctx_end_phase_submit` acts on when it is `submit_flag`.
++    pub context_cmdbuf_at: usize,
++    pub submit_flag_at: usize,
++    pub submit_flag: u8,
++}
++
++/// A material's constant instances in the matcb pool. P = *material,
++/// S = *P; the handles H at `handles_at` in the material (16 bytes each,
++/// `{ptr, stamp}`; 0 none): block i at H[i], the texture-index table at
++/// H[n] when the table has slots.
++#[derive(Debug, Clone, Copy)]
++pub struct MaterialInstances {
++    pub handles_at: usize,
++    pub handle: usize,
++    pub stamp_at: usize,
++    /// In S: n, the count of constant blocks (a byte); the pointer to their
++    /// sizes (u16 each); the pointer to the parameter table, whose entry
++    /// for parameter p (from 1) is at `param_stride * (p - 1)` and holds
++    /// its block's index (u16) at `param_block_at`.
++    pub block_count_at: usize,
++    pub block_sizes_at: usize,
++    pub params_at: usize,
++    pub param_stride: usize,
++    pub param_block_at: usize,
++    /// In a parameter's record: its kind (a byte) at `param_kind_at`;
++    /// `param_constant` is a constant parameter, whose bytes lie in a block.
++    pub param_kind_at: usize,
++    pub param_constant: u8,
++    /// In P: t, the texture-index table's slots (a byte; 4 bytes each).
++    pub table_slots_at: usize,
++    pub table_slot: usize,
++    /// The title's global `g_desc_view_index_base`: the record of view slot
++    /// 0, from which a table's slot numbers count in records.
++    pub view_index_base: usize,
++    /// In the bind descriptor (bytes): the table's root constant
++    /// (`no_root_constant`: none) and its view flag (non-zero: bound as a
++    /// view); either names the table. Then the count c of texture indices,
++    /// the c indices, the count m of blocks and the m block indices.
++    pub bind_root_at: usize,
++    pub bind_view_at: usize,
++    pub bind_textures_at: usize,
++    pub no_root_constant: u8,
++}
++
++/// The record pool (R3) as `gpupool_record48_rebuild_q` writes it.
++#[derive(Debug, Clone, Copy)]
++pub struct RecordPool {
++    /// In the set: the word that is negative when a record is to be
++    /// written (i64).
++    pub rebuild_at: usize,
++    /// The bits of the return value that are the record's index.
++    pub index_mask: u64,
++    /// Offset in the image of the pool's descriptor Q (a pointer); in Q the
++    /// records' base (a pointer) and their stride (u32); a record's size.
++    pub pool: usize,
++    pub records_at: usize,
++    pub stride_at: usize,
++    pub record: usize,
++}
++
++pub(super) const SCARLETT: HeapEvents = HeapEvents {
++    writeback: Function { rva: 0x4E4_B670, entry: &[0x48, 0x8D, 0x44, 0x0A, 0xFF], rip_relative: &[] },
++    flip: Function { rva: 0x267_84B0, entry: &[0x0F, 0xB6, 0x05, 0x4D, 0x5E, 0x13, 0x05], rip_relative: &[3] },
++    enqueue_lists: Function { rva: 0x2A_42D0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    enqueue_batch: Function { rva: 0x60_7530, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    discard_batch: Function { rva: 0x1F_6130, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    kick: Function { rva: 0x5_7300, entry: &[0x41, 0x57, 0x41, 0x56, 0x56], rip_relative: &[] },
++    kick_async: Function { rva: 0x9_4460, entry: &[0x41, 0x57, 0x41, 0x56, 0x56], rip_relative: &[] },
++    end_phase_submit: Function { rva: 0x6_0780, entry: &[0x56, 0x53, 0x48, 0x83, 0xEC, 0x28], rip_relative: &[] },
++    material_create: Function { rva: 0x4F9_66A0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    material_set_param: Function { rva: 0x4F9_6890, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    material_copy_param: Function { rva: 0x128_08C0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54], rip_relative: &[] },
++    material_set_texture: Function { rva: 0x4F6_69B0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54], rip_relative: &[] },
++    material_rebuild_textures: Function { rva: 0x249_A790, entry: &[0x55, 0x41, 0x57, 0x41, 0x56], rip_relative: &[] },
++    material_bind: Function { rva: 0x4DA_8BD0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    hit_record: Function { rva: 0x4EE_0570, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    hit_table_at: 64,
++    record_rebuild: Function { rva: 0x4F3_F640, entry: &[0x41, 0x56, 0x56, 0x57, 0x53], rip_relative: &[] },
++    drawpacket_build: Function { rva: 0x35A_3B80, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    view_finish: Function { rva: 0x3_1890, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
++    view_items: ViewItems {
++        view_at: 0x184,
++        lists: 0x856_3F08,
++        list_stride: 16,
++        count_at: 4,
++        entries_at: 8,
++        entry: 24,
++        entry_entity_at: 8,
++        skip_at: 0x33C,
++        skip_bit: 4,
++        item_count_at: 0x2B0,
++        items_at: 0x160,
++        items_most: 23,
++        item_key_at: 0xA0,
++        view_shift: 25,
++        sub_shift: 23,
++        sub_mask: 3,
++        lod_lists_at: 0x28,
++        lods: 4,
++        list_entry: 4,
++        record_count_at: 32,
++    },
++    frame_heaps: FrameHeapGlobals {
++        base: 0x77A_E310,
++        state: 0x77A_E340,
++        buffers: 0x77A_E1D0,
++        buffer_stride: 0x18,
++        buffer_slots: 3,
++        sizes: 0x77A_E260,
++        counts: 0x77A_E280,
++        written_back: [1, 2, 3],
++        cards: [4],
++        gpupool: 0x77A_E390,
++        gpupool_size: 0x77A_E398,
++    },
++    transient: TransientPages {
++        pool_base: 0x75D_F1B8,
++        pool_size: 0x75D_F1D0,
++        page_count: 0x75D_F1C8,
++        page_size: 0x75D_F1CC,
++        batch_entries_at: 0x58,
++        entry_next_at: 0x70,
++        entry_freed_at: 0x68,
++        page_next_at: 0x38,
++        page_memory_at: 0x10,
++        entry_taken_at: 0x60,
++        page_next_taken_at: 0x30,
++        page_at: 0x88,
++        cursor_at: 0x90,
++        left_at: 0x98,
++        trim: 0x80,
++        context_cmdbuf_at: 0x1_2780,
++        submit_flag_at: 0xC,
++        submit_flag: 1,
++    },
++    materials: MaterialInstances {
++        handles_at: 0x30,
++        handle: 16,
++        stamp_at: 8,
++        block_count_at: 0,
++        block_sizes_at: 24,
++        params_at: 80,
++        param_stride: 16,
++        param_block_at: 8,
++        param_kind_at: 12,
++        param_constant: 3,
++        table_slots_at: 3325,
++        table_slot: 4,
++        view_index_base: 0xA94_3AA8,
++        bind_root_at: 0,
++        bind_view_at: 1,
++        bind_textures_at: 2,
++        no_root_constant: 0xFF,
++    },
++    record_pool: RecordPool {
++        rebuild_at: 16,
++        index_mask: 0x3F_FFFF,
++        pool: 0x8F2_37C8,
++        records_at: 16,
++        stride_at: 32,
++        record: 48,
++    },
++    draw_record_at: 0x60,
++    draw_record: 92,
++};
+diff --git a/crates/darner-game/src/lib.rs b/crates/darner-game/src/lib.rs
+index ad5471e..114fbae 100644
+--- a/crates/darner-game/src/lib.rs
++++ b/crates/darner-game/src/lib.rs
+@@ -3,6 +3,7 @@
+ //! offsets or byte-pattern signatures). What may and may not be stored here
+ //! is defined in docs/asset-policy.md.
+ 
++pub mod heap_events;
+ pub mod prompts;
+ pub mod sgd5;
+ 
+@@ -27,6 +28,8 @@ pub struct KnownBuild {
+     /// The title's graphics heap, for `DARNER_HEAP_TWIN` (`None`: not known
+     /// for this build, the switch does nothing).
+     pub graphics_heap: Option<GraphicsHeap>,
++    /// Announcements used by the event-fed graphics heap.
++    pub heap_events: Option<heap_events::HeapEvents>,
+     /// The changes `DARNER_CBV_ALIGN` makes (`None`: not known for this
+     /// build, the switch does nothing).
+     pub cbv_align: Option<CbvAlign>,
+@@ -171,6 +174,7 @@ pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {
+     // 185 MB in five parts; the first two (10 MB and 1 MB) keep their
+     // treatment, the last three are the transient pool, the per-frame arenas
+     // and the constant heaps the card reads.
++    heap_events: Some(heap_events::SCARLETT),
+     graphics_heap: Some(GraphicsHeap { total: 0xb90_0000, prefix: 0xb0_0000, kind: 0x4_2000 }),
+     cbv_align: Some(CbvAlign {
+         pool: &[
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index e8eafe1..a113edb 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -3184,7 +3184,7 @@ fn view_home(
+     {
+         return shadow;
+     }
+-    if !view_bytes() {
++    if shadow.fed() || !view_bytes() {
+         return shadow;
+     }
+     let element = crate::resource::element(format).map_or(0, |(bytes, _)| bytes);
+diff --git a/crates/darner-gpu/src/heap_twin.rs b/crates/darner-gpu/src/heap_twin.rs
+index 0dd62e9..82dc25e 100644
+--- a/crates/darner-gpu/src/heap_twin.rs
++++ b/crates/darner-gpu/src/heap_twin.rs
+@@ -77,7 +77,9 @@ pub(crate) fn set_layout(layout: Layout) {
+ 
+ /// The heap to make private: when asked for and the build's heap is known.
+ pub(crate) fn wanted() -> Option<Layout> {
+-    if !asked() {
++    // The opt-in event feed takes the same allocation. Play enables the
++    // twin by default, so defer to the feed once all its hooks are in.
++    if !asked() || crate::heapfeed::on() {
+         return None;
+     }
+     LAYOUT.get().copied()
+@@ -533,6 +535,9 @@ pub(crate) fn wrote_through(at: usize, len: usize) {
+ /// ended with the player dead within two minutes, and none at level 1 did
+ /// (2026-12-01).
+ pub(crate) fn cbv_align_level() -> u32 {
++    if crate::heapfeed::on() {
++        return 0;
++    }
+     static LEVEL: OnceLock<u32> = OnceLock::new();
+     *LEVEL.get_or_init(|| {
+         let asked: u32 = std::env::var("DARNER_CBV_ALIGN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+diff --git a/crates/darner-gpu/src/heapfeed.rs b/crates/darner-gpu/src/heapfeed.rs
+new file mode 100644
+index 0000000..82581bf
+--- /dev/null
++++ b/crates/darner-gpu/src/heapfeed.rs
+@@ -0,0 +1,968 @@
++//! A single device-local buffer for the title's graphics heap. The title
++//! keeps its CPU bytes. Its announcements snapshot the changed bytes into
++//! upload memory, and the drawing queue waits for the copy queue before
++//! using them. GPU writes stay in the buffer that the title's lists bind.
++//!
++//! Ported from gamingwithhomie/larp 0f03265 (heapfeed.rs), GPL-3.0-or-later.
++//! Original work by gamingwithhomie and CNF.
++
++use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
++use std::sync::{Arc, Mutex, Once, OnceLock};
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::core::Interface;
++
++use crate::{host::Host, shadow::Shadow};
++
++type Span = (usize, usize);
++
++/// The source of a title write, for the frame report.
++#[derive(Clone, Copy, Debug)]
++#[repr(usize)]
++pub enum Event {
++    WriteBack,
++    Flip,
++    TransientRelease,
++    TransientKick,
++    TransientRetired,
++    Material,
++    RecordPool,
++    InstanceLists,
++    Layer,
++}
++
++const EVENTS: [Event; 9] = [
++    Event::WriteBack, Event::Flip, Event::TransientRelease, Event::TransientKick,
++    Event::TransientRetired, Event::Material, Event::RecordPool, Event::InstanceLists, Event::Layer,
++];
++
++struct Layout {
++    kind: u32,
++    total: usize,
++    prefix: usize,
++    card_heap: usize,
++    heaps: fn() -> [FrameHeap; 6],
++}
++
++/// A snapshot of one frame heap's title globals, including unused buffer slots.
++#[derive(Clone, Copy)]
++pub struct FrameHeap {
++    pub base: usize,
++    pub buffers: [usize; 3],
++    pub size: usize,
++    pub count: usize,
++}
++
++impl FrameHeap {
++    fn card_ranges(&self, span: Span) -> (Vec<Span>, Result<(), &'static str>) {
++        let ranges: Vec<_> = self.buffers.iter().copied().take(self.count)
++            .filter(|&at| self.size != 0 && at != 0 && contains(span, at, self.size))
++            .map(|at| (at, at + self.size)).collect();
++        let ready = if self.count == 0 || self.count > self.buffers.len() {
++            Err("heap 4's buffer count is missing or out of range")
++        } else if self.size == 0 || self.buffers[..self.count].contains(&0) {
++            Err("heap 4's size or buffer bases are still unset")
++        } else if ranges.len() != self.count {
++            Err("heap 4's buffers extend outside the registered buffer")
++        } else {
++            Ok(())
++        };
++        (ranges, ready)
++    }
++}
++
++#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
++enum Activation {
++    #[default]
++    Unfilled,
++    Waiting,
++    Active,
++}
++
++impl Activation {
++    fn next_fill(self, layout_ready: bool) -> Option<Self> {
++        match (self, layout_ready) {
++            (Self::Unfilled | Self::Waiting, true) => Some(Self::Active),
++            (Self::Unfilled, false) => Some(Self::Waiting),
++            _ => None,
++        }
++    }
++}
++
++static LAYOUT: OnceLock<Layout> = OnceLock::new();
++static REFUSED: AtomicBool = AtomicBool::new(false);
++static START: AtomicUsize = AtomicUsize::new(0);
++static FED: OnceLock<Arc<Shadow>> = OnceLock::new();
++static ACTIVE: AtomicBool = AtomicBool::new(false);
++static MAKING: Mutex<()> = Mutex::new(());
++static QUEUED: AtomicBool = AtomicBool::new(false);
++static FEED: Mutex<Option<Feed>> = Mutex::new(None);
++static SEND: Mutex<Option<Sender>> = Mutex::new(None);
++static FRAMES: AtomicU64 = AtomicU64::new(0);
++const WAIT_REPORT_FRAME: u64 = 600;
++
++/// Whether this run asks for the graphics heap feed.
++pub fn asked() -> bool {
++    crate::asked_for!("DARNER_OMEGA_HEAP_FEED")
++}
++
++/// An explicitly requested in-place backing can own this same allocation.
++pub fn conflicts() -> bool {
++    std::env::var("DARNER_PORT_CONSTANTS").ok()
++        .is_some_and(|mode| matches!(mode.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on"))
++}
++
++/// Whether the title's hooks should announce their writes.
++pub fn on() -> bool {
++    LAYOUT.get().is_some() && !REFUSED.load(Ordering::Acquire)
++}
++
++/// Enables announcements after all the title hooks have been installed.
++pub fn hooked(kind: u32, total: usize, prefix: usize, card_heap: usize, heaps: fn() -> [FrameHeap; 6]) {
++    let _ = LAYOUT.set(Layout { kind, total, prefix, card_heap, heaps });
++}
++
++/// The initial XMem reservation identifies this heap. The first two parts
++/// precede the title's 174 MiB buffer, so these parts keep their own backing.
++pub fn reserved(at: usize, len: usize, kind: u32, flags: u64) {
++    if let Some(l) = LAYOUT.get()
++        && kind == l.kind && len == l.total && flags == 7
++        && at != 0 && at.checked_add(len).is_some_and(|end| end <= 1usize << 32)
++    {
++        let _ = START.compare_exchange(0, at + l.prefix, Ordering::Release, Ordering::Relaxed);
++    }
++}
++
++fn reservation() -> Option<Span> {
++    let at = START.load(Ordering::Acquire);
++    if at == 0 {
++        return None;
++    }
++    let l = LAYOUT.get()?;
++    Some((at, at + l.total - l.prefix))
++}
++
++fn contains((lo, hi): Span, at: usize, len: usize) -> bool {
++    lo <= at && at.checked_add(len.max(1)).is_some_and(|end| end <= hi)
++}
++
++/// Returns the feed's buffer without making or looking up a shadow.
++pub(crate) fn copy_holding(at: u64, len: u64) -> Option<&'static Arc<Shadow>> {
++    let shadow = FED.get()?;
++    let (base, bytes) = shadow.span();
++    contains((base as usize, (base + bytes) as usize), at as usize, len as usize).then_some(shadow)
++}
++
++pub(crate) fn holds(at: u64, len: u64) -> bool {
++    copy_holding(at, len).is_some() || holding(at, len).is_some()
++}
++
++pub(crate) fn overlaps(at: u64, len: u64) -> bool {
++    !REFUSED.load(Ordering::Acquire) && reservation().is_some_and(|(start, end)| {
++        at < end as u64 && (start as u64) < at.saturating_add(len.max(1))
++    })
++}
++
++/// Keep a loose window for an adjacent request out of the fed reservation,
++/// including before the first view of the feed has caused it to be made.
++pub(crate) fn clip_window(address: u64, (start, len): (u64, u64)) -> Option<(u64, u64)> {
++    if REFUSED.load(Ordering::Acquire) || START.load(Ordering::Acquire) == 0 {
++        return None;
++    }
++    let (lo, hi) = reservation()?;
++    let (lo, hi, end) = (lo as u64, hi as u64, start + len);
++    if start >= hi || end <= lo {
++        return None;
++    }
++    if address < lo {
++        Some((start, lo - start))
++    } else if address >= hi {
++        Some((hi, end - hi))
++    } else {
++        None
++    }
++}
++
++fn refuse(why: &str) {
++    if !REFUSED.swap(true, Ordering::AcqRel) {
++        tracing::warn!(why, "graphics heap feed off; using the usual host copies");
++    }
++}
++
++/// Early views bind the final card buffer. The first snapshot precedes its
++/// publication, so startup can submit on it even before the frame heaps are
++/// laid out. Activation fills that same resource once the card ranges are known.
++pub(crate) fn holding(at: u64, len: u64) -> Option<Arc<Shadow>> {
++    if let Some(fed) = copy_holding(at, len) {
++        return Some(fed.clone());
++    }
++    let start = START.load(Ordering::Acquire);
++    if start == 0 || REFUSED.load(Ordering::Acquire) {
++        return None;
++    }
++    let span = reservation()?;
++    if !contains(span, at as usize, len as usize) {
++        return None;
++    }
++    let _making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
++    if FED.get().is_some() {
++        return copy_holding(at, len).cloned();
++    }
++    if REFUSED.load(Ordering::Acquire) {
++        return None;
++    }
++    if !crate::shadow::registered_span(span.0 as u64, span.1 as u64) {
++        waiting("the reservation has no matching registered parent buffer yet");
++        return None;
++    }
++    let fed = make(span, LAYOUT.get()?);
++    if fed.is_none() {
++        refuse("the copy queue or buffers for the first fill could not be prepared");
++    }
++    fed
++}
++
++fn waiting(why: &str) {
++    static SAID: Once = Once::new();
++    SAID.call_once(|| tracing::info!(why, "graphics heap feed waiting for activation"));
++}
++
++/// The card-only ranges are sorted and joined before subtracting them.
++fn joined(mut spans: Vec<Span>) -> Vec<Span> {
++    spans.retain(|&(a, b)| a < b);
++    spans.sort_unstable();
++    let mut result: Vec<Span> = Vec::new();
++    for (a, b) in spans {
++        match result.last_mut() {
++            Some(last) if a <= last.1 => last.1 = last.1.max(b),
++            _ => result.push((a, b)),
++        }
++    }
++    result
++}
++
++/// Visits the parts of a half-open range outside sorted, disjoint ranges.
++fn outside((mut from, to): Span, skip: &[Span], mut visit: impl FnMut(Span)) {
++    for &(a, b) in skip {
++        if from >= to || a >= to {
++            break;
++        }
++        if b <= from {
++            continue;
++        }
++        if from < a {
++            visit((from, a));
++        }
++        from = b;
++    }
++    if from < to {
++        visit((from, to));
++    }
++}
++
++#[derive(Default)]
++struct Counts {
++    events: [(u64, u64); EVENTS.len()],
++    sent: u64,
++    copies: u64,
++    refused: u64,
++    refused_bytes: u64,
++    faults: u64,
++}
++
++impl Counts {
++    fn announced(&mut self, event: Event, bytes: usize) {
++        let tally = &mut self.events[event as usize];
++        tally.0 += 1;
++        tally.1 += bytes as u64;
++    }
++
++    fn refused(&mut self, bytes: usize) {
++        self.refused += 1;
++        self.refused_bytes += bytes as u64;
++    }
++}
++
++const ARENA: usize = 16 << 20;
++
++struct Upload {
++    buffer: ID3D12Resource,
++    data: usize,
++    size: usize,
++    used: usize,
++}
++
++impl Upload {
++    fn new(host: &Host, size: usize) -> Option<Self> {
++        let (buffer, data) = host.upload_buffer_own(size as u64)?;
++        Some(Self { buffer, data: data as usize, size, used: 0 })
++    }
++
++    fn fits(&self, len: usize) -> bool {
++        len <= self.size - self.used
++    }
++}
++
++struct Copy {
++    upload: usize,
++    offset: usize,
++    span: Span,
++}
++
++struct FillReport {
++    bytes: usize,
++    unreadable: usize,
++}
++
++struct Feed {
++    activation: Activation,
++    activation_fill: Option<FillReport>,
++    cards: Vec<Span>,
++    uploads: Vec<Upload>,
++    queued: Vec<Copy>,
++    spare: Vec<Upload>,
++    counts: Counts,
++    #[cfg(feature = "diagnostics")]
++    check: Option<Check>,
++}
++
++impl Feed {
++    fn spare(&mut self, len: usize) -> Option<Upload> {
++        let index = self.spare.iter().position(|b| b.fits(len))?;
++        Some(self.spare.swap_remove(index))
++    }
++
++    /// Under the feed lock, snapshot and queue the bytes in the same order.
++    fn capture(&mut self, start: usize, span: Span, upload: usize, read: impl FnOnce(&mut [u8]) -> bool) -> bool {
++        let (from, to) = span;
++        let len = to - from;
++        let b = &mut self.uploads[upload];
++        let offset = b.used;
++        // SAFETY: This upload slice is mapped, and the feed has exclusive use
++        // until it moves the buffer to the copy queue. The read checks title memory.
++        let dst = unsafe { std::slice::from_raw_parts_mut((b.data + offset) as *mut u8, len) };
++        #[cfg(not(feature = "diagnostics"))]
++        let _ = start;
++        #[cfg(feature = "diagnostics")]
++        let ok = match &mut self.check {
++            Some(check) => {
++                check.read.resize(len, 0);
++                let ok = read(&mut check.read);
++                if ok {
++                    check.model[from - start..to - start].copy_from_slice(&check.read);
++                    dst.copy_from_slice(&check.read);
++                }
++                ok
++            }
++            None => read(dst),
++        };
++        #[cfg(not(feature = "diagnostics"))]
++        let ok = read(dst);
++        if !ok {
++            self.counts.faults += 1;
++            static SAID: Once = Once::new();
++            SAID.call_once(|| tracing::warn!(at = format_args!("{from:#x}"), len, "graphics heap feed could not read title memory"));
++            return false;
++        }
++        b.used += len;
++        self.queued.push(Copy { upload, offset, span });
++        QUEUED.store(true, Ordering::Release);
++        true
++    }
++
++    fn cards_own(&mut self, ranges: Vec<Span>) {
++        if ranges.iter().any(|&(a, b)| !self.cards.iter().any(|&(lo, hi)| lo <= a && b <= hi)) {
++            let mut cards = std::mem::take(&mut self.cards);
++            cards.extend(ranges);
++            self.cards = joined(cards);
++        }
++    }
++
++    /// Queue the full snapshot in the same order as announcements. The
++    /// bootstrap can precede commits in the reservation. Read the committed
++    /// pages and initialise holes the same way as a normal title copy.
++    fn fill(&mut self, span: Span, upload: Upload, activation: Activation) {
++        let index = self.uploads.len();
++        self.uploads.push(upload);
++        let (mut bytes, mut unreadable) = (0, 0);
++        outside(span, &self.cards.clone(), |part| {
++            self.capture(span.0, part, index, |dst| {
++                let src = part.0 as *const u8;
++                bytes += dst.len();
++                if !crate::host::read_into(src, dst) {
++                    unreadable += dst.len() - crate::host::read_there(src, dst);
++                }
++                true
++            });
++        });
++        if bytes == 0 {
++            let _ = self.uploads.pop();
++        }
++        #[cfg(feature = "diagnostics")]
++        if let Some(check) = self.check.as_mut() {
++            // A whole-heap snapshot can need a much larger temporary than later writes.
++            check.read = Vec::new();
++        }
++        self.activation = activation;
++        if activation == Activation::Active {
++            self.activation_fill = Some(FillReport { bytes, unreadable });
++            QUEUED.store(true, Ordering::Release);
++            ACTIVE.store(true, Ordering::Release);
++        }
++    }
++}
++
++fn make(span: Span, layout: &Layout) -> Option<Arc<Shadow>> {
++    let host = crate::host::host()?;
++    let sender = Sender::new(host).ok()?;
++    let (at, end) = span;
++    let len = end - at;
++    let shadow = Arc::new(Shadow::fed_copy(host, at as u64, len as u64)?);
++    let upload = Upload::new(host, len)?;
++    let (cards, ready) = (layout.heaps)()[layout.card_heap].card_ranges(span);
++    if let Err(why) = ready {
++        waiting(why);
++    }
++    let mut feed = Feed {
++        activation: Activation::default(), activation_fill: None, cards: joined(cards), uploads: Vec::new(), queued: Vec::new(),
++        spare: Vec::new(), counts: Counts::default(),
++        #[cfg(feature = "diagnostics")]
++        check: check_on().then(|| Check::new(len)),
++    };
++    if let Some(activation) = feed.activation.next_fill(ready.is_ok()) {
++        feed.fill(span, upload, activation);
++    }
++    *SEND.lock().unwrap_or_else(|e| e.into_inner()) = Some(sender);
++    *FEED.lock().unwrap_or_else(|e| e.into_inner()) = Some(feed);
++    let _ = FED.set(shadow.clone());
++    Some(shadow)
++}
++
++/// Retry at the actual send site. Early lists and descriptors keep the
++/// same GPU address, and the existing copy fence orders this full fill
++/// behind earlier draws and ahead of the lists about to use it.
++pub(crate) fn prepare(host: &Host) {
++    if FED.get().is_none() || ACTIVE.load(Ordering::Acquire) {
++        return;
++    }
++    let (Some(span), Some(layout)) = (reservation(), LAYOUT.get()) else { return };
++    let (cards, ready) = (layout.heaps)()[layout.card_heap].card_ranges(span);
++    let activation = {
++        let mut state = FEED.lock().unwrap_or_else(|e| e.into_inner());
++        let Some(feed) = state.as_mut() else { return };
++        if feed.activation == Activation::Active {
++            return;
++        }
++        feed.cards_own(cards);
++        feed.activation.next_fill(ready.is_ok())
++    };
++    let Some(activation) = activation else { return };
++    // Allocating upload memory can take host locks used by submission.
++    let Some(upload) = Upload::new(host, span.1 - span.0) else {
++        fault();
++        return;
++    };
++    let mut state = FEED.lock().unwrap_or_else(|e| e.into_inner());
++    let (cards, ready) = (layout.heaps)()[layout.card_heap].card_ranges(span);
++    if let Some(feed) = state.as_mut()
++        && feed.activation.next_fill(ready.is_ok()) == Some(activation)
++    {
++        // A partial snapshot protected tentative destinations during
++        // startup. The completed layout owns the exclusions for this fill.
++        feed.cards = joined(cards);
++        feed.fill(span, upload, activation);
++    }
++}
++
++/// Captures the range as announced, excluding destinations the GPU owns.
++pub fn written(at: usize, len: usize, event: Event) {
++    let Some(shadow) = FED.get() else { return };
++    let (base, size) = shadow.span();
++    let start = base as usize;
++    let end = (base + size) as usize;
++    let Some(top) = at.checked_add(len) else { return };
++    let span = (at.max(start), top.min(end));
++    if span.0 >= span.1 {
++        return;
++    }
++    let mut from = span.0;
++    let mut made = None;
++    while from < span.1 {
++        let mut state = FEED.lock().unwrap_or_else(|e| e.into_inner());
++        let Some(feed) = state.as_mut() else { return };
++        let mut part = None;
++        outside((from, span.1), &feed.cards, |s| { part.get_or_insert(s); });
++        let Some((a, b)) = part else {
++            feed.counts.refused(span.1 - from);
++            return;
++        };
++        let n = b - a;
++        let index = match feed.uploads.last() {
++            Some(last) if last.size == ARENA && last.fits(n) => feed.uploads.len() - 1,
++            _ => {
++                let Some(upload) = made.take().or_else(|| feed.spare(n)) else {
++                    drop(state);
++                    made = crate::host::host().and_then(|h| Upload::new(h, n.max(ARENA)));
++                    if made.is_none() {
++                        fault();
++                        return;
++                    }
++                    continue;
++                };
++                feed.uploads.push(upload);
++                feed.uploads.len() - 1
++            }
++        };
++        if a > from {
++            feed.counts.refused(a - from);
++        }
++        if feed.capture(start, (a, b), index, |dst| crate::host::read_into(a as *const u8, dst)) {
++            feed.counts.announced(event, n);
++        }
++        from = b;
++    }
++}
++
++fn fault() {
++    static SAID: Once = Once::new();
++    SAID.call_once(|| tracing::warn!("graphics heap feed could not allocate upload memory; a range stayed as it was on the card"));
++    if let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
++        feed.counts.faults += 1;
++    }
++}
++
++/// Reports writes by Darner that land in title memory instead of on the GPU.
++pub(crate) fn layer_wrote(at: usize, len: usize) {
++    written(at, len, Event::Layer);
++}
++
++/// A GPU copy involving the fed heap cannot fall back to stale title bytes.
++pub(crate) fn copy_refused(dst: usize, src: usize, len: usize) {
++    static SAID: Once = Once::new();
++    SAID.call_once(|| tracing::warn!(dst = format_args!("{dst:#x}"), src = format_args!("{src:#x}"),
++        len, "graphics heap feed could not record a title buffer copy"));
++    if let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
++        feed.counts.refused(len);
++    }
++}
++
++pub(crate) fn view_refused(at: u64, len: u64) {
++    static SAID: Once = Once::new();
++    if reservation().is_some_and(|span| !contains(span, at as usize, len as usize)) {
++        SAID.call_once(|| tracing::warn!(at = format_args!("{at:#x}"), len,
++            "graphics heap feed refused a view that crosses the buffer boundary"));
++    }
++    if let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
++        feed.counts.refused(len as usize);
++    }
++}
++
++/// A flip can identify GPU destinations after copies were queued. The
++/// sender also subtracts these ranges when it records the copies.
++pub fn update_cards() {
++    let (Some(span), Some(layout)) = (reservation(), LAYOUT.get()) else { return };
++    let (cards, ready) = (layout.heaps)()[layout.card_heap].card_ranges(span);
++    if let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
++        && (feed.activation != Activation::Active || ready.is_ok())
++    {
++        feed.cards_own(cards);
++    }
++}
++
++struct Flight {
++    value: u64,
++    allocator: ID3D12CommandAllocator,
++    list: ID3D12GraphicsCommandList,
++    uploads: Vec<Upload>,
++}
++
++struct Sender {
++    queue: ID3D12CommandQueue,
++    fence: ID3D12Fence,
++    value: u64,
++    flights: Vec<Flight>,
++    ready: Vec<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)>,
++}
++
++impl Sender {
++    fn new(host: &Host) -> windows::core::Result<Self> {
++        let queue = host.heapfeed_copy_queue().ok_or_else(windows::core::Error::empty)?;
++        // SAFETY: A fence used to order the feed and the drawing queue.
++        let fence = unsafe { host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE)? };
++        Ok(Self { queue, fence, value: 0, flights: Vec::new(), ready: Vec::new() })
++    }
++
++    fn reclaim(&mut self, feed: &mut Feed) {
++        // SAFETY: A live fence. The maximum value signals removal, handled by the host.
++        let done = unsafe { self.fence.GetCompletedValue() };
++        if done == u64::MAX {
++            crate::host::fail(format_args!("device removed while feeding the graphics heap"));
++        }
++        let completed = self.flights.partition_point(|f| f.value <= done);
++        for flight in self.flights.drain(..completed) {
++            self.ready.push((flight.allocator, flight.list));
++            for mut upload in flight.uploads {
++                if upload.size == ARENA && feed.spare.len() < 4 {
++                    upload.used = 0;
++                    feed.spare.push(upload);
++                }
++            }
++        }
++    }
++
++    fn send(&mut self, host: &Host, shadow: &Shadow, feed: &mut Feed) -> windows::core::Result<()> {
++        self.reclaim(feed);
++        let mut copies = std::mem::take(&mut feed.queued);
++        let uploads = std::mem::take(&mut feed.uploads);
++        QUEUED.store(false, Ordering::Release);
++        let start = shadow.span().0 as usize;
++        // SAFETY: The allocator is new or its copy fence has completed.
++        // Both buffers and the list stay alive until that fence completes.
++        unsafe {
++            let (allocator, list) = if let Some((allocator, list)) = self.ready.pop() {
++                allocator.Reset()?;
++                list.Reset(&allocator, None)?;
++                (allocator, list)
++            } else {
++                let kind = D3D12_COMMAND_LIST_TYPE_COPY;
++                let allocator: ID3D12CommandAllocator = host.device.CreateCommandAllocator(kind)?;
++                let list: ID3D12GraphicsCommandList = host.device.CreateCommandList(0, kind, &allocator, None)?;
++                (allocator, list)
++            };
++            for copy in copies.drain(..) {
++                let mut sent = 0;
++                outside(copy.span, &feed.cards, |(a, b)| {
++                    let bytes = b - a;
++                    list.CopyBufferRegion(
++                        &shadow.buffer, (a - start) as u64, &uploads[copy.upload].buffer,
++                        (copy.offset + a - copy.span.0) as u64, bytes as u64,
++                    );
++                    sent += bytes;
++                    feed.counts.sent += bytes as u64;
++                    feed.counts.copies += 1;
++                });
++                let refused = copy.span.1 - copy.span.0 - sent;
++                if refused != 0 {
++                    feed.counts.refused(refused);
++                }
++            }
++            feed.queued = copies;
++            list.Close()?;
++            let command = list.cast::<ID3D12CommandList>()?;
++            // The copy queue must also wait for earlier drawing, since it
++            // overwrites the same resource those lists can still be reading.
++            let front = self.value + 1;
++            let done = front + 1;
++            host.heapfeed_wait_for_draws(&self.queue, &self.fence, front)?;
++            crate::host::before_send(&self.queue);
++            self.queue.ExecuteCommandLists(&[Some(command)]);
++            // Keep the submitted objects alive even if signalling fails.
++            self.flights.push(Flight { value: done, allocator, list, uploads });
++            self.queue.Signal(&self.fence, done)?;
++            host.heapfeed_wait_for_copies(&self.fence, done)?;
++            self.value = done;
++        }
++        Ok(())
++    }
++}
++
++/// Called at the send site, on the same ordering path as the drawing lists.
++pub(crate) fn send(host: &Host) {
++    let Some(shadow) = FED.get() else { return };
++    if !QUEUED.load(Ordering::Acquire) {
++        return;
++    }
++    let mut sender = SEND.lock().unwrap_or_else(|e| e.into_inner());
++    let mut state = FEED.lock().unwrap_or_else(|e| e.into_inner());
++    if let (Some(sender), Some(feed)) = (sender.as_mut(), state.as_mut()) {
++        if !feed.queued.is_empty() {
++            if let Err(e) = sender.send(host, shadow, feed) {
++                crate::host::fail(format_args!("graphics heap feed failed to send its copies ({e})"));
++            }
++        } else {
++            QUEUED.store(false, Ordering::Release);
++        }
++        if let Some(fill) = feed.activation_fill.take() {
++            let (at, buffer_bytes) = shadow.span();
++            tracing::info!(frame = FRAMES.load(Ordering::Relaxed), at = format_args!("{at:#x}"), buffer_bytes,
++                bytes_filled = fill.bytes - fill.unreadable, unreadable_bytes = fill.unreadable,
++                "graphics heap feed activated");
++        }
++    }
++}
++
++/// Whether this build keeps a CPU model for checking announced bytes.
++pub fn check_on() -> bool {
++    cfg!(feature = "diagnostics") && crate::asked_for!("DARNER_OMEGA_HEAP_FEED_CHECK")
++}
++
++#[cfg(feature = "diagnostics")]
++pub(crate) fn checking() -> bool {
++    FED.get().is_some() && check_on()
++}
++
++/// A named range of the title heap for the check report.
++#[derive(Clone, Copy)]
++pub struct Region {
++    pub name: &'static str,
++    pub from: usize,
++    pub to: usize,
++}
++
++#[cfg(feature = "diagnostics")]
++struct Check {
++    model: Vec<u8>,
++    read: Vec<u8>,
++    regions: Vec<Region>,
++    transient: Span,
++}
++
++#[cfg(feature = "diagnostics")]
++impl Check {
++    fn new(len: usize) -> Self {
++        Self { model: vec![0; len], read: Vec::new(), regions: Vec::new(), transient: (0, 0) }
++    }
++
++    fn compare(&mut self, start: usize, span: Span, site: &'static str, lines: &mut usize) -> (u64, usize) {
++        let mut faults = 0;
++        let mut different = 0;
++        for a in (span.0..span.1).step_by(64 << 10) {
++            let len = (span.1 - a).min(64 << 10);
++            self.read.resize(len, 0);
++            if !crate::host::read_into(a as *const u8, &mut self.read) {
++                faults += 1;
++                continue;
++            }
++            let model = &self.model[a - start..a - start + len];
++            if self.read == model {
++                continue;
++            }
++            let first = self.read.iter().zip(model).position(|(x, y)| x != y).unwrap_or(0);
++            let last = self.read.iter().zip(model).rposition(|(x, y)| x != y).unwrap_or(first);
++            different += self.read[first..=last].iter().zip(&model[first..=last]).filter(|(x, y)| x != y).count();
++            if *lines != 0 {
++                *lines -= 1;
++                let from = a + first;
++                let to = a + last + 1;
++                let region = self.regions.iter().find(|r| r.from <= from && from < r.to).map_or("graphics heap", |r| r.name);
++                tracing::warn!(site, region, from = format_args!("{from:#x}"), to = format_args!("{to:#x}"),
++                    "graphics heap feed check found title bytes missing from the upload model");
++            }
++        }
++        (faults, different)
++    }
++}
++
++/// Supplies names for the check. The normal feed only needs the card ranges.
++pub fn regions(named: &[Region]) {
++    #[cfg(feature = "diagnostics")]
++    if let Some(check) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|f| f.check.as_mut()) {
++        check.regions = named.to_vec();
++    }
++    #[cfg(not(feature = "diagnostics"))]
++    let _ = named;
++}
++
++/// At flip, recording contexts can still be writing in the transient pool.
++pub fn transient_pool(span: Span) {
++    #[cfg(feature = "diagnostics")]
++    if let Some(check) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|f| f.check.as_mut()) {
++        check.transient = span;
++    }
++    #[cfg(not(feature = "diagnostics"))]
++    let _ = span;
++}
++
++/// Checks the CPU-written parts at the frame-heap flip.
++pub fn flipped() {
++    #[cfg(feature = "diagnostics")]
++    if ACTIVE.load(Ordering::Acquire) && check_on()
++        && let Some((at, end)) = reservation()
++        && let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
++        && let Some(check) = feed.check.as_mut()
++    {
++        let mut skip = feed.cards.clone();
++        skip.push(check.transient);
++        feed.counts.faults += check_spans(check, at, "frame heap flip", [(at, end)], &joined(skip));
++    }
++}
++
++/// At send time exact bindings can include transient pages. The check is
++/// deliberately limited to known reads here: root SRVs and broad bindless
++/// views can include memory being filled by a different title thread.
++#[cfg(feature = "diagnostics")]
++pub(crate) fn check_reads(reads: Vec<Span>) {
++    if reads.is_empty() || !ACTIVE.load(Ordering::Acquire) {
++        return;
++    }
++    if let Some((start, end)) = reservation()
++        && let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
++        && let Some(check) = feed.check.as_mut()
++    {
++        let mut budget = 8 << 20;
++        let spans = joined(reads).into_iter().filter_map(|(a, b)| {
++            let a = a.max(start);
++            let b = b.min(end).min(a.saturating_add(budget));
++            if a >= b {
++                return None;
++            }
++            budget -= b - a;
++            Some((a, b))
++        });
++        feed.counts.faults += check_spans(check, start, "submission", spans, &feed.cards);
++    }
++}
++
++#[cfg(feature = "diagnostics")]
++fn check_spans(check: &mut Check, start: usize, site: &'static str, spans: impl IntoIterator<Item = Span>, skip: &[Span]) -> u64 {
++    let (mut faults, mut different, mut lines) = (0, 0, 8);
++    for span in spans {
++        outside(span, skip, |piece| {
++            let (bad_reads, changed) = check.compare(start, piece, site, &mut lines);
++            faults += bad_reads;
++            different += changed;
++        });
++    }
++    if different != 0 || faults != 0 {
++        tracing::warn!(site, differing_bytes = different, faults, "graphics heap feed check summary");
++    }
++    faults
++}
++
++static PRESENTS: AtomicU64 = AtomicU64::new(0);
++
++pub(crate) fn frame() {
++    if ACTIVE.load(Ordering::Acquire) {
++        PRESENTS.fetch_add(1, Ordering::Relaxed);
++    }
++    if on() {
++        let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
++        if frame == WAIT_REPORT_FRAME && !ACTIVE.load(Ordering::Acquire)
++            && let Some(layout) = LAYOUT.get()
++        {
++            let heaps = (layout.heaps)();
++            let span = reservation();
++            let why = match span {
++                None => "the graphics heap reservation has not been observed",
++                Some((start, end)) if FED.get().is_none()
++                    && !crate::shadow::registered_span(start as u64, end as u64) =>
++                    "the reservation has no matching registered parent buffer",
++                Some(_) if FED.get().is_none() => "the registered buffer has not been bound yet",
++                Some(span) => heaps[layout.card_heap].card_ranges(span).1
++                    .err().unwrap_or("the layout is ready and the activation fill is pending"),
++            };
++            let bases = heaps.map(|h| h.base);
++            let buffers = heaps.map(|h| h.buffers);
++            let sizes = heaps.map(|h| h.size);
++            let counts = heaps.map(|h| h.count);
++            tracing::warn!(frame, why, reservation = format_args!("{span:x?}"),
++                bases = format_args!("{bases:x?}"), buffers = format_args!("{buffers:x?}"),
++                sizes = format_args!("{sizes:x?}"), ?counts, "graphics heap feed still waiting for activation");
++        }
++    }
++}
++
++pub(crate) fn line() {
++    if FED.get().is_none() {
++        return;
++    }
++    let frames = PRESENTS.swap(0, Ordering::Relaxed);
++    if frames == 0 {
++        return;
++    }
++    let mut sender = SEND.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some(feed) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
++        if let Some(sender) = sender.as_mut() {
++            sender.reclaim(feed);
++        }
++        let c = std::mem::take(&mut feed.counts);
++        let events = EVENTS.into_iter().zip(c.events).filter(|(_, (n, _))| *n != 0)
++            .map(|(event, (n, bytes))| format!("{event:?} {n}/{bytes} B")).collect::<Vec<_>>().join(", ");
++        tracing::info!(bytes_per_frame = c.sent / frames, copies_per_frame = c.copies as f64 / frames as f64,
++            refused_ranges = c.refused, refused_bytes = c.refused_bytes, faults = c.faults, %events,
++            "graphics heap feed (DARNER_OMEGA_HEAP_FEED=1)");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn gaps(span: Span, skip: &[Span]) -> Vec<Span> {
++        let mut pieces = Vec::new();
++        outside(span, &joined(skip.to_vec()), |part| pieces.push(part));
++        pieces
++    }
++
++    #[test]
++    fn heapfeed_subtracts_card_ranges_at_both_ends_and_inside() {
++        assert_eq!(gaps((10, 60), &[(58, 65), (20, 25), (0, 15), (24, 30), (30, 32), (51, 51)]),
++            [(15, 20), (32, 58)]);
++        assert!(gaps((10, 20), &[(9, 20)]).is_empty());
++        assert!(gaps((10, 10), &[]).is_empty());
++        assert_eq!(gaps((10, 20), &[(0, 10), (20, 40)]), [(10, 20)]);
++    }
++
++    #[test]
++    fn heapfeed_requires_a_whole_non_overflowing_span() {
++        assert!(contains((10, 20), 10, 10));
++        assert!(contains((10, 20), 19, 0));
++        assert!(!contains((10, 20), 20, 0));
++        assert!(!contains((10, 20), 19, 2));
++        assert!(!contains((10, usize::MAX), usize::MAX, 1));
++    }
++
++    #[test]
++    fn heapfeed_bootstraps_once_and_retries_activation_until_the_layout_is_ready() {
++        let pending = Activation::default();
++        assert_eq!(pending.next_fill(true), Some(Activation::Active));
++        let waiting = pending.next_fill(false).unwrap();
++        assert_eq!(waiting, Activation::Waiting);
++        for _ in 0..=WAIT_REPORT_FRAME {
++            assert_eq!(waiting.next_fill(false), None);
++        }
++        // A planned fill changes state only when it has been queued. If its
++        // allocation fails the next submission still has the same plan.
++        assert_eq!(waiting.next_fill(true), Some(Activation::Active));
++        let active = waiting.next_fill(true).unwrap();
++        assert_eq!(active.next_fill(true), None);
++        assert_eq!(active.next_fill(false), None);
++    }
++
++    #[test]
++    fn heapfeed_waits_for_every_declared_card_buffer_inside_the_parent() {
++        let parent = (100, 200);
++        let mut heap = FrameHeap { base: 0, buffers: [0; 3], size: 0, count: 0 };
++        assert!(heap.card_ranges(parent).1.is_err());
++        heap.count = 2;
++        heap.size = 10;
++        heap.buffers = [105, 0, 0];
++        let (known, ready) = heap.card_ranges(parent);
++        assert_eq!(known, [(105, 115)]);
++        assert!(ready.is_err());
++        for bad in [95, 195, usize::MAX] {
++            heap.buffers[1] = bad;
++            assert!(heap.card_ranges(parent).1.is_err());
++        }
++        heap.buffers[1] = 190;
++        assert_eq!(heap.card_ranges(parent), (vec![(105, 115), (190, 200)], Ok(())));
++        heap.count = 4;
++        assert!(heap.card_ranges(parent).1.is_err());
++    }
++
++    #[test]
++    fn heapfeed_counts_each_event_and_refusal_independently() {
++        let mut counts = Counts::default();
++        for (i, event) in EVENTS.into_iter().enumerate() {
++            counts.announced(event, i + 5);
++        }
++        counts.announced(Event::Material, 100);
++        counts.refused(32);
++        for (i, (n, bytes)) in counts.events.into_iter().enumerate() {
++            let material = i == Event::Material as usize;
++            assert_eq!(n, 1 + u64::from(material));
++            assert_eq!(bytes, i as u64 + 5 + 100 * u64::from(material));
++        }
++        assert_eq!((counts.refused, counts.refused_bytes, counts.sent), (1, 32, 0));
++    }
++}
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 4359d84..9692273 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -5806,6 +5806,8 @@ enum Step {
+ /// the upload buffers its GPU commands read, kept until the list is reset.
+ #[derive(Default)]
+ struct Deferred {
++    #[cfg(feature = "diagnostics")]
++    fed_reads: Vec<(usize, usize)>,
+     framegen_camera: crate::streamline::fsr::camera::Recording,
+     /// The list skipped the frame's heap buffer pass, done by another list
+     /// (`DARNER_THIN_HEAP_ORDER`): its submission waits for that pass.
+@@ -5946,6 +5948,8 @@ impl Deferred {
+     }
+     /// Clears all recorded entries while preserving heap allocations for reuse.
+     fn clear(&mut self) {
++        #[cfg(feature = "diagnostics")]
++        self.fed_reads.clear();
+         give_chunks(std::mem::take(&mut self.plane_uploads));
+         give_uploads(std::mem::take(&mut self.pooled));
+         // As on drop: the list's device-local scratch buffers go back to
+@@ -7003,6 +7007,17 @@ impl Drop for CardRecordScratchGuard {
+     }
+ }
+ 
++#[cfg(feature = "diagnostics")]
++fn heapfeed_reads(runs: &[&HostList]) -> Vec<(usize, usize)> {
++    let mut spans = Vec::new();
++    if crate::heapfeed::checking() {
++        for list in runs {
++            spans.extend_from_slice(&list.deferred().fed_reads);
++        }
++    }
++    spans
++}
++
+ /// A published submission ([`split_send`]), for [`sender`].
+ struct Handoff {
+     /// Its number among the submissions started, and its fence value.
+@@ -7026,6 +7041,8 @@ struct Handoff {
+     /// The title's submission count its lists need in the graphics heap's
+     /// twin (`crate::heap_twin::needed`; 0 without the twin).
+     twin_needed: u64,
++    #[cfg(feature = "diagnostics")]
++    fed_reads: Vec<(usize, usize)>,
+ }
+ 
+ // SAFETY: D3D12 objects are free-threaded; a handoff is touched by the
+@@ -10561,6 +10578,28 @@ impl Host {
+             .as_ref()
+     }
+ 
++    /// The graphics heap feed shares the relay's copy queue and has its own
++    /// recording buffers and fence.
++    pub(crate) fn heapfeed_copy_queue(&self) -> Option<ID3D12CommandQueue> {
++        self.relay_copying().map(|(_, queue)| queue.clone())
++    }
++
++    pub(crate) fn heapfeed_wait_for_draws(
++        &self, copy: &ID3D12CommandQueue, fence: &ID3D12Fence, value: u64,
++    ) -> windows::core::Result<()> {
++        // SAFETY: Both queues and the fence are live. The signal goes after
++        // all drawing lists already sent and before the feed's copy.
++        unsafe {
++            self.queue.Signal(fence, value)?;
++            copy.Wait(fence, value)
++        }
++    }
++
++    pub(crate) fn heapfeed_wait_for_copies(&self, fence: &ID3D12Fence, value: u64) -> windows::core::Result<()> {
++        // SAFETY: The copy queue has already queued the matching signal.
++        unsafe { self.queue.Wait(fence, value) }
++    }
++
+     /// The relay's own list, fence, event for [`Host::relay_card_back`].
+     fn make_relay_fetch(&self) -> Option<RelayFetch> {
+         let copying = if relay_copy() { self.relay_copying() } else { None };
+@@ -11725,6 +11764,10 @@ impl Host {
+                 }
+             }
+         }
++        crate::heapfeed::prepare(self);
++        #[cfg(feature = "diagnostics")]
++        crate::heapfeed::check_reads(h.fed_reads);
++        crate::heapfeed::send(self);
+         // The blocks left on the card are made no-access here, the fence value
+         // they wait for published before anything reads them.
+         let _gpu_owned = crate::gpu_owned::arm(&h.gpu_owned, h.fence);
+@@ -12606,6 +12649,8 @@ impl Host {
+                 slots: later_slots,
+                 fills,
+                 twin_needed: crate::heap_twin::needed(runs),
++                #[cfg(feature = "diagnostics")]
++                fed_reads: heapfeed_reads(runs),
+             };
+             let sent = Sent {
+                 number: this_submission,
+@@ -12641,6 +12686,10 @@ impl Host {
+         split.part(15);
+         let prepared = std::time::Instant::now();
+         next("submit: sending");
++        crate::heapfeed::prepare(self);
++        #[cfg(feature = "diagnostics")]
++        crate::heapfeed::check_reads(heapfeed_reads(runs));
++        crate::heapfeed::send(self);
+         // When it runs on the card, for the timeline.
+         #[cfg(feature = "diagnostics")]
+         let stamp = stamps::take();
+@@ -14789,6 +14838,13 @@ impl HostList {
+         self.deferred.lock().unwrap_or_else(|e| e.into_inner())
+     }
+ 
++    #[cfg(feature = "diagnostics")]
++    pub(crate) fn note_fed_read(&self, at: usize, len: usize) {
++        if len != 0 && crate::heapfeed::check_on() {
++            self.deferred().fed_reads.push((at, at + len));
++        }
++    }
++
+     /// Copies `len` bytes from `src` to `dst` when the list is submitted.
+     pub(crate) fn defer_copy(&self, dst: *mut u8, src: *const u8, len: usize) {
+         let mut deferred = self.deferred();
+@@ -17252,6 +17308,7 @@ impl Batch {
+             crate::heap_twin::wrote_through(dst, len);
+         }
+         crate::watch::wrote(dst, len);
++        crate::heapfeed::layer_wrote(dst, len);
+         if send::own() {
+             crate::shadow::send_copied(dst, len);
+         }
+@@ -19488,6 +19545,7 @@ impl Meter {
+             crate::cardledger::report(crate::frame::current(), host().and_then(|h| h.video_memory()));
+         }
+         self.table_slot_frames += 1;
++        crate::heapfeed::frame();
+         #[cfg(feature = "diagnostics")]
+         {
+             self.copy_stats_frames += 1;
+@@ -19694,6 +19752,7 @@ impl Meter {
+             crate::procmem::line();
+             crate::cardledger::summary_line();
+             crate::hwrt::report_line(frames);
++            crate::heapfeed::line();
+             let table_slot_drops = crate::draw::take_table_slot_drops();
+             let table_slot_frames = std::mem::take(&mut self.table_slot_frames);
+             let table_slot_drops_per_frame = table_slot_drops as f64 / table_slot_frames as f64;
+diff --git a/crates/darner-gpu/src/host/place.rs b/crates/darner-gpu/src/host/place.rs
+index 3c5123f..3f563f0 100644
+--- a/crates/darner-gpu/src/host/place.rs
++++ b/crates/darner-gpu/src/host/place.rs
+@@ -523,16 +523,43 @@ impl HostList {
+     /// Copies `len` bytes of title memory at `src` to `dst`, at this place of
+     /// the list (see the file). `false` if it is to be done at submission.
+     pub(crate) fn place_copy(&self, dst: usize, src: usize, len: usize) -> bool {
+-        if !on() {
++        let fed_src = crate::heapfeed::holds(src as u64, len as u64);
++        let fed_dst = crate::heapfeed::holds(dst as u64, len as u64);
++        if (!fed_src && crate::heapfeed::overlaps(src as u64, len as u64))
++            || (!fed_dst && crate::heapfeed::overlaps(dst as u64, len as u64))
++        {
++            return false;
++        }
++        let fed = fed_src || fed_dst;
++        if !fed && !on() {
+             return false;
+         }
+         let Some(host) = host() else {
+             return false;
+         };
+-        let Some(to) = crate::shadow::peek(dst as u64, len as u64).filter(|s| !s.in_place()) else {
++        let to = if fed { crate::shadow::find(dst as u64, len as u64) } else { crate::shadow::peek(dst as u64, len as u64) };
++        let Some(to) = to.filter(|s| !s.in_place()) else {
+             return false;
+         };
+-        let own = shaders_own(src, len);
++        let own = if fed {
++            crate::shadow::find(src as u64, len as u64)
++        } else {
++            shaders_own(src, len)
++        };
++        if fed && own.is_none() {
++            return false;
++        }
++        // A fed-to-fed copy shares one resource. Acquire the temporary
++        // before recording anything in case the allocation fails.
++        let between_fed = if fed_src && fed_dst && src != dst {
++            let Some(between) = self.between(host, len as u64) else { return false };
++            Some(between)
++        } else {
++            None
++        };
++        if fed_src && fed_dst && src == dst {
++            return true;
++        }
+         let scratch = match &own {
+             Some(_) => None,
+             None if len <= MOST => match self.scratch_at(len as u64) {
+@@ -596,7 +623,7 @@ impl HostList {
+                 from.refresh(self, src as u64, len as u64);
+                 let offset = from.offset(src as u64);
+                 if from.buffer.as_raw() == to.buffer.as_raw() {
+-                    let Some(between) = self.between(host, len as u64) else {
++                    let Some(between) = between_fed.or_else(|| self.between(host, len as u64)) else {
+                         return false;
+                     };
+                     unsafe {
+@@ -679,6 +706,12 @@ impl HostList {
+         STATS[0].fetch_add(1, Ordering::Relaxed);
+         STATS[1].fetch_add(len as u64, Ordering::Relaxed);
+         to.gpu_writes(self, dst as u64, len as u64);
++        if fed {
++            // The GPU copy is the only writer. In particular a fed source
++            // may contain GPU results that title memory has never held.
++            self.changed_something();
++            return true;
++        }
+         let mut deferred = self.deferred();
+         deferred.placed_written.push((dst, dst + len, to.clone()));
+         deferred.copies.push(Step::Placed(Placed {
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index f1689d5..422bdcb 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -103,6 +103,8 @@ mod heap_marks;
+ #[cfg(windows)]
+ pub mod heap_hooks;
+ #[cfg(windows)]
++pub mod heapfeed;
++#[cfg(windows)]
+ mod host;
+ #[cfg(windows)]
+ pub use host::{settings_pad_capture, settings_pad_key};
+diff --git a/crates/darner-gpu/src/list.rs b/crates/darner-gpu/src/list.rs
+index a2db9d0..18e4ffb 100644
+--- a/crates/darner-gpu/src/list.rs
++++ b/crates/darner-gpu/src/list.rs
+@@ -1463,6 +1463,8 @@ fn buffer_copy(this: This, list: &crate::host::HostList, to: *mut u8, from: *con
+     let late = !placed && crate::host::place::late_size_copy(to as usize, from as usize, len);
+     if placed {
+         with_state(this, |_, state| state.copied());
++    } else if crate::heapfeed::overlaps(to as u64, len as u64) || crate::heapfeed::overlaps(from as u64, len as u64) {
++        crate::heapfeed::copy_refused(to as usize, from as usize, len);
+     } else if late {
+         list.defer_write(to, Written::From(from as u64), len);
+     } else {
+@@ -2711,6 +2713,10 @@ extern "system" fn copy_memory(this: This, dst: u64, src: u64, len: u64, _flags:
+         && dst != 0
+         && src != 0
+     {
++        if crate::heapfeed::overlaps(dst, len) || crate::heapfeed::overlaps(src, len) {
++            buffer_copy(this, list, dst as *mut u8, src as *const u8, len as usize);
++            return;
++        }
+         let len = len as usize;
+         if list.place_copy(dst as usize, src as usize, len) {
+             with_state(this, |_, state| state.copied());
+diff --git a/crates/darner-gpu/src/queue.rs b/crates/darner-gpu/src/queue.rs
+index 501718a..988e106 100644
+--- a/crates/darner-gpu/src/queue.rs
++++ b/crates/darner-gpu/src/queue.rs
+@@ -1230,7 +1230,10 @@ impl Written {
+                 // As a copy at submission is done (`Step::Copy`): pages that
+                 // are not there are skipped, written pages are told.
+                 #[cfg(windows)]
+-                crate::host::copy_mapped(at, src as *const u8, bytes, true);
++                {
++                    crate::host::copy_mapped(at, src as *const u8, bytes, true);
++                    crate::heapfeed::layer_wrote(at as usize, bytes);
++                }
+                 // SAFETY: without a host GPU nothing else maps title memory;
+                 // both ranges were checked against their buffers when recorded.
+                 #[cfg(not(windows))]
+@@ -1293,6 +1296,8 @@ impl Written {
+             windows_sys::Win32::System::Threading::WakeByAddressAll(at.cast());
+         }
+         // A fence's value: the events waiting for it are set.
++        #[cfg(windows)]
++        crate::heapfeed::layer_wrote(at as usize, bytes);
+         crate::fence::written(at as usize, bytes);
+     }
+ }
+diff --git a/crates/darner-gpu/src/shadow.rs b/crates/darner-gpu/src/shadow.rs
+index e421284..48e6f1b 100644
+--- a/crates/darner-gpu/src/shadow.rs
++++ b/crates/darner-gpu/src/shadow.rs
+@@ -76,6 +76,8 @@ pub(crate) struct Shadow {
+     /// The bytes of `buffer`, once asked.
+     width: std::sync::OnceLock<u64>,
+     pub(crate) buffer: ID3D12Resource,
++    /// The graphics heap feed holds this buffer and supplies its CPU writes.
++    fed: bool,
+     data: *mut u8,
+     gpu: u64,
+     /// Where the title buffer starts and how long it is.
+@@ -7066,6 +7068,9 @@ static LIVE: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::Ato
+ 
+ impl Drop for Shadow {
+     fn drop(&mut self) {
++        if self.fed {
++            return;
++        }
+         if let Some(place) = &self.place {
+             crate::inplace::gone(self.window, self.len);
+             crate::residency::placement_freed(place.backing, self.window, self.len);
+@@ -8192,7 +8197,8 @@ impl Shadow {
+     /// by a shader or a copy of the card's. Such a copy's bytes as the CPU
+     /// sent them are all there is (`crate::host::card_copy`'s mode 2).
+     pub(crate) fn read_over_bus(&self) -> bool {
+-        self.place.is_none()
++        !self.fed
++            && self.place.is_none()
+             && !self.mapped
+             && !self.written.load(Ordering::Relaxed)
+             && self.card.as_ref().is_none_or(|c| c.paged.is_none())
+@@ -8234,6 +8240,26 @@ impl Shadow {
+         shadow
+     }
+ 
++    /// The device-local graphics heap has no mapped host copy.
++    pub(crate) fn fed_copy(host: &crate::host::Host, start: u64, len: u64) -> Option<Self> {
++        let buffer = host.uav_buffer_now(len)?;
++        crate::host::name(&buffer, || format!("fed graphics heap {start:#x}+{len:#x}"));
++        // SAFETY: A live device-local buffer.
++        let gpu = unsafe { buffer.GetGPUVirtualAddress() };
++        let mut shadow = Self::new(buffer, std::ptr::null_mut(), gpu, start, len);
++        LIVE[0].fetch_sub(1, Ordering::Relaxed);
++        LIVE[1].fetch_sub(len, Ordering::Relaxed);
++        shadow.fed = true;
++        *shadow.watched.get_mut() = NOT_WATCHED;
++        shadow.copied = Box::new([]);
++        shadow.memo = Box::new([]);
++        Some(shadow)
++    }
++
++    pub(crate) fn fed(&self) -> bool {
++        self.fed
++    }
++
+     /// Brings `len` bytes at `address` up to date when `list` is submitted,
+     /// and keeps the copy alive until the list is reset. Of a window, the range is what its
+     /// shaders read (`crate::winreads`, exact).
+@@ -8253,6 +8279,13 @@ impl Shadow {
+     }
+ 
+     fn refresh_as(self: &Arc<Self>, list: &HostList, address: u64, len: u64, read: Option<crate::winreads::Kind>) {
++        if self.fed {
++            #[cfg(feature = "diagnostics")]
++            if !matches!(read, Some(crate::winreads::Kind::Wide)) {
++                list.note_fed_read(address as usize, len.min(self.left(address)) as usize);
++            }
++            return;
++        }
+         // Placed in the graphics heap's twin (`crate::heap_twin`): brought up
+         // to date before each submission, whole.
+         if self.place.is_some() && crate::heap_twin::contains(self.start, self.len) {
+@@ -8369,6 +8402,7 @@ impl Shadow {
+             landing: Default::default(),
+             width: Default::default(),
+             buffer,
++            fed: false,
+             data,
+             gpu,
+             start,
+@@ -8598,6 +8632,11 @@ impl Shadow {
+     /// before the submission (a copy per declared range and submission);
+     /// a GPU-side dirty mask would save that if big ranges make it slow.
+     pub(crate) fn gpu_writes(self: &Arc<Self>, list: &HostList, address: u64, len: u64) {
++        if self.fed {
++            self.written.store(true, Ordering::Relaxed);
++            list.note_batch_write(address, len.min(self.left(address)));
++            return;
++        }
+         // A slot made before a longer window took the place of this one's
+         // window may be what the shaders write through.
+         self.forward(address, len, |before, address, len| before.gpu_writes(list, address, len));
+@@ -8682,6 +8721,11 @@ impl Shadow {
+     /// sub-ranges whose title page protection forbids GPU writes
+     /// ([`title_memory_gpu_readonly`]) when `DARNER_GPU_RO_SKIP` is enabled.
+     pub(crate) fn shader_writes(self: &Arc<Self>, list: &HostList, address: u64, len: u64, pipeline: usize) {
++        if self.fed {
++            self.written.store(true, Ordering::Relaxed);
++            list.note_batch_write(address, len.min(self.left(address)));
++            return;
++        }
+         let _ = pipeline;
+         self.pages_declared(address, len);
+         if self.place.is_some() {
+@@ -8805,6 +8849,9 @@ impl Shadow {
+     /// memory (fresh snapshots cost ~2.3 million page faults per world
+     /// frame).
+     pub(crate) fn writing(&self, address: usize, len: usize) {
++        if self.fed {
++            return;
++        }
+         if self.place.is_some() {
+             return;
+         }
+@@ -8925,6 +8972,9 @@ impl Shadow {
+     /// union of a submission's ranges, each byte once, then calls
+     /// [`Shadow::copy_back_done`].
+     pub(crate) fn copy_back(&self, address: usize, len: usize) -> usize {
++        if self.fed {
++            return 0;
++        }
+         self.copy_back_with(address, len, None)
+     }
+ 
+@@ -8957,6 +9007,9 @@ impl Shadow {
+     /// [`Shadow::copy_back`]; `found`, if given, is the pieces of the range
+     /// that differ from the snapshot, found beforehand ([`find_all`]).
+     pub(crate) fn copy_back_with(&self, address: usize, len: usize, found: Option<Vec<(usize, usize)>>) -> usize {
++        if self.fed {
++            return 0;
++        }
+         if self.place.is_some() {
+             return 0;
+         }
+@@ -9063,6 +9116,9 @@ impl Shadow {
+     /// never see each other half done. `now` and `title` are scratch
+     /// memory. Returns the bytes written to title memory.
+     pub(crate) fn relay_merge(&self, at: usize, n: usize, now: &mut Vec<u8>, title: &mut Vec<u8>) -> usize {
++        if self.fed {
++            return 0;
++        }
+         let start = self.start as usize;
+         if self.card.is_some() || n == 0 || at + n > self.len as usize {
+             return 0;
+@@ -9588,6 +9644,9 @@ impl Shadow {
+     /// since it was last copied (all of it if the memory is not
+     /// write-watched). Returns the bytes copied.
+     pub(crate) fn update(&self, address: usize, len: usize) -> usize {
++        if self.fed {
++            return 0;
++        }
+         let n = self.update_ranges(address, len);
+         #[cfg(feature = "diagnostics")]
+         crate::facewatch::looked(self.face_side(), address as u64, len as u64, self.data.cast_const());
+@@ -12264,6 +12323,9 @@ fn take_longer() -> bool {
+ 
+ /// The copy [`find`] gives for a range inside a title buffer, if it was made.
+ pub(crate) fn peek(address: u64, len: u64) -> Option<Arc<Shadow>> {
++    if let Some(fed) = crate::heapfeed::copy_holding(address, len) {
++        return Some(fed.clone());
++    }
+     let end = address.checked_add(len.max(1))?;
+     let state = buffers_read();
+     let key = state.find(address, end)?;
+@@ -12429,6 +12491,13 @@ fn lookup(address: u64, len: u64, kind: LooseLookup) -> Option<Arc<Shadow>> {
+ }
+ 
+ fn lookup_buffer(address: u64, len: u64) -> BufferHit {
++    if let Some(fed) = crate::heapfeed::holding(address, len) {
++        return BufferHit::Found(Some(fed));
++    }
++    if crate::heapfeed::overlaps(address, len) {
++        crate::heapfeed::view_refused(address, len);
++        return BufferHit::Found(None);
++    }
+     let quick = quick_find();
+     if quick && let Some(shadow) = found(address, len) {
+         return BufferHit::Found(Some(shadow));
+@@ -12900,6 +12969,12 @@ fn longest_tail(windows: impl Iterator<Item = (u64, u64)>, address: u64, end: u6
+         .min()
+ }
+ 
++/// The feed uses the title's registered parent, rather than guessing
++/// from whichever nested view happens to be looked up first.
++pub(crate) fn registered_span(start: u64, end: u64) -> bool {
++    buffers_read().map.range((start, 0)..=(start, usize::MAX)).any(|(_, e)| e.end == end && e.shadow.is_none())
++}
++
+ /// Whether `[address, address + len)` lies in one title buffer.
+ pub(crate) fn in_buffer(address: u64, len: u64) -> Option<(u64, u64)> {
+     let end = address.checked_add(len)?;
+@@ -13047,6 +13122,18 @@ fn loose(address: u64, end: u64, unsized_ask: bool, kind: LooseLookup) -> Option
+             shadow.asks.fetch_add(1, Ordering::Relaxed);
+         }
+     };
++    if let Some(span) = crate::heapfeed::clip_window(address, named) {
++        let mut map = LOOSE.write().unwrap_or_else(|e| e.into_inner());
++        let shadow = if let Some(shadow) = map.get(&span) {
++            shadow.clone()
++        } else {
++            let shadow = made_window(span.0, span.1)?;
++            map.insert(span, shadow.clone());
++            shadow
++        };
++        note(&shadow);
++        return Some(shadow);
++    }
+     if grow() {
+         return grown(address, end, unsized_ask, reuse, &note);
+     }
+@@ -13797,6 +13884,13 @@ fn trim_exact_pool(pressured: bool) {
+ /// pruned periodically into a GPU-quarantined power-of-two pool so ring-buffer
+ /// turnover reuses host buffers without per-frame D3D12 allocations.
+ pub(crate) fn exact(address: u64, len: u64) -> Option<Arc<Shadow>> {
++    if let Some(fed) = crate::heapfeed::holding(address, len) {
++        return Some(fed);
++    }
++    if crate::heapfeed::overlaps(address, len) {
++        crate::heapfeed::view_refused(address, len);
++        return None;
++    }
+     EXACT.get_or_create(
+         address,
+         len,
+diff --git a/crates/darner-hle/src/lib.rs b/crates/darner-hle/src/lib.rs
+index be1f099..399a488 100644
+--- a/crates/darner-hle/src/lib.rs
++++ b/crates/darner-hle/src/lib.rs
+@@ -87,6 +87,8 @@ pub use darner_gpu::replay;
+ pub use darner_gpu::pipeline::known as known_pipelines;
+ #[cfg(windows)]
+ pub use darner_gpu::heap_hooks;
++#[cfg(windows)]
++pub use darner_gpu::heapfeed;
+ 
+ use darner_loader::{ImportResolver, Provenance, Resolution};
+ use darner_pe::ImportSymbol;
+diff --git a/crates/darner-hle/src/modules/xmem.rs b/crates/darner-hle/src/modules/xmem.rs
+index 1c7f57e..d1beeb2 100644
+--- a/crates/darner-hle/src/modules/xmem.rs
++++ b/crates/darner-hle/src/modules/xmem.rs
+@@ -580,6 +580,7 @@ pub extern "system" fn XMemVirtualAlloc(
+         },
+     };
+     let asked = protect;
++    let asked_kind = kind;
+     let mut protect = match protect & HOST_PROTECTION {
+         0 => PAGE_NOACCESS,
+         p => p,
+@@ -747,6 +748,9 @@ pub extern "system" fn XMemVirtualAlloc(
+     if !at.is_null() && !placeholder {
+         darner_gpu::title_memory_allocated(at as usize, size);
+     }
++    if !at.is_null() && constrained {
++        darner_gpu::heapfeed::reserved(at as usize, size, asked_kind, flags);
++    }
+     // For hosts that cannot be asked whether memory is a placeholder (Wine).
+     if !at.is_null() && kind & MEM_RESERVE_PLACEHOLDER != 0 {
+         darner_gpu::title_placeholder_reserved(at as usize, size);
+diff --git a/crates/darner-loader/src/callhook.rs b/crates/darner-loader/src/callhook.rs
+index a216f7a..d24b7a6 100644
+--- a/crates/darner-loader/src/callhook.rs
++++ b/crates/darner-loader/src/callhook.rs
+@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
+ 
+ use anyhow::{Result, bail};
+ use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+-use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, VirtualProtect};
++use windows_sys::Win32::System::Memory::{
++    MEM_RELEASE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, VirtualFree, VirtualProtect,
++};
+ use windows_sys::Win32::System::Threading::GetCurrentProcess;
+ 
+ /// The general registers as the thunk saved them, lowest address first;
+@@ -133,6 +135,154 @@ fn rel32(from_end: usize, to: usize) -> Result<[u8; 4]> {
+     }
+ }
+ 
++/// A checked function replacement and the slot for its callable original.
++pub struct Replacement<'a> {
++    pub rva: usize,
++    pub entry: &'a [u8],
++    /// Each displacement ends its RIP-relative instruction.
++    pub rip_relative: &'a [usize],
++    pub hook: usize,
++    pub original: &'a AtomicUsize,
++}
++
++struct ReplacementPage(*mut u8);
++
++impl Drop for ReplacementPage {
++    fn drop(&mut self) {
++        // SAFETY: A page reserved by this installation and still owned by it.
++        unsafe { VirtualFree(self.0.cast(), 0, MEM_RELEASE) };
++    }
++}
++
++struct WritableCode {
++    at: usize,
++    len: usize,
++    old: u32,
++}
++
++impl Drop for WritableCode {
++    fn drop(&mut self) {
++        let mut ignored = 0;
++        // SAFETY: This guard owns the protection change on a mapped entry.
++        unsafe { VirtualProtect(self.at as _, self.len, self.old, &mut ignored) };
++    }
++}
++
++fn absolute_jump(code: &mut Vec<u8>, to: usize) {
++    code.extend([0xff, 0x25, 0, 0, 0, 0]);
++    code.extend((to as u64).to_le_bytes());
++}
++
++fn replacement_code(at: usize, original: usize, replacement: &Replacement<'_>) -> Result<Vec<u8>> {
++    let mut code = replacement.entry.to_vec();
++    for &offset in replacement.rip_relative {
++        let field = code.get_mut(offset..offset.saturating_add(4))
++            .ok_or_else(|| anyhow::anyhow!("RIP displacement outside title+{:#x}", replacement.rva))?;
++        let displacement = i32::from_le_bytes([field[0], field[1], field[2], field[3]]);
++        let target = (at + offset + 4).checked_add_signed(displacement as isize)
++            .ok_or_else(|| anyhow::anyhow!("RIP target outside the address space"))?;
++        field.copy_from_slice(&rel32(original + offset + 4, target)?);
++    }
++    absolute_jump(&mut code, at + replacement.entry.len());
++    Ok(code)
++}
++
++/// Installs a batch of function replacements before the title starts. All
++/// entries, stubs and permissions are checked before any entry is changed.
++///
++/// # Safety
++/// The image at `base` is mapped for `size` bytes, the entries describe
++/// whole instructions, and no thread can run any of the entries yet.
++pub unsafe fn replace_entries(base: usize, size: usize, replacements: &[Replacement<'_>]) -> Result<()> {
++    let mut seen = Vec::new();
++    for r in replacements {
++        let end = r.rva.checked_add(r.entry.len()).filter(|&end| end <= size)
++            .ok_or_else(|| anyhow::anyhow!("entry title+{:#x} outside the mapped image", r.rva))?;
++        if !(5..=32).contains(&r.entry.len()) || seen.iter().any(|&(lo, hi)| lo < end && r.rva < hi) {
++            bail!("invalid or overlapping entry at title+{:#x}", r.rva);
++        }
++        seen.push((r.rva, end));
++        let at = base + r.rva;
++        if at / 4096 != (base + end - 1) / 4096 {
++            bail!("entry crosses a protection page at title+{:#x}", r.rva);
++        }
++        let mut found = [0u8; 32];
++        // SAFETY: The destination is local and the process handle is ours.
++        let read = unsafe {
++            windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
++                GetCurrentProcess(), at as _, found.as_mut_ptr().cast(), r.entry.len(), std::ptr::null_mut(),
++            )
++        };
++        if read == 0 || found[..r.entry.len()] != *r.entry {
++            bail!("entry signature differs at title+{:#x}", r.rva);
++        }
++    }
++
++    let mut prepared = Vec::new();
++    for r in replacements {
++        let at = base + r.rva;
++        let page = ReplacementPage(crate::tls::near(at, 0)?);
++        let stub = page.0 as usize;
++        let original = stub + 16;
++        let mut code = Vec::new();
++        absolute_jump(&mut code, r.hook);
++        code.resize(16, 0x90);
++        code.extend(replacement_code(at, original, r)?);
++        let mut jump = vec![0xe9];
++        jump.extend(rel32(at + 5, stub)?);
++        jump.resize(r.entry.len(), 0x90);
++        // SAFETY: A fresh writable page, with more than enough room for both stubs.
++        unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), page.0, code.len()) };
++        let mut old = 0;
++        // SAFETY: The page belongs to this installation.
++        if unsafe {
++            VirtualProtect(page.0.cast(), 4096, PAGE_EXECUTE_READ, &mut old) == 0
++                || FlushInstructionCache(GetCurrentProcess(), page.0.cast(), code.len()) == 0
++        } {
++            bail!("could not publish the stub for title+{:#x}", r.rva);
++        }
++        prepared.push((r, page, jump));
++    }
++
++    let mut writable = Vec::new();
++    let result = (|| {
++        for (r, _, _) in &prepared {
++            let (at, len) = (base + r.rva, r.entry.len());
++            let mut old = 0;
++            // SAFETY: The verified entry is mapped and idle.
++            if unsafe { VirtualProtect(at as _, len, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
++                bail!("could not open the entry at title+{:#x}", r.rva);
++            }
++            writable.push(WritableCode { at, len, old });
++        }
++        for ((_, _, jump), w) in prepared.iter().zip(&writable) {
++            // SAFETY: All entries are writable and no title thread can run them.
++            unsafe { std::ptr::copy_nonoverlapping(jump.as_ptr(), w.at as *mut u8, w.len) };
++        }
++        // SAFETY: The caller supplied this mapped image.
++        if unsafe { FlushInstructionCache(GetCurrentProcess(), base as _, size) } == 0 {
++            for ((r, _, _), w) in prepared.iter().zip(&writable) {
++                // SAFETY: The entries are still writable and idle.
++                unsafe { std::ptr::copy_nonoverlapping(r.entry.as_ptr(), w.at as *mut u8, w.len) };
++            }
++            // SAFETY: As above, after putting back the original code.
++            unsafe { FlushInstructionCache(GetCurrentProcess(), base as _, size) };
++            bail!("could not flush the title's entry replacements");
++        }
++        Ok(())
++    })();
++    // More than one entry can be on the same page. Restore in reverse order.
++    while let Some(w) = writable.pop() {
++        drop(w);
++    }
++    result?;
++    for (r, page, _) in prepared {
++        r.original.store(page.0 as usize + 16, Ordering::Release);
++        std::mem::forget(page);
++    }
++    Ok(())
++}
++
+ /// Redirects the `call target` at `site` to a thunk that runs `before`,
+ /// then `target`. Refuses (and changes nothing) unless the 5 bytes there
+ /// are that call.
+@@ -263,6 +413,51 @@ mod tests {
+         page as usize
+     }
+ 
++    #[test]
++    fn replacements_leave_all_entries_intact_on_a_signature_mismatch() {
++        extern "system" fn new() -> u32 { 99 }
++        let first = [0xb8, 1, 0, 0, 0];
++        let second = [0xb8, 2, 0, 0, 0];
++        let mut code = first.to_vec();
++        code.push(0xc3);
++        code.extend(second);
++        code.push(0xc3);
++        let base = code_page(new as *const () as usize, &code);
++        let original = [AtomicUsize::new(0), AtomicUsize::new(0)];
++        let mut entries = [
++            Replacement { rva: 0, entry: &first, rip_relative: &[], hook: new as *const () as usize, original: &original[0] },
++            Replacement { rva: 6, entry: &first, rip_relative: &[], hook: new as *const () as usize, original: &original[1] },
++        ];
++        // SAFETY: This image was built for the test and no thread runs it.
++        assert!(unsafe { replace_entries(base, 4096, &entries) }.is_err());
++        // SAFETY: The test page is still mapped and readable.
++        assert_eq!(unsafe { std::slice::from_raw_parts(base as *const u8, code.len()) }, code);
++        assert!(original.iter().all(|p| p.load(Ordering::Acquire) == 0));
++        entries[1].entry = &second;
++        // SAFETY: As above, with two verified entries on the same page.
++        unsafe { replace_entries(base, 4096, &entries) }.unwrap();
++        for (entry, expected) in entries.iter().zip([1, 2]) {
++            // SAFETY: Both entries and their originals are callable in the
++            // test's ABI and remain mapped for the duration of the test.
++            let (hook, original): (extern "system" fn() -> u32, extern "system" fn() -> u32) = unsafe {
++                (std::mem::transmute(base + entry.rva), std::mem::transmute(entry.original.load(Ordering::Acquire)))
++            };
++            assert_eq!(hook(), 99);
++            assert_eq!(original(), expected);
++        }
++    }
++
++    #[test]
++    fn replacements_rebase_a_rip_relative_displacement() {
++        let entry = [0x0f, 0xb6, 0x05, 0x44, 0x33, 0x22, 0x01];
++        let original = AtomicUsize::new(0);
++        let replacement = Replacement { rva: 0, entry: &entry, rip_relative: &[3], hook: 0, original: &original };
++        let (at, stub) = (0x1000_0000, 0x1100_0000);
++        let code = replacement_code(at, stub, &replacement).unwrap();
++        let disp = i32::from_le_bytes(code[3..7].try_into().unwrap());
++        assert_eq!(stub as i64 + 7 + i64::from(disp), at as i64 + 7 + 0x122_3344);
++    }
++
+     #[test]
+     fn a_call_is_recognised_by_its_bytes() {
+         let site = 0x1_4000_1000usize;
+diff --git a/crates/darner-loader/src/lib.rs b/crates/darner-loader/src/lib.rs
+index fdf8a6b..3a8c585 100644
+--- a/crates/darner-loader/src/lib.rs
++++ b/crates/darner-loader/src/lib.rs
+@@ -23,6 +23,9 @@
+ 
+ #![warn(clippy::undocumented_unsafe_blocks)]
+ 
++/// The tracing macros shared by the loader and the front end's title hooks.
++pub use tracing;
++
+ #[cfg(windows)]
+ pub mod callhook;
+ #[cfg(windows)]
