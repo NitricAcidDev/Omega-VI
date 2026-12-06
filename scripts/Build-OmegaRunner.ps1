@@ -239,6 +239,7 @@ if (!$running) {
             $env:DARNER_HOME = $runnerHome
             $probe = Start-Process -FilePath $active -ArgumentList @('upscaler-check', '--device', '--present', '--output', '1280x720') `
                 -WindowStyle Hidden -RedirectStandardOutput $probeLog -PassThru
+            $null = $probe.Handle # Windows PowerShell gives the exit code only to a process whose handle was read
             if ($probe.WaitForExit(60000)) {
                 Write-Host "First run of the new build with frame generation: done (exit code $($probe.ExitCode))"
             } else {
