@@ -11,6 +11,16 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+V419 regressed in the reported Series X 1080p native DXR session with DLAA,
+Ray Reconstruction and 6× frame generation. Near the end of the 17:57 run,
+gameplay was around 11 base FPS with zero dropped draws, about 26–34 ms of
+submission preparation and roughly half the GPU's time idle. The earlier
+V403 log with the same output, DXR and frame-generation mode had a higher
+gameplay median on a different route. Patch 114 restores the pre-V419
+default thread priorities while keeping the raised priorities available at
+`DARNER_CRITICAL_HIGHEST=1`. Compare the same view after warm-up with
+the same profile and frame-generation setting.
+
 The 5 December Series X RT investigation separates flashes during shader
 compilation from foliage disappearing in warmed gameplay. V278 frame 15474
 lost foliage while 18 draws across four pipelines were still waiting. V284
