@@ -89,11 +89,11 @@ foreach ($p in $parts) { if ($null -ne $p.s) { $sum += $p.s * $p.w; $wsum += $p.
 $overall = $sum / $wsum
 
 # ---- Drawing.
-# Colours of Omega VI Launcher (tools/omega-launcher/ui/app.css).
+# Omega's pink, purple and blue accents on the launcher's dark background.
 $c = @{
-    bg = '#120d1a'; bg2 = '#1a1326'; panel = '#251d36'; line = '#a082c8'
-    ink = '#f1eaf6'; muted = '#b3a5c2'; faint = '#7f7290'
-    accent = '#8ce8e1'; violet = '#b685f7'; lilac = '#c8b2ff'; warn = '#f4c46c'
+    bg = '#101731'; bg2 = '#1d1434'; panel = '#2d2247'; line = '#a47ce5'
+    ink = '#f1eaf6'; muted = '#bfb2d1'; faint = '#a397b8'
+    pink = '#ff80c8'; violet = '#b18af9'; blue = '#76cfff'; lilac = '#d7c2ff'; warn = '#ffc2e4'
 }
 $W = 1000; $H = 444; $pad = 40; $inner = $W - 2 * $pad
 $sb = New-Object Text.StringBuilder
@@ -112,13 +112,13 @@ $omegaPath = 'M31.6 61.4 A24 24 0 1 1 68.4 61.4 L67 93 L95 93 L97 82 L80 82 L78.
 Add @"
 <defs>
   <linearGradient id="fill" x1="0" x2="1" y1="0" y2="0">
-    <stop offset="0" stop-color="$($c.violet)"/><stop offset="1" stop-color="$($c.accent)"/>
+    <stop offset="0" stop-color="$($c.pink)"/><stop offset="0.52" stop-color="$($c.violet)"/><stop offset="1" stop-color="$($c.blue)"/>
   </linearGradient>
   <linearGradient id="card" x1="0" x2="1" y1="0" y2="1">
-    <stop offset="0" stop-color="#21163a"/><stop offset="0.45" stop-color="$($c.bg2)"/><stop offset="1" stop-color="$($c.bg)"/>
+    <stop offset="0" stop-color="#301846"/><stop offset="0.50" stop-color="$($c.bg2)"/><stop offset="1" stop-color="$($c.bg)"/>
   </linearGradient>
   <linearGradient id="big" x1="0" x2="1" y1="0" y2="0">
-    <stop offset="0.3" stop-color="#ffffff"/><stop offset="0.7" stop-color="$($c.lilac)"/><stop offset="1" stop-color="$($c.accent)"/>
+    <stop offset="0" stop-color="$($c.pink)"/><stop offset="0.52" stop-color="$($c.lilac)"/><stop offset="1" stop-color="$($c.blue)"/>
   </linearGradient>
   <linearGradient id="sunset" x1="0" x2="0" y1="0" y2="1">
     <stop offset="0" stop-color="#ff8a3d"/><stop offset="0.35" stop-color="#ff3d8b"/><stop offset="0.62" stop-color="#e2368f"/>
@@ -155,7 +155,7 @@ $chips = @(
     @{ t = 'NVIDIA'; style = 'accent' },
     @{ t = $data.profile.console; style = 'violet' },
     @{ t = $data.profile.resolution; style = 'violet' },
-    @{ t = $data.profile.upscaler; style = 'accentFill' }
+    @{ t = $data.profile.upscaler; style = 'pink' }
 )
 $cx = 40.0
 foreach ($chip in $chips) {
@@ -164,9 +164,9 @@ foreach ($chip in $chips) {
     switch ($chip.style) {
         'plain' { $stroke = 'none'; $fill = 'none'; $color = $c.muted; $cw -= 18 }
         'outline' { $stroke = $c.ink; $fill = 'none'; $color = $c.ink }
-        'accent' { $stroke = $c.accent; $fill = 'none'; $color = $c.accent }
+        'accent' { $stroke = $c.blue; $fill = 'none'; $color = $c.blue }
         'violet' { $stroke = 'none'; $fill = $c.violet; $fillOp = '0.18'; $color = $c.lilac }
-        default { $stroke = 'none'; $fill = $c.accent; $fillOp = '0.16'; $color = $c.accent }
+        'pink' { $stroke = 'none'; $fill = $c.pink; $fillOp = '0.16'; $color = $c.warn }
     }
     if ($chip.style -eq 'plain') { $tx = $cx } else {
         Add ('<rect x="{0}" y="112" width="{1}" height="26" rx="13" fill="{2}" fill-opacity="{3}" stroke="{4}" stroke-width="1.5"/>' -f (Format-Num $cx), (Format-Num $cw), $fill, $fillOp, $stroke)
@@ -177,7 +177,7 @@ foreach ($chip in $chips) {
 }
 
 Text ($W - $pad) 82 ('{0}' -f (Format-Num $overall '0.0')) 'text-anchor="end" font-size="44" font-weight="800" fill="url(#big)" dx="-22"'
-Text ($W - $pad) 82 '%' ('text-anchor="end" font-size="20" font-weight="700" fill="{0}"' -f $c.accent)
+Text ($W - $pad) 82 '%' ('text-anchor="end" font-size="20" font-weight="700" fill="{0}"' -f $c.blue)
 Text ($W - $pad) 106 $furthest ('text-anchor="end" font-size="14" fill="{0}"' -f $c.muted)
 
 # Notice.
@@ -194,7 +194,7 @@ for ($k = 1; $k -lt $stages.Count; $k++) {
 }
 $lx = [double]$pad
 foreach ($s in $stages) {
-    if ($s.reached) { $dc = $c.accent; $tc = $c.ink } else { $dc = $c.faint; $tc = $c.faint }
+    if ($s.reached) { $dc = $c.blue; $tc = $c.ink } else { $dc = $c.faint; $tc = $c.faint }
     Add ('<circle cx="{0}" cy="250" r="4" fill="{1}"/>' -f (Format-Num ($lx + 4)), $dc)
     Text ($lx + 13) 255 $s.name ('font-size="13" font-weight="600" fill="{0}"' -f $tc)
     $lx += 26 + 7.3 * $s.name.Length

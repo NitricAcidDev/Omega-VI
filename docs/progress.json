@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-05",
   "repository": "NitricAcidDev/Omega-VI",
-  "runner": "Darner runner",
+  "runner": "Omega runner",
   "notice": "Known issues: occasional foliage flicker, foliage RT shadows vanishing for a frame, and wrong-coloured objects that fix themselves.",
   "pc": {
     "cpu": "Ryzen 5 9600X",
@@ -62,7 +62,7 @@
     "droppedWhenWarm": 0
   },
   "stability": {
-    "note": "Fill in hours played and crashes from the Darner logs to score this.",
+    "note": "Fill in hours played and crashes from the Omega logs to score this.",
     "hoursPlayed": null,
     "crashes": null
   },
