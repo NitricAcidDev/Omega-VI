@@ -1633,3 +1633,12 @@ per walk. The set made is unchanged. Only a Windows `cargo check` and `clippy` o
 `cargo test -p darner warm::threads`. Measure: pipelines a second in the `N of M, T s` lines of
 `darner\logs\warm-up.json.log` on a cold cache, against the 9 a second above.
 
+Patch 74 (`runner-74-warm-up-larp-steps.patch`, same day, after Tommy reported the warm-up still
+slow) changes the other steps: no reading of every title file to translate every shader first
+when a pipeline book exists (larp translates on its pipeline threads; here naming and making
+do it on three quarters of the logical processors), stamps for files a precompile finished,
+the library step on three quarters of the processors with slow pipelines first, and the done
+mark by translator, card and driver instead of omega.exe's bytes, so a new build does not run
+the whole preload again at its first start. Not measured yet: compare the time from Prepare
+shaders to "done" and each step's time in `warm-up.json.log` with the 5 December run.
+
