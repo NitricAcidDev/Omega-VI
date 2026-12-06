@@ -1,0 +1,129 @@
+Omega: wait only for heap buffer passes known to a list when it skips the frame's pass.
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -3909,10 +3909,11 @@
+         // marked done, held until what it finds is queued for the next
+         // submission, `crate::host::heap_order`.)
+         let ordered = crate::host::heap_order::on().then(crate::host::heap_order::open);
+-        if host.buffer_frame.swap(frame, Ordering::Relaxed) == frame {
++        // Seeing the other list's frame mark also sees its opened pass.
++        if host.buffer_frame.swap(frame, Ordering::AcqRel) == frame {
+             // (Its submission waits for the pass, `heap_order::take_into`.)
+             if ordered.is_some() {
+-                list.skipped_heap_pass();
++                list.skipped_heap_pass(crate::host::heap_order::opened());
+             }
+             return Some(gpu);
+         }
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -5832,9 +5832,8 @@
+     #[cfg(feature = "diagnostics")]
+     fed_reads: Vec<(usize, usize)>,
+     framegen_camera: crate::streamline::fsr::camera::Recording,
+-    /// The list skipped the frame's heap buffer pass, done by another list
+-    /// (`DARNER_THIN_HEAP_ORDER`): its submission waits for that pass.
+-    skipped_heap_pass: bool,
++    /// The last pass number observed when the list skipped a heap buffer pass.
++    heap_pass_mark: Option<u64>,
+     /// Texture passes opened when the list closed (`crate::texture::hoist`):
+     /// its submission waits for those. `None`: not closed through
+     /// [`HostList::close`], all are waited for.
+@@ -6004,7 +6003,7 @@
+         self.texture_backs.clear();
+         self.budget_zeroed = false;
+         self.indirect_readable = 0;
+-        self.skipped_heap_pass = false;
++        self.heap_pass_mark = None;
+         self.upload_mark = None;
+         self.framegen_camera = Default::default();
+         // The list's submissions finished: its frame generation snapshots
+@@ -12072,9 +12071,11 @@
+         // What goes to the queue from here goes behind what was published
+         // (with `DARNER_SUBMIT_SPLIT` unset nothing ever is, and this
+         // returns at once).
++        next("submit: waiting for earlier sends");
+         if !publish {
+             wait_sent();
+         }
++        next("submit: claiming heap buffer passes");
+         // With thin lists and `DARNER_THIN_HEAP_ORDER`: the refreshes heap
+         // buffer passes found, once the passes this submission's lists may
+         // have skipped have ended, go in front of its first list's steps,
+@@ -12082,7 +12083,8 @@
+         if let Some(first) = runs.first()
+             && heap_order::on()
+         {
+-            heap_order::take_into(first, runs.iter().any(|r| r.deferred().skipped_heap_pass));
++            let before = runs.iter().filter_map(|r| r.deferred().heap_pass_mark).max();
++            heap_order::take_into(first, before);
+         }
+         next("submit: upscaling bookkeeping");
+         // Upscalings these lists recorded, in submission order: the next
+@@ -15540,8 +15542,9 @@
+ 
+     /// The list read the heap's buffers by index without doing the frame's
+     /// heap buffer pass itself (`heap_order`).
+-    pub(crate) fn skipped_heap_pass(&self) {
+-        self.deferred().skipped_heap_pass = true;
++    pub(crate) fn skipped_heap_pass(&self, before: u64) {
++        let mut deferred = self.deferred();
++        deferred.heap_pass_mark = deferred.heap_pass_mark.max(Some(before));
+     }
+ 
+     /// Whether `key` was asked about ([`HostList::first_use`]) since the
+@@ -16191,8 +16194,9 @@
+          finding what to ask), {:.1} putting the title's bytes under flights' writes, {:.1} in the lists' steps (refreshes {:.1} \
+          in {:.0} flushes of {:.0}, {:.0} of them known to copy nothing, {:.0} on several threads, {:.1} one at a time in {:.0} \
+          before shader writes; copies and fills {:.1}, the refreshes before copies among them), {:.1} snapshots, {:.1} for copies \
+-         in the card's memory, {:.1} sending the lists (DARNER_LIGHT_REFRESH is {}); ahead of these {:.1} waiting for the \
+-         submission lock, {:.1} planning steps done on the card, {:.1} waiting for flights, {:.1} the heaps' records and what is \
++         in the card's memory, {:.1} sending the lists (DARNER_LIGHT_REFRESH is {}); ahead of these {:.1} before preparation \
++         (submission lock, earlier sends and heap passes), {:.1} planning steps done on the card, {:.1} waiting for flights, \
++         {:.1} the heaps' records and what is \
+          swept; at the end {:.1} waiting for the heaps' records; after the sending {after:.1} (the flight noted, landed lists \
+          reset and given back)",
+         ms[0],
+diff --git a/crates/darner-gpu/src/host/heap_order.rs b/crates/darner-gpu/src/host/heap_order.rs
+--- a/crates/darner-gpu/src/host/heap_order.rs
++++ b/crates/darner-gpu/src/host/heap_order.rs
+@@ -20,8 +20,8 @@
+ //! pass done and holds it until its refreshes are queued (on the thread that
+ //! does the pass aside, `crate::host::aside`); a list can only skip the pass
+ //! after that mark, and is translated whole before it is submitted, so its
+-//! submission waits for the pass (at most `DARNER_THIN_UPLOAD_WAIT_US`) and
+-//! claims its refreshes ahead of it. The pass's own list keeps its steps:
++//! submission waits for passes opened by then (at most `DARNER_THIN_UPLOAD_WAIT_US`) and
++//! claims their refreshes ahead of it. The pass's own list keeps its steps:
+ //! claimed by an earlier submission, they run twice (only pages written
+ //! since are copied again where memory is write-watched).
+ 
+@@ -65,6 +65,11 @@
+     QUEUED.open_detached()
+ }
+ 
++/// The dependency boundary seen by a list that skips the heap pass.
++pub(crate) fn opened() -> u64 {
++    QUEUED.opened()
++}
++
+ /// Counts since the last five-second line: passes queued, their ranges,
+ /// passes claimed, ranges claimed, bytes of them, takes that waited, wait
+ /// µs, longest wait µs, timeouts.
+@@ -103,8 +108,12 @@
+ /// release, 63 ms a second, 3.2 ms a frame under the submission lock, the
+ /// title 4.8 ms a frame longer at presents, five times as many frames over
+ /// 50 ms ("feels heavy" at the same frame rate).
+-pub(crate) fn take_into(first: &HostList, skipped: bool) {
+-    let taken = if skipped { QUEUED.take(crate::texture::hoist::wait_limit()) } else { QUEUED.take_queued() };
++pub(crate) fn take_into(first: &HostList, before: Option<u64>) {
++    let taken = match before {
++        Some(mark) if crate::toggled!("DARNER_OMEGA_HEAP_PASS_MARK") => QUEUED.take_before(mark, crate::texture::hoist::wait_limit()),
++        Some(_) => QUEUED.take(crate::texture::hoist::wait_limit()),
++        None => QUEUED.take_queued(),
++    };
+     let us = taken.waited.as_micros() as u64;
+     if us > 0 {
+         STATS[5].fetch_add(1, Ordering::Relaxed);

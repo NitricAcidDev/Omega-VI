@@ -21,6 +21,16 @@ default thread priorities while keeping the raised priorities available at
 `DARNER_CRITICAL_HIGHEST=1`. Compare the same view after warm-up with
 the same profile and frame-generation setting.
 
+V425 still shows about 10 base FPS in Series X 1080p DXR with DLAA and 6×
+frame generation. The 19:07 session records 19.5–41.8 ms per frame in
+the bucket formerly labelled “waiting for the submission lock”. That
+bucket also includes work after acquiring the lock. The separate
+`thin heap order` counters show 1.2–1.7 s waiting on heap passes in
+several roughly five-second intervals. Patch 115 uses the pass number
+observed by each list to bound that wait. Recheck frame time, heap waits,
+timeouts and dark or missing materials in the same warmed scene. See the
+[performance handoff](HANDOFF-v425-performance.md).
+
 The 5 December Series X RT investigation separates flashes during shader
 compilation from foliage disappearing in warmed gameplay. V278 frame 15474
 lost foliage while 18 draws across four pipelines were still waiting. V284
