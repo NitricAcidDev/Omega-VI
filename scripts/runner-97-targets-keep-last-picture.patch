@@ -1,0 +1,120 @@
+Omega: a target read before this frame renders it keeps its last picture, not the gray stand-in (6 December 2026).
+Tommy saw the whole screen flash dark (once maybe red) and some objects flash white. With
+DARNER_NO_NEUTRAL on (patch 77), a target whose view could not be made in a slot that already
+showed that very target was still given the gray stand-in (0.5 in every channel): Omega kept
+targets on gray, and that check came before the one that keeps the same texture. As a
+lighting, reflection or bloom target gray is far brighter than the scene (white objects); as
+an exposure or grading target it darkens or tints the whole frame. On the console such a read
+gets what the target's memory holds, last frame's picture, so the slot now keeps showing the
+very target it showed (DARNER_OMEGA_TARGET_KEEP=0: gray, as before). Targets with nothing
+of their own shown before stay on gray as before. A "flash watch" warning, at most once a
+second, says when a target still gets gray (with the frame), and the flicker strips'
+passes.txt counters gain "targets: read before rendered, gray stand-in" and "... kept their
+last picture".
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 904717b..25e1beb 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -4693,7 +4693,12 @@ impl HostHeap {
+         }
+         let mut tiny = None;
+         let mut zero = None;
+-        let way = if mode == 0 || (class == Class::Target && !noneutral::zero_targets()) {
++        let way = if class == Class::Target && before == noneutral::Before::Same && noneutral::keep_targets() {
++            // Omega: the very target, as the slot showed it (what the
++            // console's memory holds before this frame renders it), not
++            // the gray stand-in (`DARNER_OMEGA_TARGET_KEEP=0`: gray).
++            Way::Kept
++        } else if mode == 0 || (class == Class::Target && !noneutral::zero_targets()) {
+             // (As before: the neutral texture, or null where it has none.
+             // Omega: also a target not rendered yet, unless
+             // `DARNER_OMEGA_ZERO_TARGETS=1`.)
+@@ -14082,5 +14087,7 @@ pub(crate) fn passlog_gauges(out: &mut Vec<(&'static str, u64)>) {
+         ("slots: made stale by newer views", STALE[0].load(Relaxed)),
+         ("slots: found unmapped (made null)", STALE[4].load(Relaxed)),
+         ("slots: streamed out, neutral", GONE_NEUTRAL[0].load(Relaxed)),
++        ("targets: read before rendered, gray stand-in", noneutral::COUNTS.other_neutral.load(Relaxed)),
++        ("targets: read before rendered, kept their last picture", noneutral::COUNTS.target_kept.load(Relaxed)),
+     ]);
+ }
+diff --git a/crates/darner-gpu/src/descriptor/noneutral.rs b/crates/darner-gpu/src/descriptor/noneutral.rs
+index 173bdc1..65c58bd 100644
+--- a/crates/darner-gpu/src/descriptor/noneutral.rs
++++ b/crates/darner-gpu/src/descriptor/noneutral.rs
+@@ -92,6 +92,44 @@ pub(crate) fn zero_targets() -> bool {
+     *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_ZERO_TARGETS").is_some_and(|v| v == "1"))
+ }
+ 
++/// Omega: whether a target whose view is not made, where its slot shows the
++/// very target already (another view of it, as the frame before made it),
++/// keeps showing that ([`Way::Kept`]) instead of the gray stand-in. On by
++/// default; `DARNER_OMEGA_TARGET_KEEP=0`: the gray stand-in, as before.
++///
++/// Why: on the console a target read before this frame renders it reads
++/// what its memory holds, the frame before's picture of it. The gray
++/// stand-in reads 0.5 in every channel: as a lighting, reflection or bloom
++/// target that is far brighter than the scene (objects flash white), and as
++/// an exposure or grading target the whole picture darkens or tints for the
++/// frame (the dark, once red, flashes of 6 December).
++pub(crate) fn keep_targets() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_TARGET_KEEP").is_none_or(|v| v != "0"))
++}
++
++/// Omega: a target not rendered yet was given the gray stand-in. Said at
++/// most once a second, with how many since the last line and the frame, so
++/// a white or dark flash seen in play can be matched to it by time.
++fn gray_target() {
++    static SINCE: AtomicU64 = AtomicU64::new(0);
++    static NEXT_MS: AtomicU64 = AtomicU64::new(0);
++    SINCE.fetch_add(1, Relaxed);
++    let start = *START.get_or_init(std::time::Instant::now);
++    let now = start.elapsed().as_millis() as u64;
++    let next = NEXT_MS.load(Relaxed);
++    if now < next || NEXT_MS.compare_exchange(next, now + 1_000, Relaxed, Relaxed).is_err() {
++        return;
++    }
++    let n = SINCE.swap(0, Relaxed);
++    tracing::warn!(
++        frame = crate::frame::current(),
++        targets = n,
++        kept = COUNTS.target_kept.load(Relaxed),
++        "flash watch: targets read before they were rendered showed the gray stand-in (a white or dark flash now points here)"
++    );
++}
++
+ /// What a texture slot shows while its texture is not ready.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum Way {
+@@ -321,6 +359,9 @@ pub(crate) struct Counters {
+     pub(crate) other_null: AtomicU64,
+     pub(crate) other_zero: AtomicU64,
+     pub(crate) other_neutral: AtomicU64,
++    /// Omega: targets not made that kept the view of the very target they
++    /// showed ([`keep_targets`]) instead of the gray stand-in.
++    pub(crate) target_kept: AtomicU64,
+     /// Why texture views were not made ([`Unmade`]).
+     pub(crate) unmade: [AtomicU64; UNMADE],
+     /// Tiny copies made, found in [`CACHE`] (of them, without reading: one
+@@ -357,6 +398,7 @@ pub(crate) static COUNTS: Counters = Counters {
+     other_null: AtomicU64::new(0),
+     other_zero: AtomicU64::new(0),
+     other_neutral: AtomicU64::new(0),
++    target_kept: AtomicU64::new(0),
+     unmade: [const { AtomicU64::new(0) }; UNMADE],
+     tiny_made: AtomicU64::new(0),
+     tiny_cached: AtomicU64::new(0),
+@@ -380,6 +422,12 @@ pub(crate) fn count(site: Site, class: Class, way: Way, index: Option<u32>, read
+     let s = site as usize;
+     let c = &COUNTS;
+     if class != Class::Texture {
++        if class == Class::Target && way == Way::Kept {
++            c.target_kept.fetch_add(1, Relaxed);
++        }
++        if class == Class::Target && way == Way::Neutral {
++            gray_target();
++        }
+         // (Made, or kept: nothing stood in for it; a target made is no
+         // texture slot.)
+         if matches!(way, Way::Ready | Way::Upload | Way::Kept) {
