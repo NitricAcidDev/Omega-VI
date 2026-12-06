@@ -1,0 +1,345 @@
+Omega: the hardware RT BLAS path does less work per build (each part on unless its switch is 0).
+
+- BLAS size queries are cached (DARNER_OMEGA_BLAS_PREBUILD_CACHE). Every BLAS build that is not a
+  refit, and every size question the title asks, called GetRaytracingAccelerationStructurePrebuildInfo
+  on the recording thread, and dynamic BLASes are rebuilt with the same shapes every frame. D3D12's
+  contract is that the answer depends only on the CPU-side inputs, never on what the GPU addresses
+  hold, so the key is the flags and, per geometry, type, flags, formats, counts, strides and which
+  addresses are null. Same as patch 48 does for TLASes. Hits and misses are logged per interval.
+- A wave's size answers share one barrier call (DARNER_OMEGA_RT_SIZE_BARRIERS). Each answer is two
+  immediate writes into the title's buffer, which promote it to COPY_DEST; it was moved back to
+  COMMON after every single answer, a barrier between each built BLAS's answer and the next. Now
+  each buffer is moved back once, after the wave's last answer (and before any copy-path answer,
+  which moves its own buffer).
+- The wave hazard test (a request whose destination or refit source is in the current wave starts
+  a new one) uses two hash sets instead of walking the wave for every request, which grew with the
+  square of a rehydrate burst.
+
+Built structures, sizes and the order of the GPU work are the same: nothing drawn changes.
+
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index 961f4f5..eb7e9f7 100644
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -2299,6 +2299,8 @@ struct HwRtManager {
+     as_map_version: AtomicU64,
+     blas_table: Mutex<CachedBlasTable>,
+     tlas_prebuild: Mutex<HashMap<(i32, u32, bool), D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO>>,
++    /// BLAS size answers by [`blas_prebuild_key`] ([`HwRtManager::blas_prebuild_info`]).
++    blas_prebuild: RwLock<HashMap<Box<[u64]>, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO>>,
+     /// Per console address, the bottom structure whose build or copy lies in lists submitted so
+     /// far: what a top level's instances are given. `as_map` is written as lists are recorded,
+     /// up to a frame ahead of the submitting thread, and a top level's table is filled as its
+@@ -2334,6 +2336,35 @@ unsafe impl Sync for HwRtManager {}
+ 
+ static TLAS_PREBUILD_HITS: AtomicU64 = AtomicU64::new(0);
+ static TLAS_PREBUILD_MISSES: AtomicU64 = AtomicU64::new(0);
++static BLAS_PREBUILD_HITS: AtomicU64 = AtomicU64::new(0);
++static BLAS_PREBUILD_MISSES: AtomicU64 = AtomicU64::new(0);
++
++/// What a BLAS size query reads of its inputs, less the GPU addresses the
++/// driver may not look through: flags, then per geometry its type, flags,
++/// formats, counts, strides and which addresses are null. Equal keys get
++/// equal answers from one device (D3D12's prebuild contract).
++fn blas_prebuild_key(flags: i32, geoms: &[D3D12_RAYTRACING_GEOMETRY_DESC]) -> Box<[u64]> {
++    let mut key = Vec::with_capacity(1 + geoms.len() * 5);
++    key.push(u64::from(flags as u32) | (geoms.len() as u64) << 32);
++    for g in geoms {
++        key.push(u64::from(g.Type.0 as u32) | u64::from(g.Flags.0 as u32) << 32);
++        if g.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES {
++            // SAFETY: `Type == TRIANGLES`.
++            let t = unsafe { &g.Anonymous.Triangles };
++            key.push(u64::from(t.IndexFormat.0 as u32) | u64::from(t.VertexFormat.0 as u32) << 32);
++            key.push(u64::from(t.IndexCount) | u64::from(t.VertexCount) << 32);
++            key.push(t.VertexBuffer.StrideInBytes);
++            key.push(u64::from(t.Transform3x4 != 0) | u64::from(t.IndexBuffer != 0) << 1 | u64::from(t.VertexBuffer.StartAddress != 0) << 2);
++        } else {
++            // SAFETY: `Type == PROCEDURAL_PRIMITIVE_AABBS`.
++            let a = unsafe { &g.Anonymous.AABBs };
++            key.push(a.AABBCount);
++            key.push(a.AABBs.StrideInBytes);
++            key.push(u64::from(a.AABBs.StartAddress != 0));
++        }
++    }
++    key.into_boxed_slice()
++}
+ 
+ static STATS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+ // 0: blas_builds, 1: blas_refits, 2: tlas_builds, 3: rehydrates, 4: copies,
+@@ -2416,6 +2447,11 @@ pub(crate) fn report_line(frames: f64) {
+     if hits != 0 || misses != 0 {
+         tracing::info!(hits, misses, "hardware RT: TLAS size cache for the last interval");
+     }
++    let hits = BLAS_PREBUILD_HITS.swap(0, Ordering::Relaxed);
++    let misses = BLAS_PREBUILD_MISSES.swap(0, Ordering::Relaxed);
++    if hits != 0 || misses != 0 {
++        tracing::info!(hits, misses, "hardware RT: BLAS size cache for the last interval");
++    }
+     tracing::info!(
+         "hardware RT: BLAS live {blas} (built {}, refit {}, refit->rebuild {}, rehydrated {}), TLAS live {tlas} \
+          (builds {}), TLAS asked {} found / {} misses (console TLAS with no host one), copies {}, evicted {}, \
+@@ -3425,6 +3461,7 @@ impl HwRtManager {
+             shown: RwLock::new(HashMap::new()),
+             blas_table: Mutex::new(CachedBlasTable::default()),
+             tlas_prebuild: Mutex::new(HashMap::new()),
++            blas_prebuild: RwLock::new(HashMap::new()),
+             decoded_ibs: RwLock::new(MeshletCache::new(MESHLET_CACHE_BYTES)),
+             validated_ibs: RwLock::new(HashMap::new()),
+             pool: Mutex::new(ScratchPool {
+@@ -4142,9 +4179,10 @@ impl HwRtManager {
+         let mut builds = 0u64;
+         let mut refits = 0u64;
+         let mut fallbacks = 0u64;
++        let mut answered = Vec::new();
+         for r in wave.drain(..) {
+             if !r.postbuild.is_empty() {
+-                self.emit_postbuild(list, list4, r.dest_as.gpu_va, r.dest_as.size, r.postbuild);
++                self.emit_postbuild_into(list, list4, r.dest_as.gpu_va, r.dest_as.size, r.postbuild, &mut answered);
+             }
+             if r.is_refit {
+                 refits += 1;
+@@ -4154,6 +4192,7 @@ impl HwRtManager {
+                 builds += 1;
+             }
+         }
++        flush_size_answers(list4, &mut answered);
+         if builds > 0 {
+             STATS[0].fetch_add(builds, Ordering::Relaxed);
+         }
+@@ -4260,6 +4299,11 @@ impl HwRtManager {
+         let refit_on = blas_refit_enabled();
+         let mut wave: Vec<ReadyBlas<'_>> = Vec::with_capacity(prepared.len());
+         let mut wave_scratch = 0u64;
++        // The wave's destinations and refit sources, for the hazard test
++        // below: one look-up each, where walking the wave for every request
++        // grew with the square of a rehydrate burst's thousands.
++        let mut wave_dests: std::collections::HashSet<u64> = std::collections::HashSet::with_capacity(prepared.len());
++        let mut wave_sources: std::collections::HashSet<u64> = std::collections::HashSet::new();
+ 
+         for pb in prepared.drain(..) {
+             let mut host_geoms = pb.geoms;
+@@ -4378,13 +4422,7 @@ impl HwRtManager {
+                             pGeometryDescs: host_geoms.as_ptr(),
+                         },
+                     };
+-                    let mut info =
+-                        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
+-                    // SAFETY: valid inputs and out pointer.
+-                    unsafe {
+-                        self.device5
+-                            .GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &mut info)
+-                    };
++                    let info = self.blas_prebuild_info(&inputs);
+                     let update_scratch = if allow_update {
+                         info.UpdateScratchDataSizeInBytes
+                     } else {
+@@ -4415,14 +4453,18 @@ impl HwRtManager {
+ 
+             let need_aligned = scratch_need.max(256).next_multiple_of(256);
+             let dest_gpu = dest_as.gpu_va;
+-            let hazard = wave.iter().any(|w| {
+-                w.dest_as.gpu_va == dest_gpu
+-                    || (source_gpu_va != 0 && w.dest_as.gpu_va == source_gpu_va)
+-                    || (w.source_gpu_va != 0 && w.source_gpu_va == dest_gpu)
+-            });
++            let hazard = wave_dests.contains(&dest_gpu)
++                || (source_gpu_va != 0 && wave_dests.contains(&source_gpu_va))
++                || wave_sources.contains(&dest_gpu);
+             if !wave.is_empty() && (hazard || wave_scratch + need_aligned > MAX_WAVE_SCRATCH) {
+                 self.emit_blas_wave(list, list4, &mut wave, wave_scratch);
+                 wave_scratch = 0;
++                wave_dests.clear();
++                wave_sources.clear();
++            }
++            wave_dests.insert(dest_gpu);
++            if source_gpu_va != 0 {
++                wave_sources.insert(source_gpu_va);
+             }
+             let scratch_off = wave_scratch;
+             wave_scratch += need_aligned;
+@@ -5097,6 +5139,47 @@ impl HwRtManager {
+         ))
+     }
+ 
++    /// A BLAS's prebuild sizes for `inputs` (bottom level, array of geometry
++    /// descriptions), asked of the driver once per [`blas_prebuild_key`]:
++    /// dynamic BLASes are rebuilt with the same shapes every frame, and each
++    /// query is a call through the runtime into the driver on the recording
++    /// thread. `DARNER_OMEGA_BLAS_PREBUILD_CACHE=0` asks every time.
++    fn blas_prebuild_info(
++        &self,
++        inputs: &D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS,
++    ) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO {
++        let query = || {
++            let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
++            // SAFETY: valid inputs and output pointer.
++            unsafe { self.device5.GetRaytracingAccelerationStructurePrebuildInfo(inputs, &mut info) };
++            info
++        };
++        if !crate::toggled!("DARNER_OMEGA_BLAS_PREBUILD_CACHE")
++            || inputs.Type != D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL
++            || inputs.DescsLayout != D3D12_ELEMENTS_LAYOUT_ARRAY
++            || inputs.NumDescs == 0
++        {
++            return query();
++        }
++        // SAFETY: an array layout of `NumDescs` descriptions (the caller's).
++        let geoms = unsafe { std::slice::from_raw_parts(inputs.Anonymous.pGeometryDescs, inputs.NumDescs as usize) };
++        let key = blas_prebuild_key(inputs.Flags.0, geoms);
++        if let Some(&info) = self.blas_prebuild.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
++            BLAS_PREBUILD_HITS.fetch_add(1, Ordering::Relaxed);
++            return info;
++        }
++        let info = query();
++        BLAS_PREBUILD_MISSES.fetch_add(1, Ordering::Relaxed);
++        if info.ResultDataMaxSizeInBytes != 0 {
++            let mut cache = self.blas_prebuild.write().unwrap_or_else(|e| e.into_inner());
++            if cache.len() >= 16384 {
++                cache.clear();
++            }
++            cache.insert(key, info);
++        }
++        info
++    }
++
+     /// Prebuild sizes are device-specific. For TLAS array inputs the driver may
+     /// inspect the flags, instance count and whether InstanceDescs is null.
+     fn tlas_prebuild_info(
+@@ -5446,6 +5529,24 @@ impl HwRtManager {
+         as_gpu_va: u64,
+         told: u64,
+         descs: &[(u64, u32)],
++    ) {
++        let mut pending = Vec::new();
++        self.emit_postbuild_into(list, list4, as_gpu_va, told, descs, &mut pending);
++        flush_size_answers(list4, &mut pending);
++    }
++
++    /// [`HwRtManager::emit_postbuild`], with the moves of the buffers its size
++    /// answers wrote back to the common state left in `pending` for
++    /// [`flush_size_answers`], so a wave's answers end with one barrier call,
++    /// not one each.
++    fn emit_postbuild_into(
++        &self,
++        list: &HostList,
++        list4: &ID3D12GraphicsCommandList4,
++        as_gpu_va: u64,
++        told: u64,
++        descs: &[(u64, u32)],
++        pending: &mut Vec<ID3D12Resource>,
+     ) {
+         if descs.is_empty() {
+             return;
+@@ -5481,9 +5582,15 @@ impl HwRtManager {
+                     });
+                     // SAFETY: open list; the shadow buffer is written by
+                     // copies here as below (common state, promoted).
+-                    unsafe {
+-                        list4.WriteBufferImmediate(2, words.as_ptr(), None);
+-                        list4.ResourceBarrier(&[copy_dest_to_common(&sh.buffer)]);
++                    unsafe { list4.WriteBufferImmediate(2, words.as_ptr(), None) };
++                    if batched_size_answers() {
++                        // Written again in the copy-destination state until the move.
++                        if !pending.iter().any(|b| b.as_raw() == sh.buffer.as_raw()) {
++                            pending.push(sh.buffer.clone());
++                        }
++                    } else {
++                        // SAFETY: open list; the shadow buffer was promoted by the write.
++                        unsafe { list4.ResourceBarrier(&[copy_dest_to_common(&sh.buffer)]) };
+                     }
+                     #[cfg(feature = "diagnostics")]
+                     crate::dxr::note_answer("hardware", if info_type == 0 { "compacted" } else { "current" }, None, [size, 0, 0]);
+@@ -5494,6 +5601,9 @@ impl HwRtManager {
+             let Some(sh) = crate::shadow::find(dest_va, bytes) else {
+                 continue;
+             };
++            // The copy below moves its buffer back itself: the answers before
++            // it are settled first, so no buffer is moved twice.
++            flush_size_answers(list4, pending);
+             sh.refresh(list, dest_va, bytes);
+             sh.gpu_writes(list, dest_va, bytes);
+             list.keep(&sh.buffer);
+@@ -5573,6 +5683,31 @@ impl HwRtManager {
+     }
+ }
+ 
++/// Whether a wave's size answers share one barrier call
++/// (`DARNER_OMEGA_RT_SIZE_BARRIERS`, on unless `0`; `0`: a barrier after each
++/// answer, as before). Each answer is two immediate writes into the title's
++/// buffer, which the write promotes to the copy-destination state; moving it
++/// back to common after each one put a barrier between every built BLAS's
++/// answer and the next.
++fn batched_size_answers() -> bool {
++    crate::toggled!("DARNER_OMEGA_RT_SIZE_BARRIERS")
++}
++
++/// Moves the buffers size answers wrote (each once) back to the common state.
++fn flush_size_answers(list4: &ID3D12GraphicsCommandList4, pending: &mut Vec<ID3D12Resource>) {
++    if pending.is_empty() {
++        return;
++    }
++    let barriers: Vec<D3D12_RESOURCE_BARRIER> = pending
++        .iter()
++        .map(|b| crate::host::transition(b, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON))
++        .collect();
++    // SAFETY: an open list; each buffer was promoted to the copy-destination
++    // state by the answers written into it and is listed once.
++    unsafe { list4.ResourceBarrier(&barriers) };
++    pending.clear();
++}
++
+ fn manager() -> Option<&'static HwRtManager> {
+     static MGR: OnceLock<Option<HwRtManager>> = OnceLock::new();
+     MGR.get_or_init(|| {
+@@ -5719,13 +5854,11 @@ pub fn prebuild_info(
+             },
+         }
+     };
+-    let mut info = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default();
+-    // SAFETY: valid inputs and out pointer.
+-    if inp.kind == 0 {
+-        info = mgr.tlas_prebuild_info(host_inputs.Flags, host_inputs.NumDescs, 0);
++    let info = if inp.kind == 0 {
++        mgr.tlas_prebuild_info(host_inputs.Flags, host_inputs.NumDescs, 0)
+     } else {
+-        unsafe { mgr.device5.GetRaytracingAccelerationStructurePrebuildInfo(&host_inputs, &mut info) };
+-    }
++        mgr.blas_prebuild_info(&host_inputs)
++    };
+     // Return aligned sizes; keep title scratch tiny since host manages its own VRAM scratch.
+     out.result_data_max_size = told_size(info.ResultDataMaxSizeInBytes);
+     out.scratch_data_size = 256;
+@@ -6089,6 +6222,33 @@ mod tests {
+ 
+     const SMALL: Caps = Caps { builds: 2, bytes: 100, refits: 3 };
+ 
++    #[test]
++    fn blas_size_keys_ignore_addresses_only() {
++        use super::blas_prebuild_key;
++        use windows::Win32::Graphics::Direct3D12::*;
++        use windows::Win32::Graphics::Dxgi::Common::*;
++        let tri = |vb: u64, ib: u64, vertices: u32| D3D12_RAYTRACING_GEOMETRY_DESC {
++            Type: D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES,
++            Flags: D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE,
++            Anonymous: D3D12_RAYTRACING_GEOMETRY_DESC_0 {
++                Triangles: D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC {
++                    Transform3x4: 0,
++                    IndexFormat: DXGI_FORMAT_R16_UINT,
++                    VertexFormat: DXGI_FORMAT_R32G32B32_FLOAT,
++                    IndexCount: 300,
++                    VertexCount: vertices,
++                    IndexBuffer: ib,
++                    VertexBuffer: D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE { StartAddress: vb, StrideInBytes: 12 },
++                },
++            },
++        };
++        let key = |g: D3D12_RAYTRACING_GEOMETRY_DESC| blas_prebuild_key(0, &[g]);
++        assert_eq!(key(tri(0x1000, 0x2000, 100)), key(tri(0x9000, 0x7000, 100)));
++        assert_ne!(key(tri(0x1000, 0x2000, 100)), key(tri(0x1000, 0x2000, 101)));
++        assert_ne!(key(tri(0x1000, 0x2000, 100)), key(tri(0x1000, 0, 100)));
++        assert_ne!(blas_prebuild_key(0, &[tri(0x1000, 0x2000, 100)]), blas_prebuild_key(1, &[tri(0x1000, 0x2000, 100)]));
++    }
++
+     #[test]
+     fn only_a_changed_tlas_copy_needs_a_heap_view_refresh() {
+         use super::{AsKind, copied_tlas_changed};
