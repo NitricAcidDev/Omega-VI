@@ -1,0 +1,362 @@
+diff --git a/crates/darner-game/src/prompts/abc.rs b/crates/darner-game/src/prompts/abc.rs
+index 977194e..62caa96 100644
+--- a/crates/darner-game/src/prompts/abc.rs
++++ b/crates/darner-game/src/prompts/abc.rs
+@@ -550,7 +550,6 @@ const SETLOCAL2: u8 = 0xD6;
+ const SETLOCAL3: u8 = 0xD7;
+ const GETLOCAL: u8 = 0x62;
+ const SETLOCAL: u8 = 0x63;
+-const INCLOCAL_I: u8 = 0xC2;
+ const PUSHSCOPE: u8 = 0x30;
+ const RETURNVOID: u8 = 0x47;
+ const POP: u8 = 0x29;
+@@ -563,11 +562,11 @@ const CALLPROPVOID: u8 = 0x4F;
+ const PUSHBYTE: u8 = 0x24;
+ const PUSHSTRING: u8 = 0x2C;
+ const EQUALS: u8 = 0xAB;
+-const GREATEREQUALS: u8 = 0xB0;
+ const NOT: u8 = 0x96;
+ const PUSHDOUBLE: u8 = 0x2F;
+ const MULTIPLY: u8 = 0xA2;
+ const INCREMENT: u8 = 0x91;
++#[cfg(test)]
+ const JUMP: u8 = 0x10;
+ const IFTRUE: u8 = 0x11;
+ const IFFALSE: u8 = 0x12;
+@@ -670,17 +669,17 @@ fn half(bits: u64) -> u64 {
+ /// Adds the live prompt code to the icon movie's block, in place: five
+ /// static `Number` slots on `Main` in a row (`lnLo`, `lnFamily`, `lnHi`,
+ /// `lnMade`, `lnShown`), two for listener functions, and four static
+-/// methods that show a prompt's key cap pieces (the first half of its
+-/// children after the bounds, found by position) while `lnFamily` is
+-/// [`KEYBOARD`] and its pad pieces otherwise, by their alpha: when it is
+-/// made, and on each frame while it is on the stage.
++/// methods that show a prompt's key cap pieces while `lnFamily` is
++/// [`KEYBOARD`] and its pad pieces otherwise, by scaling the mask over each
++/// set (found by position) to 1 or 0: when it is made, and on each frame
++/// while it is on the stage.
+ /// Each `Main_Button_<N>` constructor calls `Main.lnInit(this)` in a try
+ /// block. `Main`'s static initialiser makes the sentinels first, from
+ /// halves in the pool, so they are in no copy of the movie.
+ ///
+ /// The code follows the one the earlier live prompt work checked as the
+ /// AVM2 verifier does and ran in the title, with `lnShow` changed to find
+-/// the pieces by position and switch them by alpha.
++/// the sets by position and switch them by their masks.
+ pub(crate) fn hook(abc: &mut Abc) -> Result<()> {
+     let main = abc.find_class(MAIN).ok_or(AbcError("no Main class"))?;
+     let asset = abc.find_class(ASSET).ok_or(AbcError("no SpriteAsset class"))?;
+@@ -786,34 +785,39 @@ pub(crate) fn hook(abc: &mut Abc) -> Result<()> {
+         abc.classes[main].1.push(Trait { name: trait_name, kind: TRAIT_METHOD, attrs: 0, data: vec![0, index], metadata: Vec::new() });
+     };
+ 
+-    let alpha = mn(abc, "alpha");
++    let scale_x = mn(abc, "scaleX");
++    let scale_y = mn(abc, "scaleY");
+     let num_children = mn(abc, "numChildren");
+     method(abc, show, 6, 4, &|_, a| {
+-        // locals: 0 Main, 1 the sprite, 2 the first pad index, 3 pad
+-        // wanted?, 4 i, 5 children. The sprite holds the bounds, then k key
+-        // cap pieces, then k pad pieces: 2k + 1 children, the first pad
+-        // piece at (2k + 2) / 2. Found by position, as names are not
++        // locals: 0 Main, 1 the sprite, 2 the pad mask's index, 3 pad
++        // wanted?, 4 the key cap mask's scale, 5 children then the pad
++        // mask's scale. The sprite holds the bounds, the key cap mask, k
++        // key cap pieces, the pad mask, k pad pieces: 2k + 3 children, the
++        // key cap mask at 1 and the pad mask at (2k + 4) / 2. A mask
++        // scaled to 0 clips everything under it away, whatever colour the
++        // title gives the pieces. Found by position, as names are not
+         // reliable in the title's player.
+         a.op(GETLOCAL1).u(GETPROPERTY, num_children).u(SETLOCAL, 5);
+-        a.u(GETLOCAL, 5).byte(PUSHBYTE, 3).branch(IFLT, "end");
++        a.u(GETLOCAL, 5).byte(PUSHBYTE, 5).branch(IFLT, "end");
+         a.u(GETLOCAL, 5).byte(PUSHBYTE, 1).op(ADD).byte(PUSHBYTE, 1).op(RSHIFT).op(SETLOCAL2);
+         a.op(GETLOCAL0).u(GETPROPERTY, family).byte(PUSHBYTE, KEYBOARD).op(EQUALS).op(NOT).op(SETLOCAL3);
+-        // Already right: the first key cap piece shows exactly when keys
+-        // are wanted, and the first pad piece exactly when the pad is.
+-        a.op(GETLOCAL1).byte(PUSHBYTE, 1).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, alpha);
++        // Already right: the key cap mask open exactly when keys are
++        // wanted, and the pad mask exactly when the pad is.
++        a.op(GETLOCAL1).byte(PUSHBYTE, 1).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, scale_x);
+         a.byte(PUSHBYTE, 0).op(GREATERTHAN).op(GETLOCAL3).branch(IFEQ, "pass");
+-        a.op(GETLOCAL1).op(GETLOCAL2).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, alpha);
++        a.op(GETLOCAL1).op(GETLOCAL2).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, scale_x);
+         a.byte(PUSHBYTE, 0).op(GREATERTHAN).op(GETLOCAL3).branch(IFNE, "pass");
+         a.op(RETURNVOID);
+         a.label("pass", false);
+         a.op(GETLOCAL0).op(GETLOCAL0).u(GETPROPERTY, shown).op(INCREMENT).u(SETPROPERTY, shown);
+-        a.byte(PUSHBYTE, 1).u(SETLOCAL, 4).branch(JUMP, "test");
+-        a.label("loop", true);
+-        a.op(GETLOCAL1).u(GETLOCAL, 4).uu(CALLPROPERTY, child_at, 1);
+-        a.u(GETLOCAL, 4).op(GETLOCAL2).op(GREATEREQUALS).op(GETLOCAL3).op(EQUALS).op(CONVERT_D).u(SETPROPERTY, alpha);
+-        a.u(INCLOCAL_I, 4);
+-        a.label("test", false);
+-        a.u(GETLOCAL, 4).u(GETLOCAL, 5).branch(IFLT, "loop");
++        a.op(GETLOCAL3).op(NOT).op(CONVERT_D).u(SETLOCAL, 4);
++        a.op(GETLOCAL3).op(CONVERT_D).u(SETLOCAL, 5);
++        for name in [scale_x, scale_y] {
++            a.op(GETLOCAL1).byte(PUSHBYTE, 1).uu(CALLPROPERTY, child_at, 1).u(GETLOCAL, 4).u(SETPROPERTY, name);
++        }
++        for name in [scale_x, scale_y] {
++            a.op(GETLOCAL1).op(GETLOCAL2).uu(CALLPROPERTY, child_at, 1).u(GETLOCAL, 5).u(SETPROPERTY, name);
++        }
+         a.label("end", false);
+         a.op(RETURNVOID);
+     });
+diff --git a/crates/darner-game/src/prompts/hook.rs b/crates/darner-game/src/prompts/hook.rs
+index e5ad1d9..3d36503 100644
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -152,7 +152,7 @@ struct Stored {
+ }
+ 
+ /// Omega: a live movie, never freed, where its family default is, and
+-/// where the colour transforms that pick the set it starts with are.
++/// where the mask matrices that pick the set it starts with are.
+ #[derive(Clone, Copy)]
+ struct Live {
+     address: usize,
+diff --git a/crates/darner-game/src/prompts/live.rs b/crates/darner-game/src/prompts/live.rs
+index 8c91f37..48d29a9 100644
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -122,45 +122,50 @@ fn still_placements(body: &[u8]) -> Option<(Vec<&[u8]>, bool)> {
+     (frames <= 1 && !placed.is_empty()).then(|| (placed.into_iter().map(|(_, body)| body).collect(), frames == 1))
+ }
+ 
+-/// A colour transform with alpha that keeps the colours and multiplies
+-/// alpha by 1 (`shown`) or 0: multiply terms only, 10 bits each (256 is 1).
+-pub(crate) fn colours(shown: bool) -> [u8; COLOURS_LEN] {
+-    let mut bits: u64 = 0b01 << 4 | 10;
+-    for term in [256u64, 256, 256, if shown { 256 } else { 0 }] {
+-        bits = bits << 10 | term;
+-    }
+-    // 2 + 4 + 40 bits, padded to 48.
+-    let bytes = (bits << 2).to_be_bytes();
+-    let mut out = [0; COLOURS_LEN];
+-    out.copy_from_slice(&bytes[2..]);
++/// A mask layer's matrix that shows (`shown`, scale 1) or hides (scale
++/// 0, nothing clipped through) the pieces under it: scale terms of 18 bits
++/// (16.16 fixed point), no rotation, no translation; 48 bits.
++pub(crate) fn veil(shown: bool) -> [u8; VEIL_LEN] {
++    let scale: u64 = if shown { 0x1_0000 } else { 0 };
++    let bits: u64 = ((((1 << 5 | 18) << 18 | scale) << 18 | scale) << 1) << 5;
++    let mut out = [0; VEIL_LEN];
++    out.copy_from_slice(&bits.to_be_bytes()[2..]);
+     out
+ }
+ 
+-/// The length of [`colours`].
+-pub(crate) const COLOURS_LEN: usize = 6;
++/// The length of [`veil`].
++pub(crate) const VEIL_LEN: usize = 6;
++
++/// A `PlaceObject2` flag: the placement has a matrix.
++const PLACE_MATRIX: u8 = 0x04;
+ 
+-/// A placement's body at another depth, of another character, with a
+-/// colour transform (see [`colours`]) when `shown` is given, named when
+-/// `name` is given. The body must have no colour transform or ratio of its
+-/// own (see [`still_placements`]). With the offset of the colour transform
+-/// in the body.
+-fn placed(body: &[u8], depth: u16, character: u16, shown: Option<bool>, name: Option<&str>) -> (Vec<u8>, usize) {
+-    let mut out = vec![
+-        body[0] | if name.is_some() { PLACE_NAMED } else { 0 } | if shown.is_some() { PLACE_COLOURS } else { 0 },
+-    ];
++/// A mask layer at `depth` of `character` (the veil shape) that clips the
++/// depths up to `clips_to`, shown or hidden by [`veil`]. With the offset of
++/// its matrix in the body.
++fn mask(depth: u16, character: u16, clips_to: u16, shown: bool) -> (Vec<u8>, usize) {
++    let mut out = vec![PLACE_CLIPS | PLACE_MATRIX | PLACE_NAMES_CHARACTER];
+     out.extend(depth.to_le_bytes());
+     out.extend(character.to_le_bytes());
+-    // The matrix, then the colour transform, which come before the name.
+-    out.extend(&body[5..]);
+     let at = out.len();
+-    if let Some(shown) = shown {
+-        out.extend(colours(shown));
+-    }
++    out.extend(veil(shown));
++    out.extend(clips_to.to_le_bytes());
++    (out, at)
++}
++
++/// A placement's body at another depth, of another character, named when
++/// `name` is given.
++fn placed(body: &[u8], depth: u16, character: u16, name: Option<&str>) -> Vec<u8> {
++    let mut out = vec![body[0] | if name.is_some() { PLACE_NAMED } else { 0 }];
++    out.extend(depth.to_le_bytes());
++    out.extend(character.to_le_bytes());
++    // The matrix (no colour transform nor ratio: see `still_placements`),
++    // which comes before the name.
++    out.extend(&body[5..]);
+     if let Some(name) = name {
+         out.extend(name.as_bytes());
+         out.push(0);
+     }
+-    (out, at)
++    out
+ }
+ 
+ /// The union of the bounds of `shapes` (pad shapes in `pad`, key cap
+@@ -184,9 +189,13 @@ fn bounds(pad: &Movie, keys: &Movie, shapes: &[u16]) -> Option<(Point, Point)> {
+ /// its ActionScript block. `None` when the movies are not the icon movie
+ /// as measured, or the code could not be added.
+ ///
+-/// Each piece carries a colour transform whose alpha hides it or shows it,
+-/// so the movie shows one set (the pad's, until [`show_set`] says) even if
+-/// its code never runs; the code then switches the pieces' alpha.
++/// Each set sits under a mask layer (a large veil square) whose scale is 1
++/// for the set shown and 0 for the other, so the movie shows one set (the
++/// pad's, until [`show_set`] says) even if its code never runs, and no
++/// colour or alpha the title gives the pieces (as when a prompt is shown
++/// pressed) can bring the other back. The code then switches the masks.
++/// Each icon sprite: the bounds, the key cap mask, the key cap pieces, the
++/// pad mask, the pad pieces (2k + 3 children).
+ pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<LiveMovie> {
+     let pad_movie = Movie::parse(pad)?;
+     let keys_movie = Movie::parse(keys)?;
+@@ -218,10 +227,24 @@ pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<LiveMovie> {
+         Some(id)
+     };
+ 
+-    // Each icon sprite anew, and the shapes it adds.
+-    let mut shapes: Vec<Vec<u8>> = Vec::new();
+-    // Each icon sprite's body, and where its key cap and pad pieces'
+-    // colour transforms are in it.
++    // Each icon sprite anew, and the shapes it adds: first the veil the
++    // masks share, a square far larger than any icon.
++    let veil_id = fresh()?;
++    let reach = 1 << 15;
++    let square = Contour {
++        start: Point { x: -reach, y: -reach },
++        edges: [
++            Point { x: reach, y: -reach },
++            Point { x: reach, y: reach },
++            Point { x: -reach, y: reach },
++            Point { x: -reach, y: -reach },
++        ]
++        .map(Edge::Line)
++        .to_vec(),
++    };
++    let mut shapes: Vec<Vec<u8>> = vec![gfx::shape(veil_id, [0, 0, 0, 0xFF], &[square])?.bytes().to_vec()];
++    // Each icon sprite's body, and where its key cap and pad masks'
++    // matrices are in it.
+     let mut sprites: std::collections::HashMap<u16, (Vec<u8>, Vec<usize>, Vec<usize>)> =
+         std::collections::HashMap::new();
+     for tag in all.iter().filter(|tag| tag.code == DEFINE_SPRITE) {
+@@ -248,25 +271,30 @@ pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<LiveMovie> {
+         };
+         let mut body = tag.body[..4].to_vec();
+         let mut depth = 1u16;
+-        put_tag(&mut body, PLACE_OBJECT_2, &placed(pieces[0], depth, back, None, None).0);
+-        let (mut keys_at, mut pad_at) = (Vec::new(), Vec::new());
++        put_tag(&mut body, PLACE_OBJECT_2, &placed(pieces[0], depth, back, None));
+         shapes.push(clear.bytes().to_vec());
++        let count = u16::try_from(pieces.len()).ok()?;
++        let veiled = |body: &mut Vec<u8>, depth: u16, shown: bool| {
++            let (place, at) = mask(depth, veil_id, depth + count, shown);
++            put_tag(body, PLACE_OBJECT_2, &place);
++            body.len() - place.len() + at
++        };
++        depth += 1;
++        let keys_at = vec![veiled(&mut body, depth, false)];
+         for (piece, &shape) in pieces.iter().zip(&ids) {
+             let key = fresh()?;
+             let mut key_body = key_bodies.get(&shape)?.to_vec();
+             key_body[..2].copy_from_slice(&key.to_le_bytes());
+             shapes.push(key_body);
+             depth += 1;
+-            let (place, at) = placed(piece, depth, key, Some(false), None);
+-            put_tag(&mut body, PLACE_OBJECT_2, &place);
+-            keys_at.push(body.len() - place.len() + at);
++            put_tag(&mut body, PLACE_OBJECT_2, &placed(piece, depth, key, None));
+         }
++        depth += 1;
++        let pad_at = vec![veiled(&mut body, depth, true)];
+         for (index, (piece, &shape)) in pieces.iter().zip(&ids).enumerate() {
+             depth += 1;
+             let name = (index == 0).then_some(FIRST_PAD);
+-            let (place, at) = placed(piece, depth, shape, Some(true), name);
+-            put_tag(&mut body, PLACE_OBJECT_2, &place);
+-            pad_at.push(body.len() - place.len() + at);
++            put_tag(&mut body, PLACE_OBJECT_2, &placed(piece, depth, shape, name));
+         }
+         if shows {
+             put_tag(&mut body, SHOW_FRAME, &[]);
+@@ -314,8 +342,8 @@ pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<LiveMovie> {
+     movie.pieces_are_where_they_were_put().then_some(movie)
+ }
+ 
+-/// A live movie, and where the colour transforms of its key cap pieces and
+-/// of its pad pieces are.
++/// A live movie, and where the matrices of its key cap masks and of its
++/// pad masks are.
+ pub(crate) struct LiveMovie {
+     pub(crate) bytes: Vec<u8>,
+     pub(crate) keys_at: Vec<usize>,
+@@ -325,20 +353,20 @@ pub(crate) struct LiveMovie {
+ impl LiveMovie {
+     fn pieces_are_where_they_were_put(&self) -> bool {
+         let at = |list: &[usize], shown: bool| {
+-            list.iter().all(|&at| self.bytes.get(at..at + COLOURS_LEN) == Some(&colours(shown)[..]))
++            list.iter().all(|&at| self.bytes.get(at..at + VEIL_LEN) == Some(&veil(shown)[..]))
+         };
+         !self.keys_at.is_empty() && self.keys_at.len() == self.pad_at.len() && at(&self.keys_at, false) && at(&self.pad_at, true)
+     }
+ }
+ 
+ /// Sets which set a live movie shows before its code runs: the key cap
+-/// pieces when `keys`, else the pad pieces, through their colour
+-/// transforms at `keys_at` and `pad_at` (from [`LiveMovie`]).
++/// pieces when `keys`, else the pad pieces, through the matrices of their
++/// masks at `keys_at` and `pad_at` (from [`LiveMovie`]).
+ pub(crate) fn show_set(movie: &mut [u8], keys_at: &[usize], pad_at: &[usize], keys: bool) {
+     for (list, shown) in [(keys_at, keys), (pad_at, !keys)] {
+         for &at in list {
+-            if let Some(slot) = movie.get_mut(at..at + COLOURS_LEN) {
+-                slot.copy_from_slice(&colours(shown));
++            if let Some(slot) = movie.get_mut(at..at + VEIL_LEN) {
++                slot.copy_from_slice(&veil(shown));
+             }
+         }
+     }
+@@ -797,16 +825,16 @@ mod tests {
+         assert_eq!(all.last(), Some(&Duration::from_secs(600)));
+     }
+ 
+-    /// Alpha 1 and 0 colour transforms, as the format packs them, and the
+-    /// sets switched where they are.
++    /// Scale 1 and 0 mask matrices, as the format packs them, and the sets
++    /// switched where they are.
+     #[test]
+-    fn colour_transforms_hide_and_show() {
+-        assert_eq!(colours(true), [0x69, 0x00, 0x40, 0x10, 0x04, 0x00]);
+-        assert_eq!(colours(false), [0x69, 0x00, 0x40, 0x10, 0x00, 0x00]);
++    fn masks_hide_and_show() {
++        assert_eq!(veil(true), [0xC9, 0x00, 0x00, 0x40, 0x00, 0x00]);
++        assert_eq!(veil(false), [0xC8, 0x00, 0x00, 0x00, 0x00, 0x00]);
+         let mut movie = vec![0xEE; 20];
+         show_set(&mut movie, &[1], &[10, 18], true);
+-        assert_eq!(movie[1..7], colours(true));
+-        assert_eq!(movie[10..16], colours(false));
++        assert_eq!(movie[1..7], veil(true));
++        assert_eq!(movie[10..16], veil(false));
+         assert!(movie[7..10].iter().chain(&movie[16..]).all(|&b| b == 0xEE), "nothing else, nor past the end");
+     }
+ 
+@@ -822,11 +850,11 @@ mod tests {
+         let mut live = live_movie(&original, &keys).expect("a live movie");
+         assert!(family_offset(&live.bytes).is_some());
+         show_set(&mut live.bytes, &live.keys_at, &live.pad_at, true);
+-        assert!(live.keys_at.iter().all(|&at| live.bytes[at..at + COLOURS_LEN] == colours(true)));
+-        assert!(live.pad_at.iter().all(|&at| live.bytes[at..at + COLOURS_LEN] == colours(false)));
++        assert!(live.keys_at.iter().all(|&at| live.bytes[at..at + VEIL_LEN] == veil(true)));
++        assert!(live.pad_at.iter().all(|&at| live.bytes[at..at + VEIL_LEN] == veil(false)));
+         let movie = Movie::parse(&live.bytes).unwrap();
+         let sprites = movie.sprites().unwrap();
+-        let doubled = sprites.iter().filter(|s| s.placements.len() >= 5).count();
++        let doubled = sprites.iter().filter(|s| s.placements.len() >= 5 && s.placements.len() % 2 == 1).count();
+         assert!(doubled >= 30, "{doubled} icons with both sets");
+     }
+ }
