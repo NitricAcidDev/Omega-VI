@@ -221,7 +221,7 @@ internal sealed partial class Backend
         "OMEGA_PANEL" => settings.Diagnostics ? "1" : "0",
         "OMEGA_MENU_DLSS" => fileValues.GetValueOrDefault("OMEGA_MENU_DLSS") == "ultraperformance" ? "ultraperformance" : settings.Dlss ?? "quality",
         "OMEGA_MENU_FRAMEGEN" => settings.FrameGeneration.ToString(CultureInfo.InvariantCulture),
-        "OMEGA_MENU_FPS" => settings.FrameLimit switch { null => "", "unlimited" => "1000", var f => f },
+        "OMEGA_MENU_FPS" => settings.FrameLimit switch { null or "unlimited" => "1000", var f => f },
         _ => null,
     };
 
