@@ -1,0 +1,21 @@
+Omega: when the remap table is unchanged, keep its BLAS snapshot pinned without queueing it for retirement at each TLAS build.
+
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -2076,7 +2076,14 @@
+ 
+ impl TlasRefs {
+     fn replace(&self, refs: Arc<BlasRefs>) {
+-        let old = self.0.lock().unwrap_or_else(|e| e.into_inner()).replace(refs);
++        let old = {
++            let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
++            if current.as_ref().is_some_and(|held| Arc::ptr_eq(held, &refs)) {
++                // Cached remap table: the exact same buffers are still pinned.
++                return;
++            }
++            current.replace(refs)
++        };
+         if let Some(old) = old {
+             retire(old);
+         }
