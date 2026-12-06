@@ -1,0 +1,110 @@
+Omega: the window always gets the Omega icon, never the game's own (6 December 2026).
+Tommy saw the game's logo instead of the Omega logo (branding/omega.png). When omega-icon.png
+was not beside the runner, the runner asked for the title's logo; when the file did not load,
+it set nothing and the window kept the title's own icon. Now only DARNER_ICON=game shows the
+title's logo. With no omega-icon.png, or one that fails to load, the runner uses the Omega
+icon built into omega.exe (resource 1, the omega.ico Build-OmegaRunner.ps1 makes from
+branding/omega.png). The play log says where the icon came from ("icon: window icon decoded"
+with the file, or "icon: the Omega icon built into the runner" with the reason).
+
+diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+index efa9860..d07ebc9 100644
+--- a/crates/darner-hle/src/modules/icon.rs
++++ b/crates/darner-hle/src/modules/icon.rs
+@@ -317,15 +317,30 @@ mod imp {
+             Some("0") => return,
+             // Omega: unset, the Omega icon installed beside this runner (`omega-icon.png`,
+             // Build-OmegaRunner.ps1), so every start shows it, not only the launcher's;
+-            // `game` asks for the title's logo.
+-            None | Some("") => omega_icon(),
++            // without that file, the Omega icon built into omega.exe. `game` asks for the
++            // title's logo.
++            None | Some("") => Some(omega_icon().unwrap_or_default()),
+             Some("game") => None,
+             Some(path) => Some(PathBuf::from(path)),
+         };
+         let hwnd = hwnd as usize;
+         let spawned = std::thread::Builder::new().name("darner-icon".into()).spawn(move || {
+-            if let Err(why) = run(hwnd as HWND, source) {
+-                tracing::warn!("icon: not set ({why})");
++            let hwnd = hwnd as HWND;
++            // Omega: a file that is missing or does not load fell back to nothing, and the
++            // window kept the title's own icon (Tommy, 6 December 2026: "it was the app's
++            // logo"). Only `game` shows the title's logo now; anything else that fails
++            // gives the Omega icon built into omega.exe.
++            let first = match &source {
++                Some(path) if path.as_os_str().is_empty() => Err("no omega-icon.png beside the runner".to_owned()),
++                _ => run(hwnd, source.clone()),
++            };
++            match first {
++                Ok(from) => tracing::info!(from = %from, "icon: window icon decoded"),
++                Err(why) if source.is_some() => match run_exe(hwnd) {
++                    Ok(()) => tracing::info!(why = %why, "icon: the Omega icon built into the runner"),
++                    Err(also) => tracing::warn!("icon: not set ({why}; built-in icon: {also})"),
++                },
++                Err(why) => tracing::warn!("icon: not set ({why})"),
+             }
+         });
+         if let Err(e) = spawned {
+@@ -333,16 +348,36 @@ mod imp {
+         }
+     }
+ 
+-    fn run(hwnd: HWND, file: Option<PathBuf>) -> Result<(), String> {
++    /// The runner's own icon (resource 1, apps/darner/build.rs: the Omega icon
++    /// Build-OmegaRunner.ps1 puts in place of upstream's), at both sizes.
++    fn run_exe(hwnd: HWND) -> Result<(), String> {
++        let (big, small) = icon_sizes(hwnd);
++        // SAFETY: this program's own module and an integer resource id; the icons are ours.
++        let load = |size: u32| unsafe {
++            let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
++            let icon = wm::LoadImageW(module, 1 as windows_sys::core::PCWSTR, wm::IMAGE_ICON, size as i32, size as i32, 0);
++            if icon.is_null() { Err("the runner has no icon resource".to_owned()) } else { Ok(icon as isize) }
++        };
++        let big_icon = load(big)?;
++        let small_icon = load(small)?;
++        post_icons(hwnd, big_icon, small_icon)
++    }
++
++    fn icon_sizes(hwnd: HWND) -> (u32, u32) {
+         // SAFETY: plain queries; a window that is gone by now just gives defaults.
+         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+         // SAFETY: as above.
+-        let (big, small) = unsafe {
++        unsafe {
+             (
+                 GetSystemMetricsForDpi(wm::SM_CXICON, dpi).max(16) as u32,
+                 GetSystemMetricsForDpi(wm::SM_CXSMICON, dpi).max(16) as u32,
+             )
+-        };
++        }
++    }
++
++    fn run(hwnd: HWND, file: Option<PathBuf>) -> Result<String, String> {
++        let (big, small) = icon_sizes(hwnd);
++        let from = file.as_ref().map_or_else(|| "the title's logo".to_owned(), |p| p.display().to_string());
+         let (big_icon, small_icon) = match file {
+             Some(path) if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ico")) => {
+                 (load_ico(&path, big)?, load_ico(&path, small)?)
+@@ -360,6 +395,13 @@ mod imp {
+                 (png_icon(&sources, big)?, png_icon(&sources, small)?)
+             }
+         };
++        post_icons(hwnd, big_icon, small_icon)?;
++        tracing::debug!(big, small, "window icons decoded");
++        Ok(from)
++    }
++
++    /// Hands both icons to the window thread ([`message`]), or destroys them if it cannot.
++    fn post_icons(hwnd: HWND, big_icon: isize, small_icon: isize) -> Result<(), String> {
+         // SAFETY: both are live icon handles. The window and class keep them for the run.
+         if unsafe { wm::PostMessageW(hwnd, WM_DARNER_ICON, big_icon as WPARAM, small_icon) } == 0 {
+             let error = std::io::Error::last_os_error();
+@@ -370,7 +412,6 @@ mod imp {
+             }
+             return Err(error.to_string());
+         }
+-        tracing::debug!(big, small, dpi, "window icons decoded");
+         Ok(())
+     }
+ 
