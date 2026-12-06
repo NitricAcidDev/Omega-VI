@@ -1,0 +1,148 @@
+Omega: the flicker report's per-pipeline counts (DARNER_FLICKER_PASSES=1, patch 49) are kept
+per recording thread, so the list-translating threads no longer meet on two global locks at
+every draw.
+
+Each draw, indirect call and dispatch took the ring slot's lock and then the pipeline names'
+lock: 45,000 to 60,000 times a frame from the eight thin-list threads and the title's recording
+threads, all on the same two locks, for as long as Flicker draw counts was on (it is in Tommy's
+settings while the flicker hunt goes on). Now each thread counts into a ring of its own, whose
+lock only that thread and a report take, and looks up the names table only at a pipeline's first
+draw on that thread. A report adds the threads' rings up: the counts, the frames and the text
+file are as before.
+
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+index 62942f5..aa18f39 100644
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -16,7 +16,7 @@
+ 
+ use std::collections::HashMap;
+ use std::sync::atomic::{AtomicU64, Ordering};
+-use std::sync::{Mutex, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock};
+ 
+ /// Frames kept: the detector reads its frames back a few frames late and
+ /// needs the frame after the event too.
+@@ -38,9 +38,29 @@ struct Slot {
+ /// The title frame being recorded: one more than the last presented.
+ static FRAME: AtomicU64 = AtomicU64::new(0);
+ 
+-fn ring() -> &'static [Mutex<Slot>] {
+-    static RINGS: OnceLock<Vec<Mutex<Slot>>> = OnceLock::new();
+-    RINGS.get_or_init(|| (0..RING).map(|_| Mutex::new(Slot { frame: u64::MAX, counts: HashMap::new() })).collect())
++/// One recording thread's ring of frames. Every thread that records draws
++/// counts into its own ring ([`MINE`]), so the eight list-translating threads
++/// and the title's recording threads no longer meet on one lock at each of the
++/// 45,000 to 60,000 draws of a frame (Omega); a report adds the rings up.
++type Shard = Arc<Mutex<Vec<Slot>>>;
++
++fn shards() -> &'static Mutex<Vec<Shard>> {
++    static SHARDS: OnceLock<Mutex<Vec<Shard>>> = OnceLock::new();
++    SHARDS.get_or_init(|| Mutex::new(Vec::new()))
++}
++
++fn new_shard() -> Shard {
++    let shard: Shard = Arc::new(Mutex::new((0..RING).map(|_| Slot { frame: u64::MAX, counts: HashMap::new() }).collect()));
++    shards().lock().unwrap_or_else(|e| e.into_inner()).push(Arc::clone(&shard));
++    shard
++}
++
++thread_local! {
++    /// This thread's ring ([`Shard`]).
++    static MINE: Shard = new_shard();
++    /// Pipelines this thread has already seen named ([`names`]): the shared
++    /// table is locked only at a pipeline's first draw on each thread.
++    static NAMED: std::cell::RefCell<std::collections::HashSet<usize>> = std::cell::RefCell::new(std::collections::HashSet::new());
+ }
+ 
+ /// Pipeline names, taken once per pipeline when it first draws (the
+@@ -136,8 +156,10 @@ fn add(pipeline: usize, name: impl FnOnce() -> Option<String>, what: usize, amou
+         return;
+     }
+     let frame = FRAME.load(Ordering::Relaxed);
+-    {
+-        let mut slot = ring()[(frame as usize) % RING].lock().unwrap_or_else(|e| e.into_inner());
++    MINE.with(|shard| {
++        // (Only this thread and a report take this lock.)
++        let mut ring = shard.lock().unwrap_or_else(|e| e.into_inner());
++        let slot = &mut ring[(frame as usize) % RING];
+         if slot.frame != frame {
+             slot.frame = frame;
+             slot.counts.clear();
+@@ -147,12 +169,21 @@ fn add(pipeline: usize, name: impl FnOnce() -> Option<String>, what: usize, amou
+             counts[DRAWS] += 1;
+         }
+         counts[what] += amount;
++    });
++    if NAMED.with_borrow(|named| named.contains(&pipeline)) {
++        return;
+     }
+-    let mut names = names().lock().unwrap_or_else(|e| e.into_inner());
+-    if !names.contains_key(&pipeline)
+-        && let Some(n) = name()
+-    {
+-        names.insert(pipeline, n);
++    let named = {
++        let mut names = names().lock().unwrap_or_else(|e| e.into_inner());
++        if !names.contains_key(&pipeline)
++            && let Some(n) = name()
++        {
++            names.insert(pipeline, n);
++        }
++        names.contains_key(&pipeline)
++    };
++    if named {
++        NAMED.with_borrow_mut(|named| named.insert(pipeline));
+     }
+ }
+ 
+@@ -179,8 +210,21 @@ pub(crate) fn groups(pipeline: usize, name: impl FnOnce() -> Option<String>, gri
+ }
+ 
+ fn snapshot(frame: u64) -> Option<HashMap<usize, Counts>> {
+-    let slot = ring()[(frame as usize) % RING].lock().unwrap_or_else(|e| e.into_inner());
+-    (slot.frame == frame).then(|| slot.counts.clone())
++    let shards: Vec<Shard> = shards().lock().unwrap_or_else(|e| e.into_inner()).clone();
++    let mut out: Option<HashMap<usize, Counts>> = None;
++    for shard in shards {
++        let ring = shard.lock().unwrap_or_else(|e| e.into_inner());
++        let slot = &ring[(frame as usize) % RING];
++        if slot.frame != frame {
++            continue;
++        }
++        let out = out.get_or_insert_with(HashMap::new);
++        for (&pipeline, counts) in &slot.counts {
++            let sum = out.entry(pipeline).or_default();
++            (0..4).for_each(|i| sum[i] += counts[i]);
++        }
++    }
++    out
+ }
+ 
+ /// Compare the actual frame numbers from the image strip, including skipped IDs.
+@@ -232,3 +276,25 @@ pub(crate) fn report(frames: [u64; 3]) -> String {
+     out.push_str(&gauge_report(frames));
+     out
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// Counts made on several threads add up in a report's frame, and a
++    /// pipeline named on one thread keeps its name.
++    #[test]
++    fn counts_from_every_thread_add_up() {
++        let frame = 1_000_003;
++        FRAME.store(frame, Ordering::Relaxed);
++        let threads: Vec<_> = (0..4)
++            .map(|_| std::thread::spawn(|| (0..10).for_each(|_| add(0x7001, || Some("p".into()), INSTANCES, 2))))
++            .collect();
++        threads.into_iter().for_each(|t| t.join().unwrap());
++        let got = snapshot(frame).unwrap();
++        assert_eq!(got[&0x7001][DRAWS], 40);
++        assert_eq!(got[&0x7001][INSTANCES], 80);
++        assert_eq!(names().lock().unwrap().get(&0x7001).map(String::as_str), Some("p"));
++        assert!(snapshot(frame + 1).is_none());
++    }
++}
