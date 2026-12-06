@@ -95,6 +95,8 @@ internal sealed partial class Launcher
             bool sl = File.Exists(Path.Combine(slDir, "sl.interposer.dll"));
             checks.Add(new("NVIDIA DLSS files (Streamline)", sl ? Level.Ok : Level.Warning,
                 sl ? slDir : "Not downloaded. DLSS and Frame Generation stay off without them.", sl ? null : "dlss", "Download"));
+            if (gpu is { Vendor: "NVIDIA" } && NvShaderHeap() is { } heap)
+                checks.Add(new("NVIDIA shader heap", heap.Ok ? Level.Ok : Level.Warning, heap.Detail, heap.Ok ? null : "nvheap", "Raise to 2 GB"));
         }
         if (inputs.GameDirectory is { } dir && (runner || inputs.Trainer))
         {
@@ -114,6 +116,51 @@ internal sealed partial class Launcher
         checks.Add(new("No anti-cheat game running", running.Length == 0 ? Level.Ok : Level.Warning,
             running.Length == 0 ? "None found" : $"{string.Join(", ", running)} is running. Close it before you play."));
         return checks;
+    }
+
+    /// The driver's shader heap for the runner's exe names, read with the runner's own
+    /// `nv-profile --status` (NVAPI driver settings, no administrator needed). The driver's
+    /// default is 512 MiB; with ray tracing the game fills it at about 2,100-2,700 pipelines
+    /// and the device is lost with 0x887A0005 and no page fault. A profile of 1-2 GiB stopped
+    /// that on five PCs (Darner's nvprofile.rs). Null when it cannot be read (no NVIDIA
+    /// driver settings, an older runner without the command): no line then.
+    private static (bool Ok, string Detail)? NvShaderHeap()
+    {
+        if (!File.Exists(RunnerExe)) return null;
+        try
+        {
+            var start = new ProcessStartInfo(RunnerExe)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                WorkingDirectory = RunnerDir,
+            };
+            start.ArgumentList.Add("nv-profile");
+            start.ArgumentList.Add("--status");
+            using var run = Process.Start(start);
+            if (run is null) return null;
+            var output = run.StandardOutput.ReadToEndAsync();
+            _ = run.StandardError.ReadToEndAsync();
+            if (!run.WaitForExit(15000)) { try { run.Kill(); } catch (InvalidOperationException) { } return null; }
+            if (run.ExitCode != 0) return null;
+            // "omega.exe: profile \"...\", shader heap 2048 MiB (0x80000000)" or
+            // "omega.exe: in no profile, shader heap not set (the driver's 512 MiB)"
+            string? line = output.Result.Split('\n').Select(l => l.Trim())
+                .FirstOrDefault(l => l.StartsWith("omega.exe:", StringComparison.OrdinalIgnoreCase));
+            if (line is null) return null;
+            int at = line.IndexOf("shader heap ", StringComparison.Ordinal);
+            if (at < 0) return null;
+            string rest = line[(at + "shader heap ".Length)..];
+            int space = rest.IndexOf(' ');
+            if (space > 0 && int.TryParse(rest[..space], NumberStyles.None, CultureInfo.InvariantCulture, out int mb) && rest[space..].StartsWith(" MiB", StringComparison.Ordinal))
+                return mb >= 1024
+                    ? (true, $"{mb} MiB for the game")
+                    : (false, $"{mb} MiB. With ray tracing the game can fill it and stop with 0x887A0005 (device removed). 2 GB fixes that; Windows asks for permission.");
+            return (false, "The driver's 512 MiB. With ray tracing the game can fill it and stop with 0x887A0005 (device removed). 2 GB fixes that; Windows asks for permission.");
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static string? RegistryText(string key, string name)

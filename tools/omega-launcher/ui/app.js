@@ -768,7 +768,14 @@ function renderChecks() {
     if (check.fix) {
       const b = el("button", "btn" + (c.fixing === check.fix ? " busy" : ""), c.fixing === check.fix ? "Working" : check.fixLabel || "Fix");
       b.disabled = !!c.fixing;
-      b.onclick = () => run("fix", { fix: check.fix });
+      b.onclick = () => check.fix === "nvheap"
+        ? confirmBox({
+            title: "Raise the NVIDIA shader heap to 2 GB?",
+            text: "The driver keeps compiled shaders in 512 MB by default. With ray tracing the game can fill it and stop with 0x887A0005 (device removed). 2 GB stopped that on the PCs it was tried on.",
+            list: ["Adds a driver profile for omega.exe and darner.exe only", "Windows asks for administrator permission", "Applies from the next start of the game"],
+            yes: "Raise to 2 GB", cmd: "fix", args: { fix: check.fix },
+          })
+        : run("fix", { fix: check.fix });
       r.append(b);
     }
     list.append(r);
