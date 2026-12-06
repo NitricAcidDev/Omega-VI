@@ -19,7 +19,7 @@ index dfe6a8e..72d588c 100644
  /// title screen and menus (about 10).
  const SCENE_DRAWS: u64 = 100;
  
-+/// Omega (runner-77): the base frame rate under which a new build's first run counts as held
++/// Omega (runner-80): the base frame rate under which a new build's first run counts as held
 +/// (the flat 14 fps of a new exe's first run), over the warm-up window after the first scene.
 +/// Only then does the game restart; a normal first run (20 fps and more in the world on the
 +/// owner's PC) just goes on, and the build is marked. `DARNER_OMEGA_WARMUP_STUCK_FPS`: another
@@ -28,7 +28,7 @@ index dfe6a8e..72d588c 100644
 +    get("DARNER_OMEGA_WARMUP_STUCK_FPS").trim().parse().ok().filter(|f: &f64| f.is_finite() && *f >= 0.0).unwrap_or(17.0)
 +}
 +
-+/// Whether a first run that presented `fps` base frames a second is held (runner-77).
++/// Whether a first run that presented `fps` base frames a second is held (runner-80).
 +pub(crate) fn warmup_stuck(fps: f64) -> bool {
 +    fps < warmup_stuck_fps()
 +}
@@ -51,7 +51,7 @@ index dfe6a8e..72d588c 100644
              return;
          }
 -        if BEGAN.get_or_init(std::time::Instant::now).elapsed() < Duration::from_secs(seconds) {
-+        // Omega (runner-77): the frames presented in the window, to tell a stuck first run
++        // Omega (runner-80): the frames presented in the window, to tell a stuck first run
 +        // (a flat 14 fps) from a normal one, which needs no restart.
 +        static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 +        let began = *BEGAN.get_or_init(std::time::Instant::now);
@@ -67,12 +67,12 @@ index dfe6a8e..72d588c 100644
 +            // Not stuck: this build is marked as warmed up and the run goes on; no restart.
 +            let marked = mark.as_os_str().is_empty() || mark_written(&mark);
 +            tracing::info!(fps = format!("{fps:.1}"), threshold = warmup_stuck_fps(), marked, mark = %mark.display(),
-+                "first start of this build: not held at a low frame rate, so no restart (runner-77)");
++                "first start of this build: not held at a low frame rate, so no restart (runner-80)");
 +            return;
 +        }
          let marked = mark.as_os_str().is_empty() || mark_written(&mark);
          if marked {
-+            tracing::info!(fps = format!("{fps:.1}"), threshold = warmup_stuck_fps(), "first start of this build held at a low frame rate: restarting once (runner-77)");
++            tracing::info!(fps = format!("{fps:.1}"), threshold = warmup_stuck_fps(), "first start of this build held at a low frame rate: restarting once (runner-80)");
              tracing::info!(seconds, mark = %mark.display(), "first start of this darner.exe: warmed up; the game starts again");
              self.restart(Then::Play);
          } else {
@@ -85,7 +85,7 @@ index 531bf58..b276d3f 100644
      pub(super) fn new() -> Notice {
          // The first start of a new darner.exe says first that it restarts by itself (menu.rs).
 -        let warmup = super::menu::warmup_seconds().map(super::menu::warmup_notice).unwrap_or_default();
-+        // Omega (runner-77): the "restarts by itself" notice only where every first start
++        // Omega (runner-80): the "restarts by itself" notice only where every first start
 +        // restarts (`DARNER_OMEGA_WARMUP_STUCK_FPS=1000`); otherwise it restarts only when held at
 +        // a low frame rate, which most first starts are not.
 +        let warmup = if super::menu::warmup_stuck_fps() >= 1000.0 {

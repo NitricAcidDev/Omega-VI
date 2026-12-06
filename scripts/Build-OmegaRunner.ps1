@@ -214,7 +214,7 @@ Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Pa
 [IO.File]::WriteAllText((Join-Path $target 'omega-runner-v1'), "$commit`n$buildName`n")
 Write-Host "Installed $install"
 
-# A new omega.exe's first run with frame generation could stay at about 14 fps (runner-77 then
+# A new omega.exe's first run with frame generation could stay at about 14 fps (runner-80 then
 # restarts the game once). The build runs the new omega.exe once with DLSS frame generation for
 # about three seconds in a small window of its own (`upscaler-check --device --present`), so the
 # player's first start is not the program's first run with frame generation. Best effort: left
