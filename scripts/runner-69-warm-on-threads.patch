@@ -1,0 +1,612 @@
+Omega: the shader warm-up makes its pipelines on threads of one process, as larp does
+(gamingwithhomie/larp, crates/larp-gpu/src/pipeline/make.rs, GPL-3.0-or-later: three quarters
+of the logical processors make the listed pipelines in one process; 83,579 in 253 s on 32
+threads), instead of in processes of 40 pipelines each. Each of those processes started the
+driver, the host device and the translations again, read the whole pipeline book (75,000
+entries) for its 40 and loaded the translations of their shaders again: the Series X warm-up of
+5 December made 75,015 pipelines at about 9 a second with 8 to 10 such processes.
+
+- warm/threads.rs: `warm` reads the book once (`known::Recipes`, known.rs) and its threads
+  (`darner-pipelines-warm-N`, below normal priority, `DARNER_PRELOAD_JOBS`/`--jobs` or three
+  quarters of the logical processors, 2 to 24; 9 on a Ryzen 5 9600X) take the next pipeline
+  from one queue. The shader table keeps each shader and its translation for the whole warm.
+- Crash and hang safety: each thread notes `+<key>` before and `-<key>` after a pipeline in
+  `pipelines\warm-in-flight.txt`. A warm that finds keys begun and not finished there (the
+  process ended inside the driver) makes those few in processes of their own, the old way,
+  which names the one that crashed in `warm-bad.txt`. A pipeline over 180 s on a thread is
+  named in `warm-bad.txt` and the process ends (exit 75).
+- warm_up.rs: the launcher's warm-up starts the preload again when it ends badly, at most 3
+  starts in all; what was made is kept (done marks), so it goes on from there.
+- Done marks, the slow list, progress lines and the library step are unchanged.
+  `DARNER_OMEGA_WARM_THREADS=0`: processes of their own, as before.
+  `DARNER_OMEGA_WARMUP_RETRY=0`: no restart.
+
+diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
+index f810720..dd5ca6f 100644
+--- a/apps/darner/src/warm.rs
++++ b/apps/darner/src/warm.rs
+@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
+ 
+ mod schedule;
+ mod stderr;
++mod threads;
+ use std::sync::Mutex;
+ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+ use std::time::{Duration, Instant};
+@@ -242,6 +243,7 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+         println!("DARNER_PRELOAD_SCHEDULE: {a} early and {b} other pipelines of known time go first, longest first");
+     }
+     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
++    let jobs_asked = jobs;
+     let jobs = jobs.unwrap_or(cores * 2 / 3).max(1);
+     let naming = Instant::now();
+     let names = known::names(&dir, &candidates, jobs);
+@@ -266,13 +268,62 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+     let made = Mutex::new(Vec::<usize>::new());
+     let slow_out = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(dir.join("slow-pipelines.txt"))?);
+     let bad_out = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(&bad_file)?);
++    // What is done with each pipeline made or refused, by a process of its own or a thread here.
++    let on_made = |n: usize, ms: f64, there: bool| {
++        if ms >= SLOW_MS {
++            let _ = writeln!(lock(&slow_out), "\n{} {ms:.0}", keys[n]);
++        }
++        let mut state = lock(&state);
++        state.0.push(ms);
++        state.1 += usize::from(!there);
++        let count = state.0.len();
++        // (Every 200: the preload's window shows them as a bar.)
++        if count.is_multiple_of(200) {
++            println!("{count} of {}, {:.0} s", total, began.elapsed().as_secs_f64());
++        }
++        drop(state);
++        // One with no host pipeline was left out (a
++        // pipeline the run's switches leave out, such as
++        // `CS_RaytracingResolve` without the structure
++        // builder) or refused: not done, so that a warm
++        // with other switches still makes it.
++        // Shared: marked once the library has it (`fill_library`).
++        if there && shared {
++            lock(&made).push(n);
++        } else if there && let Some(name) = names.get(&n) {
++            let _ = writeln!(lock(&done_out), "{marks} {name}");
++        }
++    };
++    let mut todo = all;
++    // Omega (runner-65): on threads of this process, but those an earlier warm on threads had
++    // begun when it ended, which go to processes of their own below.
++    if threads::on() && !todo.is_empty() {
++        let journal = std::fs::read_to_string(dir.join(threads::JOURNAL)).unwrap_or_default();
++        let suspects = threads::unfinished(&journal);
++        let (alone, here) = threads::split(todo, &keys, &suspects);
++        if !alone.is_empty() {
++            println!(
++                "{} pipelines were being made when an earlier warm on threads ended: each is made in processes of its own",
++                alone.len()
++            );
++        }
++        let hang = |n: usize| {
++            let why = format!("hung for {} s on a thread", LONGEST.as_secs());
++            println!("pipeline {n} {}: {why}; the warm ends here and the next one goes on without it", keys[n]);
++            let _ = writeln!(lock(&bad_out), "{} fp={fingerprint} {why}", keys[n]);
++        };
++        threads::make(&dir, &keys, &here, threads::count(jobs_asked, cores), LONGEST, &on_made, &hang);
++        todo = alone;
++    }
+     // Rounds: a pass leaves out the pipelines of a process that ended before it
+     // answered for all of them (or never started), and the preload that comes
+     // after made them (discussion #3217: "I had to run the precompilation 2-3
+     // times"). Those go round again here, until every one is answered (made,
+     // refused by the driver, or named in warm-bad.txt) or a round answers none.
+-    let mut todo = all;
+     for round in 1..=ROUNDS {
++        if todo.is_empty() {
++            break;
++        }
+         let chunks: Vec<&[usize]> = todo.chunks(AT_ONCE).collect();
+         let (next, slots) = (AtomicUsize::new(0), AtomicUsize::new(0));
+         let answered = Mutex::new(HashSet::<usize>::new());
+@@ -292,30 +343,8 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+                         let mut failed_starts = 0;
+                         while !rest.is_empty() {
+                             let (made, ended, at) = child(rest, |n, ms, there| {
+-                                if ms >= SLOW_MS {
+-                                    let _ = writeln!(lock(&slow_out), "\n{} {ms:.0}", keys[n]);
+-                                }
+                                 lock(&answered).insert(n);
+-                                let mut state = lock(&state);
+-                                state.0.push(ms);
+-                                state.1 += usize::from(!there);
+-                                let count = state.0.len();
+-                                // (Every 200: the preload's window shows them as a bar.)
+-                                if count.is_multiple_of(200) {
+-                                    println!("{count} of {}, {:.0} s", total, began.elapsed().as_secs_f64());
+-                                }
+-                                drop(state);
+-                                // One with no host pipeline was left out (a
+-                                // pipeline the run's switches leave out, such as
+-                                // `CS_RaytracingResolve` without the structure
+-                                // builder) or refused: not done, so that a warm
+-                                // with other switches still makes it.
+-                                // Shared: marked once the library has it (`fill_library`).
+-                                if there && shared {
+-                                    lock(&made).push(n);
+-                                } else if there && let Some(name) = names.get(&n) {
+-                                    let _ = writeln!(lock(&done_out), "{marks} {name}");
+-                                }
++                                on_made(n, ms, there);
+                             });
+                             rest = &rest[made.min(rest.len())..];
+                             match after(rest, ended.is_some(), at) {
+diff --git a/apps/darner/src/warm/threads.rs b/apps/darner/src/warm/threads.rs
+new file mode 100644
+index 0000000..40baeae
+--- /dev/null
++++ b/apps/darner/src/warm/threads.rs
+@@ -0,0 +1,232 @@
++//! Omega (runner-65): `warm` makes its pipelines on threads of this process, as larp does
++//! (gamingwithhomie/larp, `pipeline/make.rs`: 83,579 pipelines in 253 s on 32 threads), instead
++//! of in processes of 40 pipelines each. Every one of those processes started the driver, the
++//! host device and the translations again and read the whole pipeline book (75,000 entries) for
++//! its 40: a Series X warm-up of 75,015 pipelines ran at about 9 a second with 8 to 10 of them.
++//! Here the book is read once ([`known::Recipes`]), the threads take the next pipeline from one
++//! queue, and each shader is read, hashed and its translation loaded once for the whole warm.
++//!
++//! A compiler that crashes ends this process, not one of 40. So that it costs one pipeline and
++//! not the next warm-up too, each thread notes the pipeline it begins and the one it finished in
++//! `warm-in-flight.txt` (`+<key>`, `-<key>`). A warm that finds keys begun and not finished there
++//! makes those in processes of their own (the old way, which names the one that crashed in
++//! `warm-bad.txt`) and the rest here. A pipeline that takes longer than `longest` is the one the
++//! compiler hangs on: it is named in `warm-bad.txt` and this process ends, so that the warm that
++//! follows (the warm-up starts one, runner-65's retry in warm_up.rs) goes on without it.
++//!
++//! `DARNER_OMEGA_WARM_THREADS=0`: processes of their own, as before. `DARNER_PRELOAD_JOBS` or
++//! `--jobs` sets the threads; else three quarters of the logical processors, 2 to 24 (larp's
++//! default; 9 on a Ryzen 5 9600X).
++
++use std::collections::HashSet;
++use std::io::Write;
++use std::path::Path;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
++use std::time::{Duration, Instant};
++
++use darner_hle::known_pipelines as known;
++
++/// The journal of pipelines begun and finished, beside the book.
++pub const JOURNAL: &str = "warm-in-flight.txt";
++
++/// What this process exits with when a pipeline hung: the warm-up's retry knows it.
++pub const HUNG_EXIT: i32 = 75;
++
++/// Whether `warm` makes its pipelines on threads of its own (default: yes).
++pub fn on() -> bool {
++    std::env::var("DARNER_OMEGA_WARM_THREADS").map_or(true, |v| v.trim() != "0")
++}
++
++/// The threads: `jobs` if given, else three quarters of `logical`, 2 to 24.
++pub fn count(jobs: Option<usize>, logical: usize) -> usize {
++    jobs.unwrap_or_else(|| (logical * 3 / 4).clamp(2, 24))
++        .max(1)
++}
++
++/// The keys `text` (the journal) has begun (`+key`) and not finished (`-key`).
++pub fn unfinished(text: &str) -> HashSet<&str> {
++    let mut open = HashSet::new();
++    for line in text.lines().map(str::trim) {
++        if let Some(key) = line.strip_prefix('+') {
++            open.insert(key);
++        } else if let Some(key) = line.strip_prefix('-') {
++            open.remove(key);
++        }
++    }
++    open.retain(|k| !k.is_empty());
++    open
++}
++
++/// Splits `todo` into those to make in processes of their own (their key is in `suspects`)
++/// and those to make here, each in its order.
++pub fn split(
++    todo: Vec<usize>,
++    keys: &[String],
++    suspects: &HashSet<&str>,
++) -> (Vec<usize>, Vec<usize>) {
++    todo.into_iter()
++        .partition(|&n| suspects.contains(keys[n].as_str()))
++}
++
++/// The thread whose pipeline has gone on longer than `longest`, if any: its pipeline.
++/// `begun[t]` is when thread `t` began its pipeline (ms after the start, plus one; 0: none),
++/// `at[t]` which one.
++pub fn hung(
++    begun: &[AtomicU64],
++    at: &[AtomicUsize],
++    now_ms: u64,
++    longest: Duration,
++) -> Option<usize> {
++    let longest = longest.as_millis() as u64;
++    begun.iter().zip(at).find_map(|(b, n)| {
++        let b = b.load(Ordering::Acquire);
++        (b > 0 && now_ms.saturating_sub(b - 1) > longest).then(|| n.load(Ordering::Acquire))
++    })
++}
++
++/// Makes `todo` on `threads` threads of this process. `made(n, ms, there)` is called for
++/// each that was made or refused, `hang(n)` once for one that hung (then this process ends with
++/// [`HUNG_EXIT`]). The journal ([`JOURNAL`] in `dir`) is begun anew and removed at the end.
++pub fn make(
++    dir: &Path,
++    keys: &[String],
++    todo: &[usize],
++    threads: usize,
++    longest: Duration,
++    made: &(dyn Fn(usize, f64, bool) + Sync),
++    hang: &(dyn Fn(usize) + Sync),
++) {
++    let began = Instant::now();
++    let recipes = known::Recipes::read(dir, todo);
++    println!(
++        "making {} pipelines on {threads} threads of this process (book read in {:.1} s)",
++        recipes.len(),
++        began.elapsed().as_secs_f64()
++    );
++    let journal_file = dir.join(JOURNAL);
++    let journal = std::fs::File::create(&journal_file).ok().map(Mutex::new);
++    let note = |sign: char, n: usize| {
++        if let Some(j) = &journal {
++            let _ = writeln!(
++                j.lock().unwrap_or_else(|e| e.into_inner()),
++                "{sign}{}",
++                keys[n]
++            );
++        }
++    };
++    let next = AtomicUsize::new(0);
++    let threads = threads.min(todo.len()).max(1);
++    let begun: Vec<AtomicU64> = (0..threads).map(|_| AtomicU64::new(0)).collect();
++    let at: Vec<AtomicUsize> = (0..threads).map(|_| AtomicUsize::new(0)).collect();
++    let left = AtomicUsize::new(threads);
++    std::thread::scope(|s| {
++        for t in 0..threads {
++            let (recipes, next, begun, at, left, note) =
++                (&recipes, &next, &begun, &at, &left, &note);
++            let spawned = std::thread::Builder::new()
++                // `darner-pipelines-*`: compilemem's patient wait under its memory floor.
++                .name(format!("darner-pipelines-warm-{t}"))
++                .spawn_scoped(s, move || {
++                    below_normal();
++                    // Parked here while paused or over the preload's limit
++                    // (DARNER_PRELOAD_CONTROLS=1 only).
++                    let take = || {
++                        crate::preload_gate::wait_turn(t, threads);
++                        todo.get(next.fetch_add(1, Ordering::Relaxed)).copied()
++                    };
++                    recipes.make(take, |n, came| match came {
++                        None => {
++                            note('+', n);
++                            at[t].store(n, Ordering::Release);
++                            begun[t]
++                                .store(began.elapsed().as_millis() as u64 + 1, Ordering::Release);
++                        }
++                        Some((ms, there)) => {
++                            begun[t].store(0, Ordering::Release);
++                            note('-', n);
++                            made(n, ms, there);
++                        }
++                    });
++                    left.fetch_sub(1, Ordering::AcqRel);
++                });
++            if let Err(e) = spawned {
++                println!("no thread {t} to make pipelines: {e}");
++                left.fetch_sub(1, Ordering::AcqRel);
++            }
++        }
++        // The watchdog: a pipeline the compiler hangs on is named, and the process ends.
++        while left.load(Ordering::Acquire) > 0 {
++            std::thread::sleep(Duration::from_millis(500));
++            if let Some(n) = hung(&begun, &at, began.elapsed().as_millis() as u64, longest) {
++                hang(n);
++                let _ = std::io::stdout().flush();
++                std::process::exit(HUNG_EXIT);
++            }
++        }
++    });
++    drop(journal);
++    let _ = std::fs::remove_file(&journal_file);
++}
++
++/// This thread below the normal priority (larp's pipeline workers): the PC stays usable.
++fn below_normal() {
++    use windows_sys::Win32::System::Threading::{
++        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
++    };
++    // SAFETY: a plain call on our own thread.
++    unsafe {
++        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn three_quarters_of_the_processors_unless_asked() {
++        assert_eq!(count(None, 12), 9);
++        assert_eq!(count(None, 2), 2);
++        assert_eq!(count(None, 64), 24);
++        assert_eq!(count(Some(5), 12), 5);
++        assert_eq!(count(Some(0), 12), 1);
++    }
++
++    #[test]
++    fn begun_and_not_finished_are_suspects() {
++        let text = "+aa\n+bb\n-aa\n+cc\r\n-cc\r\n+dd\n+\n";
++        let open = unfinished(text);
++        assert_eq!(open, HashSet::from(["bb", "dd"]));
++        assert!(unfinished("").is_empty());
++    }
++
++    #[test]
++    fn suspects_go_to_processes_in_their_order() {
++        let keys: Vec<String> = ["a", "b", "c", "d"]
++            .iter()
++            .map(|s| (*s).to_owned())
++            .collect();
++        let suspects = HashSet::from(["d", "b"]);
++        let (alone, here) = split(vec![3, 0, 1, 2], &keys, &suspects);
++        assert_eq!(alone, [3, 1]);
++        assert_eq!(here, [0, 2]);
++    }
++
++    #[test]
++    fn a_pipeline_over_the_limit_is_the_hung_one() {
++        let begun = [
++            AtomicU64::new(0),
++            AtomicU64::new(1_001),
++            AtomicU64::new(5_001),
++        ];
++        let at = [
++            AtomicUsize::new(7),
++            AtomicUsize::new(8),
++            AtomicUsize::new(9),
++        ];
++        let limit = Duration::from_secs(180);
++        assert_eq!(hung(&begun, &at, 100_000, limit), None);
++        assert_eq!(hung(&begun, &at, 181_001, limit), Some(8));
++    }
++}
+diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
+index 43b819c..dd64c3d 100644
+--- a/apps/darner/src/warm_up.rs
++++ b/apps/darner/src/warm_up.rs
+@@ -118,6 +118,15 @@ fn put(file: &Path, text: &str) {
+     }
+ }
+ 
++/// Starts of the preload in one warm-up, at most (runner-65).
++const TRIES: u32 = 3;
++
++/// Whether a preload that ended badly on its `attempt`th start is started again:
++/// `DARNER_OMEGA_WARMUP_RETRY=0` turns it off.
++fn again(attempt: u32) -> bool {
++    attempt < TRIES && std::env::var("DARNER_OMEGA_WARMUP_RETRY").map_or(true, |v| v.trim() != "0")
++}
++
+ fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
+     let mut name = file.as_os_str().to_owned();
+     name.push(suffix);
+@@ -148,70 +157,83 @@ pub(crate) fn run(
+     write(None);
+ 
+     let mut out = std::fs::File::create(&log)?;
+-    let mut command = Command::new(program);
+-    if let Some(switches) = switches {
+-        command.envs(switches).env("DARNER_OMEGA_WARMUP_SETTINGS", "1");
+-    }
+-    let mut child = command
+-        .arg("preload")
+-        .arg(folder)
+-        .arg("--all")
+-        .env_remove("DARNER_LOG_FILE")
+-        .stdin(Stdio::null())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped())
+-        .spawn()?;
+-    let ended = AtomicBool::new(false);
+-    let lines: Mutex<Vec<String>> = Mutex::new(Vec::new());
+-    let child_out = child.stdout.take();
+-    let child_err = child.stderr.take();
+-    let cancelled = std::thread::scope(|scope| {
+-        if let Some(stream) = child_out {
+-            scope.spawn(|| {
+-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+-                    {
+-                        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+-                        note(&line, &mut guard.1);
+-                        if guard.1.step > 0 {
+-                            guard.0 = State::Running;
++    // Omega (runner-65): a preload that ended badly (a compiler crash or hang on one of the
++    // threads that make the pipelines) is started again, at most `TRIES` times in all. What it
++    // made is kept, and the pipelines it had begun are made in processes of their own.
++    let mut attempt = 0;
++    let (cancelled, status) = loop {
++        attempt += 1;
++        let mut command = Command::new(program);
++        if let Some(switches) = switches {
++            command.envs(switches).env("DARNER_OMEGA_WARMUP_SETTINGS", "1");
++        }
++        let mut child = command
++            .arg("preload")
++            .arg(folder)
++            .arg("--all")
++            .env_remove("DARNER_LOG_FILE")
++            .stdin(Stdio::null())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped())
++            .spawn()?;
++        let ended = AtomicBool::new(false);
++        let lines: Mutex<Vec<String>> = Mutex::new(Vec::new());
++        let child_out = child.stdout.take();
++        let child_err = child.stderr.take();
++        let cancelled = std::thread::scope(|scope| {
++            if let Some(stream) = child_out {
++                scope.spawn(|| {
++                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
++                        {
++                            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
++                            note(&line, &mut guard.1);
++                            if guard.1.step > 0 {
++                                guard.0 = State::Running;
++                            }
+                         }
++                        lines.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+                     }
+-                    lines.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+-                }
+-                ended.store(true, Ordering::Relaxed);
+-            });
+-        }
+-        if let Some(stream) = child_err {
+-            scope.spawn(|| {
+-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+-                    lines.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+-                }
+-            });
+-        }
+-        loop {
+-            std::thread::sleep(Duration::from_millis(250));
+-            for line in std::mem::take(&mut *lines.lock().unwrap_or_else(|e| e.into_inner())) {
+-                let _ = writeln!(out, "{line}");
++                    ended.store(true, Ordering::Relaxed);
++                });
+             }
+-            if cancel.exists() {
+-                // The preload makes pipelines in processes of its own: all of them go.
+-                let _ = Command::new("taskkill")
+-                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
+-                    .stdout(Stdio::null())
+-                    .stderr(Stdio::null())
+-                    .status();
+-                break true;
++            if let Some(stream) = child_err {
++                scope.spawn(|| {
++                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
++                        lines.lock().unwrap_or_else(|e| e.into_inner()).push(line);
++                    }
++                });
+             }
+-            write(None);
+-            if ended.load(Ordering::Relaxed) || matches!(child.try_wait(), Ok(Some(_))) {
+-                break false;
++            loop {
++                std::thread::sleep(Duration::from_millis(250));
++                for line in std::mem::take(&mut *lines.lock().unwrap_or_else(|e| e.into_inner())) {
++                    let _ = writeln!(out, "{line}");
++                }
++                if cancel.exists() {
++                    // The preload makes pipelines in processes of its own: all of them go.
++                    let _ = Command::new("taskkill")
++                        .args(["/PID", &child.id().to_string(), "/T", "/F"])
++                        .stdout(Stdio::null())
++                        .stderr(Stdio::null())
++                        .status();
++                    break true;
++                }
++                write(None);
++                if ended.load(Ordering::Relaxed) || matches!(child.try_wait(), Ok(Some(_))) {
++                    break false;
++                }
+             }
++        });
++        let status = child.wait();
++        for line in std::mem::take(&mut *lines.lock().unwrap_or_else(|e| e.into_inner())) {
++            let _ = writeln!(out, "{line}");
+         }
+-    });
+-    let status = child.wait();
+-    for line in std::mem::take(&mut *lines.lock().unwrap_or_else(|e| e.into_inner())) {
+-        let _ = writeln!(out, "{line}");
+-    }
++        let failed = !cancelled && !status.as_ref().is_ok_and(|s| s.success());
++        if failed && again(attempt) {
++            let _ = writeln!(out, "the preload ended with {status:?}; starting it again to go on from there ({} of {TRIES})", attempt + 1);
++            continue;
++        }
++        break (cancelled, status);
++    };
+     let code = status.as_ref().ok().and_then(|s| s.code());
+     let ok = status.as_ref().is_ok_and(|s| s.success());
+     state.lock().unwrap_or_else(|e| e.into_inner()).0 = if cancelled {
+diff --git a/crates/darner-gpu/src/pipeline/known.rs b/crates/darner-gpu/src/pipeline/known.rs
+index 07f72d8..eed0b55 100644
+--- a/crates/darner-gpu/src/pipeline/known.rs
++++ b/crates/darner-gpu/src/pipeline/known.rs
+@@ -582,6 +582,68 @@ pub fn make(dir: &Path, which: &[usize], mut each: impl FnMut(usize, Option<(f64
+     }
+ }
+ 
++/// Omega (runner-65): what [`make`] reads for the pipelines of `which`, read once, so that
++/// threads of one process can make them side by side ([`Recipes::make`]) where [`make`] would
++/// read the whole book again for each call.
++pub struct Recipes {
++    shaders: PathBuf,
++    places: HashMap<[u8; 32], (u64, u32)>,
++    entries: HashMap<usize, Vec<u8>>,
++}
++
++impl Recipes {
++    /// Reads the shaders' places and the entries of `which` (numbers in the file) in `dir`.
++    pub fn read(dir: &Path, which: &[usize]) -> Recipes {
++        let mut places = HashMap::new();
++        walk_shaders(dir, |_, hash, at, len| {
++            places.insert(hash, (at, len));
++        });
++        let wanted: HashSet<usize> = which.iter().copied().collect();
++        let mut entries = HashMap::with_capacity(wanted.len());
++        // (A failed read leaves the entries read before it: the others are not made.)
++        let _ = walk_pipelines(dir, |n, bytes| {
++            if wanted.contains(&n) {
++                entries.insert(n, bytes.to_vec());
++            }
++        });
++        Recipes { shaders: dir.join(SHADERS), places, entries }
++    }
++
++    /// How many of the pipelines asked for were found.
++    pub fn len(&self) -> usize {
++        self.entries.len()
++    }
++
++    /// Whether none were found.
++    pub fn is_empty(&self) -> bool {
++        self.entries.is_empty()
++    }
++
++    /// [`make`] on the calling thread for the pipelines `next` hands out one by one (each read
++    /// by [`Recipes::read`]), with a file of its own for the shaders' code and one table of the
++    /// shaders it resolved for all of them (runner-67). `each` as for [`make`].
++    pub fn make(&self, mut next: impl FnMut() -> Option<usize>, mut each: impl FnMut(usize, Option<(f64, bool)>)) {
++        let Ok(mut file) = std::fs::File::open(&self.shaders) else { return };
++        let mut read = |hash: &[u8; 32]| {
++            let &(at, len) = self.places.get(hash)?;
++            let mut bytes = vec![0; len as usize];
++            file.seek(SeekFrom::Start(at)).ok()?;
++            file.read_exact(&mut bytes).ok()?;
++            Some(bytes)
++        };
++        let mut seen = Seen::new();
++        while let Some(n) = next() {
++            let Some(entry) = self.entries.get(&n) else { continue };
++            each(n, None);
++            let began = std::time::Instant::now();
++            let made = parse(entry, &mut read, &mut seen)
++                .and_then(|(shaders, g)| HostPipeline::new(&shaders, g.as_deref()))
++                .is_some();
++            each(n, Some((began.elapsed().as_secs_f64() * 1e3, made)));
++        }
++    }
++}
++
+ /// The shaders and graphics states of the pipelines known in `dir` whose keys
+ /// `wanted` holds (as the early list writes them), in the file's order.
+ #[allow(clippy::type_complexity)]
