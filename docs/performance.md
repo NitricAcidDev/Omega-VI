@@ -1685,3 +1685,38 @@ pass (21), title CopyDescriptorsSimple (6) and others; runner threads held it ab
 title job threads 16-209 ms with gaps where the woken thread was not yet running. Patch 88 raises
 a holder to a waiter's priority (`DARNER_MADE_BOOST`).
 
+
+## larp at 5b171e5 and larp-amd at a02f916 (6 December 2026)
+
+Since `a8ad2c1`, larp (gamingwithhomie/larp, GPL-3) has 44 new commits and larp-amd
+(iceboerg00/larp-amd) a handful of AMD-only ones. Most of larp's new GPU fixes are ports from
+Darner that the runner already has: the placed-view padding clearing (larp `a3e5531`, `d569e10`;
+here `normal_placed`, which also keeps a Texture1DArray view's `ResourceMinLODClamp`), the
+ownerless placed-view cap (`97bf394`; here `DARNER_OWNERLESS_VIEWS`), the instruction-cache
+flushes for generated thunks (`d4b1417`, `3112ac5`), and the water mosaic fix. Ported:
+
+- Patch 91 (larp `c048b3a`, issue #335): six one-time LUT passes (environment BRDF, area light,
+  hair phase) are made at creation with the other scene inputs. A dropped draw of one leaves its
+  table zeroed for the run: black skin, crushed dark interiors.
+- Patch 92 (larp `eab4d21`): a null unordered buffer view is raw where the title's view is raw
+  or structured, not always typed (`DARNER_OMEGA_RAW_NULLS=0` for the old way).
+- Patch 93 (as larp `5b29228`): `DARNER_SWEEP_AHEAD` on by default. With the relay on, the
+  sweep settled every flight every 1.5 s while the card's memory was near its budget; upstream's
+  notes measured those frames at 107-110 ms against about 42. `DARNER_SWEEP_AHEAD=0` restores it.
+
+Checked and not ported: larp's descriptor locking is no better than the runner's. Its slot
+makes take one of 64 mutexes by `index & 63` and hold it through the make, where the runner has
+512 spread by a hash (patch 87), a lock-free quick path for unchanged slots, and patch 88's
+priority boost. Its `f63a6f5` (sleep 1 ms after 32 spins) bounds a seqlock reader of its own
+records, which the runner does not have. larp's targeted RT UAV barriers apply to its own BLAS
+code. `LARP_MEMORY_ORPHANS` (opt-in, `4778214`), the adapter choice for hybrid laptops, the XMA
+audio lock split and the display fixes do not touch Tommy's setup or have no runner equivalent
+to graft onto. larp-amd's changes (heap indices read as one value, live-quad test, mesh counts)
+are for RDNA cards.
+
+**To check (PC, game closed):** build, then the usual bench save: FPS, 1 % low and the number of
+frames over 100 ms against the last patch-88 runs. Patch 93 should remove a periodic long frame
+while VRAM is near its budget. Look for dark skin or very dark interiors right after loading;
+with patch 91 the six LUT pipelines should be ready before their one frame. The windows tests are
+`cargo test -p darner-gpu -- head_blend_shape_map_is_made a_null_unordered_buffer_view` (only a Windows `cargo check`
+and `clippy` ran in the cloud; both clean).
