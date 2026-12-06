@@ -1,0 +1,80 @@
+Omega: keep the heap refresh aggregation table's storage across passes.
+The table is drained each pass and retains no host buffer references.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -1144,7 +1144,9 @@
+     ranges: HeapRanges<std::sync::Arc<crate::shadow::Shadow>>,
+     // Last refresh frame and covered interval for throttled, unwatched copies.
+     unwatched: std::collections::HashMap<u64, (u64, u64, u64)>,
+-    last_spans: usize,
++    // Reuse the scratch table across passes. Drain it once the refreshes
++    // have been recorded, so it does not keep any host copies alive.
++    spans: crate::host::ByCopy<crate::host::aside::Refresh>,
+ }
+ 
+ impl<T> HeapRanges<T> {
+@@ -2179,7 +2181,7 @@
+     // released resource goes stale without a write, and a slot written
+     // before its memory had a host copy is only made then.
+     let mut kept = host.buffer_sweep.lock().unwrap_or_else(|e| e.into_inner());
+-    let BufferSweep { passes, ranges, unwatched, last_spans } = &mut *kept;
++    let BufferSweep { passes, ranges, unwatched, spans } = &mut *kept;
+     let changed = host.buffer_changes();
+     let all = *passes == 0 || (*passes % HEAP_ROUND == 0 && !heap_spread());
+     let mut slots = if all {
+@@ -2334,8 +2336,8 @@
+     #[cfg(feature = "diagnostics")]
+     let looked = std::time::Instant::now();
+     // Per host copy, the span its picked views cover.
+-    let mut spans: crate::host::ByCopy<(std::sync::Arc<crate::shadow::Shadow>, u64, u64)> =
+-        std::collections::HashMap::with_capacity_and_hasher(*last_spans, Default::default());
++    // An aside job may have unwound before it could drain the table.
++    spans.clear();
+     let mut views = 0u32;
+     let measured = crate::winreads::on();
+     for (shadow, from, to) in ranges.ranges() {
+@@ -2353,8 +2355,10 @@
+         span.2 = span.2.max(*to);
+     }
+     let copies = spans.len();
+-    *last_spans = copies;
+-    let bytes: u64 = spans.values().map(|s| s.2 - s.1).sum();
++    static LOGGED: AtomicU64 = AtomicU64::new(0);
++    let seen = LOGGED.load(Ordering::Relaxed);
++    let log_growth = u64::from(views) > seen + seen / 2;
++    let bytes = if log_growth { spans.values().map(|s| s.2 - s.1).sum::<u64>() } else { 0 };
+     // Memory that is not write-watched is copied whole by every refresh.
+     // It was once refreshed only every 120 frames (unmapped pages read
+     // one by one cost 14 GB a frame in run 11, before they were
+@@ -2369,7 +2373,7 @@
+     let mut found = Vec::with_capacity(spans.len());
+     if every > 1 {
+         let mut next_unwatched = std::collections::HashMap::with_capacity(unwatched.len());
+-        for (_, (shadow, from, to)) in spans {
++        for (_, (shadow, from, to)) in spans.drain() {
+             if shadow.unwatched() {
+                 let id = shadow.id();
+                 if let Some(&(last, low, high)) = unwatched.get(&id)
+@@ -2388,7 +2392,7 @@
+         if !unwatched.is_empty() {
+             unwatched.clear();
+         }
+-        for (_, (shadow, from, to)) in spans {
++        for (_, (shadow, from, to)) in spans.drain() {
+             let end = to.min(from + shadow.left(from));
+             found.push((shadow, from, end));
+         }
+@@ -2401,10 +2405,8 @@
+     for (sum, time) in HEAP_SPLIT.iter().zip([looked - started, refreshed - looked]) {
+         sum.fetch_add(time.as_nanos() as u64, Ordering::Relaxed);
+     }
+-    static LOGGED: AtomicU64 = AtomicU64::new(0);
+     // The first pass and every growth of the set by half.
+-    let seen = LOGGED.load(Ordering::Relaxed);
+-    if u64::from(views) > seen + seen / 2 {
++    if log_growth {
+         LOGGED.store(u64::from(views), Ordering::Relaxed);
+         tracing::info!(
+             slots = slots.len(),

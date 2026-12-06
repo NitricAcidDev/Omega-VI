@@ -1878,3 +1878,9 @@ painted ground lines and shadows. For stable pixels with normal-frame
 luma above 64, the affected frame's median is about 39% of normal
 across most brightness bands. No gray-target warning appeared around
 either dip, and neither strip has a pipeline-count report.
+
+Patch 123 reuses the heap pass's temporary range table. The V430 log
+records about 4,200 merged ranges per pass in the above interval.
+The table is emptied each time so it retains storage without extending
+the lifetime of GPU buffers. The Windows test targets compile with the
+change. A matched play log is needed to measure whether it saves time.
