@@ -1,0 +1,171 @@
+Omega: waiting texture slots show the right texture, not the gray square or another texture
+(Tommy, 6 December 2026: particles drawn as plain light squares; decals, road colours and
+objects in random colours until they fix themselves).
+
+Two play defaults caused them. The gray stand-in (R8G8B8A8 0x80) has half alpha everywhere: a
+smoke or spark particle whose texture is not uploaded yet is drawn as a light square, a decal as
+a gray patch. And DARNER_KEEP_SHOWN=2 kept a slot the streamer reuses for a different texture of
+the same dimension on the old texture until the new upload ran: another decal, another car's
+map (upstream's own note on `checked`: rainbow texels, a shirt with another character's map).
+
+- play defaults: DARNER_KEEP_SHOWN=checked (upstream's default without the line) keeps only
+  another view of the very texture, the same texture with more or fewer levels, or one moved
+  whose memory begins and ends alike. DARNER_NO_NEUTRAL=1: where the gray stand-in was shown,
+  the slot shows the tiny copy of the very texture (its smallest level, from title memory), else
+  what it showed, else zeros (transparent). Omega V294 ran the mode without a device removal.
+- noneutral: a tiny copy stands for its texture for DARNER_OMEGA_TINY_RECHECK frames (8) before
+  its memory is read, detiled and hashed again; each look at every waiting slot did that every
+  frame, the frame cost measured with the switch on (5 December).
+- A target not rendered yet keeps the gray stand-in as before (DARNER_OMEGA_ZERO_TARGETS=1:
+  zeros, as upstream): a grading or exposure texture read as zeros could darken a frame.
+
+DARNER_KEEP_SHOWN=2 and DARNER_NO_NEUTRAL=0 in darner-settings.txt bring the old behaviour back.
+
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index f718f35..d4ac798 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -87,7 +87,14 @@ const SETTINGS: &[(&str, &str)] = &[
+     // a slot written with another texture shows what it showed until the new one's upload has
+     // run, not the neutral stand-in (discussion #4669, PR #4602); cam-city60: stand-in shown
+     // 77,554 times a minute at the old default, 0 at 2, same fps
+-    ("DARNER_KEEP_SHOWN", "2"),
++    // Omega (runner-77, 6 December 2026): `checked` (upstream's own default without this line),
++    // not 2. At 2 a slot the streamer reuses for a different texture of the same dimension keeps
++    // showing the old one until the new upload runs: Tommy's decals, road markings and objects in
++    // random colours (green signs, purple cars) for a moment. `checked` keeps only another view of
++    // the very texture, the same texture with more or fewer levels, or one moved whose memory
++    // begins and ends alike; the rest get the tiny copy of the right texture below.
++    // `DARNER_KEEP_SHOWN=2` in darner-settings.txt brings the old behaviour back.
++    ("DARNER_KEEP_SHOWN", "checked"),
+     // Windows (views of title memory outside buffers) are held page by page: only 64 KiB pages
+     // that hold something take memory, and the CPU writes them in place. Downtown fly-through,
+     // RTX 5070, 2026-12-01: commit 29.4-29.6 GB against 33.3 GB, same fps and card time.
+@@ -100,6 +107,16 @@ const SETTINGS: &[(&str, &str)] = &[
+     // OFF again 2026-12-01: with it on by default the device was lost with "invalid call"
+     // (0x887A0001) 3.6 s after the start, before the menu (the user's run, v2026.12.01.02).
+     // ("DARNER_NO_NEUTRAL", "2"),
++    // Omega (runner-77, 6 December 2026): mode 1 on. The gray stand-in is R8G8B8A8 0x80, half
++    // alpha everywhere: a smoke or spark particle whose texture is not uploaded yet is drawn as a
++    // plain light square (Tommy, V309 and later), a decal as a gray patch. Mode 1 shows the tiny
++    // copy of the very texture instead (its smallest level, read from title memory), what the
++    // slot showed, or zeros (fully transparent) where no copy can be made. Omega V294 ran both
++    // modes without a device removal (5 December). Tiny copies are now read again every 8 frames
++    // (`DARNER_OMEGA_TINY_RECHECK`), not at every look, which was the frame cost measured then.
++    // Targets not rendered yet keep the gray stand-in as before (`DARNER_OMEGA_ZERO_TARGETS=1`:
++    // zeros). `DARNER_NO_NEUTRAL=0` in darner-settings.txt turns it off.
++    ("DARNER_NO_NEUTRAL", "1"),
+     // Shared render targets (DARNER_ALIAS_TARGETS=2, about 0.8 GB of the card) are off again:
+     // in the 2026-12-01 test build ~25 testers saw streaked car paint and glass, colour fringes
+     // and outlines, and uninitialised probe data in cutscenes. Mode 2 cannot show that a target
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index c2b882e..e8eafe1 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -4621,8 +4621,10 @@ impl HostHeap {
+         }
+         let mut tiny = None;
+         let mut zero = None;
+-        let way = if mode == 0 {
+-            // (As before: the neutral texture, or null where it has none.)
++        let way = if mode == 0 || (class == Class::Target && !noneutral::zero_targets()) {
++            // (As before: the neutral texture, or null where it has none.
++            // Omega: also a target not rendered yet, unless
++            // `DARNER_OMEGA_ZERO_TARGETS=1`.)
+             Way::Neutral
+         } else if class == Class::Target {
+             // Not rendered yet: what an empty target reads.
+@@ -4761,6 +4763,13 @@ impl HostHeap {
+             noneutral::count(Site::Table, class, Way::Upload, None, read);
+             return;
+         }
++        if class == Class::Target && !noneutral::zero_targets() {
++            // Omega: a target not made stays on what `make_at` gave it (the
++            // neutral texture), as with the switch off
++            // (`DARNER_OMEGA_ZERO_TARGETS=1`: zeros, below).
++            noneutral::count(Site::Table, class, shows(self), None, read);
++            return;
++        }
+         let tiny = match class {
+             Class::Texture => noneutral::tiny_view(view, self.at(index)).map_err(Some),
+             _ => Err(None),
+diff --git a/crates/darner-gpu/src/descriptor/noneutral.rs b/crates/darner-gpu/src/descriptor/noneutral.rs
+index c6bc161..173bdc1 100644
+--- a/crates/darner-gpu/src/descriptor/noneutral.rs
++++ b/crates/darner-gpu/src/descriptor/noneutral.rs
+@@ -81,6 +81,17 @@ pub(crate) fn on() -> bool {
+     mode() > 0
+ }
+ 
++/// Omega: whether a target not rendered yet ([`Class::Target`]) reads zeros
++/// with the switch on (`DARNER_OMEGA_ZERO_TARGETS=1`), as upstream does; off
++/// by default: the gray stand-in, as with the switch off. Omega turns the
++/// switch on for sampled textures (particles drawn as gray squares); a target
++/// read as zeros (an exposure or a grading texture) could darken the whole
++/// picture for a frame, which is not what the switch is on for.
++pub(crate) fn zero_targets() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_ZERO_TARGETS").is_some_and(|v| v == "1"))
++}
++
+ /// What a texture slot shows while its texture is not ready.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum Way {
+@@ -729,6 +740,24 @@ static CACHE: Mutex<Option<std::collections::HashMap<Key, (ID3D12Resource, u64,
+ static CACHE_ORDER: Mutex<std::collections::VecDeque<Key>> = Mutex::new(std::collections::VecDeque::new());
+ const CACHE_MOST: usize = 512;
+ 
++/// Omega: how many frames a tiny copy stands for its texture before its
++/// memory is read again (`DARNER_OMEGA_TINY_RECHECK=<frames>`, 1 to 240;
++/// default 8; `1`: every frame, as upstream). A slot whose stand-in stands is
++/// looked at again at every texture pass until its view is made, and each
++/// look read the tiny level's memory, detiled and hashed it again: with
++/// 20,000 textures waiting that is most of what made `DARNER_NO_NEUTRAL`
++/// cost frames. A tiny copy is the texture's smallest level, a stand-in for
++/// the frames until the full texture is shown, so a few frames' delay in
++/// seeing a change in it cannot be seen.
++pub(crate) fn tiny_recheck() -> u64 {
++    static FRAMES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    *FRAMES.get_or_init(|| parse_recheck(std::env::var("DARNER_OMEGA_TINY_RECHECK").ok().as_deref()))
++}
++
++fn parse_recheck(v: Option<&str>) -> u64 {
++    v.and_then(|v| v.trim().parse::<u64>().ok()).filter(|&n| n >= 1).map_or(8, |n| n.min(240))
++}
++
+ /// The tiny copy of the texture `view` shows, its view written at `at`
+ /// ([`self`] (b)); the resource the slot keeps.
+ pub(crate) fn tiny_view(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Result<ID3D12Resource, NoTiny> {
+@@ -781,10 +810,12 @@ fn make_tiny(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Result<ID3D12Resou
+     let height = m.height * layout.desc.block;
+     let host = crate::host::host().ok_or(NoTiny::NotMade)?;
+     let frame = crate::frame::current();
+-    // Read already this frame (each draw's table copy asks again): as it was.
++    // Read already this frame (each draw's table copy asks again), or
++    // within the last few frames (Omega, [`tiny_recheck`]): as it was.
+     let fresh = {
++        let recheck = tiny_recheck();
+         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+-        cache.as_ref().and_then(|c| c.get(&key)).filter(|(_, _, f)| *f == frame).map(|(t, _, _)| t.clone())
++        cache.as_ref().and_then(|c| c.get(&key)).filter(|(_, _, f)| frame.wrapping_sub(*f) < recheck).map(|(t, _, _)| t.clone())
+     };
+     if let Some(tiny) = fresh {
+         COUNTS.tiny_cached.fetch_add(1, Relaxed);
+@@ -1449,6 +1480,17 @@ mod tests {
+         assert!(verdict(0, 9).starts_with("UNCHECKED: 9 title slots"));
+     }
+ 
++    /// Omega: `DARNER_OMEGA_TINY_RECHECK` parses to 1..=240, default 8.
++    #[test]
++    fn tiny_recheck_parses() {
++        assert_eq!(super::parse_recheck(None), 8);
++        assert_eq!(super::parse_recheck(Some("x")), 8);
++        assert_eq!(super::parse_recheck(Some("0")), 8);
++        assert_eq!(super::parse_recheck(Some(" 1 ")), 1);
++        assert_eq!(super::parse_recheck(Some("30")), 30);
++        assert_eq!(super::parse_recheck(Some("100000")), 240);
++    }
++
+     /// [`gather`] reads what [`darner_formats::texture::Layout::detile`]
+     /// does, of layouts detile reads whole: an array, an XOR mode (each
+     /// console), a 3D texture.
