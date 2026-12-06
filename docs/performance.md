@@ -1678,3 +1678,10 @@ looks at every sixteenth slot (`DARNER_HEAP_SPREAD`), and slots took their lock 
 Patch 87 picks the lock by a Fibonacci hash: a 256-slot chunk of the pass meets 256 locks, and
 neighbours still never share one. Results to come from the PC.
 
+PC bench with patch 87 (7 runs, Series X 1080p DLAA, RT on): medians 23.6, 22.1, 24.3, 23.3, 10.7
+(slow), 23.6 and 23.2 FPS; RAM 23.5-24.2 GB at minute 1, 24.2-24.8 GB at minute 8. The slow run's
+timeline (tl87-5): 53 waits, 1,937 ms, on one slot lock, from table binds (23), the buffer-view
+pass (21), title CopyDescriptorsSimple (6) and others; runner threads held it about 0.02 ms each,
+title job threads 16-209 ms with gaps where the woken thread was not yet running. Patch 88 raises
+a holder to a waiter's priority (`DARNER_MADE_BOOST`).
+
