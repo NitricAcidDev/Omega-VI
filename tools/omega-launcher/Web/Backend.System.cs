@@ -49,7 +49,7 @@ internal sealed partial class Backend
                     _ => "https://www.nvidia.com/en-us/drivers/",
                 });
                 return null;
-            case "vcredist" or "dlss": break;
+            case "vcredist" or "dlss" or "nvheap": break;
             default: throw new ArgumentException("Unknown fix " + fix);
         }
 
@@ -60,6 +60,7 @@ internal sealed partial class Backend
         try
         {
             if (fix == "vcredist") await InstallVcRuntime();
+            else if (fix == "nvheap") await RaiseShaderHeap();
             else await DownloadDlss();
             result = new { toast = "Done. Checking again…" };
         }
@@ -114,6 +115,33 @@ internal sealed partial class Backend
         if (installer.ExitCode is not (0 or 1638 or 3010))
             throw new IOException($"The installer ended with code {installer.ExitCode}.");
         Progress(installer.ExitCode == 3010 ? "Installed. Restart Windows to finish." : "");
+    }
+
+    /// The runner's own `nv-profile --mb 2048`, as administrator (Windows asks first): a driver
+    /// profile "Darner (shader heap)" for darner.exe and omega.exe with the shader heap at 2 GiB.
+    /// `omega.exe nv-profile --remove` (as administrator) takes it away. Only on the button,
+    /// after the page's own question.
+    private async Task RaiseShaderHeap()
+    {
+        Progress("Raising the NVIDIA shader heap to 2 GB (Windows asks for permission)…");
+        var start = new ProcessStartInfo(RunnerExe, "nv-profile --mb 2048")
+        {
+            UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = RunnerDir,
+        };
+        Process? run;
+        try { run = Process.Start(start); }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            throw new InvalidOperationException("Windows' permission was not given; nothing changed.");
+        }
+        using (run)
+        {
+            if (run is null) throw new IOException("Could not start the runner.");
+            await run.WaitForExitAsync();
+            if (run.ExitCode != 0)
+                throw new IOException($"nv-profile ended with code {run.ExitCode}.");
+        }
+        Progress("Set to 2 GB. It applies from the next start of the game.");
     }
 
     /// The runner's own `get-dlss`, which downloads Streamline from NVIDIA into the
