@@ -1,0 +1,190 @@
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 9692273..d1eba52 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -1664,6 +1664,26 @@ pub(crate) fn removal_context() -> String {
+ /// the device-removed data the runtime kept ([`dred_kept`]: the faulting
+ /// address in every build, breadcrumbs with hardware ray tracing): called by
+ /// whoever finds the host device removed. Always: a crash path.
++/// Omega (runner-102): a present that says the device is gone
++/// (`DXGI_ERROR_DEVICE_REMOVED` 0x887A0005, `_HUNG` 0x887A0006, `_RESET`
++/// 0x887A0007) writes the removal report ([`log_removal_context`]: the
++/// reason, the faulting address, what the submitting thread was doing and the
++/// trail) at once. Before, a present only said "refused" and the report came
++/// when a submission next failed, if the process lived that long: a player's
++/// 0x887A0005 left nothing to read.
++pub(crate) fn present_failed(code: i32) {
++    const GONE: [u32; 3] = [0x887A_0005, 0x887A_0006, 0x887A_0007];
++    if !GONE.contains(&(code as u32)) {
++        return;
++    }
++    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    if !SAID.swap(true, Ordering::Relaxed) {
++        tracing::error!(code = format_args!("{:#010x}", code as u32), "a present found the device removed");
++    }
++    log_removal_context();
++    darner_core::logging::flush(std::time::Duration::from_secs(2));
++}
++
+ pub(crate) fn log_removal_context() {
+     static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+@@ -18795,6 +18815,7 @@ mod present_aside {
+         } else if shown.is_err() {
+             static SAID: std::sync::Once = std::sync::Once::new();
+             SAID.call_once(|| tracing::warn!(code = %shown, frame = job.frame, "a present was refused (logged once)"));
++            crate::host::present_failed(shown.0);
+         }
+         if let Some(c) = &job.copy {
+             // SAFETY: the queue's own fence; the copy and the present are before it.
+@@ -19183,6 +19204,7 @@ impl Presenter {
+     /// frame it showed and the microseconds the call took, for the benchmark
+     /// record.
+     fn shown(&mut self, code: i32, retry: Option<i32>, frame: u64, call_us: Option<u64>) {
++        present_failed(code);
+         self.pace.shown(Instant::now());
+         self.panel.frame(self.meter.line_due());
+         self.advisor.frame();
+diff --git a/crates/darner-gpu/src/stall.rs b/crates/darner-gpu/src/stall.rs
+index c3f9396..b7f6b9b 100644
+--- a/crates/darner-gpu/src/stall.rs
++++ b/crates/darner-gpu/src/stall.rs
+@@ -10,9 +10,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+ use std::time::{Duration, Instant};
+ 
+ /// Seconds without a frame shown before the report.
+-const STALL_SECS: u64 = 15;
+-/// How long threads' CPU time is sampled over.
+-const SAMPLE_MS: u64 = 3000;
++///
++/// Omega (runner-102): 4, was 15. Windows calls the window "not responding" after 5 s and
++/// players close it there: a freeze on 6 Dec 2026 was closed 10 s in, and its log said
++/// nothing after the last frame. The report now comes at about 5 s.
++const STALL_SECS: u64 = 4;
++/// How long threads' CPU time is sampled over (Omega: 1000, was 3000).
++const SAMPLE_MS: u64 = 1000;
++/// Omega: freeze dumps (thread stacks) written per run, and kept in the log folder.
++const DUMPS_PER_RUN: u32 = 2;
++const DUMPS_KEPT: usize = 4;
+ 
+ /// Milliseconds since [`START`] at the last frame shown; 0 before the first.
+ static LAST: AtomicU64 = AtomicU64::new(0);
+@@ -62,9 +69,107 @@ fn watch() {
+         let after = threads();
+         REPORTED.store(true, Relaxed);
+         report(start.elapsed().as_millis() as u64 - last, &before, &after);
++        darner_core::logging::flush(Duration::from_secs(1));
++        // What the submitting thread was doing, on a thread of its own: the context takes
++        // locks a deadlocked thread may hold, and the line above must not wait for them.
++        let _ = std::thread::Builder::new().name("darner stall context".into()).spawn(context);
++        dump();
++        darner_core::logging::flush(Duration::from_secs(1));
+     }
+ }
+ 
++/// Omega (runner-102): the device's state and the host's context at a freeze: whether the
++/// device is removed (no frame comes then, and no submission may fail to say so), what the
++/// submitting thread was doing for how long, how many submissions were still on the card,
++/// waits for landings, and the last things done (the trail). A hang on the card shows as a
++/// submission waited for; a deadlock as a thread between submissions with nothing on the card.
++fn context() {
++    let removed = crate::descriptor::host::device_removed();
++    tracing::warn!(
++        "at the stall: device {}; {}",
++        removed.as_deref().map_or("not removed".to_owned(), |why| format!("removed: {why}")),
++        crate::host::removal_context()
++    );
++    darner_core::logging::flush(Duration::from_secs(1));
++}
++
++/// Omega (runner-102): a small dump of every thread's stack (no heap: some MB) beside the
++/// play log, named after it (`...-freeze-1.dmp`), at most [`DUMPS_PER_RUN`] a run and the
++/// newest [`DUMPS_KEPT`] kept. Only once frames have come for 90 s (the world's first load
++/// may stand for 10 s). `DARNER_STALL_DUMP=0`: none.
++fn dump() {
++    static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++    if std::env::var_os("DARNER_STALL_DUMP").is_some_and(|v| v == "0")
++        || START.get().is_none_or(|s| s.elapsed() < Duration::from_secs(90))
++        || MADE.load(Relaxed) >= DUMPS_PER_RUN
++    {
++        return;
++    }
++    let Some(log) = std::env::var_os("DARNER_LOG_FILE").filter(|p| !p.is_empty()).map(std::path::PathBuf::from) else {
++        return;
++    };
++    let n = MADE.fetch_add(1, Relaxed) + 1;
++    let stem = log.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "darner".into());
++    let path = log.with_file_name(format!("{stem}-freeze-{n}.dmp"));
++    let began = Instant::now();
++    match write_dump(&path) {
++        Ok(()) => tracing::warn!(
++            path = %path.display(),
++            ms = began.elapsed().as_millis() as u64,
++            "at the stall: the threads' stacks were written (send this file with the log)"
++        ),
++        Err(e) => tracing::warn!(path = %path.display(), %e, "at the stall: the threads' stacks were not written"),
++    }
++    prune(&log);
++}
++
++/// Keeps the newest [`DUMPS_KEPT`] freeze dumps in the log's folder.
++fn prune(log: &std::path::Path) {
++    let Some(dir) = log.parent() else { return };
++    let Ok(entries) = std::fs::read_dir(dir) else { return };
++    let mut dumps: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
++        .filter_map(Result::ok)
++        .filter(|e| {
++            let name = e.file_name().to_string_lossy().into_owned();
++            name.contains("-freeze-") && name.ends_with(".dmp")
++        })
++        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
++        .collect();
++    dumps.sort_by(|a, b| b.0.cmp(&a.0));
++    for (_, old) in dumps.into_iter().skip(DUMPS_KEPT) {
++        let _ = std::fs::remove_file(old);
++    }
++}
++
++#[cfg(windows)]
++fn write_dump(path: &std::path::Path) -> std::io::Result<()> {
++    use std::os::windows::io::AsRawHandle;
++    use windows_sys::Win32::System::Diagnostics::Debug::{
++        MiniDumpNormal, MiniDumpWithThreadInfo, MiniDumpWithUnloadedModules, MiniDumpWriteDump,
++    };
++    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
++    let file = std::fs::File::create(path)?;
++    // SAFETY: our own process and a file we hold open; no exception, user streams or
++    // callback. Other threads are suspended while their stacks are read.
++    let ok = unsafe {
++        MiniDumpWriteDump(
++            GetCurrentProcess(),
++            GetCurrentProcessId(),
++            file.as_raw_handle(),
++            MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
++            std::ptr::null(),
++            std::ptr::null(),
++            std::ptr::null(),
++        )
++    };
++    if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
++}
++
++#[cfg(not(windows))]
++fn write_dump(_: &std::path::Path) -> std::io::Result<()> {
++    Err(std::io::Error::other("only on Windows"))
++}
++
+ /// One thread: its id, its name (the description it was given, or none) and its CPU time
+ /// (kernel plus user) in 100 ns units.
+ struct Thread {
+@@ -166,8 +271,8 @@ mod tests {
+     #[test]
+     fn a_stall_needs_a_frame_before_it() {
+         assert!(!stalled(0, 60_000));
+-        assert!(!stalled(10_000, 24_999));
+-        assert!(stalled(10_000, 25_000));
++        assert!(!stalled(10_000, 13_999));
++        assert!(stalled(10_000, 14_000));
+     }
+ 
+     #[test]
