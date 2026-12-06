@@ -4,7 +4,13 @@
 param(
     [string]$SourceDir,
     [switch]$BuildOnly,
-    [switch]$OptimizedBuild
+    [switch]$OptimizedBuild,
+    # Thin LTO for the last step instead of fat: on a 4-core test machine (6 December) the final
+    # step took 89 s instead of 257 s and a build from scratch 3.4 min instead of 6.2. Its effect
+    # on FPS is not measured yet, so it is opt-in and builds in a cache of its own
+    # (darner-target-thin), and the build name says "thin LTO". Make it the default only after
+    # a bench of the same save shows the same gameplay FPS and 1 % low.
+    [switch]$ThinLto
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,7 +99,7 @@ if ($fromRepo) {
 # a cache inside it started empty: the update to v2026.12.04.01 compiled every crate again.
 # The first build with the shared cache takes over the newest release's cache, when no build
 # is using it.
-$targetDir = Join-Path $env:LOCALAPPDATA 'Omega/darner-target'
+$targetDir = Join-Path $env:LOCALAPPDATA $(if ($ThinLto) { 'Omega/darner-target-thin' } else { 'Omega/darner-target' })
 if (!(Test-Path -LiteralPath $targetDir)) {
     $previous = Get-ChildItem -Directory -Path (Join-Path $env:LOCALAPPDATA 'Omega') -Filter 'darner-source-*' -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName 'target' } |
@@ -173,6 +179,7 @@ $omegaCommit = & $git -C $repo rev-parse --short=7 $runnerCommit
 # never runs; the window caption and F3 panel name this build.
 $buildName = "Omega V$omegaCount ($omegaCommit)"
 if (& $git -C $repo status --porcelain --untracked-files=all -- @runnerInputs) { $buildName += ' modified' }
+if ($ThinLto) { $buildName += ' thin LTO' }
 $old = @{ Name = $env:DARNER_BUILD_NAME; Footer = $env:OMEGA_MENU_FOOTER; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS }
 Push-Location $SourceDir
 try {
@@ -182,7 +189,7 @@ try {
     # compiles in 16 units on every core instead of one (upstream's diag profile does the same;
     # its notes say fat LTO still optimises the whole program). -OptimizedBuild keeps upstream's
     # single unit.
-    $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
+    $env:CARGO_PROFILE_RELEASE_LTO = $(if ($ThinLto) { 'thin' } else { 'fat' })
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $(if ($OptimizedBuild) { '1' } else { '16' })
     Invoke-CheckedNative $cargo @('build', '--release', '--locked', '-p', 'darner', '--target-dir', $targetDir) 'The Omega runner build failed.'
 } finally {
