@@ -1830,3 +1830,15 @@ Patch 111 stops handing another reference to the unchanged BLAS remap snapshot
 to the retirement queue each time a reused TLAS holds that same snapshot.
 The GPU still receives the same remap table and geometry. Runtime impact
 needs a matched Series X gameplay comparison.
+
+### Launcher and runner build verification (6 December)
+
+V419 built the Windows release as `omega.exe`, and `omega --version` reported
+the installed revision. The release timings were 16.6 s for HLE, 42.7 s for
+the GPU crate and 201.3 s for the final executable compilation and link.
+The build took 4m04s overall. The launcher and runner were both installed.
+A repeat runner check validated the installed SHA-256 and current revision
+with Cargo off PATH. A synthetic launcher-only update also skipped the runner.
+Force update, an old receipt, a changed binary and a local runner patch all
+reached the build path. Changing just the label and F1 footer in a warm
+Cargo check reused both the GPU and HLE crates.
