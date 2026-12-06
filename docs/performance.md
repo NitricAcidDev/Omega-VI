@@ -1760,3 +1760,14 @@ start screens and loading screens, world after 40-57 s (`world after` in bench s
   (`runner-100-start-ticks-at-thirty-until-world.patch`, off by default) ticks everything before
   the world's first frame at the title's own 30 a second; the world is not touched. Needs an A/B
   of `world after` before it is turned on.
+
+### List threads and the line's priority (6 December 2026)
+
+Timeline tl95-2 (normal mode, 19.4 FPS): the card ran 23.2 ms a frame in 12 submissions and stood
+12.0 ms, 8.1 of them for threads woken but not yet running. The eight list threads ran 26-32 ms of
+each ~35 ms frame, the submitting thread 32 ms, and it waited 10 ms a frame for the preludes'
+thread (which ran 2.2 ms), all at the same raised priority. Four-minute runs by list threads:
+8 18.4 FPS (1 % low 2.7, p99 366 ms), 7 19.1 (7.6, 132 ms), 6 18.9 (7.0, 143 ms). Patch 104 makes
+seven the default on a 12-thread processor; patch 105 puts the submitting, preludes' and relay
+threads at highest priority (`DARNER_CRITICAL_HIGHEST`). Benches to come.
+
