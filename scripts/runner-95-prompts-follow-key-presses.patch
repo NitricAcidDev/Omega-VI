@@ -1,0 +1,323 @@
+diff --git a/crates/darner-game/src/prompts/hook.rs b/crates/darner-game/src/prompts/hook.rs
+index dcb193d..a0035a6 100644
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -106,8 +106,10 @@ fn selection() -> Selection {
+     SELECTION.get().copied().unwrap_or(Selection::Fixed(Style::KeyCaps))
+ }
+ 
+-/// Which styles have been served at least once, so the first answer of each is logged.
++/// The style served last, so each change of style is logged.
+ static SERVED: AtomicU8 = AtomicU8::new(0);
++/// [`SERVED`] after the title's own pictures were left in place.
++const STOCK_SERVED: u8 = 0x80;
+ 
+ /// Warnings logged once each, however often their cause comes back.
+ #[derive(Clone, Copy, Debug)]
+@@ -430,6 +432,10 @@ fn served(memory: &InMemory, style: Style) -> Option<&'static [u8]> {
+ /// Answers a movie that loads the icon movie by name with our copy.
+ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
+     let Some(style) = selection().current() else {
++        let icons = served(memory, Style::KeyCaps).or_else(|| served(memory, Style::PlayStation)).is_some();
++        if icons && SERVED.swap(STOCK_SERVED, Ordering::Relaxed) != STOCK_SERVED {
++            tracing::info!("prompts: the title loads the icon movie with its own pad pictures");
++        }
+         return;
+     };
+     let Some(movie) = served(memory, style) else {
+@@ -445,7 +451,9 @@ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
+     // way the title's function has just assigned it; the text is copied.
+     unsafe { (title.assign_string)(out, text.as_ptr()) };
+     let bit = 1 << style as u8;
+-    if SERVED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
++    // Omega: each change of family is logged, so a log shows whether a
++    // screen loaded after a device switch took the new pictures.
++    if SERVED.swap(bit, Ordering::Relaxed) != bit {
+         match style {
+             Style::KeyCaps => {
+                 tracing::info!("prompts: the title loads the icon movie with key caps");
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index cf30ab2..0d4e3b0 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -4014,6 +4014,7 @@ mod host {
+         empty_until: [Option<Instant>; PADS],
+         shim_slots: [bool; PADS],
+         mouse: MouseState,
++        keyboard_activity: super::prompt::KeyboardActivity,
+         menu_pad: menu_pad::MenuPad,
+         /// The input snapshot for this poll and the HID connection owning each slot.
+         pads: [Option<PadState>; PADS],
+@@ -4377,6 +4378,7 @@ mod host {
+             if matches!(controls(), Controls::Gamepad | Controls::DualSense)
+                 || darner_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed)
+             {
++                self.keyboard_activity = Default::default();
+                 return Vec::new();
+             }
+             let mut down = scripted();
+@@ -4384,12 +4386,20 @@ mod host {
+             if focused() {
+                 // Left/right modifier keys only, as devices report them; no
+                 // mouse buttons (below 0x08).
+-                let held: Vec<u8> = (0x08..=0xFE_u8)
+-                    .filter(|vk| !(0x10..=0x12).contains(vk) && !down.contains(vk))
++                let mut held: Vec<u8> = (0x08..=0xFE_u8)
++                    .filter(|vk| !(0x10..=0x12).contains(vk))
+                     // SAFETY: plain queries.
+                     .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
+                     .collect();
++                // Omega: a new physical key press takes the button prompts to keys,
++                // even when the title window never sees the key message.
++                if self.keyboard_activity.sample(&held) {
++                    super::prompt::note_polled_key();
++                }
++                held.retain(|key| !down.contains(key));
+                 down.extend(held);
++            } else {
++                self.keyboard_activity = Default::default();
+             }
+             down.into_iter()
+                 .enumerate()
+diff --git a/crates/darner-hle/src/modules/gameinput/prompt.rs b/crates/darner-hle/src/modules/gameinput/prompt.rs
+index ebb91e9..98e6795 100644
+--- a/crates/darner-hle/src/modules/gameinput/prompt.rs
++++ b/crates/darner-hle/src/modules/gameinput/prompt.rs
+@@ -37,11 +37,48 @@ const SWITCH_GAP: Duration = Duration::from_millis(250);
+ const MOTION_WINDOW: Duration = Duration::from_millis(80);
+ const MOTION_THRESHOLD: i64 = 5;
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Activity {
++    KeyboardPoll,
++    KeyboardMessage,
++    Mouse,
++    Pad,
++    Controls,
++}
++
++pub(in crate::modules) fn is_game_key(key: u8) -> bool {
++    !matches!(key, 0x70..=0x72 | 0x76..=0x78 | 0x7a)
++}
++
++/// Omega: gameplay samples the physical keys even when the title window
++/// misses a key message. Only a new press can take the prompts from a pad.
++pub(super) struct KeyboardActivity([bool; 256]);
++
++impl Default for KeyboardActivity {
++    fn default() -> Self {
++        Self([false; 256])
++    }
++}
++
++impl KeyboardActivity {
++    pub(super) fn sample(&mut self, held: &[u8]) -> bool {
++        let mut next = [false; 256];
++        let mut pressed = false;
++        for &key in held.iter().filter(|&&key| is_game_key(key)) {
++            let index = usize::from(key);
++            next[index] = true;
++            pressed |= !self.0[index];
++        }
++        self.0 = next;
++        pressed
++    }
++}
++
+ struct Tracker {
+     shown: PromptStyle,
+     pad: PromptStyle,
+     last_switch: Option<Instant>,
+-    pending: Option<PromptStyle>,
++    pending: Option<(PromptStyle, Activity)>,
+     cursor: Option<(i32, i32)>,
+     motion: (i64, i64),
+     motion_start: Option<Instant>,
+@@ -52,31 +89,35 @@ impl Tracker {
+         Self { shown, pad, last_switch: None, pending: None, cursor: None, motion: (0, 0), motion_start: None }
+     }
+ 
+-    fn note(&mut self, device: PromptStyle) {
++    fn note(&mut self, device: PromptStyle, activity: Activity) {
+         if device != PromptStyle::Keys {
+             self.pad = device;
+         }
+-        self.pending = (device != self.shown).then_some(device);
++        self.pending = (device != self.shown).then_some((device, activity));
+     }
+ 
+-    fn update(&mut self, now: Instant, keys_allowed: bool) -> Option<PromptStyle> {
+-        if !keys_allowed {
+-            if self.pending == Some(PromptStyle::Keys) {
+-                self.pending = None;
+-            }
+-            if self.shown == PromptStyle::Keys {
+-                self.pending = Some(self.pad);
+-                self.last_switch = None;
++    fn update(&mut self, now: Instant, mode: Controls) -> Option<(PromptStyle, Activity)> {
++        let fixed = match mode {
++            Controls::Auto => None,
++            Controls::Keyboard => Some(PromptStyle::Keys),
++            Controls::Gamepad => Some(self.pad),
++            Controls::DualSense => Some(PromptStyle::PlayStation),
++        };
++        let (next, activity) = if let Some(next) = fixed {
++            self.pending = None;
++            (next, Activity::Controls)
++        } else {
++            if self.last_switch.is_some_and(|last| now.saturating_duration_since(last) < SWITCH_GAP) {
++                return None;
+             }
+-        }
+-        let next = self.pending?;
+-        if self.last_switch.is_some_and(|last| now.saturating_duration_since(last) < SWITCH_GAP) {
++            self.pending.take()?
++        };
++        if next == self.shown {
+             return None;
+         }
+         self.shown = next;
+         self.last_switch = Some(now);
+-        self.pending = None;
+-        Some(next)
++        Some((next, activity))
+     }
+ 
+     fn motion(&mut self, (dx, dy): (i64, i64), now: Instant) {
+@@ -88,7 +129,7 @@ impl Tracker {
+         self.motion.1 += dy;
+         if self.motion.0.abs().max(self.motion.1.abs()) >= MOTION_THRESHOLD {
+             self.motion = (0, 0);
+-            self.note(PromptStyle::Keys);
++            self.note(PromptStyle::Keys, Activity::Mouse);
+         }
+     }
+ }
+@@ -108,8 +149,8 @@ fn tracker() -> std::sync::MutexGuard<'static, Tracker> {
+ }
+ 
+ fn refresh(tracker: &mut Tracker, now: Instant) -> PromptStyle {
+-    if let Some(style) = tracker.update(now, keyboard_mouse_enabled()) {
+-        tracing::info!(?style, "button prompts switched device");
++    if let Some((style, activity)) = tracker.update(now, controls()) {
++        tracing::info!(?style, ?activity, "button prompts switched device");
+     }
+     tracker.shown
+ }
+@@ -124,14 +165,26 @@ pub fn prompt_style() -> PromptStyle {
+ pub(super) fn note_pad(playstation: bool) {
+     let now = Instant::now();
+     let mut state = tracker();
+-    state.note(if playstation { PromptStyle::PlayStation } else { PromptStyle::Xbox });
++    state.note(if playstation { PromptStyle::PlayStation } else { PromptStyle::Xbox }, Activity::Pad);
+     refresh(&mut state, now);
+ }
+ 
+ pub(in crate::modules) fn note_key() {
++    note_keyboard_mouse(Activity::KeyboardMessage);
++}
++
++pub(super) fn note_polled_key() {
++    note_keyboard_mouse(Activity::KeyboardPoll);
++}
++
++pub(in crate::modules) fn note_mouse() {
++    note_keyboard_mouse(Activity::Mouse);
++}
++
++fn note_keyboard_mouse(activity: Activity) {
+     if automatic() && keyboard_mouse_enabled() {
+         let mut state = tracker();
+-        state.note(PromptStyle::Keys);
++        state.note(PromptStyle::Keys, activity);
+         refresh(&mut state, Instant::now());
+     }
+ }
+@@ -173,17 +226,45 @@ mod tests {
+     fn device_switch_holds_the_latest_input_through_the_cooldown() {
+         let now = Instant::now();
+         let mut tracker = Tracker::new(PromptStyle::Xbox, PromptStyle::Xbox);
+-        tracker.note(PromptStyle::Keys);
+-        assert_eq!(tracker.update(now, true), Some(PromptStyle::Keys));
+-        tracker.note(PromptStyle::PlayStation);
+-        assert_eq!(tracker.update(now + Duration::from_millis(40), true), None);
+-        tracker.note(PromptStyle::Keys);
+-        assert_eq!(tracker.update(now + SWITCH_GAP, true), None);
+-        tracker.note(PromptStyle::PlayStation);
+-        assert_eq!(tracker.update(now + SWITCH_GAP, true), Some(PromptStyle::PlayStation));
+-        tracker.note(PromptStyle::Keys);
+-        assert_eq!(tracker.update(now + SWITCH_GAP * 2, true), Some(PromptStyle::Keys));
+-        assert_eq!(tracker.update(now + SWITCH_GAP * 2, false), Some(PromptStyle::PlayStation));
++        tracker.note(PromptStyle::Keys, Activity::KeyboardMessage);
++        assert_eq!(tracker.update(now, Controls::Auto), Some((PromptStyle::Keys, Activity::KeyboardMessage)));
++        tracker.note(PromptStyle::PlayStation, Activity::Pad);
++        assert_eq!(tracker.update(now + Duration::from_millis(40), Controls::Auto), None);
++        tracker.note(PromptStyle::Keys, Activity::KeyboardMessage);
++        assert_eq!(tracker.update(now + SWITCH_GAP, Controls::Auto), None);
++        tracker.note(PromptStyle::PlayStation, Activity::Pad);
++        assert_eq!(tracker.update(now + SWITCH_GAP, Controls::Auto), Some((PromptStyle::PlayStation, Activity::Pad)));
++        tracker.note(PromptStyle::Keys, Activity::KeyboardMessage);
++        assert_eq!(tracker.update(now + SWITCH_GAP * 2, Controls::Auto), Some((PromptStyle::Keys, Activity::KeyboardMessage)));
++        assert_eq!(tracker.update(now + SWITCH_GAP * 2, Controls::Gamepad), Some((PromptStyle::PlayStation, Activity::Controls)));
++    }
++
++    #[test]
++    fn a_polled_key_takes_the_prompts_without_a_window_message() {
++        let now = Instant::now();
++        let mut keyboard = KeyboardActivity::default();
++        let mut tracker = Tracker::new(PromptStyle::Xbox, PromptStyle::Xbox);
++        assert!(!keyboard.sample(&[0x70]), "F1 belongs to the runner");
++        assert!(keyboard.sample(b"W"));
++        tracker.note(PromptStyle::Keys, Activity::KeyboardPoll);
++        assert_eq!(tracker.update(now, Controls::Auto), Some((PromptStyle::Keys, Activity::KeyboardPoll)));
++        tracker.note(PromptStyle::Xbox, Activity::Pad);
++        assert!(!keyboard.sample(b"W"), "a held key leaves the pad active");
++        assert!(!keyboard.sample(b""), "a release leaves the pad active");
++        assert_eq!(tracker.update(now + SWITCH_GAP, Controls::Auto), Some((PromptStyle::Xbox, Activity::Pad)));
++        assert!(keyboard.sample(b"W"), "the next press can switch back");
++    }
++
++    #[test]
++    fn fixed_controls_choose_their_family_without_waiting_for_activity() {
++        let now = Instant::now();
++        let mut tracker = Tracker::new(PromptStyle::Xbox, PromptStyle::Xbox);
++        assert_eq!(tracker.update(now, Controls::Keyboard), Some((PromptStyle::Keys, Activity::Controls)));
++        tracker.note(PromptStyle::Xbox, Activity::Pad);
++        assert_eq!(tracker.update(now, Controls::Keyboard), None);
++        assert_eq!(tracker.update(now, Controls::DualSense), Some((PromptStyle::PlayStation, Activity::Controls)));
++        assert_eq!(tracker.update(now, Controls::Gamepad), Some((PromptStyle::Xbox, Activity::Controls)));
++        assert_eq!(tracker.update(now, Controls::Auto), None);
+     }
+ 
+     #[test]
+@@ -191,11 +272,11 @@ mod tests {
+         let now = Instant::now();
+         let mut tracker = Tracker::new(PromptStyle::Xbox, PromptStyle::Xbox);
+         tracker.motion((3, 0), now);
+-        assert_eq!(tracker.update(now, true), None);
++        assert_eq!(tracker.update(now, Controls::Auto), None);
+         tracker.motion((-3, 0), now + Duration::from_millis(10));
+         tracker.motion((3, 0), now + MOTION_WINDOW * 2);
+-        assert_eq!(tracker.update(now + MOTION_WINDOW * 2, true), None);
++        assert_eq!(tracker.update(now + MOTION_WINDOW * 2, Controls::Auto), None);
+         tracker.motion((2, 0), now + MOTION_WINDOW * 2);
+-        assert_eq!(tracker.update(now + MOTION_WINDOW * 2, true), Some(PromptStyle::Keys));
++        assert_eq!(tracker.update(now + MOTION_WINDOW * 2, Controls::Auto), Some((PromptStyle::Keys, Activity::Mouse)));
+     }
+ }
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index 472a616..53df3fe 100644
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -1029,9 +1029,9 @@ extern "system" fn window_proc(
+     if !f1_open {
+         match message {
+             wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN
+-                if lparam & (1 << 30) == 0 && !matches!(wparam, 0x70..=0x72 | 0x76..=0x78 | 0x7a) => prompt::note_key(),
++                if lparam & (1 << 30) == 0 && u8::try_from(wparam).is_ok_and(prompt::is_game_key) => prompt::note_key(),
+             wm::WM_LBUTTONDOWN | wm::WM_RBUTTONDOWN | wm::WM_MBUTTONDOWN | wm::WM_XBUTTONDOWN
+-            | wm::WM_MOUSEWHEEL | wm::WM_MOUSEHWHEEL => prompt::note_key(),
++            | wm::WM_MOUSEWHEEL | wm::WM_MOUSEHWHEEL => prompt::note_mouse(),
+             _ => {}
+         }
+     }
