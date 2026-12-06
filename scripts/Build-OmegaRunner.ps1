@@ -213,3 +213,36 @@ try {
 Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $target 'omega-icon.png') -Force
 [IO.File]::WriteAllText((Join-Path $target 'omega-runner-v1'), "$commit`n$buildName`n")
 Write-Host "Installed $install"
+
+# A new omega.exe's first run with frame generation could stay at about 14 fps (runner-77 then
+# restarts the game once). The build runs the new omega.exe once with DLSS frame generation for
+# about three seconds in a small window of its own (`upscaler-check --device --present`), so the
+# player's first start is not the program's first run with frame generation. Best effort: left
+# out while the game runs or without the DLSS files, never fails the build; its lines go to
+# logs\omega-first-run.log in the runner's home.
+if (!$running) {
+    $streamline = Join-Path $env:LOCALAPPDATA 'Omega/nvidia-sdk/Streamline/bin/x64'
+    if (Test-Path -LiteralPath (Join-Path $streamline 'sl.interposer.dll') -PathType Leaf) {
+        $runnerHome = Join-Path $env:LOCALAPPDATA 'Omega/darner'
+        $probeLog = Join-Path $runnerHome 'logs/omega-first-run.log'
+        $saved = @{ Streamline = $env:DARNER_STREAMLINE_DIR; Home = $env:DARNER_HOME }
+        try {
+            $null = [IO.Directory]::CreateDirectory((Split-Path $probeLog))
+            $env:DARNER_STREAMLINE_DIR = $streamline
+            $env:DARNER_HOME = $runnerHome
+            $probe = Start-Process -FilePath $active -ArgumentList @('upscaler-check', '--device', '--present', '--output', '1280x720') `
+                -WindowStyle Hidden -RedirectStandardOutput $probeLog -PassThru
+            if ($probe.WaitForExit(60000)) {
+                Write-Host "First run of the new build with frame generation: done (exit code $($probe.ExitCode))"
+            } else {
+                $probe.Kill()
+                Write-Host 'First run of the new build with frame generation: no end after 60 s, stopped'
+            }
+        } catch {
+            Write-Host "First run of the new build with frame generation left out: $($_.Exception.Message)"
+        } finally {
+            $env:DARNER_STREAMLINE_DIR = $saved.Streamline
+            $env:DARNER_HOME = $saved.Home
+        }
+    }
+}
