@@ -1,0 +1,314 @@
+Omega: a thread that has to wait for a slot's lock raises the thread holding it to its own
+priority until it lets go (DARNER_MADE_BOOST on unless 0; upstream has no such thing).
+
+After patch 87 one slow run in seven remained (10.7 FPS). Its timeline (tl87-5, 6 December 2026)
+had 53 waits, 1.9 s in three frames, on one slot lock of the view heap: list threads binding
+tables, the pass over the buffer views, the title's own CopyDescriptorsSimple. Every long hold
+was a title job thread (16 to 209 ms, outside any work of ours, "woken, not running yet" between
+them): at normal priority (DARNER_TITLE_PRIORITY_MAX=0) it was put off the processor while it
+held the lock, and our helpers above normal (DARNER_HELPER_PRIORITY=1) kept all twelve logical
+processors busy. A lock taken without a wait only stores the thread's id; a wait opens the
+holder and raises it, and the holder goes back to its priority when it lets go (test).
+Nothing drawn changes.
+
+diff --git a/README.md b/README.md
+index c741783..45081ba 100644
+--- a/README.md
++++ b/README.md
+@@ -1153,6 +1153,7 @@ For logs and tests:
+ | `DARNER_HEAP_RECHECK` | 0 = off | on (not set) | *Advanced.* Textures that shaders pick by number are looked at again after their upload, to catch later changes. | Not measured. |
+ | `DARNER_HEAP_SPREAD` | 0 = the old way | on (not set) | *Advanced.* The slots looked at again without a write are spread over passes, each at every sixteenth. 0 looks at all of them every sixteenth pass, about 115 ms at once. | 0 causes a hitch every sixteenth frame. |
+ | `DARNER_MADE_SPREAD` | 0 = the old way | on (not set) | *Advanced.* The 512 locks slots of a heap are made under are picked by a hash of the slot number, so the pass over buffer views (every sixteenth slot, on eight threads) meets all of them. 0 picks by the number alone: the pass then shares 32 locks, and one slow slot holds up all its threads (slow frames of 60-70 ms waits). | None known. |
++| `DARNER_MADE_BOOST` | 0 = off | on (not set) | *Advanced.* A thread that has to wait for a slot's lock raises the thread holding it to its own priority until it lets go. A title thread at normal priority that held a slot while our above-normal helpers kept every core busy stalled all list threads for up to 209 ms. | None known. |
+ | `DARNER_HEAP_TEXTURES` | 0 = off | on (not set) | *Advanced.* Textures that shaders pick by a computed number are made and uploaded within a budget per frame, most recently written first. 0 turns this off. | Not measured. |
+ | `DARNER_HELD_LEVELS` | 0 = off | on (not set) | *Advanced.* A texture the game places in memory is read, kept and uploaded from the first detail level it shows, not whole. The larger levels' memory is usually another texture's. | Less memory and fewer needless uploads. |
+ | `DARNER_KEEP_SHOWN` | 0, 1, 2, checked | checked | *Advanced.* What a texture slot shows while its new texture is still loading. 0: nothing, then plain gray. 1: the old texture if it is the same kind. 2: any old texture of the same shape. checked: like 1, but only when the texture really moved, which avoids rainbow noise or another character's texture showing for a moment. | None. |
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 2175c9d..53f80c8 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -18,6 +18,7 @@ use super::{VIEW_TAG, View, view_at};
+ use crate::host::host;
+ 
+ pub(super) mod viewstart;
++mod boost;
+ 
+ /// The stride words occupy the start of the upload buffer. The aligned tail
+ /// is bound as its own root SRV when a shader reads guest view addresses.
+@@ -160,6 +161,24 @@ impl Slots {
+ struct Made {
+     keys: Vec<std::sync::atomic::AtomicU64>,
+     locks: [Mutex<()>; Self::LOCKS],
++    /// The thread that holds each lock (0: none, or not known yet), for a
++    /// thread that has to wait to raise it ([`boost`]).
++    holders: [std::sync::atomic::AtomicU32; Self::LOCKS],
++}
++
++/// A slot's lock held ([`Made::lock`]): the holder is forgotten, the lock let
++/// go and the thread back at its own priority when it drops.
++pub(crate) struct MadeGuard<'a> {
++    guard: Option<std::sync::MutexGuard<'a, ()>>,
++    holder: &'a std::sync::atomic::AtomicU32,
++}
++
++impl Drop for MadeGuard<'_> {
++    fn drop(&mut self) {
++        self.holder.store(0, std::sync::atomic::Ordering::Relaxed);
++        drop(self.guard.take());
++        boost::lower();
++    }
+ }
+ 
+ impl Made {
+@@ -168,7 +187,11 @@ impl Made {
+     fn new(count: usize) -> Self {
+         let mut keys = Vec::new();
+         keys.resize_with(count, Default::default);
+-        Made { keys, locks: [const { Mutex::new(()) }; Self::LOCKS] }
++        Made {
++            keys,
++            locks: [const { Mutex::new(()) }; Self::LOCKS],
++            holders: [const { std::sync::atomic::AtomicU32::new(0) }; Self::LOCKS],
++        }
+     }
+ 
+     /// Which of the locks slot `index` is made under. Neighbours have
+@@ -197,17 +220,35 @@ impl Made {
+     }
+ 
+     /// The lock slot `index` is made under ([`Made::stripe`]).
+-    fn lock(&self, index: u32) -> std::sync::MutexGuard<'_, ()> {
+-        self.locks[Self::stripe(index)].lock().unwrap_or_else(|e| e.into_inner())
++    /// A thread that has to wait raises the holder to its own priority
++    /// first ([`boost`]).
++    fn lock(&self, index: u32) -> MadeGuard<'_> {
++        let stripe = Self::stripe(index);
++        let lock = &self.locks[stripe];
++        let holder = &self.holders[stripe];
++        let guard = match lock.try_lock() {
++            Ok(guard) => guard,
++            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
++            Err(std::sync::TryLockError::WouldBlock) => {
++                boost::raise(holder);
++                lock.lock().unwrap_or_else(|e| e.into_inner())
++            }
++        };
++        holder.store(boost::me(), std::sync::atomic::Ordering::Relaxed);
++        MadeGuard { guard: Some(guard), holder }
+     }
+ 
+     /// [`Made::lock`] if no other thread holds it now; `None` if one does.
+-    fn try_lock(&self, index: u32) -> Option<std::sync::MutexGuard<'_, ()>> {
+-        match self.locks[Self::stripe(index)].try_lock() {
+-            Ok(guard) => Some(guard),
+-            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+-            Err(std::sync::TryLockError::WouldBlock) => None,
+-        }
++    fn try_lock(&self, index: u32) -> Option<MadeGuard<'_>> {
++        let stripe = Self::stripe(index);
++        let guard = match self.locks[stripe].try_lock() {
++            Ok(guard) => guard,
++            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
++            Err(std::sync::TryLockError::WouldBlock) => return None,
++        };
++        let holder = &self.holders[stripe];
++        holder.store(boost::me(), std::sync::atomic::Ordering::Relaxed);
++        Some(MadeGuard { guard: Some(guard), holder })
+     }
+ 
+     fn get(&self, index: u32) -> Option<u64> {
+@@ -5253,7 +5294,7 @@ impl HostHeap {
+     }
+ 
+     #[cfg(test)]
+-    pub(crate) fn lock_made_for_test(&self, index: u32) -> std::sync::MutexGuard<'_, ()> {
++    pub(crate) fn lock_made_for_test(&self, index: u32) -> MadeGuard<'_> {
+         self.made.lock(index)
+     }
+ 
+diff --git a/crates/darner-gpu/src/descriptor/host/boost.rs b/crates/darner-gpu/src/descriptor/host/boost.rs
+new file mode 100644
+index 0000000..7783961
+--- /dev/null
++++ b/crates/darner-gpu/src/descriptor/host/boost.rs
+@@ -0,0 +1,180 @@
++//! A thread that holds a slot's lock ([`super::Made`]) is raised to the
++//! priority of a thread that has to wait for it, until it lets the lock go
++//! (`DARNER_MADE_BOOST`, on unless `0`).
++//!
++//! The title's job threads run at normal priority (`DARNER_TITLE_PRIORITY_MAX=0`)
++//! and ours above it (`DARNER_HELPER_PRIORITY=1`): eight translating lists,
++//! the views and the submitting thread on twelve logical processors. A title
++//! thread that copied descriptors (`CopyDescriptorsSimple`) and was put off
++//! the processor while it held a slot's lock kept every list thread that
++//! bound the slot, the pass over the buffer views and the title's other
++//! copies waiting: holds of 16 to 209 ms, 1.9 s of waits in three frames of
++//! a slow run (timeline tl87-5, 6 December 2026), "woken, not running yet"
++//! between them. Raised while it holds the lock, it runs as soon as one of
++//! the waiting threads would have.
++//!
++//! Only a wait asks the system for anything; a lock taken without one costs
++//! a store of the thread's id.
++
++use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
++use std::sync::Mutex;
++
++/// Whether holders are raised (read once).
++pub(super) fn on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_MADE_BOOST").is_none_or(|v| v != "0"))
++}
++
++/// The threads raised now, each with the priority it had.
++static RAISED: Mutex<Vec<(u32, i32)>> = Mutex::new(Vec::new());
++/// How many are in [`RAISED`] (a release looks without the lock).
++static COUNT: AtomicUsize = AtomicUsize::new(0);
++/// Holders raised since the start, for the log.
++pub(crate) static BOOSTS: AtomicU64 = AtomicU64::new(0);
++/// No more than this many raised at once (a thread that ended raised stays
++/// in the list until its id is used again).
++const MOST: usize = 64;
++
++/// This thread's id.
++#[inline]
++pub(super) fn me() -> u32 {
++    #[cfg(windows)]
++    {
++        // SAFETY: no arguments; reads the thread's own block.
++        unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }
++    }
++    #[cfg(not(windows))]
++    {
++        0
++    }
++}
++
++/// The thread `holder` holds a lock this one is about to wait for: raised to
++/// this one's priority, if below it.
++pub(super) fn raise(holder: &AtomicU32) {
++    let tid = holder.load(Relaxed);
++    if tid == 0 || !on() || tid == me() {
++        return;
++    }
++    #[cfg(windows)]
++    {
++        use windows_sys::Win32::Foundation::CloseHandle;
++        use windows_sys::Win32::System::Threading::{
++            GetCurrentThread, GetThreadPriority, OpenThread, SetThreadPriority,
++            THREAD_PRIORITY_TIME_CRITICAL, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_LIMITED_INFORMATION,
++        };
++        /// What `GetThreadPriority` returns when it fails (MAXLONG).
++        const THREAD_PRIORITY_ERROR_RETURN: i32 = i32::MAX;
++        {
++            let raised = RAISED.lock().unwrap_or_else(|e| e.into_inner());
++            if raised.len() >= MOST || raised.iter().any(|&(t, _)| t == tid) {
++                return;
++            }
++        }
++        // SAFETY: this thread's own pseudo handle.
++        let mine = unsafe { GetThreadPriority(GetCurrentThread()) };
++        if mine == THREAD_PRIORITY_ERROR_RETURN {
++            return;
++        }
++        // SAFETY: a thread id of this process; the handle is closed below.
++        let thread = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_LIMITED_INFORMATION, 0, tid) };
++        if thread.is_null() {
++            return;
++        }
++        // SAFETY: the handle opened above.
++        let theirs = unsafe { GetThreadPriority(thread) };
++        if theirs != THREAD_PRIORITY_ERROR_RETURN && theirs < mine && theirs < THREAD_PRIORITY_TIME_CRITICAL {
++            let mut raised = RAISED.lock().unwrap_or_else(|e| e.into_inner());
++            // (Still the holder: it lets the lock go before it clears this.)
++            if holder.load(Relaxed) == tid
++                && !raised.iter().any(|&(t, _)| t == tid)
++                // SAFETY: the handle opened above.
++                && unsafe { SetThreadPriority(thread, mine) } != 0
++            {
++                raised.push((tid, theirs));
++                COUNT.store(raised.len(), Relaxed);
++                BOOSTS.fetch_add(1, Relaxed);
++            }
++        }
++        // SAFETY: opened above, closed once.
++        unsafe { CloseHandle(thread) };
++    }
++}
++
++/// This thread let a slot's lock go: back to its own priority if raised.
++#[inline]
++pub(super) fn lower() {
++    if COUNT.load(Relaxed) == 0 {
++        return;
++    }
++    lower_slow();
++}
++
++#[cold]
++fn lower_slow() {
++    let tid = me();
++    let mut raised = RAISED.lock().unwrap_or_else(|e| e.into_inner());
++    let Some(at) = raised.iter().position(|&(t, _)| t == tid) else {
++        return;
++    };
++    let (_, was) = raised.swap_remove(at);
++    COUNT.store(raised.len(), Relaxed);
++    drop(raised);
++    #[cfg(windows)]
++    // SAFETY: this thread's own pseudo handle.
++    unsafe {
++        windows_sys::Win32::System::Threading::SetThreadPriority(
++            windows_sys::Win32::System::Threading::GetCurrentThread(),
++            was,
++        );
++    }
++    #[cfg(not(windows))]
++    let _ = was;
++}
++
++#[cfg(all(test, windows))]
++mod tests {
++    use super::*;
++
++    /// A holder below the waiter's priority is raised while it holds the
++    /// lock, and back where it was once it lets go.
++    #[test]
++    fn a_holder_is_raised_and_lowered() {
++        use windows_sys::Win32::System::Threading::{
++            GetCurrentThread, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
++            THREAD_PRIORITY_BELOW_NORMAL,
++        };
++        let holder = std::sync::Arc::new(AtomicU32::new(0));
++        let (held_tx, held_rx) = std::sync::mpsc::channel();
++        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
++        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
++        let h = holder.clone();
++        let t = std::thread::spawn(move || {
++            // SAFETY: this thread's own pseudo handle.
++            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
++            h.store(me(), Relaxed);
++            held_tx.send(()).unwrap();
++            go_rx.recv().unwrap();
++            // SAFETY: as above.
++            let during = unsafe { GetThreadPriority(GetCurrentThread()) };
++            h.store(0, Relaxed);
++            lower();
++            // SAFETY: as above.
++            let after = unsafe { GetThreadPriority(GetCurrentThread()) };
++            seen_tx.send((during, after)).unwrap();
++        });
++        held_rx.recv().unwrap();
++        // SAFETY: this thread's own pseudo handle.
++        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
++        raise(&holder);
++        go_tx.send(()).unwrap();
++        let (during, after) = seen_rx.recv().unwrap();
++        t.join().unwrap();
++        // SAFETY: as above.
++        unsafe { SetThreadPriority(GetCurrentThread(), 0) };
++        if on() {
++            assert_eq!(during, THREAD_PRIORITY_ABOVE_NORMAL);
++        }
++        assert_eq!(after, THREAD_PRIORITY_BELOW_NORMAL);
++    }
++}
