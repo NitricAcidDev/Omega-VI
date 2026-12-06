@@ -1,0 +1,96 @@
+Omega: DARNER_START_THIRTIETH=1 ticks the opening, menus and loading screens at the title's own
+33.3 ms until the world's first frame, then the asked interval for the rest of the run (6 December
+2026). Off by default until an A/B of the time to the world.
+
+With the launcher's unlimited frame rate (DARNER_FRAME_INTERVAL_US=1000) the loading screens ran at
+600-900 frames a second (run P95-1: 12-16 draws a frame at 1.1 ms) while the 12-thread CPU was about
+70% busy loading the save and reading the shader cache. Those screens are made for 30 a second, so
+nothing changes on screen; the submitting thread and the title's render thread give their cores back
+to the load. The world is not touched. DARNER_FRAME_INTERVAL_DRAWS still wins when set.
+
+diff --git a/crates/darner-gpu/src/frame.rs b/crates/darner-gpu/src/frame.rs
+index 45256e9..3a15f16 100644
+--- a/crates/darner-gpu/src/frame.rs
++++ b/crates/darner-gpu/src/frame.rs
+@@ -144,21 +144,55 @@ fn by_draws(few: u64, fast: Duration) -> Duration {
+     if few >= FEW_IN_A_ROW { THIRTIETH.max(fast) } else { fast }
+ }
+ 
++/// `DARNER_START_THIRTIETH=1` (Omega): the title's own 33.3 ms tick until the world's first frame
++/// (`crate::world_since`: the first frame of 500 draws or more), the interval asked for from
++/// then on, for the rest of the run. Off by default; `DARNER_FRAME_INTERVAL_DRAWS` wins when set.
++///
++/// Why: with an uncapped interval (`DARNER_FRAME_INTERVAL_US=1000`, the launcher's "unlimited")
++/// the opening, menus and loading screens ran at 600-900 frames a second (run P95-1, 6 Dec 2026:
++/// 12-16 draws a frame at 1.1 ms), on a 12-thread CPU busy loading the save (about 70% of all
++/// cores) with the shader cache and the pipeline workers. Those frames are the title's 30 a
++/// second by design (see [`interval_from_draws`]: videos and the opening animation show no
++/// repeated frames at 30), so nothing is lost on screen, and the submitting thread and the
++/// title's render thread give their cores back to the load. The world is never touched: it
++/// gets the interval asked for from its first frame, menus inside the world included.
++fn start_at_thirtieth() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_START_THIRTIETH").is_some_and(|v| v == "1");
++        if on {
++            tracing::info!("the title's 33.3 ms tick until the world's first frame (DARNER_START_THIRTIETH=1)");
++        }
++        on
++    })
++}
++
++/// The interval with [`start_at_thirtieth`]: `fast` once the world has been reached.
++fn until_world(world: bool, fast: Duration) -> Duration {
++    if world { fast } else { THIRTIETH.max(fast) }
++}
++
+ /// At a present: the frame ran `draws` draws on the host. The clock ticks by
+ /// what [`interval_from_draws`] says of it from now on.
+ pub(crate) fn frame_drew(draws: u64) {
+-    let (Some(least), Some(fast)) = (interval_from_draws(), asked().or_else(interval_override)) else {
++    let Some(fast) = asked().or_else(interval_override) else {
+         return;
+     };
+-    // From the start as after many frames under the line: the opening.
+-    static FEW: AtomicU64 = AtomicU64::new(u64::MAX / 2);
+-    let few = if draws < least {
+-        FEW.fetch_add(1, Ordering::Relaxed) + 1
+-    } else {
+-        FEW.store(0, Ordering::Relaxed);
+-        0
++    let wanted = match interval_from_draws() {
++        Some(least) => {
++            // From the start as after many frames under the line: the opening.
++            static FEW: AtomicU64 = AtomicU64::new(u64::MAX / 2);
++            let few = if draws < least {
++                FEW.fetch_add(1, Ordering::Relaxed) + 1
++            } else {
++                FEW.store(0, Ordering::Relaxed);
++                0
++            };
++            by_draws(few, fast)
++        }
++        None if start_at_thirtieth() => until_world(crate::world_since().is_some(), fast),
++        None => return,
+     };
+-    let wanted = by_draws(few, fast);
+     let mut clock = clock();
+     let Some(c) = clock.as_mut() else { return };
+     if c.interval == wanted {
+@@ -755,6 +789,16 @@ mod tests {
+         assert_eq!(by_draws(FEW_IN_A_ROW, twentieth), twentieth);
+     }
+ 
++    #[test]
++    fn the_start_ticks_at_thirty_until_the_world() {
++        let uncapped = Duration::from_millis(1);
++        assert_eq!(until_world(false, uncapped), THIRTIETH);
++        assert_eq!(until_world(true, uncapped), uncapped);
++        // An interval longer than the title's is kept before the world too.
++        let twentieth = Duration::from_millis(50);
++        assert_eq!(until_world(false, twentieth), twentieth);
++    }
++
+     #[test]
+     fn waits_end_on_ticks_and_count_frames() {
+         let null = std::ptr::null();
