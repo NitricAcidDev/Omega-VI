@@ -1,0 +1,1131 @@
+Omega: a shader cache hit no longer decodes the console programs again (6 December 2026).
+
+A warm launch (hits=5507 misses=0) still spent 118 s of CPU in `shader translated` (median 12 ms,
+p90 44 ms), most of it while the title loads its save. Every hit inflated the console programs and
+decoded their GFX10 instructions only to recover a few answers (thread-group size, the resources
+read, whether the program stores or writes). Those answers now live in a side entry of the same
+cache ("shader.program-info", VPI1), keyed by the container, DARNER_TRANSLATOR and
+DARNER_PROGRAM_INFO (build.rs fingerprints the new pipeline/program_info.rs, where the derivation
+moved), so a change to the derivation never serves old answers. The translated shader's own entry
+(VSH1), its key and FORMAT are unchanged: no shader is translated again and the warm-up marks
+stay valid. The first launch derives and writes the side entries; later launches read them.
+The PostFX scan is skipped when no effect is left out, and the container is hashed once.
+An INFO line every 1,000 hits splits the hit time (read, decode, program info, mark used).
+Written by Codex CLI, reviewed by Claude.
+
+diff --git a/crates/darner-gpu/build.rs b/crates/darner-gpu/build.rs
+index 4b20fac..262ab7d 100644
+--- a/crates/darner-gpu/build.rs
++++ b/crates/darner-gpu/build.rs
+@@ -318,4 +318,12 @@ fn main() {
+     });
+     println!("cargo:rustc-env=DARNER_BUILD={build}");
+     println!("cargo:rustc-env=DARNER_TRANSLATOR={}", hash.finalize().to_hex());
++
++    // Draw metadata depends on GPU-side code as well as the translator.
++    // Its fingerprint belongs only to the side entries.
++    let program_info = here.join("src/pipeline/program_info.rs");
++    println!("cargo:rerun-if-changed={}", program_info.display());
++    let text = std::fs::read_to_string(program_info).expect("reading program metadata derivation");
++    let hash = blake3::hash(untested(&code(&text.replace('\r', ""))).as_bytes());
++    println!("cargo:rustc-env=DARNER_PROGRAM_INFO={}", hash.to_hex());
+ }
+diff --git a/crates/darner-gpu/src/pipeline.rs b/crates/darner-gpu/src/pipeline.rs
+index 65d5fe4..d2f547d 100644
+--- a/crates/darner-gpu/src/pipeline.rs
++++ b/crates/darner-gpu/src/pipeline.rs
+@@ -150,13 +150,13 @@ pub(crate) struct Translated {
+     pub(crate) threads: Option<[u32; 3]>,
+     pub(crate) used: Vec<darner_shader::UsedResource>,
+     pub(crate) tables: crate::draw::TablePlan,
+-    /// Whether the shader's code can store to buffer memory ([`stores`]);
++    /// Whether the shader's code can store to buffer memory ([`program_info::store_kinds`]);
+     /// true when its code is not known.
+     pub(crate) stores: bool,
+-    /// Whether it can store through raw addresses ([`stores_by_address`]).
++    /// Whether it can store through raw addresses ([`program_info::store_kinds`]).
+     pub(crate) stores_by_address: bool,
+     /// Whether it can store anywhere a later command may read, textures
+-    /// included ([`writes`]).
++    /// included ([`program_info::writes`]).
+     pub(crate) writes: bool,
+     /// Whether it stores through a view it picks from the heap by an index,
+     /// once asked (`crate::picked`).
+@@ -254,35 +254,9 @@ impl Shader {
+ 
+ #[cfg(windows)]
+ fn translate(container: &[u8], masked: bool) -> Result<Translated, String> {
+-    use darner_shader::{Container, FourCC, HwStage};
+-    // The translation depends on it (a view index past a capped heap).
+-    crate::descriptor::host::probe_view_limit();
+-    let c = Container::parse(container).map_err(|e| e.to_string())?;
+-    let programs = match c.part(FourCC::DXIL).or(c.part(FourCC::ACCC)) {
+-        Some(part) => darner_shader::native_programs(part.data).map_err(|e| e.to_string())?,
+-        None => Vec::new(),
+-    };
+-    let host = if masked {
+-        crate::shader_cache::host_shader_masked(container)?
+-    } else {
+-        crate::shader_cache::host_shader(container)?
+-    };
+-    let (stores, stores_by_address) = store_kinds(&programs);
+-    let threads = programs.iter().find_map(|p| match &p.io {
+-        darner_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => Some(cs.threads),
+-        _ => None,
+-    });
+-    let writes = stores || programs.iter().any(writes);
+-    let used = programs
+-        .into_iter()
+-        .find(|p| {
+-            matches!(
+-                p.stage,
+-                HwStage::Vs | HwStage::Ps | HwStage::Ms | HwStage::Cs
+-            )
+-        })
+-        .map(|p| p.used)
+-        .unwrap_or_default();
++    use darner_shader::HwStage;
++    let (host, ProgramInfo { threads, used, stores, stores_by_address, writes }) =
++        crate::shader_cache::host_shader(container, masked)?;
+     let tables = crate::draw::TablePlan::new(&used, &host.root_indexed_views);
+     crate::hwrt::note_program(container, &host.ray_queries);
+     let mesh_requires_link = host.stage == HwStage::Ms
+@@ -441,85 +415,6 @@ pub(crate) fn builder_runs() -> bool {
+     true
+ }
+ 
+-/// Whether the programs can store to buffer memory and through raw addresses
+-/// (`crate::memory`). Empty programs are conservative for both answers.
+-#[cfg(windows)]
+-fn store_kinds(programs: &[darner_shader::NativeProgram]) -> (bool, bool) {
+-    if programs.is_empty() {
+-        return (true, true);
+-    }
+-    let mut out = (false, false);
+-    for program in programs {
+-        let (stores, stores_by_address) = classify_stores(program);
+-        out = (out.0 || stores, out.1 || stores_by_address);
+-        if out.0 && out.1 {
+-            break;
+-        }
+-    }
+-    out
+-}
+-
+-/// Classifies a console program's store capabilities in a single decode
+-/// pass, returning `(stores, stores_by_address)`.
+-///
+-/// `stores`: the program can store to buffer memory (buffer, typed-buffer,
+-/// scalar-memory, flat or global store or atomic, or undecodable code).
+-/// Stores to textures and scratch do not count.
+-///
+-/// `stores_by_address`: the program can store through raw addresses (flat
+-/// or global store or atomic, or undecodable code).
+-#[cfg(windows)]
+-fn classify_stores(program: &darner_shader::NativeProgram) -> (bool, bool) {
+-    use darner_shader::gfx10::{Encoding, decode};
+-    let Ok(code) = decode(&program.code) else {
+-        return (true, true);
+-    };
+-    let mut out = (false, false);
+-    for instruction in code {
+-        let name = instruction.name();
+-        match instruction.encoding {
+-            Encoding::Mubuf
+-            | Encoding::Mtbuf
+-            | Encoding::Smem
+-            | Encoding::Flat
+-            | Encoding::Global => {
+-                if name.is_none_or(|n| {
+-                    (n.contains("store") || n.contains("atomic")) && !n.contains("scratch")
+-                }) {
+-                    out.0 = true;
+-                    if matches!(instruction.encoding, Encoding::Flat | Encoding::Global) {
+-                        out.1 = true;
+-                    }
+-                }
+-            }
+-            Encoding::Sop1 => {
+-                if name.is_none_or(|n| matches!(n, "s_setpc_b64" | "s_swappc_b64")) {
+-                    out.0 = true;
+-                }
+-            }
+-            _ => {}
+-        }
+-        if out.0 && out.1 {
+-            break;
+-        }
+-    }
+-    out
+-}
+-
+-/// Whether a console program can store to a texture (an image store or
+-/// atomic), or code that does not decode: with [`stores`], whether a later
+-/// command may read what it wrote.
+-#[cfg(windows)]
+-fn writes(program: &darner_shader::NativeProgram) -> bool {
+-    use darner_shader::gfx10::{Encoding, decode};
+-    let Ok(code) = decode(&program.code) else {
+-        return true;
+-    };
+-    code.iter().any(|i| {
+-        i.encoding == Encoding::Mimg && i.name().is_none_or(|n| n.contains("store") || n.contains("atomic"))
+-    })
+-}
+-
+ #[repr(C)]
+ struct Pipeline {
+     object: Object,
+@@ -1305,6 +1200,10 @@ pub(crate) mod loose_trace;
+ #[cfg(windows)]
+ mod make;
+ #[cfg(windows)]
++mod program_info;
++#[cfg(windows)]
++pub(crate) use program_info::ProgramInfo;
++#[cfg(windows)]
+ pub(crate) mod samplers;
+ #[cfg(windows)]
+ pub(crate) mod refused;
+@@ -1391,62 +1290,6 @@ mod tests {
+     use super::*;
+     use crate::object::{S_OK, slot};
+ 
+-    #[cfg(windows)]
+-    fn program(words: &[u32]) -> darner_shader::NativeProgram {
+-        darner_shader::NativeProgram {
+-            stage: darner_shader::HwStage::Cs,
+-            wave64: false,
+-            vgprs: 0,
+-            layout: Vec::new(),
+-            used: Vec::new(),
+-            io: darner_shader::native::StageIo::None,
+-            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+-        }
+-    }
+-
+-    /// The two store answers come from one decode of each program, and keep
+-    /// the conservative answers for empty and undecodable code.
+-    #[cfg(windows)]
+-    #[test]
+-    fn store_classification_keeps_both_kinds() {
+-        const ENDPGM: u32 = 0xBF81_0000;
+-        let classification = |words: &[u32]| classify_stores(&program(words));
+-        assert_eq!(classification(&[ENDPGM]), (false, false));
+-        assert_eq!(
+-            classification(&[0xE070_0000, 0, ENDPGM]),
+-            (true, false),
+-            "buffer_store_dword"
+-        );
+-        assert_eq!(
+-            classification(&[0xDC70_0000, 0, ENDPGM]),
+-            (true, true),
+-            "flat_store_dword"
+-        );
+-        assert_eq!(
+-            classification(&[0xDC70_8000, 0, ENDPGM]),
+-            (true, true),
+-            "global_store_dword"
+-        );
+-        assert_eq!(
+-            classification(&[0xDC70_4000, 0, ENDPGM]),
+-            (false, false),
+-            "scratch_store_dword"
+-        );
+-
+-        assert_eq!(store_kinds(&[]), (true, true));
+-        assert_eq!(
+-            store_kinds(&[
+-                program(&[0xE070_0000, 0, ENDPGM]),
+-                program(&[ENDPGM]),
+-                program(&[0xDC70_0000, 0, ENDPGM]),
+-            ]),
+-            (true, true)
+-        );
+-        let mut undecodable = program(&[ENDPGM]);
+-        undecodable.code.push(0);
+-        assert_eq!(store_kinds(&[undecodable]), (true, true));
+-    }
+-
+     /// The parts of a `DARNER_DUMP_PSO` file: the 128-byte description, then
+     /// each (address, size, bytes).
+     fn dumped_parts(file: &[u8]) -> Vec<&[u8]> {
+@@ -1487,6 +1330,14 @@ mod tests {
+         let [program] = programs.as_slice() else { panic!("{} programs", programs.len()) };
+         assert_eq!(program.stage, darner_shader::HwStage::Cs);
+         assert_eq!(program.code, code);
++        #[cfg(windows)]
++        assert_eq!(ProgramInfo::read(&container), Ok(ProgramInfo {
++            threads: Some([1, 1, 1]),
++            used: Vec::new(),
++            stores: false,
++            stores_by_address: false,
++            writes: false,
++        }));
+         // The same parts give the same container; another code another one.
+         let again = fspx_container(&[(0, &packet), (1, &hash), (6, &code), (7, &meta)]);
+         assert_eq!(container, again);
+diff --git a/crates/darner-gpu/src/pipeline/program_info.rs b/crates/darner-gpu/src/pipeline/program_info.rs
+new file mode 100644
+index 0000000..22e9999
+--- /dev/null
++++ b/crates/darner-gpu/src/pipeline/program_info.rs
+@@ -0,0 +1,178 @@
++//! Derives draw metadata from the original console programs. The disk cache
++//! fingerprints this file so changes to that derivation invalidate its side
++//! entries, even when the host translations still have the same key.
++
++/// What draws need from the original console programs. Keep it beside the
++/// host shader on disk so a hit does not inflate the programs and decode
++/// their GFX10 instructions just to recover these answers.
++#[derive(Debug, PartialEq, Eq)]
++pub(crate) struct ProgramInfo {
++    pub(crate) threads: Option<[u32; 3]>,
++    pub(crate) used: Vec<darner_shader::UsedResource>,
++    pub(crate) stores: bool,
++    pub(crate) stores_by_address: bool,
++    pub(crate) writes: bool,
++}
++
++impl ProgramInfo {
++    pub(crate) fn read(container: &[u8]) -> Result<Self, String> {
++        use darner_shader::{Container, FourCC, HwStage};
++        let c = Container::parse(container).map_err(|e| e.to_string())?;
++        let programs = match c.part(FourCC::DXIL).or(c.part(FourCC::ACCC)) {
++            Some(part) => darner_shader::native_programs(part.data).map_err(|e| e.to_string())?,
++            None => Vec::new(),
++        };
++        let (stores, stores_by_address) = store_kinds(&programs);
++        let threads = programs.iter().find_map(|p| match &p.io {
++            darner_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => Some(cs.threads),
++            _ => None,
++        });
++        let writes = stores || programs.iter().any(writes);
++        let used = programs
++            .into_iter()
++            .find(|p| {
++                matches!(
++                    p.stage,
++                    HwStage::Vs | HwStage::Ps | HwStage::Ms | HwStage::Cs
++                )
++            })
++            .map(|p| p.used)
++            .unwrap_or_default();
++        Ok(Self { threads, used, stores, stores_by_address, writes })
++    }
++}
++
++/// Whether the programs can store to buffer memory and through raw addresses
++/// (`crate::memory`). Empty programs are conservative for both answers.
++fn store_kinds(programs: &[darner_shader::NativeProgram]) -> (bool, bool) {
++    if programs.is_empty() {
++        return (true, true);
++    }
++    let mut out = (false, false);
++    for program in programs {
++        let (stores, stores_by_address) = classify_stores(program);
++        out = (out.0 || stores, out.1 || stores_by_address);
++        if out.0 && out.1 {
++            break;
++        }
++    }
++    out
++}
++
++/// Classifies a console program's store capabilities in a single decode
++/// pass, returning `(stores, stores_by_address)`.
++///
++/// `stores`: the program can store to buffer memory (buffer, typed-buffer,
++/// scalar-memory, flat or global store or atomic, or undecodable code).
++/// Stores to textures and scratch do not count.
++///
++/// `stores_by_address`: the program can store through raw addresses (flat
++/// or global store or atomic, or undecodable code).
++fn classify_stores(program: &darner_shader::NativeProgram) -> (bool, bool) {
++    use darner_shader::gfx10::{Encoding, decode};
++    let Ok(code) = decode(&program.code) else {
++        return (true, true);
++    };
++    let mut out = (false, false);
++    for instruction in code {
++        let name = instruction.name();
++        match instruction.encoding {
++            Encoding::Mubuf
++            | Encoding::Mtbuf
++            | Encoding::Smem
++            | Encoding::Flat
++            | Encoding::Global => {
++                if name.is_none_or(|n| {
++                    (n.contains("store") || n.contains("atomic")) && !n.contains("scratch")
++                }) {
++                    out.0 = true;
++                    if matches!(instruction.encoding, Encoding::Flat | Encoding::Global) {
++                        out.1 = true;
++                    }
++                }
++            }
++            Encoding::Sop1 => {
++                if name.is_none_or(|n| matches!(n, "s_setpc_b64" | "s_swappc_b64")) {
++                    out.0 = true;
++                }
++            }
++            _ => {}
++        }
++        if out.0 && out.1 {
++            break;
++        }
++    }
++    out
++}
++
++/// Whether a console program can store to a texture (an image store or
++/// atomic), or code that does not decode: with [`store_kinds`], whether a later
++/// command may read what it wrote.
++fn writes(program: &darner_shader::NativeProgram) -> bool {
++    use darner_shader::gfx10::{Encoding, decode};
++    let Ok(code) = decode(&program.code) else {
++        return true;
++    };
++    code.iter().any(|i| {
++        i.encoding == Encoding::Mimg && i.name().is_none_or(|n| n.contains("store") || n.contains("atomic"))
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn program(words: &[u32]) -> darner_shader::NativeProgram {
++        darner_shader::NativeProgram {
++            stage: darner_shader::HwStage::Cs,
++            wave64: false,
++            vgprs: 0,
++            layout: Vec::new(),
++            used: Vec::new(),
++            io: darner_shader::native::StageIo::None,
++            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
++        }
++    }
++
++    /// The two store answers come from one decode of each program, and keep
++    /// the conservative answers for empty and undecodable code.
++    #[test]
++    fn store_classification_keeps_both_kinds() {
++        const ENDPGM: u32 = 0xBF81_0000;
++        let classification = |words: &[u32]| classify_stores(&program(words));
++        assert_eq!(classification(&[ENDPGM]), (false, false));
++        assert_eq!(
++            classification(&[0xE070_0000, 0, ENDPGM]),
++            (true, false),
++            "buffer_store_dword"
++        );
++        assert_eq!(
++            classification(&[0xDC70_0000, 0, ENDPGM]),
++            (true, true),
++            "flat_store_dword"
++        );
++        assert_eq!(
++            classification(&[0xDC70_8000, 0, ENDPGM]),
++            (true, true),
++            "global_store_dword"
++        );
++        assert_eq!(
++            classification(&[0xDC70_4000, 0, ENDPGM]),
++            (false, false),
++            "scratch_store_dword"
++        );
++
++        assert_eq!(store_kinds(&[]), (true, true));
++        assert_eq!(
++            store_kinds(&[
++                program(&[0xE070_0000, 0, ENDPGM]),
++                program(&[ENDPGM]),
++                program(&[0xDC70_0000, 0, ENDPGM]),
++            ]),
++            (true, true)
++        );
++        let mut undecodable = program(&[ENDPGM]);
++        undecodable.code.push(0);
++        assert_eq!(store_kinds(&[undecodable]), (true, true));
++    }
++}
+diff --git a/crates/darner-gpu/src/shader_cache.rs b/crates/darner-gpu/src/shader_cache.rs
+index 9e1a875..9e1fc4d 100644
+--- a/crates/darner-gpu/src/shader_cache.rs
++++ b/crates/darner-gpu/src/shader_cache.rs
+@@ -4,6 +4,8 @@
+ //! never serves an old translation. Entries go through
+ //! `darner-pipeline`'s content-addressed cache, which writes them
+ //! atomically; an entry that does not read back is translated again.
++//! Draw metadata has a side entry keyed by the original console program,
++//! with its own fingerprint and format.
+ //!
+ //! The entry is our own encoding of [`HostShader`]: a field added to it
+ //! must be added to `encode` and `decode` too, and [`FORMAT`] raised.
+@@ -11,12 +13,18 @@
+ use std::path::PathBuf;
+ use std::sync::{Condvar, Mutex, OnceLock};
+ use std::sync::atomic::{AtomicU64, Ordering};
++use std::time::{Duration, Instant};
+ 
+ use darner_pipeline::{Cache, CacheKey, Converter};
+ use darner_shader::emit::{HostShader, StaticSampler, UserData};
+ use darner_shader::resource::RootIndexedView;
+ use darner_shader::{HwStage, RootType};
+ 
++use crate::pipeline::ProgramInfo;
++
++mod program;
++use program::CachedProgram;
++
+ /// The form of an entry. This file is not part of the translator's
+ /// fingerprint (`build.rs`), so a change to `encode` or `decode` that old
+ /// entries do not read back right must raise it.
+@@ -24,6 +32,11 @@ pub(crate) const FORMAT: u32 = 1;
+ 
+ static CACHE: OnceLock<Cache> = OnceLock::new();
+ static HITS: AtomicU64 = AtomicU64::new(0);
++static HIT_READ_NS: AtomicU64 = AtomicU64::new(0);
++static HIT_DECODE_NS: AtomicU64 = AtomicU64::new(0);
++static HIT_PROGRAM_NS: AtomicU64 = AtomicU64::new(0);
++static HIT_PROGRAM_MADE: AtomicU64 = AtomicU64::new(0);
++static HIT_MARK_NS: AtomicU64 = AtomicU64::new(0);
+ static MISSES: AtomicU64 = AtomicU64::new(0);
+ /// Translations that were not kept: the cache write failed, or there is no cache.
+ static UNSTORED: AtomicU64 = AtomicU64::new(0);
+@@ -304,7 +317,7 @@ pub(crate) fn translation() -> [u8; 32] {
+ pub fn precompile(container: &[u8]) -> Result<bool, String> {
+     let _ = crate::host::host();
+     let misses = MISSES.load(Ordering::Relaxed);
+-    host_shader(container)?;
++    host_shader(container, false)?;
+     // (Counts other threads' misses too: the caller only adds them up.)
+     Ok(MISSES.load(Ordering::Relaxed) == misses)
+ }
+@@ -367,10 +380,12 @@ fn worker_turn() -> Option<Turn<'static>> {
+     turns.as_ref().map(Turns::take)
+ }
+ 
+-/// The translation of a console shader container, from the cache when
+-/// there is one.
+-pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
+-    shader_variant(container, None)
++/// The translation and draw metadata of a console shader container. The
++/// sample-masked translation has its own host key and shares the metadata.
++pub(crate) fn host_shader(container: &[u8], masked: bool) -> Result<(HostShader, ProgramInfo), String> {
++    let (host, program) = shader_variant_as(container, None, masked)?;
++    let program = program.ok_or("shader cache entry lacks console program metadata")?;
++    Ok((host, program))
+ }
+ 
+ pub(crate) enum MeshLink<'a> {
+@@ -379,19 +394,7 @@ pub(crate) enum MeshLink<'a> {
+ }
+ 
+ pub(crate) fn linked_shader(container: &[u8], link: MeshLink<'_>) -> Result<HostShader, String> {
+-    shader_variant(container, Some(link))
+-}
+-
+-/// The translation of a pixel shader container for draws under the
+-/// console's sample mask (`darner_shader::emit::with_pixel_mask`), cached
+-/// apart from its plain one.
+-#[cfg_attr(not(windows), allow(dead_code))]
+-pub(crate) fn host_shader_masked(container: &[u8]) -> Result<HostShader, String> {
+-    shader_variant_as(container, None, true)
+-}
+-
+-fn shader_variant(container: &[u8], link: Option<MeshLink<'_>>) -> Result<HostShader, String> {
+-    shader_variant_as(container, link, false)
++    Ok(shader_variant_as(container, Some(link), false)?.0)
+ }
+ 
+ fn variant_masked(link: Option<&MeshLink<'_>>, masked: bool) -> bool {
+@@ -467,30 +470,38 @@ fn postfx_key(key: [u8; 32], strips: darner_shader::emit::Strips) -> [u8; 32] {
+     *hasher.finalize().as_bytes()
+ }
+ 
+-fn shader_variant_as(container: &[u8], link: Option<MeshLink<'_>>, masked: bool) -> Result<HostShader, String> {
++fn shader_variant_as(container: &[u8], link: Option<MeshLink<'_>>, masked: bool) -> Result<(HostShader, Option<ProgramInfo>), String> {
+     let masked = variant_masked(link.as_ref(), masked);
++    // Linked variants replace host bytecode. Their callers already have the
++    // console metadata from the unlinked shader.
++    let with_program = link.is_none();
+     use darner_shader::emit;
+-    let strips = emit::postfx_strips_for(container, postfx_asked());
++    let asked = postfx_asked();
++    // Skip the container scan when all effects are enabled. Keep this in
++    // the caller so the translator's sources and fingerprint stay as they were.
++    let strips = if asked.any() { emit::postfx_strips_for(container, asked) } else { asked };
+     if strips.any() {
+         tracing::debug!(?strips, "a program translated without PostFX effects");
+     }
+-    // (The container's name as run logs give it, for the settings that name programs.)
++    // The side entry and the named loop-limit lookup share the raw container
++    // digest. The host entry still hashes the container with the VSH1 prefix.
++    let digest = blake3::hash(container);
++    let name = digest.to_hex();
+     let translate = |c: &[u8]| {
+         let _turn = worker_turn();
+-        let hash = blake3::hash(c).to_hex();
+         let run = || match &link {
+             None => emit::translate(c),
+             Some(MeshLink::Pixel { .. }) => emit::link_pixel(c),
+             Some(MeshLink::Mesh(pixel)) => emit::link_mesh(c, *pixel),
+         };
+-        emit::with_program(&hash[..16], || {
++        emit::with_program(&name[..16], || {
+             let out = emit::with_postfx_strips(strips, || if masked { emit::with_pixel_mask(run) } else { run() });
+             // (The programs still held to their header's LDS size, to find the face ones
+             // missing from the exempt list.)
+             #[cfg(feature = "diagnostics")]
+             if emit::lds_clamped() > 0 {
+                 tracing::info!(
+-                    shader = %&hash[..16],
++                    shader = %&name[..16],
+                     accesses = emit::lds_clamped(),
+                     mesh = emit::lds_clamped_mesh(),
+                     "LDS bounds kept"
+@@ -500,31 +511,39 @@ fn shader_variant_as(container: &[u8], link: Option<MeshLink<'_>>, masked: bool)
+         })
+         .map_err(|e| e.to_string())
+     };
+-    let key = postfx_key(variant_key(build(), link.as_ref(), masked), strips);
++    let mut key = postfx_key(variant_key(build(), link.as_ref(), masked), strips);
+     let shader = match CACHE.get() {
+         // A program with a loop limit of its own (`DARNER_SHADER_LOOP_LIMIT_OF`) has its own
+         // key, the variant's with the limit; every other program keeps the one it had.
+-        Some(cache) => match darner_shader::emit::program_loop_limit(container) {
+-            Some(limit) => {
++        Some(cache) => {
++            if let Some(limit) = named_loop_limit(&name[..16]) {
+                 let mut named = blake3::Hasher::new();
+                 named.update(&key);
+                 named.update(b"DARNER_SHADER_LOOP_LIMIT_OF=");
+                 named.update(&limit.to_le_bytes());
+-                cached(cache, named.finalize().as_bytes(), container, translate)
++                key = *named.finalize().as_bytes();
+             }
+-            None => cached(cache, &key, container, translate),
+-        },
++            cached(cache, &key, container, with_program.then_some(digest), translate)
++        }
+         None => {
+             UNSTORED.fetch_add(1, Ordering::Relaxed);
+-            translate(container)
++            let program = with_program.then(|| ProgramInfo::read(container)).transpose()?;
++            translate(container).map(|host| (host, program))
+         }
+     }?;
+     // Its static samplers into the list every process makes them from.
+     #[cfg(windows)]
+-    crate::pipeline::samplers::know(&shader.static_samplers);
++    crate::pipeline::samplers::know(&shader.0.static_samplers);
+     Ok(shader)
+ }
+ 
++/// The same first matching log name as `emit::program_loop_limit`.
++fn named_loop_limit(name: &str) -> Option<u32> {
++    darner_shader::emit::program_loop_limits().iter()
++        .find(|(hash, _)| hash == name)
++        .map(|&(_, limit)| limit)
++}
++
+ /// Encodes the translated container, retaining the shader for the caller.
+ struct Translate<F> {
+     translate: F,
+@@ -551,15 +570,23 @@ fn cached(
+     cache: &Cache,
+     build: &[u8; 32],
+     container: &[u8],
++    program_digest: Option<blake3::Hash>,
+     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
+-) -> Result<HostShader, String> {
++) -> Result<(HostShader, Option<ProgramInfo>), String> {
+     let mut converter = Translate {
+         translate,
+         produced: Mutex::new(None),
+     };
+     let key = CacheKey::from_parts(&converter, &[build, container]);
+     let path = cache.path_for(&key);
+-    if let Some(shader) = std::fs::read(&path).ok().and_then(|bytes| decode(&bytes)) {
++    let read_program = || program_digest.map(|digest| CachedProgram::load(cache, digest, container)).transpose();
++    let began = Instant::now();
++    let bytes = std::fs::read(&path);
++    let read = began.elapsed();
++    let began = Instant::now();
++    let shader = bytes.ok().and_then(|bytes| decode(&bytes));
++    let decode = began.elapsed();
++    if let Some(shader) = shader {
+         if !darner_shader::emit::sampled_marks_on() && shader.root_uavs.contains(&darner_shader::emit::SLOT_SAMPLED) {
+             tracing::debug!(
+                 entry = %entry_name(&path),
+@@ -567,13 +594,25 @@ fn cached(
+             );
+             let _ = std::fs::remove_file(&path);
+         } else {
+-            HITS.fetch_add(1, Ordering::Relaxed);
++            let began = Instant::now();
++            let program = read_program()?;
++            let program_time = began.elapsed();
++            let began = Instant::now();
+             Cache::mark_used(&path);
++            if let Some(side) = &program {
++                side.mark_used();
++            }
++            let marked = began.elapsed();
++            record_hit(read, decode, program_time, program.as_ref().is_some_and(|side| side.made), marked);
+             tracing::debug!(entry = %entry_name(&path), "shader from the cache");
+-            return Ok(shader);
++            return Ok((shader, program.map(|side| side.info)));
+         }
+     }
+ 
++    let program = read_program()?;
++    if let Some(side) = &program {
++        side.mark_used();
++    }
+     let published = cache.convert_and_store(&key, &converter, container);
+     if let Some(shader) = converter.produced.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+         MISSES.fetch_add(1, Ordering::Relaxed);
+@@ -584,11 +623,32 @@ fn cached(
+                 tracing::debug!(entry = %entry_name(&path), %error, "shader translated, cache write failed");
+             }
+         }
+-        return Ok(shader);
++        return Ok((shader, program.map(|side| side.info)));
+     }
+     Err(format!("{:#}", published.expect_err("successful conversion retains its shader")))
+ }
+ 
++/// Cumulative elapsed times over completed hits. Workers add their costs
++/// without taking a lock, and each 1,000th hit logs one sample.
++fn record_hit(read: Duration, decode: Duration, program: Duration, made: bool, marked: Duration) {
++    HIT_READ_NS.fetch_add(read.as_nanos() as u64, Ordering::Relaxed);
++    HIT_DECODE_NS.fetch_add(decode.as_nanos() as u64, Ordering::Relaxed);
++    HIT_PROGRAM_NS.fetch_add(program.as_nanos() as u64, Ordering::Relaxed);
++    if made {
++        HIT_PROGRAM_MADE.fetch_add(1, Ordering::Relaxed);
++    }
++    HIT_MARK_NS.fetch_add(marked.as_nanos() as u64, Ordering::Relaxed);
++    let hits = HITS.fetch_add(1, Ordering::Relaxed) + 1;
++    if hits.is_multiple_of(1_000) {
++        let ms = |ns: &AtomicU64| ns.load(Ordering::Relaxed) / 1_000_000;
++        tracing::info!(
++            "shader cache hits: {hits}, read {} ms, decode {} ms, program info {} ms (side entries made {}), marked {} ms",
++            ms(&HIT_READ_NS), ms(&HIT_DECODE_NS), ms(&HIT_PROGRAM_NS),
++            HIT_PROGRAM_MADE.load(Ordering::Relaxed), ms(&HIT_MARK_NS)
++        );
++    }
++}
++
+ /// An entry's name without the folders above it (they are the user's).
+ fn entry_name(path: &std::path::Path) -> String {
+     let parent = path.parent().and_then(|p| p.file_name()).unwrap_or_default();
+@@ -728,28 +788,29 @@ fn encode(s: &HostShader) -> Vec<u8> {
+     out
+ }
+ 
+-fn decode(bytes: &[u8]) -> Option<HostShader> {
+-    struct Reader<'a>(&'a [u8]);
+-    impl<'a> Reader<'a> {
+-        fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+-            let (head, rest) = self.0.split_at_checked(n)?;
+-            self.0 = rest;
+-            Some(head)
+-        }
+-        fn word(&mut self) -> Option<u32> {
+-            Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+-        }
+-        // Reject impossible record counts before allocation or iteration.
+-        // Division avoids overflow even when a corrupt count is u32::MAX.
+-        fn count(&mut self, stride: usize) -> Option<usize> {
+-            let n = self.word()? as usize;
+-            (n <= self.0.len() / stride).then_some(n)
+-        }
+-        fn list(&mut self) -> Option<Vec<u8>> {
+-            let n = self.word()? as usize;
+-            Some(self.take(n)?.to_vec())
+-        }
++struct Reader<'a>(&'a [u8]);
++impl<'a> Reader<'a> {
++    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
++        let (head, rest) = self.0.split_at_checked(n)?;
++        self.0 = rest;
++        Some(head)
++    }
++    fn word(&mut self) -> Option<u32> {
++        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+     }
++    // Reject impossible record counts before allocation or iteration.
++    // Division avoids overflow even when a corrupt count is u32::MAX.
++    fn count(&mut self, stride: usize) -> Option<usize> {
++        let n = self.word()? as usize;
++        (n <= self.0.len() / stride).then_some(n)
++    }
++    fn list(&mut self) -> Option<Vec<u8>> {
++        let n = self.word()? as usize;
++        Some(self.take(n)?.to_vec())
++    }
++}
++
++fn decode(bytes: &[u8]) -> Option<HostShader> {
+     let mut r = Reader(bytes);
+     if r.take(4)? != MAGIC {
+         return None;
+@@ -835,6 +896,15 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
+ mod tests {
+     use super::*;
+ 
++    fn cached_host(
++        cache: &Cache,
++        build: &[u8; 32],
++        container: &[u8],
++        translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
++    ) -> Result<HostShader, String> {
++        cached(cache, build, container, None, translate).map(|(host, _)| host)
++    }
++
+     fn shader() -> HostShader {
+         HostShader {
+             ray_queries: Default::default(),
+@@ -895,7 +965,7 @@ mod tests {
+             let mut input = b"setting".to_vec();
+             append_setting_value(&mut input, setting.map(std::ffi::OsStr::new));
+             let build = blake3::hash(&input);
+-            let result = cached(&cache, build.as_bytes(), b"synthetic", |_| {
++            let result = cached_host(&cache, build.as_bytes(), b"synthetic", |_| {
+                 runs.fetch_add(1, Ordering::Relaxed);
+                 let mut value = shader();
+                 value.dxil.push(match setting { None => 0, Some("") => 1, _ => 2 });
+@@ -958,21 +1028,40 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn reads_shader_cache_entries_written_with_concatenated_keys() {
++    fn reads_legacy_host_entries_under_the_same_key() {
++        struct LegacyShader;
++        impl Converter for LegacyShader {
++            fn id(&self) -> &'static str { "shader.dxil" }
++            fn version(&self) -> u32 { 1 }
++            fn convert(&self, _: &[u8]) -> anyhow::Result<Vec<u8>> { unreachable!() }
++        }
++
+         let dir = tempfile::tempdir().unwrap();
+         let cache = Cache::open(dir.path()).unwrap();
+         let build = [7u8; 32];
+-        let container = [0x5a; 2048];
++        let mut container = [0u8; 2048];
++        // A valid container header is enough for ProgramInfo to derive metadata.
++        container[..4].copy_from_slice(b"DXBC");
++        container[24..28].copy_from_slice(&32u32.to_le_bytes());
+         let translate = |_: &[u8]| -> Result<HostShader, String> {
+             panic!("an existing entry should not be translated");
+         };
+-        let converter = Translate { translate, produced: Mutex::new(None) };
+         let legacy_input = [&build[..], &container[..]].concat();
+-        let path = cache.path_for(&CacheKey::new(&converter, &legacy_input));
++        let path = cache.path_for(&CacheKey::new(&LegacyShader, &legacy_input));
+         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+-        std::fs::write(path, encode(&shader())).unwrap();
+-
+-        assert_eq!(cached(&cache, &build, &container, translate), Ok(shader()));
++        let bytes = encode(&shader());
++        assert_eq!(&bytes[..4], b"VSH1");
++        assert_eq!(FORMAT, 1);
++        std::fs::write(&path, &bytes).unwrap();
++
++        let digest = blake3::hash(&container);
++        let expected = ProgramInfo::read(&container).unwrap();
++        for _ in 0..2 {
++            let (host, program) = cached(&cache, &build, &container, Some(digest), translate).unwrap();
++            assert_eq!(host, shader());
++            assert_eq!(program.as_ref(), Some(&expected));
++        }
++        assert_eq!(std::fs::read(path).unwrap(), bytes);
+     }
+ 
+     #[test]
+@@ -987,26 +1076,26 @@ mod tests {
+             runs.fetch_add(1, Ordering::Relaxed);
+             Ok(shader())
+         };
+-        assert_eq!(cached(&cache, &build, container, translate), Ok(shader()));
+-        assert_eq!(cached(&cache, &build, container, translate), Ok(shader()));
++        assert_eq!(cached_host(&cache, &build, container, translate), Ok(shader()));
++        assert_eq!(cached_host(&cache, &build, container, translate), Ok(shader()));
+         assert_eq!(runs.load(Ordering::Relaxed), 1, "the second came from disk");
+ 
+         // Another build translates again.
+-        assert_eq!(cached(&cache, &[8; 32], container, translate), Ok(shader()));
++        assert_eq!(cached_host(&cache, &[8; 32], container, translate), Ok(shader()));
+         assert_eq!(runs.load(Ordering::Relaxed), 2);
+ 
+         // A damaged entry is a miss, translated and stored again.
+         for e in walk(dir.path()) {
+             std::fs::write(e, b"VSH1 broken").unwrap();
+         }
+-        assert_eq!(cached(&cache, &build, container, translate), Ok(shader()));
++        assert_eq!(cached_host(&cache, &build, container, translate), Ok(shader()));
+         assert_eq!(runs.load(Ordering::Relaxed), 3);
+-        assert_eq!(cached(&cache, &build, container, translate), Ok(shader()));
++        assert_eq!(cached_host(&cache, &build, container, translate), Ok(shader()));
+         assert_eq!(runs.load(Ordering::Relaxed), 3);
+ 
+         // Failures are not stored.
+         let fail = |_: &[u8]| Err::<HostShader, _>("unsupported".to_owned());
+-        assert!(cached(&cache, &build, b"other", fail).is_err());
++        assert!(cached_host(&cache, &build, b"other", fail).is_err());
+     }
+ 
+     /// No more than the limit translate at once, and every one gets a turn.
+@@ -1038,7 +1127,7 @@ mod tests {
+         let cache = Cache::open(dir.path()).unwrap();
+         let build = [7; 32];
+         let container = b"synthetic shader";
+-        assert_eq!(cached(&cache, &build, container, |_| Ok(shader())), Ok(shader()));
++        assert_eq!(cached_host(&cache, &build, container, |_| Ok(shader())), Ok(shader()));
+         // Entries are in folders below the root; the root also holds the
+         // cache's own marker (`TOUCHED_SINCE`, for pruning).
+         let entries = || walk(dir.path()).into_iter().filter(|p| p.parent() != Some(dir.path())).collect::<Vec<_>>();
+@@ -1046,7 +1135,7 @@ mod tests {
+         std::fs::remove_file(&path).unwrap();
+         std::fs::create_dir(&path).unwrap();
+         let runs = AtomicU64::new(0);
+-        assert_eq!(cached(&cache, &build, container, |_| {
++        assert_eq!(cached_host(&cache, &build, container, |_| {
+             runs.fetch_add(1, Ordering::Relaxed);
+             Ok(shader())
+         }), Ok(shader()));
+diff --git a/crates/darner-gpu/src/shader_cache/program.rs b/crates/darner-gpu/src/shader_cache/program.rs
+new file mode 100644
+index 0000000..a1ad992
+--- /dev/null
++++ b/crates/darner-gpu/src/shader_cache/program.rs
+@@ -0,0 +1,227 @@
++//! Draw metadata has its own entry in the shader cache. Its inputs are
++//! the original container and the code that reads it, shared by all host
++//! variants. A damaged entry can be rebuilt from the container on a host hit.
++
++use std::path::PathBuf;
++use std::sync::OnceLock;
++
++use darner_pipeline::{Cache, CacheKey, Converter};
++use darner_shader::{ResourceType, RootType, UsedResource};
++
++use super::{ProgramInfo, Reader, root_code, root_type};
++
++const PROGRAM_INFO_FORMAT: u32 = 1;
++const MAGIC: &[u8; 4] = b"VPI1";
++
++pub(super) struct CachedProgram {
++    pub(super) info: ProgramInfo,
++    pub(super) made: bool,
++    hit_path: Option<PathBuf>,
++}
++
++impl CachedProgram {
++    pub(super) fn load(cache: &Cache, digest: blake3::Hash, container: &[u8]) -> Result<Self, String> {
++        let converter = ReadProgram::default();
++        let key = converter.key(digest);
++        let path = cache.path_for(&key);
++        if let Some(info) = std::fs::read(&path).ok().and_then(|bytes| decode(&bytes)) {
++            return Ok(Self { info, made: false, hit_path: Some(path) });
++        }
++
++        // The cache publishes by rename, so simultaneous readers and writers
++        // see only whole records. Derivation remains usable if the write fails.
++        let published = cache.convert_and_store(&key, &converter, container);
++        let info = converter.produced.into_inner().ok_or("program metadata was not derived")??;
++        Ok(Self { info, made: published.is_ok(), hit_path: None })
++    }
++
++    pub(super) fn mark_used(&self) {
++        if let Some(path) = &self.hit_path {
++            Cache::mark_used(path);
++        }
++    }
++}
++
++#[derive(Default)]
++struct ReadProgram {
++    produced: OnceLock<Result<ProgramInfo, String>>,
++}
++
++impl ReadProgram {
++    fn key(&self, digest: blake3::Hash) -> CacheKey {
++        CacheKey::from_parts(self, &[
++            env!("DARNER_PROGRAM_INFO").as_bytes(),
++            env!("DARNER_TRANSLATOR").as_bytes(),
++            digest.as_bytes(),
++        ])
++    }
++}
++
++impl Converter for ReadProgram {
++    fn id(&self) -> &'static str {
++        "shader.program-info"
++    }
++
++    fn version(&self) -> u32 {
++        PROGRAM_INFO_FORMAT
++    }
++
++    fn convert(&self, input: &[u8]) -> anyhow::Result<Vec<u8>> {
++        self.produced.get_or_init(|| ProgramInfo::read(input)).as_ref()
++            .map(encode)
++            .map_err(|error| anyhow::Error::msg(error.clone()))
++    }
++}
++
++const HAS_THREADS: u32 = 1;
++const STORES: u32 = 2;
++const STORES_BY_ADDRESS: u32 = 4;
++const WRITES: u32 = 8;
++const FLAGS: u32 = HAS_THREADS | STORES | STORES_BY_ADDRESS | WRITES;
++const USED_RESOURCE_BYTES: usize = 24;
++
++fn encode(info: &ProgramInfo) -> Vec<u8> {
++    let mut out = Vec::with_capacity(12 + 12 * usize::from(info.threads.is_some()) + USED_RESOURCE_BYTES * info.used.len());
++    out.extend_from_slice(MAGIC);
++    let flags = (u32::from(info.threads.is_some()) * HAS_THREADS)
++        | (u32::from(info.stores) * STORES)
++        | (u32::from(info.stores_by_address) * STORES_BY_ADDRESS)
++        | (u32::from(info.writes) * WRITES);
++    out.extend(flags.to_le_bytes());
++    if let Some(threads) = info.threads {
++        for n in threads {
++            out.extend(n.to_le_bytes());
++        }
++    }
++    out.extend((info.used.len() as u32).to_le_bytes());
++    for u in &info.used {
++        let kind = match u.kind {
++            ResourceType::Srv => 0,
++            ResourceType::Sampler => 1,
++            ResourceType::Cbv => 2,
++            ResourceType::Uav => 3,
++            ResourceType::Other(n) => 4 + u32::from(n),
++        };
++        // Keep all 32 bits of an unknown root type in their own word.
++        let (root_tag, root_value) = match u.root {
++            RootType::Other(n) => (6, n),
++            root => (root_code(root) as u8, 0),
++        };
++        for v in [kind, root_value, u.table_offset_dwords, u.lower_bound, u.stride] {
++            out.extend(v.to_le_bytes());
++        }
++        out.extend([u.dwords, u.user_data, u.slot, root_tag]);
++    }
++    out
++}
++
++fn decode(bytes: &[u8]) -> Option<ProgramInfo> {
++    let mut r = Reader(bytes);
++    if r.take(4)? != MAGIC {
++        return None;
++    }
++    let flags = r.word()?;
++    if flags & !FLAGS != 0 {
++        return None;
++    }
++    let threads = if flags & HAS_THREADS != 0 {
++        let threads = [r.word()?, r.word()?, r.word()?];
++        if threads.contains(&0) {
++            return None;
++        }
++        Some(threads)
++    } else {
++        None
++    };
++    let n = r.count(USED_RESOURCE_BYTES)?;
++    if r.0.len() != n * USED_RESOURCE_BYTES {
++        return None;
++    }
++    let mut used = Vec::with_capacity(n.min(256));
++    for _ in 0..n {
++        let kind = match r.word()? {
++            0 => ResourceType::Srv,
++            1 => ResourceType::Sampler,
++            2 => ResourceType::Cbv,
++            3 => ResourceType::Uav,
++            n => ResourceType::Other(u8::try_from(n - 4).ok()?),
++        };
++        let (root_value, table_offset_dwords, lower_bound, stride) =
++            (r.word()?, r.word()?, r.word()?, r.word()?);
++        let [dwords, user_data, slot, root_tag] = r.word()?.to_le_bytes();
++        let root = match root_tag {
++            0..=5 if root_value == 0 => root_type(u32::from(root_tag)),
++            6 => RootType::Other(root_value),
++            _ => return None,
++        };
++        used.push(UsedResource { kind, root, table_offset_dwords, lower_bound, stride, dwords, user_data, slot });
++    }
++    Some(ProgramInfo {
++        threads,
++        used,
++        stores: flags & STORES != 0,
++        stores_by_address: flags & STORES_BY_ADDRESS != 0,
++        writes: flags & WRITES != 0,
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn program_info_round_trips_and_rejects_bad_records() {
++        let srv = UsedResource {
++            kind: ResourceType::Srv, root: RootType::Table, table_offset_dwords: 16,
++            lower_bound: 3, stride: 8, dwords: 8, user_data: 1, slot: 4,
++        };
++        let unknown = UsedResource { kind: ResourceType::Other(255), root: RootType::Other(u32::MAX), ..srv };
++        let info = ProgramInfo {
++            threads: Some([8, 4, 1]), used: vec![srv, unknown, srv],
++            stores: true, stores_by_address: false, writes: true,
++        };
++        let bytes = encode(&info);
++        assert_eq!(decode(&bytes), Some(info));
++        for end in 0..bytes.len() {
++            assert_eq!(decode(&bytes[..end]), None, "truncation at {end}");
++        }
++        let mut bad_count = bytes.clone();
++        bad_count[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
++        assert_eq!(decode(&bad_count), None);
++        assert_eq!(decode(&[bytes.as_slice(), &[0]].concat()), None);
++
++        let empty = ProgramInfo {
++            threads: None, used: Vec::new(), stores: false, stores_by_address: false, writes: false,
++        };
++        assert_eq!(decode(&encode(&empty)), Some(empty));
++    }
++
++    #[test]
++    fn missing_and_corrupt_program_info_is_derived_and_replaced() {
++        let dir = tempfile::tempdir().unwrap();
++        let cache = Cache::open(dir.path()).unwrap();
++        // A synthetic DXBC header with zero parts.
++        let mut container = [0u8; 32];
++        container[..4].copy_from_slice(b"DXBC");
++        container[20..24].copy_from_slice(&1u32.to_le_bytes());
++        container[24..28].copy_from_slice(&32u32.to_le_bytes());
++        let digest = blake3::hash(&container);
++        let path = cache.path_for(&ReadProgram::default().key(digest));
++        let expected = ProgramInfo::read(&container).unwrap();
++
++        assert!(!path.exists());
++        let missing = CachedProgram::load(&cache, digest, &container).unwrap();
++        assert!(missing.made);
++        assert_eq!(missing.info, expected);
++
++        std::fs::write(&path, b"VPI1 broken").unwrap();
++        let corrupt = CachedProgram::load(&cache, digest, &container).unwrap();
++        assert!(corrupt.made);
++        assert_eq!(corrupt.info, expected);
++        assert_eq!(decode(&std::fs::read(&path).unwrap()), Some(expected));
++
++        let hit = CachedProgram::load(&cache, digest, &container).unwrap();
++        assert!(!hit.made);
++        assert_eq!(hit.hit_path.as_deref(), Some(path.as_path()));
++    }
++}
