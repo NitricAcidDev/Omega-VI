@@ -57,7 +57,7 @@ index 2ccbf33..f718f35 100644
  
  /// The saved choices a safe start leaves out ([`safe_start`]).
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index 385fa07..dfe6a8e 100644
+index a7eab34..078ad0f 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
 @@ -674,7 +674,7 @@ const ITEMS: &[Item] = &[
@@ -133,3 +133,20 @@ index bfc4fbd..a821a12 100644
      "menu.setting.fog_cap": "雾效亮度上限",
      "menu.setting.fog_cap.help.1": "设置雾和薄霾的最高亮度，降低可防止雾太亮。",
      "menu.setting.fog_cap.help.2": "选择「无」时采用游戏原本的亮度。",
+diff --git a/scripts/build-darner.ps1 b/scripts/build-darner.ps1
+index 1d66bd0..176b334 100644
+--- a/scripts/build-darner.ps1
++++ b/scripts/build-darner.ps1
+@@ -180,9 +180,9 @@ $settings = @{
+     DARNER_AMBIENT = '0.8'
+     # Pixel programs keep the console's early depth test
+     DARNER_EARLY_DEPTH = '1'
+-    # 默认跳过人脸重定位和热浪；人脸重定位的新 Wave32 路径由 PLAY_FACES_FIX 启用。
+-    # Left out: the face-relocation compute and the heat-haze pass
+-    DARNER_LEAVE_OUT = '02384a60fda6f2d0,731a39171b568298'
++    # Left out: the decal heap's defrag (02384a60fda6f2d0). Omega: the heat-haze pass runs, as on
++    # the console, the same as play mode (apps/darner/src/play.rs).
++    DARNER_LEAVE_OUT = '02384a60fda6f2d0'
+     # Pipelines the title makes are written down, so `darner warm` can make them ahead
+     DARNER_PIPELINE_BOOK = '1'
+     # Fewer makers on 16 GiB hosts reduce shader-build peak memory; `-More` can override.
