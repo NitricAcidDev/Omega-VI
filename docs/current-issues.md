@@ -171,6 +171,12 @@ retirement queue. Measure submission cost in warmed Series X 1080p DXR play.
 
 ## Launcher follow-ups
 
+V419's play log identifies the executable as `Omega\runner\omega.exe`.
+The older Darner name was still present in the F1 footer and warm-up text,
+and the executable lacked Windows product and file descriptions. Patch 112
+sets its Windows identity. Check the tooltip after closing the old game
+window and opening the new build.
+
 | Issue | Evidence and what to check |
 | --- | --- |
 | NVIDIA shader heap and 0x887A0005 | The driver keeps compiled pipelines in a 512 MiB heap by default; with ray tracing the game fills it at about 2,100-2,700 pipelines and the device is lost with 0x887A0005, no page fault and empty breadcrumbs (Darner issues #4 and #100; 1-2 GiB fixed it on five PCs). Tommy's driver had no profile on 6 December (`omega.exe nv-profile --status`: "in no profile, shader heap not set"), and his preload library holds 8,288 pipelines. System now has an **NVIDIA shader heap** line (read with `nv-profile --status`, no administrator) and a **Raise to 2 GB** button that asks first in the launcher, then runs `omega.exe nv-profile --mb 2048` through a UAC prompt; `nv-profile --remove` as administrator undoes it. Compiled, not run yet. **To check:** after the next Update, System shows the line as a warning on his PC, the button's dialog and UAC prompt appear, and the line turns OK afterwards. |
