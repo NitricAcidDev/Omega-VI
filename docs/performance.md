@@ -1742,3 +1742,21 @@ ran in the cloud, all clean.
 **To check (PC, game closed):** the bench save with Series X and RT on: FPS, 1 % low, and the
 "BLAS prep" ms in the hardware RT report line, against the last runs. Test:
 `cargo test -p darner-gpu -- blas_size_keys_ignore_addresses_only`.
+
+### Time from launch to the world, 6 December 2026
+
+Warm runs P95-1 and the 13:27 run (RTX 5060 Ti, Ryzen 5 9600X, Series X, RT on): 7-10 s to the
+first frame (about 2 s starting the runner, 2.1 s with the title window held while NVIDIA's
+libraries load, 2.3 s more to the pipeline library and the first present), then about 40 s of
+start screens and loading screens, world after 40-57 s (`world after` in bench summaries).
+
+- Shader cache hits: 5,507 hits, no misses, still logged 118 s of CPU in `shader translated`
+  (median 12 ms). Each hit decoded the console programs again for a few answers.
+  `runner-101-shader-cache-hits-keep-program-info.patch` keeps those answers in a side entry of
+  the cache; the translated shaders' own entries and keys are unchanged (nothing is translated
+  again). A line every 1,000 hits (`shader cache hits: ...`) splits the remaining hit time.
+- Loading screens ran at 600-900 frames a second with the unlimited frame rate, at normal
+  priority, while the CPU was about 70% busy loading. `DARNER_START_THIRTIETH=1`
+  (`runner-100-start-ticks-at-thirty-until-world.patch`, off by default) ticks everything before
+  the world's first frame at the title's own 30 a second; the world is not touched. Needs an A/B
+  of `world after` before it is turned on.
