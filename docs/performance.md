@@ -1702,7 +1702,15 @@ flushes for generated thunks (`d4b1417`, `3112ac5`), and the water mosaic fix. P
   or structured, not always typed (`DARNER_OMEGA_RAW_NULLS=0` for the old way).
 - Patch 93 (as larp `5b29228`): `DARNER_SWEEP_AHEAD` on by default. With the relay on, the
   sweep settled every flight every 1.5 s while the card's memory was near its budget; upstream's
-  notes measured those frames at 107-110 ms against about 42. `DARNER_SWEEP_AHEAD=0` restores it.
+  notes measured those frames at 107-110 ms against about 42. **Removed the same day:** the first
+  PC bench with 91-94 averaged 13,974 MB of VRAM (peak 14,353) over a budget Windows cut to
+  13,784 MB, against 11.2 GB with patch 87, ran in slow mode (median 14 FPS) and the title quit
+  by itself after about 210 s (exit 0). From the source the sweep ahead should only delay frees by
+  the bury lag (`retire` drops once the submissions that may name an object finish), and 91, 92
+  and 94 allocate nothing of note, but 93 is the one change of the set that touches when card
+  memory is let go, so it is back to upstream's default (off). `DARNER_SWEEP_AHEAD=1` in
+  `darner-settings.txt` still turns it on, for an A/B: VRAM at minutes 1 and 8 and frames over
+  100 ms, with and without it, same build.
 
 Checked and not ported: larp's descriptor locking is no better than the runner's. Its slot
 makes take one of 64 mutexes by `index & 63` and hold it through the make, where the runner has
@@ -1715,8 +1723,7 @@ to graft onto. larp-amd's changes (heap indices read as one value, live-quad tes
 are for RDNA cards.
 
 **To check (PC, game closed):** build, then the usual bench save: FPS, 1 % low and the number of
-frames over 100 ms against the last patch-88 runs. Patch 93 should remove a periodic long frame
-while VRAM is near its budget. Look for dark skin or very dark interiors right after loading;
+frames over 100 ms against the last patch-88 runs. Look for dark skin or very dark interiors right after loading;
 with patch 91 the six LUT pipelines should be ready before their one frame. The windows tests are
 `cargo test -p darner-gpu -- head_blend_shape_map_is_made a_null_unordered_buffer_view` (only a Windows `cargo check`
 and `clippy` ran in the cloud; both clean).
