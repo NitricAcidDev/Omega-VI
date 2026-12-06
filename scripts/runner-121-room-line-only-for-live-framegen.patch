@@ -1,0 +1,70 @@
+Omega (6 December 2026): the texture queue's line keeps room for frame generation only while
+frame generation can run. Tommy's darner-settings.txt has DARNER_TEXTURE_ROOM_PERCENT=80, the
+share kept free for frame generation. Started with frame generation off (not asked for, so the
+F1 menu cannot turn it on), that fifth of the card stayed free for nothing: bench P95 waited
+with "no room, new textures wait" at 10.5 GB of a 13.2 GB budget. Then the line is now the
+normal one (the budget less 768 MB or a twentieth). With frame generation running, the rule
+that gives a budget of 13 GB or more the normal line less 512 MB weighs the card's highest
+budget this run, not the budget of the moment: other programs' video memory moved Tommy's
+16 GB card's budget between 14.7 and 13.2 GB, and each dip took the line from 91 % to 80 %.
+DARNER_OMEGA_ROOM_FIXED=0 restores the old line.
+
+diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -3949,9 +3949,38 @@
+     let framegen_reserve = *FRAMEGEN_RESERVE
+         .get_or_init(|| std::env::var_os("DARNER_FRAMEGEN_ROOM_RESERVE").is_some());
+     let live = framegen_reserve && framegen_live_room() && crate::streamline::framegen_live();
++    if omega_room_fixed() {
++        // Omega: the share kept for frame generation only while it can run.
++        // Started with frame generation off (not asked for, so the F1 menu
++        // cannot turn it on), the launcher's DARNER_TEXTURE_ROOM_PERCENT=80
++        // kept a fifth of the card (about 2.9 GB of a 16 GB card's budget)
++        // free for nothing, and new textures waited at 10.5 GB of 13.2 GB
++        // (bench P95, 6 December). The line is then the normal one.
++        if crate::streamline::framegen_planned() == Some(false) {
++            return line_for(budget);
++        }
++        // With it running, the 13 GB test is of the card, not of the budget
++        // of the moment: other programs' video memory moved a 16 GB card's
++        // budget between 14.7 and 13.2 GB in Tommy's runs, and each dip took
++        // the line from 91 % to 80 % while frame generation's memory was
++        // already counted in the card's use.
++        static PEAK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++        let peak = PEAK.fetch_max(budget, std::sync::atomic::Ordering::Relaxed).max(budget);
++        if live && budget < 13 << 30 && peak >= 13 << 30 {
++            let line = room_line_for(budget, percent, framegen_reserve, crate::streamline::framegen_available(), live);
++            return line.max(line_for(budget).saturating_sub(512 << 20));
++        }
++    }
+     room_line_for(budget, percent, framegen_reserve, crate::streamline::framegen_available(), live)
+ }
+ 
++/// `DARNER_OMEGA_ROOM_FIXED`, on unless `0`: see [`room_line`].
++#[cfg(windows)]
++fn omega_room_fixed() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var("DARNER_OMEGA_ROOM_FIXED").map_or(true, |v| v.trim() != "0"))
++}
++
+ /// Whether the frame generation reserve goes once frame generation runs
+ /// (`DARNER_FRAMEGEN_LIVE_ROOM`, on unless 0); see [`room_line_for`].
+ #[cfg(windows)]
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -692,6 +692,13 @@
+     FACTS.get().is_some_and(|f| f.dlss_fg_supported || f.fsr_loaded)
+ }
+ 
++/// Whether frame generation was asked for at the start (DLSS or FSR 3), so
++/// that it runs or the F1 menu may turn it on; `None` before the start's
++/// facts are known.
++pub(crate) fn framegen_planned() -> Option<bool> {
++    FACTS.get().map(|f| f.dlss_fg_asked || f.fsr_asked)
++}
++
+ fn notice_of(f: &Facts, dlss_live: bool, fsr_live: bool) -> Vec<String> {
+     if !f.dlss_fg_asked && !f.fsr_asked {
+         return Vec::new();
