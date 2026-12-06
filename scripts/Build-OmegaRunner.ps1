@@ -212,15 +212,4 @@ try {
 } finally { [IO.File]::Delete($stage) }
 Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $target 'omega-icon.png') -Force
 [IO.File]::WriteAllText((Join-Path $target 'omega-runner-v1'), "$commit`n$buildName`n")
-# Until every launcher looks for omega.exe, the same build also goes where older launchers look.
-# Remove this block once the launcher's own runner path has been omega.exe for a release.
-$oldTarget = Join-Path $env:LOCALAPPDATA 'Omega/darner-runner/omega-v1'
-if (Test-Path -LiteralPath $oldTarget -PathType Container) {
-    $oldActive = Join-Path $oldTarget 'darner.exe'
-    $oldRunning = Get-Process darner -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $oldActive }
-    $oldInstall = if ($oldRunning) { Join-Path $oldTarget 'darner.next' } else { $oldActive }
-    Copy-Item -LiteralPath (Join-Path $targetDir 'release/darner.exe') -Destination $oldInstall -Force
-    Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $oldTarget 'omega-icon.png') -Force
-    [IO.File]::WriteAllText((Join-Path $oldTarget 'omega-darner-v1'), "$commit`n$buildName`n")
-}
 Write-Host "Installed $install"

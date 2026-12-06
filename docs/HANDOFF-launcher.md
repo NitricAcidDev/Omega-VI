@@ -246,7 +246,7 @@ html, css and js. A new file type needs adding there.
 - `%LOCALAPPDATA%\Omega\runner`: the installed runner, detected through
   `omega.exe` plus the `omega-runner-v1` mark. An older install in
   `darner-runner\omega-v1` (`darner.exe` plus `omega-darner-v1`) is still
-  found. Process checks look for `omega` and `darner`.
+  found, but the build no longer updates it (6 December). Process checks look for `omega` and `darner`.
 
 ## Already done: don't redo
 
