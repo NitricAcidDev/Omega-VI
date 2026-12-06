@@ -1,0 +1,145 @@
+Omega: the card ledger's 5-second summary also tells what was made and let go since the last
+one, kind by kind, with the objects really made (a resource, a heap, a texture placed in a block)
+apart from retags, which count as made and freed in its totals but make nothing.
+
+The RAM thread's bench (6 December 2026) had 323 GB made in eight minutes, some 650 MB/s, in the
+ledger's "made since the start" alone: no telling how much was creation and of what. Diagnostics
+only (the counts are two adds where a resource is made; one line every 5 s); test.
+
+diff --git a/crates/darner-gpu/src/cardledger.rs b/crates/darner-gpu/src/cardledger.rs
+index 39c196f..37bc703 100644
+--- a/crates/darner-gpu/src/cardledger.rs
++++ b/crates/darner-gpu/src/cardledger.rs
+@@ -240,6 +240,10 @@ struct Row {
+     /// what its holder said it needs ([`asked`]); the rest is what the card
+     /// takes past that (a buffer of 48 bytes takes 64 KiB).
+     asked: AtomicU64,
++    /// Bytes and objects really made with this kind (a resource or heap
++    /// made, a texture placed in a block): not a [`Ledger::moved`] retag.
++    born: AtomicU64,
++    born_n: AtomicU64,
+ }
+ 
+ /// Live bytes and count of one origin and use of the shared kind.
+@@ -281,6 +285,8 @@ impl Ledger {
+                     made: AtomicU64::new(0),
+                     freed: AtomicU64::new(0),
+                     asked: AtomicU64::new(0),
++                    born: AtomicU64::new(0),
++                    born_n: AtomicU64::new(0),
+                 }
+             }; KINDS],
+             shared: [const { [const { Pair { live: AtomicU64::new(0), count: AtomicU64::new(0) } }; USES] }; ORIGINS],
+@@ -344,6 +350,7 @@ impl Ledger {
+     /// of kind `used`. The block stays one resource of `spare`.
+     fn place(&self, spare: Kind, used: Kind, bytes: u64) {
+         take(&self.rows[spare as usize].live, bytes);
++        self.born(used, bytes);
+         let row = &self.rows[used as usize];
+         row.live.fetch_add(bytes, Relaxed);
+         row.count.fetch_add(1, Relaxed);
+@@ -371,6 +378,18 @@ impl Ledger {
+         row.freed.fetch_add(before.saturating_sub(bytes), Relaxed);
+     }
+ 
++    /// One object of `bytes` really made as `kind` ([`Row::born`]).
++    fn born(&self, kind: Kind, bytes: u64) {
++        let row = &self.rows[kind as usize];
++        row.born.fetch_add(bytes, Relaxed);
++        row.born_n.fetch_add(1, Relaxed);
++    }
++
++    /// Bytes and objects really made, kind by kind, since the start.
++    fn borns(&self) -> [(u64, u64); KINDS] {
++        std::array::from_fn(|i| (self.rows[i].born.load(Relaxed), self.rows[i].born_n.load(Relaxed)))
++    }
++
+     fn shared_add(&self, origin: Origin, usage: u8, bytes: u64) {
+         let pair = &self.shared[origin as usize][usize::from(usage).min(USES - 1)];
+         pair.live.fetch_add(bytes, Relaxed);
+@@ -746,6 +765,7 @@ impl Held {
+     fn new_asked_on(ledger: &'static Ledger, kind: Kind, bytes: u64, asked: u64, origin: Origin, usage: u8) -> Held {
+         let asked = asked.min(bytes);
+         ledger.add_asked(kind, bytes, asked);
++        ledger.born(kind, bytes);
+         if kind == Kind::Shared {
+             ledger.shared_add(origin, usage, bytes);
+         }
+@@ -1274,9 +1294,55 @@ pub(crate) fn summary_line() {
+     for line in lines(crate::frame::current(), &samples, &LEDGER.shared_samples(), Some(memory)) {
+         tracing::info!("{line}");
+     }
++    churn_line_since_last(&samples);
+     log_pool_and_window_lines(tex);
+ }
+ 
++/// The card resources made and let go since the last summary, the kinds
++/// that made the most first: objects really made (a resource, a heap, a
++/// texture placed in a block) apart from retags, which count as made and
++/// freed in [`Sample`] but make nothing. For finding what churns
++/// (some 650 MB/s, 323 GB made in an 8-minute bench, 6 December 2026).
++fn churn_line_since_last(samples: &[Sample; KINDS]) {
++    static LAST: std::sync::Mutex<Option<(std::time::Instant, [(u64, u64); KINDS], u64, u64)>> = std::sync::Mutex::new(None);
++    let now = std::time::Instant::now();
++    let borns = LEDGER.borns();
++    let (made, freed) = samples.iter().fold((0, 0), |(m, f), s| (m + s.made, f + s.freed));
++    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some((then, before, made_before, freed_before)) = last.replace((now, borns, made, freed)) {
++        let line = churn_line(now.duration_since(then).as_secs_f64(), &before, &borns, made.saturating_sub(made_before), freed.saturating_sub(freed_before));
++        tracing::info!("{line}");
++    }
++}
++
++/// [`churn_line_since_last`]'s line from two readings of [`Ledger::borns`]
++/// `secs` apart and the made and freed bytes between them.
++fn churn_line(secs: f64, before: &[(u64, u64); KINDS], after: &[(u64, u64); KINDS], made: u64, freed: u64) -> String {
++    let mut kinds: Vec<(usize, u64, u64)> = (0..KINDS)
++        .map(|i| (i, after[i].0.saturating_sub(before[i].0), after[i].1.saturating_sub(before[i].1)))
++        .filter(|&(_, _, n)| n > 0)
++        .collect();
++    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
++    let (born, born_n) = kinds.iter().fold((0, 0), |(b, n), k| (b + k.1, n + k.2));
++    let per_s = |bytes: u64| if secs > 0.0 { mb(bytes) as f64 / secs } else { 0.0 };
++    let mut line = format!(
++        "card ledger churn over {secs:.1} s: made {} MB ({:.0} MB/s), freed {} MB; really made {born_n} objects, {} MB ({:.0} MB/s); retags the rest; by kind MB (objects):",
++        mb(made),
++        per_s(made),
++        mb(freed),
++        mb(born),
++        per_s(born),
++    );
++    for (i, bytes, n) in kinds {
++        let item = format!(" {} {} ({n})", NAMES[i].1, mb(bytes));
++        if line.len() + item.len() >= LINE - 1 {
++            break;
++        }
++        line.push_str(&item);
++    }
++    line
++}
++
+ #[cfg(windows)]
+ fn log_pool_and_window_lines(tex: Option<crate::pool::BlockCensus>) {
+     tracing::info!(
+@@ -1544,6 +1610,21 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn churn_tells_really_made_apart_from_retags() {
++        let mut before = [(0, 0); KINDS];
++        let mut after = [(0, 0); KINDS];
++        before[Kind::BufferCopy as usize] = (MIB, 1);
++        after[Kind::BufferCopy as usize] = (11 * MIB, 6);
++        after[Kind::Window as usize] = (2 * MIB, 1);
++        let line = churn_line(2.0, &before, &after, 20 * MIB, 18 * MIB);
++        assert!(line.starts_with("card ledger churn over 2.0 s: made 20 MB (10 MB/s), freed 18 MB; really made 6 objects, 12 MB (6 MB/s)"), "{line}");
++        let copy = line.find(&format!(" {} 10 (5)", NAMES[Kind::BufferCopy as usize].1)).expect("buffer copies told");
++        let window = line.find(&format!(" {} 2 (1)", NAMES[Kind::Window as usize].1)).expect("windows told");
++        assert!(copy < window, "{line}");
++        assert!(line.len() < LINE);
++    }
++
+     #[test]
+     fn bytes_made_and_freed_add_up() {
+         let l = Ledger::new();
