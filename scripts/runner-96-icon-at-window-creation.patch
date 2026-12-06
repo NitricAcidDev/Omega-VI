@@ -1,0 +1,88 @@
+Omega: the Omega icon is on the game window from the moment it is made (6 December 2026).
+Tommy saw a blank grey rounded square on the taskbar for a while before the Omega icon came.
+The icon worker decoded omega-icon.png on its own thread and posted the result to the window,
+and the title only pumps that message once it has loaded, so the window had no icon until
+then. Now the Omega icon built into omega.exe (resource 1, made from branding/omega.png like
+omega-icon.png) is set on the window, its class and the default procedure on the window's own
+thread, inside the creation hook, before the title gets the window back. The worker still
+decodes omega-icon.png (or the DARNER_ICON file) and puts it in place, destroying the first
+icons. DARNER_ICON=game and =0 are unchanged.
+
+diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+index d07ebc9..4a2c839 100644
+--- a/crates/darner-hle/src/modules/icon.rs
++++ b/crates/darner-hle/src/modules/icon.rs
+@@ -234,12 +234,21 @@ mod imp {
+             let small = wm::GetPropW(hwnd, SMALL);
+             match msg {
+                 WM_DARNER_ICON if wparam != 0 && lparam != 0 => {
++                    let old_big = wm::GetPropW(hwnd, BIG);
+                     wm::SetPropW(hwnd, BIG, wparam as _);
+                     wm::SetPropW(hwnd, SMALL, lparam as _);
+                     wm::SetClassLongPtrW(hwnd, wm::GCLP_HICON, wparam as isize);
+                     wm::SetClassLongPtrW(hwnd, wm::GCLP_HICONSM, lparam);
+                     wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, wparam as isize);
+                     wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, lparam);
++                    // Omega: the built-in icon set at creation ([`start`]) is replaced by the
++                    // decoded one; the window, class and default procedure no longer hold it.
++                    if !old_big.is_null() && old_big as WPARAM != wparam {
++                        wm::DestroyIcon(old_big as _);
++                    }
++                    if !small.is_null() && small as LPARAM != lparam {
++                        wm::DestroyIcon(small as _);
++                    }
+ 
+                     let style = wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) as u32;
+                     let ex = wm::GetWindowLongPtrW(hwnd, wm::GWL_EXSTYLE) as u32;
+@@ -323,6 +332,21 @@ mod imp {
+             Some("game") => None,
+             Some(path) => Some(PathBuf::from(path)),
+         };
++        // Omega: the icon worker's result reaches the window only when the title pumps its
++        // messages, which it does not while it loads, so the taskbar showed a blank grey
++        // square for a while (Tommy, 6 December 2026). The Omega icon built into omega.exe
++        // goes on now, on this thread, before the title gets its window back; the worker
++        // then puts the decoded `omega-icon.png` (the same picture) or the chosen file in
++        // its place. `game` keeps the title's logo, so nothing is set here for it.
++        if source.is_some() {
++            match exe_icons(hwnd) {
++                Ok((big, small)) => {
++                    let _ = message(hwnd, WM_DARNER_ICON, big as WPARAM, small);
++                    tracing::info!("icon: the Omega icon built into the runner, at window creation");
++                }
++                Err(why) => tracing::debug!("icon: none at window creation ({why})"),
++            }
++        }
+         let hwnd = hwnd as usize;
+         let spawned = std::thread::Builder::new().name("darner-icon".into()).spawn(move || {
+             let hwnd = hwnd as HWND;
+@@ -351,6 +375,12 @@ mod imp {
+     /// The runner's own icon (resource 1, apps/darner/build.rs: the Omega icon
+     /// Build-OmegaRunner.ps1 puts in place of upstream's), at both sizes.
+     fn run_exe(hwnd: HWND) -> Result<(), String> {
++        let (big_icon, small_icon) = exe_icons(hwnd)?;
++        post_icons(hwnd, big_icon, small_icon)
++    }
++
++    /// Resource 1 of omega.exe at the window's big and small icon sizes; the caller owns both.
++    fn exe_icons(hwnd: HWND) -> Result<(isize, isize), String> {
+         let (big, small) = icon_sizes(hwnd);
+         // SAFETY: this program's own module and an integer resource id; the icons are ours.
+         let load = |size: u32| unsafe {
+@@ -359,8 +389,14 @@ mod imp {
+             if icon.is_null() { Err("the runner has no icon resource".to_owned()) } else { Ok(icon as isize) }
+         };
+         let big_icon = load(big)?;
+-        let small_icon = load(small)?;
+-        post_icons(hwnd, big_icon, small_icon)
++        match load(small) {
++            Ok(small_icon) => Ok((big_icon, small_icon)),
++            Err(why) => {
++                // SAFETY: loaded above and handed to nobody.
++                unsafe { wm::DestroyIcon(big_icon as _) };
++                Err(why)
++            }
++        }
+     }
+ 
+     fn icon_sizes(hwnd: HWND) -> (u32, u32) {
