@@ -1,0 +1,30 @@
+Omega: move the layout ending in texture staging and borrow it for the texture census. Adapted from vanya890's SmoothLarp mip-layout optimization (8c3374745e1507872bf98b97a6d6781cca19cd34).
+
+diff --git a/crates/darner-gpu/src/texture.rs b/crates/darner-gpu/src/texture.rs
+--- a/crates/darner-gpu/src/texture.rs
++++ b/crates/darner-gpu/src/texture.rs
+@@ -3712,7 +3712,7 @@
+         return Some(s.clone());
+     }
+     let (memory, desc) = crate::resource::texture_memory(resource)?;
+-    let Some(layout) = crate::resource::texture_layout(&desc).map(|t| t.planes[0].layout.clone())
++    let Some(layout) = crate::resource::texture_layout(&desc).and_then(|t| t.planes.into_iter().next().map(|p| p.layout))
+     else {
+         once!(
+             ?desc,
+diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -4328,10 +4328,11 @@
+                 on_demand[1] += bytes;
+                 continue;
+             }
+-            let Some(layout) = texture_layout(&desc).map(|t| t.planes[0].layout.clone()) else {
++            let Some(texture) = texture_layout(&desc) else {
+                 c[6] += 1;
+                 continue;
+             };
++            let layout = &texture.planes[0].layout;
+             if layout.size == 0 || crate::texture::committed(memory as *const u8, layout.size as usize) {
+                 continue;
+             }
