@@ -1,0 +1,105 @@
+Omega: vehicle auto-center on by default, as on the console (DARNER_VEHICLE_AUTO_CENTER=0 turns
+it off; upstream bypasses the game's camFollowAutoCenter::Update in a vehicle unless 1). Tommy,
+6 December 2026: "i just want it to work like the console version". F1's row reads ON when the
+variable is unset and writes 0 for OFF; F8 sets 0 or removes the variable. A settings file
+without the variable (the old OFF) now gets the game's own auto-center.
+
+diff --git a/README.md b/README.md
+index 52e8355..605a8f1 100644
+--- a/README.md
++++ b/README.md
+@@ -245,8 +245,8 @@ In F1, **CONTROLS** selects Auto, Keyboard, Gamepad, or DualSense (Native). Save
+   button). The default is `DARNER_PAD_BUTTONS=3,2,4,1,5,6,7,8,9,10,11,12`.
+   `DARNER_GENERIC_PADS=0` turns generic pads off (`DARNER_DUALSENSE=0`
+   turns off only the PlayStation pads).
+-- **F8** toggles vehicle camera auto-center bypass live (bypassed by default;
+-  `DARNER_VEHICLE_AUTO_CENTER=1` or **F1 > VEHICLE AUTO-CENTER** re-enables it).
++- **F8** toggles vehicle camera auto-center live (Omega: on by default, as on the
++  console; `DARNER_VEHICLE_AUTO_CENTER=0` or **F1 > VEHICLE AUTO-CENTER** turns it off).
+ - **F9** manually toggles mouse cursor capture; **`[`** / **`]`** step mouse
+   sensitivity down/up by 15%.
+ - **Native 1:1 mouse aiming & keyboard controls** (`DARNER_NATIVE_MOUSE=1` by
+@@ -278,7 +278,7 @@ In F1, **CONTROLS** selects Auto, Keyboard, Gamepad, or DualSense (Native). Save
+     `DARNER_MOUSE_INVERT_Y=1`, `DARNER_WHEEL_SENS` (default `0.008`),
+     `DARNER_WHEEL_SCROLL_INVERT=1`, `DARNER_MAP_DRAG_SENS` (default `2.5`),
+     `DARNER_MAP_DRAG_INVERT=1`, `DARNER_MENU_MOUSE=0`,
+-    `DARNER_VEHICLE_AUTO_CENTER=1`, `DARNER_NATIVE_MOUSE=0`. With native
++    `DARNER_VEHICLE_AUTO_CENTER=0`, `DARNER_NATIVE_MOUSE=0`. With native
+     aiming disabled, the existing **F1 > MOUSE AND KEYBOARD** mode uses the
+     custom keys and sensitivity in `bindings.ini`.
+ 
+@@ -1543,7 +1543,7 @@ For logs and tests:
+ | `DARNER_MOUSE_INVERT_Y` | 1 = on | off (not set) | Inverts up and down for mouse look. | None. |
+ | `DARNER_MOUSE_SENS` | a number | 0.0015 with MOUSE AND KEYBOARD, 0.06 otherwise | Mouse look speed. With MOUSE AND KEYBOARD on: camera turn per mouse count (0.00005 to 0.05; the [ and ] keys change it while playing). With only mouse capture: right-stick push per pixel moved. | None. |
+ | `DARNER_PAD_BUTTONS` | 12 button numbers, comma-separated (A, B, X, Y, LB, RB, LT, RT, View, Menu, LS, RS; 0 for none), plus 4 for a D-pad sent as buttons | not set: the layout for the pad's maker | The button layout of a generic USB pad (a no-name controller). `darner pads` shows which numbers your pad sends. Use it if buttons are mixed up on such a pad. | None. |
+-| `DARNER_VEHICLE_AUTO_CENTER` | 1 = on | off (not set) | 1 swings the camera back behind a vehicle you drive. Off leaves the camera where you turned it. F8 switches it while playing. Also in F1: CONTROLS > VEHICLE AUTO-CENTER. | None. |
++| `DARNER_VEHICLE_AUTO_CENTER` | 0 = off | on (not set) | On (Omega default, as on the console) the game swings the camera back behind a vehicle you drive. 0 leaves the camera where you turned it. F8 switches it while playing. Also in F1: CONTROLS > VEHICLE AUTO-CENTER. | None. |
+ | `DARNER_WHEEL_SCROLL_INVERT` | 1 = on | off (not set) | Reverses the mouse wheel in the game's menus, the map's zoom and the selection wheels. | None. |
+ | `DARNER_WHEEL_SENS` | a number from 0.0005 to 0.1 | 0.008 | How fast the mouse moves the selection in the game's selection wheels (e.g. the weapon wheel), with MOUSE AND KEYBOARD on. | None. |
+ | `DARNER_GAMEPAD_SHIM` | 1 = on | off (not set) | *Advanced.* Reads Xbox-style controllers through Microsoft's installed GameInput instead of the usual Windows XInput. Try it if a controller is not seen. | None. |
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 5667d1b..385fa07 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -646,7 +646,8 @@ const ITEMS: &[Item] = &[
+     // Keys and sensitivity in bindings.ini in %LOCALAPPDATA%\darner (apps\darner\src\play.rs).
+     Item { var: "DARNER_PROMPTS", label: "BUTTON PROMPTS", values: &[("", "menu.value.auto"), ("keys", "KEYS"), ("xbox", "XBOX"), ("playstation", "PLAYSTATION")], live: false },
+     Item { var: BINDS, label: "menu.setting.key_bindings", values: &[("", "menu.option.key_bindings.default")], live: false },
+-    Item { var: "DARNER_VEHICLE_AUTO_CENTER", label: "menu.setting.vehicle_auto_center", values: UNSET_ON, live: true },
++    // Omega: on (the game's own auto-center, as on the console) unless 0.
++    Item { var: "DARNER_VEHICLE_AUTO_CENTER", label: "menu.setting.vehicle_auto_center", values: &[("", "menu.value.on"), ("0", "menu.value.off")], live: true },
+     Item { var: "DARNER_KEY_STICK_MENU", label: "menu.setting.map_key_speed", values: &[("0.25", "0.25"), ("0.4", "0.4"), ("", "menu.option.map_key_speed.default"), ("0.75", "0.75"), ("1", "menu.option.map_key_speed.1")], live: true },
+     Item { var: "DARNER_IME_ENGLISH", label: "menu.setting.english_keyboard", values: UNSET_ON, live: false },
+     Item { var: PRELOAD_JOBS, label: "menu.setting.precompile_workers", values: &[("0", "menu.value.auto")], live: false },
+@@ -2752,8 +2753,8 @@ impl Menu {
+                         crate::streamline::ReflexMode::On => "on".to_owned(),
+                         crate::streamline::ReflexMode::Boost => "boost".to_owned(),
+                     }
+-                } else if i.var == "DARNER_VEHICLE_AUTO_CENTER" && v != "1" {
+-                    String::new()
++                } else if i.var == "DARNER_VEHICLE_AUTO_CENTER" {
++                    if v.trim() == "0" { "0".to_owned() } else { String::new() }
+                 } else if i.var == "DARNER_PROMPTS" {
+                     match v.trim().to_ascii_lowercase().as_str() {
+                         "keys" | "xbox" | "playstation" => v.trim().to_ascii_lowercase(),
+@@ -4175,7 +4176,7 @@ impl Menu {
+                     }
+                     self.read_imports();
+                     if let Some(i) = ITEMS.iter().position(|item| item.var == "DARNER_VEHICLE_AUTO_CENTER") {
+-                        self.values[i] = if get(ITEMS[i].var) == "1" { "1" } else { "" }.to_owned();
++                        self.values[i] = if get(ITEMS[i].var) == "0" { "0" } else { "" }.to_owned();
+                     }
+                     self.last_cursor = self.cursor();
+                     self.changed = true;
+diff --git a/crates/darner-hle/src/mousehook.rs b/crates/darner-hle/src/mousehook.rs
+index d5fd75a..ef8d286 100644
+--- a/crates/darner-hle/src/mousehook.rs
++++ b/crates/darner-hle/src/mousehook.rs
+@@ -174,11 +174,13 @@ pub enum VehicleSeat {
+     Passenger,
+ }
+ 
++/// Omega: the game's own auto-center (as on the console) unless `DARNER_VEHICLE_AUTO_CENTER=0`;
++/// upstream bypasses it unless `1`.
+ fn env_auto_center_disabled() -> bool {
+-    std::env::var_os("DARNER_VEHICLE_AUTO_CENTER").is_none_or(|v| v != "1")
++    std::env::var_os("DARNER_VEHICLE_AUTO_CENTER").is_some_and(|v| v == "0")
+ }
+ 
+-/// Returns `true` when vehicle camera auto-centering is bypassed (the default).
++/// Returns `true` when vehicle camera auto-centering is bypassed (`DARNER_VEHICLE_AUTO_CENTER=0`).
+ pub fn vehicle_auto_center_disabled() -> bool {
+     AUTO_CENTER_DISABLED.load(Ordering::Relaxed)
+ }
+@@ -201,9 +203,9 @@ pub fn toggle_vehicle_auto_center() -> bool {
+     // `menu.rs` and `sync_vehicle_auto_center_from_env` follow the same contract.
+     unsafe {
+         if disabled {
+-            std::env::remove_var("DARNER_VEHICLE_AUTO_CENTER");
++            std::env::set_var("DARNER_VEHICLE_AUTO_CENTER", "0");
+         } else {
+-            std::env::set_var("DARNER_VEHICLE_AUTO_CENTER", "1");
++            std::env::remove_var("DARNER_VEHICLE_AUTO_CENTER");
+         }
+     }
+     tracing::info!(
