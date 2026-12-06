@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 function Assert-RunnerClosed {
-    if ($RequireClosed -and (Get-Process victory,darner -ErrorAction SilentlyContinue)) {
+    if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
         throw 'Close the game before updating ScriptHook VI.'
     }
 }
@@ -104,7 +104,7 @@ foreach ($relative in $files.Keys) {
         [IO.File]::Copy($files[$relative], $target)
     } elseif ($target -eq $trainerTarget -and
         (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $trainerBinary).Hash) {
-        if (Get-Process victory,darner -ErrorAction SilentlyContinue) {
+        if (Get-Process omega,victory,darner -ErrorAction SilentlyContinue) {
             $oldHash = (Get-FileHash -LiteralPath $target).Hash
             [IO.File]::Copy($trainerBinary, "$target.next", $true)
             $newHash = (Get-FileHash -LiteralPath $trainerBinary).Hash

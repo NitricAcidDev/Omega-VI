@@ -1,0 +1,226 @@
+Omega: every build's program is omega.exe, never darner.exe (6 December 2026).
+Tommy asked that every build's game exe is always called omega.exe. The darner package's one
+binary is now named omega (an explicit [[bin]] over src/main.rs), so release, diag, thin LTO
+and bench builds all make target\<profile>\omega.exe. The package keeps its name (cargo -p darner).
+The tests start CARGO_BIN_EXE_omega; bench.ps1 starts target\diag\omega.exe; the scripts that
+look for a running game look for omega and, until old copies are gone, darner.
+
+diff --git a/apps/darner/Cargo.toml b/apps/darner/Cargo.toml
+index 4fb58f2..cf82589 100644
+--- a/apps/darner/Cargo.toml
++++ b/apps/darner/Cargo.toml
+@@ -7,6 +7,11 @@ rust-version.workspace = true
+ license.workspace = true
+ publish.workspace = true
+ 
++# Omega: every build's program is omega.exe (release, diag, thin LTO, bench), never darner.exe.
++[[bin]]
++name = "omega"
++path = "src/main.rs"
++
+ [dependencies]
+ darner-core.workspace = true
+ darner-pe.workspace = true
+diff --git a/apps/darner/tests/cache_paths.rs b/apps/darner/tests/cache_paths.rs
+index b3c3496..ac59ba4 100644
+--- a/apps/darner/tests/cache_paths.rs
++++ b/apps/darner/tests/cache_paths.rs
+@@ -8,7 +8,7 @@ fn warming_an_empty_folder_uses_the_configured_cache() {
+     let input = tmp.path().join("empty");
+     fs::create_dir(&input).unwrap();
+ 
+-    let mut warm = Command::new(env!("CARGO_BIN_EXE_darner"));
++    let mut warm = Command::new(env!("CARGO_BIN_EXE_omega"));
+     warm.current_dir(tmp.path())
+         .args(["translate", "--warm", "all"])
+         .arg(input)
+@@ -36,7 +36,7 @@ fn a_play_error_before_tracing_is_saved_under_the_configured_home() {
+     let tmp = tempfile::tempdir().unwrap();
+     let home = tmp.path().join("Darner 空 é");
+     let title = tmp.path().join("missing.exe");
+-    let output = Command::new(env!("CARGO_BIN_EXE_darner"))
++    let output = Command::new(env!("CARGO_BIN_EXE_omega"))
+         .current_dir(tmp.path())
+         .arg("play")
+         .arg(&title)
+diff --git a/apps/darner/tests/census.rs b/apps/darner/tests/census.rs
+index 900de7e..bf955a7 100644
+--- a/apps/darner/tests/census.rs
++++ b/apps/darner/tests/census.rs
+@@ -7,7 +7,7 @@ fn census_fails_when_a_requested_path_is_missing() {
+     let missing = valid.with_extension("missing-census-input");
+     assert!(!missing.exists());
+ 
+-    let output = Command::new(env!("CARGO_BIN_EXE_darner"))
++    let output = Command::new(env!("CARGO_BIN_EXE_omega"))
+         .arg("census")
+         .args([&valid, &missing])
+         .output()
+@@ -24,7 +24,7 @@ fn census_fails_when_a_requested_path_is_missing() {
+ #[test]
+ fn census_accepts_a_valid_path_with_no_pe_images() {
+     let valid = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+-    let output = Command::new(env!("CARGO_BIN_EXE_darner"))
++    let output = Command::new(env!("CARGO_BIN_EXE_omega"))
+         .arg("census")
+         .arg(valid)
+         .output()
+diff --git a/apps/darner/tests/picked_folders.rs b/apps/darner/tests/picked_folders.rs
+index 8366233..cdce0d3 100644
+--- a/apps/darner/tests/picked_folders.rs
++++ b/apps/darner/tests/picked_folders.rs
+@@ -5,7 +5,7 @@
+ use std::{fs, path::Path, process::Command};
+ 
+ fn command(tmp: &Path, local: &Path) -> Command {
+-    let mut c = Command::new(env!("CARGO_BIN_EXE_darner"));
++    let mut c = Command::new(env!("CARGO_BIN_EXE_omega"));
+     c.current_dir(tmp)
+         .env("LOCALAPPDATA", local)
+         .env_remove("DARNER_HOME")
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index f9569ab..75235d0 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -155,7 +155,7 @@ param(
+ 
+ $ErrorActionPreference = 'Stop'
+ $root = Split-Path -Parent $PSScriptRoot
+-$darner = Join-Path $root 'target\diag\darner.exe'
++$darner = Join-Path $root 'target\diag\omega.exe'
+ $invariant = [Globalization.CultureInfo]::InvariantCulture
+ if ($Switches -isnot [hashtable]) {
+     $table = @{}
+@@ -1235,7 +1235,7 @@ try {
+         $t = ((Get-Date) - $launched).TotalSeconds
+         if ($proc.HasExited) { $exit = $proc.ExitCode; break }
+         # The title runs in a process `darner run` starts: the largest one.
+-        $title = Get-Process -Name darner -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
++        $title = Get-Process -Name omega,darner -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+         $mem = if ($title) { $title.PrivateMemorySize64 } else { 0 }
+         if ($mem -gt $peak) { $peak = $mem }
+         if ($SampleEvery -gt 0 -and $t - $lastSample -ge $SampleEvery) { Add-Sample $title; $lastSample = $t }
+@@ -1272,7 +1272,7 @@ try {
+     # Stopping the title must not keep the variables from being put back.
+     try {
+         if ($proc -and -not $proc.HasExited) {
+-            Get-Process -Name darner -ErrorAction SilentlyContinue |
++            Get-Process -Name omega,darner -ErrorAction SilentlyContinue |
+                 Where-Object { $_.Id -eq $proc.Id -or $_.StartTime -ge $launched } |
+                 Stop-Process -Force -ErrorAction SilentlyContinue
+             if (-not $proc.WaitForExit(30000)) { Write-Warning 'the title did not exit within 30 s of being stopped' }
+diff --git a/scripts/build-darner.ps1 b/scripts/build-darner.ps1
+index 176b334..c3e6187 100644
+--- a/scripts/build-darner.ps1
++++ b/scripts/build-darner.ps1
+@@ -419,7 +419,7 @@ if ($Build -eq 'fast') {
+ # release start. Stage 1 (instrumented) in target\pgo-stage1, stage 2 (the optimised exe) in target\fullrelease.
+ $pgoStage1Dir = Join-Path $repo 'target\pgo-stage1'
+ $pgoStage2Dir = Join-Path $repo 'target\fullrelease'
+-$darner = if ($Build -eq 'fullrelease') { Join-Path $pgoStage2Dir 'release\darner.exe' } else { Join-Path $repo "target\$Build\darner.exe" }
++$darner = if ($Build -eq 'fullrelease') { Join-Path $pgoStage2Dir 'release\omega.exe' } else { Join-Path $repo "target\$Build\omega.exe" }
+ $pgoTraining = $false
+ $pgoStage2 = $false
+ # fullrelease's stage 2, run straight after stage 1's recorded run or at a start that finds the profile
+@@ -436,7 +436,7 @@ function Complete-FullRelease {
+     # and builds those without it.
+     Write-Host (Get-DarnerText 'launcher.build.pgo_hash_mismatch') -ForegroundColor Yellow
+     $began = Get-Date
+-    $final = Join-Path $pgoStage2Dir 'release\darner.exe'
++    $final = Join-Path $pgoStage2Dir 'release\omega.exe'
+     Push-Location -LiteralPath $repo
+     try { & (Join-Path $PSScriptRoot 'pgo.ps1') use -TargetDir $pgoStage2Dir; $built = $true }
+     catch { Write-Host "$_"; $built = $false }
+@@ -501,7 +501,7 @@ if (Get-Command cargo -ErrorAction SilentlyContinue) {
+             else {
+                 & $pgo instrument -TargetDir $pgoStage1Dir
+                 # This start plays stage 1's instrumented exe; stage 2's is built after it.
+-                $darner = Join-Path $pgoStage1Dir 'release\darner.exe'
++                $darner = Join-Path $pgoStage1Dir 'release\omega.exe'
+                 $pgoTraining = $true
+             }
+             $global:LASTEXITCODE = 0   # pgo.ps1 throws when a step fails
+@@ -587,7 +587,7 @@ if ($env:NVIDIA_ADA_MFG -eq '1') {
+             throw ((Get-DarnerText 'launcher.sdk.ada_host_file_missing') -f $file, $hostDir)
+         }
+     }
+-    $hostExe = Join-Path $hostDir 'darner.exe'
++    $hostExe = Join-Path $hostDir 'omega.exe'
+     if (-not (Test-Path -LiteralPath $hostExe) -or (Get-FileHash $darner).Hash -ne (Get-FileHash $hostExe).Hash) {
+         Copy-Item -LiteralPath $darner -Destination $hostExe -Force -ErrorAction Stop
+     }
+diff --git a/scripts/fullscreen.ps1 b/scripts/fullscreen.ps1
+index d90bc4b..a7610b6 100644
+--- a/scripts/fullscreen.ps1
++++ b/scripts/fullscreen.ps1
+@@ -18,7 +18,7 @@ public static class FullWin {
+ [void][FullWin]::SetProcessDPIAware()
+ $p = $null
+ for ($i = 0; $i -lt 180 -and -not $p; $i++) {
+-    $p = Get-Process darner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
++    $p = Get-Process omega,darner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+     if (-not $p) { Start-Sleep 1 }
+ }
+ if (-not $p) { 'no game window'; return }
+diff --git a/scripts/pgo.ps1 b/scripts/pgo.ps1
+index ed1ebc6..ca664bd 100644
+--- a/scripts/pgo.ps1
++++ b/scripts/pgo.ps1
+@@ -34,11 +34,11 @@ $ErrorActionPreference = 'Stop'
+ $root = Split-Path -Parent $PSScriptRoot
+ if (-not $Data) { $Data = Join-Path $root 'target\pgo-data' }
+ if ($Data -match '\s') { throw "the profile folder's path has a space in it ($Data): pass -Data <folder>" }
+-if (Get-Process darner -ErrorAction SilentlyContinue) { throw 'the game is running: close it first' }
++if (Get-Process omega,darner -ErrorAction SilentlyContinue) { throw 'the game is running: close it first' }
+ New-Item -ItemType Directory -Force $Data | Out-Null
+ $build = @('build', '--release', '--locked', '-p', 'darner')
+ if ($TargetDir) { $build += @('--target-dir', $TargetDir) }
+-$exe = Join-Path $(if ($TargetDir) { $TargetDir } else { Join-Path $root 'target' }) 'release\darner.exe'
++$exe = Join-Path $(if ($TargetDir) { $TargetDir } else { Join-Path $root 'target' }) 'release\omega.exe'
+ $flagsBefore = $env:RUSTFLAGS
+ Push-Location $root
+ try {
+diff --git a/scripts/play-nvidia-framegen.ps1 b/scripts/play-nvidia-framegen.ps1
+index ab783d7..25937ac 100644
+--- a/scripts/play-nvidia-framegen.ps1
++++ b/scripts/play-nvidia-framegen.ps1
+@@ -64,7 +64,7 @@ switch ($Mode) {
+     '6' { $opts = @{ Dlss = 'performance'; FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series X 2560x1440, DLSS Performance, frame generation 2x, no cap, big pools, High priority' }
+ }
+ $sl = Join-Path $repo 'nvidia-sdk\Streamline\bin\x64'
+-$darner = Join-Path $repo 'target\release\darner.exe'
++$darner = Join-Path $repo 'target\release\omega.exe'
+ $fx = Join-Path $repo 'amd-sdk\FidelityFX\bin'
+ 
+ # DLSS frame generation is RTX 40 and later; before it the layer falls back to AMD's FSR 3 (2x at most),
+@@ -123,7 +123,7 @@ if ($Check) {
+     Write-Host "HAGS:    $hagsText"
+     exit 0
+ }
+-if (Get-Process darner -ErrorAction SilentlyContinue) { Write-Host 'The game is already running. Close it first.'; exit 1 }
++if (Get-Process omega,darner -ErrorAction SilentlyContinue) { Write-Host 'The game is already running. Close it first.'; exit 1 }
+ 
+ # 2. Saves backup, verified file by file.
+ if (-not $NoBackup) {
+@@ -222,7 +222,7 @@ if ($Mode -in @('5', '6')) {
+         param($r)
+         $end = (Get-Date).AddMinutes(15)
+         while ((Get-Date) -lt $end) {
+-            $p = Get-Process darner -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$r*" }
++            $p = Get-Process omega,darner -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$r*" }
+             if ($p) { $p | ForEach-Object { $_.PriorityClass = 'High' }; break }
+             Start-Sleep -Seconds 2
+         }
+diff --git a/scripts/play-rig.ps1 b/scripts/play-rig.ps1
+index e61b78b..1c6a925 100644
+--- a/scripts/play-rig.ps1
++++ b/scripts/play-rig.ps1
+@@ -311,7 +311,7 @@ function Get-Rig([string]$gameExe, [string]$darnerExe) {
+ # Every darner.exe, what it is (game: `play` / `run`; preload; warm: a pipeline worker or a warm run; other)
+ # and whether it was left behind: a game without a window, or a preload or warm process whose parent is gone.
+ function Get-DarnerProcesses {
+-    $all = @(Get-CimInstance Win32_Process -Filter "Name='darner.exe'" -ErrorAction SilentlyContinue)
++    $all = @(Get-CimInstance Win32_Process -Filter "Name='omega.exe' OR Name='darner.exe'" -ErrorAction SilentlyContinue)
+     $alive = @{}; foreach ($p in Get-Process -ErrorAction SilentlyContinue) { $alive[[int]$p.Id] = $p }
+     foreach ($w in $all) {
+         $cmd = [string]$w.CommandLine

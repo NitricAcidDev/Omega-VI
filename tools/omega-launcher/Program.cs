@@ -64,15 +64,13 @@ internal sealed partial class Launcher : Form
     /// Omega's runner (Build-Omega.ps1 builds and installs it with scripts\Build-OmegaRunner.ps1),
     /// with its build marker (two lines: upstream commit, build name) beside it.
     private static readonly string NewRunnerDir = Path.Combine(OmegaPaths.Root, "runner");
-    /// Where installs before the rename keep it: still run when there is no new one.
-    private static readonly string OldRunnerDir = Path.Combine(OmegaPaths.Root, "darner-runner", "omega-v1");
-    private static bool NewRunnerInstalled => File.Exists(Path.Combine(NewRunnerDir, "omega.exe"));
-    private static bool OldRunnerInstalled => File.Exists(Path.Combine(OldRunnerDir, "darner.exe"));
-    internal static string RunnerDir => NewRunnerInstalled || !OldRunnerInstalled ? NewRunnerDir : OldRunnerDir;
-    internal static string RunnerExe => Path.Combine(RunnerDir, NewRunnerInstalled || !OldRunnerInstalled ? "omega.exe" : "darner.exe");
-    internal static string RunnerMark => Path.Combine(RunnerDir, NewRunnerInstalled || !OldRunnerInstalled ? "omega-runner-v1" : "omega-darner-v1");
+    /// The game is always omega.exe (Tommy, 6 December 2026): an older install's darner.exe
+    /// (darner-runner\omega-v1) is never run; without omega.exe the launcher offers the build.
+    internal static string RunnerDir => NewRunnerDir;
+    internal static string RunnerExe => Path.Combine(NewRunnerDir, "omega.exe");
+    internal static string RunnerMark => Path.Combine(NewRunnerDir, "omega-runner-v1");
     internal static bool RunnerInstalled => File.Exists(RunnerExe) && File.Exists(RunnerMark);
-    /// The runner's process names: omega.exe, and darner.exe of an older install.
+    /// Process names a game may still run under: omega.exe, and darner.exe of an older copy (only looked for, never started).
     internal static readonly string[] RunnerProcessNames = ["omega", "darner"];
 
     /// Where the DLSS files are: the folder chosen, OMEGA_STREAMLINE_DIR, the runner's own

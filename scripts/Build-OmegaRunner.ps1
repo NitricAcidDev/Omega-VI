@@ -213,7 +213,8 @@ $running = Get-Process omega -ErrorAction SilentlyContinue | Where-Object { $_.P
 $install = if ($running) { $pending } else { $active }
 $stage = Join-Path $target ('.omega-install-' + [Guid]::NewGuid())
 try {
-    [IO.File]::Copy((Join-Path $targetDir 'release/darner.exe'), $stage)
+    # runner-108 names the program omega.exe in every build (never darner.exe).
+    [IO.File]::Copy((Join-Path $targetDir 'release/omega.exe'), $stage)
     if ([IO.File]::Exists($install)) { [IO.File]::Replace($stage, $install, [NullString]::Value) }
     else { [IO.File]::Move($stage, $install) }
     if ($running) { Write-Output 'The update will be installed at the next launch.' }
