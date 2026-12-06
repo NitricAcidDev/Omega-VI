@@ -1,0 +1,125 @@
+Omega: the pass over the heap's buffer views can look at a slot another thread is making at that
+moment after the rest of its part, instead of standing behind that thread
+(DARNER_HEAP_PASS_DEFER_BUSY=1; off by default). The pass's line counts how many it put last.
+
+Tommy's 10 FPS stretch on V425 (6 December 2026, 19:09, Series X 1080p DXR DLAA, 6x frame
+generation) had the submissions waiting for heap passes 1.2-1.8 s in every five seconds, 27-37
+waits of up to 101 ms ("thin heap order"), against about 70 ms in five seconds in a normal run. The
+pass takes each slot's lock to make it; in the slow timeline tl87-5 the holders were title threads
+copying descriptors, held 16-209 ms while off the processor. The same slots are looked at with the
+same results, only in another order within a part of 256.
+
+diff --git a/README.md b/README.md
+index f997884..b28c913 100644
+--- a/README.md
++++ b/README.md
+@@ -1152,6 +1152,7 @@ For logs and tests:
+ | `DARNER_HEAP_LOOK_QUIET` | 1 = on | off (not set) | *Advanced.* When the heap pass looks at a slot for a draw, the look itself does not mark the slot to be looked at again next pass. | Not measured. |
+ | `DARNER_HEAP_RECHECK` | 0 = off | on (not set) | *Advanced.* Textures that shaders pick by number are looked at again after their upload, to catch later changes. | Not measured. |
+ | `DARNER_HEAP_SPREAD` | 0 = the old way | on (not set) | *Advanced.* The slots looked at again without a write are spread over passes, each at every sixteenth. 0 looks at all of them every sixteenth pass, about 115 ms at once. | 0 causes a hitch every sixteenth frame. |
++| `DARNER_HEAP_PASS_DEFER_BUSY` | 1 = on | off (not set) | *Advanced.* The pass over the heap's buffer views looks at a slot another thread is making right now after the rest of its batch, instead of waiting behind it. In slow stretches a game thread holding one slot stalled the pass, and the submission waiting for the pass, for up to 100 ms. | Not measured yet. |
+ | `DARNER_MADE_SPREAD` | 0 = the old way | on (not set) | *Advanced.* The 512 locks slots of a heap are made under are picked by a hash of the slot number, so the pass over buffer views (every sixteenth slot, on eight threads) meets all of them. 0 picks by the number alone: the pass then shares 32 locks, and one slow slot holds up all its threads (slow frames of 60-70 ms waits). | None known. |
+ | `DARNER_MADE_BOOST` | 0 = off | on (not set) | *Advanced.* A thread that has to wait for a slot's lock raises the thread holding it to its own priority until it lets go. A title thread at normal priority that held a slot while our above-normal helpers kept every core busy stalled all list threads for up to 209 ms. | None known. |
+ | `DARNER_HEAP_TEXTURES` | 0 = off | on (not set) | *Advanced.* Textures that shaders pick by a computed number are made and uploaded within a budget per frame, most recently written first. 0 turns this off. | Not measured. |
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 9b88d59..bfef6c1 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -7306,6 +7306,12 @@ impl HostHeap {
+         }
+     }
+ 
++    /// Whether another thread holds slot `index`'s lock at this moment (a
++    /// hint: it may let go the next instant).
++    pub(crate) fn slot_busy(&self, index: u32) -> bool {
++        index < self.count && self.made.try_lock(index).is_none()
++    }
++
+     /// Whether slot `index` was made from no record: what [`HostHeap::mirror`]
+     /// would find before it did nothing for one that holds no view.
+     pub(crate) fn shows_none(&self, index: u32) -> bool {
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 0e1c8ce..7a86e19 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -2142,6 +2142,31 @@ fn set(roots: &mut Vec<Root>, slot: u32, root: Root) -> bool {
+ const CONSTANTS: usize = 0;
+ const OTHERS: usize = 1;
+ 
++/// Whether the pass over the heap's buffer views looks at a slot another
++/// thread is making at that moment after the rest of its part
++/// (`DARNER_HEAP_PASS_DEFER_BUSY=1`; off by default, Omega, read once).
++///
++/// The pass's threads took the lock of each slot they made, and stood behind
++/// whoever held it: in the slow runs a title thread copying descriptors, put
++/// off the processor while it held one, for 16-209 ms (timeline tl87-5), and
++/// the submission that waits for the pass (`crate::host::heap_order`) with
++/// them: 1.2-1.8 s of waits in every five seconds of Tommy's 10 FPS stretch
++/// (V425, 6 December 2026). The same slots are looked at, only in another
++/// order within a part.
++fn heap_pass_defer_busy() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_HEAP_PASS_DEFER_BUSY").is_some_and(|v| v == "1");
++        if on {
++            tracing::info!("the heap's buffer view pass looks at slots being made last in each part (DARNER_HEAP_PASS_DEFER_BUSY)");
++        }
++        on
++    })
++}
++
++/// Slots [`heap_pass_defer_busy`] put at the end of their part since the start.
++pub(crate) static HEAP_PASS_DEFERRED: AtomicU64 = AtomicU64::new(0);
++
+ /// The pass over the buffer views of `heap` that shaders pick by index
+ /// ([`State::heap_buffers`]): their host slots are made, and the host copies
+ /// they show are to be refreshed.
+@@ -2263,9 +2288,28 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
+     const AT_A_TIME: usize = 256;
+     let parts: Vec<&[u32]> = slots.chunks(AT_A_TIME).collect();
+     let found: Vec<std::sync::OnceLock<Vec<_>>> = parts.iter().map(|_| Default::default()).collect();
++    let defer = heap_pass_defer_busy();
+     crate::land::each_view(false, parts.len(), &|n| {
+         let mut batch = crate::descriptor::host::QueueFlusher::new(host);
+-        let looked: Vec<_> = parts[n].iter().map(|&index| (index, look(&mut batch, index))).collect();
++        let looked: Vec<_> = if defer {
++            // A slot another thread is making now is looked at after the
++            // rest of the part: by then it is mostly made, and this thread
++            // has not stood behind it meanwhile.
++            let mut looked = Vec::with_capacity(parts[n].len());
++            let mut busy = Vec::new();
++            for &index in parts[n] {
++                if host.slot_busy(index) {
++                    busy.push(index);
++                } else {
++                    looked.push((index, look(&mut batch, index)));
++                }
++            }
++            HEAP_PASS_DEFERRED.fetch_add(busy.len() as u64, Ordering::Relaxed);
++            looked.extend(busy.into_iter().map(|index| (index, look(&mut batch, index))));
++            looked
++        } else {
++            parts[n].iter().map(|&index| (index, look(&mut batch, index))).collect()
++        };
+         let _ = found[n].set(looked);
+     });
+     if alive
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 86b5222..170dbc3 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -16299,11 +16299,13 @@ fn split_line(frames: f64) {
+     );
+     tracing::info!(
+         "the pass over the heap's views per frame: {:.1} ms looking at slots, {:.1} their copies' spans and refreshes, {:.1} textures; the \
+-         first two beside the recording (DARNER_HEAP_PASS_ASIDE), {:.1} ms waited for at the lists' close (or submission)",
++         first two beside the recording (DARNER_HEAP_PASS_ASIDE), {:.1} ms waited for at the lists' close (or submission); \
++         {:.0} slots being made looked at last in their part (DARNER_HEAP_PASS_DEFER_BUSY=1)",
+         h[0],
+         h[1],
+         h[2],
+         aside::WAITED.swap(0, Ordering::Relaxed) as f64 / 1e3 / frames,
++        crate::draw::HEAP_PASS_DEFERRED.swap(0, Ordering::Relaxed) as f64 / frames,
+     );
+     let r: Vec<f64> = AMONG.iter().map(|n| n.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+     tracing::info!(
