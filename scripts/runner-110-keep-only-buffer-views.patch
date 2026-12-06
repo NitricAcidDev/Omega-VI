@@ -1,0 +1,56 @@
+Omega: keep the old buffer view only for buffer descriptors, so placed textures follow their own readiness rules.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -3033,6 +3033,14 @@
+     }
+ }
+ 
++/// `View::is_buffer` includes placed textures because they also defer view creation.
++fn can_keep_buffer_view(view: &View) -> bool {
++    match view {
++        View::Placed(_, resource, _) => resource[0] == 1,
++        _ => view.is_buffer(),
++    }
++}
++
+ /// FirstElement is a 64-bit dword index. Only NumElements can be shortened.
+ #[derive(Clone, Copy)]
+ struct RawRange {
+@@ -7125,9 +7133,9 @@
+             // events, 3 threads 1, 1 thread 0; `DARNER_THIN=0` 0).
+             if later
+                 && !self.sampler
+-                && view.is_buffer()
++                && can_keep_buffer_view(&view)
+                 && crate::toggled!("DARNER_KEEP_BUFFERS")
+-                && view_at(shown as u32, (shown >> 32) as u32).is_some_and(|old| old.is_buffer())
++                && view_at(shown as u32, (shown >> 32) as u32).as_ref().is_some_and(can_keep_buffer_view)
+             {
+                 drop(held);
+                 self.unmake_stale(index, stale);
+@@ -10019,6 +10027,23 @@
+         assert_eq!(spans.first_viewed(0x1_0000), Some(3));
+     }
+ 
++    #[test]
++    fn keeping_a_buffer_view_never_keeps_a_placed_texture() {
++        let mut resource = [0; 14];
++        resource[0] = 1;
++        let desc = [0; 16];
++        assert!(can_keep_buffer_view(&View::Constant(0x10000, 256)));
++        assert!(can_keep_buffer_view(&View::Placed(false, resource, desc)));
++        for dimension in 2..=4 {
++            resource[0] = dimension;
++            for unordered in [false, true] {
++                let texture = View::Placed(unordered, resource, desc);
++                assert!(texture.is_buffer());
++                assert!(!can_keep_buffer_view(&texture));
++            }
++        }
++    }
++
+     /// Views of one placed texture are told from views of others by the
+     /// address and the resource description, not by what they show.
+     #[test]
