@@ -1771,3 +1771,50 @@ thread (which ran 2.2 ms), all at the same raised priority. Four-minute runs by 
 seven the default on a 12-thread processor; patch 105 puts the submitting, preludes' and relay
 threads at highest priority (`DARNER_CRITICAL_HIGHEST`). Benches to come.
 
+
+## larp-amd v2026.12.06-amd-4.3-test1 against the runner, for NVIDIA (6 December 2026 afternoon)
+
+iceboerg00/larp-amd (GPL-3, on gamingwithhomie/larp v1.0.10, the old runner lineage, same title
+build b99f876b) was read for vendor-neutral CPU, submission and stability wins. Nothing was ported:
+what is small is already in the runner, and what differs is a different memory design.
+
+**Its device-removed fixes.** The latest release's crash fixes are mostly for RDNA 2 shaders
+(`heap_first_lane`, `NonUniformResourceIndex`, the live-quad test). Its two vendor-neutral ones
+are already in the runner: `22dd01b` keeps a second descriptor heap's stride table alive until the
+list has run (here `State::heap_buffers` keys its `list.keep` by the table's GPU address, so each
+heap's table is kept), and `e670613` runs unfilled indirect records (all ones) empty and caps
+DispatchMesh at 65,535 groups (here `indirect.rs` `MOST_DRAW = 1 << 23` and `direct_mesh_grid`).
+For NVIDIA, larp's and Darner's own notes name the driver's shader heap (driver setting
+`0x001ABC0F`, 512 MiB by default) as the cause of `0x887A0005` with no page fault and empty
+breadcrumbs once ray tracing has made about 2,100-2,700 pipelines; a 1-2 GiB profile stopped it
+on five PCs. The runner already has the tool (`darner nv-profile`, `--mb 2048` as administrator,
+`apps/darner/src/nvprofile.rs`); the launcher does not offer it.
+
+**Small commits.** larp PR 27 (an index of storage destinations) has no counterpart to graft onto:
+the runner's DirectStorage has no pager asking about in-flight destinations. PRs 28 and 29, the
+debug memory lines (`550d0bd`) and `c048b3a` are ported or covered (patches 79, 91 and the
+earlier larp pass above). larp's `LARP_PIPELINE_WAIT_MS` matches the runner's pipeline wait.
+
+**Where larp really differs: title-aware memory.** larp detours the title's own buffer and
+streaming code and so never copies most title memory to the card through the write watch:
+
+- `pager.rs`: replaces the title's streaming pager (two windows, page mapping on a copy queue)
+  with one write-watched arena; nothing is mapped or unmapped.
+- `pieces.rs` (+ `apps/larp/src/pieces.rs`): replaces `gbuf_create_resource`; a streamed
+  buffer's GPU address (+0x38) becomes a piece of a large card buffer, and thirteen title loads
+  of +0x18 are rewritten to read +0x38. Streamed geometry lives on the card, no host copy.
+- `finals.rs` with `streamed.rs` and `wcheap.rs`: ranges the title's calls say are final
+  (streamed chunks from placement to release; write-combined heap buffers from `tex_unlock` to
+  the next `gbuf_ring_lock_write`/`tex_lock`, creation with data, or `gbuf_release_parts`) are
+  copied once per generation and never asked about or copied again.
+
+The runner has only the graphics-heap part of this (`heap_events`/`heapfeed`, `DARNER_HEAP_HOOKS`,
+18.0 against 21.1 FPS on 5 December). larp reported 22.4 FPS with RT at 11 GB RAM; the runner
+is at 19-24 FPS with 23-25 GB private, so the gain to expect is RAM (about 5 GB of host
+copies) and the card-copy and write-watch time (13 + 5 ms a frame on the submitting thread),
+not the list translation that limits FPS now (thin lists, 26-32 ms per list thread). A port is
+several days of work across darner-game (hook tables), apps/darner (detours) and darner-gpu
+(shadow refresh and watch), and needs the A/B on the PC at every step.
+
+larp translates list calls inside the title's calls (its `list.rs`); the runner's thin lists
+(patch 51, 104) already do better there. Its host queues are the same two-queue design.
