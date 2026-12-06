@@ -31,6 +31,12 @@ observed by each list to bound that wait. Recheck frame time, heap waits,
 timeouts and dark or missing materials in the same warmed scene. See the
 [performance handoff](HANDOFF-v425-performance.md).
 
+V430 still logged heap waits in Series X 1080p DXR gameplay, including
+689 ms across 39 waits in one five-second window. The old pass marker could
+make a command list wait for older passes from other heaps. Patch 122
+tracks the specific pass each heap reader needs. Keep checking the same
+scene for heap wait time, frame-time spikes, dark materials and missing draws.
+
 The 5 December Series X RT investigation separates flashes during shader
 compilation from foliage disappearing in warmed gameplay. V278 frame 15474
 lost foliage while 18 draws across four pipelines were still waiting. V284
@@ -38,6 +44,14 @@ frame 18880 had a similar backlog and a 4.9-second pipeline wait. The earlier
 V264 flashes had no dropped direct draws, so both cases still need checking.
 Enable **Flicker capture** and **Flicker draw counts** together to record the
 pipeline counts beside each base-frame strip.
+
+V430 also captured two one-frame dark flashes in the same parking lot at
+23:01:04 and 23:01:21. The character, painted lines and shadows remain
+visible while almost the whole frame dims. Their luminance fell from
+110 to 44 and from 109 to 43 before recovering. There were no gray
+render-target warnings near either event. Flicker draw counts were
+unavailable for these strips. Capture those counts on the next occurrence
+to check the exposure, post-processing and presentation passes.
 
 The walking benches of V284 ran from a cold pipeline library. The cache was
 recreated at 01:09, and the run at 01:16 made 1,378 pipelines at 1.26 s each

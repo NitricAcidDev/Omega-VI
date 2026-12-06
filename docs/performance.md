@@ -1857,3 +1857,24 @@ Patch 113 adapts vanya890's mip-layout optimization by moving the layout
 that Omega owns into staging and borrowing the layout in the texture census.
 Both paths keep the same mip levels, footprints, offsets and pixel formats.
 [SmoothLarp source change](https://github.com/a76374915-coder/smoothlarp/commit/8c3374745e1507872bf98b97a6d6781cca19cd34)
+
+### V430 Series X heap waits and whole-frame flashes
+
+The Series X 1080p DXR play log from 22:57 on 6 December records a
+five-second interval with 689 ms of heap waits across 39 submissions
+and a longest wait of 32 ms. It averaged 18.5 base FPS (54.0 ms per
+frame), with 15.8 ms of preparation, 5.5 ms of copy-back and zero
+dropped draws. Other intervals were slower. These are gameplay
+readings with 6× frame generation, reported at base frame rate.
+
+Patch 122 skips wait dependencies on unrelated heaps. It still waits for
+each producing heap pass and gives the ready refreshes to the next
+submission before processing its command lists. The Windows runner
+compile check and all ten scheduling unit tests passed offline. The
+change in gameplay and the effect on flicker are pending a matched run.
+
+The two whole-frame dips in the same log preserve the silhouettes,
+painted ground lines and shadows. For stable pixels with normal-frame
+luma above 64, the affected frame's median is about 39% of normal
+across most brightness bands. No gray-target warning appeared around
+either dip, and neither strip has a pipeline-count report.
