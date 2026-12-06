@@ -127,7 +127,9 @@ $runnerIcon = Join-Path $repo 'branding/omega.png'
 # at every build rewrote every patched file, the locales (watched by darner-core's build script,
 # which every crate depends on) and the icon, and every crate was compiled again each time.
 $index = Join-Path $gitDir 'omega-patched-index'
-$patches = Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'runner-*.patch' | Sort-Object Name
+# By their number, then name: runner-100 comes after runner-99 (a sort by name put it before runner-11).
+$patches = Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'runner-*.patch' |
+    Sort-Object { if ($_.Name -match '^runner-(\d+)') { [int]$Matches[1] } else { [int]::MaxValue } }, Name
 try {
     [IO.File]::Delete($index)
     $env:GIT_INDEX_FILE = $index
