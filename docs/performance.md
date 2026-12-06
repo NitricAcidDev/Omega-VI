@@ -1607,3 +1607,29 @@ V326 (patch 51 with the new default, rebuilt diagnostics build, frozen save, sam
 `threads=8` in the log, 23.4 FPS median, 1 % low 15.0, processor 80.8 % of all cores, 12 flicker
 events against 49 for the stale 3-thread build in the run before. A Codex build may have shared
 the processor for part of the run, so this is the lower bound.
+
+## Shader warm-up on threads of one process, 6 December 2026
+
+Baseline: the launcher's Prepare shaders on V317 (5 December 16:40, Series X profile with
+hardware RT, RTX 5060 Ti, Ryzen 5 9600X with 12 logical processors) had 75,015 pipelines to make
+and made about 9 a second, about 2 h 20 min for the build step. The runner made them in
+`warm --these` processes of 40 pipelines each (`AT_ONCE`), 8 at a time (two thirds of the
+logical processors), at idle priority; each process started the driver and the host device,
+read the whole pipeline book, and loaded the translations of its shaders again.
+
+larp (gamingwithhomie/larp `a8ad2c1`, `pipeline/make.rs`) makes its listed pipelines on
+three quarters of the logical processors in one process at below-normal priority; its notes
+give 83,579 pipelines in 253 s on 32 threads (about 330 a second) on an empty cache, its own
+translation included. Its v1.1.1 "faster prewarm" also stopped making a quad-mask variant of
+every pipeline that draws to a target set some variant used (6a288ae); the runner already makes
+only the masked variants an earlier run drew with (`DARNER_MASKED_EARLY`).
+
+Patch 69 (`runner-69-warm-on-threads.patch`) makes the build step larp's way: one process,
+9 threads on the 9600X (`DARNER_PRELOAD_JOBS` sets another count), the book read once and
+each shader's translation loaded once; patch 67 already reads and hashes a shared shader once
+per walk. The set made is unchanged. Only a Windows `cargo check` and `clippy` of `darner` and
+`darner-gpu` with their tests could be run in the cloud session (both clean); the tests in
+`apps/darner/src/warm/threads.rs` need a Windows run:
+`cargo test -p darner warm::threads`. Measure: pipelines a second in the `N of M, T s` lines of
+`darner\logs\warm-up.json.log` on a cold cache, against the 9 a second above.
+
