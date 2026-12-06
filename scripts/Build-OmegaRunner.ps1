@@ -178,10 +178,12 @@ Push-Location $SourceDir
 try {
     $env:DARNER_BUILD_NAME = $buildName
     $env:OMEGA_MENU_FOOTER = "GITHUB.COM/NITRICACIDDEV/OMEGA-VI  V$omegaCount"
-    if ($OptimizedBuild) {
-        $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
-        $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
-    }
+    # Fat LTO always: the program is optimised as one unit at the end. Before that, each crate
+    # compiles in 16 units on every core instead of one (upstream's diag profile does the same;
+    # its notes say fat LTO still optimises the whole program). -OptimizedBuild keeps upstream's
+    # single unit.
+    $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $(if ($OptimizedBuild) { '1' } else { '16' })
     Invoke-CheckedNative $cargo @('build', '--release', '--locked', '-p', 'darner', '--target-dir', $targetDir) 'The Omega runner build failed.'
 } finally {
     $env:DARNER_BUILD_NAME = $old.Name
