@@ -128,6 +128,15 @@ events without `DARNER_HW_RT_TLAS_FRESH=1` and 21 and 25 with it, at the same
 building every few hundred frames, which looks periodic rather than like the
 house-corner shadow. The fresh-TLAS test stays off. Judge the shadow at
 Tommy's house corner itself.
+Patch 71 (`runner-71-rt-keep-shown-blas.patch`, `DARNER_HW_RT_KEEP_SHOWN`, on
+unless `0`; 6 December, not yet checked in game): upstream gives every BLAS
+whose build waits for a later frame's budget host address 0 in the remap
+table, so its instances are masked and the object drops out of rays until the
+build runs, even when an earlier build of it exists. The patch keeps that
+earlier build (the structure `shown` names, built in lists already submitted)
+until the new one is shown. Evicted BLASes and first builds still wait masked.
+Verify the balcony corner and the palms in daylight, stationary and panning,
+and read the budget line's `waiting ones kept on their earlier build`.
 
 | Issue | Evidence and what to check |
 | --- | --- |

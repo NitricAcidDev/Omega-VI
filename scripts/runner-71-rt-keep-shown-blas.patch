@@ -1,0 +1,83 @@
+Omega: a BLAS whose rebuild waits for a later frame's budget keeps its earlier build in the top
+levels (DARNER_HW_RT_KEEP_SHOWN, on unless 0). Upstream gives every waiting BLAS host address 0
+in the remap table, so the remap shader masks its instances: a rebuilt structure vanishes from
+rays until its build runs. Tommy, V320 (Series X 1080p DLAA, hardware RT, frame generation off,
+5 December 2026): palm and canopy shadows and the canopies' light gone for one frame in daylight
+while trunks, the car and buildings kept theirs, and a balcony shadow toggling between frames.
+The earlier build is the one `shown` names (built in lists submitted so far, held by the
+table's BlasRefs until a newer table replaces it); a rebuild always gets a new buffer, so it is
+not written while named. An evicted BLAS and a first build still wait masked. The 5-second
+budget line counts the waiting ones kept.
+
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index d4b1d87..961f4f5 100644
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -1699,6 +1699,30 @@ struct BlasQueue {
+ /// BLAS not built yet at the last line (the card's count).
+ static BUDGET: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+ 
++/// Whether a BLAS whose build waits for a later frame's budget (`BUILDS_PER_FRAME`), and
++/// whose console address has a structure built before (`HwRtManager::shown`: built in lists
++/// submitted so far, its memory held by the table's [`BlasRefs`]), keeps that structure in
++/// the top levels meanwhile (`DARNER_HW_RT_KEEP_SHOWN`; on unless `0`, Omega). Upstream
++/// masks the instances of every waiting BLAS: the rebuilt ones then vanish from rays for a
++/// frame or more. In daylight on V320 (Series X 1080p, hardware RT, 5 December 2026) palm
++/// and canopy shadows and the canopies' light were gone for one frame while the trunks,
++/// the car and the buildings kept theirs, and a house's balcony shadow toggled. An evicted
++/// BLAS (its memory gone) is still masked, and a first build still waits masked.
++fn keep_shown_while_waiting() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_HW_RT_KEEP_SHOWN").is_none_or(|v| v != "0");
++        if !on {
++            tracing::info!("hardware RT: instances of a BLAS waiting for its build are masked (DARNER_HW_RT_KEEP_SHOWN=0)");
++        }
++        on
++    })
++}
++
++/// Since the start: BLASes waiting for their build left in the table with the structure
++/// built before ([`keep_shown_while_waiting`]), counted at each table refill.
++static KEPT_WHILE_WAITING: AtomicU64 = AtomicU64::new(0);
++
+ /// The remap table ([`REMAP_HLSL`]) of `cap` (a power of two) slots: `live`
+ /// (console BLAS, host BLAS) by linear probing, those in `waiting` with host
+ /// address 0 (the shader masks their instances: a brief miss, never a stale
+@@ -2468,7 +2492,7 @@ pub(crate) fn report_line(frames: f64) {
+         "hardware RT budget (per frame {BUILDS_PER_FRAME} builds+rehydrates / {} MB inputs, {REFITS_PER_FRAME} refits): \
+          deferred builds {}, rehydrates {}, refits {}; per frame at most {} given, {} deferred; at most {} waiting, \
+          {waiting} now; frames with a backlog {}; chunks {}; past the budget (postbuild/copy) {}; instances masked \
+-         for a BLAS not built yet {masked}",
++         for a BLAS not built yet {masked}; waiting ones kept on their earlier build {} (DARNER_HW_RT_KEEP_SHOWN)",
+         BUILD_BYTES_PER_FRAME >> 20,
+         b(0),
+         b(1),
+@@ -2479,6 +2503,7 @@ pub(crate) fn report_line(frames: f64) {
+         b(3),
+         b(4),
+         b(5),
++        KEPT_WHILE_WAITING.load(Ordering::Relaxed),
+     );
+     // The BLAS budget (#3706): live in the lookup table (each structure
+     // once), pinned (out of it, still held by a TLAS or a list in flight),
+@@ -3838,9 +3863,18 @@ impl HwRtManager {
+             // built again.
+             let queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+             let mut waiting: std::collections::HashSet<u64> = queue.waiting.keys().collect();
+-            waiting.extend(self.lru.lock().unwrap_or_else(|e| e.into_inner()).evicted.keys().copied());
++            let evicted: std::collections::HashSet<u64> =
++                self.lru.lock().unwrap_or_else(|e| e.into_inner()).evicted.keys().copied().collect();
+             drop(queue);
+             let map = self.shown.read().unwrap_or_else(|e| e.into_inner());
++            // A build waiting for a later frame's budget of a structure built before
++            // (`keep_shown_while_waiting`): its instances keep the one built before.
++            if keep_shown_while_waiting() {
++                let before = waiting.len();
++                waiting.retain(|k| !map.contains_key(k));
++                KEPT_WHILE_WAITING.fetch_add((before - waiting.len()) as u64, Ordering::Relaxed);
++            }
++            waiting.extend(evicted);
+             let mut live = Vec::new();
+             let mut entries_of = Vec::new();
+             for (&c_va, entry) in map.iter() {
