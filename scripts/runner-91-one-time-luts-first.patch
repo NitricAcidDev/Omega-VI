@@ -1,0 +1,51 @@
+Omega (from larp c048b3a, gamingwithhomie/larp issue #335): the title's one-time look-up-table
+passes are made at creation with the other scene inputs.
+
+larp found six pixel programs that integrate the title's environment BRDF, area light and hair
+phase tables once, at the start (a467d848ace5810d, 8992ac65c3b6b5eb, f9b6e2728e0628b0,
+1b86ffadd1d70850, 8919e24c5ce2816a, 2a0d503ba0532798). A draw of one dropped while its pipeline
+was still being made leaves its target zeroed for the rest of the run: black skin and crushed dark
+interiors. larp's other #335 programs (the decoration blends d126bcae5d5d8d26 and
+fcee612943c008e0) are already in upstream's bake list here. Upstream makes its scene inputs at
+creation, even on a cold launch, and waits for them with the screen passes' budget; these six now
+go with them (test). Nothing else changes.
+
+diff --git a/crates/darner-gpu/src/pipeline/make.rs b/crates/darner-gpu/src/pipeline/make.rs
+index 40bc0a6..786983c 100644
+--- a/crates/darner-gpu/src/pipeline/make.rs
++++ b/crates/darner-gpu/src/pipeline/make.rs
+@@ -333,9 +333,25 @@ fn scene_input(shaders: &[Arc<Shader>]) -> bool {
+                 | "369cbe906ea72764"
+                 | HEAD_BLEND_SHAPE_MAP
+         ) || crate::draw::BAKE_PIXEL_SHADERS.contains(&s.hash.as_str())
++            || ONE_TIME_LUTS.contains(&s.hash.as_str())
+     })
+ }
+ 
++/// Omega (from larp `c048b3a`, gamingwithhomie/larp issue #335): the title's
++/// one-time look-up-table passes (environment BRDF, area light and hair
++/// phase integration). Each runs once; a draw of one dropped while its
++/// pipeline was still being made leaves its target zeroed for the rest of
++/// the run (black skin, crushed dark interiors). Made at creation with the
++/// other scene inputs, so they are ready for their one frame.
++const ONE_TIME_LUTS: [&str; 6] = [
++    "a467d848ace5810d",
++    "8992ac65c3b6b5eb",
++    "f9b6e2728e0628b0",
++    "1b86ffadd1d70850",
++    "8919e24c5ce2816a",
++    "2a0d503ba0532798",
++];
++
+ /// The compute program that builds the heads' blend-shape map ([`scene_input`]).
+ const HEAD_BLEND_SHAPE_MAP: &str = "61e54e90adccaf6a";
+ 
+@@ -2844,6 +2860,8 @@ mod tests {
+         };
+         let head = Pending::new(vec![shader(HEAD_BLEND_SHAPE_MAP)], None);
+         assert!(head.scene_input && head.screen, "made at creation, with the screen passes' budget");
++        let lut = Pending::new(vec![shader(ONE_TIME_LUTS[0])], None);
++        assert!(lut.scene_input && lut.screen, "a one-time LUT pass is made at creation too");
+         let other = Pending::new(vec![shader("0123456789abcdef")], None);
+         assert!(!other.scene_input && !other.screen);
+     }
