@@ -1,0 +1,96 @@
+Omega: the frame line splits the submitting thread's lists' steps by part (6 December 2026).
+In Tommy's V430 run the 10 FPS stretch spent 27-53 ms a frame in the lists' steps (STP on the
+F3 panel), but only 6-10 ms of that in refreshes and about 2 ms in copies and fills, and the
+log could not say where the rest went. A new line beside the submitting thread's split gives
+the steps by part: refreshes ahead of writes, the place forwards and hoisted uploads taken
+(which can wait for texture passes), each list's deferred steps and prelude planned, the
+preludes recorded, the batch filled, and the last refreshes. Logging only; nothing changes.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 170dbc3..7c33acd 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -12377,11 +12377,18 @@ impl Host {
+         // they change into, as well as into the copies' CPU sides.
+         send::onepass_open(self);
+         next("submit: refreshes ahead of writes");
++        let mut steps_at = std::time::Instant::now();
++        let mut steps_part = |i: usize| {
++            let now = std::time::Instant::now();
++            STEPS_SPLIT[i].fetch_add((now - steps_at).as_nanos() as u64, Ordering::Relaxed);
++            steps_at = now;
++        };
+         if refresh_front() {
+             batch.refresh_front(runs, &parts);
+         } else if ahead_of_writes() {
+             batch.refresh_ahead(runs, |list, i| own.as_ref().is_some_and(|own| own.takes(list, i)));
+         }
++        steps_part(0);
+         next("submit: the lists' steps");
+         batch.forwards = place::forwards(&air, runs);
+         let mut pending_preludes: Vec<(usize, PreludeJob)> = Vec::new();
+@@ -12405,6 +12412,7 @@ impl Host {
+         } else {
+             Vec::new()
+         };
++        steps_part(1);
+         for (run_idx, list) in runs.iter().enumerate() {
+             let mut claimed = Vec::new();
+             if run_idx == first_title_run && !hoisted.is_empty() {
+@@ -12432,6 +12440,7 @@ impl Host {
+             }
+             card_wait |= list.card_written_any();
+         }
++        steps_part(2);
+         let async_preludes = if async_preludes_on() && !pending_preludes.is_empty() {
+             let mut prelude_slots = Vec::with_capacity(pending_preludes.len());
+             let mut pend_idx = 0usize;
+@@ -12459,10 +12468,13 @@ impl Host {
+             }
+             None
+         };
++        steps_part(3);
+         batch.fill();
++        steps_part(4);
+         next("submit: the last refreshes");
+         batch.flush();
+         crate::watch::ask_once_end();
++        steps_part(5);
+         split.part(2);
+         next("submit: snapshots");
+         // The snapshots of the ranges shaders may write, if they were left
+@@ -16052,6 +16064,15 @@ static AMONG: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::At
+ /// ([`submit_split_line`]).
+ static SPLIT: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
+ 
++/// Omega: since the last frame-rate line, nanoseconds of the lists' steps
++/// (`SPLIT[2]`) by part: the refreshes ahead of writes; the place forwards
++/// and the hoisted uploads taken (which can wait for texture passes); each
++/// list's deferred steps and prelude planned (the refreshes they flush
++/// included); the preludes recorded; the batch filled; and the last
++/// refreshes flushed. For finding which part fills the lists' steps when
++/// they run to 30-50 ms a frame (Tommy's V430 run, 6 December 2026).
++static STEPS_SPLIT: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
++
+ /// [`SPLIT`]'s parts of a published submission done by the thread that sends
+ /// it ([`Host::send_published`]), apart from the submitting thread's: what
+ /// goes up to copies in the card's memory recorded (4), the wait for the
+@@ -16221,6 +16242,18 @@ fn submit_split_line(frames: f64) {
+         ms[14],
+         ms[15],
+     );
++    let st: [f64; 6] = std::array::from_fn(|i| STEPS_SPLIT[i].swap(0, Ordering::Relaxed) as f64 / 1e6 / frames);
++    if st.iter().any(|&ms| ms > 0.0) {
++        tracing::info!(
++            "the lists' steps per frame, by part: {:.1} ms refreshes ahead of writes, {:.1} ms forwards and hoisted uploads taken              (waits for texture passes among them), {:.1} ms the lists' deferred steps and preludes planned (their refreshes among              them), {:.1} ms preludes recorded, {:.1} ms the batch filled, {:.1} ms the last refreshes",
++            st[0],
++            st[1],
++            st[2],
++            st[3],
++            st[4],
++            st[5],
++        );
++    }
+     let [begun, made_again, more] = [0, 1, 2].map(|i| ASKED_FIRST[i].swap(0, Ordering::Relaxed) as f64 / frames);
+     if begun > 0.0 {
+         tracing::info!(
