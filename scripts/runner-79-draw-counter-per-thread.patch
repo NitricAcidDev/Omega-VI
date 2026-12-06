@@ -1,0 +1,89 @@
+Omega: two more writes at every draw kept off a line shared by every recording thread.
+
+Patch 68 gave the list's draw and dispatch counters a 128-byte line per thread. draw.rs keeps one
+more, DRAWN (draws recorded on the host, for the frame line, the warm-up restart and the remote
+block), which every draw of the eight thin-list threads still added to; it gets the same lines,
+and a reader adds them up. And the early texture pass's frame mark (`early_textures`) was swapped
+at every draw to find the frame's first draw: it is read first and written only when the frame
+moved on, so the thread that sees the first draw is still the only one. Same numbers and the
+same behaviour; only fewer cache lines moving between cores 45,000 to 60,000 times a frame.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 844f1e8..39cb40b 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -966,8 +966,41 @@ fn mesh_kept(pipeline: usize) -> bool {
+     last.as_bytes().contains(&hash[15]) && (before.is_empty() || before.as_bytes().contains(&hash[14]))
+ }
+ 
+-/// Draws recorded on the host GPU since the last frame line.
+-static DRAWN: AtomicU64 = AtomicU64::new(0);
++/// Draws recorded on the host GPU since the last frame line. Omega: one
++/// 128-byte line per recording thread ([`Drawn`]), as patch 68 did for the
++/// list's own counters: every draw of the eight thin-list threads added to
++/// one shared line, which then moved between cores at every draw.
++static DRAWN: Drawn = Drawn::new();
++
++/// Lines of [`DRAWN`]: threads beyond this share a line two by two.
++const DRAWN_STRIPES: usize = 16;
++
++#[repr(align(128))]
++struct DrawnStripe(AtomicU64);
++
++struct Drawn([DrawnStripe; DRAWN_STRIPES]);
++
++impl Drawn {
++    const fn new() -> Self {
++        Self([const { DrawnStripe(AtomicU64::new(0)) }; DRAWN_STRIPES])
++    }
++
++    /// One draw more, on this thread's line (the same `fetch_add` call as
++    /// the single counter had).
++    fn fetch_add(&self, n: u64, order: Ordering) {
++        thread_local! {
++            static SLOT: usize = {
++                static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++                NEXT.fetch_add(1, Ordering::Relaxed) % DRAWN_STRIPES
++            };
++        }
++        self.0[SLOT.with(|s| *s)].0.fetch_add(n, order);
++    }
++
++    fn load(&self, order: Ordering) -> u64 {
++        self.0.iter().map(|s| s.0.load(order)).fold(0, u64::wrapping_add)
++    }
++}
+ 
+ /// Draws run on the host so far.
+ pub(crate) fn drawn() -> u64 {
+@@ -4241,7 +4274,11 @@ impl State {
+         // frame has several, and together they get `bake_ms`.
+         static BAKED_MS: AtomicU64 = AtomicU64::new(0);
+         let frame = crate::frame::current();
+-        let first = FRAME.swap(frame, Ordering::Relaxed) != frame;
++        // Omega: read first and write only at the frame's first draw. A swap at
++        // every draw wrote this line from every recording thread (45,000 to
++        // 60,000 draws a frame); the one thread whose swap moves the frame on
++        // is still the only one that sees `first`.
++        let first = FRAME.load(Ordering::Relaxed) != frame && FRAME.swap(frame, Ordering::Relaxed) != frame;
+         if first {
+             BAKED_MS.store(0, Ordering::Relaxed);
+         }
+@@ -9962,6 +9999,17 @@ mod tests {
+ #[cfg(test)]
+ mod scissor_clamp_tests {
+     use super::*;
++
++    #[test]
++    fn drawn_adds_up_the_lines_of_every_thread() {
++        static C: Drawn = Drawn::new();
++        std::thread::scope(|s| {
++            for _ in 0..24 {
++                s.spawn(|| (0..1000).for_each(|_| C.fetch_add(1, Ordering::Relaxed)));
++            }
++        });
++        assert_eq!(C.load(Ordering::Relaxed), 24_000);
++    }
+     use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+     use windows::Win32::Graphics::Direct3D::{D3D_FEATURE_LEVEL_12_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob};
+     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
