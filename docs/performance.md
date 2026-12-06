@@ -1818,3 +1818,15 @@ several days of work across darner-game (hook tables), apps/darner (detours) and
 
 larp translates list calls inside the title's calls (its `list.rs`); the runner's thin lists
 (patch 51, 104) already do better there. Its host queues are the same two-queue design.
+
+### Series X 1080p DXR follow-up (6 December)
+
+The late gameplay windows in the V403-era captured run with DLAA, ray
+reconstruction and frame generation off took 46–56 ms per base frame
+(about 18–22 FPS), with p95 at 54–89 ms. The card meter put the GPU at
+88–97% busy during those windows. Submission preparation took 26–30 ms,
+including about 6 ms in list refreshes and 4–6 ms in write tracking.
+Patch 111 stops handing another reference to the unchanged BLAS remap snapshot
+to the retirement queue each time a reused TLAS holds that same snapshot.
+The GPU still receives the same remap table and geometry. Runtime impact
+needs a matched Series X gameplay comparison.

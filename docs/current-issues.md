@@ -144,6 +144,9 @@ earlier build (the structure `shown` names, built in lists already submitted)
 until the new one is shown. Evicted BLASes and first builds still wait masked.
 Verify the balcony corner and the palms in daylight, stationary and panning,
 and read the budget line's `waiting ones kept on their earlier build`.
+Patch 111 retains an unchanged BLAS snapshot when the TLAS uses the same remap
+table. This avoids sending another reference to the same snapshot through the
+retirement queue. Measure submission cost in warmed Series X 1080p DXR play.
 
 | Issue | Evidence and what to check |
 | --- | --- |
