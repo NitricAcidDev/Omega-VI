@@ -1,0 +1,49 @@
+Omega: with DARNER_CRITICAL_HIGHEST=1 the producer of the heap buffer pass runs at highest
+priority as well: the thread that does the pass beside the recording (darner-aside) and the pool
+it spreads the slots over (darner-views). Off, nothing changes.
+
+The submission claims the pass's refreshes before its lists (crate::host::heap_order, the guard
+against black materials and missing foliage) and waits for a pass a list skipped. In Tommy's
+10 FPS stretch on V425 those waits were 1.2-1.8 s in every five seconds; the pass ran at the
+priority of the eight list threads that keep the processors busy. Patches 105 and 116 raised the
+submitting thread and the pools it waits for directly, not this producer.
+
+diff --git a/crates/darner-gpu/src/host/aside.rs b/crates/darner-gpu/src/host/aside.rs
+index 13af5a2..6951a83 100644
+--- a/crates/darner-gpu/src/host/aside.rs
++++ b/crates/darner-gpu/src/host/aside.rs
+@@ -68,8 +68,10 @@ pub(crate) fn begin(work: impl FnOnce() -> Vec<Refresh> + Send + 'static) -> std
+             .name("darner-aside".into())
+             .spawn(move || {
+                 crate::cores::keep_on_fast_cores("darner-aside");
+-                // (The submitting thread waits for its pass at the lists' close.)
+-                let mut priority = crate::cores::Priority::new();
++                // (The submitting thread waits for its pass at the lists' close,
++                // and for its refreshes at a submission, `crate::host::heap_order`:
++                // a thread of the line with `DARNER_CRITICAL_HIGHEST=1`.)
++                let mut priority = crate::cores::Priority::critical();
+                 jobs.into_iter().for_each(|job| {
+                     priority.keep();
+                     job()
+diff --git a/crates/darner-gpu/src/land.rs b/crates/darner-gpu/src/land.rs
+index 21ab38c..d17e0c2 100644
+--- a/crates/darner-gpu/src/land.rs
++++ b/crates/darner-gpu/src/land.rs
+@@ -247,14 +247,14 @@ impl Pool {
+                 } else {
+                     crate::cores::keep_many_on_fast_cores(name);
+                 }
+-                pool.help(matches!(name, "darner-land" | "darner-under"))
++                pool.help(matches!(name, "darner-land" | "darner-under" | "darner-views"))
+             });
+         }
+         pool
+     }
+ 
+-    /// `critical`: the pool of the landings or of the preludes, whose work
+-    /// the relay or the submitting thread waits for
++    /// `critical`: the pool of the landings, of the preludes or of the heap
++    /// pass's views, whose work the relay or the submitting thread waits for
+     /// ([`crate::cores::critical_raised`]).
+     fn help(&self, critical: bool) {
+         // (The thread that calls `each` waits for this one's share.)
