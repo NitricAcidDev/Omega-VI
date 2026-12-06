@@ -1,0 +1,102 @@
+Omega: the threads the line of submissions waits for at each step run at highest priority
+(DARNER_CRITICAL_HIGHEST on unless 0): the submitting thread, the one that records the
+submissions' preludes and the one that lands flights.
+
+With the helpers raised (DARNER_HELPER_PRIORITY=1) they ran at the priority of the list threads,
+which use some 240 ms of the processors a frame on a 12-thread 9600X. In timeline tl95-2
+(6 December 2026) the card stood 8.1 ms of its 12 idle ms a frame for threads woken but not yet
+running, and the submitting thread waited 10 ms a frame for the preludes' thread, which ran
+2.2 ms of it. Those three run some 50 ms a frame together; the list threads only wait longer for
+a processor. Nothing drawn changes.
+
+diff --git a/crates/darner-gpu/src/cores.rs b/crates/darner-gpu/src/cores.rs
+index bfa668b..501e405 100644
+--- a/crates/darner-gpu/src/cores.rs
++++ b/crates/darner-gpu/src/cores.rs
+@@ -418,7 +418,10 @@ pub(crate) fn keep_submit_core(what: &str) {
+     let prio = match std::env::var("DARNER_SUBMIT_PRIORITY").ok().and_then(|v| v.trim().parse::<i32>().ok()) {
+         Some(p) => p.clamp(-2, 2),
+         None => {
+-            if PLACED.load(std::sync::atomic::Ordering::Acquire) || SUBMIT_ALONE.load(std::sync::atomic::Ordering::Acquire) {
++            if PLACED.load(std::sync::atomic::Ordering::Acquire)
++                || SUBMIT_ALONE.load(std::sync::atomic::Ordering::Acquire)
++                || critical_raised()
++            {
+                 THREAD_PRIORITY_HIGHEST
+             } else {
+                 THREAD_PRIORITY_ABOVE_NORMAL
+@@ -439,6 +442,37 @@ pub(crate) fn keep_submit_core(what: &str) {
+     }
+ }
+ 
++/// Whether the threads a frame's submissions wait for one at a time run at
++/// highest priority, above the helpers and the threads that translate lists
++/// (`DARNER_CRITICAL_HIGHEST`, on unless `0`, Omega; read once): the
++/// submitting thread ([`keep_submit_core`]), the one that records the
++/// submissions' preludes and the one that lands flights ([`keep_critical`]).
++///
++/// With the helpers raised (`DARNER_HELPER_PRIORITY=1`) all of those ran at
++/// the priority of the eight list threads, which use some 240 ms of the
++/// processors a frame on a 12-thread 9600X: the card stood 8.1 ms a frame
++/// for threads woken but not yet running, and the submitting thread waited
++/// 10 ms a frame for the preludes' thread, which ran 2.2 ms of it (timeline
++/// tl95-2, 6 December 2026). Together they run some 50 ms a frame, each a
++/// step of the one line of submissions; the list threads only wait the
++/// longer for a processor.
++pub(crate) fn critical_raised() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_CRITICAL_HIGHEST").is_none_or(|v| v != "0"))
++}
++
++/// [`keep_on_fast_cores`] for a thread the line of submissions waits for at
++/// each step ([`critical_raised`]): at highest priority as well.
++pub(crate) fn keep_critical(what: &str) {
++    keep_on_fast_cores(what);
++    if critical_raised() {
++        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
++        // SAFETY: this thread's own priority.
++        let set = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } != 0;
++        tracing::debug!(what, set, "the thread's priority: highest (DARNER_CRITICAL_HIGHEST)");
++    }
++}
++
+ /// Asks the system to run the calling thread, which a frame waits for, on
+ /// the fast cores only, where the processor has two kinds. That fork's submit
+ /// thread was found on a slow one in 1,529 looks of 24,021. (A selection holds
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 9692273..cca1529 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -3417,6 +3417,9 @@ fn prelude_worker_started() -> &'static PreludeWorker {
+         std::thread::Builder::new()
+             .name("darner-prelude".into())
+             .spawn(move || {
++                // The submitting thread waits for what it records
++                // ([`crate::cores::critical_raised`]).
++                crate::cores::keep_critical("darner-prelude");
+                 let mut guard = w.state.lock().unwrap_or_else(|e| e.into_inner());
+                 loop {
+                     while guard.pending.is_none() {
+@@ -8616,7 +8619,7 @@ fn relay_timing() -> bool {
+ /// anything a caller of [`Host::settle`] may hold: resetting the landed
+ /// lists and looking at what queues hold are left to [`late_helper`].
+ fn relay_worker() {
+-    crate::cores::keep_on_fast_cores("darner-relay");
++    crate::cores::keep_critical("darner-relay");
+     let Some(host) = host() else {
+         return;
+     };
+diff --git a/README.md b/README.md
+index 45081ba..a7316fb 100644
+--- a/README.md
++++ b/README.md
+@@ -1310,7 +1310,8 @@ For logs and tests:
+ | `DARNER_SUBMIT_CORE` | 0, 1, ccd1 | 1 (not set) | *Advanced.* On AMD processors with 3D V-Cache on one half: where the thread that sends work to the card runs. 1: its own core on the V-Cache half; ccd1: its own core on the other half; 0: shares the cores. | Not measured. |
+ | `DARNER_SUBMIT_CORE_ALONE` | 1 = on | off (not set) | *Advanced.* On other CPUs with 6 or more cores and two threads per core: one whole core is reserved for the thread that sends work to the card. Not shown to help yet (within noise on a Ryzen laptop). | Not measured as a gain. |
+ | `DARNER_SUBMIT_DEPTH` | a number (1 or more) | 64 | *Advanced.* How many submissions may wait in the queue when the game hands one over; about two frames of the game's work. | Not measured. |
+-| `DARNER_SUBMIT_PRIORITY` | -2 to 2 (Windows thread priority) | above normal, or highest when the thread has its own core | *Advanced.* The Windows priority of the thread that sends work to the card. | Not measured. |
++| `DARNER_CRITICAL_HIGHEST` | 0 = off | on (not set; Omega) | *Advanced.* The thread that sends work to the card, the one that records its preludes and the one that lands finished work run at highest priority, above the list-translating threads. They are one line the card waits on; at the same priority as eight busy list threads the card sat about 8 ms a frame waiting for them to get a processor. | Not measured yet. |
++| `DARNER_SUBMIT_PRIORITY` | -2 to 2 (Windows thread priority) | highest (Omega, `DARNER_CRITICAL_HIGHEST`); above normal with `DARNER_CRITICAL_HIGHEST=0` unless the thread has its own core | *Advanced.* The Windows priority of the thread that sends work to the card. | Not measured. |
+ | `DARNER_SUBMIT_SPLIT` | 1 = on | off (not set) | *Advanced.* Preparing a submission and sending it are done by two threads, so the next one is prepared while this one is sent. Works only with the relay at stage 2, DARNER_RELAY_COPY=1 and DARNER_SEND_OWN on. | A player measured submit-thread prep 43.4 ms → 27.3 ms over 32 minutes, frames over 50 ms 8.5/s → 2.2/s; with the present queue, free affinity and non-coherent no-back, about +1.3 fps on our city route. Off in play mode: with it, distant trees flickered out now and then. |
+ | `DARNER_SYNC_FINE` | 0, 1 | 1 (on) in darner.exe, off otherwise | *Advanced.* Descriptor record updates are split into smaller jobs for the helper threads, so the submission waits less for them. | Faster (less CPU waiting). |
+ | `DARNER_SYNC_IN_PLACE` | 0, 1 | 1 (on) in darner.exe, off otherwise | *Advanced.* Changed descriptor records are read and compared where they are, instead of copied first through the kernel and then compared. | Faster (less CPU). |
