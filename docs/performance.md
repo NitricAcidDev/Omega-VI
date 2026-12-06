@@ -1720,3 +1720,18 @@ while VRAM is near its budget. Look for dark skin or very dark interiors right a
 with patch 91 the six LUT pipelines should be ready before their one frame. The windows tests are
 `cargo test -p darner-gpu -- head_blend_shape_map_is_made a_null_unordered_buffer_view` (only a Windows `cargo check`
 and `clippy` ran in the cloud; both clean).
+
+## Hardware RT BLAS path: less work per build (patch 94, 6 December 2026)
+
+Patch 94 (`runner-94-rt-blas-less-work.patch`) trims the per-build work of the hardware RT BLAS
+path with no change to what is built or drawn. BLAS size queries are cached by their CPU-side
+inputs, the same way patch 48 caches TLAS sizes (`DARNER_OMEGA_BLAS_PREBUILD_CACHE=0` asks the
+driver every time). The log line "hardware RT: BLAS size cache" gives hits and misses. A wave's
+size answers now end with one barrier call instead of one per answer
+(`DARNER_OMEGA_RT_SIZE_BARRIERS=0` for the old way). The wave hazard test uses hash sets instead
+of walking the wave for every request. Only a Windows `cargo check`, `check --tests` and `clippy`
+ran in the cloud, all clean.
+
+**To check (PC, game closed):** the bench save with Series X and RT on: FPS, 1 % low, and the
+"BLAS prep" ms in the hardware RT report line, against the last runs. Test:
+`cargo test -p darner-gpu -- blas_size_keys_ignore_addresses_only`.
