@@ -1666,3 +1666,15 @@ on this standing view. Patch 86 makes `DARNER_PLACED_REUSE` the default. A slow 
 82 ms, the card 11-13 % busy, "preparing" only 23-35 ms) hit 4 of 13 runs whatever the switch,
 one of them a baseline: logs `omega-play-20261206-050549-17864` (slow) and `-052450-13908`
 (normal). Normal runs show 18.3 ms a frame waiting for the submission lock.
+
+### Slow mode is a lock convoy in the buffer-view pass (6 December 2026)
+
+A timeline of one slow run (about 12 FPS) showed 8 of the 10 longest list calls each waiting
+61.8-69.1 ms on one lock in `HostHeap::mirror_inner < QueueFlusher::mirror_for_pass <
+heap_buffer_pass`, on six list threads, and the darner-aside job "beside: the heap's views" waiting
+on the same; 46 waits, 1,829 ms in three frames (normal runs: that job 41.8 ms in all). The pass
+looks at every sixteenth slot (`DARNER_HEAP_SPREAD`), and slots took their lock by number modulo
+512, so all its threads shared 32 locks and any slot whose making waited stopped them all.
+Patch 87 picks the lock by a Fibonacci hash: a 256-slot chunk of the pass meets 256 locks, and
+neighbours still never share one. Results to come from the PC.
+
