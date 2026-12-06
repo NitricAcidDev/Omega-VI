@@ -162,6 +162,13 @@ and read the budget line's `waiting ones kept on their earlier build`.
 
 ## Launcher follow-ups
 
+The 6 December update log showed a four-minute GPU, HLE and executable build
+after Git reported the checkout was current. A current checkout can still have
+an outdated runner. Normal updates now verify the installed binary against its
+recorded source revision and SHA-256 before skipping Cargo. Force update and
+repair still run the builder. Verify the first update writes the new receipt
+and the next launcher-only update skips the runner.
+
 | Issue | Evidence and what to check |
 | --- | --- |
 | NVIDIA shader heap and 0x887A0005 | The driver keeps compiled pipelines in a 512 MiB heap by default; with ray tracing the game fills it at about 2,100-2,700 pipelines and the device is lost with 0x887A0005, no page fault and empty breadcrumbs (Darner issues #4 and #100; 1-2 GiB fixed it on five PCs). Tommy's driver had no profile on 6 December (`omega.exe nv-profile --status`: "in no profile, shader heap not set"), and his preload library holds 8,288 pipelines. System now has an **NVIDIA shader heap** line (read with `nv-profile --status`, no administrator) and a **Raise to 2 GB** button that asks first in the launcher, then runs `omega.exe nv-profile --mb 2048` through a UAC prompt; `nv-profile --remove` as administrator undoes it. Compiled, not run yet. **To check:** after the next Update, System shows the line as a warning on his PC, the button's dialog and UAC prompt appear, and the line turns OK afterwards. |

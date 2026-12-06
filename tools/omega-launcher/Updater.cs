@@ -125,6 +125,8 @@ internal sealed partial class Launcher
             if ($lines.Count) { Log $lines }
             Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
             if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
+            $state = & $Watch $lines
+            Show $state[0] $state[1]
         }
 
         # The runner build's progress as a fraction of its step. Since the shared build cache
@@ -156,7 +158,9 @@ internal sealed partial class Launcher
                 }
                 $theirs = @($names | Where-Object { -not $local.ContainsKey($_) }).Count
                 $total = if ($theirs -gt 0) { $all } else { $own }
-                @((0.05 + 0.80 * [math]::Min(1.0, $names.Count / $total)), ('Compiling {0} ({1} of about {2} crates)' -f $names[-1], $names.Count, $total))
+                $detail = if ($names[-1] -eq 'darner-hle') { 'Compiling the compatibility layer (HLE)' }
+                          else { 'Compiling ' + $names[-1] }
+                @((0.05 + 0.80 * [math]::Min(1.0, $names.Count / $total)), $detail)
             }.GetNewClosure()
         }
 
@@ -214,7 +218,6 @@ internal sealed partial class Launcher
                 $dir = Split-Path $Repo -Parent
                 while ($dir) { $places += (Join-Path $dir 'omega-tools'), (Join-Path $dir 'victory-tools'); $dir = Split-Path $dir -Parent }
                 $tools = $places | Where-Object { Test-Path (Join-Path $_ 'cargo\bin\cargo.exe') } | Select-Object -First 1
-                if (-not $tools -and -not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'cargo was not found: install Rust with rustup.' }
             }
             if ($tools) {
                 $env:RUSTUP_HOME = Join-Path $tools 'rustup'
@@ -229,19 +232,25 @@ internal sealed partial class Launcher
             Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
             Note ("cargo: " + (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue).Source + "; RUSTUP_HOME: " + $env:RUSTUP_HOME)
             $lock = Join-Path $Repo 'Cargo.lock'
-            # The runner's managed source is the vendored release (third_party\runner) and Omega's
-            # patches, reset at every build: its crates are the vendored Cargo.lock's.
+            # The managed runner uses the vendored release and Omega's patches.
             $vendoredLock = Join-Path $Repo 'third_party\runner\Cargo.lock'
             $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
-            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaRunner.ps1')) $Repo {
+            $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaRunner.ps1'))
+            if ($Overwrite -ne '1') { $runnerArgs += '-IfChanged' }
+            $runnerStep = @{ Current = $false }
+            Run 'powershell.exe' $runnerArgs $Repo {
                 param($lines)
                 $state = & $cargo $lines
-                if ($lines | Where-Object { $_ -match '^Installed ' }) { @(0.99, 'Installed') }
+                if ($lines | Where-Object { $_ -match '^Runner already current ' }) {
+                    $runnerStep.Current = $true
+                    @(1.0, 'Installed runner is current')
+                }
+                elseif ($lines | Where-Object { $_ -match '^Installed ' }) { @(0.99, 'Installed') }
                 elseif ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
                 elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.04, 'Applying Omega''s runner patches') }
                 else { $state }
             }.GetNewClosure()
-            Finish ''
+            Finish $(if ($runnerStep.Current) { 'Installed runner is current' } else { '' })
 
             Next
             Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Omega.ps1'), '-LauncherOnly', '-ShortcutDirectory', $ShortcutDir) $Repo {

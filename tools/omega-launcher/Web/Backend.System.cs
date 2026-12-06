@@ -262,8 +262,8 @@ internal sealed partial class Backend
             {
                 confirm = new
                 {
-                    title = "Rebuild Omega VI", text = "Omega VI is up to date with GitHub. Rebuild and reinstall the runner and the launcher anyway?",
-                    yes = "Rebuild", no = "Cancel", cmd = "update", args = new { confirmed = true },
+                    title = "Check for updates", text = "Check GitHub again and refresh the launcher? Omega reuses the installed runner if its files match the current build.",
+                    yes = "Check and refresh", no = "Cancel", cmd = "update", args = new { confirmed = true },
                 },
             };
         string? changes = Git("status", "--porcelain", "--untracked-files=no");

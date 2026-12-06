@@ -26,9 +26,12 @@ depends on another server being up.
   your own change when you make a new patch.
 - The build's name (`Omega V<count> (<commit>)`, F3 and the F1 footer) is the version of the last
   commit that changed the runner: `third_party/runner`, a patch, the icon or the build script. It is
-  compiled into `darner-gpu`, so naming every build after the newest commit compiled most of the
-  runner again after a launcher or docs commit. A checkout with uncommitted runner changes adds
-  `modified`. The launcher's own version is still the newest commit.
+  embedded in `omega.exe` and passed to the renderer at startup. Changing the label or checking
+  out an app-only patch no longer marks the GPU and HLE libraries as changed. A checkout with
+  uncommitted runner changes adds `modified`. The launcher shows the newest commit.
+- Normal launcher updates reuse the installed runner when its receipt has the current runner
+  revision and the verified `omega.exe` hash. Force update and repair still run the builder.
+  Cargo writes a timing report in the shared build cache's `cargo-timings` folder.
 - Every release builds in one cache, `%LOCALAPPDATA%\Omega\darner-target`, so a new
   release recompiles only what changed. Its first build takes over the newest
   `darner-source-*\target` when no build is using it.
