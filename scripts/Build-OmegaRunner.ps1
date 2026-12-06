@@ -225,25 +225,36 @@ Write-Host "Installed $install"
 # restarts the game once). The build runs the new omega.exe once with DLSS frame generation for
 # about three seconds in a small window of its own (`upscaler-check --device --present`), so the
 # player's first start is not the program's first run with frame generation. Best effort: left
-# out while the game runs or without the DLSS files, never fails the build; its lines go to
-# logs\omega-first-run.log in the runner's home.
-if (!$running) {
+# out while any omega.exe or darner.exe runs (Tommy may be playing) or without the DLSS files,
+# done once per build (a mark per omega.exe hash, warmed\first-run-<hash>, so a rebuild with
+# nothing new does not open it again), never fails the build; it closes by itself after about
+# three seconds (stopped after 60 s at most). Its lines go to logs\omega-first-run.log.
+$gameRunning = Get-Process omega, darner -ErrorAction SilentlyContinue
+if (!$gameRunning) {
     $streamline = Join-Path $env:LOCALAPPDATA 'Omega/nvidia-sdk/Streamline/bin/x64'
-    if (Test-Path -LiteralPath (Join-Path $streamline 'sl.interposer.dll') -PathType Leaf) {
-        $runnerHome = Join-Path $env:LOCALAPPDATA 'Omega/darner'
+    $runnerHome = Join-Path $env:LOCALAPPDATA 'Omega/darner'
+    $runnerHash = (Get-FileHash -LiteralPath $active -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()
+    $firstRunMark = Join-Path $runnerHome "warmed/first-run-$runnerHash"
+    if ((Test-Path -LiteralPath (Join-Path $streamline 'sl.interposer.dll') -PathType Leaf) -and
+        !(Test-Path -LiteralPath $firstRunMark -PathType Leaf) -and
+        !(Test-Path -LiteralPath (Join-Path $runnerHome "warmed/omega-$runnerHash") -PathType Leaf)) {
         $probeLog = Join-Path $runnerHome 'logs/omega-first-run.log'
         $saved = @{ Streamline = $env:DARNER_STREAMLINE_DIR; Home = $env:DARNER_HOME }
         try {
             $null = [IO.Directory]::CreateDirectory((Split-Path $probeLog))
             $env:DARNER_STREAMLINE_DIR = $streamline
             $env:DARNER_HOME = $runnerHome
-            $probe = Start-Process -FilePath $active -ArgumentList @('upscaler-check', '--device', '--present', '--output', '1280x720') `
+            $probe = Start-Process -FilePath $active -ArgumentList @('upscaler-check', '--device', '--present', '--output', '960x540') `
                 -WindowStyle Hidden -RedirectStandardOutput $probeLog -PassThru
             $null = $probe.Handle # Windows PowerShell gives the exit code only to a process whose handle was read
             if ($probe.WaitForExit(60000)) {
                 Write-Host "First run of the new build with frame generation: done (exit code $($probe.ExitCode))"
+                $null = [IO.Directory]::CreateDirectory((Split-Path $firstRunMark))
+                [IO.File]::WriteAllText($firstRunMark, "first run with frame generation done at build time`n")
             } else {
                 $probe.Kill()
+                $null = [IO.Directory]::CreateDirectory((Split-Path $firstRunMark))
+                [IO.File]::WriteAllText($firstRunMark, "first run with frame generation stopped after 60 s`n")
                 Write-Host 'First run of the new build with frame generation: no end after 60 s, stopped'
             }
         } catch {
