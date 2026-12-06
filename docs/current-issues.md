@@ -139,5 +139,5 @@ Tommy's house corner itself.
 ## Local evidence
 
 - The runner install is under `%LOCALAPPDATA%\victory\runner`. Build with `scripts\Build-OmegaRunner.ps1`. Runner changes are numbered patches under `scripts`.
-- Play logs are under `%LOCALAPPDATA%\darner\logs`. The launcher’s **Flicker capture** saves greyscale strips under its `flicker` subfolder. Each strip shows the base frame before, during and after an event. Thin or colour-only flicker can be missed.
+- Play logs are under `%LOCALAPPDATA%\Omega\darner\logs` (`omega-play-*.log` from 6 December 2026, `darner-play-*.log` before). The launcher’s **Flicker capture** saves greyscale strips under its `flicker` subfolder. Each strip shows the base frame before, during and after an event. Thin or colour-only flicker can be missed.
 - The launcher source is under `tools\omega-launcher`. The runner is the launcher's only runner from V277; `Build-Omega.ps1` builds and installs it. The classic NVIDIA runner remains reachable only through `play.ps1 -Runner classic`.
