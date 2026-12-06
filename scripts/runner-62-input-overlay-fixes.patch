@@ -1,0 +1,1924 @@
+Omega: input and overlay fixes (Codex, 5 December 2026).
+- F1's MOUSE AND KEYBOARD and CONTROLS apply live: turning mouse and keyboard off stops keys and
+  mouse reaching the title at once (they were read once at start).
+- The first F3 press switches between the small and the detailed stats panel (the detailed one
+  was only prepared after F1 had been opened).
+- The window and its class keep the Omega icon (DARNER_ICON), so the title bar and taskbar show it.
+- Button pictures follow the last device used: a controller's pictures while you play on a
+  controller, keys while you use the keyboard and mouse, even with MOUSE AND KEYBOARD on. The
+  title loads its icon movie again when the device changes.
+
+diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
+index 7194b2c..0f32239 100644
+--- a/apps/darner/src/run.rs
++++ b/apps/darner/src/run.rs
+@@ -824,20 +824,8 @@ pub fn run(
+     // generation is on (bound as before otherwise).
+     let interposed = darner_hle::modules::fidelityfx::Interpose { inner: &with_dlls };
+     show(&exe_name, image.bind_imports(&interposed, policy)?);
+-    // Prompts follow the settings: keyboard keys when CONTROLS is KEYBOARD or
+-    // MOUSE AND KEYBOARD is on, PlayStation buttons when CONTROLS is DUALSENSE
+-    // or DARNER_PROMPTS is playstation, or a PlayStation pad is connected at
+-    // the start (unless DARNER_PROMPTS is xbox), the title's own Xbox
+-    // pictures otherwise. (Keys used to be drawn unless DARNER_PROMPTS said
+-    // otherwise, so players on a pad saw keys.)
+-    if execute && keyboard_selected() {
+-        redraw_prompts(&image, build, darner_game::prompts::Style::KeyCaps);
+-    } else if execute && playstation_selected() {
+-        redraw_prompts(&image, build, darner_game::prompts::Style::PlayStation);
+-    } else if execute {
+-        println!(
+-            "prompts        gamepad pictures: CONTROLS is not KEYBOARD or DUALSENSE, MOUSE AND KEYBOARD is off, DARNER_PROMPTS is not playstation and no PlayStation pad is connected (or DARNER_PROMPTS is xbox)"
+-        );
++    if execute {
++        install_prompt_hook(&image, build);
+     }
+     // The known build's graphics heap, for `DARNER_HEAP_TWIN=1` (experimental,
+     // off by default): with the switch off, or for another build, nothing
+@@ -1038,182 +1026,76 @@ pub fn run(
+     Ok(())
+ }
+ 
+-/// Whether the settings ask for keyboard prompts: CONTROLS is KEYBOARD
+-/// (`DARNER_CONTROLS=keyboard`), MOUSE AND KEYBOARD is on (`DARNER_MNK=1`),
+-/// or (Omega) `DARNER_PROMPTS=keys`: key caps for the game keyboard without
+-/// mouse look (the Omega launcher's Button prompts setting).
+-fn keyboard_selected() -> bool {
+-    let prompts = std::env::var("DARNER_PROMPTS").ok();
+-    (keyboard_selected_by(std::env::var("DARNER_CONTROLS").ok().as_deref(), std::env::var("DARNER_MNK").ok().as_deref())
+-        || keys_asked(prompts.as_deref()))
+-        && !xbox_asked(prompts.as_deref())
+-        && !playstation_asked(prompts.as_deref())
+-}
+-
+-/// Omega: `DARNER_PROMPTS=keys` asks for key caps whatever CONTROLS says.
+-fn keys_asked(prompts: Option<&str>) -> bool {
+-    prompts.is_some_and(|p| p.trim().eq_ignore_ascii_case("keys"))
+-}
+-
+-/// Omega: `DARNER_PROMPTS=playstation` asks for PlayStation symbols, even with
+-/// mouse look on (the setting names the pictures, so it wins).
+-fn playstation_asked(prompts: Option<&str>) -> bool {
+-    prompts.is_some_and(|p| p.trim().eq_ignore_ascii_case("playstation"))
+-}
+-
+-fn keyboard_selected_by(controls: Option<&str>, mnk: Option<&str>) -> bool {
+-    controls.is_some_and(|c| c.eq_ignore_ascii_case("keyboard")) || mnk == Some("1")
++#[cfg(windows)]
++fn prompt_movie_style(
++    style: darner_hle::modules::gameinput::PromptStyle,
++) -> Option<darner_game::prompts::Style> {
++    use darner_game::prompts::Style;
++    use darner_hle::modules::gameinput::PromptStyle;
++    match style {
++        PromptStyle::Keys => Some(Style::KeyCaps),
++        PromptStyle::Xbox => None,
++        PromptStyle::PlayStation => Some(Style::PlayStation),
++    }
+ }
+ 
+-/// `DARNER_PROMPTS=xbox`: the title's own Xbox pictures whatever CONTROLS and
+-/// MOUSE AND KEYBOARD say (players on keyboard and mouse who know the pad's
+-/// buttons better than our key caps).
+-fn xbox_asked(prompts: Option<&str>) -> bool {
+-    prompts.is_some_and(|p| p.eq_ignore_ascii_case("xbox"))
++#[cfg(windows)]
++fn current_prompt_movie_style() -> Option<darner_game::prompts::Style> {
++    prompt_movie_style(darner_hle::modules::gameinput::prompt_style())
+ }
+ 
+-/// Whether the settings ask for PlayStation prompts, when they do not ask
+-/// for keyboard ones: CONTROLS is DUALSENSE (`DARNER_CONTROLS=dualsense`),
+-/// or `DARNER_PROMPTS=playstation` (a PlayStation pad through a remapper,
+-/// say), or, unless `DARNER_PROMPTS=xbox`, a PlayStation pad connected at the
+-/// start (the title reads its icon movie once, so a pad connected later
+-/// changes nothing until the next start). Finding the pad used to wait for
+-/// `DARNER_PROMPTS=auto`, so a DualSense player who had not set it saw Xbox
+-/// buttons.
+-fn playstation_selected() -> bool {
+-    let prompts = std::env::var("DARNER_PROMPTS").ok();
+-    match playstation_selected_by(std::env::var("DARNER_CONTROLS").ok().as_deref(), prompts.as_deref()) {
+-        PadPrompts::PlayStation => true,
+-        PadPrompts::Xbox => false,
+-        PadPrompts::Find => {
+-            let found = darner_hle::modules::gameinput::playstation_pad_present();
+-            println!(
+-                "prompts        {}",
+-                if found { "a PlayStation pad is connected" } else { "no PlayStation pad connected" }
+-            );
+-            found
++/// Sets up the available icon movies before the title loads its UI.
++#[cfg(windows)]
++fn install_prompt_hook(image: &darner_loader::LoadedImage, build: Option<&darner_game::KnownBuild>) {
++    use darner_game::prompts::{self, Style, hook::Selection};
++    use darner_hle::modules::gameinput::{forced_prompt_style, prompt_keys, printed_letters};
++
++    let choice = std::env::var("DARNER_PROMPTS").ok();
++    let selection = match forced_prompt_style(choice.as_deref()) {
++        Some(style) => {
++            let Some(style) = prompt_movie_style(style) else {
++                println!("prompts        stock Xbox pictures");
++                return;
++            };
++            Selection::Fixed(style)
+         }
++        None => Selection::Automatic(current_prompt_movie_style),
++    };
++    let Some(build) = build else {
++        println!("prompts        stock Xbox pictures (replacement requires a known build)");
++        return;
++    };
++    if !matches!(selection, Selection::Fixed(Style::PlayStation)) {
++        if let Some(keys) = prompt_keys() {
++            prompts::use_bound_keys(keys);
++        }
++        prompts::use_printed_letters(printed_letters());
+     }
+-}
+-
+-/// What the settings say of the pad prompts before any pad is looked for.
+-#[derive(Debug, PartialEq, Eq)]
+-enum PadPrompts {
+-    PlayStation,
+-    Xbox,
+-    /// PlayStation buttons when a PlayStation pad is connected at the start.
+-    Find,
+-}
+-
+-fn playstation_selected_by(controls: Option<&str>, prompts: Option<&str>) -> PadPrompts {
+-    let prompts = prompts.map(str::trim);
+-    if controls.is_some_and(|c| c.eq_ignore_ascii_case("dualsense"))
+-        || prompts.is_some_and(|p| p.eq_ignore_ascii_case("playstation"))
+-    {
+-        PadPrompts::PlayStation
+-    } else if prompts.is_some_and(|p| p.eq_ignore_ascii_case("xbox")) {
+-        PadPrompts::Xbox
+-    } else {
+-        PadPrompts::Find
++    // SAFETY: the executable's hash matched this build. The mapped image is
++    // bound and no title thread is running yet.
++    match unsafe { prompts::hook::install(image, build.key_prompts, selection) } {
++        Ok(()) => println!("prompts        icon movie hook placed"),
++        Err(refused) => println!("prompts        stock Xbox pictures ({refused})"),
+     }
+ }
+ 
+-#[cfg(test)]
++#[cfg(all(windows, test))]
+ mod prompt_choice_tests {
+-    use super::{PadPrompts, keyboard_selected_by, playstation_selected_by};
+-
+-    /// Keys only when keyboard is selected; a pad setting or nothing set gives the Xbox pictures.
+-    #[test]
+-    fn keys_only_when_keyboard_is_selected() {
+-        assert!(keyboard_selected_by(Some("keyboard"), None));
+-        assert!(keyboard_selected_by(None, Some("1")));
+-        assert!(keyboard_selected_by(Some("gamepad"), Some("1")));
+-        assert!(!keyboard_selected_by(None, None));
+-        assert!(!keyboard_selected_by(Some("gamepad"), None));
+-        assert!(!keyboard_selected_by(Some("dualsense"), Some("0")));
+-    }
+-
+-    /// Omega: `DARNER_PROMPTS=keys` and `=playstation` name the pictures outright.
+-    #[test]
+-    fn prompts_setting_names_the_pictures() {
+-        assert!(super::keys_asked(Some("keys")));
+-        assert!(super::keys_asked(Some(" Keys ")));
+-        assert!(!super::keys_asked(Some("auto")));
+-        assert!(!super::keys_asked(None));
+-        assert!(super::playstation_asked(Some("playstation")));
+-        assert!(!super::playstation_asked(Some("keys")));
+-    }
+-
+-    /// `DARNER_PROMPTS=xbox` keeps the Xbox pictures; other values do not ask for them.
+-    #[test]
+-    fn xbox_pictures_when_asked() {
+-        assert!(super::xbox_asked(Some("xbox")));
+-        assert!(super::xbox_asked(Some("Xbox")));
+-        assert!(!super::xbox_asked(Some("playstation")));
+-        assert!(!super::xbox_asked(None));
+-        assert_eq!(playstation_selected_by(None, Some("xbox")), PadPrompts::Xbox);
+-    }
+-
+-    /// PlayStation buttons with CONTROLS DUALSENSE or DARNER_PROMPTS=playstation; the
+-    /// keyboard modes are asked first, so they still give keys.
+-    #[test]
+-    fn playstation_buttons_with_dualsense_or_when_asked() {
+-        assert_eq!(playstation_selected_by(Some("dualsense"), None), PadPrompts::PlayStation);
+-        assert_eq!(playstation_selected_by(None, Some("playstation")), PadPrompts::PlayStation);
+-        assert_eq!(playstation_selected_by(Some("gamepad"), Some("PlayStation")), PadPrompts::PlayStation);
+-        assert_eq!(playstation_selected_by(Some("dualsense"), Some("xbox")), PadPrompts::PlayStation);
+-    }
++    use darner_game::prompts::Style;
++    use darner_hle::modules::gameinput::{PromptStyle, forced_prompt_style};
+ 
+-    /// With nothing set (or `auto`, or a value it does not know) the connected pad
+-    /// decides; DARNER_PROMPTS=xbox keeps the title's pictures whatever is connected.
+     #[test]
+-    fn the_connected_pad_decides_unless_xbox_is_asked() {
+-        assert_eq!(playstation_selected_by(None, None), PadPrompts::Find);
+-        assert_eq!(playstation_selected_by(Some("gamepad"), None), PadPrompts::Find);
+-        assert_eq!(playstation_selected_by(None, Some("auto")), PadPrompts::Find);
+-        assert_eq!(playstation_selected_by(None, Some("")), PadPrompts::Find);
+-        assert_eq!(playstation_selected_by(Some("keyboard"), Some("keys")), PadPrompts::Find);
+-        assert_eq!(playstation_selected_by(None, Some("xbox")), PadPrompts::Xbox);
+-        assert_eq!(playstation_selected_by(Some("gamepad"), Some(" XBox ")), PadPrompts::Xbox);
+-    }
+-}
+-
+-/// Places the hook that redraws the title's Xbox button pictures in `style`:
+-/// key caps or a PlayStation pad's buttons.
+-#[cfg(windows)]
+-fn redraw_prompts(
+-    image: &darner_loader::LoadedImage,
+-    build: Option<&darner_game::KnownBuild>,
+-    style: darner_game::prompts::Style,
+-) {
+-    use darner_game::prompts::Style;
+-    let what = match style {
+-        Style::KeyCaps => "keyboard keys",
+-        Style::PlayStation => "PlayStation symbols",
+-    };
+-    let Some(build) = build else {
+-        println!("prompts        gamepad pictures: {what} require a known build");
+-        return;
+-    };
+-    if style == Style::KeyCaps {
+-        if !darner_hle::modules::gameinput::uses_stock_key_prompts() {
+-            println!("prompts        gamepad pictures: controller mode or legacy keyboard profile");
+-            return;
+-        }
+-        // The keys `bindings.ini` binds, where it is in use: the prompts drew the stand-in
+-        // pad's own keys whatever was bound (codeberg #76). Read once, here: a key bound
+-        // while playing shows after the next start.
+-        if let Some(keys) = darner_hle::modules::gameinput::prompt_keys() {
+-            darner_game::prompts::use_bound_keys(keys);
++    fn forced_prompt_families_override_device_selection() {
++        for (value, device, movie) in [
++            (" Keys ", PromptStyle::Keys, Some(Style::KeyCaps)),
++            (" Xbox ", PromptStyle::Xbox, None),
++            ("PlayStation", PromptStyle::PlayStation, Some(Style::PlayStation)),
++        ] {
++            assert_eq!(forced_prompt_style(Some(value)), Some(device));
++            assert_eq!(super::prompt_movie_style(device), movie);
+         }
+-        // Letters as the player's keyboard prints them (Z for forward on AZERTY).
+-        darner_game::prompts::use_printed_letters(darner_hle::modules::gameinput::printed_letters());
+-    }
+-    // SAFETY: the original executable's hash matched this build. The mapped
+-    // image is bound and no title thread is running yet.
+-    match unsafe { darner_game::prompts::hook::install(image, build.key_prompts, style) } {
+-        Ok(()) => println!("prompts        {what}: hook placed"),
+-        Err(refused) => println!("prompts        gamepad pictures: {refused}"),
++        assert_eq!(forced_prompt_style(None), None);
++        assert_eq!(forced_prompt_style(Some("auto")), None);
+     }
+ }
+ 
+diff --git a/crates/darner-game/src/prompts.rs b/crates/darner-game/src/prompts.rs
+index a9945e3..1ff90b1 100644
+--- a/crates/darner-game/src/prompts.rs
++++ b/crates/darner-game/src/prompts.rs
+@@ -7,8 +7,8 @@
+ //! gamepad binds to the icon's control. [`playstation`] redraws the letters
+ //! of the buttons as a PlayStation pad's symbols. [`hook`] hands the redrawn
+ //! movie to the title. The movie is recognised by its structure, and nothing
+-//! of it is kept here. Prompts do not follow rebinding or a device change,
+-//! and the title's animated prompts keep their own pictures.
++//! of it is kept here. New movie loads can choose a different device's
++//! pictures. The title's animated prompts keep their own pictures.
+ 
+ use std::collections::{HashMap, HashSet};
+ use std::sync::OnceLock;
+diff --git a/crates/darner-game/src/prompts/hook.rs b/crates/darner-game/src/prompts/hook.rs
+index 94268d0..dcb193d 100644
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -3,15 +3,14 @@
+ //! The UI runtime asks one title function, through a pointer, for the address
+ //! of every movie it loads. [`install`] puts [`movie_address`] in that
+ //! pointer. The streaming store hands a movie over as an address in memory;
+-//! when that movie is the icon movie, a redrawn copy is kept. A movie that
+-//! later loads the icon movie by name is answered with the copy's address;
+-//! one that asks while the copy is still being drawn gets the original.
+-//! Nothing else about a request changes.
++//! when that movie is the icon movie, redrawn copies are kept. A later
++//! load by name gets the copy for the current style. The UI runtime owns
++//! any movies it already loaded, so their pictures change only on reload.
+ 
+ use std::cell::OnceCell;
+ use std::ffi::{CString, c_char, c_void};
+ use std::mem::offset_of;
+-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
++use std::sync::atomic::{AtomicU8, Ordering};
+ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+ 
+ use darner_formats::gfx;
+@@ -85,13 +84,30 @@ struct Title {
+ 
+ static TITLE: OnceLock<Title> = OnceLock::new();
+ 
+-/// What the icon movie is redrawn as, set once with the hook; key caps
+-/// until then.
+-static STYLE: OnceLock<Style> = OnceLock::new();
++/// A fixed replacement, or a chooser called each time a movie requests the icons.
++#[derive(Clone, Copy)]
++pub enum Selection {
++    Fixed(Style),
++    Automatic(fn() -> Option<Style>),
++}
++
++impl Selection {
++    fn current(self) -> Option<Style> {
++        match self {
++            Self::Fixed(style) => Some(style),
++            Self::Automatic(choose) => choose(),
++        }
++    }
++}
+ 
+-/// Whether a movie has been answered with a copy yet, so that the first
+-/// answer is logged.
+-static SERVED: AtomicBool = AtomicBool::new(false);
++static SELECTION: OnceLock<Selection> = OnceLock::new();
++
++fn selection() -> Selection {
++    SELECTION.get().copied().unwrap_or(Selection::Fixed(Style::KeyCaps))
++}
++
++/// Which styles have been served at least once, so the first answer of each is logged.
++static SERVED: AtomicU8 = AtomicU8::new(0);
+ 
+ /// Warnings logged once each, however often their cause comes back.
+ #[derive(Clone, Copy, Debug)]
+@@ -116,6 +132,7 @@ fn warn_once(warning: Warning) {
+ /// A movie the store handed over and our redrawn copy of it.
+ struct Drawn {
+     original: Box<[u8]>,
++    style: Style,
+     redrawn: &'static [u8],
+ }
+ 
+@@ -124,7 +141,7 @@ struct Stored {
+     tag: String,
+     address: usize,
+     len: usize,
+-    redrawn: &'static [u8],
++    redrawn: [Option<&'static [u8]>; 2],
+ }
+ 
+ /// The redrawn movies, one per distinct original; icon movies that could
+@@ -132,7 +149,7 @@ struct Stored {
+ /// is never freed: the title may read it for as long as it runs.
+ struct Kept {
+     drawn: Vec<Drawn>,
+-    refused: Vec<Box<[u8]>>,
++    refused: Vec<(Style, Box<[u8]>)>,
+     stored: Vec<Stored>,
+ }
+ 
+@@ -160,7 +177,7 @@ pub enum Refused {
+ }
+ 
+ /// Replaces the title's movie address pointer with [`movie_address`], which
+-/// answers with the icon movie redrawn in `style`. The pointer is read and
++/// answers with the icon movie redrawn in the selected style. The pointer is read and
+ /// checked, and the title's functions kept, before it is written.
+ ///
+ /// # Safety
+@@ -170,7 +187,7 @@ pub enum Refused {
+ pub unsafe fn install(
+     image: &LoadedImage,
+     offsets: HookOffsets,
+-    style: Style,
++    selection: Selection,
+ ) -> Result<(), Refused> {
+     let assign_string = image.code_address(offsets.string_assign.0)?;
+     let slot = offsets.movie_address_builder.0;
+@@ -193,7 +210,7 @@ pub unsafe fn install(
+         }
+     };
+     TITLE.set(title).map_err(|_| Refused::AlreadyPlaced)?;
+-    STYLE.set(style).map_err(|_| Refused::AlreadyPlaced)?;
++    SELECTION.set(selection).map_err(|_| Refused::AlreadyPlaced)?;
+     let hook: BuildAddress = movie_address;
+     // SAFETY: no title thread runs, per the caller.
+     unsafe { image.write_pointer(slot, hook as usize) }?;
+@@ -308,11 +325,11 @@ unsafe fn copy_of(memory: &InMemory) -> Option<Box<[u8]>> {
+ /// The redrawn copy of `original`, drawn once for each distinct original.
+ /// `None` when it is not the icon movie or cannot be drawn; an icon movie
+ /// that cannot be drawn is remembered, and not tried again.
+-fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
++fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
+     let drawn_before = |kept: &Kept| {
+         kept.drawn
+             .iter()
+-            .find(|drawn| drawn.original == original)
++            .find(|drawn| drawn.style == style && drawn.original == original)
+             .map(|drawn| drawn.redrawn)
+     };
+     {
+@@ -320,10 +337,10 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
+         if let Some(redrawn) = drawn_before(&kept) {
+             return Some(redrawn);
+         }
+-        if kept.refused.contains(&original) {
++        if kept.refused.iter().any(|(attempt, bytes)| *attempt == style && *bytes == original) {
+             return None;
+         }
+-        if kept.drawn.len() >= MOST_DRAWN {
++        if kept.drawn.iter().filter(|drawn| drawn.style == style).count() >= MOST_DRAWN {
+             drop(kept);
+             warn_once(Warning::TooManyMovies);
+             return None;
+@@ -331,7 +348,6 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
+     }
+     let fonts = OnceCell::new();
+     let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
+-    let style = STYLE.get().copied().unwrap_or(Style::KeyCaps);
+     let warning = match style.redraw(&original, &glyph) {
+         Ok(drawn) => {
+             let drawn = drawn.into_boxed_slice();
+@@ -340,7 +356,7 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
+                 return Some(redrawn);
+             }
+             let redrawn: &'static [u8] = Box::leak(drawn);
+-            kept.drawn.push(Drawn { original, redrawn });
++            kept.drawn.push(Drawn { original, style, redrawn });
+             drop(kept);
+             match style {
+                 Style::KeyCaps => tracing::info!(
+@@ -359,8 +375,10 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
+         Err(Refusal::NothingDrawn) => Warning::NothingDrawn,
+     };
+     let mut kept = kept();
+-    if kept.refused.len() < MOST_DRAWN && !kept.refused.contains(&original) {
+-        kept.refused.push(original);
++    if kept.refused.iter().filter(|(attempt, _)| *attempt == style).count() < MOST_DRAWN
++        && !kept.refused.iter().any(|(attempt, bytes)| *attempt == style && *bytes == original)
++    {
++        kept.refused.push((style, original));
+     }
+     drop(kept);
+     warn_once(warning);
+@@ -375,12 +393,18 @@ fn redrawn(original: Box<[u8]>) -> Option<&'static [u8]> {
+ /// `memory` names bytes the title holds readable for this call.
+ unsafe fn keep(memory: &InMemory) {
+     // SAFETY: forwarded from the caller.
+-    let redrawn = unsafe { copy_of(memory) }.and_then(redrawn);
++    let original = unsafe { copy_of(memory) };
++    let redrawn = match (original, selection()) {
++        (Some(original), Selection::Fixed(Style::KeyCaps)) => [redrawn(original, Style::KeyCaps), None],
++        (Some(original), Selection::Fixed(Style::PlayStation)) => [None, redrawn(original, Style::PlayStation)],
++        (Some(original), Selection::Automatic(_)) => [redrawn(original.clone(), Style::KeyCaps), redrawn(original, Style::PlayStation)],
++        (None, _) => [None, None],
++    };
+     let mut kept = kept();
+     kept.stored.retain(|stored| stored.tag != memory.tag);
+-    let Some(redrawn) = redrawn else {
++    if redrawn.iter().all(Option::is_none) {
+         return;
+-    };
++    }
+     if kept.stored.len() >= MOST_STORED {
+         kept.stored.remove(0);
+     }
+@@ -393,19 +417,22 @@ unsafe fn keep(memory: &InMemory) {
+ }
+ 
+ /// The redrawn copy of the movie the store keeps at `memory`.
+-fn served(memory: &InMemory) -> Option<&'static [u8]> {
++fn served(memory: &InMemory, style: Style) -> Option<&'static [u8]> {
+     kept()
+         .stored
+         .iter()
+         .find(|stored| {
+             stored.tag == memory.tag && stored.address == memory.address && stored.len == memory.len
+         })
+-        .map(|stored| stored.redrawn)
++        .and_then(|stored| stored.redrawn[style as usize])
+ }
+ 
+ /// Answers a movie that loads the icon movie by name with our copy.
+ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
+-    let Some(movie) = served(memory) else {
++    let Some(style) = selection().current() else {
++        return;
++    };
++    let Some(movie) = served(memory, style) else {
+         return;
+     };
+     // SAFETY: the name in the caller's record, owned by the caller.
+@@ -417,8 +444,9 @@ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
+     // SAFETY: the title's own string assignment on the answer string, the
+     // way the title's function has just assigned it; the text is copied.
+     unsafe { (title.assign_string)(out, text.as_ptr()) };
+-    if !SERVED.swap(true, Ordering::Relaxed) {
+-        match STYLE.get().copied().unwrap_or(Style::KeyCaps) {
++    let bit = 1 << style as u8;
++    if SERVED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
++        match style {
+             Style::KeyCaps => {
+                 tracing::info!("prompts: the title loads the icon movie with key caps");
+             }
+@@ -468,12 +496,12 @@ extern "system" fn movie_address(this: *mut c_void, out: *mut UiString, location
+ #[cfg(test)]
+ mod tests {
+     use std::ffi::{CStr, c_char, c_void};
+-    use std::sync::Mutex;
++    use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+ 
+     use super::super::fixtures::{icon_movie, known_icons};
+     use super::{
+         InMemory, LARGEST_MOVIE_BYTES, Location, Request, TEXT_BUFFER_BYTES, TITLE, Title,
+-        UiString, UiText, address_text, movie_address,
++        SELECTION, Selection, Style, UiString, UiText, address_text, movie_address,
+     };
+ 
+     /// A UI runtime string block: twelve bytes of header, then the text and
+@@ -629,6 +657,9 @@ mod tests {
+ 
+     #[test]
+     fn a_movie_loaded_by_name_is_answered_with_the_redrawn_copy_of_what_the_store_holds() {
++        static KEY_CAPS: AtomicBool = AtomicBool::new(true);
++        let choose = || KEY_CAPS.load(Ordering::Relaxed).then_some(Style::KeyCaps);
++        assert!(SELECTION.set(Selection::Automatic(choose)).is_ok());
+         assert!(
+             TITLE
+                 .set(Title {
+@@ -652,6 +683,10 @@ mod tests {
+         let ours = InMemory::parse(&served[0]).unwrap();
+         assert_eq!(ours.tag, "darner:our.movie");
+         assert_ne!(ours.address, icons.as_ptr().addr());
++        KEY_CAPS.store(false, Ordering::Relaxed);
++        assert_eq!(ask(3, &name, &one), [""; 0]);
++        KEY_CAPS.store(true, Ordering::Relaxed);
++        assert_eq!(ask(3, &name, &one), served);
+         // Only a movie loaded by a movie is answered with the copy.
+         assert_eq!(ask(2, &name, &one), [""; 0]);
+ 
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 8479338..4359d84 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -20603,7 +20603,7 @@ impl Host {
+             // What the screen will show of the title's, before our own
+             // panel, notice, advisor and menu go over it (`DARNER_FLICKER_DETECT=1`).
+             let flicker_slot = p.flicker.as_mut().and_then(|d| d.record(self, list, &back, format, (width, height), frame));
+-            p.panel.draw(self, copy, &back, (width, height), format);
++            let panel_drawn = p.panel.draw(self, copy, &back, (width, height), format);
+             p.notice.draw(self, copy, &back, (width, height), format);
+             if !p.notice.showing()
+                 && let Some(n) = p.low_commit.due()
+@@ -20611,7 +20611,7 @@ impl Host {
+                 n.draw(self, copy, &back, (width, height), format);
+             }
+             p.advisor.draw(self, copy, &back, (width, height), format, p.notice.showing());
+-            p.menu.draw(self, copy, &back, (width, height), format);
++            p.menu.draw(self, copy, &back, (width, height), format, panel_drawn);
+             if composed {
+                 crate::barstat::rb(list, &[transition(
+                     &back,
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 20fd5b4..161a1fb 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -294,7 +294,7 @@ fn page_of(var: &str) -> &'static str {
+         FRAMEGEN | "DARNER_MENU_FG_TYPE" | "DARNER_MOVIE_GATE" | MFG | FORCE_MFG => "framegen",
+         "DARNER_ADVISOR" | "DARNER_FPS_LINE" | HUD_SIDE | "DARNER_FULLSCREEN" | "DARNER_HDR" | LANGUAGE | "DARNER_SKIP_BINK" => "display",
+         v if v == "DARNER_PANEL" || v.starts_with("DARNER_PANEL_") => "stats",
+-        "DARNER_CONTROLS" | "DARNER_MOUSE_CAPTURE" | "DARNER_MNK" | BINDS | "DARNER_VEHICLE_AUTO_CENTER"
++        "DARNER_CONTROLS" | "DARNER_MOUSE_CAPTURE" | "DARNER_MNK" | "DARNER_PROMPTS" | BINDS | "DARNER_VEHICLE_AUTO_CENTER"
+         | "DARNER_IME_ENGLISH" | "DARNER_KEY_STICK_MENU" => "controls",
+         HOME_ROW | CACHE_ROW | PRELOAD_JOBS => "tools",
+         _ => "advanced",
+@@ -642,10 +642,11 @@ const ITEMS: &[Item] = &[
+     Item { var: "DARNER_PANEL_COST", label: "menu.setting.stats_cost", values: UNSET_ON, live: true },
+     Item { var: "DARNER_FULLSCREEN", label: "menu.setting.fullscreen", values: UNSET_ON, live: false },
+     Item { var: "DARNER_HDR", label: "menu.setting.hdr", values: UNSET_ON, live: false },
+-    Item { var: "DARNER_CONTROLS", label: "menu.setting.controls", values: &[("", "menu.value.auto"), ("keyboard", "menu.option.controls.keyboard"), ("gamepad", "menu.option.controls.gamepad"), ("dualsense", "menu.option.controls.dualsense")], live: false },
+-    Item { var: "DARNER_MOUSE_CAPTURE", label: "menu.setting.mouse_capture", values: UNSET_ON, live: false },
++    Item { var: "DARNER_CONTROLS", label: "menu.setting.controls", values: &[("", "menu.value.auto"), ("keyboard", "menu.option.controls.keyboard"), ("gamepad", "menu.option.controls.gamepad"), ("dualsense", "menu.option.controls.dualsense")], live: true },
++    Item { var: "DARNER_MOUSE_CAPTURE", label: "menu.setting.mouse_capture", values: &[("", "menu.value.auto"), ("1", "menu.value.on"), ("0", "menu.value.off")], live: true },
+     // Keys and sensitivity in bindings.ini in %LOCALAPPDATA%\darner (apps\darner\src\play.rs).
+-    Item { var: "DARNER_MNK", label: "menu.setting.mouse_keyboard", values: UNSET_ON, live: false },
++    Item { var: "DARNER_MNK", label: "menu.setting.mouse_keyboard", values: UNSET_ON, live: true },
++    Item { var: "DARNER_PROMPTS", label: "BUTTON PROMPTS", values: &[("", "menu.value.auto"), ("keys", "KEYS"), ("xbox", "XBOX"), ("playstation", "PLAYSTATION")], live: false },
+     Item { var: BINDS, label: "menu.setting.key_bindings", values: &[("", "menu.option.key_bindings.default")], live: false },
+     Item { var: "DARNER_VEHICLE_AUTO_CENTER", label: "menu.setting.vehicle_auto_center", values: UNSET_ON, live: true },
+     Item { var: "DARNER_KEY_STICK_MENU", label: "menu.setting.map_key_speed", values: &[("0.25", "0.25"), ("0.4", "0.4"), ("", "menu.option.map_key_speed.default"), ("0.75", "0.75"), ("1", "menu.option.map_key_speed.1")], live: true },
+@@ -911,6 +912,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
+             "menu.setting.mouse_keyboard.help.2",
+             "menu.setting.mouse_keyboard.help.3",
+         ],
++        "DARNER_PROMPTS" => [
++            "AUTO FOLLOWS THE DEVICE WHEN THE GAME LOADS ITS ICONS.",
++            "PICK A FAMILY TO KEEP IT FIXED.",
++            "SAVE AND RESTART TO APPLY.",
++        ],
+         BINDS => [
+             "menu.setting.key_bindings.help.1",
+             "menu.setting.key_bindings.help.2",
+@@ -1588,12 +1594,12 @@ fn fps_line_on() -> &'static AtomicBool {
+ }
+ 
+ /// That line: the frames rendered a second and, while frame generation shows more, those shown.
+-fn fps_line() -> Option<(u32, u32)> {
++fn fps_line(panel_drawn: bool) -> Option<(u32, u32)> {
+     if !fps_line_on().load(Ordering::Relaxed) {
+         return None;
+     }
+-    // The stats panel has that corner (F3), and says the same.
+-    if super::panel::shown().load(Ordering::Relaxed) {
++    // The stats panel takes that corner once there is a picture to display.
++    if panel_drawn {
+         return None;
+     }
+     let tenths = super::METER_FPS_TENTHS.load(Ordering::Relaxed);
+@@ -2760,6 +2766,11 @@ impl Menu {
+                     }
+                 } else if i.var == "DARNER_VEHICLE_AUTO_CENTER" && v != "1" {
+                     String::new()
++                } else if i.var == "DARNER_PROMPTS" {
++                    match v.trim().to_ascii_lowercase().as_str() {
++                        "keys" | "xbox" | "playstation" => v.trim().to_ascii_lowercase(),
++                        _ => String::new(),
++                    }
+                 } else if i.var == HOME_ROW || i.var == CACHE_ROW {
+                     picked_folder(i.var)
+                 } else if i.var == PAGE && v.is_empty() {
+@@ -3331,6 +3342,10 @@ impl Menu {
+     /// A setting the build reads at each use: changed in this run's environment at once.
+     fn apply_live(&self, i: usize) {
+         let (var, value) = (ITEMS[i].var, &self.values[i]);
++        match var {
++            "DARNER_CONTROLS" | "DARNER_MOUSE_CAPTURE" | "DARNER_MNK" => crate::input::set(var, value),
++            _ => {}
++        }
+         // SAFETY: the variables changed here are read by this build with
+         // std::env::var at each use; Windows' environment block is locked by
+         // the process heap's routines, and std holds its own lock.
+@@ -4292,7 +4307,7 @@ impl Menu {
+     }
+ 
+     /// Records the copy of the box onto `back` (in the copy-destination state).
+-    pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
++    pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT, panel_drawn: bool) {
+         let pct = ui_scale(height);
+         // The mouse is mapped by the picture's size (`Menu::cursor`, `Menu::hit_test`).
+         self.backbuffer = (width, height);
+@@ -4305,7 +4320,7 @@ impl Menu {
+         }
+         // Closed: the frame-rate line in the corner, if it is wanted and there is a rate.
+         let open = Self::open();
+-        let line = if open { None } else { fps_line() };
++        let line = if open { None } else { fps_line(panel_drawn) };
+         if !open && line.is_none() {
+             return;
+         }
+diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
+index 1ff0826..4839828 100644
+--- a/crates/darner-gpu/src/host/panel.rs
++++ b/crates/darner-gpu/src/host/panel.rs
+@@ -1181,7 +1181,7 @@ impl Buffers {
+         }
+         let card = card?;
+         crate::cardledger::made(&host.device, &card, crate::cardledger::Kind::OtherLocal);
+-        Some(Buffers { blend, format, pct, width, height, drawn: height, pitch, uploads, card, turn: 0, fresh: false })
++        Some(Buffers { blend, format, pct, width, height, drawn: 0, pitch, uploads, card, turn: 0, fresh: false })
+     }
+ 
+     /// Writes the picture `canvas`, of the buffers' size, of which the first `drawn` rows are
+@@ -1203,7 +1203,7 @@ impl Buffers {
+     /// state to be copied into), its upper left corner at `at`.
+     fn copy(&mut self, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, at: (u32, u32), (width, height): (u32, u32)) {
+         let (w, h) = (self.width, self.drawn);
+-        if at.0 >= width || at.1 >= height {
++        if h == 0 || at.0 >= width || at.1 >= height {
+             return;
+         }
+         // SAFETY: an open list and live resources; the box lies within both.
+@@ -1263,9 +1263,8 @@ pub(super) struct Panel {
+     made: bool,
+     changed: bool,
+     buffers: Option<Buffers>,
+-    failed: bool,
+-    /// The picture the failed buffers were for: a change of it tries again.
+-    failed_at: Option<(DXGI_FORMAT, u32)>,
++    /// The picture the failed buffers were for, and when to retry it.
++    failed_at: Option<((DXGI_FORMAT, u32, bool), Instant)>,
+     /// The picture's size, as the last draw had it.
+     output: (u32, u32),
+     /// The graphs' samples, 0 to 1 of their scales ([`GRAPHS`]).
+@@ -1297,7 +1296,6 @@ impl Panel {
+             made: false,
+             changed: false,
+             buffers: None,
+-            failed: false,
+             failed_at: None,
+             output: (0, 0),
+             history: vec![Vec::new(); GRAPHS],
+@@ -1353,11 +1351,13 @@ impl Panel {
+         self.worst = self.worst.max((now - self.last).as_secs_f64() * 1e3);
+         self.last = now;
+         let elapsed = now - self.since;
+-        if elapsed < EVERY && !(line && elapsed * 2 >= EVERY) {
++        // The first measured interval is enough to show the panel. Later samples use
++        // the normal cadence so opening it does not leave the corner blank.
++        if !sample_due(self.made, self.frames, elapsed, line) {
+             return;
+         }
+         let Some(host) = super::host() else { return };
+-        let frames = f64::from(self.frames);
++        let frames = f64::from(self.frames - u32::from(!self.made));
+         let counters = Counters::now();
+         let c = counters.since(self.before, frames);
+         self.before = counters;
+@@ -1388,33 +1388,34 @@ impl Panel {
+         back: &ID3D12Resource,
+         (width, height): (u32, u32),
+         format: DXGI_FORMAT,
+-    ) {
+-        // A failed making of the buffers gives up on this picture only: a
+-        // resize (or a format change) tries again.
+-        let pct = ui_scale(height);
+-        if self.failed && self.failed_at == Some((format, pct)) {
+-            return;
+-        }
++    ) -> bool {
++        self.output = (width, height);
+         if !shown().load(Ordering::Relaxed) || !self.made || (self.rows.is_empty() && !self.graphs && self.below.is_empty()) {
+-            return;
++            return false;
+         }
+         let began = Instant::now();
+-        self.output = (width, height);
++        let pct = ui_scale(height);
+         // Not the title's: the frame recorder leaves it out.
+         #[cfg(any(feature = "diagnostics", feature = "record"))]
+         let _ours = crate::replay::record::unrecorded();
+         // See-through (`DARNER_PANEL_SEE`): painted with alpha and blended.
+         let solid = super::overlay::solid().filter(|_| super::overlay::takes(format));
+         let blend = solid.is_some();
+-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct, b.blend) != (format, pct, blend)) {
++        let picture = (format, pct, blend);
++        if self.failed_at.is_some_and(|(failed, retry)| failed == picture && began < retry) {
++            return false;
++        }
++        if !blend && bpp(format).is_none() {
++            return false;
++        }
++        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct, b.blend) != picture) {
+             // (What the card may still read stays: a picture's size changes once or twice in a run.)
+             std::mem::forget(self.buffers.take());
+             self.buffers = Buffers::new_for(host, Kind::Stats, format, pct, blend);
+-            self.failed = self.buffers.is_none();
+-            self.failed_at = self.failed.then_some((format, pct));
++            self.failed_at = self.buffers.is_none().then(|| (picture, Instant::now() + EVERY));
+             self.changed = true;
+         }
+-        let Some(buffers) = &mut self.buffers else { return };
++        let Some(buffers) = &mut self.buffers else { return false };
+         let right = (super::menu::hud_right().load(Ordering::Relaxed), super::menu::hud_bottom().load(Ordering::Relaxed));
+         if self.below.iter().any(|r| matches!(r, StatRow::Bar { .. })) {
+             let at = corner(pct, (buffers.width, buffers.drawn), (width, height), right);
+@@ -1430,10 +1431,14 @@ impl Panel {
+                 self.changed = true;
+             }
+         }
+-        if std::mem::take(&mut self.changed)
++        if self.changed
+             && let Some((canvas, drawn)) = render_stats(&self.rows, self.graphs.then_some(&self.history[..]), &self.shown_below, pct)
+         {
+             buffers.write(&canvas, drawn);
++            self.changed = false;
++        }
++        if buffers.drawn == 0 {
++            return false;
+         }
+         let size = (buffers.width, buffers.drawn);
+         let at = corner(pct, size, (width, height), right);
+@@ -1451,14 +1456,33 @@ impl Panel {
+                     // SAFETY: plain variable change, read by this thread.
+                     unsafe { std::env::remove_var("DARNER_PANEL_SEE") };
+                     self.changed = true;
++                    return false;
+                 }
+             }
+             None => buffers.copy(&list.list, back, at, (width, height)),
+         }
+         self.cost += began.elapsed();
++        true
+     }
+ }
+ 
++fn sample_due(made: bool, frames: u32, elapsed: Duration, line: bool) -> bool {
++    if made {
++        elapsed >= EVERY || (line && elapsed * 2 >= EVERY)
++    } else {
++        frames > 1 && !elapsed.is_zero()
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn first_panel_sample_only_waits_for_one_frame_interval() {
++    assert!(!sample_due(false, 1, Duration::ZERO, false));
++    assert!(sample_due(false, 2, Duration::from_millis(16), false));
++    assert!(!sample_due(true, 2, Duration::from_millis(16), false));
++    assert!(sample_due(true, 20, EVERY, false));
++}
++
+ /// How long the start's notice stays.
+ const NOTICE_FOR: Duration = Duration::from_secs(30);
+ /// The longest notice line, in characters.
+diff --git a/crates/darner-gpu/src/input.rs b/crates/darner-gpu/src/input.rs
+new file mode 100644
+index 0000000..2c7e7aa
+--- /dev/null
++++ b/crates/darner-gpu/src/input.rs
+@@ -0,0 +1,110 @@
++//! Input settings read by the window and input threads while F1 can change them.
++
++use std::sync::{LazyLock, OnceLock, atomic::{AtomicU8, Ordering}};
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Controls {
++    Auto,
++    Keyboard,
++    Gamepad,
++    DualSense,
++}
++
++impl Controls {
++    fn parse(value: &str) -> Self {
++        match value {
++            "keyboard" => Self::Keyboard,
++            "gamepad" => Self::Gamepad,
++            "dualsense" => Self::DualSense,
++            _ => Self::Auto,
++        }
++    }
++}
++
++/// One atomic snapshot keeps the controls mode and its switches together on the poll path.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub struct InputSettings(u8);
++
++impl InputSettings {
++    pub fn controls(self) -> Controls {
++        [Controls::Auto, Controls::Keyboard, Controls::Gamepad, Controls::DualSense][usize::from(self.0 & 3)]
++    }
++
++    pub fn mnk(self) -> bool {
++        self.0 & 4 != 0
++    }
++
++    /// An unset capture preference uses the default of the selected mouse path.
++    pub fn capture(self) -> Option<bool> {
++        match self.0 & 24 {
++            8 => Some(true),
++            16 => Some(false),
++            _ => None,
++        }
++    }
++
++    fn updated(self, var: &str, value: &str) -> Self {
++        let (mask, bits) = match var {
++            "DARNER_CONTROLS" => (3, Controls::parse(value) as u8),
++            "DARNER_MNK" => (4, u8::from(value == "1") * 4),
++            "DARNER_MOUSE_CAPTURE" => (24, match value { "1" => 8, "0" => 16, _ => 0 }),
++            _ => return self,
++        };
++        Self((self.0 & !mask) | bits)
++    }
++}
++
++static SETTINGS: LazyLock<AtomicU8> = LazyLock::new(|| {
++    let settings = ["DARNER_CONTROLS", "DARNER_MNK", "DARNER_MOUSE_CAPTURE"]
++        .into_iter()
++        .fold(InputSettings(0), |settings, var| {
++            settings.updated(var, &std::env::var(var).unwrap_or_default())
++        });
++    AtomicU8::new(settings.0)
++});
++
++pub fn settings() -> InputSettings {
++    InputSettings(SETTINGS.load(Ordering::Acquire))
++}
++
++static WINDOW_CHANGED: OnceLock<fn()> = OnceLock::new();
++
++/// Installs the window notification used to apply clip and cursor changes on its owning thread.
++pub fn on_settings_changed(notify: fn()) {
++    let _ = WINDOW_CHANGED.set(notify);
++}
++
++#[cfg(windows)]
++pub(crate) fn set(var: &str, value: &str) {
++    let old = SETTINGS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
++        let new = InputSettings(old).updated(var, value).0;
++        (new != old).then_some(new)
++    });
++    if old.is_ok() {
++        tracing::info!(var, value, "F1 input setting changed live");
++        if let Some(notify) = WINDOW_CHANGED.get() {
++            notify();
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn input_switches_update_independently() {
++        let start = InputSettings(0).updated("DARNER_CONTROLS", "keyboard");
++        let on = start.updated("DARNER_MNK", "1").updated("DARNER_MOUSE_CAPTURE", "1");
++        assert_eq!(on.controls(), Controls::Keyboard);
++        assert!(on.mnk());
++        assert_eq!(on.capture(), Some(true));
++
++        let off = on.updated("DARNER_MNK", "").updated("DARNER_MOUSE_CAPTURE", "0");
++        assert_eq!(off.controls(), Controls::Keyboard);
++        assert!(!off.mnk());
++        assert_eq!(off.capture(), Some(false));
++        assert_eq!(off.updated("DARNER_MOUSE_CAPTURE", "").capture(), None);
++        assert_eq!(off.updated("DARNER_CONTROLS", "").controls(), Controls::Auto);
++    }
++}
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index dbf187e..f1689d5 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -127,6 +127,8 @@ pub fn settings_pad_mode() -> SettingsPadMode {
+ /// (read by the input module).
+ pub static SETTINGS_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
++pub mod input;
++
+ /// `DARNER_KEY_STICK_MENU` (0.1..1.0, default 0.5; 1 = the full push, as before): the factor for the stick values
+ /// that keys produce while a menu, the map or the pause screen is up (read by the input
+ /// module through [`key_stick_menu`]; F1's MAP KEY SPEED changes it live through
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index afb993d..7bd2484 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -40,6 +40,10 @@ mod haptics;
+ // Any other HID pad (no-name USB pads and the like), after VIscosity (d8db7a0).
+ #[cfg(any(windows, test))]
+ mod generic;
++#[cfg(windows)]
++pub(super) mod prompt;
++#[cfg(windows)]
++pub use prompt::{PromptStyle, forced_prompt_style, prompt_style};
+ 
+ /// `darner pads`: the pads XInput lists, then what each generic HID pad
+ /// sends for `seconds` (its button numbers, for `DARNER_PAD_BUTTONS`).
+@@ -1290,23 +1294,11 @@ impl State {
+ }
+ 
+ #[cfg(windows)]
+-#[derive(Clone, Copy, PartialEq, Eq)]
+-pub(super) enum Controls {
+-    Auto,
+-    Keyboard,
+-    Gamepad,
+-    DualSense,
+-}
++pub(super) use darner_gpu::input::Controls;
+ 
+ #[cfg(windows)]
+ pub(super) fn controls() -> Controls {
+-    static MODE: LazyLock<Controls> = LazyLock::new(|| match std::env::var("DARNER_CONTROLS").as_deref() {
+-        Ok("keyboard") => Controls::Keyboard,
+-        Ok("gamepad") => Controls::Gamepad,
+-        Ok("dualsense") => Controls::DualSense,
+-        _ => Controls::Auto,
+-    });
+-    *MODE
++    darner_gpu::input::settings().controls()
+ }
+ 
+ /// Whether the title sees pads only, with no keyboard nor mouse device, so it shows its
+@@ -1315,7 +1307,13 @@ pub(super) fn controls() -> Controls {
+ #[cfg(windows)]
+ pub(crate) fn pads_only() -> bool {
+     // The device tests feed keys and a mouse whatever the switches say.
+-    !cfg!(test) && (pads_only_for(controls(), mnk_on()) || launcher_keyboard_off())
++    !cfg!(test) && !keyboard_mouse_enabled()
++}
++
++#[cfg(windows)]
++pub(super) fn keyboard_mouse_enabled() -> bool {
++    let settings = darner_gpu::input::settings();
++    !launcher_keyboard_off() && !pads_only_for(settings.controls(), settings.mnk())
+ }
+ 
+ /// DARNER_GAME_KEYBOARD mirrors the Omega launcher's Game keyboard switch.
+@@ -1358,22 +1356,19 @@ fn stock_key_prompts_for(mode: Controls, mnk: bool, native_mouse: bool, bindings
+     !pads_only_for(mode, mnk) && (native_mouse || !bindings_set)
+ }
+ 
+-/// MOUSE AND KEYBOARD in F1 (`DARNER_MNK=1`).
+ #[cfg(windows)]
+-fn mnk_on() -> bool {
+-    static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("DARNER_MNK").is_some_and(|v| v == "1"));
+-    *ON
++pub(super) fn mnk_on() -> bool {
++    darner_gpu::input::settings().mnk()
+ }
+ #[cfg(not(windows))]
+ pub(crate) fn pads_only() -> bool {
+     false
+ }
+ 
+-/// Whether the title's prompts are to show keys: MOUSE AND KEYBOARD on in F1 or CONTROLS
+-/// KEYBOARD, the opposite of [`pads_only`]. GAMEPAD and DUALSENSE never.
++/// Whether the prompt chooser currently asks for keys.
+ #[cfg(windows)]
+ pub fn key_prompts() -> bool {
+-    !launcher_keyboard_off() && !pads_only_for(controls(), mnk_on())
++    prompt_style() == PromptStyle::Keys
+ }
+ #[cfg(not(windows))]
+ pub fn key_prompts() -> bool {
+@@ -2140,10 +2135,8 @@ const HALF_F32_BITS: u32 = 0x3f00_0000;
+ 
+ /// The native mouse path: only with MOUSE AND KEYBOARD on in F1 (`DARNER_MNK=1`), as the
+ /// rest of the keyboard and mouse input; `DARNER_NATIVE_MOUSE=0` turns it off even then.
+-static NATIVE_MOUSE_ON: LazyLock<bool> = LazyLock::new(|| {
+-    std::env::var_os("DARNER_MNK").is_some_and(|v| v == "1")
+-        && std::env::var_os("DARNER_NATIVE_MOUSE").is_none_or(|v| v != "0")
+-});
++static NATIVE_MOUSE_ON: LazyLock<bool> =
++    LazyLock::new(|| std::env::var_os("DARNER_NATIVE_MOUSE").is_none_or(|v| v != "0"));
+ static MENU_MOUSE_ON: LazyLock<bool> =
+     LazyLock::new(|| std::env::var_os("DARNER_MENU_MOUSE").is_none_or(|v| v != "0"));
+ static MOUSE_INVERT_Y: LazyLock<bool> =
+@@ -2269,8 +2262,8 @@ static RAW_DY: AtomicI32 = AtomicI32::new(0);
+ /// before.
+ static LOOK_DX: AtomicI32 = AtomicI32::new(0);
+ static LOOK_DY: AtomicI32 = AtomicI32::new(0);
+-/// Whether Raw Input for mouse look was registered on the title's window.
+-static LOOK_RAW: AtomicBool = AtomicBool::new(false);
++/// Native mouse and stick look use the same foreground Raw Input registration.
++static RAW_MOUSE_WINDOW: AtomicUsize = AtomicUsize::new(0);
+ 
+ /// `DARNER_OMEGA_RAW_LOOK` (on unless `0`).
+ pub fn raw_look_on() -> bool {
+@@ -2281,7 +2274,7 @@ pub fn raw_look_on() -> bool {
+ 
+ /// Whether mouse look reads Raw Input: on, and registered on the window.
+ pub fn raw_look_ready() -> bool {
+-    raw_look_on() && LOOK_RAW.load(Ordering::Relaxed)
++    raw_look_on() && RAW_MOUSE_WINDOW.load(Ordering::Relaxed) != 0
+ }
+ 
+ /// The mouse look movement since the last call (and none kept for later).
+@@ -2294,18 +2287,8 @@ pub fn take_look_delta() -> (i64, i64) {
+ /// then, and its messages go to `on_raw_input`).
+ #[cfg(windows)]
+ pub fn register_look_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
+-    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
+-    if !raw_look_on() || native_mouse_enabled() || hwnd.is_null() || LOOK_RAW.load(Ordering::Relaxed) {
+-        return;
+-    }
+-    let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: 0, hwndTarget: hwnd };
+-    // SAFETY: valid single RAWINPUTDEVICE entry pointing to `hwnd`.
+-    let ok = unsafe { RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32) };
+-    if ok == 0 {
+-        tracing::warn!(error = %std::io::Error::last_os_error(), "mouse look: Raw Input not registered (the cursor's movement is used)");
+-    } else {
+-        LOOK_RAW.store(true, Ordering::Relaxed);
+-        tracing::info!("mouse look reads Raw Input: no edge to the window (DARNER_OMEGA_RAW_LOOK=0: the cursor)");
++    if raw_look_on() && !native_mouse_enabled() {
++        register_mouse(hwnd);
+     }
+ }
+ 
+@@ -2334,6 +2317,7 @@ pub fn on_look_raw_input(lparam: isize) {
+     // SAFETY: `dwType == RIM_TYPEMOUSE`.
+     let mouse = unsafe { &raw.data.mouse };
+     if (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 {
++        prompt::note_motion((i64::from(mouse.lLastX), i64::from(mouse.lLastY)));
+         LOOK_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
+         LOOK_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+     }
+@@ -2927,7 +2911,17 @@ fn wheel_hold_step(latch: &mut bool, rmb: bool, wheel_active: bool) -> bool {
+ }
+ 
+ pub fn native_mouse_enabled() -> bool {
+-    !gameplay_kbm_disabled() && *NATIVE_MOUSE_ON
++    darner_gpu::input::settings().mnk() && !gameplay_kbm_disabled() && *NATIVE_MOUSE_ON
++}
++
++#[cfg(windows)]
++pub(crate) fn native_mouse_available() -> bool {
++    *NATIVE_MOUSE_ON
++}
++
++#[cfg(windows)]
++fn native_capture_enabled() -> bool {
++    native_mouse_enabled() && darner_gpu::input::settings().capture() != Some(false)
+ }
+ 
+ pub fn menu_mouse_enabled() -> bool {
+@@ -3393,11 +3387,18 @@ fn take_mouse_delta_at(block_addr: usize, now_us: u64) -> (i32, i32) {
+ 
+ #[cfg(windows)]
+ pub fn register_raw_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
++    if native_mouse_enabled() && !hwnd.is_null() {
++        GAME_HWND.store(hwnd as usize, Ordering::Relaxed);
++        register_mouse(hwnd);
++    }
++}
++
++#[cfg(windows)]
++fn register_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
+     use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
+-    if !native_mouse_enabled() || hwnd.is_null() {
++    if hwnd.is_null() || RAW_MOUSE_WINDOW.load(Ordering::Relaxed) == hwnd as usize {
+         return;
+     }
+-    GAME_HWND.store(hwnd as usize, Ordering::Relaxed);
+     let rid = RAWINPUTDEVICE {
+         usUsagePage: 0x01,
+         usUsage: 0x02,
+@@ -3412,12 +3413,13 @@ pub fn register_raw_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
+             "RegisterRawInputDevices(mouse) failed"
+         );
+     } else {
++        RAW_MOUSE_WINDOW.store(hwnd as usize, Ordering::Relaxed);
+         tracing::info!("registered raw mouse input on title window");
+     }
+ }
+ 
+ #[cfg(windows)]
+-fn notify_window_cursor(hwnd: windows_sys::Win32::Foundation::HWND) {
++pub(super) fn notify_window_cursor(hwnd: windows_sys::Win32::Foundation::HWND) {
+     use windows_sys::Win32::UI::WindowsAndMessaging::{
+         HTCLIENT, PostMessageW, WM_MOUSEMOVE, WM_SETCURSOR,
+     };
+@@ -3628,7 +3630,7 @@ pub fn apply_effective_capture(
+         GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+     };
+     use windows_sys::Win32::UI::WindowsAndMessaging::ClipCursor;
+-    let capture = capture && native_mouse_enabled();
++    let capture = capture && native_capture_enabled();
+     let prev = CAPTURED.swap(capture, Ordering::SeqCst);
+     if prev == capture {
+         return;
+@@ -3701,7 +3703,7 @@ pub fn on_client_lbutton_down(
+         }
+         return false;
+     }
+-    if !mouse_captured() {
++    if !mouse_captured() && native_capture_enabled() {
+         apply_effective_capture(hwnd, true, true);
+         return true;
+     }
+@@ -3723,6 +3725,7 @@ pub fn toggle_user_mouse_capture(hwnd: windows_sys::Win32::Foundation::HWND) {
+ #[cfg(windows)]
+ pub fn on_window_unfocused(destroyed_hwnd: windows_sys::Win32::Foundation::HWND) {
+     if !destroyed_hwnd.is_null() {
++        let _ = RAW_MOUSE_WINDOW.compare_exchange(destroyed_hwnd as usize, 0, Ordering::Relaxed, Ordering::Relaxed);
+         let _ = GAME_HWND.compare_exchange(
+             destroyed_hwnd as usize,
+             0,
+@@ -3800,6 +3803,9 @@ pub fn on_raw_input(hwnd: windows_sys::Win32::Foundation::HWND, lparam: isize) {
+     // SAFETY: `dwType == RIM_TYPEMOUSE`.
+     let mouse = unsafe { &raw.data.mouse };
+     if (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 {
++        if !darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed) {
++            prompt::note_motion((i64::from(mouse.lLastX), i64::from(mouse.lLastY)));
++        }
+         RAW_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
+         RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+     } else if !hwnd.is_null() {
+@@ -3813,6 +3819,9 @@ pub fn on_raw_input(hwnd: windows_sys::Win32::Foundation::HWND, lparam: isize) {
+                     y: (rect.bottom - rect.top) / 2,
+                 };
+                 if ClientToScreen(hwnd, &mut center) != 0 {
++                    if !darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed) {
++                        prompt::note_motion((i64::from(cur.x) - i64::from(center.x), i64::from(cur.y) - i64::from(center.y)));
++                    }
+                     RAW_DX.fetch_add(cur.x - center.x, Ordering::Relaxed);
+                     RAW_DY.fetch_add(cur.y - center.y, Ordering::Relaxed);
+                     SetCursorPos(center.x, center.y);
+@@ -3943,6 +3952,17 @@ mod host {
+             )
+     }
+ 
++    /// A held button or a stationary deflected stick should not take the pictures back.
++    fn pad_prompt_activity(pad: PadState, previous: PadState) -> bool {
++        pad_active(pad)
++            && (pad.buttons & !previous.buttons != 0
++                || !pad_active(previous)
++                || [(pad.left_x, previous.left_x), (pad.left_y, previous.left_y),
++                    (pad.right_x, previous.right_x), (pad.right_y, previous.right_y),
++                    (pad.left_trigger, previous.left_trigger), (pad.right_trigger, previous.right_trigger)]
++                    .iter().any(|(now, before)| (now - before).abs() >= 0.12))
++    }
++
+     #[derive(Default)]
+     struct PadActivity {
+         last_reset: Option<Instant>,
+@@ -4077,12 +4097,12 @@ mod host {
+             let menu_cause = crate::mousehook::menu_or_paused_cause();
+             let in_menu = menu_cause.is_some();
+             let want = super::should_capture_mouse(
+-                super::native_mouse_enabled(),
++                super::native_capture_enabled(),
+                 super::USER_WANT_CAPTURE.load(Ordering::Relaxed),
+                 focused.is_some(),
+                 in_menu,
+             );
+-            if super::CAPTURED.load(Ordering::Relaxed) != (want && super::native_mouse_enabled()) {
++            if super::CAPTURED.load(Ordering::Relaxed) != want {
+                 // Why the capture changes (#189: released at random until a click, no reason logged).
+                 tracing::info!(
+                     want,
+@@ -4287,6 +4307,7 @@ mod host {
+                 let generic = super::generic::enabled();
+                 let hid_mode = if sony == Mode::Off && generic { Mode::Auto } else { sony };
+                 let previous_hid = self.hid_slots[0];
++                let previous_pads = self.pads;
+                 self.pads = super::playstation::slots(hid_mode, xinput, &mut self.hid_slots, || {
+                     let mut pads =
+                         if sony == Mode::Off { Vec::new() } else { super::playstation::pads() };
+@@ -4302,6 +4323,18 @@ mod host {
+                 {
+                     *free = Some(stadia);
+                 }
++                if super::prompt::automatic()
++                    && !darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
++                    && focused()
++                {
++                    if let Some((slot, _)) = self.pads.iter().enumerate().find(|&(slot, pad)| {
++                        pad.is_some_and(|pad| pad_prompt_activity(pad, previous_pads[slot].unwrap_or_default()))
++                    }) {
++                        let sony = self.hid_slots[slot].is_some_and(|id| id & super::generic::ID == 0);
++                        super::prompt::note_pad(sony);
++                    }
++                    let _ = super::prompt_style();
++                }
+                 let mode = darner_gpu::settings_pad_mode();
+                 // XInput and Sony HID can trade slot zero without an empty sample in between.
+                 if mode != darner_gpu::SettingsPadMode::Off && previous_hid != self.hid_slots[0] {
+@@ -4703,6 +4736,19 @@ mod host {
+         }
+     }
+ 
++    #[test]
++    fn pad_prompts_require_a_button_press_or_significant_stick_change() {
++        let idle = PadState::default();
++        let drift = PadState { left_x: 0.1, ..idle };
++        let moved = PadState { left_x: 0.5, ..idle };
++        let button = PadState { buttons: A, ..moved };
++        assert!(!pad_prompt_activity(drift, idle));
++        assert!(pad_prompt_activity(moved, drift));
++        assert!(!pad_prompt_activity(moved, moved));
++        assert!(pad_prompt_activity(button, moved));
++        assert!(!pad_prompt_activity(moved, button));
++    }
++
+     #[test]
+     fn a_background_pad_does_not_reset_idle_or_delay_the_first_foreground_reset() {
+         let mut activity = PadActivity::default();
+diff --git a/crates/darner-hle/src/modules/gameinput/prompt.rs b/crates/darner-hle/src/modules/gameinput/prompt.rs
+new file mode 100644
+index 0000000..ebb91e9
+--- /dev/null
++++ b/crates/darner-hle/src/modules/gameinput/prompt.rs
+@@ -0,0 +1,201 @@
++//! Chooses button pictures from physical input before the stand-in pad is merged.
++
++use std::sync::{LazyLock, Mutex};
++use std::time::{Duration, Instant};
++
++use super::{Controls, controls, keyboard_mouse_enabled, playstation_pad_present};
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum PromptStyle {
++    Keys,
++    Xbox,
++    PlayStation,
++}
++
++/// An explicit family wins over the input mode and the last active device.
++pub fn forced_prompt_style(value: Option<&str>) -> Option<PromptStyle> {
++    let value = value?.trim();
++    if value.eq_ignore_ascii_case("keys") {
++        Some(PromptStyle::Keys)
++    } else if value.eq_ignore_ascii_case("xbox") {
++        Some(PromptStyle::Xbox)
++    } else if value.eq_ignore_ascii_case("playstation") {
++        Some(PromptStyle::PlayStation)
++    } else {
++        None
++    }
++}
++
++static FORCED: LazyLock<Option<PromptStyle>> =
++    LazyLock::new(|| forced_prompt_style(std::env::var("DARNER_PROMPTS").ok().as_deref()));
++
++pub(super) fn automatic() -> bool {
++    FORCED.is_none()
++}
++
++const SWITCH_GAP: Duration = Duration::from_millis(250);
++const MOTION_WINDOW: Duration = Duration::from_millis(80);
++const MOTION_THRESHOLD: i64 = 5;
++
++struct Tracker {
++    shown: PromptStyle,
++    pad: PromptStyle,
++    last_switch: Option<Instant>,
++    pending: Option<PromptStyle>,
++    cursor: Option<(i32, i32)>,
++    motion: (i64, i64),
++    motion_start: Option<Instant>,
++}
++
++impl Tracker {
++    fn new(shown: PromptStyle, pad: PromptStyle) -> Self {
++        Self { shown, pad, last_switch: None, pending: None, cursor: None, motion: (0, 0), motion_start: None }
++    }
++
++    fn note(&mut self, device: PromptStyle) {
++        if device != PromptStyle::Keys {
++            self.pad = device;
++        }
++        self.pending = (device != self.shown).then_some(device);
++    }
++
++    fn update(&mut self, now: Instant, keys_allowed: bool) -> Option<PromptStyle> {
++        if !keys_allowed {
++            if self.pending == Some(PromptStyle::Keys) {
++                self.pending = None;
++            }
++            if self.shown == PromptStyle::Keys {
++                self.pending = Some(self.pad);
++                self.last_switch = None;
++            }
++        }
++        let next = self.pending?;
++        if self.last_switch.is_some_and(|last| now.saturating_duration_since(last) < SWITCH_GAP) {
++            return None;
++        }
++        self.shown = next;
++        self.last_switch = Some(now);
++        self.pending = None;
++        Some(next)
++    }
++
++    fn motion(&mut self, (dx, dy): (i64, i64), now: Instant) {
++        if self.motion_start.is_none_or(|start| now.saturating_duration_since(start) > MOTION_WINDOW) {
++            self.motion_start = Some(now);
++            self.motion = (0, 0);
++        }
++        self.motion.0 += dx;
++        self.motion.1 += dy;
++        if self.motion.0.abs().max(self.motion.1.abs()) >= MOTION_THRESHOLD {
++            self.motion = (0, 0);
++            self.note(PromptStyle::Keys);
++        }
++    }
++}
++
++static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(|| {
++    let pad = if controls() == Controls::DualSense || playstation_pad_present() {
++        PromptStyle::PlayStation
++    } else {
++        PromptStyle::Xbox
++    };
++    let shown = if controls() == Controls::Keyboard && keyboard_mouse_enabled() { PromptStyle::Keys } else { pad };
++    Mutex::new(Tracker::new(shown, pad))
++});
++
++fn tracker() -> std::sync::MutexGuard<'static, Tracker> {
++    TRACKER.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++fn refresh(tracker: &mut Tracker, now: Instant) -> PromptStyle {
++    if let Some(style) = tracker.update(now, keyboard_mouse_enabled()) {
++        tracing::info!(?style, "button prompts switched device");
++    }
++    tracker.shown
++}
++
++pub fn prompt_style() -> PromptStyle {
++    if let Some(style) = *FORCED {
++        return style;
++    }
++    refresh(&mut tracker(), Instant::now())
++}
++
++pub(super) fn note_pad(playstation: bool) {
++    let now = Instant::now();
++    let mut state = tracker();
++    state.note(if playstation { PromptStyle::PlayStation } else { PromptStyle::Xbox });
++    refresh(&mut state, now);
++}
++
++pub(in crate::modules) fn note_key() {
++    if automatic() && keyboard_mouse_enabled() {
++        let mut state = tracker();
++        state.note(PromptStyle::Keys);
++        refresh(&mut state, Instant::now());
++    }
++}
++
++pub(in crate::modules) fn note_motion(delta: (i64, i64)) {
++    if delta != (0, 0) && automatic() && keyboard_mouse_enabled() {
++        let now = Instant::now();
++        let mut state = tracker();
++        state.motion(delta, now);
++        refresh(&mut state, now);
++    }
++}
++
++pub(in crate::modules) fn note_cursor(x: i32, y: i32) {
++    if automatic() && keyboard_mouse_enabled() {
++        let now = Instant::now();
++        let mut state = tracker();
++        if let Some((old_x, old_y)) = state.cursor.replace((x, y)) {
++            state.motion((i64::from(x) - i64::from(old_x), i64::from(y) - i64::from(old_y)), now);
++            refresh(&mut state, now);
++        }
++    }
++}
++
++pub(in crate::modules) fn reset_motion() {
++    if automatic() {
++        let mut state = tracker();
++        state.cursor = None;
++        state.motion_start = None;
++        refresh(&mut state, Instant::now());
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn device_switch_holds_the_latest_input_through_the_cooldown() {
++        let now = Instant::now();
++        let mut tracker = Tracker::new(PromptStyle::Xbox, PromptStyle::Xbox);
++        tracker.note(PromptStyle::Keys);
++        assert_eq!(tracker.update(now, true), Some(PromptStyle::Keys));
++        tracker.note(PromptStyle::PlayStation);
++        assert_eq!(tracker.update(now + Duration::from_millis(40), true), None);
++        tracker.note(PromptStyle::Keys);
++        assert_eq!(tracker.update(now + SWITCH_GAP, true), None);
++        tracker.note(PromptStyle::PlayStation);
++        assert_eq!(tracker.update(now + SWITCH_GAP, true), Some(PromptStyle::PlayStation));
++        tracker.note(PromptStyle::Keys);
++        assert_eq!(tracker.update(now + SWITCH_GAP * 2, true), Some(PromptStyle::Keys));
++        assert_eq!(tracker.update(now + SWITCH_GAP * 2, false), Some(PromptStyle::PlayStation));
++    }
++
++    #[test]
++    fn mouse_nudges_must_add_up_in_a_short_window() {
++        let now = Instant::now();
++        let mut tracker = Tracker::new(PromptStyle::Xbox, PromptStyle::Xbox);
++        tracker.motion((3, 0), now);
++        assert_eq!(tracker.update(now, true), None);
++        tracker.motion((-3, 0), now + Duration::from_millis(10));
++        tracker.motion((3, 0), now + MOTION_WINDOW * 2);
++        assert_eq!(tracker.update(now + MOTION_WINDOW * 2, true), None);
++        tracker.motion((2, 0), now + MOTION_WINDOW * 2);
++        assert_eq!(tracker.update(now + MOTION_WINDOW * 2, true), Some(PromptStyle::Keys));
++    }
++}
+diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+index 2101afe..daf3ff7 100644
+--- a/crates/darner-hle/src/modules/icon.rs
++++ b/crates/darner-hle/src/modules/icon.rs
+@@ -6,13 +6,13 @@
+ //! repository; the file names are read from the manifest.
+ //!
+ //! `DARNER_ICON` (read once, at the first top-level window):
+-//! * unset or `game`: the title's logo (default on);
++//! * unset: `omega-icon.png` beside the runner, with the title's logo as a fallback;
++//! * `game`: the title's logo;
+ //! * `0`: leave the window as the system makes it;
+ //! * a path to a `.ico` or `.png` file: that file.
+ //!
+ //! The work runs on its own thread (COM, file reads and scaling stay off the
+-//! title's thread); the finished icons reach the window as `WM_SETICON`
+-//! messages. Any failure is logged once and leaves the window as it is.
++//! title's thread). The window procedure sets and serves the finished icons.
+ 
+ use std::path::{Component, Path, PathBuf};
+ 
+@@ -148,12 +148,11 @@ fn game_logos(dir: &Path) -> Vec<(u32, PathBuf)> {
+ }
+ 
+ #[cfg(windows)]
+-pub use imp::{is_ours, start};
++pub use imp::{message, start};
+ 
+ #[cfg(windows)]
+ mod imp {
+     use super::*;
+-    use std::sync::atomic::{AtomicIsize, Ordering};
+     use windows::Win32::Foundation::GENERIC_READ;
+     use windows::Win32::Graphics::Imaging::{
+         CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, GUID_WICPixelFormat32bppPBGRA,
+@@ -162,20 +161,85 @@ mod imp {
+     };
+     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+     use windows::core::{Interface, PCWSTR};
+-    use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
++    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+     use windows_sys::Win32::Graphics::Gdi::{
+         BI_RGB, BITMAPINFO, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC, ReleaseDC,
+     };
+     use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+     use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+ 
+-    /// The icons we made (kept for the life of the process).
+-    static BIG: AtomicIsize = AtomicIsize::new(0);
+-    static SMALL: AtomicIsize = AtomicIsize::new(0);
++    const WM_DARNER_ICON: u32 = wm::WM_APP + 0x42;
++    const BIG: windows_sys::core::PCWSTR = windows_sys::core::w!("darner.icon.big");
++    const SMALL: windows_sys::core::PCWSTR = windows_sys::core::w!("darner.icon.small");
+ 
+-    /// True if a `WM_SETICON` lparam is one of ours.
+-    pub fn is_ours(icon: LPARAM) -> bool {
+-        icon != 0 && (icon == BIG.load(Ordering::Relaxed) || icon == SMALL.load(Ordering::Relaxed))
++    /// Captions need a system menu for an icon, and a dialog frame hides it.
++    fn caption_styles(style: u32, ex: u32) -> (u32, u32) {
++        if style & wm::WS_CAPTION == wm::WS_CAPTION && style & wm::WS_CHILD == 0 {
++            (style | wm::WS_SYSMENU, ex & !wm::WS_EX_DLGMODALFRAME)
++        } else {
++            (style, ex)
++        }
++    }
++
++    /// Handles the icon on the window thread, including queries from the shell.
++    pub fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
++        if !matches!(msg, WM_DARNER_ICON | wm::WM_SETICON | wm::WM_GETICON | wm::WM_STYLECHANGING | wm::WM_NCDESTROY) {
++            return None;
++        }
++        // SAFETY: these messages belong to the installed lifecycle procedure. The icon
++        // worker passes handles it owns and the OS supplies WM_STYLECHANGING's STYLESTRUCT.
++        unsafe {
++            let small = wm::GetPropW(hwnd, SMALL);
++            match msg {
++                WM_DARNER_ICON if wparam != 0 && lparam != 0 => {
++                    wm::SetPropW(hwnd, BIG, wparam as _);
++                    wm::SetPropW(hwnd, SMALL, lparam as _);
++                    wm::SetClassLongPtrW(hwnd, wm::GCLP_HICON, wparam as isize);
++                    wm::SetClassLongPtrW(hwnd, wm::GCLP_HICONSM, lparam);
++                    wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, wparam as isize);
++                    wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, lparam);
++
++                    let style = wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) as u32;
++                    let ex = wm::GetWindowLongPtrW(hwnd, wm::GWL_EXSTYLE) as u32;
++                    let (caption, frame) = caption_styles(style, ex);
++                    if style != caption {
++                        wm::SetWindowLongPtrW(hwnd, wm::GWL_STYLE, caption as isize);
++                    }
++                    if ex != frame {
++                        wm::SetWindowLongPtrW(hwnd, wm::GWL_EXSTYLE, frame as isize);
++                    }
++                    wm::SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0,
++                        wm::SWP_FRAMECHANGED | wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE);
++                    tracing::info!(caption = style & wm::WS_CAPTION == wm::WS_CAPTION, "window and class icons installed");
++                    Some(0)
++                }
++                // The caller must never get back our icon as a handle it may destroy.
++                wm::WM_SETICON if !small.is_null() => Some(0),
++                wm::WM_GETICON if !small.is_null() => match wparam as u32 {
++                    wm::ICON_BIG => Some(wm::GetPropW(hwnd, BIG) as isize),
++                    wm::ICON_SMALL | wm::ICON_SMALL2 => Some(small as isize),
++                    _ => None,
++                },
++                wm::WM_STYLECHANGING if !small.is_null() && lparam != 0 => {
++                    let style = &mut *(lparam as *mut wm::STYLESTRUCT);
++                    match wparam as i32 {
++                        wm::GWL_STYLE => style.styleNew = caption_styles(style.styleNew, 0).0,
++                        wm::GWL_EXSTYLE => {
++                            let current = wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) as u32;
++                            style.styleNew = caption_styles(current, style.styleNew).1;
++                        }
++                        _ => {}
++                    }
++                    None
++                }
++                wm::WM_NCDESTROY if !small.is_null() => {
++                    wm::RemovePropW(hwnd, BIG);
++                    wm::RemovePropW(hwnd, SMALL);
++                    None
++                }
++                _ => None,
++            }
++        }
+     }
+ 
+     /// Where the title's executable sits.
+@@ -241,18 +305,28 @@ mod imp {
+                 (png_icon(&sources, big)?, png_icon(&sources, small)?)
+             }
+         };
+-        BIG.store(big_icon, Ordering::Relaxed);
+-        SMALL.store(small_icon, Ordering::Relaxed);
+-        // Posted, not sent: the title's thread owns the window and may be busy.
+-        // SAFETY: handles of icons that are never destroyed.
+-        unsafe {
+-            wm::PostMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, big_icon);
+-            wm::PostMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, small_icon);
++        // SAFETY: both are live icon handles. The window and class keep them for the run.
++        if unsafe { wm::PostMessageW(hwnd, WM_DARNER_ICON, big_icon as WPARAM, small_icon) } == 0 {
++            let error = std::io::Error::last_os_error();
++            // SAFETY: the window did not receive these handles, so the worker still owns them.
++            unsafe {
++                wm::DestroyIcon(big_icon as _);
++                wm::DestroyIcon(small_icon as _);
++            }
++            return Err(error.to_string());
+         }
+-        tracing::info!(big, small, dpi, "icon set");
++        tracing::debug!(big, small, dpi, "window icons decoded");
+         Ok(())
+     }
+ 
++    #[cfg(test)]
++    #[test]
++    fn caption_can_show_an_icon_without_adding_a_frame_to_borderless() {
++        let ex = wm::WS_EX_APPWINDOW | wm::WS_EX_DLGMODALFRAME;
++        assert_eq!(caption_styles(wm::WS_CAPTION, ex), (wm::WS_CAPTION | wm::WS_SYSMENU, wm::WS_EX_APPWINDOW));
++        assert_eq!(caption_styles(wm::WS_POPUP, ex), (wm::WS_POPUP, ex));
++    }
++
+     fn load_ico(path: &Path, size: u32) -> Result<isize, String> {
+         use std::os::windows::ffi::OsStrExt;
+         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index fd7759f..472a616 100644
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -479,7 +479,7 @@ fn mouse_capture_enabled() -> bool {
+     }
+ 
+     match controls() {
+-        Controls::Auto | Controls::Keyboard => enabled("DARNER_MOUSE_CAPTURE"),
++        Controls::Auto | Controls::Keyboard => darner_gpu::input::settings().capture() == Some(true),
+         Controls::Gamepad | Controls::DualSense => false,
+     }
+ }
+@@ -499,16 +499,18 @@ fn mouse_lock_wanted() -> bool {
+     static PAD_LOCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+         std::env::var_os("DARNER_OMEGA_PAD_MOUSE_LOCK").is_none_or(|v| v != "0")
+     });
+-    mouse_capture_enabled() || (*PAD_LOCK && enabled("DARNER_MOUSE_CAPTURE"))
++    mouse_capture_enabled() || (*PAD_LOCK && darner_gpu::input::settings().capture() == Some(true))
+ }
+ 
+ fn capture_mouse(hwnd: HWND, active: bool) {
+-    if super::gameinput::native_mouse_enabled() || !mouse_lock_wanted() || offscreen() { return; }
+     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
+     // SAFETY: runs on the window thread; local geometry, balanced cursor count.
+     unsafe {
+         if active && !wm::GetParent(hwnd).is_null() { return; }
+         let active = active
++            && !super::gameinput::native_mouse_enabled()
++            && mouse_lock_wanted()
++            && !offscreen()
+             && !MOUSE_DRAGGING.load(Ordering::Relaxed)
+             && wm::GetForegroundWindow() == hwnd
+             && wm::IsIconic(hwnd) == 0;
+@@ -538,6 +540,24 @@ fn capture_mouse(hwnd: HWND, active: bool) {
+     }
+ }
+ 
++const WM_DARNER_INPUT_CHANGED: u32 = wm::WM_APP + 0x41;
++static INPUT_WINDOW: AtomicUsize = AtomicUsize::new(0);
++
++fn post_input_change() {
++    let hwnd = INPUT_WINDOW.load(Ordering::Acquire) as HWND;
++    if !hwnd.is_null() {
++        // SAFETY: the window owns the cursor count and may be busy processing other input.
++        unsafe { wm::PostMessageW(hwnd, WM_DARNER_INPUT_CHANGED, 0, 0) };
++    }
++}
++
++fn register_input_mouse(hwnd: HWND) {
++    if mouse_capture_enabled() {
++        super::gameinput::register_look_mouse(hwnd);
++    }
++    super::gameinput::register_raw_mouse(hwnd);
++}
++
+ pub(super) fn captured_mouse_delta(menu_open: bool) -> Option<(i64, i64)> {
+     if super::gameinput::native_mouse_enabled() || !mouse_capture_enabled() { return None; }
+     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
+@@ -879,17 +899,16 @@ fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
+         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
+         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+         if on_screen_top_level {
++            INPUT_WINDOW.store(hwnd as usize, Ordering::Release);
++            darner_gpu::input::on_settings_changed(post_input_change);
+             fullscreen(hwnd, orig_w, orig_h);
+             english_input();
+             super::icon::start(hwnd);
+             super::theme::apply(hwnd);
+             capture_mouse(hwnd, true);
+-            if mouse_capture_enabled() {
+-                super::gameinput::register_look_mouse(hwnd);
+-            }
++            register_input_mouse(hwnd);
+         }
+     }
+-    super::gameinput::register_raw_mouse(hwnd);
+ }
+ 
+ fn client_xy(lparam: LPARAM) -> (i32, i32) {
+@@ -950,11 +969,10 @@ extern "system" fn window_proc(
+         && !super::gameinput::native_mouse_enabled()
+         && unsafe { wm::GetForegroundWindow() } == hwnd
+     {
+-        // Answer for controller play too so the launcher cursor clears.
+-        // Show the system arrow only while the settings menu is open.
++        // F1 and a released capture both need the normal client cursor back.
+         let menu = darner_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+         unsafe {
+-            wm::SetCursor(if menu { wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW) } else { std::ptr::null_mut() })
++            wm::SetCursor(if menu || !mouse_lock_wanted() { wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW) } else { std::ptr::null_mut() })
+         };
+         return 1;
+     }
+@@ -962,9 +980,8 @@ extern "system" fn window_proc(
+         english_input();
+     }
+     keep_window_shown(hwnd, message, wparam, lparam);
+-    // The title's own icon is let through; ours arrive the same way.
+-    if message == wm::WM_SETICON && !super::icon::is_ours(lparam) {
+-        tracing::debug!(big = wparam == wm::ICON_BIG as usize, "icon: the title set its own");
++    if let Some(result) = super::icon::message(hwnd, message, wparam, lparam) {
++        return result;
+     }
+     // A live theme switch: the top-level window's caption follows it.
+     // SAFETY: a plain query on our window.
+@@ -1008,7 +1025,29 @@ extern "system" fn window_proc(
+         darner_gpu::frame::note_input_activity();
+     }
+     let f1_open = darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed);
++    use super::gameinput::prompt;
++    if !f1_open {
++        match message {
++            wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN
++                if lparam & (1 << 30) == 0 && !matches!(wparam, 0x70..=0x72 | 0x76..=0x78 | 0x7a) => prompt::note_key(),
++            wm::WM_LBUTTONDOWN | wm::WM_RBUTTONDOWN | wm::WM_MBUTTONDOWN | wm::WM_XBUTTONDOWN
++            | wm::WM_MOUSEWHEEL | wm::WM_MOUSEHWHEEL => prompt::note_key(),
++            _ => {}
++        }
++    }
+     match message {
++        WM_DARNER_INPUT_CHANGED => {
++            super::gameinput::on_window_unfocused(std::ptr::null_mut());
++            super::gameinput::mnk::reset();
++            prompt::reset_motion();
++            let _ = super::gameinput::take_look_delta();
++            release_drag_capture(hwnd);
++            capture_mouse(hwnd, false);
++            register_input_mouse(hwnd);
++            capture_mouse(hwnd, true);
++            super::gameinput::notify_window_cursor(hwnd);
++            return 0;
++        }
+         wm::WM_SETCURSOR => {
+             if super::gameinput::native_mouse_enabled()
+                 && (lparam & 0xffff) == wm::HTCLIENT as isize
+@@ -1033,11 +1072,12 @@ extern "system" fn window_proc(
+                 return 0;
+             }
+             // Omega: mouse look's Raw Input (`gameinput::register_look_mouse`).
+-            if super::gameinput::raw_look_ready() {
++            if !f1_open && mouse_capture_enabled() && super::gameinput::raw_look_ready() {
+                 super::gameinput::on_look_raw_input(lparam);
+             }
+         }
+         wm::WM_KILLFOCUS => {
++            prompt::reset_motion();
+             MOUSE_DRAGGING.store(false, Ordering::Relaxed);
+             super::gameinput::mnk::forget_buttons();
+             release_drag_capture(hwnd);
+@@ -1045,6 +1085,7 @@ extern "system" fn window_proc(
+             super::gameinput::on_window_unfocused(std::ptr::null_mut());
+         }
+         wm::WM_NCDESTROY => {
++            let _ = INPUT_WINDOW.compare_exchange(hwnd as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
+             MOUSE_DRAGGING.store(false, Ordering::Relaxed);
+             super::gameinput::mnk::forget_buttons();
+             release_drag_capture(hwnd);
+@@ -1062,6 +1103,12 @@ extern "system" fn window_proc(
+         }
+         wm::WM_MOUSEMOVE if !f1_open => {
+             let (x, y) = client_xy(lparam);
++            if !super::gameinput::mouse_captured()
++                && !(mouse_capture_enabled() && super::gameinput::raw_look_ready())
++                && (super::gameinput::native_mouse_enabled() || !super::gameinput::mnk::enabled())
++            {
++                prompt::note_cursor(x, y);
++            }
+             super::gameinput::on_ui_mouse_move(hwnd, x, y, client_size(hwnd));
+         }
+         wm::WM_LBUTTONDOWN => {
+diff --git a/crates/darner-hle/src/modules/mnk.rs b/crates/darner-hle/src/modules/mnk.rs
+index 03f5fc1..4cc740b 100644
+--- a/crates/darner-hle/src/modules/mnk.rs
++++ b/crates/darner-hle/src/modules/mnk.rs
+@@ -446,7 +446,15 @@ pub(crate) fn bound_axes() -> Option<[Vec<u8>; 10]> {
+ }
+ 
+ pub(crate) fn enabled() -> bool {
+-    config().is_some()
++    live_config().is_some()
++}
++
++fn live_config() -> Option<Arc<Bindings>> {
++    if super::mnk_on() && super::keyboard_mouse_enabled() {
++        config()
++    } else {
++        None
++    }
+ }
+ 
+ #[derive(Default)]
+@@ -463,9 +471,18 @@ fn mouse() -> std::sync::MutexGuard<'static, Mouse> {
+     STATE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+ }
+ 
++/// A different input mode starts with no motion or buttons held by the old one.
++pub(crate) fn reset() {
++    forget_buttons();
++    *mouse() = Mouse::default();
++    *wheel() = Wheel::default();
++}
++
+ // Sample cursor displacement on the input polling thread, independently of frame delivery.
+ fn recenter(hwnd: HWND, centered: bool) -> Option<[i32; 2]> {
+-    if crate::modules::lifecycle::mouse_dragging() {
++    if crate::modules::lifecycle::mouse_dragging()
++        || darner_gpu::input::settings().capture() == Some(false)
++    {
+         return None;
+     }
+     let mut rect = RECT::default();
+@@ -543,7 +560,7 @@ impl Mouse {
+     }
+ }
+ pub(super) fn sample() -> Option<PadState> {
+-    let b = config()?;
++    let b = live_config()?;
+     let mut m = mouse();
+     // F1 open or window being dragged/resized: leave the cursor free.
+     if darner_gpu::SETTINGS_MENU_OPEN.load(Relaxed) || crate::modules::lifecycle::mouse_dragging() {
+@@ -576,6 +593,7 @@ pub(super) fn sample() -> Option<PadState> {
+         } else {
+             [0, 0]
+         };
++        super::prompt::note_motion((i64::from(delta[0]), i64::from(delta[1])));
+         m.centered = displacement.is_some();
+         m.update_look(delta, now, elapsed, b.sensitivity, b.invert_y);
+         m.last = Some(now);
+diff --git a/crates/darner-hle/src/mousehook.rs b/crates/darner-hle/src/mousehook.rs
+index cb27ba9..d5fd75a 100644
+--- a/crates/darner-hle/src/mousehook.rs
++++ b/crates/darner-hle/src/mousehook.rs
+@@ -234,6 +234,9 @@ fn ptr_ok_u16(at: u64) -> bool {
+ }
+ 
+ unsafe extern "C" fn look_entered(regs: *mut Regs) {
++    if !gameinput::native_mouse_enabled() {
++        return;
++    }
+     // SAFETY: `callhook`'s saved volatile registers and stack return slot.
+     let regs = unsafe { &mut *regs };
+     let block = regs.rcx;
+@@ -342,7 +345,8 @@ unsafe fn apply_auto_center_hold(ac: u64, cur_h: f32, cur_p: f32) {
+ unsafe extern "C" fn auto_center_before(regs: *mut Regs) {
+     // SAFETY: `callhook`'s saved volatile registers and stack return slot.
+     let regs = unsafe { &mut *regs };
+-    if !vehicle_auto_center_disabled()
++    if !gameinput::native_mouse_enabled()
++        || !vehicle_auto_center_disabled()
+         || (regs.rdx & 0xff) != 0
+         || vehicle_seat() == VehicleSeat::None
+     {
+@@ -1843,7 +1847,8 @@ pub unsafe fn install(base: usize) {
+         READ_BASE.store(base, Ordering::Release);
+     }
+     darner_gpu::frame::set_pause_probe(is_pause_menu_open);
+-    if !gameinput::native_mouse_enabled() {
++    // F1 may enable mouse aiming after startup, when title code is already running.
++    if !gameinput::native_mouse_available() {
+         tracing::info!("native mouse aiming disabled (DARNER_NATIVE_MOUSE=0)");
+         return;
+     }
