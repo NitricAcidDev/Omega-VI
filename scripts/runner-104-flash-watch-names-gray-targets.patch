@@ -1,0 +1,117 @@
+Omega: the flash watch line names the target that went gray (6 December 2026).
+Patch 97 keeps a target's last picture only where its slot already showed that very target.
+In Tommy's V403 runs (14:21-14:43) the flash watch said kept=0 in every line: every gray
+target came from a slot that showed nothing readable or another texture, so 97 never fired
+and the line could not say which targets these were. The line now also gives, since the
+start, how many gray targets had a slot showing nothing (before_nothing), the same target
+(before_same) or another texture (before_other), and describes the first gray target since
+the last line: where (site), why its view was not made (why, e.g. PlacedNotMade = the host
+has not rendered that memory yet), its slot, and its size, format, levels and flags (a placed
+target: its title address). Size and format tell a bloom, exposure or lighting target apart,
+which is what the next change (what such a target should read instead of gray) needs.
+Nothing drawn changes; the description is built once a second at most.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 25e1beb..0a1c3c8 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -4755,6 +4755,10 @@ impl HostHeap {
+                 (neutral, way)
+             }
+         };
++        if class == Class::Target && way == Way::Neutral {
++            // Omega: which target it was, for the flash watch line.
++            noneutral::note_gray_target(site, before, unmade_why(view), index, || gray_target_text(view));
++        }
+         noneutral::count(site, class, way, Some(index), false);
+         if way == Way::Neutral {
+             noneutral::showed(self.showed(index, shown, before));
+@@ -8900,6 +8904,35 @@ fn unmade_why(view: &View) -> noneutral::Unmade {
+     }
+ }
+ 
++/// Omega: a target view given the gray stand-in, as text for the flash watch
++/// line: its size, format, flags, levels and where it is (the title's
++/// address for a placed one, the resource for one with an object).
++fn gray_target_text(view: &View) -> String {
++    match view {
++        View::Shader(r, desc) => format!(
++            "resource={:#x} view_format={} {}",
++            r,
++            desc.map_or(0, |d| d[0]),
++            crate::resource::desc_text(*r as crate::object::This)
++        ),
++        View::Placed(_, resource, desc) => {
++            let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
++            let width = u64::from(resource[4]) | u64::from(resource[5]) << 32;
++            format!(
++                "placed address={address:#x} view_format={} dimension={} width={width} height={} slices={} levels={} format={} flags={:#x}",
++                desc[0],
++                desc[1],
++                resource[6],
++                resource[7] & 0xffff,
++                resource[7] >> 16,
++                resource[8],
++                resource[12]
++            )
++        }
++        _ => String::new(),
++    }
++}
++
+ /// `DARNER_NO_NEUTRAL=2`: a slot that would keep another texture shows the
+ /// tiny copy of its own instead ([`noneutral`]).
+ fn replaces_kept(before: noneutral::Before) -> bool {
+diff --git a/crates/darner-gpu/src/descriptor/noneutral.rs b/crates/darner-gpu/src/descriptor/noneutral.rs
+index 65c58bd..d245b41 100644
+--- a/crates/darner-gpu/src/descriptor/noneutral.rs
++++ b/crates/darner-gpu/src/descriptor/noneutral.rs
+@@ -122,14 +122,48 @@ fn gray_target() {
+         return;
+     }
+     let n = SINCE.swap(0, Relaxed);
++    let first = GRAY_FIRST.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
++    GRAY_WANTED.store(true, Relaxed);
++    let [nothing, same, other] = &GRAY_BEFORE;
+     tracing::warn!(
+         frame = crate::frame::current(),
+         targets = n,
+         kept = COUNTS.target_kept.load(Relaxed),
++        before_nothing = nothing.load(Relaxed),
++        before_same = same.load(Relaxed),
++        before_other = other.load(Relaxed),
++        %first,
+         "flash watch: targets read before they were rendered showed the gray stand-in (a white or dark flash now points here)"
+     );
+ }
+ 
++/// Omega: the first target given the gray stand-in since the last flash
++/// watch line ([`note_gray_target`]), said in that line.
++static GRAY_FIRST: Mutex<Option<String>> = Mutex::new(None);
++/// Whether the next gray target is described for the line.
++static GRAY_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++/// Gray targets since the start by what their slot showed before: nothing
++/// it can read, another view of the very target, another texture.
++static GRAY_BEFORE: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
++
++/// Omega: a target read before it was rendered is given the gray stand-in
++/// at `site`, its slot `index` showing what `before` says, its view not made
++/// for `why`. The first after each flash watch line is described (`what`,
++/// called then only), so the line names the kind of target that went gray
++/// (size and format tell a bloom, exposure or lighting target apart).
++pub(crate) fn note_gray_target(site: Site, before: Before, why: Unmade, index: u32, what: impl FnOnce() -> String) {
++    let at = match before {
++        Before::Nothing => 0,
++        Before::Same => 1,
++        Before::Other { .. } => 2,
++    };
++    GRAY_BEFORE[at].fetch_add(1, Relaxed);
++    if GRAY_WANTED.swap(false, Relaxed) {
++        let text = format!("site={site:?} before={before:?} why={why:?} slot={index} {}", what());
++        *GRAY_FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
++    }
++}
++
+ /// What a texture slot shows while its texture is not ready.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum Way {
