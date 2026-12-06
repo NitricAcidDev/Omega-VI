@@ -1,0 +1,2030 @@
+diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
+index d64ce28..a9ae08b 100644
+--- a/apps/darner/src/run.rs
++++ b/apps/darner/src/run.rs
+@@ -1075,6 +1075,8 @@ fn install_prompt_hook(image: &darner_loader::LoadedImage, build: Option<&darner
+         }
+         prompts::use_printed_letters(printed_letters());
+     }
++    // Omega: the live movie's pad pictures follow the pad in use.
++    prompts::hook::set_pad_playstation(darner_hle::modules::gameinput::pad_is_playstation);
+     // SAFETY: the executable's hash matched this build. The mapped image is
+     // bound and no title thread is running yet.
+     match unsafe { prompts::hook::install(image, build.key_prompts, selection) } {
+diff --git a/crates/darner-formats/src/gfx.rs b/crates/darner-formats/src/gfx.rs
+index e429a9f..a387be0 100644
+--- a/crates/darner-formats/src/gfx.rs
++++ b/crates/darner-formats/src/gfx.rs
+@@ -120,6 +120,14 @@ pub struct ShapeBody {
+     bytes: Vec<u8>,
+ }
+ 
++impl ShapeBody {
++    /// The tag body: the shape's id, then its bounds, styles and records.
++    #[must_use]
++    pub fn bytes(&self) -> &[u8] {
++        &self.bytes
++    }
++}
++
+ /// What one placement tag does at its depth.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Change {
+diff --git a/crates/darner-game/Cargo.toml b/crates/darner-game/Cargo.toml
+index c521e58..3476ecd 100644
+--- a/crates/darner-game/Cargo.toml
++++ b/crates/darner-game/Cargo.toml
+@@ -17,7 +17,7 @@ zlib-rs.workspace = true
+ thiserror.workspace = true
+ tracing.workspace = true
+ darner-loader.workspace = true
+-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
++windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_Debug", "Win32_System_Memory", "Win32_System_Threading"] }
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/darner-game/src/prompts.rs b/crates/darner-game/src/prompts.rs
+index 1ff90b1..9ae034a 100644
+--- a/crates/darner-game/src/prompts.rs
++++ b/crates/darner-game/src/prompts.rs
+@@ -25,6 +25,10 @@ use darner_formats::gfx::{
+ mod font;
+ #[cfg(windows)]
+ pub mod hook;
++#[cfg(windows)]
++mod abc;
++#[cfg(windows)]
++mod live;
+ mod playstation;
+ 
+ /// What the icon movie's button pictures become.
+diff --git a/crates/darner-game/src/prompts/abc.rs b/crates/darner-game/src/prompts/abc.rs
+new file mode 100644
+index 0000000..d70e79d
+--- /dev/null
++++ b/crates/darner-game/src/prompts/abc.rs
+@@ -0,0 +1,1035 @@
++//! Omega: reads and writes the ActionScript 3 block (ABC, the body of a
++//! `DoABC` tag) of the icon movie, and adds the code that lets a prompt on
++//! screen follow a device switch ([`hook`]).
++//!
++//! Only the layout is read (AVM2 overview, chapter 4); instructions are the
++//! bytes [`Asm`] writes. Entries added at the end of a list keep every index
++//! the block already uses, and a block written with the shortest numbers, as
++//! compilers write them, comes back byte for byte.
++
++use std::fmt;
++
++/// Why a block was not read or not extended.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub(crate) struct AbcError(pub(crate) &'static str);
++
++impl fmt::Display for AbcError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(self.0)
++    }
++}
++
++type Result<T> = std::result::Result<T, AbcError>;
++
++const QNAME: u8 = 0x07;
++const QNAME_A: u8 = 0x0D;
++const TYPENAME: u8 = 0x1D;
++
++const HAS_OPTIONAL: u8 = 0x08;
++const HAS_PARAM_NAMES: u8 = 0x80;
++const INSTANCE_PROTECTED_NS: u8 = 0x08;
++const ATTR_METADATA: u8 = 0x4;
++
++const TRAIT_SLOT: u8 = 0;
++const TRAIT_METHOD: u8 = 1;
++const TRAIT_CONST: u8 = 6;
++
++const CONST_DOUBLE: u32 = 0x06;
++const NS_PACKAGE: u8 = 0x16;
++const NS_PRIVATE: u8 = 0x05;
++
++/// The fields a multiname kind has, after its kind byte.
++fn multiname_fields(kind: u8) -> Option<usize> {
++    match kind {
++        0x07 | 0x0D | 0x09 | 0x0E => Some(2),
++        0x0F | 0x10 | 0x1B | 0x1C => Some(1),
++        0x11 | 0x12 => Some(0),
++        _ => None,
++    }
++}
++
++/// A variable-length unsigned number, shortest form.
++fn put_u30(out: &mut Vec<u8>, mut value: u32) {
++    loop {
++        let byte = (value & 0x7F) as u8;
++        value >>= 7;
++        if value == 0 {
++            out.push(byte);
++            return;
++        }
++        out.push(byte | 0x80);
++    }
++}
++
++struct Reader<'a> {
++    data: &'a [u8],
++    at: usize,
++}
++
++impl<'a> Reader<'a> {
++    fn u8(&mut self) -> Result<u8> {
++        let byte = *self.data.get(self.at).ok_or(AbcError("the block ends early"))?;
++        self.at += 1;
++        Ok(byte)
++    }
++
++    fn u16(&mut self) -> Result<u16> {
++        Ok(u16::from(self.u8()?) | u16::from(self.u8()?) << 8)
++    }
++
++    fn u30(&mut self) -> Result<u32> {
++        let mut value = 0u32;
++        for shift in (0..35).step_by(7) {
++            let byte = self.u8()?;
++            value |= u32::from(byte & 0x7F).wrapping_shl(shift);
++            if byte & 0x80 == 0 {
++                break;
++            }
++        }
++        Ok(value)
++    }
++
++    fn raw(&mut self, n: usize) -> Result<&'a [u8]> {
++        let end = self.at.checked_add(n).filter(|&end| end <= self.data.len());
++        let end = end.ok_or(AbcError("the block ends early"))?;
++        let bytes = &self.data[self.at..end];
++        self.at = end;
++        Ok(bytes)
++    }
++
++    fn u30s(&mut self, n: u32) -> Result<Vec<u32>> {
++        (0..n).map(|_| self.u30()).collect()
++    }
++
++    /// The bytes of one u30, as the block wrote them.
++    fn number(&mut self) -> Result<Vec<u8>> {
++        let start = self.at;
++        self.u30()?;
++        Ok(self.data[start..self.at].to_vec())
++    }
++}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) struct Trait {
++    name: u32,
++    kind: u8,
++    attrs: u8,
++    /// The kind's fields; for a slot or constant with a value, its value
++    /// kind last.
++    data: Vec<u32>,
++    metadata: Vec<u32>,
++}
++
++impl Trait {
++    fn read(r: &mut Reader) -> Result<Self> {
++        let name = r.u30()?;
++        let byte = r.u8()?;
++        let (kind, attrs) = (byte & 0x0F, byte >> 4);
++        let data = match kind {
++            TRAIT_SLOT | TRAIT_CONST => {
++                let mut data = r.u30s(3)?;
++                if data[2] != 0 {
++                    data.push(u32::from(r.u8()?));
++                }
++                data
++            }
++            1..=5 => r.u30s(2)?,
++            _ => return Err(AbcError("a trait of an unknown kind")),
++        };
++        let metadata = if attrs & ATTR_METADATA != 0 {
++            let count = r.u30()?;
++            r.u30s(count)?
++        } else {
++            Vec::new()
++        };
++        Ok(Self { name, kind, attrs, data, metadata })
++    }
++
++    fn write(&self, out: &mut Vec<u8>) {
++        put_u30(out, self.name);
++        out.push(self.kind | self.attrs << 4);
++        if matches!(self.kind, TRAIT_SLOT | TRAIT_CONST) {
++            self.data[..3].iter().for_each(|&v| put_u30(out, v));
++            if self.data[2] != 0 {
++                out.push(self.data[3] as u8);
++            }
++        } else {
++            self.data.iter().for_each(|&v| put_u30(out, v));
++        }
++        if self.attrs & ATTR_METADATA != 0 {
++            put_u30(out, self.metadata.len() as u32);
++            self.metadata.iter().for_each(|&v| put_u30(out, v));
++        }
++    }
++}
++
++fn read_traits(r: &mut Reader) -> Result<Vec<Trait>> {
++    let count = r.u30()?;
++    (0..count).map(|_| Trait::read(r)).collect()
++}
++
++fn write_traits(out: &mut Vec<u8>, traits: &[Trait]) {
++    put_u30(out, traits.len() as u32);
++    traits.iter().for_each(|t| t.write(out));
++}
++
++#[derive(Clone, Debug)]
++struct Method {
++    params: Vec<u32>,
++    returns: u32,
++    name: u32,
++    flags: u8,
++    options: Vec<(u32, u8)>,
++    param_names: Vec<u32>,
++}
++
++impl Method {
++    fn read(r: &mut Reader) -> Result<Self> {
++        let count = r.u30()?;
++        let returns = r.u30()?;
++        let params = r.u30s(count)?;
++        let name = r.u30()?;
++        let flags = r.u8()?;
++        let mut options = Vec::new();
++        if flags & HAS_OPTIONAL != 0 {
++            for _ in 0..r.u30()? {
++                options.push((r.u30()?, r.u8()?));
++            }
++        }
++        let param_names = if flags & HAS_PARAM_NAMES != 0 { r.u30s(count)? } else { Vec::new() };
++        Ok(Self { params, returns, name, flags, options, param_names })
++    }
++
++    fn write(&self, out: &mut Vec<u8>) {
++        put_u30(out, self.params.len() as u32);
++        put_u30(out, self.returns);
++        self.params.iter().for_each(|&p| put_u30(out, p));
++        put_u30(out, self.name);
++        out.push(self.flags);
++        if self.flags & HAS_OPTIONAL != 0 {
++            put_u30(out, self.options.len() as u32);
++            for &(value, kind) in &self.options {
++                put_u30(out, value);
++                out.push(kind);
++            }
++        }
++        if self.flags & HAS_PARAM_NAMES != 0 {
++            self.param_names.iter().for_each(|&n| put_u30(out, n));
++        }
++    }
++}
++
++#[derive(Clone, Debug)]
++struct Instance {
++    name: u32,
++    super_name: u32,
++    flags: u8,
++    protected_ns: u32,
++    interfaces: Vec<u32>,
++    iinit: u32,
++    traits: Vec<Trait>,
++}
++
++impl Instance {
++    fn read(r: &mut Reader) -> Result<Self> {
++        let (name, super_name, flags) = (r.u30()?, r.u30()?, r.u8()?);
++        let protected_ns = if flags & INSTANCE_PROTECTED_NS != 0 { r.u30()? } else { 0 };
++        let count = r.u30()?;
++        let interfaces = r.u30s(count)?;
++        let iinit = r.u30()?;
++        Ok(Self { name, super_name, flags, protected_ns, interfaces, iinit, traits: read_traits(r)? })
++    }
++
++    fn write(&self, out: &mut Vec<u8>) {
++        put_u30(out, self.name);
++        put_u30(out, self.super_name);
++        out.push(self.flags);
++        if self.flags & INSTANCE_PROTECTED_NS != 0 {
++            put_u30(out, self.protected_ns);
++        }
++        put_u30(out, self.interfaces.len() as u32);
++        self.interfaces.iter().for_each(|&i| put_u30(out, i));
++        put_u30(out, self.iinit);
++        write_traits(out, &self.traits);
++    }
++}
++
++#[derive(Clone, Debug)]
++struct Body {
++    method: u32,
++    max_stack: u32,
++    locals: u32,
++    init_scope: u32,
++    max_scope: u32,
++    code: Vec<u8>,
++    /// from, to, target, type, name.
++    exceptions: Vec<[u32; 5]>,
++    traits: Vec<Trait>,
++}
++
++impl Body {
++    fn read(r: &mut Reader) -> Result<Self> {
++        let head = r.u30s(5)?;
++        let len = r.u30()? as usize;
++        let code = r.raw(len)?.to_vec();
++        let mut exceptions = Vec::new();
++        for _ in 0..r.u30()? {
++            let e = r.u30s(5)?;
++            exceptions.push([e[0], e[1], e[2], e[3], e[4]]);
++        }
++        Ok(Self {
++            method: head[0],
++            max_stack: head[1],
++            locals: head[2],
++            init_scope: head[3],
++            max_scope: head[4],
++            code,
++            exceptions,
++            traits: read_traits(r)?,
++        })
++    }
++
++    fn write(&self, out: &mut Vec<u8>) {
++        for v in [self.method, self.max_stack, self.locals, self.init_scope, self.max_scope] {
++            put_u30(out, v);
++        }
++        put_u30(out, self.code.len() as u32);
++        out.extend(&self.code);
++        put_u30(out, self.exceptions.len() as u32);
++        self.exceptions.iter().flatten().for_each(|&v| put_u30(out, v));
++        write_traits(out, &self.traits);
++    }
++}
++
++/// An ABC block. Each pool holds entry 0 too, the implicit "none", so a
++/// list index is the index the code uses.
++#[derive(Clone, Debug)]
++pub(crate) struct Abc {
++    minor: u16,
++    major: u16,
++    ints: Vec<Vec<u8>>,
++    uints: Vec<Vec<u8>>,
++    doubles: Vec<[u8; 8]>,
++    strings: Vec<Vec<u8>>,
++    namespaces: Vec<(u8, u32)>,
++    nssets: Vec<Vec<u32>>,
++    /// The kind, then its fields.
++    multinames: Vec<Vec<u32>>,
++    methods: Vec<Method>,
++    metadata: Vec<(u32, Vec<u32>, Vec<u32>)>,
++    instances: Vec<Instance>,
++    classes: Vec<(u32, Vec<Trait>)>,
++    scripts: Vec<(u32, Vec<Trait>)>,
++    bodies: Vec<Body>,
++    /// Pools with no entries whose count the block wrote as 1, not 0, in
++    /// the order ints, uints, doubles, strings, namespaces, nssets,
++    /// multinames.
++    empty_as_one: [bool; 7],
++}
++
++impl Abc {
++    pub(crate) fn parse(data: &[u8]) -> Result<Self> {
++        let mut r = Reader { data, at: 0 };
++        let (minor, major) = (r.u16()?, r.u16()?);
++        let mut empty_as_one = [false; 7];
++        fn pool<T>(
++            r: &mut Reader,
++            empty: &mut bool,
++            none: T,
++            mut read: impl FnMut(&mut Reader) -> Result<T>,
++        ) -> Result<Vec<T>> {
++            let n = r.u30()?;
++            *empty = n == 1;
++            let mut out = vec![none];
++            for _ in 1..n.max(1) {
++                out.push(read(r)?);
++            }
++            Ok(out)
++        }
++        let [e0, e1, e2, e3, e4, e5, e6] = &mut empty_as_one;
++        let ints = pool(&mut r, e0, Vec::new(), |r| r.number())?;
++        let uints = pool(&mut r, e1, Vec::new(), |r| r.number())?;
++        let doubles = pool(&mut r, e2, [0; 8], |r| Ok(*r.raw(8)?.first_chunk().unwrap()))?;
++        let strings = pool(&mut r, e3, Vec::new(), |r| {
++            let len = r.u30()? as usize;
++            Ok(r.raw(len)?.to_vec())
++        })?;
++        let namespaces = pool(&mut r, e4, (0, 0), |r| Ok((r.u8()?, r.u30()?)))?;
++        let nssets = pool(&mut r, e5, Vec::new(), |r| {
++            let count = r.u30()?;
++            r.u30s(count)
++        })?;
++        let multinames = pool(&mut r, e6, Vec::new(), |r| {
++            let kind = r.u8()?;
++            let mut entry = vec![u32::from(kind)];
++            if kind == TYPENAME {
++                let (name, count) = (r.u30()?, r.u30()?);
++                entry.extend([name, count]);
++                entry.extend(r.u30s(count)?);
++            } else {
++                let fields = multiname_fields(kind).ok_or(AbcError("a multiname of an unknown kind"))?;
++                entry.extend(r.u30s(fields as u32)?);
++            }
++            Ok(entry)
++        })?;
++        let count = r.u30()?;
++        let methods = (0..count).map(|_| Method::read(&mut r)).collect::<Result<_>>()?;
++        let mut metadata = Vec::new();
++        for _ in 0..r.u30()? {
++            let (name, count) = (r.u30()?, r.u30()?);
++            let keys = r.u30s(count)?;
++            metadata.push((name, keys, r.u30s(count)?));
++        }
++        let count = r.u30()?;
++        let instances = (0..count).map(|_| Instance::read(&mut r)).collect::<Result<_>>()?;
++        let classes = (0..count)
++            .map(|_| Ok((r.u30()?, read_traits(&mut r)?)))
++            .collect::<Result<_>>()?;
++        let count = r.u30()?;
++        let scripts = (0..count)
++            .map(|_| Ok((r.u30()?, read_traits(&mut r)?)))
++            .collect::<Result<_>>()?;
++        let count = r.u30()?;
++        let bodies = (0..count).map(|_| Body::read(&mut r)).collect::<Result<_>>()?;
++        if r.at != data.len() {
++            return Err(AbcError("bytes after the method bodies"));
++        }
++        Ok(Self {
++            minor,
++            major,
++            ints,
++            uints,
++            doubles,
++            strings,
++            namespaces,
++            nssets,
++            multinames,
++            methods,
++            metadata,
++            instances,
++            classes,
++            scripts,
++            bodies,
++            empty_as_one,
++        })
++    }
++
++    pub(crate) fn serialize(&self) -> Vec<u8> {
++        let mut out = Vec::new();
++        out.extend(self.minor.to_le_bytes());
++        out.extend(self.major.to_le_bytes());
++        fn pool<T>(out: &mut Vec<u8>, items: &[T], empty: bool, mut write: impl FnMut(&mut Vec<u8>, &T)) {
++            let rest = &items[1..];
++            put_u30(out, if !rest.is_empty() || empty { rest.len() as u32 + 1 } else { 0 });
++            rest.iter().for_each(|item| write(out, item));
++        }
++        let e = self.empty_as_one;
++        pool(&mut out, &self.ints, e[0], |o, b| o.extend(b));
++        pool(&mut out, &self.uints, e[1], |o, b| o.extend(b));
++        pool(&mut out, &self.doubles, e[2], |o, b| o.extend(b));
++        pool(&mut out, &self.strings, e[3], |o, s| {
++            put_u30(o, s.len() as u32);
++            o.extend(s);
++        });
++        pool(&mut out, &self.namespaces, e[4], |o, &(kind, name)| {
++            o.push(kind);
++            put_u30(o, name);
++        });
++        pool(&mut out, &self.nssets, e[5], |o, set| {
++            put_u30(o, set.len() as u32);
++            set.iter().for_each(|&v| put_u30(o, v));
++        });
++        pool(&mut out, &self.multinames, e[6], |o, m| {
++            o.push(m[0] as u8);
++            m[1..].iter().for_each(|&v| put_u30(o, v));
++        });
++        put_u30(&mut out, self.methods.len() as u32);
++        self.methods.iter().for_each(|m| m.write(&mut out));
++        put_u30(&mut out, self.metadata.len() as u32);
++        for (name, keys, values) in &self.metadata {
++            put_u30(&mut out, *name);
++            put_u30(&mut out, keys.len() as u32);
++            keys.iter().chain(values).for_each(|&v| put_u30(&mut out, v));
++        }
++        put_u30(&mut out, self.instances.len() as u32);
++        self.instances.iter().for_each(|i| i.write(&mut out));
++        for (cinit, traits) in &self.classes {
++            put_u30(&mut out, *cinit);
++            write_traits(&mut out, traits);
++        }
++        put_u30(&mut out, self.scripts.len() as u32);
++        for (init, traits) in &self.scripts {
++            put_u30(&mut out, *init);
++            write_traits(&mut out, traits);
++        }
++        put_u30(&mut out, self.bodies.len() as u32);
++        self.bodies.iter().for_each(|b| b.write(&mut out));
++        out
++    }
++
++    fn string(&mut self, text: &str) -> u32 {
++        let raw = text.as_bytes();
++        if let Some(i) = self.strings.iter().skip(1).position(|s| s == raw) {
++            return i as u32 + 1;
++        }
++        self.strings.push(raw.to_vec());
++        self.strings.len() as u32 - 1
++    }
++
++    fn namespace(&mut self, kind: u8, name: &str) -> u32 {
++        let entry = (kind, self.string(name));
++        if kind != NS_PRIVATE
++            && let Some(i) = self.namespaces.iter().skip(1).position(|&ns| ns == entry)
++        {
++            return i as u32 + 1;
++        }
++        self.namespaces.push(entry);
++        self.namespaces.len() as u32 - 1
++    }
++
++    fn qname(&mut self, ns: u32, name: &str) -> u32 {
++        let entry = vec![u32::from(QNAME), ns, self.string(name)];
++        if let Some(i) = self.multinames.iter().skip(1).position(|m| *m == entry) {
++            return i as u32 + 1;
++        }
++        self.multinames.push(entry);
++        self.multinames.len() as u32 - 1
++    }
++
++    fn double(&mut self, bits: u64) -> u32 {
++        let raw = bits.to_le_bytes();
++        if let Some(i) = self.doubles.iter().skip(1).position(|d| *d == raw) {
++            return i as u32 + 1;
++        }
++        self.doubles.push(raw);
++        self.doubles.len() as u32 - 1
++    }
++
++    fn body_of(&mut self, method: u32) -> Option<usize> {
++        self.bodies.iter().position(|b| b.method == method)
++    }
++
++    fn text(&self, index: u32) -> &[u8] {
++        if index == 0 { b"*" } else { self.strings.get(index as usize).map_or(b"?", Vec::as_slice) }
++    }
++
++    /// `package:name` of a QName, the name alone for the others.
++    fn name(&self, multiname: u32) -> Vec<u8> {
++        let Some(m) = self.multinames.get(multiname as usize).filter(|_| multiname != 0) else {
++            return b"*".to_vec();
++        };
++        match m[0] as u8 {
++            QNAME | QNAME_A => {
++                let ns = match m[1] {
++                    0 => &[][..],
++                    ns => self.namespaces.get(ns as usize).map_or(&[][..], |&(_, s)| self.text(s)),
++                };
++                if ns.is_empty() {
++                    self.text(m[2]).to_vec()
++                } else {
++                    [ns, b":", self.text(m[2])].concat()
++                }
++            }
++            0x09 | 0x0E | 0x0F | 0x10 => self.text(m[1]).to_vec(),
++            _ => b"?".to_vec(),
++        }
++    }
++
++    fn find_class(&self, name: &[u8]) -> Option<usize> {
++        self.instances.iter().position(|inst| self.name(inst.name) == name)
++    }
++}
++
++// ------------------------------------------------------------- instructions
++
++const GETLOCAL0: u8 = 0xD0;
++const GETLOCAL1: u8 = 0xD1;
++const GETLOCAL2: u8 = 0xD2;
++const GETLOCAL3: u8 = 0xD3;
++const SETLOCAL2: u8 = 0xD6;
++const SETLOCAL3: u8 = 0xD7;
++const GETLOCAL: u8 = 0x62;
++const SETLOCAL: u8 = 0x63;
++const INCLOCAL_I: u8 = 0xC2;
++const PUSHSCOPE: u8 = 0x30;
++const RETURNVOID: u8 = 0x47;
++const POP: u8 = 0x29;
++const LABEL: u8 = 0x09;
++const GETLEX: u8 = 0x60;
++const GETPROPERTY: u8 = 0x66;
++const SETPROPERTY: u8 = 0x61;
++const CALLPROPERTY: u8 = 0x46;
++const CALLPROPVOID: u8 = 0x4F;
++const PUSHBYTE: u8 = 0x24;
++const PUSHSTRING: u8 = 0x2C;
++const EQUALS: u8 = 0xAB;
++const GREATEREQUALS: u8 = 0xB0;
++const NOT: u8 = 0x96;
++const PUSHDOUBLE: u8 = 0x2F;
++const MULTIPLY: u8 = 0xA2;
++const INCREMENT: u8 = 0x91;
++const JUMP: u8 = 0x10;
++const IFTRUE: u8 = 0x11;
++const IFFALSE: u8 = 0x12;
++const IFEQ: u8 = 0x13;
++const IFNE: u8 = 0x14;
++const IFLT: u8 = 0x15;
++
++/// Writes instructions; branches name labels, resolved by [`Asm::code`].
++#[derive(Default)]
++struct Asm {
++    out: Vec<u8>,
++    labels: Vec<(&'static str, usize)>,
++    fixups: Vec<(usize, &'static str)>,
++}
++
++impl Asm {
++    fn op(&mut self, opcode: u8) -> &mut Self {
++        self.out.push(opcode);
++        self
++    }
++
++    fn u(&mut self, opcode: u8, arg: u32) -> &mut Self {
++        self.out.push(opcode);
++        put_u30(&mut self.out, arg);
++        self
++    }
++
++    fn uu(&mut self, opcode: u8, a: u32, b: u32) -> &mut Self {
++        self.u(opcode, a);
++        put_u30(&mut self.out, b);
++        self
++    }
++
++    fn byte(&mut self, opcode: u8, arg: u8) -> &mut Self {
++        self.out.extend([opcode, arg]);
++        self
++    }
++
++    fn branch(&mut self, opcode: u8, label: &'static str) -> &mut Self {
++        self.out.push(opcode);
++        self.fixups.push((self.out.len(), label));
++        self.out.extend([0; 3]);
++        self
++    }
++
++    /// `name` is here; `mark` writes the `label` a backward branch lands on.
++    fn label(&mut self, name: &'static str, mark: bool) -> &mut Self {
++        self.labels.push((name, self.out.len()));
++        if mark {
++            self.out.push(LABEL);
++        }
++        self
++    }
++
++    fn here(&self) -> usize {
++        self.out.len()
++    }
++
++    fn code(&self) -> Vec<u8> {
++        let mut out = self.out.clone();
++        for &(at, name) in &self.fixups {
++            let target = self.labels.iter().find(|(n, _)| *n == name).expect("a label").1;
++            let offset = target as i64 - (at as i64 + 3);
++            out[at..at + 3].copy_from_slice(&(offset as i32).to_le_bytes()[..3]);
++        }
++        out
++    }
++}
++
++// ------------------------------------------------------------- the added code
++
++/// `lnLo`'s value, made at run time: the bytes `OMEGAPL1` as a big-endian
++/// u64.
++pub(crate) const SENTINEL_LOW: u64 = u64::from_be_bytes(*b"OMEGAPL1");
++/// `lnHi`'s value (`OMEGAPL2`).
++pub(crate) const SENTINEL_HIGH: u64 = u64::from_be_bytes(*b"OMEGAPL2");
++/// `lnFamily`'s default in the movie (`OMEGAPLF`), set when it is served.
++pub(crate) const FAMILY_UNSET: u64 = u64::from_be_bytes(*b"OMEGAPLF");
++/// The family the code shows key caps for; anything else shows the pad.
++pub(crate) const KEYBOARD: u8 = 2;
++/// The name of the first pad piece in each sprite.
++pub(crate) const FIRST_PAD: &str = "p";
++
++const MAIN: &[u8] = b"platform_xbsx.input_icons:Main";
++const ASSET: &[u8] = b"mx.core:SpriteAsset";
++const BUTTON: &[u8] = b"platform_xbsx.input_icons:Main_Button_";
++/// A symbol class's constructor: getlocal0, pushscope, getlocal0,
++/// constructsuper 0, returnvoid.
++const PLAIN_CONSTRUCTOR: [u8; 6] = [0xD0, 0x30, 0xD0, 0x49, 0x00, 0x47];
++
++/// The bits of half the double `bits` (exact: one less in the exponent).
++fn half(bits: u64) -> u64 {
++    (f64::from_bits(bits) / 2.0).to_bits()
++}
++
++/// Adds the live prompt code to the icon movie's block, in place: five
++/// static `Number` slots on `Main` in a row (`lnLo`, `lnFamily`, `lnHi`,
++/// `lnMade`, `lnShown`), two for listener functions, and four static
++/// methods that show a prompt's key cap pieces (children 1 up to the one
++/// named [`FIRST_PAD`]) while `lnFamily` is [`KEYBOARD`] and its pad pieces
++/// otherwise: when it is made, and on each frame while it is on the stage.
++/// Each `Main_Button_<N>` constructor calls `Main.lnInit(this)` in a try
++/// block. `Main`'s static initialiser makes the sentinels first, from
++/// halves in the pool, so they are in no copy of the movie.
++///
++/// The code is the one the earlier live prompt work checked as the AVM2
++/// verifier does and ran in the title.
++pub(crate) fn hook(abc: &mut Abc) -> Result<()> {
++    let main = abc.find_class(MAIN).ok_or(AbcError("no Main class"))?;
++    let asset = abc.find_class(ASSET).ok_or(AbcError("no SpriteAsset class"))?;
++    let asset_name = abc.instances[asset].name;
++    let buttons: Vec<usize> = (0..abc.instances.len())
++        .filter(|&i| abc.name(abc.instances[i].name).starts_with(BUTTON))
++        .collect();
++    let subclasses: Vec<usize> = (0..abc.instances.len())
++        .filter(|&i| abc.instances[i].super_name == asset_name)
++        .collect();
++    if buttons.is_empty() || buttons != subclasses {
++        return Err(AbcError("the symbol classes are not exactly the SpriteAsset subclasses"));
++    }
++    if abc.strings.iter().any(|s| s == b"lnFamily" || s == b"lnShow") {
++        return Err(AbcError("the block already has the live prompt code"));
++    }
++    let mut ctors = Vec::new();
++    for &i in &buttons {
++        let body = abc.body_of(abc.instances[i].iinit).ok_or(AbcError("a constructor has no body"))?;
++        if abc.bodies[body].code != PLAIN_CONSTRUCTOR || !abc.bodies[body].exceptions.is_empty() {
++            return Err(AbcError("a symbol class's constructor is not the plain one"));
++        }
++        ctors.push(body);
++    }
++    for bits in [SENTINEL_LOW, SENTINEL_HIGH, FAMILY_UNSET] {
++        if abc.doubles.iter().skip(1).any(|d| *d == bits.to_le_bytes()) {
++            return Err(AbcError("the block already holds a sentinel"));
++        }
++    }
++
++    let public = abc.namespace(NS_PACKAGE, "");
++    let main_mn = abc.instances[main].name;
++    let cinit = abc.body_of(abc.classes[main].0).ok_or(AbcError("Main has no static initialiser"))?;
++    let scope = abc.bodies[cinit].init_scope;
++    let code = &abc.bodies[cinit].code;
++    if code.len() < 3 || code[..2] != [GETLOCAL0, PUSHSCOPE] || code[2] == LABEL {
++        return Err(AbcError("Main's static initialiser does not start as expected"));
++    }
++    let mut pool = [0u32; 3];
++    for (slot, bits) in pool.iter_mut().zip([FAMILY_UNSET, half(SENTINEL_LOW), half(SENTINEL_HIGH)]) {
++        abc.doubles.push(bits.to_le_bytes());
++        *slot = abc.doubles.len() as u32 - 1;
++    }
++    let [unset, low_half, high_half] = pool;
++
++    let mn = |abc: &mut Abc, name: &str| abc.qname(public, name);
++    let mut slot = 1 + abc.classes[main]
++        .1
++        .iter()
++        .filter(|t| matches!(t.kind, TRAIT_SLOT | TRAIT_CONST))
++        .map(|t| t.data[0])
++        .max()
++        .unwrap_or(0);
++    let number = mn(abc, "Number");
++    let zero = abc.double(0f64.to_bits());
++    for (name, value) in [("lnLo", 0), ("lnFamily", unset), ("lnHi", 0), ("lnMade", zero), ("lnShown", zero)] {
++        let data = if value != 0 { vec![slot, number, value, CONST_DOUBLE] } else { vec![slot, number, 0] };
++        let name = mn(abc, name);
++        abc.classes[main].1.push(Trait { name, kind: TRAIT_SLOT, attrs: 0, data, metadata: Vec::new() });
++        slot += 1;
++    }
++    for name in ["lnTickFn", "lnAddedFn"] {
++        let name = mn(abc, name);
++        abc.classes[main].1.push(Trait { name, kind: TRAIT_SLOT, attrs: 0, data: vec![slot, 0, 0], metadata: Vec::new() });
++        slot += 1;
++    }
++
++    let family = mn(abc, "lnFamily");
++    let tick_fn = mn(abc, "lnTickFn");
++    let added_fn = mn(abc, "lnAddedFn");
++    let made = mn(abc, "lnMade");
++    let shown = mn(abc, "lnShown");
++    let show = mn(abc, "lnShow");
++    let init = mn(abc, "lnInit");
++    let tick = mn(abc, "lnTick");
++    let added = mn(abc, "lnAdded");
++    let visible = mn(abc, "visible");
++    let child_at = mn(abc, "getChildAt");
++    let enter_frame = abc.string("enterFrame");
++    let added_to_stage = abc.string("addedToStage");
++
++    // Each method: one parameter, its code in a try block whose catch
++    // drops what was thrown.
++    let method = |abc: &mut Abc, trait_name: u32, locals: u32, max_stack: u32, write: &dyn Fn(&mut Abc, &mut Asm)| {
++        let text = String::from_utf8_lossy(abc.text(abc.multinames[trait_name as usize][2])).into_owned();
++        let name = abc.string(&text);
++        abc.methods.push(Method { params: vec![0], returns: 0, name, flags: 0, options: Vec::new(), param_names: Vec::new() });
++        let index = abc.methods.len() as u32 - 1;
++        let mut a = Asm::default();
++        a.op(GETLOCAL0).op(PUSHSCOPE);
++        write(abc, &mut a);
++        let end = a.here() as u32;
++        a.op(POP).op(RETURNVOID);
++        abc.bodies.push(Body {
++            method: index,
++            max_stack,
++            locals,
++            init_scope: scope,
++            max_scope: scope + 1,
++            code: a.code(),
++            exceptions: vec![[0, end, end, 0, 0]],
++            traits: Vec::new(),
++        });
++        abc.classes[main].1.push(Trait { name: trait_name, kind: TRAIT_METHOD, attrs: 0, data: vec![0, index], metadata: Vec::new() });
++    };
++
++    let first_pad = abc.string(FIRST_PAD);
++    let by_name = mn(abc, "getChildByName");
++    let child_index = mn(abc, "getChildIndex");
++    let num_children = mn(abc, "numChildren");
++    method(abc, show, 6, 4, &|_, a| {
++        // locals: 0 Main, 1 the sprite, 2 the first pad piece then its
++        // index, 3 pad wanted?, 4 i, 5 children
++        a.op(GETLOCAL1).u(PUSHSTRING, first_pad).uu(CALLPROPERTY, by_name, 1);
++        a.op(SETLOCAL2).op(GETLOCAL2).branch(IFFALSE, "end");
++        a.op(GETLOCAL0).u(GETPROPERTY, family).byte(PUSHBYTE, KEYBOARD).op(EQUALS).op(NOT).op(SETLOCAL3);
++        a.op(GETLOCAL1).byte(PUSHBYTE, 1).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, visible);
++        a.op(GETLOCAL3).branch(IFEQ, "pass");
++        a.op(GETLOCAL2).u(GETPROPERTY, visible).op(GETLOCAL3).branch(IFNE, "pass");
++        a.op(RETURNVOID);
++        a.label("pass", false);
++        a.op(GETLOCAL0).op(GETLOCAL0).u(GETPROPERTY, shown).op(INCREMENT).u(SETPROPERTY, shown);
++        a.op(GETLOCAL1).op(GETLOCAL2).uu(CALLPROPERTY, child_index, 1).op(SETLOCAL2);
++        a.op(GETLOCAL1).u(GETPROPERTY, num_children).u(SETLOCAL, 5);
++        a.byte(PUSHBYTE, 1).u(SETLOCAL, 4).branch(JUMP, "test");
++        a.label("loop", true);
++        a.op(GETLOCAL1).u(GETLOCAL, 4).uu(CALLPROPERTY, child_at, 1);
++        a.u(GETLOCAL, 4).op(GETLOCAL2).op(GREATEREQUALS).op(GETLOCAL3).op(EQUALS).u(SETPROPERTY, visible);
++        a.u(INCLOCAL_I, 4);
++        a.label("test", false);
++        a.u(GETLOCAL, 4).u(GETLOCAL, 5).branch(IFLT, "loop");
++        a.label("end", false);
++        a.op(RETURNVOID);
++    });
++    let add_listener = mn(abc, "addEventListener");
++    method(abc, init, 2, 4, &|_, a| {
++        a.op(GETLOCAL0).op(GETLOCAL0).u(GETPROPERTY, made).op(INCREMENT).u(SETPROPERTY, made);
++        a.op(GETLOCAL0).op(GETLOCAL1).uu(CALLPROPVOID, show, 1);
++        a.op(GETLOCAL0).u(GETPROPERTY, tick_fn).branch(IFTRUE, "have");
++        a.op(GETLOCAL0).op(GETLOCAL0).u(GETPROPERTY, tick).u(SETPROPERTY, tick_fn);
++        a.op(GETLOCAL0).op(GETLOCAL0).u(GETPROPERTY, added).u(SETPROPERTY, added_fn);
++        a.label("have", false);
++        a.op(GETLOCAL1).u(PUSHSTRING, enter_frame).op(GETLOCAL0).u(GETPROPERTY, tick_fn);
++        a.uu(CALLPROPVOID, add_listener, 2);
++        a.op(RETURNVOID);
++    });
++    let current_target = mn(abc, "currentTarget");
++    let stage = mn(abc, "stage");
++    let remove_listener = mn(abc, "removeEventListener");
++    method(abc, tick, 3, 4, &|_, a| {
++        a.op(GETLOCAL1).u(GETPROPERTY, current_target).op(SETLOCAL2);
++        a.op(GETLOCAL2).u(GETPROPERTY, stage).branch(IFTRUE, "live");
++        a.op(GETLOCAL2).u(PUSHSTRING, enter_frame).op(GETLOCAL0).u(GETPROPERTY, tick_fn);
++        a.uu(CALLPROPVOID, remove_listener, 2);
++        a.op(GETLOCAL2).u(PUSHSTRING, added_to_stage).op(GETLOCAL0).u(GETPROPERTY, added_fn);
++        a.uu(CALLPROPVOID, add_listener, 2);
++        a.op(RETURNVOID);
++        a.label("live", false);
++        a.op(GETLOCAL0).op(GETLOCAL2).uu(CALLPROPVOID, show, 1);
++        a.op(RETURNVOID);
++    });
++    method(abc, added, 3, 4, &|_, a| {
++        a.op(GETLOCAL1).u(GETPROPERTY, current_target).op(SETLOCAL2);
++        a.op(GETLOCAL2).u(PUSHSTRING, added_to_stage).op(GETLOCAL0).u(GETPROPERTY, added_fn);
++        a.uu(CALLPROPVOID, remove_listener, 2);
++        a.op(GETLOCAL0).op(GETLOCAL2).uu(CALLPROPVOID, init, 1);
++        a.op(RETURNVOID);
++    });
++
++    // Each symbol class's constructor: its own work, then
++    // Main.lnInit(this) in a try block.
++    let mut a = Asm::default();
++    a.out.extend(&PLAIN_CONSTRUCTOR[..5]);
++    let start = a.here() as u32;
++    a.u(GETLEX, main_mn).op(GETLOCAL0).uu(CALLPROPVOID, init, 1);
++    let end = a.here() as u32;
++    a.op(RETURNVOID);
++    let handler = a.here() as u32;
++    a.op(POP).op(RETURNVOID);
++    let code = a.code();
++    for body in ctors {
++        let body = &mut abc.bodies[body];
++        body.code.clone_from(&code);
++        body.exceptions = vec![[start, end, handler, 0, 0]];
++        body.max_stack = body.max_stack.max(2);
++    }
++
++    // Main's static initialiser: the sentinels first, made from their
++    // halves, then the title's own code.
++    let lo = mn(abc, "lnLo");
++    let hi = mn(abc, "lnHi");
++    let mut a = Asm::default();
++    for (name, half) in [(lo, low_half), (hi, high_half)] {
++        a.op(GETLOCAL0).u(PUSHDOUBLE, half).byte(PUSHBYTE, 2).op(MULTIPLY).u(SETPROPERTY, name);
++    }
++    let added_code = a.code();
++    let shift = added_code.len() as u32;
++    let body = &mut abc.bodies[cinit];
++    body.code.splice(2..2, added_code);
++    for e in &mut body.exceptions {
++        if e[0] >= 2 {
++            e[0] += shift;
++        }
++        e[1] += shift;
++        e[2] += shift;
++    }
++    body.max_stack = body.max_stack.max(3);
++    Ok(())
++}
++
++/// A `DoABC` tag body (flags, a name, the block) with the live code added.
++pub(crate) fn hook_block(body: &[u8]) -> Result<Vec<u8>> {
++    let end = body
++        .get(4..)
++        .and_then(|rest| rest.iter().position(|&b| b == 0))
++        .ok_or(AbcError("the ActionScript tag has no name"))?
++        + 4;
++    let mut abc = Abc::parse(&body[end + 1..])?;
++    hook(&mut abc)?;
++    let mut out = body[..=end].to_vec();
++    out.extend(abc.serialize());
++    Ok(out)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_numbers_are_finite_and_their_halves_exact() {
++        for bits in [SENTINEL_LOW, SENTINEL_HIGH, FAMILY_UNSET] {
++            assert!(f64::from_bits(bits).is_finite());
++            assert_eq!(f64::from_bits(half(bits)) * 2.0, f64::from_bits(bits));
++        }
++        assert_eq!(f64::from(KEYBOARD).to_bits() & 0xFFFF_FFFF, 0);
++    }
++
++    #[test]
++    fn numbers_are_written_shortest() {
++        for (value, bytes) in [(0u32, &[0u8][..]), (127, &[127]), (128, &[0x80, 1]), (300, &[0xAC, 2])] {
++            let mut out = Vec::new();
++            put_u30(&mut out, value);
++            assert_eq!(out, bytes);
++            assert_eq!(Reader { data: bytes, at: 0 }.u30().unwrap(), value);
++        }
++    }
++
++    #[test]
++    fn branches_land_on_their_labels() {
++        let mut a = Asm::default();
++        a.branch(JUMP, "on").op(POP).label("on", false).op(RETURNVOID);
++        assert_eq!(a.code(), [JUMP, 1, 0, 0, POP, RETURNVOID]);
++        let mut a = Asm::default();
++        a.label("back", true).branch(JUMP, "back");
++        assert_eq!(a.code(), [LABEL, JUMP, 0xFB, 0xFF, 0xFF]);
++    }
++
++    /// A block in the title's layout: `Main`, `SpriteAsset` and two symbol
++    /// classes with the plain constructor.
++    fn title_block() -> Vec<u8> {
++        let mut abc = Abc {
++            minor: 16,
++            major: 46,
++            ints: vec![Vec::new()],
++            uints: vec![Vec::new()],
++            doubles: vec![[0; 8]],
++            strings: vec![Vec::new()],
++            namespaces: vec![(0, 0)],
++            nssets: vec![Vec::new()],
++            multinames: vec![Vec::new()],
++            methods: Vec::new(),
++            metadata: Vec::new(),
++            instances: Vec::new(),
++            classes: Vec::new(),
++            scripts: Vec::new(),
++            bodies: Vec::new(),
++            empty_as_one: [false; 7],
++        };
++        let icons = abc.namespace(NS_PACKAGE, "platform_xbsx.input_icons");
++        let core = abc.namespace(NS_PACKAGE, "mx.core");
++        let display = abc.namespace(NS_PACKAGE, "flash.display");
++        let sprite = abc.qname(display, "Sprite");
++        let asset = abc.qname(core, "SpriteAsset");
++        let class = |abc: &mut Abc, name: u32, base: u32, cinit_code: Vec<u8>| {
++            for code in [PLAIN_CONSTRUCTOR.to_vec(), cinit_code] {
++                abc.methods.push(Method { params: Vec::new(), returns: 0, name: 0, flags: 0, options: Vec::new(), param_names: Vec::new() });
++                let m = abc.methods.len() as u32 - 1;
++                abc.bodies.push(Body { method: m, max_stack: 1, locals: 1, init_scope: 4, max_scope: 5, code, exceptions: Vec::new(), traits: Vec::new() });
++            }
++            let iinit = abc.methods.len() as u32 - 2;
++            abc.instances.push(Instance { name, super_name: base, flags: 0, protected_ns: 0, interfaces: Vec::new(), iinit, traits: Vec::new() });
++            abc.classes.push((iinit + 1, Vec::new()));
++        };
++        let main = abc.qname(icons, "Main");
++        class(&mut abc, main, sprite, vec![GETLOCAL0, PUSHSCOPE, RETURNVOID]);
++        class(&mut abc, asset, sprite, vec![GETLOCAL0, PUSHSCOPE, RETURNVOID]);
++        for n in ["Main_Button_30", "Main_Button_31"] {
++            let name = abc.qname(icons, n);
++            class(&mut abc, name, asset, vec![GETLOCAL0, PUSHSCOPE, RETURNVOID]);
++        }
++        abc.serialize()
++    }
++
++    #[test]
++    fn a_block_comes_back_byte_for_byte_and_takes_the_code_once() {
++        let block = title_block();
++        let mut abc = Abc::parse(&block).unwrap();
++        assert_eq!(abc.serialize(), block);
++        hook(&mut abc).unwrap();
++        let hooked = abc.serialize();
++        let mut again = Abc::parse(&hooked).unwrap();
++        assert_eq!(again.serialize(), hooked);
++        assert!(hook(&mut again).is_err(), "a second time");
++        let unset = FAMILY_UNSET.to_le_bytes();
++        assert_eq!(hooked.windows(8).filter(|w| *w == unset).count(), 1);
++        for bits in [SENTINEL_LOW, SENTINEL_HIGH] {
++            assert!(!hooked.windows(8).any(|w| w == bits.to_le_bytes()));
++        }
++        // Each symbol constructor calls lnInit inside its try block.
++        for i in 2..4 {
++            let body = again.body_of(again.instances[i].iinit).unwrap();
++            assert_eq!(again.bodies[body].exceptions.len(), 1);
++            assert_eq!(again.bodies[body].code[..5], PLAIN_CONSTRUCTOR[..5]);
++        }
++    }
++
++    #[test]
++    fn a_block_of_another_shape_is_refused() {
++        let block = title_block();
++        let mut abc = Abc::parse(&block).unwrap();
++        let body = abc.body_of(abc.instances[2].iinit).unwrap();
++        abc.bodies[body].code = vec![GETLOCAL0, PUSHSCOPE, RETURNVOID];
++        assert!(hook(&mut abc).is_err());
++        assert!(Abc::parse(&block[..block.len() - 1]).is_err());
++    }
++
++    /// The title's own block, hooked, matches what the earlier Python tool
++    /// writes (`OMEGA_ABC_REF` names a folder with `abc_in.bin` and
++    /// `abc_out.bin`, kept on the player's PC; its sentinels are replaced).
++    #[test]
++    fn the_title_block_matches_the_reference_tool() {
++        let Some(dir) = std::env::var_os("OMEGA_ABC_REF") else {
++            return;
++        };
++        let dir = std::path::PathBuf::from(dir);
++        let input = std::fs::read(dir.join("abc_in.bin")).unwrap();
++        let mut expected = std::fs::read(dir.join("abc_out.bin")).unwrap();
++        for (theirs, ours) in [
++            (u64::from_be_bytes(*b"LEONIDAF"), FAMILY_UNSET),
++            (half(u64::from_be_bytes(*b"LEONIDA1")), half(SENTINEL_LOW)),
++            (half(u64::from_be_bytes(*b"LEONIDA2")), half(SENTINEL_HIGH)),
++        ] {
++            let at = expected.windows(8).position(|w| w == theirs.to_le_bytes()).unwrap();
++            expected[at..at + 8].copy_from_slice(&ours.to_le_bytes());
++        }
++        assert_eq!(hook_block(&input).unwrap(), expected);
++    }
++}
+diff --git a/crates/darner-game/src/prompts/hook.rs b/crates/darner-game/src/prompts/hook.rs
+index a0035a6..a7573b0 100644
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -110,6 +110,8 @@ fn selection() -> Selection {
+ static SERVED: AtomicU8 = AtomicU8::new(0);
+ /// [`SERVED`] after the title's own pictures were left in place.
+ const STOCK_SERVED: u8 = 0x80;
++/// [`SERVED`] after the live movie was served.
++const LIVE_SERVED: u8 = 0x40;
+ 
+ /// Warnings logged once each, however often their cause comes back.
+ #[derive(Clone, Copy, Debug)]
+@@ -144,6 +146,55 @@ struct Stored {
+     address: usize,
+     len: usize,
+     redrawn: [Option<&'static [u8]>; 2],
++    /// Omega: the live movie (both sets and the code that follows a
++    /// switch) in AUTO.
++    live: Option<Live>,
++}
++
++/// Omega: a live movie, never freed, and where its family default is.
++#[derive(Clone, Copy)]
++struct Live {
++    address: usize,
++    len: usize,
++    family: usize,
++}
++
++/// Omega: the live movies built, by the key cap movie and the pad family
++/// they were built over.
++static LIVE: Mutex<Vec<(usize, bool, Option<Live>)>> = Mutex::new(Vec::new());
++
++/// Omega: whether the pad pictures are the PlayStation set (set by the
++/// runner before the title runs).
++static PAD_PLAYSTATION: OnceLock<fn() -> bool> = OnceLock::new();
++
++/// Omega: tells the hook how to know a PlayStation pad, for the pad
++/// pictures of the live movie.
++pub fn set_pad_playstation(playstation: fn() -> bool) {
++    let _ = PAD_PLAYSTATION.set(playstation);
++}
++
++/// Omega: the live movie over `pad` with the key caps of `keys`, built once.
++fn live(keys: &'static [u8], playstation: bool, pad: impl FnOnce() -> Option<Box<[u8]>>) -> Option<Live> {
++    let key = keys.as_ptr().addr();
++    if let Some(&(_, _, built)) = LIVE.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|e| e.0 == key && e.1 == playstation) {
++        return built;
++    }
++    let built = pad().and_then(|pad| super::live::live_movie(&pad, keys)).and_then(|movie| {
++        let family = super::live::family_offset(&movie)?;
++        let movie: &'static mut [u8] = Box::leak(movie.into_boxed_slice());
++        tracing::info!(bytes = movie.len(), playstation, "prompts: live icon movie built (key caps and pad in each icon)");
++        Some(Live { address: movie.as_mut_ptr().addr(), len: movie.len(), family })
++    });
++    if built.is_none() {
++        tracing::warn!("prompts: the live icon movie was not built; prompts on screen keep their pictures");
++    }
++    LIVE.lock().unwrap_or_else(PoisonError::into_inner).push((key, playstation, built));
++    built
++}
++
++/// Omega: whether key caps are wanted now.
++fn keys_now() -> bool {
++    selection().current() == Some(Style::KeyCaps)
+ }
+ 
+ /// The redrawn movies, one per distinct original; icon movies that could
+@@ -402,6 +453,17 @@ unsafe fn keep(memory: &InMemory) {
+         (Some(original), Selection::Automatic(_)) => [redrawn(original.clone(), Style::KeyCaps), redrawn(original, Style::PlayStation)],
+         (None, _) => [None, None],
+     };
++    let live = match (selection(), redrawn) {
++        (Selection::Automatic(_), [Some(keys), playstation]) => {
++            let ps = PAD_PLAYSTATION.get().is_some_and(|f| f()) && playstation.is_some();
++            live(keys, ps, || match playstation.filter(|_| ps) {
++                Some(drawn) => Some(drawn.into()),
++                // SAFETY: forwarded from the caller.
++                None => unsafe { copy_of(memory) },
++            })
++        }
++        _ => None,
++    };
+     let mut kept = kept();
+     kept.stored.retain(|stored| stored.tag != memory.tag);
+     if redrawn.iter().all(Option::is_none) {
+@@ -415,6 +477,7 @@ unsafe fn keep(memory: &InMemory) {
+         address: memory.address,
+         len: memory.len,
+         redrawn,
++        live,
+     });
+ }
+ 
+@@ -429,8 +492,43 @@ fn served(memory: &InMemory, style: Style) -> Option<&'static [u8]> {
+         .and_then(|stored| stored.redrawn[style as usize])
+ }
+ 
++/// Omega: the live movie of the movie the store keeps at `memory`.
++fn served_live(memory: &InMemory) -> Option<Live> {
++    kept()
++        .stored
++        .iter()
++        .find(|stored| stored.tag == memory.tag && stored.address == memory.address && stored.len == memory.len)
++        .and_then(|stored| stored.live)
++}
++
++/// Omega: answers with the live movie, its family set to the one in use,
++/// and starts following switches. False when there is none.
++fn serve_live(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) -> bool {
++    let Some(live) = served_live(memory) else {
++        return false;
++    };
++    let keys = keys_now();
++    // SAFETY: our own leaked movie; the title reads it only once answered.
++    let movie = unsafe { std::slice::from_raw_parts_mut(live.address as *mut u8, live.len) };
++    movie[live.family..live.family + 8].copy_from_slice(&super::live::slot_bits(keys).to_le_bytes());
++    // SAFETY: the name in the caller's record, owned by the caller.
++    let Some(text) = unsafe { UiText::read(name) }.and_then(|name| address_text(movie, name.as_str())) else {
++        return false;
++    };
++    // SAFETY: as in `serve`.
++    unsafe { (title.assign_string)(out, text.as_ptr()) };
++    if SERVED.swap(LIVE_SERVED, Ordering::Relaxed) != LIVE_SERVED {
++        tracing::info!(keys, "prompts: the title loads the live icon movie");
++    }
++    super::live::start(keys, keys_now);
++    true
++}
++
+ /// Answers a movie that loads the icon movie by name with our copy.
+ fn serve(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) {
++    if serve_live(title, out, name, memory) {
++        return;
++    }
+     let Some(style) = selection().current() else {
+         let icons = served(memory, Style::KeyCaps).or_else(|| served(memory, Style::PlayStation)).is_some();
+         if icons && SERVED.swap(STOCK_SERVED, Ordering::Relaxed) != STOCK_SERVED {
+diff --git a/crates/darner-game/src/prompts/live.rs b/crates/darner-game/src/prompts/live.rs
+new file mode 100644
+index 0000000..0a1f690
+--- /dev/null
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -0,0 +1,739 @@
++//! Omega: button prompts that follow a device switch while they are on
++//! screen, the HUD's included.
++//!
++//! The title loads its icon movie once, right after it starts, so serving a
++//! redrawn copy changes only movies loaded later. The live movie
++//! ([`live_movie`]) carries both picture sets in every icon sprite (an
++//! invisible bounds rectangle, the key cap pieces, then the pad pieces, the
++//! first of them named [`FIRST_PAD`]) and the code [`abc::hook`] adds, which
++//! shows the key caps while the static `Main.lnFamily` is [`KEYBOARD`] and
++//! the pad otherwise, when a prompt is made and on each frame while it is on
++//! the stage.
++//!
++//! The runtime sets `lnFamily` twice over: in the served bytes
++//! ([`with_family`]), so the first prompts are right, and then in the live
++//! class. A thread ([`start`]) looks through the process's committed
++//! read-write memory, a few seconds after the serve and then less and less
++//! often, for `lnLo, lnFamily, lnHi` (the sentinels around a family value,
++//! as raw doubles or Scaleform values of 16, 24 or 32 bytes), and writes
++//! each change of family into every copy found. The sentinels are made by
++//! the class's own initialiser, so they are in no copy of the movie.
++//!
++//! This follows the earlier live prompt work, whose code and search ran in
++//! the title: the search found the class's slots, the code counted the
++//! prompts it made, and each switch was written; a prompt on screen across a
++//! switch was not checked there.
++
++use std::time::{Duration, Instant};
++
++use darner_formats::gfx::{self, Contour, Edge, Movie, Point};
++
++pub(crate) use super::abc::{FAMILY_UNSET, FIRST_PAD, KEYBOARD, SENTINEL_HIGH, SENTINEL_LOW};
++use super::abc;
++
++const END: u16 = 0;
++const SHOW_FRAME: u16 = 1;
++const PLACE_OBJECT_2: u16 = 26;
++const DEFINE_SHAPE_3: u16 = 32;
++const DEFINE_SPRITE: u16 = 39;
++const DO_ABC: u16 = 82;
++const LONG_TAG: u16 = 0x3F;
++
++/// Tags whose body starts with the id of the character they define.
++const DEFINES: [u16; 22] = [2, 6, 10, 11, 13, 20, 21, 22, 32, 33, 35, 36, 37, 39, 46, 48, 75, 83, 84, 87, 90, 91];
++
++const PLACE_MOVES: u8 = 0x01;
++const PLACE_NAMES_CHARACTER: u8 = 0x02;
++const PLACE_NAMED: u8 = 0x20;
++const PLACE_CLIPS: u8 = 0x40;
++const PLACE_ACTIONS: u8 = 0x80;
++
++/// The class names of the icon sprites start with this.
++const BUTTON: &[u8] = b"platform_xbsx.input_icons.Main_Button_";
++
++/// One tag: its code and body.
++struct Tag<'a> {
++    code: u16,
++    body: &'a [u8],
++}
++
++/// The tags of `bytes` from `at`, up to and including the first end tag.
++fn tags(bytes: &[u8], mut at: usize) -> Option<Vec<Tag<'_>>> {
++    let mut out = Vec::new();
++    while at < bytes.len() {
++        let head = u16::from_le_bytes(*bytes.get(at..)?.first_chunk()?);
++        let (start, len) = match head & LONG_TAG {
++            LONG_TAG => (at + 6, u32::from_le_bytes(*bytes.get(at + 2..)?.first_chunk()?) as usize),
++            short => (at + 2, usize::from(short)),
++        };
++        let body = bytes.get(start..start.checked_add(len)?)?;
++        out.push(Tag { code: head >> 6, body });
++        if head >> 6 == END {
++            break;
++        }
++        at = start + len;
++    }
++    Some(out)
++}
++
++fn put_tag(out: &mut Vec<u8>, code: u16, body: &[u8]) {
++    out.extend(((code << 6) | LONG_TAG).to_le_bytes());
++    out.extend((body.len() as u32).to_le_bytes());
++    out.extend(body);
++}
++
++fn id_of(body: &[u8]) -> Option<u16> {
++    Some(u16::from_le_bytes(*body.first_chunk()?))
++}
++
++/// Where the first tag starts, after the header and the frame rectangle.
++fn first_tag(movie: &[u8]) -> Option<usize> {
++    let field_bits = usize::from(movie.get(8)? >> 3);
++    Some(8 + (5 + 4 * field_bits).div_ceil(8) + 4)
++}
++
++/// A sprite's placements of one still frame: each placement's body, back
++/// to front, and whether the frame is shown by a tag (the title's sprites
++/// have none). `None` for anything else.
++fn still_placements(body: &[u8]) -> Option<(Vec<&[u8]>, bool)> {
++    let own = tags(body, 4)?;
++    let mut placed = Vec::new();
++    let mut frames = 0;
++    for tag in &own {
++        match tag.code {
++            PLACE_OBJECT_2 => {
++                let flags = *tag.body.first()?;
++                if flags & (PLACE_MOVES | PLACE_NAMED | PLACE_CLIPS | PLACE_ACTIONS) != 0
++                    || flags & PLACE_NAMES_CHARACTER == 0
++                    || frames > 0
++                {
++                    return None;
++                }
++                placed.push((u16::from_le_bytes(*tag.body.get(1..)?.first_chunk()?), tag.body));
++            }
++            SHOW_FRAME => frames += 1,
++            END => {}
++            _ => return None,
++        }
++    }
++    placed.sort_by_key(|(depth, _)| *depth);
++    (frames <= 1 && !placed.is_empty()).then(|| (placed.into_iter().map(|(_, body)| body).collect(), frames == 1))
++}
++
++/// A placement's body at another depth, of another character, named when
++/// `name` is given.
++fn placed(body: &[u8], depth: u16, character: u16, name: Option<&str>) -> Vec<u8> {
++    let mut out = vec![body[0] | if name.is_some() { PLACE_NAMED } else { 0 }];
++    out.extend(depth.to_le_bytes());
++    out.extend(character.to_le_bytes());
++    // The matrix, colour transform and ratio, which come before the name.
++    out.extend(&body[5..]);
++    if let Some(name) = name {
++        out.extend(name.as_bytes());
++        out.push(0);
++    }
++    out
++}
++
++/// The union of the bounds of `shapes` (pad shapes in `pad`, key cap
++/// shapes in `keys`).
++fn bounds(pad: &Movie, keys: &Movie, shapes: &[u16]) -> Option<(Point, Point)> {
++    let looks = shapes.iter().flat_map(|&id| [pad.shape_look(id), keys.shape_look(id)]).flatten();
++    looks.fold(None, |acc, look| {
++        Some(match acc {
++            None => (look.low, look.high),
++            Some((low, high)) => (
++                Point { x: low.x.min(look.low.x), y: low.y.min(look.low.y) },
++                Point { x: high.x.max(look.high.x), y: high.y.max(look.high.y) },
++            ),
++        })
++    })
++}
++
++/// The live movie: `pad` (the title's icon movie, or its PlayStation
++/// redraw) with the key caps of `keys` (its key cap redraw, which keeps
++/// every id and placement) added to each icon sprite, and the live code in
++/// its ActionScript block. `None` when the movies are not the icon movie
++/// as measured, or the code could not be added.
++pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<Vec<u8>> {
++    let pad_movie = Movie::parse(pad)?;
++    let keys_movie = Movie::parse(keys)?;
++    let start = first_tag(pad)?;
++    let all = tags(pad, start)?;
++    let key_bodies: std::collections::HashMap<u16, &[u8]> = tags(keys, first_tag(keys)?)?
++        .into_iter()
++        .filter(|tag| tag.code == DEFINE_SHAPE_3)
++        .filter_map(|tag| Some((id_of(tag.body)?, tag.body)))
++        .collect();
++    let icons: std::collections::HashSet<u16> = pad_movie
++        .classes()?
++        .into_iter()
++        .filter(|(_, name)| name.starts_with(BUTTON))
++        .map(|(id, _)| id)
++        .collect();
++    if icons.is_empty() || all.iter().filter(|tag| tag.code == DO_ABC).count() != 1 {
++        return None;
++    }
++    let mut next_id = all
++        .iter()
++        .filter(|tag| DEFINES.contains(&tag.code))
++        .filter_map(|tag| id_of(tag.body))
++        .max()?
++        .checked_add(1)?;
++    let mut fresh = || {
++        let id = next_id;
++        next_id = next_id.checked_add(1)?;
++        Some(id)
++    };
++
++    // Each icon sprite anew, and the shapes it adds.
++    let mut shapes: Vec<Vec<u8>> = Vec::new();
++    let mut sprites: std::collections::HashMap<u16, Vec<u8>> = std::collections::HashMap::new();
++    for tag in all.iter().filter(|tag| tag.code == DEFINE_SPRITE) {
++        let id = id_of(tag.body)?;
++        if !icons.contains(&id) {
++            continue;
++        }
++        let Some((pieces, shows)) = still_placements(tag.body) else {
++            continue;
++        };
++        let ids: Vec<u16> = pieces.iter().map(|body| id_of(&body[3..])).collect::<Option<_>>()?;
++        let Some((low, high)) = bounds(&pad_movie, &keys_movie, &ids) else {
++            continue;
++        };
++        let rectangle = Contour {
++            start: low,
++            edges: [Point { x: high.x, y: low.y }, high, Point { x: low.x, y: high.y }, low]
++                .map(Edge::Line)
++                .to_vec(),
++        };
++        let back = fresh()?;
++        let Some(clear) = gfx::shape(back, [0, 0, 0, 0], &[rectangle]) else {
++            continue;
++        };
++        let mut body = tag.body[..4].to_vec();
++        let mut depth = 1u16;
++        put_tag(&mut body, PLACE_OBJECT_2, &placed(pieces[0], depth, back, None));
++        shapes.push(clear.bytes().to_vec());
++        for (piece, &shape) in pieces.iter().zip(&ids) {
++            let key = fresh()?;
++            let mut key_body = key_bodies.get(&shape)?.to_vec();
++            key_body[..2].copy_from_slice(&key.to_le_bytes());
++            shapes.push(key_body);
++            depth += 1;
++            put_tag(&mut body, PLACE_OBJECT_2, &placed(piece, depth, key, None));
++        }
++        for (index, (piece, &shape)) in pieces.iter().zip(&ids).enumerate() {
++            depth += 1;
++            let name = (index == 0).then_some(FIRST_PAD);
++            put_tag(&mut body, PLACE_OBJECT_2, &placed(piece, depth, shape, name));
++        }
++        if shows {
++            put_tag(&mut body, SHOW_FRAME, &[]);
++        }
++        put_tag(&mut body, END, &[]);
++        sprites.insert(id, body);
++    }
++    if sprites.is_empty() {
++        return None;
++    }
++
++    let mut out = pad.get(..start)?.to_vec();
++    let mut added = false;
++    for tag in &all {
++        if tag.code == DEFINE_SPRITE && !added {
++            shapes.iter().for_each(|shape| put_tag(&mut out, DEFINE_SHAPE_3, shape));
++            added = true;
++        }
++        match tag.code {
++            DEFINE_SPRITE => match sprites.get(&id_of(tag.body)?) {
++                Some(body) => put_tag(&mut out, DEFINE_SPRITE, body),
++                None => put_tag(&mut out, DEFINE_SPRITE, tag.body),
++            },
++            DO_ABC => put_tag(&mut out, DO_ABC, &abc::hook_block(tag.body).ok()?),
++            code => put_tag(&mut out, code, tag.body),
++        }
++    }
++    let len = (out.len() as u32).to_le_bytes();
++    out.get_mut(4..8)?.copy_from_slice(&len);
++    let unset = FAMILY_UNSET.to_le_bytes();
++    if !added || out.windows(8).filter(|w| *w == unset).count() != 1 {
++        return None;
++    }
++    if [SENTINEL_LOW, SENTINEL_HIGH].iter().any(|bits| out.windows(8).any(|w| w == bits.to_le_bytes())) {
++        return None;
++    }
++    Movie::parse(&out)?;
++    Some(out)
++}
++
++/// The value of `lnFamily` for key caps or the pad.
++pub(crate) fn slot_bits(keys: bool) -> u64 {
++    f64::from(if keys { KEYBOARD } else { 0 }).to_bits()
++}
++
++fn is_family_bits(bits: u64) -> bool {
++    bits == FAMILY_UNSET || bits == slot_bits(true) || bits == slot_bits(false)
++}
++
++/// Where `lnFamily`'s default is in a live movie: its one copy of
++/// [`FAMILY_UNSET`].
++pub(crate) fn family_offset(movie: &[u8]) -> Option<usize> {
++    let unset = FAMILY_UNSET.to_le_bytes();
++    let mut found = movie.windows(8).enumerate().filter(|(_, w)| *w == unset).map(|(i, _)| i);
++    let at = found.next()?;
++    found.next().is_none().then_some(at)
++}
++
++/// Strides between the slots tried: raw doubles, and Scaleform values.
++const STRIDES: [usize; 4] = [8, 16, 24, 32];
++
++/// One find: where `lnFamily` is, and the stride between the slots.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Slot {
++    family: usize,
++    stride: usize,
++}
++
++impl Slot {
++    fn low(self) -> usize {
++        self.family - self.stride
++    }
++
++    /// Where `lnMade` and `lnShown` are: the two slots after `lnHi`.
++    fn counters(self) -> [usize; 2] {
++        [self.family + 2 * self.stride, self.family + 3 * self.stride]
++    }
++}
++
++/// How memory is looked through, read and written: the process, or a fake
++/// heap in the tests.
++pub(crate) trait Memory {
++    /// (start, length) of the memory to look through.
++    fn regions(&self) -> Vec<(usize, usize)>;
++    /// Copies `into.len()` bytes from `at`; false if they cannot be read.
++    fn read(&self, at: usize, into: &mut [u8]) -> bool;
++    /// Writes `bytes` at `at`; false if they cannot be written.
++    fn write(&self, at: usize, bytes: &[u8]) -> bool;
++}
++
++fn read_u64(memory: &impl Memory, at: usize) -> Option<u64> {
++    let mut bytes = [0u8; 8];
++    memory.read(at, &mut bytes).then(|| u64::from_le_bytes(bytes))
++}
++
++/// Prompts made and pictures switched, as the code counted them.
++fn counters(memory: &impl Memory, slot: Slot) -> Option<(f64, f64)> {
++    let [made, shown] = slot.counters();
++    Some((f64::from_bits(read_u64(memory, made)?), f64::from_bits(read_u64(memory, shown)?)))
++}
++
++/// Whether a find's counters hold whole numbers from 0, below a billion.
++fn plausible(memory: &impl Memory, slot: Slot) -> bool {
++    let whole = |v: f64| (0.0..1e9).contains(&v) && v.fract() == 0.0;
++    counters(memory, slot).is_some_and(|(made, shown)| whole(made) && whole(shown))
++}
++
++fn word(bytes: &[u8], at: usize) -> Option<u64> {
++    Some(u64::from_le_bytes(*bytes.get(at..)?.first_chunk()?))
++}
++
++/// The slots in `bytes`, which sit at `base`; added to `found` once each.
++fn find_in(base: usize, bytes: &[u8], found: &mut Vec<Slot>, low_hits: &mut usize) {
++    let mut at = (8 - base % 8) % 8;
++    while at + 8 <= bytes.len() {
++        if word(bytes, at) == Some(SENTINEL_LOW) {
++            *low_hits += 1;
++            for stride in STRIDES {
++                let (Some(middle), Some(high)) = (word(bytes, at + stride), word(bytes, at + 2 * stride)) else {
++                    continue;
++                };
++                if high == SENTINEL_HIGH && is_family_bits(middle) {
++                    let slot = Slot { family: base + at + stride, stride };
++                    if !found.contains(&slot) {
++                        found.push(slot);
++                    }
++                    break;
++                }
++            }
++        }
++        at += 8;
++    }
++}
++
++/// What one look through memory found.
++#[derive(Debug, Default)]
++struct Scan {
++    slots: Vec<Slot>,
++    low_hits: usize,
++    bytes: usize,
++    implausible: usize,
++}
++
++/// Bytes a find can span, carried over between chunks.
++const OVERLAP: usize = 2 * STRIDES[STRIDES.len() - 1] + 8;
++
++/// Looks through every region of `memory`, `chunk` bytes at a time, leaving
++/// out the buffer it reads into.
++fn scan(memory: &impl Memory, chunk: usize) -> Scan {
++    let chunk = chunk.max(4 * OVERLAP);
++    let mut buffer = vec![0u8; chunk];
++    let own = (buffer.as_ptr() as usize, buffer.as_ptr() as usize + chunk);
++    let mut out = Scan::default();
++    for (start, length) in memory.regions() {
++        let end = start.saturating_add(length);
++        let parts = if own.0 < end && start < own.1 {
++            vec![(start, own.0.max(start)), (own.1.min(end), end)]
++        } else {
++            vec![(start, end)]
++        };
++        for (from, to) in parts {
++            let mut at = from;
++            let mut counted = from;
++            while at < to {
++                let n = chunk.min(to - at);
++                if memory.read(at, &mut buffer[..n]) {
++                    find_in(at, &buffer[..n], &mut out.slots, &mut out.low_hits);
++                    out.bytes += (at + n).saturating_sub(counted.max(at));
++                    counted = at + n;
++                }
++                if at + n >= to {
++                    break;
++                }
++                at = (at + n - OVERLAP) & !7;
++            }
++        }
++    }
++    let found = std::mem::take(&mut out.slots);
++    for slot in found {
++        if plausible(memory, slot) {
++            out.slots.push(slot);
++        } else {
++            out.implausible += 1;
++        }
++    }
++    out
++}
++
++/// Whether `slot`'s sentinels are still in place, a family between them.
++fn still_there(memory: &impl Memory, slot: Slot) -> bool {
++    read_u64(memory, slot.low()) == Some(SENTINEL_LOW)
++        && read_u64(memory, slot.family).is_some_and(is_family_bits)
++        && read_u64(memory, slot.family + slot.stride) == Some(SENTINEL_HIGH)
++}
++
++/// Writes the family into every slot still in place, drops the others; how
++/// many were written.
++fn write_family(memory: &impl Memory, slots: &mut Vec<Slot>, keys: bool) -> usize {
++    slots.retain(|slot| still_there(memory, *slot));
++    slots
++        .iter()
++        .filter(|slot| memory.write(slot.family, &slot_bits(keys).to_le_bytes()))
++        .count()
++}
++
++/// When memory is looked through after the serve, until the slots are
++/// found: often at first, then less often, for ten minutes.
++fn next_look(looks: usize) -> Option<Duration> {
++    const AT: [u64; 14] = [2, 4, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600];
++    AT.get(looks).map(|&s| Duration::from_secs(s))
++}
++
++/// The thread's loop: looks until found, then writes each change of family.
++/// `keys` tells whether key caps are wanted now, `served` what the movie
++/// was served with.
++fn follow(
++    memory: &impl Memory,
++    served: bool,
++    keys: impl Fn() -> bool,
++    mut sleep: impl FnMut(Duration),
++    stop: impl Fn() -> bool,
++    chunk: usize,
++    begun: Instant,
++) {
++    let mut slots: Vec<Slot> = Vec::new();
++    let mut looks = 0;
++    let mut since = Duration::ZERO;
++    let mut written = served;
++    let mut gave_up = false;
++    let mut reported = begun;
++    let report = |slots: &[Slot], why: &str| {
++        let read: Vec<(f64, f64)> = slots.iter().filter_map(|&s| counters(memory, s)).collect();
++        tracing::info!(
++            made = read.iter().map(|c| c.0).sum::<f64>(),
++            switched = read.iter().map(|c| c.1).sum::<f64>(),
++            copies = slots.len(),
++            "prompts: live code counters ({why})"
++        );
++    };
++    while !stop() {
++        if slots.is_empty() && !gave_up {
++            match next_look(looks) {
++                Some(at) if begun.elapsed() >= since + at => {
++                    looks += 1;
++                    let took = Instant::now();
++                    let found = scan(memory, chunk);
++                    let ms = took.elapsed().as_millis();
++                    if found.slots.is_empty() {
++                        tracing::debug!(
++                            look = looks,
++                            low_hits = found.low_hits,
++                            implausible = found.implausible,
++                            mib = found.bytes >> 20,
++                            ms,
++                            "prompts: live family slot not found yet"
++                        );
++                    } else {
++                        slots = found.slots;
++                        tracing::info!(
++                            stride = slots[0].stride,
++                            copies = slots.len(),
++                            mib = found.bytes >> 20,
++                            ms,
++                            "prompts: live family slot found after {:.1} s",
++                            begun.elapsed().as_secs_f32()
++                        );
++                        written = served;
++                        report(&slots, "found");
++                        reported = Instant::now();
++                    }
++                }
++                Some(_) => {}
++                None => {
++                    gave_up = true;
++                    tracing::warn!(looks, "prompts: the live family slot was not found; prompts on screen keep their pictures");
++                }
++            }
++        }
++        if !slots.is_empty() {
++            let now = keys();
++            if now != written {
++                let n = write_family(memory, &mut slots, now);
++                if slots.is_empty() {
++                    tracing::info!("prompts: the live family slot is gone; looking for it again");
++                    looks = 0;
++                    since = begun.elapsed();
++                } else {
++                    tracing::info!(copies = n, keys = now, "prompts: live family written");
++                    written = now;
++                }
++            }
++        }
++        if !slots.is_empty() && reported.elapsed() >= Duration::from_secs(60) {
++            slots.retain(|slot| still_there(memory, *slot));
++            report(&slots, "every minute");
++            reported = Instant::now();
++        }
++        sleep(Duration::from_millis(50));
++    }
++}
++
++/// The process's own memory: committed private or mapped pages that are
++/// plain read-write (no guard, write-combined or uncached ones).
++#[cfg(windows)]
++struct Process;
++
++#[cfg(windows)]
++impl Memory for Process {
++    fn regions(&self) -> Vec<(usize, usize)> {
++        use windows_sys::Win32::System::Memory::{
++            MEM_COMMIT, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualQuery,
++        };
++        let mut out = Vec::new();
++        let mut at = 0x1_0000usize;
++        while at < 0x7FFF_FFFF_0000 {
++            // SAFETY: a plain C structure, for which all zeros is a value.
++            let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
++            // SAFETY: fills `info` for the region holding `at`; nothing is
++            // dereferenced.
++            let got = unsafe { VirtualQuery(at as *const _, &mut info, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
++            if got == 0 || info.RegionSize == 0 {
++                break;
++            }
++            let start = info.BaseAddress as usize;
++            if info.State == MEM_COMMIT
++                && (info.Type == MEM_PRIVATE || info.Type == MEM_MAPPED)
++                && info.Protect == PAGE_READWRITE
++            {
++                out.push((start, info.RegionSize));
++            }
++            at = start.saturating_add(info.RegionSize);
++        }
++        out
++    }
++
++    fn read(&self, at: usize, into: &mut [u8]) -> bool {
++        use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
++        use windows_sys::Win32::System::Threading::GetCurrentProcess;
++        let mut done = 0usize;
++        // SAFETY: the kernel copies at most `into.len()` bytes and fails
++        // where there is nothing to read.
++        let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const _, into.as_mut_ptr().cast(), into.len(), &mut done) };
++        ok != 0 && done == into.len()
++    }
++
++    fn write(&self, at: usize, bytes: &[u8]) -> bool {
++        use windows_sys::Win32::System::Diagnostics::Debug::WriteProcessMemory;
++        use windows_sys::Win32::System::Threading::GetCurrentProcess;
++        let mut done = 0usize;
++        // SAFETY: eight bytes of a slot whose sentinels were read just
++        // before; the kernel fails rather than faults on a page gone.
++        let ok = unsafe { WriteProcessMemory(GetCurrentProcess(), at as *const _, bytes.as_ptr().cast(), bytes.len(), &mut done) };
++        ok != 0 && done == bytes.len()
++    }
++}
++
++/// Starts the thread that finds the slots and writes each change of
++/// family, once a process.
++#[cfg(windows)]
++pub(crate) fn start(served: bool, keys: fn() -> bool) {
++    static STARTED: std::sync::Once = std::sync::Once::new();
++    STARTED.call_once(|| {
++        let begun = Instant::now();
++        let spawned = std::thread::Builder::new().name("omega-prompts-live".into()).spawn(move || {
++            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
++            // SAFETY: lowers this thread's own priority.
++            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
++            follow(&Process, served, keys, std::thread::sleep, || false, 4 << 20, begun);
++        });
++        if let Err(error) = spawned {
++            tracing::warn!(%error, "prompts: the live prompt thread did not start");
++        }
++    });
++}
++
++#[cfg(test)]
++mod tests {
++    use std::cell::{Cell, RefCell};
++
++    use super::*;
++
++    struct Fake {
++        base: usize,
++        bytes: RefCell<Vec<u8>>,
++        writes: Cell<usize>,
++    }
++
++    impl Fake {
++        fn new(base: usize, len: usize) -> Self {
++            Self { base, bytes: RefCell::new(vec![0xAB; len]), writes: Cell::new(0) }
++        }
++
++        fn put(&self, at: usize, bits: u64) {
++            let o = at - self.base;
++            self.bytes.borrow_mut()[o..o + 8].copy_from_slice(&bits.to_le_bytes());
++        }
++
++        fn get(&self, at: usize) -> u64 {
++            let o = at - self.base;
++            u64::from_le_bytes(self.bytes.borrow()[o..o + 8].try_into().unwrap())
++        }
++
++        fn slots(&self, low: usize, stride: usize, family: u64) {
++            self.put(low, SENTINEL_LOW);
++            self.put(low + stride, family);
++            self.put(low + 2 * stride, SENTINEL_HIGH);
++            self.put(low + 3 * stride, 0f64.to_bits());
++            self.put(low + 4 * stride, 0f64.to_bits());
++        }
++    }
++
++    impl Memory for Fake {
++        fn regions(&self) -> Vec<(usize, usize)> {
++            vec![(self.base, self.bytes.borrow().len())]
++        }
++
++        fn read(&self, at: usize, into: &mut [u8]) -> bool {
++            let bytes = self.bytes.borrow();
++            let Some(o) = at.checked_sub(self.base) else { return false };
++            bytes.get(o..o + into.len()).map(|src| into.copy_from_slice(src)).is_some()
++        }
++
++        fn write(&self, at: usize, bytes: &[u8]) -> bool {
++            self.writes.set(self.writes.get() + 1);
++            let o = at - self.base;
++            self.bytes.borrow_mut()[o..o + bytes.len()].copy_from_slice(bytes);
++            true
++        }
++    }
++
++    const BASE: usize = 0x2_0000_0000;
++
++    #[test]
++    fn slots_are_found_at_every_stride_and_across_seams() {
++        for stride in STRIDES {
++            let heap = Fake::new(BASE, 1 << 16);
++            heap.slots(BASE + 0x1238, stride, slot_bits(false));
++            assert_eq!(scan(&heap, 4096).slots, vec![Slot { family: BASE + 0x1238 + stride, stride }]);
++        }
++        for low in (4096 - 80..4096 + 8).step_by(8) {
++            let heap = Fake::new(BASE, 3 * 4096);
++            heap.slots(BASE + low, 32, FAMILY_UNSET);
++            assert_eq!(scan(&heap, 4096).slots.len(), 1, "low at {low}");
++        }
++    }
++
++    #[test]
++    fn strange_counters_or_values_are_not_a_find() {
++        let heap = Fake::new(BASE, 1 << 14);
++        heap.slots(BASE + 0x200, 16, slot_bits(false));
++        heap.put(BASE + 0x200 + 48, 0.5f64.to_bits());
++        heap.slots(BASE + 0x800, 8, 3f64.to_bits());
++        heap.slots(BASE + 0x2004, 8, slot_bits(false));
++        let found = scan(&heap, 4096);
++        assert!(found.slots.is_empty());
++        assert_eq!(found.implausible, 1);
++    }
++
++    #[test]
++    fn following_writes_each_change_once_where_the_sentinels_still_are() {
++        let heap = Fake::new(BASE, 1 << 14);
++        heap.slots(BASE + 0x400, 16, slot_bits(false));
++        let turn = Cell::new(0usize);
++        let seen = RefCell::new(Vec::new());
++        let begun = Instant::now() - Duration::from_secs(3600);
++        follow(
++            &heap,
++            false,
++            || (3..=5).contains(&turn.get()),
++            |_| {
++                seen.borrow_mut().push(heap.get(BASE + 0x410));
++                turn.set(turn.get() + 1);
++            },
++            || turn.get() > 8,
++            4096,
++            begun,
++        );
++        let (pad, keys) = (slot_bits(false), slot_bits(true));
++        assert_eq!(seen.into_inner(), vec![pad, pad, pad, keys, keys, keys, pad, pad, pad]);
++        assert_eq!(heap.writes.get(), 2);
++        heap.put(BASE + 0x400, 0);
++        let mut slots = vec![Slot { family: BASE + 0x410, stride: 16 }];
++        assert_eq!(write_family(&heap, &mut slots, true), 0);
++        assert!(slots.is_empty());
++    }
++
++    #[test]
++    fn the_looks_thin_out_and_end() {
++        let all: Vec<_> = (0..).map_while(next_look).collect();
++        assert!(all.windows(2).all(|w| w[0] < w[1]));
++        assert_eq!(all.last(), Some(&Duration::from_secs(600)));
++    }
++
++    /// The title's movie (`OMEGA_ICON_MOVIE`, an inflated copy kept on the
++    /// player's PC) becomes a live movie with both sets in every icon.
++    #[test]
++    fn the_title_movie_becomes_a_live_movie() {
++        let Some(path) = std::env::var_os("OMEGA_ICON_MOVIE") else {
++            return;
++        };
++        let original = std::fs::read(path).unwrap();
++        let keys = super::super::key_caps(&original, &|_| None).unwrap_or_else(|_| original.clone());
++        let live = live_movie(&original, &keys).expect("a live movie");
++        assert!(family_offset(&live).is_some());
++        let movie = Movie::parse(&live).unwrap();
++        let sprites = movie.sprites().unwrap();
++        let doubled = sprites.iter().filter(|s| s.placements.len() >= 5).count();
++        assert!(doubled >= 30, "{doubled} icons with both sets");
++    }
++}
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index aff3929..4bda854 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -902,7 +902,7 @@ fn about_item(var: &str) -> [&'static str; 3] {
+             "menu.setting.controls.help.3",
+         ],
+         "DARNER_PROMPTS" => [
+-            "AUTO FOLLOWS THE DEVICE WHEN THE GAME LOADS ITS ICONS.",
++            "AUTO SWITCHES WITH THE DEVICE YOU USE, LIVE.",
+             "PICK A FAMILY TO KEEP IT FIXED.",
+             "SAVE AND RESTART TO APPLY.",
+         ],
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index 0d4e3b0..651b859 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -43,7 +43,7 @@ mod generic;
+ #[cfg(windows)]
+ pub(super) mod prompt;
+ #[cfg(windows)]
+-pub use prompt::{PromptStyle, forced_prompt_style, prompt_style};
++pub use prompt::{PromptStyle, forced_prompt_style, pad_is_playstation, prompt_style};
+ 
+ /// `darner pads`: the pads XInput lists, then what each generic HID pad
+ /// sends for `seconds` (its button numbers, for `DARNER_PAD_BUTTONS`).
+diff --git a/crates/darner-hle/src/modules/gameinput/prompt.rs b/crates/darner-hle/src/modules/gameinput/prompt.rs
+index 98e6795..e914c96 100644
+--- a/crates/darner-hle/src/modules/gameinput/prompt.rs
++++ b/crates/darner-hle/src/modules/gameinput/prompt.rs
+@@ -162,6 +162,14 @@ pub fn prompt_style() -> PromptStyle {
+     refresh(&mut tracker(), Instant::now())
+ }
+ 
++/// Omega: whether the pad pictures are the PlayStation set.
++pub fn pad_is_playstation() -> bool {
++    match *FORCED {
++        Some(style) => style == PromptStyle::PlayStation,
++        None => tracker().pad == PromptStyle::PlayStation,
++    }
++}
++
+ pub(super) fn note_pad(playstation: bool) {
+     let now = Instant::now();
+     let mut state = tracker();
