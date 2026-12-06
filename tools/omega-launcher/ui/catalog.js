@@ -9,6 +9,8 @@
 //   def      the value the runner uses when the line is absent
 //   needs    a flag of state.enabled that must be true (else greyed out)
 //   (the backend writes the same preset values: Web/Backend.cs ApplyPreset)
+//   unsetAs  the choice an unset (empty) line behaves as: shown as that choice, not as a
+//            separate "Not set"
 //   live     applies while the game runs (F1 shows it as LIVE)
 //   test     an experiment: marked as a test
 //   when     an info flag that must be true for the setting to be shown
@@ -130,8 +132,8 @@ const SECTIONS = [
       { key: "OMEGA_DLSS_PRESET", label: "DLSS model", type: "choice", choices: [["", "Default"], ["auto", "Auto (by mode)"], ["k", "K"], ["j", "J"], ["m", "M"], ["l", "L"]], def: "", needs: "dlss", help: "Auto: what NVIDIA recommends for the mode the picture is upscaled at (M for performance, L for ultra performance, K for the rest). Default: the model the game ships with." },
       { key: "OMEGA_SHARPEN", label: "Sharpen amount", type: "choice", choices: [["0", "Off"], ["0.05", "0.05"], ["0.1", "0.1"], ["0.15", "0.15"], ["0.2", "0.2"], ["0.25", "0.25"], ["0.3", "0.3"], ["0.35", "0.35"], ["0.4", "0.4"], ["0.45", "0.45"], ["0.5", "0.5"], ["0.55", "0.55"], ["0.6", "0.6"], ["0.65", "0.65"], ["0.7", "0.7"], ["0.75", "0.75"], ["0.8", "0.8"], ["0.85", "0.85"], ["0.9", "0.9"], ["0.95", "0.95"], ["1", "1.0"], ["1.1", "1.1"], ["1.2", "1.2"], ["1.3", "1.3"], ["1.4", "1.4"], ["1.5", "1.5"], ["1.6", "1.6"], ["1.7", "1.7"], ["1.8", "1.8"], ["1.9", "1.9"], ["2", "2.0 (max)"]], def: "0", live: true, help: "Sharpens the picture DLSS makes, before the interface is drawn. Higher is sharper. Only with DLSS on. Applies live and saves. Above 1.0 goes past the filter's own most.", needs: "dlss" },
       { key: "OMEGA_SHARPENER", label: "Sharpener", type: "choice", choices: [["", "NIS"], ["cas", "CAS"]], def: "", live: true, help: "NIS follows edges. CAS sharpens fine texture too. Amount is sharpen amount. CAS only works on a picture of 8-bit colour (the presented scene); else NIS. Live, saved.", needs: "dlss" },
-      { key: "OMEGA_MIP_BIAS", label: "Texture LOD bias", type: "choice", choices: [["", "Off"], ["auto", "Auto (DLSS)"], ["auto-soft", "Auto soft"], ["-3", "-3.00"], ["-2.75", "-2.75"], ["-2.5", "-2.50"], ["-2.25", "-2.25"], ["-2", "-2.00"], ["-1.75", "-1.75"], ["-1.5", "-1.50"], ["-1.25", "-1.25"], ["-1", "-1.00"], ["-0.75", "-0.75"], ["-0.5", "-0.50"], ["-0.25", "-0.25"], ["0", "0.00"], ["0.25", "+0.25"], ["0.5", "+0.50"], ["0.75", "+0.75"], ["1", "+1.00"]], def: "", live: true, help: "Sharper or softer textures for the game's samplers. Auto follows DLSS's render scale; Off is the game's own." },
-      { key: "OMEGA_MENU_FPS", label: "Frame rate cap", type: "choice", choices: FPS, def: "1000", help: "None: no cap (the runner's default). 30 is the game's own; above 30 is experimental." },
+      { key: "OMEGA_MIP_BIAS", label: "Texture LOD bias", type: "choice", choices: [["", "Off"], ["auto", "Auto (DLSS)"], ["auto-soft", "Auto soft"], ["-3", "-3.00"], ["-2.75", "-2.75"], ["-2.5", "-2.50"], ["-2.25", "-2.25"], ["-2", "-2.00"], ["-1.75", "-1.75"], ["-1.5", "-1.50"], ["-1.25", "-1.25"], ["-1", "-1.00"], ["-0.75", "-0.75"], ["-0.5", "-0.50"], ["-0.25", "-0.25"], ["0", "0.00 (same as Off)"], ["0.25", "+0.25"], ["0.5", "+0.50"], ["0.75", "+0.75"], ["1", "+1.00"]], def: "", live: true, help: "Sharper or softer textures for the game's samplers. Auto follows DLSS's render scale; Off is the game's own." },
+      { key: "OMEGA_MENU_FPS", label: "Frame rate cap", type: "choice", choices: FPS, def: "1000", unsetAs: "1000", help: "None: no cap (the runner's default). 30 is the game's own; above 30 is experimental." },
     ],
   },
   {
@@ -197,7 +199,7 @@ const SECTIONS = [
     items: [
       { key: "OMEGA_ADVISOR", label: "What limits FPS (F2)", type: "toggle", choices: ["0", "1"], def: "0", live: true, help: "A line at the top says what holds the frame rate back (the card, the CPU, shaders still being made) and what may help. F2 turns it on or off while you play." },
       { key: "OMEGA_FPS_LINE", label: "FPS at the top", type: "toggle", choices: ["0", "1"], def: "1", live: true },
-      { key: "OMEGA_HUD_SIDE", label: "FPS and stats position", type: "choice", choices: [["", "Not set (top left)"], ["left", "Top left"], ["right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]], def: "left", live: true, help: "Which corner the frame-rate line and the stats panel sit in. Pick one where they do not cover the game's own display, such as health (top left) or cash and ammo (top right)." },
+      { key: "OMEGA_HUD_SIDE", label: "FPS and stats position", type: "choice", unsetAs: "left", choices: [["left", "Top left"], ["right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]], def: "left", live: true, help: "Which corner the frame-rate line and the stats panel sit in. Pick one where they do not cover the game's own display, such as health (top left) or cash and ammo (top right)." },
       { key: "OMEGA_FULLSCREEN", label: "Borderless fullscreen", type: "toggle", choices: ON, def: "", live: true, help: "F11 in game." },
       { key: "OMEGA_HDR", label: "HDR (turn on Windows HDR)", type: "toggle", choices: ["", "1"], def: "", help: "On: The game renders HDR for your screen's brightness. Turn on HDR in Windows first. Off: SDR, as before." },
       { key: "OMEGA_MENU_LANGUAGE", label: "Interface language", type: "choice", choices: [["auto", "System language"], ["en", "English"], ["zh-CN", "简体中文 (Chinese)"]], def: "auto", help: "The language of the runner's menus and startup messages. Restart to apply." },
@@ -230,7 +232,7 @@ const SECTIONS = [
       { key: "OMEGA_VEHICLE_AUTO_CENTER", label: "Vehicle auto-center", type: "toggle", choices: ["", "1"], def: "", live: true, help: "On: The game swings the camera back behind a vehicle you drive. Off: The camera stays where you turned it." },
       { key: "OMEGA_KEY_STICK_MENU", label: "Map key speed", type: "choice", choices: [["0.25", "0.25"], ["0.4", "0.4"], ["", "0.5 (default)"], ["0.75", "0.75"], ["1", "1 (full)"]], def: "", live: true, help: "How far the keys push the stick in the map and menus, so WASD moves the selection slower. 1 is full speed, as the game has it. Default 0.5. On foot keys are not changed." },
       { key: "OMEGA_IME_ENGLISH", label: "English keyboard", type: "toggle", choices: ON, def: "", help: "Selects an installed US English layout at start." },
-      { key: "OMEGA_PROMPTS", label: "Button prompts", type: "choice", choices: [["", "Auto"], ["keys", "Keyboard keys"], ["playstation", "PlayStation"], ["xbox", "Xbox"]], def: "", help: "Auto: keys with Mouse and keyboard, PlayStation buttons when a PlayStation controller is connected at start, Xbox otherwise." },
+      { key: "OMEGA_PROMPTS", label: "Button prompts", type: "choice", choices: [["", "Auto (follows the device in use)"], ["keys", "Keyboard keys"], ["playstation", "PlayStation"], ["xbox", "Xbox"]], def: "", help: "Auto: keys with Mouse and keyboard, PlayStation buttons when a PlayStation controller is connected at start, Xbox otherwise." },
       { key: "OMEGA_DS_TRIGGERS", label: "DualSense adaptive triggers", type: "toggle", choices: ["0", ""], def: "", help: "Trigger resistance and rumble from the game on a PlayStation 5 controller." },
       { key: "OMEGA_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
       { key: "DARNER_MOUSE_SENS", label: "Mouse look speed", type: "choice", choices: [["0.00075", "0.5×"], ["0.001125", "0.75×"], ["0.0015", "1×"], ["0.00225", "1.5×"], ["0.003", "2×"], ["0.0045", "3×"]], def: "0.0015" },
@@ -255,7 +257,7 @@ const SECTIONS = [
       { key: "OMEGA_NARROW_BARRIERS", label: "Narrow GPU barriers", type: "toggle", choices: ["", "1"], def: "", help: "On: The waits between GPU work cover only what is used, not everything. Can be faster. A test: Off if the picture breaks." },
       { key: "OMEGA_INDIRECT_BATCH", label: "Indirect batch", type: "choice", choices: STAGES, def: "2" },
       { key: "OMEGA_CARD_BUFFERS_MIN_KB", label: "Card compares from (KB)", type: "choice", choices: [["64", "64"], ["1024", "1024"]], def: "64" },
-      { key: "OMEGA_PORT_CONSTANTS", label: "Constants heap in place", type: "choice", choices: [["", "Auto"], ["0", "Off"], ["1", "On"]], def: "" },
+      { key: "OMEGA_PORT_CONSTANTS", label: "Constants heap in place", type: "choice", choices: [["", "Auto (off on RTX 30, on otherwise)"], ["0", "Off"], ["1", "On"]], def: "" },
       { key: "OMEGA_THIN", label: "Thin lists", type: "toggle", choices: ["", "1"], def: "1" },
       { key: "OMEGA_JOIN_PARTS", label: "Join parts", type: "choice", choices: [["16", "16"], ["8", "8"], ["", "1 (off)"]], def: "16" },
       { key: "OMEGA_ASYNC_SUBMIT", label: "Async submit (frame gen without Thin)", type: "toggle", choices: ON, def: "" },

@@ -52,12 +52,12 @@ function fileSetting(key) { return key.startsWith("F1_") || key.startsWith("BIND
 function current(item) {
   if (item.get) return item.get();
   const v = raw(item.key);
-  if (runnerSetting(item.key) || fileSetting(item.key)) return v == null ? item.def ?? "" : String(v);
+  if (runnerSetting(item.key) || fileSetting(item.key)) return v == null ? item.def ?? "" : v === "" && item.unsetAs ? item.unsetAs : String(v);
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
 }
 function isDefault(item) {
   if (item.virtual) return true;
-  if (runnerSetting(item.key) || fileSetting(item.key)) return raw(item.key) == null || String(raw(item.key)) === String(item.def ?? "");
+  if (runnerSetting(item.key) || fileSetting(item.key)) return raw(item.key) == null || current(item) === String(item.def ?? "");
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
