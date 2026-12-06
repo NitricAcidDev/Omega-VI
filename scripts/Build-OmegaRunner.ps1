@@ -46,20 +46,25 @@ if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git'))) {
         Invoke-CheckedNative $git @('-c', 'credential.helper=', 'clone', '--no-checkout', $origin, $SourceDir) `
             "Could not clone the runner source from $origin."
     }
-    [IO.File]::WriteAllText((Join-Path $SourceDir '.git/omega-darner-source'), "Managed by Omega's Build-OmegaRunner.ps1: reset to the upstream release $commit at every build.`n")
+    [IO.File]::WriteAllText((Join-Path $SourceDir '.git/omega-darner-source'), "Managed by Omega's Build-OmegaRunner.ps1: moved to the upstream release $commit with Omega's patches at every build.`n")
 }
 if (!(Test-Path -LiteralPath (Join-Path $SourceDir '.git/omega-darner-source'))) {
     throw "$SourceDir is not a source folder this script made; pass an empty -SourceDir or delete it."
 }
 $gitDir = (Resolve-Path -LiteralPath (Join-Path $SourceDir '.git')).Path
+# Commits this script makes have fixed names and dates, so the same tree makes the same commit
+# at every build. Git reads its index and the commit's names from these variables.
+$gitVariables = 'GIT_INDEX_FILE', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_DATE', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE'
+function Use-FixedCommitNames {
+    $env:GIT_AUTHOR_NAME = 'Darner'; $env:GIT_COMMITTER_NAME = 'Omega VI'
+    $env:GIT_AUTHOR_EMAIL = 'darner@invalid'; $env:GIT_COMMITTER_EMAIL = 'omega@invalid'
+    $env:GIT_AUTHOR_DATE = '2026-12-03T00:00:00Z'; $env:GIT_COMMITTER_DATE = '2026-12-03T00:00:00Z'
+}
+$saved = @{}
+foreach ($name in $gitVariables) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 if ($fromRepo) {
-    # The repository's copy goes into the source folder's own store through an index of its own;
-    # a commit with fixed names and dates makes the same commit at every build.
+    # The repository's copy goes into the source folder's own store through an index of its own.
     $index = Join-Path $gitDir 'omega-vendored-index'
-    $saved = @{}
-    foreach ($name in 'GIT_INDEX_FILE', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_DATE', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE') {
-        $saved[$name] = [Environment]::GetEnvironmentVariable($name)
-    }
     try {
         [IO.File]::Delete($index)
         $env:GIT_INDEX_FILE = $index
@@ -68,9 +73,7 @@ if ($fromRepo) {
         if ($LASTEXITCODE -or $tree -ne $vendoredTree) {
             throw "third_party/runner is not the upstream release $release as vendored (tree $tree, expected $vendoredTree). Put Omega's changes in scripts/runner-*.patch and restore the folder from git."
         }
-        $env:GIT_AUTHOR_NAME = 'Darner'; $env:GIT_COMMITTER_NAME = 'Omega VI'
-        $env:GIT_AUTHOR_EMAIL = 'darner@invalid'; $env:GIT_COMMITTER_EMAIL = 'omega@invalid'
-        $env:GIT_AUTHOR_DATE = '2026-12-03T00:00:00Z'; $env:GIT_COMMITTER_DATE = '2026-12-03T00:00:00Z'
+        Use-FixedCommitNames
         $base = (& $git "--git-dir=$gitDir" commit-tree $vendoredTree -m "Darner $release ($commit) as vendored in Omega VI")
         if ($LASTEXITCODE -or !$base) { throw 'Could not record the vendored runner source.' }
     } finally {
@@ -85,18 +88,7 @@ if ($fromRepo) {
     }
     $base = $commit
 }
-# The folder is this script's: back to the release (the build cache in target stays).
-Invoke-CheckedNative $git @('-C', $SourceDir, 'checkout', '--force', '--detach', $base) "Could not check out the runner source $release."
-Invoke-CheckedNative $git @('-C', $SourceDir, 'clean', '-fd', '--quiet') "Could not clean the managed runner source folder."
-if ((& $git -C $SourceDir rev-parse HEAD) -ne $base) { throw "The runner source is not at $release." }
 
-# Omega's changes, in name order.
-$patches = Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'runner-*.patch' | Sort-Object Name
-foreach ($patch in $patches) {
-    Invoke-CheckedNative $git @('-C', $SourceDir, 'apply', '--whitespace=nowarn', '--', $patch.FullName) `
-        "Could not apply $($patch.Name) to the runner source $commit."
-    Write-Host "Applied $($patch.Name)"
-}
 # One build cache for every upstream release. Each release has a source folder of its own, and
 # a cache inside it started empty: the update to v2026.12.04.01 compiled every crate again.
 # The first build with the shared cache takes over the newest release's cache, when no build
@@ -121,13 +113,66 @@ $null = [IO.Directory]::CreateDirectory($targetDir)
 $iconDir = Join-Path $targetDir 'omega-icon'
 $runnerIcon = Join-Path $repo 'branding/omega.png'
 & (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $iconDir -ImagePath $runnerIcon
-Copy-Item -LiteralPath (Join-Path $iconDir 'omega.ico') -Destination (Join-Path $SourceDir 'apps/darner/darner.ico') -Force
 
-$omegaCount = & $git -C $repo rev-list --count HEAD
-$omegaCommit = & $git -C $repo rev-parse --short=7 HEAD
+# Omega's changes, in name order, and the icon make a tree of their own in the source folder's
+# store (an index of its own, as above), and the folder moves to that tree with one checkout.
+# Git writes only the files that differ from the last build, so cargo compiles again only the
+# crates whose files changed. Resetting the folder to the release and applying every patch to it
+# at every build rewrote every patched file, the locales (watched by darner-core's build script,
+# which every crate depends on) and the icon, and every crate was compiled again each time.
+$index = Join-Path $gitDir 'omega-patched-index'
+$patches = Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'runner-*.patch' | Sort-Object Name
+try {
+    [IO.File]::Delete($index)
+    $env:GIT_INDEX_FILE = $index
+    Invoke-CheckedNative $git @('-C', $SourceDir, 'read-tree', $base) "Could not read the runner source $release."
+    foreach ($patch in $patches) {
+        Invoke-CheckedNative $git @('-C', $SourceDir, 'apply', '--cached', '--whitespace=nowarn', '--', $patch.FullName) `
+            "Could not apply $($patch.Name) to the runner source $commit."
+        Write-Host "Applied $($patch.Name)"
+    }
+    $icon = (& $git -C $SourceDir hash-object -w -- (Join-Path $iconDir 'omega.ico'))
+    if ($LASTEXITCODE -or !$icon) { throw 'Could not add the Omega icon to the runner source.' }
+    Invoke-CheckedNative $git @('-C', $SourceDir, 'update-index', '--add', '--cacheinfo', "100644,$icon,apps/darner/darner.ico") 'Could not add the Omega icon to the runner source.'
+    $tree = (& $git -C $SourceDir write-tree)
+    if ($LASTEXITCODE -or !$tree) { throw 'Could not record the patched runner source.' }
+    Use-FixedCommitNames
+    $patched = (& $git -C $SourceDir commit-tree $tree -p $base -m "Darner $release with Omega's runner patches")
+    if ($LASTEXITCODE -or !$patched) { throw 'Could not record the patched runner source.' }
+} finally {
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    [IO.File]::Delete($index)
+}
+# The folder is this script's: anything else in it (a change of one's own, a file left behind,
+# or a folder from before, at the release with the patches applied on top) goes back to the
+# patched tree. When nothing changed, nothing is checked out, so the build scripts that watch
+# the folder's git files (darner-gpu's) do not run again either.
+$head = (& $git -C $SourceDir rev-parse --verify --quiet HEAD)
+$local = (& $git -C $SourceDir status --porcelain --untracked-files=all)
+if ($head -ne $patched -or $local) {
+    Invoke-CheckedNative $git @('-C', $SourceDir, 'checkout', '--force', '--quiet', '--detach', $patched) "Could not check out the patched runner source."
+    Invoke-CheckedNative $git @('-C', $SourceDir, 'clean', '-fd', '--quiet') "Could not clean the managed runner source folder."
+    Write-Host 'Runner source updated'
+} else {
+    Write-Host 'Runner source unchanged'
+}
+if ((& $git -C $SourceDir rev-parse HEAD) -ne $patched) { throw "The runner source is not at $release with Omega's patches." }
+
+# The build's name is the version of the last commit that changed the runner (its source, its
+# patches, its icon or this script), not of the checkout: a commit to the launcher or the docs
+# alone leaves the name, and so the runner, as it was, and cargo has nothing to compile. The
+# name is compiled into darner-gpu, which every later crate depends on, so a new name at every
+# commit compiled most of the runner again. A checkout with uncommitted changes to those files
+# says so in the name.
+$runnerInputs = @('third_party/runner', 'scripts/runner-*.patch', 'scripts/Build-OmegaRunner.ps1', 'scripts/New-OmegaIcon.ps1', 'branding/omega.png')
+$runnerCommit = (& $git -C $repo log -1 --format=%H HEAD -- @runnerInputs)
+if ($LASTEXITCODE -or !$runnerCommit) { $runnerCommit = (& $git -C $repo rev-parse HEAD) }
+$omegaCount = & $git -C $repo rev-list --count $runnerCommit
+$omegaCommit = & $git -C $repo rev-parse --short=7 $runnerCommit
 # Not a release tag, so the upstream update check (which would point at upstream's downloads)
 # never runs; the window caption and F3 panel name this build.
 $buildName = "Omega V$omegaCount ($omegaCommit)"
+if (& $git -C $repo status --porcelain --untracked-files=all -- @runnerInputs) { $buildName += ' modified' }
 $old = @{ Name = $env:DARNER_BUILD_NAME; Footer = $env:OMEGA_MENU_FOOTER; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS }
 Push-Location $SourceDir
 try {

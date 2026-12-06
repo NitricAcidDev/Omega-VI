@@ -17,6 +17,18 @@ depends on another server being up.
   the copy is the vendored release byte for byte (its git tree, `b997374a`), applies the patches, builds
   and installs `omega.exe`. Only a checkout without `third_party/runner` still fetches
   the release from upstream's server.
+- The patches and the icon are applied to a tree in the source folder's git store, not to its files,
+  and the folder is checked out at that tree: git writes only the files that differ from the last
+  build, so cargo compiles only the crates that changed. When nothing changed the folder is not
+  touched and cargo has nothing to do. (Resetting the folder and applying every patch at each
+  build rewrote the locales, which `darner-core`'s build script watches, and every crate was
+  compiled again.) The managed folder's HEAD is the patched source, so `git diff` there shows only
+  your own change when you make a new patch.
+- The build's name (`Omega V<count> (<commit>)`, F3 and the F1 footer) is the version of the last
+  commit that changed the runner: `third_party/runner`, a patch, the icon or the build script. It is
+  compiled into `darner-gpu`, so naming every build after the newest commit compiled most of the
+  runner again after a launcher or docs commit. A checkout with uncommitted runner changes adds
+  `modified`. The launcher's own version is still the newest commit.
 - Every release builds in one cache, `%LOCALAPPDATA%\Omega\darner-target`, so a new
   release recompiles only what changed. Its first build takes over the newest
   `darner-source-*\target` when no build is using it.
