@@ -146,9 +146,10 @@ if ([IO.File]::Exists($omegaIcon)) { $launch += '--set', "DARNER_ICON=$omegaIcon
 # ScriptHook VI from <game folder>\shvi (runner-07).
 if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
 # A new build's first run can stay at a flat frame rate (often 14 fps, Present about 40 ms) for
-# as long as it runs, while every later run is normal (likely the driver's cache of the
-# program). The first start of each build therefore restarts once by itself after 10 s of scenes
-# and writes this build's mark (runner-45). -More @{DARNER_WARMUP_RESTART='0'}: none.
+# as long as it runs, while every later run is normal (likely the driver's state for the
+# program). The first start of each build measures its first 10 s of scenes and restarts once
+# only when it is held under 17 fps (runner-77); either way it writes this build's mark
+# (runner-45). -More @{DARNER_WARMUP_RESTART='0'}: no check.
 if (!$PrepareShadersOnly) {
     $runnerHash = (Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()
     $warmed = Join-Path $runnerHome "warmed\omega-$runnerHash"
