@@ -1,0 +1,120 @@
+Omega: the title bar gets the Omega icon after F11 or Alt+Enter (6 December 2026).
+The runner makes the game's window borderless before the icon worker is done, so the icons
+reached the default window procedure while the window had no caption. When F11 brought the
+title bar back, the window style (0x14CF0000, with WS_SYSMENU), the window's icons and the
+class icons were all right, yet the caption showed "Omega" from its left edge and no icon
+(Tommy, 5 December 2026, V345). Now a style change that gives the window a caption with a
+system menu posts a message that, after the frame change, hands both icons to the default
+procedure again (cleared first, so a handle it already holds is not skipped), changes the
+frame and redraws it. The play log says "title bar: icons handed over again for the caption"
+with the style and whether the default procedure kept the small icon.
+
+diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+index 986252e..efa9860 100644
+--- a/crates/darner-hle/src/modules/icon.rs
++++ b/crates/darner-hle/src/modules/icon.rs
+@@ -169,6 +169,8 @@ mod imp {
+     use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+ 
+     const WM_DARNER_ICON: u32 = wm::WM_APP + 0x42;
++    /// Omega: hands the icons to the default procedure again once the window has a caption.
++    const WM_DARNER_ICON_AGAIN: u32 = wm::WM_APP + 0x43;
+     const BIG: windows_sys::core::PCWSTR = windows_sys::core::w!("darner.icon.big");
+     const SMALL: windows_sys::core::PCWSTR = windows_sys::core::w!("darner.icon.small");
+ 
+@@ -181,9 +183,49 @@ mod imp {
+         }
+     }
+ 
++    /// Whether a window of this style draws an icon in its title bar: a caption with a system
++    /// menu, on a top-level window.
++    fn caption_icon(style: u32) -> bool {
++        style & wm::WS_CAPTION == wm::WS_CAPTION && style & wm::WS_SYSMENU != 0 && style & wm::WS_CHILD == 0
++    }
++
++    /// Omega: the icons go to the default procedure while the window is borderless (the runner
++    /// makes it borderless before the icon worker is done), so the title bar F11 or Alt+Enter
++    /// brings back had none: the style, the window's and the class's icons were all right, yet
++    /// the caption showed the text from its left edge and no icon (Tommy, 5 December 2026,
++    /// V345). Handing them over again, after the frame change that adds the caption, gives the
++    /// caption its icon. Cleared first, as the default procedure may skip a handle it already has.
++    unsafe fn hand_over_again(hwnd: HWND) {
++        // SAFETY (caller): a window of this thread that holds our icons in its properties.
++        unsafe {
++            let big = wm::GetPropW(hwnd, BIG) as isize;
++            let small = wm::GetPropW(hwnd, SMALL) as isize;
++            if big == 0 || small == 0 {
++                return;
++            }
++            wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, 0);
++            wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, 0);
++            wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, big);
++            wm::DefWindowProcW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, small);
++            wm::SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0,
++                wm::SWP_FRAMECHANGED | wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE);
++            windows_sys::Win32::Graphics::Gdi::RedrawWindow(hwnd, std::ptr::null(), std::ptr::null_mut(),
++                windows_sys::Win32::Graphics::Gdi::RDW_FRAME | windows_sys::Win32::Graphics::Gdi::RDW_INVALIDATE);
++            let style = wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) as u32;
++            let ex = wm::GetWindowLongPtrW(hwnd, wm::GWL_EXSTYLE) as u32;
++            // What the default procedure now holds: the caption draws this one.
++            let kept = wm::DefWindowProcW(hwnd, wm::WM_GETICON, wm::ICON_SMALL as WPARAM, 0) == small;
++            tracing::info!(style = format_args!("{style:#010x}"), ex = format_args!("{ex:#x}"), kept, "title bar: icons handed over again for the caption");
++        }
++    }
++
+     /// Handles the icon on the window thread, including queries from the shell.
+     pub fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+-        if !matches!(msg, WM_DARNER_ICON | wm::WM_SETICON | wm::WM_GETICON | wm::WM_STYLECHANGING | wm::WM_NCDESTROY) {
++        if !matches!(
++            msg,
++            WM_DARNER_ICON | WM_DARNER_ICON_AGAIN | wm::WM_SETICON | wm::WM_GETICON | wm::WM_STYLECHANGING
++                | wm::WM_STYLECHANGED | wm::WM_NCDESTROY
++        ) {
+             return None;
+         }
+         // SAFETY: these messages belong to the installed lifecycle procedure. The icon
+@@ -213,6 +255,19 @@ mod imp {
+                     tracing::info!(caption = style & wm::WS_CAPTION == wm::WS_CAPTION, "window and class icons installed");
+                     Some(0)
+                 }
++                WM_DARNER_ICON_AGAIN => {
++                    hand_over_again(hwnd);
++                    Some(0)
++                }
++                // Posted, so it runs after the frame change that follows the new style
++                // (`lifecycle::toggle_fullscreen`).
++                wm::WM_STYLECHANGED if !small.is_null() && lparam != 0 && wparam as i32 == wm::GWL_STYLE => {
++                    let style = &*(lparam as *const wm::STYLESTRUCT);
++                    if gains_caption_icon(style.styleOld, style.styleNew) {
++                        wm::PostMessageW(hwnd, WM_DARNER_ICON_AGAIN, 0, 0);
++                    }
++                    None
++                }
+                 // The caller must never get back our icon as a handle it may destroy.
+                 wm::WM_SETICON if !small.is_null() => Some(0),
+                 wm::WM_GETICON if !small.is_null() => match wparam as u32 {
+@@ -319,6 +374,24 @@ mod imp {
+         Ok(())
+     }
+ 
++    /// A style change that gives the window a title bar with an icon.
++    fn gains_caption_icon(old: u32, new: u32) -> bool {
++        !caption_icon(old) && caption_icon(new)
++    }
++
++    #[cfg(test)]
++    #[test]
++    fn icons_are_handed_over_again_when_the_caption_comes_back() {
++        let windowed = wm::WS_OVERLAPPEDWINDOW | wm::WS_VISIBLE | wm::WS_CLIPSIBLINGS;
++        let borderless = wm::WS_POPUP | wm::WS_VISIBLE | wm::WS_CLIPSIBLINGS;
++        assert_eq!(windowed, 0x14CF_0000);
++        assert!(gains_caption_icon(borderless, windowed));
++        assert!(!gains_caption_icon(windowed, borderless));
++        assert!(!gains_caption_icon(windowed, windowed | wm::WS_MAXIMIZE));
++        assert!(gains_caption_icon(wm::WS_CAPTION, wm::WS_CAPTION | wm::WS_SYSMENU));
++        assert!(!gains_caption_icon(borderless, wm::WS_CHILD | wm::WS_CAPTION | wm::WS_SYSMENU));
++    }
++
+     #[cfg(test)]
+     #[test]
+     fn caption_can_show_an_icon_without_adding_a_frame_to_borderless() {
