@@ -1,0 +1,228 @@
+Omega: only the runner executable depends on the Omega build label.
+
+diff --git a/crates/darner-gpu/build.rs b/crates/darner-gpu/build.rs
+--- a/crates/darner-gpu/build.rs
++++ b/crates/darner-gpu/build.rs
+@@ -300,12 +300,15 @@
+             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+             .filter(|s| !s.is_empty())
+     };
+-    for path in ["HEAD", "logs/HEAD", "packed-refs", "refs/tags"] {
+-        if let Some(p) = git(&["rev-parse", "--path-format=absolute", "--git-path", path]) {
+-            println!("cargo:rerun-if-changed={p}");
+-        }
+-    }
+-    let build = std::env::var("DARNER_BUILD_NAME").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| {
++    let explicit_build = std::env::var("DARNER_BUILD_NAME").ok().filter(|v| !v.trim().is_empty());
++    if explicit_build.is_none() {
++        for path in ["HEAD", "logs/HEAD", "packed-refs", "refs/tags"] {
++            if let Some(p) = git(&["rev-parse", "--path-format=absolute", "--git-path", path]) {
++                println!("cargo:rerun-if-changed={p}");
++            }
++        }
++    }
++    let build = explicit_build.unwrap_or_else(|| {
+         match git(&["describe", "--tags", "--match", "v20*", "--long", "HEAD"]) {
+             // tag-commits-gHASH
+             Some(d) => {
+diff --git a/crates/darner-gpu/src/start_notice.rs b/crates/darner-gpu/src/start_notice.rs
+--- a/crates/darner-gpu/src/start_notice.rs
++++ b/crates/darner-gpu/src/start_notice.rs
+@@ -1,13 +1,28 @@
+ //! Lines the start adds to the notice at the top of the picture
+ //! (`host::panel::Notice`), above the warm-up and frame generation lines.
+ 
+-use std::sync::Mutex;
++use std::sync::{Mutex, OnceLock};
+ 
+ static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+ 
+ /// The build this program is (`DARNER_BUILD_NAME`, else the release tag it
+ /// was built at, with the commits since: `v2026.12.02.01-3`).
+ pub const BUILD: &str = env!("DARNER_BUILD");
++
++static BUILD_INFO: OnceLock<(&'static str, Option<&'static str>)> = OnceLock::new();
++
++/// The executable supplies its build label and optional F1 footer before starting the title.
++pub fn set_build_info(name: &'static str, footer: Option<&'static str>) {
++    let _ = BUILD_INFO.set((name, footer));
++}
++
++pub fn build() -> &'static str {
++    BUILD_INFO.get().map_or(BUILD, |&(name, _)| name)
++}
++
++pub(crate) fn menu_footer() -> Option<&'static str> {
++    BUILD_INFO.get().and_then(|&(_, footer)| footer)
++}
+ 
+ /// Adds `lines` to the start's notice. Call before the title makes its swap
+ /// chain: the notice is put together once, when the first frame is shown.
+diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -343,12 +343,17 @@
+     );
+ }
+ 
++const BUILD_NAME: &str = match option_env!("OMEGA_BUILD_NAME") {
++    Some(name) => name,
++    None => darner_hle::start_notice::BUILD,
++};
++
+ // Omega: `omega --version` names this build (`Omega V<count> (<commit>)` from
+ // Build-OmegaRunner.ps1), not the crate's `darner 0.1.0`.
+ #[derive(Parser)]
+ #[command(
+     name = "omega",
+-    version = darner_hle::start_notice::BUILD,
++    version = BUILD_NAME,
+     about = i18n::text("cli.about")
+ )]
+ struct Cli {
+@@ -637,6 +642,7 @@
+ }
+ 
+ fn main() -> Result<()> {
++    darner_hle::start_notice::set_build_info(BUILD_NAME, option_env!("OMEGA_MENU_FOOTER"));
+     let command_line: Vec<_> = std::env::args_os().collect();
+     // Settings, saves and caches kept under the project's earlier name are found under this one.
+     // Not for a look at the help or the version (codeberg #171): those moved the old folder.
+@@ -1098,8 +1104,8 @@
+         use clap::CommandFactory;
+         let cli = Cli::command();
+         assert_eq!(cli.get_name(), "omega");
+-        assert_eq!(cli.get_version(), Some(darner_hle::start_notice::BUILD));
+-        assert!(!cli.render_version().contains("0.1.0") || darner_hle::start_notice::BUILD.contains("0.1.0"));
++        assert_eq!(cli.get_version(), Some(crate::BUILD_NAME));
++        assert!(!cli.render_version().contains("0.1.0") || crate::BUILD_NAME.contains("0.1.0"));
+     }
+ 
+     const SHADER_COMMANDS: &[&[&str]] = &[
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -1737,7 +1737,7 @@
+ pub(crate) fn record_startup_error(error: &anyhow::Error) {
+     let write = || -> Result<PathBuf> {
+         let log = log_file(&home()?.join("logs"))?;
+-        let version = darner_hle::start_notice::BUILD;
++        let version = crate::BUILD_NAME;
+         std::fs::write(&log, format!("# version={version}\nError preparing to play: {error:#}\n"))
+             .with_context(|| format!("writing {}", log.display()))?;
+         Ok(log)
+@@ -1834,7 +1834,7 @@
+ /// request for the release's name, with Windows' own curl.exe and a 5 s limit; nothing is
+ /// downloaded or sent but the request. `DARNER_UPDATE_CHECK=0` turns it off.
+ fn check_for_update(off: bool) {
+-    if off || release_of(darner_hle::start_notice::BUILD).is_none() {
++    if off || release_of(crate::BUILD_NAME).is_none() {
+         return;
+     }
+     std::thread::spawn(|| {
+@@ -1847,8 +1847,8 @@
+         }
+         let Ok(out) = curl.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() else { return };
+         let json = String::from_utf8_lossy(&out.stdout);
+-        let Some(newer) = tag_name(&json).and_then(|latest| newer_release(darner_hle::start_notice::BUILD, latest)) else { return };
+-        println!("A newer Darner is out: {newer} (this is {}). Get it from {DOWNLOAD_AT}", darner_hle::start_notice::BUILD);
++        let Some(newer) = tag_name(&json).and_then(|latest| newer_release(crate::BUILD_NAME, latest)) else { return };
++        println!("A newer Darner is out: {newer} (this is {}). Get it from {DOWNLOAD_AT}", crate::BUILD_NAME);
+         let line = format!("NEW VERSION {newer} IS OUT: {}", DOWNLOAD_AT.trim_start_matches("https://").to_ascii_uppercase());
+         darner_hle::start_notice::add(&[&line]);
+     });
+@@ -2940,7 +2940,7 @@
+     for l in no_dlss_note.lines() {
+         println!("{l}");
+     }
+-    std::fs::write(&log, format!("# console={console} build=release version={} switches: {}\n{mods_line}{note_lines}", darner_hle::start_notice::BUILD, line.join(" ")))
++    std::fs::write(&log, format!("# console={console} build=release version={} switches: {}\n{mods_line}{note_lines}", crate::BUILD_NAME, line.join(" ")))
+         .with_context(|| format!("writing {}", log.display()))?;
+     println!("Log: {}", log.display());
+     s.insert("DARNER_LOG_FILE".to_owned(), log.to_string_lossy().into_owned());
+diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
+--- a/apps/darner/src/warm_up.rs
++++ b/apps/darner/src/warm_up.rs
+@@ -146,7 +146,7 @@
+     let log = with_suffix(progress, ".log");
+     let cancel = with_suffix(progress, ".cancel");
+     let _ = std::fs::remove_file(&cancel);
+-    let runner = darner_hle::start_notice::BUILD;
++    let runner = crate::BUILD_NAME;
+     let pid = std::process::id();
+     let started = unix_now();
+     let state = Mutex::new((State::Starting, Progress::NEW));
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -313,12 +313,12 @@
+ ];
+ /// The note after the first Enter on it: the second one does it.
+ const CONFIRM_PRELOAD: &str = "menu.confirm.preload";
+-/// The last line of the box: where this build comes from (Omega: its repository and version,
+-/// `OMEGA_MENU_FOOTER` from Build-OmegaRunner.ps1; Darner is credited in Omega's README).
+-const REPO: &str = match option_env!("OMEGA_MENU_FOOTER") {
+-    Some(footer) => footer,
+-    None => "GITHUB.COM/NITRICACIDDEV/OMEGA-VI",
+-};
++/// The last line of the box: where this build comes from.
++const REPO: &str = "GITHUB.COM/NITRICACIDDEV/OMEGA-VI";
++
++fn repo() -> &'static str {
++    crate::start_notice::menu_footer().unwrap_or(REPO)
++}
+ const UPLOADS: usize = 4;
+ 
+ /// A setting: the variable, its name in the menu, the values it takes
+@@ -2160,7 +2160,7 @@
+         out.push(String::new());
+         out.extend(self.about.iter().map(|l| menu_text(l).to_owned()));
+         out.push(menu_text(&self.note).to_owned());
+-        out.push(REPO.to_owned());
++        out.push(repo().to_owned());
+         out
+     }
+ }
+@@ -2568,10 +2568,10 @@
+     // The note, and where this build comes from.
+     let foot = font(14.0, false);
+     c.shade((p(LIST_LEFT), p(652.0), p(w - LIST_LEFT), p(652.0) + hair), theme::BORDER, theme::BORDER, 1.0, 1.0);
+-    let link = REPO.to_ascii_lowercase();
++    let link = repo().to_ascii_lowercase();
+     let link_w = c.text_mid(px(w - 36.0), px(674.0), &link, foot, theme::MUTED, true);
+     // The build, as the F3 panel names it, left of the link: what a report should say.
+-    let build = format!("darner {}", crate::start_notice::BUILD);
++    let build = format!("darner {}", crate::start_notice::build());
+     let link_w = link_w + px(18.0) + c.text_mid(px(w - 36.0) - link_w - px(18.0), px(674.0), &build, foot, theme::LABEL, true);
+     let note = sentence(&view.note);
+     let note = c.fitted(&note, foot, px(w - 72.0) - link_w - px(24.0)).to_owned();
+@@ -6561,7 +6561,7 @@
+             x += bw + 10.0;
+         }
+         assert!(BUTTONS_TOP + lines as f32 * (BUTTON_H + 10.0) <= 652.0, "{lines} lines of buttons at {pct}%");
+-        for line in view.about.iter().copied().chain([view.note.as_str(), REPO]).map(menu_text) {
++        for line in view.about.iter().copied().chain([view.note.as_str(), repo()]).map(menu_text) {
+             assert!(drawable(line), "{line}");
+         }
+     }
+diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
+--- a/crates/darner-gpu/src/host/panel.rs
++++ b/crates/darner-gpu/src/host/panel.rs
+@@ -785,7 +785,7 @@
+         card: crate::cardledger::on_card(),
+         submit: Vec::new(),
+         console,
+-        build: env!("DARNER_BUILD").to_owned(),
++        build: crate::start_notice::build().to_owned(),
+         scene: dlss.map(|(_, scene, ..)| scene),
+         output: dlss.map_or([output.0, output.1], |(_, _, out, _)| out),
+         upscaler: match (dlss, crate::streamline::host_upscaler()) {
+@@ -1614,7 +1614,7 @@
+     // Under DARNER_HOME when it is set, as the settings file is (codeberg #171).
+     let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+     let Some(home) = set("DARNER_HOME").or_else(|| set("LOCALAPPDATA").map(|base| base.join("darner"))) else { return false };
+-    let build: String = env!("DARNER_BUILD").chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
++    let build: String = crate::start_notice::build().chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
+     let mark = home.join("advisor-shown").join(build);
+     if mark.exists() {
+         return false;

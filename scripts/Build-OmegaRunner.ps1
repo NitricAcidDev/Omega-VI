@@ -4,6 +4,7 @@
 param(
     [string]$SourceDir,
     [switch]$BuildOnly,
+    [switch]$IfChanged,
     [switch]$OptimizedBuild,
     # Thin LTO for the last step instead of fat: on a 4-core test machine (6 December) the final
     # step took 89 s instead of 257 s and a build from scratch 3.4 min instead of 6.2. Its effect
@@ -15,7 +16,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $git = (Get-Command git -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-$cargo = (Get-Command cargo -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 # Git and cargo write progress to stderr. Handle their status explicitly on Windows PowerShell.
 function Invoke-CheckedNative {
     param([string]$Command, [string[]]$Arguments, [string]$Failure)
@@ -30,6 +30,35 @@ $repo = Split-Path $PSScriptRoot -Parent
 # The upstream release v2026.12.04.01 (5 December 2026).
 $commit = '9b288a707e4a0e0ced054d53d7da00178c9d0a59'
 $release = 'v2026.12.04.01'
+$target = Join-Path $env:LOCALAPPDATA 'Omega/runner'
+$active = Join-Path $target 'omega.exe'
+$pending = Join-Path $target 'omega.next'
+$mark = Join-Path $target 'omega-runner-v1'
+$runnerInputs = @('third_party/runner', 'scripts/runner-*.patch', 'scripts/Build-OmegaRunner.ps1',
+    'scripts/New-OmegaIcon.ps1', 'scripts/Move-OmegaStorage.ps1', 'branding/omega.png')
+$runnerCommit = (& $git -C $repo log -1 --format=%H HEAD -- @runnerInputs)
+if ($LASTEXITCODE -or !$runnerCommit) { throw 'Could not identify the runner source revision.' }
+$omegaCount = & $git -C $repo rev-list --count $runnerCommit
+$omegaCommit = & $git -C $repo rev-parse --short=7 $runnerCommit
+$buildName = "Omega V$omegaCount ($omegaCommit)"
+$localInputs = @(& $git -C $repo status --porcelain --untracked-files=all -- @runnerInputs)
+if ($LASTEXITCODE -ne 0) { throw 'Could not check the runner source for local changes.' }
+if ($localInputs.Count) { $buildName += ' modified' }
+if ($ThinLto) { $buildName += ' thin LTO' }
+if ($OptimizedBuild) { $buildName += ' single codegen unit' }
+$receipt = @(Get-Content -LiteralPath $mark -ErrorAction SilentlyContinue)
+if ($IfChanged -and !$BuildOnly -and !$SourceDir -and !$localInputs.Count -and
+    $receipt.Count -eq 4 -and $receipt[0] -eq $commit -and $receipt[1] -eq $buildName -and
+    $receipt[2] -eq $runnerCommit -and (Test-Path -LiteralPath $active -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $target 'omega-icon.png') -PathType Leaf) -and
+    !(Test-Path -LiteralPath $pending)) {
+    $installedHash = Get-FileHash -LiteralPath $active -Algorithm SHA256 -ErrorAction SilentlyContinue
+    if ($installedHash -and $installedHash.Hash -eq $receipt[3]) {
+        Write-Host "Runner already current ($buildName)"
+        return
+    }
+}
+$cargo = (Get-Command cargo -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 # The upstream source is part of this repository: third_party/runner is the release above as it
 # was published, less its two pictures (docs/runner.md), so a build downloads nothing.
 # $vendoredTree is that folder as git stores it; a copy that differs from it by one byte is
@@ -100,7 +129,7 @@ if ($fromRepo) {
 # The first build with the shared cache takes over the newest release's cache, when no build
 # is using it.
 $targetDir = Join-Path $env:LOCALAPPDATA $(if ($ThinLto) { 'Omega/darner-target-thin' } else { 'Omega/darner-target' })
-if (!(Test-Path -LiteralPath $targetDir)) {
+if (!$ThinLto -and !(Test-Path -LiteralPath $targetDir)) {
     $previous = Get-ChildItem -Directory -Path (Join-Path $env:LOCALAPPDATA 'Omega') -Filter 'darner-source-*' -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName 'target' } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'release') } |
@@ -166,26 +195,13 @@ if ($head -ne $patched -or $local) {
 }
 if ((& $git -C $SourceDir rev-parse HEAD) -ne $patched) { throw "The runner source is not at $release with Omega's patches." }
 
-# The build's name is the version of the last commit that changed the runner (its source, its
-# patches, its icon or this script), not of the checkout: a commit to the launcher or the docs
-# alone leaves the name, and so the runner, as it was, and cargo has nothing to compile. The
-# name is compiled into darner-gpu, which every later crate depends on, so a new name at every
-# commit compiled most of the runner again. A checkout with uncommitted changes to those files
-# says so in the name.
-$runnerInputs = @('third_party/runner', 'scripts/runner-*.patch', 'scripts/Build-OmegaRunner.ps1', 'scripts/New-OmegaIcon.ps1', 'branding/omega.png')
-$runnerCommit = (& $git -C $repo log -1 --format=%H HEAD -- @runnerInputs)
-if ($LASTEXITCODE -or !$runnerCommit) { $runnerCommit = (& $git -C $repo rev-parse HEAD) }
-$omegaCount = & $git -C $repo rev-list --count $runnerCommit
-$omegaCommit = & $git -C $repo rev-parse --short=7 $runnerCommit
-# Not a release tag, so the upstream update check (which would point at upstream's downloads)
-# never runs; the window caption and F3 panel name this build.
-$buildName = "Omega V$omegaCount ($omegaCommit)"
-if (& $git -C $repo status --porcelain --untracked-files=all -- @runnerInputs) { $buildName += ' modified' }
-if ($ThinLto) { $buildName += ' thin LTO' }
-$old = @{ Name = $env:DARNER_BUILD_NAME; Footer = $env:OMEGA_MENU_FOOTER; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS }
+$old = @{ RunnerName = $env:DARNER_BUILD_NAME; Name = $env:OMEGA_BUILD_NAME; Footer = $env:OMEGA_MENU_FOOTER; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS }
 Push-Location $SourceDir
 try {
-    $env:DARNER_BUILD_NAME = $buildName
+    # Only the executable consumes the changing label. A fixed library label also
+    # keeps the GPU build script from watching the managed checkout's HEAD.
+    $env:DARNER_BUILD_NAME = 'Omega'
+    $env:OMEGA_BUILD_NAME = $buildName
     $env:OMEGA_MENU_FOOTER = "GITHUB.COM/NITRICACIDDEV/OMEGA-VI  V$omegaCount"
     # Fat LTO always: the program is optimised as one unit at the end. Before that, each crate
     # compiles in 16 units on every core instead of one (upstream's diag profile does the same;
@@ -193,9 +209,10 @@ try {
     # single unit.
     $env:CARGO_PROFILE_RELEASE_LTO = $(if ($ThinLto) { 'thin' } else { 'fat' })
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $(if ($OptimizedBuild) { '1' } else { '16' })
-    Invoke-CheckedNative $cargo @('build', '--release', '--locked', '-p', 'darner', '--target-dir', $targetDir) 'The Omega runner build failed.'
+    Invoke-CheckedNative $cargo @('build', '--release', '--locked', '--timings', '-p', 'darner', '--target-dir', $targetDir) 'The Omega runner build failed.'
 } finally {
-    $env:DARNER_BUILD_NAME = $old.Name
+    $env:DARNER_BUILD_NAME = $old.RunnerName
+    $env:OMEGA_BUILD_NAME = $old.Name
     $env:OMEGA_MENU_FOOTER = $old.Footer
     $env:CARGO_PROFILE_RELEASE_LTO = $old.Lto
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $old.Units
@@ -205,10 +222,7 @@ Write-Host "Built $buildName"
 if ($BuildOnly) { return }
 
 # %LOCALAPPDATA%\Omega\runner\omega.exe; a running game finishes its session (omega.next).
-$target = Join-Path $env:LOCALAPPDATA 'Omega/runner'
 $null = [IO.Directory]::CreateDirectory($target)
-$active = Join-Path $target 'omega.exe'
-$pending = Join-Path $target 'omega.next'
 $running = Get-Process omega -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $active }
 $install = if ($running) { $pending } else { $active }
 $stage = Join-Path $target ('.omega-install-' + [Guid]::NewGuid())
@@ -221,7 +235,8 @@ try {
     else { [IO.File]::Delete($pending) }
 } finally { [IO.File]::Delete($stage) }
 Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $target 'omega-icon.png') -Force
-[IO.File]::WriteAllText((Join-Path $target 'omega-runner-v1'), "$commit`n$buildName`n")
+$installHash = (Get-FileHash -LiteralPath $install -Algorithm SHA256).Hash
+[IO.File]::WriteAllText($mark, "$commit`n$buildName`n$runnerCommit`n$installHash`n")
 Write-Host "Installed $install"
 
 # A new omega.exe's first run with frame generation could stay at about 14 fps (runner-80 then
