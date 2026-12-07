@@ -1,0 +1,61 @@
+Let threaded list workers close without waiting for the descriptor sweep.
+Preserve the explicit DARNER_COMING_AT_SUBMIT override.
+
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -12043,7 +12043,7 @@
+         late: bool,
+         publish: bool,
+     ) -> Option<(std::sync::MutexGuard<'a, u64>, Sent)> {
+-        // With `DARNER_COMING_AT_SUBMIT=1`, what the heap pass beside the
++        // With collection deferred to submit, what the heap pass beside the
+         // recording finds is waited for here, ahead of the submission lock,
+         // and not at the list's close, where a recording thread waited for
+         // it with the title's Close call held. Nothing reads a list's
+@@ -13603,7 +13603,7 @@
+     }
+
+     /// The refreshes that were still to come are put among the steps: at the
+-    /// list's close, or when it is submitted with `DARNER_COMING_AT_SUBMIT=1`.
++    /// list's close or at submission, according to [`coming_at_submit`].
+     fn take_coming(&self) {
+         let Some((at, coming)) = self.coming.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+             return;
+@@ -16357,12 +16357,33 @@
+     );
+ }
+
+-/// Whether the heap pass beside a list's recording is waited for at its
+-/// submission instead of its close (`DARNER_COMING_AT_SUBMIT=1`; off by
+-/// default).
++/// Keep the descriptor scan off the list workers' close path when the
++/// threaded submission lane is available. The submission still waits
++/// before taking its lock and preparing the copies.
+ fn coming_at_submit() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("DARNER_COMING_AT_SUBMIT").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| {
++        let setting = std::env::var_os("DARNER_COMING_AT_SUBMIT");
++        coming_at_submit_for(setting.as_deref(), || crate::list::thin::wanted() && crate::queue::line_on())
++    })
++}
++
++fn coming_at_submit_for(setting: Option<&std::ffi::OsStr>, threaded: impl FnOnce() -> bool) -> bool {
++    match setting {
++        Some(value) => value == "1",
++        None => threaded(),
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn delayed_heap_collection_defaults_to_the_threaded_path() {
++    use std::ffi::OsStr;
++
++    assert!(coming_at_submit_for(None, || true));
++    assert!(!coming_at_submit_for(None, || false));
++    assert!(!coming_at_submit_for(Some(OsStr::new("0")), || unreachable!()));
++    assert!(coming_at_submit_for(Some(OsStr::new("1")), || unreachable!()));
+ }
+
+ /// Whether a submission's refreshes of host copies run on several threads,

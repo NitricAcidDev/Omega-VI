@@ -78,11 +78,17 @@ in the evening runs. Patch 128 reduces the overhead of collecting those
 counts. The cause of the slowdown remains open. Compare the same route
 with and without the counts, and record the CPU wait and memory counters.
 
-In the first evening launch, the 2.1 FPS loading cutscene triggered the
-automatic restart meant for the approximately 14 FPS driver plateau.
-The following launch remained near 4 FPS in gameplay. Patch 129 limits
-the default restart to 12–17 FPS and preserves explicit thresholds.
-Check the next launch for a single trip through the loading cutscene.
+On V443 the opening cinematic still averaged roughly 1.9–2.2 FPS,
+and early gameplay logged 3.3–3.4 FPS with zero
+dropped draws. The F3 panel showed 327.6 ms per frame and 43.1 ms of GPU
+work. OUT is the frame duration outside the submission stages and the
+measured post-submit work. It does not identify the wait. Compare the
+same cinematic and save with queue-gap timing to separate an empty
+submission queue, command-list translation and fence or memory waits.
+Patch 130 moves the background descriptor scan's completion wait from
+command-list close to submission on the threaded path. This lets the
+recording workers keep processing other lists while the scan runs.
+The old timing is available with `DARNER_COMING_AT_SUBMIT=0`.
 
 An installed runner started directly without the launcher's folder settings
 could show the new-game setup screen and default graphics. It opened a
@@ -252,6 +258,12 @@ roof. The nearest saved strips (frames 13004 and 13085) show a menu
 transition and camera movement. Their pass reports cannot isolate the
 paint artifact. Keep the paint in view while approaching and while
 stationary for the follow-up.
+
+At 20:44 V443 also showed a dark mottled patch across a road in the opening
+cinematic. The wider two screenshots are byte-identical. The tighter
+view shows a less pronounced patch, but its framing differs. These
+images cannot establish whether the artifact clears with a stationary
+camera or shares the car paint's cause.
 
 The same session detected twelve local flicker candidates around 08:43:05–09
 and twelve more around 08:44:41–48. The strips are sampled before frame

@@ -1914,3 +1914,11 @@ first heavy stretch, 16–19.6 in a lighter stretch and about 15 at around
 different routes or tests with frame generation disabled. Compare the
 same save and route with the user's normal settings before drawing a
 build-to-build conclusion.
+
+### V443 first launch and the OUT meter, 7 December 2026
+
+The V440 evening run restarted during a 2.1 FPS cutscene. V443 completed
+the first-run check at 2.0 FPS, wrote the warmed marker and continued to
+gameplay without restarting. The cinematic still averaged 1.9–2.2 base
+FPS. Early gameplay averaged 3.3–3.4 FPS in two samples, with zero dropped
+draws. These samples do not show a gameplay speedup.
