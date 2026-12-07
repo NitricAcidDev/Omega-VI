@@ -17,43 +17,15 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 ## Progress
 
-<img src="docs/images/omega-progress.svg" alt="Omega VI progress card: overall score, stages reached and the measured frame rate, fidelity, memory, shader and stability scores" width="100%">
+<img src="docs/images/omega-progress.svg" alt="Omega VI base FPS for Series S and Series X with ray tracing on and off" width="100%">
 
-Measured on @NitricAcidDev's PC: AMD Ryzen 5 9600X (6 cores, 12 threads), 31 GB DDR5-6000
-(two sticks), GeForce RTX 5060 Ti 16 GB, with the profile Omega aims at: **Series X,
-native 1080p, hardware ray tracing on, DLAA plus Ray Reconstruction**, in warmed
-story gameplay. Frame rates are base FPS with Frame Generation off. The open
-problems behind the fidelity score are in [current issues](docs/current-issues.md)
-and the runs behind the numbers in the [performance report](docs/performance.md).
+FPS is the base rendering rate before generated frames. The card labels player
+reports and historical runs because routes and settings vary. See the
+[performance report](docs/performance.md) for test details and
+[current issues](docs/current-issues.md) for visual regressions.
 
-### How the scores are calculated
-
-Every part scores 0–100. The big number is their weighted average, and a part
-with no measurement yet (shown as *not measured yet*) is left out and the other
-weights are scaled up. The label under it is the furthest stage reached in order.
-
-| Part | Weight | Score | Now |
-|---|---:|---|---|
-| Stages | 15 | Share of the five stages reached: Exe runs, First frame, Main menu, In the world, Playable | 5 of 5: 100 |
-| Frame rate | 30 | Middle of the measured base FPS range ÷ the 30 FPS target (33.3 ms), at most 100 | 15–19 FPS: 17 ÷ 30 = 57 |
-| 1% lows | 10 | Middle of the 1% low range ÷ 30 FPS | 12–15 FPS: 45 |
-| Graphical fidelity | 20 | 100, minus 10 for each target feature that is off (Series X profile, native 1080p, hardware RT, DLAA, Ray Reconstruction) and 5, 3 or 1 for each open high, medium or low visual issue | All on; foliage flicker (5), foliage RT shadows vanishing for a frame (3), wrong-coloured objects that fix themselves (3): 89 |
-| Memory use | 10 | Average of 16 GB ÷ peak game RAM (half of the PC's memory left to Windows) and 12 GB ÷ peak VRAM; VRAM scores 0 above the 14.5 GB budget | 28 GB RAM: 57, 13.5 GB VRAM: 89, so 73 |
-| Shader readiness | 5 | Shader containers that translate ÷ all containers | 25,785 of 25,985: 99 (of the 200 left, 195 are unused geometry shaders and 2 matter) |
-| Draws when warm | 5 | 100 minus one per draw dropped in a warmed run | 0 dropped: 100 |
-| Stability | 5 | 100 ÷ (1 + crashes an hour) over logged play time | Not measured yet |
-
-Overall today: **75.3 %**. The card's *Frame budget* bar is the frame rate score
-shown as frame time (58.8 ms against 33.3 ms).
-
-To update the card, edit [`docs/progress.json`](docs/progress.json) and run:
-
-```powershell
-.\scripts\New-OmegaProgressCard.ps1
-```
-
-It rewrites [`docs/images/omega-progress.svg`](docs/images/omega-progress.svg)
-and prints each score. Commit both files together.
+Update [progress.json](docs/progress.json), then run `.\scripts\New-OmegaProgressCard.ps1`
+to regenerate the SVG.
 
 ## Quick start
 

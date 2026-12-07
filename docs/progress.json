@@ -1,79 +1,33 @@
 {
-  "updated": "2026-12-05",
-  "repository": "NitricAcidDev/Omega-VI",
-  "runner": "Omega runner",
-  "notice": "Known issues: occasional foliage flicker, foliage RT shadows vanishing for a frame, and wrong-coloured objects that fix themselves.",
-  "pc": {
-    "cpu": "Ryzen 5 9600X",
-    "ram": "31 GB DDR5-6000",
-    "gpu": "RTX 5060 Ti 16 GB"
-  },
-  "profile": {
-    "console": "Series X",
-    "resolution": "1080p native",
-    "rayTracing": "RT on",
-    "upscaler": "DLAA + RR"
-  },
-  "stages": [
-    { "name": "Exe runs", "reached": true },
-    { "name": "First frame", "reached": true },
-    { "name": "Main menu", "reached": true },
-    { "name": "In the world", "reached": true },
-    { "name": "Playable", "reached": true }
-  ],
-  "frameRate": {
-    "note": "Base FPS in warmed story gameplay, RT on, Frame Generation off",
-    "low": 15,
-    "high": 19,
-    "targetFps": 30
-  },
-  "onePercentLows": {
-    "low": 12,
-    "high": 15,
-    "targetFps": 30
-  },
-  "fidelity": {
-    "featurePenalty": 10,
-    "features": [
-      { "name": "Series X profile", "on": true },
-      { "name": "Native 1080p", "on": true },
-      { "name": "Hardware ray tracing (DXR)", "on": true },
-      { "name": "DLAA", "on": true },
-      { "name": "Ray Reconstruction", "on": true }
-    ],
-    "severityPenalty": { "high": 5, "medium": 3, "low": 1 },
-    "issues": [
-      { "name": "Foliage flickers for a frame", "severity": "high" },
-      { "name": "Foliage RT shadows vanish for a frame", "severity": "medium" },
-      { "name": "Wrong-coloured objects that fix themselves", "severity": "medium" }
-    ]
-  },
-  "memory": {
-    "ramGb": { "low": 24, "high": 28, "totalGb": 31, "targetGb": 16 },
-    "vramGb": { "low": 12.4, "high": 13.5, "budgetGb": 14.5, "targetGb": 12 }
-  },
-  "shaders": {
-    "total": 25985,
-    "untranslated": 200,
-    "harmless": 195,
-    "real": 2
-  },
-  "draws": {
-    "droppedWhenWarm": 0
-  },
-  "stability": {
-    "note": "Fill in hours played and crashes from the Omega logs to score this.",
-    "hoursPlayed": null,
-    "crashes": null
-  },
-  "weights": {
-    "stages": 15,
-    "frameRate": 30,
-    "onePercentLows": 10,
-    "fidelity": 20,
-    "memory": 10,
-    "shaders": 5,
-    "draws": 5,
-    "stability": 5
-  }
+  "updated": "2026-12-07",
+  "pc": "Ryzen 5 9600X / RTX 5060 Ti 16 GB",
+  "goalFps": 30,
+  "profiles": [
+    {
+      "console": "Series S",
+      "mode": "RT off",
+      "low": 25,
+      "high": 31,
+      "note": "Player report"
+    },
+    {
+      "console": "Series S",
+      "mode": "RT on",
+      "note": "Current measurement pending"
+    },
+    {
+      "console": "Series X",
+      "mode": "RT off",
+      "low": 23.1,
+      "high": 23.1,
+      "note": "Historical V278 test"
+    },
+    {
+      "console": "Series X",
+      "mode": "RT on",
+      "low": 4.0,
+      "high": 4.0,
+      "note": "V444 heavy gameplay"
+    }
+  ]
 }

@@ -1,246 +1,75 @@
-<#
-.SYNOPSIS
-Draws the README's progress card (docs/images/omega-progress.svg) from docs/progress.json.
-
-.DESCRIPTION
-Edit the measured values in docs/progress.json, then run this script from the checkout
-root. It scores each part the way the README's "How the scores are calculated" section
-describes and writes a self-contained SVG that GitHub renders in the README. The script
-is plain ASCII so Windows PowerShell 5.1 reads it without a BOM.
-
-.EXAMPLE
-.\scripts\New-OmegaProgressCard.ps1
-#>
+# Generates the README's compact profile comparison from docs/progress.json.
 [CmdletBinding()]
 param(
-    [string]$DataPath,
-    [string]$OutPath
+    [string]$DataPath = (Join-Path $PSScriptRoot '../docs/progress.json'),
+    [string]$OutPath = (Join-Path $PSScriptRoot '../docs/images/omega-progress.svg')
 )
 
 $ErrorActionPreference = 'Stop'
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $DataPath) { $DataPath = Join-Path $here '..\docs\progress.json' }
-if (-not $OutPath) { $OutPath = Join-Path $here '..\docs\images\omega-progress.svg' }
-$inv = [Globalization.CultureInfo]::InvariantCulture
-$dash = [string][char]0x2013
-$dot = [string][char]0x00B7
-$warn = [string][char]0x26A0
-
-function Format-Num([double]$value, [string]$format = '0.#') { $value.ToString($format, $inv) }
-function Limit-Score([double]$value) { [Math]::Max(0.0, [Math]::Min(100.0, $value)) }
-function Protect-Xml([string]$text) { [Security.SecurityElement]::Escape($text) }
-
 $data = Get-Content -Raw -Encoding UTF8 -LiteralPath $DataPath | ConvertFrom-Json
+$invariant = [Globalization.CultureInfo]::InvariantCulture
+function Number([double]$value) { $value.ToString('0.#', $invariant) }
+function Escape([string]$text) { [Security.SecurityElement]::Escape($text) }
 
-# ---- Scores (0-100). Keep in step with the README section "How the scores are calculated".
-$stages = @($data.stages)
-$reached = @($stages | Where-Object { $_.reached }).Count
-$furthest = 'Not started'
-foreach ($s in $stages) { if ($s.reached) { $furthest = $s.name } else { break } }
-$stageScore = 100.0 * $reached / $stages.Count
-
-$fr = $data.frameRate
-$frMid = ($fr.low + $fr.high) / 2.0
-$frScore = Limit-Score (100.0 * $frMid / $fr.targetFps)
-
-$lows = $data.onePercentLows
-$lowMid = ($lows.low + $lows.high) / 2.0
-$lowScore = Limit-Score (100.0 * $lowMid / $lows.targetFps)
-
-$fid = $data.fidelity
-$featuresOff = @($fid.features | Where-Object { -not $_.on }).Count
-$issuePenalty = 0
-foreach ($i in @($fid.issues)) { $issuePenalty += [double]$fid.severityPenalty.($i.severity) }
-$fidScore = Limit-Score (100.0 - $fid.featurePenalty * $featuresOff - $issuePenalty)
-
-$ram = $data.memory.ramGb
-$vram = $data.memory.vramGb
-$ramScore = Limit-Score (100.0 * $ram.targetGb / $ram.high)
-$vramScore = Limit-Score (100.0 * $vram.targetGb / $vram.high)
-if ($vram.high -gt $vram.budgetGb) { $vramScore = 0.0 }
-$memScore = ($ramScore + $vramScore) / 2.0
-
-$sh = $data.shaders
-$shScore = Limit-Score (100.0 * ($sh.total - $sh.untranslated) / $sh.total)
-
-$drawScore = Limit-Score (100.0 - $data.draws.droppedWhenWarm)
-
-$st = $data.stability
-$stScore = $null
-$crashRate = $null
-if ($null -ne $st.hoursPlayed -and $null -ne $st.crashes -and $st.hoursPlayed -gt 0) {
-    $crashRate = $st.crashes / [double]$st.hoursPlayed
-    $stScore = 100.0 / (1.0 + $crashRate)
-}
-
-$w = $data.weights
-$parts = @(
-    @{ s = $stageScore; w = $w.stages },
-    @{ s = $frScore; w = $w.frameRate },
-    @{ s = $lowScore; w = $w.onePercentLows },
-    @{ s = $fidScore; w = $w.fidelity },
-    @{ s = $memScore; w = $w.memory },
-    @{ s = $shScore; w = $w.shaders },
-    @{ s = $drawScore; w = $w.draws },
-    @{ s = $stScore; w = $w.stability }
-)
-$sum = 0.0; $wsum = 0.0
-foreach ($p in $parts) { if ($null -ne $p.s) { $sum += $p.s * $p.w; $wsum += $p.w } }
-$overall = $sum / $wsum
-
-# ---- Drawing.
-# Omega's pink, purple and blue accents on the launcher's dark background.
-$c = @{
-    bg = '#101731'; bg2 = '#1d1434'; panel = '#2d2247'; line = '#a47ce5'
-    ink = '#f1eaf6'; muted = '#bfb2d1'; faint = '#a397b8'
-    pink = '#ff80c8'; violet = '#b18af9'; blue = '#76cfff'; lilac = '#d7c2ff'; warn = '#ffc2e4'
-}
-$W = 1000; $H = 444; $pad = 40; $inner = $W - 2 * $pad
-$sb = New-Object Text.StringBuilder
-function Add([string]$line) { [void]$sb.AppendLine($line) }
-function Text([double]$x, [double]$y, [string]$text, [string]$attrs) {
-    Add ('<text x="{0}" y="{1}" {2}>{3}</text>' -f (Format-Num $x), (Format-Num $y), $attrs, (Protect-Xml $text))
-}
-
-$font = "font-family=""'Segoe UI Variable Text', 'Segoe UI', Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif"""
-Add ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{1}" viewBox="0 0 {0} {1}" role="img" aria-labelledby="t d">' -f $W, $H)
-Add ('<title id="t">Omega VI progress: {0}% {1}</title>' -f (Format-Num $overall '0.0'), (Protect-Xml $furthest))
-Add ('<desc id="d">Generated by scripts/New-OmegaProgressCard.ps1 from docs/progress.json, updated {0}.</desc>' -f (Protect-Xml $data.updated))
-# The runner's logo (branding/omega.png) redrawn as vector paths in a
-# 100 x 100 box: a sunset omega with a cyan rim, a sea horizon, the sun and a palm.
-$omegaPath = 'M31.6 61.4 A24 24 0 1 1 68.4 61.4 L67 93 L95 93 L97 82 L80 82 L78.1 77.2 A42 42 0 1 0 21.9 77.2 L20 82 L3 82 L5 93 L33 93 Z'
-Add @"
-<defs>
-  <linearGradient id="fill" x1="0" x2="1" y1="0" y2="0">
-    <stop offset="0" stop-color="$($c.pink)"/><stop offset="0.52" stop-color="$($c.violet)"/><stop offset="1" stop-color="$($c.blue)"/>
-  </linearGradient>
-  <linearGradient id="card" x1="0" x2="1" y1="0" y2="1">
-    <stop offset="0" stop-color="#301846"/><stop offset="0.50" stop-color="$($c.bg2)"/><stop offset="1" stop-color="$($c.bg)"/>
-  </linearGradient>
-  <linearGradient id="big" x1="0" x2="1" y1="0" y2="0">
-    <stop offset="0" stop-color="$($c.pink)"/><stop offset="0.52" stop-color="$($c.lilac)"/><stop offset="1" stop-color="$($c.blue)"/>
-  </linearGradient>
-  <linearGradient id="sunset" x1="0" x2="0" y1="0" y2="1">
-    <stop offset="0" stop-color="#ff8a3d"/><stop offset="0.35" stop-color="#ff3d8b"/><stop offset="0.62" stop-color="#e2368f"/>
-    <stop offset="0.63" stop-color="#7a2bd6"/><stop offset="1" stop-color="#5b1fd1"/>
-  </linearGradient>
-  <clipPath id="omega"><path d="$omegaPath"/></clipPath>
-</defs>
-"@
-Add ('<g {0}>' -f $font)
-Add ('<rect x="1" y="1" width="{0}" height="{1}" rx="22" fill="url(#card)" stroke="{2}" stroke-opacity="0.22" stroke-width="1.5"/>' -f ($W - 2), ($H - 2), $c.line)
-
-# Header: logo, name, chips, overall percent.
-Add ('<rect x="40" y="34" width="60" height="60" rx="14" fill="{0}" stroke="{1}" stroke-opacity="0.35"/>' -f '#f3ecfa', $c.line)
-Add '<g transform="translate(44 38) scale(0.52)">'
-Add ('  <path d="{0}" fill="#160a24" stroke="#160a24" stroke-width="6" stroke-linejoin="round"/>' -f $omegaPath)
-Add '  <g clip-path="url(#omega)">'
-Add '    <rect width="100" height="100" fill="url(#sunset)"/>'
-Add '    <circle cx="79" cy="64" r="7.5" fill="#ffc15e"/>'
-Add '    <rect y="63.5" width="100" height="3" fill="#3a1258"/>'
-Add '    <path d="M8 68 Q16 63 30 66 T52 66 L52 70 L8 70 Z" fill="#2a0c44"/>'
-Add '    <path d="M17 66 Q18 54 21 45" stroke="#2a0c44" stroke-width="2" fill="none"/>'
-Add '    <path d="M21 45 Q15 42 11 47 M21 45 Q27 40 32 44 M21 45 Q18 38 13 38 M21 45 Q25 37 30 37" stroke="#2a0c44" stroke-width="2.2" fill="none" stroke-linecap="round"/>'
-Add '    <path d="M14 76 H44 M58 79 H90 M20 85 H48" stroke="#ff7ad9" stroke-opacity="0.6" stroke-width="1.4"/>'
-Add '  </g>'
-Add '  <path d="M33.9 59.5 A21 21 0 1 1 66.1 59.5" fill="none" stroke="#5ef0f0" stroke-width="2.2"/>'
-Add '  <path d="M24.2 74.6 A38.5 38.5 0 1 1 75.8 74.6" fill="none" stroke="#5ef0f0" stroke-width="2.2"/>'
-Add '</g>'
-Text 118 60 'Omega VI' ('font-size="24" font-weight="700" fill="{0}"' -f $c.ink)
-Text 118 84 ('{0} {1} {2}' -f $data.repository, $dot, $data.runner) ('font-size="14" fill="{0}"' -f $c.muted)
-
-$chips = @(
-    @{ t = $data.profile.rayTracing; style = 'plain' },
-    @{ t = 'Windows'; style = 'outline' },
-    @{ t = 'NVIDIA'; style = 'accent' },
-    @{ t = $data.profile.console; style = 'violet' },
-    @{ t = $data.profile.resolution; style = 'violet' },
-    @{ t = $data.profile.upscaler; style = 'pink' }
-)
-$cx = 40.0
-foreach ($chip in $chips) {
-    $cw = 22 + 7.6 * $chip.t.Length
-    $fillOp = '1'
-    switch ($chip.style) {
-        'plain' { $stroke = 'none'; $fill = 'none'; $color = $c.muted; $cw -= 18 }
-        'outline' { $stroke = $c.ink; $fill = 'none'; $color = $c.ink }
-        'accent' { $stroke = $c.blue; $fill = 'none'; $color = $c.blue }
-        'violet' { $stroke = 'none'; $fill = $c.violet; $fillOp = '0.18'; $color = $c.lilac }
-        'pink' { $stroke = 'none'; $fill = $c.pink; $fillOp = '0.16'; $color = $c.warn }
-    }
-    if ($chip.style -eq 'plain') { $tx = $cx } else {
-        Add ('<rect x="{0}" y="112" width="{1}" height="26" rx="13" fill="{2}" fill-opacity="{3}" stroke="{4}" stroke-width="1.5"/>' -f (Format-Num $cx), (Format-Num $cw), $fill, $fillOp, $stroke)
-        $tx = $cx + 11
-    }
-    Text $tx 130 $chip.t ('font-size="13" font-weight="600" fill="{0}"' -f $color)
-    $cx += $cw + 10
-}
-
-Text ($W - $pad) 82 ('{0}' -f (Format-Num $overall '0.0')) 'text-anchor="end" font-size="44" font-weight="800" fill="url(#big)" dx="-22"'
-Text ($W - $pad) 82 '%' ('text-anchor="end" font-size="20" font-weight="700" fill="{0}"' -f $c.blue)
-Text ($W - $pad) 106 $furthest ('text-anchor="end" font-size="14" fill="{0}"' -f $c.muted)
-
-# Notice.
-Add ('<rect x="{0}" y="154" width="{1}" height="40" rx="10" fill="{2}" fill-opacity="0.1" stroke="{2}" stroke-opacity="0.45" stroke-width="1"/>' -f $pad, $inner, $c.warn)
-Text 56 179 ('{0}  {1}' -f $warn, $data.notice) ('font-size="14" font-weight="600" fill="{0}"' -f $c.warn)
-
-# Stage bar: five segments, filled to the overall percent.
-$by = 214; $bh = 14
-Add ('<rect x="{0}" y="{1}" width="{2}" height="{3}" rx="7" fill="{4}"/>' -f $pad, $by, $inner, $bh, $c.panel)
-Add ('<rect x="{0}" y="{1}" width="{2}" height="{3}" rx="7" fill="url(#fill)"/>' -f $pad, $by, (Format-Num ($inner * $overall / 100.0)), $bh)
-for ($k = 1; $k -lt $stages.Count; $k++) {
-    $sx = $pad + $inner * $k / $stages.Count
-    Add ('<rect x="{0}" y="{1}" width="2" height="{2}" fill="{3}"/>' -f (Format-Num ($sx - 1)), $by, $bh, $c.bg2)
-}
-$lx = [double]$pad
-foreach ($s in $stages) {
-    if ($s.reached) { $dc = $c.blue; $tc = $c.ink } else { $dc = $c.faint; $tc = $c.faint }
-    Add ('<circle cx="{0}" cy="250" r="4" fill="{1}"/>' -f (Format-Num ($lx + 4)), $dc)
-    Text ($lx + 13) 255 $s.name ('font-size="13" font-weight="600" fill="{0}"' -f $tc)
-    $lx += 26 + 7.3 * $s.name.Length
-}
-Add ('<line x1="{0}" y1="276" x2="{1}" y2="276" stroke="{2}" stroke-opacity="0.16" stroke-width="1"/>' -f $pad, ($W - $pad), $c.line)
-
-# Metric bars, four to a row.
-function Format-Range($lo, $hi) { '{0}{1}{2}' -f (Format-Num $lo), $dash, (Format-Num $hi) }
-if ($null -eq $stScore) { $stText = 'not measured yet' } else { $stText = '{0} crashes an hour' -f (Format-Num $crashRate '0.00') }
-$metrics = @(
-    @{ n = 'Frame rate'; v = ('{0} fps ({1}) / {2}' -f (Format-Num $frMid), (Format-Range $fr.low $fr.high), $fr.targetFps); s = $frScore },
-    @{ n = '1% lows'; v = ('{0} fps / {1}' -f (Format-Range $lows.low $lows.high), $lows.targetFps); s = $lowScore },
-    @{ n = 'Graphical fidelity'; v = ('{0}%' -f (Format-Num $fidScore '0')); s = $fidScore },
-    @{ n = 'Memory use'; v = ('VRAM {0} {1} RAM {2} GB' -f (Format-Num $vram.high), $dot, (Format-Num $ram.high)); s = $memScore },
-    @{ n = 'Shader readiness'; v = ('{0} left, {1} real' -f $sh.untranslated, $sh.real); s = $shScore },
-    @{ n = 'Draws when warm'; v = ('{0} dropped' -f $data.draws.droppedWhenWarm); s = $drawScore },
-    @{ n = 'Stability'; v = $stText; s = $stScore },
-    @{ n = 'Frame budget'; v = ('{0} ms / {1} ms' -f (Format-Num (1000.0 / $frMid) '0.0'), (Format-Num (1000.0 / $fr.targetFps) '0.0')); s = $frScore }
-)
-$cols = 4; $gap = 28; $mw = ($inner - $gap * ($cols - 1)) / $cols
-for ($m = 0; $m -lt $metrics.Count; $m++) {
-    $mt = $metrics[$m]
-    $mx = $pad + ($m % $cols) * ($mw + $gap)
-    $my = 308 + [Math]::Floor($m / $cols) * 62
-    Text $mx $my $mt.n ('font-size="13" font-weight="700" fill="{0}"' -f $c.ink)
-    Text ($mx + $mw) $my $mt.v ('text-anchor="end" font-size="12" fill="{0}"' -f $c.muted)
-    Add ('<rect x="{0}" y="{1}" width="{2}" height="5" rx="2.5" fill="{3}"/>' -f (Format-Num $mx), ($my + 12), (Format-Num $mw), $c.panel)
-    if ($null -ne $mt.s) {
-        Add ('<rect x="{0}" y="{1}" width="{2}" height="5" rx="2.5" fill="url(#fill)"/>' -f (Format-Num $mx), ($my + 12), (Format-Num ($mw * $mt.s / 100.0)))
+$rows = foreach ($console in 'Series S', 'Series X') {
+    foreach ($mode in 'RT off', 'RT on') {
+        $matching = @($data.profiles | Where-Object { $_.console -eq $console -and $_.mode -eq $mode })
+        if ($matching.Count -ne 1) { throw "Expected exactly one profile for $console $mode" }
+        $matching[0]
     }
 }
 
-# Footer.
-Add ('<line x1="{0}" y1="404" x2="{1}" y2="404" stroke="{2}" stroke-opacity="0.16" stroke-width="1"/>' -f $pad, ($W - $pad), $c.line)
-Text $pad 429 ('Goal: stable 30 base FPS (33.3 ms) at native 1080p, Series X profile, hardware RT, DLAA + Ray Reconstruction, Frame Generation off') ('font-size="12" fill="{0}"' -f $c.faint)
-Text ($W - $pad) 429 ('updated {0}' -f $data.updated) ('text-anchor="end" font-size="12" fill="{0}"' -f $c.faint)
-Add '</g>'
-Add '</svg>'
+$goal = Number $data.goalFps
+$machine = Escape $data.pc
+$date = Escape $data.updated
+$svg = [Collections.Generic.List[string]]::new()
+$svg.Add(@"
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="224" viewBox="0 0 800 224" role="img" aria-labelledby="title description">
+  <title id="title">Omega VI performance by profile</title>
+  <desc id="description">Base frames per second for Series S and Series X with ray tracing off and on. Target $goal FPS. Updated $date.</desc>
+  <defs>
+    <linearGradient id="bg" x2="100%" y2="100%">
+      <stop stop-color="#251438"/><stop offset="1" stop-color="#101831"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="798" height="222" rx="16" fill="url(#bg)" stroke="#694a93"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="22" y="30" fill="#f5effa" font-size="19" font-weight="700">Omega VI performance</text>
+    <text x="778" y="30" text-anchor="end" fill="#d2c2e0" font-size="13">Base FPS / $goal FPS target</text>
+"@)
 
-$outDir = Split-Path -Parent $OutPath
-if (-not (Test-Path -LiteralPath $outDir)) { [void](New-Item -ItemType Directory -Path $outDir) }
-$full = [IO.Path]::GetFullPath($OutPath)
-[IO.File]::WriteAllText($full, $sb.ToString().Replace("`r`n", "`n"), (New-Object Text.UTF8Encoding $false))
-
-[pscustomobject]@{
-    Overall = [Math]::Round($overall, 1); Stages = $stageScore; FrameRate = [Math]::Round($frScore, 1)
-    OnePercentLows = [Math]::Round($lowScore, 1); Fidelity = $fidScore; Memory = [Math]::Round($memScore, 1)
-    Shaders = [Math]::Round($shScore, 1); Draws = $drawScore; Stability = $stScore; Svg = $full
+for ($index = 0; $index -lt $rows.Count; $index++) {
+    $row = $rows[$index]
+    $x = 22 + ($index % 2) * 384
+    $y = 44 + [int][Math]::Floor($index / 2) * 73
+    $accent = if ($row.mode -eq 'RT on') { '#ff8acb' } else { '#82d5ff' }
+    $label = Escape "$($row.console) / $($row.mode)"
+    $note = Escape $row.note
+    $fps = [string][char]0x2014
+    if ($null -ne $row.low -and $null -ne $row.high) {
+        $fps = "$(Number $row.low) FPS"
+        if ($row.low -ne $row.high) {
+            $fps = "$(Number $row.low)$([char]0x2013)$(Number $row.high) FPS"
+        }
+    }
+    $svg.Add(@"
+    <g transform="translate($x $y)">
+      <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
+      <text x="12" y="25" fill="$accent" font-size="15" font-weight="700">$label</text>
+      <text x="12" y="47" fill="#d2c2e0" font-size="13">$note</text>
+      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">$fps</text>
+    </g>
+"@)
 }
+
+$svg.Add(@"
+    <text x="22" y="206" fill="#c3b3d1" font-size="12">$machine</text>
+    <text x="778" y="206" text-anchor="end" fill="#c3b3d1" font-size="12">$date</text>
+  </g>
+</svg>
+"@)
+
+$output = [IO.Path]::GetFullPath($OutPath)
+[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
+[IO.File]::WriteAllText($output, ($svg -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+$output
