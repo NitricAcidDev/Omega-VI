@@ -1,0 +1,102 @@
+Check a submission write-watch snapshot before taking the owner lock.
+Check copy coverage and write epochs in one walk per populated journal leaf.
+
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -515,40 +515,51 @@
+             let w = leaf[first & (Self::L2_LEN - 1)].load(Acquire);
+             return w <= t;
+         }
+-        if ranged == 0 && taken.iter().any(|at| at.load(Acquire) == 0) {
+-            return false;
+-        }
++        // For branches without write entries, check only copy coverage.
++        // In a populated leaf, check both epochs in one walk.
++        let covered = |from: usize, to: usize| {
++            ranged != 0 || taken[from - first..to - first].iter().all(|at| at.load(Acquire) != 0)
++        };
+         let mut page = first;
+         while page < last {
+             let l0 = page >> Self::L0_SHIFT;
+             let mid_ptr = self.0[l0].load(Acquire);
++            let l0_end = ((l0 + 1) << Self::L0_SHIFT).min(last);
+             if mid_ptr.is_null() {
+-                page = ((l0 + 1) << Self::L0_SHIFT).min(last);
++                if !covered(page, l0_end) {
++                    return false;
++                }
++                page = l0_end;
+                 continue;
+             }
+             // SAFETY: non-null and permanently allocated.
+             let mid = unsafe { &*mid_ptr };
+-            let l0_end = ((l0 + 1) << Self::L0_SHIFT).min(last);
+             while page < l0_end {
+                 let l1 = (page >> Self::L1_SHIFT) & (Self::L1_LEN - 1);
+                 let l1_end = (((page >> Self::L1_SHIFT) + 1) << Self::L1_SHIFT).min(l0_end);
+                 let leaf_ptr = mid[l1].load(Acquire);
+                 if leaf_ptr.is_null() {
++                    if !covered(page, l1_end) {
++                        return false;
++                    }
+                     page = l1_end;
+                     continue;
+                 }
+                 // SAFETY: non-null and permanently allocated.
+                 let leaf = unsafe { &*leaf_ptr };
+-                while page < l1_end {
+-                    let w = leaf[page & (Self::L2_LEN - 1)].load(Acquire);
+-                    if w != 0 {
+-                        let t = taken[page - first].load(Acquire).max(ranged);
+-                        if w > t {
++                let offset = page & (Self::L2_LEN - 1);
++                let notes = &leaf[offset..offset + l1_end - page];
++                let copies = &taken[page - first..l1_end - first];
++                for (write, copied) in notes.iter().zip(copies) {
++                    let write = write.load(Acquire);
++                    if ranged == 0 || write > ranged {
++                        let copied = copied.load(Acquire).max(ranged);
++                        if copied == 0 || write > copied {
+                             return false;
+                         }
+                     }
+-                    page += 1;
+                 }
++                page = l1_end;
+             }
+         }
+         true
+@@ -2638,8 +2649,8 @@
+     if known {
+         crate::faultbook::note(crate::faultbook::What::Known, first, last, 1);
+     }
+-    let known = known || owned(first, last);
+-    if !known && !ahead_contains(ahead, first, last) {
++    // Check the local snapshot before taking the ownership registry's read lock.
++    if !known && !ahead_contains(ahead, first, last) && !owned(first, last) {
+         return false;
+     }
+     let Some(taken) = first.checked_sub(base).and_then(|from| copied_at.get(from..last - base)) else {
+@@ -6621,6 +6632,22 @@
+         let one = [AtomicU64::new(11)];
+         assert!(!table.all_within(high, high + 1, &one, 0));
+         assert!(table.all_within(high, high + 1, &one, 12));
++    }
++
++    #[test]
++    fn page_epochs_check_copy_coverage_across_an_empty_leaf() {
++        use std::sync::atomic::AtomicU64;
++
++        let table = PageEpochs::new();
++        let boundary = PageEpochs::L2_LEN;
++        table.set(boundary - 1, 7);
++        let taken = [AtomicU64::new(7), AtomicU64::new(0)];
++        assert!(!table.all_within(boundary - 1, boundary + 1, &taken, 0));
++        assert!(table.all_within(boundary - 1, boundary + 1, &taken, 1));
++
++        table.set(boundary, 8);
++        assert!(!table.all_within(boundary - 1, boundary + 1, &taken, 7));
++        assert!(table.all_within(boundary - 1, boundary + 1, &taken, 8));
+     }
+
+     #[test]

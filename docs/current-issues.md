@@ -59,6 +59,17 @@ from the queue into submission steps. Compare heap pass waits and base FPS
 at the same warm save and camera with Series X native 1080p DXR, DLAA, Ray
 Reconstruction and 6× frame generation.
 
+Tommy reports that base FPS recovered at the beach on V439. The same
+Series X session logged a 26.9 FPS sample at about 2,300 draws and dropped
+to 14.6–18.3 FPS at about 7,400–9,700 draws. During the 14.6 FPS stretch,
+one-second samples reported about 15 ms per frame in buffer refresh work
+and 91–93% GPU occupancy. One earlier five-second window averaged 4.2 FPS
+and 182 ms per frame waiting for GPU work. The prior V439 launch also
+logged the opening cutscene at 2.2 FPS with the GPU mostly idle. Patch 127
+reduces the CPU work needed to confirm that buffer copies are current.
+Compare the same warmed beach and dense route after this change, and
+track the GPU stalls and loading cutscene separately.
+
 An installed runner started directly without the launcher's folder settings
 could show the new-game setup screen and default graphics. It opened a
 different storage folder. Patch 125 gives direct starts of the managed
