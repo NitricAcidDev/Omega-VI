@@ -70,6 +70,14 @@ reduces the CPU work needed to confirm that buffer copies are current.
 Compare the same warmed beach and dense route after this change, and
 track the GPU stalls and loading cutscene separately.
 
+On 7 December the V440 evening run held 3.8–4.9 base FPS after the loading
+cutscene. It dropped zero draws and reported 17–42 ms of preparation in
+202–264 ms frames. Near the car capture, the graphics queue was empty
+for roughly 150–215 ms per frame. Flicker draw counts was newly enabled
+in the evening runs. Patch 128 reduces the overhead of collecting those
+counts. The cause of the slowdown remains open. Compare the same route
+with and without the counts, and record the CPU wait and memory counters.
+
 An installed runner started directly without the launcher's folder settings
 could show the new-game setup screen and default graphics. It opened a
 different storage folder. Patch 125 gives direct starts of the managed
@@ -232,6 +240,12 @@ is visible and backing away. That separates a distance-linked detail
 transition from an effect that settles while the camera is still. Keep
 the approach on the same save with hardware RT and Ray Reconstruction
 recorded.
+
+The 20:24 V440 screenshot also shows a dark patch on the purple car's
+roof. The nearest saved strips (frames 13004 and 13085) show a menu
+transition and camera movement. Their pass reports cannot isolate the
+paint artifact. Keep the paint in view while approaching and while
+stationary for the follow-up.
 
 The same session detected twelve local flicker candidates around 08:43:05–09
 and twelve more around 08:44:41–48. The strips are sampled before frame

@@ -1,0 +1,90 @@
+Reduce pipeline lookup and report lock time during flicker capture.
+
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -14,7 +14,10 @@
+ //! arguments, and recording can overlap presents, so use the report alongside
+ //! the pipeline backlog and the base images.
+
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
++use std::hash::BuildHasherDefault;
++
++use crate::host::{AddressHash, ByCopy};
+ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex, OnceLock};
+
+@@ -32,7 +35,7 @@
+
+ struct Slot {
+     frame: u64,
+-    counts: HashMap<usize, Counts>,
++    counts: ByCopy<Counts>,
+ }
+
+ /// The title frame being recorded: one more than the last presented.
+@@ -50,7 +53,7 @@
+ }
+
+ fn new_shard() -> Shard {
+-    let shard: Shard = Arc::new(Mutex::new((0..RING).map(|_| Slot { frame: u64::MAX, counts: HashMap::new() }).collect()));
++    let shard: Shard = Arc::new(Mutex::new((0..RING).map(|_| Slot { frame: u64::MAX, counts: ByCopy::default() }).collect()));
+     shards().lock().unwrap_or_else(|e| e.into_inner()).push(Arc::clone(&shard));
+     shard
+ }
+@@ -60,7 +63,9 @@
+     static MINE: Shard = new_shard();
+     /// Pipelines this thread has already seen named ([`names`]): the shared
+     /// table is locked only at a pipeline's first draw on each thread.
+-    static NAMED: std::cell::RefCell<std::collections::HashSet<usize>> = std::cell::RefCell::new(std::collections::HashSet::new());
++    static NAMED: std::cell::RefCell<HashSet<usize, BuildHasherDefault<AddressHash>>> = Default::default();
++    /// Consecutive draws frequently use the same named pipeline.
++    static LAST_NAMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+ }
+
+ /// Pipeline names, taken once per pipeline when it first draws (the
+@@ -170,7 +175,11 @@
+         }
+         counts[what] += amount;
+     });
++    if LAST_NAMED.get() == pipeline {
++        return;
++    }
+     if NAMED.with_borrow(|named| named.contains(&pipeline)) {
++        LAST_NAMED.set(pipeline);
+         return;
+     }
+     let named = {
+@@ -184,6 +193,7 @@
+     };
+     if named {
+         NAMED.with_borrow_mut(|named| named.insert(pipeline));
++        LAST_NAMED.set(pipeline);
+     }
+ }
+
+@@ -212,14 +222,19 @@
+ fn snapshot(frame: u64) -> Option<HashMap<usize, Counts>> {
+     let shards: Vec<Shard> = shards().lock().unwrap_or_else(|e| e.into_inner()).clone();
+     let mut out: Option<HashMap<usize, Counts>> = None;
++    let mut counts_in_shard = Vec::new();
+     for shard in shards {
+-        let ring = shard.lock().unwrap_or_else(|e| e.into_inner());
+-        let slot = &ring[(frame as usize) % RING];
+-        if slot.frame != frame {
+-            continue;
++        counts_in_shard.clear();
++        {
++            let ring = shard.lock().unwrap_or_else(|e| e.into_inner());
++            let slot = &ring[(frame as usize) % RING];
++            if slot.frame != frame {
++                continue;
++            }
++            counts_in_shard.extend(slot.counts.iter().map(|(&key, &counts)| (key, counts)));
+         }
+         let out = out.get_or_insert_with(HashMap::new);
+-        for (&pipeline, counts) in &slot.counts {
++        for &(pipeline, counts) in &counts_in_shard {
+             let sum = out.entry(pipeline).or_default();
+             (0..4).for_each(|i| sum[i] += counts[i]);
+         }
