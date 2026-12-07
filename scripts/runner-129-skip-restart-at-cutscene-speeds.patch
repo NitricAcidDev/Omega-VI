@@ -1,0 +1,87 @@
+Limit automatic first-run restarts to the known driver plateau.
+Keep explicit restart thresholds available.
+
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -1444,28 +1444,30 @@
+ /// title screen and menus (about 10).
+ const SCENE_DRAWS: u64 = 100;
+
+-/// Omega (runner-80): the base frame rate under which a new build's first run counts as held
+-/// (the flat 14 fps of a new exe's first run), over the warm-up window after the first scene.
+-/// Only then does the game restart; a normal first run (20 fps and more in the world on the
+-/// owner's PC) just goes on, and the build is marked. `DARNER_OMEGA_WARMUP_STUCK_FPS`: another
+-/// rate; 1000 restarts always (the old behaviour), 0 never.
+-pub(crate) fn warmup_stuck_fps() -> f64 {
+-    get("DARNER_OMEGA_WARMUP_STUCK_FPS").trim().parse().ok().filter(|f: &f64| f.is_finite() && *f >= 0.0).unwrap_or(17.0)
+-}
+-
+-/// Whether a first run that presented `fps` base frames a second is held (runner-80).
+-pub(crate) fn warmup_stuck(fps: f64) -> bool {
+-    fps < warmup_stuck_fps()
++/// An explicit first-run restart threshold. 1000 keeps the old forced
++/// restart behaviour and 0 disables the restart.
++pub(crate) fn warmup_override() -> Option<f64> {
++    get("DARNER_OMEGA_WARMUP_STUCK_FPS").trim().parse().ok().filter(|f: &f64| f.is_finite() && *f >= 0.0)
++}
++
++/// The known driver plateau is near 14 FPS. Much lower rates also occur
++/// while the title streams the opening scene and do not justify a restart.
++fn warmup_stuck(fps: f64, override_fps: Option<f64>) -> bool {
++    match override_fps {
++        Some(threshold) => fps < threshold,
++        None => (12.0..17.0).contains(&fps),
++    }
+ }
+
+ #[cfg(test)]
+ #[test]
+ fn only_a_first_run_held_near_14_fps_restarts() {
+-    // The default threshold (no DARNER_OMEGA_WARMUP_STUCK_FPS in a test run).
+-    assert!(warmup_stuck(14.0));
+-    assert!(warmup_stuck(7.0));
+-    assert!(!warmup_stuck(23.4));
+-    assert!(!warmup_stuck(29.0));
++    assert!(warmup_stuck(14.0, None));
++    assert!(!warmup_stuck(2.1, None));
++    assert!(!warmup_stuck(4.8, None));
++    assert!(!warmup_stuck(23.4, None));
++    assert!(warmup_stuck(2.1, Some(1000.0)));
++    assert!(!warmup_stuck(14.0, Some(0.0)));
+ }
+
+ pub(crate) fn warmup_seconds() -> Option<u64> {
+@@ -3546,17 +3548,18 @@
+         DONE.store(true, Ordering::Relaxed);
+         let mark = std::path::PathBuf::from(get("DARNER_WARMUP_MARK"));
+         let fps = frames as f64 / began.elapsed().as_secs_f64();
+-        let stuck = warmup_stuck(fps);
++        let override_fps = warmup_override();
++        let stuck = warmup_stuck(fps, override_fps);
+         if !stuck {
+             // Not stuck: this build is marked as warmed up and the run goes on; no restart.
+             let marked = mark.as_os_str().is_empty() || mark_written(&mark);
+-            tracing::info!(fps = format!("{fps:.1}"), threshold = warmup_stuck_fps(), marked, mark = %mark.display(),
+-                "first start of this build: not held at a low frame rate, so no restart (runner-80)");
++            tracing::info!(fps = format!("{fps:.1}"), ?override_fps, marked, mark = %mark.display(),
++                "first start of this build: outside the driver plateau, so no restart");
+             return;
+         }
+         let marked = mark.as_os_str().is_empty() || mark_written(&mark);
+         if marked {
+-            tracing::info!(fps = format!("{fps:.1}"), threshold = warmup_stuck_fps(), "first start of this build held at a low frame rate: restarting once (runner-80)");
++            tracing::info!(fps = format!("{fps:.1}"), ?override_fps, "first start of this build met the restart criterion: restarting once");
+             tracing::info!(seconds, mark = %mark.display(), "first start of omega.exe: warmed up; the game starts again");
+             self.restart(Then::Play);
+         } else {
+--- a/crates/darner-gpu/src/host/panel.rs
++++ b/crates/darner-gpu/src/host/panel.rs
+@@ -1506,7 +1506,7 @@
+         // Omega (runner-80): the "restarts by itself" notice only where every first start
+         // restarts (`DARNER_OMEGA_WARMUP_STUCK_FPS=1000`); otherwise it restarts only when held at
+         // a low frame rate, which most first starts are not.
+-        let warmup = if super::menu::warmup_stuck_fps() >= 1000.0 {
++        let warmup = if super::menu::warmup_override().is_some_and(|fps| fps >= 1000.0) {
+             super::menu::warmup_seconds().map(super::menu::warmup_notice).unwrap_or_default()
+         } else {
+             Vec::new()
