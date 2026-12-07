@@ -1,0 +1,329 @@
+Keep prompt movie variants immutable and synchronize late-loaded prompt classes.
+
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -149,17 +149,15 @@
+     /// Omega: the live movie (both sets and the code that follows a
+     /// switch) in AUTO.
+     live: Option<Live>,
+-}
+-
+-/// Omega: a live movie, never freed, where its family default is, and
+-/// where the mask matrices that pick the set it starts with are.
++    live_served: bool,
++}
++
++/// Immutable copies with a different initial prompt family. The title may
++/// still be reading an earlier copy when another UI requests the movie.
+ #[derive(Clone, Copy)]
+ struct Live {
+-    address: usize,
+-    len: usize,
+-    family: usize,
+-    keys_at: &'static [usize],
+-    pad_at: &'static [usize],
++    pad: &'static [u8],
++    keys: &'static [u8],
+ }
+ 
+ /// Omega: the live movies built, by the key cap movie and the pad family
+@@ -184,11 +182,14 @@
+     }
+     let built = pad().and_then(|pad| super::live::live_movie(&pad, keys)).and_then(|built| {
+         let family = super::live::family_offset(&built.bytes)?;
+-        let movie: &'static mut [u8] = Box::leak(built.bytes.into_boxed_slice());
+-        let keys_at: &'static [usize] = Box::leak(built.keys_at.into_boxed_slice());
+-        let pad_at: &'static [usize] = Box::leak(built.pad_at.into_boxed_slice());
+-        tracing::info!(bytes = movie.len(), playstation, pieces = pad_at.len(), "prompts: live icon movie built (key caps and pad in each icon)");
+-        Some(Live { address: movie.as_mut_ptr().addr(), len: movie.len(), family, keys_at, pad_at })
++        let mut pad = built.bytes;
++        let mut keys = pad.clone();
++        for (movie, use_keys) in [(&mut pad, false), (&mut keys, true)] {
++            movie[family..family + 8].copy_from_slice(&super::live::slot_bits(use_keys).to_le_bytes());
++            super::live::show_set(movie, &built.keys_at, &built.pad_at, use_keys);
++        }
++        tracing::info!(bytes = pad.len(), playstation, pieces = built.pad_at.len(), "prompts: live icon movie built (key caps and pad in each icon)");
++        Some(Live { pad: Box::leak(pad.into_boxed_slice()), keys: Box::leak(keys.into_boxed_slice()) })
+     });
+     if built.is_none() {
+         tracing::warn!("prompts: the live icon movie was not built; prompts on screen keep their pictures");
+@@ -483,6 +484,7 @@
+         len: memory.len,
+         redrawn,
+         live,
++        live_served: false,
+     });
+ }
+ 
+@@ -498,26 +500,24 @@
+ }
+ 
+ /// Omega: the live movie of the movie the store keeps at `memory`.
+-fn served_live(memory: &InMemory) -> Option<Live> {
+-    kept()
+-        .stored
+-        .iter()
+-        .find(|stored| stored.tag == memory.tag && stored.address == memory.address && stored.len == memory.len)
+-        .and_then(|stored| stored.live)
++fn served_live(memory: &InMemory) -> Option<(Live, bool)> {
++    let mut kept = kept();
++    let stored = kept.stored.iter_mut().find(|stored| {
++        stored.tag == memory.tag && stored.address == memory.address && stored.len == memory.len
++    })?;
++    let live = stored.live?;
++    let first_serve = !std::mem::replace(&mut stored.live_served, true);
++    Some((live, first_serve))
+ }
+ 
+ /// Omega: answers with the live movie, its family set to the one in use,
+ /// and starts following switches. False when there is none.
+ fn serve_live(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) -> bool {
+-    let Some(live) = served_live(memory) else {
++    let Some((live, first_serve)) = served_live(memory) else {
+         return false;
+     };
+     let keys = keys_now();
+-    // SAFETY: our own leaked movie; the title reads it only once answered.
+-    let movie = unsafe { std::slice::from_raw_parts_mut(live.address as *mut u8, live.len) };
+-    movie[live.family..live.family + 8].copy_from_slice(&super::live::slot_bits(keys).to_le_bytes());
+-    // Only the set in use shows, even before (or without) the movie's code.
+-    super::live::show_set(movie, live.keys_at, live.pad_at, keys);
++    let movie = if keys { live.keys } else { live.pad };
+     // SAFETY: the name in the caller's record, owned by the caller.
+     let Some(text) = unsafe { UiText::read(name) }.and_then(|name| address_text(movie, name.as_str())) else {
+         return false;
+@@ -527,7 +527,9 @@
+     if SERVED.swap(LIVE_SERVED, Ordering::Relaxed) != LIVE_SERVED {
+         tracing::info!(keys, "prompts: the title loads the live icon movie");
+     }
+-    super::live::start(keys, keys_now);
++    if first_serve {
++        super::live::start(keys_now);
++    }
+     true
+ }
+ 
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -530,11 +530,20 @@
+ /// Writes the family into every slot still in place, drops the others; how
+ /// many were written.
+ fn write_family(memory: &impl Memory, slots: &mut Vec<Slot>, keys: bool) -> usize {
+-    slots.retain(|slot| still_there(memory, *slot));
+-    slots
+-        .iter()
+-        .filter(|slot| memory.write(slot.family, &slot_bits(keys).to_le_bytes()))
+-        .count()
++    let bits = slot_bits(keys);
++    let mut written = 0;
++    slots.retain(|slot| {
++        if !still_there(memory, *slot) {
++            return false;
++        }
++        if read_u64(memory, slot.family) == Some(bits) {
++            return true;
++        }
++        let wrote = memory.write(slot.family, &bits.to_le_bytes());
++        written += usize::from(wrote);
++        wrote
++    });
++    written
+ }
+ 
+ /// When memory is looked through after the serve, until the slots are
+@@ -544,13 +553,11 @@
+     AT.get(looks).map(|&s| Duration::from_secs(s))
+ }
+ 
+-/// The thread's loop: looks until found, then writes each change of family.
+-/// `keys` tells whether key caps are wanted now, `served` what the movie
+-/// was served with.
++/// Finds loaded prompt classes and synchronizes them with the active device.
+ fn follow(
+     memory: &impl Memory,
+-    served: bool,
+     keys: impl Fn() -> bool,
++    served_count: impl Fn() -> usize,
+     mut sleep: impl FnMut(Duration),
+     stop: impl Fn() -> bool,
+     chunk: usize,
+@@ -559,8 +566,9 @@
+     let mut slots: Vec<Slot> = Vec::new();
+     let mut looks = 0;
+     let mut since = Duration::ZERO;
+-    let mut written = served;
+-    let mut gave_up = false;
++    let mut written = None;
++    let mut seen_serves = 0;
++    let mut scanned = begun;
+     let mut reported = begun;
+     let report = |slots: &[Slot], why: &str| {
+         let read: Vec<(f64, f64)> = slots.iter().filter_map(|&s| counters(memory, s)).collect();
+@@ -572,60 +580,74 @@
+         );
+     };
+     while !stop() {
+-        if slots.is_empty() && !gave_up {
+-            match next_look(looks) {
+-                Some(at) if begun.elapsed() >= since + at => {
+-                    looks += 1;
+-                    let took = Instant::now();
+-                    let found = scan(memory, chunk);
+-                    let ms = took.elapsed().as_millis();
+-                    if found.slots.is_empty() {
+-                        tracing::debug!(
+-                            look = looks,
+-                            low_hits = found.low_hits,
+-                            implausible = found.implausible,
+-                            mib = found.bytes >> 20,
+-                            ms,
+-                            "prompts: live family slot not found yet"
+-                        );
+-                    } else {
+-                        slots = found.slots;
+-                        tracing::info!(
+-                            stride = slots[0].stride,
+-                            copies = slots.len(),
+-                            mib = found.bytes >> 20,
+-                            ms,
+-                            "prompts: live family slot found after {:.1} s",
+-                            begun.elapsed().as_secs_f32()
+-                        );
+-                        written = served;
+-                        report(&slots, "found");
+-                        reported = Instant::now();
++        // Another UI can load its own class after the first scan. Keep the
++        // old slots live, and coalesce further discovery to one scan per
++        // ten seconds while a slot is known.
++        let serves = served_count();
++        let refresh = !slots.is_empty() && serves != seen_serves && scanned.elapsed() >= Duration::from_secs(10);
++        if slots.is_empty() && serves != seen_serves && next_look(looks).is_none() {
++            seen_serves = serves;
++            looks = 0;
++            since = begun.elapsed();
++        }
++        let due = next_look(looks).is_some_and(|at| begun.elapsed() >= since + at);
++        if refresh || (slots.is_empty() && due) {
++            seen_serves = serves;
++            looks += usize::from(!refresh);
++            let took = Instant::now();
++            let found = scan(memory, chunk);
++            scanned = Instant::now();
++            let ms = took.elapsed().as_millis();
++            if found.slots.is_empty() {
++                tracing::debug!(
++                    look = looks,
++                    low_hits = found.low_hits,
++                    implausible = found.implausible,
++                    mib = found.bytes >> 20,
++                    ms,
++                    "prompts: live family slot not found yet"
++                );
++            } else {
++                for slot in found.slots {
++                    if !slots.contains(&slot) {
++                        slots.push(slot);
+                     }
+                 }
+-                Some(_) => {}
+-                None => {
+-                    gave_up = true;
+-                    tracing::warn!(looks, "prompts: the live family slot was not found; prompts on screen keep their pictures");
+-                }
++                tracing::info!(
++                    stride = slots[0].stride,
++                    copies = slots.len(),
++                    mib = found.bytes >> 20,
++                    ms,
++                    "prompts: live family slot found after {:.1} s",
++                    begun.elapsed().as_secs_f32()
++                );
++                written = None;
++                report(&slots, "found");
++                reported = Instant::now();
+             }
+         }
+         if !slots.is_empty() {
+             let now = keys();
+-            if now != written {
++            if Some(now) != written {
+                 let n = write_family(memory, &mut slots, now);
+                 if slots.is_empty() {
+                     tracing::info!("prompts: the live family slot is gone; looking for it again");
+                     looks = 0;
+                     since = begun.elapsed();
+                 } else {
+-                    tracing::info!(copies = n, keys = now, "prompts: live family written");
+-                    written = now;
++                    if n != 0 {
++                        tracing::info!(copies = n, keys = now, "prompts: live family written");
++                    }
++                    written = Some(now);
+                 }
+             }
+         }
+         if !slots.is_empty() && reported.elapsed() >= Duration::from_secs(60) {
+             slots.retain(|slot| still_there(memory, *slot));
++            if slots.is_empty() {
++                looks = 0;
++                since = begun.elapsed();
++            }
+             report(&slots, "every minute");
+             reported = Instant::now();
+         }
+@@ -691,15 +713,18 @@
+ /// Starts the thread that finds the slots and writes each change of
+ /// family, once a process.
+ #[cfg(windows)]
+-pub(crate) fn start(served: bool, keys: fn() -> bool) {
++pub(crate) fn start(keys: fn() -> bool) {
++    use std::sync::atomic::{AtomicUsize, Ordering};
+     static STARTED: std::sync::Once = std::sync::Once::new();
++    static SERVES: AtomicUsize = AtomicUsize::new(0);
++    SERVES.fetch_add(1, Ordering::Relaxed);
+     STARTED.call_once(|| {
+         let begun = Instant::now();
+         let spawned = std::thread::Builder::new().name("omega-prompts-live".into()).spawn(move || {
+             use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+             // SAFETY: lowers this thread's own priority.
+             unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+-            follow(&Process, served, keys, std::thread::sleep, || false, 4 << 20, begun);
++            follow(&Process, keys, || SERVES.load(Ordering::Relaxed), std::thread::sleep, || false, 4 << 20, begun);
+         });
+         if let Err(error) = spawned {
+             tracing::warn!(%error, "prompts: the live prompt thread did not start");
+@@ -799,8 +824,8 @@
+         let begun = Instant::now() - Duration::from_secs(3600);
+         follow(
+             &heap,
+-            false,
+             || (3..=5).contains(&turn.get()),
++            || 1,
+             |_| {
+                 seen.borrow_mut().push(heap.get(BASE + 0x410));
+                 turn.set(turn.get() + 1);
+@@ -823,6 +848,24 @@
+         let all: Vec<_> = (0..).map_while(next_look).collect();
+         assert!(all.windows(2).all(|w| w[0] < w[1]));
+         assert_eq!(all.last(), Some(&Duration::from_secs(600)));
++    }
++
++    #[test]
++    fn newly_discovered_copies_adopt_the_current_family_without_a_device_switch() {
++        let heap = Fake::new(BASE, 1 << 14);
++        heap.slots(BASE + 0x400, 16, slot_bits(true));
++        heap.slots(BASE + 0x800, 16, slot_bits(false));
++        follow(
++            &heap,
++            || false,
++            || 2,
++            |_| assert_eq!(heap.get(BASE + 0x410), slot_bits(false)),
++            || heap.writes.get() != 0,
++            4096,
++            Instant::now() - Duration::from_secs(3),
++        );
++        assert_eq!(heap.get(BASE + 0x810), slot_bits(false));
++        assert_eq!(heap.writes.get(), 1);
+     }
+ 
+     /// Scale 1 and 0 mask matrices, as the format packs them, and the sets
