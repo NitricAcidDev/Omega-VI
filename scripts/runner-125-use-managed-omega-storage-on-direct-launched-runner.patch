@@ -1,0 +1,105 @@
+Omega: an installed omega.exe opened directly uses the same default
+settings, cache, saves and NVIDIA SDK location as the launcher. Explicit
+folder and config-file paths still win. Builds outside the managed
+installation retain their standalone defaults.
+
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -1061,7 +1061,8 @@
+         return Ok(home);
+     }
+     let base = std::env::var_os("LOCALAPPDATA").context("no %LOCALAPPDATA% to keep settings and logs in")?;
+-    Ok(PathBuf::from(base).join("darner"))
++    let base = PathBuf::from(base);
++    Ok(darner_core::config::installed_omega_root(&base).unwrap_or(base).join("darner"))
+ }
+ 
+ /// `darner pads`: the pad settings `darner-settings.txt` holds (`DARNER_PAD_BUTTONS`,
+@@ -1115,8 +1116,11 @@
+     let named = std::env::var_os("DARNER_STREAMLINE_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+     // Ours only once a fetch finished there; a folder of one's own may hold less (DLSS alone).
+     let ours = nvidia_home().ok().map(|d| d.join("Streamline").join("bin").join("x64")).filter(|d| fetched_streamline(d));
+-    let beside = [here.join("nvidia-sdk").join("Streamline").join("bin").join("x64"), here.to_path_buf()];
+-    named.into_iter().chain(ours).chain(beside).find(|d| has_streamline(d))
++    let installed = std::env::var_os("LOCALAPPDATA")
++        .and_then(|base| darner_core::config::installed_omega_root(Path::new(&base)))
++        .map(|root| root.join("nvidia-sdk/Streamline/bin/x64"));
++    let beside = [here.join("nvidia-sdk/Streamline/bin/x64"), here.to_path_buf()];
++    named.into_iter().chain(ours).chain(installed).chain(beside).find(|d| has_streamline(d))
+ }
+ 
+ /// Where `darner get-fsr` puts AMD's files.
+diff --git a/crates/darner-core/src/config.rs b/crates/darner-core/src/config.rs
+--- a/crates/darner-core/src/config.rs
++++ b/crates/darner-core/src/config.rs
+@@ -207,6 +207,24 @@
+     env("DARNER_HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
+ }
+ 
++/// The managed Windows installation, including redirected Omega storage.
++/// Developer and standalone builds keep their own default paths.
++#[cfg(windows)]
++pub fn installed_omega_root(local_app_data: &Path) -> Option<PathBuf> {
++    installed_omega_root_at(local_app_data, &std::env::current_exe().ok()?)
++}
++
++#[cfg(windows)]
++fn installed_omega_root_at(local_app_data: &Path, executable: &Path) -> Option<PathBuf> {
++    if !executable.file_name()?.to_str()?.eq_ignore_ascii_case("omega.exe") {
++        return None;
++    }
++    let root = local_app_data.join("Omega");
++    let expected = std::fs::canonicalize(root.join("runner")).ok()?;
++    let actual = std::fs::canonicalize(executable.parent()?).ok()?;
++    (actual == expected).then_some(root)
++}
++
+ /// Whether `dir` can be made (or is there) and written in.
+ fn writable(dir: &std::path::Path) -> bool {
+     if std::fs::create_dir_all(dir).is_err() {
+@@ -230,7 +248,11 @@
+     if home_override().is_some() {
+         return None;
+     }
+-    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("darner");
++    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?);
++    #[cfg(windows)]
++    let local = installed_omega_root(&base).unwrap_or(base).join("darner");
++    #[cfg(not(windows))]
++    let local = base.join("darner");
+     if writable(&local) {
+         return None;
+     }
+@@ -256,6 +278,12 @@
+         return Ok(home.join(name));
+     }
+     let non_empty = |k| env(k).filter(|v| !v.is_empty());
++    #[cfg(windows)]
++    if let Some(local) = non_empty("LOCALAPPDATA").map(PathBuf::from)
++        && let Some(root) = installed_omega_root(&local)
++    {
++        return Ok(if name == "data" { root.join(name) } else { root.join("darner").join(name) });
++    }
+     let base = non_empty("LOCALAPPDATA")
+         .or_else(|| non_empty("XDG_CACHE_HOME"))
+         .map(PathBuf::from)
+@@ -275,6 +303,18 @@
+             "DARNER_DATA_DIR" => Some(dir.join("data").into_os_string()),
+             _ => None,
+         }
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn only_the_installed_runner_uses_the_managed_omega_root() {
++        let dir = tempfile::tempdir().unwrap();
++        let omega = dir.path().join("Omega");
++        let runner = omega.join("runner");
++        std::fs::create_dir_all(&runner).unwrap();
++        assert_eq!(installed_omega_root_at(dir.path(), &runner.join("omega.exe")), Some(omega));
++        assert_eq!(installed_omega_root_at(dir.path(), &runner.join("other.exe")), None);
++        assert_eq!(installed_omega_root_at(dir.path(), &dir.path().join("omega.exe")), None);
+     }
+ 
+     #[test]

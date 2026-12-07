@@ -48,6 +48,13 @@ release still waits for scans of the same heap. Check the cutscene and
 gameplay for stalls and missing draws with the same settings.
 See the [performance notes](performance.md).
 
+An installed runner started directly without the launcher's folder settings
+could show the new-game setup screen and default graphics. It opened a
+different storage folder. Patch 125 gives direct starts of the managed
+runner the launcher's storage defaults. The Windows path-selection test
+passed. Verify both launch paths resolve the existing saves, including
+when Omega storage is redirected.
+
 The 5 December Series X RT investigation separates flashes during shader
 compilation from foliage disappearing in warmed gameplay. V278 frame 15474
 lost foliage while 18 draws across four pipelines were still waiting. V284
