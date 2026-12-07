@@ -37,6 +37,17 @@ make a command list wait for older passes from other heaps. Patch 122
 tracks the specific pass each heap reader needs. Keep checking the same
 scene for heap wait time, frame-time spikes, dark materials and missing draws.
 
+V436 loading an existing Series X save on 7 December ran the opening
+cutscene at about 2–2.6 base FPS, followed by some gameplay intervals near
+10 FPS. In a diagnostic replay the cutscene's presents took about 1 ms each
+and the GPU was active for about 40 ms of a 410 ms frame. Thin-list workers
+reported over 1,000 ms of combined wall time per frame and a five-second
+interval reported 740 ms waiting for dependent descriptor heap scans.
+Patch 124 moves those scans outside the global registry lock while final
+release still waits for scans of the same heap. Check the cutscene and
+gameplay for stalls and missing draws with the same settings.
+See the [performance notes](performance.md).
+
 The 5 December Series X RT investigation separates flashes during shader
 compilation from foliage disappearing in warmed gameplay. V278 frame 15474
 lost foliage while 18 draws across four pipelines were still waiting. V284

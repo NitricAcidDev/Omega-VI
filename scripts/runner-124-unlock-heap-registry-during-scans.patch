@@ -1,0 +1,270 @@
+Omega: release the descriptor heap registry before scanning views.
+An individual heap's final release still waits for scans of the heap so
+the title cannot recycle its placed descriptor memory during a scan.
+
+diff --git a/crates/darner-gpu/src/descriptor.rs b/crates/darner-gpu/src/descriptor.rs
+--- a/crates/darner-gpu/src/descriptor.rs
++++ b/crates/darner-gpu/src/descriptor.rs
+@@ -137,6 +137,8 @@
+     /// The first descriptor: in `memory`, or in the title's own memory.
+     pub(crate) start: u64,
+     memory: Option<Memory>,
++    #[cfg(windows)]
++    scan: HeapScanLock,
+     /// Shader-visible view and sampler heaps get a host heap with the same
+     /// descriptor order when a draw first uses them (decision 0007, step
+     /// 3); slots written before wait in `pending`.
+@@ -665,10 +667,17 @@
+     let mut wait: Vec<u32> = Vec::new();
+     let frame = crate::frame::current();
+     let (pages_a_job, records_a_job) = sync_jobs();
+-    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+-    for &(start, end, at) in heaps.iter() {
+-        // SAFETY: registered heaps are live (removed when dropped).
+-        let heap = unsafe { &*(at as *const Heap) };
++    let heaps: Vec<_> = {
++        let registered = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
++        registered.iter().filter_map(|&(start, end, at)| {
++            // SAFETY: this address is listed in the locked registry.
++            let scan = unsafe { HeapScan::from_registered(at) }?;
++            Some((start, end, scan))
++        }).collect()
++    };
++    for (start, end, scan) in heaps {
++        let Some(read) = scan.read() else { continue };
++        let heap = read.heap();
+         let (Some(Some(host)), Some(written), Some(step)) =
+             (heap.host.get(), &heap.written, increment(heap.desc.kind))
+         else {
+@@ -879,7 +888,6 @@
+             host.copied_wait(frame, std::mem::take(&mut wait));
+         }
+     }
+-    drop(heaps);
+     let micros = started.elapsed().as_micros() as u64;
+     for (count, n) in SYNCED.iter().zip([pages, looked, mirrored, micros, tabled, later]) {
+         count.fetch_add(n, Relaxed);
+@@ -1130,13 +1138,67 @@
+         .map(|(h, _)| h)
+ }
+ 
+-/// `f` of the title heap at `heap`, if that heap still exists; it stays
+-/// until `f` is done.
+-#[cfg(windows)]
+-pub(crate) fn with_heap<T>(heap: usize, f: impl FnOnce(&Heap) -> T) -> Option<T> {
+-    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+-    // SAFETY: registered heaps are live (removed when dropped).
+-    heaps.iter().any(|&(_, _, h)| h == heap).then(|| f(unsafe { &*(heap as *const Heap) }))
++/// Lets a scan hold just the heap it reads. Final release waits for that
++/// heap's scans before the title can reuse the placed descriptor memory.
++#[cfg(windows)]
++#[derive(Clone)]
++struct HeapScanLock(std::sync::Arc<std::sync::RwLock<bool>>);
++
++#[cfg(windows)]
++impl Default for HeapScanLock {
++    fn default() -> Self {
++        Self(std::sync::Arc::new(std::sync::RwLock::new(true)))
++    }
++}
++
++#[cfg(windows)]
++struct HeapScan {
++    at: usize,
++    lock: HeapScanLock,
++}
++
++#[cfg(windows)]
++struct HeapScanRead<'a> {
++    at: usize,
++    _live: std::sync::RwLockReadGuard<'a, bool>,
++}
++
++#[cfg(windows)]
++impl HeapScanRead<'_> {
++    fn heap(&self) -> &Heap {
++        // Final release cannot close the gate while this guard is held.
++        heap(self.at as This)
++    }
++}
++
++#[cfg(windows)]
++impl HeapScan {
++    /// Caller holds the registry read lock and found this address in it.
++    unsafe fn from_registered(at: usize) -> Option<Self> {
++        let this = at as This;
++        object::is_alive(this).then(|| Self { at, lock: heap(this).scan.clone() })
++    }
++
++    fn read(&self) -> Option<HeapScanRead<'_>> {
++        let live = self.lock.0.read().unwrap_or_else(|e| e.into_inner());
++        (*live).then_some(HeapScanRead { at: self.at, _live: live })
++    }
++}
++
++/// `f` of the title heap at `at`, if it is still live. The registry can
++/// change while the scan runs.
++#[cfg(windows)]
++pub(crate) fn with_heap<T>(at: usize, f: impl FnOnce(&Heap) -> T) -> Option<T> {
++    let scan = {
++        let registered = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
++        if !registered.iter().any(|&(_, _, h)| h == at) {
++            return None;
++        }
++        // SAFETY: this address is listed in the locked registry.
++        unsafe { HeapScan::from_registered(at) }?
++    };
++    let read = scan.read()?;
++    Some(f(read.heap()))
+ }
+ 
+ /// Gives back dynamic slots of the host heap behind the title heap at
+@@ -1288,12 +1350,17 @@
+ }
+ 
+ #[cfg(windows)]
++fn unregister_shader_heap(at: usize) {
++    let mut heaps = SHADER_HEAPS.write().unwrap_or_else(|e| e.into_inner());
++    heaps.retain(|&(_, _, h)| h != at);
++}
++
++#[cfg(windows)]
+ impl Drop for Heap {
+     fn drop(&mut self) {
+-        let at = std::ptr::from_ref::<Heap>(self) as usize;
+-        {
+-            let mut heaps = SHADER_HEAPS.write().unwrap_or_else(|e| e.into_inner());
+-            heaps.retain(|&(_, _, h)| h != at);
++        if *self.scan.0.read().unwrap_or_else(|e| e.into_inner()) {
++            // A heap that was allocated but never handed to the title.
++            unregister_shader_heap(std::ptr::from_ref::<Heap>(self) as usize);
+         }
+         crate::heap_hooks::let_go(self.start);
+         // The page map: a placed heap's memory is the title's again.
+@@ -3399,6 +3466,8 @@
+         start,
+         memory,
+         #[cfg(windows)]
++        scan: Default::default(),
++        #[cfg(windows)]
+         host: std::sync::OnceLock::new(),
+         #[cfg(windows)]
+         pending: Default::default(),
+@@ -3440,7 +3509,17 @@
+     object::answer(DESCRIPTOR_HEAP, iid, found, out)
+ }
+ extern "system" fn release(this: This) -> u32 {
+-    object::release_boxed::<Heap>(this)
++    object::release_boxed_after::<Heap>(this, || {
++        #[cfg(windows)]
++        {
++            let mut live = heap(this).scan.0.write().unwrap_or_else(|e| e.into_inner());
++            *live = false;
++            drop(live);
++            // Registry users that don't use the scan guard still finish
++            // before the allocation is destroyed.
++            unregister_shader_heap(this as usize);
++        }
++    })
+ }
+ extern "system" fn desc(this: This, out: *mut HeapDesc) {
+     if !out.is_null() {
+@@ -3470,6 +3549,48 @@
+ mod safety_tests {
+     use super::*;
+     use crate::object::S_OK;
++
++    #[test]
++    fn releasing_a_heap_invalidates_an_existing_scan_snapshot() {
++        let object = Box::new(Heap {
++            object: Object::new(&FUNCTIONS),
++            desc: HeapDesc { kind: VIEWS_KIND, count: 1, flags: SHADER_VISIBLE, nodes: 1 },
++            start: 0,
++            memory: None,
++            scan: Default::default(),
++            host: Default::default(),
++            pending: Default::default(),
++            written: None,
++        });
++        let this: This = Box::into_raw(object).cast();
++        object::add_ref(this);
++        let at = this as usize;
++        let scan = {
++            let mut registered = SHADER_HEAPS.write().unwrap_or_else(|e| e.into_inner());
++            registered.push((0, 0, at));
++            // SAFETY: this address is listed in the locked registry.
++            unsafe { HeapScan::from_registered(at) }.unwrap()
++        };
++        assert!(with_heap(at, |_| ()).is_some());
++        let read = scan.read().unwrap();
++        let (started, waiting) = std::sync::mpsc::channel();
++        let (done, finished) = std::sync::mpsc::channel();
++        let releaser = std::thread::spawn(move || {
++            started.send(()).unwrap();
++            done.send(release(at as This)).unwrap();
++        });
++        waiting.recv().unwrap();
++        let release_waited = matches!(
++            finished.recv_timeout(std::time::Duration::from_millis(20)),
++            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
++        );
++        drop(read);
++        assert!(release_waited);
++        assert_eq!(finished.recv_timeout(std::time::Duration::from_secs(5)).unwrap(), 0);
++        releaser.join().unwrap();
++        assert!(scan.read().is_none());
++        assert!(with_heap(at, |_| ()).is_none());
++    }
+ 
+     #[test]
+     fn released_view_heap_evicts_memory_heap_entry() {
+@@ -4226,6 +4347,7 @@
+                 },
+                 start,
+                 memory: None,
++                scan: Default::default(),
+                 host: Default::default(),
+                 pending: Default::default(),
+                 written: None,
+@@ -4275,6 +4397,7 @@
+             },
+             start: dst_base,
+             memory: None,
++            scan: Default::default(),
+             host: Default::default(),
+             pending: Default::default(),
+             written: None,
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -13987,6 +13987,7 @@
+             },
+             start,
+             memory: None,
++            scan: Default::default(),
+             host: Default::default(),
+             pending: Default::default(),
+             written: None,
+
+diff --git a/crates/darner-gpu/src/object.rs b/crates/darner-gpu/src/object.rs
+--- a/crates/darner-gpu/src/object.rs
++++ b/crates/darner-gpu/src/object.rs
+@@ -202,10 +202,17 @@
+ 
+ /// Release for objects made by [`hand_out`]: the last reference frees it.
+ pub(crate) fn release_boxed<T>(this: This) -> u32 {
++    release_boxed_after::<T>(this, || {})
++}
++
++/// Runs `before_drop` only for the final release, while the allocation is
++/// still live. New references cannot be acquired after this point.
++pub(crate) fn release_boxed_after<T>(this: This, before_drop: impl FnOnce()) -> u32 {
+     // SAFETY: `this` is the header of a boxed `T`.
+     let refs = &unsafe { &*this }.refs;
+     match refs.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1)) {
+         Ok(1) => {
++            before_drop();
+             let address = this as usize;
+             let keys = (address, [u8::MIN; 16])..=(address, [u8::MAX; 16]);
+             {
