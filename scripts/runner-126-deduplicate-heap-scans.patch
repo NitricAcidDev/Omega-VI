@@ -1,0 +1,159 @@
+Merge the periodic slice and changed slots before scanning descriptors.
+Move queued refresh references into submission steps.
+
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -124,6 +124,7 @@
+         out
+     }
+
++    #[cfg(test)]
+     fn partition(&self, part: u32, parts: u32) -> Vec<u32> {
+         if parts.is_power_of_two() && parts <= 64 && part < parts {
+             // The same positions belong to this partition in every 64-slot word.
+@@ -131,6 +132,25 @@
+             return self.selected(mask, |_| true);
+         }
+         self.selected(u64::MAX, |slot| slot % parts == part)
++    }
++
++    /// Drains changed slots and includes the current periodic slice. Reading
++    /// changes before the live word keeps a write racing this scan queued for
++    /// the next pass, just as in `take`.
++    fn take_with_partition(&self, live: &Self, part: u32, parts: u32) -> Vec<u32> {
++        debug_assert!(parts.is_power_of_two() && parts <= 64 && part < parts);
++        debug_assert_eq!(self.0.len(), live.0.len());
++        let mask = (part..64).step_by(parts as usize).fold(0, |bits, i| bits | (1u64 << i));
++        let mut out = Vec::new();
++        for (n, (changed, live)) in self.0.iter().zip(&live.0).enumerate() {
++            let changed = if changed.load(Ordering::Acquire) == 0 {
++                0
++            } else {
++                changed.swap(0, Ordering::AcqRel)
++            };
++            Self::of(n, changed | (live.load(Ordering::Acquire) & mask), &mut out, &|_| true);
++        }
++        out
+     }
+
+     fn all(&self, which: impl Fn(u32) -> bool) -> Vec<u32> {
+@@ -5677,16 +5697,19 @@
+         self.buffers.all(|_| true)
+     }
+
+-    /// Of [`HostHeap::buffer_slots`], those of one of `parts` parts: every
+-    /// slot is in the same part each time.
+-    pub(crate) fn buffer_slots_of(&self, part: u32, parts: u32) -> Vec<u32> {
++    /// Drains changes and adds this pass's periodic slice of live buffer slots.
++    pub(crate) fn changed_and_periodic_slots(&self, part: u32, parts: u32) -> Vec<u32> {
+         static INDEXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-        if *INDEXED.get_or_init(|| std::env::var_os("DARNER_OMEGA_INDEXED_HEAP").is_none_or(|value| value != "0"))
+-            || crate::asked_for!("DARNER_RYZEN_PREP") {
+-            self.buffers.partition(part, parts)
+-        } else {
+-            self.buffers.all(|slot| slot % parts == part)
+-        }
++        let indexed = *INDEXED.get_or_init(|| std::env::var_os("DARNER_OMEGA_INDEXED_HEAP").is_none_or(|value| value != "0"))
++            || crate::asked_for!("DARNER_RYZEN_PREP");
++        if indexed && parts.is_power_of_two() && parts <= 64 {
++            return self.changed.take_with_partition(&self.buffers, part, parts);
++        }
++        let mut changed = self.buffer_changes();
++        changed.extend(self.buffers.all(|slot| slot % parts == part));
++        changed.sort_unstable();
++        changed.dedup();
++        changed
+     }
+
+     /// [`HostHeap::mirror`] for a draw, asked by the heap's buffer-view
+@@ -11771,6 +11794,21 @@
+     }
+
+     #[test]
++    fn changed_and_periodic_slots_are_visited_once() {
++        let live = Slots::new(200);
++        let changed = Slots::new(200);
++        for slot in [0, 1, 64, 65, 129, 197] {
++            live.put(slot);
++        }
++        for slot in [1, 9, 64, 129, 193] {
++            changed.put(slot);
++        }
++        assert_eq!(changed.take_with_partition(&live, 1, 8), [1, 9, 64, 65, 129, 193]);
++        assert!(changed.take().is_empty());
++        assert_eq!(changed.take_with_partition(&live, 1, 8), [1, 65, 129]);
++    }
++
++    #[test]
+     #[ignore = "benchmark"]
+     fn bench_ryzen_slot_partitions() {
+         let set = Slots::new(1 << 20);
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -1190,7 +1190,7 @@
+     }
+
+     /// Forgets the slots of one of `parts` parts
+-    /// (`HostHeap::buffer_slots_of`).
++    /// (`HostHeap::changed_and_periodic_slots`).
+     fn forget_part(&mut self, part: u32, parts: u32) {
+         let mut slot = part as usize;
+         let step = parts as usize;
+@@ -2182,20 +2182,18 @@
+     // before its memory had a host copy is only made then.
+     let mut kept = host.buffer_sweep.lock().unwrap_or_else(|e| e.into_inner());
+     let BufferSweep { passes, ranges, unwatched, spans } = &mut *kept;
+-    let changed = host.buffer_changes();
+     let all = *passes == 0 || (*passes % HEAP_ROUND == 0 && !heap_spread());
+     let mut slots = if all {
++        let _ = host.buffer_changes();
+         ranges.clear();
+         host.buffer_slots()
+     } else if heap_spread() {
+         // The written ones, and this pass's part of the others.
+         let (part, parts) = ((*passes % HEAP_ROUND) as u32, HEAP_ROUND as u32);
+         ranges.forget_part(part, parts);
+-        let mut slots = host.buffer_slots_of(part, parts);
+-        slots.extend(changed);
+-        slots
++        host.changed_and_periodic_slots(part, parts)
+     } else {
+-        changed
++        host.buffer_changes()
+     };
+     *passes += 1;
+     #[cfg(feature = "diagnostics")]
+--- a/crates/darner-gpu/src/host/heap_order.rs
++++ b/crates/darner-gpu/src/host/heap_order.rs
+@@ -117,15 +117,15 @@
+ }
+
+ /// The steps of what `passes` found, in the order found, and their bytes.
+-fn steps(passes: &[Pass]) -> (Vec<Step>, u64) {
++fn steps(passes: Vec<Pass>) -> (Vec<Step>, u64) {
+     let mut bytes = 0;
+     let steps = passes
+-        .iter()
+-        .flat_map(|p| &p.refreshes)
++        .into_iter()
++        .flat_map(|p| p.refreshes)
+         .filter(|(_, from, to)| to > from)
+         .map(|(shadow, from, to)| {
+             bytes += to - from;
+-            Step::Refresh(shadow.clone(), *from as usize, (to - from) as usize)
++            Step::Refresh(shadow, from as usize, (to - from) as usize)
+         })
+         .collect();
+     (steps, bytes)
+@@ -152,8 +152,9 @@
+     if taken.items.is_empty() {
+         return;
+     }
+-    let (steps, bytes) = steps(&taken.items);
+-    STATS[2].fetch_add(taken.items.len() as u64, Ordering::Relaxed);
++    let count = taken.items.len();
++    let (steps, bytes) = steps(taken.items);
++    STATS[2].fetch_add(count as u64, Ordering::Relaxed);
+     STATS[3].fetch_add(steps.len() as u64, Ordering::Relaxed);
+     STATS[4].fetch_add(bytes, Ordering::Relaxed);
+     first.deferred().copies.splice(0..0, steps);
