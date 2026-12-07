@@ -1,0 +1,56 @@
+Reuse scratch storage and move buffer references when planning refreshes.
+
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -16473,6 +16473,9 @@
+     /// Copies (by address) brought up to date ahead of the steps, and the
+     /// range (from, to) ([`Batch::refresh_ahead`]).
+     ahead: ByCopy<(usize, usize)>,
++    /// Scratch storage for planning the refreshes that must precede shader writes.
++    ahead_copies: ByCopy<std::sync::Arc<crate::shadow::Shadow>>,
++    ahead_touches: Vec<Touch>,
+     /// Reusable snapshot of `watch`'s `ahead` ranges across flushes (zero alloc).
+     ahead_snap: Vec<(usize, usize)>,
+     /// Generation of `watch`'s `ahead` list held in `ahead_snap` (0: uninitialized).
+@@ -17314,27 +17317,28 @@
+     /// Before the steps of `runs` ([`ahead_of_writes`]); copies and fills
+     /// that `taken` names are not done on the CPU.
+     fn refresh_ahead(&mut self, runs: &[&HostList], taken: impl Fn(&HostList, usize) -> bool) {
+-        let mut copies: ByCopy<std::sync::Arc<crate::shadow::Shadow>> = ByCopy::default();
+-        let mut touches = Vec::new();
+         'steps: for list in runs {
+             for (i, step) in list.deferred().copies.iter().enumerate() {
+-                touches.push(match step {
++                match step {
+                     Step::Refresh(shadow, at, len) => {
+                         let key = std::sync::Arc::as_ptr(shadow) as usize;
+-                        copies.entry(key).or_insert_with(|| shadow.clone());
+-                        Touch::Refresh(key, *at, *at + *len)
++                        self.ahead_copies.entry(key).or_insert_with(|| shadow.clone());
++                        self.ahead_touches.push(Touch::Refresh(key, *at, *at + *len));
+                     }
+-                    Step::GpuWrite(shadow, ..) => Touch::Write(std::sync::Arc::as_ptr(shadow) as usize),
+-                    Step::Copy(..) if taken(list, i) => Touch::Nothing,
++                    Step::GpuWrite(shadow, ..) => {
++                        self.ahead_touches.push(Touch::Write(std::sync::Arc::as_ptr(shadow) as usize));
++                    }
++                    Step::Copy(..) if taken(list, i) => {}
+                     Step::Copy(..) | Step::Run(_) | Step::Placed(_) => break 'steps,
+-                    _ => Touch::Nothing,
+-                });
+-            }
+-        }
+-        let mut due: Vec<_> = written_spans(touches.into_iter())
++                    _ => {}
++                }
++            }
++        }
++        let mut due: Vec<_> = written_spans(self.ahead_touches.drain(..))
+             .into_iter()
+-            .filter_map(|(key, from, to)| Some((copies.get(&key)?.clone(), from, to)))
++            .filter_map(|(key, from, to)| Some((self.ahead_copies.remove(&key)?, from, to)))
+             .collect();
++        self.ahead_copies.clear();
+         self.last_ahead = (0, 0, 0);
+         for (shadow, from, to) in &due {
+             self.ahead.insert(std::sync::Arc::as_ptr(shadow) as usize, (*from, *to));
