@@ -78,6 +78,12 @@ in the evening runs. Patch 128 reduces the overhead of collecting those
 counts. The cause of the slowdown remains open. Compare the same route
 with and without the counts, and record the CPU wait and memory counters.
 
+In the first evening launch, the 2.1 FPS loading cutscene triggered the
+automatic restart meant for the approximately 14 FPS driver plateau.
+The following launch remained near 4 FPS in gameplay. Patch 129 limits
+the default restart to 12–17 FPS and preserves explicit thresholds.
+Check the next launch for a single trip through the loading cutscene.
+
 An installed runner started directly without the launcher's folder settings
 could show the new-game setup screen and default graphics. It opened a
 different storage folder. Patch 125 gives direct starts of the managed
