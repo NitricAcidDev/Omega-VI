@@ -1884,3 +1884,33 @@ records about 4,200 merged ranges per pass in the above interval.
 The table is emptied each time so it retains storage without extending
 the lifetime of GPU buffers. The Windows test targets compile with the
 change. A matched play log is needed to measure whether it saves time.
+
+### V436 loading cutscene, 7 December
+
+Two runs that opened the existing save used Series X native 1080p, DLAA,
+Ray Reconstruction, hardware RT and the user's 6× frame-generation
+setting. Before the gameplay view, the cutscene sustained roughly
+2–2.6 base FPS with about 5,500–7,100 draws per frame and no pending
+pipelines in the sampled intervals. The diagnostic run at 00:59:01
+averaged 410.5 ms, with 38.9 ms of reported GPU activity and 0.9 ms in
+the present call. The thin-list workers spent 1,073 ms combined across
+200 lists per frame. This is wall time across overlapping threads,
+including time they waited.
+
+The same run recorded 740 ms waiting for heap refresh passes in five
+seconds, with a 133 ms longest wait. Patch 124 releases the registry lock
+before each scan. The final release of the heap still waits for anyone
+scanning it, so the title cannot recycle placed descriptor memory during
+the scan. Other heaps can be registered and released in parallel. A Windows
+unit test verified that a final release waits for the scan and invalidates an
+older snapshot. The log also shows gaps with an empty submission queue and a
+mix of queue blockers, so a further matched run
+is necessary to attribute any frame-rate change. Foliage and cutscene
+visibility need the same check.
+
+Gameplay in the first V436 run included 9.7–10.9 base FPS during the
+first heavy stretch, 16–19.6 in a lighter stretch and about 15 at around
+8,000 draws. The earlier 23–25 base FPS results in these notes include
+different routes or tests with frame generation disabled. Compare the
+same save and route with the user's normal settings before drawing a
+build-to-build conclusion.
