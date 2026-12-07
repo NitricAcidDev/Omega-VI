@@ -2,6 +2,24 @@
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 FPS**, depending on the scene. The logged measurements below come from earlier runs.
 
+## Series S at 1080p with ray tracing off, 7 December 2026
+
+V444 with DLSS Quality and 6x Frame Generation. The player reported
+25–31 base FPS in lighter areas. The recorded gameplay segment at
+21:34–21:36 ranged from approximately 14.7 to 26.9 base FPS. The slower
+sample at 21:35:10 took 68.0 ms with 8,484 draws and zero unexpected draw
+drops. It spent about 38 ms preparing submissions, including 16.5 ms preparing
+copies covering 77.3 MB. Refreshes ahead of writes took 14.2 ms
+in the overlapping submission breakdown. Copy-back took 12.3 ms.
+The empty-queue breakdown attributed 137 of 143 ms in that logging
+interval to active submission work. The RT passes left out by the
+profile were classified separately.
+
+Patch 132 reuses the refresh planner's scratch storage across submissions.
+It records only refresh and shader-write events, preserves the stop points
+for title-memory writes, and moves buffer references into the due list
+without cloning them again. No FPS result has been measured for this patch.
+
 ## Earlier diagnostics runs
 
 Measured 27 November 2026 on a GeForce RTX 5060 Ti with 16 GB VRAM and driver 621.24. These are 1920×1080 output runs of the diagnostics build. The lighting trace saw the Series S diffuse resolve at 1280×720.
