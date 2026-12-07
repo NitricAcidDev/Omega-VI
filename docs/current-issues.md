@@ -48,6 +48,17 @@ release still waits for scans of the same heap. Check the cutscene and
 gameplay for stalls and missing draws with the same settings.
 See the [performance notes](performance.md).
 
+V438 was reported slower on 7 December. The Series X log confirmed 7–10
+base FPS at about 3,100–3,600 draws per frame, with 17–23 ms of submission
+preparation and zero dropped draws in those samples. Rolling back to V411
+still produced 2–3 base FPS in the opening cutscene and 3.8–4.9 FPS in the
+next world samples. The GPU had no work queued for roughly 70–83% of the
+frame in those world samples. V438 was restored. Patch 126 merges changed
+and periodic descriptor slots before the sweep and moves refresh references
+from the queue into submission steps. Compare heap pass waits and base FPS
+at the same warm save and camera with Series X native 1080p DXR, DLAA, Ray
+Reconstruction and 6× frame generation.
+
 An installed runner started directly without the launcher's folder settings
 could show the new-game setup screen and default graphics. It opened a
 different storage folder. Patch 125 gives direct starts of the managed
