@@ -65,7 +65,9 @@ function Invoke-OmegaRunner {
 
 # The runner's log filter (its upstream module names).
 $log = $null
-if ($PerformanceLog) { $log = 'warn,darner_gpu::host=info,darner_gpu::ambient=info,darner_gpu::hwrt=info' }
+if ($PerformanceLog) {
+    $log = 'warn,darner_gpu::host=info,darner_gpu::ambient=info,darner_gpu::hwrt=info,darner_gpu::list::thin=info'
+}
 if ($PipelineTrace) {
     if (!$log) { $log = 'warn' }
     if ($log -notmatch 'darner_gpu::pipeline=info') { $log += ',darner_gpu::pipeline=info' }
@@ -138,7 +140,9 @@ if ($Console -eq 'series-s') { $launch += '--series-s' }
 if ($useDlss -and $FrameGeneration -gt 0) { $launch += '--framegen', $FrameGeneration }
 if ($FrameLimit) { $launch += '--fps', $(if ($FrameLimit -eq 'unlimited') { '1000' } else { $FrameLimit }) }
 if ($PreloadShaders) { $launch += '--preload' }
-if ($PerformanceLog) { $launch += '--set', 'DARNER_PANEL=1' }
+if ($PerformanceLog -and !$PrepareShadersOnly) {
+    $launch += '--set', 'DARNER_PANEL=1', '--set', 'DARNER_QUEUE_GAPS=1'
+}
 if ($WindowTitleStats) { $launch += '--set', 'DARNER_OMEGA_TITLE_STATS=1' }
 # --set survives the runner's environment cleanup and its F1 restart (runner-42).
 $omegaIcon = Join-Path $directory 'omega-icon.png'
@@ -148,7 +152,7 @@ if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
 # A new build's first run can stay at a flat frame rate (often 14 fps, Present about 40 ms) for
 # as long as it runs, while every later run is normal (likely the driver's state for the
 # program). The first start of each build measures its first 10 s of scenes and restarts once
-# only when it is held under 17 fps (runner-80); either way it writes this build's mark
+# only when it is held near 14 fps; either way it writes this build's mark
 # (runner-45). -More @{DARNER_WARMUP_RESTART='0'}: no check.
 if (!$PrepareShadersOnly) {
     $runnerHash = (Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant()

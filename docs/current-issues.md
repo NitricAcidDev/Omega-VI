@@ -89,6 +89,12 @@ Patch 130 moves the background descriptor scan's completion wait from
 command-list close to submission on the threaded path. This lets the
 recording workers keep processing other lists while the scan runs.
 The old timing is available with `DARNER_COMING_AT_SUBMIT=0`.
+V444 still logged 2.1–2.6 base FPS during the cinematic in the 20:55
+session, followed by two gameplay samples at 4.0 FPS with zero dropped
+draws. The GPU was busy for about 12–20% of sampled frames late in the
+cinematic. The launcher's performance logging now enables the existing
+queue-gap categories and thin-list timing so the next play log can
+identify which wait dominates.
 
 An installed runner started directly without the launcher's folder settings
 could show the new-game setup screen and default graphics. It opened a
@@ -264,6 +270,12 @@ cinematic. The wider two screenshots are byte-identical. The tighter
 view shows a less pronounced patch, but its framing differs. These
 images cannot establish whether the artifact clears with a stationary
 camera or shares the car paint's cause.
+
+The V444 cinematic screenshot near 21:01 shows black speckling on the
+lower road and discrete dark marks farther up the street. The nearby
+five-second sample logged 2.5 base FPS and zero dropped draws. Compare
+the same cinematic view with the earlier broad shading patch. The
+speckling could come from a different pass.
 
 The same session detected twelve local flicker candidates around 08:43:05–09
 and twelve more around 08:44:41–48. The strips are sampled before frame
