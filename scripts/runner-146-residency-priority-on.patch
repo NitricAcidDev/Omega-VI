@@ -1,0 +1,42 @@
+Give render targets, depth and memory shaders write a high residency priority by default (DARNER_RESIDENCY_PRIORITY=0: off).
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 3a43d71..fa7ae01 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -563,7 +563,7 @@ pub(crate) fn with_copy_queue_sync(
+ }
+ 
+ /// Whether new memory the card writes is given a high residency priority
+-/// (`DARNER_RESIDENCY_PRIORITY=1`; off otherwise, all of it normal).
++/// (Omega: on by default, `DARNER_RESIDENCY_PRIORITY=0` for all of it normal).
+ ///
+ /// What it does: `D3D12_RESIDENCY_PRIORITY_HIGH` on committed render targets,
+ /// depth and unordered-access memory on the card, and on the heaps aliased
+@@ -589,12 +589,22 @@ pub(crate) fn with_copy_queue_sync(
+ ///
+ /// A hint only: nothing reads or writes differently, and a card under its
+ /// budget pages nothing.
++///
++/// Omega: on unless `DARNER_RESIDENCY_PRIORITY=0` (larp turned its tiered
++/// priorities on by default too, larpcity/larp 6308c71). Omega's test PC
++/// has a 16 GB card and 32 GB of RAM, and its play logs show 4-5 GB of the
++/// card's memory in the PC's while Windows trims the card's budget.
+ fn residency_priority_on() -> bool {
+-    let on = crate::asked_for!("DARNER_RESIDENCY_PRIORITY");
++    static ON: OnceLock<bool> = OnceLock::new();
++    let on = *ON.get_or_init(|| std::env::var_os("DARNER_RESIDENCY_PRIORITY").is_none_or(|v| v != "0"));
+     static SAID: std::sync::Once = std::sync::Once::new();
+-    if on {
+-        SAID.call_once(|| tracing::info!("DARNER_RESIDENCY_PRIORITY=1: render targets, depth and memory shaders write get a high residency priority"));
+-    }
++    SAID.call_once(|| {
++        if on {
++            tracing::info!("residency priority on (DARNER_RESIDENCY_PRIORITY=0: off): render targets, depth and memory shaders write get a high residency priority");
++        } else {
++            tracing::info!("DARNER_RESIDENCY_PRIORITY=0: every residency priority normal");
++        }
++    });
+     on
+ }
+ 

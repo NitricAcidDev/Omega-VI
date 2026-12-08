@@ -1981,3 +1981,39 @@ build flags since the start", says what the title asked for and how many builds 
 run: base FPS against the V448 table row (18.5 median). Read the "hardware RT build flags" line:
 if "builds given fast trace instead" stays 0, the title already asked for fast tracing and the
 patch changes nothing. For an A/B, `DARNER_OMEGA_RT_FAST_TRACE=0` in `darner-settings.txt`.
+
+## larpcity/larp for FPS, and sampling the slow stretches (8 December 2026)
+
+larpcity/larp (GPL-3, the old runner lineage) was read at `9b3d8db` for speedups to port.
+Most of its 7-8 December performance commits change its own structures, which the runner
+does not share (`slotfree.rs`, `finals.rs`, its present path), or are already in the
+runner (mimalloc as the global allocator, `copystat.rs`/`lib.rs`). Not ported, with the
+reason:
+
+- `54bf91a` (skip repeated viewport, scissor, blend, stencil and depth-bounds calls): the
+  runner's own passes (`mesh_rest`, `pagebuf`, `indirect`, the HUD and frame-generation
+  helpers) set viewports and topology on title lists directly, so a remembered value can be
+  stale and a skipped call would draw with the wrong viewport. Each call is well under a
+  microsecond; the saving does not justify the risk to the picture.
+- `d964563` (leave empty title lists out of `ExecuteCommandLists`) and `0402057` (signal
+  the copy fence earlier): sending all lists costs 2.1 ms a frame in Tommy's V448 log, and
+  the earlier signal changes no card timing in the runner's queue order.
+- `dc8fb7b` (faster shader translation): translation is done ahead in the preload, so it
+  shortens the preload, not the frame. The runner's translator is a different program.
+
+**Patch 146** (`runner-146-residency-priority-on.patch`) is larp `6308c71`'s idea with the
+runner's own code: `DARNER_RESIDENCY_PRIORITY` (render targets, depth and memory shaders
+write get a high residency priority, so Windows moves plain textures to the PC's memory
+first) is on unless `=0`. Upstream measured 3.4 against 14.9 FPS on an 8 GB card past its
+budget and kept it opt-in only for 16 GB-RAM laptops. In Tommy's V448 logs Windows cuts the
+card's budget from 15,282 to about 14,400 MB in the slow stretches and 1.5-4.8 GB of the
+card's memory is in the PC's. It changes no picture, only what is paged first.
+
+**Patch 147** (`runner-147-sampler-in-release.patch`): the slow mode (thin-list calls at
+10-35 µs instead of 3, current-issues.md) needs stacks of the played build. Upstream's
+sampling profiler (`darner-loader/src/sampler.rs`, `DARNER_PROFILE=1`) was diagnostics-only;
+it now starts in release builds too when asked, and the build puts `omega.pdb` beside the
+installed `omega.exe` so it names our functions. Off by default: nothing runs without the
+switch. With `DARNER_PROFILE=1` (optionally `DARNER_PROFILE_HZ=250`) in
+`darner-settings.txt`, it writes `profile-top.txt` and `profile-<group>.folded` for
+`darner-submit`, `darner-list` and `darner-relay` beside the play log every 20 s and at exit.

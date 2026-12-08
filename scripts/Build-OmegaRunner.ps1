@@ -232,7 +232,13 @@ try {
     if ([IO.File]::Exists($install)) { [IO.File]::Replace($stage, $install, [NullString]::Value) }
     else { [IO.File]::Move($stage, $install) }
     if ($running) { Write-Output 'The update will be installed at the next launch.' }
-    else { [IO.File]::Delete($pending) }
+    else {
+        [IO.File]::Delete($pending)
+        # The symbols beside the program, for DARNER_PROFILE=1's names (runner-147); a running
+        # game keeps the old ones until the next build, and dbghelp then finds the build's own.
+        $pdb = Join-Path $targetDir 'release/omega.pdb'
+        if ([IO.File]::Exists($pdb)) { Copy-Item -LiteralPath $pdb -Destination (Join-Path $target 'omega.pdb') -Force }
+    }
 } finally { [IO.File]::Delete($stage) }
 Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $target 'omega-icon.png') -Force
 $installHash = (Get-FileHash -LiteralPath $install -Algorithm SHA256).Hash

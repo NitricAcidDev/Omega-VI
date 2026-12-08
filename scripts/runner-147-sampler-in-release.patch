@@ -1,0 +1,85 @@
+Build the sampling profiler into release runners (DARNER_PROFILE=1 starts it; off otherwise).
+
+diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
+index a9ae08b..6d3f65d 100644
+--- a/apps/darner/src/run.rs
++++ b/apps/darner/src/run.rs
+@@ -976,6 +976,17 @@ pub fn run(
+     unsafe { darner_hle::mousehook::install(image.base()) };
+     #[cfg(feature = "diagnostics")]
+     diagnostics(&image, &cfg);
++    // Omega: the sampling profiler in a release build too (`DARNER_PROFILE=1`,
++    // off unless asked), so the slow stretches of real play can be sampled
++    // with the build that is played. Its files go beside the log.
++    #[cfg(all(windows, not(feature = "diagnostics")))]
++    darner_loader::sample_on_request(|| {
++        let beside_log = std::env::var_os("DARNER_LOG_FILE")
++            .filter(|p| !p.is_empty())
++            .and_then(|p| Some(std::path::PathBuf::from(p).parent()?.to_path_buf()))
++            .filter(|dir| !dir.as_os_str().is_empty());
++        beside_log.or_else(|| cfg.cache_subdir("logs").ok())
++    });
+     // In every build, so a release run can be timed on the game clock.
+     timers(image.base(), image.info().size_of_image as usize);
+     // The capture is diagnostics only: a run set up for it on a plain build
+diff --git a/crates/darner-loader/src/crash.rs b/crates/darner-loader/src/crash.rs
+index e6bfbde..9ecbc7e 100644
+--- a/crates/darner-loader/src/crash.rs
++++ b/crates/darner-loader/src/crash.rs
+@@ -951,7 +951,7 @@ pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mu
+ /// profiler (`sampler`) keeps more of a stack than a dump does. (Both are
+ /// diagnostics only, so a plain build has no caller; the sampler's tests
+ /// build it without the feature too.)
+-#[cfg(any(test, feature = "diagnostics"))]
++// (Omega: in every build, for the sampler of runner-147.)
+ #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+ pub(crate) fn unwind_copy(context: CONTEXT, copy: &[u8], len: usize, frames: &mut Vec<u64>, max: usize) {
+     let mut aligned = Aligned16(context);
+diff --git a/crates/darner-loader/src/lib.rs b/crates/darner-loader/src/lib.rs
+index 3a8c585..5bf45c9 100644
+--- a/crates/darner-loader/src/lib.rs
++++ b/crates/darner-loader/src/lib.rs
+@@ -46,10 +46,9 @@ pub mod resolve;
+ pub mod scenes;
+ #[cfg(all(windows, feature = "diagnostics"))]
+ mod profile;
+-// (Built for the tests in every build: its counting and naming are checked
+-// without the diagnostics feature too.)
+-#[cfg(all(windows, any(test, feature = "diagnostics")))]
+-#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
++// (Omega: in every build, so `DARNER_PROFILE=1` can sample a release run;
++// nothing starts unless it is asked for.)
++#[cfg(windows)]
+ mod sampler;
+ #[cfg(all(windows, feature = "diagnostics"))]
+ mod stacks;
+@@ -84,7 +83,7 @@ pub use resolve::{ImportResolver, Provenance, Resolution};
+ pub use stacks::{dump_stacks, dump_stacks_on_schedule};
+ #[cfg(all(windows, feature = "diagnostics"))]
+ pub use profile::profile_on_schedule;
+-#[cfg(all(windows, feature = "diagnostics"))]
++#[cfg(windows)]
+ pub use sampler::sample_on_request;
+ #[cfg(windows)]
+ pub use threads::disable_thread_calls;
+diff --git a/crates/darner-loader/src/threads.rs b/crates/darner-loader/src/threads.rs
+index ca8131e..fa614bf 100644
+--- a/crates/darner-loader/src/threads.rs
++++ b/crates/darner-loader/src/threads.rs
+@@ -64,7 +64,7 @@ pub(crate) fn attached(base: usize) {
+ /// The base of the title image `address` lies in, if it lies in one: the
+ /// sampling profiler's title threads, and its title frames, which have no
+ /// symbols.
+-#[cfg(any(test, feature = "diagnostics"))]
++// (Omega: in every build, for the sampler of runner-147.)
+ pub(crate) fn title_image_at(address: usize) -> Option<usize> {
+     images()
+         .iter()
+@@ -103,7 +103,6 @@ extern "C" fn detach_all() {
+     }
+     // The sampling profiler writes its last files while its thread still
+     // runs: the threads are ended below.
+-    #[cfg(feature = "diagnostics")]
+     crate::sampler::finish();
+     let attached: Vec<_> = images()
+         .iter_mut()
