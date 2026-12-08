@@ -1,0 +1,101 @@
+Preload at the start when this translator has no finished preload, also on a new build's
+first start (play.ps1's warm-up restart skipped it, so a build that translates shaders
+differently made every pipeline at the title: V464, 8 December 2026, 5,000 waiting, about
+one every 5 s, 0.2 FPS in the world). DARNER_OMEGA_PRELOAD_NEW_TRANSLATOR=0: as before.
+The start gate's notice now says when the pipelines waiting will not be made within its
+longest wait (measured over 15 s), and to run Prepare shaders in the launcher.
+
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index a4c5469..ee491c8 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -2919,6 +2919,15 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
+     // `DARNER_WARM_SHARED=1`: the preload's "done" mark is by content (translator, card, driver), not by
+     // this exe's bytes: the pipelines are in the host library, which any build of the same translator reads.
+     let by_content = shared_marks(&s).then(|| shared_mark(&home)).flatten();
++    // Omega (runner-181): the warm-up restart of a new build (play.ps1 asks for it at every new
++    // omega.exe) no longer skips the preload when this translator has no finished preload (no
++    // `shared-` mark): a build that translates shaders differently deletes the old cache, and
++    // without the preload its first start made every pipeline at the title and in the world
++    // (8 December 2026, V464: 5,000 waiting, about one made every 5 s, 0.2 FPS in the world).
++    // `DARNER_OMEGA_PRELOAD_NEW_TRANSLATOR=0`: the restart skips it, as before.
++    let new_translator = s.get("DARNER_OMEGA_PRELOAD_NEW_TRANSLATOR").is_none_or(|v| v != "0")
++        && by_content.as_deref().is_some_and(|mark| !mark.is_file());
++    let restart = restart && !new_translator;
+     let warmup_mark = if restart || named_cache || !first_start { None } else { window_mark(&home, &program, by_content.as_deref()) };
+     let preload_mark = (!restart).then(|| done_mark(&home, &program, by_content.clone())).flatten();
+     if let Some(mark) = &warmup_mark
+diff --git a/crates/darner-gpu/src/start_gate.rs b/crates/darner-gpu/src/start_gate.rs
+index 7141012..d0bcffc 100644
+--- a/crates/darner-gpu/src/start_gate.rs
++++ b/crates/darner-gpu/src/start_gate.rs
+@@ -145,6 +145,18 @@ pub(crate) struct Progress {
+     quiet_since: Option<Instant>,
+     most_waiting: u64,
+     read_started: bool,
++    /// Omega (runner-181): the count of pipelines waiting at looks of the last
++    /// [`RATE_OVER`], to say when they will not be done within the longest wait.
++    samples: std::collections::VecDeque<(Instant, u64)>,
++}
++
++/// The time the rate at which pipelines are made is measured over.
++const RATE_OVER: Duration = Duration::from_secs(15);
++
++/// Whether `waiting` pipelines, made at `per_s` a second, take longer than `left`. A few are
++/// never too many: the title makes some until the end.
++fn too_slow(waiting: u64, per_s: f64, left: Duration) -> bool {
++    waiting >= 200 && (per_s <= 0.0 || waiting as f64 / per_s > left.as_secs_f64())
+ }
+ 
+ impl Progress {
+@@ -169,6 +181,17 @@ impl Progress {
+         }
+         let waiting = crate::pipeline::pipelines_waiting();
+         self.most_waiting = self.most_waiting.max(waiting);
++        self.samples.push_back((now, waiting));
++        while self.samples.front().is_some_and(|&(t, _)| now.duration_since(t) > RATE_OVER) {
++            self.samples.pop_front();
++        }
++        let slow = match self.samples.front() {
++            Some(&(t, before)) if now.duration_since(t) >= RATE_OVER / 2 => {
++                let per_s = before.saturating_sub(waiting) as f64 / now.duration_since(t).as_secs_f64();
++                too_slow(waiting, per_s, most().saturating_sub(since))
++            }
++            _ => false,
++        };
+         if waiting == 0 {
+             self.quiet_since.get_or_insert(now);
+         } else {
+@@ -196,7 +219,13 @@ impl Progress {
+         } else {
+             (1.0 - waiting as f64 / self.most_waiting as f64).clamp(0.0, 0.95)
+         };
+-        Some(lines(read_part * 0.5 + pipe_part * 0.5, waiting, read, total, read_done))
++        let mut lines = lines(read_part * 0.5 + pipe_part * 0.5, waiting, read, total, read_done);
++        // Always two more lines (empty while it goes fast enough): the notice's box keeps the
++        // size it had at its first draw.
++        let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
++        lines.push(a.to_owned());
++        lines.push(b.to_owned());
++        Some(lines)
+     }
+ }
+ 
+@@ -220,7 +249,16 @@ fn lines(part: f64, waiting: u64, read: usize, total: usize, read_done: bool) ->
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::lines;
++    use super::{lines, too_slow};
++    use std::time::Duration;
++
++    #[test]
++    fn a_slow_queue_is_too_slow() {
++        assert!(too_slow(5000, 0.2, Duration::from_secs(60)));
++        assert!(too_slow(5000, 0.0, Duration::from_secs(60)));
++        assert!(!too_slow(5000, 200.0, Duration::from_secs(60)));
++        assert!(!too_slow(150, 0.0, Duration::from_secs(60)));
++    }
+ 
+     #[test]
+     fn the_lines_fit_the_notice() {
