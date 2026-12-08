@@ -100,12 +100,37 @@ index a0469c8..02b2f12 100644
              heap_order::line();
              crate::tiles::status();
 diff --git a/crates/darner-gpu/src/texture.rs b/crates/darner-gpu/src/texture.rs
-index 898a611..ffe083b 100644
+index 51128f9..61c9e3e 100644
 --- a/crates/darner-gpu/src/texture.rs
 +++ b/crates/darner-gpu/src/texture.rs
-@@ -3299,11 +3299,34 @@ fn dense_fingerprint() -> bool {
- const DENSE_PAGE: usize = 64 << 10;
- const DENSE_SAMPLE: usize = 256;
+@@ -3282,8 +3282,9 @@ fn full_fingerprint() -> bool {
+ /// A fingerprint of the title memory `[at, at + len)`, never 0: of all of
+ /// it up to 48 KiB, else of 16 KiB at its start, its middle and its end
+ /// (a texture streams in whole mips; the small ones lie first), or of all
+-/// of it a megabyte at a time with [`full_fingerprint`]. Read through the
+-/// kernel, so pages not there count as zeros.
++/// of it a megabyte at a time with [`full_fingerprint`] (Omega: and up to
++/// [`small_full_print`]). Read through the kernel, so pages not there count
++/// as zeros.
+ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
+     const WINDOW: usize = 16 << 10;
+     const PIECE: usize = 1 << 20;
+@@ -3291,7 +3292,11 @@ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
+         static READ: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+     }
+     let len = len as usize;
+-    let full = full_fingerprint();
++    let small = len > 3 * WINDOW && len <= small_full_print();
++    if small {
++        SMALL_FULL_PRINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    }
++    let full = full_fingerprint() || small;
+     let mut print = 0u128;
+     READ.with(|read| {
+         let mut read = read.borrow_mut();
+@@ -3317,6 +3322,28 @@ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
+     u64::from_le_bytes(first) | 1
+ }
  
 +/// Omega: textures of at most this many bytes are fingerprinted whole
 +/// (`DARNER_OMEGA_SMALL_FULL_PRINT_KB`, 256; 0: off, three windows as
@@ -114,8 +139,8 @@ index 898a611..ffe083b 100644
 +/// texture the streamer writes into recycled pages was uploaded part
 +/// written; the rest landed outside the three 16 KiB windows, so every
 +/// look printed the same and the slot kept the half-old picture for the
-+/// rest of the run ([`dense_fingerprint`]'s two 256-byte samples a page
-+/// miss blocks written within a page). 256 KiB is a 256 x 256 RGBA8 or a 512 x 512 BC7 icon;
++/// rest of the run (patch 169's two 256-byte samples a page miss blocks
++/// written within a page). 256 KiB is a 256 x 256 RGBA8 or a 512 x 512 BC7 icon;
 +/// a look then reads at most 256 KiB instead of 48.
 +fn small_full_print() -> usize {
 +    static BYTES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -129,31 +154,10 @@ index 898a611..ffe083b 100644
 +/// Looks that hashed a texture whole by [`small_full_print`] (the report).
 +pub(crate) static SMALL_FULL_PRINTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 +
- /// A fingerprint of the title memory `[at, at + len)`, never 0: of all of
- /// it up to 48 KiB, else of 16 KiB at its start, its middle and its end
- /// (a texture streams in whole mips; the small ones lie first), or of all
--/// of it a megabyte at a time with [`full_fingerprint`]. Read through the
--/// kernel, so pages not there count as zeros.
-+/// of it a megabyte at a time with [`full_fingerprint`] (Omega: and up to
-+/// [`small_full_print`]). Read through the kernel, so pages not there count
-+/// as zeros.
- pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
-     const WINDOW: usize = 16 << 10;
-     const PIECE: usize = 1 << 20;
-@@ -3311,7 +3334,11 @@ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
-         static READ: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
-     }
-     let len = len as usize;
--    let full = full_fingerprint();
-+    let small = len > 3 * WINDOW && len <= small_full_print();
-+    if small {
-+        SMALL_FULL_PRINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-+    }
-+    let full = full_fingerprint() || small;
-     let mut print = 0u128;
-     READ.with(|read| {
-         let mut read = read.borrow_mut();
-@@ -5007,3 +5034,17 @@ mod host_written_lifecycle_tests {
+ /// Whether a title texture has a staging buffer: a list recorded its
+ /// upload, and the lists that sample it check it at submission.
+ /// For the frame listing: whether a list has uploaded `resource`'s staging
+@@ -4973,3 +5000,17 @@ mod host_written_lifecycle_tests {
          unsafe { VirtualFree(base, 0, MEM_RELEASE) };
      }
  }
