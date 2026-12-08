@@ -1,0 +1,319 @@
+Run the texture pass ahead of dispatches that run ray queries, so the leaves their alpha test samples by index are uploaded in this frame's list (DARNER_OMEGA_RT_TEXTURE_PASS=0: as before; DARNER_OMEGA_RT_TEXTURE_PASSES, 2, at most a frame per heap).
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 028fe37..6fbf7b5 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -7143,7 +7143,10 @@ impl HostHeap {
+                                 noneutral::count(noneutral::Site::Later, class, noneutral::Way::Kept, None, false);
+                             }
+                         }
+-                        if !self.sampler && meanwhile(keep_shown(), kin_shown, is_texture_view(&view)).hurry {
++                        if !self.sampler
++                            && (meanwhile(keep_shown(), kin_shown, is_texture_view(&view)).hurry
++                                || rt_hurry(is_texture_view(&view)))
++                        {
+                             self.hurry(false);
+                         }
+                         drop(held);
+@@ -7219,7 +7222,10 @@ impl HostHeap {
+             }
+             // Shown the neutral texture (or null) until the pass makes it:
+             // hurried with `DARNER_KEEP_SHOWN=3`.
+-            if later && !self.sampler && meanwhile(keep_shown(), kin_shown, is_texture_view(&view)).hurry {
++            if later
++                && !self.sampler
++                && (meanwhile(keep_shown(), kin_shown, is_texture_view(&view)).hurry || rt_hurry(is_texture_view(&view)))
++            {
+                 self.hurry(kin_shown.is_none());
+             }
+             self.quick_is(index, 0);
+@@ -9141,6 +9147,17 @@ struct Hurry {
+     passes: std::sync::atomic::AtomicU32,
+     /// Held while a texture pass of the heap runs (with `hurry_on` only).
+     pass: Mutex<()>,
++    /// Omega (patch 137): the frame `rt_passes` counts in, and the passes
++    /// run ahead of ray-query dispatches in it ([`HostHeap::rt_texture_pass`]).
++    rt_frame: AtomicU64,
++    rt_passes: std::sync::atomic::AtomicU32,
++}
++
++/// Omega (patch 137): whether a texture slot written to wait for the pass
++/// counts for the pass run ahead of ray-query dispatches
++/// ([`HostHeap::rt_texture_pass`]).
++fn rt_hurry(new_texture: bool) -> bool {
++    new_texture && crate::rt_reads::texture_pass_on() && crate::rt_reads::active(crate::frame::current())
+ }
+ 
+ /// `DARNER_KEEP_SHOWN=3`, since the start, by the indices below.
+@@ -9256,9 +9273,41 @@ impl HostHeap {
+     /// `DARNER_KEEP_SHOWN=3` or `DARNER_TEX_RESIDENCY=1` (no hurry pass
+     /// runs beside it); else none.
+     pub(crate) fn texture_pass_guard(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+-        (hurry_on() || crate::resource::tex_residency_on())
++        (hurry_on() || crate::resource::tex_residency_on() || crate::rt_reads::texture_pass_on())
+             .then(|| self.hurry.pass.lock().unwrap_or_else(|e| e.into_inner()))
+     }
++
++    /// Omega (patch 137, `DARNER_OMEGA_RT_TEXTURE_PASS`): whether a dispatch
++    /// that runs ray queries runs the texture pass first, with the guard to
++    /// hold while it does and the slots written since the last pass. As
++    /// [`HostHeap::hurry_pass`]: only once the frame's own pass ran, with
++    /// slots written since, and at most `DARNER_OMEGA_RT_TEXTURE_PASSES`
++    /// (2) times a frame; never beside another texture pass of the heap.
++    pub(crate) fn rt_texture_pass(&self, frame: u64) -> Option<(std::sync::MutexGuard<'_, ()>, u64)> {
++        use std::sync::atomic::Ordering::Relaxed;
++        if self.sampler || self.hurry.pending.load(Relaxed) == 0 {
++            return None;
++        }
++        if self.hurry.rt_frame.swap(frame, Relaxed) != frame {
++            self.hurry.rt_passes.store(0, Relaxed);
++        }
++        let passes = self.hurry.rt_passes.load(Relaxed);
++        if !hurry_due(
++            self.hurry.pending.load(Relaxed),
++            self.buffer_pass.started(frame),
++            passes,
++            crate::rt_reads::texture_passes_most(),
++        ) {
++            return None;
++        }
++        let guard = self.hurry.pass.try_lock().ok()?;
++        let taken = self.hurry.pending.swap(0, Relaxed);
++        if taken == 0 {
++            return None;
++        }
++        self.hurry.rt_passes.fetch_add(1, Relaxed);
++        Some((guard, taken))
++    }
+ }
+ 
+ /// Diagnostics: whether a texture that a slot showed until its new one came
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index b696a8c..22c7961 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -4002,6 +4002,32 @@ impl State {
+         Some(gpu)
+     }
+ 
++    /// Omega (patch 137, `DARNER_OMEGA_RT_TEXTURE_PASS`): before a dispatch
++    /// that runs ray queries, the texture pass for the slots of the bound
++    /// view heap written since the frame's own pass
++    /// (`HostHeap::rt_texture_pass`), so that the leaves its candidate
++    /// callback samples by index are uploaded in this list, not the next
++    /// frame's.
++    fn rt_textures(&self, list: &HostList) {
++        let Some(heap) = self
++            .heaps
++            .iter()
++            .filter(|&&h| h != 0)
++            .map(|&h| crate::descriptor::heap(h as This))
++            .find(|h| !h.samplers())
++        else {
++            return;
++        };
++        let Some(host) = heap.host() else {
++            return;
++        };
++        if let Some((_pass, taken)) = host.rt_texture_pass(crate::frame::current()) {
++            crate::rt_reads::COUNTS[crate::rt_reads::PASSES].fetch_add(1, Ordering::Relaxed);
++            crate::rt_reads::COUNTS[crate::rt_reads::TAKEN].fetch_add(taken, Ordering::Relaxed);
++            let _ = self.heap_textures(list, heap, host, None);
++        }
++    }
++
+     /// The GPU address of the bound view heap's stride/kind table without
+     /// running the bindless heap buffer/texture sweep (for shaders that only
+     /// inspect descriptors already mirrored via their descriptor tables).
+@@ -5741,6 +5767,15 @@ impl State {
+             self.clear_miss_image(list, p);
+             return;
+         }
++        // Omega (patch 137): ray queries pick the textures of alpha-cut
++        // leaves by index; slots written since the frame's pass are uploaded
++        // ahead of them (`crate::rt_reads`).
++        if p.stages.first().is_some_and(|s| s.translated().host.ray_queries.found() > 0) {
++            crate::rt_reads::note();
++            if crate::rt_reads::texture_pass_on() {
++                self.rt_textures(list);
++            }
++        }
+         if !self.bind(list, p, true) {
+             DROPPED.fetch_add(1, Ordering::Relaxed);
+             // A stage of the structure builder that cannot be bound is a
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 3a43d71..e65c7d5 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -19847,6 +19847,7 @@ impl Meter {
+             crate::procmem::line();
+             crate::cardledger::summary_line();
+             crate::hwrt::report_line(frames);
++            crate::rt_reads::report_line();
+             crate::heapfeed::line();
+             let table_slot_drops = crate::draw::take_table_slot_drops();
+             let table_slot_frames = std::mem::take(&mut self.table_slot_frames);
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index 422bdcb..031a48e 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -274,6 +274,8 @@ pub mod object;
+ pub mod pipeline;
+ #[cfg(windows)]
+ mod passlog;
++/// Omega: textures the title's ray queries read by index (patches 137-139).
++mod rt_reads;
+ #[cfg(windows)]
+ mod picked;
+ #[cfg(windows)]
+diff --git a/crates/darner-gpu/src/rt_reads.rs b/crates/darner-gpu/src/rt_reads.rs
+new file mode 100644
+index 0000000..4ed9eac
+--- /dev/null
++++ b/crates/darner-gpu/src/rt_reads.rs
+@@ -0,0 +1,144 @@
++//! Omega: textures the title's ray queries read by index (patches 137-139).
++//!
++//! The title's ray-traced shadows test palm fronds and other alpha-cut
++//! leaves inside the ray query: the candidate callback samples the leaf's
++//! texture from the view heap by an index the shader computes. No draw's
++//! table names those slots, so three things that wait for a table read
++//! left them on a stand-in (a zero copy reads alpha 0: the leaf is cut
++//! away and its shadow goes, while the opaque trunk, which reads no
++//! texture, keeps its shadow):
++//!
++//! - 137 `DARNER_OMEGA_RT_TEXTURE_PASS` (on; `=0` off): a slot written after
++//!   the frame's texture pass waited for the next frame's pass, and its new
++//!   view was shown only after that pass's list ran. Now a dispatch that
++//!   runs ray queries runs the pass first for the slots written since (as
++//!   `DARNER_KEEP_SHOWN=3`'s hurry pass does for draws), at most
++//!   `DARNER_OMEGA_RT_TEXTURE_PASSES` (2) times a frame per heap, within the
++//!   frame's texture-pass time ceiling.
++//! - 138 `DARNER_OMEGA_RT_SLOT_KEEP` (on; `=0` off): slot eviction
++//!   (`DARNER_SLOT_EVICT`) lets go of textures whose table slots no draw
++//!   showed for some seconds, and only a table read makes them again. A
++//!   tree off screen whose shadow falls on screen is read by the ray query
++//!   alone: its leaves stayed cut until a draw showed it. No slot eviction
++//!   while ray queries run (a flush, F7/F8, still lets go).
++//! - 139 `DARNER_OMEGA_RT_TABLED_GRACE` (on; `=0` off): a write of a slot a
++//!   table showed in the last 240 frames waited 8 frames for the draw that
++//!   reads it through its table before the pass took it. While ray queries
++//!   run it waits 2.
++//!
++//! "While ray queries run": a dispatch with a ray query ran in the last
++//! [`RECENT_FRAMES`] frames.
++
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++
++/// Frames after the last ray-query dispatch for which they count as running.
++pub(crate) const RECENT_FRAMES: u64 = 240;
++
++/// The frame (plus one; 0: never) of the last dispatch with a ray query.
++static LAST: AtomicU64 = AtomicU64::new(0);
++
++/// Since the start: ray-query dispatches that ran the texture pass first,
++/// slots they took; slot eviction passes skipped; tabled writes given the
++/// short grace.
++pub(crate) static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
++pub(crate) const PASSES: usize = 0;
++pub(crate) const TAKEN: usize = 1;
++pub(crate) const EVICT_SKIPPED: usize = 2;
++pub(crate) const SHORT_GRACE: usize = 3;
++
++/// Frames a tabled write waits while ray queries run (139).
++pub(crate) const RT_GRACE: u64 = 2;
++
++fn switch(name: &str) -> bool {
++    std::env::var_os(name).is_none_or(|v| v != "0")
++}
++
++/// 137.
++pub(crate) fn texture_pass_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| switch("DARNER_OMEGA_RT_TEXTURE_PASS"))
++}
++
++/// 137: passes a frame at most, per heap.
++pub(crate) fn texture_passes_most() -> u32 {
++    static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *MOST.get_or_init(|| {
++        std::env::var("DARNER_OMEGA_RT_TEXTURE_PASSES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2)
++    })
++}
++
++/// 138.
++pub(crate) fn slot_keep_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| switch("DARNER_OMEGA_RT_SLOT_KEEP"))
++}
++
++/// 139.
++pub(crate) fn tabled_grace_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| switch("DARNER_OMEGA_RT_TABLED_GRACE"))
++}
++
++/// A dispatch with ray queries is being recorded.
++pub(crate) fn note() {
++    let now = crate::frame::current().wrapping_add(1);
++    if LAST.load(Relaxed) != now {
++        LAST.store(now, Relaxed);
++    }
++}
++
++/// Whether a ray-query dispatch ran in the [`RECENT_FRAMES`] frames before
++/// `frame`.
++pub(crate) fn active(frame: u64) -> bool {
++    recent(LAST.load(Relaxed), frame)
++}
++
++fn recent(last: u64, frame: u64) -> bool {
++    last != 0 && frame.wrapping_add(1).saturating_sub(last) <= RECENT_FRAMES
++}
++
++/// The frames a write of a table's slot waits for its draw (139):
++/// `normal`, or [`RT_GRACE`] while ray queries run.
++#[allow(dead_code)] // (Used by patch 139.)
++pub(crate) fn tabled_grace(normal: u64, frame: u64) -> u64 {
++    if tabled_grace_on() && active(frame) && normal > RT_GRACE {
++        COUNTS[SHORT_GRACE].fetch_add(1, Relaxed);
++        RT_GRACE
++    } else {
++        normal
++    }
++}
++
++/// The log's line every five seconds (with the ray-query lines), once ray
++/// queries have run.
++pub(crate) fn report_line() {
++    if LAST.load(Relaxed) == 0 {
++        return;
++    }
++    let c = COUNTS.each_ref().map(|a| a.load(Relaxed));
++    tracing::info!(
++        "textures ray queries read by index (Omega), since the start: {} ray-query dispatches ran the texture pass first, taking {} slots written since the frame's pass (DARNER_OMEGA_RT_TEXTURE_PASS={}); {} slot eviction passes skipped while ray queries run (DARNER_OMEGA_RT_SLOT_KEEP={}); {} writes of tables' slots due in {} frames, not 8 (DARNER_OMEGA_RT_TABLED_GRACE={})",
++        c[PASSES],
++        c[TAKEN],
++        u8::from(texture_pass_on()),
++        c[EVICT_SKIPPED],
++        u8::from(slot_keep_on()),
++        c[SHORT_GRACE],
++        RT_GRACE,
++        u8::from(tabled_grace_on()),
++    );
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{RECENT_FRAMES, recent};
++
++    #[test]
++    fn ray_queries_count_as_running_for_a_while_after_the_last() {
++        assert!(!recent(0, 100), "never ran");
++        assert!(recent(101, 100), "this frame");
++        assert!(recent(101, 100 + RECENT_FRAMES));
++        assert!(!recent(101, 101 + RECENT_FRAMES));
++        assert!(recent(201, 100), "a later frame than asked about");
++    }
++}
