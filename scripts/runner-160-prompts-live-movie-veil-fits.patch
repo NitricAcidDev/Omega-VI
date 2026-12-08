@@ -1,0 +1,66 @@
+Omega: the masks' veil square fits a shape record, so the live icon movie (both prompt sets, switching with the last device used) is built at last. Its sides were 65536 twips; a shape edge holds 65535 at most, the shape was refused and every build since patch 119 fell back to pictures fixed when each movie loaded.
+
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -183,6 +183,26 @@ fn bounds(pad: &Movie, keys: &Movie, shapes: &[u16]) -> Option<(Point, Point)> {
+     })
+ }
+ 
++/// Omega: the veil the masks share, a square far larger than any icon.
++/// Each side is one straight edge, and a shape's edge deltas hold 17 bits
++/// at most, so a side is at most 65535 twips: a reach of 1 << 15 made every
++/// side 65536, the shape was refused, and no live movie was ever built.
++fn veil_shape(id: u16) -> Option<gfx::ShapeBody> {
++    let reach = (1 << 15) - 1;
++    let square = Contour {
++        start: Point { x: -reach, y: -reach },
++        edges: [
++            Point { x: reach, y: -reach },
++            Point { x: reach, y: reach },
++            Point { x: -reach, y: reach },
++            Point { x: -reach, y: -reach },
++        ]
++        .map(Edge::Line)
++        .to_vec(),
++    };
++    gfx::shape(id, [0, 0, 0, 0xFF], &[square])
++}
++
+ /// The live movie: `pad` (the title's icon movie, or its PlayStation
+ /// redraw) with the key caps of `keys` (its key cap redraw, which keeps
+ /// every id and placement) added to each icon sprite, and the live code in
+@@ -230,19 +250,7 @@ pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<LiveMovie> {
+     // Each icon sprite anew, and the shapes it adds: first the veil the
+     // masks share, a square far larger than any icon.
+     let veil_id = fresh()?;
+-    let reach = 1 << 15;
+-    let square = Contour {
+-        start: Point { x: -reach, y: -reach },
+-        edges: [
+-            Point { x: reach, y: -reach },
+-            Point { x: reach, y: reach },
+-            Point { x: -reach, y: reach },
+-            Point { x: -reach, y: -reach },
+-        ]
+-        .map(Edge::Line)
+-        .to_vec(),
+-    };
+-    let mut shapes: Vec<Vec<u8>> = vec![gfx::shape(veil_id, [0, 0, 0, 0xFF], &[square])?.bytes().to_vec()];
++    let mut shapes: Vec<Vec<u8>> = vec![veil_shape(veil_id)?.bytes().to_vec()];
+     // Each icon sprite's body, and where its key cap and pad masks'
+     // matrices are in it.
+     let mut sprites: std::collections::HashMap<u16, (Vec<u8>, Vec<usize>, Vec<usize>)> =
+@@ -881,6 +889,13 @@ mod tests {
+         assert!(movie[7..10].iter().chain(&movie[16..]).all(|&b| b == 0xEE), "nothing else, nor past the end");
+     }
+ 
++    /// Omega: the masks' veil fits a shape record (it did not, so the live
++    /// movie was never built in the game).
++    #[test]
++    fn the_veil_fits_a_shape_record() {
++        assert!(veil_shape(7).is_some());
++    }
++
+     /// The title's movie (`OMEGA_ICON_MOVIE`, an inflated copy kept on the
+     /// player's PC) becomes a live movie with both sets in every icon.
+     #[test]

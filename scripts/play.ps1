@@ -66,7 +66,7 @@ function Invoke-OmegaRunner {
 # The runner's log filter (its upstream module names).
 $log = $null
 if ($PerformanceLog) {
-    $log = 'warn,darner_gpu::host=info,darner_gpu::ambient=info,darner_gpu::hwrt=info,darner_gpu::list::thin=info'
+    $log = 'warn,darner_gpu::host=info,darner_gpu::ambient=info,darner_gpu::hwrt=info,darner_gpu::list::thin=info,darner_game::prompts=info,darner_hle::modules::gameinput::prompt=info'
 }
 if ($PipelineTrace) {
     if (!$log) { $log = 'warn' }

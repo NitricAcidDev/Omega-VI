@@ -1,0 +1,34 @@
+Omega: DARNER_OMEGA_LIVE_PROMPTS=0 leaves out the live icon movie (each movie keeps the pictures of the device in use when it loaded).
+
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -198,6 +198,20 @@ fn live(keys: &'static [u8], playstation: bool, pad: impl FnOnce() -> Option<Box
+     built
+ }
+ 
++/// Omega: `DARNER_OMEGA_LIVE_PROMPTS=0` leaves out the live movie, so
++/// each movie keeps the pictures of the device in use when it loaded (as
++/// every build before patch 160 did, the live movie never being built).
++fn live_prompts_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_OMEGA_LIVE_PROMPTS").is_none_or(|v| v != "0");
++        if !on {
++            tracing::info!("prompts: the live icon movie is off (DARNER_OMEGA_LIVE_PROMPTS=0); prompts keep the pictures they loaded with");
++        }
++        on
++    })
++}
++
+ /// Omega: whether key caps are wanted now.
+ fn keys_now() -> bool {
+     selection().current() == Some(Style::KeyCaps)
+@@ -460,7 +474,7 @@ unsafe fn keep(memory: &InMemory) {
+         (None, _) => [None, None],
+     };
+     let live = match (selection(), redrawn) {
+-        (Selection::Automatic(_), [Some(keys), playstation]) => {
++        (Selection::Automatic(_), [Some(keys), playstation]) if live_prompts_on() => {
+             let ps = PAD_PLAYSTATION.get().is_some_and(|f| f()) && playstation.is_some();
+             live(keys, ps, || match playstation.filter(|_| ps) {
+                 Some(drawn) => Some(drawn.into()),
