@@ -1,0 +1,204 @@
+Let a present wait briefly for an unmet GPU wait (the title's CPU gate) before forcing it, so a late frame is not shown half-written (DARNER_OMEGA_PRESENT_GRACE_MS, 0 = off).
+
+--- a/crates/darner-gpu/src/queue/behind.rs
++++ b/crates/darner-gpu/src/queue/behind.rs
+@@ -61,6 +61,10 @@
+     fn reason(_: &Self::Ask) -> Reason { Reason::Unknown }
+     /// Whether it is a present: everything before it goes first, met or not.
+     fn shows(&self) -> bool;
++    /// Omega: the title frame a present shows, for [`present_grace`]'s line.
++    fn frame(&self) -> Option<u64> {
++        None
++    }
+     /// Whether it is a submission.
+     fn runs(&self) -> bool;
+     /// Whether it stands for other work, which takes its place in the line
+@@ -149,6 +153,9 @@
+     /// Entries numbered below this go the way those before a present go: a
+     /// blocking fence wait nothing met asked for it ([`Lane::force`]).
+     force_before: u64,
++    /// Omega ([`present_grace`]): the present that stands behind a wait not
++    /// met, and since when.
++    grace: Option<(u64, Instant)>,
+ }
+ 
+ impl<W> State<W> {
+@@ -185,6 +192,8 @@
+     moved: Condvar,
+     /// [`fold_force`] for this line.
+     fold_force: OnceLock<Option<Duration>>,
++    /// [`present_grace`] for this line.
++    present_grace: OnceLock<Option<Duration>>,
+ }
+ 
+ /// `DARNER_FOLD_FORCE_MS=n`: a present that has stood n ms behind work
+@@ -199,6 +208,82 @@
+     (ms > 0).then(|| Duration::from_millis(ms))
+ }
+ 
++/// Omega: `DARNER_OMEGA_PRESENT_GRACE_MS` (8 when unset; 0: off, a present
++/// forces at once as before). How long a present may stand behind a wait for
++/// a memory value or a fence that is not met before what the queues hold is
++/// run anyway.
++///
++/// Why (larpcity/larp's note in its queue.rs, 8 December 2026): the one wait
++/// the title leaves to time is its CPU gate. The frame's graphics lists wait
++/// on the card for a gate word that a job on the title's CPU stores once it
++/// has written the frame's data (bone matrices, constants, exposure), and
++/// nothing on the CPU waits for that job before the present of the same
++/// frame is posted. On the console the queue stands at the gate and the
++/// present waits behind it. Here a present forced the lists past the gate at
++/// once, so when the title's CPU was late (a hitch), the card read a frame
++/// that was only partly written: one frame of black walls or limbs, or the
++/// whole picture darker or brighter (Tommy's V448 run of 7 December: every
++/// whole-picture flash and black patch fell on a frame where the line had
++/// fallen behind). With the grace our thread keeps looking (every
++/// millisecond) and the gate usually opens in time; the frame is shown that
++/// much later, never wrong. Past the grace the present forces as before, so
++/// a wait that reaches across presents still cannot stop the title.
++fn present_grace() -> Option<Duration> {
++    if cfg!(test) {
++        return None;
++    }
++    let ms: u64 = match std::env::var("DARNER_OMEGA_PRESENT_GRACE_MS") {
++        Ok(v) => v.trim().parse().unwrap_or(8),
++        Err(_) => 8,
++    };
++    let grace = (ms > 0).then(|| Duration::from_millis(ms.min(100)));
++    tracing::info!(
++        ms = grace.map_or(0, |g| g.as_millis() as u64),
++        "a present waits this long for a wait not met before it forces what the queues hold \
++         (DARNER_OMEGA_PRESENT_GRACE_MS; 0: at once, as before)"
++    );
++    grace
++}
++
++/// Omega: what [`present_grace`] did since its last line: presents that stood
++/// behind a wait not met, those whose waits were met within the grace,
++/// those forced after it, the microseconds stood, and the last forced
++/// present's frame.
++static GRACE: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
++const GRACE_STOOD: usize = 0;
++const GRACE_MET: usize = 1;
++const GRACE_FORCED: usize = 2;
++const GRACE_US: usize = 3;
++const GRACE_FRAME: usize = 4;
++
++/// Omega: a line about [`present_grace`] at most once a second, when a
++/// present stood.
++fn grace_line() {
++    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
++    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
++        return;
++    }
++    let stood = GRACE[GRACE_STOOD].swap(0, Relaxed);
++    if stood == 0 {
++        return;
++    }
++    *last = Some(Instant::now());
++    let met = GRACE[GRACE_MET].swap(0, Relaxed);
++    let forced = GRACE[GRACE_FORCED].swap(0, Relaxed);
++    let us = GRACE[GRACE_US].swap(0, Relaxed);
++    let frame = GRACE[GRACE_FRAME].load(Relaxed);
++    tracing::info!(
++        stood,
++        met,
++        forced,
++        ms = us as f64 / 1000.0,
++        last_forced_frame = frame,
++        "present grace: presents that stood behind a wait not met, met within the grace, forced after it \
++         (a dark or white flash or black patch near a forced frame points here)"
++    );
++}
++
+ impl<W: Work> Lane<W> {
+     pub(super) const fn new() -> Self {
+         Lane {
+@@ -213,10 +298,12 @@
+                 floors: Vec::new(),
+                 stuck: None,
+                 force_before: 0,
++                grace: None,
+             }),
+             work: Condvar::new(),
+             moved: Condvar::new(),
+             fold_force: OnceLock::new(),
++            present_grace: OnceLock::new(),
+         }
+     }
+ 
+@@ -498,11 +585,36 @@
+                     };
+                     (present, true)
+                 } else {
+-                    let state = self.lock();
+-                    let present = state.items.iter().any(|e| e.number < limit && e.what.shows());
+-                    if !super::forces() || !(present || first < state.force_before) {
++                    let mut state = self.lock();
++                    let present = state.items.iter().find(|e| e.number < limit && e.what.shows()).map(|e| e.number);
++                    if !super::forces() || !(present.is_some() || first < state.force_before) {
+                         return Err(blocked());
+                     }
++                    // Omega: a present waits a little for the wait to be met
++                    // ([`present_grace`]); a forced fence wait does not.
++                    if first >= state.force_before
++                        && let Some(present) = present
++                        && let Some(most) = *self.present_grace.get_or_init(present_grace)
++                    {
++                        let since = match state.grace {
++                            Some((at, since)) if at == present => since,
++                            _ => {
++                                GRACE[GRACE_STOOD].fetch_add(1, Relaxed);
++                                let now = Instant::now();
++                                state.grace = Some((present, now));
++                                now
++                            }
++                        };
++                        if since.elapsed() < most {
++                            return Err(blocked());
++                        }
++                        GRACE[GRACE_FORCED].fetch_add(1, Relaxed);
++                        GRACE[GRACE_US].fetch_add(since.elapsed().as_micros() as u64, Relaxed);
++                        state.grace = None;
++                        if let Some(frame) = state.items.iter().find(|e| e.number == present).and_then(|e| e.what.frame()) {
++                            GRACE[GRACE_FRAME].store(frame, Relaxed);
++                        }
++                    }
+                     (first, true)
+                 }
+             }
+@@ -520,6 +632,19 @@
+             entry
+         };
+         let (shows, mut runs) = (entry.what.shows(), usize::from(entry.what.runs()));
++        if shows {
++            let mut state = self.lock();
++            if let Some((at, since)) = state.grace
++                && at == entry.number
++            {
++                // Omega: the waits it stood behind were met within the grace.
++                state.grace = None;
++                GRACE[GRACE_MET].fetch_add(1, Relaxed);
++                GRACE[GRACE_US].fetch_add(since.elapsed().as_micros() as u64, Relaxed);
++            }
++            drop(state);
++            grace_line();
++        }
+         // The highest mark of what it is made of (`crate::heap_marks`).
+         let mut mark = entry.mark;
+         if entry.what.ask().is_some() && !entry.what.folded() && entry.what.raises() {
+@@ -762,6 +887,13 @@
+         matches!(self, Job::Present(..))
+     }
+ 
++    fn frame(&self) -> Option<u64> {
++        match self {
++            Job::Present(_, _, shown) => Some(shown.frame),
++            _ => None,
++        }
++    }
++
+     fn runs(&self) -> bool {
+         matches!(self, Job::Run(..) | Job::Joined(..) | Job::Lists(..))
+     }

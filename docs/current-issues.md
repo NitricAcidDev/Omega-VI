@@ -119,6 +119,23 @@ render-target warnings near either event. Flicker draw counts were
 unavailable for these strips. Capture those counts on the next occurrence
 to check the exposure, post-processing and presentation passes.
 
+Tommy's V448 run of 7 December (Series X, RT, DLSS Quality, 6x frame
+generation) logged three one-present whole-picture flashes (levels 53 to
+174, 133 to 251, 62 to 247) and about 40 small black patches. In every
+event's `passes.txt` the title's work is bunched: the event frame holds
+two frames' draws and the next one almost none, or the reverse, so the
+submission line had fallen behind and served presents in a burst. larp's
+queue code names the one wait the title leaves to time, its CPU gate: the
+frame's graphics lists wait on the card for a word a CPU job stores once
+the frame's data (bone matrices, constants, exposure) is written, and a
+present forced those lists past the gate at once. Patch 134
+(`runner-134-present-grace-for-unmet-waits.patch`) lets a present wait up
+to 8 ms for such a wait to be met before it forces
+(`DARNER_OMEGA_PRESENT_GRACE_MS`, `0` forces at once as before). The play
+log gains a `present grace:` line at most once a second with how many
+presents stood, were met in time or were forced, and the last forced frame;
+a flash next to a forced frame means the grace is too short.
+
 The walking benches of V284 ran from a cold pipeline library. The cache was
 recreated at 01:09, and the run at 01:16 made 1,378 pipelines at 1.26 s each
 and loaded 49. With 28 GB private and under 2 GB free, the memory guard ran
