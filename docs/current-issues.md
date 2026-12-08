@@ -225,6 +225,39 @@ readiness and identity checks. Verify foliage and materials during a Series X
 
 ## Renderer follow-ups
 
+### Slow opening cinematic and lag that lasts until the map (8 December)
+
+Read from Tommy's V444-V448 play logs (no game run). In the slow stretches the
+card is idle about 88 % of the frame, no pipelines are being made, and the
+submitting thread prepares in 25-30 ms. The time goes to the thin-list
+threads: the `list calls translated by threads of ours` line costs 2.8-3 µs
+a call in normal gameplay and 10-35 µs a call in the slow mode (V448 08:36:48
+cinematic: about 52,000 calls in 1,200-1,500 ms of thread time a frame). The
+mode switches on and off abruptly and lasts minutes: V448 23:51:13 to
+00:03:33 (about 11 µs a call at 10-12 FPS, against 24 FPS before), 21:36-21:42
+in the Series S log. Counters that rise with it: texture queue slots due
+(about 190 to 1,600, served 22 frames late), `placed texture views` rewrites
+about 4×, the texture queue lock taken about 4×. Host memory pressure was on
+in both fast and slow stretches (3 GB free of 31.6 GB RAM, commit charge about
+52 GB), so it is not the switch by itself. The OS also lowered the VRAM budget
+(15,282 to about 14,700 MB) repeatedly in the slow stretches. Next: sample the
+thin threads' stacks while it is slow (an in-process sampler that unwinds with
+`RtlVirtualUnwind` and writes module RVAs, symbolised offline with dbghelp
+and the build's `omega.pdb`), then fix what it shows. A preload screen alone
+cannot fix this.
+
+### Preload never saves its pipeline library
+
+Every `omega-preload-*.log` since 7 December ends with
+`saving the preloaded host pipeline library` / `7,0xx host pipeline library
+entries remain unsaved` (`library.rs` `check_preload_save`). No library warning
+is printed, so `save_inner` or `save_library` returned `Ok(0)` with `added`
+still set; candidates are `COMPACTED`, `library.cache` being `None`, or an
+early return in `save_inner`. Each launch then rebuilds about 7,000 pipelines
+(about 23 s), and the launcher cannot mark the preload complete. The game's own
+save at exit works (the adapter library was written at 08:50 on 8 December).
+
+
 ### Foliage buffer refresh
 
 A recent table stamp also covers slots that merely appeared in a table.
