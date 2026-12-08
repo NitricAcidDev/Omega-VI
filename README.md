@@ -110,6 +110,8 @@ PowerShell, `play.ps1 -PrepareShadersOnly` does the same.
 
 ### Settings worth knowing
 
+**Getting the game ready** (patch 141, on by default): before the world, the runner keeps A and Start (Enter and Space) from the game while it still has start-up work, and shows a progress bar at the top of the picture: pipelines still waiting to be made, and the pipeline library's file read into memory. The start opens when both are done (at least 8 s after the first frame, at most 90 s, `DARNER_OMEGA_START_GATE_MAX_S`), or when you hold A (or Enter) for 3 seconds. `DARNER_OMEGA_START_GATE=0` turns it off.
+
 **Restart once after a new runner build** (on **Home**, on by default) lets the runner do its one-time warm-up: the first start of a new `omega.exe` restarts by itself 10 seconds after it loads into the world, because a new build's first run otherwise stays at about 14 FPS. The runner keeps a mark per build, so later starts are not restarted.
 
 **Original graphics** bypasses the lighting and reflection corrections. **Water Light** is under **Settings → Lighting and materials** and in F1; switch it to **Off** if you see dark or green water tiles.

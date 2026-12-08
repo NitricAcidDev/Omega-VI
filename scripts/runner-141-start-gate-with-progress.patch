@@ -1,0 +1,536 @@
+Hold the title's start (A, Start, Enter, Space) before the world until the runner is ready,
+with its progress at the top of the picture: no pipeline waiting for 3 s and the pipeline
+library's file read into memory, at least 8 s after the first frame and at most
+DARNER_OMEGA_START_GATE_MAX_S (90 s). A or Enter held 3 s skips the wait.
+Tommy asked on 8 December 2026 for a preload with progress before "press A", aimed at the
+2-3 FPS first cinematic. DARNER_OMEGA_START_GATE=0: never held, nothing shown.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 3a43d71..c53530d 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -9027,6 +9027,8 @@ pub use menu::{settings_pad_capture, settings_pad_key};
+ pub(crate) use menu::{followed as followed_link, merged_settings, presets as menu_presets, rows as menu_rows, settings_file, write_whole};
+ mod pace;
+ mod low_commit;
++/// Omega (runner-141): the start gate's progress.
++mod start_gate;
+ mod panel;
+ mod overlay;
+ mod specs;
+@@ -19169,6 +19171,8 @@ struct Presenter {
+     notice: panel::Notice,
+     /// Windows is almost out of commit ([`low_commit`]): said once a run, after the start's notice.
+     low_commit: low_commit::Watch,
++    /// Omega (runner-141): the start gate's progress ([`start_gate`]), over the start's notice.
++    start_gate: start_gate::Watch,
+     advisor: panel::Advisor,
+     /// The F1 settings menu.
+     menu: menu::Menu,
+@@ -20764,6 +20768,9 @@ impl Host {
+             {
+                 n.draw(self, copy, &back, (width, height), format);
+             }
++            if let Some(n) = p.start_gate.due() {
++                n.draw(self, copy, &back, (width, height), format);
++            }
+             p.advisor.draw(self, copy, &back, (width, height), format, p.notice.showing());
+             p.menu.draw(self, copy, &back, (width, height), format, panel_drawn);
+             if composed {
+@@ -21076,6 +21083,7 @@ impl Host {
+                 panel: panel::Panel::new(),
+                 notice: panel::Notice::new(),
+                 low_commit: low_commit::Watch::default(),
++                start_gate: start_gate::Watch::default(),
+                 advisor: panel::Advisor::new(),
+                 menu: menu::Menu::new(),
+                 tearing,
+diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
+index 8b488d8..74f85dd 100644
+--- a/crates/darner-gpu/src/host/panel.rs
++++ b/crates/darner-gpu/src/host/panel.rs
+@@ -1531,6 +1531,33 @@ impl Notice {
+         Notice { done: lines.is_empty(), lines, kind, since: None, buffers: None, written: false }
+     }
+ 
++    /// Omega (runner-141): a notice of `rows` lines that change while it is shown (the start
++    /// gate's progress), as wide as a notice gets so its box keeps its size.
++    pub(super) fn live(rows: u32) -> Notice {
++        let kind = Kind::Notice(NOTICE_COLUMNS, rows);
++        Notice { done: false, lines: vec![String::new(); rows as usize], kind, since: None, buffers: None, written: false }
++    }
++
++    /// Omega (runner-141): new lines for a [`Notice::live`] notice, drawn from the next draw;
++    /// each call keeps it shown for another [`NOTICE_FOR`].
++    pub(super) fn set_lines(&mut self, lines: Vec<String>) {
++        let lines: Vec<String> = lines.into_iter().map(|l| l.to_ascii_uppercase()).collect();
++        if lines != self.lines {
++            self.lines = lines;
++            self.written = false;
++        }
++        if self.since.is_some() {
++            self.since = Some(Instant::now());
++        }
++    }
++
++    /// Omega (runner-141): no longer shown.
++    pub(super) fn stop(&mut self) {
++        // (Its buffers stay: the card may still read them.)
++        std::mem::forget(self.buffers.take());
++        self.done = true;
++    }
++
+     /// Records the copy of the notice onto `back` (as [`Panel::draw`]), at
+     /// the top in the middle, while it is due.
+     pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
+diff --git a/crates/darner-gpu/src/host/start_gate.rs b/crates/darner-gpu/src/host/start_gate.rs
+new file mode 100644
+index 0000000..3b4921c
+--- /dev/null
++++ b/crates/darner-gpu/src/host/start_gate.rs
+@@ -0,0 +1,41 @@
++//! Omega (runner-141): the start gate's progress on the screen (`crate::start_gate`), at the
++//! top of the picture, while the title's start is held.
++
++use std::time::{Duration, Instant};
++
++use super::panel::Notice;
++
++/// How often the lines are made again (the notice's buffers are rewritten at most this often).
++const EVERY: Duration = Duration::from_secs(1);
++
++#[derive(Default)]
++pub(super) struct Watch {
++    progress: crate::start_gate::Progress,
++    last: Option<Instant>,
++    notice: Option<Notice>,
++    over: bool,
++}
++
++impl Watch {
++    /// The notice while the start is held.
++    pub(super) fn due(&mut self) -> Option<&mut Notice> {
++        if self.over {
++            return None;
++        }
++        let now = Instant::now();
++        if self.last.is_none_or(|t| now.duration_since(t) >= EVERY) {
++            self.last = Some(now);
++            match self.progress.look() {
++                Some(lines) => self.notice.get_or_insert_with(|| Notice::live(lines.len() as u32)).set_lines(lines),
++                None => {
++                    if let Some(n) = &mut self.notice {
++                        n.stop();
++                    }
++                    self.over = true;
++                    return None;
++                }
++            }
++        }
++        self.notice.as_mut().filter(|n| n.showing())
++    }
++}
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index 422bdcb..3ff454c 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -333,6 +333,8 @@ mod winreads;
+ pub mod signature;
+ #[cfg(windows)]
+ pub mod start_notice;
++/// Omega (runner-141): the title's start held until the runner is ready.
++pub mod start_gate;
+ #[cfg(windows)]
+ pub mod streamline;
+ /// The PC's card, memory and monitor, and the F1 settings picked from them.
+diff --git a/crates/darner-gpu/src/pipeline.rs b/crates/darner-gpu/src/pipeline.rs
+index d2f547d..e98f67d 100644
+--- a/crates/darner-gpu/src/pipeline.rs
++++ b/crates/darner-gpu/src/pipeline.rs
+@@ -1215,6 +1215,19 @@ pub(crate) fn trim_library() {
+     library::trim();
+ }
+ 
++/// Omega (runner-141): pipelines queued and not made yet, for the start gate.
++#[cfg(windows)]
++pub(crate) fn pipelines_waiting() -> u64 {
++    make::waiting()
++}
++
++/// Omega (runner-141): the pipeline library's mapped file (address, bytes), for the start
++/// gate's read-ahead; `None` while it is not mapped.
++#[cfg(windows)]
++pub(crate) fn library_view() -> Option<(usize, usize)> {
++    library::mapped_view()
++}
++
+ /// For a crash report: the pipeline library calls running (the crashing thread's
+ /// marked), or nothing. A driver's compiler that faults names no pipeline itself.
+ #[cfg(windows)]
+diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/pipeline/library.rs
+index 56490a3..6ebba4e 100644
+--- a/crates/darner-gpu/src/pipeline/library.rs
++++ b/crates/darner-gpu/src/pipeline/library.rs
+@@ -553,6 +553,12 @@ fn file_pages_with_data(pages: &[usize]) -> Option<(usize, usize)> {
+ /// Called once a second by the sweep; does its work on a thread of its own
+ /// (hundreds of thousands of pages), once after each burst of loads.
+ /// `DARNER_LIBRARY_TRIM=0`: the pages stay until Windows takes them.
++/// Omega (runner-141): the mapped file's address and length, if it is mapped.
++pub(super) fn mapped_view() -> Option<(usize, usize)> {
++    let (at, len) = (VIEW[0].load(Ordering::Relaxed), VIEW[1].load(Ordering::Relaxed));
++    (at != 0 && len != 0).then_some((at, len))
++}
++
+ pub(crate) fn trim() {
+     static ON: OnceLock<bool> = OnceLock::new();
+     let (at, len) = (VIEW[0].load(Ordering::Relaxed), VIEW[1].load(Ordering::Relaxed));
+diff --git a/crates/darner-gpu/src/start_gate.rs b/crates/darner-gpu/src/start_gate.rs
+new file mode 100644
+index 0000000..7141012
+--- /dev/null
++++ b/crates/darner-gpu/src/start_gate.rs
+@@ -0,0 +1,238 @@
++//! Omega (runner-141): the title's start held until the runner is ready, with its progress
++//! on the screen.
++//!
++//! Tommy (8 December 2026): the first cinematic after "press A" ran at 2 to 3 FPS. Before
++//! the world is shown, A and Start (Enter and Space on the keyboard) are kept from the title
++//! while the runner still has start-up work: pipelines queued and not made yet, and the
++//! pipeline library's file (over 1 GB) not yet read into memory, which the world's first
++//! loads would otherwise read from the disk in the middle of the cinematic. The notice at
++//! the top of the picture shows how far it is, and the start opens when
++//!
++//! - no pipeline has been waiting for [`QUIET`] and the library's file is read, at least
++//!   [`LEAST`] after the first frame, or
++//! - [`most`] has passed (`DARNER_OMEGA_START_GATE_MAX_S`, 90 s), or
++//! - A (or Enter) is held for [`SKIP_HOLD`]: the player skips the wait.
++//!
++//! Once the world is shown it never holds again. `DARNER_OMEGA_START_GATE=0`: off, the start
++//! is never held and nothing is shown.
++#![cfg_attr(not(windows), allow(dead_code))]
++
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
++use std::time::{Duration, Instant};
++
++/// No pipeline waiting for this long: the pipelines are done.
++const QUIET: Duration = Duration::from_secs(3);
++/// The start is held at least this long after the first frame, so the title's first
++/// pipelines (made as it boots) are seen before "no pipeline is waiting" means anything.
++const LEAST: Duration = Duration::from_secs(8);
++/// A or Enter held this long opens the start.
++const SKIP_HOLD: Duration = Duration::from_secs(3);
++/// No library file mapped this long after the first frame: nothing to read ahead.
++const NO_LIBRARY_AFTER: Duration = Duration::from_secs(15);
++
++/// Whether the gate is on (`DARNER_OMEGA_START_GATE`, on unless `0`).
++pub fn on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_START_GATE").is_none_or(|v| v != "0"))
++}
++
++/// The longest the start is held.
++fn most() -> Duration {
++    static MOST: OnceLock<Duration> = OnceLock::new();
++    *MOST.get_or_init(|| {
++        let s = std::env::var("DARNER_OMEGA_START_GATE_MAX_S").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(90);
++        Duration::from_secs(s.clamp(5, 600))
++    })
++}
++
++static OPEN: AtomicBool = AtomicBool::new(false);
++/// Milliseconds since [`epoch`] that A has been held since (0: not held).
++static HELD_SINCE: AtomicU64 = AtomicU64::new(0);
++
++fn epoch() -> Instant {
++    static EPOCH: OnceLock<Instant> = OnceLock::new();
++    *EPOCH.get_or_init(Instant::now)
++}
++
++fn open(reason: &str) {
++    if !OPEN.swap(true, Ordering::Relaxed) {
++        tracing::info!(
++            reason,
++            after_s = format_args!("{:.1}", epoch().elapsed().as_secs_f64()),
++            "the start is open: A and Start reach the title again (DARNER_OMEGA_START_GATE=0: never held)"
++        );
++    }
++}
++
++/// Whether the title's A and Start are held back now.
++pub fn holding() -> bool {
++    if !on() || OPEN.load(Ordering::Relaxed) {
++        return false;
++    }
++    if crate::world_since().is_some() {
++        open("the world is shown");
++        return false;
++    }
++    true
++}
++
++/// The player's A (or Enter) is down (`pressed`) at an input poll while the start is held:
++/// held for [`SKIP_HOLD`], it opens.
++pub fn note_press(pressed: bool) {
++    let now = epoch().elapsed().as_millis() as u64 + 1;
++    if !pressed {
++        HELD_SINCE.store(0, Ordering::Relaxed);
++        return;
++    }
++    let since = match HELD_SINCE.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed) {
++        Ok(_) => now,
++        Err(since) => since,
++    };
++    if now.saturating_sub(since) >= SKIP_HOLD.as_millis() as u64 {
++        open("skipped: A held");
++    }
++}
++
++/// How far the pipeline file's read-ahead is: bytes read, of bytes.
++static READ: AtomicUsize = AtomicUsize::new(0);
++static TOTAL: AtomicUsize = AtomicUsize::new(0);
++static READ_DONE: AtomicBool = AtomicBool::new(false);
++
++/// Reads the mapped pipeline library's file into memory on a thread of its own: Windows is
++/// asked to bring it in (`PrefetchVirtualMemory`), then a byte of every page is read, which
++/// waits for the page and counts it.
++#[cfg(windows)]
++fn read_ahead(at: usize, len: usize) {
++    use windows_sys::Win32::System::Memory::{PrefetchVirtualMemory, WIN32_MEMORY_RANGE_ENTRY};
++    use windows_sys::Win32::System::Threading::GetCurrentProcess;
++    TOTAL.store(len, Ordering::Relaxed);
++    let spawned = std::thread::Builder::new().name("omega-start-read-ahead".into()).spawn(move || {
++        const CHUNK: usize = 32 << 20;
++        const PAGE: usize = 4096;
++        let began = Instant::now();
++        let mut done = 0;
++        while done < len {
++            let n = CHUNK.min(len - done);
++            let range = WIN32_MEMORY_RANGE_ENTRY { VirtualAddress: (at + done) as *mut _, NumberOfBytes: n };
++            // SAFETY: a range inside the library's view, which lives as long as the process.
++            unsafe { PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0) };
++            let mut page = 0;
++            while page < n {
++                // SAFETY: as above; a read of a mapped file's page.
++                unsafe { std::ptr::read_volatile((at + done + page) as *const u8) };
++                page += PAGE;
++            }
++            done += n;
++            READ.store(done, Ordering::Relaxed);
++        }
++        READ_DONE.store(true, Ordering::Relaxed);
++        tracing::info!(
++            mb = len >> 20,
++            secs = format_args!("{:.1}", began.elapsed().as_secs_f64()),
++            "start gate: the pipeline library's file read into memory"
++        );
++    });
++    if spawned.is_err() {
++        READ_DONE.store(true, Ordering::Relaxed);
++    }
++}
++
++/// What the gate watches, from one look to the next.
++#[derive(Default)]
++pub(crate) struct Progress {
++    first: Option<Instant>,
++    quiet_since: Option<Instant>,
++    most_waiting: u64,
++    read_started: bool,
++}
++
++impl Progress {
++    /// Looks at the work left; the notice's lines while the start is held, `None` once it is
++    /// open (or the gate is off).
++    #[cfg(windows)]
++    pub(crate) fn look(&mut self) -> Option<Vec<String>> {
++        if !holding() {
++            return None;
++        }
++        let now = Instant::now();
++        let first = *self.first.get_or_insert(now);
++        let since = now.duration_since(first);
++        if !self.read_started {
++            if let Some((at, len)) = crate::pipeline::library_view() {
++                self.read_started = true;
++                read_ahead(at, len);
++            } else if since >= NO_LIBRARY_AFTER {
++                self.read_started = true;
++                READ_DONE.store(true, Ordering::Relaxed);
++            }
++        }
++        let waiting = crate::pipeline::pipelines_waiting();
++        self.most_waiting = self.most_waiting.max(waiting);
++        if waiting == 0 {
++            self.quiet_since.get_or_insert(now);
++        } else {
++            self.quiet_since = None;
++        }
++        let quiet = self.quiet_since.is_some_and(|t| now.duration_since(t) >= QUIET);
++        let read_done = READ_DONE.load(Ordering::Relaxed);
++        if quiet && read_done && since >= LEAST {
++            open("ready: no pipeline waiting and the pipeline file read");
++            return None;
++        }
++        if since >= most() {
++            tracing::info!(waiting, read_mb = READ.load(Ordering::Relaxed) >> 20, "start gate: still busy at its longest wait");
++            open("its longest wait (DARNER_OMEGA_START_GATE_MAX_S)");
++            return None;
++        }
++        let total = TOTAL.load(Ordering::Relaxed);
++        let read = READ.load(Ordering::Relaxed);
++        let read_part = if read_done { 1.0 } else if total == 0 { 0.0 } else { read as f64 / total as f64 };
++        let pipe_part = if quiet {
++            1.0
++        } else if self.most_waiting == 0 {
++            // Nothing seen yet: the title is still booting.
++            (since.as_secs_f64() / LEAST.as_secs_f64()).min(0.9)
++        } else {
++            (1.0 - waiting as f64 / self.most_waiting as f64).clamp(0.0, 0.95)
++        };
++        Some(lines(read_part * 0.5 + pipe_part * 0.5, waiting, read, total, read_done))
++    }
++}
++
++/// The notice's lines: a percentage, a bar, what is left, and how to skip.
++fn lines(part: f64, waiting: u64, read: usize, total: usize, read_done: bool) -> Vec<String> {
++    const BAR: usize = 30;
++    let pct = (part * 100.0).floor().clamp(0.0, 99.0) as usize;
++    let filled = (part * BAR as f64).round().clamp(0.0, BAR as f64) as usize;
++    let file = if read_done || total == 0 {
++        "ready".to_owned()
++    } else {
++        format!("{} / {} MB", read >> 20, total >> 20)
++    };
++    vec![
++        format!("Getting the game ready  {pct}%"),
++        format!("[{}{}]", "#".repeat(filled), "-".repeat(BAR - filled)),
++        format!("pipelines left {waiting}   pipeline file {file}"),
++        "A and Start work when done - hold A 3 s to skip".to_owned(),
++    ]
++}
++
++#[cfg(test)]
++mod tests {
++    use super::lines;
++
++    #[test]
++    fn the_lines_fit_the_notice() {
++        for l in lines(0.5, 12345, 900 << 20, 1157 << 20, false) {
++            assert!(l.len() <= 52, "{l}");
++        }
++    }
++
++    #[test]
++    fn the_bar_follows_the_part() {
++        assert_eq!(lines(0.0, 0, 0, 0, false)[1], format!("[{}]", "-".repeat(30)));
++        assert_eq!(lines(1.0, 0, 0, 0, true)[1], format!("[{}]", "#".repeat(30)));
++        assert!(lines(1.0, 0, 0, 0, true)[0].ends_with("99%"));
++    }
++}
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index d678708..3ee214a 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -1105,6 +1105,7 @@ impl Hub {
+             block_kbm,
+             menu_open: darner_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed),
+             scripted,
++            start_held: false,
+         };
+         // `DARNER_SKIP_START=1`: A at the start screen, on the overlay, which
+         // reaches the title's pad whichever device that is (the one pad, the
+@@ -1114,6 +1115,23 @@ impl Hub {
+         } else {
+             overlay
+         };
++        // Omega (runner-141): while the runner gets ready before the world, A and Start (Enter
++        // and Space) are kept from the title; A or Enter held 3 s opens the start
++        // (`darner_gpu::start_gate`, `DARNER_OMEGA_START_GATE=0`: never).
++        let (mut pads, mut keys, mut overlay) = (pads, keys, overlay);
++        let start_held = darner_gpu::start_gate::holding();
++        if start_held {
++            const RETURN: u8 = 0x0D;
++            const SPACE: u8 = 0x20;
++            let pressed = pads.iter().flatten().any(|p| p.buttons & A != 0) || keys.iter().any(|k| k.virtual_key == RETURN);
++            darner_gpu::start_gate::note_press(pressed);
++            for pad in pads.iter_mut().flatten() {
++                pad.buttons &= !(A | MENU);
++            }
++            overlay.pad.buttons &= !(A | MENU);
++            keys.retain(|k| k.virtual_key != RETURN && k.virtual_key != SPACE);
++        }
++        let routing = InputRouting { start_held, ..routing };
+         let events = self
+             .state()
+             .poll(&self.devices, routing, pads, keys, mouse, overlay);
+@@ -1162,6 +1180,9 @@ struct InputRouting {
+     menu_open: bool,
+     /// A `DARNER_REMOTE` pad record is the pad in some slot (mode 1).
+     scripted: bool,
++    /// Omega (runner-141): the start is held (`darner_gpu::start_gate`): no pad the title
++    /// sees has A or Start down, the keyboard's stand-in pad included.
++    start_held: bool,
+ }
+ 
+ impl State {
+@@ -1176,6 +1197,14 @@ impl State {
+     ) -> Vec<Event> {
+         let now = now();
+         let mut events = std::mem::take(&mut self.pending);
++        let start_held = routing.start_held;
++        let held = |v: Option<Value>| match v {
++            Some(Value::Pad(mut p)) if start_held => {
++                p.buttons &= !(A | MENU);
++                Some(Value::Pad(p))
++            }
++            v => v,
++        };
+         // Controller-only gameplay drops motion and clears any previous look sample.
+         let look = self.look.pad(
+             mouse.filter(|_| !routing.block_kbm && !routing.menu_open && !routing.scripted),
+@@ -1196,7 +1225,7 @@ impl State {
+                 .flatten()
+                 .fold(merged(merged(base_fallback, look), overlay.pad), merged);
+             let pad = apply_trigger_overrides(pad, overlay.lt_override, overlay.rt_override);
+-            self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
++            self.update(devices, FALLBACK, held(Some(Value::Pad(pad))), now, &mut events);
+             self.update(devices, KEYBOARD, (!routing.pads_only).then_some(Value::Keys(keys)), now, &mut events);
+             return events;
+         }
+@@ -1233,7 +1262,7 @@ impl State {
+                     p
+                 }
+             });
+-            self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
++            self.update(devices, slot, held(pad.map(Value::Pad)), now, &mut events);
+         }
+         let fallback = (!any_pad).then(|| {
+             Value::Pad(apply_trigger_overrides(
+@@ -1242,7 +1271,7 @@ impl State {
+                 overlay.rt_override,
+             ))
+         });
+-        self.update(devices, FALLBACK, fallback, now, &mut events);
++        self.update(devices, FALLBACK, held(fallback), now, &mut events);
+         self.update(devices, KEYBOARD, (!routing.pads_only).then_some(Value::Keys(keys)), now, &mut events);
+         events
+     }
+@@ -5353,7 +5382,7 @@ mod tests {
+         };
+         for one_pad in [true, false] {
+             let routing = || InputRouting {
+-                one_pad, pads_only: true, block_kbm: true, menu_open: false, scripted: false,
++                one_pad, pads_only: true, block_kbm: true, menu_open: false, scripted: false, start_held: false,
+             };
+             for delta in [(0, 0), (100, 80)] {
+                 let sample = apply_mouse_sample(&mut mouse, delta, 0b11, false);
+@@ -5380,7 +5409,7 @@ mod tests {
+         let (hub, _) = fake_with(true);
+         let mut raw_mouse = MouseState::default();
+         let poll = |sample, menu_open, pads, one_pad| {
+-            let routing = InputRouting { one_pad, pads_only: true, block_kbm: false, menu_open, scripted: false };
++            let routing = InputRouting { one_pad, pads_only: true, block_kbm: false, menu_open, scripted: false, start_held: false };
+             hub.state().poll(&hub.devices, routing, pads, vec![key(b'W')], sample, PadOverlay::default());
+             assert_eq!(current(hub, MOUSE_KIND, MOUSE), Err(DEVICE_DISCONNECTED));
+             assert_eq!(current(hub, KEYBOARD_KIND, KEYBOARD), Err(DEVICE_DISCONNECTED));
