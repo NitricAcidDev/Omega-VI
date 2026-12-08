@@ -19,6 +19,27 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 <img src="docs/images/omega-progress.svg" alt="Omega VI base FPS for Series S and Series X with ray tracing on and off" width="100%">
 
+### Tommy's FPS by category
+
+Base FPS (before generated frames) on the test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
+native 1920×1080 output, 6× DLSS Frame Generation, Tommy's own settings. Each row is the
+median of the gameplay intervals in one of his play logs (intervals with more than 1,500
+draws a frame, so menus and loading screens are left out). The slow and fast columns are
+the slowest and fastest tenth of those intervals.
+
+| Runner | Profile | Ray tracing | Upscaling | Slow 10 % | Median | Fast 10 % | Build and log |
+| --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| Omega runner | Series X | Hardware RT | DLSS Quality + RR | 5.9 | **18.5** | 26.4 | V448, 8 Dec 2026 |
+| Omega runner | Series X | Off | DLSS Quality | 11.8 | **22.5** | 29.8 | V448, 7–8 Dec 2026 (2 h run) |
+| Omega runner | Series S | Off | DLSS Quality | 15.2 | **20.7** | 29.2 | V444, 7 Dec 2026; Tommy saw 25–31 in lighter areas |
+| Omega runner | Series X | Hardware RT | DLAA + RR | 2.3 | **3.2** | 4.0 | V444, 7 Dec 2026: the slow-cutscene bug, gone in V448 |
+| Omega runner | Series X | Hardware RT | DLAA + RR | — | **15.9** | 18.0 | V440, 7 Dec 2026 morning |
+| Classic runner | Series S | Off | DLSS Quality + RR | — | **18–20** | — | 2 Dec 2026 bench, before the move to the Omega runner |
+
+By scene: on the beach V439 reached about 27 FPS at 2,300 draws a frame and fell to
+15–18 FPS in dense streets at 7,400–9,700 draws, so busy city streets are the slowest
+place today. Indoor and driving numbers are not yet split out in the logs.
+
 FPS is the base rendering rate before generated frames. The card labels player
 reports and historical runs because routes and settings vary. See the
 [performance report](docs/performance.md) for test details and
@@ -46,8 +67,8 @@ In Omega VI Launcher, browse to your own complete Xbox game folder on **Home**, 
 
 **A stable 30 base FPS (33.3 ms a frame) at native 1080p with the Series X
 profile, hardware ray tracing on and DLAA plus Ray Reconstruction**, measured with
-Frame Generation off on an RTX 5060 Ti 16 GB. Today that profile runs at 15–19
-base FPS with 1% lows of 12–15 FPS. Reported story gameplay elsewhere: **15–25 FPS**
+Frame Generation off on an RTX 5060 Ti 16 GB. Today Series X with hardware RT
+runs at a median of 18.5 base FPS in Tommy's play (see the table above). Reported story gameplay elsewhere: **15–25 FPS**
 on the RTX 5060 Ti depending on the scene and profile, and **20–25 FPS** on an RTX 5080
 with a Ryzen 7 9800X3D.
 

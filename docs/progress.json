@@ -1,14 +1,14 @@
 {
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "pc": "Ryzen 5 9600X / RTX 5060 Ti 16 GB",
   "goalFps": 30,
   "profiles": [
     {
       "console": "Series S",
       "mode": "RT off",
-      "low": 25,
-      "high": 31,
-      "note": "Player report"
+      "low": 20.7,
+      "high": 20.7,
+      "note": "V444 log median, 25-31 in light areas"
     },
     {
       "console": "Series S",
@@ -18,16 +18,16 @@
     {
       "console": "Series X",
       "mode": "RT off",
-      "low": 23.1,
-      "high": 23.1,
-      "note": "Historical V278 test"
+      "low": 22.5,
+      "high": 22.5,
+      "note": "V448 log median"
     },
     {
       "console": "Series X",
       "mode": "RT on",
-      "low": 4.0,
-      "high": 4.0,
-      "note": "V444 heavy gameplay"
+      "low": 18.5,
+      "high": 18.5,
+      "note": "V448 log median, DLSS Quality"
     }
   ]
 }
