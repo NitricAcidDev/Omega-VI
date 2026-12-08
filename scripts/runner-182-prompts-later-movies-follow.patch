@@ -1,0 +1,224 @@
+Omega: prompts of movies loaded later follow the device too (the weapon wheel
+and the prompts in the world kept the keyboard pictures on a pad).
+
+diff --git a/crates/darner-game/src/prompts/hook.rs b/crates/darner-game/src/prompts/hook.rs
+index fdbe489..c13e800 100644
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -527,7 +527,7 @@ fn served_live(memory: &InMemory) -> Option<(Live, bool)> {
+ /// Omega: answers with the live movie, its family set to the one in use,
+ /// and starts following switches. False when there is none.
+ fn serve_live(title: &Title, out: *mut UiString, name: UiString, memory: &InMemory) -> bool {
+-    let Some((live, first_serve)) = served_live(memory) else {
++    let Some((live, _)) = served_live(memory) else {
+         return false;
+     };
+     let keys = keys_now();
+@@ -541,9 +541,9 @@ fn serve_live(title: &Title, out: *mut UiString, name: UiString, memory: &InMemo
+     if SERVED.swap(LIVE_SERVED, Ordering::Relaxed) != LIVE_SERVED {
+         tracing::info!(keys, "prompts: the title loads the live icon movie");
+     }
+-    if first_serve {
+-        super::live::start(keys_now);
+-    }
++    // Every load, not only the first: each movie that loads the icons can
++    // make a class of its own, which then has to be found.
++    super::live::start(keys_now);
+     true
+ }
+ 
+diff --git a/crates/darner-game/src/prompts/live.rs b/crates/darner-game/src/prompts/live.rs
+index d69eb19..de456e1 100644
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -586,6 +586,78 @@ fn next_look(looks: usize) -> Option<Duration> {
+     AT.get(looks).map(|&s| Duration::from_secs(s))
+ }
+ 
++/// Omega: how far around a known slot a quick look reaches. Another movie's
++/// class is made by the same player, so its slots tend to be close by, and a
++/// quick look costs a small part of a look through all of memory.
++const NEAR_BYTES: usize = 64 << 20;
++
++/// Omega: the part of a memory within [`NEAR_BYTES`] of the known slots.
++struct Near<'a, M> {
++    memory: &'a M,
++    /// (start, end), sorted, none touching the next.
++    windows: Vec<(usize, usize)>,
++}
++
++impl<'a, M: Memory> Near<'a, M> {
++    fn new(memory: &'a M, slots: &[Slot]) -> Self {
++        let mut around: Vec<(usize, usize)> = slots
++            .iter()
++            .map(|s| (s.family.saturating_sub(NEAR_BYTES) & !7, s.family.saturating_add(NEAR_BYTES)))
++            .collect();
++        around.sort_unstable();
++        let mut windows: Vec<(usize, usize)> = Vec::new();
++        for (from, to) in around {
++            match windows.last_mut() {
++                Some(last) if from <= last.1 => last.1 = last.1.max(to),
++                _ => windows.push((from, to)),
++            }
++        }
++        Self { memory, windows }
++    }
++}
++
++impl<M: Memory> Memory for Near<'_, M> {
++    fn regions(&self) -> Vec<(usize, usize)> {
++        let mut out = Vec::new();
++        for (start, length) in self.memory.regions() {
++            for &(from, to) in &self.windows {
++                let (low, high) = (start.max(from), start.saturating_add(length).min(to));
++                if low < high {
++                    out.push((low, high - low));
++                }
++            }
++        }
++        out
++    }
++
++    fn read(&self, at: usize, into: &mut [u8]) -> bool {
++        self.memory.read(at, into)
++    }
++
++    fn write(&self, at: usize, bytes: &[u8]) -> bool {
++        self.memory.write(at, bytes)
++    }
++}
++
++/// Omega: when the quick looks after a movie load are made, in seconds: its
++/// class is made some time after the movie is asked for.
++const AFTER_LOAD: [u64; 3] = [2, 6, 20];
++
++/// Omega: the least time between two looks through all of memory made for
++/// movies loaded after the first find.
++const FULL_GAP: Duration = Duration::from_secs(60);
++
++/// Omega: adds the slots of `found` not known yet; how many.
++fn add_slots(slots: &mut Vec<Slot>, found: Vec<Slot>) -> usize {
++    let before = slots.len();
++    for slot in found {
++        if !slots.contains(&slot) {
++            slots.push(slot);
++        }
++    }
++    slots.len() - before
++}
++
+ /// Finds loaded prompt classes and synchronizes them with the active device.
+ fn follow(
+     memory: &impl Memory,
+@@ -602,6 +674,11 @@ fn follow(
+     let mut written = None;
+     let mut seen_serves = 0;
+     let mut scanned = begun;
++    // Omega: quick looks still to make, and whether a movie was loaded whose
++    // class no look has found yet.
++    let mut quick: Vec<Instant> = Vec::new();
++    let mut unfound = false;
++    let after_load = |now: Instant| AFTER_LOAD.iter().map(|&s| now + Duration::from_secs(s)).collect::<Vec<_>>();
+     let mut reported = begun;
+     let report = |slots: &[Slot], why: &str| {
+         let read: Vec<(f64, f64)> = slots.iter().filter_map(|&s| counters(memory, s)).collect();
+@@ -613,11 +690,31 @@ fn follow(
+         );
+     };
+     while !stop() {
+-        // Another UI can load its own class after the first scan. Keep the
+-        // old slots live, and coalesce further discovery to one scan per
+-        // ten seconds while a slot is known.
++        // Another UI can load its own class after the first scan (the weapon
++        // wheel, the prompts in the world). Keep the old slots live, and look
++        // near them a few times after each such load.
+         let serves = served_count();
+-        let refresh = !slots.is_empty() && serves != seen_serves && scanned.elapsed() >= Duration::from_secs(10);
++        if !slots.is_empty() && serves != seen_serves {
++            seen_serves = serves;
++            quick = after_load(Instant::now());
++            unfound = true;
++        }
++        if quick.first().is_some_and(|&at| Instant::now() >= at) {
++            quick.remove(0);
++            let found = scan(&Near::new(memory, &slots), chunk);
++            let new = add_slots(&mut slots, found.slots);
++            if new != 0 {
++                tracing::info!(new, copies = slots.len(), "prompts: another movie's live family slot found");
++                unfound = false;
++                written = None;
++            }
++        }
++        // A switch with a loaded movie still not found: that is when its
++        // pictures would be left wrong, so look through all of memory.
++        let refresh = !slots.is_empty()
++            && unfound
++            && written.is_some_and(|was| was != keys())
++            && scanned.elapsed() >= FULL_GAP;
+         if slots.is_empty() && serves != seen_serves && next_look(looks).is_none() {
+             seen_serves = serves;
+             looks = 0;
+@@ -626,6 +723,12 @@ fn follow(
+         let due = next_look(looks).is_some_and(|at| begun.elapsed() >= since + at);
+         if refresh || (slots.is_empty() && due) {
+             seen_serves = serves;
++            unfound = false;
++            // The known slots first: the look takes seconds.
++            if refresh {
++                let now = keys();
++                write_family(memory, &mut slots, now);
++            }
+             looks += usize::from(!refresh);
+             let took = Instant::now();
+             let found = scan(memory, chunk);
+@@ -641,11 +744,11 @@ fn follow(
+                     "prompts: live family slot not found yet"
+                 );
+             } else {
+-                for slot in found.slots {
+-                    if !slots.contains(&slot) {
+-                        slots.push(slot);
+-                    }
++                if slots.is_empty() {
++                    // A movie loaded just before may not have its class yet.
++                    quick = after_load(Instant::now());
+                 }
++                add_slots(&mut slots, found.slots);
+                 tracing::info!(
+                     stride = slots[0].stride,
+                     copies = slots.len(),
+@@ -876,6 +979,19 @@ mod tests {
+         assert!(slots.is_empty());
+     }
+ 
++    /// Omega: a quick look reads only near the known slots.
++    #[test]
++    fn a_quick_look_stays_near_the_known_slots() {
++        let heap = Fake::new(BASE, 1 << 14);
++        heap.slots(BASE + 0x800, 16, slot_bits(false));
++        let known = [Slot { family: BASE + 0x410, stride: 16 }];
++        assert_eq!(scan(&Near::new(&heap, &known), 4096).slots.len(), 1);
++        let far = [Slot { family: BASE + 4 * NEAR_BYTES, stride: 16 }];
++        assert!(Near::new(&heap, &far).regions().is_empty());
++        let both = [known[0], Slot { family: BASE + 0x2000, stride: 16 }];
++        assert_eq!(Near::new(&heap, &both).regions(), vec![(BASE, 1 << 14)]);
++    }
++
+     #[test]
+     fn the_looks_thin_out_and_end() {
+         let all: Vec<_> = (0..).map_while(next_look).collect();
+diff --git a/crates/darner-hle/src/modules/gameinput/prompt.rs b/crates/darner-hle/src/modules/gameinput/prompt.rs
+index e914c96..4db531a 100644
+--- a/crates/darner-hle/src/modules/gameinput/prompt.rs
++++ b/crates/darner-hle/src/modules/gameinput/prompt.rs
+@@ -47,7 +47,9 @@ enum Activity {
+ }
+ 
+ pub(in crate::modules) fn is_game_key(key: u8) -> bool {
+-    !matches!(key, 0x70..=0x72 | 0x76..=0x78 | 0x7a)
++    // Omega: 0xC3 to 0xDA are Windows' own virtual keys for a gamepad's
++    // controls (VK_GAMEPAD_*), not keys of a keyboard.
++    !matches!(key, 0x70..=0x72 | 0x76..=0x78 | 0x7a | 0xC3..=0xDA)
+ }
+ 
+ /// Omega: gameplay samples the physical keys even when the title window

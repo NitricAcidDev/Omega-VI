@@ -261,6 +261,25 @@ Keyboard prompts: the same session was V464, which still hid a prompt mask
 by scaling it to 0. Patch 162 moves it away instead and is in V469, built
 at 21:35 and not yet played.
 
+Correction, 22:25: that first test never ran. With frame generation on,
+the runner sets `DARNER_THIN=1` again unless `DARNER_ASYNC_SUBMIT=1`, so the
+settings file now has both `DARNER_THIN=0` and `DARNER_ASYNC_SUBMIT=1`. Check
+the switches line at the top of the play log before judging it.
+
+Prompts on a controller (V469): the weapon wheel and in-world prompts kept
+keyboard pictures. The runner counted only the first load of the icon movie,
+so a class made by a later movie was never found. Patch 182 counts every
+load, looks near the known slots a few times after one, and looks through
+all of memory only at a device switch when that found nothing. It also stops
+Windows' gamepad virtual keys counting as a keyboard.
+
+Crash at 22:37 (V469): `omega.exe` aborted inside `nvwgf2umx.dll` (NVIDIA
+621.47, `c0000409` parameter 7) on `darner-list-5`, under
+`list::execute_indirect`. One occurrence; the page file was far from full.
+The other Windows entries since 5 December are hangs, not crashes. With thin
+lists off no `darner-list` thread records. The dump is
+`%LOCALAPPDATA%\CrashDumps\omega.exe.31080.dmp`.
+
 ### Slow opening cinematic and lag that lasts until the map (8 December)
 
 Read from Tommy's V444-V448 play logs (no game run). In the slow stretches the
