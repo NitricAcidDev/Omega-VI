@@ -1,0 +1,102 @@
+Keep the game's memory in RAM by default (DARNER_OMEGA_KEEP_RAM=0: as before): a hard working-set minimum of 45 % of RAM, at most 16 GB, unless DARNER_KEEP_RAM_GB sets one.
+
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index a4c5469..cc4d621 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -2973,11 +2973,16 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
+ /// Not with `DARNER_RAM_TRIM` (`whole` or `soft`): a hard minimum would
+ /// stop its hand-backs at that size (issue 4687).
+ fn keep_ram() {
+-    let Some(gb) = std::env::var("DARNER_KEEP_RAM_GB")
+-        .ok()
+-        .and_then(|v| v.trim().parse::<usize>().ok())
+-        .filter(|gb| *gb > 0)
+-    else {
++    // Omega (runner-172, `DARNER_OMEGA_KEEP_RAM`, on unless `0`): without
++    // `DARNER_KEEP_RAM_GB`, a minimum of 45 % of the PC's RAM (at most 16 GB,
++    // none under 16 GB of RAM). Tommy's 8 December play log: entering the world
++    // took free RAM from 8 GB to under 1 GB, the process took 20,000-90,000
++    // page faults a frame, the heap buffer pass took 27-31 ms instead of 1 ms
++    // and the list threads ran 10-15 % of their time: 2.5-3 FPS for the first
++    // cinematic. The upstream note below is that same slow mode.
++    let asked = std::env::var("DARNER_KEEP_RAM_GB").ok().and_then(|v| v.trim().parse::<usize>().ok());
++    let omega = asked.is_none() && std::env::var("DARNER_OMEGA_KEEP_RAM").map_or(true, |v| v.trim() != "0");
++    let Some(gb) = asked.or_else(|| omega.then(omega_keep_ram_gb).flatten()).filter(|gb| *gb > 0) else {
+         return;
+     };
+     if std::env::var("DARNER_RAM_TRIM").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "whole" | "soft")) {
+@@ -2992,19 +2997,67 @@ fn keep_ram() {
+     // QUOTA_LIMITS_HARDWS_MIN_ENABLE: the minimum is kept even under
+     // pressure; QUOTA_LIMITS_HARDWS_MAX_DISABLE: the maximum is only a hint.
+     const FLAGS: u32 = 0x1 | 0x8;
+-    let min = gb << 30;
+-    // SAFETY: our own process's pseudo handle and plain sizes.
+-    let (ok, error) = unsafe {
+-        let ok = SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, min.saturating_mul(2), FLAGS) != 0;
+-        (ok, if ok { 0 } else { GetLastError() })
++    // (Omega: a minimum of our own that Windows refuses is tried at half,
++    // down to 4 GB, so a PC with less to spare still keeps some.)
++    let mut gb = gb;
++    let (ok, error) = loop {
++        let min = gb << 30;
++        // SAFETY: our own process's pseudo handle and plain sizes.
++        let (ok, error) = unsafe {
++            let ok = SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, min.saturating_mul(2), FLAGS) != 0;
++            (ok, if ok { 0 } else { GetLastError() })
++        };
++        if ok || !omega || gb / 2 < 4 {
++            break (ok, error);
++        }
++        gb /= 2;
+     };
+-    if ok {
++    if ok && omega {
++        println!("Memory: at least {gb} GB of the game's memory is kept in RAM (DARNER_OMEGA_KEEP_RAM=0: not).");
++    } else if ok {
+         println!("Memory: at least {gb} GB of the game's memory is kept in RAM (DARNER_KEEP_RAM_GB).");
+     } else {
+         println!("Memory: Windows refused to keep {gb} GB in RAM (error {error}); running without it.");
+     }
+ }
+ 
++/// The minimum runner-172 keeps without `DARNER_KEEP_RAM_GB`: 45 % of the
++/// PC's RAM, at most 16 GB; none with less than 16 GB of RAM.
++fn omega_keep_ram_gb() -> Option<usize> {
++    #[repr(C)]
++    struct MemoryStatusEx {
++        length: u32,
++        load: u32,
++        total_phys: u64,
++        avail_phys: u64,
++        total_page: u64,
++        avail_page: u64,
++        total_virtual: u64,
++        avail_virtual: u64,
++        avail_extended: u64,
++    }
++    unsafe extern "system" {
++        fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
++    }
++    let mut m = MemoryStatusEx {
++        length: std::mem::size_of::<MemoryStatusEx>() as u32,
++        load: 0,
++        total_phys: 0,
++        avail_phys: 0,
++        total_page: 0,
++        avail_page: 0,
++        total_virtual: 0,
++        avail_virtual: 0,
++        avail_extended: 0,
++    };
++    // SAFETY: a structure of the documented layout with its length set.
++    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
++        return None;
++    }
++    let ram_gb = (m.total_phys >> 30) as usize;
++    (ram_gb >= 15).then(|| (ram_gb * 45 / 100).clamp(4, 16))
++}
++
+ /// What a plain `darner play` puts into the environment, for `shaders`, `warm` and
+ /// `preload` run on their own: several of these switches are part of the shader cache
+ /// key, so translations and pipelines made without them are not the ones a start looks for.

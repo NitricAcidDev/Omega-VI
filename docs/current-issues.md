@@ -274,6 +274,20 @@ time, page faults and free RAM. Read it in the next slow stretch: if the
 threads' own time grows with the wall time, it is work (or page faults, in
 kernel time); if not, they wait (a lock, or not scheduled).
 
+Cause found (8 December, V456 log `omega-play-20261208-162641-16408`): the
+2.5-3 FPS stretch was the first ~40 s in the world. Entering the world took
+free RAM from 8 GB to under 1 GB, the process took 12,000-90,000 page faults a
+frame, the heap buffer pass took 27-31 ms instead of about 1 ms (waits for it
+100-150 ms), and the list threads ran only 10-15 % of their wall time (patch
+142 line), so they waited on memory, not work. Upstream's own note on
+`DARNER_KEEP_RAM_GB` describes the same mode (Windows cut the working set from
+15 GB to 2 GB, half speed for minutes). Patch 172 turns that minimum on by
+default: 45 % of RAM, at most 16 GB (13 GB on a 32 GB PC), halved if Windows
+refuses; `DARNER_OMEGA_KEEP_RAM=0` turns it off, `DARNER_KEEP_RAM_GB` still
+sets a size. Patch 173 adds the working set to the patch 142 line, so a log
+shows whether a slow stretch is a trim. To check: the first cinematic's FPS and
+the 142 line's page faults and working set.
+
 ### Preload never saves its pipeline library (fixed by patch 140)
 
 Cause: `darner preload` runs warm's step 2 on threads of its own process

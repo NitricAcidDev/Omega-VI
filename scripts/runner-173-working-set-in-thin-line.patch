@@ -1,0 +1,46 @@
+The game's working set in the list threads' own-time line (DARNER_OMEGA_THIN_CPU=0: no line).
+
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index 4d8206c..1b6e1df 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -1828,6 +1828,20 @@ mod cpu {
+         (kernel, user, u64::from(counters.PageFaultCount))
+     }
+ 
++    /// The process's working set, MB (Omega runner-173: whether Windows
++    /// trimmed the game's memory when the threads slow down).
++    fn working_set_mb() -> u64 {
++        use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
++        use windows_sys::Win32::System::Threading::GetCurrentProcess;
++        let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
++        counters.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
++        // SAFETY: our own process; room for the answer.
++        if unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) } == 0 {
++            return 0;
++        }
++        counters.WorkingSetSize as u64 >> 20
++    }
++
+     fn free_physical_mb() -> u64 {
+         use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+         let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+@@ -1854,7 +1868,7 @@ mod cpu {
+         let faults = now.2.saturating_sub(before.2) as f64 / frames;
+         let us_each = |t: f64| if calls > 0.0 { t * 1000.0 / calls } else { 0.0 };
+         tracing::info!(
+-            "list translating threads' own time per frame (DARNER_OMEGA_THIN_CPU=0: no line): {:.1} ms user + {:.1} ms kernel of {:.1} ms wall, so {:.1} ms waiting or not scheduled; per call {:.1} us running of {:.1} us; page faults of the process {:.0} a frame; the PC's free memory {} MB",
++            "list translating threads' own time per frame (DARNER_OMEGA_THIN_CPU=0: no line): {:.1} ms user + {:.1} ms kernel of {:.1} ms wall, so {:.1} ms waiting or not scheduled; per call {:.1} us running of {:.1} us; page faults of the process {:.0} a frame; the PC's free memory {} MB; the game's working set {} MB",
+             user,
+             kernel,
+             wall_ms,
+@@ -1862,7 +1876,8 @@ mod cpu {
+             us_each(user + kernel),
+             us_each(wall_ms),
+             faults,
+-            free_physical_mb()
++            free_physical_mb(),
++            working_set_mb()
+         );
+     }
+ }
