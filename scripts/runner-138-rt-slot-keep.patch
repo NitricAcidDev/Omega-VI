@@ -1,0 +1,23 @@
+No slot eviction while the title's ray queries run: they read leaf textures by index, and a texture let go is made again only when a draw's table shows it (DARNER_OMEGA_RT_SLOT_KEEP=0: as before; needs patch 137's rt_reads module).
+
+diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+index 33fee9d..b648d2b 100644
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -5798,6 +5798,16 @@ fn slot_evict(video: Option<[u64; 4]>, idle_ms: u64, frames: u64, flush: u8) ->
+     if !forced && now_ms < NEXT_SLOT_MS.load(Relaxed) {
+         return (0, 0);
+     }
++    // Omega (patch 138, `DARNER_OMEGA_RT_SLOT_KEEP=0`: as before): the
++    // title's ray queries read leaf textures by index, through no table, so
++    // a texture let go here is made again only once a draw's table shows
++    // it: a tree off screen whose shadow falls on screen kept its leaves
++    // cut (V448: 78 let go, 3 made again). No eviction while ray queries
++    // run; a flush (F7, F8) still lets go.
++    if !forced && crate::rt_reads::slot_keep_on() && crate::rt_reads::active(frame) {
++        crate::rt_reads::COUNTS[crate::rt_reads::EVICT_SKIPPED].fetch_add(1, Relaxed);
++        return (0, 0);
++    }
+     let protect_ms = if over_budget { 10_000 } else { PROTECT_MS };
+     let job = SlotJob { need, evict_idle_ms, frames, frame, cutoff, protect_ms, flush };
+     // A flush (F7, F8) says at once what it let go, so it looks here; so
