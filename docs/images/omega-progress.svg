@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="224" viewBox="0 0 800 224" role="img" aria-labelledby="title description">
   <title id="title">Omega VI performance by profile</title>
-  <desc id="description">Base frames per second for Series S and Series X with ray tracing off and on. Target 30 FPS. Updated 2026-12-07.</desc>
+  <desc id="description">Base frames per second for Series S and Series X with ray tracing off and on. Target 30 FPS. Updated 2026-12-08.</desc>
   <defs>
     <linearGradient id="bg" x2="100%" y2="100%">
       <stop stop-color="#251438"/><stop offset="1" stop-color="#101831"/>
@@ -13,8 +13,8 @@
     <g transform="translate(22 44)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#82d5ff" font-size="15" font-weight="700">Series S / RT off</text>
-      <text x="12" y="47" fill="#d2c2e0" font-size="13">Player report</text>
-      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">25–31 FPS</text>
+      <text x="12" y="47" fill="#d2c2e0" font-size="13">V444 log median, 25-31 in light areas</text>
+      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">20.7 FPS</text>
     </g>
     <g transform="translate(406 44)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
@@ -25,16 +25,16 @@
     <g transform="translate(22 117)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#82d5ff" font-size="15" font-weight="700">Series X / RT off</text>
-      <text x="12" y="47" fill="#d2c2e0" font-size="13">Historical V278 test</text>
-      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">23.1 FPS</text>
+      <text x="12" y="47" fill="#d2c2e0" font-size="13">V448 log median</text>
+      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">22.5 FPS</text>
     </g>
     <g transform="translate(406 117)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#ff8acb" font-size="15" font-weight="700">Series X / RT on</text>
-      <text x="12" y="47" fill="#d2c2e0" font-size="13">V444 heavy gameplay</text>
-      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">4 FPS</text>
+      <text x="12" y="47" fill="#d2c2e0" font-size="13">V448 log median, DLSS Quality</text>
+      <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">18.5 FPS</text>
     </g>
     <text x="22" y="206" fill="#c3b3d1" font-size="12">Ryzen 5 9600X / RTX 5060 Ti 16 GB</text>
-    <text x="778" y="206" text-anchor="end" fill="#c3b3d1" font-size="12">2026-12-07</text>
+    <text x="778" y="206" text-anchor="end" fill="#c3b3d1" font-size="12">2026-12-08</text>
   </g>
 </svg>
