@@ -1225,6 +1225,13 @@ internal sealed partial class Backend
             Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
             return null;
         }
+        if (what == "profile")
+        {
+            string? report = NewestProfile();
+            if (report is null) return new { toast = "No profile yet. Turn on Profiling in Settings > Runner and launch, then play for 20 seconds." };
+            Process.Start(new ProcessStartInfo(report) { UseShellExecute = true })?.Dispose();
+            return null;
+        }
         string root = OmegaPaths.Root;
         string? path = what switch
         {
@@ -1242,6 +1249,25 @@ internal sealed partial class Backend
             return new { toast = "That folder does not exist yet." };
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         return null;
+    }
+
+    /// The newest profile-top.txt (DARNER_PROFILE=1, runner-147): written beside the play log, in the
+    /// logs folder of the runner's home (F1 can move it) or of its default home.
+    private static string? NewestProfile()
+    {
+        var dirs = new List<string> { Path.Combine(OmegaPaths.RunnerHome, "logs") };
+        try
+        {
+            if (Path.GetDirectoryName(SettingsPaths().File) is { } home) dirs.Add(Path.Combine(home, "logs"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return dirs.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists)
+            .SelectMany(dir =>
+            {
+                try { return Directory.EnumerateFiles(dir, "profile-top.txt", SearchOption.AllDirectories); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Enumerable.Empty<string>(); }
+            })
+            .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
     }
 
     /// Settings → Folders → Storage location: checks the folder and asks before moving.

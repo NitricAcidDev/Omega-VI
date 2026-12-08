@@ -85,6 +85,7 @@ const TIPS = {
   OMEGA_JOIN_PARTS: "How many submission parts are joined into one (16 measured 3–6 % shorter frames than 8).",
   OMEGA_ASYNC_SUBMIT: "Submits GPU work in order from a thread of its own. Gives frame generation its line of submissions without Thin lists.",
   ShowPowerShell: "Shows play.ps1's window while the game runs, with its log lines.",
+  OMEGA_PROFILE: "DARNER_PROFILE=1 in the runner's settings file: the sampling profiler. Turn it on, play the slow stretch for at least 20 seconds, then send profile-top.txt.",
 };
 
 // Settings without a row of their own: the Resolution preset sets them. F1 still changes
@@ -271,6 +272,7 @@ const SECTIONS = [
       { key: "RamLimit", label: "RAM commit limit", type: "choice", choices: [["", "Off"], ...[12, 16, 20, 24, 28, 32, 40, 48, 56, 64].map(n => [String(n), n + " GiB"])], help: "Caps committed memory, including memory backed by the page file. The game can crash if the cap is too low." },
       { key: "ShowPowerShell", label: "Show the PowerShell window", type: "toggle" },
       { key: "AudioTrace", label: "Audio tracing", type: "toggle", help: "Leave off for performance comparisons." },
+      { key: "OMEGA_PROFILE", label: "Profiling", type: "toggle", choices: ON, def: "", test: true, help: "Off by default. Next start: samples where the runner's busiest threads spend their time and writes profile-top.txt beside the game log every 20 seconds and when the game closes. Costs a little FPS. Open it with Profile report under System > Folders." },
     ],
   },
   {
