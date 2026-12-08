@@ -1,0 +1,61 @@
+diff --git a/crates/darner-gpu/src/host/font.rs b/crates/darner-gpu/src/host/font.rs
+index 063e2dd..77adfae 100644
+--- a/crates/darner-gpu/src/host/font.rs
++++ b/crates/darner-gpu/src/host/font.rs
+@@ -310,6 +310,27 @@ fn over(px: &mut [u8], colour: Rgb, alpha: f32) {
+     px[3] = 0xFF;
+ }
+ 
++/// `DARNER_OMEGA_TEXT_WIDTHS` (Omega patch 177, on unless `=0`): the widths
++/// [`Canvas::text_width`] measured, kept by face and text. Each measure made
++/// a GDI font, picked it, asked GDI and deleted the font again, and the
++/// panel measures its rows on every present: in a live profile of Omega V464
++/// (8 Dec) about 1 % of the submitting thread's samples were GDI width tables
++/// under `panel::draw_row`. A width depends only on the face and the text (a
++/// memory DC, no device), so a kept one is the same answer.
++fn widths_kept() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_TEXT_WIDTHS").is_none_or(|v| v != "0"))
++}
++
++/// Widths kept at most before the whole table is cleared (texts with
++/// changing numbers come and go).
++const WIDTHS_MOST: usize = 4096;
++
++thread_local! {
++    static WIDTHS: std::cell::RefCell<std::collections::HashMap<(Face, String), i32>> =
++        std::cell::RefCell::new(std::collections::HashMap::new());
++}
++
+ /// A picture in memory that GDI draws into: 32 bits a pixel (blue, green, red, unused), the
+ /// top row first.
+ pub(super) struct Canvas {
+@@ -539,12 +560,26 @@ impl Canvas {
+         if text.is_empty() {
+             return 0;
+         }
+-        with_text_utf16(text, |utf16| self.with_face(face.for_text(text), |hdc| {
++        let cached = widths_kept();
++        if cached && let Some(w) = WIDTHS.with(|m| m.borrow().get(&(face, text.to_owned())).copied()) {
++            return w;
++        }
++        let w = with_text_utf16(text, |utf16| self.with_face(face.for_text(text), |hdc| {
+             let mut size = GdiSize { cx: 0, cy: 0 };
+             // SAFETY: the count excludes the terminating NUL; size has room for the answer.
+             unsafe { GetTextExtentPoint32W(hdc, utf16.as_ptr(), (utf16.len() - 1) as i32, &mut size) };
+             size.cx
+-        }))
++        }));
++        if cached {
++            WIDTHS.with(|m| {
++                let mut m = m.borrow_mut();
++                if m.len() >= WIDTHS_MOST {
++                    m.clear();
++                }
++                m.insert((face, text.to_owned()), w);
++            });
++        }
++        w
+     }
+ 
+     /// As much of `text` from its start as is at most `room` pixels wide in `face`.

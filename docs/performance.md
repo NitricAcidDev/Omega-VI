@@ -2017,3 +2017,35 @@ installed `omega.exe` so it names our functions. Off by default: nothing runs wi
 switch. With `DARNER_PROFILE=1` (optionally `DARNER_PROFILE_HZ=250`) in
 `darner-settings.txt`, it writes `profile-top.txt` and `profile-<group>.folded` for
 `darner-submit`, `darner-list` and `darner-relay` beside the play log every 20 s and at exit.
+
+## The submitting thread in a live profile, patches 176-177 (8 December 2026)
+
+Tommy's first sampled play (V464, `DARNER_PROFILE=1`, 21:11, Series X 1080p, RT on, DLSS-FG 6x)
+gave the submitting thread's samples as: about 31 % inside NVIDIA's frame-generation present
+(Streamline's `sl.dlss_g`, which we cannot change), 20 % in the heap twin's sync
+(`heap_twin::sync`: 13 % in `GetWriteWatch` over the twinned heap, 7 % waiting for the ahead
+thread's lock), 13 % waiting for the heaps' records, 12 % our own kernel submits, waits and
+signals, and about 3 % the panel (GDI text) and present bookkeeping. The seven list threads
+were 97 % idle. Steady play in the 16:26 V456 log: 60 ms a frame at the median, 32 of them
+preparing (copies 9, textures 8, copying back 9); the card 87 % busy by our count.
+
+**Patch 176** (`runner-176-twin-sync-not-for-own-present.patch`, `DARNER_OMEGA_TWIN_OWN_SKIP`,
+on unless `=0`): every present's own submission (`Host::execute_own`, the present's copy and
+our panel) has a twin stamp of 0, so it was never covered and asked the write watch over the
+whole 178 MB heap, after waiting for the ahead thread. That list reads none of the title's
+buffers placed in the twin (it copies finished planes, which are textures), so the sync is left
+out for it; the next submission of title lists syncs as before (`OURS` is left set). The twin
+line counts the syncs left out this way. Risk if wrong: a wrong picture in our own overlay,
+not in the game's lists.
+
+**Patch 177** (`runner-177-panel-text-widths-kept.patch`, `DARNER_OMEGA_TEXT_WIDTHS`, on unless
+`=0`): `Canvas::text_width` made, picked and deleted a GDI font for every measure, and the
+panel measures each row on every present. Widths are kept by face and text (at most 4096,
+then cleared). A width depends only on the face and the text, so nothing drawn changes.
+
+larp ideas from the coordinator's list, checked again: 54bf91a, d964563, 0402057 and dc8fb7b
+were already rejected (section above). 81f6c0e (indirect clamp atomics): our clamp shader
+already reduces in group memory and does one atomic a group, and the log shows 0 indirect mesh
+dispatches a frame, so nothing to win. 45ea36c (small GPU-owned host copies in shared heaps):
+not seen in the profile's hot frames; left for a profile that shows `CreateCommittedResource`
+on the title's threads.
