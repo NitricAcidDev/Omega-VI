@@ -1,0 +1,173 @@
+Omega: small textures picked by index are fingerprinted whole, and a texture with no small level
+gets no "tiny copy" (Tommy, 8 December 2026: the character creator's hair thumbnails showed other
+textures' atlases, normal maps and coloured blocks).
+
+The streamer writes small textures (icons) into pages another texture left (patch 169 samples
+every 64 KiB page, which misses blocks written inside a page of a small texture). The by-index pass
+uploads one as soon as it is mapped, often half written, and finds later writes only by looking at
+its memory again. A look printed three 16 KiB windows (start, middle, end); a 64-256 KiB icon whose
+other blocks landed later printed the same, so the slot kept the half-old picture for the rest of
+the run. Now textures of at most 256 KiB are hashed whole (a look reads at most 256 KiB, not 48).
+DARNER_OMEGA_SMALL_FULL_PRINT_KB=<KiB> sets the limit, =0 turns it off.
+
+With DARNER_NO_NEUTRAL=1 a waiting slot showed a tiny copy made from title memory of the texture's
+smallest level; an icon of one level has none, so the "tiny copy" was the whole half-streamed
+texture. Levels over 64 texels a side get none now (the slot keeps what it showed, else zeros).
+DARNER_OMEGA_TINY_MOST=<texels> sets the limit, =0 turns it off.
+
+The 5-second report gains "small textures picked by index fingerprinted whole" with both counts.
+
+diff --git a/crates/darner-gpu/src/descriptor/noneutral.rs b/crates/darner-gpu/src/descriptor/noneutral.rs
+index d245b41..a9b118a 100644
+--- a/crates/darner-gpu/src/descriptor/noneutral.rs
++++ b/crates/darner-gpu/src/descriptor/noneutral.rs
+@@ -689,6 +689,31 @@ const NO_TINY: usize = 11;
+ 
+ /// The largest side of a tiny copy, in texels.
+ pub(crate) const TINY_TEXELS: u32 = 16;
++
++/// Omega: the largest side, in texels, of a level a tiny copy may be made
++/// of (`DARNER_OMEGA_TINY_MOST`, 64; 0: no limit, as before). A texture of
++/// one level (or few) has no small level: its "tiny copy" was the whole
++/// texture read from title memory before its upload was judged ready, often
++/// half streamed into pages another texture left (Tommy, 8 December 2026:
++/// hair thumbnails in the character creator showing other textures'
++/// atlases). Refused, the slot keeps what it showed, else zeros.
++pub(crate) fn tiny_most() -> u32 {
++    static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *MOST.get_or_init(|| parse_tiny_most(std::env::var("DARNER_OMEGA_TINY_MOST").ok().as_deref()))
++}
++
++fn parse_tiny_most(v: Option<&str>) -> u32 {
++    v.and_then(|v| v.trim().parse().ok()).unwrap_or(64)
++}
++
++/// Whether a level of `width` x `height` texels is too large for a tiny
++/// copy under the limit `most` ([`tiny_most`]; 0: never).
++pub(crate) fn too_large_to_stand_in(width: u32, height: u32, most: u32) -> bool {
++    most != 0 && width.max(height) > most
++}
++
++/// Tiny copies refused by [`tiny_most`], since the start.
++pub(crate) static TINY_TOO_LARGE: AtomicU64 = AtomicU64::new(0);
+ /// The most array slices (cube faces) a tiny copy has.
+ pub(crate) const MOST_SLICES: u32 = 256;
+ /// The most title memory read at once for one: a single 2D texture reads
+@@ -882,6 +907,10 @@ fn make_tiny(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Result<ID3D12Resou
+     let depth = if volume { layout.desc.depth } else { 1 };
+     let level = tiny_level_of(layout.desc.width, layout.desc.height, depth, layout.desc.mips);
+     let m = *layout.mips.get(level as usize).ok_or(NoTiny::Layout)?;
++    if too_large_to_stand_in(m.width * layout.desc.block, m.height * layout.desc.block, tiny_most()) {
++        TINY_TOO_LARGE.fetch_add(1, Relaxed);
++        return Err(NoTiny::TooBig);
++    }
+     // The view's slices: words 4.. after format, dimension, mapping, pad:
+     // a 2D array's most detailed mip, mips, first slice, size; a cube
+     // array's most detailed mip, mips, first face, cubes. 3D: the level's
+@@ -2001,3 +2030,18 @@ mod tests {
+         .expect("a heap")
+     }
+ }
++
++#[cfg(test)]
++mod omega_tiny_most_tests {
++    use super::{parse_tiny_most, too_large_to_stand_in};
++
++    #[test]
++    fn a_single_level_icon_gets_no_tiny_copy() {
++        assert_eq!(parse_tiny_most(None), 64);
++        assert_eq!(parse_tiny_most(Some("0")), 0);
++        assert!(too_large_to_stand_in(256, 256, 64));
++        assert!(!too_large_to_stand_in(16, 16, 64));
++        assert!(!too_large_to_stand_in(64, 32, 64));
++        assert!(!too_large_to_stand_in(4096, 4096, 0));
++    }
++}
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index a0469c8..02b2f12 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -19870,6 +19870,11 @@ impl Meter {
+                 "placed texture views: {} writes of another view of the texture a slot showed (it kept the old view until the new was made)",
+                 crate::descriptor::host::KEPT_VIEWS.load(Ordering::Relaxed)
+             );
++            tracing::info!(
++                "small textures picked by index fingerprinted whole (DARNER_OMEGA_SMALL_FULL_PRINT_KB), since the start: {} looks; tiny copies refused as too large to stand in (DARNER_OMEGA_TINY_MOST): {}",
++                crate::texture::SMALL_FULL_PRINTS.load(Ordering::Relaxed),
++                crate::descriptor::noneutral::TINY_TOO_LARGE.load(Ordering::Relaxed)
++            );
+             crate::texture::hoist::line();
+             heap_order::line();
+             crate::tiles::status();
+diff --git a/crates/darner-gpu/src/texture.rs b/crates/darner-gpu/src/texture.rs
+index 898a611..ffe083b 100644
+--- a/crates/darner-gpu/src/texture.rs
++++ b/crates/darner-gpu/src/texture.rs
+@@ -3299,11 +3299,34 @@ fn dense_fingerprint() -> bool {
+ const DENSE_PAGE: usize = 64 << 10;
+ const DENSE_SAMPLE: usize = 256;
+ 
++/// Omega: textures of at most this many bytes are fingerprinted whole
++/// (`DARNER_OMEGA_SMALL_FULL_PRINT_KB`, 256; 0: off, three windows as
++/// upstream). Tommy, 8 December 2026: the character creator's hair
++/// thumbnails showed other textures' atlases and coloured blocks. A small
++/// texture the streamer writes into recycled pages was uploaded part
++/// written; the rest landed outside the three 16 KiB windows, so every
++/// look printed the same and the slot kept the half-old picture for the
++/// rest of the run ([`dense_fingerprint`]'s two 256-byte samples a page
++/// miss blocks written within a page). 256 KiB is a 256 x 256 RGBA8 or a 512 x 512 BC7 icon;
++/// a look then reads at most 256 KiB instead of 48.
++fn small_full_print() -> usize {
++    static BYTES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++    *BYTES.get_or_init(|| parse_small_full_print(std::env::var("DARNER_OMEGA_SMALL_FULL_PRINT_KB").ok().as_deref()))
++}
++
++fn parse_small_full_print(v: Option<&str>) -> usize {
++    v.and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(256).min(4096) << 10
++}
++
++/// Looks that hashed a texture whole by [`small_full_print`] (the report).
++pub(crate) static SMALL_FULL_PRINTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
+ /// A fingerprint of the title memory `[at, at + len)`, never 0: of all of
+ /// it up to 48 KiB, else of 16 KiB at its start, its middle and its end
+ /// (a texture streams in whole mips; the small ones lie first), or of all
+-/// of it a megabyte at a time with [`full_fingerprint`]. Read through the
+-/// kernel, so pages not there count as zeros.
++/// of it a megabyte at a time with [`full_fingerprint`] (Omega: and up to
++/// [`small_full_print`]). Read through the kernel, so pages not there count
++/// as zeros.
+ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
+     const WINDOW: usize = 16 << 10;
+     const PIECE: usize = 1 << 20;
+@@ -3311,7 +3334,11 @@ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
+         static READ: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+     }
+     let len = len as usize;
+-    let full = full_fingerprint();
++    let small = len > 3 * WINDOW && len <= small_full_print();
++    if small {
++        SMALL_FULL_PRINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    }
++    let full = full_fingerprint() || small;
+     let mut print = 0u128;
+     READ.with(|read| {
+         let mut read = read.borrow_mut();
+@@ -5007,3 +5034,17 @@ mod host_written_lifecycle_tests {
+         unsafe { VirtualFree(base, 0, MEM_RELEASE) };
+     }
+ }
++
++#[cfg(test)]
++mod omega_small_full_print_tests {
++    use super::parse_small_full_print;
++
++    #[test]
++    fn small_textures_are_printed_whole_up_to_the_switch() {
++        assert_eq!(parse_small_full_print(None), 256 << 10);
++        assert_eq!(parse_small_full_print(Some("0")), 0);
++        assert_eq!(parse_small_full_print(Some(" 512 ")), 512 << 10);
++        assert_eq!(parse_small_full_print(Some("x")), 256 << 10);
++        assert_eq!(parse_small_full_print(Some("99999")), 4096 << 10);
++    }
++}
