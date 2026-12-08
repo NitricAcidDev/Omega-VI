@@ -1,0 +1,178 @@
+Run the heap buffer pass by the frame of the list that runs it, not the frame the title is in when it is translated (DARNER_OMEGA_LIST_FRAME_PASS=0: as before).
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index dc8f2b5..b696a8c 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -3950,7 +3950,8 @@ impl State {
+         // of one frame is seen a frame late.
+         let frame = crate::frame::current();
+         use crate::host::heap_order::FrameWork;
+-        let ordered = match host.buffer_pass.start(frame) {
++        let pass_frame = crate::host::heap_order::pass_frame(frame, &host.buffer_pass);
++        let ordered = match host.buffer_pass.start(pass_frame) {
+             FrameWork::Record(open) => open,
+             FrameWork::Wait(pass) => {
+                 if let Some(pass) = pass {
+diff --git a/crates/darner-gpu/src/host/heap_order.rs b/crates/darner-gpu/src/host/heap_order.rs
+index 6509766..1c581ac 100644
+--- a/crates/darner-gpu/src/host/heap_order.rs
++++ b/crates/darner-gpu/src/host/heap_order.rs
+@@ -82,8 +82,30 @@ impl FramePass {
+         self.frame.load(Ordering::Relaxed) == frame
+     }
+ 
++    /// Whether a pass of `frame` or of a later frame was begun (Omega,
++    /// `DARNER_OMEGA_LIST_FRAME_PASS`: a list translated late leaves the
++    /// pass to the frame the title is in, whose refreshes are at least as
++    /// new; `u64::MAX`: none yet).
++    fn covered(&self, frame: u64) -> bool {
++        let at = self.frame.load(Ordering::Acquire);
++        at != u64::MAX && at >= frame
++    }
++
+     pub(crate) fn start(&self, frame: u64) -> FrameWork {
++        let by_list = list_frame_pass();
+         if !on() {
++            if by_list {
++                let mut at = self.frame.load(Ordering::Acquire);
++                loop {
++                    if at != u64::MAX && at >= frame {
++                        return FrameWork::Wait(None);
++                    }
++                    match self.frame.compare_exchange_weak(at, frame, Ordering::AcqRel, Ordering::Acquire) {
++                        Ok(_) => return FrameWork::Record(None),
++                        Err(now) => at = now,
++                    }
++                }
++            }
+             return if self.frame.swap(frame, Ordering::AcqRel) == frame {
+                 FrameWork::Wait(None)
+             } else {
+@@ -91,7 +113,7 @@ impl FramePass {
+             };
+         }
+         let mut mark = self.mark.lock().unwrap_or_else(|e| e.into_inner());
+-        if self.started(frame) {
++        if if by_list { self.covered(frame) } else { self.started(frame) } {
+             return FrameWork::Wait(*mark);
+         }
+         let open = QUEUED.open_detached();
+@@ -101,6 +123,31 @@ impl FramePass {
+     }
+ }
+ 
++/// Whether the heap buffer pass goes by the frame of the list that runs it
++/// (`crate::list::thin::list_frame`), not by the frame the title is in when
++/// the list is translated (Omega, `DARNER_OMEGA_LIST_FRAME_PASS`, on unless
++/// `0`).
++pub(crate) fn list_frame_pass() -> bool {
++    crate::toggled!("DARNER_OMEGA_LIST_FRAME_PASS")
++}
++
++/// The frame a heap buffer pass of the list translated on this thread goes
++/// by, counted: lists of an earlier frame than `current` that came to the
++/// pass (`LATE[0]`) and of those, the ones that would begin `current`'s
++/// pass ahead of the title's writes without the switch (`LATE[1]`).
++pub(crate) fn pass_frame(current: u64, begun: &FramePass) -> u64 {
++    let Some(list) = crate::list::thin::list_frame().filter(|&f| f < current) else {
++        return current;
++    };
++    LATE[0].fetch_add(1, Ordering::Relaxed);
++    if !begun.started(current) {
++        LATE[1].fetch_add(1, Ordering::Relaxed);
++    }
++    if list_frame_pass() { list } else { current }
++}
++
++static LATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++
+ /// Counts since the last five-second line: passes queued, their ranges,
+ /// passes claimed, ranges claimed, bytes of them, takes that waited, wait
+ /// µs, longest wait µs, timeouts.
+@@ -167,6 +214,11 @@ pub(crate) fn line() {
+     }
+     let [passes, ranges, claimed, moved, bytes, waits, wait_us, longest, timeouts] =
+         STATS.each_ref().map(|s| s.swap(0, Ordering::Relaxed));
++    let [late, early] = LATE.each_ref().map(|s| s.swap(0, Ordering::Relaxed));
++    tracing::info!(
++        "heap buffer pass by the list's frame (DARNER_OMEGA_LIST_FRAME_PASS={}): {late} lists of an earlier frame came          to the pass, {early} of them before the title's frame had its pass (each, without the switch, a pass ahead of          the title's writes for that frame)",
++        if list_frame_pass() { "on" } else { "0" }
++    );
+     tracing::info!(
+         "thin heap order: {passes} heap buffer passes queued ({ranges} ranges), {claimed} claimed ahead by a submission: \
+          {moved} ranges, {:.1} MB; waited for passes {waits} times, {wait_us} us in all, longest {longest} us, {timeouts} \
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index 52f73c1..89fc602 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -37,6 +37,42 @@ use crate::draw::{IndexView, VertexView};
+ use windows::Win32::Foundation::RECT;
+ use windows::Win32::Graphics::Direct3D12::D3D12_VIEWPORT;
+ 
++thread_local! {
++    /// The title's frame of the recording this thread translates now
++    /// (`u64::MAX`: none).
++    static LIST_FRAME: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
++}
++
++/// While alive, [`list_frame`] on this thread gives the recording's frame.
++struct ListFrame(u64);
++
++impl ListFrame {
++    fn enter(frame: u64) -> Self {
++        ListFrame(LIST_FRAME.with(|f| f.replace(frame)))
++    }
++}
++
++impl Drop for ListFrame {
++    fn drop(&mut self) {
++        LIST_FRAME.with(|f| f.set(self.0));
++    }
++}
++
++/// The title's frame when it began the list this thread translates, if it
++/// translates one (Omega, `DARNER_OMEGA_LIST_FRAME_PASS`).
++///
++/// Why: translation lags the title. A list of frame N translated after the
++/// title began frame N+1 ran the heap buffer pass as N+1's, before the title
++/// had written N+1's buffers; the next submission claimed its refreshes (frame
++/// N's last), and N+1's own lists skipped the pass. Buffers the title picks by
++/// index (plant instances among them) were then read with what an earlier
++/// frame left in their host copies: trees and bushes gone for one picture,
++/// more often with more translating threads.
++pub(crate) fn list_frame() -> Option<u64> {
++    let frame = LIST_FRAME.with(std::cell::Cell::get);
++    (frame != u64::MAX).then_some(frame)
++}
++
+ /// Words after which a stream is handed to the translating threads.
+ const CHUNK: usize = 1024;
+ 
+@@ -306,6 +342,10 @@ fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+ /// One recording of a title list: what was written of it and not translated
+ /// yet, and the list of ours it goes to.
+ pub(crate) struct Recording {
++    /// The title's frame when it began the recording (Omega: the heap
++    /// buffer pass of a list translated late belongs to this frame, not to
++    /// the one the title is in by then, [`list_frame`]).
++    frame: u64,
+     /// When the title last submitted it (`crate::heap_twin::stamp`; 0
+     /// without the twin).
+     pub(crate) twin_seq: AtomicU64,
+@@ -342,6 +382,7 @@ struct Inner {
+ impl Recording {
+     fn new(kind: u32) -> Self {
+         Recording {
++            frame: crate::frame::current(),
+             twin_seq: AtomicU64::new(0),
+             kind,
+             inner: Mutex::default(),
+@@ -414,6 +455,7 @@ impl Recording {
+ 
+     /// [`translate`] of a stream, counted; whether it closed the list.
+     fn translate_on(&self, back: This, stream: &[u64]) -> bool {
++        let _frame = ListFrame::enter(self.frame);
+         let began = std::time::Instant::now();
+         let span = crate::timeline::span("translate list chunk");
+         #[cfg(not(test))]
