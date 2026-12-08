@@ -1,0 +1,143 @@
+Omega: a hidden prompt mask is moved 5000 pixels away instead of scaled to 0 (V460 never brought the key caps back: the title's player changes a scale relative to the one it has). DARNER_OMEGA_PROMPT_MASKS_MOVE=0: scaled, as before.
+
+--- a/crates/darner-game/src/prompts/abc.rs
++++ b/crates/darner-game/src/prompts/abc.rs
+@@ -785,33 +785,43 @@ pub(crate) fn hook(abc: &mut Abc) -> Result<()> {
+         abc.classes[main].1.push(Trait { name: trait_name, kind: TRAIT_METHOD, attrs: 0, data: vec![0, index], metadata: Vec::new() });
+     };
+ 
+-    let scale_x = mn(abc, "scaleX");
+-    let scale_y = mn(abc, "scaleY");
++    let moved = super::live::masks_move();
++    let (scale_x, scale_y) = if moved { (mn(abc, "x"), mn(abc, "y")) } else { (mn(abc, "scaleX"), mn(abc, "scaleY")) };
+     let num_children = mn(abc, "numChildren");
+     method(abc, show, 6, 4, &|_, a| {
+         // locals: 0 Main, 1 the sprite, 2 the pad mask's index, 3 pad
+-        // wanted?, 4 the key cap mask's scale, 5 children then the pad
+-        // mask's scale. The sprite holds the bounds, the key cap mask, k
++        // wanted?, 4 the key cap mask's value, 5 children then the pad
++        // mask's value. The sprite holds the bounds, the key cap mask, k
+         // key cap pieces, the pad mask, k pad pieces: 2k + 3 children, the
+         // key cap mask at 1 and the pad mask at (2k + 4) / 2. A mask
+-        // scaled to 0 clips everything under it away, whatever colour the
+-        // title gives the pieces. Found by position, as names are not
+-        // reliable in the title's player.
++        // scaled to 0, or (Omega, patch 162) moved 5000 pixels away,
++        // clips everything under it away, whatever colour the title gives
++        // the pieces. Found by position, as names are not reliable in the
++        // title's player.
+         a.op(GETLOCAL1).u(GETPROPERTY, num_children).u(SETLOCAL, 5);
+         a.u(GETLOCAL, 5).byte(PUSHBYTE, 5).branch(IFLT, "end");
+         a.u(GETLOCAL, 5).byte(PUSHBYTE, 1).op(ADD).byte(PUSHBYTE, 1).op(RSHIFT).op(SETLOCAL2);
+         a.op(GETLOCAL0).u(GETPROPERTY, family).byte(PUSHBYTE, KEYBOARD).op(EQUALS).op(NOT).op(SETLOCAL3);
+         // Already right: the key cap mask open exactly when keys are
+-        // wanted, and the pad mask exactly when the pad is.
++        // wanted, and the pad mask exactly when the pad is. Scaled: open
++        // when scale > 0. Moved: hidden when x > 1, so the tests flip.
++        let (keys_wrong, pad_wrong) = if moved { (IFNE, IFEQ) } else { (IFEQ, IFNE) };
+         a.op(GETLOCAL1).byte(PUSHBYTE, 1).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, scale_x);
+-        a.byte(PUSHBYTE, 0).op(GREATERTHAN).op(GETLOCAL3).branch(IFEQ, "pass");
++        a.byte(PUSHBYTE, if moved { 1 } else { 0 }).op(GREATERTHAN).op(GETLOCAL3).branch(keys_wrong, "pass");
+         a.op(GETLOCAL1).op(GETLOCAL2).uu(CALLPROPERTY, child_at, 1).u(GETPROPERTY, scale_x);
+-        a.byte(PUSHBYTE, 0).op(GREATERTHAN).op(GETLOCAL3).branch(IFNE, "pass");
++        a.byte(PUSHBYTE, if moved { 1 } else { 0 }).op(GREATERTHAN).op(GETLOCAL3).branch(pad_wrong, "pass");
+         a.op(RETURNVOID);
+         a.label("pass", false);
+         a.op(GETLOCAL0).op(GETLOCAL0).u(GETPROPERTY, shown).op(INCREMENT).u(SETPROPERTY, shown);
+-        a.op(GETLOCAL3).op(NOT).op(CONVERT_D).u(SETLOCAL, 4);
+-        a.op(GETLOCAL3).op(CONVERT_D).u(SETLOCAL, 5);
++        if moved {
++            // The key cap mask away (5000 pixels) when the pad is wanted,
++            // the pad mask away when it is not.
++            a.op(GETLOCAL3).op(CONVERT_D).byte(PUSHBYTE, 100).op(MULTIPLY).byte(PUSHBYTE, 50).op(MULTIPLY).u(SETLOCAL, 4);
++            a.op(GETLOCAL3).op(NOT).op(CONVERT_D).byte(PUSHBYTE, 100).op(MULTIPLY).byte(PUSHBYTE, 50).op(MULTIPLY).u(SETLOCAL, 5);
++        } else {
++            a.op(GETLOCAL3).op(NOT).op(CONVERT_D).u(SETLOCAL, 4);
++            a.op(GETLOCAL3).op(CONVERT_D).u(SETLOCAL, 5);
++        }
+         for name in [scale_x, scale_y] {
+             a.op(GETLOCAL1).byte(PUSHBYTE, 1).uu(CALLPROPERTY, child_at, 1).u(GETLOCAL, 4).u(SETPROPERTY, name);
+         }
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -122,12 +122,37 @@ fn still_placements(body: &[u8]) -> Option<(Vec<&[u8]>, bool)> {
+     (frames <= 1 && !placed.is_empty()).then(|| (placed.into_iter().map(|(_, body)| body).collect(), frames == 1))
+ }
+ 
+-/// A mask layer's matrix that shows (`shown`, scale 1) or hides (scale
+-/// 0, nothing clipped through) the pieces under it: scale terms of 18 bits
+-/// (16.16 fixed point), no rotation, no translation; 48 bits.
++/// Omega: whether a hidden mask is moved away (patch 162) instead of
++/// scaled to 0. `DARNER_OMEGA_PROMPT_MASKS_MOVE=0`: scaled, as before.
++/// V460 showed the key caps never coming back once their mask had been
++/// placed at scale 0: the title's player changes a scale relative to the
++/// one it has, and nothing times 0 is 1. A move is absolute.
++pub(crate) fn masks_move() -> bool {
++    static MOVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *MOVE.get_or_init(|| std::env::var_os("DARNER_OMEGA_PROMPT_MASKS_MOVE").is_none_or(|v| v != "0"))
++}
++
++/// Where a hidden mask is moved, in twips on each axis (5000 pixels): the
++/// veil reaches 32767 twips, so it then covers none of the icon.
++pub(crate) const HIDDEN_AT_TWIPS: u64 = 100_000;
++
++/// A mask layer's matrix that shows (`shown`) or hides the pieces under
++/// it: with [`masks_move`] no scale, no rotation and an 18-bit translation
++/// of 0 or [`HIDDEN_AT_TWIPS`] on each axis (43 bits); otherwise scale
++/// terms of 18 bits (16.16 fixed point, 1 or 0), no rotation, no
++/// translation (48 bits).
+ pub(crate) fn veil(shown: bool) -> [u8; VEIL_LEN] {
+-    let scale: u64 = if shown { 0x1_0000 } else { 0 };
+-    let bits: u64 = ((((1 << 5 | 18) << 18 | scale) << 18 | scale) << 1) << 5;
++    veil_for(shown, masks_move())
++}
++
++fn veil_for(shown: bool, moved: bool) -> [u8; VEIL_LEN] {
++    let bits: u64 = if moved {
++        let at = if shown { 0 } else { HIDDEN_AT_TWIPS };
++        (((18 << 18) | at) << 18 | at) << 5
++    } else {
++        let scale: u64 = if shown { 0x1_0000 } else { 0 };
++        ((((1 << 5 | 18) << 18 | scale) << 18 | scale) << 1) << 5
++    };
+     let mut out = [0; VEIL_LEN];
+     out.copy_from_slice(&bits.to_be_bytes()[2..]);
+     out
+@@ -880,8 +905,8 @@ mod tests {
+     /// switched where they are.
+     #[test]
+     fn masks_hide_and_show() {
+-        assert_eq!(veil(true), [0xC9, 0x00, 0x00, 0x40, 0x00, 0x00]);
+-        assert_eq!(veil(false), [0xC8, 0x00, 0x00, 0x00, 0x00, 0x00]);
++        assert_eq!(veil_for(true, false), [0xC9, 0x00, 0x00, 0x40, 0x00, 0x00]);
++        assert_eq!(veil_for(false, false), [0xC8, 0x00, 0x00, 0x00, 0x00, 0x00]);
+         let mut movie = vec![0xEE; 20];
+         show_set(&mut movie, &[1], &[10, 18], true);
+         assert_eq!(movie[1..7], veil(true));
+@@ -889,6 +914,26 @@ mod tests {
+         assert!(movie[7..10].iter().chain(&movie[16..]).all(|&b| b == 0xEE), "nothing else, nor past the end");
+     }
+ 
++    /// Omega: a moved mask's matrix reads back as no scale, no rotation and
++    /// a translation of 0 or 100000 twips on each axis.
++    #[test]
++    fn moved_masks_read_back() {
++        for (shown, at) in [(true, 0i64), (false, HIDDEN_AT_TWIPS as i64)] {
++            let bytes = veil_for(shown, true);
++            let mut word = [0u8; 8];
++            word[2..].copy_from_slice(&bytes);
++            let bits = u64::from_be_bytes(word) << 16;
++            let take = |from: u32, n: u32| (bits << from) >> (64 - n);
++            assert_eq!(take(0, 1), 0, "no scale");
++            assert_eq!(take(1, 1), 0, "no rotation");
++            assert_eq!(take(2, 5), 18);
++            let signed = |v: u64| ((v << 46) as i64) >> 46;
++            assert_eq!(signed(take(7, 18)), at);
++            assert_eq!(signed(take(25, 18)), at);
++            assert_eq!(take(43, 21), 0, "padding");
++        }
++    }
++
+     /// Omega: the masks' veil fits a shape record (it did not, so the live
+     /// movie was never built in the game).
+     #[test]
