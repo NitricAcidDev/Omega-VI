@@ -315,6 +315,8 @@ seconds the log line `heap buffer pass by the list's frame` counts the
 late lists and how many would have run a pass too early.
 
 
+Ray tracing speed (8 December): with RT on and off the card is 89-95 % busy in Tommy's V448 logs, so RT's roughly 10 ms a frame is card work. Patch 135 (`DARNER_OMEGA_RT_FAST_TRACE`, on unless `0`) builds the TLAS, which is always built anew, and BLASes that are never refitted for fast tracing instead of with the title's update and fast-build flags; same structures and picture. Details and the check are in the performance notes.
+
 Shadow flicker with hardware RT remains open. The runner now attaches each BLAS
 snapshot to the host TLAS that actually uses it. The optional fresh-TLAS test
 also gives each build a separate buffer. Verify the same house corner in

@@ -1940,3 +1940,44 @@ the first-run check at 2.0 FPS, wrote the warmed marker and continued to
 gameplay without restarting. The cinematic still averaged 1.9–2.2 base
 FPS. Early gameplay averaged 3.3–3.4 FPS in two samples, with zero dropped
 draws. These samples do not show a gameplay speedup.
+
+## Hardware RT on V448: where the cost is, and fast-trace structures (patch 135, 8 December 2026)
+
+Tommy's V448 play logs, gameplay intervals only (over 1,500 draws a frame), quartiles:
+
+| Run | FPS (25/50/75 %) | Card busy at the median | Submitting thread | Thin lists (all threads) |
+| --- | --- | ---: | ---: | ---: |
+| Series X, hardware RT, DLSS Quality + RR (`omega-play-20261208-083331`) | 11.8 / 18.4 / 20.0 | 92 % | 32.4 ms | 201 ms |
+| Series X, RT off, DLSS Quality (`omega-play-20261207-234822`) | 18.1 / 22.5 / 26.9 | 94 % | 30.3 ms | 162 ms |
+
+The card is 89-95 % busy with ray tracing on and off, so the roughly 10 ms that RT adds to a
+frame (54 against 44 ms at the medians) is card work: the traced passes (5.4 lifted ray-query
+dispatches a frame) and the structure builds. The CPU side of RT is small by comparison: BLAS
+preparation 24 ms a second and TLAS preparation 13 ms a second over all threads (about 1.3 and
+0.7 ms a frame), and 0.25 ms to make each BLAS buffer. Per frame the card builds about 3 TLASes
+of about 5,100 instances, 3 BLASes, 17 BLAS refits and 0.4 rehydrates.
+
+larpcity/larp's ray tracing is a different design (it hooks `XboxBvhBuilder.dll` and makes the
+title's own structure memory host buffers, so the title's allocator, budget and frees decide;
+larp reports 144-229 MB of structures where the runner keeps about 1.4 GB). Its recent RT
+commits (sorted instance-table cursor `d30dae3`, RwLock map reads `da4376e`, live holds without
+clones `33d3e0e`) change code the runner does not have. `3782be1` fixes VIctory's approximate
+wave32 translation of nine compute programs; the runner folds those programs exactly on NVIDIA.
+`7e0a7f0` (`RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES` in every translated ray query) changes the
+translation of the ray-traced shaders and needs the runner never to build procedural geometry;
+patch 135 counts procedural geometries first.
+
+Patch 135 (`runner-135-rt-fast-trace-structures.patch`, `DARNER_OMEGA_RT_FAST_TRACE`, on unless
+`0`): the runner always builds a TLAS anew, but it passed the title's flags, ALLOW_UPDATE (a
+layout for updates it never asks for) and PREFER_FAST_BUILD where the title asked for it. Now a
+TLAS is built with PREFER_FAST_TRACE only, and a BLAS that is never refitted (no ALLOW_UPDATE,
+no PERFORM_UPDATE) takes PREFER_FAST_TRACE in place of PREFER_FAST_BUILD. Refittable BLASes keep
+the title's flags, since a refit needs its source's flags. The instances, triangles and their
+flags are unchanged, so the picture is too; only the driver's layout changes, and sizes come
+from the host's own prebuild of the flags it builds with. A new 5-second line, "hardware RT
+build flags since the start", says what the title asked for and how many builds were changed.
+
+**To check (Tommy):** Series X, hardware RT, your usual settings, the same place as a recent
+run: base FPS against the V448 table row (18.5 median). Read the "hardware RT build flags" line:
+if "builds given fast trace instead" stays 0, the title already asked for fast tracing and the
+patch changes nothing. For an A/B, `DARNER_OMEGA_RT_FAST_TRACE=0` in `darner-settings.txt`.
