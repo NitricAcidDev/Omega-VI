@@ -242,6 +242,25 @@ readiness and identity checks. Verify foliage and materials during a Series X
 
 ## Renderer follow-ups
 
+### Trees still flicker on V464 (8 December, 21:26 session)
+
+Tommy reports the tree flicker as the worst problem on V464, which already
+has patches 136 to 139. The strip at title frame 26456 shows a parking lot
+with the canopy and palm shadows and a doorway bush gone for one picture.
+Thin lists are still on there with 7 translating threads. The only setting
+ever measured at zero flashes is `DARNER_THIN=0` (5 December, four runs,
+about 4 base FPS less), so it was added to Tommy's `darner-settings.txt`
+as a test; the file before it is `darner-settings.txt.before-thin-off-20261208`.
+If the trees are steady, the remaining fault is in the thin-list path and
+needs a real fix before thin lists go back on. If they still flicker, the
+thin lists are not the cause any more: next compare with
+`DARNER_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298` (upstream saw flickering
+shadows with the heat-haze pass running, commit `d99a4b1`).
+
+Keyboard prompts: the same session was V464, which still hid a prompt mask
+by scaling it to 0. Patch 162 moves it away instead and is in V469, built
+at 21:35 and not yet played.
+
 ### Slow opening cinematic and lag that lasts until the map (8 December)
 
 Read from Tommy's V444-V448 play logs (no game run). In the slow stretches the
