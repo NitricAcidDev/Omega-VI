@@ -263,9 +263,28 @@ thin threads' stacks while it is slow (an in-process sampler that unwinds with
 and the build's `omega.pdb`), then fix what it shows. A preload screen alone
 cannot fix this.
 
-### Preload never saves its pipeline library
+Later reading (preload thread, 8 December): a menu or the map switches the mode
+both ways. V448 23:51:02 (a 104 FPS menu frame) then slow until 00:03:49 (a 67
+FPS menu frame), again 01:48-01:57; the 08:36 cinematic stayed slow until the
+map at 08:39:22 (82 FPS, 715 draws), then 3-4 µs a call. Draw counts are the
+same in both modes, no pipelines are waiting, and slot eviction
+(`DARNER_SLOT_EVICT`) only shows in one of the two runs. Patch 142 adds a line
+beside the thin line: the threads' own user and kernel time against the wall
+time, page faults and free RAM. Read it in the next slow stretch: if the
+threads' own time grows with the wall time, it is work (or page faults, in
+kernel time); if not, they wait (a lock, or not scheduled).
 
-Every `omega-preload-*.log` since 7 December ends with
+### Preload never saves its pipeline library (fixed by patch 140)
+
+Cause: `darner preload` runs warm's step 2 on threads of its own process
+(runner-65). Their first pipeline opened the host library (`library()`, a
+`OnceLock`) before step 3 named its folder (`use_library`), so the process kept
+an empty library with no folder; step 3 stored ~7,000 pipelines in it and the
+save had no folder to write to. Patch 140 opens no library until its folder is
+known (`DARNER_OMEGA_LIBRARY_WAITS_FOR_FOLDER=0`: as before). The first preload
+after it writes the library once; later ones should store almost nothing.
+
+Every `omega-preload-*.log` since 7 December ended with
 `saving the preloaded host pipeline library` / `7,0xx host pipeline library
 entries remain unsaved` (`library.rs` `check_preload_save`). No library warning
 is printed, so `save_inner` or `save_library` returned `Ok(0)` with `added`

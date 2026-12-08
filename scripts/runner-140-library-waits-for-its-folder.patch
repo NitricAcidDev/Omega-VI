@@ -1,0 +1,34 @@
+Open the host pipeline library only once its folder is known, so the preload's
+last step stores its pipelines in the library the runs load and its save writes them.
+Before, warm's in-process threads (runner-65) opened an empty library with no folder
+first, and the preload's save wrote nothing ("7324 entries remain unsaved" in every
+preload since 7 December), so every start made ~7,000 pipelines again (about 23 s).
+DARNER_OMEGA_LIBRARY_WAITS_FOR_FOLDER=0: as before.
+
+diff --git a/crates/darner-gpu/src/pipeline/library.rs b/crates/darner-gpu/src/pipeline/library.rs
+index 0f3c4cb..603dc7b 100644
+--- a/crates/darner-gpu/src/pipeline/library.rs
++++ b/crates/darner-gpu/src/pipeline/library.rs
+@@ -803,6 +803,22 @@ fn load_cache(root: &Path, scoped: Option<PathBuf>, keep_old: bool) -> (Blob, Op
+ 
+ fn library() -> Option<&'static Library> {
+     static LIBRARY: OnceLock<Option<Library>> = OnceLock::new();
++    // Omega (runner-140): no library is opened, and none is kept, while no folder for it
++    // is known yet. `darner preload` makes its step 2 pipelines on threads of its own
++    // process (runner-65) before step 3 names the library's folder (`use_library`); the
++    // first of those pipelines opened an empty library with no folder, kept for the whole
++    // process, and step 3 stored its ~7,000 pipelines there: the save at its end wrote
++    // nothing ("7324 host pipeline library entries remain unsaved", every preload since
++    // 7 December), so every start made them again (about 23 s) and the runs never loaded
++    // them. Pipelines made before the folder is known are made without a library, which
++    // is what step 2 wants (the driver's own cache keeps them).
++    // `DARNER_OMEGA_LIBRARY_WAITS_FOR_FOLDER=0`: as before.
++    if let Some(library) = LIBRARY.get() {
++        return library.as_ref();
++    }
++    if crate::toggled!("DARNER_OMEGA_LIBRARY_WAITS_FOR_FOLDER") && library_dir().is_none() {
++        return None;
++    }
+     LIBRARY
+         .get_or_init(|| {
+             let device = &crate::host::host()?.device;

@@ -1,0 +1,122 @@
+Log where the list-translating threads' time goes: their own user and kernel time against
+the wall time, the process's page faults and the PC's free memory, one line with the thin
+line. For the slow stretches after some menus (8 December 2026), where a call took 4 to
+10 times as long with the same draws. DARNER_OMEGA_THIN_CPU=0: not counted.
+
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index 52f73c1..a2c6164 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -532,6 +532,7 @@ fn start() {
+     for i in 0..threads {
+         let worker = move || {
+             crate::cores::keep_list_worker("darner-list");
++            cpu::note_worker();
+             crate::queue::no_drain_here();
+             loop {
+                 let recording = {
+@@ -598,6 +599,7 @@ pub(crate) fn line(frames: f64) {
+         in_order(),
+         REPEATS.swap(0, Relaxed) as f64 / frames
+     );
++    cpu::line(frames, s[0], s[1] / 1000.0);
+     #[cfg(feature = "diagnostics")]
+     if repeat::on() {
+         repeat::line(frames);
+@@ -1729,3 +1731,96 @@ mod tests {
+         assert_eq!(record(0), [0; RECORD]);
+     }
+ }
++
++/// Omega (runner-142): where the translating threads' time goes, for the slow stretches
++/// (8 December 2026: after some menus, the map among them, a call took 4 to 10 times as long
++/// for minutes, with the same draws, until another menu). The wall time above counts waits;
++/// this line splits it: the threads' own processor time in user and kernel mode (kernel
++/// time grows with page faults and system calls), the rest waiting or not scheduled, with
++/// the process's page faults and the PC's free memory. One line with the thin one.
++/// `DARNER_OMEGA_THIN_CPU=0`: not counted, no line.
++mod cpu {
++    use std::sync::Mutex;
++
++    /// The workers' handles (query rights only).
++    static WORKERS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
++    /// The sums at the last line: kernel and user 100 ns units, page faults.
++    static LAST: Mutex<(u64, u64, u64)> = Mutex::new((0, 0, 0));
++
++    fn on() -> bool {
++        crate::toggled!("DARNER_OMEGA_THIN_CPU")
++    }
++
++    /// A worker thread notes itself as it starts.
++    pub(super) fn note_worker() {
++        use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
++        if !on() {
++            return;
++        }
++        // SAFETY: this thread's own id.
++        let handle = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, GetCurrentThreadId()) };
++        if !handle.is_null() {
++            WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(handle as isize);
++        }
++    }
++
++    fn sums() -> (u64, u64, u64) {
++        use windows_sys::Win32::Foundation::FILETIME;
++        use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
++        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetThreadTimes};
++        let ticks = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
++        let (mut kernel, mut user) = (0u64, 0u64);
++        for &h in WORKERS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
++            let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
++            let (mut c, mut e, mut k, mut u) = (zero, zero, zero, zero);
++            // SAFETY: a live handle of ours with query rights; room for the answers.
++            if unsafe { GetThreadTimes(h as _, &mut c, &mut e, &mut k, &mut u) } != 0 {
++                kernel += ticks(k);
++                user += ticks(u);
++            }
++        }
++        let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
++        counters.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
++        // SAFETY: our own process; room for the answer.
++        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) };
++        (kernel, user, u64::from(counters.PageFaultCount))
++    }
++
++    fn free_physical_mb() -> u64 {
++        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
++        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
++        status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
++        // SAFETY: room for the answer.
++        if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
++            return 0;
++        }
++        status.ullAvailPhys >> 20
++    }
++
++    /// The line, per frame over `frames` frames that translated `calls` calls in `wall_ms`.
++    pub(super) fn line(frames: f64, calls: f64, wall_ms: f64) {
++        if !on() || frames <= 0.0 {
++            return;
++        }
++        let now = sums();
++        let before = std::mem::replace(&mut *LAST.lock().unwrap_or_else(|e| e.into_inner()), now);
++        if before == (0, 0, 0) {
++            return;
++        }
++        let ms = |a: u64, b: u64| a.saturating_sub(b) as f64 / 10_000.0 / frames;
++        let (kernel, user) = (ms(now.0, before.0), ms(now.1, before.1));
++        let faults = now.2.saturating_sub(before.2) as f64 / frames;
++        let us_each = |t: f64| if calls > 0.0 { t * 1000.0 / calls } else { 0.0 };
++        tracing::info!(
++            "list translating threads' own time per frame (DARNER_OMEGA_THIN_CPU=0: no line): {:.1} ms user + {:.1} ms kernel of {:.1} ms wall, so {:.1} ms waiting or not scheduled; per call {:.1} us running of {:.1} us; page faults of the process {:.0} a frame; the PC's free memory {} MB",
++            user,
++            kernel,
++            wall_ms,
++            (wall_ms - user - kernel).max(0.0),
++            us_each(user + kernel),
++            us_each(wall_ms),
++            faults,
++            free_physical_mb()
++        );
++    }
++}
