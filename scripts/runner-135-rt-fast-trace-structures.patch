@@ -1,0 +1,171 @@
+Omega: build ray-tracing structures the card never updates for fast tracing (DARNER_OMEGA_RT_FAST_TRACE, on unless 0).
+
+The runner always builds a TLAS anew, but passed the title's ALLOW_UPDATE and PREFER_FAST_BUILD;
+a TLAS now takes PREFER_FAST_TRACE only, and a BLAS that is never refitted takes PREFER_FAST_TRACE
+in place of PREFER_FAST_BUILD. Refittable BLASes keep the title's flags. Same structures, faster rays.
+A 5 s line reports the flags the title asked for and how many builds were changed.
+
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index bdca7c2..31d4015 100644
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -408,6 +408,81 @@ unsafe fn read_geometries(inputs: &XboxBuildInputs) -> Vec<OwnedGeometry> {
+     out
+ }
+ 
++/// The title's build flags as asked and as built (`DARNER_OMEGA_RT_FAST_TRACE`): 0 TLAS builds,
++/// 1 of them asked PREFER_FAST_BUILD, 2 asked ALLOW_UPDATE, 3 asked PREFER_FAST_TRACE; 4 BLAS builds
++/// that are never refitted (no ALLOW_UPDATE), 5 of them asked PREFER_FAST_BUILD, 6 asked
++/// PREFER_FAST_TRACE, 7 asked neither; 8 builds whose flags were changed; 9 procedural (AABB)
++/// geometries built.
++static FAST_TRACE_STATS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
++
++/// Whether structures the card is not asked to update in place are built for tracing speed
++/// (`DARNER_OMEGA_RT_FAST_TRACE`, on unless `0`, Omega VI).
++///
++/// The runner always builds a top level anew (it never asks the card for a TLAS update), yet
++/// it built it with the title's flags: ALLOW_UPDATE, which lets the driver lay the structure
++/// out for updates it never gets, and PREFER_FAST_BUILD where the title asked for it. On
++/// NVIDIA a structure built for updates or for build speed is slower to trace through. With the
++/// switch on a TLAS drops ALLOW_UPDATE and PREFER_FAST_BUILD and takes PREFER_FAST_TRACE, and a
++/// BLAS that may never be refitted (no ALLOW_UPDATE, no PERFORM_UPDATE) drops PREFER_FAST_BUILD
++/// and takes PREFER_FAST_TRACE. What is built (the instances, the triangles, their order and
++/// flags) is unchanged; only the driver's layout is. Refittable BLASes keep the title's flags
++/// (a refit needs its source's flags). Sizes come from the host's own prebuild of the flags it
++/// builds with, so the title's memory is not involved.
++fn fast_trace_on() -> bool {
++    let on = crate::toggled!("DARNER_OMEGA_RT_FAST_TRACE");
++    static SAID: std::sync::Once = std::sync::Once::new();
++    SAID.call_once(|| tracing::info!(on, "hardware RT: structures that are never updated built for fast tracing (DARNER_OMEGA_RT_FAST_TRACE)"));
++    on
++}
++
++/// [`fast_trace_on`]'s flags for a structure built anew: `tlas` for a top level (never updated
++/// here), else a BLAS, changed only when it is not refittable. Counts what the title asked.
++fn fast_trace_flags(
++    mut flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS,
++    tlas: bool,
++) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS {
++    const UPDATE: i32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE.0;
++    const TRACE: i32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0;
++    const BUILD: i32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0;
++    const PERFORM: i32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0;
++    let f = flags.0;
++    let count = |i: usize| {
++        FAST_TRACE_STATS[i].fetch_add(1, Ordering::Relaxed);
++    };
++    if tlas {
++        count(0);
++        if f & BUILD != 0 {
++            count(1);
++        }
++        if f & UPDATE != 0 {
++            count(2);
++        }
++        if f & TRACE != 0 {
++            count(3);
++        }
++        if fast_trace_on() {
++            flags.0 = (f & !(UPDATE | BUILD | PERFORM)) | TRACE;
++        }
++    } else {
++        if f & (UPDATE | PERFORM) != 0 {
++            return flags;
++        }
++        count(4);
++        match (f & BUILD != 0, f & TRACE != 0) {
++            (true, _) => count(5),
++            (false, true) => count(6),
++            (false, false) => count(7),
++        }
++        if fast_trace_on() {
++            flags.0 = (f & !BUILD) | TRACE;
++        }
++    }
++    if flags.0 != f {
++        count(8);
++    }
++    flags
++}
++
+ /// Masks console build flags to PC-valid `D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS`.
+ fn pc_build_flags(flags: u32, want_compaction: bool) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS {
+     // PC bits: ALLOW_UPDATE(0x1) | ALLOW_COMPACTION(0x2) | PREFER_FAST_TRACE(0x4)
+@@ -2520,6 +2595,21 @@ pub(crate) fn report_line(frames: f64) {
+         p(2),
+         p(3),
+     );
++    let f = |i: usize| FAST_TRACE_STATS[i].load(Ordering::Relaxed);
++    tracing::info!(
++        "hardware RT build flags since the start (DARNER_OMEGA_RT_FAST_TRACE={}): TLAS builds {} (asked fast build {},          allow update {}, fast trace {}); BLAS builds never refitted {} (asked fast build {}, fast trace {}, neither {});          builds given fast trace instead {}; procedural geometries {}",
++        u8::from(fast_trace_on()),
++        f(0),
++        f(1),
++        f(2),
++        f(3),
++        f(4),
++        f(5),
++        f(6),
++        f(7),
++        f(8),
++        f(9),
++    );
+     let waiting = mgr.queue.lock().unwrap_or_else(|e| e.into_inner()).waiting.len();
+     // The card's count of instances masked for a BLAS not built yet, as of
+     // its last copy back (every TLAS build).
+@@ -4678,7 +4768,7 @@ impl HwRtManager {
+                 continue;
+             }
+             let want_compaction = b.postbuild.iter().any(|&(_, kind)| kind == 0);
+-            let mut flags = pc_build_flags(b.flags, want_compaction);
++            let mut flags = fast_trace_flags(pc_build_flags(b.flags, want_compaction), false);
+             let was_update_req = (flags.0 as u32
+                 & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0 as u32)
+                 != 0;
+@@ -4720,6 +4810,7 @@ impl HwRtManager {
+                         }
+                     }
+                     OwnedGeometry::Aabbs { flags: gflags, count, start_address, stride } => {
++                        FAST_TRACE_STATS[9].fetch_add(1, Ordering::Relaxed);
+                         let desc = self
+                             .prepare_aabbs(list, gflags, count, start_address, stride)
+                             .unwrap_or_else(|| self.inactive_geometry(false, gflags));
+@@ -5246,7 +5337,7 @@ impl HwRtManager {
+         }
+         let started = std::time::Instant::now();
+         let want_compaction = b.postbuild.iter().any(|&(_, kind)| kind == 0);
+-        let mut flags = pc_build_flags(b.flags, want_compaction);
++        let mut flags = fast_trace_flags(pc_build_flags(b.flags, want_compaction), true);
+         let uav_barrier = D3D12_RESOURCE_BARRIER {
+             Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+             ..Default::default()
+@@ -6342,6 +6433,29 @@ mod tests {
+         assert_eq!(order(q.take(&mut budget)), [3]);
+     }
+ 
++    #[test]
++    fn fast_trace_changes_only_structures_never_updated() {
++        use windows::Win32::Graphics::Direct3D12::*;
++        let f = |v: i32| D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(v);
++        let (update, compaction, trace, build, perform) = (
++            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE.0,
++            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_COMPACTION.0,
++            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0,
++            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0,
++            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0,
++        );
++        if std::env::var_os("DARNER_OMEGA_RT_FAST_TRACE").is_some_and(|v| v == "0") {
++            return;
++        }
++        // A top level is always built anew: no update layout, built for tracing.
++        assert_eq!(super::fast_trace_flags(f(update | build), true).0, trace);
++        // A BLAS never refitted: fast trace in place of fast build, compaction kept.
++        assert_eq!(super::fast_trace_flags(f(build | compaction), false).0, trace | compaction);
++        // Refittable ones and refits keep the title's flags (a refit needs its source's).
++        assert_eq!(super::fast_trace_flags(f(update | build), false).0, update | build);
++        assert_eq!(super::fast_trace_flags(f(perform | build), false).0, perform | build);
++    }
++
+     #[test]
+     fn refits_have_their_own_budget_and_order() {
+         let mut budget = Budget::new(SMALL);
