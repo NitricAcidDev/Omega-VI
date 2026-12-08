@@ -1,0 +1,324 @@
+Round a reciprocal that feeds a rounding to the nearest, as the console does, so the
+screen-space reflections on water, wet roads and glass stop resolving in dark 4x4 squares
+(port of larpcity/larp 9b3d8db; DARNER_OMEGA_RCP_ROUND=0 turns it off).
+
+diff --git a/crates/darner-gpu/src/shader_cache.rs b/crates/darner-gpu/src/shader_cache.rs
+index 9e1fc4d..0d3ccc3 100644
+--- a/crates/darner-gpu/src/shader_cache.rs
++++ b/crates/darner-gpu/src/shader_cache.rs
+@@ -123,7 +123,7 @@ pub(crate) fn counts() -> (u64, u64) {
+ /// `DARNER_HDR_CLAMP=0`, `DARNER_SAMPLED_MARKS=1` or `DARNER_DEFRAG=0` still
+ /// were. The other switches the translator reads are in the key another way or
+ /// change no translation: the tests check each of them.
+-const KEYED: [&str; 62] = [
++const KEYED: [&str; 63] = [
+     "DARNER_QUAD_HELPERS",
+     "DARNER_EXACT64",
+     "DARNER_HWRT_MIN_T",
+@@ -186,6 +186,7 @@ const KEYED: [&str; 62] = [
+     "DARNER_MOVREL_WATERFALL",
+     "DARNER_LICM_CBUF",
+     "DARNER_MESH_COUNTS",
++    "DARNER_OMEGA_RCP_ROUND",
+ ];
+ 
+ /// What identifies a translation beside its container: the translator
+diff --git a/crates/darner-shader/src/emit/lower.rs b/crates/darner-shader/src/emit/lower.rs
+index 5c0f627..ec092e5 100644
+--- a/crates/darner-shader/src/emit/lower.rs
++++ b/crates/darner-shader/src/emit/lower.rs
+@@ -151,6 +151,18 @@ pub(crate) fn nan_scrub() -> bool {
+     *ON.get_or_init(|| std::env::var_os("DARNER_NAN_SCRUB").is_some_and(|v| v == "1"))
+ }
+ 
++/// `DARNER_OMEGA_RCP_ROUND=0`: off. Where a rounding to a whole number reads a
++/// `v_rcp_f32` soon after, the host's quotient (D3D allows 2.5 ULP; NVIDIA's
++/// `1/984` is one ULP high) is moved to the correctly rounded reciprocal, as the
++/// console's is: the title scales its screen-space reflection bins by
++/// `ceil(w * rcp(w / 2))`, which one ULP high makes 3 for 2, and the reflections
++/// on water, wet roads and glass then resolve in dark 4x4 squares. Ported from
++/// larpcity/larp 9b3d8db. Part of the translation: the shader cache keys on it.
++pub(crate) fn rcp_round() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_RCP_ROUND").is_none_or(|v| v != "0"))
++}
++
+ /// Whether dword-or-wider `buffer_load_*`/`buffer_store_*` clear the two low
+ /// bits of their byte address, as the console does in DWORD alignment mode
+ /// (RDNA2 ISA 8.1.7). `DARNER_VMEM_ALIGN4=0`: off. A console that runs
+@@ -516,6 +528,8 @@ struct Lower<'a> {
+     numbers: OnceCell<HashSet<Value>>,
+     /// The instructions reading each value, made on first use ([`Self::computed_with`]).
+     readers: OnceCell<HashMap<Value, Vec<&'a Inst>>>,
++    /// The phis each value is an argument of ([`Lower::rcp_quantized`]).
++    phi_readers: OnceCell<HashMap<Value, Vec<Value>>>,
+     exports: HashMap<Site, &'a Export>,
+     interps: HashMap<Site, &'a Interp>,
+     /// Inputs declared at center that are also evaluated at centroid.
+@@ -1954,6 +1968,7 @@ impl<'a> Lower<'a> {
+             scalar: x.res.scalar.iter().copied().collect(),
+             numbers: OnceCell::new(),
+             readers: OnceCell::new(),
++            phi_readers: OnceCell::new(),
+             exports: x.io.exports.iter().map(|e| (e.site, e)).collect(),
+             interps: {
+                 let mut m: HashMap<Site, &Interp> = x.io.interps.iter().map(|(s, i)| (*s, i)).collect();
+@@ -4597,6 +4612,125 @@ impl<'a> Lower<'a> {
+         self.s.m.select(c, bad, zero, f)
+     }
+ 
++    /// The instructions that read `v` (the index [`Self::computed_with`] builds).
++    fn readers_of(&self, v: Value) -> &[&'a Inst] {
++        let readers = self.readers.get_or_init(|| {
++            let mut readers: HashMap<Value, Vec<&'a Inst>> = HashMap::new();
++            for i in self.x.p.blocks.iter().flat_map(|b| &b.insts) {
++                for r in &i.reads {
++                    let at = readers.entry(r.1).or_default();
++                    if !at.last().is_some_and(|&l| std::ptr::eq(l, i)) {
++                        at.push(i);
++                    }
++                }
++            }
++            readers
++        });
++        readers.get(&v).map_or(&[], Vec::as_slice)
++    }
++
++    /// Whether a rounding to a whole number ([`RCP_QUANTIZERS`]) reads the reciprocal `inst`
++    /// writes after at most [`RCP_QUANT_DEPTH`] float multiplies or adds ([`RCP_CARRIERS`]);
++    /// moves, selects and phis count none. Only there is a quotient one ULP off a whole
++    /// step off (the title's `ceil(w * rcp(w / 2))`). Ported from larpcity/larp 9b3d8db.
++    fn rcp_quantized(&self, inst: &Inst) -> bool {
++        let p = self.x.p;
++        let phis = self.phi_readers.get_or_init(|| {
++            let mut m: HashMap<Value, Vec<Value>> = HashMap::new();
++            for phi in p.blocks.iter().flat_map(|b| &b.phis) {
++                for &a in &phi.args {
++                    m.entry(a).or_default().push(phi.value);
++                }
++            }
++            m
++        });
++        let mut best: HashMap<Value, u32> = HashMap::new();
++        let mut work: Vec<(Value, u32)> =
++            inst.writes.iter().filter(|w| matches!(w.0, Reg::V(_))).map(|w| (w.1, 0)).collect();
++        while let Some((val, depth)) = work.pop() {
++            if best.get(&val).is_some_and(|&d| d <= depth) {
++                continue;
++            }
++            best.insert(val, depth);
++            for &phi in phis.get(&val).into_iter().flatten() {
++                work.push((phi, depth));
++            }
++            for &u in self.readers_of(val) {
++                let operands = crate::ir::operand_reads(p, u);
++                if !u.reads.iter().any(|rd| rd.1 == val && operands.contains(&rd.0)) {
++                    continue;
++                }
++                let name = u.name();
++                if RCP_QUANTIZERS.contains(&name) {
++                    return true;
++                }
++                let plain = matches!(&u.fields, Fields::Valu(v)
++                    if v.abs == 0 && v.neg == 0 && v.neg_hi == 0 && !v.clamp && v.omod == 0);
++                let next = if plain && matches!(name, "v_mov_b32" | "v_cndmask_b32" | "v_readfirstlane_b32") {
++                    depth
++                } else if RCP_CARRIERS.contains(&name) && depth < RCP_QUANT_DEPTH {
++                    depth + 1
++                } else {
++                    continue;
++                };
++                for &(wr, w) in &u.writes {
++                    if matches!(wr, Reg::V(_) | Reg::S(_)) {
++                        work.push((w, next));
++                    }
++                }
++            }
++        }
++        false
++    }
++
++    /// `r`, the host's quotient `1 / a` (within a few ULP), moved to the reciprocal rounded
++    /// to nearest (larpcity/larp 9b3d8db: one estimate of the ULPs off from the exact
++    /// mantissa product, one check for the last). `a` outside exponents 1..=251 keeps `r`.
++    fn rcp_rounded(&mut self, a: V, r: V) -> V {
++        let c = self.cur;
++        let k = |l: &mut Self, v: u32| l.s.m.i32(v);
++        let ab = self.as_int(a);
++        let r0 = self.as_int(r);
++        let (frac, hidden) = (k(self, 0x7F_FFFF), k(self, 0x80_0000));
++        let (zero, one, k23, k255) = (k(self, 0), k(self, 1), k(self, 23), k(self, 255));
++        let ma = self.s.m.bin(c, Bin::And, ab, frac);
++        let ma = self.s.m.bin(c, Bin::Or, ma, hidden);
++        let e = self.s.m.bin(c, Bin::LShr, ab, k23);
++        let e = self.s.m.bin(c, Bin::And, e, k255);
++        let e1 = self.s.m.bin(c, Bin::Sub, e, one);
++        let top = k(self, RCP_EXP_MAX - 1);
++        let normal = self.s.m.cmp(c, pred::IULE, e1, top);
++        let mr = self.s.m.bin(c, Bin::And, r0, frac);
++        let mr = self.s.m.bin(c, Bin::Or, mr, hidden);
++        let d = self.s.m.bin(c, Bin::Mul, ma, mr);
++        let (abs, exp) = (k(self, 0x7FFF_FFFF), k(self, 0x7F80_0000));
++        let inv = self.s.m.bin(c, Bin::And, r0, abs);
++        let inv = self.as_float(inv);
++        let scale = self.s.m.bin(c, Bin::And, ab, exp);
++        let scale = self.as_float(scale);
++        let inv = self.s.m.bin(c, Bin::Mul, inv, scale);
++        let ulp = self.s.m.f32(0x3400_0000);
++        let inv = self.s.m.bin(c, Bin::Mul, inv, ulp);
++        let df = self.s.m.cast(c, Cast::SiToFp, d, self.s.t.f32);
++        let off = self.s.m.bin(c, Bin::Mul, df, inv);
++        let off = self.unary(26, off);
++        let off = self.s.m.cast(c, Cast::FpToSi, off, self.s.t.i32);
++        let rb = self.s.m.bin(c, Bin::Sub, r0, off);
++        let mr = self.s.m.bin(c, Bin::And, rb, frac);
++        let mr = self.s.m.bin(c, Bin::Or, mr, hidden);
++        let d = self.s.m.bin(c, Bin::Mul, ma, mr);
++        let d2 = self.s.m.bin(c, Bin::Shl, d, one);
++        let nma = self.s.m.bin(c, Bin::Sub, zero, ma);
++        let high = self.s.m.cmp(c, pred::SGT, d2, ma);
++        let down = self.s.m.select(c, high, one, zero);
++        let rb = self.s.m.bin(c, Bin::Sub, rb, down);
++        let low = self.s.m.cmp(c, pred::SLT, d2, nma);
++        let up = self.s.m.select(c, low, one, zero);
++        let rb = self.s.m.bin(c, Bin::Add, rb, up);
++        let rb = self.s.m.select(c, normal, rb, r0);
++        self.as_float(rb)
++    }
++
+     fn unary(&mut self, op: u32, f: V) -> V {
+         self.s.op(
+             self.cur,
+@@ -10479,10 +10613,18 @@ impl<'a> Lower<'a> {
+                 float(self, r)
+             }
+             "v_rcp_f32" | "v_rcp_iflag_f32" => {
+-                // shortcut: the hardware reciprocal is approximate (1 ULP); this divides.
++                // The host's divide is not exact (D3D allows 2.5 ULP). Where a rounding to
++                // a whole number reads the reciprocal soon after, that ULP can be a whole
++                // step (`ceil(w * rcp(w / 2))`: 3 for 2), so there the quotient is moved to
++                // the rounded reciprocal (`DARNER_OMEGA_RCP_ROUND=0`: off).
+                 let a = f(self, 0)?;
+                 let one = self.s.m.f32(1.0f32.to_bits());
+                 let r = self.s.m.bin(c, Bin::SDiv, one, a);
++                let r = if inst.name() == "v_rcp_f32" && rcp_round() && self.rcp_quantized(inst) {
++                    self.rcp_rounded(a, r)
++                } else {
++                    r
++                };
+                 float(self, r)
+             }
+             "v_rsq_f32" | "v_sqrt_f32" | "v_log_f32" | "v_exp_f32" | "v_fract_f32"
+@@ -15469,5 +15611,112 @@ fn interp_mode(kind: Barycentric) -> Option<u8> {
+     })
+ }
+ 
++
++/// The largest exponent field [`Lower::rcp_rounded`] corrects: above it the reciprocal is
++/// near or below the smallest normal, where a host that flushes denormals may return zero.
++const RCP_EXP_MAX: u32 = 251;
++
++/// Roundings to a whole number: a reciprocal they read soon after is corrected.
++const RCP_QUANTIZERS: &[&str] = &[
++    "v_ceil_f32",
++    "v_floor_f32",
++    "v_trunc_f32",
++    "v_rndne_f32",
++    "v_fract_f32",
++    "v_cvt_u32_f32",
++    "v_cvt_i32_f32",
++    "v_cvt_flr_i32_f32",
++    "v_cvt_rpi_i32_f32",
++];
++
++/// The most [`RCP_CARRIERS`] a reciprocal may pass through to a rounding and be corrected.
++const RCP_QUANT_DEPTH: u32 = 1;
++
++/// Float operations a reciprocal's error carries through on its way to a rounding.
++const RCP_CARRIERS: &[&str] = &[
++    "v_mul_f32",
++    "v_mul_legacy_f32",
++    "v_mac_f32",
++    "v_mac_legacy_f32",
++    "v_fmac_f32",
++    "v_fmac_legacy_f32",
++    "v_mad_f32",
++    "v_madak_f32",
++    "v_madmk_f32",
++    "v_mad_legacy_f32",
++    "v_fma_f32",
++    "v_fmaak_f32",
++    "v_fmamk_f32",
++    "v_fma_legacy_f32",
++    "v_add_f32",
++    "v_sub_f32",
++    "v_subrev_f32",
++    "v_min_f32",
++    "v_max_f32",
++];
++
++/// [`Lower::rcp_rounded`] on bits: `r` (near `1 / a`) moved to the rounded reciprocal.
++#[cfg(test)]
++fn rcp_rounded_bits(a: u32, r: u32) -> u32 {
++    let e = a >> 23 & 0xFF;
++    if !(1..=RCP_EXP_MAX).contains(&e) {
++        return r;
++    }
++    let ma = a & 0x7F_FFFF | 0x80_0000;
++    let d = ma.wrapping_mul(r & 0x7F_FFFF | 0x80_0000) as i32;
++    let inv = f32::from_bits(r & 0x7FFF_FFFF)
++        * f32::from_bits(a & 0x7F80_0000)
++        * f32::from_bits(0x3400_0000);
++    let off = (d as f32 * inv).round_ties_even() as i32;
++    let rb = r.wrapping_sub(off as u32);
++    let d2 = (ma.wrapping_mul(rb & 0x7F_FFFF | 0x80_0000) << 1) as i32;
++    let t = ma as i32;
++    rb.wrapping_sub(u32::from(d2 > t)).wrapping_add(u32::from(d2 < -t))
++}
++
++#[cfg(test)]
++mod rcp_tests {
++    use super::rcp_rounded_bits;
++
++    fn rounded(a: f32) -> u32 {
++        ((1.0 / f64::from(a)) as f32).to_bits()
++    }
++
++    #[test]
++    fn a_quotient_a_few_ulps_off_is_moved_to_the_rounded_reciprocal() {
++        let mut values = vec![984.0f32, 992.0, 1000.0, 640.0, 1.0, 2.0, 0.5, 3.0, 0.1, -7.3];
++        values.extend([1.0f32.next_up(), 2.0f32.next_down(), 2.0f32.next_up()]);
++        let mut x = 0x1234_5678u32;
++        for _ in 0..20_000 {
++            x ^= x << 13;
++            x ^= x >> 17;
++            x ^= x << 5;
++            let e = 1 + x % 251;
++            values.push(f32::from_bits(x & 0x807F_FFFF | e << 23));
++        }
++        for a in values {
++            let want = rounded(a);
++            let exact = 1.0 / f64::from(a);
++            let ulp = f64::from_bits(exact.abs().to_bits() >> 52 << 52) / f64::from(1 << 23);
++            for off in -6i32..=6 {
++                let r = want.wrapping_add_signed(off);
++                let err = (f64::from(f32::from_bits(r)) - exact).abs();
++                if r & 0x7F80_0000 != 0 && err <= 2.5 * ulp {
++                    assert_eq!(rcp_rounded_bits(a.to_bits(), r), want, "1/{a:e}, {off} off");
++                }
++            }
++        }
++        assert_eq!(rcp_rounded_bits(984.0f32.to_bits(), 0x3A85_3409), 0x3A85_3408);
++    }
++
++    #[test]
++    fn zero_denormals_infinities_and_nans_keep_the_quotient() {
++        for a in [0.0f32, -0.0, 1e-40, f32::INFINITY, f32::NAN, 2.0f32.powi(125), f32::MAX] {
++            let r = (1.0 / a).to_bits();
++            assert_eq!(rcp_rounded_bits(a.to_bits(), r), r, "1/{a:e}");
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests;
