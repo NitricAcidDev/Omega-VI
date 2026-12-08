@@ -1,0 +1,36 @@
+Give slots rewritten after a tabled read 2 frames of grace instead of 8 while ray queries run, so leaf textures the alpha test picks by index are not read waiting (DARNER_OMEGA_RT_TABLED_GRACE=0: as before).
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 6fbf7b5..29a8284 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -5651,7 +5651,7 @@ impl HostHeap {
+             if keeps {
+                 let due = if lately && !seen {
+                     TABLED_WRITES[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-                    frame + TABLED_GRACE
++                    frame + crate::rt_reads::tabled_grace(TABLED_GRACE, frame)
+                 } else {
+                     0
+                 };
+@@ -5676,7 +5676,7 @@ impl HostHeap {
+         if keeps {
+             let due = if lately && !seen {
+                 TABLED_WRITES[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-                frame + TABLED_GRACE
++                frame + crate::rt_reads::tabled_grace(TABLED_GRACE, frame)
+             } else {
+                 0
+             };
+diff --git a/crates/darner-gpu/src/rt_reads.rs b/crates/darner-gpu/src/rt_reads.rs
+index 4ed9eac..6c545d0 100644
+--- a/crates/darner-gpu/src/rt_reads.rs
++++ b/crates/darner-gpu/src/rt_reads.rs
+@@ -99,7 +99,6 @@ fn recent(last: u64, frame: u64) -> bool {
+ 
+ /// The frames a write of a table's slot waits for its draw (139):
+ /// `normal`, or [`RT_GRACE`] while ray queries run.
+-#[allow(dead_code)] // (Used by patch 139.)
+ pub(crate) fn tabled_grace(normal: u64, frame: u64) -> u64 {
+     if tabled_grace_on() && active(frame) && normal > RT_GRACE {
+         COUNTS[SHORT_GRACE].fetch_add(1, Relaxed);
