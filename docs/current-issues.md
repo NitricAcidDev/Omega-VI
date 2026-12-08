@@ -278,6 +278,25 @@ Compare a stationary foliage view and the same slow pan, including
 draw drops and heap sweep time. Foliage flicker and the separate RT
 shadow issue remain open until gameplay confirms the result.
 
+Patch 136 (8 December) closes a gap the thin lists left in the heap
+buffer pass, which brings the buffers shaders pick by index up to date
+once a frame. The pass went by the frame the game was in when one of our
+threads translated a list. Translation lags the game, so a list left over
+from frame N, translated after the game began frame N+1, ran N+1's pass
+before the game had written N+1's buffers. The next submission (frame N's
+last) claimed its copies, and N+1's own lists skipped the pass. Buffers
+picked by index, plant instances among them, then showed what an earlier
+frame left in their copies: trees and bushes gone or bare for one picture,
+more often with more translating threads, as the 5 December thread-count
+runs showed. Tommy's V448 log of 8 December rules out the other two
+suspects: no indirect record ran empty for the 2^27 list budget and no
+draw was dropped in the whole run. larpcity/larp has no thin lists, so it
+has no such fix to port. With patch 136 the pass goes by the frame of the
+list that runs it, and a late list leaves it to the game's current frame.
+`DARNER_OMEGA_LIST_FRAME_PASS=0` restores the old behaviour. Every five
+seconds the log line `heap buffer pass by the list's frame` counts the
+late lists and how many would have run a pass too early.
+
 
 Shadow flicker with hardware RT remains open. The runner now attaches each BLAS
 snapshot to the host TLAS that actually uses it. The optional fresh-TLAS test
