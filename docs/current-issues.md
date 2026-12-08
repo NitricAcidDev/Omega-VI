@@ -225,6 +225,27 @@ readiness and identity checks. Verify foliage and materials during a Series X
 
 ## Renderer follow-ups
 
+### Foliage buffer refresh
+
+A recent table stamp also covers slots that merely appeared in a table.
+The buffer heap sweep used that stamp to discard the cached refresh range
+for an already tracked buffer, even if a shader could still index it.
+A raw descriptor rewrite on the same path could update the address but
+never mark the buffer to be swept, including when the address stayed the
+same and only the view's range or stride changed. Patch 133 keeps tracked
+buffers eligible for the sweep and marks these rewrites for the next pass.
+Set `DARNER_OMEGA_REFRESH_TABLED_BUFFERS=0` to compare the prior behavior.
+
+In V448's overnight Series X capture, frame 210104 has a brief dark change
+in the vegetation and ground to the right of the car. The camera is
+moving and the middle frame has fewer recorded passes and texture
+updates, so the capture does not attribute the change to a slot.
+Verify patch 133 on warmed Series S 1080p with RT and Frame Generation off.
+Compare a stationary foliage view and the same slow pan, including
+draw drops and heap sweep time. Foliage flicker and the separate RT
+shadow issue remain open until gameplay confirms the result.
+
+
 Shadow flicker with hardware RT remains open. The runner now attaches each BLAS
 snapshot to the host TLAS that actually uses it. The optional fresh-TLAS test
 also gives each build a separate buffer. Verify the same house corner in
