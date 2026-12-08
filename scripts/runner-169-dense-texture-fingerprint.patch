@@ -1,0 +1,54 @@
+Sample every 64 KiB page when looking again at a texture picked by index, so a streamer that rewrites part of its largest level in place is uploaded again (DARNER_OMEGA_DENSE_FINGERPRINT=0: the three 16 KiB windows alone, as before).
+
+diff --git a/crates/darner-gpu/src/texture.rs b/crates/darner-gpu/src/texture.rs
+index 51128f9..898a611 100644
+--- a/crates/darner-gpu/src/texture.rs
++++ b/crates/darner-gpu/src/texture.rs
+@@ -3279,6 +3279,26 @@ fn full_fingerprint() -> bool {
+     *ON.get_or_init(|| std::env::var_os("DARNER_FULL_FINGERPRINT").is_some_and(|v| v == "1"))
+ }
+ 
++/// Omega: `DARNER_OMEGA_DENSE_FINGERPRINT` (on unless `=0`): besides its
++/// three windows, [`fingerprint`] takes [`DENSE_SAMPLE`] bytes at the start
++/// and the middle of every [`DENSE_PAGE`] between them (a 16 MiB texture:
++/// 128 KiB more read per look). The title maps and writes texture memory by
++/// 64 KiB pages: a page rewritten with other texels, which the three
++/// windows missed, now changes the print.
++fn dense_fingerprint() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_OMEGA_DENSE_FINGERPRINT").is_none_or(|v| v != "0");
++        tracing::info!(
++            "textures picked by index: looks again sample every 64 KiB page too (DARNER_OMEGA_DENSE_FINGERPRINT={})",
++            u8::from(on)
++        );
++        on
++    })
++}
++const DENSE_PAGE: usize = 64 << 10;
++const DENSE_SAMPLE: usize = 256;
++
+ /// A fingerprint of the title memory `[at, at + len)`, never 0: of all of
+ /// it up to 48 KiB, else of 16 KiB at its start, its middle and its end
+ /// (a texture streams in whole mips; the small ones lie first), or of all
+@@ -3311,6 +3331,20 @@ pub(crate) fn fingerprint(at: u64, len: u64) -> u64 {
+             take(0, WINDOW);
+             take((len / 2) & !0xfff, WINDOW);
+             take(len - WINDOW, WINDOW);
++            if dense_fingerprint() {
++                // Omega: a sample at the start and the middle of every
++                // 64 KiB page between the windows, so a streamer that writes
++                // another variant into some pages of the largest level (the
++                // blotchy, hard-edged grime of 8 Dec on walls) changes the
++                // print and is uploaded again.
++                for page in (WINDOW..len - WINDOW).step_by(DENSE_PAGE) {
++                    for from in [page, page + DENSE_PAGE / 2] {
++                        if from + DENSE_SAMPLE <= len - WINDOW {
++                            take(from, DENSE_SAMPLE);
++                        }
++                    }
++                }
++            }
+         }
+     });
+     let first = (print as u64 ^ (print >> 64) as u64).to_le_bytes();
