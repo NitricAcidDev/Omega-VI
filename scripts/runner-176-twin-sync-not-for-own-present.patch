@@ -1,0 +1,97 @@
+diff --git a/crates/darner-gpu/src/heap_twin.rs b/crates/darner-gpu/src/heap_twin.rs
+index 82dc25e..b1d7b3e 100644
+--- a/crates/darner-gpu/src/heap_twin.rs
++++ b/crates/darner-gpu/src/heap_twin.rs
+@@ -123,7 +123,7 @@ static RANGE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+ 
+ /// Since the last line: syncs, 4 KiB parts copied, microseconds, askings the
+ /// kernel could not answer, microseconds of them asking; syncs left out
+-/// (covered); 0; syncs that found theirs covered once they had the lock;
++/// (covered); syncs left out for our own list (patch 176); syncs that found theirs covered once they had the lock;
+ /// syncs ahead, their microseconds.
+ static STATS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+ 
+@@ -286,6 +286,45 @@ fn covered(ours: bool, needed: u64, synced: u64) -> bool {
+     !ours && needed != 0 && synced >= needed
+ }
+ 
++/// `DARNER_OMEGA_TWIN_OWN_SKIP` (Omega patch 176, on unless `=0`): a host
++/// submission of only our own list (the present's copy, `Host::execute_own`)
++/// does not sync the twin. That list draws our panel and copies the title's
++/// finished planes (textures, never in the twin); it reads none of the
++/// title's buffers placed in the twin. A live profile of Omega V464 (8 Dec,
++/// RTX 5060 Ti) had every present's own submission ask the write watch over
++/// the whole 178 MB heap (its stamp is 0, so never covered) and wait for the
++/// ahead thread's lock first: some 20 % of the submitting thread's samples.
++/// What is not synced here is synced, as before, by the next submission of
++/// the title's lists (`OURS` is left as it was).
++fn own_skip() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_OMEGA_TWIN_OWN_SKIP").is_none_or(|v| v != "0");
++        tracing::info!(
++            on,
++            "the heap twin's sync left out for submissions of only our own present list (DARNER_OMEGA_TWIN_OWN_SKIP=0: off)"
++        );
++        on
++    })
++}
++
++thread_local! {
++    /// This thread is submitting only our own list ([`own_submission`]).
++    static OWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++/// Runs `f`, a host submission of only our own list, with [`sync`] left out
++/// on this thread ([`own_skip`]).
++pub(crate) fn own_submission<R>(f: impl FnOnce() -> R) -> R {
++    if !active() || !own_skip() {
++        return f();
++    }
++    let was = OWN.with(|o| o.replace(true));
++    let r = f();
++    OWN.with(|o| o.set(was));
++    r
++}
++
+ /// Before a host submission that needs `needed` ([`needed`]): the 4 KiB
+ /// parts of twinned memory the CPU wrote since the last sync are copied up,
+ /// unless a sync begun after the title submitted them covered it.
+@@ -293,6 +332,10 @@ pub(crate) fn sync(needed: u64) {
+     if !active() {
+         return;
+     }
++    if OWN.with(|o| o.get()) {
++        STATS[6].fetch_add(1, Relaxed);
++        return;
++    }
+     let ours = OURS.swap(false, SeqCst);
+     if covered(ours, needed, SYNCED.load(SeqCst)) {
+         STATS[5].fetch_add(1, Relaxed);
+@@ -597,9 +640,10 @@ pub(crate) fn log(frames: f64) {
+     }
+     let s = STATS.each_ref().map(|s| s.swap(0, Relaxed) as f64 / frames);
+     tracing::info!(
+-        "the twin of the title's graphics heap (DARNER_HEAP_TWIN=1), per frame: {:.1} syncs ({:.1} left out, covered), {:.0} parts of 4 KiB copied ({:.1} MB), {:.2} ms ({:.2} asking the write watch); {:.1} askings the kernel could not answer; {:.1} found covered once waited for; ahead: {:.1} syncs, {:.2} ms",
++        "the twin of the title's graphics heap (DARNER_HEAP_TWIN=1), per frame: {:.1} syncs ({:.1} left out, covered; {:.1} left out for our own present list), {:.0} parts of 4 KiB copied ({:.1} MB), {:.2} ms ({:.2} asking the write watch); {:.1} askings the kernel could not answer; {:.1} found covered once waited for; ahead: {:.1} syncs, {:.2} ms",
+         s[0],
+         s[5],
++        s[6],
+         s[1],
+         s[1] * 4096.0 / (1 << 20) as f64,
+         s[2] / 1000.0,
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 02b2f12..15501cd 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -11639,7 +11639,9 @@ impl Host {
+     /// it ran and was waited for after all.
+     fn execute_own(&self, list: &HostList) -> u64 {
+         late_threads();
+-        let Some((submitted, sent)) = self.submit(&[list], &[], true, false) else {
++        // (Our own list reads nothing in the heap's twin: no sync for it,
++        // `DARNER_OMEGA_TWIN_OWN_SKIP`.)
++        let Some((submitted, sent)) = crate::heap_twin::own_submission(|| self.submit(&[list], &[], true, false)) else {
+             return 0;
+         };
+         let number = sent.number;
