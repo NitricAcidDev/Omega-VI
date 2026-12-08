@@ -1,0 +1,83 @@
+Keep tracked buffer slots eligible for bindless refresh after table use.
+
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -5962,6 +5962,11 @@
+     }
+ 
+     pub(super) fn copied_view_address_sync(&self, index: u32, handle: u64, seen: [u32; 3], in_place: bool) {
++        // The title already copied a new record, even if its address has
++        // not changed. A different range or stride still needs a new view.
++        if crate::toggled!("DARNER_OMEGA_REFRESH_TABLED_BUFFERS") && self.buffers.contains(index) {
++            self.changed.put(index);
++        }
+         let seen_key = u64::from(seen[2]) << 32 | u64::from(seen[1]);
+         let has_table = self.strides.is_some() && index < self.count;
+         let quick_stale = self.quick.get(index as usize).is_some_and(|q| {
+@@ -6941,6 +6946,13 @@
+         stamp != 0 && now.wrapping_sub(stamp) & !TABLED_READ <= COPIED_FRAMES
+     }
+ 
++    /// A slot that was in a table can still feed shaders by index.
++    /// Keep known buffer slots in the sweep even on a recent table stamp.
++    pub(crate) fn copied_tabled_for_buffer_pass(&self, index: u32, frame: u64) -> bool {
++        self.copied_tabled(index, frame)
++            && !(crate::toggled!("DARNER_OMEGA_REFRESH_TABLED_BUFFERS") && self.buffers.contains(index))
++    }
++
+     /// New records the title copied into slots `slots` in `frame` wait for
+     /// the draw that may read them through a table.
+     pub(crate) fn copied_wait(&self, frame: u64, slots: Vec<u32>) {
+@@ -12989,6 +13001,39 @@
+     }
+ 
+     #[test]
++    fn a_table_stamp_does_not_hide_a_rewritten_buffer_from_the_heap_pass() {
++        let Some(heap) = HostHeap::new(false, 2) else { return };
++        if !heap.copied_waits() || !crate::toggled!("DARNER_OMEGA_REFRESH_TABLED_BUFFERS") {
++            return;
++        }
++
++        let frame = 20;
++        heap.tabled_in(0, false, frame);
++        heap.tabled_in(1, false, frame);
++        assert!(heap.copied_tabled(0, frame));
++        assert!(heap.copied_tabled_for_buffer_pass(0, frame));
++
++        let mut resource = [0; 14];
++        resource[0] = 1;
++        let mut desc = [0; 16];
++        desc[1] = 1;
++        desc[7] = 16;
++        desc[10] = 0x4321_0000;
++        desc[11] = 0x10;
++        let view = View::Placed(false, resource, desc);
++        heap.note_buffer_inner(0, Some(&view), false, None);
++        assert_eq!(heap.buffer_changes(), [0]);
++        assert!(!heap.copied_tabled_for_buffer_pass(0, frame));
++
++        let [i, generation] = crate::descriptor::words_for(view);
++        let record = [VIEW_TAG, i, generation];
++        heap.copied_view_address_sync(0, record.as_ptr() as u64, record, true);
++        heap.copied_view_address_sync(1, record.as_ptr() as u64, record, true);
++        assert_eq!(heap.buffer_changes(), [0]);
++        assert!(heap.copied_tabled_for_buffer_pass(1, frame));
++    }
++
++    #[test]
+     fn dynamic_slots_populate_and_clear_stride_table() {
+         use darner_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
+         let Some(heap) = HostHeap::new(false, 4) else {
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -2233,8 +2233,8 @@
+         if crate::shadow::grow() {
+             HEAP_LOOKS[0].fetch_add(1, Ordering::Relaxed);
+         }
+-        // A draw's table's: the draw brings what it reads up to date.
+-        if host.copied_tabled(index, frame) {
++        // Table membership alone does not refresh an indexed buffer.
++        if host.copied_tabled_for_buffer_pass(index, frame) {
+             return None;
+         }
+         let mut view = batch.mirror_for_pass(index, heap.handle(index)?)?;
