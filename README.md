@@ -167,6 +167,17 @@ goes back. The trainer starts with **Status line** off; turn it on in its **Sett
 this applies at once. The trainer targets Xbox build 1.0.2.1.
 [ScriptHook VI](https://github.com/modpapi/scripthook-vi)
 
+## Mods: DLSS neural rendering
+
+**Mods → DLSS neural rendering** runs NVIDIA's DLSS neural rendering model on the DLSS
+picture, before the game's tone mapping and interface. It needs DLSS on and an RTX 50 card.
+Omega never downloads or ships the model: drop your own `nvngx_dlssnr.dll` on the card or use
+**Choose file**. Only an unmodified file validly signed by NVIDIA Corporation is accepted, by
+the launcher and again by the runner. **Strength** (also F1's **NEURAL RENDERING** row, which
+applies at once) blends the model's picture over DLSS's; Off loads nothing. Runner patch 191:
+`DARNER_NEURAL` (0 to 1), `DARNER_NEURAL_DLL` (the file) and `DARNER_NEURAL_EXPOSURE` (the
+brightness scale shown to the model, default 1). Not yet tested in game.
+
 ## Build and command line
 
 `Build-Omega.ps1` builds and installs the runner (`scripts\Build-OmegaRunner.ps1`) and builds the

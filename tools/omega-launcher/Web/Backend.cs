@@ -99,6 +99,9 @@ internal sealed partial class Backend
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
+            case "neuralPick": return NeuralPick();
+            case "neuralFile": return NeuralFile(Str(args, "path"));
+            case "neuralClear": return NeuralClear();
             case "checks": await RunChecksAsync(); return null;
             case "fix": return await FixAsync(Str(args, "fix"));
             case "report": return CopyReport();
@@ -731,6 +734,7 @@ internal sealed partial class Backend
                 bar = shaderBar,
             },
             warmup = WarmupState(),
+            neural = NeuralState(),
             trainer = new
             {
                 pending = trainerPending,
