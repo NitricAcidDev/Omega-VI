@@ -334,6 +334,18 @@ Read from logs on 9 December (V471-V473, no game run):
   Caution: the strand rows mostly read 8 / 16 / 0 draws (a frame's draws counted in the next
   one, since thin lists record after the present), so they are bookkeeping, not proof that
   the title left the hair or foliage out. The pass counts cannot settle these flickers.
+- Cut-down frames (9 December, patch 186, V483 diag bench `20261209-212542-f-base`): the
+  strips caught the foliage vanishing (t00124, f41098) and the hand's skin black (t00261,
+  f44406). In those frames the report shows about a quarter of a frame's draws, no grass or
+  hair strand passes (`VS_HairStrandGeometry` + `PS_HairStrandVBuffer`, 67,000-183,000
+  instances; `PS_SmhCascadeShadow`, `PS_SmhLocalShadow`), and much of the frame's compute
+  missing. With `DARNER_THIN=0` (and `DARNER_ASYNC_SUBMIT=1`) a 240 s run had 0.5 events a
+  minute and no cut-down frames, at 16.4 base FPS against 23-25 with thin lists (2.5 and 19.5
+  events a minute). 3 of the 6 cut-down frames came within 3 frames after the title's present
+  stood over 10 ms at the line's gate (1% of frames otherwise). The frame interval was 1 ms, so
+  origin polls do not time out. Untested lead: the title skips passes whose earlier results
+  (read back behind a fence) are not ready, and thin lists signal those fences later. Next:
+  rerun `DARNER_ASYNC_SUBMIT=0` with thin lists on (stopped early on 9 December).
 - Copy-backs on (`DARNER_WC_NO_BACK=0`, `DARNER_NONCOHERENT_NO_BACK=0`) do not cut the flicker: A-B-A
   events 3.7 and 11.6 a minute against 10.7 and 11 with them off, and 2-3 fps slower. Ruled out.
 - Patch 184 found no texture written through another view in a bench run. 13
