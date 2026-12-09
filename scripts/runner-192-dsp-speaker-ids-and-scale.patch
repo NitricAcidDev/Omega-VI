@@ -1,0 +1,247 @@
+Omega: tell the DSP's speakers apart and let one be turned down. The title places and mixes
+all its sound itself; phone calls and TVs reach the runner only as one voice convolved with a
+speaker's impulse response (dsp.rs). The other character's phone call (Lucia's while playing
+Jason, 9 Dec) plays at full level. Each impulse response now gets an id (hash of its first
+blocks); its first use is logged ("audio DSP speaker first used"), every ~10 s of audible
+output a stream logs its input/output levels and the title's command gain
+(DARNER_OMEGA_DSP_REPORT=0: no reports), and DARNER_OMEGA_DSP_SCALE=<id>=<scale>,... scales
+one speaker's output (0 mutes). Streams the runner does not compute are logged once.
+No default change in sound: every speaker's scale is 1 until set.
+
+diff --git a/crates/darner-hle/src/modules/dsp.rs b/crates/darner-hle/src/modules/dsp.rs
+index 4dccd91..c4c14b3 100644
+--- a/crates/darner-hle/src/modules/dsp.rs
++++ b/crates/darner-hle/src/modules/dsp.rs
+@@ -13,6 +13,16 @@
+ //! seen to use, are computed here ([`convolve`]): reverb, and the speakers in
+ //! the world (TVs, phone calls), whose sound goes through the DSP alone.
+ //! `DARNER_DSP_CONVOLVE=0` turns that off.
++//!
++//! Omega: the title places and mixes all its sound itself; what it hands the
++//! DSP is one speaker's voice (a phone, a TV) and the speaker's impulse
++//! response. Each response gets a short id (a hash of its first blocks). The
++//! first use of each is logged, and every ~10 s of audible output a stream
++//! reports its input and output levels (`DARNER_OMEGA_DSP_REPORT=0`: no
++//! reports), so the speaker behind a sound (the other character's phone call,
++//! say) can be told apart and checked against how far away it is.
++//! `DARNER_OMEGA_DSP_SCALE=<id>=<scale>,...` scales one speaker's output
++//! (0 mutes it, 0.25 is 12 dB down; at most 4).
+ // shortcut: stereo and 512-frame convolutions and the other block transforms
+ // are not computed; their outputs are zeros.
+ #![allow(non_snake_case)]
+@@ -47,6 +57,121 @@ fn gain() -> f32 {
+     })
+ }
+ 
++/// Omega: whether audible streams report their levels (`DARNER_OMEGA_DSP_REPORT=0`: not).
++fn report_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_DSP_REPORT").is_none_or(|v| v != "0"))
++}
++
++/// Omega: `DARNER_OMEGA_DSP_SCALE`'s entries, `<hex id>=<scale>` split by commas.
++fn parse_scales(text: &str) -> Vec<(u32, f32)> {
++    text.split(',')
++        .filter_map(|entry| {
++            let (id, scale) = entry.split_once('=')?;
++            let id = id.trim().trim_start_matches("0x");
++            let id = u32::from_str_radix(id, 16).ok()?;
++            let scale: f32 = scale.trim().parse().ok()?;
++            scale.is_finite().then_some((id, scale.clamp(0.0, 4.0)))
++        })
++        .collect()
++}
++
++/// Omega: what a speaker's output is scaled by (1: as computed).
++fn scale_for(id: u32) -> f32 {
++    static SCALES: std::sync::OnceLock<Vec<(u32, f32)>> = std::sync::OnceLock::new();
++    SCALES
++        .get_or_init(|| std::env::var("DARNER_OMEGA_DSP_SCALE").map(|v| parse_scales(&v)).unwrap_or_default())
++        .iter()
++        .find(|&&(known, _)| known == id)
++        .map_or(1.0, |&(_, scale)| scale)
++}
++
++/// Omega: an impulse response's id, a hash of its length and of its first
++/// four blocks (the hardware's schedule block, which ends a response, is
++/// left out), and how many seconds of response it holds at 48 kHz.
++fn ir_id(ir: &[f32]) -> (u32, f32) {
++    const BLOCK: usize = 2048;
++    let blocks = ir.chunks(BLOCK).take_while(|b| b.first().is_none_or(|s| s.to_bits() != 0xFFFF_ACE1)).count();
++    let mut hash = 0x811C_9DC5_u32;
++    let mut mix = |bytes: [u8; 4]| {
++        for b in bytes {
++            hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
++        }
++    };
++    mix((blocks as u32).to_le_bytes());
++    for s in ir.iter().take(blocks.min(4) * BLOCK) {
++        mix(s.to_bits().to_le_bytes());
++    }
++    (hash, blocks as f32 * 1024.0 / 48_000.0)
++}
++
++/// Omega: logs `key`'s first sighting only; true the first time.
++fn first_sighting(key: u64) -> bool {
++    static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
++    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
++    if seen.contains(&key) || seen.len() >= 4096 {
++        return false;
++    }
++    seen.push(key);
++    true
++}
++
++/// Omega: one stream's levels since its last report.
++#[derive(Default)]
++struct Report {
++    blocks: u32,
++    samples: u64,
++    in_sq: f64,
++    out_sq: f64,
++    peak: f32,
++    gain: f64,
++}
++
++/// About 10 s of 1024-frame blocks at 48 kHz.
++const REPORT_BLOCKS: u32 = 470;
++/// RMS below this (about -50 dBFS) is not reported.
++const AUDIBLE_RMS: f64 = 0.003;
++
++fn db(x: f64) -> f64 {
++    20.0 * x.max(1e-9).log10()
++}
++
++impl Report {
++    fn add(&mut self, speaker: &Speaker, input: &[f32], output: &[f32], gains: [f32; 2]) {
++        self.blocks += 1;
++        self.samples += output.len() as u64;
++        self.in_sq += input.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>();
++        self.out_sq += output.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>();
++        self.peak = output.iter().fold(self.peak, |p, &s| p.max(s.abs()));
++        self.gain += f64::from(gains[0] + gains[1]) * 0.5;
++        if self.blocks < REPORT_BLOCKS {
++            return;
++        }
++        let n = self.samples.max(1) as f64;
++        let out_rms = (self.out_sq / n).sqrt();
++        if out_rms >= AUDIBLE_RMS {
++            tracing::info!(
++                speaker = %format!("{:08x}", speaker.id),
++                ir_seconds = %format!("{:.2}", speaker.ir_seconds),
++                input_db = %format!("{:.1}", db((self.in_sq / n).sqrt())),
++                output_db = %format!("{:.1}", db(out_rms)),
++                peak_db = %format!("{:.1}", db(f64::from(self.peak))),
++                command_gain = %format!("{:.3}", self.gain / f64::from(self.blocks)),
++                scale = speaker.scale,
++                "audio DSP speaker levels (DARNER_OMEGA_DSP_SCALE=<speaker>=<scale> scales it)"
++            );
++        }
++        *self = Self::default();
++    }
++}
++
++/// Omega: which speaker a computed stream is.
++struct Speaker {
++    id: u32,
++    ir_seconds: f32,
++    scale: f32,
++}
++
+ const E_POINTER: HRESULT = 0x8000_4003_u32 as i32;
+ const E_OUTOFMEMORY: HRESULT = 0x8007_000E_u32 as i32;
+ 
+@@ -93,6 +218,9 @@ struct SubmitState {
+     last: u32,
+     /// Set for a stream whose convolution is computed.
+     convolver: Option<convolve::Convolver>,
++    /// Omega: the speaker a computed stream is, and its levels.
++    speaker: Option<Speaker>,
++    report: Report,
+ }
+ 
+ pub struct Stream {
+@@ -191,11 +319,25 @@ pub extern "system" fn XDspActivate(
+     }
+     let (kind, options, frames, channels) = (desc.kind, desc.options, desc.frames, desc.channels);
+     let (ir, ir_floats) = (desc.ir, desc.ir_floats);
+-    let convolver = if convolve_on() && kind == CONVOLUTION && channels == 1 && frames == 0x400 && !ir.is_null() {
++    let (convolver, speaker) = if convolve_on() && kind == CONVOLUTION && channels == 1 && frames == 0x400 && !ir.is_null() {
+         // SAFETY: the title's description says the impulse response holds this many floats.
+-        convolve::Convolver::new(unsafe { std::slice::from_raw_parts(ir, ir_floats as usize) })
++        let response = unsafe { std::slice::from_raw_parts(ir, ir_floats as usize) };
++        let (id, ir_seconds) = ir_id(response);
++        let speaker = Speaker { id, ir_seconds, scale: scale_for(id) };
++        if first_sighting(u64::from(id)) {
++            tracing::info!(
++                speaker = %format!("{id:08x}"),
++                ir_seconds = %format!("{ir_seconds:.2}"),
++                scale = speaker.scale,
++                "audio DSP speaker first used"
++            );
++        }
++        (convolve::Convolver::new(response), Some(speaker))
+     } else {
+-        None
++        if first_sighting(1 << 40 | u64::from(kind) << 24 | u64::from(frames) << 4 | u64::from(channels)) {
++            tracing::info!(kind, options, frames, channels, "audio DSP stream not computed: its output is silence");
++        }
++        (None, None)
+     };
+     tracing::debug!(
+         kind,
+@@ -219,7 +361,7 @@ pub extern "system" fn XDspActivate(
+         dsp,
+         frames: desc.frames,
+         channels: desc.channels,
+-        submit: Mutex::new(SubmitState { last: 0, convolver }),
++        submit: Mutex::new(SubmitState { last: 0, convolver, speaker, report: Report::default() }),
+         status: Box::new(Status {
+             submitted: AtomicU32::new(0),
+             completed: AtomicU32::new(0),
+@@ -282,13 +424,18 @@ pub extern "system" fn XDspSubmitCommand(
+     submit.last = next;
+     stream.status.submitted.store(next, Ordering::Release);
+     let samples = (stream.frames * stream.channels) as usize;
+-    if !command.output.is_null() && !command.input.is_null() && let Some(convolver) = submit.convolver.as_mut() {
++    let state = &mut *submit;
++    if !command.output.is_null() && !command.input.is_null() && let Some(convolver) = state.convolver.as_mut() {
+         // SAFETY: the title's input and output buffers each hold one block of the stream.
+         let (input, output) = unsafe {
+             (std::slice::from_raw_parts(command.input, samples), std::slice::from_raw_parts_mut(command.output, samples))
+         };
+-        convolver.process(input, output, gain());
++        let scale = state.speaker.as_ref().map_or(1.0, |s| s.scale);
++        convolver.process(input, output, gain() * scale);
+         ramp(output, stream.frames, stream.channels, command.gains);
++        if report_on() && let Some(speaker) = state.speaker.as_ref() {
++            state.report.add(speaker, input, output, command.gains);
++        }
+     } else if !command.output.is_null() {
+         // SAFETY: the title's output buffer holds one block of the stream.
+         unsafe { std::ptr::write_bytes(command.output, 0, samples) };
+@@ -435,6 +582,24 @@ mod tests {
+         assert_eq!(XDspDisconnect(dsp), S_OK);
+     }
+ 
++    #[test]
++    fn omega_speaker_ids_and_scales() {
++        let one = convolve::layout(&[0.0, 0.0, 0.5]);
++        let other = convolve::layout(&[0.0, 0.25]);
++        let (a, seconds) = ir_id(&one);
++        assert_eq!(a, ir_id(&one).0);
++        assert_ne!(a, ir_id(&other).0);
++        // two windows of response; the schedule block after them is not counted
++        assert!((seconds - 2048.0 / 48_000.0).abs() < 1e-6);
++        let mut scheduled = one.clone();
++        scheduled[2 * 2048 + 1] = 7.0;
++        assert_eq!(ir_id(&scheduled), ir_id(&one));
++        assert_eq!(
++            parse_scales(" 0x1a2b3c4d=0.25, ffffffff=0,bad=1,12=9, 34=x"),
++            vec![(0x1a2b_3c4d, 0.25), (0xffff_ffff, 0.0), (0x12, 4.0)]
++        );
++    }
++
+     #[test]
+     fn concurrent_submit_commands_issue_unique_monotonic_tickets() {
+         use std::sync::Barrier;
