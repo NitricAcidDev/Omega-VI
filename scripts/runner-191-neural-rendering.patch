@@ -1,7 +1,7 @@
 Omega: DLSS neural rendering (NVIDIA's model, NGX feature 18) on the DLSS output, off by default.
 DARNER_NEURAL=0..1 (F1 NEURAL RENDERING, live), DARNER_NEURAL_DLL = the player's own
 nvngx_dlssnr.dll (never shipped; used only when validly signed by NVIDIA Corporation),
-DARNER_NEURAL_EXPOSURE (1). omega_nvngx.dll (crate omega-nvngx) makes the model's calls:
+DARNER_NEURAL_EXPOSURE (1), DARNER_NEURAL_COLOUR (0: DLSS's hues kept), DARNER_NEURAL_LIMIT (0.25: brightness ratio cap). omega_nvngx.dll (crate omega-nvngx) makes the model's calls:
 it accepts only callers in a module named like nvngx.dll.
 
 diff --git a/Cargo.lock b/Cargo.lock
@@ -20,16 +20,19 @@ index 8cb69a8..807cecf 100644
  name = "once_cell"
  version = "1.21.4"
 diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
-index 32be003..9c22f2f 100644
+index 32be003..bd88ae5 100644
 --- a/apps/darner/src/play.rs
 +++ b/apps/darner/src/play.rs
-@@ -1270,6 +1270,9 @@ fn players_own(key: &str) -> bool {
+@@ -1270,6 +1270,12 @@ fn players_own(key: &str) -> bool {
          // (Saved by F1 rows too: the v2 question took them away, codeberg #80.)
          "DARNER_TEARING",
          "DARNER_SHARPEN",
 +        // (Neural rendering: the F1 row, and the model file the launcher's Mods page picks.)
 +        "DARNER_NEURAL",
 +        "DARNER_NEURAL_DLL",
++        "DARNER_NEURAL_COLOUR",
++        "DARNER_NEURAL_LIMIT",
++        "DARNER_NEURAL_EXPOSURE",
          "DARNER_REFLEX",
          "DARNER_KEY_STICK_MENU",
          "DARNER_SHOW_CONSOLE",
@@ -47,7 +50,7 @@ index 4743723..0f04ff6 100644
      "Win32_Devices_Display",
      "Win32_Graphics_Direct3D",
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index bb7bc1e..7ecc21c 100644
+index bb7bc1e..93db80c 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
 @@ -285,7 +285,7 @@ const PRELOAD_JOBS: &str = "DARNER_PRELOAD_JOBS";
@@ -55,27 +58,33 @@ index bb7bc1e..7ecc21c 100644
  fn page_of(var: &str) -> &'static str {
      match var {
 -        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | "DARNER_MENU_FPS" => "picture",
-+        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | NR | "DARNER_MENU_FPS" => "picture",
++        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | NR | NR_COLOUR | NR_LIMIT | NR_EXPOSURE | "DARNER_MENU_FPS" => "picture",
          "DARNER_NO_VIGNETTE" | "DARNER_NO_AIM_VIGNETTE" | "DARNER_NO_SCREEN_GRADIENT" | "DARNER_NO_SCREEN_OVERLAY" | "DARNER_NO_LENS_FLARE" | "DARNER_NO_DOF" => "effects",
          "DARNER_AMBIENT" | "DARNER_SHADOW_LIFT" | "DARNER_EXPOSURE" | "DARNER_PROBE_NEUTRAL" | "DARNER_AMBIENT_SPECULAR"
          | "DARNER_AMBIENT_AIR" | "DARNER_WATER_LIGHT" | "DARNER_LEAVE_OUT" | "DARNER_PAINTED_EVERY" => "lighting",
-@@ -537,6 +537,7 @@ const SHARPEN: &str = crate::sharpen::SWITCH;
+@@ -537,6 +537,10 @@ const SHARPEN: &str = crate::sharpen::SWITCH;
  const SHARPENER: &str = crate::sharpen::SHARPENER;
  /// A texture LOD bias added to the samplers the title makes (`crate::mip_bias`), live.
  const MIP_BIAS: &str = crate::mip_bias::SWITCH;
 +const NR: &str = crate::neural::SWITCH;
++const NR_COLOUR: &str = crate::neural::COLOUR;
++const NR_LIMIT: &str = crate::neural::LIMIT;
++const NR_EXPOSURE: &str = crate::neural::EXPOSURE;
  const ON_UNSET: &[(&str, &str)] = &[("1", "menu.value.on"), ("", "menu.value.off")];
  const UNSET_ON: &[(&str, &str)] = &[("", "menu.value.off"), ("1", "menu.value.on")];
  /// A part of the stats panel: shown unless turned off.
-@@ -661,6 +662,7 @@ const ITEMS: &[Item] = &[
+@@ -661,6 +665,10 @@ const ITEMS: &[Item] = &[
      // Sharpening of the DLSS picture (crate::sharpen); nothing without DLSS.
      Item { var: SHARPEN, label: "menu.setting.sharpen_amount", values: &[("0", "menu.value.off"), ("0.05", "0.05"), ("0.1", "0.1"), ("0.15", "0.15"), ("0.2", "0.2"), ("0.25", "0.25"), ("0.3", "0.3"), ("0.35", "0.35"), ("0.4", "0.4"), ("0.45", "0.45"), ("0.5", "0.5"), ("0.55", "0.55"), ("0.6", "0.6"), ("0.65", "0.65"), ("0.7", "0.7"), ("0.75", "0.75"), ("0.8", "0.8"), ("0.85", "0.85"), ("0.9", "0.9"), ("0.95", "0.95"), ("1", "1.0"), ("1.1", "1.1"), ("1.2", "1.2"), ("1.3", "1.3"), ("1.4", "1.4"), ("1.5", "1.5"), ("1.6", "1.6"), ("1.7", "1.7"), ("1.8", "1.8"), ("1.9", "1.9"), ("2", "menu.option.sharpen_amount.2")], live: true },
      Item { var: SHARPENER, label: "menu.setting.sharpener", values: &[("", "NIS"), ("cas", "CAS")], live: true },
 +    Item { var: NR, label: "NEURAL RENDERING", values: &[("", "OFF"), ("0.25", "25 %"), ("0.5", "50 %"), ("0.75", "75 %"), ("1", "100 %")], live: true },
++    Item { var: NR_COLOUR, label: "NR MODEL COLOUR", values: &[("", "KEEP DLSS"), ("0.25", "25 %"), ("0.5", "50 %"), ("0.75", "75 %"), ("1", "MODEL'S")], live: true },
++    Item { var: NR_LIMIT, label: "NR BRIGHTNESS CHANGE", values: &[("0", "NONE"), ("0.1", "10 %"), ("", "25 %"), ("0.5", "50 %"), ("4", "ANY")], live: true },
++    Item { var: NR_EXPOSURE, label: "NR EXPOSURE", values: &[("0.5", "0.5X"), ("0.75", "0.75X"), ("", "1X"), ("1.5", "1.5X"), ("2", "2X")], live: true },
      // Texture LOD bias for the samplers the title makes (crate::mip_bias): OFF is the title's own.
      Item { var: MIP_BIAS, label: "TEXTURE LOD BIAS", values: &[("", "OFF"), ("auto", "AUTO (DLSS)"), ("auto-soft", "AUTO SOFT"), ("-3", "-3.00"), ("-2.75", "-2.75"), ("-2.5", "-2.50"), ("-2.25", "-2.25"), ("-2", "-2.00"), ("-1.75", "-1.75"), ("-1.5", "-1.50"), ("-1.25", "-1.25"), ("-1", "-1.00"), ("-0.75", "-0.75"), ("-0.5", "-0.50"), ("-0.25", "-0.25"), ("0", "0.00"), ("0.25", "+0.25"), ("0.5", "+0.50"), ("0.75", "+0.75"), ("1", "+1.00")], live: true },
      Item { var: "DARNER_AMBIENT", label: "menu.setting.light_estimate", values: &[("0.8", "0.8"), ("1", "1"), ("0.5", "0.5"), ("", "menu.value.off")], live: false },
-@@ -1126,6 +1128,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
+@@ -1126,6 +1134,26 @@ fn about_item(var: &str) -> [&'static str; 3] {
              "MAY COST FPS (AUTO MOST). SOFT: 1 LESS.",
              "NEW SAMPLERS FOLLOW AT ONCE; FULL EFFECT AT NEXT START.",
          ],
@@ -84,14 +93,30 @@ index bb7bc1e..7ecc21c 100644
 +            "NEEDS DLSS, AN RTX 50 CARD AND NVNGX_DLSSNR.DLL CHOSEN",
 +            "ON THE LAUNCHER'S MODS PAGE. OFF: NOTHING IS LOADED.",
 +        ],
++        NR_COLOUR => [
++            "HOW MUCH OF THE MODEL'S OWN COLOUR IS TAKEN. KEEP DLSS:",
++            "ONLY ITS DETAIL AND LIGHT, HUES STAY AS DLSS DREW THEM",
++            "(THE MODEL PAINTS SOME CARS MUCH DARKER).",
++        ],
++        NR_LIMIT => [
++            "THE MOST THE MODEL MAY BRIGHTEN OR DARKEN A PIXEL.",
++            "NONE: DLSS'S BRIGHTNESS. ANY: THE MODEL'S OWN.",
++            "",
++        ],
++        NR_EXPOSURE => [
++            "BRIGHTNESS OF THE PICTURE SHOWN TO THE MODEL. RAISE IT",
++            "IF THE MODEL SMEARS DARK SCENES, LOWER IT IF BRIGHT",
++            "AREAS LOSE DETAIL.",
++        ],
          SHARPENER => [
              "menu.setting.sharpener.help.1",
              "menu.setting.sharpener.help.2",
-@@ -3386,6 +3393,7 @@ impl Menu {
+@@ -3386,6 +3414,8 @@ impl Menu {
              SHARPEN => crate::sharpen::set(value),
              SHARPENER => crate::sharpen::set_sharpener(value),
              MIP_BIAS => crate::mip_bias::set(value),
 +            NR => crate::neural::set(value),
++            NR_COLOUR | NR_LIMIT | NR_EXPOSURE => crate::neural::set_tuning_row(var, value),
              _ => {}
          }
      }
@@ -110,10 +135,10 @@ index 16d1b73..4a1a570 100644
  mod hot;
 diff --git a/crates/darner-gpu/src/neural.rs b/crates/darner-gpu/src/neural.rs
 new file mode 100644
-index 0000000..a2ade83
+index 0000000..7b37b40
 --- /dev/null
 +++ b/crates/darner-gpu/src/neural.rs
-@@ -0,0 +1,851 @@
+@@ -0,0 +1,903 @@
 +//! DLSS neural rendering: NVIDIA's model (`nvngx_dlssnr.dll`, NGX feature 18)
 +//! run on what DLSS just upscaled, in the title's list right after the DLSS
 +//! evaluation (before the title's tone mapping and interface).
@@ -129,8 +154,20 @@ index 0000000..a2ade83
 +//! valid and NVIDIA Corporation signed it ([`check_file`]); otherwise the
 +//! pass stays off and the log says why. NVIDIA's model runs on RTX 50 cards.
 +//!
-+//! `DARNER_NEURAL_EXPOSURE` (default 1): the scale from the title's linear
-+//! HDR values to the model's display-like picture (`neural/nr.hlsl`).
++//! `DARNER_NEURAL_EXPOSURE` (0.25..4, default 1): the scale from the title's
++//! linear HDR values to the model's display-like picture (`neural/nr.hlsl`).
++//!
++//! `DARNER_NEURAL_COLOUR` (0..1, default 0): how much of the model's own
++//! colour is taken. At 0 the model's answer gives only brightness and detail
++//! and every pixel keeps DLSS's hue and saturation (the model repaints some
++//! materials, such as car paint, much darker and duller).
++//!
++//! `DARNER_NEURAL_LIMIT` (0..4, default 0.25): the most the model may change
++//! a pixel's brightness, as a ratio (0.25: from 1/1.25 to 1.25 times DLSS's).
++//! 0 keeps DLSS's brightness (the model's sharper detail only through its
++//! colour, so nothing at colour 0).
++//!
++//! These three are live too (F1's rows below NEURAL RENDERING).
 +//!
 +//! How the model is reached: it is loaded from the player's file, the
 +//! driver's NGX core (`_nvngx.dll`, loaded by Streamline for DLSS) gives its
@@ -163,7 +200,9 @@ index 0000000..a2ade83
 +
 +pub(crate) const SWITCH: &str = "DARNER_NEURAL";
 +pub(crate) const DLL: &str = "DARNER_NEURAL_DLL";
-+const EXPOSURE: &str = "DARNER_NEURAL_EXPOSURE";
++pub(crate) const EXPOSURE: &str = "DARNER_NEURAL_EXPOSURE";
++pub(crate) const COLOUR: &str = "DARNER_NEURAL_COLOUR";
++pub(crate) const LIMIT: &str = "DARNER_NEURAL_LIMIT";
 +
 +/// The forwarder beside the program.
 +const FORWARDER: &str = "omega_nvngx.dll";
@@ -199,15 +238,52 @@ index 0000000..a2ade83
 +    cell().store(parse(value).to_bits(), Relaxed);
 +}
 +
++/// A live tuning value: its name, default and range.
++struct Tuning {
++    var: &'static str,
++    default: f32,
++    min: f32,
++    max: f32,
++    cell: OnceLock<AtomicU32>,
++}
++
++impl Tuning {
++    const fn new(var: &'static str, default: f32, min: f32, max: f32) -> Self {
++        Self { var, default, min, max, cell: OnceLock::new() }
++    }
++    fn parse(&self, value: &str) -> f32 {
++        value.trim().parse::<f32>().ok().filter(|v| v.is_finite()).map_or(self.default, |v| v.clamp(self.min, self.max))
++    }
++    fn cell(&self) -> &AtomicU32 {
++        self.cell.get_or_init(|| AtomicU32::new(std::env::var(self.var).map_or(self.default, |v| self.parse(&v)).to_bits()))
++    }
++    fn get(&self) -> f32 {
++        if let Some(v) = crate::hot::over(self.var) {
++            return self.parse(&v);
++        }
++        f32::from_bits(self.cell().load(Relaxed))
++    }
++    fn set(&self, value: &str) {
++        self.cell().store(self.parse(value).to_bits(), Relaxed);
++    }
++}
++
++static EXPOSURE_TUNING: Tuning = Tuning::new(EXPOSURE, 1.0, 0.25, 4.0);
++static COLOUR_TUNING: Tuning = Tuning::new(COLOUR, 0.0, 0.0, 1.0);
++static LIMIT_TUNING: Tuning = Tuning::new(LIMIT, 0.25, 0.0, 4.0);
++
 +fn exposure() -> f32 {
-+    static SCALE: OnceLock<f32> = OnceLock::new();
-+    *SCALE.get_or_init(|| {
-+        std::env::var(EXPOSURE)
-+            .ok()
-+            .and_then(|v| v.trim().parse::<f32>().ok())
-+            .filter(|v| v.is_finite() && *v > 0.0)
-+            .unwrap_or(1.0)
-+    })
++    EXPOSURE_TUNING.get()
++}
++
++/// The F1 menu changed one of the tuning rows (`var`) to `value`.
++pub(crate) fn set_tuning_row(var: &str, value: &str) {
++    match var {
++        EXPOSURE => EXPOSURE_TUNING.set(value),
++        COLOUR => COLOUR_TUNING.set(value),
++        LIMIT => LIMIT_TUNING.set(value),
++        _ => {}
++    }
 +}
 +
 +fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
@@ -698,7 +774,7 @@ index 0000000..a2ade83
 +        return true;
 +    }
 +    if RAN.fetch_add(1, Relaxed) == 0 {
-+        tracing::info!(strength, exposure = scale, size = ?size, "{SWITCH}: first upscaling given neural rendering");
++        tracing::info!(strength, exposure = scale, colour = COLOUR_TUNING.get(), limit = LIMIT_TUNING.get(), size = ?size, "{SWITCH}: first upscaling given neural rendering");
 +    }
 +    true
 +}
@@ -893,7 +969,8 @@ index 0000000..a2ade83
 +    srv(&made.answer, rgba, 10);
 +    uav_view(output, rgba, 11);
 +    let constants = |size: [u32; 2], strength: f32| -> [u32; RS_WORDS] {
-+        [size[0], size[1], scale.to_bits(), (1.0 / scale).to_bits(), strength.to_bits(), 0, 0, 0]
++        let limit = LIMIT_TUNING.get();
++        [size[0], size[1], scale.to_bits(), (1.0 / scale).to_bits(), strength.to_bits(), COLOUR_TUNING.get().to_bits(), (1.0 + limit).to_bits(), (1.0 / (1.0 + limit)).to_bits()]
 +    };
 +    let dispatch = |pipe: &Pipe, first: u32, size: [u32; 2], strength: f32| {
 +        let words = constants(size, strength);
@@ -967,10 +1044,10 @@ index 0000000..a2ade83
 +}
 diff --git a/crates/darner-gpu/src/neural/nr.hlsl b/crates/darner-gpu/src/neural/nr.hlsl
 new file mode 100644
-index 0000000..952458b
+index 0000000..c5c6589
 --- /dev/null
 +++ b/crates/darner-gpu/src/neural/nr.hlsl
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,108 @@
 +// DLSS neural rendering's three passes (crate::neural), one per define:
 +// ENCODE: DLSS's linear HDR output into the picture the model is shown;
 +// DEPTH: the title's depth into a plain 32-bit float texture for the model;
@@ -979,7 +1056,10 @@ index 0000000..952458b
 +// The model is shown display-like colour: each pixel scaled by the exposure
 +// constant, its luminance compressed by x / (1 + x) (the hue kept), then sRGB
 +// encoded. The resolve undoes those steps on the model's answer and blends it
-+// over the original by the strength. Where the compression was strong (bright
++// over the original by the strength. Before the blend the answer is limited:
++// its brightness to within [low, high] times the original's, and its colour
++// mixed from the original's hue and saturation (colour 0) to its own (1), as
++// the model repaints some materials darker and duller. Where the compression was strong (bright
 +// highlights, whose value it cannot give back exactly) the original is kept,
 +// fading in from 0.80 to 0.95 of the compressed luminance. At strength 0 the
 +// output is the original, bit for bit.
@@ -992,9 +1072,9 @@ index 0000000..952458b
 +    float scale;     // exposure: linear value to the model's
 +    float unscale;   // 1 / scale
 +    float strength;  // 0..1
-+    uint pad0;
-+    uint pad1;
-+    uint pad2;
++    float colour;    // 0: the original's hue and saturation, 1: the model's
++    float high;      // the most the brightness may rise, as a ratio
++    float low;       // the most it may fall (1 / high)
 +};
 +
 +float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
@@ -1061,6 +1141,14 @@ index 0000000..952458b
 +    float3 base = max(o.rgb, 0.0);
 +    float shown_luminance = luminance(from_srgb(shown[id.xy].rgb));
 +    float3 model = expand(from_srgb(answer[id.xy].rgb)) * unscale;
++    // The model's brightness, limited to a ratio of the original's, on the
++    // original's colour; and the model's own colour, at the same brightness.
++    float lb = luminance(base);
++    float lm = luminance(max(model, 0.0));
++    float limited = clamp(lm, lb * low, lb * high);
++    float3 kept = lb > 1e-6 ? base * (limited / lb) : base;
++    float3 own = lm > 1e-6 ? max(model, 0.0) * (limited / lm) : kept;
++    model = lerp(kept, own, colour);
 +    float w = strength * (1.0 - smoothstep(0.80, 0.95, shown_luminance));
 +    // A pixel the model returned as not a number keeps the original.
 +    if (any(isnan(model)) || any(isinf(model)))
