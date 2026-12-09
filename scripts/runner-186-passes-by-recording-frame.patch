@@ -1,0 +1,128 @@
+Omega: the flicker pass report counts a list's draws in the frame it was recorded in, not
+the frame our threads translate it in (DARNER_THIN). Counted by translation time a late list
+showed as 8 / 16 / 0 draws, read as work the title left out (9 Dec). Diagnostics only: it
+changes only what <strip>.passes.txt says. DARNER_OMEGA_PASSES_BY_RECORDING=0: as before.
+
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index 1b6e1df..d0150ec 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -346,6 +346,8 @@ pub(crate) struct Recording {
+     /// buffer pass of a list translated late belongs to this frame, not to
+     /// the one the title is in by then, [`list_frame`]).
+     frame: u64,
++    /// The pass log's frame when it began ([`crate::passlog::as_frame`]).
++    pass_frame: u64,
+     /// When the title last submitted it (`crate::heap_twin::stamp`; 0
+     /// without the twin).
+     pub(crate) twin_seq: AtomicU64,
+@@ -383,6 +385,7 @@ impl Recording {
+     fn new(kind: u32) -> Self {
+         Recording {
+             frame: crate::frame::current(),
++            pass_frame: crate::passlog::recording_frame(),
+             twin_seq: AtomicU64::new(0),
+             kind,
+             inner: Mutex::default(),
+@@ -456,6 +459,7 @@ impl Recording {
+     /// [`translate`] of a stream, counted; whether it closed the list.
+     fn translate_on(&self, back: This, stream: &[u64]) -> bool {
+         let _frame = ListFrame::enter(self.frame);
++        let _passes = crate::passlog::as_frame(self.pass_frame);
+         let began = std::time::Instant::now();
+         let span = crate::timeline::span("translate list chunk");
+         #[cfg(not(test))]
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+index 66de191..14b7e6b 100644
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -66,6 +66,34 @@ thread_local! {
+     static NAMED: std::cell::RefCell<HashSet<usize, BuildHasherDefault<AddressHash>>> = Default::default();
+     /// Consecutive draws frequently use the same named pipeline.
+     static LAST_NAMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++    /// Omega: the frame a list translated on this thread was recorded in
++    /// ([`as_frame`]; `u64::MAX`: none, count by [`FRAME`]).
++    static AS_FRAME: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
++}
++
++/// Omega: the frame a recording begun now belongs to ([`as_frame`]).
++pub(crate) fn recording_frame() -> u64 {
++    FRAME.load(Ordering::Relaxed)
++}
++
++/// Omega: while alive, what this thread counts goes to `frame`, the frame its
++/// list was recorded in, not the one the title is in when our threads
++/// translate it (`DARNER_THIN`). Counted by translation time, a list
++/// translated after the present showed as a frame with none of a pipeline's
++/// draws and a frame with twice them (8 / 16 / 0, 9 December 2026), which
++/// read as work the title left out. `DARNER_OMEGA_PASSES_BY_RECORDING=0`:
++/// counted when translated, as before.
++pub(crate) struct AsFrame(u64);
++
++pub(crate) fn as_frame(frame: u64) -> AsFrame {
++    let frame = if crate::toggled!("DARNER_OMEGA_PASSES_BY_RECORDING") { frame } else { u64::MAX };
++    AsFrame(AS_FRAME.with(|f| f.replace(frame)))
++}
++
++impl Drop for AsFrame {
++    fn drop(&mut self) {
++        AS_FRAME.with(|f| f.set(self.0));
++    }
+ }
+ 
+ /// Pipeline names, taken once per pipeline when it first draws (the
+@@ -160,11 +188,19 @@ fn add(pipeline: usize, name: impl FnOnce() -> Option<String>, what: usize, amou
+     if pipeline == 0 {
+         return;
+     }
+-    let frame = FRAME.load(Ordering::Relaxed);
++    let frame = match AS_FRAME.with(std::cell::Cell::get) {
++        u64::MAX => FRAME.load(Ordering::Relaxed),
++        recorded => recorded,
++    };
+     MINE.with(|shard| {
+         // (Only this thread and a report take this lock.)
+         let mut ring = shard.lock().unwrap_or_else(|e| e.into_inner());
+         let slot = &mut ring[(frame as usize) % RING];
++        // A list of a frame older than the ring holds is not counted: its
++        // slot holds a newer frame now (`u64::MAX`: never used).
++        if slot.frame != u64::MAX && slot.frame > frame {
++            return;
++        }
+         if slot.frame != frame {
+             slot.frame = frame;
+             slot.counts.clear();
+@@ -312,4 +348,33 @@ mod tests {
+         assert_eq!(names().lock().unwrap().get(&0x7001).map(String::as_str), Some("p"));
+         assert!(snapshot(frame + 1).is_none());
+     }
++
++    /// A list translated late counts in the frame it was recorded in, and a
++    /// list older than the ring does not overwrite a newer frame's counts.
++    #[test]
++    fn a_late_list_counts_in_its_recording_frame() {
++        std::thread::spawn(|| {
++            let recorded = 2_000_001;
++            {
++                let _as = as_frame(recorded);
++                add(0x7002, || Some("q".into()), INSTANCES, 3);
++            }
++            let newer = recorded + RING as u64;
++            {
++                let _as = as_frame(newer);
++                add(0x7003, || Some("r".into()), INSTANCES, 5);
++            }
++            {
++                let _as = as_frame(recorded);
++                add(0x7002, || Some("q".into()), INSTANCES, 3);
++            }
++            assert!(snapshot(recorded).is_none_or(|got| !got.contains_key(&0x7002)));
++            let got = snapshot(newer).unwrap();
++            assert_eq!(got[&0x7003][INSTANCES], 5);
++            assert!(!got.contains_key(&0x7002));
++            assert_eq!(AS_FRAME.with(std::cell::Cell::get), u64::MAX);
++        })
++        .join()
++        .unwrap();
++    }
+ }
