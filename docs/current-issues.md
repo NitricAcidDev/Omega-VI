@@ -282,6 +282,29 @@ with thin lists off. Patch 183 keeps the flicker strips in colour (`.ppm`) and
 logs a one-present red cast over the whole picture. Tommy: the night-road
 contour blotches come from ray tracing.
 
+Read from logs on 9 December (V471-V473, no game run):
+
+- The red flash Tommy saw (V473 17:20, the colour strip `t01300.337-f59129-red.ppm`)
+  is a club scene's own red light before a cut to black: not a runner fault.
+- Whole-picture flashes (V473 17:08, 17:10, 17:33): one frame with no sunlight
+  and no sun shadows (dark), or overexposed with the trees gone (bright). In 19
+  of 30 such flashes a fixed set of compute pipelines did not run in that frame
+  (`7d165f4398252728`, `3e828912260f63e1`, `5b7af3b2c2cfe892`, `5ee34f7a7bdae85b`,
+  `00167d58cc5a78d7`, `2c21eabe9e9c0bd4`, `9e096a1111c6faaa`, 4096 groups each;
+  `a25ed0e3d4d521ba` at half). Only 6 of 30 show the opposite. The tree flicker
+  strips show no such lean (265 against 238), so that is a different cause. Next:
+  find what makes the title skip those dispatches (a value it reads back that is
+  not ready yet?).
+- Patch 184 found no texture written through another view in a bench run. 13
+  textures were still found changed late, most with pages shown elsewhere and
+  looks 200-254 (painted textures): probably written by the card, not the CPU.
+- Memory (bench 9 December 16:05): windows onto title memory take 5.2 GB of the
+  card. 192 sized windows hold 1266 MB of which 17% is in use; 658 unsized ones
+  hold 3948 MB. Tommy's play reached 7 GB of card memory spilled to the PC. The
+  A/B of `DARNER_WINDOW_GROW=1` + `DARNER_WINDOW_BUFFER_END=1` is still owed.
+- The sampling profiler (`DARNER_PROFILE=1`, on in Tommy's settings) costs 22% of
+  one core and suspends threads 658 times a second: turn it off when not profiling.
+
 Crash at 22:37 (V469): `omega.exe` aborted inside `nvwgf2umx.dll` (NVIDIA
 621.47, `c0000409` parameter 7) on `darner-list-5`, under
 `list::execute_indirect`. One occurrence; the page file was far from full.
