@@ -2,7 +2,7 @@
 
 ## Repro and evidence
 
-- Tommy observed **10.2 base FPS**, **98.1 ms** per frame, **181 ms** longest
+- The owner observed **10.2 base FPS**, **98.1 ms** per frame, **181 ms** longest
   frame and **53.7 ms** of GPU work on Omega V425 (`cae8f8fe`). This was
   Series X at native 1920×1080, DLAA, hardware DXR and 6× frame generation.
   The overlay reported zero dropped draws, 25.7 GB of game RAM and 1.6 GB
@@ -40,7 +40,7 @@ and needs a matched gameplay check.
 
 ## Next check
 
-Use Tommy's own gameplay log after a warmed repeat of the same view.
+Use the owner's own gameplay log after a warmed repeat of the same view.
 Compare base FPS, the combined bucket, the `thin heap order` wait totals and
 timeouts, and dropped draws. Check foliage and dark materials because
 ordering the heap refreshes was added for those glitches. If the pass
@@ -51,7 +51,7 @@ actual upload size.
 
 The checkout is `E:\Omega\repo` and the installed runner is
 `%LOCALAPPDATA%\Omega\runner\omega.exe`. Use `AGENTS.md` and preserve the
-user's settings. Tommy does gameplay checks. Keep raw logs and game data
+user's settings. The owner does gameplay checks. Keep raw logs and game data
 outside Git, and check the local game and build lock before compiling.
 
 ## Claude's read of the V425 log (6 December, evening)

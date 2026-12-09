@@ -1,4 +1,4 @@
-# Omega VI: handoff for any agent (6 December 2026, 23:30)
+# Omega VI: handoff for any agent (updated 9 December 2026; sections 5-9 still describe 6 December)
 
 Read this first, then `AGENTS.md` (binding), `docs/current-issues.md` (every open issue with its
 evidence and what to check), `docs/performance.md` (all bench results) and `docs/runner.md`.
@@ -6,6 +6,36 @@ Older, longer handoffs with more history: `E:\Omega\OMEGA-HANDOFF-2026-12-06.md`
 repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 
 ---
+
+## 0. State on 9 December (read this before sections 6-10, which are older)
+
+- Builds: V473 is the last build the logs in `docs/current-issues.md` cover. Per the owner, V476 fixed a
+  VRAM problem, and shader pack loading fix `51bde423` is on Main but **not built or played yet**
+  (patch 190 reads shaders from one packed file at start). Check `git log` for anything newer.
+- Open bugs (details and evidence in `docs/current-issues.md`):
+  1. Whole-screen dark flashes: one frame with no sun or sun shadows. In 19 of 30 cases a fixed set of
+     compute pipelines did not run that frame (listed in current-issues). Find why the title skips them.
+  2. Tree and foliage flicker. `DARNER_THIN=0` steadies it but costs ~3 base FPS, so thin lists stay on.
+  3. Pressed-button icon outline (prompt glyphs, patches 119/162/182).
+  4. Ray-traced night-road contour blotches. Lead: DXR hit order; upstream `DARNER_HWRT_MIN_T=1` (needs the owner's OK to bench).
+  5. Noisy RT reflections.
+  6. **Ray Reconstruction is in progress.** The runner has no RR yet: `DARNER_DLSS_RR=1` is read by nothing.
+     Needs `sl.dlss_d.dll` and `nvngx_dlssd.dll`, the DLSS-D feature in `streamline.rs`, and the title's guide
+     buffers found in captured frames.
+  7. VRAM spill to PC memory (windows onto title memory took 5.2 GB). Patch 185 makes `DARNER_WINDOW_GROW` and
+     `DARNER_WINDOW_BUFFER_END` the default (bench 9 Dec: card memory 11.0 -> 9.6 GB).
+- DLSS 5 is not in NVIDIA's public Streamline SDK (2.14.16 has no DLSS 5 feature, DLL or guide). The owner asked
+  for an OptiScaler-based route; that is being checked. Do not use unofficial "DLSS 5" DLLs.
+- The red flash from the club scene (V473 17:20) is the game's own light, not a bug.
+- The sampling profiler (`DARNER_PROFILE=1`) costs 22% of a core: off unless profiling.
+
+### Rules added or changed since 6 December
+- **Local only:** work only in `E:\Omega\repo` on the owner's PC. No cloud threads (Codex CLI is allowed).
+- **Priority:** higher FPS and lower RAM/VRAM with no loss of visual quality.
+- **Never build or bench while `omega.exe` or `darner.exe` is running.** Launch the game only when truly needed.
+- **Resume automatically** after a usage limit resets.
+- Commit directly to `Main`, no pull requests.
+
 
 ## 1. What this is
 
@@ -21,7 +51,7 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 - Keep the GPL credits in README and the launcher's About: Darner, fxceless's victory-fork,
   larp (gamingwithhomie/larp), mandy, ReVIctory, VIctoryUnified, Whiplash, Foxhound.
 
-## 2. Tommy's standing rules (the owner, do not break these)
+## 2. The owner's standing rules (do not break these)
 
 1. **Commit straight to `Main`, no pull requests.** Fetch before starting and before pushing.
    Stage explicit files only. Never rewrite pushed commits.
@@ -32,11 +62,11 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
      and its allowlist rejects new file types.
 2. **Never build, bench or run cargo while the game runs.** The game is any of `omega.exe`,
    `darner.exe` (old name), `sixmoon.exe` or `larp.exe` (`E:\larp-*\bin\larp.exe`). If one runs,
-   Tommy is playing: only read logs. Kill any build of yours that is still running when he
+   The owner is playing: only read logs. Kill any build of yours that is still running when he
    starts the game.
 3. **Never open or launch the game yourself.** His words: "stop opening the game", "dont open
    game". He tests in-game himself.
-4. **No bench without Tommy's own okay**, as his own message or one the coordinator cites.
+4. **No bench without the owner's own okay**, as his own message or one the coordinator cites.
    A note from another agent is not his okay. Keep benches short, about **4 runs of 4 minutes**
    ("dont run the bench for this long").
 5. **The exe is always `omega.exe`** in every build (patch 108, release and diag).
@@ -58,7 +88,7 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 ## 3. Locks and coordination
 
 - Folder `E:\Omega\logs-share`:
-  - `tommy.lock` means Tommy is busy or playing: wait.
+  - `tommy.lock` means the owner is busy or playing: wait.
   - `bench-speed.lock` is the speed thread's bench lock.
   - Wait for any other `*.lock` too.
   - Create your own lock while benching and delete it afterwards.
@@ -100,7 +130,7 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
   - Once a second they print a submit line, the frame split, VRAM and residency.
   - A freeze writes `-freeze-N.dmp` next to the log (patch 106).
   - The flicker watch writes strips.
-- Settings: `%LOCALAPPDATA%\Omega\darner\darner-settings.txt`. It holds Tommy's choices; don't
+- Settings: `%LOCALAPPDATA%\Omega\darner\darner-settings.txt`. It holds the owner's choices; don't
   change them without asking. Backups `darner-settings.txt.before-*` sit beside it. Key flags:
   - `DARNER_MENU_CONSOLE=series-x`, `DARNER_OUTPUT=1920x1080`, `DARNER_RENDER_SCALE=1.0`,
     `DARNER_MENU_DLSS=dlaa`, `DARNER_DLSS_RR=1`, `DARNER_RT_HW=1`, `DARNER_MENU_RT=hardware`.
@@ -111,12 +141,12 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
   - `DARNER_FLICKER_DETECT=1`, `DARNER_PANEL=1` (the F1 bars), `DARNER_FPS_LINE=1`,
     `DARNER_SKIP_BINK=1`, `DARNER_TEXTURES_IN_PC=1`, `DARNER_LEVELS_ON_DEMAND=0`.
 - Bench: `bench.ps1` in the managed source loads the bench save and records FPS. Tools from the
-  speed thread's scratchpad (`C:\Users\Tommy\AppData\Local\Temp\claude\s\699739035412\scratchpad`,
+  speed thread's scratchpad (`C:\Users\<user>\AppData\Local\Temp\claude\s\699739035412\scratchpad`,
   may be wiped):
   - `abq.sh` / `bench-main.sh` queue the runs. `SECS` sets the length; `FLICKER=1` adds `-Flicker`.
   - `rep.sh` reports frames over 100 ms, BLAS, ledger churn, VRAM, world-after time and heap feed.
   - `gamecheck.sh` + `procs.ps1` answer whether the running game is "his", "mine" or "none".
-  - `guard.ps1` stops a bench when Tommy starts his game.
+  - `guard.ps1` stops a bench when the owner starts his game.
   - `closewatch.ps1` logs window closes to `logs-share\window-closes.txt`.
   - `fixbench.py` adds the bench.ps1 Classify try/catch; reapply it after each build.
   - `p98.sh` is the queued batch (section 8).
@@ -163,7 +193,7 @@ Findings from the V430 log (`omega-play-20261206-225746-23596.log`):
   - SWEEP_AHEAD=1 is worse (8.8 FPS, VRAM growing), so patch 93 stays reverted.
 
 **Next for submit:**
-1. Read the `the lists' steps per frame, by part:` line in Tommy's next log after Update, and
+1. Read the `the lists' steps per frame, by part:` line in the owner's next log after Update, and
    fix the biggest part.
 2. Run one short `DARNER_TIMELINE` diag run with his settings, once he okays a bench, to see
    what fills OUT. Suspects: the title waiting on list translation, list-thread handoff
@@ -184,7 +214,7 @@ Findings from the V430 log (`omega-play-20261206-225746-23596.log`):
 
 V430 (`99c3691a`) was the last build checked: release `omega.exe` 22.1 MB, diag 27.5 MB.
 
-## 8. Queued bench batch (needs Tommy's okay)
+## 8. Queued bench batch (needs the owner's okay)
 
 `p98.sh`: four runs of 240 s each, run only once local Main is current and no locks are held.
 
@@ -200,19 +230,19 @@ Report median FPS, 1 % low, p99, VRAM at minute 1 and at the end, and frames ove
 ## 9. Other open work (details in `docs/current-issues.md`)
 
 - **RAM and VRAM** (RAM thread):
-  - Bench RAM stays flat; the growth Tommy sees is VRAM spilling into shared memory.
+  - Bench RAM stays flat; the growth the owner sees is VRAM spilling into shared memory.
   - Patch 121 removed the frame-generation VRAM hold; the video memory cap fix is on Main.
   - The WINDOW_GROW A/B is still owed (section 8).
-  - Tommy wants usage optimised, not capped.
+  - The owner wants usage optimised, not capped.
 - **Button prompts:**
   - Patches 95, 99, 102 and 119 handle Auto controls (keyboard plus pad).
-  - 119 fixes glyphs showing both sets. It needs a build and Tommy's in-game check.
+  - 119 fixes glyphs showing both sets. It needs a build and the owner's in-game check.
 - **Underwater seabed dark rim:**
   - Cause unknown.
-  - Waiting on Tommy to test with RT off, then with Water light (`DARNER_WATER_LIGHT`) off.
+  - Waiting on the owner to test with RT off, then with Water light (`DARNER_WATER_LIGHT`) off.
 - **Flicker:**
   - Patch 107 (flash watch) names gray 1024×1024 targets that the runner never copies.
-  - Tommy's 23:01 run also had two real whole-screen dark flashes. Investigate those.
+  - The owner's 23:01 run also had two real whole-screen dark flashes. Investigate those.
 - **NVIDIA 0x887A0005 (device removed):**
   - The driver's shader cache is a 512 MiB heap.
   - The launcher has an option to raise the NVIDIA shader cache to 2 GB.
@@ -230,15 +260,15 @@ Report median FPS, 1 % low, p99, VRAM at minute 1 and at the end, and frames ove
 
 ## 10. Next steps, in priority order
 
-1. After Tommy's next Update (patches 115–121), read his newest play log:
+1. After the owner's next Update (patches 115–121), read his newest play log:
    - the STP part split;
    - LCK after load;
    - VRAM with patch 121;
    - whether the prompts are fixed (119).
-2. With Tommy's okay, run the p98 batch (section 8) plus one timeline run. Find what fills OUT
+2. With the owner's okay, run the p98 batch (section 8) plus one timeline run. Find what fills OUT
    and fix it: that is the 19 → 30 FPS path.
 3. Fix whichever STP part causes the 10 FPS stalls.
 4. RAM and VRAM: optimise usage, not caps; act on the WINDOW_GROW result.
 5. Flicker: the whole-screen dark flashes, and the gray targets.
-6. The seabed rim, once Tommy has tested.
+6. The seabed rim, once the owner has tested.
 7. Keep `docs/current-issues.md` and `docs/performance.md` current with every result.

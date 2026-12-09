@@ -4,7 +4,7 @@ State on 5 December 2026 (after the launcher rebrand). This is written for a
 session picking up the launcher with no other context. The runner side is in
 [runner.md](runner.md).
 
-## Ground rules from the owner (Tommy)
+## Ground rules from the owner
 
 - Push straight to `Main` (capital M). No pull requests. Fetch and rebase
   first, because several sessions push.
@@ -15,9 +15,9 @@ session picking up the launcher with no other context. The runner side is in
   worktree for edits (this work was done in `E:\Omega\new-launcher`, branch
   `new-launcher`, pushed with `git push origin HEAD:Main`).
 - Every script or command must exit on its own: hidden, non-interactive,
-  with a timeout. No `-NoExit`, no `Read-Host`, no `pause`. Tommy once had 20
+  with a timeout. No `-NoExit`, no `Read-Host`, no `pause`. The owner once had 20
   terminals left open and does not want that again.
-- Don't launch the game while Tommy plays. Don't run the runner build or any
+- Don't launch the game while the owner plays. Don't run the runner build or any
   third-party release exe without his OK.
 - Keep the launcher's look: a purple background with teal accents and an
   icon rail on the left. A restyle was reverted (c4ec46af). Add pages and
@@ -201,7 +201,7 @@ Run these from the worktree:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\omega-launcher\build.ps1
 ```
 
-That builds to `<worktree>\target\omega-launcher`. To install into Tommy's
+That builds to `<worktree>\target\omega-launcher`. To install into the owner's
 copy while the launcher may be open:
 
 ```powershell
@@ -214,7 +214,7 @@ Copy-Item E:\Omega\new-launcher\target\omega-launcher\'Omega Launcher.exe',E:\Om
 A full launcher build from the shared checkout is
 `Build-Omega.ps1 -LauncherOnly -ShortcutDirectory 'E:\Omega'`.
 
-Isolated tests never touch Tommy's files:
+Isolated tests never touch the owner's files:
 
 - Environment variables:
   - `OMEGA_LAUNCHER_STATE` (folder for settings.json and logs)
@@ -235,13 +235,13 @@ html, css and js. A new file type needs adding there.
   `new-launcher`, always pushed to Main). It has nothing uncommitted apart
   from this file, until this file is pushed. Reuse it, or make a new
   worktree from Main.
-- `E:\Omega\repo`: Tommy's shared checkout. The launcher he uses is
+- `E:\Omega\repo`: The owner's shared checkout. The launcher he uses is
   installed in its `target\omega-launcher`. Other sessions leave
   uncommitted work there (on 3 Dec: the runner thread's
   `scripts/play.ps1`). Never overwrite it.
 - Other worktrees (`codex-launcher`, `codex-renderer`,
-  `branches/Secondary`, `C:\Users\Tommy\.codex\worktrees\...`) belong to
-  other sessions or to earlier Codex runs. Leave them alone unless Tommy
+  `branches/Secondary`, `C:\Users\<user>\.codex\worktrees\...`) belong to
+  other sessions or to earlier Codex runs. Leave them alone unless the owner
   says otherwise.
 - `%LOCALAPPDATA%\Omega\runner`: the installed runner, detected through
   `omega.exe` plus the `omega-runner-v1` mark. An older install in

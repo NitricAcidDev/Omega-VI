@@ -299,7 +299,7 @@ Ray tracing, read from code on 9 December (no game run):
   `DARNER_HWRT_MIN_T=1` (off, under test) keeps a running minimum of hit
   distances order-independent; other kinds of accumulators in a lifted ray loop
   are not covered. It is in the shader cache key, so turning it on translates
-  every shader again. **To check (The owner's OK needed):** bench copy at night under
+  every shader again. **To check (the owner's OK needed):** bench copy at night under
   headlights with and without it.
 - Shader cache start cost: by the 6,000th hit, bench V473 runs had spent 19-58 s
   reading translations and 12-39 s reading their metadata, one small file each.

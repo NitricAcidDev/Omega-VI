@@ -1306,7 +1306,7 @@ runner below stays the fallback.
   list. `-OverwriteSourceChanges` resets the source to the pinned commit when a patch cannot be
   undone (a backup patch goes to the source's `.git`). The build stages `omega.next`, which the
   launcher or `scripts/play.ps1` puts in place at the next start.
-- Run every build hidden and non-interactive, no `-NoExit` (Tommy had 20 windows open on 3 Dec):
+- Run every build hidden and non-interactive, no `-NoExit` (The owner had 20 windows open on 3 Dec):
   `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'E:\Omega\repo\scripts\Build-OmegaNvidia.ps1' -OverwriteSourceChanges"`.
 - A diagnostics runner (timelines, pop watch, lock counters, GPU timing) builds into
   `<source>\target-diag` with `cargo build --release -p darner --features diagnostics`; see the
@@ -1340,14 +1340,14 @@ Nine runner commits pushed on 3 Dec between 00:01 and 00:28, all on by default, 
 suspect: a neutral view while a texture's replacement waits), `DARNER_AHEAD_INDEX`,
 `DARNER_ROOM_BOUND_DEPTH`, `DARNER_RECYCLE_WORKER`, `DARNER_SEND_PLAN_SINGLE_PASS`,
 `DARNER_BUFFER_SLOT_MASK`, `DARNER_RELAY_FETCH_INDEX`, `DARNER_TEXTURE_DUE_INDEX`,
-`DARNER_LIST_INDEX`. With them off Tommy reported the flicker mostly gone (3 Dec 18:48). Bring
-any back one at a time, only with Tommy's OK, so he can say which one breaks the picture.
+`DARNER_LIST_INDEX`. With them off the owner reported the flicker mostly gone (3 Dec 18:48). Bring
+any back one at a time, only with the owner's OK, so he can say which one breaks the picture.
 
 ### Open issues
 - Some trees lose their foliage; a rare one-frame flash over the whole screen (3 Dec, not traced).
 - The 14.0 FPS lock (71.4 ms flat, 84 shown with 6x frame generation) seen on some launches of
   this runner and of mandy; after the warm-up restart on 3 Dec 20:33 the rate was 14-15 FPS but
-  varying (the scene's own rate, not the lock). Tommy's monitor refresh, G-Sync and whether he
+  varying (the scene's own rate, not the lock). The owner's monitor refresh, G-Sync and whether he
   streams were asked and not answered; Windows lists only a virtual display on that PC.
 - The launcher started the warm-up's first run with `DARNER_MENU_FPS=30` (a 30 cap) and the
   restart with 1000.
@@ -1358,7 +1358,7 @@ any back one at a time, only with Tommy's OK, so he can say which one breaks the
 CPU near full (about 8 of 12 hardware threads busy), the serial submitting thread (36-50 ms a
 frame), and the card (about 47 ms busy before the read-only rule, about half busy after it, then
 waiting for the title's own submissions). ProjectLeonida/mandy hits the same wall (11-15 FPS in the
-same save). Tommy's rules: no unattended benchmarks; make a change, build it into the installed
+same save). The owner's rules: no unattended benchmarks; make a change, build it into the installed
 runner with an off switch, give him a one-line change list, and he judges by playing.
 
 ## The runner write-watch asking without the reset, 4 December 2026
@@ -1430,7 +1430,7 @@ off. Also check characters (skinning), hair and indoor lighting from the screen 
 ## Series X native 1080p toward 30 base FPS, 4 December 2026
 
 Goal: a steady 30 base FPS (rendered frames, frame generation not counted) on Series X native
-1080p with ray tracing off, with Tommy's own settings kept (DLAA with ray reconstruction, 6×
+1080p with ray tracing off, with the owner's own settings kept (DLAA with ray reconstruction, 6×
 frame generation, water lighting, the rest of his `darner-settings.txt`). RTX 5060 Ti 16 GB,
 239 Hz 1080p display. Each run is the runner's `scripts/bench.ps1` on its diagnostics build: the same
 save (Jason standing beside a car at night, outside the motel), 30 s warm-up, 150 s window, the
@@ -1493,7 +1493,7 @@ Second set, on a diagnostics build of V278 with patch 43 and upstream's `DARNER_
   full clock and half power) and a host compute queue for the title's compute work.
 
 Foliage flicker remains open. The bench detector's strips are 192×108 thumbnails and showed
-camera and character motion, not leaves. Tommy saw foliage flicker in these runs, more in
+camera and character motion, not leaves. The owner saw foliage flicker in these runs, more in
 cutscenes. None of upstream's foliage suspects is on (submit split, present queue,
 `DARNER_SAMPLED_EVICT`, `DARNER_LEVELS_ON_DEMAND`, `DARNER_POOL_SMALL`). His
 `darner-settings.txt` leaves out only `02384a60fda6f2d0` (the heap defrag), so the heat-haze and
@@ -1583,7 +1583,7 @@ Same stationary RT view, V294, warm cache:
 | --- | --- | --- | --- |
 | off | 25.7 | 38.9 ms | 7 |
 | 3x | 20.9 | 47.8 ms | 26 |
-| 6x (Tommy's) | 20.2-20.7 | 48.4-49.4 ms | 16-25 |
+| 6x (The owner's) | 20.2-20.7 | 48.4-49.4 ms | 16-25 |
 
 Walking with frame generation off gave 23.5 and 24.3 base FPS. The flicker
 strips still show the foliage flash, so it is not caused by frame generation
@@ -1594,7 +1594,7 @@ largest single target.
 ## Thin-list threads and larp's switches, Series X RT, 5 December 2026 evening
 
 V320 on the RTX 5060 Ti and Ryzen 5 9600X: Series X native 1080p, DLAA with ray reconstruction,
-hardware RT, frame generation off, 150 s from the same save (Tommy's 17:46 autosave, which starts
+hardware RT, frame generation off, 150 s from the same save (The owner's 17:46 autosave, which starts
 in the water; frozen copy `%LOCALAPPDATA%\Omega\bench-seed-1205`), stationary bench
 (`scripts/bench.ps1 -RayTracing on -FrameGen off`, flicker detector on).
 
@@ -1651,7 +1651,7 @@ per walk. The set made is unchanged. Only a Windows `cargo check` and `clippy` o
 `cargo test -p darner warm::threads`. Measure: pipelines a second in the `N of M, T s` lines of
 `darner\logs\warm-up.json.log` on a cold cache, against the 9 a second above.
 
-Patch 74 (`runner-74-warm-up-larp-steps.patch`, same day, after Tommy reported the warm-up still
+Patch 74 (`runner-74-warm-up-larp-steps.patch`, same day, after the owner reported the warm-up still
 slow) changes the other steps: no reading of every title file to translate every shader first
 when a pipeline book exists (larp translates on its pipeline threads; here naming and making
 do it on three quarters of the logical processors), stamps for files a precompile finished,
@@ -1663,7 +1663,7 @@ shaders to "done" and each step's time in `warm-up.json.log` with the 5 December
 
 ## Eight opt-in switches, Series X RT, 6 December 2026 morning
 
-Build e1d51ba1 (patches 01-83 and 90, diagnostics), Tommy's RTX 5060 Ti, save `bench-seed-1205`
+Build e1d51ba1 (patches 01-83 and 90, diagnostics), the owner's RTX 5060 Ti, save `bench-seed-1205`
 standing, Series X native 1080p, DLAA, hardware RT, frame generation off, 8 minutes a run. Median
 FPS / median ms / p99 ms (1 % low) / private MB at minutes 1 and 8 / VRAM MB / shared GPU MB:
 
@@ -1736,7 +1736,7 @@ makes take one of 64 mutexes by `index & 63` and hold it through the make, where
 priority boost. Its `f63a6f5` (sleep 1 ms after 32 spins) bounds a seqlock reader of its own
 records, which the runner does not have. larp's targeted RT UAV barriers apply to its own BLAS
 code. `LARP_MEMORY_ORPHANS` (opt-in, `4778214`), the adapter choice for hybrid laptops, the XMA
-audio lock split and the display fixes do not touch Tommy's setup or have no runner equivalent
+audio lock split and the display fixes do not touch the owner's setup or have no runner equivalent
 to graft onto. larp-amd's changes (heap indices read as one value, live-quad test, mesh counts)
 are for RDNA cards.
 
@@ -1943,7 +1943,7 @@ draws. These samples do not show a gameplay speedup.
 
 ## Hardware RT on V448: where the cost is, and fast-trace structures (patch 135, 8 December 2026)
 
-Tommy's V448 play logs, gameplay intervals only (over 1,500 draws a frame), quartiles:
+The owner's V448 play logs, gameplay intervals only (over 1,500 draws a frame), quartiles:
 
 | Run | FPS (25/50/75 %) | Card busy at the median | Submitting thread | Thin lists (all threads) |
 | --- | --- | ---: | ---: | ---: |
@@ -1977,7 +1977,7 @@ flags are unchanged, so the picture is too; only the driver's layout changes, an
 from the host's own prebuild of the flags it builds with. A new 5-second line, "hardware RT
 build flags since the start", says what the title asked for and how many builds were changed.
 
-**To check (Tommy):** Series X, hardware RT, your usual settings, the same place as a recent
+**To check (The owner):** Series X, hardware RT, your usual settings, the same place as a recent
 run: base FPS against the V448 table row (18.5 median). Read the "hardware RT build flags" line:
 if "builds given fast trace instead" stays 0, the title already asked for fast tracing and the
 patch changes nothing. For an A/B, `DARNER_OMEGA_RT_FAST_TRACE=0` in `darner-settings.txt`.
@@ -1996,7 +1996,7 @@ reason:
   stale and a skipped call would draw with the wrong viewport. Each call is well under a
   microsecond; the saving does not justify the risk to the picture.
 - `d964563` (leave empty title lists out of `ExecuteCommandLists`) and `0402057` (signal
-  the copy fence earlier): sending all lists costs 2.1 ms a frame in Tommy's V448 log, and
+  the copy fence earlier): sending all lists costs 2.1 ms a frame in the owner's V448 log, and
   the earlier signal changes no card timing in the runner's queue order.
 - `dc8fb7b` (faster shader translation): translation is done ahead in the preload, so it
   shortens the preload, not the frame. The runner's translator is a different program.
@@ -2005,7 +2005,7 @@ reason:
 runner's own code: `DARNER_RESIDENCY_PRIORITY` (render targets, depth and memory shaders
 write get a high residency priority, so Windows moves plain textures to the PC's memory
 first) is on unless `=0`. Upstream measured 3.4 against 14.9 FPS on an 8 GB card past its
-budget and kept it opt-in only for 16 GB-RAM laptops. In Tommy's V448 logs Windows cuts the
+budget and kept it opt-in only for 16 GB-RAM laptops. In the owner's V448 logs Windows cuts the
 card's budget from 15,282 to about 14,400 MB in the slow stretches and 1.5-4.8 GB of the
 card's memory is in the PC's. It changes no picture, only what is paged first.
 
@@ -2020,7 +2020,7 @@ switch. With `DARNER_PROFILE=1` (optionally `DARNER_PROFILE_HZ=250`) in
 
 ## The submitting thread in a live profile, patches 176-177 (8 December 2026)
 
-Tommy's first sampled play (V464, `DARNER_PROFILE=1`, 21:11, Series X 1080p, RT on, DLSS-FG 6x)
+The owner's first sampled play (V464, `DARNER_PROFILE=1`, 21:11, Series X 1080p, RT on, DLSS-FG 6x)
 gave the submitting thread's samples as: about 31 % inside NVIDIA's frame-generation present
 (Streamline's `sl.dlss_g`, which we cannot change), 20 % in the heap twin's sync
 (`heap_twin::sync`: 13 % in `GetWriteWatch` over the twinned heap, 7 % waiting for the ahead
