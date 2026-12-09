@@ -759,6 +759,19 @@ function buildMods() {
     r.classList.add("inline");
     $(at).replaceWith(r);
   });
+  // The model's colour, brightness limit and exposure (F1's NR rows, live).
+  const tuning = $("#neuralTuning");
+  [
+    { key: "OMEGA_NEURAL_COLOUR", label: "Model colour", type: "choice", def: "", live: true, needs: "neural",
+      choices: [["", "Keep DLSS colours"], ["0.25", "25 %"], ["0.5", "50 %"], ["0.75", "75 %"], ["1", "Model's colours"]],
+      help: "How much of the model's own colour is taken. Keep DLSS colours: only its detail and light, so a red car stays red (the model repaints some materials much darker)." },
+    { key: "OMEGA_NEURAL_LIMIT", label: "Brightness change", type: "choice", def: "", live: true, needs: "neural",
+      choices: [["0", "None"], ["0.1", "Up to 10 %"], ["", "Up to 25 %"], ["0.5", "Up to 50 %"], ["4", "Any"]],
+      help: "The most the model may brighten or darken a pixel. None keeps DLSS's brightness." },
+    { key: "OMEGA_NEURAL_EXPOSURE", label: "Exposure shown to the model", type: "choice", def: "", live: true, needs: "neural",
+      choices: [["0.5", "0.5×"], ["0.75", "0.75×"], ["", "1×"], ["1.5", "1.5×"], ["2", "2×"]],
+      help: "Brightness of the picture the model sees. Raise it if dark scenes smear, lower it if bright areas lose detail." },
+  ].forEach(item => { byKey[item.key] = item; tuning.append(row(item)); });
   const drop = $("#neuralDrop");
   $("#neuralPick").onclick = () => run("neuralPick");
   drop.onclick = () => run("neuralPick");

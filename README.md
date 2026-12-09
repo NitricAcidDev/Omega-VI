@@ -175,8 +175,11 @@ Omega never downloads or ships the model: drop your own `nvngx_dlssnr.dll` on th
 **Choose file**. Only an unmodified file validly signed by NVIDIA Corporation is accepted, by
 the launcher and again by the runner. **Strength** (also F1's **NEURAL RENDERING** row, which
 applies at once) blends the model's picture over DLSS's; Off loads nothing. Runner patch 191:
-`DARNER_NEURAL` (0 to 1), `DARNER_NEURAL_DLL` (the file) and `DARNER_NEURAL_EXPOSURE` (the
-brightness scale shown to the model, default 1). Not yet tested in game.
+`DARNER_NEURAL` (0 to 1), `DARNER_NEURAL_DLL` (the file), `DARNER_NEURAL_COLOUR` (how much of
+the model's own colour is taken; default 0 keeps DLSS's hues, as the model repaints some
+materials such as car paint much darker), `DARNER_NEURAL_LIMIT` (the most the model may change a
+pixel's brightness, default 25 %) and `DARNER_NEURAL_EXPOSURE` (the brightness shown to the
+model, default 1). All are on the Mods card and live in F1.
 
 ## Build and command line
 
