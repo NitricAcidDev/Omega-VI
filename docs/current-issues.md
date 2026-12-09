@@ -282,6 +282,29 @@ with thin lists off. Patch 183 keeps the flicker strips in colour (`.ppm`) and
 logs a one-present red cast over the whole picture. Tommy: the night-road
 contour blotches come from ray tracing.
 
+Ray tracing, read from code on 9 December (no game run):
+
+- There is no Ray Reconstruction in the runner. Streamline is loaded with DLSS
+  Super Resolution and Frame Generation only (`streamline.rs`), and
+  `DARNER_DLSS_RR=1` in Tommy's settings file is read by nothing. Reflections get
+  the title's own denoiser, then DLSS SR. Adding it needs: `sl.dlss_d.dll` and
+  `nvngx_dlssd.dll` from the same Streamline SDK zip `get-nvidia-dlss.sh` already
+  fetches (it extracts only the SR/FG files); the DLSS-D feature and its options
+  in `streamline.rs`, evaluated where DLSS SR is now; and the title's guide
+  buffers (normals and roughness, diffuse and specular albedo, optionally the
+  reflection hit distance), which have to be found in captured frames first.
+- Lead for the night-road contour blotches and frame-to-frame reflection noise:
+  DXR presents non-opaque candidates in its own order, including ones behind the
+  hit the ray finally stops at, while the console's walk prunes them. Upstream's
+  `DARNER_HWRT_MIN_T=1` (off, under test) keeps a running minimum of hit
+  distances order-independent; other kinds of accumulators in a lifted ray loop
+  are not covered. It is in the shader cache key, so turning it on translates
+  every shader again. **To check (Tommy's OK needed):** bench copy at night under
+  headlights with and without it.
+- Shader cache start cost: by the 6,000th hit, bench V473 runs had spent 19-58 s
+  reading translations and 12-39 s reading their metadata, one small file each.
+  Patch 190 (shader pack) reads them from one mapped file from the second start on.
+
 Read from logs on 9 December (V471-V473, no game run):
 
 - The red flash Tommy saw (V473 17:20, the colour strip `t01300.337-f59129-red.ppm`)
