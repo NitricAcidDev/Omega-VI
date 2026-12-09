@@ -318,6 +318,19 @@ Read from logs on 9 December (V471-V473, no game run):
   strips show no such lean (265 against 238), so that is a different cause. Next:
   find what makes the title skip those dispatches (a value it reads back that is
   not ready yet?).
+- Shader names (9 December): a run with `DARNER_SHADER_SAVE=<dir>` saves each title shader as
+  `<hash>.<stage>.cdxil`; the name is the string before `_<8 hex>_Wrapped`. The table for this
+  title is `%LOCALAPPDATA%\Omega\darner\shader-names.txt` (13,156 shaders; not in Git). The
+  passes missing in the dark flashes are the wind simulation (`CS_MarkBoundaries(Late)`,
+  `CS_CopyLatestWindFieldForRenderingWithSmooth`, `CS_AdvectFromParentStep`,
+  `CS_PreProjectionChild`, `CS_ProjectionIteration` at half): it steps at a fixed rate, so
+  fewer steps mean the title saw a shorter frame time. In all flicker strips the wind passes
+  are as often missing as extra (521 against 486), so they are a sign of frame timing, not the
+  cause. In tree flicker strips the title leaves out `VS_HairStrandGeometry` +
+  `PS_HairStrandVBuffer` and its `PS_SmhCascadeShadow` draws (208 against 55). Also leaning:
+  `CS_LUT3DBakeColorGradingAdjustments` (287 against 22), `CS_Primary_ResetVirtualTable`,
+  `CS_2GBufFixupAndClearTemp`, `CS_HairTileClassify`, `CS_ProjDecalClassify` (about 220
+  against 60): frames where whole passes moved to the next frame.
 - Copy-backs on (`DARNER_WC_NO_BACK=0`, `DARNER_NONCOHERENT_NO_BACK=0`) do not cut the flicker: A-B-A
   events 3.7 and 11.6 a minute against 10.7 and 11 with them off, and 2-3 fps slower. Ruled out.
 - Patch 184 found no texture written through another view in a bench run. 13
