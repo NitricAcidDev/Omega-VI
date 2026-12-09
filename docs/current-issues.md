@@ -269,9 +269,18 @@ the switches line at the top of the play log before judging it.
 Prompts on a controller (V469): the weapon wheel and in-world prompts kept
 keyboard pictures. The runner counted only the first load of the icon movie,
 so a class made by a later movie was never found. Patch 182 counts every
-load, looks near the known slots a few times after one, and looks through
-all of memory only at a device switch when that found nothing. It also stops
-Windows' gamepad virtual keys counting as a keyboard.
+load and looks near the known slots a few times after one. It also stops
+Windows' gamepad virtual keys counting as a keyboard. Its first version (V471)
+also looked through all of memory at a device switch; that took 32 s and 51 s
+in play (paging), so every prompt stayed keyboard and switches were slow. The
+corrected 182 looks through all of memory only while no slot is known yet.
+
+Thin lists off made the trees steady (Tommy, V471) but cost about 3 base FPS
+(15.2 against 18.5), so they are on again. Foliage shadows (a bush shadow there
+one frame in three), rare whole-tree flashes and whole-screen red flashes stay
+with thin lists off. Patch 183 keeps the flicker strips in colour (`.ppm`) and
+logs a one-present red cast over the whole picture. Tommy: the night-road
+contour blotches come from ray tracing.
 
 Crash at 22:37 (V469): `omega.exe` aborted inside `nvwgf2umx.dll` (NVIDIA
 621.47, `c0000409` parameter 7) on `darner-list-5`, under

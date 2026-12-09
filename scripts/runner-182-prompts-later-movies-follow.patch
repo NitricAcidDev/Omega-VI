@@ -28,10 +28,10 @@ index fdbe489..c13e800 100644
  }
  
 diff --git a/crates/darner-game/src/prompts/live.rs b/crates/darner-game/src/prompts/live.rs
-index d69eb19..de456e1 100644
+index d69eb19..885767e 100644
 --- a/crates/darner-game/src/prompts/live.rs
 +++ b/crates/darner-game/src/prompts/live.rs
-@@ -586,6 +586,78 @@ fn next_look(looks: usize) -> Option<Duration> {
+@@ -586,6 +586,74 @@ fn next_look(looks: usize) -> Option<Duration> {
      AT.get(looks).map(|&s| Duration::from_secs(s))
  }
  
@@ -92,10 +92,6 @@ index d69eb19..de456e1 100644
 +/// class is made some time after the movie is asked for.
 +const AFTER_LOAD: [u64; 3] = [2, 6, 20];
 +
-+/// Omega: the least time between two looks through all of memory made for
-+/// movies loaded after the first find.
-+const FULL_GAP: Duration = Duration::from_secs(60);
-+
 +/// Omega: adds the slots of `found` not known yet; how many.
 +fn add_slots(slots: &mut Vec<Slot>, found: Vec<Slot>) -> usize {
 +    let before = slots.len();
@@ -110,19 +106,18 @@ index d69eb19..de456e1 100644
  /// Finds loaded prompt classes and synchronizes them with the active device.
  fn follow(
      memory: &impl Memory,
-@@ -602,6 +674,11 @@ fn follow(
+@@ -601,7 +669,9 @@ fn follow(
+     let mut since = Duration::ZERO;
      let mut written = None;
      let mut seen_serves = 0;
-     let mut scanned = begun;
-+    // Omega: quick looks still to make, and whether a movie was loaded whose
-+    // class no look has found yet.
+-    let mut scanned = begun;
++    // Omega: quick looks still to make after a movie load.
 +    let mut quick: Vec<Instant> = Vec::new();
-+    let mut unfound = false;
 +    let after_load = |now: Instant| AFTER_LOAD.iter().map(|&s| now + Duration::from_secs(s)).collect::<Vec<_>>();
      let mut reported = begun;
      let report = |slots: &[Slot], why: &str| {
          let read: Vec<(f64, f64)> = slots.iter().filter_map(|&s| counters(memory, s)).collect();
-@@ -613,11 +690,31 @@ fn follow(
+@@ -613,23 +683,36 @@ fn follow(
          );
      };
      while !stop() {
@@ -131,13 +126,14 @@ index d69eb19..de456e1 100644
 -        // ten seconds while a slot is known.
 +        // Another UI can load its own class after the first scan (the weapon
 +        // wheel, the prompts in the world). Keep the old slots live, and look
-+        // near them a few times after each such load.
++        // near them a few times after each such load. Never through all of
++        // memory while slots are known: that took 32 s in play, and no switch
++        // was written meanwhile.
          let serves = served_count();
 -        let refresh = !slots.is_empty() && serves != seen_serves && scanned.elapsed() >= Duration::from_secs(10);
 +        if !slots.is_empty() && serves != seen_serves {
 +            seen_serves = serves;
 +            quick = after_load(Instant::now());
-+            unfound = true;
 +        }
 +        if quick.first().is_some_and(|&at| Instant::now() >= at) {
 +            quick.remove(0);
@@ -145,33 +141,27 @@ index d69eb19..de456e1 100644
 +            let new = add_slots(&mut slots, found.slots);
 +            if new != 0 {
 +                tracing::info!(new, copies = slots.len(), "prompts: another movie's live family slot found");
-+                unfound = false;
 +                written = None;
 +            }
 +        }
-+        // A switch with a loaded movie still not found: that is when its
-+        // pictures would be left wrong, so look through all of memory.
-+        let refresh = !slots.is_empty()
-+            && unfound
-+            && written.is_some_and(|was| was != keys())
-+            && scanned.elapsed() >= FULL_GAP;
          if slots.is_empty() && serves != seen_serves && next_look(looks).is_none() {
              seen_serves = serves;
              looks = 0;
-@@ -626,6 +723,12 @@ fn follow(
+             since = begun.elapsed();
+         }
          let due = next_look(looks).is_some_and(|at| begun.elapsed() >= since + at);
-         if refresh || (slots.is_empty() && due) {
+-        if refresh || (slots.is_empty() && due) {
++        if slots.is_empty() && due {
              seen_serves = serves;
-+            unfound = false;
-+            // The known slots first: the look takes seconds.
-+            if refresh {
-+                let now = keys();
-+                write_family(memory, &mut slots, now);
-+            }
-             looks += usize::from(!refresh);
+-            looks += usize::from(!refresh);
++            looks += 1;
              let took = Instant::now();
              let found = scan(memory, chunk);
-@@ -641,11 +744,11 @@ fn follow(
+-            scanned = Instant::now();
+             let ms = took.elapsed().as_millis();
+             if found.slots.is_empty() {
+                 tracing::debug!(
+@@ -641,11 +724,9 @@ fn follow(
                      "prompts: live family slot not found yet"
                  );
              } else {
@@ -179,15 +169,14 @@ index d69eb19..de456e1 100644
 -                    if !slots.contains(&slot) {
 -                        slots.push(slot);
 -                    }
-+                if slots.is_empty() {
-+                    // A movie loaded just before may not have its class yet.
-+                    quick = after_load(Instant::now());
-                 }
+-                }
++                // A movie loaded just before may not have its class yet.
++                quick = after_load(Instant::now());
 +                add_slots(&mut slots, found.slots);
                  tracing::info!(
                      stride = slots[0].stride,
                      copies = slots.len(),
-@@ -876,6 +979,19 @@ mod tests {
+@@ -876,6 +957,19 @@ mod tests {
          assert!(slots.is_empty());
      }
  
