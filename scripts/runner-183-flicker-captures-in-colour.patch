@@ -1,0 +1,391 @@
+Omega: flicker captures in colour, strips for whole-picture dips, and a one-present
+red cast over the whole picture logged and kept (red flashes were invisible in the
+grey strips).
+
+diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
+index f78f89d..4965a6c 100644
+--- a/crates/darner-gpu/src/host/flicker.rs
++++ b/crates/darner-gpu/src/host/flicker.rs
+@@ -41,17 +41,18 @@
+ //!   changes that stay are not counted.
+ //!
+ //! The frames of the first 40 events, then of every 25th, are written as
+-//! one 576x108 PGM each (N-1, N, N+1 side by side; 8-bit grey, no
++//! one 576x108 PPM each (N-1, N, N+1 side by side; in colour, no
+ //! dependency) to `DARNER_FLICKER_DIR`, else to `flicker` beside
+-//! `DARNER_LOG_FILE`: `t<seconds>-f<title frame>-<kind>-<tile mask>.pgm`,
++//! `DARNER_LOG_FILE`: `t<seconds>-f<title frame>-<kind>-<tile mask>.ppm`,
+ //! the mask 144 bits in hex, tile 0 the top left, row by row. These are the
+ //! game's pixels: a folder in the source tree is refused (the same rule as
+ //! `darner_core::ensure_outside_repo`, which this crate does not depend on:
+ //! adding it would change Cargo.lock and so every shader cache).
+ //!
+ //! Limits: the shrunk frame averages away flicker smaller than a tile
+-//! (some 1/16 of the screen's width), and a luminance-only picture misses a
+-//! change of colour at the same brightness. Generated frames (frame
++//! (some 1/16 of the screen's width), and events are judged on brightness,
++//! so a change of colour at the same brightness is missed; only a one-present
++//! red cast over the whole picture is looked for besides. Generated frames (frame
+ //! generation) are made after this point and are not seen.
+ 
+ use std::collections::VecDeque;
+@@ -67,6 +68,13 @@ use windows::Win32::Graphics::Dxgi::Common::*;
+ pub(crate) const WIDTH: usize = 192;
+ pub(crate) const HEIGHT: usize = 108;
+ const BYTES: usize = WIDTH * HEIGHT;
++/// What comes back from the card: red, green, blue and a spare byte a pixel.
++const READ: usize = BYTES * 4;
++/// Omega: how far the whole picture's red must stand out from its green and
++/// blue, over both neighbours (levels), to count as a red flash, and how
++/// many of them have their frames kept.
++const RED_OVER: f32 = 30.0;
++const RED_KEPT: u64 = 40;
+ /// Tiles across and down, and their side in pixels.
+ const ACROSS: usize = 16;
+ const DOWN: usize = 9;
+@@ -227,9 +235,40 @@ pub(crate) struct Frame {
+     /// Mean |difference| from the frame before (levels), when it is the
+     /// present right before.
+     change: Option<f32>,
++    /// Omega: the same pixels in colour, three bytes each; empty in tests.
++    rgb: Vec<u8>,
++}
++
++/// Omega: how much redder than green and blue a picture is, on average
++/// (levels).
++fn red_excess(rgb: &[u8]) -> f32 {
++    let mut sum = 0i64;
++    for p in rgb.chunks_exact(3) {
++        sum += 2 * i64::from(p[0]) - i64::from(p[1]) - i64::from(p[2]);
++    }
++    sum as f32 / (2 * (rgb.len() / 3).max(1)) as f32
++}
++
++/// Omega: whether the middle of three pictures alone is cast red.
++fn red_flash(excess: [f32; 3]) -> bool {
++    excess[1] - excess[0].max(excess[2]) >= RED_OVER
+ }
+ 
+ impl Frame {
++    /// Omega: a frame from the card's red, green, blue and spare bytes.
++    fn coloured(read: &[u8], frame: u64, seq: u64, at: f64) -> Self {
++        let mut y = Vec::with_capacity(BYTES);
++        let mut rgb = Vec::with_capacity(BYTES * 3);
++        for p in read.chunks_exact(4) {
++            let luma = (299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2]) + 500) / 1000;
++            y.push(luma as u8);
++            rgb.extend_from_slice(&p[..3]);
++        }
++        let mut f = Self::new(y, frame, seq, at);
++        f.rgb = rgb;
++        f
++    }
++
+     pub(crate) fn new(y: Vec<u8>, frame: u64, seq: u64, at: f64) -> Self {
+         debug_assert_eq!(y.len(), BYTES);
+         let mut sums = [0u32; TILES];
+@@ -240,7 +279,7 @@ impl Frame {
+             }
+         }
+         let tiles = sums.map(|s| s as f32 / (TILE * TILE) as f32);
+-        Self { y, tiles, frame, seq, at, change: None }
++        Self { y, tiles, frame, seq, at, change: None, rgb: Vec::new() }
+     }
+ }
+ 
+@@ -376,7 +415,7 @@ impl Classifier {
+ 
+     /// The pixels of the presents before, at and after `e`'s.
+     fn around(&self, e: &Event) -> [&[u8]; 3] {
+-        [-1isize, 0, 1].map(|d| self.recent[(e.index as isize + d) as usize].y.as_slice())
++        [-1isize, 0, 1].map(|d| self.recent[(e.index as isize + d) as usize].rgb.as_slice())
+     }
+ }
+ 
+@@ -443,8 +482,37 @@ fn work(frames: mpsc::Receiver<Frame>) {
+     let mut tally = Tally::default();
+     let mut seen = 0u64;
+     let mut dipped = 0u64;
++    // Omega: the last presents in colour (title frame, present, pixels,
++    // red cast), for the strips of dips and red flashes.
++    let mut colours: VecDeque<(u64, u64, Vec<u8>, f32)> = VecDeque::new();
++    let mut reddened = 0u64;
+     while let Ok(f) = frames.recv() {
+         let at = f.at;
++        colours.push_back((f.frame, f.seq, f.rgb.clone(), red_excess(&f.rgb)));
++        if colours.len() > DIP_MOST + 4 {
++            colours.pop_front();
++        }
++        if let Some(i) = colours.len().checked_sub(3) {
++            let three = [&colours[i], &colours[i + 1], &colours[i + 2]];
++            if three[2].1 == three[0].1 + 2 && red_flash(three.map(|c| c.3)) {
++                reddened += 1;
++                tracing::warn!(
++                    t = format_args!("{at:.3}"),
++                    red = ?three.map(|c| c.3.round() as i32),
++                    frame = three[1].0,
++                    red_flashes = reddened,
++                    "flicker: the whole picture turned red for one present"
++                );
++                if reddened <= RED_KEPT
++                    && let Some(folder) = &folder
++                {
++                    let name = format!("t{at:09.3}-f{}-red.ppm", three[1].0);
++                    if let Err(error) = write_ppm(&folder.join(&name), &three.map(|c| c.2.as_slice())) {
++                        tracing::warn!(%error, name, "flicker: frames not kept");
++                    }
++                }
++            }
++        }
+         if let Some(dip) = dips.push(&f.tiles, f.frame, f.seq, at) {
+             dipped += 1;
+             let how = if dip.bright { "brighter" } else { "darker" };
+@@ -456,6 +524,16 @@ fn work(frames: mpsc::Receiver<Frame>) {
+                 dips = dipped,
+                 "flicker: the whole picture went {how} and came back (a dark or white flash)"
+             );
++            let around = dip.frames.map(|n| colours.iter().find(|c| c.0 == n).map(|c| c.2.as_slice()));
++            if dipped <= 40
++                && let [Some(before), Some(during), Some(after)] = around
++                && let Some(folder) = &folder
++            {
++                let name = format!("t{:09.3}-f{}-dip-{how}.ppm", dip.at, dip.frames[1]);
++                if let Err(error) = write_ppm(&folder.join(&name), &[before, during, after]) {
++                    tracing::warn!(%error, name, "flicker: frames not kept");
++                }
++            }
+             if dipped <= 40
+                 && crate::passlog::on()
+                 && let Some(folder) = &folder
+@@ -473,8 +551,8 @@ fn work(frames: mpsc::Receiver<Frame>) {
+             if kept(seen)
+                 && let Some(folder) = &folder
+             {
+-                let name = format!("t{:09.3}-f{}-{}-{}.pgm", e.at, e.frame, e.kind.name(), e.mask.hex());
+-                if let Err(error) = write_pgm(&folder.join(&name), &classifier.around(e)) {
++                let name = format!("t{:09.3}-f{}-{}-{}.ppm", e.at, e.frame, e.kind.name(), e.mask.hex());
++                if let Err(error) = write_ppm(&folder.join(&name), &classifier.around(e)) {
+                     tracing::warn!(%error, name, "flicker: frames not kept");
+                 }
+                 if crate::passlog::on() {
+@@ -494,14 +572,18 @@ fn work(frames: mpsc::Receiver<Frame>) {
+     }
+ }
+ 
+-/// Frames side by side as one binary PGM.
+-fn write_pgm(path: &Path, frames: &[&[u8]; 3]) -> std::io::Result<()> {
++/// Frames side by side as one binary PPM (three bytes a pixel).
++fn write_ppm(path: &Path, frames: &[&[u8]; 3]) -> std::io::Result<()> {
+     use std::io::Write;
+-    let mut out = Vec::with_capacity(BYTES * 3 + 32);
+-    write!(out, "P5\n{} {HEIGHT}\n255\n", WIDTH * 3)?;
++    let mut out = Vec::with_capacity(BYTES * 9 + 32);
++    write!(out, "P6\n{} {HEIGHT}\n255\n", WIDTH * 3)?;
++    let line = WIDTH * 3;
+     for row in 0..HEIGHT {
+         for f in frames {
+-            out.extend_from_slice(&f[row * WIDTH..(row + 1) * WIDTH]);
++            let Some(pixels) = f.get(row * line..(row + 1) * line) else {
++                return Err(std::io::ErrorKind::InvalidData.into());
++            };
++            out.extend_from_slice(pixels);
+         }
+     }
+     std::fs::write(path, out)
+@@ -573,44 +655,40 @@ fn in_source_tree(path: &Path) -> bool {
+ }
+ 
+ /// The compute pass that shrinks a back buffer: [`WIDTH`] x [`HEIGHT`]
+-/// bytes of luminance, four to a word, into a buffer.
++/// pixels in colour, one to a word, into a buffer.
+ const SOURCE: &str = r#"
+ #define RS "RootConstants(num32BitConstants=4, b0), DescriptorTable(SRV(t0)), UAV(u0)"
+ cbuffer Size : register(b0) { uint width; uint height; uint linear_light; uint unused; };
+ Texture2D<float4> src : register(t0);
+ RWByteAddressBuffer dst : register(u0);
+ 
+-float luma(float3 c) {
++float3 shown(float3 c) {
+     c = saturate(c);
+     // A float back buffer holds linear light; the others, the display's encoding.
+     if (linear_light != 0) c = pow(c, 1.0 / 2.2);
+-    return dot(c, float3(0.299, 0.587, 0.114));
++    return c;
+ }
+ 
+ [RootSignature(RS)]
+ [numthreads(8, 4, 1)]
+ void main(uint3 id : SV_DispatchThreadID) {
+-    if (id.x >= 48 || id.y >= 108) return;
++    if (id.x >= 192 || id.y >= 108) return;
+     uint y0 = id.y * height / 108;
+     uint y1 = max(y0 + 1, (id.y + 1) * height / 108);
+     uint sy = max(1, (y1 - y0) / 5);
+-    uint packed = 0;
+-    for (uint k = 0; k < 4; k++) {
+-        uint ox = id.x * 4 + k;
+-        uint x0 = ox * width / 192;
+-        uint x1 = max(x0 + 1, (ox + 1) * width / 192);
+-        uint sx = max(1, (x1 - x0) / 5);
+-        float sum = 0;
+-        float n = 0;
+-        for (uint y = y0; y < y1; y += sy) {
+-            for (uint x = x0; x < x1; x += sx) {
+-                sum += luma(src.Load(int3(x, y, 0)).rgb);
+-                n += 1;
+-            }
++    uint x0 = id.x * width / 192;
++    uint x1 = max(x0 + 1, (id.x + 1) * width / 192);
++    uint sx = max(1, (x1 - x0) / 5);
++    float3 sum = 0;
++    float n = 0;
++    for (uint y = y0; y < y1; y += sy) {
++        for (uint x = x0; x < x1; x += sx) {
++            sum += shown(src.Load(int3(x, y, 0)).rgb);
++            n += 1;
+         }
+-        packed |= (uint)round(saturate(sum / n) * 255.0) << (8 * k);
+     }
+-    dst.Store((id.y * 48 + id.x) * 4, packed);
++    uint3 c = (uint3)round(saturate(sum / n) * 255.0);
++    dst.Store((id.y * 192 + id.x) * 4, c.r | (c.g << 8) | (c.b << 16));
+ }
+ "#;
+ 
+@@ -700,12 +778,12 @@ impl Pass {
+             list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
+             list.SetComputeRootDescriptorTable(1, gpu);
+             list.SetComputeRootUnorderedAccessView(2, out.GetGPUVirtualAddress());
+-            list.Dispatch(6, 27, 1);
++            list.Dispatch(24, 27, 1);
+             crate::barstat::rb(list, &[
+                 transition(out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                 transition(source, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST),
+             ]);
+-            list.CopyBufferRegion(readback, 0, out, 0, BYTES as u64);
++            list.CopyBufferRegion(readback, 0, out, 0, READ as u64);
+             crate::barstat::rb(list, &[transition(out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON)]);
+         }
+     }
+@@ -721,7 +799,7 @@ fn buffer(device: &ID3D12Device, kind: D3D12_HEAP_TYPE, flags: D3D12_RESOURCE_FL
+                 D3D12_HEAP_FLAG_NONE,
+                 &D3D12_RESOURCE_DESC {
+                     Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+-                    Width: BYTES as u64,
++                    Width: READ as u64,
+                     Height: 1,
+                     DepthOrArraySize: 1,
+                     MipLevels: 1,
+@@ -752,13 +830,13 @@ pub(crate) fn readback_buffer(device: &ID3D12Device) -> Option<ID3D12Resource> {
+     buffer(device, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST)
+ }
+ 
+-/// The bytes a finished copy left in `readback`.
++/// The bytes a finished copy left in `readback`: [`READ`] of them.
+ pub(crate) fn read(readback: &ID3D12Resource) -> Option<Vec<u8>> {
+     let mut data = std::ptr::null_mut();
+-    // SAFETY: the copy into it has finished; the mapping spans BYTES.
++    // SAFETY: the copy into it has finished; the mapping spans READ.
+     unsafe {
+-        readback.Map(0, Some(&D3D12_RANGE { Begin: 0, End: BYTES }), Some(&mut data)).ok()?;
+-        let bytes = std::slice::from_raw_parts(data.cast::<u8>(), BYTES).to_vec();
++        readback.Map(0, Some(&D3D12_RANGE { Begin: 0, End: READ }), Some(&mut data)).ok()?;
++        let bytes = std::slice::from_raw_parts(data.cast::<u8>(), READ).to_vec();
+         readback.Unmap(0, Some(&D3D12_RANGE::default()));
+         Some(bytes)
+     }
+@@ -815,7 +893,7 @@ impl Detector {
+                 return;
+             }
+             self.ring[i].pending = None;
+-            let sent = read(&self.ring[i].readback).is_some_and(|y| self.worker.try_send(Frame::new(y, frame, seq, at)).is_ok());
++            let sent = read(&self.ring[i].readback).is_some_and(|y| self.worker.try_send(Frame::coloured(&y, frame, seq, at)).is_ok());
+             if !sent {
+                 SKIPPED.fetch_add(1, Ordering::Relaxed);
+             }
+@@ -883,7 +961,10 @@ mod tests {
+                 *v = tiles[(row / TILE) * ACROSS + x / TILE];
+             }
+         }
+-        Frame::new(y, seq, seq, seq as f64 / 60.0)
++        let rgb = y.iter().flat_map(|&v| [v; 3]).collect();
++        let mut f = Frame::new(y, seq, seq, seq as f64 / 60.0);
++        f.rgb = rgb;
++        f
+     }
+ 
+     fn all(v: u8) -> [u8; TILES] {
+@@ -934,6 +1015,26 @@ mod tests {
+         assert!(dips(&[all(120), all(40), all(40), all(80)]).is_empty());
+     }
+ 
++    #[test]
++    fn a_red_cast_for_one_present_is_a_red_flash() {
++        let grey = vec![90u8; BYTES * 3];
++        let red: Vec<u8> = (0..BYTES).flat_map(|_| [160u8, 30, 30]).collect();
++        let (grey, red) = (red_excess(&grey), red_excess(&red));
++        assert_eq!((grey, red), (0.0, 130.0));
++        assert!(red_flash([grey, red, grey]));
++        // A picture that stays red, or turns red for good, is not one.
++        assert!(!red_flash([red, red, red]));
++        assert!(!red_flash([grey, red, red]));
++    }
++
++    #[test]
++    fn a_coloured_frame_keeps_its_colour_and_its_brightness() {
++        let read: Vec<u8> = (0..BYTES).flat_map(|_| [200u8, 100, 50, 0]).collect();
++        let f = Frame::coloured(&read, 1, 1, 0.0);
++        assert_eq!((f.y.len(), f.rgb.len()), (BYTES, BYTES * 3));
++        assert_eq!((f.y[0], &f.rgb[..3]), (124, &[200u8, 100, 50][..]));
++    }
++
+     #[test]
+     fn tiles_are_the_means_of_their_pixels() {
+         let f = flat(&with(10, &[0, 143], 200), 0);
+@@ -1080,22 +1181,25 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_pgm_holds_three_frames_side_by_side() {
++    fn a_ppm_holds_three_frames_side_by_side() {
+         let dir = tempfile::tempdir().unwrap();
+-        let path = dir.path().join("x.pgm");
+-        let (a, b, c) = (vec![1u8; BYTES], vec![2u8; BYTES], vec![3u8; BYTES]);
+-        write_pgm(&path, &[&a, &b, &c]).unwrap();
++        let path = dir.path().join("x.ppm");
++        let (a, b, c) = (vec![1u8; BYTES * 3], vec![2u8; BYTES * 3], vec![3u8; BYTES * 3]);
++        write_ppm(&path, &[&a, &b, &c]).unwrap();
+         let bytes = std::fs::read(&path).unwrap();
+-        let header = b"P5\n576 108\n255\n";
++        let header = b"P6
++576 108
++255
++";
+         assert_eq!(&bytes[..header.len()], header);
+         let pixels = &bytes[header.len()..];
+-        assert_eq!(pixels.len(), BYTES * 3);
+-        assert_eq!([pixels[0], pixels[WIDTH], pixels[2 * WIDTH], pixels[3 * WIDTH]], [1, 2, 3, 1]);
++        assert_eq!(pixels.len(), BYTES * 9);
++        assert_eq!([0, 1, 2, 3].map(|i| pixels[i * WIDTH * 3]), [1, 2, 3, 1]);
+     }
+ 
+     /// The pass on the software adapter: a 384x216 picture of four
+-    /// quadrants (white, black, grey 128, pure red) comes back as their
+-    /// luminance.
++    /// quadrants (white, black, grey 128, pure red) comes back in colour,
++    /// with the brightness worked out from it.
+     #[test]
+     fn the_pass_shrinks_a_picture_on_warp() {
+         let Some(mut gpu) = crate::indirect::tests::WarpHarness::new() else {
+@@ -1173,8 +1277,9 @@ mod tests {
+             let readback = readback_buffer(&device).unwrap();
+             pass.record(&device, &gpu.list, 0, &texture, DXGI_FORMAT_R8G8B8A8_UNORM, (w, h), &out, &readback);
+             gpu.submit_and_wait();
+-            let y = read(&readback).unwrap();
+-            let at = |x: usize, row: usize| y[row * WIDTH + x];
++            let f = Frame::coloured(&read(&readback).unwrap(), 0, 0, 0.0);
++            let at = |x: usize, row: usize| f.y[row * WIDTH + x];
++            assert_eq!(&f.rgb[(107 * WIDTH + 100) * 3..][..3], [255, 0, 0]);
+             assert_eq!(at(0, 0), 255);
+             assert_eq!(at(95, 53), 255);
+             assert_eq!(at(96, 0), 0);
