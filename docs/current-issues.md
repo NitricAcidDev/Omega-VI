@@ -331,6 +331,9 @@ Read from logs on 9 December (V471-V473, no game run):
   `CS_LUT3DBakeColorGradingAdjustments` (287 against 22), `CS_Primary_ResetVirtualTable`,
   `CS_2GBufFixupAndClearTemp`, `CS_HairTileClassify`, `CS_ProjDecalClassify` (about 220
   against 60): frames where whole passes moved to the next frame.
+  Caution: the strand rows mostly read 8 / 16 / 0 draws (a frame's draws counted in the next
+  one, since thin lists record after the present), so they are bookkeeping, not proof that
+  the title left the hair or foliage out. The pass counts cannot settle these flickers.
 - Copy-backs on (`DARNER_WC_NO_BACK=0`, `DARNER_NONCOHERENT_NO_BACK=0`) do not cut the flicker: A-B-A
   events 3.7 and 11.6 a minute against 10.7 and 11 with them off, and 2-3 fps slower. Ruled out.
 - Patch 184 found no texture written through another view in a bench run. 13
