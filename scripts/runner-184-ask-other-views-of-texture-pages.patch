@@ -1,0 +1,72 @@
+Omega: asking write watch about a texture also asks about the other views of its
+pages, so textures the title fills through another view stop showing old bytes until a
+look hashes them (DARNER_OMEGA_ALIAS_ASKS=0: off).
+
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+index a3c916d..935b569 100644
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -2600,6 +2600,10 @@ fn writes_with<T>(
+             written?
+         }
+     };
++    let mut pages = pages;
++    if guarded {
++        pages.extend(written_elsewhere(first, last));
++    }
+     if pages.is_empty() {
+         // Nothing to note: the others may go on reading. Still publish clean
+         // and known-hole blocks so subsequent refreshes take the lock-free
+@@ -2628,6 +2632,52 @@ fn writes_with<T>(
+     Some(answer)
+ }
+ 
++/// Omega: whether asking about pages also asks the kernel about the other
++/// views of them (`DARNER_OMEGA_ALIAS_ASKS=0`: not, as before).
++///
++/// The kernel tells a write at the address it went to. The title fills some
++/// textures through another view of their pages (in a V471 run 58 textures,
++/// all with pages shown elsewhere, were found changed 200 times by the looks
++/// alone, up to 400 frames after their upload): asked at the texture's own
++/// address, the kernel had nothing, and the texture showed old bytes until a
++/// look hashed it.
++fn alias_asks() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_ALIAS_ASKS").is_none_or(|v| v != "0"))
++}
++
++/// Omega: pages of `[first, last)` written by way of another view the
++/// kernel watches ([`alias_asks`]), and those views' pages, whole. The
++/// other views' answers are noted with the rest, so a reader asking there
++/// later finds them in the journal.
++fn written_elsewhere(first: usize, last: usize) -> Vec<(usize, u16)> {
++    if !alias_asks() || first >= last {
++        return Vec::new();
++    }
++    let mut out = Vec::new();
++    for (page, others) in elsewhere(first * PAGE, (last - first) * PAGE) {
++        for other in others {
++            let o = other / PAGE;
++            if (first..last).contains(&o) || not_write_watched(o, o + 1) {
++                continue;
++            }
++            if kernel_written(o, o + 1).is_some_and(|w| !w.is_empty()) {
++                out.push((o, WHOLE));
++                out.push((page / PAGE, WHOLE));
++            }
++        }
++    }
++    if !out.is_empty() {
++        out.sort_unstable();
++        out.dedup();
++        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
++            tracing::info!(pages = out.len(), "write watch: pages found written through another view of theirs (DARNER_OMEGA_ALIAS_ASKS=0: not asked)");
++        }
++    }
++    out
++}
++
+ /// Whether nothing of `[start, end)` was written that a copy with the notes
+ /// `copied_at` (the asking after which each page from page `base` on was taken)
+ /// and `ranged` (the asking after which a range that holds this one was taken
