@@ -1,0 +1,27 @@
+Omega: one growing window per cell, and unsized views stop at their buffer's end, by
+default (DARNER_WINDOW_GROW=0 / DARNER_WINDOW_BUFFER_END=0: as before). Bench 9 Dec, Tommy's
+save, RT on, DLSS quality, FG 6x: card memory 11.0 -> 9.6 GB, 24.2 -> 25.0 fps, 1% low
+12.1 -> 13.4 fps, hitches 16 -> 9.5 a minute, world 70 -> 62 s.
+
+diff --git a/crates/darner-gpu/src/shadow.rs b/crates/darner-gpu/src/shadow.rs
+index 48e6f1b..118decb 100644
+--- a/crates/darner-gpu/src/shadow.rs
++++ b/crates/darner-gpu/src/shadow.rs
+@@ -12842,7 +12842,7 @@ fn fine() -> bool {
+ /// late (copy back, then refresh).
+ pub(crate) fn grow() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("DARNER_WINDOW_GROW").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| std::env::var_os("DARNER_WINDOW_GROW").is_none_or(|v| v != "0"))
+ }
+ 
+ /// The steps a growing window's ends lie on: each step it grows by is a new
+@@ -13351,7 +13351,7 @@ fn grow_reach_in(cell: u64, end: u64, unsized_ask: bool, reach: u64, buffer: Opt
+ /// `DARNER_WINDOW_BUFFER_END=1`, with [`grow`]: [`grow_reach_in`].
+ fn buffer_end() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("DARNER_WINDOW_BUFFER_END").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| std::env::var_os("DARNER_WINDOW_BUFFER_END").is_none_or(|v| v != "0"))
+ }
+ 
+ /// [`loose`] with [`grow`]: the window of the ask's cell, grown first if it
