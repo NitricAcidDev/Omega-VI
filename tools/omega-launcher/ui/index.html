@@ -103,6 +103,21 @@
         <button class="btn" id="trainerInstall">Install / update ScriptHook VI</button>
       </div>
     </div>
+    <div class="card">
+      <div class="card-head"><h3>DLSS neural rendering</h3><span class="chip" id="neuralChip">No file</span></div>
+      <p class="muted">NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card. You supply the model yourself: Omega never downloads or ships it. Only an unmodified file signed by NVIDIA Corporation is accepted.</p>
+      <div class="drop" id="neuralDrop" tabindex="0">
+        <strong>Drop nvngx_dlssnr.dll here</strong>
+        <span class="muted small" id="neuralPath"></span>
+      </div>
+      <p class="muted small" id="neuralText"></p>
+      <div class="row-actions">
+        <button class="btn" id="neuralPick">Choose file…</button>
+        <button class="link" id="neuralClear">Remove</button>
+        <span class="spacer"></span>
+        <div class="setting inline" id="neuralStrength"></div>
+      </div>
+    </div>
   </section>
 
   <!-- Warm-up -->

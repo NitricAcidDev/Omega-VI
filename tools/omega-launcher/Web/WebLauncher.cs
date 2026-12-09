@@ -144,7 +144,7 @@ internal sealed partial class WebLauncher : Form
         core.Settings.IsGeneralAutofillEnabled = false;
         core.AddWebResourceRequestedFilter(Origin + "*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += ServePage;
-        core.WebMessageReceived += (_, e) => _ = Receive(e.WebMessageAsJson);
+        core.WebMessageReceived += (_, e) => _ = Receive(WithDroppedFile(e));
         // Links leave the window for the default browser; only the launcher's own page loads here.
         core.NavigationStarting += (_, e) =>
         {
@@ -251,6 +251,22 @@ internal sealed partial class WebLauncher : Form
         var assembly = typeof(WebLauncher).Assembly;
         // MSBuild names embedded files in subfolders with a backslash.
         return assembly.GetManifestResourceStream(name) ?? assembly.GetManifestResourceStream(name.Replace('/', '\\'));
+    }
+
+    /// A file dropped on the page comes with the message as a WebView2 file object
+    /// (`postMessageWithAdditionalObjects`): its path goes into the message's args.path.
+    private static string WithDroppedFile(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string json = e.WebMessageAsJson;
+        if (e.AdditionalObjects is not { Count: > 0 } objects || objects[0] is not CoreWebView2File file) return json;
+        if (JsonNode.Parse(json) is not JsonObject message) return json;
+        if (message["args"] is not JsonObject args)
+        {
+            args = [];
+            message["args"] = args;
+        }
+        args["path"] = file.Path;
+        return message.ToJsonString();
     }
 
     private async Task Receive(string json)

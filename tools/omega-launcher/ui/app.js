@@ -738,6 +738,39 @@ function buildMods() {
   r.classList.add("inline");
   $("#trainerToggle").replaceWith(r);
   $("#trainerInstall").onclick = () => run("trainer");
+
+  // DLSS neural rendering: the model file (dropped or picked, checked by the window) and F1's row.
+  const strength = { key: "OMEGA_NEURAL", label: "Strength", type: "choice", live: true, def: "",
+    choices: [["", "Off"], ["0.25", "25 %"], ["0.5", "50 %"], ["0.75", "75 %"], ["1", "100 %"]],
+    help: "F1's NEURAL RENDERING row. Off loads nothing." };
+  byKey.OMEGA_NEURAL = strength;
+  const sr = row(strength, true);
+  sr.classList.add("inline");
+  $("#neuralStrength").replaceWith(sr);
+  const drop = $("#neuralDrop");
+  $("#neuralPick").onclick = () => run("neuralPick");
+  drop.onclick = () => run("neuralPick");
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run("neuralPick"); } };
+  $("#neuralClear").onclick = () => run("neuralClear");
+  // The page itself never opens a dropped file.
+  ["dragover", "drop"].forEach(t => window.addEventListener(t, e => e.preventDefault()));
+  drop.addEventListener("dragenter", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !files.length) return;
+    // The window reads the file's path from the WebView2 file object sent with the message.
+    if (host && host.postMessageWithAdditionalObjects) {
+      const id = ++seq;
+      new Promise((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        host.postMessageWithAdditionalObjects({ id, cmd: "neuralFile", args: {} }, [files[0]]);
+      }).then(handle, err => toast(err.message));
+    } else toast("Dropping files needs the launcher window: use Choose file.");
+  });
 }
 
 // ---- System ----
@@ -834,6 +867,13 @@ function renderState() {
   const ti = $("#trainerInstall");
   ti.disabled = !t.canInstall;
   ti.classList.toggle("busy", !!t.pending);
+
+  const n = s.neural || {};
+  $("#neuralChip").textContent = n.valid ? "Ready" : n.set ? "Invalid" : "No file";
+  $("#neuralChip").className = "chip " + (n.valid ? "good" : n.set ? "bad" : "");
+  $("#neuralPath").textContent = n.path || "or click to choose it";
+  $("#neuralText").textContent = n.text || "";
+  $("#neuralClear").hidden = !n.set;
 
   const u = s.update;
   const off = !u.hasRepo || u.busy;

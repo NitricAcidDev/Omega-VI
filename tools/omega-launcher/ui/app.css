@@ -117,6 +117,10 @@ main { position: relative; z-index: 1; flex: 1; min-width: 0; height: 100%; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .grid.two { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; }
 .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.drop { display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; text-align: center; padding: 18px 14px; margin: 10px 0 6px; border: 1.5px dashed var(--line); border-radius: 12px; color: var(--muted); cursor: pointer; transition: border-color var(--med) var(--ease), background var(--med) var(--ease); }
+.drop strong { color: inherit; font-weight: 600; }
+.drop.over, .drop:hover { border-color: var(--accent); background: rgba(140, 232, 225, .06); color: var(--accent); }
+.drop .muted { word-break: break-all; }
 .chip.good { color: var(--good); border-color: rgba(140, 232, 225, .35); background: rgba(140, 232, 225, .08); }
 .chip.bad { color: var(--bad); border-color: rgba(240, 113, 133, .35); background: rgba(240, 113, 133, .08); }
 .chip.live { font-size: 10.5px; padding: 1px 7px; color: var(--accent); border-color: rgba(140, 232, 225, .3); margin-left: 8px; letter-spacing: .04em; }

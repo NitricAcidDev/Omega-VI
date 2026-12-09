@@ -1,0 +1,1200 @@
+Omega: DLSS neural rendering (NVIDIA's model, NGX feature 18) on the DLSS output, off by default.
+DARNER_NEURAL=0..1 (F1 NEURAL RENDERING, live), DARNER_NEURAL_DLL = the player's own
+nvngx_dlssnr.dll (never shipped; used only when validly signed by NVIDIA Corporation),
+DARNER_NEURAL_EXPOSURE (1). omega_nvngx.dll (crate omega-nvngx) makes the model's calls:
+it accepts only callers in a module named like nvngx.dll.
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 8cb69a8..807cecf 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -458,6 +458,10 @@ dependencies = [
+  "memchr",
+ ]
+ 
++[[package]]
++name = "omega-nvngx"
++version = "0.1.0"
++
+ [[package]]
+ name = "once_cell"
+ version = "1.21.4"
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 32be003..9c22f2f 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -1270,6 +1270,9 @@ fn players_own(key: &str) -> bool {
+         // (Saved by F1 rows too: the v2 question took them away, codeberg #80.)
+         "DARNER_TEARING",
+         "DARNER_SHARPEN",
++        // (Neural rendering: the F1 row, and the model file the launcher's Mods page picks.)
++        "DARNER_NEURAL",
++        "DARNER_NEURAL_DLL",
+         "DARNER_REFLEX",
+         "DARNER_KEY_STICK_MENU",
+         "DARNER_SHOW_CONSOLE",
+diff --git a/crates/darner-gpu/Cargo.toml b/crates/darner-gpu/Cargo.toml
+index 4743723..0f04ff6 100644
+--- a/crates/darner-gpu/Cargo.toml
++++ b/crates/darner-gpu/Cargo.toml
+@@ -41,7 +41,7 @@ record = []
+ workspace = true
+ 
+ [target.'cfg(windows)'.dependencies]
+-windows-sys = { workspace = true, features = ["Wdk_Graphics_Direct3D", "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
++windows-sys = { workspace = true, features = ["Wdk_Graphics_Direct3D", "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+ windows = { workspace = true, features = [
+     "Win32_Devices_Display",
+     "Win32_Graphics_Direct3D",
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index bb7bc1e..7ecc21c 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -285,7 +285,7 @@ const PRELOAD_JOBS: &str = "DARNER_PRELOAD_JOBS";
+ /// The page a row is on (PRESETS and PAGE are on every page).
+ fn page_of(var: &str) -> &'static str {
+     match var {
+-        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | "DARNER_MENU_FPS" => "picture",
++        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | NR | "DARNER_MENU_FPS" => "picture",
+         "DARNER_NO_VIGNETTE" | "DARNER_NO_AIM_VIGNETTE" | "DARNER_NO_SCREEN_GRADIENT" | "DARNER_NO_SCREEN_OVERLAY" | "DARNER_NO_LENS_FLARE" | "DARNER_NO_DOF" => "effects",
+         "DARNER_AMBIENT" | "DARNER_SHADOW_LIFT" | "DARNER_EXPOSURE" | "DARNER_PROBE_NEUTRAL" | "DARNER_AMBIENT_SPECULAR"
+         | "DARNER_AMBIENT_AIR" | "DARNER_WATER_LIGHT" | "DARNER_LEAVE_OUT" | "DARNER_PAINTED_EVERY" => "lighting",
+@@ -537,6 +537,7 @@ const SHARPEN: &str = crate::sharpen::SWITCH;
+ const SHARPENER: &str = crate::sharpen::SHARPENER;
+ /// A texture LOD bias added to the samplers the title makes (`crate::mip_bias`), live.
+ const MIP_BIAS: &str = crate::mip_bias::SWITCH;
++const NR: &str = crate::neural::SWITCH;
+ const ON_UNSET: &[(&str, &str)] = &[("1", "menu.value.on"), ("", "menu.value.off")];
+ const UNSET_ON: &[(&str, &str)] = &[("", "menu.value.off"), ("1", "menu.value.on")];
+ /// A part of the stats panel: shown unless turned off.
+@@ -661,6 +662,7 @@ const ITEMS: &[Item] = &[
+     // Sharpening of the DLSS picture (crate::sharpen); nothing without DLSS.
+     Item { var: SHARPEN, label: "menu.setting.sharpen_amount", values: &[("0", "menu.value.off"), ("0.05", "0.05"), ("0.1", "0.1"), ("0.15", "0.15"), ("0.2", "0.2"), ("0.25", "0.25"), ("0.3", "0.3"), ("0.35", "0.35"), ("0.4", "0.4"), ("0.45", "0.45"), ("0.5", "0.5"), ("0.55", "0.55"), ("0.6", "0.6"), ("0.65", "0.65"), ("0.7", "0.7"), ("0.75", "0.75"), ("0.8", "0.8"), ("0.85", "0.85"), ("0.9", "0.9"), ("0.95", "0.95"), ("1", "1.0"), ("1.1", "1.1"), ("1.2", "1.2"), ("1.3", "1.3"), ("1.4", "1.4"), ("1.5", "1.5"), ("1.6", "1.6"), ("1.7", "1.7"), ("1.8", "1.8"), ("1.9", "1.9"), ("2", "menu.option.sharpen_amount.2")], live: true },
+     Item { var: SHARPENER, label: "menu.setting.sharpener", values: &[("", "NIS"), ("cas", "CAS")], live: true },
++    Item { var: NR, label: "NEURAL RENDERING", values: &[("", "OFF"), ("0.25", "25 %"), ("0.5", "50 %"), ("0.75", "75 %"), ("1", "100 %")], live: true },
+     // Texture LOD bias for the samplers the title makes (crate::mip_bias): OFF is the title's own.
+     Item { var: MIP_BIAS, label: "TEXTURE LOD BIAS", values: &[("", "OFF"), ("auto", "AUTO (DLSS)"), ("auto-soft", "AUTO SOFT"), ("-3", "-3.00"), ("-2.75", "-2.75"), ("-2.5", "-2.50"), ("-2.25", "-2.25"), ("-2", "-2.00"), ("-1.75", "-1.75"), ("-1.5", "-1.50"), ("-1.25", "-1.25"), ("-1", "-1.00"), ("-0.75", "-0.75"), ("-0.5", "-0.50"), ("-0.25", "-0.25"), ("0", "0.00"), ("0.25", "+0.25"), ("0.5", "+0.50"), ("0.75", "+0.75"), ("1", "+1.00")], live: true },
+     Item { var: "DARNER_AMBIENT", label: "menu.setting.light_estimate", values: &[("0.8", "0.8"), ("1", "1"), ("0.5", "0.5"), ("", "menu.value.off")], live: false },
+@@ -1126,6 +1128,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
+             "MAY COST FPS (AUTO MOST). SOFT: 1 LESS.",
+             "NEW SAMPLERS FOLLOW AT ONCE; FULL EFFECT AT NEXT START.",
+         ],
++        NR => [
++            "NVIDIA'S DLSS NEURAL RENDERING MODEL ON THE DLSS PICTURE.",
++            "NEEDS DLSS, AN RTX 50 CARD AND NVNGX_DLSSNR.DLL CHOSEN",
++            "ON THE LAUNCHER'S MODS PAGE. OFF: NOTHING IS LOADED.",
++        ],
+         SHARPENER => [
+             "menu.setting.sharpener.help.1",
+             "menu.setting.sharpener.help.2",
+@@ -3386,6 +3393,7 @@ impl Menu {
+             SHARPEN => crate::sharpen::set(value),
+             SHARPENER => crate::sharpen::set_sharpener(value),
+             MIP_BIAS => crate::mip_bias::set(value),
++            NR => crate::neural::set(value),
+             _ => {}
+         }
+     }
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index 16d1b73..4a1a570 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -350,6 +350,8 @@ pub mod title_window;
+ pub mod upscale_fallback;
+ #[cfg(windows)]
+ mod sharpen;
++#[cfg(windows)]
++mod neural;
+ mod stall;
+ mod switch;
+ mod hot;
+diff --git a/crates/darner-gpu/src/neural.rs b/crates/darner-gpu/src/neural.rs
+new file mode 100644
+index 0000000..a2ade83
+--- /dev/null
++++ b/crates/darner-gpu/src/neural.rs
+@@ -0,0 +1,851 @@
++//! DLSS neural rendering: NVIDIA's model (`nvngx_dlssnr.dll`, NGX feature 18)
++//! run on what DLSS just upscaled, in the title's list right after the DLSS
++//! evaluation (before the title's tone mapping and interface).
++//!
++//! `DARNER_NEURAL=0..1` (a float; default 0, off): how much of the model's
++//! picture replaces DLSS's. 0, unset or not a number: off, and nothing is
++//! loaded or recorded (one atomic load per upscaling). Live: the F1 menu's
++//! NEURAL RENDERING row changes it at once ([`set`]).
++//!
++//! `DARNER_NEURAL_DLL`: the model's file, which the player supplies (the
++//! launcher's Mods page takes it by drag and drop or a file picker). Nothing
++//! downloads or ships it. It is used only when its Authenticode signature is
++//! valid and NVIDIA Corporation signed it ([`check_file`]); otherwise the
++//! pass stays off and the log says why. NVIDIA's model runs on RTX 50 cards.
++//!
++//! `DARNER_NEURAL_EXPOSURE` (default 1): the scale from the title's linear
++//! HDR values to the model's display-like picture (`neural/nr.hlsl`).
++//!
++//! How the model is reached: it is loaded from the player's file, the
++//! driver's NGX core (`_nvngx.dll`, loaded by Streamline for DLSS) gives its
++//! parameter block, and the model's four calls are made through
++//! `omega_nvngx.dll` beside the program (crate `omega-nvngx`): the model
++//! accepts only callers in a module whose name holds `nvngx.dll`. The block
++//! is driven through its virtual table, as its setters are inline functions
++//! of NVIDIA's static library: the pointer setter is slot 0, the unsigned
++//! one slot 3, the float one slot 6 (checked at start by reading a value back
++//! through its getter, slot 14; without that the float values stay at the
++//! model's own). The parameter names and slots are those found by the
++//! OptiScaler DLSS-NR fork (Dagherbou/OptiScaler_DLSSNR, GPL-3.0); the code
++//! here is our own.
++//!
++//! Each upscaling: DLSS's output is copied, the copy encoded into the
++//! picture the model is shown and the title's depth copied into a 32-bit
++//! float texture (the model is given the render-size depth and motion
++//! vectors as guides), the model evaluated into a texture of ours, and the
++//! resolve blends its answer back into DLSS's output. The output ends in the
++//! unordered access state it came in.
++
++use std::ffi::{CStr, c_char, c_void};
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
++use std::sync::{Mutex, OnceLock};
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::*;
++use windows::core::Interface;
++
++pub(crate) const SWITCH: &str = "DARNER_NEURAL";
++pub(crate) const DLL: &str = "DARNER_NEURAL_DLL";
++const EXPOSURE: &str = "DARNER_NEURAL_EXPOSURE";
++
++/// The forwarder beside the program.
++const FORWARDER: &str = "omega_nvngx.dll";
++/// NGX's feature number of neural rendering.
++const FEATURE: u32 = 18;
++/// `NVSDK_NGX_Result_Success`.
++const OK: u32 = 1;
++/// `NVSDK_NGX_Version_API`.
++const NGX_VERSION: u32 = 0x15;
++/// An application id NGX accepts for a title it does not know (OptiScaler's generic one).
++const APP_ID: u64 = 0x2448_0451;
++
++/// The strength the switch names: a number in 0..=1 (clamped); anything else is 0, off.
++pub(crate) fn parse(value: &str) -> f32 {
++    value.trim().parse::<f32>().ok().filter(|v| v.is_finite()).map_or(0.0, |v| v.clamp(0.0, 1.0))
++}
++
++fn cell() -> &'static AtomicU32 {
++    static CELL: OnceLock<AtomicU32> = OnceLock::new();
++    CELL.get_or_init(|| AtomicU32::new(std::env::var(SWITCH).map_or(0.0, |v| parse(&v)).to_bits()))
++}
++
++/// The strength for the upscaling being recorded.
++pub(crate) fn strength() -> f32 {
++    if let Some(v) = crate::hot::over(SWITCH) {
++        return parse(&v);
++    }
++    f32::from_bits(cell().load(Relaxed))
++}
++
++/// The F1 menu changed the switch to `value` (from the next upscaling on).
++pub(crate) fn set(value: &str) {
++    cell().store(parse(value).to_bits(), Relaxed);
++}
++
++fn exposure() -> f32 {
++    static SCALE: OnceLock<f32> = OnceLock::new();
++    *SCALE.get_or_init(|| {
++        std::env::var(EXPOSURE)
++            .ok()
++            .and_then(|v| v.trim().parse::<f32>().ok())
++            .filter(|v| v.is_finite() && *v > 0.0)
++            .unwrap_or(1.0)
++    })
++}
++
++fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
++    use std::os::windows::ffi::OsStrExt;
++    text.encode_wide().chain(Some(0)).collect()
++}
++
++/// Whether `path` is a file NVIDIA Corporation validly signed (Authenticode,
++/// checked without going online). `Err`: why not, for the log and the launcher.
++pub fn check_file(path: &Path) -> Result<(), String> {
++    use windows_sys::Win32::Security::Cryptography::{CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW};
++    use windows_sys::Win32::Security::WinTrust::*;
++    if !path.is_file() {
++        return Err(format!("{} is not a file", path.display()));
++    }
++    let file = wide(path.as_os_str());
++    let mut info = WINTRUST_FILE_INFO {
++        cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
++        pcwszFilePath: file.as_ptr(),
++        hFile: std::ptr::null_mut(),
++        pgKnownSubject: std::ptr::null_mut(),
++    };
++    let mut data = WINTRUST_DATA {
++        cbStruct: size_of::<WINTRUST_DATA>() as u32,
++        dwUIChoice: WTD_UI_NONE,
++        fdwRevocationChecks: WTD_REVOKE_NONE,
++        dwUnionChoice: WTD_CHOICE_FILE,
++        Anonymous: WINTRUST_DATA_0 { pFile: &mut info },
++        dwStateAction: WTD_STATEACTION_VERIFY,
++        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE,
++        ..Default::default()
++    };
++    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
++    // SAFETY: filled structures that live through the calls; the signer's
++    // certificate is read while the verification's state is still open.
++    let (code, signer) = unsafe {
++        let code = WinVerifyTrust(std::ptr::null_mut(), &mut action, (&raw mut data).cast());
++        let mut signer = String::new();
++        if code == 0 {
++            let provider = WTHelperProvDataFromStateData(data.hWVTStateData);
++            let sgnr = if provider.is_null() { std::ptr::null_mut() } else { WTHelperGetProvSignerFromChain(provider, 0, 0, 0) };
++            if !sgnr.is_null() && !(*sgnr).pasCertChain.is_null() && (*sgnr).csCertChain > 0 {
++                let cert = (*(*sgnr).pasCertChain).pCert;
++                if !cert.is_null() {
++                    let mut buf = [0u16; 256];
++                    let len = CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, std::ptr::null(), buf.as_mut_ptr(), buf.len() as u32) as usize;
++                    signer = String::from_utf16_lossy(&buf[..len.saturating_sub(1)]);
++                }
++            }
++        }
++        data.dwStateAction = WTD_STATEACTION_CLOSE;
++        WinVerifyTrust(std::ptr::null_mut(), &mut action, (&raw mut data).cast());
++        (code, signer)
++    };
++    if code != 0 {
++        return Err(format!("{} is not validly signed ({:#x})", path.display(), code as u32));
++    }
++    if signer != "NVIDIA Corporation" {
++        return Err(format!("{} is signed by {signer:?}, not NVIDIA Corporation", path.display()));
++    }
++    Ok(())
++}
++
++// ---- The driver's parameter block, through its virtual table ----
++
++const SLOT_POINTER: usize = 0;
++const SLOT_UINT: usize = 3;
++const SLOT_FLOAT: usize = 6;
++const GETTERS: usize = 8;
++
++/// # Safety
++/// `block` is the driver's parameter block.
++unsafe fn slot(block: *mut c_void, i: usize) -> usize {
++    // SAFETY: the caller's; the block starts with its virtual table.
++    unsafe { *(*(block as *const *const usize)).add(i) }
++}
++
++/// # Safety
++/// `block` is the driver's parameter block.
++unsafe fn set_pointer(block: *mut c_void, name: &CStr, value: *mut c_void) {
++    // SAFETY: the caller's; slot 0 is `Set(const char*, void*)`.
++    unsafe {
++        let f: unsafe extern "system" fn(*mut c_void, *const c_char, *mut c_void) = std::mem::transmute(slot(block, SLOT_POINTER));
++        f(block, name.as_ptr(), value);
++    }
++}
++
++/// # Safety
++/// `block` is the driver's parameter block.
++unsafe fn set_uint(block: *mut c_void, name: &CStr, value: u32) {
++    // SAFETY: the caller's; slot 3 takes a 32-bit integer.
++    unsafe {
++        let f: unsafe extern "system" fn(*mut c_void, *const c_char, u32) = std::mem::transmute(slot(block, SLOT_UINT));
++        f(block, name.as_ptr(), value);
++    }
++}
++
++/// # Safety
++/// `block` is the driver's parameter block.
++unsafe fn set_float(block: *mut c_void, name: &CStr, value: f32) {
++    // SAFETY: the caller's; slot 6 is `Set(const char*, float)` (checked by `floats_work`).
++    unsafe {
++        let f: unsafe extern "system" fn(*mut c_void, *const c_char, f32) = std::mem::transmute(slot(block, SLOT_FLOAT));
++        f(block, name.as_ptr(), value);
++    }
++}
++
++/// Whether a float written through slot 6 reads back through its getter (slot 14).
++///
++/// # Safety
++/// `block` is the driver's parameter block.
++unsafe fn floats_work(block: *mut c_void) -> bool {
++    let name = c"DLSSNR.OmegaFloatCheck";
++    let wanted = 0.375f32; // exact in binary
++    // SAFETY: the caller's; slot 14 is `Get(const char*, float*)`, given 8 bytes.
++    unsafe {
++        set_float(block, name, wanted);
++        let mut back = 0u64;
++        let get: unsafe extern "system" fn(*mut c_void, *const c_char, *mut u64) -> u32 = std::mem::transmute(slot(block, SLOT_FLOAT + GETTERS));
++        get(block, name.as_ptr(), &mut back) == OK && back as u32 == wanted.to_bits()
++    }
++}
++
++// ---- The model ----
++
++type Init = unsafe extern "C" fn(u64, *const u16, *mut c_void, u32, *mut c_void) -> u32;
++type Create = unsafe extern "C" fn(*mut c_void, u32, *mut c_void, *mut *mut c_void) -> u32;
++type Evaluate = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
++type Release = unsafe extern "C" fn(*mut c_void) -> u32;
++type CallInit = unsafe extern "C" fn(Init, u64, *const u16, *mut c_void, u32, *mut c_void) -> u32;
++type CallCreate = unsafe extern "C" fn(Create, *mut c_void, u32, *mut c_void, *mut *mut c_void) -> u32;
++type CallEvaluate = unsafe extern "C" fn(Evaluate, *mut c_void, *mut c_void, *mut c_void) -> u32;
++type CallRelease = unsafe extern "C" fn(Release, *mut c_void) -> u32;
++
++struct Model {
++    create: Create,
++    evaluate: Evaluate,
++    release: Release,
++    call_create: CallCreate,
++    call_evaluate: CallEvaluate,
++    call_release: CallRelease,
++    /// The driver's parameter block (the NGX core's capability parameters).
++    block: *mut c_void,
++    floats: bool,
++}
++
++// SAFETY: function pointers and the driver's block, used under `PASS`'s lock only.
++unsafe impl Send for Model {}
++unsafe impl Sync for Model {}
++
++static MODEL: OnceLock<Result<Model, String>> = OnceLock::new();
++
++fn model(device: &ID3D12Device) -> Option<&'static Model> {
++    match MODEL.get_or_init(|| load(device)) {
++        Ok(m) => Some(m),
++        Err(_) => None,
++    }
++}
++
++fn symbol(module: windows_sys::Win32::Foundation::HMODULE, name: &CStr) -> Option<usize> {
++    use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
++    // SAFETY: a loaded module and a NUL-terminated name.
++    unsafe { GetProcAddress(module, name.as_ptr().cast()) }.map(|f| f as usize)
++}
++
++/// Loads the player's model, the forwarder and the driver's block, and
++/// initialises the model on `device`. Logged either way.
++fn load(device: &ID3D12Device) -> Result<Model, String> {
++    let loaded = load_inner(device);
++    match &loaded {
++        Ok(m) => tracing::info!(floats = m.floats, "{SWITCH}: NVIDIA's neural rendering model is loaded and initialised"),
++        Err(why) => tracing::warn!("{SWITCH}: neural rendering is off for this run: {why}"),
++    }
++    loaded
++}
++
++fn load_inner(device: &ID3D12Device) -> Result<Model, String> {
++    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW, LoadLibraryW};
++    let path = std::env::var_os(DLL)
++        .filter(|p| !p.is_empty())
++        .map(PathBuf::from)
++        .ok_or_else(|| format!("no model file chosen ({DLL}: pick nvngx_dlssnr.dll on the launcher's Mods page)"))?;
++    check_file(&path)?;
++    let forwarder = std::env::current_exe()
++        .ok()
++        .and_then(|exe| exe.parent().map(|d| d.join(FORWARDER)))
++        .filter(|p| p.is_file())
++        .ok_or_else(|| format!("{FORWARDER} is not beside the program"))?;
++    // SAFETY: NUL-terminated paths; both modules stay loaded for the life of the process.
++    let (snippet, calls) = unsafe {
++        (
++            LoadLibraryExW(wide(path.as_os_str()).as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH),
++            LoadLibraryW(wide(forwarder.as_os_str()).as_ptr()),
++        )
++    };
++    if snippet.is_null() {
++        return Err(format!("{} did not load", path.display()));
++    }
++    if calls.is_null() {
++        return Err(format!("{} did not load", forwarder.display()));
++    }
++    let missing = |what: &str| format!("{what} is missing an export");
++    let init = symbol(snippet, c"NVSDK_NGX_D3D12_Init_Ext").ok_or_else(|| missing("the model"))?;
++    let create = symbol(snippet, c"NVSDK_NGX_D3D12_CreateFeature").ok_or_else(|| missing("the model"))?;
++    let evaluate = symbol(snippet, c"NVSDK_NGX_D3D12_EvaluateFeature").ok_or_else(|| missing("the model"))?;
++    let release = symbol(snippet, c"NVSDK_NGX_D3D12_ReleaseFeature").ok_or_else(|| missing("the model"))?;
++    let call_init = symbol(calls, c"omega_nr_init").ok_or_else(|| missing(FORWARDER))?;
++    let call_create = symbol(calls, c"omega_nr_create").ok_or_else(|| missing(FORWARDER))?;
++    let call_evaluate = symbol(calls, c"omega_nr_evaluate").ok_or_else(|| missing(FORWARDER))?;
++    let call_release = symbol(calls, c"omega_nr_release").ok_or_else(|| missing(FORWARDER))?;
++    // The driver's core, which Streamline loaded for DLSS.
++    let core = wide(std::ffi::OsStr::new("_nvngx.dll"));
++    // SAFETY: a module of this process by name.
++    let core = unsafe { GetModuleHandleW(core.as_ptr()) };
++    if core.is_null() {
++        return Err("the driver's NGX core (_nvngx.dll) is not loaded (DLSS must be on)".into());
++    }
++    let capability = symbol(core, c"NVSDK_NGX_D3D12_GetCapabilityParameters").ok_or_else(|| missing("_nvngx.dll"))?;
++    let mut block: *mut c_void = std::ptr::null_mut();
++    // SAFETY: the export's signature (`NVSDK_NGX_Parameter**`).
++    let code = unsafe {
++        let f: unsafe extern "C" fn(*mut *mut c_void) -> u32 = std::mem::transmute(capability);
++        f(&mut block)
++    };
++    if code != OK || block.is_null() {
++        return Err(format!("the driver gave no parameter block ({code:#x})"));
++    }
++    // SAFETY: the driver's block.
++    let floats = unsafe { floats_work(block) };
++    if !floats {
++        tracing::warn!("{SWITCH}: a float written to the driver's parameter block did not read back: the model's float values stay at its own");
++    }
++    let folder = std::env::temp_dir().join("omega-ngx");
++    let _ = std::fs::create_dir_all(&folder);
++    let folder = wide(folder.as_os_str());
++    // SAFETY: the looked-up exports, called through the forwarder with what they take.
++    let code = unsafe {
++        let call_init: CallInit = std::mem::transmute(call_init);
++        call_init(std::mem::transmute::<usize, Init>(init), APP_ID, folder.as_ptr(), device.as_raw(), NGX_VERSION, block)
++    };
++    if code != OK {
++        return Err(format!("the model refused to initialise ({code:#x}{})", if code == 0xBAD0_0001 { ": not supported on this card" } else { "" }));
++    }
++    // SAFETY: the exports' types.
++    unsafe {
++        Ok(Model {
++            create: std::mem::transmute::<usize, Create>(create),
++            evaluate: std::mem::transmute::<usize, Evaluate>(evaluate),
++            release: std::mem::transmute::<usize, Release>(release),
++            call_create: std::mem::transmute::<usize, CallCreate>(call_create),
++            call_evaluate: std::mem::transmute::<usize, CallEvaluate>(call_evaluate),
++            call_release: std::mem::transmute::<usize, CallRelease>(call_release),
++            block,
++            floats,
++        })
++    }
++}
++
++// ---- The passes ----
++
++const RS_WORDS: usize = 8;
++const GROUP: u32 = 8;
++/// Upscalings recorded at once: a slot's views are written again only after this many more.
++const RING: u32 = 32;
++/// Views per upscaling: three dispatches of three textures read and one written.
++const VIEWS: u32 = 12;
++/// Upscalings a replaced feature is kept for before it is released (frame generation keeps
++/// the card several frames behind).
++const RETIRE_AFTER: u32 = 64;
++
++#[derive(Clone)]
++struct Pipe {
++    root: ID3D12RootSignature,
++    pso: ID3D12PipelineState,
++}
++
++enum Built {
++    Compiling,
++    Ready([Pipe; 3]),
++    Failed,
++}
++
++// SAFETY: D3D12 objects are free-threaded.
++unsafe impl Send for Built {}
++
++static PIPES: Mutex<Option<Built>> = Mutex::new(None);
++
++const ENCODE: usize = 0;
++const DEPTH: usize = 1;
++const RESOLVE: usize = 2;
++
++/// The three passes, if made; the first ask starts making them on a thread of their own.
++fn pipes() -> Option<[Pipe; 3]> {
++    let mut pipes = PIPES.lock().unwrap_or_else(|e| e.into_inner());
++    match &*pipes {
++        Some(Built::Ready(p)) => return Some(p.clone()),
++        Some(_) => return None,
++        None => {}
++    }
++    *pipes = Some(Built::Compiling);
++    drop(pipes);
++    let spawned = std::thread::Builder::new().name("darner-nr-compile".into()).spawn(|| {
++        let made = make();
++        *PIPES.lock().unwrap_or_else(|e| e.into_inner()) = Some(made.map_or(Built::Failed, Built::Ready));
++    });
++    if spawned.is_err() {
++        *PIPES.lock().unwrap_or_else(|e| e.into_inner()) = Some(Built::Failed);
++    }
++    None
++}
++
++fn make() -> Option<[Pipe; 3]> {
++    let host = crate::host::host()?;
++    let source = include_str!("neural/nr.hlsl");
++    let one = |define: &str| -> Option<Pipe> {
++        let code = match crate::hlsl::compile_compute(&format!("neural rendering {define}"), &format!("#define {define} 1\n{source}")) {
++            Ok(c) => c,
++            Err(e) => {
++                tracing::warn!(error = %e, "{SWITCH}: the {define} shader did not compile; no neural rendering");
++                return None;
++            }
++        };
++        // SAFETY: the code's own bytes; the root signature is inside it.
++        let made = unsafe {
++            host.device.CreateRootSignature::<ID3D12RootSignature>(0, &code).and_then(|root| {
++                let pso = host.device.CreateComputePipelineState::<ID3D12PipelineState>(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
++                    pRootSignature: std::mem::transmute_copy(&root),
++                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
++                    ..Default::default()
++                })?;
++                Ok(Pipe { root, pso })
++            })
++        };
++        made.inspect_err(|e| tracing::warn!(error = %e, "{SWITCH}: the {define} pipeline was not made; no neural rendering")).ok()
++    };
++    let made = [one("ENCODE")?, one("DEPTH")?, one("RESOLVE")?];
++    tracing::info!("{SWITCH}: the neural rendering passes are compiled");
++    Some(made)
++}
++
++/// What the textures and the feature were made for: output width, height,
++/// format, and the depth's width and height.
++type Key = (u64, u32, i32, u64, u32);
++
++struct Made {
++    key: Key,
++    /// DLSS's output as it was.
++    original: ID3D12Resource,
++    /// The picture the model is shown (rests in unordered access).
++    shown: ID3D12Resource,
++    /// The model's answer (rests in unordered access).
++    answer: ID3D12Resource,
++    /// The depth as 32-bit floats (rests in unordered access).
++    depth: ID3D12Resource,
++    feature: *mut c_void,
++    /// The model starts from nothing at its next evaluation.
++    reset: bool,
++}
++
++struct Pass {
++    views: ID3D12DescriptorHeap,
++    step: u32,
++    next: u32,
++    made: Option<Made>,
++    /// Features replaced, and the upscalings left before each is released.
++    retired: Vec<(*mut c_void, u32)>,
++    /// The model failed: nothing more is tried this run.
++    broken: bool,
++}
++
++// SAFETY: D3D12 objects are free-threaded; the feature handle is used under the lock only.
++unsafe impl Send for Pass {}
++
++static PASS: Mutex<Option<Pass>> = Mutex::new(None);
++static RAN: AtomicU64 = AtomicU64::new(0);
++
++/// The view format the depth texture is read through, if it can be.
++fn depth_view(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
++    Some(match format {
++        DXGI_FORMAT_R32G8X24_TYPELESS => DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
++        DXGI_FORMAT_R32_TYPELESS | DXGI_FORMAT_R32_FLOAT => DXGI_FORMAT_R32_FLOAT,
++        DXGI_FORMAT_R24G8_TYPELESS => DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
++        DXGI_FORMAT_R16_TYPELESS | DXGI_FORMAT_R16_UNORM => DXGI_FORMAT_R16_UNORM,
++        _ => return None,
++    })
++}
++
++fn say_once(why: &str) {
++    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
++    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
++    if !said.iter().any(|s| s == why) {
++        said.push(why.to_owned());
++        tracing::warn!("{SWITCH}: an upscaling was not given neural rendering: {why}");
++    }
++}
++
++/// The inputs of one upscaling: DLSS's output (in unordered access), the
++/// title's depth and motion vectors (shader-readable) and their states, the
++/// render-size motion vector scale to pixels, and whether the title asked
++/// for its history to be dropped.
++pub(crate) struct Inputs<'a> {
++    pub output: (&'a ID3D12Resource, u32),
++    pub depth: (&'a ID3D12Resource, u32),
++    pub motion: (&'a ID3D12Resource, u32),
++    pub motion_to_pixels: [f32; 2],
++    pub depth_inverted: bool,
++    pub reset: bool,
++}
++
++/// After DLSS recorded an upscaling on `list`: the model's pass, when the
++/// switch is on. Whether it was recorded. Off, this is one atomic load.
++pub(crate) fn after_dlss(list: &crate::host::HostList, inputs: &Inputs) -> bool {
++    let strength = strength();
++    if strength <= 0.0 {
++        return false;
++    }
++    let Some(host) = crate::host::host() else { return false };
++    let Some(model) = model(&host.device) else { return false };
++    let Some(pipes) = pipes() else { return false };
++    let (output, output_state) = inputs.output;
++    // SAFETY: live textures.
++    let (desc, depth_desc) = unsafe { (output.GetDesc(), inputs.depth.0.GetDesc()) };
++    if output_state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS.0 as u32 {
++        say_once("DLSS's output is not in the unordered access state");
++        return false;
++    }
++    if desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT {
++        say_once(&format!("DLSS's output is format {}, not 16-bit float colour", desc.Format.0));
++        return false;
++    }
++    let readable = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 as u32;
++    if inputs.depth.1 & readable == 0 || inputs.motion.1 & readable == 0 {
++        say_once("the depth or the motion vectors are not shader-readable here");
++        return false;
++    }
++    let Some(depth_format) = depth_view(depth_desc.Format) else {
++        say_once(&format!("the depth is format {}", depth_desc.Format.0));
++        return false;
++    };
++    let mut pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
++    let Some(p) = ready(host, &mut pass) else { return false };
++    if p.broken {
++        return false;
++    }
++    // Replaced features, released once the card is surely past them.
++    p.retired.retain_mut(|(feature, left)| {
++        *left -= 1;
++        if *left == 0 {
++            // SAFETY: a feature of the model's that no list in flight uses any more.
++            unsafe { (model.call_release)(model.release, *feature) };
++        }
++        *left > 0
++    });
++    let key: Key = (desc.Width, desc.Height, desc.Format.0, depth_desc.Width, depth_desc.Height);
++    if p.made.as_ref().is_none_or(|m| m.key != key) {
++        if let Some(old) = p.made.take() {
++            // (Its textures live on in the lists that used them until those are reset.)
++            p.retired.push((old.feature, RETIRE_AFTER));
++        }
++        match build(host, list, model, key) {
++            Ok(made) => {
++                tracing::info!(width = key.0, height = key.1, depth = ?(key.3, key.4), "{SWITCH}: neural rendering feature made");
++                p.made = Some(made);
++            }
++            Err(why) => {
++                tracing::warn!("{SWITCH}: neural rendering is off for this run: {why}");
++                p.broken = true;
++                return false;
++            }
++        }
++    }
++    let Some(made) = p.made.as_mut() else { return false };
++    let reset = made.reset || inputs.reset;
++    made.reset = false;
++    let slot = p.next % RING;
++    p.next = p.next.wrapping_add(1);
++    let size = [desc.Width as u32, desc.Height];
++    let depth_size = [depth_desc.Width as u32, depth_desc.Height];
++    let scale = exposure();
++    // SAFETY: an open list; live textures it keeps; a views slot no frame in flight reads.
++    let code = unsafe {
++        record(host, list, &p.views, p.step, slot, &pipes, made, inputs, depth_format, size, depth_size, scale, strength, model, reset)
++    };
++    if code != OK {
++        tracing::warn!("{SWITCH}: the model's evaluation failed ({code:#x}); neural rendering is off for this run");
++        p.broken = true;
++        // The resolve was recorded with strength 0: the output is DLSS's own.
++        return true;
++    }
++    if RAN.fetch_add(1, Relaxed) == 0 {
++        tracing::info!(strength, exposure = scale, size = ?size, "{SWITCH}: first upscaling given neural rendering");
++    }
++    true
++}
++
++fn ready<'a>(host: &crate::host::Host, pass: &'a mut Option<Pass>) -> Option<&'a mut Pass> {
++    if pass.is_none() {
++        // SAFETY: a descriptor heap of ours.
++        let made = unsafe {
++            host.device.CreateDescriptorHeap::<ID3D12DescriptorHeap>(&D3D12_DESCRIPTOR_HEAP_DESC {
++                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
++                NumDescriptors: VIEWS * RING,
++                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
++                NodeMask: 0,
++            })
++        };
++        match made {
++            Ok(views) => {
++                // SAFETY: a query.
++                let step = unsafe { host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
++                *pass = Some(Pass { views, step, next: 0, made: None, retired: Vec::new(), broken: false });
++            }
++            Err(e) => {
++                tracing::warn!(error = %e, "{SWITCH}: no descriptor heap for neural rendering");
++                return None;
++            }
++        }
++    }
++    pass.as_mut()
++}
++
++fn texture(host: &crate::host::Host, size: (u64, u32), format: DXGI_FORMAT, uav: bool, state: D3D12_RESOURCE_STATES) -> Result<ID3D12Resource, String> {
++    let desc = D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++        Alignment: 0,
++        Width: size.0,
++        Height: size.1,
++        DepthOrArraySize: 1,
++        MipLevels: 1,
++        Format: format,
++        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++        Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
++        Flags: if uav { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
++    };
++    let mut made: Option<ID3D12Resource> = None;
++    // SAFETY: a texture of ours.
++    unsafe {
++        host.device
++            .CreateCommittedResource(&D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() }, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made)
++            .map_err(|e| format!("a texture was not made ({e})"))?;
++    }
++    made.ok_or_else(|| "a texture was not made".into())
++}
++
++/// The textures and the model's feature for `key`, the feature made on `list`
++/// (its setup runs in that list, before the first evaluation).
++fn build(host: &crate::host::Host, list: &crate::host::HostList, model: &Model, key: Key) -> Result<Made, String> {
++    let (w, h, _, dw, dh) = key;
++    let uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
++    let original = texture(host, (w, h), DXGI_FORMAT_R16G16B16A16_FLOAT, false, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)?;
++    let shown = texture(host, (w, h), DXGI_FORMAT_R16G16B16A16_FLOAT, true, uav)?;
++    let answer = texture(host, (w, h), DXGI_FORMAT_R16G16B16A16_FLOAT, true, uav)?;
++    let depth = texture(host, (dw, dh), DXGI_FORMAT_R32_FLOAT, true, uav)?;
++    let block = model.block;
++    let mut feature: *mut c_void = std::ptr::null_mut();
++    // SAFETY: the driver's block; the model's export through the forwarder, on an open list.
++    let code = unsafe {
++        set_uint(block, c"DLSSNR.Enabled", 1);
++        set_uint(block, c"DLSSNR.Width", w as u32);
++        set_uint(block, c"DLSSNR.Height", h);
++        set_uint(block, c"CreationNodeMask", 1);
++        set_uint(block, c"VisibilityNodeMask", 1);
++        set_uint(block, c"DLSSNR.Hint.Render.Preset", 0);
++        set_uint(block, c"DLSSNR.Style", 0);
++        set_uint(block, c"DLSSNR.UseAutoMask", 1);
++        set_uint(block, c"DLSSNR.UICorrection", 1);
++        if model.floats {
++            set_tuning(block);
++        }
++        (model.call_create)(model.create, list.list.as_raw(), FEATURE, block, &mut feature)
++    };
++    if code != OK || feature.is_null() {
++        return Err(format!("the model would not make its feature ({code:#x})"));
++    }
++    Ok(Made { key, original, shown, answer, depth, feature, reset: true })
++}
++
++/// The model's float values, at the defaults the OptiScaler fork found to work.
++///
++/// # Safety
++/// `block` is the driver's parameter block.
++unsafe fn set_tuning(block: *mut c_void) {
++    // SAFETY: the caller's.
++    unsafe {
++        set_float(block, c"DLSSNR.Intensity", 1.0);
++        set_float(block, c"DLSSNR.LocalStructureStrength", 1.0);
++        set_float(block, c"DLSSNR.LocalToneStrength", 1.0);
++        set_float(block, c"DLSSNR.SkinStructureStrength", -1.0);
++    }
++}
++
++fn transition(resource: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_RESOURCE_STATES) -> D3D12_RESOURCE_BARRIER {
++    crate::host::transition(resource, from, to)
++}
++
++fn uav_barrier(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
++        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 {
++            UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
++                // SAFETY: a borrowed pointer the barrier does not release.
++                pResource: unsafe { std::mem::transmute_copy(resource) },
++            }),
++        },
++    }
++}
++
++/// Records the copy, the two preparing passes, the model's evaluation and
++/// the resolve. The model's result code (the resolve is recorded with
++/// strength 0 when it failed).
++///
++/// # Safety
++/// `list` is open; every texture is live.
++#[allow(clippy::too_many_arguments)]
++unsafe fn record(
++    host: &crate::host::Host,
++    list: &crate::host::HostList,
++    views: &ID3D12DescriptorHeap,
++    step: u32,
++    slot: u32,
++    pipes: &[Pipe; 3],
++    made: &Made,
++    inputs: &Inputs,
++    depth_format: DXGI_FORMAT,
++    size: [u32; 2],
++    depth_size: [u32; 2],
++    scale: f32,
++    strength: f32,
++    model: &Model,
++    reset: bool,
++) -> u32 {
++    let l = &list.list;
++    let output = inputs.output.0;
++    for t in [&made.original, &made.shown, &made.answer, &made.depth] {
++        list.keep(t);
++    }
++    let (uav, read, source, dest) = (
++        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++        D3D12_RESOURCE_STATE_COPY_SOURCE,
++        D3D12_RESOURCE_STATE_COPY_DEST,
++    );
++    let cpu = |i: u32| D3D12_CPU_DESCRIPTOR_HANDLE {
++        // SAFETY: a query of our heap.
++        ptr: unsafe { views.GetCPUDescriptorHandleForHeapStart() }.ptr + ((VIEWS * slot + i) * step) as usize,
++    };
++    let gpu = |i: u32| D3D12_GPU_DESCRIPTOR_HANDLE {
++        // SAFETY: a query of our heap.
++        ptr: unsafe { views.GetGPUDescriptorHandleForHeapStart() }.ptr + u64::from((VIEWS * slot + i) * step),
++    };
++    let srv = |resource: &ID3D12Resource, format: DXGI_FORMAT, at: u32| {
++        let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
++            Format: format,
++            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
++            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
++        };
++        // SAFETY: a live texture and a slot of our heap.
++        unsafe { host.device.CreateShaderResourceView(resource, Some(&desc), cpu(at)) };
++    };
++    let uav_view = |resource: &ID3D12Resource, format: DXGI_FORMAT, at: u32| {
++        let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
++            Format: format,
++            ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
++            Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_UAV::default() },
++        };
++        // SAFETY: a live texture and a slot of our heap.
++        unsafe { host.device.CreateUnorderedAccessView(resource, None, Some(&desc), cpu(at)) };
++    };
++    let rgba = DXGI_FORMAT_R16G16B16A16_FLOAT;
++    // Views: encode 0..4, depth 4..8, resolve 8..12 (three read, one written each).
++    srv(&made.original, rgba, 0);
++    srv(&made.original, rgba, 1);
++    srv(&made.original, rgba, 2);
++    uav_view(&made.shown, rgba, 3);
++    srv(inputs.depth.0, depth_format, 4);
++    srv(inputs.depth.0, depth_format, 5);
++    srv(inputs.depth.0, depth_format, 6);
++    uav_view(&made.depth, DXGI_FORMAT_R32_FLOAT, 7);
++    srv(&made.original, rgba, 8);
++    srv(&made.shown, rgba, 9);
++    srv(&made.answer, rgba, 10);
++    uav_view(output, rgba, 11);
++    let constants = |size: [u32; 2], strength: f32| -> [u32; RS_WORDS] {
++        [size[0], size[1], scale.to_bits(), (1.0 / scale).to_bits(), strength.to_bits(), 0, 0, 0]
++    };
++    let dispatch = |pipe: &Pipe, first: u32, size: [u32; 2], strength: f32| {
++        let words = constants(size, strength);
++        // SAFETY: an open list; our heap and pipeline.
++        unsafe {
++            l.SetDescriptorHeaps(&[Some(views.clone())]);
++            l.SetComputeRootSignature(&pipe.root);
++            l.SetPipelineState(&pipe.pso);
++            l.SetComputeRoot32BitConstants(0, RS_WORDS as u32, words.as_ptr().cast(), 0);
++            l.SetComputeRootDescriptorTable(1, gpu(first));
++            l.Dispatch(size[0].div_ceil(GROUP), size[1].div_ceil(GROUP), 1);
++        }
++    };
++    // SAFETY: the caller's; every barrier names a state the texture is in.
++    unsafe {
++        // 1. DLSS's output, copied.
++        l.ResourceBarrier(&[transition(output, uav, source), transition(&made.original, read, dest)]);
++        l.CopyResource(&made.original, output);
++        l.ResourceBarrier(&[transition(output, source, uav), transition(&made.original, dest, read)]);
++        // 2. The picture the model is shown, and the depth as floats.
++        dispatch(&pipes[ENCODE], 0, size, strength);
++        dispatch(&pipes[DEPTH], 4, depth_size, strength);
++        l.ResourceBarrier(&[transition(&made.shown, uav, read), transition(&made.depth, uav, read)]);
++    }
++    // 3. The model.
++    let block = model.block;
++    // SAFETY: the driver's block; the model's export through the forwarder, on the open list.
++    let code = unsafe {
++        set_pointer(block, c"DLSSNR.Color", made.shown.as_raw());
++        set_pointer(block, c"DLSSNR.Depth", made.depth.as_raw());
++        set_pointer(block, c"DLSSNR.MVec", inputs.motion.0.as_raw());
++        set_pointer(block, c"DLSSNR.Output", made.answer.as_raw());
++        set_uint(block, c"DLSSNR.Enabled", 1);
++        set_uint(block, c"DLSSNR.Width", size[0]);
++        set_uint(block, c"DLSSNR.Height", size[1]);
++        set_uint(block, c"DLSSNR.DepthInverted", u32::from(inputs.depth_inverted));
++        set_uint(block, c"DLSSNR.Reset", u32::from(reset));
++        for (name, rect) in [
++            ("Color", size),
++            ("Output", size),
++            ("Depth", depth_size),
++            ("MVec", depth_size),
++        ] {
++            for (field, value) in [("BaseX", 0), ("BaseY", 0), ("Width", rect[0]), ("Height", rect[1])] {
++                let key = std::ffi::CString::new(format!("DLSSNR.{name}Subrect{field}")).unwrap_or_default();
++                set_uint(block, &key, value);
++            }
++        }
++        if model.floats {
++            set_float(block, c"DLSSNR.MVecScaleX", inputs.motion_to_pixels[0]);
++            set_float(block, c"DLSSNR.MVecScaleY", inputs.motion_to_pixels[1]);
++            set_tuning(block);
++        }
++        set_uint(block, c"DLSSNR.UseAutoMask", 1);
++        set_uint(block, c"DLSSNR.Style", 0);
++        (model.call_evaluate)(model.evaluate, l.as_raw(), made.feature, block)
++    };
++    // SAFETY: the caller's; the model leaves its output in unordered access.
++    unsafe {
++        l.ResourceBarrier(&[uav_barrier(&made.answer), transition(&made.answer, uav, read)]);
++        // 4. The resolve into DLSS's output (strength 0 if the model failed: the original, bit for bit).
++        dispatch(&pipes[RESOLVE], 8, size, if code == OK { strength } else { 0.0 });
++        l.ResourceBarrier(&[
++            uav_barrier(output),
++            transition(&made.answer, read, uav),
++            transition(&made.shown, read, uav),
++            transition(&made.depth, read, uav),
++        ]);
++    }
++    code
++}
+diff --git a/crates/darner-gpu/src/neural/nr.hlsl b/crates/darner-gpu/src/neural/nr.hlsl
+new file mode 100644
+index 0000000..952458b
+--- /dev/null
++++ b/crates/darner-gpu/src/neural/nr.hlsl
+@@ -0,0 +1,97 @@
++// DLSS neural rendering's three passes (crate::neural), one per define:
++// ENCODE: DLSS's linear HDR output into the picture the model is shown;
++// DEPTH: the title's depth into a plain 32-bit float texture for the model;
++// RESOLVE: the model's answer back onto the linear HDR output.
++//
++// The model is shown display-like colour: each pixel scaled by the exposure
++// constant, its luminance compressed by x / (1 + x) (the hue kept), then sRGB
++// encoded. The resolve undoes those steps on the model's answer and blends it
++// over the original by the strength. Where the compression was strong (bright
++// highlights, whose value it cannot give back exactly) the original is kept,
++// fading in from 0.80 to 0.95 of the compressed luminance. At strength 0 the
++// output is the original, bit for bit.
++
++#define RS "RootConstants(num32BitConstants=8, b0), DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0))"
++
++cbuffer Constants : register(b0)
++{
++    uint2 size;      // texels written (the output's, or the depth's)
++    float scale;     // exposure: linear value to the model's
++    float unscale;   // 1 / scale
++    float strength;  // 0..1
++    uint pad0;
++    uint pad1;
++    uint pad2;
++};
++
++float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
++
++float3 compress(float3 c) { return c / (1.0 + luminance(c)); }
++float3 expand(float3 k) { return k / (1.0 - min(luminance(k), 0.95)); }
++
++float3 to_srgb(float3 x)
++{
++    x = saturate(x);
++    return float3(
++        x.r <= 0.0031308 ? 12.92 * x.r : 1.055 * pow(x.r, 1.0 / 2.4) - 0.055,
++        x.g <= 0.0031308 ? 12.92 * x.g : 1.055 * pow(x.g, 1.0 / 2.4) - 0.055,
++        x.b <= 0.0031308 ? 12.92 * x.b : 1.055 * pow(x.b, 1.0 / 2.4) - 0.055);
++}
++
++float3 from_srgb(float3 y)
++{
++    y = saturate(y);
++    return float3(
++        y.r <= 0.04045 ? y.r / 12.92 : pow((y.r + 0.055) / 1.055, 2.4),
++        y.g <= 0.04045 ? y.g / 12.92 : pow((y.g + 0.055) / 1.055, 2.4),
++        y.b <= 0.04045 ? y.b / 12.92 : pow((y.b + 0.055) / 1.055, 2.4));
++}
++
++#if defined(ENCODE)
++Texture2D<float4> original : register(t0);
++RWTexture2D<float4> shown : register(u0);
++
++[RootSignature(RS)]
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID)
++{
++    if (any(id.xy >= size))
++        return;
++    float3 c = max(original[id.xy].rgb, 0.0) * scale;
++    shown[id.xy] = float4(to_srgb(compress(c)), 1.0);
++}
++#elif defined(DEPTH)
++Texture2D<float> depth : register(t0);
++RWTexture2D<float> plain : register(u0);
++
++[RootSignature(RS)]
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID)
++{
++    if (any(id.xy >= size))
++        return;
++    plain[id.xy] = depth[id.xy];
++}
++#elif defined(RESOLVE)
++Texture2D<float4> original : register(t0);
++Texture2D<float4> shown : register(t1);
++Texture2D<float4> answer : register(t2);
++RWTexture2D<float4> output : register(u0);
++
++[RootSignature(RS)]
++[numthreads(8, 8, 1)]
++void main(uint3 id : SV_DispatchThreadID)
++{
++    if (any(id.xy >= size))
++        return;
++    float4 o = original[id.xy];
++    float3 base = max(o.rgb, 0.0);
++    float shown_luminance = luminance(from_srgb(shown[id.xy].rgb));
++    float3 model = expand(from_srgb(answer[id.xy].rgb)) * unscale;
++    float w = strength * (1.0 - smoothstep(0.80, 0.95, shown_luminance));
++    // A pixel the model returned as not a number keeps the original.
++    if (any(isnan(model)) || any(isinf(model)))
++        w = 0.0;
++    output[id.xy] = float4(w > 0.0 ? lerp(base, model, w) : o.rgb, o.a);
++}
++#endif
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+index 6a19e25..7fe732e 100644
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -2581,6 +2581,23 @@ fn evaluate(host: &crate::host::HostList, up: &Upscale, id: u64) -> bool {
+         Ok(recorded) => recorded,
+         Err(why) => return fail(&why),
+     };
++    // DARNER_NEURAL (crate::neural): NVIDIA's neural rendering model on what DLSS just
++    // wrote, before sharpening, the title's tone mapping and its interface. Off (0, the
++    // default): one atomic load.
++    if let (Some(output), Some(depth), Some(motion)) = (textures[OUTPUT].as_ref(), textures[DEPTH].as_ref(), textures[MOTION].as_ref()) {
++        let size = camera.motion_size();
++        crate::neural::after_dlss(
++            host,
++            &crate::neural::Inputs {
++                output: (&output.0, output.1),
++                depth: (&depth.0, depth.1),
++                motion: (&motion.0, motion.1),
++                motion_to_pixels: [recorded.mvec_scale[0] * size[0] as f32, recorded.mvec_scale[1] * size[1] as f32],
++                depth_inverted: camera.depth_inverted(),
++                reset: camera.reset,
++            },
++        );
++    }
+     // DARNER_SHARPEN (crate::sharpen): NIS sharpening of what DLSS just wrote, before the
+     // title tone-maps it and draws its interface. Off (0, the default): one atomic load.
+     if let Some((output, state)) = textures[OUTPUT].as_ref() {
+diff --git a/crates/omega-nvngx/Cargo.toml b/crates/omega-nvngx/Cargo.toml
+new file mode 100644
+index 0000000..3e3430b
+--- /dev/null
++++ b/crates/omega-nvngx/Cargo.toml
+@@ -0,0 +1,14 @@
++[package]
++name = "omega-nvngx"
++description = "The calls into NVIDIA's DLSS neural rendering model (nvngx_dlssnr.dll), from a module whose name it accepts."
++version.workspace = true
++edition.workspace = true
++rust-version.workspace = true
++license.workspace = true
++publish.workspace = true
++
++[lib]
++crate-type = ["cdylib"]
++
++[lints]
++workspace = true
+diff --git a/crates/omega-nvngx/src/lib.rs b/crates/omega-nvngx/src/lib.rs
+new file mode 100644
+index 0000000..9d80f65
+--- /dev/null
++++ b/crates/omega-nvngx/src/lib.rs
+@@ -0,0 +1,76 @@
++//! `omega_nvngx.dll`: the calls into NVIDIA's DLSS neural rendering model
++//! (`nvngx_dlssnr.dll`, NGX feature 18), made from this module.
++//!
++//! The model looks up the module its caller's return address is in and
++//! refuses a caller whose file name does not contain `nvngx.dll` (the
++//! driver's own core is `_nvngx.dll`), before it reads any argument. This
++//! library's file name passes that test; it holds no NVIDIA code and does
++//! nothing but make the four calls, with function pointers the runner looked
++//! up in the model (`darner_gpu::neural`). The model itself is never shipped:
++//! the player supplies it.
++//!
++//! Each call keeps its result in a value it uses after the call returns
++//! ([`std::hint::black_box`]): a call in tail position would become a jump,
++//! this module's frame would be gone, and the model would see the runner as
++//! its caller.
++
++use std::ffi::c_void;
++use std::hint::black_box;
++
++/// `NVSDK_NGX_D3D12_Init_Ext` of the model: application id, a folder for its
++/// files, the device, the SDK version, the driver's parameter block.
++pub type Init = unsafe extern "C" fn(u64, *const u16, *mut c_void, u32, *mut c_void) -> u32;
++/// `NVSDK_NGX_D3D12_CreateFeature`: list, feature, parameters, the feature made.
++pub type Create = unsafe extern "C" fn(*mut c_void, u32, *mut c_void, *mut *mut c_void) -> u32;
++/// `NVSDK_NGX_D3D12_EvaluateFeature`: list, feature, parameters, progress callback.
++pub type Evaluate = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
++/// `NVSDK_NGX_D3D12_ReleaseFeature`.
++pub type Release = unsafe extern "C" fn(*mut c_void) -> u32;
++
++/// Calls the model's `Init_Ext`.
++///
++/// # Safety
++/// `f` is the model's export; the arguments are what it takes.
++#[unsafe(no_mangle)]
++#[inline(never)]
++pub unsafe extern "C" fn omega_nr_init(f: Init, app: u64, folder: *const u16, device: *mut c_void, version: u32, params: *mut c_void) -> u32 {
++    // SAFETY: the caller's.
++    let result = unsafe { f(app, folder, device, version, params) };
++    black_box(result)
++}
++
++/// Calls the model's `CreateFeature`.
++///
++/// # Safety
++/// As [`omega_nr_init`].
++#[unsafe(no_mangle)]
++#[inline(never)]
++pub unsafe extern "C" fn omega_nr_create(f: Create, list: *mut c_void, feature: u32, params: *mut c_void, made: *mut *mut c_void) -> u32 {
++    // SAFETY: the caller's.
++    let result = unsafe { f(list, feature, params, made) };
++    black_box(result)
++}
++
++/// Calls the model's `EvaluateFeature`.
++///
++/// # Safety
++/// As [`omega_nr_init`].
++#[unsafe(no_mangle)]
++#[inline(never)]
++pub unsafe extern "C" fn omega_nr_evaluate(f: Evaluate, list: *mut c_void, handle: *mut c_void, params: *mut c_void) -> u32 {
++    // SAFETY: the caller's.
++    let result = unsafe { f(list, handle, params, std::ptr::null_mut()) };
++    black_box(result)
++}
++
++/// Calls the model's `ReleaseFeature`.
++///
++/// # Safety
++/// As [`omega_nr_init`].
++#[unsafe(no_mangle)]
++#[inline(never)]
++pub unsafe extern "C" fn omega_nr_release(f: Release, handle: *mut c_void) -> u32 {
++    // SAFETY: the caller's.
++    let result = unsafe { f(handle) };
++    black_box(result)
++}

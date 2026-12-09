@@ -209,7 +209,7 @@ try {
     # single unit.
     $env:CARGO_PROFILE_RELEASE_LTO = $(if ($ThinLto) { 'thin' } else { 'fat' })
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $(if ($OptimizedBuild) { '1' } else { '16' })
-    Invoke-CheckedNative $cargo @('build', '--release', '--locked', '--timings', '-p', 'darner', '--target-dir', $targetDir) 'The Omega runner build failed.'
+    Invoke-CheckedNative $cargo @('build', '--release', '--locked', '--timings', '-p', 'darner', '-p', 'omega-nvngx', '--target-dir', $targetDir) 'The Omega runner build failed.'
 } finally {
     $env:DARNER_BUILD_NAME = $old.RunnerName
     $env:OMEGA_BUILD_NAME = $old.Name
@@ -240,6 +240,10 @@ try {
         if ([IO.File]::Exists($pdb)) { Copy-Item -LiteralPath $pdb -Destination (Join-Path $target 'omega.pdb') -Force }
     }
 } finally { [IO.File]::Delete($stage) }
+# omega_nvngx.dll beside the program: the calls into NVIDIA's neural rendering model, which the
+# player supplies (runner-191). A game using it keeps it loaded: then the next build installs it.
+try { Copy-Item -LiteralPath (Join-Path $targetDir 'release/omega_nvngx.dll') -Destination (Join-Path $target 'omega_nvngx.dll') -Force -ErrorAction Stop }
+catch { Write-Host "omega_nvngx.dll not replaced (in use?): $($_.Exception.Message)" }
 Copy-Item -LiteralPath (Join-Path $iconDir 'launcher.png') -Destination (Join-Path $target 'omega-icon.png') -Force
 $installHash = (Get-FileHash -LiteralPath $install -Algorithm SHA256).Hash
 [IO.File]::WriteAllText($mark, "$commit`n$buildName`n$runnerCommit`n$installHash`n")
