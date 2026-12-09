@@ -723,6 +723,7 @@ internal sealed partial class Backend
                 frameGeneration = !settings.OriginalGraphics && (settings.Dlss ?? "quality") != "off",
                 runner = RunnerInstalled,
                 trainer = trainerReady,
+                neural = NeuralReady(),
             },
             shaders = new
             {
