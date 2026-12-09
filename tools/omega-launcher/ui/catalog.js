@@ -46,6 +46,7 @@ const NEEDS_TEXT = {
   frameGeneration: "Needs DLSS on.",
   runner: "Build the runner first: run Build-Omega.ps1 or System → Update.",
   trainer: "Install ScriptHook VI first (Mods).",
+  neural: "Choose a valid nvngx_dlssnr.dll first.",
 };
 
 // Longer tooltip text (docs/runner.md), for settings without a help line.

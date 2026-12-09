@@ -739,14 +739,26 @@ function buildMods() {
   $("#trainerToggle").replaceWith(r);
   $("#trainerInstall").onclick = () => run("trainer");
 
-  // DLSS neural rendering: the model file (dropped or picked, checked by the window) and F1's row.
-  const strength = { key: "OMEGA_NEURAL", label: "Strength", type: "choice", live: true, def: "",
-    choices: [["", "Off"], ["0.25", "25 %"], ["0.5", "50 %"], ["0.75", "75 %"], ["1", "100 %"]],
-    help: "F1's NEURAL RENDERING row. Off loads nothing." };
-  byKey.OMEGA_NEURAL = strength;
-  const sr = row(strength, true);
-  sr.classList.add("inline");
-  $("#neuralStrength").replaceWith(sr);
+  // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
+  // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
+  // (OMEGA_NEURAL: empty is off, else the strength); the strength chosen while off is kept
+  // here and used when the toggle goes on.
+  const neuralOn = () => { const v = raw("OMEGA_NEURAL"); return v != null && v !== "" && v !== "0"; };
+  const keptStrength = () => localStorage.getItem("neuralStrength") || "1";
+  const onRow = { key: "OMEGA_NEURAL_ON", label: "Neural rendering", type: "toggle", choices: ["", "1"], def: "", live: true, needs: "neural",
+    help: "Off by default. Off loads nothing.",
+    get: () => neuralOn() ? "1" : "",
+    onChange: v => set("OMEGA_NEURAL", v ? keptStrength() : "") };
+  const strength = { key: "OMEGA_NEURAL_STRENGTH", label: "Strength", type: "choice", def: "1", live: true, needs: "neural",
+    choices: [["0.25", "25 %"], ["0.5", "50 %"], ["0.75", "75 %"], ["1", "100 %"]],
+    get: () => neuralOn() ? String(raw("OMEGA_NEURAL")) : keptStrength(),
+    onChange: v => { localStorage.setItem("neuralStrength", v); if (neuralOn()) set("OMEGA_NEURAL", v); else refreshAll(); } };
+  [[onRow, "#neuralToggle"], [strength, "#neuralStrength"]].forEach(([item, at]) => {
+    byKey[item.key] = item;
+    const r = row(item, true);
+    r.classList.add("inline");
+    $(at).replaceWith(r);
+  });
   const drop = $("#neuralDrop");
   $("#neuralPick").onclick = () => run("neuralPick");
   drop.onclick = () => run("neuralPick");

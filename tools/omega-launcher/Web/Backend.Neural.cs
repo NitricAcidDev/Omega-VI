@@ -50,12 +50,20 @@ internal sealed partial class Backend
     private object NeuralClear()
     {
         Set(NeuralDllKey, "");
+        Set("OMEGA_NEURAL", ""); // no file: the toggle goes off with it
         neuralMessage = null;
         PushState();
         return new { ok = true, message = "Neural rendering model removed." };
     }
 
     /// The Mods card's state: the file in use, whether it still checks out, and a line of text.
+    /// Whether the chosen model file checks out (the Mods card's toggle needs it).
+    private bool NeuralReady()
+    {
+        string path = Values().GetValueOrDefault(NeuralDllKey)?.ToString() ?? "";
+        return path.Length > 0 && CheckNeuralFile(path) is null;
+    }
+
     private object NeuralState()
     {
         string path = Values().GetValueOrDefault(NeuralDllKey)?.ToString() ?? "";
@@ -67,12 +75,33 @@ internal sealed partial class Backend
             valid = path.Length > 0 && why is null,
             text = neuralMessage
                 ?? (path.Length == 0 ? "No model file. Drop " + NeuralFileName + " here or choose it. It is never downloaded: supply your own copy."
-                    : why ?? "Signed by NVIDIA Corporation. Turn it on with Strength below, or with F1's NEURAL RENDERING row."),
+                    : why ?? "Signed by NVIDIA Corporation. Turn it on below, or with F1's NEURAL RENDERING row."),
         };
     }
 
-    /// Why `path` cannot be the model's file, or null when it can.
+    /// The last file checked (path, size, write time) and the answer: the check hashes the
+    /// whole file (about 260 MB), and the state is sent every second.
+    private static (string Path, long Size, DateTime Written, string? Why)? neuralChecked;
+
+    /// Why `path` cannot be the model's file, or null when it can (cached until the file changes).
     private static string? CheckNeuralFile(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.Exists && neuralChecked is { } c && c.Path == path && c.Size == info.Length && c.Written == info.LastWriteTimeUtc)
+                return c.Why;
+            string? why = CheckNeuralFileNow(path);
+            if (info.Exists) neuralChecked = (path, info.Length, info.LastWriteTimeUtc, why);
+            return why;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "The file could not be checked: " + e.Message;
+        }
+    }
+
+    private static string? CheckNeuralFileNow(string path)
     {
         try
         {
