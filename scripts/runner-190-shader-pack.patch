@@ -1,0 +1,545 @@
+Omega: the shader pack (DARNER_OMEGA_SHADER_PACK, on; =0: off). Each start read every
+translation and its draw metadata from a file of its own, ~12,500 small files (bench V473,
+9 Dec: 19-58 s of reads and 12-39 s of metadata reads by the 6,000th hit, 3-10 ms a file).
+The entries a run used go into one mapped file, shader-pack.bin in the shader cache, found
+by the same cache key and checked by hash; written for the next start once the loading is over.
+
+diff --git a/crates/darner-gpu/src/shader_cache.rs b/crates/darner-gpu/src/shader_cache.rs
+index 0d3ccc3..ef1b152 100644
+--- a/crates/darner-gpu/src/shader_cache.rs
++++ b/crates/darner-gpu/src/shader_cache.rs
+@@ -22,6 +22,7 @@ use darner_shader::{HwStage, RootType};
+ 
+ use crate::pipeline::ProgramInfo;
+ 
++mod pack;
+ mod program;
+ use program::CachedProgram;
+ 
+@@ -50,7 +51,7 @@ static PRUNE: OnceLock<Mutex<Option<std::thread::JoinHandle<()>>>> = OnceLock::n
+ pub fn use_shader_cache(dir: PathBuf) {
+     #[cfg(windows)]
+     crate::pipeline::samplers::use_folder(dir.with_file_name("pipelines"));
+-    match Cache::open(dir) {
++    match Cache::open(dir.clone()) {
+         Ok(cache) => {
+             let days = std::env::var("DARNER_SHADER_CACHE_DAYS").ok().and_then(|v| v.parse::<u64>().ok());
+             if let Some(days) = days.filter(|&d| d > 0) {
+@@ -64,6 +65,7 @@ pub fn use_shader_cache(dir: PathBuf) {
+                     .ok();
+                 let _ = PRUNE.set(Mutex::new(handle));
+             }
++            pack::open(&dir);
+             let _ = CACHE.set(cache);
+         }
+         Err(e) => tracing::warn!(error = %e, "no shader cache"),
+@@ -317,6 +319,7 @@ pub(crate) fn translation() -> [u8; 32] {
+ /// can do decides the form of some programs.
+ pub fn precompile(container: &[u8]) -> Result<bool, String> {
+     let _ = crate::host::host();
++    pack::no_write();
+     let misses = MISSES.load(Ordering::Relaxed);
+     host_shader(container, false)?;
+     // (Counts other threads' misses too: the caller only adds them up.)
+@@ -582,10 +585,12 @@ fn cached(
+     let path = cache.path_for(&key);
+     let read_program = || program_digest.map(|digest| CachedProgram::load(cache, digest, container)).transpose();
+     let began = Instant::now();
+-    let bytes = std::fs::read(&path);
++    // The shader pack first (one mapped file), then the entry's own file.
++    let packed = pack::get(&key);
++    let bytes = if packed.is_none() { std::fs::read(&path).ok() } else { None };
+     let read = began.elapsed();
+     let began = Instant::now();
+-    let shader = bytes.ok().and_then(|bytes| decode(&bytes));
++    let shader = packed.or(bytes.as_deref()).and_then(decode);
+     let decode = began.elapsed();
+     if let Some(shader) = shader {
+         if !darner_shader::emit::sampled_marks_on() && shader.root_uavs.contains(&darner_shader::emit::SLOT_SAMPLED) {
+@@ -599,7 +604,10 @@ fn cached(
+             let program = read_program()?;
+             let program_time = began.elapsed();
+             let began = Instant::now();
+-            Cache::mark_used(&path);
++            if packed.is_none() {
++                Cache::mark_used(&path);
++            }
++            pack::note(&key, packed.is_some());
+             if let Some(side) = &program {
+                 side.mark_used();
+             }
+@@ -618,7 +626,10 @@ fn cached(
+     if let Some(shader) = converter.produced.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+         MISSES.fetch_add(1, Ordering::Relaxed);
+         match published {
+-            Ok(()) => tracing::debug!(entry = %entry_name(&path), "shader translated and cached"),
++            Ok(()) => {
++                pack::note(&key, false);
++                tracing::debug!(entry = %entry_name(&path), "shader translated and cached")
++            }
+             Err(error) => {
+                 UNSTORED.fetch_add(1, Ordering::Relaxed);
+                 tracing::debug!(entry = %entry_name(&path), %error, "shader translated, cache write failed");
+@@ -643,9 +654,9 @@ fn record_hit(read: Duration, decode: Duration, program: Duration, made: bool, m
+     if hits.is_multiple_of(1_000) {
+         let ms = |ns: &AtomicU64| ns.load(Ordering::Relaxed) / 1_000_000;
+         tracing::info!(
+-            "shader cache hits: {hits}, read {} ms, decode {} ms, program info {} ms (side entries made {}), marked {} ms",
++            "shader cache hits: {hits}, read {} ms, decode {} ms, program info {} ms (side entries made {}), marked {} ms, {} entries from the shader pack",
+             ms(&HIT_READ_NS), ms(&HIT_DECODE_NS), ms(&HIT_PROGRAM_NS),
+-            HIT_PROGRAM_MADE.load(Ordering::Relaxed), ms(&HIT_MARK_NS)
++            HIT_PROGRAM_MADE.load(Ordering::Relaxed), ms(&HIT_MARK_NS), pack::served()
+         );
+     }
+ }
+diff --git a/crates/darner-gpu/src/shader_cache/pack.rs b/crates/darner-gpu/src/shader_cache/pack.rs
+new file mode 100644
+index 0000000..38adfb4
+--- /dev/null
++++ b/crates/darner-gpu/src/shader_cache/pack.rs
+@@ -0,0 +1,419 @@
++//! The shader pack (`DARNER_OMEGA_SHADER_PACK`, on by default; `=0`: off).
++//!
++//! A start read every translation and its draw metadata from a file of its
++//! own: about 12,500 small files (bench V473, 9 December: by the 6,000th hit
++//! the workers had spent 19-58 s reading translations and 12-39 s reading
++//! metadata, 3 to 10 ms per file, while the loading screens waited on them).
++//! The pack keeps the entries a run used in one file, mapped: a hit is a
++//! lookup in memory, and only the pages read are brought in (the system can
++//! drop them again without writing them anywhere).
++//!
++//! An entry is found by the cache key it is stored under, the same key that
++//! names its file, so the pack never serves a translation the files would not:
++//! one another translator or other switches made is never asked for. Each
++//! entry carries a hash of its bytes, checked before it is used; a missing,
++//! damaged or foreign pack is passed over and the files are read as before.
++//!
++//! The pack is written on a thread of its own once this run has used enough
++//! entries from outside it and gone quiet for a while (the loading is over),
++//! to `shader-pack.next`; the next start moves that over `shader-pack.bin`
++//! before mapping it, so this run's mapping is never written under.
++//! `darner shaders` (Prepare shaders) reads the pack but writes none: it asks
++//! for every shader the title has, not those a run uses.
++
++use std::collections::HashSet;
++use std::io::{BufWriter, Write};
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::{Mutex, OnceLock};
++use std::time::{Duration, Instant};
++
++use darner_pipeline::CacheKey;
++
++const MAGIC: &[u8; 4] = b"VSP1";
++/// Key (32), offset (8), length (4), first 16 bytes of the entry's hash.
++const RECORD: usize = 60;
++/// Index offset (8), entry count (4), magic (4).
++const FOOTER: usize = 16;
++const PACK: &str = "shader-pack.bin";
++const NEXT: &str = "shader-pack.next";
++/// Entries used from outside the pack before a first pack is written, and
++/// before each later one.
++const FIRST_WRITE: u64 = 64;
++const LATER_WRITE: u64 = 256;
++/// No new entry from outside the pack for this long before one is written.
++const QUIET: Duration = Duration::from_secs(30);
++/// At most one pack every this long.
++const BETWEEN_WRITES: Duration = Duration::from_secs(10 * 60);
++
++type Key = [u8; 32];
++
++pub(super) fn on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_SHADER_PACK").is_none_or(|v| v != "0"))
++}
++
++struct Pack {
++    bytes: Bytes,
++    index_at: usize,
++    count: usize,
++}
++
++enum Bytes {
++    #[cfg(windows)]
++    Mapped(Mapped),
++    #[cfg_attr(windows, allow(dead_code))]
++    Held(Vec<u8>),
++}
++
++impl Bytes {
++    fn get(&self) -> &[u8] {
++        match self {
++            #[cfg(windows)]
++            Bytes::Mapped(m) => m.bytes(),
++            Bytes::Held(v) => v,
++        }
++    }
++}
++
++static PACKED: OnceLock<Option<Pack>> = OnceLock::new();
++static DIR: OnceLock<PathBuf> = OnceLock::new();
++static USED: OnceLock<Mutex<HashSet<Key>>> = OnceLock::new();
++static START: OnceLock<Instant> = OnceLock::new();
++/// Entries this run used that were not in the pack.
++static OUTSIDE: AtomicU64 = AtomicU64::new(0);
++/// Milliseconds after [`START`] of the last of them.
++static LAST_OUTSIDE_MS: AtomicU64 = AtomicU64::new(0);
++static FROM_PACK: AtomicU64 = AtomicU64::new(0);
++static NO_WRITE: AtomicBool = AtomicBool::new(false);
++
++/// Entries served from the pack since the start.
++pub(super) fn served() -> u64 {
++    FROM_PACK.load(Ordering::Relaxed)
++}
++
++/// No pack is written by this process (`darner shaders`).
++pub(super) fn no_write() {
++    NO_WRITE.store(true, Ordering::Relaxed);
++}
++
++/// Opens the pack in the shader cache's folder `dir`, after moving a pack
++/// the last run wrote over it, and starts the thread that writes the next.
++pub(super) fn open(dir: &Path) {
++    if !on() || DIR.set(dir.to_owned()).is_err() {
++        return;
++    }
++    let _ = START.set(Instant::now());
++    let pack = dir.join(PACK);
++    let next = dir.join(NEXT);
++    if next.is_file()
++        && let Err(error) = std::fs::rename(&next, &pack)
++    {
++        tracing::warn!(%error, "shader pack: the last run's pack could not replace the old one");
++    }
++    let began = Instant::now();
++    let opened = read(&pack);
++    if let Some(p) = &opened {
++        tracing::info!(
++            entries = p.count,
++            mb = p.bytes.get().len() / (1024 * 1024),
++            ms = began.elapsed().as_millis() as u64,
++            "shader pack opened"
++        );
++    }
++    let _ = PACKED.set(opened);
++    let _ = std::thread::Builder::new()
++        .name("shader pack".into())
++        .spawn(writer);
++}
++
++fn read(path: &Path) -> Option<Pack> {
++    #[cfg(windows)]
++    let bytes = Bytes::Mapped(Mapped::open(path)?);
++    #[cfg(not(windows))]
++    let bytes = Bytes::Held(std::fs::read(path).ok()?);
++    let all = bytes.get();
++    if all.len() < FOOTER {
++        return None;
++    }
++    let footer = &all[all.len() - FOOTER..];
++    if &footer[12..16] != MAGIC {
++        tracing::warn!("shader pack: not a pack, passed over");
++        return None;
++    }
++    let index_at = usize::try_from(u64::from_le_bytes(footer[0..8].try_into().ok()?)).ok()?;
++    let count = u32::from_le_bytes(footer[8..12].try_into().ok()?) as usize;
++    if index_at.checked_add(count.checked_mul(RECORD)?)? != all.len() - FOOTER {
++        tracing::warn!("shader pack: damaged, passed over");
++        return None;
++    }
++    Some(Pack { bytes, index_at, count })
++}
++
++fn key_of(key: &CacheKey) -> Key {
++    let hex = key.to_hex();
++    let mut out = [0u8; 32];
++    for (i, byte) in out.iter_mut().enumerate() {
++        *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0);
++    }
++    out
++}
++
++fn check(bytes: &[u8]) -> [u8; 16] {
++    let mut out = [0u8; 16];
++    out.copy_from_slice(&blake3::hash(bytes).as_bytes()[..16]);
++    out
++}
++
++impl Pack {
++    fn record(&self, i: usize) -> &[u8] {
++        let at = self.index_at + i * RECORD;
++        &self.bytes.get()[at..at + RECORD]
++    }
++
++    /// The entry stored under `key`, if it is here and whole.
++    fn find(&self, key: &Key) -> Option<&[u8]> {
++        let (mut lo, mut hi) = (0, self.count);
++        while lo < hi {
++            let mid = (lo + hi) / 2;
++            let r = self.record(mid);
++            match r[..32].cmp(key) {
++                std::cmp::Ordering::Less => lo = mid + 1,
++                std::cmp::Ordering::Greater => hi = mid,
++                std::cmp::Ordering::Equal => {
++                    let off = usize::try_from(u64::from_le_bytes(r[32..40].try_into().ok()?)).ok()?;
++                    let len = u32::from_le_bytes(r[40..44].try_into().ok()?) as usize;
++                    if off.checked_add(len)? > self.index_at {
++                        return None;
++                    }
++                    let entry = &self.bytes.get()[off..off + len];
++                    return (check(entry) == r[44..60]).then_some(entry);
++                }
++            }
++        }
++        None
++    }
++
++    fn keys(&self) -> impl Iterator<Item = Key> + '_ {
++        (0..self.count).map(|i| self.record(i)[..32].try_into().expect("32 bytes"))
++    }
++}
++
++/// The entry stored under `key` in the pack, checked.
++pub(super) fn get(key: &CacheKey) -> Option<&'static [u8]> {
++    let pack = PACKED.get()?.as_ref()?;
++    let found = pack.find(&key_of(key));
++    if found.is_some() {
++        FROM_PACK.fetch_add(1, Ordering::Relaxed);
++    }
++    found
++}
++
++/// Notes that this run used the entry under `key`; `packed` says whether
++/// it came from the pack. Call for a hit and for a stored translation.
++pub(super) fn note(key: &CacheKey, packed: bool) {
++    if !on() || DIR.get().is_none() {
++        return;
++    }
++    let fresh = USED
++        .get_or_init(Mutex::default)
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++        .insert(key_of(key));
++    if fresh && !packed {
++        OUTSIDE.fetch_add(1, Ordering::Relaxed);
++        let ms = START.get().map_or(0, |s| s.elapsed().as_millis() as u64);
++        LAST_OUTSIDE_MS.store(ms, Ordering::Relaxed);
++    }
++}
++
++fn writer() {
++    let mut written_at_outside = 0u64;
++    let mut last_write: Option<Instant> = None;
++    loop {
++        std::thread::sleep(Duration::from_secs(5));
++        if NO_WRITE.load(Ordering::Relaxed) {
++            return;
++        }
++        let outside = OUTSIDE.load(Ordering::Relaxed);
++        let need = if written_at_outside == 0 { FIRST_WRITE } else { LATER_WRITE };
++        let now_ms = START.get().map_or(0, |s| s.elapsed().as_millis() as u64);
++        let quiet = now_ms.saturating_sub(LAST_OUTSIDE_MS.load(Ordering::Relaxed)) >= QUIET.as_millis() as u64;
++        if outside - written_at_outside < need || !quiet || last_write.is_some_and(|t| t.elapsed() < BETWEEN_WRITES) {
++            continue;
++        }
++        let Some(dir) = DIR.get() else { return };
++        let began = Instant::now();
++        match write(dir) {
++            Ok((entries, bytes)) => tracing::info!(
++                entries,
++                mb = bytes / (1024 * 1024),
++                ms = began.elapsed().as_millis() as u64,
++                "shader pack written for the next start"
++            ),
++            Err(error) => tracing::warn!(%error, "shader pack not written"),
++        }
++        written_at_outside = outside;
++        last_write = Some(Instant::now());
++    }
++}
++
++/// The path of the file the entry under `key` is stored in
++/// (`darner_pipeline::Cache::path_for`).
++fn file_of(dir: &Path, key: &Key) -> PathBuf {
++    let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
++    dir.join(&hex[..2]).join(&hex[2..])
++}
++
++/// Writes the entries this run used, and the old pack's if this run used
++/// most of those (a pack another translator's run left goes), to [`NEXT`].
++/// Runs on the pack's own thread, after the loading.
++fn write(dir: &Path) -> std::io::Result<(usize, u64)> {
++    let pack = PACKED.get().and_then(Option::as_ref);
++    let mut keys: Vec<Key> = USED
++        .get_or_init(Mutex::default)
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++        .iter()
++        .copied()
++        .collect();
++    if let Some(pack) = pack {
++        let used: HashSet<Key> = keys.iter().copied().collect();
++        let kept = pack.keys().filter(|k| used.contains(k)).count();
++        if kept * 2 >= pack.count {
++            keys.extend(pack.keys().filter(|k| !used.contains(k)));
++        }
++    }
++    keys.sort_unstable();
++    keys.dedup();
++
++    let tmp = dir.join(format!("{NEXT}.tmp-{}", std::process::id()));
++    let result = (|| {
++        let mut out = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
++        let mut index = Vec::with_capacity(keys.len() * RECORD);
++        let mut at = 0u64;
++        let mut entries = 0usize;
++        for key in &keys {
++            // The entry's file first: an entry translated again under the
++            // same key (`DARNER_SAMPLED_MARKS`) replaces its file, not the
++            // pack. The pack's copy when the file was pruned.
++            let from_file = std::fs::read(file_of(dir, key)).ok();
++            let Some(bytes) = from_file.as_deref().or_else(|| pack.and_then(|p| p.find(key))) else {
++                continue;
++            };
++            out.write_all(bytes)?;
++            index.extend_from_slice(key);
++            index.extend_from_slice(&at.to_le_bytes());
++            index.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
++            index.extend_from_slice(&check(bytes));
++            at += bytes.len() as u64;
++            entries += 1;
++        }
++        out.write_all(&index)?;
++        out.write_all(&at.to_le_bytes())?;
++        out.write_all(&(entries as u32).to_le_bytes())?;
++        out.write_all(MAGIC)?;
++        let file = out.into_inner().map_err(|e| e.into_error())?;
++        file.sync_all()?;
++        drop(file);
++        std::fs::rename(&tmp, dir.join(NEXT))?;
++        Ok((entries, at + (entries * RECORD + FOOTER) as u64))
++    })();
++    if result.is_err() {
++        let _ = std::fs::remove_file(&tmp);
++    }
++    result
++}
++
++/// A whole file mapped for reading, its handle held open with the view so a
++/// rename over the file (another process's start) leaves this view whole.
++#[cfg(windows)]
++struct Mapped {
++    at: crate::memcalls::sys::MEMORY_MAPPED_VIEW_ADDRESS,
++    len: usize,
++    _file: std::fs::File,
++}
++
++// SAFETY: a read-only view, never written, unmapped only on drop.
++#[cfg(windows)]
++unsafe impl Send for Mapped {}
++#[cfg(windows)]
++unsafe impl Sync for Mapped {}
++
++#[cfg(windows)]
++impl Mapped {
++    fn open(path: &Path) -> Option<Mapped> {
++        use std::os::windows::io::AsRawHandle;
++        use windows_sys::Win32::Foundation::CloseHandle;
++        use crate::memcalls::sys::{CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY};
++        let file = std::fs::File::open(path).ok()?;
++        let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
++        if len == 0 {
++            return None;
++        }
++        // SAFETY: a file we hold open for as long as the view lives.
++        let at = unsafe {
++            let mapping = CreateFileMappingW(file.as_raw_handle(), std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null());
++            if mapping.is_null() {
++                return None;
++            }
++            let at = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
++            CloseHandle(mapping);
++            at
++        };
++        (!at.Value.is_null()).then_some(Mapped { at, len, _file: file })
++    }
++
++    fn bytes(&self) -> &[u8] {
++        // SAFETY: the view holds `len` readable bytes until dropped.
++        unsafe { std::slice::from_raw_parts(self.at.Value.cast(), self.len) }
++    }
++}
++
++#[cfg(windows)]
++impl Drop for Mapped {
++    fn drop(&mut self) {
++        // SAFETY: our view.
++        unsafe { crate::memcalls::sys::UnmapViewOfFile(self.at) };
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn written_entries_are_found_and_checked() {
++        let dir = tempfile::tempdir().unwrap();
++        let keys: Vec<Key> = (0u8..5).map(|i| [i * 40; 32]).collect();
++        let mut index = Vec::new();
++        let mut data = Vec::new();
++        for (i, key) in keys.iter().enumerate() {
++            let bytes = vec![i as u8; 100 + i];
++            index.extend_from_slice(key);
++            index.extend_from_slice(&(data.len() as u64).to_le_bytes());
++            index.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
++            index.extend_from_slice(&check(&bytes));
++            data.extend_from_slice(&bytes);
++        }
++        let at = data.len() as u64;
++        data.extend_from_slice(&index);
++        data.extend_from_slice(&at.to_le_bytes());
++        data.extend_from_slice(&(keys.len() as u32).to_le_bytes());
++        data.extend_from_slice(MAGIC);
++        let path = dir.path().join(PACK);
++        std::fs::write(&path, &data).unwrap();
++        let pack = read(&path).unwrap();
++        for (i, key) in keys.iter().enumerate() {
++            assert_eq!(pack.find(key), Some(&vec![i as u8; 100 + i][..]));
++        }
++        assert_eq!(pack.find(&[1; 32]), None);
++        assert_eq!(pack.keys().collect::<Vec<_>>(), keys);
++        // A damaged entry is not served.
++        data[3] ^= 0xff;
++        std::fs::write(dir.path().join("damaged"), &data).unwrap();
++        let damaged = read(&dir.path().join("damaged")).unwrap();
++        assert_eq!(damaged.find(&keys[0]), None);
++        assert!(damaged.find(&keys[1]).is_some());
++    }
++}
+diff --git a/crates/darner-gpu/src/shader_cache/program.rs b/crates/darner-gpu/src/shader_cache/program.rs
+index a1ad992..4b839ca 100644
+--- a/crates/darner-gpu/src/shader_cache/program.rs
++++ b/crates/darner-gpu/src/shader_cache/program.rs
+@@ -24,13 +24,21 @@ impl CachedProgram {
+         let converter = ReadProgram::default();
+         let key = converter.key(digest);
+         let path = cache.path_for(&key);
++        if let Some(info) = super::pack::get(&key).and_then(decode) {
++            super::pack::note(&key, true);
++            return Ok(Self { info, made: false, hit_path: None });
++        }
+         if let Some(info) = std::fs::read(&path).ok().and_then(|bytes| decode(&bytes)) {
++            super::pack::note(&key, false);
+             return Ok(Self { info, made: false, hit_path: Some(path) });
+         }
+ 
+         // The cache publishes by rename, so simultaneous readers and writers
+         // see only whole records. Derivation remains usable if the write fails.
+         let published = cache.convert_and_store(&key, &converter, container);
++        if published.is_ok() {
++            super::pack::note(&key, false);
++        }
+         let info = converter.produced.into_inner().ok_or("program metadata was not derived")??;
+         Ok(Self { info, made: published.is_ok(), hit_path: None })
+     }
