@@ -1,0 +1,359 @@
+Omega: the hardware RT BLAS remap table is refilled from its evicted part kept apart
+(DARNER_OMEGA_BLAS_TABLE_BASE, on; =0: as before). V483 play log and sampling profile of
+9 Dec (Series X 1440p, hardware RT, 2.5 h): the submitting thread spent 14 % of its time
+refilling the table, at 135,000 evicted BLASes hashed into a std HashSet (SipHash) and an
+8 MB table made anew on every BLAS change. The evicted keys now go into a table of their own
+only when they change (a counter in the LRU); a refill copies it and adds the live and
+waiting BLASes. Every key finds what it found before (test); past three quarters full the
+old way decides which go in.
+
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index 31d4015..e7f3714 100644
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -1315,6 +1315,9 @@ struct BlasLru {
+     last: HashMap<u64, u64>,
+     recipes: HashMap<u64, OwnedBuild>,
+     evicted: HashMap<u64, OwnedBuild>,
++    /// Bumped whenever `evicted` changes: the remap table's evicted part is made
++    /// again only then ([`CachedBlasTable::base`], Omega patch 200).
++    evicted_ver: u64,
+     /// TLAS builds whose marks have not come back: stamp, frame.
+     in_flight: std::collections::BTreeMap<u32, u64>,
+     stamp: u32,
+@@ -1331,6 +1334,7 @@ impl BlasLru {
+             last: HashMap::new(),
+             recipes: HashMap::new(),
+             evicted: HashMap::new(),
++            evicted_ver: 0,
+             in_flight: std::collections::BTreeMap::new(),
+             stamp: 0,
+             wanted: Vec::new(),
+@@ -1343,7 +1347,9 @@ impl BlasLru {
+     fn asked(&mut self, b: &OwnedBuild, frame: u64) {
+         let key = b.dest_va;
+         self.last.insert(key, frame);
+-        self.evicted.remove(&key);
++        if self.evicted.remove(&key).is_some() {
++            self.evicted_ver += 1;
++        }
+         let mut recipe = b.clone();
+         recipe.flags &= !(D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0 as u32);
+         recipe.source_va = 0;
+@@ -1354,7 +1360,9 @@ impl BlasLru {
+     /// `dest` is a copy of `src` at `frame`.
+     fn copied(&mut self, dest: u64, src: u64, frame: u64) {
+         let recipe = self.recipes.get(&src).or_else(|| self.evicted.get(&src)).cloned();
+-        self.evicted.remove(&dest);
++        if self.evicted.remove(&dest).is_some() {
++            self.evicted_ver += 1;
++        }
+         match recipe {
+             Some(mut r) => {
+                 r.dest_va = dest;
+@@ -1371,7 +1379,11 @@ impl BlasLru {
+     fn forget(&mut self, gone: impl Fn(u64) -> bool) {
+         self.last.retain(|&k, _| !gone(k));
+         self.recipes.retain(|&k, _| !gone(k));
++        let before = self.evicted.len();
+         self.evicted.retain(|&k, _| !gone(k));
++        if self.evicted.len() != before {
++            self.evicted_ver += 1;
++        }
+         self.rebuilding.retain(|&k| !gone(k));
+         self.wanted.retain(|&k| !gone(k));
+     }
+@@ -1443,6 +1455,7 @@ impl BlasLru {
+     fn evict(&mut self, key: u64) {
+         if let Some(recipe) = self.recipes.remove(&key) {
+             self.evicted.insert(key, recipe);
++            self.evicted_ver += 1;
+         }
+     }
+ 
+@@ -1452,6 +1465,7 @@ impl BlasLru {
+         let mut out = Vec::with_capacity(wanted.len());
+         for key in wanted {
+             if let Some(recipe) = self.evicted.remove(&key) {
++                self.evicted_ver += 1;
+                 self.rebuilding.insert(key);
+                 self.recipes.insert(key, recipe.clone());
+                 out.push((key, recipe));
+@@ -1798,6 +1812,11 @@ fn keep_shown_while_waiting() -> bool {
+ /// built before ([`keep_shown_while_waiting`]), counted at each table refill.
+ static KEPT_WHILE_WAITING: AtomicU64 = AtomicU64::new(0);
+ 
++/// Since the start (Omega patch 200): the remap table's evicted part made again, and
++/// refills that took the whole way though it was on.
++static BASE_REMADE: AtomicU64 = AtomicU64::new(0);
++static BASE_WHOLE: AtomicU64 = AtomicU64::new(0);
++
+ /// The remap table ([`REMAP_HLSL`]) of `cap` (a power of two) slots: `live`
+ /// (console BLAS, host BLAS) by linear probing, those in `waiting` with host
+ /// address 0 (the shader masks their instances: a brief miss, never a stale
+@@ -1844,6 +1863,83 @@ fn table_entries(cap: u32, live: &[(u64, u64)], waiting: &std::collections::Hash
+     (entries, named)
+ }
+ 
++/// Puts `key` with `host` in `entries` unless it is there already: whether it
++/// is there now (put or found), `None` if 64 slots from its own were taken.
++fn put_absent(entries: &mut [[u64; 2]], key: u64, host: u64) -> Option<bool> {
++    let mask = entries.len() - 1;
++    let mut slot = (hash_u64(key) as usize) & mask;
++    for _ in 0..64 {
++        let e = entries[slot][0];
++        if e == 0 {
++            entries[slot] = [key, host];
++            return Some(true);
++        }
++        if e == key {
++            return Some(false);
++        }
++        slot = (slot + 1) & mask;
++    }
++    None
++}
++
++/// The evicted part of the remap table ([`CachedBlasTable::base`]): `keys`
++/// with host address 0, how many, and whether all fit.
++fn base_entries(cap: u32, keys: &[u64]) -> (Vec<[u64; 2]>, usize, bool) {
++    let mut entries = vec![[0u64, 0u64]; cap as usize];
++    let mut n = 0usize;
++    let mut all = true;
++    for &key in keys {
++        if key == 0 {
++            continue;
++        }
++        match put_absent(&mut entries, key, 0) {
++            Some(true) => n += 1,
++            Some(false) => {}
++            None => all = false,
++        }
++    }
++    (entries, n, all)
++}
++
++/// [`table_entries`] from `base` (the evicted BLASes, host address 0): what
++/// it holds for each key is the same. `waiting` (sorted) are the queue's
++/// waiting BLASes besides the evicted ones. Written into `out` (its memory
++/// kept from the last refill). `None` when the keys might pass the table's
++/// three quarters, where [`table_entries`] chooses which go in.
++fn table_entries_on_base(
++    base: &[[u64; 2]],
++    base_n: usize,
++    live: &[(u64, u64)],
++    waiting: &[u64],
++    mut out: Vec<[u64; 2]>,
++) -> Option<(Vec<[u64; 2]>, Vec<usize>)> {
++    let limit = base.len() * 3 / 4;
++    if base_n + live.len() + waiting.len() > limit {
++        return None;
++    }
++    out.clear();
++    out.extend_from_slice(base);
++    let mut named = Vec::new();
++    for (i, &(key, host)) in live.iter().enumerate() {
++        if key == 0 {
++            continue;
++        }
++        if waiting.binary_search(&key).is_ok() {
++            // (A waiting one, or an evicted one found in place: host 0.)
++            put_absent(&mut out, key, 0);
++        } else if put_absent(&mut out, key, host) == Some(true) {
++            named.push(i);
++        }
++    }
++    for &key in waiting {
++        if key != 0 {
++            // (Live ones are in already: found, left.)
++            put_absent(&mut out, key, 0);
++        }
++    }
++    Some((out, named))
++}
++
+ /// What [`REMAP_HLSL`] finds for console BLAS `key` in `entries`.
+ #[cfg(test)]
+ #[derive(PartialEq, Eq, Debug)]
+@@ -2230,6 +2326,34 @@ struct CachedBlasTable {
+     entries: Vec<[u64; 2]>,
+     /// The buffers of the BLASes in `entries`.
+     refs: Option<Arc<BlasRefs>>,
++    /// The evicted BLASes alone, by linear probing with host address 0, for
++    /// `base_cap` slots as `evicted_ver` had them (Omega patch 200): a refill
++    /// starts from a copy of it instead of hashing every evicted key again.
++    base: Vec<[u64; 2]>,
++    /// The evicted keys `base` was made of.
++    base_keys: Vec<u64>,
++    base_cap: u32,
++    base_ver: Option<u64>,
++    /// Keys in `base`, and whether one did not fit (then the refill takes
++    /// the whole way, [`table_entries`]).
++    base_n: usize,
++    base_full: bool,
++}
++
++/// Whether the remap table is refilled from its evicted part kept apart
++/// ([`table_entries_on_base`]; `DARNER_OMEGA_BLAS_TABLE_BASE=0`: every key
++/// hashed again at each refill, as before). His V483 play log of 9 December
++/// (Series X 1440p, hardware RT): the submitting thread spent 14 % of its time
++/// in the table's refill, at 135,000 evicted BLASes put into a std `HashSet`
++/// (SipHash) and an 8 MB table made anew on every BLAS change, a few times a
++/// frame, and more the longer the game ran.
++fn blas_table_base_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("DARNER_OMEGA_BLAS_TABLE_BASE").is_none_or(|v| v != "0");
++        tracing::info!(on, "hardware RT: the BLAS remap table is refilled from its evicted part kept apart (DARNER_OMEGA_BLAS_TABLE_BASE=0: not)");
++        on
++    })
+ }
+ 
+ struct DecodedIb {
+@@ -2625,7 +2749,8 @@ pub(crate) fn report_line(frames: f64) {
+         "hardware RT budget (per frame {BUILDS_PER_FRAME} builds+rehydrates / {} MB inputs, {REFITS_PER_FRAME} refits): \
+          deferred builds {}, rehydrates {}, refits {}; per frame at most {} given, {} deferred; at most {} waiting, \
+          {waiting} now; frames with a backlog {}; chunks {}; past the budget (postbuild/copy) {}; instances masked \
+-         for a BLAS not built yet {masked}; waiting ones kept on their earlier build {} (DARNER_HW_RT_KEEP_SHOWN)",
++         for a BLAS not built yet {masked}; waiting ones kept on their earlier build {} (DARNER_HW_RT_KEEP_SHOWN); \
++         remap table's evicted part made {} times, refills the whole way {} (DARNER_OMEGA_BLAS_TABLE_BASE)",
+         BUILD_BYTES_PER_FRAME >> 20,
+         b(0),
+         b(1),
+@@ -2637,6 +2762,8 @@ pub(crate) fn report_line(frames: f64) {
+         b(4),
+         b(5),
+         KEPT_WHILE_WAITING.load(Ordering::Relaxed),
++        BASE_REMADE.load(Ordering::Relaxed),
++        BASE_WHOLE.load(Ordering::Relaxed),
+     );
+     // The BLAS budget (#3706): live in the lookup table (each structure
+     // once), pinned (out of it, still held by a TLAS or a list in flight),
+@@ -3997,9 +4124,30 @@ impl HwRtManager {
+             // built again.
+             let queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+             let mut waiting: std::collections::HashSet<u64> = queue.waiting.keys().collect();
+-            let evicted: std::collections::HashSet<u64> =
+-                self.lru.lock().unwrap_or_else(|e| e.into_inner()).evicted.keys().copied().collect();
++            // Omega patch 200: the evicted keys are hashed into the table's
++            // evicted part only when they changed ([`blas_table_base_on`]).
++            let on_base = blas_table_base_on();
++            let mut evicted_keys: Option<Vec<u64>> = None;
++            let mut evicted: std::collections::HashSet<u64> = Default::default();
++            {
++                let lru = self.lru.lock().unwrap_or_else(|e| e.into_inner());
++                if !on_base {
++                    evicted = lru.evicted.keys().copied().collect();
++                } else if cached.base_ver != Some(lru.evicted_ver) || cached.base_cap != cap {
++                    evicted_keys = Some(lru.evicted.keys().copied().collect());
++                    cached.base_ver = Some(lru.evicted_ver);
++                }
++            }
+             drop(queue);
++            if let Some(keys) = evicted_keys {
++                let (base, n, all) = base_entries(cap, &keys);
++                cached.base_keys = keys;
++                cached.base = base;
++                cached.base_cap = cap;
++                cached.base_n = n;
++                cached.base_full = !all;
++                BASE_REMADE.fetch_add(1, Ordering::Relaxed);
++            }
+             let map = self.shown.read().unwrap_or_else(|e| e.into_inner());
+             // A build waiting for a later frame's budget of a structure built before
+             // (`keep_shown_while_waiting`): its instances keep the one built before.
+@@ -4008,7 +4156,6 @@ impl HwRtManager {
+                 waiting.retain(|k| !map.contains_key(k));
+                 KEPT_WHILE_WAITING.fetch_add((before - waiting.len()) as u64, Ordering::Relaxed);
+             }
+-            waiting.extend(evicted);
+             let mut live = Vec::new();
+             let mut entries_of = Vec::new();
+             for (&c_va, entry) in map.iter() {
+@@ -4017,7 +4164,29 @@ impl HwRtManager {
+                     entries_of.push(entry);
+                 }
+             }
+-            let (entries, named) = table_entries(cap, &live, &waiting);
++            let quick = if on_base && !cached.base_full && cached.base_cap == cap {
++                let mut queued: Vec<u64> = waiting.iter().copied().collect();
++                queued.sort_unstable();
++                let out = std::mem::take(&mut cached.entries);
++                table_entries_on_base(&cached.base, cached.base_n, &live, &queued, out)
++            } else {
++                None
++            };
++            let (entries, named) = match quick {
++                Some(done) => done,
++                None => {
++                    if on_base {
++                        // (The whole way: every evicted key with the rest.)
++                        BASE_WHOLE.fetch_add(1, Ordering::Relaxed);
++                        // (The keys the evicted part was made of: `lru` is not
++                        // taken under `shown`.)
++                        waiting.extend(cached.base_keys.iter().copied());
++                    } else {
++                        waiting.extend(evicted);
++                    }
++                    table_entries(cap, &live, &waiting)
++                }
++            };
+             let mut held = Vec::with_capacity(named.len());
+             let mut memory = Vec::with_capacity(named.len());
+             for i in named {
+@@ -6314,7 +6483,7 @@ pub(crate) fn title_memory_freed_many(ranges: &[(u64, u64)]) {
+ #[cfg(test)]
+ mod tests {
+     use super::{FAR_BITS, LEASE_MIN, LEASE_SPARE, LeasePool, NAN_BITS, SANITIZE_HLSL, lift_class, sane_position, sane_triangle};
+-    use super::{Backlog, BlasJob, Budget, Caps, Remap, chunks, in_spans, joined_spans, remap_lookup, table_entries};
++    use super::{Backlog, BlasJob, Budget, Caps, Remap, chunks, in_spans, joined_spans, remap_lookup, table_entries, base_entries, table_entries_on_base};
+     use std::collections::HashSet;
+     use darner_shader::emit::RayQueries;
+ 
+@@ -6654,6 +6823,46 @@ mod tests {
+         keys.iter().map(|&k| LiveBlas { keys: vec![k], bytes: 100 }).collect()
+     }
+ 
++    #[test]
++    fn the_table_from_its_evicted_part_finds_what_the_whole_way_finds() {
++        // A deterministic spread of console addresses, 64-byte aligned like the title's.
++        let mut x = 0x1234_5678_9abc_def0u64;
++        let mut next = || {
++            x ^= x << 13;
++            x ^= x >> 7;
++            x ^= x << 17;
++            0xd_0000_0000 + ((x >> 20) & 0xfff_ffff) * 64
++        };
++        let evicted: Vec<u64> = (0..3000).map(|_| next()).collect();
++        let mut live: Vec<(u64, u64)> = (0..800).map(|i| (next(), 0x100_0000 + i * 256)).collect();
++        // Some live ones are evicted too, some wait.
++        for i in 0..40 {
++            live[i * 7].0 = evicted[i * 11];
++        }
++        let queued: Vec<u64> = live.iter().step_by(13).map(|l| l.0).chain((0..30).map(|_| next())).collect();
++        let cap = 16384u32;
++        let mut whole: HashSet<u64> = queued.iter().copied().collect();
++        whole.extend(evicted.iter().copied());
++        let (a, named_a) = table_entries(cap, &live, &whole);
++        let (base, n, all) = base_entries(cap, &evicted);
++        assert!(all);
++        let mut sorted = queued.clone();
++        sorted.sort_unstable();
++        sorted.dedup();
++        let (b, named_b) = table_entries_on_base(&base, n, &live, &sorted, Vec::new()).expect("fits");
++        let keys: Vec<u64> = live.iter().map(|l| l.0).chain(evicted.iter().copied()).chain(queued.iter().copied()).chain((0..200).map(|_| next())).collect();
++        for k in keys {
++            assert_eq!(remap_lookup(&a, k), remap_lookup(&b, k), "key {k:#x}");
++        }
++        let mut na = named_a.clone();
++        let mut nb = named_b.clone();
++        na.sort_unstable();
++        nb.sort_unstable();
++        assert_eq!(na, nb);
++        // Too many for three quarters: the whole way decides.
++        assert!(table_entries_on_base(&base, 12_000, &live, &sorted, Vec::new()).is_none());
++    }
++
+     fn keys_of(live: &[LiveBlas], picked: Vec<usize>) -> Vec<u64> {
+         picked.into_iter().map(|i| live[i].keys[0]).collect()
+     }
