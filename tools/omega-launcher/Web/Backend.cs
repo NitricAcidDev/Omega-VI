@@ -861,6 +861,11 @@ internal sealed partial class Backend
         if (s.WindowTitleStats) list.Add("-WindowTitleStats");
         if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
         if (!shadersOnly && CoopInstalled(gameDirectory)) list.Add("-Coop");
+        // The runner's start menu shows MULTIPLAYER only with a multiplayer mod installed (runner-220).
+        var multiplayer = new List<string>();
+        if (CoopInstalled(gameDirectory)) multiplayer.Add("coop");
+        if (KeroseneMultiInstalled && KeroseneInstalled) multiplayer.Add("kerosene");
+        if (!shadersOnly && multiplayer.Count > 0) list.AddRange(["-Multiplayer", string.Join(",", multiplayer)]);
         list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
         list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
         if (s.OriginalGraphics) list.Add("-OriginalGraphics");
