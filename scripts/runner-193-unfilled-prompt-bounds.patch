@@ -1,0 +1,136 @@
+Omega: each live prompt icon's bounds rectangle has no fill at all, not a fill of alpha 0.
+A prompt shown pressed or in progress gets a colour transform that adds alpha, which showed
+the alpha-0 fill as a dark box over the whole square, rounded corners included (9-10 Dec).
+The rectangle keeps its bounds, so icons do not move.
+
+diff --git a/crates/darner-formats/src/gfx.rs b/crates/darner-formats/src/gfx.rs
+index a387be0..a330cb7 100644
+--- a/crates/darner-formats/src/gfx.rs
++++ b/crates/darner-formats/src/gfx.rs
+@@ -504,6 +504,19 @@ fn delta(from: Point, to: Point) -> Option<[i32; 2]> {
+ /// starts, or a coordinate does not fit the record's fields.
+ #[must_use]
+ pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody> {
++    shape_of(id, Some(rgba), contours)
++}
++
++/// Omega: a `DefineShape3` body with the bounds and outline of `contours`
++/// and no fill nor line style: it draws nothing whatever colour transform
++/// it is given (a fill of alpha 0 does not: an added alpha shows it), and
++/// still has its bounds. `None` as for [`shape`].
++#[must_use]
++pub fn unfilled_shape(id: u16, contours: &[Contour]) -> Option<ShapeBody> {
++    shape_of(id, None, contours)
++}
++
++fn shape_of(id: u16, rgba: Option<[u8; 4]>, contours: &[Contour]) -> Option<ShapeBody> {
+     if !contours.iter().all(Contour::closed) {
+         return None;
+     }
+@@ -527,27 +540,27 @@ pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody>
+         bits.signed(value, count);
+     }
+     // Byte-aligned from here: one solid fill style, no line styles, then
+-    // one fill-index bit and no line-index bits.
++    // one fill-index bit and no line-index bits (unfilled: no styles and no
++    // index bits).
+     bits.free = 0;
+-    bits.bytes.extend([1, 0]);
+-    bits.bytes.extend(rgba);
+-    bits.bytes.extend([0, 0x10]);
++    match rgba {
++        Some(rgba) => {
++            bits.bytes.extend([1, 0]);
++            bits.bytes.extend(rgba);
++            bits.bytes.extend([0, 0x10]);
++        }
++        None => bits.bytes.extend([0, 0, 0]),
++    }
+     for (index, contour) in contours.iter().enumerate() {
+         let first = index == 0;
+         bits.put(0, 1);
+-        bits.put(
+-            if first {
+-                FILL_STYLE_0 | MOVE_TO
+-            } else {
+-                MOVE_TO
+-            },
+-            5,
+-        );
++        let filled = first && rgba.is_some();
++        bits.put(if filled { FILL_STYLE_0 | MOVE_TO } else { MOVE_TO }, 5);
+         let count = field_bits(&[contour.start.x, contour.start.y]);
+         bits.put(count, 5);
+         bits.signed(contour.start.x, count);
+         bits.signed(contour.start.y, count);
+-        if first {
++        if filled {
+             bits.put(1, 1);
+         }
+         let mut at = contour.start;
+@@ -599,9 +612,37 @@ mod tests {
+     use super::{
+         Change, Contour, DEFINE_SHAPE_3, DEFINE_SPRITE, Depth, END, Edge, Movie, PLACE_OBJECT_2,
+         PLACE_OBJECT_3, Placement, Point, REMOVE_OBJECT_2, SHOW_FRAME, SYMBOL_CLASS, ShapeBody,
+-        Sprite, Tag, names_movie, shape, tags,
++        Sprite, Tag, names_movie, shape, tags, unfilled_shape,
+     };
+ 
++    /// Omega: an unfilled shape keeps the bounds of a filled one of the same
++    /// outline, has no fill style, and its records read the same way.
++    #[test]
++    fn an_unfilled_shape_keeps_its_bounds() {
++        let square = Contour {
++            start: Point { x: -40, y: -20 },
++            edges: [Point { x: 60, y: -20 }, Point { x: 60, y: 80 }, Point { x: -40, y: 80 }, Point { x: -40, y: -20 }]
++                .map(Edge::Line)
++                .to_vec(),
++        };
++        let filled = shape(9, [0, 0, 0, 0], std::slice::from_ref(&square)).unwrap();
++        let unfilled = unfilled_shape(9, std::slice::from_ref(&square)).unwrap();
++        let (a, b) = (super::look(&filled.bytes()[2..]).unwrap(), super::look(&unfilled.bytes()[2..]).unwrap());
++        assert_eq!((a.low, a.high), (b.low, b.high));
++        assert_eq!(b.rgba, None);
++        assert_eq!(a.rgba, Some([0, 0, 0, 0]));
++        // The style arrays: no fill, no line, no index bits.
++        assert!(unfilled.bytes().len() < filled.bytes().len());
++        let movie = names_movie_of_shape(&unfilled);
++        let parsed = Movie::parse(&movie).unwrap();
++        let look = parsed.shape_look(9).unwrap();
++        assert_eq!((look.low, look.high), (a.low, a.high));
++    }
++
++    fn names_movie_of_shape(shape: &ShapeBody) -> Vec<u8> {
++        movie(&[tag(DEFINE_SHAPE_3, shape.bytes()), tag(END, &[])])
++    }
++
+     fn tag(code: u16, body: &[u8]) -> Vec<u8> {
+         let mut bytes = ((code << 6) | u16::try_from(body.len()).unwrap())
+             .to_le_bytes()
+diff --git a/crates/darner-game/src/prompts/live.rs b/crates/darner-game/src/prompts/live.rs
+index 885767e..1bb38e9 100644
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -299,7 +299,11 @@ pub(crate) fn live_movie(pad: &[u8], keys: &[u8]) -> Option<LiveMovie> {
+                 .to_vec(),
+         };
+         let back = fresh()?;
+-        let Some(clear) = gfx::shape(back, [0, 0, 0, 0], &[rectangle]) else {
++        // Omega: no fill at all, not one of alpha 0. A prompt shown pressed
++        // or in progress is given a colour transform that adds alpha, which
++        // showed a fill of alpha 0 as a dark box over the whole square
++        // (rounded corners included), 9-10 December 2026.
++        let Some(clear) = gfx::unfilled_shape(back, &[rectangle]) else {
+             continue;
+         };
+         let mut body = tag.body[..4].to_vec();
+@@ -1053,5 +1057,9 @@ mod tests {
+         let sprites = movie.sprites().unwrap();
+         let doubled = sprites.iter().filter(|s| s.placements.len() >= 5 && s.placements.len() % 2 == 1).count();
+         assert!(doubled >= 30, "{doubled} icons with both sets");
++        // Omega: every icon's bounds rectangle has no fill, so no colour
++        // transform shows it (the box round pressed prompts).
++        let unfilled = movie.shape_counts().keys().filter_map(|&id| movie.shape_look(id)).filter(|look| look.rgba.is_none()).count();
++        assert!(unfilled >= doubled, "{unfilled} unfilled shapes for {doubled} icons");
+     }
+ }
