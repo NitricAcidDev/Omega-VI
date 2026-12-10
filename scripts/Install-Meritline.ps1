@@ -113,9 +113,15 @@ Edit-Once (Join-Path $crate 'src/settings.rs') 'pub const DEFAULT_SHORTCUT:usize
 $env:CARGO_TARGET_DIR = Join-Path $store 'target'
 Push-Location $store
 try {
+    # cargo writes its progress ("Compiling ...") to stderr. Under Windows PowerShell with
+    # ErrorActionPreference Stop, a redirected stderr line is a terminating error, so the first
+    # progress line used to fail the install. Only cargo's exit code decides here.
+    $ErrorActionPreference = 'Continue'
     & $cargo.Source build --locked --offline --release --lib --manifest-path (Join-Path $crate 'Cargo.toml') 2>&1 | ForEach-Object { "$_" }
-    if ($LASTEXITCODE -ne 0) { throw "Building Meritline failed (cargo exit $LASTEXITCODE): not installed." }
-} finally { Pop-Location }
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($exit -ne 0) { throw "Building Meritline failed (cargo exit $exit): not installed." }
+} finally { $ErrorActionPreference = 'Stop'; Pop-Location }
 $built = Join-Path $env:CARGO_TARGET_DIR 'release/achievements.dll'
 if (!(Test-Path -LiteralPath $built)) { throw 'The Meritline build made no achievements.dll: not installed.' }
 
