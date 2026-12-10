@@ -101,6 +101,8 @@ internal sealed partial class Backend
             case "trainer": await UpdateTrainerAsync(); return null;
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
+            case "coopInstall": await ChangeCoopAsync(remove: false); return null;
+            case "coopRemove": await ChangeCoopAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
             case "neuralFile": return NeuralFile(Str(args, "path"));
             case "neuralClear": return NeuralClear();
@@ -716,7 +718,7 @@ internal sealed partial class Backend
             ready,
             launching = launchPending && shaderProcess is null,
             running = launchPending,
-            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending,
+            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending && !coopPending,
             gameValid = game is not null,
             gameDirectory,
             enabled = new
@@ -739,11 +741,12 @@ internal sealed partial class Backend
             warmup = WarmupState(),
             neural = NeuralState(),
             kerosene = KeroseneState(),
+            coop = CoopState(gameDirectory),
             trainer = new
             {
                 pending = trainerPending,
                 installed = TrainerInstalled(gameDirectory),
-                canInstall = repo is not null && gameDirectory is not null && !trainerPending && !launchPending,
+                canInstall = repo is not null && gameDirectory is not null && !trainerPending && !launchPending && !coopPending,
                 text = trainerPending ? "Building the supported ScriptHook VI version…"
                     : gameDirectory is null ? "Select your Xbox game folder on Home."
                     : trainerMessage ?? (trainerReady ? "Press F4 in offline story mode." : "Use Install / update ScriptHook VI to install the trainer."),
@@ -847,6 +850,7 @@ internal sealed partial class Backend
         if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
         if (s.WindowTitleStats) list.Add("-WindowTitleStats");
         if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
+        if (!shadersOnly && CoopInstalled(gameDirectory)) list.Add("-Coop");
         list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
         list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
         if (s.OriginalGraphics) list.Add("-OriginalGraphics");

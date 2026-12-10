@@ -194,6 +194,25 @@ Press **F6** in offline story mode (controller: RB + d-pad left). **Remove** tak
 out (its settings wait in `mods-off`), so nothing of it loads and a start costs what it did
 before. Kerosene and the ScriptHook VI trainer are separate hooks and have not been tried together.
 
+## Mods: 4 Players Co-op
+
+**Mods → Install 4 Players Co-op** adds [4 Players Co-op](https://github.com/vyksav/4PlayersCoop)
+by vyksav, story mode for 2 to 4 players on one screen with a shared camera: each friend drives a
+clone of the protagonist with their own controller. The project publishes no licence, so Omega
+only downloads it from its GitHub page on request. `scripts/Install-4PlayersCoop.ps1` downloads
+the pinned release (1.0.0), checks it against the SHA-256 GitHub publishes and the plugin, core
+and native table against pinned hashes, and copies `story_probe.asi`, `coop.ini` and the co-op
+build of `shvi_core.dll` into the game folder's `shvi` folder (Omega's own core waits in
+`shvi\omega-core.dll`). The release's `larp-coop.exe`, a runner of its own, and its scripts are
+never copied or run. Installed, a start passes `play.ps1 -Coop`: ScriptHook VI on and
+`DARNER_ONE_PAD=0`, so each controller is its own device and the second to fourth controllers
+drive their clones, not the protagonist too. Player 1 uses the first controller. Press **F8** in
+offline story mode (controller: L3 + R3; RB + d-pad left also opens Kerosene). The number of
+players is `clones` in `shvi\coop.ini`. **Remove** takes the plugin out and puts Omega's core
+back, so nothing of it loads and a start costs what it did before. While it is installed, update
+ScriptHook VI only after removing it; the trainer, if on, loads beside it. Not yet tried in game
+under Omega's runner.
+
 ## Mods: DLSS neural rendering
 
 **Mods → DLSS neural rendering** runs NVIDIA's DLSS neural rendering model on the DLSS

@@ -17,6 +17,7 @@ param(
     [switch]$PreloadShaders,
     [switch]$PrepareShadersOnly,
     [switch]$Trainer,
+    [switch]$Coop,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGeneration = 0,
     [ValidateSet('15', '30', '40', '45', '50', '60', '120', 'unlimited')][string]$FrameLimit,
@@ -148,7 +149,11 @@ if ($WindowTitleStats) { $launch += '--set', 'DARNER_OMEGA_TITLE_STATS=1' }
 $omegaIcon = Join-Path $directory 'omega-icon.png'
 if ([IO.File]::Exists($omegaIcon)) { $launch += '--set', "DARNER_ICON=$omegaIcon" }
 # ScriptHook VI from <game folder>\shvi (runner-07).
-if ($Trainer) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
+if ($Trainer -or $Coop) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
+# 4 Players Co-op (scripts/Install-4PlayersCoop.ps1): each host pad its own device, so the second
+# to fourth pads drive their clones and not the protagonist too (the runner folds every pad into
+# one by default).
+if ($Coop) { $launch += '--set', 'DARNER_ONE_PAD=0' }
 # A new build's first run can stay at a flat frame rate (often 14 fps, Present about 40 ms) for
 # as long as it runs, while every later run is normal (likely the driver's state for the
 # program). The first start of each build measures its first 10 s of scenes and restarts once
