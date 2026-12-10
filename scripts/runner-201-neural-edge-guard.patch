@@ -1,0 +1,188 @@
+Omega: an edge guard for DLSS neural rendering (patch 191). DARNER_NEURAL_EDGES (0..4, default 0.1;
+F1 NR EDGE GUARD, live): the model's brightness for a pixel stays within the brightness range of the
+pixel's 3x3 neighbourhood in DLSS's picture, widened by that ratio. With NR BRIGHTNESS CHANGE at ANY
+the model drew hard outlines around people and shapes and dark mottled blots on plain road (the
+owner's 10 December screenshot). 4: no guard, as before.
+
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index bd88ae5..bde2833 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -1275,6 +1275,7 @@ fn players_own(key: &str) -> bool {
+         "DARNER_NEURAL_DLL",
+         "DARNER_NEURAL_COLOUR",
+         "DARNER_NEURAL_LIMIT",
++        "DARNER_NEURAL_EDGES",
+         "DARNER_NEURAL_EXPOSURE",
+         "DARNER_REFLEX",
+         "DARNER_KEY_STICK_MENU",
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 93db80c..a1d8788 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -285,7 +285,7 @@ const PRELOAD_JOBS: &str = "DARNER_PRELOAD_JOBS";
+ /// The page a row is on (PRESETS and PAGE are on every page).
+ fn page_of(var: &str) -> &'static str {
+     match var {
+-        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | NR | NR_COLOUR | NR_LIMIT | NR_EXPOSURE | "DARNER_MENU_FPS" => "picture",
++        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | NR | NR_COLOUR | NR_LIMIT | NR_EDGES | NR_EXPOSURE | "DARNER_MENU_FPS" => "picture",
+         "DARNER_NO_VIGNETTE" | "DARNER_NO_AIM_VIGNETTE" | "DARNER_NO_SCREEN_GRADIENT" | "DARNER_NO_SCREEN_OVERLAY" | "DARNER_NO_LENS_FLARE" | "DARNER_NO_DOF" => "effects",
+         "DARNER_AMBIENT" | "DARNER_SHADOW_LIFT" | "DARNER_EXPOSURE" | "DARNER_PROBE_NEUTRAL" | "DARNER_AMBIENT_SPECULAR"
+         | "DARNER_AMBIENT_AIR" | "DARNER_WATER_LIGHT" | "DARNER_LEAVE_OUT" | "DARNER_PAINTED_EVERY" => "lighting",
+@@ -540,6 +540,7 @@ const MIP_BIAS: &str = crate::mip_bias::SWITCH;
+ const NR: &str = crate::neural::SWITCH;
+ const NR_COLOUR: &str = crate::neural::COLOUR;
+ const NR_LIMIT: &str = crate::neural::LIMIT;
++const NR_EDGES: &str = crate::neural::EDGES;
+ const NR_EXPOSURE: &str = crate::neural::EXPOSURE;
+ const ON_UNSET: &[(&str, &str)] = &[("1", "menu.value.on"), ("", "menu.value.off")];
+ const UNSET_ON: &[(&str, &str)] = &[("", "menu.value.off"), ("1", "menu.value.on")];
+@@ -668,6 +669,7 @@ const ITEMS: &[Item] = &[
+     Item { var: NR, label: "NEURAL RENDERING", values: &[("", "OFF"), ("0.25", "25 %"), ("0.5", "50 %"), ("0.75", "75 %"), ("1", "100 %")], live: true },
+     Item { var: NR_COLOUR, label: "NR MODEL COLOUR", values: &[("", "KEEP DLSS"), ("0.25", "25 %"), ("0.5", "50 %"), ("0.75", "75 %"), ("1", "MODEL'S")], live: true },
+     Item { var: NR_LIMIT, label: "NR BRIGHTNESS CHANGE", values: &[("0", "NONE"), ("0.1", "10 %"), ("", "25 %"), ("0.5", "50 %"), ("4", "ANY")], live: true },
++    Item { var: NR_EDGES, label: "NR EDGE GUARD", values: &[("0", "TIGHT"), ("", "ON"), ("0.25", "LOOSE"), ("4", "OFF")], live: true },
+     Item { var: NR_EXPOSURE, label: "NR EXPOSURE", values: &[("0.5", "0.5X"), ("0.75", "0.75X"), ("", "1X"), ("1.5", "1.5X"), ("2", "2X")], live: true },
+     // Texture LOD bias for the samplers the title makes (crate::mip_bias): OFF is the title's own.
+     Item { var: MIP_BIAS, label: "TEXTURE LOD BIAS", values: &[("", "OFF"), ("auto", "AUTO (DLSS)"), ("auto-soft", "AUTO SOFT"), ("-3", "-3.00"), ("-2.75", "-2.75"), ("-2.5", "-2.50"), ("-2.25", "-2.25"), ("-2", "-2.00"), ("-1.75", "-1.75"), ("-1.5", "-1.50"), ("-1.25", "-1.25"), ("-1", "-1.00"), ("-0.75", "-0.75"), ("-0.5", "-0.50"), ("-0.25", "-0.25"), ("0", "0.00"), ("0.25", "+0.25"), ("0.5", "+0.50"), ("0.75", "+0.75"), ("1", "+1.00")], live: true },
+@@ -1149,6 +1151,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
+             "NONE: DLSS'S BRIGHTNESS. ANY: THE MODEL'S OWN.",
+             "",
+         ],
++        NR_EDGES => [
++            "KEEPS THE MODEL INSIDE THE LIGHT AND DARK AROUND EACH",
++            "PIXEL: NO HARD OUTLINES AROUND PEOPLE, NO DARK BLOTS ON",
++            "ROADS. OFF: THE MODEL'S OWN (MAY DRAW BOTH).",
++        ],
+         NR_EXPOSURE => [
+             "BRIGHTNESS OF THE PICTURE SHOWN TO THE MODEL. RAISE IT",
+             "IF THE MODEL SMEARS DARK SCENES, LOWER IT IF BRIGHT",
+@@ -3415,7 +3422,7 @@ impl Menu {
+             SHARPENER => crate::sharpen::set_sharpener(value),
+             MIP_BIAS => crate::mip_bias::set(value),
+             NR => crate::neural::set(value),
+-            NR_COLOUR | NR_LIMIT | NR_EXPOSURE => crate::neural::set_tuning_row(var, value),
++            NR_COLOUR | NR_LIMIT | NR_EDGES | NR_EXPOSURE => crate::neural::set_tuning_row(var, value),
+             _ => {}
+         }
+     }
+diff --git a/crates/darner-gpu/src/neural.rs b/crates/darner-gpu/src/neural.rs
+index 7b37b40..0816112 100644
+--- a/crates/darner-gpu/src/neural.rs
++++ b/crates/darner-gpu/src/neural.rs
+@@ -26,7 +26,17 @@
+ //! 0 keeps DLSS's brightness (the model's sharper detail only through its
+ //! colour, so nothing at colour 0).
+ //!
+-//! These three are live too (F1's rows below NEURAL RENDERING).
++//! `DARNER_NEURAL_EDGES` (0..4, default 0.1; Omega, after the owner's 10
++//! December screenshot): how far past the brightness range of the pixel's
++//! 3x3 neighbourhood in DLSS's picture the model may take it, as a ratio.
++//! With the brightness change at ANY the model drew hard outlines around
++//! people and shapes (brighter or darker than either side of the edge) and
++//! dark mottled patches on plain road that DLSS's picture does not have.
++//! Held to the neighbourhood's range, the model still sharpens and shades
++//! what is there, but cannot draw a rim past an edge or a blot on an even
++//! surface. 4: no guard, as before.
++//!
++//! These four are live too (F1's rows below NEURAL RENDERING).
+ //!
+ //! How the model is reached: it is loaded from the player's file, the
+ //! driver's NGX core (`_nvngx.dll`, loaded by Streamline for DLSS) gives its
+@@ -62,6 +72,7 @@ pub(crate) const DLL: &str = "DARNER_NEURAL_DLL";
+ pub(crate) const EXPOSURE: &str = "DARNER_NEURAL_EXPOSURE";
+ pub(crate) const COLOUR: &str = "DARNER_NEURAL_COLOUR";
+ pub(crate) const LIMIT: &str = "DARNER_NEURAL_LIMIT";
++pub(crate) const EDGES: &str = "DARNER_NEURAL_EDGES";
+ 
+ /// The forwarder beside the program.
+ const FORWARDER: &str = "omega_nvngx.dll";
+@@ -130,6 +141,7 @@ impl Tuning {
+ static EXPOSURE_TUNING: Tuning = Tuning::new(EXPOSURE, 1.0, 0.25, 4.0);
+ static COLOUR_TUNING: Tuning = Tuning::new(COLOUR, 0.0, 0.0, 1.0);
+ static LIMIT_TUNING: Tuning = Tuning::new(LIMIT, 0.25, 0.0, 4.0);
++static EDGES_TUNING: Tuning = Tuning::new(EDGES, 0.1, 0.0, 4.0);
+ 
+ fn exposure() -> f32 {
+     EXPOSURE_TUNING.get()
+@@ -141,6 +153,7 @@ pub(crate) fn set_tuning_row(var: &str, value: &str) {
+         EXPOSURE => EXPOSURE_TUNING.set(value),
+         COLOUR => COLOUR_TUNING.set(value),
+         LIMIT => LIMIT_TUNING.set(value),
++        EDGES => EDGES_TUNING.set(value),
+         _ => {}
+     }
+ }
+@@ -403,7 +416,7 @@ fn load_inner(device: &ID3D12Device) -> Result<Model, String> {
+ 
+ // ---- The passes ----
+ 
+-const RS_WORDS: usize = 8;
++const RS_WORDS: usize = 9;
+ const GROUP: u32 = 8;
+ /// Upscalings recorded at once: a slot's views are written again only after this many more.
+ const RING: u32 = 32;
+@@ -633,7 +646,7 @@ pub(crate) fn after_dlss(list: &crate::host::HostList, inputs: &Inputs) -> bool
+         return true;
+     }
+     if RAN.fetch_add(1, Relaxed) == 0 {
+-        tracing::info!(strength, exposure = scale, colour = COLOUR_TUNING.get(), limit = LIMIT_TUNING.get(), size = ?size, "{SWITCH}: first upscaling given neural rendering");
++        tracing::info!(strength, exposure = scale, colour = COLOUR_TUNING.get(), limit = LIMIT_TUNING.get(), edges = EDGES_TUNING.get(), size = ?size, "{SWITCH}: first upscaling given neural rendering");
+     }
+     true
+ }
+@@ -829,7 +842,7 @@ unsafe fn record(
+     uav_view(output, rgba, 11);
+     let constants = |size: [u32; 2], strength: f32| -> [u32; RS_WORDS] {
+         let limit = LIMIT_TUNING.get();
+-        [size[0], size[1], scale.to_bits(), (1.0 / scale).to_bits(), strength.to_bits(), COLOUR_TUNING.get().to_bits(), (1.0 + limit).to_bits(), (1.0 / (1.0 + limit)).to_bits()]
++        [size[0], size[1], scale.to_bits(), (1.0 / scale).to_bits(), strength.to_bits(), COLOUR_TUNING.get().to_bits(), (1.0 + limit).to_bits(), (1.0 / (1.0 + limit)).to_bits(), (1.0 + EDGES_TUNING.get()).to_bits()]
+     };
+     let dispatch = |pipe: &Pipe, first: u32, size: [u32; 2], strength: f32| {
+         let words = constants(size, strength);
+diff --git a/crates/darner-gpu/src/neural/nr.hlsl b/crates/darner-gpu/src/neural/nr.hlsl
+index c5c6589..5b985f5 100644
+--- a/crates/darner-gpu/src/neural/nr.hlsl
++++ b/crates/darner-gpu/src/neural/nr.hlsl
+@@ -14,7 +14,7 @@
+ // fading in from 0.80 to 0.95 of the compressed luminance. At strength 0 the
+ // output is the original, bit for bit.
+ 
+-#define RS "RootConstants(num32BitConstants=8, b0), DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0))"
++#define RS "RootConstants(num32BitConstants=9, b0), DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0))"
+ 
+ cbuffer Constants : register(b0)
+ {
+@@ -25,6 +25,7 @@ cbuffer Constants : register(b0)
+     float colour;    // 0: the original's hue and saturation, 1: the model's
+     float high;      // the most the brightness may rise, as a ratio
+     float low;       // the most it may fall (1 / high)
++    float edges;     // the most past the 3x3 neighbourhood's brightness range, as a ratio
+ };
+ 
+ float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+@@ -95,7 +96,23 @@ void main(uint3 id : SV_DispatchThreadID)
+     // original's colour; and the model's own colour, at the same brightness.
+     float lb = luminance(base);
+     float lm = luminance(max(model, 0.0));
+-    float limited = clamp(lm, lb * low, lb * high);
++    // Omega: and to the brightness range of the original's 3x3 neighbourhood
++    // (widened by `edges`), so the model cannot draw a rim past an edge or a
++    // blot on an even surface the original does not have. lb is inside both
++    // ranges, so the two together are never empty.
++    float nmin = lb;
++    float nmax = lb;
++    [unroll] for (int dy = -1; dy <= 1; dy++)
++    {
++        [unroll] for (int dx = -1; dx <= 1; dx++)
++        {
++            int2 at = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1);
++            float ln = luminance(max(original[at].rgb, 0.0));
++            nmin = min(nmin, ln);
++            nmax = max(nmax, ln);
++        }
++    }
++    float limited = clamp(lm, max(lb * low, nmin / edges), min(lb * high, nmax * edges));
+     float3 kept = lb > 1e-6 ? base * (limited / lb) : base;
+     float3 own = lm > 1e-6 ? max(model, 0.0) * (limited / lm) : kept;
+     model = lerp(kept, own, colour);
