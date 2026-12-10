@@ -1,0 +1,118 @@
+Omega: targets of eight-bit colour with alpha (RGBA, BGRA; plain or sRGB) read zeros, not
+the gray stand-in, while not rendered yet. The interface draws its pieces through them
+and blends with premultiplied alpha: gray laid a veil over the whole quad, the box around
+every pressed button prompt (9 Dec). Float and other targets keep the gray stand-in.
+DARNER_OMEGA_ZERO_COLOUR_TARGETS=0: gray, as before.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 29a8284..ae16e94 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -4726,15 +4726,15 @@ impl HostHeap {
+             // console's memory holds before this frame renders it), not
+             // the gray stand-in (`DARNER_OMEGA_TARGET_KEEP=0`: gray).
+             Way::Kept
+-        } else if mode == 0 || (class == Class::Target && !noneutral::zero_targets()) {
+-            // (As before: the neutral texture, or null where it has none.
+-            // Omega: also a target not rendered yet, unless
+-            // `DARNER_OMEGA_ZERO_TARGETS=1`.)
+-            Way::Neutral
+-        } else if class == Class::Target {
++        } else if class == Class::Target && noneutral::zero_target(view) {
+             // Not rendered yet: what an empty target reads.
+             zero = noneutral::zero_view(view, self.at(index));
+             if zero.is_some() { Way::Zero } else { Way::Null }
++        } else if mode == 0 || class == Class::Target {
++            // (As before: the neutral texture, or null where it has none.
++            // Omega: also a target not rendered yet that is not one
++            // [`noneutral::zero_target`] reads zeros for.)
++            Way::Neutral
+         } else if class != Class::Texture {
+             // The title's null view, a structure with no host structure, a
+             // multisampled view: null, as the console reads a null view.
+@@ -4872,7 +4872,7 @@ impl HostHeap {
+             noneutral::count(Site::Table, class, Way::Upload, None, read);
+             return;
+         }
+-        if class == Class::Target && !noneutral::zero_targets() {
++        if class == Class::Target && !noneutral::zero_target(view) {
+             // Omega: a target not made stays on what `make_at` gave it (the
+             // neutral texture), as with the switch off
+             // (`DARNER_OMEGA_ZERO_TARGETS=1`: zeros, below).
+diff --git a/crates/darner-gpu/src/descriptor/noneutral.rs b/crates/darner-gpu/src/descriptor/noneutral.rs
+index a9b118a..a147016 100644
+--- a/crates/darner-gpu/src/descriptor/noneutral.rs
++++ b/crates/darner-gpu/src/descriptor/noneutral.rs
+@@ -92,6 +92,53 @@ pub(crate) fn zero_targets() -> bool {
+     *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_ZERO_TARGETS").is_some_and(|v| v == "1"))
+ }
+ 
++/// Omega: whether the target `view`, not rendered yet, reads zeros instead of
++/// the gray stand-in: with `DARNER_OMEGA_ZERO_TARGETS=1` every target, else
++/// those of eight-bit colour with alpha (RGBA and BGRA, plain or sRGB).
++///
++/// Why: the interface draws its pieces through such targets (filters, cached
++/// pictures; 512 to 1,024 a side, and the screen-sized layer) and blends
++/// them with premultiplied alpha. Gray (0.5 in every channel, alpha too) laid
++/// the background half under a gray veil over the whole quad: the box around
++/// every pressed button prompt, where the rounded corners should be clear (9
++/// December 2026). Zeros are what an empty target reads, clear in that blend.
++/// Exposure, grading and lighting targets are of float or wider formats and
++/// keep the gray stand-in. `DARNER_OMEGA_ZERO_COLOUR_TARGETS=0`: gray, as
++/// before.
++pub(crate) fn zero_target(view: &View) -> bool {
++    zero_targets() || (zero_colour_targets() && view_format(view).is_some_and(eight_bit_colour))
++}
++
++fn zero_colour_targets() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_ZERO_COLOUR_TARGETS").is_none_or(|v| v != "0"))
++}
++
++/// The host format of a texture view, if it can be told.
++fn view_format(view: &View) -> Option<u32> {
++    let word = match view {
++        View::Shader(_, Some(words)) => words[0],
++        View::Shader(r, None) if *r != 0 => crate::resource::own_view_words(*r as crate::object::This)?[0],
++        View::Placed(false, _, desc) => desc[0],
++        _ => return None,
++    };
++    Some(crate::resource::pc_format(word))
++}
++
++/// RGBA and BGRA of eight bits a channel: typeless, plain or sRGB.
++pub(crate) fn eight_bit_colour(format: u32) -> bool {
++    [
++        DXGI_FORMAT_R8G8B8A8_TYPELESS,
++        DXGI_FORMAT_R8G8B8A8_UNORM,
++        DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
++        DXGI_FORMAT_B8G8R8A8_UNORM,
++        DXGI_FORMAT_B8G8R8A8_TYPELESS,
++        DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
++    ]
++    .iter()
++    .any(|f| f.0 as u32 == format)
++}
++
+ /// Omega: whether a target whose view is not made, where its slot shows the
+ /// very target already (another view of it, as the frame before made it),
+ /// keeps showing that ([`Way::Kept`]) instead of the gray stand-in. On by
+@@ -1401,6 +1448,18 @@ fn placed(device: &ID3D12Device, heap: &D3D12_HEAP_PROPERTIES, desc: &D3D12_RESO
+ mod tests {
+     use super::*;
+ 
++    /// Eight-bit colour targets with alpha read zeros; float, depth and
++    /// single-channel ones keep the gray stand-in.
++    #[test]
++    fn only_eight_bit_colour_targets_read_zeros() {
++        for f in [28, 29, 27, 87, 90, 91] {
++            assert!(eight_bit_colour(f), "{f}");
++        }
++        for f in [10, 24, 26, 41, 53, 54, 56, 61, 65, 2] {
++            assert!(!eight_bit_colour(f), "{f}");
++        }
++    }
++
+     #[test]
+     fn the_switch_reads_one_and_two_only() {
+         assert_eq!(parse_mode(None), 0);
