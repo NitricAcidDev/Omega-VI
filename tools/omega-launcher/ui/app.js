@@ -757,6 +757,12 @@ function buildMods() {
   $("#firstPersonRemove").onclick = () => run("firstPersonRemove");
   $("#firstPersonSource").onclick = () => run("url", { url: "https://github.com/mexht/first-person-mod" });
 
+  // Meritline (someone else's achievement overlay): built from pinned source into the runner's
+  // mods folder, or removed. scripts/Install-Meritline.ps1 does both.
+  $("#meritlineInstall").onclick = () => run("meritlineInstall");
+  $("#meritlineRemove").onclick = () => run("meritlineRemove");
+  $("#meritlineSource").onclick = () => run("url", { url: "https://github.com/iamdopamine/Meritline" });
+
   // 4 Players Co-op (someone else's co-op mod): its ScriptHook VI plugin put in the game folder,
   // or removed so nothing of it loads. scripts/Install-4PlayersCoop.ps1 does both.
   $("#coopInstall").onclick = () => run("coopInstall");
@@ -949,6 +955,17 @@ function renderState() {
   fpi.classList.toggle("busy", !!fp.pending && !fp.installed);
   $("#firstPersonRemove").hidden = !fp.installed;
   $("#firstPersonRemove").disabled = !fp.canChange;
+
+  const ml = s.meritline || {};
+  $("#meritlineText").textContent = ml.text || "";
+  $("#meritlineChip").textContent = ml.installed ? "Installed" + (ml.version ? " " + ml.version : "") : "Not installed";
+  $("#meritlineChip").className = "chip " + (ml.installed ? "good" : "");
+  const mli = $("#meritlineInstall");
+  mli.textContent = ml.installed ? "Reinstall" : "Install Meritline";
+  mli.disabled = !ml.canChange;
+  mli.classList.toggle("busy", !!ml.pending && !ml.installed);
+  $("#meritlineRemove").hidden = !ml.installed;
+  $("#meritlineRemove").disabled = !ml.canChange;
 
   const co = s.coop || {};
   $("#coopText").textContent = co.text || "";

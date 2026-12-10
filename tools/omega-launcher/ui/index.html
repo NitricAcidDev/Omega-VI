@@ -148,6 +148,17 @@
       </div>
     </div>
     <div class="card">
+      <div class="card-head"><h3>Meritline achievements</h3><span class="chip" id="meritlineChip">Not installed</span></div>
+      <p class="muted">Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore, by iamdopamine (MIT code licence, early build). Someone else's mod: its published DLL only works under larp, so installing downloads its pinned source from GitHub, checks every file, adds darner's name for the same game build and builds it with Rust on this PC (about a minute, needs rustup). It reads the game's own achievement reports and has no network code. Unlocks are kept in Omega's folder. Removed, nothing of it loads. Ctrl+Shift+F11 or the Xbox Guide button opens it (Windows may also open Game Bar on Guide; change it in Meritline's settings); Q/E switch tabs. Keys pressed in its list also reach the game.</p>
+      <p class="muted small" id="meritlineText"></p>
+      <div class="row-actions">
+        <button class="btn" id="meritlineInstall">Install Meritline</button>
+        <button class="link" id="meritlineRemove" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button class="link" id="meritlineSource">Meritline on GitHub</button>
+      </div>
+    </div>
+    <div class="card">
       <div class="card-head"><h3>DLSS neural rendering</h3><span class="chip" id="neuralChip">No file</span></div>
       <p class="muted">NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card. You supply the model yourself: Omega never downloads or ships it. Only an unmodified file signed by NVIDIA Corporation is accepted.</p>
       <div class="drop" id="neuralDrop" tabindex="0">
