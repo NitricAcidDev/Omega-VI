@@ -1,0 +1,44 @@
+Omega: the flicker pass report counts frames from the title's Present call, not from our
+present of it, which the thread that sends the line runs later by a varying lag. Counted
+from there, one frame showed a fraction of the draws and the next the rest (1,244 / 12,264
+of about 7,500 draws written, 10 Dec), read as frames the title cut short.
+DARNER_OMEGA_PASSES_AT_TITLE_PRESENT=0: as before. Diagnostics only.
+
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+index 0d331cc..b4a998a 100644
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -153,6 +153,20 @@ pub(crate) fn presented(frame: u64) {
+     }
+ }
+ 
++/// Omega: the title called Present for `frame`: what it records from now on
++/// is the next frame's. Our present of it runs later, on the thread that
++/// sends the line (`DARNER_ASYNC_SUBMIT`), by a varying lag: frames counted
++/// from there split the title's work at the wrong place, so one frame showed
++/// a fraction of the draws and the next the rest (8 / 7,500 / 12,000 draws
++/// written, 10 December 2026), read as frames the title cut short.
++/// `DARNER_OMEGA_PASSES_AT_TITLE_PRESENT=0`: counted from our present, as
++/// before.
++pub(crate) fn title_presented(frame: u64) {
++    if on() && crate::toggled!("DARNER_OMEGA_PASSES_AT_TITLE_PRESENT") {
++        FRAME.fetch_max(frame + 1, Ordering::Relaxed);
++    }
++}
++
+ /// Omega: counters since the start (texture slots shown late or given a
+ /// stand-in, textures uploaded again, BLAS builds, refits and evictions,
+ /// dropped draws), read as each title frame is presented. The report gives
+diff --git a/crates/darner-gpu/src/queue.rs b/crates/darner-gpu/src/queue.rs
+index 988e106..b4558fe 100644
+--- a/crates/darner-gpu/src/queue.rs
++++ b/crates/darner-gpu/src/queue.rs
+@@ -1399,6 +1399,8 @@ extern "system" fn present(
+     }
+     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+     #[cfg(windows)]
++    crate::passlog::title_presented(frame);
++    #[cfg(windows)]
+     {
+         crate::streamline::simulation_end(frame as u32);
+         crate::texture::ahead::presented();
