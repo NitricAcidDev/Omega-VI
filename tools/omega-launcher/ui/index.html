@@ -15,6 +15,7 @@
     <button class="tab" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
     <button class="tab" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
     <button class="tab" data-page="mods"><svg viewBox="0 0 24 24"><path d="M9 3h4a2 2 0 0 1 2 2v1a2 2 0 1 0 0 4v1h3a2 2 0 0 1 2 2v3a2 2 0 1 0 0 4v1H5a2 2 0 0 1-2-2v-5h1a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2h2a2 2 0 1 0 2 0z"/></svg><span>Mods</span></button>
+    <button class="tab" data-page="achievements" id="achievementsTab" hidden><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 21h6"/></svg><span>Achievements</span></button>
     <button class="tab" data-page="warmup"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Warm-up</span><em class="tab-meta" id="warmTabPct"></em></button>
     <button class="tab" data-page="system"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>System</span><b class="badge" hidden></b></button>
     <button class="tab" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></button>
@@ -244,6 +245,17 @@
         <button class="btn" data-open="repo">Omega checkout</button>
       </div>
     </div>
+  </section>
+
+  <!-- Achievements (Meritline) -->
+  <section class="page" id="page-achievements">
+    <header class="page-head"><div><h2>Achievements</h2><p class="muted" id="achSummary">Recorded in game by Meritline.</p></div><span class="chip" id="achChip"></span></header>
+    <div class="ach-bar" aria-hidden="true"><i id="achBar"></i></div>
+    <div class="ach-filter seg" id="achFilter" role="radiogroup" aria-label="Show">
+      <button role="radio" data-v="all">All</button><button role="radio" data-v="unlocked">Unlocked</button><button role="radio" data-v="locked">Locked</button>
+    </div>
+    <div class="ach-grid" id="achGrid"></div>
+    <p class="muted small" id="achNote">Unlocks come from the game's own achievement reports while Meritline is installed and on. Achievements from before can come back when the game reports them again after loading a save. Local only: not Xbox Gamerscore.</p>
   </section>
 
   <!-- About -->

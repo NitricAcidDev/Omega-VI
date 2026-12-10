@@ -911,6 +911,61 @@ function renderPlaytime(p) {
     + "\"At least\": a game loaded from a save made before the count.";
 }
 
+/// The Achievements page: Meritline's catalog and progress (Backend.Achievements.cs).
+let achFilter = "all", achKey = "";
+function renderAchievements(a) {
+  const list = a.list || [];
+  $("#achievementsTab").hidden = !a.available;
+  if (!a.available) { if (page === "achievements") show("home"); return; }
+  $("#achChip").textContent = a.unlocked + " / " + a.count + " \u00b7 " + a.score + " G";
+  $("#achChip").className = "chip " + (a.unlocked ? "good" : "");
+  $("#achSummary").textContent = a.unlocked === a.count ? "Every achievement unlocked."
+    : a.unlocked + " of " + a.count + " unlocked, " + a.score + " of " + a.total + " Gamerscore.";
+  $("#achBar").style.width = (a.count ? 100 * a.unlocked / a.count : 0) + "%";
+  $$("#achFilter button").forEach(b => { b.classList.toggle("on", b.dataset.v === achFilter); b.setAttribute("aria-checked", String(b.dataset.v === achFilter)); });
+  const key = achFilter + JSON.stringify(list.map(x => [x.pct, x.unix]));
+  if (key === achKey) return;
+  achKey = key;
+  // Unlocked first, newest first; then the rest by progress, then the game's order.
+  const shown = list.filter(x => achFilter === "all" || (achFilter === "unlocked") === x.unlocked)
+    .sort((x, y) => (y.unlocked - x.unlocked) || (x.unlocked ? y.unix - x.unix : y.pct - x.pct) || x.id - y.id);
+  $("#achGrid").replaceChildren(...shown.map(x => {
+    const el = document.createElement("div");
+    el.className = "ach" + (x.unlocked ? " done" : "");
+    const icon = document.createElement(x.icon ? "img" : "span");
+    icon.className = "ach-icon";
+    if (x.icon) { icon.src = "meritline-icons/" + x.id + ".png"; icon.alt = ""; icon.loading = "lazy"; }
+    const text = document.createElement("div");
+    text.className = "ach-text";
+    const head = document.createElement("div");
+    head.className = "ach-head";
+    const name = document.createElement("strong");
+    name.textContent = x.name;
+    const g = document.createElement("span");
+    g.className = "ach-g";
+    g.textContent = x.score + " G";
+    head.append(name, g);
+    const how = document.createElement("small");
+    how.className = "muted";
+    how.textContent = x.how;
+    const foot = document.createElement("small");
+    foot.className = "ach-foot";
+    if (x.unlocked) foot.textContent = "Unlocked " + x.at;
+    else if (x.pct > 0) {
+      const bar = document.createElement("span");
+      bar.className = "ach-prog";
+      const fill = document.createElement("i");
+      fill.style.width = x.pct + "%";
+      bar.append(fill);
+      foot.append(bar, document.createTextNode(x.pct + "%"));
+    } else foot.textContent = "Locked";
+    text.append(head, how, foot);
+    el.append(icon, text);
+    return el;
+  }));
+}
+$$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v; renderAchievements(state.achievements || {}); });
+
 function renderState() {
   const s = state;
   $("#status").textContent = s.status || "";
@@ -973,6 +1028,7 @@ function renderState() {
   $("#keroseneRemove").disabled = !k.canChange;
 
   renderPlaytime(s.playtime || {});
+  renderAchievements(s.achievements || {});
 
   const km = s.keroseneMulti || {};
   $("#keroseneMultiText").textContent = km.text || "";

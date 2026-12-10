@@ -423,3 +423,22 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .playtime-drop > summary:hover { color: var(--ink); background: rgba(255, 255, 255, .04); }
 .playtime-drop > summary .chev { transition: transform .15s ease; font-size: 16px; }
 .playtime-drop[open] > summary .chev { transform: rotate(90deg); }
+
+/* Achievements page (Meritline) */
+.ach-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .06); overflow: hidden; margin: 2px 0 14px; }
+.ach-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .4s ease; }
+.ach-filter { margin-bottom: 14px; width: max-content; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ach { display: flex; gap: 12px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.ach-icon { flex: none; width: 56px; height: 56px; border-radius: 8px; background: rgba(255, 255, 255, .05); object-fit: cover; }
+.ach:not(.done) .ach-icon { filter: grayscale(1) brightness(.55); }
+.ach:not(.done) strong { color: var(--muted); }
+.ach.done { border-color: rgba(140, 232, 225, .28); }
+.ach-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.ach-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.ach-head strong { font-size: 13.5px; font-weight: 600; }
+.ach-g { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ach.done .ach-g, .ach.done .ach-foot { color: var(--good); }
+.ach-foot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; }
+.ach-prog { width: 90px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.ach-prog i { display: block; height: 100%; background: var(--accent); }
