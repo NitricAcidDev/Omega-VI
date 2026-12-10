@@ -182,6 +182,18 @@ goes back. The trainer starts with **Status line** off; turn it on in its **Sett
 this applies at once. The trainer targets Xbox build 1.0.2.1.
 [ScriptHook VI](https://github.com/modpapi/scripthook-vi)
 
+## Mods: Kerosene mod menu
+
+**Mods → Install Kerosene** adds [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit
+(MIT), a story-mode mod menu (vehicles, peds, weapons, wardrobe, teleports, noclip, world and
+weather) built on its ViceHook script hook. `scripts/Install-Kerosene.ps1` downloads the pinned
+release (0.10.1-alpha, the VIctory/darner zip) from its GitHub page, checks it against the
+SHA-256 GitHub publishes, and copies `ViceHook.dll`, `Kerosene.asi` and `Kerosene\` into the
+runner's mods folder (`%LOCALAPPDATA%\Omega\darner\mods`); its own `install.bat` is not used.
+Press **F6** in offline story mode (controller: RB + d-pad left). **Remove** takes both files
+out (its settings wait in `mods-off`), so nothing of it loads and a start costs what it did
+before. Kerosene and the ScriptHook VI trainer are separate hooks and have not been tried together.
+
 ## Mods: DLSS neural rendering
 
 **Mods → DLSS neural rendering** runs NVIDIA's DLSS neural rendering model on the DLSS
