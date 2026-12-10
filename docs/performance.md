@@ -2078,3 +2078,19 @@ No device removal. A-B-A flicker 3.8 and 12 a minute; an earlier pair of the sam
 nothing parked gave 17 and 3, so flicker counts in 4-minute runs vary too much to read from.
 Base runs of the same diag build (patch 210 on, nothing forced): 20.3 and 20.6 fps.
 
+
+## Tried and dropped: page buffer heaps in PC memory (10 December)
+
+Page buffers mode 3 holds title windows in 64 MiB heaps in PC memory. In 4-minute drives downtown the heaps
+end at 960-1472 MB while the tiles in use are 330-570 MB. Two ideas were benched (diag build, patches through 211,
+two runs each way) and neither went in:
+
+| Idea | Switch tried | Result |
+|---|---|---|
+| 16 MiB heaps instead of 64 MiB | `DARNER_OMEGA_PAGE_HEAP_SMALL` | Heaps 992 / 1264 MB against 1216 / 1280 MB. No real change: the heaps keep the peak reached while the city loads (up to 916 MB of tiles), and the tiles that stay are spread over all of them, so smaller heaps do not drain either. |
+| Give back tiles the title freed and left untouched for 10 s | `DARNER_OMEGA_PAGE_FREED_RELEASE` | Only 20-60 MB is ever held this way: the title writes freed memory again within seconds (0.7-2.4 GB of freed tiles were written again first). 61-91 MB let go per run, heaps unchanged. |
+
+FPS, 1% lows and pauses were the same within noise. Getting the load peak back would need tiles moved between
+heaps (copy, remap, retire), which is worth about 430 MB late in a 2.5-hour session where the tiles fill the heaps
+to about 90 %. Not done: too little for the risk. The freed-tile code is kept on the local branch
+`try-freed-release` of E:\Omega\gpu-work.
