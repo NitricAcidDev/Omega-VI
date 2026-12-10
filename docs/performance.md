@@ -2049,3 +2049,18 @@ already reduces in group memory and does one atomic a group, and the log shows 0
 dispatches a frame, so nothing to win. 45ea36c (small GPU-owned host copies in shared heaps):
 not seen in the profile's hot frames; left for a profile that shows `CreateCommittedResource`
 on the title's threads.
+
+## Patch 210: BLAS compaction (10 December, V483 base + patches 200 and 210, diag build)
+
+Bench on the owner's saves, Series X 1080p, hardware RT, DLSS Quality, frame generation 6x, 4 minutes
+after a 30 s warm-up each, `DARNER_OMEGA_BLAS_COMPACT=0` against on:
+
+| Run | Median fps | 1 % low | p99 ms | Pauses/min | Hitches/min | BLAS live | Shared (ours) | VRAM mean |
+|---|---|---|---|---|---|---|---|---|
+| off | 18.8 | 8.7 | 115.5 | 3.8 | 20.5 | 672 MB (5,000) | 2,043 MB | 12,240 MB |
+| on | 19.9 | 9.4 | 106.5 | 0.8 | 21.8 | 607 MB (6,532) | 943 MB | 12,639 MB |
+
+With it on, 1,044 BLASes were compacted from 876 MB to 343 MB (322 gave too little back, 108 were built
+into again first). A-B-A flicker 0.5 against 2.5 a minute, inside the 0-8 range of earlier runs. No device
+removal. The card held more textures (tex-block-used 2,117 -> 2,154 MB) and fewer went to the PC's memory.
+
