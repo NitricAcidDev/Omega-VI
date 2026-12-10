@@ -908,7 +908,8 @@ function renderPlaytime(p) {
     ? "Counted since " + p.since + ", only while you play: in the world, the game in front, not paused for more than two minutes and the F1 menu closed. "
     : "Omega counts play time from your next start, only while you play: in the world, the game in front, not paused for more than two minutes and the F1 menu closed. ")
     + "The game keeps its own time inside each save where Omega cannot read it, so a save made before the count shows its time after it is saved again. "
-    + "\"At least\": a game loaded from a save made before the count.";
+    + "\"At least\": a game loaded from a save made before the count."
+    + (p.estimate ? " The total and your current save include about " + p.estimate + " estimated for play before the count began." : "");
 }
 
 /// The Achievements page: Meritline's catalog and progress (Backend.Achievements.cs).
