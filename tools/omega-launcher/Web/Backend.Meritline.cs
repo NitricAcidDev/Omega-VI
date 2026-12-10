@@ -13,7 +13,7 @@ internal sealed partial class Backend
     private string? meritlineMessage;
 
     private static bool MeritlineInstalled =>
-        File.Exists(Path.Combine(KeroseneMods, "Achievements.dll")) && File.Exists(Path.Combine(KeroseneMods, "omega-meritline.txt"));
+        ModFilePresent(Path.Combine(KeroseneMods, "Achievements.dll")) && File.Exists(Path.Combine(KeroseneMods, "omega-meritline.txt"));
 
     private static string? MeritlineVersion
     {
@@ -31,11 +31,12 @@ internal sealed partial class Backend
         {
             pending = meritlinePending,
             installed,
+            on = settings.MeritlineOn,
             version = installed ? MeritlineVersion : null,
             canChange = repo is not null && !meritlinePending && !launchPending,
             text = meritlinePending ? (installed ? "Removing Meritline…" : "Downloading Meritline's source and building it (about a minute)…")
-                : meritlineMessage ?? (installed
-                    ? "Installed. In game: Ctrl+Shift+F11 or the Xbox Guide button opens the list. Remove it to start without it."
+                : meritlineMessage ?? ModSwitchText(installed, settings.MeritlineOn, "Meritline") ?? (installed
+                    ? "Installed. In game: Ctrl+Shift+F11 or the Xbox Guide button opens the list. Switch it off or remove it to start without it."
                     : "Not installed: the game starts without it, at no cost."),
         };
     }
@@ -46,6 +47,13 @@ internal sealed partial class Backend
         if (RunnerIsRunning())
         {
             meritlineMessage = "Close the game before changing Meritline.";
+            PushState();
+            return;
+        }
+        // The installer sees every mod file under its own name; the switches apply again after it.
+        if (!TryRestoreModFiles(out var prepared))
+        {
+            meritlineMessage = prepared;
             PushState();
             return;
         }
@@ -81,6 +89,7 @@ internal sealed partial class Backend
         }
         finally
         {
+            TryApplyModSwitches();
             meritlinePending = false;
             PushState();
         }

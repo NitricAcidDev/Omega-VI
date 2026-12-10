@@ -739,6 +739,22 @@ function buildMods() {
   $("#trainerToggle").replaceWith(r);
   $("#trainerInstall").onclick = () => run("trainer");
 
+  // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
+  // but loads nothing from the next start on.
+  for (const [id, key, label, help] of [
+    ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
+    ["keroseneMulti", "KeroseneMultiOn", "Load Kerosene Multiplayer", "Off: it stays installed but does not load. It also needs Kerosene on."],
+    ["coop", "CoopOn", "Load 4 Players Co-op", "Off: 4 Players Co-op stays installed but does not load."],
+    ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
+  ]) {
+    const item = { key, label, type: "toggle", needs: id, help };
+    byKey[key] = item;
+    LAUNCHER_DEFAULTS[key] = true;
+    const t = row(item, true);
+    t.classList.add("inline");
+    $("#" + id + "Toggle").replaceWith(t);
+  }
+
   // Kerosene (someone else's mod menu): installed into the runner's mods folder, or removed so
   // nothing of it loads. scripts/Install-Kerosene.ps1 does both.
   $("#keroseneInstall").onclick = () => run("keroseneInstall");
@@ -750,12 +766,6 @@ function buildMods() {
   $("#keroseneMultiInstall").onclick = () => run("keroseneMultiInstall");
   $("#keroseneMultiRemove").onclick = () => run("keroseneMultiRemove");
   $("#keroseneMultiSource").onclick = () => run("url", { url: "https://github.com/Satanas1275/Kerosene-multiplayer" });
-
-  // First Person (someone else's ViceHook plugin for the game's own first-person camera): put into
-  // the runner's mods folder, or removed. scripts/Install-FirstPerson.ps1 does both.
-  $("#firstPersonInstall").onclick = () => run("firstPersonInstall");
-  $("#firstPersonRemove").onclick = () => run("firstPersonRemove");
-  $("#firstPersonSource").onclick = () => run("url", { url: "https://github.com/mexht/first-person-mod" });
 
   // Meritline (someone else's achievement overlay): built from pinned source into the runner's
   // mods folder, or removed. scripts/Install-Meritline.ps1 does both.
@@ -950,8 +960,8 @@ function renderState() {
 
   const k = s.kerosene || {};
   $("#keroseneText").textContent = k.text || "";
-  $("#keroseneChip").textContent = k.installed ? "Installed" + (k.version ? " " + k.version : "") : "Not installed";
-  $("#keroseneChip").className = "chip " + (k.installed ? "good" : "");
+  $("#keroseneChip").textContent = k.installed ? "Installed" + (k.version ? " " + k.version : "") + (k.on === false ? " · off" : "") : "Not installed";
+  $("#keroseneChip").className = "chip " + (k.installed && k.on !== false ? "good" : "");
   const ki = $("#keroseneInstall");
   ki.textContent = k.installed ? "Reinstall" : "Install Kerosene";
   ki.disabled = !k.canChange;
@@ -963,8 +973,8 @@ function renderState() {
 
   const km = s.keroseneMulti || {};
   $("#keroseneMultiText").textContent = km.text || "";
-  $("#keroseneMultiChip").textContent = km.installed ? "Installed" + (km.version ? " " + km.version : "") : "Not installed";
-  $("#keroseneMultiChip").className = "chip " + (km.installed ? "good" : "");
+  $("#keroseneMultiChip").textContent = km.installed ? "Installed" + (km.version ? " " + km.version : "") + (km.on === false ? " · off" : "") : "Not installed";
+  $("#keroseneMultiChip").className = "chip " + (km.installed && km.on !== false ? "good" : "");
   const kmi = $("#keroseneMultiInstall");
   kmi.textContent = km.installed ? "Reinstall" : "Install Kerosene Multiplayer";
   kmi.disabled = !km.canInstall;
@@ -972,21 +982,10 @@ function renderState() {
   $("#keroseneMultiRemove").hidden = !km.installed;
   $("#keroseneMultiRemove").disabled = !km.canChange;
 
-  const fp = s.firstPerson || {};
-  $("#firstPersonText").textContent = fp.text || "";
-  $("#firstPersonChip").textContent = fp.installed ? "Installed" + (fp.version ? " " + fp.version : "") : "Not installed";
-  $("#firstPersonChip").className = "chip " + (fp.installed ? "good" : "");
-  const fpi = $("#firstPersonInstall");
-  fpi.textContent = fp.installed ? "Reinstall" : "Install First Person";
-  fpi.disabled = !fp.canInstall;
-  fpi.classList.toggle("busy", !!fp.pending && !fp.installed);
-  $("#firstPersonRemove").hidden = !fp.installed;
-  $("#firstPersonRemove").disabled = !fp.canChange;
-
   const ml = s.meritline || {};
   $("#meritlineText").textContent = ml.text || "";
-  $("#meritlineChip").textContent = ml.installed ? "Installed" + (ml.version ? " " + ml.version : "") : "Not installed";
-  $("#meritlineChip").className = "chip " + (ml.installed ? "good" : "");
+  $("#meritlineChip").textContent = ml.installed ? "Installed" + (ml.version ? " " + ml.version : "") + (ml.on === false ? " · off" : "") : "Not installed";
+  $("#meritlineChip").className = "chip " + (ml.installed && ml.on !== false ? "good" : "");
   const mli = $("#meritlineInstall");
   mli.textContent = ml.installed ? "Reinstall" : "Install Meritline";
   mli.disabled = !ml.canChange;
@@ -996,8 +995,8 @@ function renderState() {
 
   const co = s.coop || {};
   $("#coopText").textContent = co.text || "";
-  $("#coopChip").textContent = co.installed ? "Installed" + (co.version ? " " + co.version : "") : "Not installed";
-  $("#coopChip").className = "chip " + (co.installed ? "good" : "");
+  $("#coopChip").textContent = co.installed ? "Installed" + (co.version ? " " + co.version : "") + (co.on === false ? " · off" : "") : "Not installed";
+  $("#coopChip").className = "chip " + (co.installed && co.on !== false ? "good" : "");
   const ci = $("#coopInstall");
   ci.textContent = co.installed ? "Reinstall" : "Install 4 Players Co-op";
   ci.disabled = !co.canChange;

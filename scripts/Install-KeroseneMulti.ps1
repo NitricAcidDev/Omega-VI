@@ -103,4 +103,4 @@ foreach ($name in 'LICENSE', 'README.md') {
 }
 Remove-Item -LiteralPath $unpacked -Recurse -Force
 [IO.File]::WriteAllText($marker, $version)
-"Kerosene Multiplayer $version installed in $mods, off. Turn it on in game: Kerosene (F6) > Addons > Kerosene Multi > Multiplayer."
+"Kerosene Multiplayer $version installed in $mods, off. Turn it on in game: Kerosene (F5) > Addons > Kerosene Multi > Multiplayer."

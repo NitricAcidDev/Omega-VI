@@ -256,5 +256,7 @@ internal sealed partial class Launcher : Form
         bool OriginalGraphics = false, bool Diagnostics = false,
         string? FrameLimit = null, bool AudioTrace = false, string? Dlss = null,
         int FrameGeneration = 0, bool Trainer = false, bool ShowPowerShell = false, string? CacheFolder = null,
-        string? StreamlineFolder = null, bool WindowTitleStats = false, string CpuLimit = "", string RamLimit = "");
+        string? StreamlineFolder = null, bool WindowTitleStats = false, string CpuLimit = "", string RamLimit = "",
+        // The Mods page's switches (Web/Backend.ModSwitches.cs): an installed mod loads only when on.
+        bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true);
 }

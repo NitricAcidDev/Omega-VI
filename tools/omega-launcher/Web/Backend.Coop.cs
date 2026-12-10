@@ -15,7 +15,7 @@ internal sealed partial class Backend
     private static bool CoopInstalled(string? gameDirectory) => gameDirectory is not null
         && File.Exists(Path.Combine(gameDirectory, "shvi", "omega-coop.txt"))
         && File.Exists(Path.Combine(gameDirectory, "shvi", "shvi_core.dll"))
-        && File.Exists(Path.Combine(gameDirectory, "shvi", "plugins", "story_probe.asi"));
+        && ModFilePresent(CoopPlugin(gameDirectory));
 
     private static string? CoopVersion(string gameDirectory)
     {
@@ -30,12 +30,13 @@ internal sealed partial class Backend
         {
             pending = coopPending,
             installed,
+            on = settings.CoopOn,
             version = installed ? CoopVersion(gameDirectory!) : null,
             canChange = repo is not null && gameDirectory is not null && !coopPending && !launchPending && !trainerPending,
             text = coopPending ? (installed ? "Removing 4 Players Co-op…" : "Downloading and installing 4 Players Co-op…")
-                : coopMessage ?? (gameDirectory is null ? "Choose the game folder first."
+                : coopMessage ?? ModSwitchText(installed, settings.CoopOn, "4 Players Co-op") ?? (gameDirectory is null ? "Choose the game folder first."
                     : installed
-                    ? "Press F8 in offline story mode (controller: L3 + R3). Player 1 uses the first controller. Remove it to start without it."
+                    ? "Press F8 in offline story mode (controller: L3 + R3). Player 1 uses the first controller. Switch it off or remove it to start without it."
                     : "Not installed: the game starts without it, at no cost."),
         };
     }
@@ -47,6 +48,13 @@ internal sealed partial class Backend
         if (RunnerIsRunning())
         {
             coopMessage = "Close the game before changing 4 Players Co-op.";
+            PushState();
+            return;
+        }
+        // The installer sees every mod file under its own name; the switches apply again after it.
+        if (!TryRestoreModFiles(out var prepared))
+        {
+            coopMessage = prepared;
             PushState();
             return;
         }
@@ -82,6 +90,7 @@ internal sealed partial class Backend
         }
         finally
         {
+            TryApplyModSwitches();
             coopPending = false;
             PushState();
         }
