@@ -13,7 +13,7 @@ internal sealed partial class Backend
     private bool keroseneMultiPending;
     private string? keroseneMultiMessage;
 
-    private static bool KeroseneMultiInstalled => File.Exists(Path.Combine(KeroseneMods, "Multi.asi"));
+    private static bool KeroseneMultiInstalled => ModFilePresent(Path.Combine(KeroseneMods, "Multi.asi"));
 
     private static string? KeroseneMultiVersion
     {
@@ -31,13 +31,16 @@ internal sealed partial class Backend
         {
             pending = keroseneMultiPending,
             installed,
+            on = settings.KeroseneMultiOn,
             version = installed ? KeroseneMultiVersion : null,
             canInstall = repo is not null && kerosene && !keroseneMultiPending && !kerosenePending && !launchPending,
             canChange = repo is not null && !keroseneMultiPending && !kerosenePending && !launchPending,
             text = keroseneMultiPending ? (installed ? "Removing Kerosene Multiplayer…" : "Downloading and installing Kerosene Multiplayer…")
-                : keroseneMultiMessage ?? (installed
+                : keroseneMultiMessage ?? ModSwitchText(installed, settings.KeroseneMultiOn, "Kerosene Multiplayer") ?? (installed
+                    && kerosene && !settings.KeroseneOn ? "Inactive while Kerosene is switched off: it is an addon of Kerosene's menu."
+                    : installed
                     ? (kerosene
-                        ? "Installed, off. To play online: Kerosene (F6) > Addons > Kerosene Multi > Multiplayer > On. Remove it to start without it."
+                        ? "Installed, off. To play online: Kerosene (F5) > Addons > Kerosene Multi > Multiplayer > On. Switch it off or remove it to start without it."
                         : "Installed but inactive: it needs Kerosene, which is not installed.")
                     : kerosene ? "Not installed: the game starts without it, at no cost."
                     : "Install Kerosene first: this is an addon of its menu."),
@@ -50,6 +53,13 @@ internal sealed partial class Backend
         if (RunnerIsRunning())
         {
             keroseneMultiMessage = "Close the game before changing Kerosene Multiplayer.";
+            PushState();
+            return;
+        }
+        // The installer sees every mod file under its own name; the switches apply again after it.
+        if (!TryRestoreModFiles(out var prepared))
+        {
+            keroseneMultiMessage = prepared;
             PushState();
             return;
         }
@@ -76,7 +86,7 @@ internal sealed partial class Backend
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
             keroseneMultiMessage = installer.ExitCode == 0
                 ? (remove ? "Kerosene Multiplayer removed. The game starts without it."
-                    : "Kerosene Multiplayer installed, off. Turn it on in Kerosene (F6) > Addons > Kerosene Multi.")
+                    : "Kerosene Multiplayer installed, off. Turn it on in Kerosene (F5) > Addons > Kerosene Multi.")
                 : (remove ? "Could not remove Kerosene Multiplayer." : "Kerosene Multiplayer install failed.") + " See kerosene-multi.log in Open logs.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -85,6 +95,7 @@ internal sealed partial class Backend
         }
         finally
         {
+            TryApplyModSwitches();
             keroseneMultiPending = false;
             PushState();
         }

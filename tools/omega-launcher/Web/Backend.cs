@@ -103,8 +103,6 @@ internal sealed partial class Backend
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
-            case "firstPersonInstall": await ChangeFirstPersonAsync(remove: false); return null;
-            case "firstPersonRemove": await ChangeFirstPersonAsync(remove: true); return null;
             case "coopInstall": await ChangeCoopAsync(remove: false); return null;
             case "coopRemove": await ChangeCoopAsync(remove: true); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
@@ -304,6 +302,8 @@ internal sealed partial class Backend
                 settings = Normalize(node.Deserialize<Settings>() ?? settings);
                 SaveSettings();
                 if (key == "Folder") trainerMessage = null;
+                // A mod's files follow its switch now with the game closed, else at the next start.
+                if (ModSwitchKey(key) || key == "Folder") TryApplyModSwitches();
             }
             if (!launchPending) statusNote = null;
         }
@@ -724,7 +724,7 @@ internal sealed partial class Backend
             ready,
             launching = launchPending && shaderProcess is null,
             running = launchPending,
-            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending && !keroseneMultiPending && !firstPersonPending && !coopPending && !meritlinePending,
+            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending && !keroseneMultiPending && !coopPending && !meritlinePending,
             gameValid = game is not null,
             gameDirectory,
             enabled = new
@@ -734,6 +734,10 @@ internal sealed partial class Backend
                 runner = RunnerInstalled,
                 trainer = trainerReady,
                 neural = NeuralReady(),
+                kerosene = KeroseneInstalled,
+                keroseneMulti = KeroseneMultiInstalled,
+                meritline = MeritlineInstalled,
+                coop = CoopInstalled(gameDirectory),
             },
             shaders = new
             {
@@ -750,7 +754,6 @@ internal sealed partial class Backend
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
             meritline = MeritlineState(),
-            firstPerson = FirstPersonState(),
             coop = CoopState(gameDirectory),
             trainer = new
             {
@@ -817,6 +820,12 @@ internal sealed partial class Backend
             WriteFile(new() { [WaterLightKey] = DefaultWaterLight });
         var selection = settings = settings with { Folder = Path.GetDirectoryName(exe) };
         SaveSettings();
+        // Mods switched off on the Mods page load nothing at this start.
+        if (!TryApplyModSwitches())
+        {
+            PushState();
+            return Note(shadersOnly, modSwitchError ?? "Could not switch a mod's files.");
+        }
 
         bool showConsole = selection.ShowPowerShell && !shadersOnly;
         var start = new ProcessStartInfo("powershell.exe")
@@ -860,11 +869,13 @@ internal sealed partial class Backend
         if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
         if (s.WindowTitleStats) list.Add("-WindowTitleStats");
         if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
-        if (!shadersOnly && CoopInstalled(gameDirectory)) list.Add("-Coop");
-        // The runner's start menu shows MULTIPLAYER only with a multiplayer mod installed (runner-220).
+        bool coop = s.CoopOn && CoopInstalled(gameDirectory);
+        if (!shadersOnly && coop) list.Add("-Coop");
+        // The runner's start menu shows MULTIPLAYER only with a multiplayer mod installed and
+        // switched on (runner-220).
         var multiplayer = new List<string>();
-        if (CoopInstalled(gameDirectory)) multiplayer.Add("coop");
-        if (KeroseneMultiInstalled && KeroseneInstalled) multiplayer.Add("kerosene");
+        if (coop) multiplayer.Add("coop");
+        if (s.KeroseneMultiOn && s.KeroseneOn && KeroseneMultiInstalled && KeroseneInstalled) multiplayer.Add("kerosene");
         if (!shadersOnly && multiplayer.Count > 0) list.AddRange(["-Multiplayer", string.Join(",", multiplayer)]);
         list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
         list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);

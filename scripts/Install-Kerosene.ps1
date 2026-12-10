@@ -96,4 +96,6 @@ if (Test-Path -LiteralPath (Join-Path $unpacked 'licenses')) {
 }
 Remove-Item -LiteralPath $unpacked -Recurse -Force
 [IO.File]::WriteAllText($marker, $version)
-"Kerosene $version installed in $mods. Press F6 in game (controller: RB + d-pad left)."
+# Menu on F5, first person on F6 (its default F7 is the runner's memory flush).
+& (Join-Path $PSScriptRoot 'Set-KeroseneKeys.ps1') -Mods $mods -Force
+"Kerosene $version installed in $mods. Press F5 in game (controller: RB + d-pad left); F6 switches to first person."

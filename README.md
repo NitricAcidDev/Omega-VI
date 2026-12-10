@@ -171,111 +171,28 @@ Xbox controllers and the DualSense work as they are; the DualSense's adaptive tr
 bar are in the launcher's input settings. **Button prompts** picks keyboard, Xbox or PlayStation
 pictures (Auto follows the controls).
 
-## Mods: ScriptHook VI trainer
+## Mods
 
-With the game closed, use **Mods → Install / update ScriptHook VI** to install or refresh the
-supported version in the selected game folder (it needs CMake 3.24 or newer and the Visual
-Studio C++ build tools with MASM), then **Enable the trainer** on **Mods**. In offline story
-gameplay, press **F4** to open the trainer: the arrow keys navigate, Enter selects and Backspace
-goes back. The trainer starts with **Status line** off; turn it on in its **Settings** menu. In
-**F1**, set **Game keyboard** to Off to keep the runner's keyboard input away from the trainer;
-this applies at once. The trainer targets Xbox build 1.0.2.1.
-[ScriptHook VI](https://github.com/modpapi/scripthook-vi)
+Optional, all off until installed on the launcher's **Mods** page; each installs or removes
+with the game closed. Every installed mod has an on/off switch on its card: off, it stays
+installed (with its own settings) but loads nothing from the next start on, so the game runs as
+if it were not there. A switch flipped while the game runs counts from the next start.
 
-## Mods: Kerosene mod menu
+| Mod | Switch | Key in game |
+| --- | --- | --- |
+| [ScriptHook VI](https://github.com/modpapi/scripthook-vi) trainer | **Enable the trainer** | F4 |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu, with its own first-person view | **Load Kerosene** | F5 menu (RB + d-pad left), F6 first person |
+| [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
+| [4 Players Co-op](https://github.com/vyksav/4PlayersCoop) | **Load 4 Players Co-op** | F8 (L3 + R3) |
+| [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Ctrl+Shift+F11 or Guide |
+| DLSS neural rendering (your own `nvngx_dlssnr.dll`) | **Neural rendering** | live in F1 |
 
-**Mods → Install Kerosene** adds [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit
-(MIT), a story-mode mod menu (vehicles, peds, weapons, wardrobe, teleports, noclip, world and
-weather) built on its ViceHook script hook. `scripts/Install-Kerosene.ps1` downloads the pinned
-release (0.10.1-alpha, the VIctory/darner zip) from its GitHub page, checks it against the
-SHA-256 GitHub publishes, and copies `ViceHook.dll`, `Kerosene.asi` and `Kerosene\` into the
-runner's mods folder (`%LOCALAPPDATA%\Omega\darner\mods`); its own `install.bat` is not used.
-Press **F6** in offline story mode (controller: RB + d-pad left). **Remove** takes both files
-out (its settings wait in `mods-off`), so nothing of it loads and a start costs what it did
-before. Kerosene and the ScriptHook VI trainer are separate hooks and have not been tried together.
-
-## Mods: Kerosene Multiplayer
-
-**Mods → Install Kerosene Multiplayer** adds [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer)
-by Satanas1275 (CC BY-NC-SA 4.0), an online free-roam co-op addon for Kerosene: players in one
-lobby see each other, ride in each other's cars, and the host's clock, weather, wanted level and
-nearby peds and traffic are copied to the others. It is an early build its author has not yet
-played. It needs Kerosene (above). `scripts/Install-KeroseneMulti.ps1` downloads the pinned
-release (1.1.0) from its GitHub page, checks it against the SHA-256 GitHub publishes and
-`Multi.asi` against a pinned hash, and copies `Multi.asi` and `Multi\settings.ini` into the
-runner's mods folder, always with `enabled=0`. It goes online only when turned on in
-Kerosene (**F6**) → **Addons → Kerosene Multi → Multiplayer**: it then reads the node list at
-`online-services.rocknite-studio.com` and keeps a TLS WebSocket to one of the
-`node-*.rocknite-studio.com` relays, run by the mod's author, which see your IP address, player
-name and in-game state. No account is used, and no Rockstar or console service is contacted (the
-game itself stays offline under darner; only this mod DLL uses the PC's network). **F8** toggles
-its status line (4 Players Co-op also uses F8) and holding **alt** shows the player list.
-**Remove** takes `Multi.asi` out (its settings wait in `mods-off\Multi`), so nothing of it loads
-and a start costs what it did before. Not yet tried in game under Omega's runner.
-
-## Mods: First Person
-
-**Mods → Install First Person** adds [First Person Mod](https://github.com/mexht/first-person-mod)
-by mexht (MIT), a ViceHook plugin that turns on the game's own hidden first-person camera on foot
-and in vehicles. It drops back to third person for food, drink and smoking, the wardrobe and
-clothing shops, beds, and drawn melee weapons or guns (sniper scopes and binoculars keep their
-first-person view). It needs Kerosene (above), whose `ViceHook.dll` loads it.
-`scripts/Install-FirstPerson.ps1` downloads the pinned release (0.1.1) from its GitHub page, checks
-it against the SHA-256 GitHub publishes and `first_person.asi` against a pinned hash, and copies the
-plugin and a `first_person.ini` into the runner's mods folder. The plugin checks the game build and
-the exact code bytes it patches and does nothing if they differ; it has no network or
-process-creation imports. **F5** switches views (the mod's own default, F7, is the runner's hard
-memory flush, so the installer moves it). **Remove** takes `first_person.asi` out (its settings
-wait in `mods-off`), so nothing of it loads and a start costs what it did before. Not yet tried
-in game under Omega's runner.
-
-## Mods: 4 Players Co-op
-
-**Mods → Install 4 Players Co-op** adds [4 Players Co-op](https://github.com/vyksav/4PlayersCoop)
-by vyksav, story mode for 2 to 4 players on one screen with a shared camera: each friend drives a
-clone of the protagonist with their own controller. The project publishes no licence, so Omega
-only downloads it from its GitHub page on request. `scripts/Install-4PlayersCoop.ps1` downloads
-the pinned release (1.0.0), checks it against the SHA-256 GitHub publishes and the plugin, core
-and native table against pinned hashes, and copies `story_probe.asi`, `coop.ini` and the co-op
-build of `shvi_core.dll` into the game folder's `shvi` folder (Omega's own core waits in
-`shvi\omega-core.dll`). The release's `larp-coop.exe`, a runner of its own, and its scripts are
-never copied or run. Installed, a start passes `play.ps1 -Coop`: ScriptHook VI on and
-`DARNER_ONE_PAD=0`, so each controller is its own device and the second to fourth controllers
-drive their clones, not the protagonist too. Player 1 uses the first controller. Press **F8** in
-offline story mode (controller: L3 + R3; RB + d-pad left also opens Kerosene). The number of
-players is `clones` in `shvi\coop.ini`. **Remove** takes the plugin out and puts Omega's core
-back, so nothing of it loads and a start costs what it did before. While it is installed, update
-ScriptHook VI only after removing it; the trainer, if on, loads beside it. Not yet tried in game
-under Omega's runner.
-
-## Mods: Meritline achievements
-
-**Mods → Install Meritline** adds [Meritline](https://github.com/iamdopamine/Meritline) by
-iamdopamine (MIT code licence; the achievement art is not covered): console-style pop-ups when an
-achievement unlocks and a list of the game's 54 achievements with progress and local Gamerscore. Its
-published DLL only hooks the game under larp's image name, so `scripts/Install-Meritline.ps1`
-downloads the pinned v1.1.0 source, checks every file against a pinned hash, adds darner's name for
-the same game build (`darner-image-b99f876b74d4a77f.dll`, same size and import slots), moves its
-files to `%LOCALAPPDATA%\Omega\meritline`, moves its open key from Ctrl+Shift+F8 (F8 is the runner's
-memory flush and the co-op mods' key) to **Ctrl+Shift+F11**, and builds it with the PC's Rust (no
-dependencies, offline) into `darner\mods\Achievements.dll`. It reads the game's own achievement
-reports (libHttpClient request bodies) without changing them and has no network code. The Xbox Guide
-button also opens it. Remove deletes the DLL; unlocks and its settings (`HKCU\Software\Meritline`)
-stay for a later install. Keys pressed in its list also reach the game (its input lock is larp-only).
-
-## Mods: DLSS neural rendering
-
-**Mods → DLSS neural rendering** runs NVIDIA's DLSS neural rendering model on the DLSS
-picture, before the game's tone mapping and interface. It needs DLSS on and an RTX 50 card.
-Omega never downloads or ships the model: drop your own `nvngx_dlssnr.dll` on the card or use
-**Choose file**. Only an unmodified file validly signed by NVIDIA Corporation is accepted, by
-the launcher and again by the runner. **Strength** (also F1's **NEURAL RENDERING** row, which
-applies at once) blends the model's picture over DLSS's; Off loads nothing. Runner patch 191:
-`DARNER_NEURAL` (0 to 1), `DARNER_NEURAL_DLL` (the file), `DARNER_NEURAL_COLOUR` (how much of
-the model's own colour is taken; default 0 keeps DLSS's hues, as the model repaints some
-materials such as car paint much darker), `DARNER_NEURAL_LIMIT` (the most the model may change a
-pixel's brightness, default 25 %) and `DARNER_NEURAL_EXPOSURE` (the brightness shown to the
-model, default 1). All are on the Mods card and live in F1.
+Off renames the mod's loadable file to `<name>.off` (the runner loads only `*.dll` from
+`%LOCALAPPDATA%\Omega\darner\mods`, ViceHook only `*.asi`, ScriptHook VI only
+`shvi\plugins\*.asi`); the switches are `KeroseneOn`, `KeroseneMultiOn`, `CoopOn` and
+`MeritlineOn` in the launcher's `settings.json`. Kerosene's keys are set once by
+`scripts/Set-KeroseneKeys.ps1` (its default F7 is the runner's memory flush). The installers
+(`scripts/Install-*.ps1`) say where each mod comes from and how it is checked.
 
 ## Build and command line
 

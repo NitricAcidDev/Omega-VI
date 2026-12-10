@@ -114,6 +114,8 @@ if ($Trainer) {
     }
 }
 
+# Kerosene's keys moved to F5 (menu) and F6 (first person) once for an earlier install.
+& (Join-Path $PSScriptRoot 'Set-KeroseneKeys.ps1') -Mods (Join-Path $env:LOCALAPPDATA 'Omega/darner/mods')
 # Settings left over in this window go: the runner gets only what is set here.
 Get-ChildItem Env:DARNER_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 # The runner's home: its settings file, shader cache and logs, in Omega's folder

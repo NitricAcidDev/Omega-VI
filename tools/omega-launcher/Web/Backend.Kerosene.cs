@@ -14,7 +14,7 @@ internal sealed partial class Backend
     private static string KeroseneMods => Path.Combine(OmegaPaths.RunnerHome, "mods");
 
     private static bool KeroseneInstalled =>
-        File.Exists(Path.Combine(KeroseneMods, "ViceHook.dll")) && File.Exists(Path.Combine(KeroseneMods, "Kerosene.asi"));
+        ModFilePresent(Path.Combine(KeroseneMods, "ViceHook.dll")) && ModFilePresent(Path.Combine(KeroseneMods, "Kerosene.asi"));
 
     private static string? KeroseneVersion
     {
@@ -32,21 +32,29 @@ internal sealed partial class Backend
         {
             pending = kerosenePending,
             installed,
+            on = settings.KeroseneOn,
             version = installed ? KeroseneVersion : null,
-            canChange = repo is not null && !kerosenePending && !keroseneMultiPending && !firstPersonPending && !launchPending,
+            canChange = repo is not null && !kerosenePending && !keroseneMultiPending && !launchPending,
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
-                : keroseneMessage ?? (installed
-                    ? "Press F6 in offline story mode (controller: RB + d-pad left). Remove it to start without it."
+                : keroseneMessage ?? ModSwitchText(installed, settings.KeroseneOn, "Kerosene") ?? (installed
+                    ? "Press F5 in offline story mode (controller: RB + d-pad left); F6 switches to first person. Switch it off or remove it to start without it."
                     : "Not installed: the game starts without it, at no cost."),
         };
     }
 
     private async Task ChangeKeroseneAsync(bool remove)
     {
-        if (repo is null || kerosenePending || keroseneMultiPending || firstPersonPending || launchPending) return;
+        if (repo is null || kerosenePending || keroseneMultiPending || launchPending) return;
         if (RunnerIsRunning())
         {
             keroseneMessage = "Close the game before changing Kerosene.";
+            PushState();
+            return;
+        }
+        // The installer sees every mod file under its own name; the switches apply again after it.
+        if (!TryRestoreModFiles(out var prepared))
+        {
+            keroseneMessage = prepared;
             PushState();
             return;
         }
@@ -72,7 +80,7 @@ internal sealed partial class Backend
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
             keroseneMessage = installer.ExitCode == 0
-                ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F6 in offline story mode.")
+                ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F5 in offline story mode, F6 for first person.")
                 : (remove ? "Could not remove Kerosene." : "Kerosene install failed.") + " See kerosene.log in Open logs.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -81,6 +89,7 @@ internal sealed partial class Backend
         }
         finally
         {
+            TryApplyModSwitches();
             kerosenePending = false;
             PushState();
         }
