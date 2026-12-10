@@ -19,9 +19,22 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 <img src="docs/images/omega-progress.svg" alt="Omega VI base FPS for Series S and Series X with ray tracing on and off" width="100%">
 
-### The owner's FPS by category
+### Test rigs
 
-Base FPS (before generated frames) on the test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
+| Rig | CPU | GPU | Memory | Settings | Result |
+| --- | --- | --- | --- | --- | --- |
+| **High-end rig** | Ryzen 9 9900X | RTX 5080 | 64 GB DDR5 | DLSS 5, hardware RT on, every setting maxed | **Stable 30 FPS** |
+| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | — | Varies, see the table below | **15–25 FPS** in story gameplay |
+
+### High-end rig: RTX 5080
+
+On the RTX 5080 with a Ryzen 9 9900X and 64 GB of DDR5, the game holds a **stable
+30 FPS** with DLSS 5, hardware ray tracing on and every setting turned up to the
+maximum. This is the experience Omega VI is aiming for on every RTX 50 card.
+
+### Original test rig: RTX 5060 Ti, FPS by category
+
+Base FPS (before generated frames) on the original test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
 native 1920×1080 output, 6× DLSS Frame Generation, the owner's own settings. Each row is the
 median of the gameplay intervals in one of his play logs (intervals with more than 1,500
 draws a frame, so menus and loading screens are left out). The slow and fast columns are
@@ -50,7 +63,7 @@ to regenerate the SVG.
 
 ## Quick start
 
-Omega VI targets NVIDIA GeForce RTX 50 Series. The RTX 5060 Ti 16 GB is the local Windows test card. To build, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, and the .NET 10 SDK. Run these commands in PowerShell:
+Omega VI targets NVIDIA GeForce RTX 50 Series. It is tested on two rigs: an RTX 5080 with a Ryzen 9 9900X, and the original RTX 5060 Ti 16 GB with a Ryzen 5 9600X. To build, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, and the .NET 10 SDK. Run these commands in PowerShell:
 
 ```powershell
 git clone --branch Main https://github.com/NitricAcidDev/Omega-VI.git Omega
@@ -67,14 +80,12 @@ In Omega VI Launcher, browse to your own complete Xbox game folder on **Home**, 
 
 **A stable 30 base FPS (33.3 ms a frame) at native 1080p with the Series X
 profile, hardware ray tracing on and DLAA plus Ray Reconstruction**, measured with
-Frame Generation off on an RTX 5060 Ti 16 GB. Today Series X with hardware RT
-runs at a median of 18.5 base FPS in the owner's play (see the table above).
+Frame Generation off.
 
-**On high-end hardware the goal is already met:** on an RTX 5080 with a Ryzen 9
-9900X and 64 GB of DDR5, with DLSS 5, hardware ray tracing on and every setting
-maxed, the game runs at a **stable 30 FPS**. On the RTX 5060 Ti, story gameplay
-runs at **15–25 FPS** depending on the scene and profile, so the remaining work is
-bringing mid-range cards up to that same line.
+**The high-end rig is already there:** the RTX 5080 holds a stable 30 FPS with
+DLSS 5, hardware ray tracing on and every setting maxed. On the original RTX 5060 Ti
+rig, Series X with hardware RT runs at a median of 18.5 base FPS (see the table
+above), so the remaining work is bringing mid-range cards up to the same line.
 
 The way there is **porting, not emulating**: patching the title's renderer so it
 behaves the way a PC renderer does, rather than having the layer watch and copy
