@@ -34,6 +34,20 @@ Bench to run once the owner okays it (4 runs of 4 minutes, his settings, a city 
 base, `DARNER_OMEGA_BLAS_TABLE_BASE=0`, base again, `DARNER_PROFILE=0`. Compare median and
 1 % low base FPS, the submitting thread's "preparing per frame" and the "lists' steps".
 
+**City (VC) lag that grows over a session, GPU and memory side (same V483 run).** The card was
+full after about 7 minutes (texture target 12.0 of 15.0 GB, 46 texture blocks of 2.9 GB). From
+then on textures were parked in the PC's memory (92 blocks of 64 MiB, 5,888 MB for 3,749 MB of
+45,505 textures; 29-36 blocks under a quarter full for the last hour, kept by a few textures in
+use, so compaction of idle textures could not give them back) and paged buffer heaps grew to
+4.3 GB: the PC's memory shared with the card went 0.6 -> 12.5 GB. The hardware RT BLAS budget
+(1.5 GB) was full from the first minutes, with 186,000 BLASes evicted (29.8 GB) and built again.
+The layer never compacted a BLAS: the title's compaction was answered with the build size and an
+alias. Patch 210 (`DARNER_OMEGA_BLAS_COMPACT`, on) compacts BLASes never refitted, losslessly:
+bench 10 Dec (4 min, his settings) 876 -> 343 MB for the BLASes compacted, 18.8 -> 19.9 fps,
+pauses 3.8 -> 0.8 a minute, shared memory 2.0 -> 0.9 GB. Card memory the ledger does not account
+for grows ~350 MB an hour (1.15 -> 2.0 GB; likely the driver's memory for new pipelines). Next:
+smaller parked blocks for the sparse-block waste (patch 211).
+
 V419 regressed in the reported Series X 1080p native DXR session with DLAA,
 Ray Reconstruction and 6× frame generation. Near the end of the 17:57 run,
 gameplay was around 11 base FPS with zero dropped draws, about 26–34 ms of
@@ -264,6 +278,31 @@ readiness and identity checks. Verify foliage and materials during a Series X
 | Orange electronic road signs | The last readable evidence shows a dark LED board. The runner retries late-painted small texture updates, but the active sign message has yet to be seen in a current build. Check a board known to display a message at the same position in daylight and at night. If blank, trace the label texture or emissive draw and check whether it is populated before upload. |
 
 ## Renderer follow-ups
+
+### Hard outlines and a dark "mirage" patch on the road with neural rendering (10 December)
+
+The owner's 08:42 screenshot (V489) shows a hard contour around the character and
+a dark, mottled, roughly screen-aligned patch on plain road. The play log of that
+session (`omega-play-20261210-083824-30772.log`) has neural rendering on
+(`DARNER_NEURAL=1`, strength 1.0), and the F1 file saved at 08:40, two minutes
+before the screenshot, has **NR BRIGHTNESS CHANGE** at ANY (`DARNER_NEURAL_LIMIT=4`):
+the model's brightness replaced DLSS's almost freely (0.2x to 5x). The patch is
+about 0.55x the road around it, which the default 25 % limit cannot give. No other
+warning in that log points at the road or the character.
+
+Patch 201 (`DARNER_NEURAL_EDGES`, F1 **NR EDGE GUARD**, default ON = 0.1) holds the
+model's brightness for each pixel inside the brightness range of that pixel's 3x3
+neighbourhood in DLSS's picture (widened 10 %), on top of the existing limit. The
+model still sharpens and shades what is there, but cannot draw a rim brighter or
+darker than both sides of an edge, or a blot on an even surface. `4` (OFF) is the
+old behaviour. Costs one 3x3 read per output pixel in the resolve pass.
+
+**To check (the owner):** the same spot with NR on and BRIGHTNESS CHANGE at ANY:
+no outline around the character, no dark patch on the road. If either remains with
+**NEURAL RENDERING** OFF, it is not the model: the older road leads are the
+ray-traced reflection hit order (`DARNER_HWRT_MIN_T=1`, above) and the heat haze pass
+(`731a39171b568298`, `CS_IndirectApplyDiffusionInScattering_HeatHaze`, still on by
+default; **Decal tidy-up and heat haze** = Both left out rules it out).
 
 ### Trees still flicker on V464 (8 December, 21:26 session)
 
