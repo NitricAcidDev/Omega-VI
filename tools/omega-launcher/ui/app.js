@@ -739,6 +739,12 @@ function buildMods() {
   $("#trainerToggle").replaceWith(r);
   $("#trainerInstall").onclick = () => run("trainer");
 
+  // Kerosene (someone else's mod menu): installed into the runner's mods folder, or removed so
+  // nothing of it loads. scripts/Install-Kerosene.ps1 does both.
+  $("#keroseneInstall").onclick = () => run("keroseneInstall");
+  $("#keroseneRemove").onclick = () => run("keroseneRemove");
+  $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
+
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
   // (OMEGA_NEURAL: empty is off, else the strength); the strength chosen while off is kept
@@ -892,6 +898,17 @@ function renderState() {
   const ti = $("#trainerInstall");
   ti.disabled = !t.canInstall;
   ti.classList.toggle("busy", !!t.pending);
+
+  const k = s.kerosene || {};
+  $("#keroseneText").textContent = k.text || "";
+  $("#keroseneChip").textContent = k.installed ? "Installed" + (k.version ? " " + k.version : "") : "Not installed";
+  $("#keroseneChip").className = "chip " + (k.installed ? "good" : "");
+  const ki = $("#keroseneInstall");
+  ki.textContent = k.installed ? "Reinstall" : "Install Kerosene";
+  ki.disabled = !k.canChange;
+  ki.classList.toggle("busy", !!k.pending && !k.installed);
+  $("#keroseneRemove").hidden = !k.installed;
+  $("#keroseneRemove").disabled = !k.canChange;
 
   const n = s.neural || {};
   $("#neuralChip").textContent = n.valid ? "Ready" : n.set ? "Invalid" : "No file";

@@ -1,0 +1,99 @@
+# Kerosene, the story-mode mod menu (https://github.com/ACDevkit/Kerosene, MIT), as an optional
+# mod on the launcher's Mods page. Installs the pinned release into the runner's mods folder
+# (%LOCALAPPDATA%\Omega\darner\mods, the DARNER_HOME play.ps1 sets), or takes it out again.
+#
+# The runner loads every *.dll in that folder at a start (darner play.rs, load_mods); ViceHook.dll
+# then loads Kerosene.asi. Off means neither file is there, so nothing loads and a start costs
+# exactly what it did before: no FPS, RAM or startup cost.
+#
+# Downloaded only from the repository's GitHub release, checked against the SHA-256 GitHub
+# publishes for that asset, and never run: only the three menu entries of the zip's mods folder
+# are copied (its install.bat is not used). Whatever an install replaces is kept in
+# mods-backup\<time>.
+param(
+    [switch]$Remove,
+    [switch]$RequireClosed
+)
+
+$ErrorActionPreference = 'Stop'
+$version = '0.10.1-alpha'
+$asset = "Kerosene-$version-victory-darner.zip"
+$url = "https://github.com/ACDevkit/Kerosene/releases/download/v$version/$asset"
+$sha256 = 'CFE6988FF0FAC7C214DA30D61037BD97A295578B27A668CF10F91752321EE0A2'
+
+if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
+    throw 'Close the game before changing Kerosene.'
+}
+
+$omega = Join-Path $env:LOCALAPPDATA 'Omega'
+$mods = Join-Path $omega 'darner/mods'
+$marker = Join-Path $mods 'omega-kerosene.txt'
+$entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'
+
+if ($Remove) {
+    # Kerosene's own settings, bookmarks and outfits stay in mods-off\Kerosene for a later install.
+    $off = Join-Path $omega 'darner/mods-off'
+    foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'ViceHook.log', 'omega-kerosene.txt') {
+        $path = Join-Path $mods $name
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    }
+    $data = Join-Path $mods 'Kerosene'
+    if (Test-Path -LiteralPath $data) {
+        $null = New-Item -ItemType Directory -Force $off
+        $kept = Join-Path $off 'Kerosene'
+        if (Test-Path -LiteralPath $kept) { Remove-Item -LiteralPath $kept -Recurse -Force }
+        Move-Item -LiteralPath $data -Destination $kept
+    }
+    'Kerosene removed: the runner loads nothing of it.'
+    return
+}
+
+# The zip, in a folder of its own, checked before anything is taken out of it.
+$store = Join-Path $omega "kerosene/$version"
+$zip = Join-Path $store $asset
+$null = New-Item -ItemType Directory -Force $store
+if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $part = "$zip.part"
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part
+    $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash
+    if ($got -ne $sha256) {
+        Remove-Item -LiteralPath $part -Force
+        throw "The downloaded $asset does not match the published SHA-256 ($got): not installed."
+    }
+    Move-Item -LiteralPath $part -Destination $zip -Force
+}
+
+$unpacked = Join-Path $store 'unpacked'
+if (Test-Path -LiteralPath $unpacked) { Remove-Item -LiteralPath $unpacked -Recurse -Force }
+Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+foreach ($name in $entries) {
+    if (!(Test-Path -LiteralPath (Join-Path $unpacked "mods/$name"))) { throw "$asset has no mods\${name}: not installed." }
+}
+
+$null = New-Item -ItemType Directory -Force $mods
+# Settings kept by an earlier Remove come back first, so the zip's files go over them as on an update.
+$kept = Join-Path $omega 'darner/mods-off/Kerosene'
+if (!(Test-Path -LiteralPath (Join-Path $mods 'Kerosene')) -and (Test-Path -LiteralPath $kept)) {
+    Move-Item -LiteralPath $kept -Destination (Join-Path $mods 'Kerosene')
+}
+$backup = Join-Path $omega ('darner/mods-backup/' + (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
+foreach ($name in 'ViceHook.dll', 'Kerosene.asi') {
+    $path = Join-Path $mods $name
+    $new = Join-Path $unpacked "mods/$name"
+    if ((Test-Path -LiteralPath $path) -and (Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $new).Hash) {
+        $null = New-Item -ItemType Directory -Force $backup
+        Copy-Item -LiteralPath $path -Destination $backup -Force
+    }
+}
+Copy-Item -LiteralPath (Join-Path $unpacked 'mods/ViceHook.dll') -Destination $mods -Force
+Copy-Item -LiteralPath (Join-Path $unpacked 'mods/Kerosene.asi') -Destination $mods -Force
+Copy-Item -Path (Join-Path $unpacked 'mods/Kerosene') -Destination $mods -Recurse -Force
+$licences = Join-Path $store 'licenses'
+if (Test-Path -LiteralPath (Join-Path $unpacked 'licenses')) {
+    if (Test-Path -LiteralPath $licences) { Remove-Item -LiteralPath $licences -Recurse -Force }
+    Move-Item -LiteralPath (Join-Path $unpacked 'licenses') -Destination $licences
+}
+Remove-Item -LiteralPath $unpacked -Recurse -Force
+[IO.File]::WriteAllText($marker, $version)
+"Kerosene $version installed in $mods. Press F6 in game (controller: RB + d-pad left)."

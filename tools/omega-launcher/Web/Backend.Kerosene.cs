@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using static OmegaLauncher.Launcher;
+
+namespace OmegaLauncher.Web;
+
+/// Kerosene on the Mods page: someone else's story-mode mod menu (ACDevkit/Kerosene, MIT), put
+/// into the runner's mods folder or taken out of it by scripts\Install-Kerosene.ps1. The runner
+/// loads the mods folder's DLLs at a start, so with it removed nothing of it loads at all.
+internal sealed partial class Backend
+{
+    private bool kerosenePending;
+    private string? keroseneMessage;
+
+    private static string KeroseneMods => Path.Combine(OmegaPaths.RunnerHome, "mods");
+
+    private static bool KeroseneInstalled =>
+        File.Exists(Path.Combine(KeroseneMods, "ViceHook.dll")) && File.Exists(Path.Combine(KeroseneMods, "Kerosene.asi"));
+
+    private static string? KeroseneVersion
+    {
+        get
+        {
+            try { return File.ReadAllText(Path.Combine(KeroseneMods, "omega-kerosene.txt")).Trim(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        }
+    }
+
+    private object KeroseneState()
+    {
+        bool installed = KeroseneInstalled;
+        return new
+        {
+            pending = kerosenePending,
+            installed,
+            version = installed ? KeroseneVersion : null,
+            canChange = repo is not null && !kerosenePending && !launchPending,
+            text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
+                : keroseneMessage ?? (installed
+                    ? "Press F6 in offline story mode (controller: RB + d-pad left). Remove it to start without it."
+                    : "Not installed: the game starts without it, at no cost."),
+        };
+    }
+
+    private async Task ChangeKeroseneAsync(bool remove)
+    {
+        if (repo is null || kerosenePending || launchPending) return;
+        if (RunnerIsRunning())
+        {
+            keroseneMessage = "Close the game before changing Kerosene.";
+            PushState();
+            return;
+        }
+        kerosenePending = true;
+        keroseneMessage = null;
+        PushState();
+        string log = Path.Combine(StateDir, "kerosene.log");
+        try
+        {
+            Directory.CreateDirectory(StateDir);
+            var start = new ProcessStartInfo("powershell.exe")
+            {
+                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", Path.Combine(repo, "scripts", "Install-Kerosene.ps1"), "-RequireClosed" })
+                start.ArgumentList.Add(argument);
+            if (remove) start.ArgumentList.Add("-Remove");
+            using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
+            var output = installer.StandardOutput.ReadToEndAsync();
+            var errors = installer.StandardError.ReadToEndAsync();
+            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
+            File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
+            keroseneMessage = installer.ExitCode == 0
+                ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F6 in offline story mode.")
+                : (remove ? "Could not remove Kerosene." : "Kerosene install failed.") + " See kerosene.log in Open logs.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            keroseneMessage = "Could not change Kerosene. " + error.Message;
+        }
+        finally
+        {
+            kerosenePending = false;
+            PushState();
+        }
+    }
+}

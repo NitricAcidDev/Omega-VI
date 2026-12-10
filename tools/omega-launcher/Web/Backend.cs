@@ -99,6 +99,8 @@ internal sealed partial class Backend
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
+            case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
+            case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
             case "neuralFile": return NeuralFile(Str(args, "path"));
             case "neuralClear": return NeuralClear();
@@ -714,7 +716,7 @@ internal sealed partial class Backend
             ready,
             launching = launchPending && shaderProcess is null,
             running = launchPending,
-            canLaunch = ready && !launchPending && !trainerPending,
+            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending,
             gameValid = game is not null,
             gameDirectory,
             enabled = new
@@ -736,6 +738,7 @@ internal sealed partial class Backend
             },
             warmup = WarmupState(),
             neural = NeuralState(),
+            kerosene = KeroseneState(),
             trainer = new
             {
                 pending = trainerPending,
