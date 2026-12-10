@@ -45,8 +45,10 @@ The layer never compacted a BLAS: the title's compaction was answered with the b
 alias. Patch 210 (`DARNER_OMEGA_BLAS_COMPACT`, on) compacts BLASes never refitted, losslessly:
 bench 10 Dec (4 min, his settings) 876 -> 343 MB for the BLASes compacted, 18.8 -> 19.9 fps,
 pauses 3.8 -> 0.8 a minute, shared memory 2.0 -> 0.9 GB. Card memory the ledger does not account
-for grows ~350 MB an hour (1.15 -> 2.0 GB; likely the driver's memory for new pipelines). Next:
-smaller parked blocks for the sparse-block waste (patch 211).
+for grows ~350 MB an hour (1.15 -> 2.0 GB; likely the driver's memory for new pipelines). Patch 211
+(`DARNER_OMEGA_PARK_SMALL_BLOCKS`, on) makes parked blocks 16 MiB (or a large texture's own size), so
+a block a few live textures keep holds a quarter of what it did: bench with the card target forced
+to 7 GB, 182 MB free in parked blocks against 8 MB. Not yet seen in a long play session.
 
 V419 regressed in the reported Series X 1080p native DXR session with DLAA,
 Ray Reconstruction and 6× frame generation. Near the end of the 17:57 run,
@@ -396,6 +398,12 @@ Read from logs on 9 December (V471-V473, no game run):
   Caution: the strand rows mostly read 8 / 16 / 0 draws (a frame's draws counted in the next
   one, since thin lists record after the present), so they are bookkeeping, not proof that
   the title left the hair or foliage out. The pass counts cannot settle these flickers.
+- **Correction, 10 December:** the cut-down frames below are not real. Patch 187 counts what
+  the title writes down at its calls: about 7,500 draws every frame, also at the events. The
+  report's frames began at our present, which the line's thread runs by a varying lag, so a
+  frame's work was split across two (1,244 then 12,264 written). Patch 188 counts frames from
+  the title's Present call. `DARNER_ASYNC_SUBMIT=0` is not taken with thin lists on (the log
+  still says `=1`). The flicker itself (foliage, skin, car marks) is real and still open.
 - Cut-down frames (9 December, patch 186, V483 diag bench `20261209-212542-f-base`): the
   strips caught the foliage vanishing (t00124, f41098) and the hand's skin black (t00261,
   f44406). In those frames the report shows about a quarter of a frame's draws, no grass or
