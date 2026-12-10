@@ -901,6 +901,9 @@ function renderPlaytime(p) {
     return tr;
   }));
   $("#playtimeTable").hidden = saves.length === 0;
+  const counted = saves.filter(sv => sv.hours != null).length;
+  $("#playtimeSummary").textContent = saves.length === 0 ? "Time per save: no saves yet"
+    : "Time per save: " + saves.length + (saves.length === 1 ? " save" : " saves") + (counted ? ", " + counted + " counted" : "");
   $("#playtimeNote").textContent = (p.counted
     ? "Counted since " + p.since + ", only while you play: in the world, the game in front, not paused for more than two minutes and the F1 menu closed. "
     : "Omega counts play time from your next start, only while you play: in the world, the game in front, not paused for more than two minutes and the F1 menu closed. ")

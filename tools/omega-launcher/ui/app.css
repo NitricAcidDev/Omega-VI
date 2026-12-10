@@ -416,3 +416,10 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 /* Key bindings (F1's KEY BINDINGS): the key shown on a button that waits for a key when clicked. */
 .keycap { min-width: 150px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
 .keycap.waiting { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(182, 133, 247, .25); animation: flash 900ms var(--ease) infinite alternate; }
+
+/* Play time on Home: the time per save, folded away until opened. */
+.playtime-drop > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; padding: 10px 6px; color: var(--muted); font-size: 13px; border-radius: 8px; }
+.playtime-drop > summary::-webkit-details-marker { display: none; }
+.playtime-drop > summary:hover { color: var(--ink); background: rgba(255, 255, 255, .04); }
+.playtime-drop > summary .chev { transition: transform .15s ease; font-size: 16px; }
+.playtime-drop[open] > summary .chev { transform: rotate(90deg); }
