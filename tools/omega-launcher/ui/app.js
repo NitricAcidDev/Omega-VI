@@ -751,6 +751,12 @@ function buildMods() {
   $("#keroseneMultiRemove").onclick = () => run("keroseneMultiRemove");
   $("#keroseneMultiSource").onclick = () => run("url", { url: "https://github.com/Satanas1275/Kerosene-multiplayer" });
 
+  // First Person (someone else's ViceHook plugin for the game's own first-person camera): put into
+  // the runner's mods folder, or removed. scripts/Install-FirstPerson.ps1 does both.
+  $("#firstPersonInstall").onclick = () => run("firstPersonInstall");
+  $("#firstPersonRemove").onclick = () => run("firstPersonRemove");
+  $("#firstPersonSource").onclick = () => run("url", { url: "https://github.com/mexht/first-person-mod" });
+
   // 4 Players Co-op (someone else's co-op mod): its ScriptHook VI plugin put in the game folder,
   // or removed so nothing of it loads. scripts/Install-4PlayersCoop.ps1 does both.
   $("#coopInstall").onclick = () => run("coopInstall");
@@ -932,6 +938,17 @@ function renderState() {
   kmi.classList.toggle("busy", !!km.pending && !km.installed);
   $("#keroseneMultiRemove").hidden = !km.installed;
   $("#keroseneMultiRemove").disabled = !km.canChange;
+
+  const fp = s.firstPerson || {};
+  $("#firstPersonText").textContent = fp.text || "";
+  $("#firstPersonChip").textContent = fp.installed ? "Installed" + (fp.version ? " " + fp.version : "") : "Not installed";
+  $("#firstPersonChip").className = "chip " + (fp.installed ? "good" : "");
+  const fpi = $("#firstPersonInstall");
+  fpi.textContent = fp.installed ? "Reinstall" : "Install First Person";
+  fpi.disabled = !fp.canInstall;
+  fpi.classList.toggle("busy", !!fp.pending && !fp.installed);
+  $("#firstPersonRemove").hidden = !fp.installed;
+  $("#firstPersonRemove").disabled = !fp.canChange;
 
   const co = s.coop || {};
   $("#coopText").textContent = co.text || "";

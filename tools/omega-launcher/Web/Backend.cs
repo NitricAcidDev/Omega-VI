@@ -103,6 +103,8 @@ internal sealed partial class Backend
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
+            case "firstPersonInstall": await ChangeFirstPersonAsync(remove: false); return null;
+            case "firstPersonRemove": await ChangeFirstPersonAsync(remove: true); return null;
             case "coopInstall": await ChangeCoopAsync(remove: false); return null;
             case "coopRemove": await ChangeCoopAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
@@ -720,7 +722,7 @@ internal sealed partial class Backend
             ready,
             launching = launchPending && shaderProcess is null,
             running = launchPending,
-            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending && !keroseneMultiPending && !coopPending,
+            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending && !keroseneMultiPending && !firstPersonPending && !coopPending,
             gameValid = game is not null,
             gameDirectory,
             enabled = new
@@ -744,6 +746,7 @@ internal sealed partial class Backend
             neural = NeuralState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
+            firstPerson = FirstPersonState(),
             coop = CoopState(gameDirectory),
             trainer = new
             {
