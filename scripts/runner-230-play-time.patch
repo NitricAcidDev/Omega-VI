@@ -1,0 +1,490 @@
+Omega: play time, counted only while the game is played, kept per save (DARNER_OMEGA_PLAYTIME, on; =0: off).
+The title's saves hold no play time the runner can read: a save slot's header has the time it was
+saved and the mission's name, and its body is compressed and enciphered. So the runner counts a
+second only when the world is shown, the F1 menu is closed, the game's window is in front and the
+player gave input (pad, keyboard or mouse) in the last 2 minutes (DARNER_OMEGA_PLAYTIME_IDLE_S).
+A save written gets the play time of the game it continues (loading a save starts from its time;
+a new game from zero), like the title's own stats. Kept in <data>\<title id>\omega-playtime.txt,
+written after each save and once a minute of play by a thread that wakes once a second; the pad
+poll does one compare and store. Never counted in scripted runs (keys file, remote, capture,
+bench). The F1 menu's note line shows it while no setting is changed; the launcher's Home too.
+
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index a1d8788..e3aa0fd 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -3120,6 +3120,9 @@ impl Menu {
+         } else if self.at == ITEMS.len() + AUTO && !self.auto.status.is_empty() {
+             // Read only: whether the settings are still as auto-detect set them.
+             self.auto.status.clone()
++        } else if let Some(played) = crate::playtime::line().filter(|_| self.values == self.started) {
++            // Omega (runner-230): with nothing changed (no `*` to explain), the play time.
++            played
+         } else {
+             "menu.notice.changes_apply_next_start".to_owned()
+         };
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index 4a1a570..c983ee6 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -284,6 +284,8 @@ mod pool;
+ mod popwatch;
+ #[cfg(windows)]
+ pub mod procmem;
++/// Omega (runner-230): play time, counted while the game is played, kept per save.
++pub mod playtime;
+ #[cfg(windows)]
+ mod primitive;
+ pub mod query;
+diff --git a/crates/darner-gpu/src/playtime.rs b/crates/darner-gpu/src/playtime.rs
+new file mode 100644
+index 0000000..18380e1
+--- /dev/null
++++ b/crates/darner-gpu/src/playtime.rs
+@@ -0,0 +1,363 @@
++//! Omega (runner-230): play time, counted only while the game is played, and kept per save.
++//!
++//! Tommy (10 December 2026) asked for play time in hours, per save. The title's saves hold no
++//! play time the runner can read: a save container (`SARC0000` to `SARC0015`, 15 = the
++//! autosave) has a plain header with the time it was saved and the mission's name, and its
++//! body is compressed and enciphered by the title. So the runner counts it itself.
++//!
++//! A second counts when, for all of it,
++//!
++//! - the world has been shown ([`crate::world_since`]): not the boot and title screens,
++//! - the F1 menu is closed,
++//! - the game's window is the one in front (not alt-tabbed), and
++//! - the player pressed something or moved a stick in the last [`idle`]
++//!   (`DARNER_OMEGA_PLAYTIME_IDLE_S`, 120 s): a game left paused, or left in its map or pause
++//!   menu, stops counting two minutes after the last input. Keyboard and mouse come from
++//!   Windows (`GetLastInputInfo`), pads from the runner's own poll ([`note_pads`]).
++//!
++//! Each save carries the play time of the game it continues, as the title's own stats do:
++//! loading a save (reading its large data blob) starts from the time that save was given when
++//! it was written, and a save written now gets that plus what was played since. A new game
++//! starts at zero. A save written before this count existed has no time: a game loaded from
++//! one counts from zero and its saves are marked "at least" (`whole` 0 in the file).
++//!
++//! The count lives in `<data>\<title id>\omega-playtime.txt` (the launcher reads it too),
++//! written by a thread of its own: after each save the title writes, and once a minute while
++//! the game is played (at most a minute is lost if the runner is killed). The thread wakes
++//! once a second and looks at a few flags: nothing runs per frame but one compare and store
++//! in the pad poll.
++//!
++//! `DARNER_OMEGA_PLAYTIME=0`: nothing is counted or written. Never counted in a scripted run
++//! (`DARNER_KEYS_FILE`, `DARNER_REMOTE`, `DARNER_CAPTURE`, `DARNER_BENCH_FILE`,
++//! `DARNER_BENCH_CSV`): a bench must not add to the player's time.
++#![cfg_attr(not(windows), allow(dead_code))]
++
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++use std::sync::{Mutex, MutexGuard, OnceLock};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++
++/// The file, in the title's data folder.
++pub const FILE: &str = "omega-playtime.txt";
++/// The title's save slots: containers whose names start so (`SARC0015`: the autosave).
++const SLOTS: &str = "SARC";
++/// A blob read at least this big is a save's data: the save is being loaded (its header
++/// blob is a few hundred bytes, read for the load list).
++pub const DATA_BLOB: usize = 16 << 10;
++/// Seconds of play kept in memory at most before the file is written.
++const WRITE_EVERY: u64 = 60;
++
++/// Whether play time is counted (`DARNER_OMEGA_PLAYTIME`, on unless `0`, and never in a
++/// scripted run).
++pub fn on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let set = |v: &str| std::env::var_os(v).is_some_and(|v| !v.is_empty());
++        std::env::var_os("DARNER_OMEGA_PLAYTIME").is_none_or(|v| v != "0")
++            && !["DARNER_KEYS_FILE", "DARNER_REMOTE", "DARNER_CAPTURE", "DARNER_BENCH_FILE", "DARNER_BENCH_CSV"]
++                .iter()
++                .any(|v| set(v))
++    })
++}
++
++/// No input for this long: the player is away, or the game sits paused.
++fn idle() -> Duration {
++    static IDLE: OnceLock<Duration> = OnceLock::new();
++    *IDLE.get_or_init(|| {
++        let s = std::env::var("DARNER_OMEGA_PLAYTIME_IDLE_S").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(120);
++        Duration::from_secs(s.clamp(15, 1800))
++    })
++}
++
++fn epoch() -> Instant {
++    static EPOCH: OnceLock<Instant> = OnceLock::new();
++    *EPOCH.get_or_init(Instant::now)
++}
++
++fn unix_now() -> u64 {
++    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
++}
++
++/// The host pads at the last poll, as [`note_pads`] got them.
++static PAD_SIGN: AtomicU64 = AtomicU64::new(0);
++/// Milliseconds after [`epoch`] (plus 1) that the pads last changed; 0: never.
++static PAD_AT: AtomicU64 = AtomicU64::new(0);
++
++/// At each input poll: the host pads as one number that changes with a button or a stick
++/// or trigger moved well past its rest. A change is input.
++pub fn note_pads(sign: u64) {
++    if PAD_SIGN.swap(sign, Relaxed) != sign {
++        PAD_AT.store(epoch().elapsed().as_millis() as u64 + 1, Relaxed);
++    }
++}
++
++/// One save's count.
++#[derive(Clone, Debug, PartialEq)]
++struct Save {
++    name: String,
++    /// Seconds of play in the game this save continues.
++    seconds: u64,
++    /// The count goes back to a new game (not to a save from before the count).
++    whole: bool,
++    /// When it was written (Unix seconds).
++    at: u64,
++}
++
++#[derive(Debug, Default)]
++struct Book {
++    /// The file; none until the title opens its saves.
++    path: Option<PathBuf>,
++    /// Seconds played in all, since `since`.
++    total: u64,
++    /// When the count began (Unix seconds).
++    since: u64,
++    saves: Vec<Save>,
++    /// The game played now: what it held when loaded (0 for a new game) and whether that
++    /// is whole, plus the seconds played since.
++    base: u64,
++    whole: bool,
++    run: u64,
++    /// The save it was loaded from or last written to.
++    from: Option<String>,
++    /// Seconds played and not yet in the file.
++    unwritten: u64,
++}
++
++impl Book {
++    fn new() -> Book {
++        Book { whole: true, ..Book::default() }
++    }
++
++    fn read(&mut self, text: &str) {
++        for line in text.lines() {
++            let f: Vec<&str> = line.split('\t').collect();
++            match f.as_slice() {
++                ["total", n, ..] => self.total = n.parse().unwrap_or(0),
++                ["since", n, ..] => self.since = n.parse().unwrap_or(0),
++                ["save", name, seconds, whole, at, ..] if !name.is_empty() => {
++                    let save = Save { name: (*name).to_owned(), seconds: seconds.parse().unwrap_or(0), whole: *whole == "1", at: at.parse().unwrap_or(0) };
++                    self.saves.retain(|s| s.name != save.name);
++                    self.saves.push(save);
++                }
++                _ => {}
++            }
++        }
++    }
++
++    fn text(&self) -> String {
++        let mut out = String::from(
++            "# Omega play time (runner-230), in seconds of active play: in the world, the game's window in front,\n\
++             # input in the last two minutes, the F1 menu closed. One save line per save slot:\n\
++             # save <name> <seconds in the game it continues> <1: counted from a new game, 0: from a save made before the count> <saved at, Unix time>\n",
++        );
++        out += &format!("total\t{}\nsince\t{}\n", self.total, self.since);
++        let mut saves = self.saves.clone();
++        saves.sort_by(|a, b| a.name.cmp(&b.name));
++        for s in &saves {
++            out += &format!("save\t{}\t{}\t{}\t{}\n", s.name, s.seconds, u8::from(s.whole), s.at);
++        }
++        out
++    }
++
++    fn write(&mut self) {
++        let Some(path) = &self.path else { return };
++        let text = self.text();
++        let part = path.with_extension("txt.part");
++        let written = std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, path));
++        match written {
++            Ok(()) => self.unwritten = 0,
++            Err(e) => tracing::warn!(path = %path.display(), error = %e, "play time: could not write the file"),
++        }
++    }
++
++    fn loaded(&mut self, name: &str) {
++        let (base, whole) = self.saves.iter().find(|s| s.name == name).map_or((0, false), |s| (s.seconds, s.whole));
++        (self.base, self.whole, self.run, self.from) = (base, whole, 0, Some(name.to_owned()));
++    }
++
++    fn saved(&mut self, name: &str, at: u64) {
++        let seconds = self.base + self.run;
++        self.saves.retain(|s| s.name != name);
++        self.saves.push(Save { name: name.to_owned(), seconds, whole: self.whole, at });
++        (self.base, self.run, self.from) = (seconds, 0, Some(name.to_owned()));
++    }
++
++    fn played(&mut self, seconds: u64) {
++        self.total += seconds;
++        self.run += seconds;
++        self.unwritten += seconds;
++    }
++}
++
++fn book() -> MutexGuard<'static, Book> {
++    static BOOK: OnceLock<Mutex<Book>> = OnceLock::new();
++    BOOK.get_or_init(|| Mutex::new(Book::new())).lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// The title opened its saves in `title` (`<data>\<title id>`): the count is read from there
++/// and starts. Later calls change nothing.
++pub fn attach(title: &Path) {
++    if !on() {
++        return;
++    }
++    {
++        let mut b = book();
++        if b.path.is_some() {
++            return;
++        }
++        let path = title.join(FILE);
++        if let Ok(text) = std::fs::read_to_string(&path) {
++            b.read(&text);
++        }
++        if b.since == 0 {
++            b.since = unix_now();
++        }
++        tracing::info!(path = %path.display(), total_s = b.total, saves = b.saves.len(), "play time: counting (DARNER_OMEGA_PLAYTIME=0: off)");
++        b.path = Some(path);
++    }
++    let spawned = std::thread::Builder::new().name("omega-playtime".into()).spawn(|| {
++        loop {
++            std::thread::sleep(Duration::from_secs(1));
++            let playing = playing();
++            let mut b = book();
++            if playing {
++                b.played(1);
++            }
++            if b.unwritten >= WRITE_EVERY || (!playing && b.unwritten > 0) {
++                b.write();
++            }
++        }
++    });
++    if let Err(e) = spawned {
++        tracing::warn!(error = %e, "play time: no thread to count it");
++    }
++}
++
++/// The title read a save's data: the play goes on from that save.
++pub fn loaded(name: &str) {
++    if !name.starts_with(SLOTS) {
++        return;
++    }
++    let mut b = book();
++    if b.path.is_none() {
++        return;
++    }
++    b.loaded(name);
++    tracing::info!(save = name, seconds = b.base, whole = b.whole, "play time: a save was loaded");
++}
++
++/// The title wrote a save: it gets the play time of the game played now.
++pub fn saved(name: &str) {
++    if !name.starts_with(SLOTS) {
++        return;
++    }
++    let mut b = book();
++    if b.path.is_none() {
++        return;
++    }
++    b.saved(name, unix_now());
++    b.write();
++}
++
++/// The title deleted a save.
++pub fn deleted(name: &str) {
++    let mut b = book();
++    if b.path.is_none() || !b.saves.iter().any(|s| s.name == name) {
++        return;
++    }
++    b.saves.retain(|s| s.name != name);
++    b.write();
++}
++
++/// `seconds` as `12 H 05 M`.
++fn hours(seconds: u64) -> String {
++    format!("{} H {:02} M", seconds / 3600, seconds / 60 % 60)
++}
++
++/// The F1 menu's line: the time played in all and in the game played now. None before the
++/// title opened its saves, or when the count is off.
++pub fn line() -> Option<String> {
++    let b = book();
++    b.path.as_ref()?;
++    let game = hours(b.base + b.run);
++    let game = if b.whole { format!("{game} THIS SAVE") } else { format!("AT LEAST {game} THIS SAVE") };
++    Some(format!("PLAY TIME {} IN ALL, {game}", hours(b.total)))
++}
++
++/// Whether this second is play.
++#[cfg(windows)]
++fn playing() -> bool {
++    use windows_sys::Win32::System::SystemInformation::GetTickCount;
++    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
++    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
++    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
++    if crate::world_since().is_none() || crate::SETTINGS_MENU_OPEN.load(Relaxed) {
++        return false;
++    }
++    let mut process = 0u32;
++    // SAFETY: plain calls; `process` is ours.
++    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
++    if process == 0 || process != unsafe { GetCurrentProcessId() } {
++        return false;
++    }
++    let idle = idle().as_millis() as u64;
++    let pad = PAD_AT.load(Relaxed);
++    if pad != 0 && (epoch().elapsed().as_millis() as u64 + 1).saturating_sub(pad) <= idle {
++        return true;
++    }
++    let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
++    // SAFETY: `last` is ours, its size set.
++    if unsafe { GetLastInputInfo(&mut last) } == 0 {
++        return false;
++    }
++    // SAFETY: a plain call. Both wrap at 49 days alike.
++    let since = unsafe { GetTickCount() }.wrapping_sub(last.dwTime);
++    u64::from(since) <= idle
++}
++
++#[cfg(not(windows))]
++fn playing() -> bool {
++    false
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_save_carries_the_game_it_continues() {
++        let mut b = Book::new();
++        b.played(100);
++        b.saved("SARC0015", 1);
++        b.played(50);
++        b.saved("SARC0003", 2);
++        assert_eq!(b.saves.iter().map(|s| (s.name.as_str(), s.seconds, s.whole)).collect::<Vec<_>>(), [("SARC0015", 100, true), ("SARC0003", 150, true)]);
++        // Loading the autosave goes back to its 100 s; the total keeps everything.
++        b.loaded("SARC0015");
++        b.played(10);
++        b.saved("SARC0015", 3);
++        assert_eq!(b.saves.iter().find(|s| s.name == "SARC0015").unwrap().seconds, 110);
++        assert_eq!(b.total, 160);
++    }
++
++    #[test]
++    fn a_save_from_before_the_count_is_at_least() {
++        let mut b = Book::new();
++        b.loaded("SARC0005");
++        b.played(30);
++        b.saved("SARC0015", 1);
++        assert_eq!(b.saves, [Save { name: "SARC0015".into(), seconds: 30, whole: false, at: 1 }]);
++    }
++
++    #[test]
++    fn the_file_reads_back() {
++        let mut b = Book::new();
++        b.since = 7;
++        b.played(3725);
++        b.saved("SARC0001", 9);
++        let mut c = Book::new();
++        c.read(&b.text());
++        assert_eq!((c.total, c.since, c.saves.clone()), (3725, 7, b.saves.clone()));
++        assert_eq!(hours(3725), "1 H 02 M");
++    }
++}
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index 3ee214a..6125662 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -202,6 +202,16 @@ struct PadState {
+     right_y: f32,
+ }
+ 
++/// Omega (runner-230): the pads as one number that changes when a button does or a stick or
++/// trigger moves well off its rest (a resting stick's drift never changes it).
++fn pad_sign(pads: &[Option<PadState>]) -> u64 {
++    let q = |v: f32| if v.abs() < 0.3 { 0 } else { ((v * 4.0).round() as i64 & 0xF) as u64 };
++    pads.iter().flatten().fold(0, |sign, p| {
++        let axes = q(p.left_x) | q(p.left_y) << 4 | q(p.right_x) << 8 | q(p.right_y) << 12 | q(p.left_trigger) << 16 | q(p.right_trigger) << 20;
++        sign.rotate_left(9) ^ (u64::from(p.buttons) << 32 | axes)
++    })
++}
++
+ /// `DARNER_SKIP_START=1` (off unless set): the title's start screen, where it
+ /// waits for A (Enter on the keyboard) before it loads anything, is answered
+ /// for the player. A is held for [`start_press::HELD`] once every
+@@ -1077,6 +1087,9 @@ impl Hub {
+         let (pads, keys, mouse, overlay, scripted) = {
+             let mut source = lock(&self.source);
+             let mut pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
++            // Omega (runner-230): the player's own pads (not a tape's or a tool's) as input
++            // for the play time count.
++            darner_gpu::playtime::note_pads(pad_sign(&pads));
+             padtape::apply(&mut pads);
+             // An outside tool's pads (`DARNER_REMOTE`), on this poll thread.
+             #[cfg(windows)]
+diff --git a/crates/darner-hle/src/modules/xgamesave.rs b/crates/darner-hle/src/modules/xgamesave.rs
+index 721ece2..aa6c014 100644
+--- a/crates/darner-hle/src/modules/xgamesave.rs
++++ b/crates/darner-hle/src/modules/xgamesave.rs
+@@ -543,6 +543,8 @@ impl Update {
+             let _ = std::fs::remove_dir_all(&old.dir);
+             step();
+         }
++        // Omega (runner-230): the save gets the play time of the game played now.
++        darner_gpu::playtime::saved(&self.name);
+         S_OK
+     }
+ }
+@@ -564,11 +566,21 @@ fn delete(root: &Path, name: &str) -> HRESULT {
+     }
+     step();
+     let _ = std::fs::remove_dir_all(&gone);
++    darner_gpu::playtime::deleted(name);
+     S_OK
+ }
+ 
+ /// Reads the named blobs (all of them for `None`) of a container.
+ fn read(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
++    let blobs = read_locked(c, names);
++    // Omega (runner-230): a save's data read is the save loaded: the play time goes on from it.
++    if blobs.as_ref().is_ok_and(|b| b.iter().any(|(_, data)| data.len() >= darner_gpu::playtime::DATA_BLOB)) {
++        darner_gpu::playtime::loaded(&c.name);
++    }
++    blobs
++}
++
++fn read_locked(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
+     let _saves = saves_lock();
+     let version = current_named(&c.dir, &c.name)
+         .map_err(|e| io_error(&c.dir, &e))?
+@@ -692,6 +704,8 @@ extern "system" fn initialize_async(
+     let result = if saves.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+         Err(NO_ACCESS)
+     } else {
++        // Omega (runner-230): the play time count, in the title's data folder.
++        darner_gpu::playtime::attach(saves.parent().unwrap_or(&saves));
+         Provider::open(&saves, text(config).as_deref()).map(|p| xasync::bytes(give(p)))
+     };
+     xasync::finished_with(block, (&raw const INIT).cast(), result)
+@@ -984,6 +998,7 @@ extern "system" fn initialize(
+     if saves.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+         return NO_ACCESS;
+     }
++    darner_gpu::playtime::attach(saves.parent().unwrap_or(&saves));
+     match Provider::open(&saves, text(config).as_deref()) {
+         Ok(p) => put(out, give(p)),
+         Err(hr) => hr,

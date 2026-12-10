@@ -873,6 +873,31 @@ function renderChecks() {
 
 // ---- State from the window ----
 function worst(c) { return !c.list.length ? "pending" : c.required ? "required" : c.warnings ? "warning" : "ok"; }
+/// Play time on Home: the runner's count (runner-230) and each save slot of the game.
+function renderPlaytime(p) {
+  const saves = p.saves || [];
+  $("#playtimeChip").textContent = p.counted ? p.total + " played" : "Not counted yet";
+  $("#playtimeChip").className = "chip " + (p.counted ? "good" : "");
+  const body = $("#playtimeSaves");
+  body.replaceChildren(...saves.map(sv => {
+    const tr = document.createElement("tr");
+    const played = sv.hours == null ? "Not counted yet" : (sv.whole ? "" : "at least ") + sv.hours;
+    for (const [text, cls] of [[sv.label, ""], [sv.savedAt || "", "muted"], [played, "num" + (sv.hours == null ? " muted" : "")]]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      if (cls) td.className = cls;
+      tr.append(td);
+    }
+    return tr;
+  }));
+  $("#playtimeTable").hidden = saves.length === 0;
+  $("#playtimeNote").textContent = (p.counted
+    ? "Counted since " + p.since + ", only while you play: in the world, the game in front, not paused for more than two minutes and the F1 menu closed. "
+    : "Omega counts play time from your next start, only while you play: in the world, the game in front, not paused for more than two minutes and the F1 menu closed. ")
+    + "The game keeps its own time inside each save where Omega cannot read it, so a save made before the count shows its time after it is saved again. "
+    + "\"At least\": a game loaded from a save made before the count.";
+}
+
 function renderState() {
   const s = state;
   $("#status").textContent = s.status || "";
@@ -933,6 +958,8 @@ function renderState() {
   ki.classList.toggle("busy", !!k.pending && !k.installed);
   $("#keroseneRemove").hidden = !k.installed;
   $("#keroseneRemove").disabled = !k.canChange;
+
+  renderPlaytime(s.playtime || {});
 
   const km = s.keroseneMulti || {};
   $("#keroseneMultiText").textContent = km.text || "";

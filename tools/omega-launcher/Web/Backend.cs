@@ -745,6 +745,7 @@ internal sealed partial class Backend
                 bar = shaderBar,
             },
             warmup = WarmupState(),
+            playtime = PlaytimeState(),
             neural = NeuralState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
