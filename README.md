@@ -213,6 +213,22 @@ its status line (4 Players Co-op also uses F8) and holding **alt** shows the pla
 **Remove** takes `Multi.asi` out (its settings wait in `mods-off\Multi`), so nothing of it loads
 and a start costs what it did before. Not yet tried in game under Omega's runner.
 
+## Mods: First Person
+
+**Mods → Install First Person** adds [First Person Mod](https://github.com/mexht/first-person-mod)
+by mexht (MIT), a ViceHook plugin that turns on the game's own hidden first-person camera on foot
+and in vehicles. It drops back to third person for food, drink and smoking, the wardrobe and
+clothing shops, beds, and drawn melee weapons or guns (sniper scopes and binoculars keep their
+first-person view). It needs Kerosene (above), whose `ViceHook.dll` loads it.
+`scripts/Install-FirstPerson.ps1` downloads the pinned release (0.1.1) from its GitHub page, checks
+it against the SHA-256 GitHub publishes and `first_person.asi` against a pinned hash, and copies the
+plugin and a `first_person.ini` into the runner's mods folder. The plugin checks the game build and
+the exact code bytes it patches and does nothing if they differ; it has no network or
+process-creation imports. **F5** switches views (the mod's own default, F7, is the runner's hard
+memory flush, so the installer moves it). **Remove** takes `first_person.asi` out (its settings
+wait in `mods-off`), so nothing of it loads and a start costs what it did before. Not yet tried
+in game under Omega's runner.
+
 ## Mods: 4 Players Co-op
 
 **Mods → Install 4 Players Co-op** adds [4 Players Co-op](https://github.com/vyksav/4PlayersCoop)
