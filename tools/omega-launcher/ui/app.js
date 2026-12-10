@@ -745,6 +745,12 @@ function buildMods() {
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
   $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
 
+  // Kerosene Multiplayer (someone else's online addon for Kerosene): installed off into the
+  // runner's mods folder, or removed. scripts/Install-KeroseneMulti.ps1 does both.
+  $("#keroseneMultiInstall").onclick = () => run("keroseneMultiInstall");
+  $("#keroseneMultiRemove").onclick = () => run("keroseneMultiRemove");
+  $("#keroseneMultiSource").onclick = () => run("url", { url: "https://github.com/Satanas1275/Kerosene-multiplayer" });
+
   // 4 Players Co-op (someone else's co-op mod): its ScriptHook VI plugin put in the game folder,
   // or removed so nothing of it loads. scripts/Install-4PlayersCoop.ps1 does both.
   $("#coopInstall").onclick = () => run("coopInstall");
@@ -915,6 +921,17 @@ function renderState() {
   ki.classList.toggle("busy", !!k.pending && !k.installed);
   $("#keroseneRemove").hidden = !k.installed;
   $("#keroseneRemove").disabled = !k.canChange;
+
+  const km = s.keroseneMulti || {};
+  $("#keroseneMultiText").textContent = km.text || "";
+  $("#keroseneMultiChip").textContent = km.installed ? "Installed" + (km.version ? " " + km.version : "") : "Not installed";
+  $("#keroseneMultiChip").className = "chip " + (km.installed ? "good" : "");
+  const kmi = $("#keroseneMultiInstall");
+  kmi.textContent = km.installed ? "Reinstall" : "Install Kerosene Multiplayer";
+  kmi.disabled = !km.canInstall;
+  kmi.classList.toggle("busy", !!km.pending && !km.installed);
+  $("#keroseneMultiRemove").hidden = !km.installed;
+  $("#keroseneMultiRemove").disabled = !km.canChange;
 
   const co = s.coop || {};
   $("#coopText").textContent = co.text || "";
