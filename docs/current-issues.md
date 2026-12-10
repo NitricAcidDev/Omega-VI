@@ -11,6 +11,29 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**City (VC) lag that grows over a session, CPU side (V483, 9 December 23:07, 2.5 h,
+Series X 1440p DLSS Quality, hardware RT, 6x frame generation).** Frame times went from
+about 40-45 ms early to 70-130 ms late. Early on the card is the limit (card meter 28-45 ms,
+the card about 97 % busy, the submitting thread 30 ms a frame). Late in the run the PC had
+12-28 MB of RAM free, 5,000-17,000 page faults a frame, the game 44 GB committed on 32 GB
+of RAM; the submitting thread then took 68-108 ms a frame and the card sat idle 34-98 ms
+a frame. The memory side (card full after ~7 minutes, parked textures and paged buffer
+heaps growing in PC memory to 12.7 GB) belongs to the GPU and RAM work. The sampling
+profile of the run (`profile-darner-submit.folded`) showed the submitting thread spending
+14 % of its time refilling the hardware RT BLAS remap table: 135,000 evicted BLAS keys
+hashed into a std `HashSet` and an 8 MB table made anew on every BLAS change, a few times a
+frame, growing with play time. Patch 200 keeps the evicted part apart and refills from a
+copy of it (`DARNER_OMEGA_BLAS_TABLE_BASE=0` for the old way); each key finds what it found
+before (unit test). Not built or played yet. Other submitting-thread costs in the same
+profile: refreshes ahead of writes 8-9 ms a frame (about 9,300 of 10,200 refreshes copy
+nothing; 5 % of the thread waits on the write watch's `guards` lock), asking the write
+watch 5 ms, card copies 5 ms. The profiler itself (`DARNER_PROFILE=1`, in the settings for
+this run) costs 22 % of a core and suspends each sampled thread ~22 ms a second: turn it
+off for normal play.
+Bench to run once the owner okays it (4 runs of 4 minutes, his settings, a city route):
+base, `DARNER_OMEGA_BLAS_TABLE_BASE=0`, base again, `DARNER_PROFILE=0`. Compare median and
+1 % low base FPS, the submitting thread's "preparing per frame" and the "lists' steps".
+
 V419 regressed in the reported Series X 1080p native DXR session with DLAA,
 Ray Reconstruction and 6× frame generation. Near the end of the 17:57 run,
 gameplay was around 11 base FPS with zero dropped draws, about 26–34 ms of
