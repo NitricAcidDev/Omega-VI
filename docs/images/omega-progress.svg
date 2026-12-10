@@ -1,40 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="224" viewBox="0 0 800 224" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="320" viewBox="0 0 800 320" role="img" aria-labelledby="title description">
   <title id="title">Omega VI performance by profile</title>
-  <desc id="description">Base frames per second for Series S and Series X with ray tracing off and on. Target 30 FPS. Updated 2026-12-08.</desc>
+  <desc id="description">Base frames per second for Series S and Series X with ray tracing off and on. Target 30 FPS. Updated 2026-12-10.</desc>
   <defs>
     <linearGradient id="bg" x2="100%" y2="100%">
       <stop stop-color="#251438"/><stop offset="1" stop-color="#101831"/>
     </linearGradient>
   </defs>
-  <rect x="1" y="1" width="798" height="222" rx="16" fill="url(#bg)" stroke="#694a93"/>
+  <rect x="1" y="1" width="798" height="318" rx="16" fill="url(#bg)" stroke="#694a93"/>
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="22" y="30" fill="#f5effa" font-size="19" font-weight="700">Omega VI performance</text>
     <text x="778" y="30" text-anchor="end" fill="#d2c2e0" font-size="13">Base FPS / 30 FPS target</text>
     <g transform="translate(22 44)">
+      <rect width="756" height="64" rx="9" fill="#2c2a4a" stroke="#7dffb2" stroke-opacity=".8"/>
+      <text x="12" y="25" fill="#7dffb2" font-size="15" font-weight="700">High-end rig / RT on</text>
+      <text x="12" y="47" fill="#d2c2e0" font-size="13">Every setting maxed, hardware RT, DLSS 5</text>
+      <text x="520" y="25" text-anchor="end" fill="#c3b3d1" font-size="12">Ryzen 9 9900X / RTX 5080 / 64 GB DDR5</text>
+      <rect x="600" y="18" width="56" height="24" rx="12" fill="#7dffb2" fill-opacity=".18" stroke="#7dffb2"/>
+      <text x="628" y="35" text-anchor="middle" fill="#7dffb2" font-size="12" font-weight="700">Stable</text>
+      <text x="744" y="40" text-anchor="end" fill="#f5effa" font-size="22" font-weight="700">30 FPS</text>
+    </g>
+    <text x="22" y="128" fill="#c3b3d1" font-size="12">Ryzen 5 9600X / RTX 5060 Ti 16 GB</text>
+    <g transform="translate(22 140)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#82d5ff" font-size="15" font-weight="700">Series S / RT off</text>
       <text x="12" y="47" fill="#d2c2e0" font-size="13">V444 log median, 25-31 in light areas</text>
       <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">20.7 FPS</text>
     </g>
-    <g transform="translate(406 44)">
+    <g transform="translate(406 140)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#ff8acb" font-size="15" font-weight="700">Series S / RT on</text>
       <text x="12" y="47" fill="#d2c2e0" font-size="13">Current measurement pending</text>
       <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">—</text>
     </g>
-    <g transform="translate(22 117)">
+    <g transform="translate(22 213)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#82d5ff" font-size="15" font-weight="700">Series X / RT off</text>
       <text x="12" y="47" fill="#d2c2e0" font-size="13">V448 log median</text>
       <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">22.5 FPS</text>
     </g>
-    <g transform="translate(406 117)">
+    <g transform="translate(406 213)">
       <rect width="372" height="64" rx="9" fill="#302343" stroke="#60457e" stroke-opacity=".65"/>
       <text x="12" y="25" fill="#ff8acb" font-size="15" font-weight="700">Series X / RT on</text>
       <text x="12" y="47" fill="#d2c2e0" font-size="13">V448 log median, DLSS Quality</text>
       <text x="360" y="37" text-anchor="end" fill="#f5effa" font-size="20" font-weight="700">18.5 FPS</text>
     </g>
-    <text x="22" y="206" fill="#c3b3d1" font-size="12">Ryzen 5 9600X / RTX 5060 Ti 16 GB</text>
-    <text x="778" y="206" text-anchor="end" fill="#c3b3d1" font-size="12">2026-12-08</text>
+    
+    <text x="778" y="302" text-anchor="end" fill="#c3b3d1" font-size="12">2026-12-10</text>
   </g>
 </svg>
