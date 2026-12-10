@@ -18,6 +18,8 @@ param(
     [switch]$PrepareShadersOnly,
     [switch]$Trainer,
     [switch]$Coop,
+    # The multiplayer mods installed (coop, kerosene): the start menu's MULTIPLAYER tile (runner-220).
+    [string]$Multiplayer,
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGeneration = 0,
     [ValidateSet('15', '30', '40', '45', '50', '60', '120', 'unlimited')][string]$FrameLimit,
@@ -154,6 +156,7 @@ if ($Trainer -or $Coop) { $launch += '--set', 'DARNER_OMEGA_TRAINER=1' }
 # to fourth pads drive their clones and not the protagonist too (the runner folds every pad into
 # one by default).
 if ($Coop) { $launch += '--set', 'DARNER_ONE_PAD=0' }
+if ($Multiplayer -match '^[A-Za-z0-9,]+$') { $launch += '--set', "DARNER_OMEGA_MULTIPLAYER=$Multiplayer" }
 # A new build's first run can stay at a flat frame rate (often 14 fps, Present about 40 ms) for
 # as long as it runs, while every later run is normal (likely the driver's state for the
 # program). The first start of each build measures its first 10 s of scenes and restarts once

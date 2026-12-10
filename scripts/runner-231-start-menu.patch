@@ -1,0 +1,1129 @@
+Omega: a start menu over the title's first pictures (DARNER_OMEGA_START_MENU, on; =0: never).
+Tommy (10 Dec 2026): "add a menu like this when you start the game", built into the runner. One big
+CONTINUE tile and, on the right, GITHUB (opens github.com/NitricAcidDev/Omega-VI), MULTIPLAYER (only
+when DARNER_OMEGA_MULTIPLAYER lists an installed multiplayer mod: coop, kerosene) and SETTINGS (opens
+F1). D-pad or left stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses;
+B or Esc twice quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and
+presses A for the player every 2 s until the world is shown or they press something. The start
+gate's percentage shows on CONTINUE instead of its notice. Painted on the CPU like the F1 menu and
+copied over the picture only while it is up (repainted on a change); its buffers are let go 3 s
+after it closes, and from then on a frame or input poll reads one atomic. Off for runs nobody sits
+at (DARNER_SKIP_START=1, preloads, input replays). DARNER_START_MENU_SHOT=<folder> makes the test
+pictures_for_a_look write its picture as .bmp files.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 15501cd..7ea4f99 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -9039,6 +9039,8 @@ mod pace;
+ mod low_commit;
+ /// Omega (runner-141): the start gate's progress.
+ mod start_gate;
++/// Omega (runner-220): the start menu over the title's first pictures.
++mod start_menu;
+ mod panel;
+ mod overlay;
+ mod specs;
+@@ -19185,6 +19187,8 @@ struct Presenter {
+     low_commit: low_commit::Watch,
+     /// Omega (runner-141): the start gate's progress ([`start_gate`]), over the start's notice.
+     start_gate: start_gate::Watch,
++    /// Omega (runner-220): the start menu ([`start_menu`]).
++    start_menu: start_menu::StartMenu,
+     advisor: panel::Advisor,
+     /// The F1 settings menu.
+     menu: menu::Menu,
+@@ -20786,9 +20790,13 @@ impl Host {
+             {
+                 n.draw(self, copy, &back, (width, height), format);
+             }
+-            if let Some(n) = p.start_gate.due() {
++            // Omega (runner-220): while the start menu is up, CONTINUE tells the gate's progress.
++            if let Some(n) = p.start_gate.due()
++                && !crate::start_menu::showing()
++            {
+                 n.draw(self, copy, &back, (width, height), format);
+             }
++            p.start_menu.draw(self, copy, &back, (width, height), format);
+             p.advisor.draw(self, copy, &back, (width, height), format, p.notice.showing());
+             p.menu.draw(self, copy, &back, (width, height), format, panel_drawn);
+             if composed {
+@@ -21102,6 +21110,7 @@ impl Host {
+                 notice: panel::Notice::new(),
+                 low_commit: low_commit::Watch::default(),
+                 start_gate: start_gate::Watch::default(),
++                start_menu: start_menu::StartMenu::default(),
+                 advisor: panel::Advisor::new(),
+                 menu: menu::Menu::new(),
+                 tearing,
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index e3aa0fd..395850c 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -1757,6 +1757,13 @@ enum MenuKey {
+ 
+ static MENU_KEYS: Mutex<Vec<MenuKey>> = Mutex::new(Vec::new());
+ 
++/// Omega (runner-220): the start menu's SETTINGS opens this menu, as F1 does.
++pub(super) fn open_as_f1() {
++    if !crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed) {
++        MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner()).push(MenuKey::Keyboard(VK_F1));
++    }
++}
++
+ // The target under the left button, retained until release so dragging off cancels the click.
+ static MOUSE_LEFT_PRESS: Mutex<Option<MouseTarget>> = Mutex::new(None);
+ 
+diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
+index 74f85dd..faf0a52 100644
+--- a/crates/darner-gpu/src/host/panel.rs
++++ b/crates/darner-gpu/src/host/panel.rs
+@@ -1126,14 +1126,14 @@ fn render_advisor(lines: &[String], pct: u32) -> Option<(Canvas, u32)> {
+ }
+ 
+ /// The buffers of a box of that kind, format and scale.
+-struct Buffers {
++pub(super) struct Buffers {
+     /// Painted as 8-bit RGBA with alpha for [`super::overlay`], not in `format`.
+     blend: bool,
+     format: DXGI_FORMAT,
+     pct: u32,
+     /// The size of the biggest picture ([`box_size`]), and the height of the one written last.
+-    width: u32,
+-    height: u32,
++    pub(super) width: u32,
++    pub(super) height: u32,
+     drawn: u32,
+     pitch: u32,
+     uploads: Vec<(ID3D12Resource, *mut u8)>,
+@@ -1153,7 +1153,11 @@ impl Buffers {
+     }
+ 
+     fn new_for(host: &Host, kind: Kind, format: DXGI_FORMAT, pct: u32, blend: bool) -> Option<Buffers> {
+-        let (width, height) = box_size(kind, pct);
++        Self::of_size(host, box_size(kind, pct), format, pct, blend)
++    }
++
++    /// Omega (runner-220): the buffers of a box of this size in pixels (the start menu's).
++    pub(super) fn of_size(host: &Host, (width, height): (u32, u32), format: DXGI_FORMAT, pct: u32, blend: bool) -> Option<Buffers> {
+         let bytes_each = if blend { 4 } else { bpp(format)? };
+         let pitch = (width * bytes_each).next_multiple_of(256);
+         let bytes = u64::from(pitch) * u64::from(height);
+@@ -1186,7 +1190,7 @@ impl Buffers {
+ 
+     /// Writes the picture `canvas`, of the buffers' size, of which the first `drawn` rows are
+     /// shown.
+-    fn write(&mut self, canvas: &Canvas, drawn: u32) {
++    pub(super) fn write(&mut self, canvas: &Canvas, drawn: u32) {
+         if (canvas.width, canvas.height) != (self.width, self.height) {
+             return;
+         }
+@@ -1201,7 +1205,7 @@ impl Buffers {
+ 
+     /// Records the copy of the box onto `back` (of `width` x `height`, in the
+     /// state to be copied into), its upper left corner at `at`.
+-    fn copy(&mut self, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, at: (u32, u32), (width, height): (u32, u32)) {
++    pub(super) fn copy(&mut self, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, at: (u32, u32), (width, height): (u32, u32)) {
+         let (w, h) = (self.width, self.drawn);
+         if h == 0 || at.0 >= width || at.1 >= height {
+             return;
+diff --git a/crates/darner-gpu/src/host/start_menu.rs b/crates/darner-gpu/src/host/start_menu.rs
+new file mode 100644
+index 0000000..de64b17
+--- /dev/null
++++ b/crates/darner-gpu/src/host/start_menu.rs
+@@ -0,0 +1,487 @@
++//! Omega (runner-220): the start menu's picture (`crate::start_menu`), in the middle of the
++//! title's first pictures, and its keys and mouse.
++//!
++//! Painted on the CPU as the F1 menu is (`font.rs`) and copied over the picture
++//! (`panel::Buffers`); painted again only when what it shows changes (the tile picked, the
++//! quit prompt, the start gate's percentage once a second). Its buffers are let go a few
++//! seconds after it closes; from then on a frame only reads one atomic.
++
++use std::time::{Duration, Instant};
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::*;
++use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
++use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
++    GetAsyncKeyState, VK_A, VK_BACK, VK_D, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_S, VK_SPACE,
++    VK_UP, VK_W,
++};
++
++use super::font::{Canvas, Face, Rgb, layout_scale, s, shadow, text_px, theme, ui_scale};
++use super::panel::{Buffers, Notice};
++use super::{Host, HostList};
++use crate::start_menu::{self as sm, Action, Press, Tile};
++
++/// The box at 100%, in pixels (one unit a pixel at about 920 lines).
++const BOX: (u32, u32) = (980, 600);
++/// The buffers are let go this long after the menu closes (the card has long read them).
++const LET_GO_AFTER: Duration = Duration::from_secs(3);
++/// The start gate's line is read again this often.
++const GATE_EVERY: Duration = Duration::from_secs(1);
++
++/// The keys watched, and the press each makes.
++const KEYS: [(u16, Press); 11] = [
++    (VK_UP, Press::Up),
++    (VK_W, Press::Up),
++    (VK_DOWN, Press::Down),
++    (VK_S, Press::Down),
++    (VK_LEFT, Press::Left),
++    (VK_A, Press::Left),
++    (VK_RIGHT, Press::Right),
++    (VK_D, Press::Right),
++    (VK_RETURN, Press::Choose),
++    (VK_SPACE, Press::Choose),
++    (VK_ESCAPE, Press::Back),
++];
++
++/// A rectangle in the box, in pixels: left, top, right, bottom.
++type Rect = (f32, f32, f32, f32);
++
++/// Where the parts lie at `pct` with `count` tiles: the tiles (CONTINUE first), the logo's
++/// baseline box and the hints' row.
++struct Layout {
++    size: (u32, u32),
++    tiles: Vec<Rect>,
++    logo: Rect,
++    hints: Rect,
++    k: f32,
++}
++
++fn layout(pct: u32, count: usize) -> Layout {
++    let lp = layout_scale(pct);
++    let k = lp as f32 / 100.0;
++    let size = (s(BOX.0, lp), s(BOX.1, lp));
++    let u = |v: f32| v * k;
++    let (top, bottom) = (104.0, 516.0);
++    let mut tiles = vec![(u(28.0), u(top), u(548.0), u(bottom))];
++    let right = count.saturating_sub(1).max(1) as f32;
++    let gap = 14.0;
++    let each = (bottom - top - gap * (right - 1.0)) / right;
++    for i in 0..count.saturating_sub(1) {
++        let y0 = top + i as f32 * (each + gap);
++        tiles.push((u(572.0), u(y0), u(952.0), u(y0 + each)));
++    }
++    Layout { size, tiles, logo: (u(28.0), u(18.0), u(952.0), u(92.0)), hints: (u(28.0), u(534.0), u(952.0), u(576.0)), k }
++}
++
++/// A tile's colours: across its background, and its sun.
++fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
++    match tile {
++        Tile::Continue => ((92, 34, 128), (255, 96, 150), (255, 196, 110)),
++        Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
++        Tile::Multiplayer => ((16, 84, 96), (60, 200, 190), (190, 255, 220)),
++        Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
++    }
++}
++
++/// A tile's name and the line under it.
++fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
++    match tile {
++        Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
++        Tile::GitHub => ("GITHUB".to_owned(), "Omega VI's page and updates".to_owned()),
++        Tile::Multiplayer => ("MULTIPLAYER".to_owned(), {
++            let names: Vec<&str> = sm::multiplayer().iter().map(|(name, _)| name.as_str()).collect();
++            if names.is_empty() { "Play with friends".to_owned() } else { names.join(" + ") }
++        }),
++        Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
++    }
++}
++
++/// "GETTING THE GAME READY  45%" as "Getting the game ready  45%".
++fn capitalised(line: &str) -> String {
++    let lower = line.to_lowercase();
++    let mut c = lower.chars();
++    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
++}
++
++/// A skyline of `n` blocks along the bottom of `r`, in `colour` over what is there by `alpha`;
++/// the same for the same `seed`.
++fn skyline(c: &mut Canvas, r: Rect, seed: u32, colour: Rgb, alpha: f32) {
++    let (x0, y0, x1, y1) = r;
++    let w = x1 - x0;
++    let h = y1 - y0;
++    let mut x = x0;
++    let mut n = seed.wrapping_mul(2_654_435_761).max(1);
++    while x < x1 {
++        n ^= n << 13;
++        n ^= n >> 17;
++        n ^= n << 5;
++        let bw = w * (0.04 + (n % 7) as f32 * 0.012);
++        let bh = h * (0.12 + ((n >> 8) % 11) as f32 * 0.04);
++        c.shade((x, y1 - bh, (x + bw).min(x1), y1), colour, colour, alpha, alpha);
++        x += bw + w * 0.004;
++    }
++    let _ = y0;
++}
++
++/// Paints the menu: `at` the tile picked, `quit` a second back quits, `gate` the start gate's line.
++fn render(pct: u32, l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>) -> Option<Canvas> {
++    let (w, h) = l.size;
++    let mut c = Canvas::new(w, h)?;
++    let k = l.k;
++    c.clear(theme::BG);
++    // The box: a dusk running down into the theme's dark, its edge and the theme's top bar.
++    const STRIPS: u32 = 48;
++    for i in 0..STRIPS {
++        let (y0, y1) = (h as f32 * i as f32 / STRIPS as f32, h as f32 * (i + 1) as f32 / STRIPS as f32);
++        let a = 0.6 * (1.0 - i as f32 / STRIPS as f32);
++        c.shade((0.0, y0, w as f32, y1), (46, 22, 70), (70, 26, 72), a, a);
++    }
++    c.stroke_border(super::font::border(pct), h, theme::BORDER);
++    c.top_gradient_bar(w, s(3, layout_scale(pct)), theme::PINK, theme::CYAN);
++
++    // The logo: OMEGA in the text's colour, VI in pink, in the middle.
++    let big = Face::ui(text_px(54, pct), true);
++    let (ow, oh) = c.text_size("OMEGA ", big);
++    let (vw, _) = c.text_size("VI", big);
++    let lx = ((l.logo.0 + l.logo.2) / 2.0 - (ow + vw) as f32 / 2.0) as i32;
++    let ly = ((l.logo.1 + l.logo.3) / 2.0) as i32 - oh / 2;
++    c.text(lx, ly, "OMEGA ", big, theme::TEXT, shadow(pct) * 2);
++    c.text(lx + ow, ly, "VI", big, theme::PINK, shadow(pct) * 2);
++
++    for (i, (&tile, &r)) in tiles.iter().zip(&l.tiles).enumerate() {
++        let picked = i == at;
++        let (left, right, sun) = colours(tile);
++        let radius = 10.0 * k;
++        let (x0, y0, x1, y1) = r;
++        let (tw, th) = (x1 - x0, y1 - y0);
++        // Its own small picture: a sky, a sun low over the water and a skyline.
++        c.round_rect(r, radius, left, right, 1.0, None);
++        let d = th.min(tw) * if i == 0 { 0.62 } else { 0.7 };
++        let (sx, sy) = (x0 + tw * if i == 0 { 0.62 } else { 0.78 }, y0 + th * 0.58);
++        c.round_rect((sx - d / 2.0, sy - d / 2.0, sx + d / 2.0, sy + d / 2.0), d / 2.0, sun, sun, 0.55, None);
++        // The sun's bands, as a dusk's.
++        for b in 0..4 {
++            let by = sy + d * (0.05 + b as f32 * 0.1);
++            c.shade((sx - d / 2.0, by, sx + d / 2.0, by + d * 0.03 * (b + 1) as f32), right, right, 0.85, 0.85);
++        }
++        skyline(&mut c, (x0 + 2.0, y0 + th * 0.45, x1 - 2.0, y0 + th * 0.86), i as u32 + 7, (24, 10, 40), 0.55);
++        c.shade((x0, y0 + th * 0.86, x1, y1), (20, 10, 40), (40, 20, 70), 0.6, 0.6);
++        // The words, at the bottom on the left.
++        let (name, under) = words(tile, gate);
++        let pad = 22.0 * k;
++        let name_face = Face::ui(text_px(if i == 0 { 60 } else { 38 }, pct), true);
++        let under_face = Face::ui(text_px(16, pct), false);
++        let (_, uh) = c.text_size(&under, under_face);
++        let (_, nh) = c.text_size(&name, name_face);
++        let under_room = if under.is_empty() { 0.0 } else { uh as f32 + 14.0 * k };
++        let name_y = y1 - pad - under_room - nh as f32;
++        c.text((x0 + pad) as i32, name_y as i32, &name, name_face, theme::TEXT, shadow(pct) * 2);
++        if !under.is_empty() {
++            let room = (tw - 2.0 * pad) as i32;
++            let under = c.fitted(&under, under_face, room - (16.0 * k) as i32).to_owned();
++            let (uw, _) = c.text_size(&under, under_face);
++            let py = y1 - pad - uh as f32 - 8.0 * k;
++            c.round_rect((x0 + pad - 4.0 * k, py, x0 + pad + uw as f32 + 12.0 * k, y1 - pad + 2.0 * k), 4.0 * k, (14, 10, 24), (14, 10, 24), 0.7, None);
++            c.text((x0 + pad + 4.0 * k) as i32, (py + 4.0 * k) as i32, &under, under_face, theme::TEXT, 0);
++        }
++        // MULTIPLAYER's badge: what lets it show.
++        if tile == Tile::Multiplayer {
++            let f = Face::ui(text_px(13, pct), true);
++            let (bw, bh) = c.text_size("MOD INSTALLED", f);
++            let (bx1, by0) = (x1 - 12.0 * k, y0 + 12.0 * k);
++            let bx0 = bx1 - bw as f32 - 16.0 * k;
++            c.round_rect((bx0, by0, bx1, by0 + bh as f32 + 6.0 * k), 3.0 * k, theme::PINK, (190, 70, 230), 1.0, None);
++            c.text((bx0 + 8.0 * k) as i32, (by0 + 3.0 * k) as i32, "MOD INSTALLED", f, theme::TEXT, 0);
++        }
++        if picked {
++            c.round_rect((x0 - 3.0 * k, y0 - 3.0 * k, x1 + 3.0 * k, y1 + 3.0 * k), radius + 3.0 * k, theme::TEXT, theme::TEXT, 1.0, Some(3.0 * k));
++        } else {
++            c.round_rect(r, radius, theme::BG, theme::BG, 0.38, None);
++        }
++    }
++
++    // The hints, on the right of the bottom row: what A and B do.
++    let face = Face::ui(text_px(17, pct), false);
++    let key_face = Face::ui(text_px(14, pct), true);
++    let (hx0, hy0, hx1, hy1) = l.hints;
++    let mut right = hx1;
++    let quit_words = if quit { "Press again to quit" } else { "Quit" };
++    for (label, key, colour) in [(quit_words, "B", if quit { theme::CORAL } else { theme::TEXT }), ("Choose", "A", theme::TEXT)] {
++        let (tw, _) = c.text_size(label, face);
++        let ring = hy1 - hy0 - 12.0 * k;
++        let width = 14.0 * k + tw as f32 + 10.0 * k + ring + 12.0 * k;
++        let left = right - width;
++        c.round_rect((left, hy0, right, hy1), 4.0 * k, (52, 40, 78), (52, 40, 78), 0.9, None);
++        c.text_mid((left + 14.0 * k) as i32, ((hy0 + hy1) / 2.0) as i32, label, face, colour, false);
++        let rx = right - 12.0 * k - ring;
++        let ry = hy0 + 6.0 * k;
++        c.round_rect((rx, ry, rx + ring, ry + ring), ring / 2.0, theme::TEXT, theme::TEXT, 1.0, Some(2.0 * k));
++        let (kw, _) = c.text_size(key, key_face);
++        c.text_mid((rx + ring / 2.0) as i32 - kw / 2, (ry + ring / 2.0) as i32, key, key_face, theme::TEXT, false);
++        right = left - 12.0 * k;
++    }
++    // On the left of that row: the keys too.
++    let small = Face::ui(text_px(14, pct), false);
++    c.text_mid(hx0 as i32, ((hy0 + hy1) / 2.0) as i32, "Arrows, mouse or d-pad to pick  ·  Enter or A to choose  ·  Esc or B twice to quit", small, theme::MUTED, false);
++    Some(c)
++}
++
++/// Whether one of our windows is in front.
++fn focused() -> bool {
++    let mut process = 0;
++    // SAFETY: plain queries; room for the answer.
++    unsafe {
++        let hwnd = GetForegroundWindow();
++        if hwnd.0.is_null() {
++            return false;
++        }
++        GetWindowThreadProcessId(hwnd, Some(&mut process));
++    }
++    process == std::process::id()
++}
++
++fn key_down(vk: u16) -> bool {
++    // SAFETY: a plain query.
++    unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
++}
++
++/// The start menu of a presenter.
++#[derive(Default)]
++pub(super) struct StartMenu {
++    buffers: Option<Buffers>,
++    /// The format and scale the buffers are of.
++    made_for: Option<(DXGI_FORMAT, u32)>,
++    /// What was painted last: the change count and the gate's line.
++    painted: Option<(u64, Option<String>)>,
++    gate: Option<String>,
++    gate_at: Option<Instant>,
++    /// The keys and the left button down at the last frame (the first frame: none are presses).
++    keys: Option<u32>,
++    left: bool,
++    /// The tile under the left button as it went down.
++    left_on: Option<usize>,
++    last_cursor: Option<(u32, u32)>,
++    closed_at: Option<Instant>,
++    failed: bool,
++    /// MULTIPLAYER chosen: what to press for it, said once the world is shown.
++    notice: Option<Notice>,
++    said: bool,
++    done: bool,
++}
++
++impl StartMenu {
++    /// Reads the keys and does what the menu asked for; draws it onto `back` while it is up.
++    pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
++        if self.done {
++            return;
++        }
++        if !sm::showing() {
++            self.after(host, list, back, (width, height), format);
++            return;
++        }
++        match sm::take_action() {
++            Some(Action::OpenGitHub) => {
++                tracing::info!("start menu: opening {}", sm::GITHUB_URL);
++                if let Err(e) = std::process::Command::new("explorer.exe").arg(sm::GITHUB_URL).spawn() {
++                    tracing::warn!(error = %e, "start menu: the browser did not open");
++                }
++            }
++            Some(Action::OpenSettings) => super::menu::open_as_f1(),
++            Some(Action::Quit) => {
++                tracing::info!("start menu: quit");
++                // The pipelines made since the last save would go with the process.
++                crate::pipeline::save_library_now();
++                // Ended at once, as the F1 menu's quit ends it.
++                // SAFETY: this process, with nothing of its own left to save.
++                unsafe {
++                    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
++                    TerminateProcess(GetCurrentProcess(), 0);
++                }
++                std::process::exit(0);
++            }
++            None => {}
++        }
++        // The F1 menu is up over it: neither drawn nor read.
++        if crate::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
++            self.keys = None;
++            return;
++        }
++        let pct = ui_scale(height);
++        let l = layout(pct, sm::tiles().len());
++        let at = (width.saturating_sub(l.size.0) / 2, height.saturating_sub(l.size.1) / 2);
++        self.read_input(&l, at, (width, height));
++        if self.failed && self.made_for == Some((format, pct)) {
++            return;
++        }
++        #[cfg(any(feature = "diagnostics", feature = "record"))]
++        let _ours = crate::replay::record::unrecorded();
++        if self.made_for != Some((format, pct)) || self.buffers.is_none() {
++            self.buffers = Buffers::of_size(host, l.size, format, pct, false);
++            self.made_for = Some((format, pct));
++            self.failed = self.buffers.is_none();
++            self.painted = None;
++            if self.failed {
++                tracing::warn!("start menu: no buffers for its picture");
++                return;
++            }
++        }
++        let now = Instant::now();
++        if self.gate_at.is_none_or(|t| now.duration_since(t) >= GATE_EVERY) {
++            self.gate_at = Some(now);
++            self.gate = crate::start_gate::progress_line();
++        }
++        let (picked, quit, changes) = sm::look();
++        let Some(buffers) = &mut self.buffers else { return };
++        let want = (changes, self.gate.clone());
++        if self.painted.as_ref() != Some(&want)
++            && let Some(canvas) = render(pct, &l, sm::tiles(), picked, quit, self.gate.as_deref())
++        {
++            buffers.write(&canvas, canvas.height);
++            self.painted = Some(want);
++        }
++        buffers.copy(&list.list, back, at, (width, height));
++    }
++
++    /// The keys and the mouse, at each frame while the menu is up.
++    fn read_input(&mut self, l: &Layout, at: (u32, u32), size: (u32, u32)) {
++        let ours = focused();
++        let mut now = 0u32;
++        // Alt+Enter switches fullscreen; its Enter is not the menu's.
++        let alt = key_down(VK_MENU);
++        for (i, &(vk, _)) in KEYS.iter().enumerate() {
++            if ours && key_down(vk) && !(alt && vk == VK_RETURN) {
++                now |= 1 << i;
++            }
++        }
++        if ours && key_down(VK_BACK) {
++            now |= 1 << KEYS.len();
++        }
++        let before = self.keys.replace(now);
++        if let Some(before) = before {
++            let down = now & !before;
++            for (i, &(_, p)) in KEYS.iter().enumerate() {
++                if down & (1 << i) != 0 {
++                    sm::press(p);
++                }
++            }
++            if down & (1 << KEYS.len()) != 0 {
++                sm::press(Press::Back);
++            }
++        }
++        // The mouse: the tile under it is picked when it moves; a click chooses on the release
++        // over the tile it began on.
++        let cursor = if ours { super::menu::cursor_on(size) } else { None };
++        let on = cursor.and_then(|(x, y)| {
++            let (x, y) = (x as f32 - at.0 as f32, y as f32 - at.1 as f32);
++            l.tiles.iter().position(|&(x0, y0, x1, y1)| x >= x0 && x < x1 && y >= y0 && y < y1)
++        });
++        if cursor.is_some() && cursor != self.last_cursor && self.last_cursor.is_some() && let Some(i) = on {
++            sm::hover(i);
++        }
++        self.last_cursor = cursor;
++        let left = ours && key_down(VK_LBUTTON);
++        if left && !self.left {
++            self.left_on = on;
++        } else if !left
++            && self.left
++            && let (Some(a), Some(b)) = (self.left_on.take(), on)
++            && a == b
++        {
++            sm::click(a);
++        }
++        self.left = left;
++    }
++
++    /// Once closed: the buffers let go, and MULTIPLAYER's notice once the world is shown.
++    fn after(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, size: (u32, u32), format: DXGI_FORMAT) {
++        let now = Instant::now();
++        let closed = *self.closed_at.get_or_insert(now);
++        if self.buffers.is_some() && now.duration_since(closed) >= LET_GO_AFTER {
++            self.buffers = None;
++        }
++        if sm::chosen_tile() == Some(Tile::Multiplayer) && !self.said {
++            if crate::world_since().is_none() {
++                return;
++            }
++            let notice = self.notice.get_or_insert_with(|| {
++                let mut lines = Vec::new();
++                for (name, how) in sm::multiplayer() {
++                    lines.push(format!("{name} is installed"));
++                    if !how.is_empty() {
++                        lines.push(format!("  {how}"));
++                    }
++                }
++                let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
++                Notice::of(&lines)
++            });
++            notice.draw(host, list, back, size, format);
++            if !notice.showing() {
++                self.notice = None;
++                self.said = true;
++            }
++            return;
++        }
++        self.done = self.buffers.is_none();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_tiles_fit_the_box() {
++        for pct in [95, 117, 156, 275] {
++            for count in [3, 4] {
++                let l = layout(pct, count);
++                assert_eq!(l.tiles.len(), count);
++                for &(x0, y0, x1, y1) in &l.tiles {
++                    assert!(x0 >= 0.0 && y0 > l.logo.3 && x1 <= l.size.0 as f32 && y1 < l.hints.1, "{pct} {count}");
++                }
++            }
++        }
++    }
++
++    /// `DARNER_START_MENU_SHOT=<folder>`: the menu painted at 1080 and 1440 lines, with and
++    /// without MULTIPLAYER, as .bmp files there, to look at without starting the game.
++    #[test]
++    fn pictures_for_a_look() {
++        let Some(dir) = std::env::var_os("DARNER_START_MENU_SHOT") else { return };
++        let dir = std::path::PathBuf::from(dir);
++        let with = [Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings];
++        let without = [Tile::Continue, Tile::GitHub, Tile::Settings];
++        for (name, tiles, at, quit, gate) in [
++            ("start-menu-1080", &with[..], 0, false, None),
++            ("start-menu-1080-gate", &without[..], 0, false, Some("GETTING THE GAME READY  45%")),
++            ("start-menu-1080-quit", &without[..], 2, true, None),
++            ("start-menu-1440", &with[..], 2, false, None),
++        ] {
++            let pct = ui_scale(if name.ends_with("1440") { 1440 } else { 1080 });
++            let l = layout(pct, tiles.len());
++            let c = render(pct, &l, tiles, at, quit, gate).expect("painted");
++            let (w, h) = (c.width as usize, c.height as usize);
++            let rgba = c.pack(DXGI_FORMAT_R8G8B8A8_UNORM, w * 4).expect("packed");
++            let mut bmp = Vec::with_capacity(54 + w * h * 4);
++            let size = (54 + w * h * 4) as u32;
++            bmp.extend_from_slice(b"BM");
++            bmp.extend_from_slice(&size.to_le_bytes());
++            bmp.extend_from_slice(&[0; 4]);
++            bmp.extend_from_slice(&54u32.to_le_bytes());
++            bmp.extend_from_slice(&40u32.to_le_bytes());
++            bmp.extend_from_slice(&(w as i32).to_le_bytes());
++            bmp.extend_from_slice(&(-(h as i32)).to_le_bytes());
++            bmp.extend_from_slice(&1u16.to_le_bytes());
++            bmp.extend_from_slice(&32u16.to_le_bytes());
++            bmp.extend_from_slice(&[0; 24]);
++            for p in rgba.chunks_exact(4) {
++                bmp.extend_from_slice(&[p[2], p[1], p[0], 255]);
++            }
++            std::fs::write(dir.join(format!("{name}.bmp")), bmp).expect("written");
++        }
++    }
++
++    #[test]
++    fn the_gate_line_reads_as_a_sentence() {
++        assert_eq!(capitalised("GETTING THE GAME READY  45%"), "Getting the game ready  45%");
++    }
++}
+diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
+index c983ee6..b23d3d5 100644
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -339,6 +339,8 @@ pub mod signature;
+ pub mod start_notice;
+ /// Omega (runner-141): the title's start held until the runner is ready.
+ pub mod start_gate;
++/// Omega (runner-220): the start menu over the title's first pictures.
++pub mod start_menu;
+ #[cfg(windows)]
+ pub mod streamline;
+ /// The PC's card, memory and monitor, and the F1 settings picked from them.
+diff --git a/crates/darner-gpu/src/start_gate.rs b/crates/darner-gpu/src/start_gate.rs
+index d0bcffc..639395b 100644
+--- a/crates/darner-gpu/src/start_gate.rs
++++ b/crates/darner-gpu/src/start_gate.rs
+@@ -138,6 +138,18 @@ fn read_ahead(at: usize, len: usize) {
+     }
+ }
+ 
++/// Omega (runner-220): the notice's first line at the last look (how far it is).
++static LINE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
++
++/// Omega (runner-220): how far the runner is with getting ready, while the start is held.
++pub fn progress_line() -> Option<String> {
++    if !holding() {
++        return None;
++    }
++    let line = LINE.lock().unwrap_or_else(|e| e.into_inner()).clone();
++    (!line.is_empty()).then_some(line)
++}
++
+ /// What the gate watches, from one look to the next.
+ #[derive(Default)]
+ pub(crate) struct Progress {
+@@ -220,6 +232,8 @@ impl Progress {
+             (1.0 - waiting as f64 / self.most_waiting as f64).clamp(0.0, 0.95)
+         };
+         let mut lines = lines(read_part * 0.5 + pipe_part * 0.5, waiting, read, total, read_done);
++        // Omega (runner-220): the start menu shows the first line on CONTINUE.
++        *LINE.lock().unwrap_or_else(|e| e.into_inner()) = lines.first().cloned().unwrap_or_default();
+         // Always two more lines (empty while it goes fast enough): the notice's box keeps the
+         // size it had at its first draw.
+         let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
+diff --git a/crates/darner-gpu/src/start_menu.rs b/crates/darner-gpu/src/start_menu.rs
+new file mode 100644
+index 0000000..eaa0b30
+--- /dev/null
++++ b/crates/darner-gpu/src/start_menu.rs
+@@ -0,0 +1,407 @@
++//! Omega (runner-220): the start menu, drawn by the runner over the title's first pictures.
++//!
++//! Tommy (10 December 2026): "add a menu like this when you start the game", built into the
++//! runner. One big CONTINUE tile on the left and smaller tiles on the right: GITHUB (Omega's
++//! page in the browser), MULTIPLAYER (only when a multiplayer mod is installed: the launcher
++//! passes `DARNER_OMEGA_MULTIPLAYER=coop,kerosene`) and SETTINGS (the F1 menu). The pad's d-pad or left
++//! stick, the arrow keys or the mouse pick a tile; A, Enter, Space or a click chooses it; B or
++//! Esc twice quits the game.
++//!
++//! While it is up the title sees no pad, key or mouse. CONTINUE closes it and presses A for the
++//! player at the title's start screen ([`press_a`]) until the world is shown or the player
++//! presses something themselves. Once closed (or once the world is shown) it costs nothing: its
++//! picture's buffers are let go and every check is one atomic load.
++//!
++//! `DARNER_OMEGA_START_MENU=0` (the launcher's Runner and launch > Start menu): never shown.
++//! Runs nobody sits at (`DARNER_SKIP_START=1`, preloads, warm-ups) never show it either.
++
++use std::sync::Mutex;
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
++use std::time::{Duration, Instant};
++
++/// The tiles, in the order the right column lists them after CONTINUE.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Tile {
++    Continue,
++    GitHub,
++    Multiplayer,
++    Settings,
++}
++
++/// What the presenter does for a choice ([`take_action`]).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Action {
++    OpenGitHub,
++    OpenSettings,
++    Quit,
++}
++
++/// Omega's page, opened by GITHUB.
++pub const GITHUB_URL: &str = "https://github.com/NitricAcidDev/Omega-VI";
++
++/// The pad's directions and buttons as [`pad_held`] takes them.
++pub mod pad {
++    pub const UP: u8 = 1;
++    pub const DOWN: u8 = 2;
++    pub const LEFT: u8 = 4;
++    pub const RIGHT: u8 = 8;
++    pub const CHOOSE: u8 = 16;
++    pub const BACK: u8 = 32;
++}
++
++/// A second B or Esc within this long quits.
++const QUIT_WITHIN: Duration = Duration::from_secs(3);
++/// After CONTINUE, A is pressed for the player once in every period of this length...
++const PRESS_EVERY: Duration = Duration::from_secs(2);
++/// ...and held this long, at the end of each period.
++const PRESS_HELD: Duration = Duration::from_millis(200);
++/// The player's own input this long after CONTINUE is theirs (not the press that chose it):
++/// they take over and no more presses are made for them.
++const OWN_INPUT_AFTER: Duration = Duration::from_millis(1200);
++/// No world this long after CONTINUE: the presses stop anyway.
++const PRESS_MOST: Duration = Duration::from_secs(120);
++
++/// Whether the menu is wanted at all this run.
++pub fn on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let set = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
++        let off = set("DARNER_OMEGA_START_MENU").is_some_and(|v| v == "0")
++            || set("DARNER_SKIP_START").is_some_and(|v| v == "1")
++            || set("DARNER_PRELOAD").is_some_and(|v| v == "1")
++            || set("DARNER_CLEAR_SHADERS").is_some_and(|v| v == "1")
++            || set("DARNER_INPUT_REPLAY").is_some();
++        if off {
++            tracing::info!("start menu: not shown (DARNER_OMEGA_START_MENU=0, or a run nobody sits at)");
++        }
++        !off
++    })
++}
++
++/// The installed multiplayer mods: each one's name and how to start it in the world, from
++/// `DARNER_OMEGA_MULTIPLAYER`, a comma-separated list the launcher passes (`coop`: 4 Players
++/// Co-op; `kerosene`: Kerosene Multiplayer; any other name is shown as given).
++pub fn multiplayer() -> &'static [(String, String)] {
++    static MODS: OnceLock<Vec<(String, String)>> = OnceLock::new();
++    MODS.get_or_init(|| std::env::var("DARNER_OMEGA_MULTIPLAYER").map(|v| mods_of(&v)).unwrap_or_default())
++}
++
++fn mods_of(list: &str) -> Vec<(String, String)> {
++    let mut mods: Vec<(String, String)> = Vec::new();
++    for id in list.split(',').map(str::trim).filter(|v| !v.is_empty() && *v != "0") {
++        let (name, how) = match id.to_ascii_lowercase().as_str() {
++            "coop" | "4playerscoop" => ("4 Players Co-op", "F8 or L3 + R3 adds players"),
++            "kerosene" | "kerosenemulti" => ("Kerosene Multiplayer", "F6 > Addons > Kerosene Multi > Multiplayer > On"),
++            _ => (id, ""),
++        };
++        let name: String = name.chars().take(28).collect();
++        if !mods.iter().any(|(n, _)| *n == name) {
++            mods.push((name, how.to_owned()));
++        }
++    }
++    mods
++}
++
++/// The tiles shown: CONTINUE, then the right column.
++pub fn tiles() -> &'static [Tile] {
++    static TILES: OnceLock<Vec<Tile>> = OnceLock::new();
++    TILES.get_or_init(|| tiles_for(!multiplayer().is_empty()))
++}
++
++fn tiles_for(multiplayer: bool) -> Vec<Tile> {
++    let mut t = vec![Tile::Continue, Tile::GitHub];
++    if multiplayer {
++        t.push(Tile::Multiplayer);
++    }
++    t.push(Tile::Settings);
++    t
++}
++
++/// The menu's own state, changed by the input poll and the presenter.
++struct State {
++    /// The tile picked, an index into [`tiles`].
++    at: usize,
++    /// The right column's tile last picked: Right from CONTINUE goes back to it.
++    right: usize,
++    /// B or Esc pressed once, at this time: a second one quits.
++    quit_armed: Option<Instant>,
++    /// Closed by CONTINUE (or MULTIPLAYER), at this time.
++    chosen: Option<Instant>,
++    /// The tile chosen to continue.
++    chosen_tile: Option<Tile>,
++    /// What the presenter still has to do.
++    action: Option<Action>,
++    /// Counts every change of what is drawn.
++    changes: u64,
++}
++
++static STATE: Mutex<State> =
++    Mutex::new(State { at: 0, right: 1, quit_armed: None, chosen: None, chosen_tile: None, action: None, changes: 1 });
++/// Set once the menu is closed for good: every later check is this load.
++static CLOSED: AtomicBool = AtomicBool::new(false);
++/// The pad's [`pad`] bits held at the last poll.
++static PAD_HELD: AtomicU8 = AtomicU8::new(0);
++/// The pad's buttons held when the menu first took the pad: not presses until let go.
++static PAD_FIRST: AtomicBool = AtomicBool::new(true);
++
++fn state() -> std::sync::MutexGuard<'static, State> {
++    STATE.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// Whether the menu is up: wanted, not closed, the world not shown yet.
++pub fn showing() -> bool {
++    if CLOSED.load(Ordering::Relaxed) {
++        return false;
++    }
++    if !on() {
++        CLOSED.store(true, Ordering::Relaxed);
++        return false;
++    }
++    #[cfg(windows)]
++    if crate::world_since().is_some() {
++        close("the world is shown");
++        return false;
++    }
++    if state().chosen.is_some() {
++        close("continue chosen");
++        return false;
++    }
++    true
++}
++
++/// Whether the menu takes the input now: shown, and the F1 menu (which it may have opened) not.
++pub fn taking_input() -> bool {
++    showing() && !crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
++}
++
++fn close(reason: &str) {
++    if !CLOSED.swap(true, Ordering::Relaxed) {
++        tracing::info!(reason, "start menu: closed");
++    }
++}
++
++/// A press of a direction, of choose or of back, from any device.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Press {
++    Up,
++    Down,
++    Left,
++    Right,
++    Choose,
++    Back,
++}
++
++/// The pad's directions and buttons held now ([`pad`] bits, every pad together): each one
++/// that goes down is a press.
++pub fn pad_held(held: u8) {
++    if !taking_input() {
++        PAD_HELD.store(held, Ordering::Relaxed);
++        return;
++    }
++    let before = PAD_HELD.swap(held, Ordering::Relaxed);
++    // What was already held when the menu came up is not a press until it is let go.
++    if PAD_FIRST.swap(false, Ordering::Relaxed) {
++        return;
++    }
++    let down = held & !before;
++    for (bit, p) in [
++        (pad::UP, Press::Up),
++        (pad::DOWN, Press::Down),
++        (pad::LEFT, Press::Left),
++        (pad::RIGHT, Press::Right),
++        (pad::CHOOSE, Press::Choose),
++        (pad::BACK, Press::Back),
++    ] {
++        if down & bit != 0 {
++            press(p);
++        }
++    }
++}
++
++/// One press, from the pad, the keys or the mouse.
++pub fn press(p: Press) {
++    if !taking_input() {
++        return;
++    }
++    let mut s = state();
++    let tiles = tiles();
++    let now = Instant::now();
++    let was = (s.at, s.quit_armed.is_some());
++    if p != Press::Back {
++        s.quit_armed = None;
++    }
++    match p {
++        Press::Up | Press::Down | Press::Left | Press::Right => {
++            s.at = step(s.at, s.right, tiles.len(), p);
++            if s.at != 0 {
++                s.right = s.at;
++            }
++        }
++        Press::Choose => {
++            let tile = tiles[s.at.min(tiles.len() - 1)];
++            choose_locked(&mut s, tile, now);
++        }
++        Press::Back => {
++            if s.quit_armed.is_some_and(|t| now.duration_since(t) <= QUIT_WITHIN) {
++                s.action = Some(Action::Quit);
++            } else {
++                s.quit_armed = Some(now);
++            }
++        }
++    }
++    if (s.at, s.quit_armed.is_some()) != was || p == Press::Choose || p == Press::Back {
++        s.changes += 1;
++    }
++}
++
++/// The tile picked after a direction from `at` (CONTINUE is 0, the right column 1 to `count - 1`;
++/// `right` is the right column's tile last picked). Pure, for testing.
++fn step(at: usize, right: usize, count: usize, p: Press) -> usize {
++    let last = count.saturating_sub(1).max(1);
++    match (at, p) {
++        (0, Press::Right) => right.clamp(1, last),
++        (0, _) => 0,
++        (_, Press::Left) => 0,
++        (a, Press::Up) => a.saturating_sub(1).max(1),
++        (a, Press::Down) => (a + 1).min(last),
++        (a, _) => a,
++    }
++}
++
++/// The mouse is over tile `index` (`None`: over none): it is picked.
++pub fn hover(index: usize) {
++    if !taking_input() {
++        return;
++    }
++    let mut s = state();
++    if index < tiles().len() && s.at != index {
++        s.at = index;
++        if index != 0 {
++            s.right = index;
++        }
++        s.changes += 1;
++    }
++}
++
++/// A click on tile `index`.
++pub fn click(index: usize) {
++    if !taking_input() {
++        return;
++    }
++    let mut s = state();
++    if let Some(&tile) = tiles().get(index) {
++        s.at = index;
++        s.quit_armed = None;
++        choose_locked(&mut s, tile, Instant::now());
++        s.changes += 1;
++    }
++}
++
++fn choose_locked(s: &mut State, tile: Tile, now: Instant) {
++    match tile {
++        Tile::Continue | Tile::Multiplayer => {
++            tracing::info!(?tile, "start menu: continue");
++            s.chosen = Some(now);
++            s.chosen_tile = Some(tile);
++        }
++        Tile::GitHub => s.action = Some(Action::OpenGitHub),
++        Tile::Settings => s.action = Some(Action::OpenSettings),
++    }
++}
++
++/// What the presenter has to do now, once.
++pub fn take_action() -> Option<Action> {
++    if CLOSED.load(Ordering::Relaxed) {
++        return None;
++    }
++    state().action.take()
++}
++
++/// What the picture shows: the tile picked, whether a second back quits, and a count that
++/// changes with either.
++pub fn look() -> (usize, bool, u64) {
++    let mut s = state();
++    if s.quit_armed.is_some_and(|t| t.elapsed() > QUIT_WITHIN) {
++        s.quit_armed = None;
++        s.changes += 1;
++    }
++    (s.at, s.quit_armed.is_some(), s.changes)
++}
++
++/// The tile CONTINUE was chosen by, once chosen (MULTIPLAYER says how to add players).
++pub fn chosen_tile() -> Option<Tile> {
++    state().chosen_tile
++}
++
++/// Whether A is pressed for the player at this poll: after CONTINUE, once in every
++/// [`PRESS_EVERY`], until the world is shown, the player gives input of their own
++/// (`player_input`), or [`PRESS_MOST`] has passed.
++pub fn press_a(player_input: bool) -> bool {
++    static STOPPED: AtomicBool = AtomicBool::new(false);
++    if STOPPED.load(Ordering::Relaxed) || !on() {
++        return false;
++    }
++    let Some(since) = state().chosen.map(|t| t.elapsed()) else { return false };
++    #[cfg(windows)]
++    let world = crate::world_since().is_some();
++    #[cfg(not(windows))]
++    let world = false;
++    if world || since > PRESS_MOST || (player_input && since > OWN_INPUT_AFTER) {
++        if !STOPPED.swap(true, Ordering::Relaxed) {
++            tracing::info!(world, own_input = player_input, "start menu: no more presses of A for the player");
++        }
++        return false;
++    }
++    press_due(since)
++}
++
++/// Whether A is down `since` CONTINUE. Pure, for testing.
++fn press_due(since: Duration) -> bool {
++    since.as_millis() % PRESS_EVERY.as_millis() >= (PRESS_EVERY - PRESS_HELD).as_millis()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn multiplayer_mods_are_named() {
++        assert!(mods_of("").is_empty());
++        assert!(mods_of("0").is_empty());
++        let m = mods_of("coop, kerosene,coop");
++        assert_eq!(m.len(), 2);
++        assert_eq!(m[0].0, "4 Players Co-op");
++        assert_eq!(m[1].0, "Kerosene Multiplayer");
++        assert_eq!(mods_of("Other")[0], ("Other".to_owned(), String::new()));
++    }
++
++    #[test]
++    fn multiplayer_shows_its_tile() {
++        assert_eq!(tiles_for(false), vec![Tile::Continue, Tile::GitHub, Tile::Settings]);
++        assert_eq!(tiles_for(true), vec![Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings]);
++    }
++
++    #[test]
++    fn directions_move_between_the_columns() {
++        // Continue: only Right leaves it, to the right column's tile last picked.
++        assert_eq!(step(0, 2, 4, Press::Right), 2);
++        assert_eq!(step(0, 2, 4, Press::Up), 0);
++        assert_eq!(step(0, 2, 4, Press::Down), 0);
++        // The right column: Up and Down within it, Left back to Continue.
++        assert_eq!(step(1, 1, 4, Press::Up), 1);
++        assert_eq!(step(1, 1, 4, Press::Down), 2);
++        assert_eq!(step(3, 3, 4, Press::Down), 3);
++        assert_eq!(step(2, 2, 4, Press::Left), 0);
++        assert_eq!(step(2, 2, 3, Press::Down), 2);
++    }
++
++    #[test]
++    fn a_is_pressed_at_the_end_of_each_period() {
++        assert!(!press_due(Duration::from_millis(0)));
++        assert!(!press_due(Duration::from_millis(1700)));
++        assert!(press_due(Duration::from_millis(1850)));
++        assert!(!press_due(Duration::from_millis(2100)));
++        assert!(press_due(Duration::from_millis(3900)));
++    }
++}
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index 6125662..18c723c 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -1132,6 +1132,44 @@ impl Hub {
+         // and Space) are kept from the title; A or Enter held 3 s opens the start
+         // (`darner_gpu::start_gate`, `DARNER_OMEGA_START_GATE=0`: never).
+         let (mut pads, mut keys, mut overlay) = (pads, keys, overlay);
++        // Omega (runner-220): the start menu takes every pad, key and the mouse while it is up
++        // (the F1 menu it opens takes the keys itself); after CONTINUE it presses A for the
++        // player at the start screen until the world is shown or they press something.
++        let mut mouse = mouse;
++        if darner_gpu::start_menu::showing() {
++            use darner_gpu::start_menu::pad as m;
++            let buttons = pads.iter().flatten().fold(0, |all, p| all | p.buttons);
++            let (x, y) = pads
++                .iter()
++                .flatten()
++                .map(|p| (p.left_x, p.left_y))
++                .fold((0.0f32, 0.0f32), |a, b| if b.0.abs() + b.1.abs() > a.0.abs() + a.1.abs() { b } else { a });
++            let mut held = 0;
++            for (on, bit) in [
++                (buttons & UP != 0 || y > 0.6, m::UP),
++                (buttons & DOWN != 0 || y < -0.6, m::DOWN),
++                (buttons & LEFT != 0 || x < -0.6, m::LEFT),
++                (buttons & RIGHT != 0 || x > 0.6, m::RIGHT),
++                (buttons & (A | MENU) != 0, m::CHOOSE),
++                (buttons & B != 0, m::BACK),
++            ] {
++                if on {
++                    held |= bit;
++                }
++            }
++            darner_gpu::start_menu::pad_held(held);
++            for pad in pads.iter_mut().flatten() {
++                *pad = PadState::default();
++            }
++            keys.clear();
++            mouse = None;
++            overlay.pad = PadState::default();
++        } else {
++            let own = pads.iter().flatten().any(|p| p.buttons != 0) || !keys.is_empty();
++            if darner_gpu::start_menu::press_a(own) {
++                overlay.pad.buttons |= A;
++            }
++        }
+         let start_held = darner_gpu::start_gate::holding();
+         if start_held {
+             const RETURN: u8 = 0x0D;
