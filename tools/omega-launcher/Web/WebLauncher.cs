@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -228,6 +229,15 @@ internal sealed partial class WebLauncher : Form
         if (path.Length == 0) path = "index.html";
         if (path is "omega.png" or "launcher.png")
             return core.Environment.CreateWebResourceResponse(Resource(path), 200, "OK", "Content-Type: image/png");
+        // Meritline's icons for the Achievements page, from the user's storage (Install-Meritline.ps1).
+        if (path.StartsWith("meritline-icons/", StringComparison.Ordinal)
+            && int.TryParse(Path.GetFileNameWithoutExtension(path["meritline-icons/".Length..]), NumberStyles.None, CultureInfo.InvariantCulture, out int icon)
+            && icon is >= 1 and <= 54 && path.EndsWith(".png", StringComparison.Ordinal))
+        {
+            string file = Path.Combine(Backend.MeritlineData, "icons", $"{icon}.png");
+            if (File.Exists(file))
+                return core.Environment.CreateWebResourceResponse(new MemoryStream(File.ReadAllBytes(file)), 200, "OK", "Content-Type: image/png\r\nCache-Control: max-age=3600");
+        }
         var stream = Resource("ui/" + path);
         if (stream is null)
             return core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");

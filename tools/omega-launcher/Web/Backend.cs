@@ -754,6 +754,7 @@ internal sealed partial class Backend
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
             meritline = MeritlineState(),
+            achievements = AchievementsState(),
             coop = CoopState(gameDirectory),
             trainer = new
             {

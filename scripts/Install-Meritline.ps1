@@ -128,6 +128,22 @@ if (!(Test-Path -LiteralPath $built)) { throw 'The Meritline build made no achie
 $null = New-Item -ItemType Directory -Force $mods
 Copy-Item -LiteralPath $built -Destination $dll -Force
 Copy-Item -LiteralPath (Join-Path $crate 'LICENSE') -Destination $store -Force
+
+# For the launcher's Achievements page: the English names and descriptions (src\catalog_en.tsv),
+# each one's Gamerscore (src\data.rs) and the 128 px icons, next to Meritline's own progress.txt.
+# They stay in the user's storage: the icons are the game's art, not Omega's to ship.
+$shared = Join-Path $omega 'meritline'
+$null = New-Item -ItemType Directory -Force (Join-Path $shared 'icons')
+$scores = [Text.RegularExpressions.Regex]::Matches([IO.File]::ReadAllText((Join-Path $crate 'src/data.rs')), '\(\s*"(?:[^"\\]|\\.)*"\s*,\s*(\d+)\s*,') |
+    ForEach-Object { $_.Groups[1].Value }
+$names = [IO.File]::ReadAllLines((Join-Path $crate 'src/catalog_en.tsv'), [Text.Encoding]::UTF8) | Where-Object { $_ -match '^\d+\t' }
+if ($scores.Count -ne 54 -or $names.Count -ne 54) { throw "Meritline's achievement table is not 54 entries ($($scores.Count) scores, $($names.Count) names): not installed." }
+$catalog = foreach ($line in $names) {
+    $id, $name, $how = $line.Split("`t", 3)
+    "$id`t$($scores[[int]$id - 1])`t$name`t$how"
+}
+[IO.File]::WriteAllLines((Join-Path $shared 'launcher-catalog.tsv'), [string[]]$catalog, (New-Object Text.UTF8Encoding $false))
+Copy-Item -Path (Join-Path $crate 'icons/*.png') -Destination (Join-Path $shared 'icons') -Force
 Remove-Item -LiteralPath $unpacked -Recurse -Force
 [IO.File]::WriteAllText($marker, $version)
 "Meritline $version installed in $mods. In game: Ctrl+Shift+F11 or the Xbox Guide button opens it."
