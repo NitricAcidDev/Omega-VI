@@ -52,7 +52,7 @@ internal sealed partial class Backend
 
     private static object ReadPlaytime(string data)
     {
-        long total = 0, since = 0;
+        long total = 0, since = 0, estimate = 0;
         bool counted = false;
         var known = new Dictionary<string, PlaytimeSave>(StringComparer.Ordinal);
         var saves = new List<(long at, object save)>();
@@ -70,6 +70,17 @@ internal sealed partial class Backend
                         if (f.Length >= 2 && f[0] == "total" && long.TryParse(f[1], out long t)) total += t;
                         else if (f.Length >= 2 && f[0] == "since" && long.TryParse(f[1], out long s) && (since == 0 || s < since)) since = s;
                         else if (f.Length >= 4 && f[0] == "save" && long.TryParse(f[2], out long sec)) known[f[1]] = new PlaytimeSave(f[1], sec, f[3] == "1");
+                    }
+                }
+                // An estimate of the play before the count, already added to the count
+                // (omega-playtime-estimate.txt: "estimate <seconds> <saves> <count began>").
+                string guess = Path.Combine(title, "omega-playtime-estimate.txt");
+                if (File.Exists(guess))
+                {
+                    foreach (string line in File.ReadAllLines(guess))
+                    {
+                        string[] f = line.Split('\t');
+                        if (f.Length >= 2 && f[0] == "estimate" && long.TryParse(f[1], out long e)) estimate += e;
                     }
                 }
                 string saveRoot = Path.Combine(title, "saves");
@@ -100,6 +111,7 @@ internal sealed partial class Backend
         {
             counted,
             total = Hours(total),
+            estimate = estimate > 0 ? Hours(estimate) : null,
             since = since > 0 ? DateTimeOffset.FromUnixTimeSeconds(since).LocalDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
             saves = saves.OrderByDescending(s => s.at).Select(s => s.save).ToList(),
         };
