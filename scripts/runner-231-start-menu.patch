@@ -1,15 +1,20 @@
-Omega: a start menu over the title's first pictures (DARNER_OMEGA_START_MENU, on; =0: never).
-Tommy (10 Dec 2026): "add a menu like this when you start the game", built into the runner. One big
-CONTINUE tile and, on the right, GITHUB (opens github.com/NitricAcidDev/Omega-VI), MULTIPLAYER (only
-when DARNER_OMEGA_MULTIPLAYER lists an installed multiplayer mod: coop, kerosene) and SETTINGS (opens
-F1). D-pad or left stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses;
-B or Esc twice quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and
-presses A for the player every 2 s until the world is shown or they press something. The start
-gate's percentage shows on CONTINUE instead of its notice. Painted on the CPU like the F1 menu and
-copied over the picture only while it is up (repainted on a change); its buffers are let go 3 s
-after it closes, and from then on a frame or input poll reads one atomic. Off for runs nobody sits
-at (DARNER_SKIP_START=1, preloads, input replays). DARNER_START_MENU_SHOT=<folder> makes the test
-pictures_for_a_look write its picture as .bmp files.
+Omega: a full-screen start menu over the title's first pictures (DARNER_OMEGA_START_MENU, on; =0: never).
+Tommy (10 Dec 2026): "add a menu like this when you start the game", built into the runner, then
+"take up the whole screen and be more immersive", with better button glyphs that switch with the
+device, the same as in game. A dusk over the water fills the screen (sky, stars, sun, skyline with lit
+windows, its light on the water), painted once per picture size and kept. On it: one big CONTINUE
+tile and, on the right, GITHUB (opens github.com/NitricAcidDev/Omega-VI), MULTIPLAYER (only when
+DARNER_OMEGA_MULTIPLAYER lists an installed multiplayer mod: coop, kerosene) and SETTINGS (opens F1).
+The hints' buttons follow the game's own prompt style (the device used last, DARNER_PROMPTS):
+white key caps (Enter, Esc), Xbox discs (A, B) or PlayStation symbols (cross, circle). D-pad or left
+stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses; B or Esc twice
+quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and presses A for the
+player every 2 s until the world is shown or they press something. The start gate's percentage
+shows on CONTINUE instead of its notice. Copied over the picture through two uploads only while it
+is up and repainted only on a change; its buffers and scene are let go 3 s after it closes, and from
+then on a frame or input poll reads one atomic. Off for runs nobody sits at (DARNER_SKIP_START=1,
+preloads, input replays). DARNER_START_MENU_SHOT=<folder> makes the test pictures_for_a_look write
+its pictures as .bmp files.
 
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
 index 15501cd..7ea4f99 100644
@@ -56,6 +61,26 @@ index 15501cd..7ea4f99 100644
                  advisor: panel::Advisor::new(),
                  menu: menu::Menu::new(),
                  tearing,
+diff --git a/crates/darner-gpu/src/host/font.rs b/crates/darner-gpu/src/host/font.rs
+index 77adfae..4077415 100644
+--- a/crates/darner-gpu/src/host/font.rs
++++ b/crates/darner-gpu/src/host/font.rs
+@@ -399,6 +399,15 @@ impl Canvas {
+         }
+     }
+ 
++    /// Omega (runner-231): the pixels of `other`, a picture of the same size (a painted
++    /// background reused under each repaint).
++    pub(super) fn copy_from(&mut self, other: &Canvas) {
++        if (other.width, other.height) == (self.width, self.height) {
++            let from = other.pixels();
++            self.pixels_mut().copy_from_slice(from);
++        }
++    }
++
+     pub(super) fn clear(&mut self, (r, g, b): Rgb) {
+         let px = [b, g, r, 0xFF];
+         for chunk in self.pixels_mut().chunks_exact_mut(4) {
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
 index e3aa0fd..395850c 100644
 --- a/crates/darner-gpu/src/host/menu.rs
@@ -75,7 +100,7 @@ index e3aa0fd..395850c 100644
  static MOUSE_LEFT_PRESS: Mutex<Option<MouseTarget>> = Mutex::new(None);
  
 diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
-index 74f85dd..faf0a52 100644
+index 74f85dd..0cfa186 100644
 --- a/crates/darner-gpu/src/host/panel.rs
 +++ b/crates/darner-gpu/src/host/panel.rs
 @@ -1126,14 +1126,14 @@ fn render_advisor(lines: &[String], pct: u32) -> Option<(Canvas, u32)> {
@@ -96,20 +121,25 @@ index 74f85dd..faf0a52 100644
      drawn: u32,
      pitch: u32,
      uploads: Vec<(ID3D12Resource, *mut u8)>,
-@@ -1153,7 +1153,11 @@ impl Buffers {
+@@ -1153,11 +1153,15 @@ impl Buffers {
      }
  
      fn new_for(host: &Host, kind: Kind, format: DXGI_FORMAT, pct: u32, blend: bool) -> Option<Buffers> {
 -        let (width, height) = box_size(kind, pct);
-+        Self::of_size(host, box_size(kind, pct), format, pct, blend)
++        Self::of_size(host, box_size(kind, pct), format, pct, blend, UPLOADS)
 +    }
 +
 +    /// Omega (runner-220): the buffers of a box of this size in pixels (the start menu's).
-+    pub(super) fn of_size(host: &Host, (width, height): (u32, u32), format: DXGI_FORMAT, pct: u32, blend: bool) -> Option<Buffers> {
++    pub(super) fn of_size(host: &Host, (width, height): (u32, u32), format: DXGI_FORMAT, pct: u32, blend: bool, uploads: usize) -> Option<Buffers> {
          let bytes_each = if blend { 4 } else { bpp(format)? };
          let pitch = (width * bytes_each).next_multiple_of(256);
          let bytes = u64::from(pitch) * u64::from(height);
-@@ -1186,7 +1190,7 @@ impl Buffers {
+-        let uploads = (0..UPLOADS).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
++        let uploads = (0..uploads.max(1)).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
+         let heap = D3D12_HEAP_PROPERTIES {
+             Type: D3D12_HEAP_TYPE_DEFAULT,
+             ..Default::default()
+@@ -1186,14 +1190,14 @@ impl Buffers {
  
      /// Writes the picture `canvas`, of the buffers' size, of which the first `drawn` rows are
      /// shown.
@@ -118,6 +148,14 @@ index 74f85dd..faf0a52 100644
          if (canvas.width, canvas.height) != (self.width, self.height) {
              return;
          }
+         let picture = if self.blend { canvas.pack_see(self.pitch as usize, theme::BG) } else { canvas.pack(self.format, self.pitch as usize) };
+         let Some(picture) = picture else { return };
+         self.drawn = drawn.min(self.height);
+-        self.turn = (self.turn + 1) % UPLOADS;
++        self.turn = (self.turn + 1) % self.uploads.len();
+         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
+         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
+         self.fresh = true;
 @@ -1201,7 +1205,7 @@ impl Buffers {
  
      /// Records the copy of the box onto `back` (of `width` x `height`, in the
@@ -129,17 +167,22 @@ index 74f85dd..faf0a52 100644
              return;
 diff --git a/crates/darner-gpu/src/host/start_menu.rs b/crates/darner-gpu/src/host/start_menu.rs
 new file mode 100644
-index 0000000..de64b17
+index 0000000..1074d47
 --- /dev/null
 +++ b/crates/darner-gpu/src/host/start_menu.rs
-@@ -0,0 +1,487 @@
-+//! Omega (runner-220): the start menu's picture (`crate::start_menu`), in the middle of the
+@@ -0,0 +1,694 @@
++//! Omega (runner-231): the start menu's picture (`crate::start_menu`), over the whole of the
 +//! title's first pictures, and its keys and mouse.
 +//!
-+//! Painted on the CPU as the F1 menu is (`font.rs`) and copied over the picture
-+//! (`panel::Buffers`); painted again only when what it shows changes (the tile picked, the
-+//! quit prompt, the start gate's percentage once a second). Its buffers are let go a few
-+//! seconds after it closes; from then on a frame only reads one atomic.
++//! A dusk over the water and a skyline fill the screen; the tiles sit on it. Painted on the CPU
++//! as the F1 menu is (`font.rs`) and copied over the picture (`panel::Buffers`, two uploads).
++//! The scene is painted once per picture size and kept; a change of what the menu shows (the
++//! tile picked, the quit prompt, the device whose buttons are drawn, the start gate's
++//! percentage once a second) copies it and paints the tiles and words on it again. The
++//! buttons are the game's own prompts' kind ([`sm::device`]): white key caps on the keyboard,
++//! the Xbox pad's discs, or the PlayStation pad's symbols, following the device used last.
++//! Its buffers and the scene are let go a few seconds after it closes; from then on a frame
++//! only reads one atomic.
 +
 +use std::time::{Duration, Instant};
 +
@@ -151,17 +194,17 @@ index 0000000..de64b17
 +    VK_UP, VK_W,
 +};
 +
-+use super::font::{Canvas, Face, Rgb, layout_scale, s, shadow, text_px, theme, ui_scale};
++use super::font::{Canvas, Face, Rgb, mix, theme};
 +use super::panel::{Buffers, Notice};
 +use super::{Host, HostList};
-+use crate::start_menu::{self as sm, Action, Press, Tile};
++use crate::start_menu::{self as sm, Action, Device, Press, Tile};
 +
-+/// The box at 100%, in pixels (one unit a pixel at about 920 lines).
-+const BOX: (u32, u32) = (980, 600);
 +/// The buffers are let go this long after the menu closes (the card has long read them).
 +const LET_GO_AFTER: Duration = Duration::from_secs(3);
 +/// The start gate's line is read again this often.
 +const GATE_EVERY: Duration = Duration::from_secs(1);
++/// Uploads the picture is written through: it changes seldom.
++const UPLOADS: usize = 2;
 +
 +/// The keys watched, and the press each makes.
 +const KEYS: [(u16, Press); 11] = [
@@ -178,34 +221,45 @@ index 0000000..de64b17
 +    (VK_ESCAPE, Press::Back),
 +];
 +
-+/// A rectangle in the box, in pixels: left, top, right, bottom.
++/// A rectangle on the screen, in pixels: left, top, right, bottom.
 +type Rect = (f32, f32, f32, f32);
 +
-+/// Where the parts lie at `pct` with `count` tiles: the tiles (CONTINUE first), the logo's
-+/// baseline box and the hints' row.
++/// Where the parts lie on a screen of `size` with `count` tiles. Laid out on a 1920 x 1080
++/// plan, scaled by the height, the plan's width kept within a 16:9 middle of a wider screen.
 +struct Layout {
 +    size: (u32, u32),
 +    tiles: Vec<Rect>,
-+    logo: Rect,
++    /// The logo's upper left corner.
++    logo: (f32, f32),
++    /// The row of the hints: its left, top, right, bottom.
 +    hints: Rect,
++    /// Pixels per unit of the plan, up and down.
 +    k: f32,
 +}
 +
-+fn layout(pct: u32, count: usize) -> Layout {
-+    let lp = layout_scale(pct);
-+    let k = lp as f32 / 100.0;
-+    let size = (s(BOX.0, lp), s(BOX.1, lp));
-+    let u = |v: f32| v * k;
-+    let (top, bottom) = (104.0, 516.0);
-+    let mut tiles = vec![(u(28.0), u(top), u(548.0), u(bottom))];
++impl Layout {
++    /// A text of `base` pixels on the plan, in pixels here.
++    fn px(&self, base: f32) -> u32 {
++        (base * self.k).round().max(8.0) as u32
++    }
++}
++
++fn layout((width, height): (u32, u32), count: usize) -> Layout {
++    let k = height as f32 / 1080.0;
++    let plan_w = (width as f32).min(height as f32 * 16.0 / 9.0);
++    let ox = (width as f32 - plan_w) / 2.0;
++    let x = |v: f32| ox + v * plan_w / 1920.0;
++    let y = |v: f32| v * k;
++    let (top, bottom) = (262.0, 862.0);
++    let mut tiles = vec![(x(120.0), y(top), x(1040.0), y(bottom))];
 +    let right = count.saturating_sub(1).max(1) as f32;
-+    let gap = 14.0;
++    let gap = 20.0;
 +    let each = (bottom - top - gap * (right - 1.0)) / right;
 +    for i in 0..count.saturating_sub(1) {
 +        let y0 = top + i as f32 * (each + gap);
-+        tiles.push((u(572.0), u(y0), u(952.0), u(y0 + each)));
++        tiles.push((x(1080.0), y(y0), x(1800.0), y(y0 + each)));
 +    }
-+    Layout { size, tiles, logo: (u(28.0), u(18.0), u(952.0), u(92.0)), hints: (u(28.0), u(534.0), u(952.0), u(576.0)), k }
++    Layout { size: (width, height), tiles, logo: (x(120.0), y(86.0)), hints: (x(120.0), y(930.0), x(1800.0), y(990.0)), k }
 +}
 +
 +/// A tile's colours: across its background, and its sun.
@@ -238,126 +292,298 @@ index 0000000..de64b17
 +    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 +}
 +
-+/// A skyline of `n` blocks along the bottom of `r`, in `colour` over what is there by `alpha`;
-+/// the same for the same `seed`.
-+fn skyline(c: &mut Canvas, r: Rect, seed: u32, colour: Rgb, alpha: f32) {
-+    let (x0, y0, x1, y1) = r;
-+    let w = x1 - x0;
-+    let h = y1 - y0;
++/// The next number of a small xorshift, for the scene's stars and blocks.
++fn next(n: &mut u32) -> u32 {
++    *n ^= *n << 13;
++    *n ^= *n >> 17;
++    *n ^= *n << 5;
++    *n
++}
++
++/// A skyline of blocks along the bottom of `r`, in `colour` over what is there by `alpha`; the
++/// same for the same `seed`. `lit`: some windows lit.
++fn skyline(c: &mut Canvas, r: Rect, seed: u32, colour: Rgb, alpha: f32, lit: Option<Rgb>) {
++    let (x0, _, x1, y1) = r;
++    let (w, h) = (x1 - x0, r.3 - r.1);
 +    let mut x = x0;
 +    let mut n = seed.wrapping_mul(2_654_435_761).max(1);
 +    while x < x1 {
-+        n ^= n << 13;
-+        n ^= n >> 17;
-+        n ^= n << 5;
-+        let bw = w * (0.04 + (n % 7) as f32 * 0.012);
-+        let bh = h * (0.12 + ((n >> 8) % 11) as f32 * 0.04);
++        next(&mut n);
++        let bw = (w * (0.02 + (n % 7) as f32 * 0.006)).max(3.0);
++        let bh = h * (0.15 + ((n >> 8) % 17) as f32 * 0.05);
 +        c.shade((x, y1 - bh, (x + bw).min(x1), y1), colour, colour, alpha, alpha);
-+        x += bw + w * 0.004;
++        if let Some(light) = lit {
++            let cell = (bw / 4.0).max(2.0);
++            let mut wy = y1 - bh + cell;
++            while wy < y1 - cell {
++                let mut wx = x + cell * 0.6;
++                while wx < x + bw - cell {
++                    if next(&mut n).is_multiple_of(9) {
++                        c.shade((wx, wy, wx + cell * 0.5, wy + cell * 0.6), light, light, 0.7, 0.7);
++                    }
++                    wx += cell;
++                }
++                wy += cell * 1.4;
++            }
++        }
++        x += bw + w * 0.002;
 +    }
-+    let _ = y0;
 +}
 +
-+/// Paints the menu: `at` the tile picked, `quit` a second back quits, `gate` the start gate's line.
-+fn render(pct: u32, l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>) -> Option<Canvas> {
++/// The scene under the tiles, for the whole screen: a dusk sky with stars, a sun going down
++/// over the water, a skyline along the shore and its light on the water, darker at the edges.
++fn scene(l: &Layout) -> Option<Canvas> {
++    let (w, h) = l.size;
++    let (wf, hf) = (w as f32, h as f32);
++    let mut c = Canvas::new(w, h)?;
++    let horizon = hf * 0.7;
++    // The sky, a row at a time: night at the top, through violet and pink, to orange low down.
++    let stops: [(f32, Rgb); 5] = [(0.0, (10, 6, 26)), (0.3, (38, 14, 66)), (0.55, (110, 30, 100)), (0.85, (236, 88, 110)), (1.0, (255, 160, 96))];
++    for y in 0..h {
++        let t = (y as f32 / horizon).min(1.0);
++        let i = stops.iter().rposition(|&(at, _)| at <= t).unwrap_or(0).min(stops.len() - 2);
++        let (a, ca) = stops[i];
++        let (b, cb) = stops[i + 1];
++        let colour = mix(ca, cb, ((t - a) / (b - a)).clamp(0.0, 1.0));
++        let colour = if (y as f32) < horizon {
++            colour
++        } else {
++            // The water: the sky's low colours, darker with the depth.
++            let d = ((y as f32 - horizon) / (hf - horizon)).clamp(0.0, 1.0);
++            mix((120, 40, 96), (16, 8, 30), d.powf(0.6))
++        };
++        c.fill_rect(0, y, w, y + 1, colour);
++    }
++    // Stars in the upper sky.
++    let mut n = 0x9E37_79B9u32;
++    for _ in 0..(w / 8) {
++        let x = (next(&mut n) % w) as f32;
++        let y = (next(&mut n) % (h * 2 / 5).max(1)) as f32;
++        let r = l.k * (0.8 + (next(&mut n) % 10) as f32 * 0.12);
++        let a = 0.25 + (next(&mut n) % 60) as f32 / 100.0;
++        c.round_rect((x - r, y - r, x + r, y + r), r, (255, 240, 255), (255, 240, 255), a * (1.0 - y / (hf * 0.4)), None);
++    }
++    // The sun, half under the horizon, its glow, and its bands.
++    let (sx, sr) = (wf * 0.5, hf * 0.3);
++    for i in 0..6 {
++        let g = sr * (1.0 + 0.18 * (i + 1) as f32);
++        c.round_rect((sx - g, horizon - g, sx + g, horizon + g), g, (255, 120, 120), (255, 150, 110), 0.05, None);
++    }
++    c.round_rect((sx - sr, horizon - sr, sx + sr, horizon + sr), sr, (255, 214, 120), (255, 150, 150), 1.0, None);
++    for i in 0..7 {
++        let by = horizon - sr * (0.12 + i as f32 * 0.09);
++        let bh = sr * 0.012 * (7 - i) as f32;
++        c.shade((sx - sr, by, sx + sr, by + bh), (236, 88, 110), (236, 88, 110), 1.0, 1.0);
++    }
++    // The far skyline, then the near one with lit windows.
++    skyline(&mut c, (0.0, horizon - hf * 0.18, wf, horizon), 3, (70, 22, 80), 0.75, None);
++    skyline(&mut c, (0.0, horizon - hf * 0.13, wf, horizon), 11, (24, 8, 38), 0.95, Some((255, 200, 120)));
++    // Below the horizon: the water, where the sun and the windows shine as broken lines.
++    let water = hf - horizon;
++    let mut n = 0x2545_F491u32;
++    for i in 0..((water / (3.0 * l.k)) as u32) {
++        let y = horizon + i as f32 * 3.0 * l.k + 2.0 * l.k;
++        let d = (y - horizon) / water;
++        let half = sr * (1.0 - d * 0.5) * (0.4 + (next(&mut n) % 60) as f32 / 100.0);
++        let off = (next(&mut n) % 40) as f32 - 20.0;
++        c.shade((sx - half + off * l.k, y, sx + half + off * l.k, y + 1.2 * l.k), (255, 190, 130), (255, 140, 140), 0.45 * (1.0 - d), 0.45 * (1.0 - d));
++        if next(&mut n).is_multiple_of(3) {
++            let x = (next(&mut n) % w) as f32;
++            c.shade((x, y, x + 30.0 * l.k, y + l.k), (255, 200, 120), (255, 200, 120), 0.25 * (1.0 - d), 0.25 * (1.0 - d));
++        }
++    }
++    // Darker towards the edges, for the tiles to stand out.
++    let steps = 24;
++    for i in 0..steps {
++        let t = i as f32 / steps as f32;
++        let a = 0.55 * (1.0 - t).powi(2);
++        let (ex, ey) = (wf * 0.18 * t, hf * 0.18 * t);
++        let (sx1, sy1) = (wf * 0.18 / steps as f32, hf * 0.18 / steps as f32);
++        c.shade((ex, 0.0, ex + sx1, hf), (0, 0, 0), (0, 0, 0), a, a);
++        c.shade((wf - ex - sx1, 0.0, wf - ex, hf), (0, 0, 0), (0, 0, 0), a, a);
++        c.shade((0.0, ey, wf, ey + sy1), (0, 0, 0), (0, 0, 0), a, a);
++        c.shade((0.0, hf - ey - sy1, wf, hf - ey), (0, 0, 0), (0, 0, 0), a, a);
++    }
++    // The theme's bar along the very top.
++    c.top_gradient_bar(w, (3.0 * l.k).max(2.0) as u32, theme::PINK, theme::CYAN);
++    Some(c)
++}
++
++/// A button the hints show.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Button {
++    Choose,
++    Back,
++}
++
++/// A thick line from `a` to `b`, `width` across, in `colour`, as a row of discs.
++fn line(c: &mut Canvas, a: (f32, f32), b: (f32, f32), width: f32, colour: Rgb) {
++    let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
++    let steps = (len / (width * 0.25)).ceil().max(1.0) as u32;
++    let r = width / 2.0;
++    for i in 0..=steps {
++        let t = i as f32 / steps as f32;
++        let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
++        c.round_rect((x - r, y - r, x + r, y + r), r, colour, colour, 1.0, None);
++    }
++}
++
++/// Draws `button` as the game's prompts draw it on `device`, `size` high, its left edge at `x`
++/// and its middle at `mid`. How wide it is.
++fn glyph(c: &mut Canvas, device: Device, button: Button, x: f32, mid: f32, size: f32) -> f32 {
++    let (y0, y1) = (mid - size / 2.0, mid + size / 2.0);
++    match device {
++        Device::Keys => {
++            // As the game's key caps: a white cap, the key's name in black.
++            let label = match button {
++                Button::Choose => "Enter",
++                Button::Back => "Esc",
++            };
++            let face = Face::ui((size * 0.5).round() as u32, true);
++            let (tw, _) = c.text_size(label, face);
++            let w = (tw as f32 + size * 0.7).max(size);
++            c.round_rect((x, y0, x + w, y1), size * 0.2, (250, 250, 252), (232, 232, 238), 1.0, None);
++            c.text_mid((x + (w - tw as f32) / 2.0) as i32, mid as i32, label, face, (10, 10, 12), false);
++            w
++        }
++        Device::Xbox => {
++            // As the game's pad prompts: a dark disc, the button's letter in its colour.
++            let (letter, colour) = match button {
++                Button::Choose => ("A", (110, 200, 70)),
++                Button::Back => ("B", (238, 64, 64)),
++            };
++            c.round_rect((x, y0, x + size, y1), size / 2.0, (24, 24, 28), (24, 24, 28), 0.95, None);
++            c.round_rect((x, y0, x + size, y1), size / 2.0, (200, 200, 210), (200, 200, 210), 0.6, Some(size * 0.05));
++            let face = Face::ui((size * 0.6).round() as u32, true);
++            let (lw, _) = c.text_size(letter, face);
++            c.text_mid((x + (size - lw as f32) / 2.0) as i32, mid as i32, letter, face, colour, false);
++            size
++        }
++        Device::PlayStation => {
++            // As the game's PlayStation prompts: the disc, with a cross or a circle about two
++            // thirds of it across.
++            c.round_rect((x, y0, x + size, y1), size / 2.0, (24, 24, 28), (24, 24, 28), 0.95, None);
++            c.round_rect((x, y0, x + size, y1), size / 2.0, (200, 200, 210), (200, 200, 210), 0.6, Some(size * 0.05));
++            let (cx, stroke) = (x + size / 2.0, size * 0.11);
++            match button {
++                Button::Choose => {
++                    let r = size * 0.63 / 2.0 * std::f32::consts::FRAC_1_SQRT_2;
++                    let colour = (124, 178, 232);
++                    line(c, (cx - r, mid - r), (cx + r, mid + r), stroke, colour);
++                    line(c, (cx - r, mid + r), (cx + r, mid - r), stroke, colour);
++                }
++                Button::Back => {
++                    let r = size * 0.715 / 2.0 - stroke / 2.0;
++                    c.round_rect((cx - r - stroke / 2.0, mid - r - stroke / 2.0, cx + r + stroke / 2.0, mid + r + stroke / 2.0), r + stroke / 2.0, (232, 104, 112), (232, 104, 112), 1.0, Some(stroke));
++                }
++            }
++            size
++        }
++    }
++}
++
++/// Paints the menu over `background` (the [`scene`]): `at` the tile picked, `quit` a second
++/// back quits, `gate` the start gate's line, `device` whose buttons are drawn.
++fn render(background: &Canvas, l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device) -> Option<Canvas> {
 +    let (w, h) = l.size;
 +    let mut c = Canvas::new(w, h)?;
++    c.copy_from(background);
 +    let k = l.k;
-+    c.clear(theme::BG);
-+    // The box: a dusk running down into the theme's dark, its edge and the theme's top bar.
-+    const STRIPS: u32 = 48;
-+    for i in 0..STRIPS {
-+        let (y0, y1) = (h as f32 * i as f32 / STRIPS as f32, h as f32 * (i + 1) as f32 / STRIPS as f32);
-+        let a = 0.6 * (1.0 - i as f32 / STRIPS as f32);
-+        c.shade((0.0, y0, w as f32, y1), (46, 22, 70), (70, 26, 72), a, a);
-+    }
-+    c.stroke_border(super::font::border(pct), h, theme::BORDER);
-+    c.top_gradient_bar(w, s(3, layout_scale(pct)), theme::PINK, theme::CYAN);
++    let shadow = (2.0 * k).max(1.0) as i32;
 +
-+    // The logo: OMEGA in the text's colour, VI in pink, in the middle.
-+    let big = Face::ui(text_px(54, pct), true);
++    // The logo: OMEGA in white, VI in pink, and a line under it.
++    let big = Face::ui(l.px(104.0), true);
 +    let (ow, oh) = c.text_size("OMEGA ", big);
-+    let (vw, _) = c.text_size("VI", big);
-+    let lx = ((l.logo.0 + l.logo.2) / 2.0 - (ow + vw) as f32 / 2.0) as i32;
-+    let ly = ((l.logo.1 + l.logo.3) / 2.0) as i32 - oh / 2;
-+    c.text(lx, ly, "OMEGA ", big, theme::TEXT, shadow(pct) * 2);
-+    c.text(lx + ow, ly, "VI", big, theme::PINK, shadow(pct) * 2);
++    let (lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
++    c.text(lx, ly, "OMEGA ", big, theme::TEXT, shadow * 2);
++    c.text(lx + ow, ly, "VI", big, theme::PINK, shadow * 2);
++    let small = Face::ui(l.px(22.0), false);
++    c.text(lx + (4.0 * k) as i32, ly + oh, "Welcome back", small, (236, 220, 240), shadow);
 +
 +    for (i, (&tile, &r)) in tiles.iter().zip(&l.tiles).enumerate() {
 +        let picked = i == at;
 +        let (left, right, sun) = colours(tile);
-+        let radius = 10.0 * k;
++        let radius = 14.0 * k;
 +        let (x0, y0, x1, y1) = r;
 +        let (tw, th) = (x1 - x0, y1 - y0);
++        // Its shadow on the scene.
++        c.round_rect((x0 + 6.0 * k, y0 + 10.0 * k, x1 + 6.0 * k, y1 + 10.0 * k), radius, (0, 0, 0), (0, 0, 0), 0.45, None);
 +        // Its own small picture: a sky, a sun low over the water and a skyline.
 +        c.round_rect(r, radius, left, right, 1.0, None);
 +        let d = th.min(tw) * if i == 0 { 0.62 } else { 0.7 };
 +        let (sx, sy) = (x0 + tw * if i == 0 { 0.62 } else { 0.78 }, y0 + th * 0.58);
 +        c.round_rect((sx - d / 2.0, sy - d / 2.0, sx + d / 2.0, sy + d / 2.0), d / 2.0, sun, sun, 0.55, None);
-+        // The sun's bands, as a dusk's.
 +        for b in 0..4 {
 +            let by = sy + d * (0.05 + b as f32 * 0.1);
 +            c.shade((sx - d / 2.0, by, sx + d / 2.0, by + d * 0.03 * (b + 1) as f32), right, right, 0.85, 0.85);
 +        }
-+        skyline(&mut c, (x0 + 2.0, y0 + th * 0.45, x1 - 2.0, y0 + th * 0.86), i as u32 + 7, (24, 10, 40), 0.55);
-+        c.shade((x0, y0 + th * 0.86, x1, y1), (20, 10, 40), (40, 20, 70), 0.6, 0.6);
++        skyline(&mut c, (x0 + 2.0, y0 + th * 0.45, x1 - 2.0, y0 + th * 0.86), i as u32 + 7, (24, 10, 40), 0.55, None);
++        c.shade((x0 + radius * 0.3, y0 + th * 0.86, x1 - radius * 0.3, y1 - radius * 0.3), (20, 10, 40), (40, 20, 70), 0.6, 0.6);
 +        // The words, at the bottom on the left.
 +        let (name, under) = words(tile, gate);
-+        let pad = 22.0 * k;
-+        let name_face = Face::ui(text_px(if i == 0 { 60 } else { 38 }, pct), true);
-+        let under_face = Face::ui(text_px(16, pct), false);
++        let pad = 30.0 * k;
++        let name_face = Face::ui(l.px(if i == 0 { 96.0 } else { 58.0 }), true);
++        let under_face = Face::ui(l.px(24.0), false);
 +        let (_, uh) = c.text_size(&under, under_face);
 +        let (_, nh) = c.text_size(&name, name_face);
-+        let under_room = if under.is_empty() { 0.0 } else { uh as f32 + 14.0 * k };
++        let under_room = if under.is_empty() { 0.0 } else { uh as f32 + 18.0 * k };
 +        let name_y = y1 - pad - under_room - nh as f32;
-+        c.text((x0 + pad) as i32, name_y as i32, &name, name_face, theme::TEXT, shadow(pct) * 2);
++        c.text((x0 + pad) as i32, name_y as i32, &name, name_face, theme::TEXT, shadow * 2);
 +        if !under.is_empty() {
 +            let room = (tw - 2.0 * pad) as i32;
-+            let under = c.fitted(&under, under_face, room - (16.0 * k) as i32).to_owned();
++            let under = c.fitted(&under, under_face, room - (20.0 * k) as i32).to_owned();
 +            let (uw, _) = c.text_size(&under, under_face);
-+            let py = y1 - pad - uh as f32 - 8.0 * k;
-+            c.round_rect((x0 + pad - 4.0 * k, py, x0 + pad + uw as f32 + 12.0 * k, y1 - pad + 2.0 * k), 4.0 * k, (14, 10, 24), (14, 10, 24), 0.7, None);
-+            c.text((x0 + pad + 4.0 * k) as i32, (py + 4.0 * k) as i32, &under, under_face, theme::TEXT, 0);
++            let py = y1 - pad - uh as f32 - 10.0 * k;
++            c.round_rect((x0 + pad - 6.0 * k, py, x0 + pad + uw as f32 + 14.0 * k, y1 - pad + 3.0 * k), 5.0 * k, (14, 10, 24), (14, 10, 24), 0.7, None);
++            c.text((x0 + pad + 4.0 * k) as i32, (py + 5.0 * k) as i32, &under, under_face, theme::TEXT, 0);
 +        }
 +        // MULTIPLAYER's badge: what lets it show.
 +        if tile == Tile::Multiplayer {
-+            let f = Face::ui(text_px(13, pct), true);
++            let f = Face::ui(l.px(19.0), true);
 +            let (bw, bh) = c.text_size("MOD INSTALLED", f);
-+            let (bx1, by0) = (x1 - 12.0 * k, y0 + 12.0 * k);
-+            let bx0 = bx1 - bw as f32 - 16.0 * k;
-+            c.round_rect((bx0, by0, bx1, by0 + bh as f32 + 6.0 * k), 3.0 * k, theme::PINK, (190, 70, 230), 1.0, None);
-+            c.text((bx0 + 8.0 * k) as i32, (by0 + 3.0 * k) as i32, "MOD INSTALLED", f, theme::TEXT, 0);
++            let (bx1, by0) = (x1 - 18.0 * k, y0 + 18.0 * k);
++            let bx0 = bx1 - bw as f32 - 22.0 * k;
++            c.round_rect((bx0, by0, bx1, by0 + bh as f32 + 8.0 * k), 4.0 * k, theme::PINK, (190, 70, 230), 1.0, None);
++            c.text((bx0 + 11.0 * k) as i32, (by0 + 4.0 * k) as i32, "MOD INSTALLED", f, theme::TEXT, 0);
 +        }
 +        if picked {
-+            c.round_rect((x0 - 3.0 * k, y0 - 3.0 * k, x1 + 3.0 * k, y1 + 3.0 * k), radius + 3.0 * k, theme::TEXT, theme::TEXT, 1.0, Some(3.0 * k));
++            c.round_rect((x0 - 5.0 * k, y0 - 5.0 * k, x1 + 5.0 * k, y1 + 5.0 * k), radius + 5.0 * k, theme::TEXT, theme::TEXT, 1.0, Some(4.0 * k));
 +        } else {
-+            c.round_rect(r, radius, theme::BG, theme::BG, 0.38, None);
++            c.round_rect(r, radius, (10, 6, 20), (10, 6, 20), 0.42, None);
 +        }
 +    }
 +
-+    // The hints, on the right of the bottom row: what A and B do.
-+    let face = Face::ui(text_px(17, pct), false);
-+    let key_face = Face::ui(text_px(14, pct), true);
++    // The hints, on the right of the bottom row: what choose and back do, with the buttons of
++    // the device used last.
 +    let (hx0, hy0, hx1, hy1) = l.hints;
++    let mid = (hy0 + hy1) / 2.0;
++    let face = Face::ui(l.px(28.0), false);
++    let size = (hy1 - hy0) * 0.78;
 +    let mut right = hx1;
 +    let quit_words = if quit { "Press again to quit" } else { "Quit" };
-+    for (label, key, colour) in [(quit_words, "B", if quit { theme::CORAL } else { theme::TEXT }), ("Choose", "A", theme::TEXT)] {
++    for (label, button, colour) in [(quit_words, Button::Back, if quit { theme::CORAL } else { theme::TEXT }), ("Choose", Button::Choose, theme::TEXT)] {
 +        let (tw, _) = c.text_size(label, face);
-+        let ring = hy1 - hy0 - 12.0 * k;
-+        let width = 14.0 * k + tw as f32 + 10.0 * k + ring + 12.0 * k;
++        // The button's width first: a key cap is as wide as its name.
++        let mut probe = Canvas::new(1, 1)?;
++        let gw = match device {
++            Device::Keys => {
++                let (kw, _) = probe.text_size(if button == Button::Choose { "Enter" } else { "Esc" }, Face::ui((size * 0.5).round() as u32, true));
++                (kw as f32 + size * 0.7).max(size)
++            }
++            _ => size,
++        };
++        let width = gw + 14.0 * k + tw as f32;
 +        let left = right - width;
-+        c.round_rect((left, hy0, right, hy1), 4.0 * k, (52, 40, 78), (52, 40, 78), 0.9, None);
-+        c.text_mid((left + 14.0 * k) as i32, ((hy0 + hy1) / 2.0) as i32, label, face, colour, false);
-+        let rx = right - 12.0 * k - ring;
-+        let ry = hy0 + 6.0 * k;
-+        c.round_rect((rx, ry, rx + ring, ry + ring), ring / 2.0, theme::TEXT, theme::TEXT, 1.0, Some(2.0 * k));
-+        let (kw, _) = c.text_size(key, key_face);
-+        c.text_mid((rx + ring / 2.0) as i32 - kw / 2, (ry + ring / 2.0) as i32, key, key_face, theme::TEXT, false);
-+        right = left - 12.0 * k;
++        glyph(&mut c, device, button, left, mid, size);
++        c.text_mid((left + gw + 14.0 * k) as i32, mid as i32, label, face, colour, false);
++        right = left - 44.0 * k;
 +    }
-+    // On the left of that row: the keys too.
-+    let small = Face::ui(text_px(14, pct), false);
-+    c.text_mid(hx0 as i32, ((hy0 + hy1) / 2.0) as i32, "Arrows, mouse or d-pad to pick  ·  Enter or A to choose  ·  Esc or B twice to quit", small, theme::MUTED, false);
++    // On the left of that row: how to pick, for the same device.
++    let pick = match device {
++        Device::Keys => "Arrow keys or the mouse to pick",
++        Device::Xbox | Device::PlayStation => "D-pad or left stick to pick",
++    };
++    c.text_mid(hx0 as i32, mid as i32, pick, Face::ui(l.px(24.0), false), (220, 205, 232), false);
 +    Some(c)
 +}
 +
@@ -384,8 +610,10 @@ index 0000000..de64b17
 +#[derive(Default)]
 +pub(super) struct StartMenu {
 +    buffers: Option<Buffers>,
-+    /// The format and scale the buffers are of.
-+    made_for: Option<(DXGI_FORMAT, u32)>,
++    /// The format and size the buffers (and the scene) are of.
++    made_for: Option<(DXGI_FORMAT, (u32, u32))>,
++    /// The scene, painted once for the size ([`scene`]).
++    scene: Option<Canvas>,
 +    /// What was painted last: the change count and the gate's line.
 +    painted: Option<(u64, Option<String>)>,
 +    gate: Option<String>,
@@ -441,22 +669,24 @@ index 0000000..de64b17
 +            self.keys = None;
 +            return;
 +        }
-+        let pct = ui_scale(height);
-+        let l = layout(pct, sm::tiles().len());
-+        let at = (width.saturating_sub(l.size.0) / 2, height.saturating_sub(l.size.1) / 2);
-+        self.read_input(&l, at, (width, height));
-+        if self.failed && self.made_for == Some((format, pct)) {
++        let size = (width, height);
++        let l = layout(size, sm::tiles().len());
++        self.read_input(&l, size);
++        if self.failed && self.made_for == Some((format, size)) {
 +            return;
 +        }
 +        #[cfg(any(feature = "diagnostics", feature = "record"))]
 +        let _ours = crate::replay::record::unrecorded();
-+        if self.made_for != Some((format, pct)) || self.buffers.is_none() {
-+            self.buffers = Buffers::of_size(host, l.size, format, pct, false);
-+            self.made_for = Some((format, pct));
-+            self.failed = self.buffers.is_none();
++        if self.made_for != Some((format, size)) || self.buffers.is_none() {
++            // (The old buffers go: a picture of another size is never copied from them again,
++            // and a resize waits for the card.)
++            self.buffers = Buffers::of_size(host, size, format, super::font::ui_scale(height), false, UPLOADS);
++            self.scene = scene(&l);
++            self.made_for = Some((format, size));
++            self.failed = self.buffers.is_none() || self.scene.is_none();
 +            self.painted = None;
 +            if self.failed {
-+                tracing::warn!("start menu: no buffers for its picture");
++                tracing::warn!(width, height, "start menu: no buffers for its picture");
 +                return;
 +            }
 +        }
@@ -469,16 +699,17 @@ index 0000000..de64b17
 +        let Some(buffers) = &mut self.buffers else { return };
 +        let want = (changes, self.gate.clone());
 +        if self.painted.as_ref() != Some(&want)
-+            && let Some(canvas) = render(pct, &l, sm::tiles(), picked, quit, self.gate.as_deref())
++            && let Some(scene) = &self.scene
++            && let Some(canvas) = render(scene, &l, sm::tiles(), picked, quit, self.gate.as_deref(), sm::device())
 +        {
 +            buffers.write(&canvas, canvas.height);
 +            self.painted = Some(want);
 +        }
-+        buffers.copy(&list.list, back, at, (width, height));
++        buffers.copy(&list.list, back, (0, 0), size);
 +    }
 +
 +    /// The keys and the mouse, at each frame while the menu is up.
-+    fn read_input(&mut self, l: &Layout, at: (u32, u32), size: (u32, u32)) {
++    fn read_input(&mut self, l: &Layout, size: (u32, u32)) {
 +        let ours = focused();
 +        let mut now = 0u32;
 +        // Alt+Enter switches fullscreen; its Enter is not the menu's.
@@ -507,7 +738,7 @@ index 0000000..de64b17
 +        // over the tile it began on.
 +        let cursor = if ours { super::menu::cursor_on(size) } else { None };
 +        let on = cursor.and_then(|(x, y)| {
-+            let (x, y) = (x as f32 - at.0 as f32, y as f32 - at.1 as f32);
++            let (x, y) = (x as f32, y as f32);
 +            l.tiles.iter().position(|&(x0, y0, x1, y1)| x >= x0 && x < x1 && y >= y0 && y < y1)
 +        });
 +        if cursor.is_some() && cursor != self.last_cursor && self.last_cursor.is_some() && let Some(i) = on {
@@ -533,6 +764,7 @@ index 0000000..de64b17
 +        let closed = *self.closed_at.get_or_insert(now);
 +        if self.buffers.is_some() && now.duration_since(closed) >= LET_GO_AFTER {
 +            self.buffers = None;
++            self.scene = None;
 +        }
 +        if sm::chosen_tile() == Some(Tile::Multiplayer) && !self.said {
 +            if crate::world_since().is_none() {
@@ -565,41 +797,41 @@ index 0000000..de64b17
 +    use super::*;
 +
 +    #[test]
-+    fn the_tiles_fit_the_box() {
-+        for pct in [95, 117, 156, 275] {
++    fn the_tiles_fit_the_screen() {
++        for size in [(1280, 720), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160), (1280, 1024)] {
 +            for count in [3, 4] {
-+                let l = layout(pct, count);
++                let l = layout(size, count);
 +                assert_eq!(l.tiles.len(), count);
 +                for &(x0, y0, x1, y1) in &l.tiles {
-+                    assert!(x0 >= 0.0 && y0 > l.logo.3 && x1 <= l.size.0 as f32 && y1 < l.hints.1, "{pct} {count}");
++                    assert!(x0 >= 0.0 && y0 > l.logo.1 && x1 <= size.0 as f32 && y1 < l.hints.1, "{size:?} {count}");
 +                }
 +            }
 +        }
 +    }
 +
-+    /// `DARNER_START_MENU_SHOT=<folder>`: the menu painted at 1080 and 1440 lines, with and
-+    /// without MULTIPLAYER, as .bmp files there, to look at without starting the game.
++    /// `DARNER_START_MENU_SHOT=<folder>`: the menu painted at several sizes, devices and states,
++    /// as .bmp files there, to look at without starting the game.
 +    #[test]
 +    fn pictures_for_a_look() {
 +        let Some(dir) = std::env::var_os("DARNER_START_MENU_SHOT") else { return };
 +        let dir = std::path::PathBuf::from(dir);
 +        let with = [Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings];
 +        let without = [Tile::Continue, Tile::GitHub, Tile::Settings];
-+        for (name, tiles, at, quit, gate) in [
-+            ("start-menu-1080", &with[..], 0, false, None),
-+            ("start-menu-1080-gate", &without[..], 0, false, Some("GETTING THE GAME READY  45%")),
-+            ("start-menu-1080-quit", &without[..], 2, true, None),
-+            ("start-menu-1440", &with[..], 2, false, None),
++        for (name, size, tiles, at, quit, gate, device) in [
++            ("start-menu-xbox-1080", (1920, 1080), &with[..], 0, false, None, Device::Xbox),
++            ("start-menu-keys-1080", (1920, 1080), &without[..], 1, false, Some("GETTING THE GAME READY  45%"), Device::Keys),
++            ("start-menu-playstation-1080", (1920, 1080), &without[..], 2, true, None, Device::PlayStation),
++            ("start-menu-xbox-ultrawide", (3440, 1440), &with[..], 3, false, None, Device::Xbox),
 +        ] {
-+            let pct = ui_scale(if name.ends_with("1440") { 1440 } else { 1080 });
-+            let l = layout(pct, tiles.len());
-+            let c = render(pct, &l, tiles, at, quit, gate).expect("painted");
++            let l = layout(size, tiles.len());
++            let background = scene(&l).expect("scene");
++            let c = render(&background, &l, tiles, at, quit, gate, device).expect("painted");
 +            let (w, h) = (c.width as usize, c.height as usize);
 +            let rgba = c.pack(DXGI_FORMAT_R8G8B8A8_UNORM, w * 4).expect("packed");
 +            let mut bmp = Vec::with_capacity(54 + w * h * 4);
-+            let size = (54 + w * h * 4) as u32;
++            let bytes = (54 + w * h * 4) as u32;
 +            bmp.extend_from_slice(b"BM");
-+            bmp.extend_from_slice(&size.to_le_bytes());
++            bmp.extend_from_slice(&bytes.to_le_bytes());
 +            bmp.extend_from_slice(&[0; 4]);
 +            bmp.extend_from_slice(&54u32.to_le_bytes());
 +            bmp.extend_from_slice(&40u32.to_le_bytes());
@@ -613,6 +845,19 @@ index 0000000..de64b17
 +            }
 +            std::fs::write(dir.join(format!("{name}.bmp")), bmp).expect("written");
 +        }
++    }
++
++    /// How long a repaint takes at 1080 lines (the scene painted once, then the tiles).
++    #[test]
++    fn a_repaint_is_quick() {
++        let l = layout((1920, 1080), 4);
++        let t = Instant::now();
++        let background = scene(&l).expect("scene");
++        let scene_ms = t.elapsed().as_secs_f64() * 1000.0;
++        let t = Instant::now();
++        let _ = render(&background, &l, &[Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings], 0, false, None, Device::Xbox);
++        let render_ms = t.elapsed().as_secs_f64() * 1000.0;
++        eprintln!("scene {scene_ms:.1} ms, repaint {render_ms:.1} ms");
 +    }
 +
 +    #[test]
@@ -667,10 +912,10 @@ index d0bcffc..639395b 100644
          let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
 diff --git a/crates/darner-gpu/src/start_menu.rs b/crates/darner-gpu/src/start_menu.rs
 new file mode 100644
-index 0000000..eaa0b30
+index 0000000..8d8f549
 --- /dev/null
 +++ b/crates/darner-gpu/src/start_menu.rs
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,435 @@
 +//! Omega (runner-220): the start menu, drawn by the runner over the title's first pictures.
 +//!
 +//! Tommy (10 December 2026): "add a menu like this when you start the game", built into the
@@ -851,6 +1096,34 @@ index 0000000..eaa0b30
 +fn close(reason: &str) {
 +    if !CLOSED.swap(true, Ordering::Relaxed) {
 +        tracing::info!(reason, "start menu: closed");
++    }
++}
++
++/// Whose button pictures the menu shows: the game's prompt style, which follows the device
++/// used last (the input module tells it, [`set_device`]).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Device {
++    Keys,
++    Xbox,
++    PlayStation,
++}
++
++static DEVICE: AtomicU8 = AtomicU8::new(1);
++
++/// The game's prompt style now: a change is drawn at once.
++pub fn set_device(device: Device) {
++    let v = device as u8;
++    if DEVICE.swap(v, Ordering::Relaxed) != v {
++        state().changes += 1;
++    }
++}
++
++/// The button pictures to show.
++pub fn device() -> Device {
++    match DEVICE.load(Ordering::Relaxed) {
++        0 => Device::Keys,
++        2 => Device::PlayStation,
++        _ => Device::Xbox,
 +    }
 +}
 +
@@ -1079,10 +1352,10 @@ index 0000000..eaa0b30
 +    }
 +}
 diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
-index 6125662..18c723c 100644
+index 6125662..5af33f0 100644
 --- a/crates/darner-hle/src/modules/gameinput.rs
 +++ b/crates/darner-hle/src/modules/gameinput.rs
-@@ -1132,6 +1132,44 @@ impl Hub {
+@@ -1132,6 +1132,50 @@ impl Hub {
          // and Space) are kept from the title; A or Enter held 3 s opens the start
          // (`darner_gpu::start_gate`, `DARNER_OMEGA_START_GATE=0`: never).
          let (mut pads, mut keys, mut overlay) = (pads, keys, overlay);
@@ -1112,6 +1385,12 @@ index 6125662..18c723c 100644
 +                }
 +            }
 +            darner_gpu::start_menu::pad_held(held);
++            // The same button pictures as the game's prompts: the device used last.
++            darner_gpu::start_menu::set_device(match prompt_style() {
++                PromptStyle::Keys => darner_gpu::start_menu::Device::Keys,
++                PromptStyle::Xbox => darner_gpu::start_menu::Device::Xbox,
++                PromptStyle::PlayStation => darner_gpu::start_menu::Device::PlayStation,
++            });
 +            for pad in pads.iter_mut().flatten() {
 +                *pad = PadState::default();
 +            }
