@@ -2064,3 +2064,17 @@ With it on, 1,044 BLASes were compacted from 876 MB to 343 MB (322 gave too litt
 into again first). A-B-A flicker 0.5 against 2.5 a minute, inside the 0-8 range of earlier runs. No device
 removal. The card held more textures (tex-block-used 2,117 -> 2,154 MB) and fewer went to the PC's memory.
 
+## Patch 211: smaller parked texture blocks (10 December, diag build with patches 200, 210, 211)
+
+A 4-minute bench never fills the card, so the card's texture target was forced to 7 GB
+(`DARNER_TEX_PARK_CARD_MB=7000`) to make textures park; `DARNER_OMEGA_PARK_SMALL_BLOCKS=0` against on:
+
+| Run | Median fps | 1 % low | p99 ms | Parked textures | Parked blocks | Free in them |
+|---|---|---|---|---|---|---|
+| 64 MiB blocks | 19.2 | 9.9 | 101.0 | 9,461 (390 MB) | 9 (576 MB) | 182 MB |
+| 16 MiB blocks | 20.7 | 10.5 | 94.8 | 7,422 (170 MB) | 11 (176 MB) | 4-8 MB |
+
+No device removal. A-B-A flicker 3.8 and 12 a minute; an earlier pair of the same build with
+nothing parked gave 17 and 3, so flicker counts in 4-minute runs vary too much to read from.
+Base runs of the same diag build (patch 210 on, nothing forced): 20.3 and 20.6 fps.
+

@@ -1,0 +1,133 @@
+Omega: smaller parked texture blocks (DARNER_OMEGA_PARK_SMALL_BLOCKS, on; =0: 64 MiB as before).
+A block of the PC's memory for parked textures is now 16 MiB, or the texture's own size rounded to
+64 KiB when larger (at most 64 MiB). On Tommy's 2.5 h downtown run (V483) 92 parked blocks of
+64 MiB held 5,888 MB for 3,749 MB of textures (45,505, 82 KB on average); 29-36 of them were under
+a quarter full for the last hour, each kept by a few textures still in use, which neither the
+sweep nor compaction (idle textures only) gives back: 1.8 GB held for some 120 MB. The parked
+bytes the room checks weigh are now the blocks' own sizes. Bench with the card target forced to
+7 GB so textures park (4 min each): 64 MiB blocks 576 MB for 390 MB of textures (182 MB free),
+16 MiB blocks 192 MB for 180 MB (8 MB free); fps 19.2 and 20.7, no device removal.
+
+diff --git a/crates/darner-gpu/src/pool.rs b/crates/darner-gpu/src/pool.rs
+index 94affe5..18a0857 100644
+--- a/crates/darner-gpu/src/pool.rs
++++ b/crates/darner-gpu/src/pool.rs
+@@ -1364,7 +1364,7 @@ fn park_limits() -> (Option<u64>, Option<u64>, u64, u64) {
+ fn refresh_park_shared_room(memory: Option<[u64; 4]>) {
+     let (max_park, keep_free, phys_floor, commit_floor) = park_limits();
+     let parked_bytes = if max_park.is_some() {
+-        (lock(&PARKED).blocks.iter().flatten().count() + lock(&PARKED_SMALL).blocks.iter().flatten().count()) as u64 * BLOCK
++        parked_block_bytes()
+     } else {
+         0
+     };
+@@ -1473,8 +1473,6 @@ pub(crate) fn parked_now() -> [u64; 2] {
+     [n(PARK_MADE).saturating_sub(n(PARK_GONE)), n(PARK_MADE_BYTES).saturating_sub(n(PARK_GONE_BYTES))]
+ }
+ 
+-/// The size of a parked block ([`parked_heap`]).
+-pub(crate) const PARK_BLOCK: u64 = BLOCK;
+ 
+ /// The parked pools' blocks and the bytes free in them; the card's texture
+ /// blocks and the bytes free in them. For the park's line.
+@@ -1548,8 +1546,41 @@ pub(crate) fn pc_shared_has_room(shared_budget: u64, shared_used: u64, critical:
+     !critical && (shared_budget == 0 || shared_used.saturating_add(BLOCK) <= shared_budget / 100 * 85)
+ }
+ 
+-/// A block of the PC's memory for parked textures ([`park_on`]).
++/// The size of a parked block made for a texture of `len` bytes: [`PARK_BLOCK_SMALL`], or the
++/// texture's own size rounded to 64 KiB when it is larger (at most [`BLOCK`]), with
++/// `DARNER_OMEGA_PARK_SMALL_BLOCKS` (on unless `0`); else [`BLOCK`] as before.
++///
++/// Tommy's 2.5 h downtown run (V483, 9 Dec, RTX 5060 Ti): 92 parked blocks of 64 MiB held
++/// 5,888 MB of the PC's memory shared with the card for 3,749 MB of textures (45,505 of them,
++/// 82 KB on average); 29-36 blocks were under a quarter full for the last hour, each kept by a
++/// few textures still in use, so neither the sweep nor compaction (idle textures only) could
++/// give them back: 1.8 GB held for some 120 MB. A block of 16 MiB that a few textures keep holds
++/// a quarter of that, and a large texture takes a block of its own size, so nothing is left
++/// over around it.
++fn parked_block_size(len: u64) -> u64 {
++    if crate::toggled!("DARNER_OMEGA_PARK_SMALL_BLOCKS") {
++        len.next_multiple_of(64 << 10).clamp(PARK_BLOCK_SMALL, BLOCK)
++    } else {
++        BLOCK
++    }
++}
++
++/// The least parked block with `DARNER_OMEGA_PARK_SMALL_BLOCKS` ([`parked_block_size`]).
++const PARK_BLOCK_SMALL: u64 = 16 << 20;
++
++/// The bytes of the parked blocks (both pools), whatever their sizes.
++pub(crate) fn parked_block_bytes() -> u64 {
++    [&PARKED, &PARKED_SMALL].into_iter().map(|p| lock(p).blocks.iter().flatten().map(|b| b.size).sum::<u64>()).sum()
++}
++
++/// A block of the PC's memory for parked textures ([`park_on`]) of [`BLOCK`] bytes.
++#[cfg(test)]
+ fn parked_heap(device: &ID3D12Device) -> Option<ID3D12Heap> {
++    parked_heap_of(device, BLOCK)
++}
++
++/// A block of `size` bytes of the PC's memory for parked textures ([`park_on`]).
++fn parked_heap_of(device: &ID3D12Device, size: u64) -> Option<ID3D12Heap> {
+     let (budget, used) = (PC_SHARED[0].load(Ordering::Relaxed), PC_SHARED[1].load(Ordering::Relaxed));
+     if !pc_shared_has_room(budget, used, crate::residency::critical_commit()) {
+         let n = PARK_REFUSED.fetch_add(1, Ordering::Relaxed) + 1;
+@@ -1564,7 +1595,7 @@ fn parked_heap(device: &ID3D12Device) -> Option<ID3D12Heap> {
+         return None;
+     }
+     let desc = D3D12_HEAP_DESC {
+-        SizeInBytes: BLOCK,
++        SizeInBytes: size,
+         Properties: parked_properties(),
+         Alignment: 0,
+         Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES | crate::host::fresh(1),
+@@ -2657,7 +2688,8 @@ pub(crate) unsafe fn texture(
+                     PARK[PARK_SHARED_REFUSED].fetch_add(1, Ordering::Relaxed);
+                     return BlockGrowth::Deferred;
+                 }
+-                BlockGrowth::Attempted(parked_heap(device).map(|heap| (heap, BLOCK)))
++                let size = parked_block_size(len);
++                BlockGrowth::Attempted(parked_heap_of(device, size).map(|heap| (heap, size)))
+             });
+             match taken {
+                 Some(taken) => (pool, taken),
+@@ -2950,7 +2982,7 @@ pub(crate) fn park_report(frame: u64, memory: Option<[u64; 4]>) {
+         parked,
+         mb(parked_bytes),
+         park_blocks,
+-        mb(park_blocks * BLOCK),
++        mb(parked_block_bytes()),
+         mb(park_free),
+         admitted,
+         not_parkable,
+@@ -4448,6 +4480,14 @@ mod tests {
+         ));
+     }
+ 
++    #[test]
++    fn parked_blocks_are_small_or_the_textures_own_size() {
++        assert_eq!(parked_block_size(4 << 10), 16 << 20);
++        assert_eq!(parked_block_size(16 << 20), 16 << 20);
++        assert_eq!(parked_block_size((20 << 20) + 1), (20 << 20) + (64 << 10));
++        assert_eq!(parked_block_size(BLOCK), BLOCK);
++    }
++
+     /// On the card (`DARNER_ADAPTER`): a block of the PC's memory takes a
+     /// texture of the card's own layout, which the card copies into and
+     /// out of whole.
+diff --git a/crates/darner-gpu/src/resource.rs b/crates/darner-gpu/src/resource.rs
+index b648d2b..f5393e6 100644
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -5383,8 +5383,8 @@ fn compact_plan(memory: Option<[u64; 4]>) -> Option<std::collections::HashSet<(u
+     let park_tight = crate::pool::park_on()
+         && (!crate::pool::park_shared_room() || crate::residency::pressured() || crate::residency::host_room_low());
+     let park_waste = park_holes && crate::switch::on("DARNER_PARK_COMPACT_WASTE") && {
+-        let [blocks, free, ..] = crate::pool::park_blocks();
+-        park_wasteful(blocks * crate::pool::PARK_BLOCK, free)
++        let [_, free, ..] = crate::pool::park_blocks();
++        park_wasteful(crate::pool::parked_block_bytes(), free)
+     };
+     let do_card = card_holes && (short_of_commit || card_over || card_tight);
+     let do_park = park_holes && (short_of_commit || park_tight || park_waste);
