@@ -33,7 +33,7 @@ internal sealed partial class Backend
             pending = kerosenePending,
             installed,
             version = installed ? KeroseneVersion : null,
-            canChange = repo is not null && !kerosenePending && !launchPending,
+            canChange = repo is not null && !kerosenePending && !keroseneMultiPending && !launchPending,
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
                 : keroseneMessage ?? (installed
                     ? "Press F6 in offline story mode (controller: RB + d-pad left). Remove it to start without it."
@@ -43,7 +43,7 @@ internal sealed partial class Backend
 
     private async Task ChangeKeroseneAsync(bool remove)
     {
-        if (repo is null || kerosenePending || launchPending) return;
+        if (repo is null || kerosenePending || keroseneMultiPending || launchPending) return;
         if (RunnerIsRunning())
         {
             keroseneMessage = "Close the game before changing Kerosene.";

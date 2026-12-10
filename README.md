@@ -194,6 +194,25 @@ Press **F6** in offline story mode (controller: RB + d-pad left). **Remove** tak
 out (its settings wait in `mods-off`), so nothing of it loads and a start costs what it did
 before. Kerosene and the ScriptHook VI trainer are separate hooks and have not been tried together.
 
+## Mods: Kerosene Multiplayer
+
+**Mods → Install Kerosene Multiplayer** adds [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer)
+by Satanas1275 (CC BY-NC-SA 4.0), an online free-roam co-op addon for Kerosene: players in one
+lobby see each other, ride in each other's cars, and the host's clock, weather, wanted level and
+nearby peds and traffic are copied to the others. It is an early build its author has not yet
+played. It needs Kerosene (above). `scripts/Install-KeroseneMulti.ps1` downloads the pinned
+release (1.1.0) from its GitHub page, checks it against the SHA-256 GitHub publishes and
+`Multi.asi` against a pinned hash, and copies `Multi.asi` and `Multi\settings.ini` into the
+runner's mods folder, always with `enabled=0`. It goes online only when turned on in
+Kerosene (**F6**) → **Addons → Kerosene Multi → Multiplayer**: it then reads the node list at
+`online-services.rocknite-studio.com` and keeps a TLS WebSocket to one of the
+`node-*.rocknite-studio.com` relays, run by the mod's author, which see your IP address, player
+name and in-game state. No account is used, and no Rockstar or console service is contacted (the
+game itself stays offline under darner; only this mod DLL uses the PC's network). **F8** toggles
+its status line (4 Players Co-op also uses F8) and holding **alt** shows the player list.
+**Remove** takes `Multi.asi` out (its settings wait in `mods-off\Multi`), so nothing of it loads
+and a start costs what it did before. Not yet tried in game under Omega's runner.
+
 ## Mods: 4 Players Co-op
 
 **Mods → Install 4 Players Co-op** adds [4 Players Co-op](https://github.com/vyksav/4PlayersCoop)
