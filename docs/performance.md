@@ -2094,3 +2094,19 @@ FPS, 1% lows and pauses were the same within noise. Getting the load peak back w
 heaps (copy, remap, retire), which is worth about 430 MB late in a 2.5-hour session where the tiles fill the heaps
 to about 90 %. Not done: too little for the risk. The freed-tile code is kept on the local branch
 `try-freed-release` of E:\Omega\gpu-work.
+
+## Patch 200 and the sampling profiler, bench of 10 December 2026 morning
+
+Diagnostics build of Main at patch 200, the owner's save and settings (Series X, hardware RT,
+DLSS Quality, 6x frame generation), standing, 240 s after 30 s of warm-up, one run each:
+
+| Run | Median FPS | p99 ms (1 % low) | Hitches a minute |
+| --- | ---: | ---: | ---: |
+| base1 (patch 200 on) | 20.2 | 96.1 (10.4) | 10.8 |
+| `DARNER_OMEGA_BLAS_TABLE_BASE=0` | 20.6 | 102.6 (9.7) | 20.5 |
+| base2 (patch 200 on) | 20.6 | 100.0 (10.0) | 17.8 |
+| `DARNER_PROFILE=0` | 21.8 | 96.2 (10.4) | 26.5 |
+
+Patch 200 makes no difference in a 4-minute run: the evicted BLAS set it keeps apart is small
+early on and grows with play time (135,000 after 2.5 h in the owner's 9 December session). The
+sampling profiler, which the owner's settings had on, costs about 6 % (21.8 against 20.6 FPS).
