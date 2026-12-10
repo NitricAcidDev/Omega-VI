@@ -248,6 +248,21 @@ back, so nothing of it loads and a start costs what it did before. While it is i
 ScriptHook VI only after removing it; the trainer, if on, loads beside it. Not yet tried in game
 under Omega's runner.
 
+## Mods: Meritline achievements
+
+**Mods → Install Meritline** adds [Meritline](https://github.com/iamdopamine/Meritline) by
+iamdopamine (MIT code licence; the achievement art is not covered): console-style pop-ups when an
+achievement unlocks and a list of the game's 54 achievements with progress and local Gamerscore. Its
+published DLL only hooks the game under larp's image name, so `scripts/Install-Meritline.ps1`
+downloads the pinned v1.1.0 source, checks every file against a pinned hash, adds darner's name for
+the same game build (`darner-image-b99f876b74d4a77f.dll`, same size and import slots), moves its
+files to `%LOCALAPPDATA%\Omega\meritline`, moves its open key from Ctrl+Shift+F8 (F8 is the runner's
+memory flush and the co-op mods' key) to **Ctrl+Shift+F11**, and builds it with the PC's Rust (no
+dependencies, offline) into `darner\mods\Achievements.dll`. It reads the game's own achievement
+reports (libHttpClient request bodies) without changing them and has no network code. The Xbox Guide
+button also opens it. Remove deletes the DLL; unlocks and its settings (`HKCU\Software\Meritline`)
+stay for a later install. Keys pressed in its list also reach the game (its input lock is larp-only).
+
 ## Mods: DLSS neural rendering
 
 **Mods → DLSS neural rendering** runs NVIDIA's DLSS neural rendering model on the DLSS
