@@ -15,6 +15,10 @@ $game = (Resolve-Path -LiteralPath $GameDirectory).Path
 if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathType Leaf)) {
     throw 'Select the Xbox game folder containing game_scarlett_master.exe.'
 }
+if (Test-Path -LiteralPath (Join-Path $game 'shvi/omega-coop.txt') -PathType Leaf) {
+    # 4 Players Co-op puts its own ScriptHook VI core in place (scripts/Install-4PlayersCoop.ps1).
+    throw 'Remove 4 Players Co-op on Mods before updating ScriptHook VI.'
+}
 
 $revision = '57b1946d1a72ef055766ac76f2145151ee53feb6'
 $source = Join-Path $env:LOCALAPPDATA 'Omega/scripthook-vi-source'

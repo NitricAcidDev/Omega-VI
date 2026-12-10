@@ -115,6 +115,17 @@
       </div>
     </div>
     <div class="card">
+      <div class="card-head"><h3>4 Players Co-op</h3><span class="chip" id="coopChip">Not installed</span></div>
+      <p class="muted">Story mode for 2 to 4 players on one screen, with a shared camera, by vyksav. Each friend gets a protagonist clone driven by their own controller. Someone else's mod (no licence published): installing downloads the pinned release from its GitHub page, checks it against the published SHA-256 and puts its ScriptHook VI plugin in the game folder. Only the plugin is used, not its own runner. Removed, nothing of it loads and the game runs exactly as before. Press F8 in game (controller: L3 + R3; RB + d-pad left also opens Kerosene). Player 1 uses the first controller.</p>
+      <p class="muted small" id="coopText"></p>
+      <div class="row-actions">
+        <button class="btn" id="coopInstall">Install 4 Players Co-op</button>
+        <button class="link" id="coopRemove" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button class="link" id="coopSource">4 Players Co-op on GitHub</button>
+      </div>
+    </div>
+    <div class="card">
       <div class="card-head"><h3>DLSS neural rendering</h3><span class="chip" id="neuralChip">No file</span></div>
       <p class="muted">NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card. You supply the model yourself: Omega never downloads or ships it. Only an unmodified file signed by NVIDIA Corporation is accepted.</p>
       <div class="drop" id="neuralDrop" tabindex="0">

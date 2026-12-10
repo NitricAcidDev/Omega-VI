@@ -745,6 +745,12 @@ function buildMods() {
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
   $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
 
+  // 4 Players Co-op (someone else's co-op mod): its ScriptHook VI plugin put in the game folder,
+  // or removed so nothing of it loads. scripts/Install-4PlayersCoop.ps1 does both.
+  $("#coopInstall").onclick = () => run("coopInstall");
+  $("#coopRemove").onclick = () => run("coopRemove");
+  $("#coopSource").onclick = () => run("url", { url: "https://github.com/vyksav/4PlayersCoop" });
+
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
   // (OMEGA_NEURAL: empty is off, else the strength); the strength chosen while off is kept
@@ -909,6 +915,17 @@ function renderState() {
   ki.classList.toggle("busy", !!k.pending && !k.installed);
   $("#keroseneRemove").hidden = !k.installed;
   $("#keroseneRemove").disabled = !k.canChange;
+
+  const co = s.coop || {};
+  $("#coopText").textContent = co.text || "";
+  $("#coopChip").textContent = co.installed ? "Installed" + (co.version ? " " + co.version : "") : "Not installed";
+  $("#coopChip").className = "chip " + (co.installed ? "good" : "");
+  const ci = $("#coopInstall");
+  ci.textContent = co.installed ? "Reinstall" : "Install 4 Players Co-op";
+  ci.disabled = !co.canChange;
+  ci.classList.toggle("busy", !!co.pending && !co.installed);
+  $("#coopRemove").hidden = !co.installed;
+  $("#coopRemove").disabled = !co.canChange;
 
   const n = s.neural || {};
   $("#neuralChip").textContent = n.valid ? "Ready" : n.set ? "Invalid" : "No file";
