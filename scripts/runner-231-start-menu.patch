@@ -5,8 +5,16 @@ device, the same as in game. A dusk over the water fills the screen (sky, stars,
 windows, its light on the water), painted once per picture size and kept. On it: one big CONTINUE
 tile and, on the right, GITHUB (opens github.com/NitricAcidDev/Omega-VI), MULTIPLAYER (only when
 DARNER_OMEGA_MULTIPLAYER lists an installed multiplayer mod: coop, kerosene) and SETTINGS (opens F1).
-The hints' buttons follow the game's own prompt style (the device used last, DARNER_PROMPTS):
-white key caps (Enter, Esc), Xbox discs (A, B) or PlayStation symbols (cross, circle). D-pad or left
+The hints' buttons are the game's own prompts, drawn from the title's art (Tommy: "make glyphs use
+the actual ones that the game uses"), following its prompt style (the device used last,
+DARNER_PROMPTS): the key caps' white cap and black label (the Enter arrow, Esc) from the same fonts,
+and the Xbox pad's A and B as the title's icon movie draws them, or the PlayStation redraw of them
+(cross, circle). The icon movie is read from the prompts hook once the title loads it, and kept in
+<cache>/omega-icon-movie.gfx for the next start; until then the drawn stand-ins show. A DefineShape3
+reader (darner-formats gfx::art: solid and gradient fills, lines, curves) and a small even-odd
+rasteriser draw them. Omega's logo (omega-icon.png beside the runner) sits beside OMEGA VI. Soft,
+generated clicks (a tick on a move, two blips on choose, a falling one on back, under a tenth of a
+second, quiet) play through PlaySoundW; DARNER_OMEGA_START_MENU_SOUNDS=0: none. D-pad or left
 stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses; B or Esc twice
 quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and presses A for the
 player every 2 s until the world is shown or they press something. The start gate's percentage
@@ -16,6 +24,539 @@ then on a frame or input poll reads one atomic. Off for runs nobody sits at (DAR
 preloads, input replays). DARNER_START_MENU_SHOT=<folder> makes the test pictures_for_a_look write
 its pictures as .bmp files.
 
+diff --git a/apps/darner/src/run.rs b/apps/darner/src/run.rs
+index 6d3f65d..0132842 100644
+--- a/apps/darner/src/run.rs
++++ b/apps/darner/src/run.rs
+@@ -826,6 +826,8 @@ pub fn run(
+     show(&exe_name, image.bind_imports(&interposed, policy)?);
+     if execute {
+         install_prompt_hook(&image, build);
++        #[cfg(windows)]
++        start_menu_pictures(cfg.cache_dir.join("omega-icon-movie.gfx"));
+     }
+     // The known build's graphics heap, for `DARNER_HEAP_TWIN=1` (experimental,
+     // off by default): with the switch off, or for another build, nothing
+@@ -1096,6 +1098,50 @@ fn install_prompt_hook(image: &darner_loader::LoadedImage, build: Option<&darner
+     }
+ }
+ 
++/// Omega (runner-231): where the start menu's pictures come from. Its buttons are the game's
++/// own prompts (`darner_game::prompts::menu`): the key caps, and the icon movie's pad buttons
++/// once the title has loaded it. The movie is kept in `cache` for the next start, whose menu
++/// shows before the title loads it again. Its logo is `omega-icon.png` beside the runner.
++#[cfg(windows)]
++fn start_menu_pictures(cache: std::path::PathBuf) {
++    use darner_core::pad::PadControl;
++    use darner_game::prompts::{hook, menu};
++    use darner_hle::start_menu::{Picture, Sources, set_sources};
++
++    static CACHE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
++    static SAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    let _ = CACHE.set(cache);
++
++    /// The title's icon movie: as the hook kept it (saved for the next start once), else as
++    /// the last start saved it.
++    fn movie() -> Option<Vec<u8>> {
++        let path = CACHE.get()?;
++        if let Some(movie) = hook::icon_movie() {
++            if !SAVED.swap(true, std::sync::atomic::Ordering::Relaxed) && std::fs::read(path).ok().as_deref() != Some(&movie[..]) {
++                let part = path.with_extension("part");
++                if std::fs::write(&part, &movie).and_then(|()| std::fs::rename(&part, path)).is_err() {
++                    let _ = std::fs::remove_file(&part);
++                }
++            }
++            return Some(movie.into_vec());
++        }
++        std::fs::read(path).ok()
++    }
++
++    fn picture(picture: Picture) -> Option<Vec<darner_hle::start_menu::Layer>> {
++        match picture {
++            Picture::EnterKey => menu::key_picture("\u{21B5}"),
++            Picture::EscKey => menu::key_picture("Esc"),
++            Picture::XboxA => menu::pad_picture(&movie()?, false, PadControl::A),
++            Picture::XboxB => menu::pad_picture(&movie()?, false, PadControl::B),
++            Picture::PlayStationCross => menu::pad_picture(&movie()?, true, PadControl::A),
++            Picture::PlayStationCircle => menu::pad_picture(&movie()?, true, PadControl::B),
++        }
++    }
++
++    set_sources(Sources { picture, logo: darner_hle::modules::icon::omega_logo });
++}
++
+ #[cfg(all(windows, test))]
+ mod prompt_choice_tests {
+     use darner_game::prompts::Style;
+diff --git a/crates/darner-formats/src/gfx.rs b/crates/darner-formats/src/gfx.rs
+index a387be0..10cf383 100644
+--- a/crates/darner-formats/src/gfx.rs
++++ b/crates/darner-formats/src/gfx.rs
+@@ -8,6 +8,9 @@
+ use std::collections::HashMap;
+ use std::ops::Range;
+ 
++mod art;
++pub use art::{Layer, Paint};
++
+ /// Tag codes of the SWF tag stream.
+ const END: u16 = 0;
+ const SHOW_FRAME: u16 = 1;
+@@ -325,6 +328,19 @@ impl<'a> Movie<'a> {
+         look(body.get(2..)?)
+     }
+ 
++    /// Omega (runner-231): what the shape `id` paints ([`Layer`]), when one `DefineShape3`
++    /// defines it and its fields can be read.
++    #[must_use]
++    pub fn shape_art(&self, id: u16) -> Option<Vec<Layer>> {
++        if self.shape_counts.get(&id) != Some(&1) {
++            return None;
++        }
++        let body = self
++            .bodies(DEFINE_SHAPE_3)
++            .find(|body| u16_at(body, 0) == Some(id))?;
++        art::read(body.get(2..)?)
++    }
++
+     /// Whether the movie defines buttons, whose records place characters
+     /// this module does not read.
+     #[must_use]
+@@ -1040,4 +1056,32 @@ mod tests {
+         assert!(!names_movie(&header, 31));
+         assert!(!names_movie(b"CFX\x0b\x20\0\0\0", 32));
+     }
++
++    /// Omega (runner-231): a shape written by [`shape`] reads back as one solid fill whose
++    /// edges go round its contours.
++    #[test]
++    fn a_written_shape_reads_back() {
++        let square = Contour {
++            start: point(100, 100),
++            edges: vec![
++                Edge::Line(point(900, 100)),
++                Edge::Curve { control: point(1100, 500), to: point(900, 900) },
++                Edge::Line(point(100, 900)),
++                Edge::Line(point(100, 100)),
++            ],
++        };
++        let written = shape(5, [10, 20, 30, 255], &[square]).unwrap();
++        let bytes = movie(&[tag(DEFINE_SHAPE_3, written.bytes()), tag(END, &[])]);
++        let layers = Movie::parse(&bytes).unwrap().shape_art(5).unwrap();
++        assert_eq!(layers.len(), 1);
++        assert_eq!(layers[0].paint, super::Paint::Solid([10, 20, 30, 255]));
++        assert_eq!(layers[0].stroke, None);
++        let segments = &layers[0].segments;
++        assert_eq!(segments.len(), 3 + 10);
++        assert_eq!(segments[0], [[100.0, 100.0], [900.0, 100.0]]);
++        assert_eq!(segments.last().unwrap()[1], [100.0, 100.0]);
++        for pair in segments.windows(2) {
++            assert_eq!(pair[0][1], pair[1][0]);
++        }
++    }
+ }
+diff --git a/crates/darner-formats/src/gfx/art.rs b/crates/darner-formats/src/gfx/art.rs
+new file mode 100644
+index 0000000..25eb990
+--- /dev/null
++++ b/crates/darner-formats/src/gfx/art.rs
+@@ -0,0 +1,254 @@
++//! Omega (runner-231): a `DefineShape3` read back into what it paints, for drawing a movie's
++//! pictures outside the title (the start menu's buttons are the title's own prompts).
++//!
++//! Each fill and line style becomes a [`Layer`]: its paint and its edges, curves cut into short
++//! lines. A fill's edges are every edge with the style on either side (an edge with it on both
++//! sides twice), so filling them even-odd fills the style's areas. Layers come in the order a
++//! movie draws them: each group of styles' fills, then its lines. Bitmap fills are not read.
++
++/// What a layer is painted with.
++#[derive(Clone, Debug, PartialEq)]
++pub enum Paint {
++    Solid([u8; 4]),
++    /// A gradient: a point `(x, y)` of the shape, in twips, is `(g[0] x + g[1] y + g[2],
++    /// g[3] x + g[4] y + g[5])` in the gradient's square (-16384 to 16384 each way), where a
++    /// linear one runs left to right and a radial one out from the middle. Its stops are
++    /// ratios (0 to 255) and colours.
++    Gradient { radial: bool, to_gradient: [f64; 6], stops: Vec<(u8, [u8; 4])> },
++    /// A bitmap fill: not drawn.
++    Unread,
++}
++
++/// One fill or line style of a shape and its edges, in twips.
++#[derive(Clone, Debug, PartialEq)]
++pub struct Layer {
++    pub paint: Paint,
++    /// A line's width in twips; `None` for a fill.
++    pub stroke: Option<f64>,
++    pub segments: Vec<[[f64; 2]; 2]>,
++}
++
++/// Straight pieces a curve is cut into.
++const CURVE_PIECES: u32 = 10;
++
++struct Reader<'a> {
++    bytes: &'a [u8],
++    bit: usize,
++}
++
++impl Reader<'_> {
++    fn bits(&mut self, count: u32) -> Option<u32> {
++        let mut value = 0u32;
++        for _ in 0..count {
++            let byte = *self.bytes.get(self.bit / 8)?;
++            value = (value << 1) | u32::from((byte >> (7 - self.bit % 8)) & 1);
++            self.bit += 1;
++        }
++        Some(value)
++    }
++
++    fn signed(&mut self, count: u32) -> Option<i32> {
++        let value = self.bits(count)?;
++        if count == 0 {
++            return Some(0);
++        }
++        let unused = 32 - count;
++        Some((value << unused).cast_signed() >> unused)
++    }
++
++    /// A 16.16 fixed-point field of `count` bits.
++    fn fixed(&mut self, count: u32) -> Option<f64> {
++        Some(f64::from(self.signed(count)?) / 65536.0)
++    }
++
++    fn align(&mut self) {
++        self.bit = self.bit.div_ceil(8) * 8;
++    }
++
++    fn byte(&mut self) -> Option<u8> {
++        self.align();
++        let byte = *self.bytes.get(self.bit / 8)?;
++        self.bit += 8;
++        Some(byte)
++    }
++
++    fn u16(&mut self) -> Option<u16> {
++        Some(u16::from(self.byte()?) | (u16::from(self.byte()?) << 8))
++    }
++
++    fn rgba(&mut self) -> Option<[u8; 4]> {
++        Some([self.byte()?, self.byte()?, self.byte()?, self.byte()?])
++    }
++
++    /// A count of styles: a byte, or `0xFF` and a `u16`.
++    fn count(&mut self) -> Option<usize> {
++        Some(match self.byte()? {
++            0xFF => usize::from(self.u16()?),
++            short => usize::from(short),
++        })
++    }
++
++    /// A matrix, as `[scale x, rotate-skew 0, rotate-skew 1, scale y, x, y]`: a point `(x, y)`
++    /// goes to `(sx x + r1 y + tx, r0 x + sy y + ty)`.
++    fn matrix(&mut self) -> Option<[f64; 6]> {
++        self.align();
++        let (mut sx, mut sy, mut r0, mut r1) = (1.0, 1.0, 0.0, 0.0);
++        if self.bits(1)? == 1 {
++            let n = self.bits(5)?;
++            sx = self.fixed(n)?;
++            sy = self.fixed(n)?;
++        }
++        if self.bits(1)? == 1 {
++            let n = self.bits(5)?;
++            r0 = self.fixed(n)?;
++            r1 = self.fixed(n)?;
++        }
++        let n = self.bits(5)?;
++        let tx = f64::from(self.signed(n)?);
++        let ty = f64::from(self.signed(n)?);
++        self.align();
++        Some([sx, r0, r1, sy, tx, ty])
++    }
++
++    fn fill(&mut self) -> Option<Paint> {
++        Some(match self.byte()? {
++            0x00 => Paint::Solid(self.rgba()?),
++            kind @ (0x10 | 0x12 | 0x13) => {
++                let [sx, r0, r1, sy, tx, ty] = self.matrix()?;
++                let count = self.byte()? & 0x0F;
++                let stops = (0..count).map(|_| Some((self.byte()?, self.rgba()?))).collect::<Option<Vec<_>>>()?;
++                if kind == 0x13 {
++                    self.u16()?;
++                }
++                let det = sx * sy - r1 * r0;
++                if det.abs() < 1e-12 {
++                    return Some(Paint::Unread);
++                }
++                let to_gradient = [sy / det, -r1 / det, (r1 * ty - sy * tx) / det, -r0 / det, sx / det, (r0 * tx - sx * ty) / det];
++                Paint::Gradient { radial: kind != 0x10, to_gradient, stops }
++            }
++            0x40..=0x43 => {
++                self.u16()?;
++                self.matrix()?;
++                Paint::Unread
++            }
++            _ => return None,
++        })
++    }
++
++    /// The fill and line styles of a group: their paints, and the lines' widths.
++    fn styles(&mut self) -> Option<(Vec<Paint>, Vec<(f64, Paint)>)> {
++        let fills = (0..self.count()?).map(|_| self.fill()).collect::<Option<Vec<_>>>()?;
++        let lines = (0..self.count()?)
++            .map(|_| Some((f64::from(self.u16()?), Paint::Solid(self.rgba()?))))
++            .collect::<Option<Vec<_>>>()?;
++        Some((fills, lines))
++    }
++}
++
++/// A group of styles and the edges drawn with each.
++struct Group {
++    fills: Vec<Layer>,
++    lines: Vec<Layer>,
++}
++
++impl Group {
++    fn new((fills, lines): (Vec<Paint>, Vec<(f64, Paint)>)) -> Self {
++        Self {
++            fills: fills.into_iter().map(|paint| Layer { paint, stroke: None, segments: Vec::new() }).collect(),
++            lines: lines.into_iter().map(|(width, paint)| Layer { paint, stroke: Some(width.max(20.0)), segments: Vec::new() }).collect(),
++        }
++    }
++
++    fn add(&mut self, styles: [u32; 3], segment: [[f64; 2]; 2]) {
++        for fill in [styles[0], styles[1]] {
++            if let Some(layer) = usize::try_from(fill).ok().and_then(|f| f.checked_sub(1)).and_then(|f| self.fills.get_mut(f)) {
++                layer.segments.push(segment);
++            }
++        }
++        if let Some(layer) = usize::try_from(styles[2]).ok().and_then(|l| l.checked_sub(1)).and_then(|l| self.lines.get_mut(l)) {
++            layer.segments.push(segment);
++        }
++    }
++}
++
++/// What the `DefineShape3` body after its id paints. `None` when its fields cannot be read.
++pub(super) fn read(bytes: &[u8]) -> Option<Vec<Layer>> {
++    let mut r = Reader { bytes, bit: 0 };
++    // The bounds: a 5-bit width, then four fields.
++    let width = r.bits(5)?;
++    r.bits(width * 4)?;
++    let mut group = Group::new(r.styles()?);
++    let mut done = Vec::new();
++    r.align();
++    let mut fill_bits = r.bits(4)?;
++    let mut line_bits = r.bits(4)?;
++    let (mut at, mut styles) = ([0.0f64; 2], [0u32; 3]);
++    loop {
++        if r.bits(1)? == 0 {
++            let flags = r.bits(5)?;
++            if flags == 0 {
++                break;
++            }
++            if flags & 0b00001 != 0 {
++                let n = r.bits(5)?;
++                at = [f64::from(r.signed(n)?), f64::from(r.signed(n)?)];
++            }
++            if flags & 0b00010 != 0 {
++                styles[0] = r.bits(fill_bits)?;
++            }
++            if flags & 0b00100 != 0 {
++                styles[1] = r.bits(fill_bits)?;
++            }
++            if flags & 0b01000 != 0 {
++                styles[2] = r.bits(line_bits)?;
++            }
++            if flags & 0b10000 != 0 {
++                let next = Group::new(r.styles()?);
++                done.push(std::mem::replace(&mut group, next));
++                r.align();
++                fill_bits = r.bits(4)?;
++                line_bits = r.bits(4)?;
++                styles = [0; 3];
++            }
++            continue;
++        }
++        let straight = r.bits(1)? == 1;
++        let n = r.bits(4)? + 2;
++        if straight {
++            let (dx, dy) = if r.bits(1)? == 1 {
++                (r.signed(n)?, r.signed(n)?)
++            } else if r.bits(1)? == 1 {
++                (0, r.signed(n)?)
++            } else {
++                (r.signed(n)?, 0)
++            };
++            let to = [at[0] + f64::from(dx), at[1] + f64::from(dy)];
++            group.add(styles, [at, to]);
++            at = to;
++        } else {
++            let (cx, cy, ax, ay) = (r.signed(n)?, r.signed(n)?, r.signed(n)?, r.signed(n)?);
++            let control = [at[0] + f64::from(cx), at[1] + f64::from(cy)];
++            let to = [control[0] + f64::from(ax), control[1] + f64::from(ay)];
++            let mut from = at;
++            for piece in 1..=CURVE_PIECES {
++                let t = f64::from(piece) / f64::from(CURVE_PIECES);
++                let u = 1.0 - t;
++                let point = [
++                    u * u * at[0] + 2.0 * u * t * control[0] + t * t * to[0],
++                    u * u * at[1] + 2.0 * u * t * control[1] + t * t * to[1],
++                ];
++                group.add(styles, [from, point]);
++                from = point;
++            }
++            at = to;
++        }
++    }
++    done.push(group);
++    let mut layers = Vec::new();
++    for group in done {
++        layers.extend(group.fills.into_iter().filter(|layer| !layer.segments.is_empty()));
++        layers.extend(group.lines.into_iter().filter(|layer| !layer.segments.is_empty()));
++    }
++    Some(layers)
++}
+diff --git a/crates/darner-game/src/prompts.rs b/crates/darner-game/src/prompts.rs
+index 9ae034a..ab1c8b3 100644
+--- a/crates/darner-game/src/prompts.rs
++++ b/crates/darner-game/src/prompts.rs
+@@ -30,6 +30,8 @@ mod abc;
+ #[cfg(windows)]
+ mod live;
+ mod playstation;
++#[cfg(windows)]
++pub mod menu;
+ 
+ /// What the icon movie's button pictures become.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+diff --git a/crates/darner-game/src/prompts/hook.rs b/crates/darner-game/src/prompts/hook.rs
+index c13e800..caf390e 100644
+--- a/crates/darner-game/src/prompts/hook.rs
++++ b/crates/darner-game/src/prompts/hook.rs
+@@ -458,6 +458,13 @@ fn redrawn(original: Box<[u8]>, style: Style) -> Option<&'static [u8]> {
+     None
+ }
+ 
++/// Omega (runner-231): the title's own icon movie, once the hook has seen it (the start
++/// menu draws its buttons from it, [`super::menu`]).
++#[must_use]
++pub fn icon_movie() -> Option<Box<[u8]>> {
++    kept().drawn.first().map(|drawn| drawn.original.clone())
++}
++
+ /// Keeps a redrawn copy of the movie at `memory` when it is the icon movie,
+ /// and forgets what the store kept under its tag before.
+ ///
+diff --git a/crates/darner-game/src/prompts/menu.rs b/crates/darner-game/src/prompts/menu.rs
+new file mode 100644
+index 0000000..5d07202
+--- /dev/null
++++ b/crates/darner-game/src/prompts/menu.rs
+@@ -0,0 +1,105 @@
++//! Omega (runner-231): the start menu's buttons as the title's own prompts draw them
++//! (Tommy, 10 December 2026: "make glyphs use the actual ones that the game uses"). A key is
++//! the key caps' white cap and black label ([`super::key_caps`]); a pad button is the icon
++//! movie's own picture of it, as the title shows it (Xbox) or as [`super::playstation`]
++//! redraws it. What each paints comes back as [`gfx::Layer`]s in the icon's cell
++//! ([`CELL_TWIPS`] square), for the runner's start menu to draw at any size.
++
++use std::collections::HashMap;
++
++use darner_core::pad::PadControl;
++use darner_formats::gfx::{self, Contour, Edge, Movie, Point};
++
++use super::font::Fonts;
++use super::{BLACK, CELL_TWIPS, Style, WHITE, cap, label, read_icons};
++
++/// Straight pieces a curve of a cap or a label is cut into.
++const CURVE_PIECES: u32 = 8;
++
++/// The side of the cell, in twips.
++pub const CELL: f64 = CELL_TWIPS as f64;
++
++/// The edges of `contours`, curves cut into short lines.
++fn segments(contours: &[Contour]) -> Vec<[[f64; 2]; 2]> {
++    let at = |p: Point| [f64::from(p.x), f64::from(p.y)];
++    let mut out = Vec::new();
++    for contour in contours {
++        let mut from = at(contour.start);
++        for edge in &contour.edges {
++            match *edge {
++                Edge::Line(to) => {
++                    out.push([from, at(to)]);
++                    from = at(to);
++                }
++                Edge::Curve { control, to } => {
++                    let (c, t) = (at(control), at(to));
++                    let start = from;
++                    for piece in 1..=CURVE_PIECES {
++                        let s = f64::from(piece) / f64::from(CURVE_PIECES);
++                        let u = 1.0 - s;
++                        let p = [
++                            u * u * start[0] + 2.0 * u * s * c[0] + s * s * t[0],
++                            u * u * start[1] + 2.0 * u * s * c[1] + s * s * t[1],
++                        ];
++                        out.push([from, p]);
++                        from = p;
++                    }
++                }
++            }
++        }
++    }
++    out
++}
++
++/// A key cap labelled `text` (the key caps' labels: `"\u{21B5}"` for Enter, `"Esc"`), as the
++/// title's keyboard prompts draw it. `None` when the host's fonts lack a character of it.
++#[must_use]
++pub fn key_picture(text: &str) -> Option<Vec<gfx::Layer>> {
++    let fonts = Fonts::open();
++    let glyphs: HashMap<char, _> = text.chars().map(|c| Some((c, fonts.glyph(c)?))).collect::<Option<_>>()?;
++    let letters = label(&[text], &glyphs)?;
++    Some(vec![
++        gfx::Layer { paint: gfx::Paint::Solid(WHITE), stroke: None, segments: segments(&[cap()]) },
++        gfx::Layer { paint: gfx::Paint::Solid(BLACK), stroke: None, segments: segments(&letters) },
++    ])
++}
++
++/// The icon of `control` in the icon movie `movie` (the title's own, as kept by the hook), as
++/// the title shows it, or redrawn with PlayStation symbols. `None` when `movie` is not the
++/// icon movie or the icon cannot be read.
++#[must_use]
++pub fn pad_picture(movie: &[u8], playstation: bool, control: PadControl) -> Option<Vec<gfx::Layer>> {
++    let redrawn;
++    let movie = if playstation {
++        let fonts = Fonts::open();
++        redrawn = Style::PlayStation.redraw(movie, &|c| fonts.glyph(c)).ok()?;
++        redrawn.as_slice()
++    } else {
++        movie
++    };
++    let icons = read_icons(movie).ok()?;
++    let number = super::ICONS.iter().find(|(_, controls)| *controls == [control])?.0;
++    let (_, shapes) = icons.icons.iter().find(|(n, _)| *n == number)?;
++    let movie: &Movie = &icons.movie;
++    let mut layers = Vec::new();
++    for &shape in shapes {
++        layers.extend(movie.shape_art(shape)?);
++    }
++    (!layers.is_empty()).then_some(layers)
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn the_keys_are_white_caps_with_black_labels() {
++        for text in ["\u{21B5}", "Esc"] {
++            let layers = super::key_picture(text).expect("the host's fonts have it");
++            assert_eq!(layers.len(), 2);
++            assert_eq!(layers[0].paint, super::gfx::Paint::Solid(super::WHITE));
++            assert_eq!(layers[1].paint, super::gfx::Paint::Solid(super::BLACK));
++            assert!(layers[1].segments.len() > 4, "{text}");
++            let inside = layers[1].segments.iter().flatten().all(|p| p.iter().all(|&v| v > 0.0 && v < super::CELL));
++            assert!(inside, "{text}: the label sits in the cell");
++        }
++    }
++}
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
 index 15501cd..7ea4f99 100644
 --- a/crates/darner-gpu/src/host.rs
@@ -62,10 +603,10 @@ index 15501cd..7ea4f99 100644
                  menu: menu::Menu::new(),
                  tearing,
 diff --git a/crates/darner-gpu/src/host/font.rs b/crates/darner-gpu/src/host/font.rs
-index 77adfae..4077415 100644
+index 77adfae..49c3ae6 100644
 --- a/crates/darner-gpu/src/host/font.rs
 +++ b/crates/darner-gpu/src/host/font.rs
-@@ -399,6 +399,15 @@ impl Canvas {
+@@ -399,6 +399,44 @@ impl Canvas {
          }
      }
  
@@ -75,6 +616,35 @@ index 77adfae..4077415 100644
 +        if (other.width, other.height) == (self.width, self.height) {
 +            let from = other.pixels();
 +            self.pixels_mut().copy_from_slice(from);
++        }
++    }
++
++    /// Omega (runner-231): a straight-alpha BGRA picture `width` wide laid over the canvas with
++    /// its upper left corner at `(x, y)`, cut to the canvas.
++    pub(super) fn blend(&mut self, x: i32, y: i32, width: u32, bgra: &[u8]) {
++        let (cw, ch) = (self.width as i32, self.height as i32);
++        let w = width as usize;
++        if w == 0 {
++            return;
++        }
++        let pixels = self.pixels_mut();
++        for (row, line) in bgra.chunks_exact(w * 4).enumerate() {
++            let py = y + row as i32;
++            if py < 0 || py >= ch {
++                continue;
++            }
++            for (col, p) in line.chunks_exact(4).enumerate() {
++                let px = x + col as i32;
++                if px < 0 || px >= cw || p[3] == 0 {
++                    continue;
++                }
++                let at = (py as usize * cw as usize + px as usize) * 4;
++                let a = u32::from(p[3]);
++                for i in 0..3 {
++                    let d = u32::from(pixels[at + i]);
++                    pixels[at + i] = ((u32::from(p[i]) * a + d * (255 - a) + 127) / 255) as u8;
++                }
++            }
 +        }
 +    }
 +
@@ -167,10 +737,10 @@ index 74f85dd..0cfa186 100644
              return;
 diff --git a/crates/darner-gpu/src/host/start_menu.rs b/crates/darner-gpu/src/host/start_menu.rs
 new file mode 100644
-index 0000000..1074d47
+index 0000000..b7e037c
 --- /dev/null
 +++ b/crates/darner-gpu/src/host/start_menu.rs
-@@ -0,0 +1,694 @@
+@@ -0,0 +1,772 @@
 +//! Omega (runner-231): the start menu's picture (`crate::start_menu`), over the whole of the
 +//! title's first pictures, and its keys and mouse.
 +//!
@@ -482,19 +1052,40 @@ index 0000000..1074d47
 +    }
 +}
 +
++/// The pictures drawn from outside: Omega's logo and the two buttons (choose, back) of the
++/// device used last, the game's own prompts, each at the size it is drawn. A picture not there
++/// yet is drawn here instead ([`glyph`], the title text alone).
++#[derive(Default)]
++struct Art {
++    logo: Option<std::sync::Arc<sm::Image>>,
++    buttons: [Option<std::sync::Arc<sm::Image>>; 2],
++}
++
++/// How high the logo is drawn, on the plan.
++const LOGO_PLAN: f32 = 170.0;
++/// How high a button is drawn, as a share of the hints' row.
++const BUTTON_IN_ROW: f32 = 0.78;
++
 +/// Paints the menu over `background` (the [`scene`]): `at` the tile picked, `quit` a second
 +/// back quits, `gate` the start gate's line, `device` whose buttons are drawn.
-+fn render(background: &Canvas, l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device) -> Option<Canvas> {
++#[allow(clippy::too_many_arguments, reason = "the parts of one picture")]
++fn render(background: &Canvas, l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device, art: &Art) -> Option<Canvas> {
 +    let (w, h) = l.size;
 +    let mut c = Canvas::new(w, h)?;
 +    c.copy_from(background);
 +    let k = l.k;
 +    let shadow = (2.0 * k).max(1.0) as i32;
 +
-+    // The logo: OMEGA in white, VI in pink, and a line under it.
++    // The logo: Omega's own picture (the launcher's and the window's), then OMEGA in white,
++    // VI in pink, and "Welcome back" under them.
 +    let big = Face::ui(l.px(104.0), true);
 +    let (ow, oh) = c.text_size("OMEGA ", big);
-+    let (lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
++    let (mut lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
++    if let Some(logo) = &art.logo {
++        let top = ly + oh / 2 - logo.height as i32 / 2 + (12.0 * k) as i32;
++        c.blend(lx - (10.0 * k) as i32, top, logo.width, &logo.bgra);
++        lx += logo.width as i32 + (8.0 * k) as i32;
++    }
 +    c.text(lx, ly, "OMEGA ", big, theme::TEXT, shadow * 2);
 +    c.text(lx + ow, ly, "VI", big, theme::PINK, shadow * 2);
 +    let small = Face::ui(l.px(22.0), false);
@@ -558,23 +1149,29 @@ index 0000000..1074d47
 +    let (hx0, hy0, hx1, hy1) = l.hints;
 +    let mid = (hy0 + hy1) / 2.0;
 +    let face = Face::ui(l.px(28.0), false);
-+    let size = (hy1 - hy0) * 0.78;
++    let size = (hy1 - hy0) * BUTTON_IN_ROW;
 +    let mut right = hx1;
 +    let quit_words = if quit { "Press again to quit" } else { "Quit" };
 +    for (label, button, colour) in [(quit_words, Button::Back, if quit { theme::CORAL } else { theme::TEXT }), ("Choose", Button::Choose, theme::TEXT)] {
 +        let (tw, _) = c.text_size(label, face);
-+        // The button's width first: a key cap is as wide as its name.
-+        let mut probe = Canvas::new(1, 1)?;
-+        let gw = match device {
-+            Device::Keys => {
++        // The button's width first: the game's own picture's, or a drawn key cap as wide as
++        // its name.
++        let picture = &art.buttons[usize::from(button == Button::Back)];
++        let gw = match (picture, device) {
++            (Some(picture), _) => picture.width as f32,
++            (None, Device::Keys) => {
++                let mut probe = Canvas::new(1, 1)?;
 +                let (kw, _) = probe.text_size(if button == Button::Choose { "Enter" } else { "Esc" }, Face::ui((size * 0.5).round() as u32, true));
 +                (kw as f32 + size * 0.7).max(size)
 +            }
-+            _ => size,
++            (None, _) => size,
 +        };
 +        let width = gw + 14.0 * k + tw as f32;
 +        let left = right - width;
-+        glyph(&mut c, device, button, left, mid, size);
++        match picture {
++            Some(picture) => c.blend(left.round() as i32, (mid - picture.height as f32 / 2.0).round() as i32, picture.width, &picture.bgra),
++            None => _ = glyph(&mut c, device, button, left, mid, size),
++        }
 +        c.text_mid((left + gw + 14.0 * k) as i32, mid as i32, label, face, colour, false);
 +        right = left - 44.0 * k;
 +    }
@@ -630,6 +1227,11 @@ index 0000000..1074d47
 +    notice: Option<Notice>,
 +    said: bool,
 +    done: bool,
++    /// The game's pictures drawn at a size: each picture's, and the logo's.
++    pictures: Vec<(sm::Picture, u32, std::sync::Arc<sm::Image>)>,
++    logo: Option<(u32, std::sync::Arc<sm::Image>)>,
++    /// A picture was not there at the last repaint.
++    art_missing: bool,
 +}
 +
 +impl StartMenu {
@@ -696,16 +1298,60 @@ index 0000000..1074d47
 +            self.gate = crate::start_gate::progress_line();
 +        }
 +        let (picked, quit, changes) = sm::look();
-+        let Some(buffers) = &mut self.buffers else { return };
 +        let want = (changes, self.gate.clone());
-+        if self.painted.as_ref() != Some(&want)
-+            && let Some(scene) = &self.scene
-+            && let Some(canvas) = render(scene, &l, sm::tiles(), picked, quit, self.gate.as_deref(), sm::device())
++        if self.painted.as_ref() == Some(&want) {
++            // A picture not there yet is asked for again (its arrival repaints).
++            if self.art_missing {
++                let device = sm::device();
++                let _ = (sm::logo(), sm::picture(sm::Picture::of(device, true)), sm::picture(sm::Picture::of(device, false)));
++            }
++            if let Some(buffers) = &mut self.buffers {
++                buffers.copy(&list.list, back, (0, 0), size);
++            }
++            return;
++        }
++        let device = sm::device();
++        let art = self.art(&l, device);
++        self.art_missing = art.logo.is_none() || art.buttons.iter().any(Option::is_none);
++        let Some(buffers) = &mut self.buffers else { return };
++        if let Some(scene) = &self.scene
++            && let Some(canvas) = render(scene, &l, sm::tiles(), picked, quit, self.gate.as_deref(), device, &art)
 +        {
 +            buffers.write(&canvas, canvas.height);
 +            self.painted = Some(want);
 +        }
 +        buffers.copy(&list.list, back, (0, 0), size);
++    }
++
++    /// The logo and `device`'s buttons at their sizes for `l`, drawn once each size.
++    fn art(&mut self, l: &Layout, device: Device) -> Art {
++        let mut art = Art::default();
++        let logo_h = (LOGO_PLAN * l.k).round().max(16.0) as u32;
++        if let Some((h, image)) = &self.logo
++            && *h == logo_h
++        {
++            art.logo = Some(image.clone());
++        } else if let Some(source) = sm::logo() {
++            let width = (logo_h as f32 * source.width as f32 / source.height.max(1) as f32).round() as u32;
++            let image = std::sync::Arc::new(sm::scaled(&source, width.max(1), logo_h));
++            self.logo = Some((logo_h, image.clone()));
++            art.logo = Some(image);
++        }
++        let button_h = ((l.hints.3 - l.hints.1) * BUTTON_IN_ROW).round().max(8.0) as u32;
++        for (i, choose) in [true, false].into_iter().enumerate() {
++            let picture = sm::Picture::of(device, choose);
++            if let Some((_, _, image)) = self.pictures.iter().find(|(p, h, _)| *p == picture && *h == button_h) {
++                art.buttons[i] = Some(image.clone());
++            } else if let Some(layers) = sm::picture(picture)
++                && let Some(image) = sm::rasterize(&layers, button_h)
++            {
++                let image = std::sync::Arc::new(image);
++                self.pictures.retain(|(p, _, _)| *p != picture);
++                self.pictures.push((picture, button_h, image.clone()));
++                art.buttons[i] = Some(image);
++            }
++        }
++        art
 +    }
 +
 +    /// The keys and the mouse, at each frame while the menu is up.
@@ -765,6 +1411,8 @@ index 0000000..1074d47
 +        if self.buffers.is_some() && now.duration_since(closed) >= LET_GO_AFTER {
 +            self.buffers = None;
 +            self.scene = None;
++            self.pictures = Vec::new();
++            self.logo = None;
 +        }
 +        if sm::chosen_tile() == Some(Tile::Multiplayer) && !self.said {
 +            if crate::world_since().is_none() {
@@ -825,7 +1473,7 @@ index 0000000..1074d47
 +        ] {
 +            let l = layout(size, tiles.len());
 +            let background = scene(&l).expect("scene");
-+            let c = render(&background, &l, tiles, at, quit, gate, device).expect("painted");
++            let c = render(&background, &l, tiles, at, quit, gate, device, &Art::default()).expect("painted");
 +            let (w, h) = (c.width as usize, c.height as usize);
 +            let rgba = c.pack(DXGI_FORMAT_R8G8B8A8_UNORM, w * 4).expect("packed");
 +            let mut bmp = Vec::with_capacity(54 + w * h * 4);
@@ -855,7 +1503,7 @@ index 0000000..1074d47
 +        let background = scene(&l).expect("scene");
 +        let scene_ms = t.elapsed().as_secs_f64() * 1000.0;
 +        let t = Instant::now();
-+        let _ = render(&background, &l, &[Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings], 0, false, None, Device::Xbox);
++        let _ = render(&background, &l, &[Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings], 0, false, None, Device::Xbox, &Art::default());
 +        let render_ms = t.elapsed().as_secs_f64() * 1000.0;
 +        eprintln!("scene {scene_ms:.1} ms, repaint {render_ms:.1} ms");
 +    }
@@ -912,10 +1560,10 @@ index d0bcffc..639395b 100644
          let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
 diff --git a/crates/darner-gpu/src/start_menu.rs b/crates/darner-gpu/src/start_menu.rs
 new file mode 100644
-index 0000000..8d8f549
+index 0000000..4b425bb
 --- /dev/null
 +++ b/crates/darner-gpu/src/start_menu.rs
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,900 @@
 +//! Omega (runner-220): the start menu, drawn by the runner over the title's first pictures.
 +//!
 +//! Tommy (10 December 2026): "add a menu like this when you start the game", built into the
@@ -933,7 +1581,7 @@ index 0000000..8d8f549
 +//! `DARNER_OMEGA_START_MENU=0` (the launcher's Runner and launch > Start menu): never shown.
 +//! Runs nobody sits at (`DARNER_SKIP_START=1`, preloads, warm-ups) never show it either.
 +
-+use std::sync::Mutex;
++use std::sync::{Arc, Mutex};
 +use std::sync::OnceLock;
 +use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 +use std::time::{Duration, Instant};
@@ -1199,6 +1847,18 @@ index 0000000..8d8f549
 +    if (s.at, s.quit_armed.is_some()) != was || p == Press::Choose || p == Press::Back {
 +        s.changes += 1;
 +    }
++    drop(s);
++    match p {
++        Press::Choose => sound::play(sound::Sound::Choose),
++        Press::Back => sound::play(sound::Sound::Back),
++        _ if moved(was.0) => sound::play(sound::Sound::Move),
++        _ => {}
++    }
++}
++
++/// Whether the tile picked is no longer `was`.
++fn moved(was: usize) -> bool {
++    state().at != was
 +}
 +
 +/// The tile picked after a direction from `at` (CONTINUE is 0, the right column 1 to `count - 1`;
@@ -1227,6 +1887,8 @@ index 0000000..8d8f549
 +            s.right = index;
 +        }
 +        s.changes += 1;
++        drop(s);
++        sound::play(sound::Sound::Move);
 +    }
 +}
 +
@@ -1241,6 +1903,8 @@ index 0000000..8d8f549
 +        s.quit_armed = None;
 +        choose_locked(&mut s, tile, Instant::now());
 +        s.changes += 1;
++        drop(s);
++        sound::play(sound::Sound::Choose);
 +    }
 +}
 +
@@ -1307,6 +1971,402 @@ index 0000000..8d8f549
 +    since.as_millis() % PRESS_EVERY.as_millis() >= (PRESS_EVERY - PRESS_HELD).as_millis()
 +}
 +
++// Omega (runner-231): the logo and the buttons' pictures (Tommy, 10 December 2026: "add logo
++// here and make glyphs use the actual ones that the game uses").
++
++pub use darner_formats::gfx::{Layer, Paint};
++
++/// A button picture of the title's prompts, in the icon movie's cell.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Picture {
++    EnterKey,
++    EscKey,
++    XboxA,
++    XboxB,
++    PlayStationCross,
++    PlayStationCircle,
++}
++
++impl Picture {
++    /// The picture of choose (or of back) on `device`.
++    #[must_use]
++    pub fn of(device: Device, choose: bool) -> Self {
++        match (device, choose) {
++            (Device::Keys, true) => Self::EnterKey,
++            (Device::Keys, false) => Self::EscKey,
++            (Device::Xbox, true) => Self::XboxA,
++            (Device::Xbox, false) => Self::XboxB,
++            (Device::PlayStation, true) => Self::PlayStationCross,
++            (Device::PlayStation, false) => Self::PlayStationCircle,
++        }
++    }
++}
++
++/// The side of the cell a [`Picture`]'s layers are drawn in, in twips (64 pixels).
++pub const PICTURE_CELL: f64 = 1280.0;
++
++/// A picture in straight-alpha BGRA rows, top first.
++pub struct Image {
++    pub width: u32,
++    pub height: u32,
++    pub bgra: Vec<u8>,
++}
++
++/// Where the pictures come from: the title's prompts (`darner-game`) and Omega's logo
++/// (`omega-icon.png` beside the runner). Each is asked for on a thread of its own, never on
++/// the presenter's; a picture not there yet (the title has not loaded its icon movie) is
++/// asked for again a little later.
++pub struct Sources {
++    pub picture: fn(Picture) -> Option<Vec<Layer>>,
++    pub logo: fn() -> Option<Image>,
++}
++
++static SOURCES: OnceLock<Sources> = OnceLock::new();
++
++/// Sets where the pictures come from; `false` when set already.
++pub fn set_sources(sources: Sources) -> bool {
++    SOURCES.set(sources).is_ok()
++}
++
++/// A picture asked for: made, being made, or when it was last tried.
++struct Slot<T> {
++    made: Option<Arc<T>>,
++    busy: bool,
++    tried: Option<Instant>,
++    tries: u32,
++}
++
++impl<T> Slot<T> {
++    const fn new() -> Self {
++        Self { made: None, busy: false, tried: None, tries: 0 }
++    }
++}
++
++/// A picture not there yet is asked for again after this long...
++const ASK_AGAIN: Duration = Duration::from_secs(2);
++/// ...this many times at most (the icon movie loads in the title's first minute).
++const MOST_ASKS: u32 = 120;
++
++static PICTURES: [Mutex<Slot<Vec<Layer>>>; 6] = [const { Mutex::new(Slot::new()) }; 6];
++static LOGO: Mutex<Slot<Image>> = Mutex::new(Slot::new());
++
++/// What `slot` holds, asking `make` for it on a thread of its own when it is not there and not
++/// asked for too lately; a picture made shows at the next repaint.
++fn fetch<T: Send + Sync + 'static>(slot: &'static Mutex<Slot<T>>, most: u32, make: impl FnOnce() -> Option<T> + Send + 'static) -> Option<Arc<T>> {
++    let mut s = slot.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some(made) = &s.made {
++        return Some(made.clone());
++    }
++    if s.busy || s.tries >= most || s.tried.is_some_and(|t| t.elapsed() < ASK_AGAIN) {
++        return None;
++    }
++    s.busy = true;
++    s.tries += 1;
++    drop(s);
++    let spawned = std::thread::Builder::new().name("darner-start-menu-art".into()).spawn(move || {
++        let made = make().map(Arc::new);
++        let mut s = slot.lock().unwrap_or_else(|e| e.into_inner());
++        let arrived = made.is_some();
++        s.made = made;
++        s.busy = false;
++        s.tried = Some(Instant::now());
++        drop(s);
++        if arrived {
++            state().changes += 1;
++        }
++    });
++    if spawned.is_err() {
++        let mut s = slot.lock().unwrap_or_else(|e| e.into_inner());
++        s.busy = false;
++        s.tried = Some(Instant::now());
++    }
++    None
++}
++
++/// The layers of `picture`, once its source has made them.
++pub(crate) fn picture(picture: Picture) -> Option<Arc<Vec<Layer>>> {
++    let source = SOURCES.get()?.picture;
++    fetch(&PICTURES[picture as usize], MOST_ASKS, move || source(picture))
++}
++
++/// Omega's logo, once decoded.
++pub(crate) fn logo() -> Option<Arc<Image>> {
++    let source = SOURCES.get()?.logo;
++    fetch(&LOGO, 1, source)
++}
++
++/// The bounds of `layers`' edges (lines' half widths included), in twips: left, top, right,
++/// bottom. `None` with no edges.
++fn bounds(layers: &[Layer]) -> Option<[f64; 4]> {
++    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
++    for layer in layers {
++        let grow = layer.stroke.unwrap_or(0.0) / 2.0;
++        for point in layer.segments.iter().flatten() {
++            b = [b[0].min(point[0] - grow), b[1].min(point[1] - grow), b[2].max(point[0] + grow), b[3].max(point[1] + grow)];
++        }
++    }
++    (b[2] > b[0] && b[3] > b[1]).then_some(b)
++}
++
++/// The colour of `paint` at `at` (twips), straight RGBA in 0 to 1.
++fn paint_at(paint: &Paint, at: [f64; 2]) -> Option<[f32; 4]> {
++    let unit = |c: [u8; 4]| c.map(|v| f32::from(v) / 255.0);
++    match paint {
++        Paint::Solid(c) => Some(unit(*c)),
++        Paint::Gradient { radial, to_gradient: g, stops } => {
++            let first = stops.first()?;
++            let (gx, gy) = (g[0] * at[0] + g[1] * at[1] + g[2], g[3] * at[0] + g[4] * at[1] + g[5]);
++            let t = if *radial { (gx * gx + gy * gy).sqrt() / 16384.0 } else { (gx + 16384.0) / 32768.0 };
++            let ratio = (t.clamp(0.0, 1.0) * 255.0) as f32;
++            let mut colour = unit(first.1);
++            for pair in stops.windows(2) {
++                let (a, b) = (f32::from(pair[0].0), f32::from(pair[1].0));
++                if ratio >= a {
++                    let s = if b > a { ((ratio - a) / (b - a)).clamp(0.0, 1.0) } else { 1.0 };
++                    let (ca, cb) = (unit(pair[0].1), unit(pair[1].1));
++                    colour = std::array::from_fn(|i| ca[i] + (cb[i] - ca[i]) * s);
++                }
++            }
++            Some(colour)
++        }
++        Paint::Unread => None,
++    }
++}
++
++/// Rows of a pixel a fill's coverage is sampled at.
++const SUB_ROWS: usize = 5;
++
++/// `layers` drawn `height` pixels high (their bounds, the width to match), straight-alpha
++/// BGRA. Fills are even-odd over their edges, sampled on [`SUB_ROWS`] rows a pixel with exact
++/// coverage along each; lines by their distance from each pixel.
++pub(crate) fn rasterize(layers: &[Layer], height: u32) -> Option<Image> {
++    let [left, top, right, bottom] = bounds(layers)?;
++    let scale = f64::from(height.max(1)) / (bottom - top);
++    let width = ((right - left) * scale).ceil().max(1.0) as u32;
++    let (w, h) = (width as usize, height as usize);
++    let mut out = vec![[0f32; 4]; w * h];
++    let mut cover = vec![0f32; w + 2];
++    let px = |p: [f64; 2]| [(p[0] - left) * scale, (p[1] - top) * scale];
++    for layer in layers {
++        let segments: Vec<[[f64; 2]; 2]> = layer.segments.iter().map(|s| [px(s[0]), px(s[1])]).collect();
++        for y in 0..h {
++            cover.iter_mut().for_each(|c| *c = 0.0);
++            match layer.stroke {
++                None => {
++                    let mut xs = Vec::new();
++                    for sub in 0..SUB_ROWS {
++                        let sy = y as f64 + (sub as f64 + 0.5) / SUB_ROWS as f64;
++                        xs.clear();
++                        for [a, b] in &segments {
++                            if (a[1] <= sy) != (b[1] <= sy) {
++                                xs.push(a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
++                            }
++                        }
++                        xs.sort_by(f64::total_cmp);
++                        for span in xs.chunks_exact(2) {
++                            let (x0, x1) = (span[0].clamp(0.0, w as f64), span[1].clamp(0.0, w as f64));
++                            if x1 <= x0 {
++                                continue;
++                            }
++                            let (i0, i1) = (x0.floor() as usize, x1.floor() as usize);
++                            let weight = 1.0 / SUB_ROWS as f32;
++                            if i0 == i1 {
++                                cover[i0] += (x1 - x0) as f32 * weight;
++                            } else {
++                                cover[i0] += (i0 as f64 + 1.0 - x0) as f32 * weight;
++                                for c in &mut cover[i0 + 1..i1] {
++                                    *c += weight;
++                                }
++                                cover[i1] += (x1 - i1 as f64) as f32 * weight;
++                            }
++                        }
++                    }
++                }
++                Some(stroke) => {
++                    let half = stroke * scale / 2.0;
++                    let cy = y as f64 + 0.5;
++                    for (x, c) in cover.iter_mut().enumerate().take(w) {
++                        let p = [x as f64 + 0.5, cy];
++                        let nearest = segments.iter().map(|&[a, b]| distance(p, a, b)).fold(f64::MAX, f64::min);
++                        *c = (half + 0.5 - nearest).clamp(0.0, 1.0) as f32;
++                    }
++                }
++            }
++            for x in 0..w {
++                let c = cover[x].min(1.0);
++                if c <= 0.0 {
++                    continue;
++                }
++                let at = [left + (x as f64 + 0.5) / scale, top + (y as f64 + 0.5) / scale];
++                let Some([r, g, b, a]) = paint_at(&layer.paint, at) else { continue };
++                let a = a * c;
++                let d = &mut out[y * w + x];
++                // Premultiplied, source over.
++                *d = [r * a + d[0] * (1.0 - a), g * a + d[1] * (1.0 - a), b * a + d[2] * (1.0 - a), a + d[3] * (1.0 - a)];
++            }
++        }
++    }
++    let mut bgra = Vec::with_capacity(w * h * 4);
++    for [r, g, b, a] in out {
++        let straight = |v: f32| if a > 0.0 { (v / a * 255.0).round().clamp(0.0, 255.0) as u8 } else { 0 };
++        bgra.extend([straight(b), straight(g), straight(r), (a * 255.0).round().clamp(0.0, 255.0) as u8]);
++    }
++    Some(Image { width, height, bgra })
++}
++
++/// How far `p` is from the segment `a` to `b`.
++fn distance(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
++    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
++    let len = dx * dx + dy * dy;
++    let t = if len > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
++    ((p[0] - a[0] - t * dx).powi(2) + (p[1] - a[1] - t * dy).powi(2)).sqrt()
++}
++
++/// `image` scaled to `width` by `height`: each pixel the mean of a 4 x 4 grid of bilinear
++/// samples, premultiplied so that clear pixels lend no colour to the edges.
++pub(crate) fn scaled(image: &Image, width: u32, height: u32) -> Image {
++    let (sw, sh) = (image.width as usize, image.height as usize);
++    let get = |x: usize, y: usize| {
++        let p = &image.bgra[(y * sw + x) * 4..][..4];
++        let a = f32::from(p[3]) / 255.0;
++        [f32::from(p[0]) * a, f32::from(p[1]) * a, f32::from(p[2]) * a, a * 255.0]
++    };
++    let sample = |fx: f32, fy: f32| {
++        let (fx, fy) = (fx.clamp(0.0, sw as f32 - 1.0), fy.clamp(0.0, sh as f32 - 1.0));
++        let (x0, y0) = (fx as usize, fy as usize);
++        let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
++        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
++        let (a, b, c, d) = (get(x0, y0), get(x1, y0), get(x0, y1), get(x1, y1));
++        std::array::from_fn::<f32, 4, _>(|i| (a[i] * (1.0 - tx) + b[i] * tx) * (1.0 - ty) + (c[i] * (1.0 - tx) + d[i] * tx) * ty)
++    };
++    let (kx, ky) = (sw as f32 / width.max(1) as f32, sh as f32 / height.max(1) as f32);
++    let mut bgra = Vec::with_capacity(width as usize * height as usize * 4);
++    for y in 0..height {
++        for x in 0..width {
++            let mut sum = [0f32; 4];
++            for j in 0..4 {
++                for i in 0..4 {
++                    let s = sample((x as f32 + (i as f32 + 0.5) / 4.0) * kx - 0.5, (y as f32 + (j as f32 + 0.5) / 4.0) * ky - 0.5);
++                    sum.iter_mut().zip(s).for_each(|(t, v)| *t += v / 16.0);
++                }
++            }
++            let a = sum[3];
++            let straight = |v: f32| if a > 0.0 { (v * 255.0 / a).round().clamp(0.0, 255.0) as u8 } else { 0 };
++            bgra.extend([straight(sum[0]), straight(sum[1]), straight(sum[2]), a.round().clamp(0.0, 255.0) as u8]);
++        }
++    }
++    Image { width, height, bgra }
++}
++
++/// Omega (runner-231): soft clicks for the menu (Tommy, 10 December 2026: "add subtle click
++/// noises for ui in start menu"). Made here, a few milliseconds of a decaying tone each (no
++/// sound files), and played through Windows' own `PlaySoundW`, which plays one at a time
++/// beside the title's sound. `DARNER_OMEGA_START_MENU_SOUNDS=0`: none.
++pub(crate) mod sound {
++    use std::sync::OnceLock;
++
++    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
++    pub(crate) enum Sound {
++        /// Another tile picked: a short, high tick.
++        Move,
++        /// A tile chosen: two rising blips.
++        Choose,
++        /// Back (or quit): a short falling one.
++        Back,
++    }
++
++    const RATE: u32 = 44_100;
++
++    /// `seconds` of 16-bit mono samples of `wave(t)` as a WAV file in memory.
++    fn wav(seconds: f32, wave: impl Fn(f32) -> f32) -> Vec<u8> {
++        let count = (seconds * RATE as f32) as u32;
++        let data = count * 2;
++        let mut out = Vec::with_capacity(44 + data as usize);
++        out.extend(b"RIFF");
++        out.extend((36 + data).to_le_bytes());
++        out.extend(b"WAVEfmt ");
++        out.extend(16u32.to_le_bytes());
++        out.extend(1u16.to_le_bytes());
++        out.extend(1u16.to_le_bytes());
++        out.extend(RATE.to_le_bytes());
++        out.extend((RATE * 2).to_le_bytes());
++        out.extend(2u16.to_le_bytes());
++        out.extend(16u16.to_le_bytes());
++        out.extend(b"data");
++        out.extend(data.to_le_bytes());
++        for i in 0..count {
++            let t = i as f32 / RATE as f32;
++            // A millisecond's rise and the last two milliseconds' fall, so it does not pop.
++            let edge = (t / 0.001).min(1.0) * ((seconds - t) / 0.002).clamp(0.0, 1.0);
++            let v = (wave(t) * edge).clamp(-1.0, 1.0);
++            out.extend(((v * f32::from(i16::MAX)) as i16).to_le_bytes());
++        }
++        out
++    }
++
++    fn tone(t: f32, hz: f32) -> f32 {
++        (std::f32::consts::TAU * hz * t).sin()
++    }
++
++    /// The sound's WAV file.
++    pub(crate) fn made(sound: Sound) -> Vec<u8> {
++        match sound {
++            Sound::Move => wav(0.03, |t| 0.09 * (-t / 0.0045).exp() * (0.6 * tone(t, 2600.0) + 0.4 * tone(t, 1700.0))),
++            Sound::Choose => wav(0.075, |t| {
++                let first = (-t / 0.010).exp() * tone(t, 1320.0);
++                let late = t - 0.032;
++                let second = if late > 0.0 { (-late / 0.014).exp() * tone(late, 1980.0) } else { 0.0 };
++                0.12 * (first + second)
++            }),
++            Sound::Back => wav(0.06, |t| {
++                // Falling from 1100 to 700 Hz: the phase is the integral of the pitch.
++                let phase = 1100.0 * t - 400.0 * t * t / (2.0 * 0.06);
++                0.10 * (-t / 0.012).exp() * (std::f32::consts::TAU * phase).sin()
++            }),
++        }
++    }
++
++    fn on() -> bool {
++        static ON: OnceLock<bool> = OnceLock::new();
++        *ON.get_or_init(|| std::env::var("DARNER_OMEGA_START_MENU_SOUNDS").map_or(true, |v| v.trim() != "0"))
++    }
++
++    /// Plays `sound` now, cutting off the one playing.
++    #[cfg(windows)]
++    pub(crate) fn play(sound: Sound) {
++        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
++        type PlaySoundW = unsafe extern "system" fn(*const u8, *mut core::ffi::c_void, u32) -> i32;
++        const SND_ASYNC: u32 = 0x1;
++        const SND_NODEFAULT: u32 = 0x2;
++        const SND_MEMORY: u32 = 0x4;
++        static SOUNDS: OnceLock<[Vec<u8>; 3]> = OnceLock::new();
++        static PLAY: OnceLock<Option<PlaySoundW>> = OnceLock::new();
++        if !on() {
++            return;
++        }
++        let play = *PLAY.get_or_init(|| {
++            let name: Vec<u16> = "winmm.dll".encode_utf16().chain([0]).collect();
++            // SAFETY: a NUL-terminated name; the library stays loaded for the run, and the
++            // export has `PlaySoundW`'s signature.
++            unsafe {
++                let module = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
++                if module.is_null() {
++                    return None;
++                }
++                GetProcAddress(module, c"PlaySoundW".as_ptr().cast()).map(|f| std::mem::transmute::<_, PlaySoundW>(f))
++            }
++        });
++        let Some(play) = play else { return };
++        let sounds = SOUNDS.get_or_init(|| [made(Sound::Move), made(Sound::Choose), made(Sound::Back)]);
++        let bytes = &sounds[sound as usize];
++        // SAFETY: the WAV file is static, so it outlives the asynchronous play.
++        unsafe { play(bytes.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_NODEFAULT | SND_MEMORY) };
++    }
++
++    #[cfg(not(windows))]
++    pub(crate) fn play(_: Sound) {}
++}
++
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
@@ -1350,7 +2410,73 @@ index 0000000..8d8f549
 +        assert!(!press_due(Duration::from_millis(2100)));
 +        assert!(press_due(Duration::from_millis(3900)));
 +    }
++
++    #[test]
++    fn the_sounds_are_short_and_quiet() {
++        use super::sound::{Sound, made};
++        for sound in [Sound::Move, Sound::Choose, Sound::Back] {
++            let wav = made(sound);
++            assert_eq!(&wav[..4], b"RIFF");
++            let samples: Vec<i16> = wav[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
++            assert!(samples.len() < 44_100 / 10, "{sound:?} is under a tenth of a second");
++            let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
++            assert!(peak > 1000 && peak < i16::MAX as u16 / 4, "{sound:?} peaks at {peak}");
++            assert!(samples.last().unwrap().unsigned_abs() < 200, "{sound:?} ends quietly");
++        }
++    }
++
++    #[test]
++    fn each_device_has_its_own_pictures() {
++        use super::Picture;
++        assert_eq!(Picture::of(Device::Keys, true), Picture::EnterKey);
++        assert_eq!(Picture::of(Device::Xbox, false), Picture::XboxB);
++        assert_eq!(Picture::of(Device::PlayStation, true), Picture::PlayStationCross);
++    }
++
++    #[test]
++    fn a_square_and_a_line_are_drawn_where_they_lie() {
++        let square = Layer {
++            paint: Paint::Solid([255, 0, 0, 255]),
++            stroke: None,
++            segments: vec![
++                [[0.0, 0.0], [1000.0, 0.0]],
++                [[1000.0, 0.0], [1000.0, 1000.0]],
++                [[1000.0, 1000.0], [0.0, 1000.0]],
++                [[0.0, 1000.0], [0.0, 0.0]],
++                // A hole in the middle, the other way round.
++                [[250.0, 250.0], [250.0, 750.0]],
++                [[250.0, 750.0], [750.0, 750.0]],
++                [[750.0, 750.0], [750.0, 250.0]],
++                [[750.0, 250.0], [250.0, 250.0]],
++            ],
++        };
++        let image = rasterize(&[square], 20).unwrap();
++        assert_eq!((image.width, image.height), (20, 20));
++        let at = |x: usize, y: usize| &image.bgra[(y * 20 + x) * 4..][..4];
++        assert_eq!(at(1, 1), [0, 0, 255, 255]);
++        assert_eq!(at(10, 10)[3], 0, "the hole is clear");
++        let line = Layer { paint: Paint::Solid([0, 0, 255, 255]), stroke: Some(100.0), segments: vec![[[0.0, 0.0], [1000.0, 1000.0]]] };
++        let image = rasterize(&[line], 11).unwrap();
++        let alpha = |x: usize, y: usize| image.bgra[(y * image.width as usize + x) * 4 + 3];
++        assert!(alpha(5, 5) > 200);
++        assert_eq!(alpha(9, 1), 0);
++        let half = scaled(&image, image.width / 2, 5);
++        assert_eq!((half.width, half.height), (image.width / 2, 5));
++    }
 +}
+diff --git a/crates/darner-hle/src/lib.rs b/crates/darner-hle/src/lib.rs
+index 399a488..f83b9b6 100644
+--- a/crates/darner-hle/src/lib.rs
++++ b/crates/darner-hle/src/lib.rs
+@@ -66,6 +66,8 @@ pub use darner_gpu::rig;
+ #[cfg(windows)]
+ pub use darner_gpu::settings;
+ pub use darner_gpu::save_share;
++/// Omega (runner-231): the start menu, for the runner to say where its pictures come from.
++pub use darner_gpu::start_menu;
+ /// The logs for a report in one zip (`darner zip-logs`).
+ pub use darner_gpu::log_zip;
+ /// Lines the start adds to the notice at the top of the picture.
 diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
 index 6125662..5af33f0 100644
 --- a/crates/darner-hle/src/modules/gameinput.rs
@@ -1406,3 +2532,37 @@ index 6125662..5af33f0 100644
          let start_held = darner_gpu::start_gate::holding();
          if start_held {
              const RETURN: u8 = 0x0D;
+diff --git a/crates/darner-hle/src/modules/icon.rs b/crates/darner-hle/src/modules/icon.rs
+index 4a2c839..976abdd 100644
+--- a/crates/darner-hle/src/modules/icon.rs
++++ b/crates/darner-hle/src/modules/icon.rs
+@@ -148,7 +148,7 @@ fn game_logos(dir: &Path) -> Vec<(u32, PathBuf)> {
+ }
+ 
+ #[cfg(windows)]
+-pub use imp::{message, start};
++pub use imp::{message, omega_logo, start};
+ 
+ #[cfg(windows)]
+ mod imp {
+@@ -318,6 +318,20 @@ mod imp {
+         icon.is_file().then_some(icon)
+     }
+ 
++    /// Omega (runner-231): `omega-icon.png` beside the runner at its own size (256 pixels), for
++    /// the start menu's logo; `None` without it.
++    pub fn omega_logo() -> Option<darner_gpu::start_menu::Image> {
++        const SIZE: u32 = 256;
++        let path = omega_icon()?;
++        match decode(&path, SIZE) {
++            Ok(bgra) => Some(darner_gpu::start_menu::Image { width: SIZE, height: SIZE, bgra }),
++            Err(e) => {
++                tracing::debug!(error = %e, "start menu: no logo");
++                None
++            }
++        }
++    }
++
+     /// Called for the first top-level window. Returns at once.
+     pub fn start(hwnd: HWND) {
+         let setting = std::env::var_os("DARNER_ICON");
