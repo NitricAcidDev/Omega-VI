@@ -1,0 +1,100 @@
+Omega: the flicker pass report also says what the title wrote down into its lists at its
+calls (DARNER_THIN), by the frame it made them in: draws and dispatches. A frame with a
+quarter of the draws translated (foliage, skin, car marks gone, 9-10 Dec) is then either
+one the title recorded little in, or one whose recorded work did not all reach the card.
+Only counted with DARNER_FLICKER_PASSES; changes nothing drawn.
+
+diff --git a/crates/darner-gpu/src/list/thin.rs b/crates/darner-gpu/src/list/thin.rs
+index d0150ec..ec715c5 100644
+--- a/crates/darner-gpu/src/list/thin.rs
++++ b/crates/darner-gpu/src/list/thin.rs
+@@ -246,6 +246,16 @@ impl Front {
+             REPEATS.fetch_add(1, Relaxed);
+             return;
+         }
++        if op == Plain::DRAW as u64
++            || op == Plain::DRAW_INDEXED as u64
++            || op == Plain::EXECUTE_INDIRECT as u64
++            || op == Plain::DISPATCH_MESH as u64
++            || op == Plain::DISPATCH_MESH_X as u64
++        {
++            crate::passlog::wrote(false);
++        } else if op == Plain::DISPATCH as u64 || op == Plain::DISPATCH_X as u64 {
++            crate::passlog::wrote(true);
++        }
+         self.last = Some(self.words.len());
+         self.words.push(op | (args.len() as u64) << 16);
+         self.words.extend_from_slice(args);
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+index 14b7e6b..0d331cc 100644
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -71,6 +71,36 @@ thread_local! {
+     static AS_FRAME: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+ }
+ 
++/// Omega: what the title wrote down into its lists (`DARNER_THIN`), by the
++/// frame it was in when it made the call: the frame's tag, draws (direct,
++/// indirect and mesh), dispatches. Beside the counts made as our threads
++/// translate the lists, it tells a frame the title recorded little in from
++/// one whose recorded work did not all reach the card (10 December 2026:
++/// frames with a quarter of the draws, foliage, skin and car marks gone).
++static WROTE: [[AtomicU64; 3]; RING] = [const { [const { AtomicU64::new(u64::MAX) }, const { AtomicU64::new(0) }, const { AtomicU64::new(0) }] }; RING];
++
++/// The title wrote down a draw (`dispatch`: a dispatch) into a list.
++pub(crate) fn wrote(dispatch: bool) {
++    if !on() {
++        return;
++    }
++    let frame = FRAME.load(Ordering::Relaxed);
++    let slot = &WROTE[(frame as usize) % RING];
++    if slot[0].load(Ordering::Relaxed) != frame && slot[0].swap(frame, Ordering::Relaxed) != frame {
++        slot[1].store(0, Ordering::Relaxed);
++        slot[2].store(0, Ordering::Relaxed);
++    }
++    slot[1 + usize::from(dispatch)].fetch_add(1, Ordering::Relaxed);
++}
++
++/// What the title wrote down in `frame` (draws, dispatches), if the ring
++/// still holds it.
++fn wrote_in(frame: u64) -> Option<[u64; 2]> {
++    let slot = &WROTE[(frame as usize) % RING];
++    (slot[0].load(Ordering::Relaxed) == frame)
++        .then(|| [slot[1].load(Ordering::Relaxed), slot[2].load(Ordering::Relaxed)])
++}
++
+ /// Omega: the frame a recording begun now belongs to ([`as_frame`]).
+ pub(crate) fn recording_frame() -> u64 {
+     FRAME.load(Ordering::Relaxed)
+@@ -314,6 +344,14 @@ pub(crate) fn report(frames: [u64; 3]) -> String {
+     let _ = writeln!(out, "flicker across title frames {frames:?}: draws / instances / indirect calls / compute groups per pipeline");
+     let _ = writeln!(out, "all pipelines   before {tb:?}   at {tm:?}   after {ta:?}");
+     let _ = writeln!(out, "pipelines {} / {} / {}; those that differ: {}", before.len(), at.len(), after.len(), rows.len());
++    if frames.iter().any(|&f| wrote_in(f).is_some()) {
++        let [wb, wm, wa] = frames.map(|f| wrote_in(f).unwrap_or_default());
++        let _ = writeln!(
++            out,
++            "the title wrote down at its calls (thin lists): draws {} / {} / {}, dispatches {} / {} / {}",
++            wb[0], wm[0], wa[0], wb[1], wm[1], wa[1]
++        );
++    }
+     for &(off, k) in rows.iter().take(60) {
+         let name = names.get(&k).map_or("?", String::as_str);
+         let _ = writeln!(
+@@ -377,4 +415,16 @@ mod tests {
+         .join()
+         .unwrap();
+     }
++
++    /// What the title writes down is kept by its frame, and a frame the ring
++    /// gave to a newer one is not reported.
++    #[test]
++    fn the_title_writes_are_kept_by_frame() {
++        let slot = &WROTE[5];
++        slot[0].store(3_000_000 * RING as u64 + 5, Ordering::Relaxed);
++        slot[1].store(7, Ordering::Relaxed);
++        slot[2].store(2, Ordering::Relaxed);
++        assert_eq!(wrote_in(3_000_000 * RING as u64 + 5), Some([7, 2]));
++        assert_eq!(wrote_in(2_999_999 * RING as u64 + 5), None);
++    }
+ }
