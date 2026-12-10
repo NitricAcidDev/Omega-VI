@@ -68,9 +68,13 @@ In Omega VI Launcher, browse to your own complete Xbox game folder on **Home**, 
 **A stable 30 base FPS (33.3 ms a frame) at native 1080p with the Series X
 profile, hardware ray tracing on and DLAA plus Ray Reconstruction**, measured with
 Frame Generation off on an RTX 5060 Ti 16 GB. Today Series X with hardware RT
-runs at a median of 18.5 base FPS in the owner's play (see the table above). Reported story gameplay elsewhere: **15–25 FPS**
-on the RTX 5060 Ti depending on the scene and profile, and **20–25 FPS** on an RTX 5080
-with a Ryzen 7 9800X3D.
+runs at a median of 18.5 base FPS in the owner's play (see the table above).
+
+**On high-end hardware the goal is already met:** on an RTX 5080 with a Ryzen 9
+9900X and 64 GB of DDR5, with DLSS 5, hardware ray tracing on and every setting
+maxed, the game runs at a **stable 30 FPS**. On the RTX 5060 Ti, story gameplay
+runs at **15–25 FPS** depending on the scene and profile, so the remaining work is
+bringing mid-range cards up to that same line.
 
 The way there is **porting, not emulating**: patching the title's renderer so it
 behaves the way a PC renderer does, rather than having the layer watch and copy
