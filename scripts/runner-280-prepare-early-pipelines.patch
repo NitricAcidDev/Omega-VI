@@ -1,0 +1,49 @@
+Omega: preparing shaders (the launcher's Prepare shaders, and --preload) makes the early
+pipelines, those earlier runs drew with while loading, when a list of them exists
+(DARNER_PRELOAD_EARLY_FIRST, now on; =0: every known pipeline, as before). 11 December, after
+a translator change: 69,308 of 84,642 known pipelines to make at 12 a second (95 minutes); a
+run draws with some 8,000 to 9,000, about 7,300 of them in the early list.
+
+diff --git a/apps/darner/src/preload_scope.rs b/apps/darner/src/preload_scope.rs
+index 3f4e18b..9067d73 100644
+--- a/apps/darner/src/preload_scope.rs
++++ b/apps/darner/src/preload_scope.rs
+@@ -17,9 +17,12 @@
+ /// The switch. Read here, not in a hot path: it only picks the preload's argument.
+ pub(crate) const SWITCH: &str = "DARNER_PRELOAD_EARLY_FIRST";
+ 
+-/// Whether the switch is on (`1`).
++/// Whether the switch is on. Omega (runner-280): on unless `0`. After a change of the
++/// translator every pipeline is new to the driver: on 11 December the shader preparing
++/// window had 69,308 of 84,642 known pipelines to make at 12 a second (95 minutes), while a
++/// run draws with some 8,000 to 9,000, most of them in the early list.
+ pub(crate) fn early_first_asked() -> bool {
+-    std::env::var_os(SWITCH).is_some_and(|v| v == "1")
++    std::env::var_os(SWITCH).is_none_or(|v| v != "0")
+ }
+ 
+ /// The preload argument for the window: `--used` when early-first is asked for and an early
+@@ -36,7 +39,7 @@ pub(crate) fn current_argument() -> &'static str {
+     let arg = argument(asked, recorded);
+     if asked {
+         println!(
+-            "{SWITCH}=1: preloading with {arg}{}",
++            "{SWITCH} (on unless 0): preloading with {arg}{}",
+             if arg == "--used" { " (the rest is made while playing)" } else { " (no list of early pipelines yet)" }
+         );
+     }
+diff --git a/apps/darner/src/warm_up.rs b/apps/darner/src/warm_up.rs
+index 7aa0245..ca241d3 100644
+--- a/apps/darner/src/warm_up.rs
++++ b/apps/darner/src/warm_up.rs
+@@ -170,7 +170,9 @@ pub(crate) fn run(
+         let mut child = command
+             .arg("preload")
+             .arg(folder)
+-            .arg("--all")
++            // Omega (runner-280): the early pipelines when a list of them exists
++            // (`DARNER_PRELOAD_EARLY_FIRST=0`: every known pipeline, as before).
++            .arg(crate::preload_scope::current_argument())
+             .env_remove("DARNER_LOG_FILE")
+             .stdin(Stdio::null())
+             .stdout(Stdio::piped())
