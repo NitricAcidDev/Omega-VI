@@ -170,3 +170,21 @@ zero, ten and sixteen late slots. A spike in either count is therefore not
 required. The captures do not record the resolved GPU indirect argument
 contents or the actual resources sampled by those leaf draws. Compare those
 inputs across the three frames before changing texture fallback defaults.
+
+## Patch 323, worker ordering (11 December)
+
+A worker could publish the heap pass, then a second worker could skip it
+and close a list before the first worker opened the texture upload guard.
+The second list's upload sequence number then excluded work it could need.
+The producer now holds an upload guard from before publication until the
+texture scan returns when thin heap ordering and upload ordering are both
+active. The normal bounded wait still applies. Set
+`DARNER_OMEGA_EARLY_UPLOAD_GUARD=0` to compare the earlier order.
+
+An isolated two-thread test using the patched FramePass and Hoist code
+with thin ordering enabled and integer payloads reproduced the missing
+guard with the switch off. With it on, a zero-timeout check at list close
+found pending work. After the scan, the queued payload was available.
+The test uses no GPU. Check the same balcony view and slow pan for palm
+and shadow losses, plus upload wait timeouts and frame time. A timeout
+or a draw reading incorrect indirect arguments remains possible.
