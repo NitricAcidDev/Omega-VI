@@ -149,3 +149,7 @@ Reconstruction on (F1 toggle, patch 250). It is a Ray Reconstruction bug, owned
 by the ray-reconstruction thread; see patch 321 (guide image timing, depth
 plane order, error fallback) and `docs/current-issues.md`. Tree and flash work
 stays here.
+
+**Fixed (11 Dec evening, patch 322):** the grain was Ray Reconstruction flipping to plain DLSS about
+every few frames when no guide set matched the frame exactly (658 flips in 5 minutes in the 20:45 log).
+Patch 322 keeps RR on with the newest guide set of the last 2 frames. Owner to confirm in the balcony scene.

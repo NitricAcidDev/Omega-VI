@@ -428,6 +428,17 @@ Ray tracing, read from code on 9 December (no game run):
   render size), guide textures with no lifetime tracking, near and far planes
   passed swapped, no fallback to normal upscaling after an RR error, RR's own
   supported render sizes ignored. Still missing: a specular hit distance guide.
+  **Patch 322 (11 December evening): the grain that comes and goes was RR flipping
+  to plain DLSS.** The owner's 20:45 play log (a build with 321) logged
+  `Ray Reconstruction on=` 1,317 times in 5 minutes (658 `on=false`): whenever no guide set
+  had exactly the upscale's title frame, 321 fell back to DLSS Super Resolution for
+  that frame, and the two features keep separate histories, so detail (beard, stucco)
+  went grainy and back every few frames. The owner confirmed the grain only happens with RR
+  on. 322 takes the newest guide set of an earlier frame (at most 2 back) instead; a
+  test run (20:58, credits and first world seconds) flipped once, 1,016 upscales exact, 424
+  one or two frames old, 2 none of 1,442. Why about 3 in 10 upscales find no guide set of their
+  own frame is not found (frame numbers of thin lists vs the G-buffer list): older guides
+  are slightly misaligned on fast pans. Not checked in the balcony scene.
   **To check patch 321:** bench labels `rr-night-off` and `rr-night-on` (same warmed
   save, frame generation and neural rendering off), then the log line
   `Ray Reconstruction evaluations recorded` rising and no
