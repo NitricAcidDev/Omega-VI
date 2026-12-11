@@ -1,0 +1,78 @@
+# Tree and shadow flicker: handoff (11 December 2026)
+
+Top bug on the owner's list. Palms and canopies vanish for one frame, shadows
+flicker, and rarely a whole frame flashes. This note is for the next agent.
+
+## Facts
+
+- Owner's PC: RTX 5060 Ti 16 GB, driver 621.47, Windows build 26300, HAGS on,
+  resizable BAR on, 32 GB RAM, Ryzen 5 9600X. Base FPS about 14-19. A friend
+  on an RTX 5080 and larp users reportedly do not see it. Timing bug is the
+  current theory (the card is handed data the previous frame still uses); it
+  is not proven.
+- The title writes about 7,500 draws every frame, and every draw reaches the
+  card (patch 187 counts). So the draws are not skipped: a draw reads stale or
+  placeholder data.
+- A bench capture (m-base, 11 Dec) shows a palm gone for one frame in the
+  strip, plus one full-screen black flash. A separate one-frame loss of
+  sunlight and sun shadows (dim, red-purple frame) was caught by the flash
+  thread; whether it shares a cause is untested.
+- In the owner's play log, texture stand-ins run: 36,000 zero copies (alpha 0
+  would make alpha-tested foliage vanish) for slots whose texture is not made
+  yet, mostly because the memory is unmapped (24k), another dimension (7.6k)
+  or too big (4.5k). Lead, not proven.
+
+## The noise problem
+
+The bench (`<scratchpad>/py/bench184.sh`, scripts in the scratchpad `py/`
+folder, flicker events counted per minute from base-frame strips) is NOT able
+to separate settings. The same build gave 17.7 and 8.8 events a minute
+(m-base, m-base2). Do not claim a win from one run. Need at least 3 runs per
+setting, or a fixed repeatable camera route, or count events from the pass
+reports instead.
+
+## Tested 11 Dec (events per minute, 3000-4000 frames each)
+
+| Run | Setting | Events/min |
+| --- | --- | --- |
+| m-base | owner's defaults | 17.7 |
+| m-base2 | same | 8.8 |
+| m-thin0 | DARNER_THIN=0 | 12.5 (and 3 FPS slower) |
+| m-neutral0 | DARNER_NO_NEUTRAL=0 | 33.5 (worse; stand-ins help) |
+| m-listframe0 | DARNER_OMEGA_LIST_FRAME_PASS=0 | 7.5 (noise) |
+| m-refresh0 | DARNER_REFRESH_AHEAD=0 | 8.2 (noise) |
+| m-alias0 | DARNER_ALIAS_SHARE=0 | 7.3 (noise) |
+| m-leaveout | DARNER_LEAVE_OUT=0 | 16.1 (noise) |
+| m-scratchcard0 | DARNER_SCRATCH_CARD=0 | 19.0 (noise) |
+
+Ruled out earlier: cut-down frames (patch 187/188 showed that was a counting
+error), gray-to-zero colour targets (patch 189, dropped), thin lists as the
+only cause (still flickers with them off), the squares around Jason (patch
+194 folds the tiled shadow programs: lightAtlas stays unfolded only).
+
+## How to run a bench
+
+1. Check `E:\Omega\logs-share\*.lock` and that omega.exe, darner.exe, cargo and
+   rustc are not running. Never bench while the owner plays.
+2. Make your own lock (`bench-<name>.lock`) and delete it afterwards.
+3. Use `DARNER_OMEGA_START_MENU=0;DARNER_CONTROLS=auto`, or the bench sticks
+   on the account picker.
+4. After each build, re-apply the process guard on bench.ps1 line 1276 (only
+   count processes whose path matches `*target\diag\*`).
+5. Summary lands in `%LOCALAPPDATA%\Omega\darner\bench\<stamp>-<label>\summary.md`;
+   strips in the `flicker` folder (`.ppm`), pass reports in `.passes.txt` when
+   `DARNER_FLICKER_PASSES=1`.
+
+## Next steps
+
+1. Read `.passes.txt` beside a flicker strip from a run with
+   `DARNER_FLICKER_PASSES=1` (run m-passes, 11 Dec): which texture slots and
+   buffers did the vanishing palm's draw read, and were they stand-ins?
+2. If it is stand-ins (Later-site zero copies): make the texture before the
+   draw, or use a stand-in with alpha 1 for alpha-tested slots.
+3. If it is stale buffers: look at heap refresh order against the draw (patches
+   70, 71, 136, 137-139) with `DARNER_REFRESH_AHEAD`, `DARNER_THIN_HEAP_ORDER`.
+4. Compare the foliage path with larp (gamingwithhomie/larp) and upstream
+   Darner, which show no flicker: what do they do at the first draw of a
+   texture that is not resident?
+5. Check the sunlight dropout frame (flash thread) for a shared cause.
