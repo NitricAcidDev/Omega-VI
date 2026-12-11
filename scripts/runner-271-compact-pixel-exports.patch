@@ -1,0 +1,472 @@
+Omega: pixel shaders whose colour exports are numbered densely over the enabled render targets
+now write the right targets (DARNER_OMEGA_COMPACT_EXPORTS, on; =0: as before). The face at the
+makeup mirror came out dark and glossy. Fix from larpcity/larp #3260, as in skuza-oss/vodka.
+Changes the translator: the first start translates shaders again.
+
+diff --git a/crates/darner-gpu/src/shader_cache.rs b/crates/darner-gpu/src/shader_cache.rs
+index 191f2e2..b593791 100644
+--- a/crates/darner-gpu/src/shader_cache.rs
++++ b/crates/darner-gpu/src/shader_cache.rs
+@@ -125,7 +125,7 @@ pub(crate) fn counts() -> (u64, u64) {
+ /// `DARNER_HDR_CLAMP=0`, `DARNER_SAMPLED_MARKS=1` or `DARNER_DEFRAG=0` still
+ /// were. The other switches the translator reads are in the key another way or
+ /// change no translation: the tests check each of them.
+-const KEYED: [&str; 64] = [
++const KEYED: [&str; 65] = [
+     "DARNER_QUAD_HELPERS",
+     "DARNER_EXACT64",
+     "DARNER_HWRT_MIN_T",
+@@ -189,7 +189,7 @@ const KEYED: [&str; 64] = [
+     "DARNER_LICM_CBUF",
+     "DARNER_MESH_COUNTS",
+     "DARNER_OMEGA_RCP_ROUND",
+-    "DARNER_OMEGA_USER_ZERO",
++    "DARNER_OMEGA_USER_ZERO", "DARNER_OMEGA_COMPACT_EXPORTS",
+ ];
+ 
+ /// What identifies a translation beside its container: the translator
+diff --git a/crates/darner-shader/src/emit/census_tests.rs b/crates/darner-shader/src/emit/census_tests.rs
+index 36afda4..0ee5dd4 100644
+--- a/crates/darner-shader/src/emit/census_tests.rs
++++ b/crates/darner-shader/src/emit/census_tests.rs
+@@ -25,6 +25,7 @@ fn program(instr: &[u32]) -> NativeProgram {
+             inputs: vec![],
+             input_addr: 0,
+             db_shader_control: 0,
++            cb_shader_mask: 0,
+             patches: vec![],
+         },
+         code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+diff --git a/crates/darner-shader/src/emit/crosslane_tests.rs b/crates/darner-shader/src/emit/crosslane_tests.rs
+index 4310329..b575cb9 100644
+--- a/crates/darner-shader/src/emit/crosslane_tests.rs
++++ b/crates/darner-shader/src/emit/crosslane_tests.rs
+@@ -971,6 +971,7 @@ fn pixel_quad_swizzle_and_dpp_validate_and_create_pipeline() {
+             inputs: vec![],
+             input_addr: 0,
+             db_shader_control: 0,
++            cb_shader_mask: 0,
+             patches: vec![],
+         },
+         code: w.iter().flat_map(|x| x.to_le_bytes()).collect(),
+@@ -1388,6 +1389,7 @@ fn run_pixel_quad_edge(divergent_op: Option<[u32; 2]>) {
+             inputs: vec![],
+             input_addr: 1 << 1 | 1 << 8 | 1 << 9,
+             db_shader_control: 0,
++            cb_shader_mask: 0,
+             patches: vec![],
+         },
+         code: w.iter().flat_map(|x| x.to_le_bytes()).collect(),
+diff --git a/crates/darner-shader/src/emit/ds_permute_tests.rs b/crates/darner-shader/src/emit/ds_permute_tests.rs
+index c5b26b6..df8fd82 100644
+--- a/crates/darner-shader/src/emit/ds_permute_tests.rs
++++ b/crates/darner-shader/src/emit/ds_permute_tests.rs
+@@ -634,6 +634,7 @@ fn ds_permute_b32_refuses_non_compute_stages() {
+             inputs: Vec::new(),
+             input_addr: 0,
+             db_shader_control: 0,
++            cb_shader_mask: 0,
+             patches: Vec::new(),
+         },
+         code: code.clone(),
+diff --git a/crates/darner-shader/src/emit/lower.rs b/crates/darner-shader/src/emit/lower.rs
+index 7244e34..f22ccad 100644
+--- a/crates/darner-shader/src/emit/lower.rs
++++ b/crates/darner-shader/src/emit/lower.rs
+@@ -134,6 +134,59 @@ pub(crate) struct Parts<'a> {
+     pub mesh_stride: u32,
+ }
+ 
++/// Omega: the signature element each colour export slot writes (larp #3260).
++///
++/// The console's export code can number its exports densely over the render targets
++/// `CB_SHADER_MASK` enables: with targets 0 and 2 enabled, `mrt1` is target 2. Reading the
++/// slot as the target's row then writes the wrong target or none (the face at the makeup
++/// mirror came out dark and glossy). The dense numbering is taken only when the program's
++/// colour exports are exactly `mrt0..mrtN-1` for the N enabled rows; any other program
++/// keeps slot = row, as before. `DARNER_OMEGA_COMPACT_EXPORTS=0` keeps slot = row for all.
++fn color_outputs(
++    stage: &StageIo,
++    outputs: &[SigElement],
++    exports: &[Export],
++    compacted: bool,
++) -> [Option<usize>; 8] {
++    let mut direct = [None; 8];
++    for (id, output) in outputs.iter().enumerate() {
++        if output.kind == 16
++            && let Some(row @ 0..=7) = output.row
++        {
++            direct[row as usize].get_or_insert(id);
++        }
++    }
++    let StageIo::Ps { cb_shader_mask, .. } = stage else {
++        return direct;
++    };
++    if !compacted {
++        return direct;
++    }
++    let mut compact = [None; 8];
++    let mut count = 0;
++    for (row, id) in direct.iter().enumerate() {
++        if (cb_shader_mask >> (4 * row)) & 0xf != 0 {
++            let Some(id) = *id else { return direct };
++            compact[count] = Some(id);
++            count += 1;
++        }
++    }
++    let mut slots = 0u16;
++    for export in exports {
++        if let Target::Color(n @ 0..=7) = export.target {
++            slots |= 1 << n;
++        }
++    }
++    if slots == (1u16 << count) - 1 { compact } else { direct }
++}
++
++fn compact_exports() -> bool {
++    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
++        std::env::var_os("DARNER_OMEGA_COMPACT_EXPORTS").is_none_or(|v| v != "0")
++    });
++    *ON
++}
++
+ enum Stop {
+     /// A phi whose incoming value has no DXIL form was read: redo with it missing.
+     Retry(Value, Why),
+@@ -14825,6 +14878,12 @@ impl<'a> Lower<'a> {
+             &self.s.outputs
+         };
+         let by_kind = |kind: u8| outputs.iter().position(|o| o.kind == kind);
++        let colors = match e.target {
++            Target::Color(_) => {
++                color_outputs(&self.x.native.io, outputs, &self.x.io.exports, compact_exports())
++            }
++            _ => [None; 8],
++        };
+         // 16-bit vertex outputs: the halves each dword carries, as (output
+         // element, channel, high half) per channel.
+         let halves = match e.target {
+@@ -14871,9 +14930,10 @@ impl<'a> Lower<'a> {
+                 break;
+             }
+             let found = match e.target {
+-                Target::Color(n) => outputs
+-                    .iter()
+-                    .position(|o| o.kind == 16 && o.row == Some(u32::from(n)))
++                Target::Color(n) => colors
++                    .get(usize::from(n))
++                    .copied()
++                    .flatten()
+                     .map(|id| (id, ch)),
+                 Target::Position(0) => by_kind(3).map(|id| (id, ch)),
+                 Target::Depth => match ch {
+@@ -15780,3 +15840,84 @@ mod rcp_tests {
+ 
+ #[cfg(test)]
+ mod tests;
++
++#[cfg(test)]
++mod color_output_tests {
++    use super::*;
++
++    fn routes(rows: &[u32], cb_shader_mask: u32, slots: &[u8]) -> [Option<usize>; 8] {
++        let stage = StageIo::Ps {
++            inputs: vec![],
++            input_addr: 0,
++            db_shader_control: 0,
++            cb_shader_mask,
++            patches: vec![],
++        };
++        // A non-colour element comes first so an element number cannot pass for a row.
++        let output = |kind, row: Option<u32>| SigElement {
++            name: String::new(),
++            index: row.unwrap_or(0),
++            kind,
++            comp: 9,
++            interp: 0,
++            row,
++            col: 0,
++            cols: 4,
++            usage: 0,
++            half: false,
++        };
++        let outputs: Vec<_> = std::iter::once(output(17, None))
++            .chain(rows.iter().map(|&row| output(16, Some(row))))
++            .collect();
++        let exports: Vec<_> = slots
++            .iter()
++            .copied()
++            .map(Target::Color)
++            .chain([Target::Depth, Target::Null])
++            .map(|target| Export {
++                site: (0, 0),
++                target,
++                values: [None; 4],
++                compressed: false,
++                done: false,
++            })
++            .collect();
++        color_outputs(&stage, &outputs, &exports, true)
++    }
++
++    #[test]
++    fn compact_and_direct_exports_for_every_target_mask() {
++        for mask in 0u16..256 {
++            // The signature is in reverse order: only the slot number and the target's
++            // row may decide where an export goes.
++            let rows: Vec<u32> = (0..8).rev().filter(|r| mask & (1 << r) != 0).collect();
++            let channels = rows.iter().fold(0, |m, r| m | (0x5 << (4 * r)));
++            let count = rows.len();
++            let dense: Vec<_> = (0..count as u8).rev().collect();
++            let direct: Vec<_> = rows.iter().map(|&row| row as u8).collect();
++            let compact_routes = routes(&rows, channels, &dense);
++            let direct_routes = routes(&rows, channels, &direct);
++            for (n, &row) in rows.iter().rev().enumerate() {
++                assert_eq!(compact_routes[n], Some(count - n), "compact {mask:#x}");
++                assert_eq!(direct_routes[row as usize], Some(count - n), "direct {mask:#x}");
++            }
++        }
++    }
++
++    #[test]
++    fn ambiguous_exports_keep_direct_rows() {
++        let rows = [0, 2, 4];
++        for (mask, slots) in [(0xf0f0f, &[0, 2][..]), (0xf000f0f, &[0, 1, 2])] {
++            let map = routes(&rows, mask, slots);
++            assert_eq!(map, [Some(1), None, Some(2), None, Some(3), None, None, None]);
++        }
++        // A dual-source pixel program has two output rows for one blended target.
++        assert_eq!(&routes(&[0, 1], 0xf, &[0, 1])[..2], &[Some(1), Some(2)]);
++    }
++
++    #[test]
++    fn repeated_exports_and_declared_but_disabled_rows() {
++        let map = routes(&[0, 1, 2, 3, 4], 0xf0f0f, &[2, 0, 1, 2]);
++        assert_eq!(&map[..3], &[Some(1), Some(3), Some(5)]);
++    }
++}
+diff --git a/crates/darner-shader/src/emit/lower/cube_array.rs b/crates/darner-shader/src/emit/lower/cube_array.rs
+index f293fe4..15d9ad3 100644
+--- a/crates/darner-shader/src/emit/lower/cube_array.rs
++++ b/crates/darner-shader/src/emit/lower/cube_array.rs
+@@ -546,6 +546,7 @@ mod tests {
+                 inputs: vec![],
+                 input_addr: 0,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: ps_words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+diff --git a/crates/darner-shader/src/emit/lower/tests.rs b/crates/darner-shader/src/emit/lower/tests.rs
+index 5b527c1..60cae96 100644
+--- a/crates/darner-shader/src/emit/lower/tests.rs
++++ b/crates/darner-shader/src/emit/lower/tests.rs
+@@ -243,6 +243,7 @@ fn packed_pixel_inputs_find_their_second_row() {
+         inputs: vec![entry(0, 0, true), entry(3, 3, true), entry(5, 6, true)],
+         input_addr: 0,
+         db_shader_control: 0,
++        cb_shader_mask: 0,
+         patches: vec![],
+     };
+     let sig: Vec<_> = [0, 1, 3, 4, 5, 6, 7].map(element).into();
+@@ -926,6 +927,7 @@ fn lower_sample_offsets(dim: u32, a16: bool, pixel: bool, offset: Option<u32>) {
+                 inputs: vec![],
+                 input_addr: 0,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.into_iter().flat_map(u32::to_le_bytes).collect(),
+@@ -1251,6 +1253,7 @@ fn divergent_broadcast_quad_read_is_guarded() {
+             inputs: vec![],
+             input_addr: 0,
+             db_shader_control: 0,
++            cb_shader_mask: 0,
+             patches: vec![],
+         },
+         code,
+@@ -1307,6 +1310,7 @@ fn scrub_nan_uses_bitwise_iuge_and_clamp_hdr_replaces_nan_with_zero() {
+             inputs: vec![],
+             input_addr: 0,
+             db_shader_control: 0,
++            cb_shader_mask: 0,
+             patches: vec![],
+         },
+         code,
+diff --git a/crates/darner-shader/src/emit/mod.rs b/crates/darner-shader/src/emit/mod.rs
+index f28dcd1..74cb094 100644
+--- a/crates/darner-shader/src/emit/mod.rs
++++ b/crates/darner-shader/src/emit/mod.rs
+@@ -2537,6 +2537,7 @@ mod tests {
+                     }],
+                     input_addr: 2,
+                     db_shader_control: 0,
++                    cb_shader_mask: 0,
+                     patches: vec![],
+                 },
+                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -2658,6 +2659,7 @@ mod tests {
+                 inputs: vec![],
+                 input_addr: 0,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -2755,6 +2757,7 @@ mod tests {
+                     inputs: vec![],
+                     input_addr: 0,
+                     db_shader_control,
++                    cb_shader_mask: 0,
+                     patches: vec![],
+                 },
+                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -2903,6 +2906,7 @@ mod tests {
+                     inputs: vec![],
+                     input_addr: 0,
+                     db_shader_control: 0,
++                    cb_shader_mask: 0,
+                     patches: vec![],
+                 },
+                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -3004,6 +3008,7 @@ mod tests {
+                 inputs: vec![],
+                 input_addr: 0,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -3091,6 +3096,7 @@ mod tests {
+                     inputs: vec![],
+                     input_addr: 0,
+                     db_shader_control: 0,
++                    cb_shader_mask: 0,
+                     patches: vec![],
+                 },
+                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -3382,6 +3388,7 @@ mod tests {
+                 inputs: vec![],
+                 input_addr,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -4142,6 +4149,7 @@ mod tests {
+                     }],
+                     input_addr,
+                     db_shader_control: 0,
++                    cb_shader_mask: 0,
+                     patches: vec![],
+                 },
+                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -4214,6 +4222,7 @@ mod tests {
+                 }],
+                 input_addr: 0,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -5177,6 +5186,7 @@ mod barycentric_tests {
+                 }],
+                 input_addr,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -5220,6 +5230,7 @@ mod barycentric_tests {
+                     inputs: vec![],
+                     input_addr: 0,
+                     db_shader_control: 0,
++                    cb_shader_mask: 0,
+                     patches: vec![],
+                 },
+                 code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+@@ -5659,6 +5670,7 @@ mod barycentric_tests {
+                 inputs: vec![input],
+                 input_addr,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+diff --git a/crates/darner-shader/src/emit/waterfall_tests.rs b/crates/darner-shader/src/emit/waterfall_tests.rs
+index 982a7c5..a8cf09f 100644
+--- a/crates/darner-shader/src/emit/waterfall_tests.rs
++++ b/crates/darner-shader/src/emit/waterfall_tests.rs
+@@ -1020,6 +1020,7 @@ fn sampled_marks_restore_early_depth_only_when_safe_in_pixel_shaders() {
+                 inputs: vec![],
+                 input_addr: 0,
+                 db_shader_control,
++                cb_shader_mask: 0,
+                 patches: vec![],
+             },
+             code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+diff --git a/crates/darner-shader/src/io.rs b/crates/darner-shader/src/io.rs
+index 66b3d7a..7d3ed35 100644
+--- a/crates/darner-shader/src/io.rs
++++ b/crates/darner-shader/src/io.rs
+@@ -673,6 +673,7 @@ mod tests {
+                 inputs,
+                 input_addr,
+                 db_shader_control: 0,
++                cb_shader_mask: 0,
+                 patches: Vec::<ExportPatch>::new(),
+             },
+             code: vec![],
+diff --git a/crates/darner-shader/src/native.rs b/crates/darner-shader/src/native.rs
+index d164d2e..08096b0 100644
+--- a/crates/darner-shader/src/native.rs
++++ b/crates/darner-shader/src/native.rs
+@@ -36,6 +36,7 @@
+ //!             row (of a packed pair), u8 parameter slot, u8 flags (bit 0
+ //!             flat, 1 linear, 3 fp16, 4 fp16 packed); E+0x124 u32 count
+ //!     E+0x134 u32 SPI_PS_INPUT_ADDR, E+0x138 u32 DB_SHADER_CONTROL
++//!     E+0x13c u32 CB_SHADER_MASK (four channel bits per logical MRT)
+ //!     E+0x148 u32 export patch size (dwords), E+0x14c 8 patches, one per
+ //!             MRT: u32 code offset (dwords, -1 none), then the export code
+ //!             for each color format in 10 slots of 10 dwords (ZERO, 32_R,
+@@ -107,6 +108,7 @@ const PS_INPUTS: usize = 0x24;
+ const PS_INPUT_COUNT: usize = 0x124;
+ const PS_INPUT_ADDR: usize = 0x134;
+ const PS_DB_SHADER_CONTROL: usize = 0x138;
++const PS_CB_SHADER_MASK: usize = 0x13c;
+ const PS_PATCH_SIZE: usize = 0x148;
+ const PS_PATCHES: usize = 0x14c;
+ const PATCH_SLOT_DWORDS: usize = 10;
+@@ -292,6 +294,8 @@ pub enum StageIo {
+         input_addr: u32,
+         /// `DB_SHADER_CONTROL`: depth export, kill.
+         db_shader_control: u32,
++        /// Omega: `CB_SHADER_MASK`, the channels exported to each logical colour target.
++        cb_shader_mask: u32,
+         patches: Vec<ExportPatch>,
+     },
+     Cs(ComputeIo),
+@@ -928,6 +932,7 @@ fn ps_io(data: &[u8], code_len: usize) -> Result<StageIo, ShaderError> {
+         inputs,
+         input_addr: u32_at(data, PS_INPUT_ADDR)?,
+         db_shader_control: u32_at(data, PS_DB_SHADER_CONTROL)?,
++        cb_shader_mask: u32_at(data, PS_CB_SHADER_MASK)?,
+         patches,
+     })
+ }
+@@ -1364,6 +1369,7 @@ mod tests {
+                         inputs: vec![],
+                         input_addr: 0,
+                         db_shader_control: 0,
++                        cb_shader_mask: 0,
+                         patches: vec![],
+                     },
+                     code: PS_CODE.to_vec()
+@@ -1412,6 +1418,7 @@ mod tests {
+                         inputs: vec![],
+                         input_addr: 0,
+                         db_shader_control: 0,
++                        cb_shader_mask: 0,
+                         patches: vec![],
+                     },
+                     code: PS_CODE.to_vec(),
