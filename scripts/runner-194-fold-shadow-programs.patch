@@ -1,0 +1,34 @@
+Omega: fold the tiled shadow programs (CS_ShadowRenderTiled*) and the hair shadow masks
+(CS_GenerateShadowMasks_HairOnly) again on 32-lane hosts. Unfolded, each half of a console
+wave took the wave's operations over its own lanes: unshadowed squares round Jason's hair and
+black blocks on a spot-lit carpet (10 Dec). Costs some card time (about 1 ms measured on a
+2080 Ti on 2 Dec). DARNER_WAVE_FOLDED_SKIP still overrides. Changes the translator: the first
+start translates shaders again.
+
+diff --git a/crates/darner-shader/src/emit/mod.rs b/crates/darner-shader/src/emit/mod.rs
+index 2564bc6..2d869c6 100644
+--- a/crates/darner-shader/src/emit/mod.rs
++++ b/crates/darner-shader/src/emit/mod.rs
+@@ -1684,11 +1684,17 @@ fn widens_exec(native: &NativeProgram) -> bool {
+ /// 64-lane union with both halves' work in every step: 13 to 124 ms a frame of card time
+ /// indoors on an RTX 5070, where many lights meet many particles.
+ ///
+-/// The tiled shadow programs (`CS_ShadowRenderTiled*`) and the hair shadow masks
+-/// (`CS_GenerateShadowMasks_HairOnly`) cost less unfolded on a 32-lane host: the
+-/// `CS_ShadowRenderTiled` family -1.3 ms of an RTX 2080 Ti's replayed frame, -0.3 ms in the
+-/// boat scene, picture unchanged (2026-12-02).
+-const UNFOLDED_BY_DEFAULT: &[&str] = &["lightAtlas", "CS_ShadowRenderTiled", "CS_GenerateShadowMasks_HairOnly"];
++/// Omega: the tiled shadow programs (`CS_ShadowRenderTiled*`) and the hair shadow masks
++/// (`CS_GenerateShadowMasks_HairOnly`) are folded again. They cost less unfolded on a
++/// 32-lane host (the `CS_ShadowRenderTiled` family -1.3 ms of an RTX 2080 Ti's replayed
++/// frame, 2026-12-02), but each 32-lane half of a console wave then takes the wave's
++/// operations over its own lanes only, which is not what the console computes: blocks of
++/// floor round the hair came out unshadowed (the squares round Jason's head seen from
++/// above) and black blocks fell on a spot-lit carpet (10 December 2026; larpcity/larp
++/// 3782be1 found the same of the other shadow masks). `DARNER_WAVE_FOLDED_SKIP` still
++/// names the list (`=lightAtlas,CS_ShadowRenderTiled,CS_GenerateShadowMasks_HairOnly`: as
++/// before).
++const UNFOLDED_BY_DEFAULT: &[&str] = &["lightAtlas"];
+ 
+ /// The water's tiled light (`water_shading:CS_TransmissionVolumetrics_Tiled`, `_Tiled_LocalLights`
+ /// and the submerged ones, the title, 1.0.2.1). `_Tiled_LocalLights` holds 156 console VGPRs, past
