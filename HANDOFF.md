@@ -19,9 +19,8 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
   3. Pressed-button icon outline (prompt glyphs, patches 119/162/182).
   4. Ray-traced night-road contour blotches. Lead: DXR hit order; upstream `DARNER_HWRT_MIN_T=1` (needs the owner's OK to bench).
   5. Noisy RT reflections.
-  6. **Ray Reconstruction is in progress.** The runner has no RR yet: `DARNER_DLSS_RR=1` is read by nothing.
-     Needs `sl.dlss_d.dll` and `nvngx_dlssd.dll`, the DLSS-D feature in `streamline.rs`, and the title's guide
-     buffers found in captured frames.
+  6. **Ray Reconstruction is written (patch 250) but not yet run in the game:** F1 > RAY RECONSTRUCTION, off by default.
+     See `docs/current-issues.md` for the G-buffer layout it reads and what to check.
   7. VRAM spill to PC memory (windows onto title memory took 5.2 GB). Patch 185 makes `DARNER_WINDOW_GROW` and
      `DARNER_WINDOW_BUFFER_END` the default (bench 9 Dec: card memory 11.0 -> 9.6 GB).
 - DLSS 5 is not in NVIDIA's public Streamline SDK (2.14.16 has no DLSS 5 feature, DLL or guide). The owner asked
