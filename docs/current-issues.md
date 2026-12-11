@@ -348,15 +348,20 @@ contour blotches come from ray tracing.
 
 Ray tracing, read from code on 9 December (no game run):
 
-- There is no Ray Reconstruction in the runner. Streamline is loaded with DLSS
-  Super Resolution and Frame Generation only (`streamline.rs`), and
-  `DARNER_DLSS_RR=1` in the owner's settings file is read by nothing. Reflections get
-  the title's own denoiser, then DLSS SR. Adding it needs: `sl.dlss_d.dll` and
-  `nvngx_dlssd.dll` from the same Streamline SDK zip `get-nvidia-dlss.sh` already
-  fetches (it extracts only the SR/FG files); the DLSS-D feature and its options
-  in `streamline.rs`, evaluated where DLSS SR is now; and the title's guide
-  buffers (normals and roughness, diffuse and specular albedo, optionally the
-  reflection hit distance), which have to be found in captured frames first.
+- Ray Reconstruction (patch 250, 11 December): **built, not yet run in the
+  game**. `DARNER_RAY_RECONSTRUCTION=1`, F1 > Picture > RAY RECONSTRUCTION, off
+  by default (the old `DARNER_DLSS_RR` line is still read by nothing). DLSS-D
+  takes DLSS SR's place; `crate::rr` makes its guides right after
+  `CS_GenerateMaterialMasks` (`f0c91b4d2578f5bf`) from the G-buffer, decoded from
+  the title's own shaders: target 0 base colour and material id in alpha; target 1
+  smoothness in red, octahedral 12+12-bit normal in gba; target 2 F0 stored as x
+  with F0 = x²(2 - x²). Approximations: specular albedo assumes N·V 0.8, surface
+  motion stands in for reflection motion, metalness is estimated from F0, and the
+  title's own denoisers still run before it. Needs `sl.dlss_d.dll` and
+  `nvngx_dlssd.dll` beside the other DLSS files (copied on the owner's PC; the DLSS
+  download now includes them). **To check:** the log says
+  `first guide images made from the G-buffer` and `Ray Reconstruction on=true`;
+  picture and base FPS with it on and off, RT on.
 - Lead for the night-road contour blotches and frame-to-frame reflection noise:
   DXR presents non-opaque candidates in its own order, including ones behind the
   hit the ray finally stops at, while the console's walk prunes them. Upstream's
