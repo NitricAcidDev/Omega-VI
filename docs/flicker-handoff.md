@@ -142,3 +142,9 @@ Likely family: temporal or denoising. Things to check, in order:
    passes' stochastic transparency not being resolved that frame.
 4. Capture with `DARNER_FLICKER_DETECT=1` plus a strip while it happens, and
    record the upscaler settings from the play log's first lines.
+
+**Update (11 Dec, owner):** the whole-screen grain only happens with Ray
+Reconstruction on (F1 toggle, patch 250). It is a Ray Reconstruction bug, owned
+by the ray-reconstruction thread; see patch 321 (guide image timing, depth
+plane order, error fallback) and `docs/current-issues.md`. Tree and flash work
+stays here.
