@@ -1,0 +1,71 @@
+Omega: Ray Reconstruction (patch 321) no longer flips back to plain DLSS when no guide set matches
+the upscale's title frame exactly: it takes the newest set of an earlier frame (at most 2 back),
+and the log line "evaluations recorded" now says how many upscales had an exact, an older, or no
+guide set. Found in the owner's 11 Dec 20:45 play log (build with 321): 658 on/off flips in 5
+minutes, which is the whole-screen grain that comes and goes (RR and DLSS SR keep separate
+histories). Test run 20:58: one flip, exact 1016, older 424, missing 2 of 1442 upscales.
+Written by Claude.
+
+diff --git a/crates/darner-gpu/src/rr.rs b/crates/darner-gpu/src/rr.rs
+index f872a29..7c4447f 100644
+--- a/crates/darner-gpu/src/rr.rs
++++ b/crates/darner-gpu/src/rr.rs
+@@ -304,17 +304,41 @@ pub(crate) fn record(list: &HostList, inputs: [(crate::object::This, Option<D3D1
+     true
+ }
+ 
+-/// Guide textures from the same title frame, kept until the upscale list retires.
++/// How many frames behind the upscale a guide set may be and still be used.
++const STALE_FRAMES: u64 = 2;
++static EXACT: AtomicU64 = AtomicU64::new(0);
++static STALE: AtomicU64 = AtomicU64::new(0);
++static MISSING: AtomicU64 = AtomicU64::new(0);
++
++/// Guide textures for the upscale, kept until its list retires: those of the same title
++/// frame, else the newest of an earlier one (at most [`STALE_FRAMES`] back). Falling back
++/// to Super Resolution instead flips the upscaler's history every few frames, which shows
++/// as grain that comes and goes; guides a frame old only blur a fast pan.
+ pub(crate) fn for_upscale(list: &HostList, render: [u32; 2]) -> Option<Arc<Guides>> {
+     let frame = frame();
+     let guides = match lock().as_ref() {
+-        Some(State::Ready(p)) => p.slots.iter().find(|g| g.frame == frame && g.size == render).cloned(),
++        Some(State::Ready(p)) => p
++            .slots
++            .iter()
++            .filter(|g| g.size == render && g.frame <= frame && frame - g.frame <= STALE_FRAMES)
++            .max_by_key(|g| g.frame)
++            .cloned(),
+         _ => None,
+-    }?;
++    };
++    let Some(guides) = guides else {
++        MISSING.fetch_add(1, Relaxed);
++        return None;
++    };
++    if guides.frame == frame { &EXACT } else { &STALE }.fetch_add(1, Relaxed);
+     list.hold(Box::new(Arc::clone(&guides)));
+     Some(guides)
+ }
+ 
++/// Upscales given a guide set of their own frame, of an earlier one, and none.
++pub(crate) fn counts() -> [u64; 3] {
++    [EXACT.load(Relaxed), STALE.load(Relaxed), MISSING.load(Relaxed)]
++}
++
+ pub(crate) fn clear() {
+     if let Some(State::Ready(p)) = lock().as_mut() {
+         p.slots.clear();
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+index c22db8e..2c4693c 100644
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -3020,7 +3020,8 @@ fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pr
+     if rr_on {
+         calls.rr_evaluated += 1;
+         if calls.rr_evaluated % 240 == 0 {
+-            tracing::info!(id, evaluations = calls.rr_evaluated, "{}: Ray Reconstruction evaluations recorded", crate::rr::SWITCH);
++            let [exact, stale, missing] = crate::rr::counts();
++            tracing::info!(id, evaluations = calls.rr_evaluated, exact, stale, missing, "{}: Ray Reconstruction evaluations recorded", crate::rr::SWITCH);
+         }
+     }
+     if let Some(began) = began {
