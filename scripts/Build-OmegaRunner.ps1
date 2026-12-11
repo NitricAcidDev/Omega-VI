@@ -11,7 +11,12 @@ param(
     # on FPS is not measured yet, so it is opt-in and builds in a cache of its own
     # (darner-target-thin), and the build name says "thin LTO". Make it the default only after
     # a bench of the same save shows the same gameplay FPS and 1 % low.
-    [switch]$ThinLto
+    [switch]$ThinLto,
+    # By default the compiler may use AVX2 and the rest of x86-64-v3 in all of the runner, as
+    # skuza-oss/vodka builds, not only in the few places that ask the processor at run time. The
+    # game's own code needs AVX2, so every processor that runs it has them. -BaselineCpu builds
+    # without, to compare, in a cache of its own, and the build name says "baseline CPU".
+    [switch]$BaselineCpu
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +51,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not check the runner source for local ch
 if ($localInputs.Count) { $buildName += ' modified' }
 if ($ThinLto) { $buildName += ' thin LTO' }
 if ($OptimizedBuild) { $buildName += ' single codegen unit' }
+if ($BaselineCpu) { $buildName += ' baseline CPU' }
 $receipt = @(Get-Content -LiteralPath $mark -ErrorAction SilentlyContinue)
 if ($IfChanged -and !$BuildOnly -and !$SourceDir -and !$localInputs.Count -and
     $receipt.Count -eq 4 -and $receipt[0] -eq $commit -and $receipt[1] -eq $buildName -and
@@ -128,8 +134,11 @@ if ($fromRepo) {
 # a cache inside it started empty: the update to v2026.12.04.01 compiled every crate again.
 # The first build with the shared cache takes over the newest release's cache, when no build
 # is using it.
-$targetDir = Join-Path $env:LOCALAPPDATA $(if ($ThinLto) { 'Omega/darner-target-thin' } else { 'Omega/darner-target' })
-if (!$ThinLto -and !(Test-Path -LiteralPath $targetDir)) {
+$cacheName = 'darner-target'
+if ($ThinLto) { $cacheName += '-thin' }
+if ($BaselineCpu) { $cacheName += '-baseline' }
+$targetDir = Join-Path $env:LOCALAPPDATA "Omega/$cacheName"
+if (!$ThinLto -and !$BaselineCpu -and !(Test-Path -LiteralPath $targetDir)) {
     $previous = Get-ChildItem -Directory -Path (Join-Path $env:LOCALAPPDATA 'Omega') -Filter 'darner-source-*' -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName 'target' } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'release') } |
@@ -195,7 +204,7 @@ if ($head -ne $patched -or $local) {
 }
 if ((& $git -C $SourceDir rev-parse HEAD) -ne $patched) { throw "The runner source is not at $release with Omega's patches." }
 
-$old = @{ RunnerName = $env:DARNER_BUILD_NAME; Name = $env:OMEGA_BUILD_NAME; Footer = $env:OMEGA_MENU_FOOTER; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS }
+$old = @{ RunnerName = $env:DARNER_BUILD_NAME; Name = $env:OMEGA_BUILD_NAME; Footer = $env:OMEGA_MENU_FOOTER; Lto = $env:CARGO_PROFILE_RELEASE_LTO; Units = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS; Flags = $env:RUSTFLAGS; EncodedFlags = $env:CARGO_ENCODED_RUSTFLAGS }
 Push-Location $SourceDir
 try {
     # Only the executable consumes the changing label. A fixed library label also
@@ -209,6 +218,11 @@ try {
     # single unit.
     $env:CARGO_PROFILE_RELEASE_LTO = $(if ($ThinLto) { 'thin' } else { 'fat' })
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $(if ($OptimizedBuild) { '1' } else { '16' })
+    if (!$BaselineCpu) {
+        # CARGO_ENCODED_RUSTFLAGS would win over RUSTFLAGS.
+        $env:CARGO_ENCODED_RUSTFLAGS = $null
+        $env:RUSTFLAGS = "$($old.Flags) -C target-cpu=x86-64-v3".Trim()
+    }
     Invoke-CheckedNative $cargo @('build', '--release', '--locked', '--timings', '-p', 'darner', '-p', 'omega-nvngx', '--target-dir', $targetDir) 'The Omega runner build failed.'
 } finally {
     $env:DARNER_BUILD_NAME = $old.RunnerName
@@ -216,6 +230,8 @@ try {
     $env:OMEGA_MENU_FOOTER = $old.Footer
     $env:CARGO_PROFILE_RELEASE_LTO = $old.Lto
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $old.Units
+    $env:RUSTFLAGS = $old.Flags
+    $env:CARGO_ENCODED_RUSTFLAGS = $old.EncodedFlags
     Pop-Location
 }
 Write-Host "Built $buildName"
