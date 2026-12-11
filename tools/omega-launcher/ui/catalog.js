@@ -273,6 +273,7 @@ const SECTIONS = [
     id: "runner", title: "Runner and launch", icon: "rocket",
     items: [
       { key: "OMEGA_OMEGA_START_MENU", label: "Start menu", type: "toggle", choices: ["0", ""], def: "", help: "On: the game opens on Omega's start menu (Continue, GitHub, Multiplayer when a multiplayer mod is installed, Settings). Off: straight to the game's own start screen. Costs nothing once you are in the game." },
+      { key: "OMEGA_OMEGA_UI_SOUNDS", label: "Menu sounds", type: "toggle", choices: ["0", ""], def: "", help: "On: the start menu and the F1 menu click as you move, choose, change a value, go back or reset, at about half volume. Off: silent menus." },
       { key: "WindowTitleStats", label: "Stats in window title", type: "toggle", help: "Show rendered FPS, frame time, shown FPS with frame generation, and draw calls in the runner's window title." },
       { key: "CpuLimit", label: "CPU limit", type: "choice", choices: [["", "Off"], ...[50, 60, 70, 75, 80, 85, 90, 95].map(n => [String(n), n + "%"])], help: "Caps the share of CPU time the game and its child processes can use." },
       { key: "RamLimit", label: "RAM commit limit", type: "choice", choices: [["", "Off"], ...[12, 16, 20, 24, 28, 32, 40, 48, 56, 64].map(n => [String(n), n + " GiB"])], help: "Caps committed memory, including memory backed by the page file. The game can crash if the cap is too low." },
