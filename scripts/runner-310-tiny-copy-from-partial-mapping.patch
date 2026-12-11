@@ -1,0 +1,90 @@
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index e532caf..d24b56e 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -14329,6 +14329,9 @@ pub(crate) fn passlog_gauges(out: &mut Vec<(&'static str, u64)>) {
+         ("slots: made stale by newer views", STALE[0].load(Relaxed)),
+         ("slots: found unmapped (made null)", STALE[4].load(Relaxed)),
+         ("slots: streamed out, neutral", GONE_NEUTRAL[0].load(Relaxed)),
++        ("tiny copies: partial source mappings", noneutral::COUNTS.tiny_partial.load(Relaxed)),
++        ("tiny copies: views made from partial mappings", noneutral::COUNTS.tiny_partial_shown.load(Relaxed)),
++        ("slots: zero copies after unmapped reads", noneutral::COUNTS.zero_why[noneutral::NoTiny::Unmapped as usize].load(Relaxed)),
+         ("targets: read before rendered, gray stand-in", noneutral::COUNTS.other_neutral.load(Relaxed)),
+         ("targets: read before rendered, kept their last picture", noneutral::COUNTS.target_kept.load(Relaxed)),
+     ]);
+diff --git a/crates/darner-gpu/src/descriptor/noneutral.rs b/crates/darner-gpu/src/descriptor/noneutral.rs
+index a9b118a..5b74e51 100644
+--- a/crates/darner-gpu/src/descriptor/noneutral.rs
++++ b/crates/darner-gpu/src/descriptor/noneutral.rs
+@@ -404,6 +404,8 @@ pub(crate) struct Counters {
+     pub(crate) tiny_made: AtomicU64,
+     pub(crate) tiny_cached: AtomicU64,
+     pub(crate) tiny_fresh: AtomicU64,
++    pub(crate) tiny_partial: AtomicU64,
++    pub(crate) tiny_partial_shown: AtomicU64,
+     pub(crate) tiny_zeros: AtomicU64,
+     pub(crate) no_tiny: [AtomicU64; NO_TINY],
+     pub(crate) zero_why: [AtomicU64; NO_TINY],
+@@ -437,6 +439,8 @@ pub(crate) static COUNTS: Counters = Counters {
+     tiny_made: AtomicU64::new(0),
+     tiny_cached: AtomicU64::new(0),
+     tiny_fresh: AtomicU64::new(0),
++    tiny_partial: AtomicU64::new(0),
++    tiny_partial_shown: AtomicU64::new(0),
+     tiny_zeros: AtomicU64::new(0),
+     no_tiny: [const { AtomicU64::new(0) }; NO_TINY],
+     zero_why: [const { AtomicU64::new(0) }; NO_TINY],
+@@ -622,6 +626,8 @@ fn report() {
+     let minutes = START.get().map_or(0.0, |s| s.elapsed().as_secs_f64() / 60.0).max(1.0 / 60.0);
+     let made = c.tiny_made.load(Relaxed);
+     tracing::info!(
++        partial_mappings = c.tiny_partial.load(Relaxed),
++        partial_views_made = c.tiny_partial_shown.load(Relaxed),
+         "textures meanwhile (DARNER_NO_NEUTRAL={}), since the start: {}; texture slots (a texture the title fills, sampled) written {} ({:?} by site: later, at once, shown after, new later, table), ready at once {}, (a) made after their upload in the reading draw's list {}, (b) tiny copies of the right texture {} ({:?}; {} made, {} found made, {} of them checked this frame already; {} of all-zero memory), (c) kept what they showed {} ({:?}), (z) zero copies {} ({:?}; the right one unreadable: {:?}), null {}; neutral shown {} ({:?}; of title slots, what they showed: {:?} nothing, the neutral texture already, a texture not of a record, another dimension or a buffer, another texture), neutral shown and read by a draw {} (declared by its table) + {} (marked by a shader since, at most; {} not marked, {} the marks could not say); looks again at a slot whose stand-in stood {} (not counted above; {} tiny copies made again); neutral as their texture was let go {} (not read); not textures to sample, their own: written {:?} (-, the title's null views, ray-tracing structures without a host structure, multisampled, targets), shown null {}, a zero copy {}, neutral {}; why the host made no view: {:?} (null, structure, placed texture not made, host refused or put off, view the host does not allow); no tiny copy: {:?} (not a texture, dimension, layout, XOR, format, slices, too big, unmapped, zeros, not made, no view D3D12 takes); stand-in views refused (checked before writing: format, dimension, cube, slices) {}; cost: tiny copies made {:.0} a minute, (a) {:.1} ms, (b) {:.1} ms, the longest (b) {} us",
+         mode(),
+         verdict(read, unchecked),
+@@ -937,11 +943,25 @@ fn make_tiny(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Result<ID3D12Resou
+     let row = m.width as usize * eb;
+     let plane = row * m.height as usize;
+     let whole = if layout.slices == 1 { layout.bytes_from(level) } else { layout.size };
+-    let linear = if !xor && !volume && !layout.thick && whole <= MOST_READ {
+-        let read = whole as usize;
+-        if crate::texture::mapped_bytes(memory as *const u8, read) < read as u64 {
+-            return Err(NoTiny::Unmapped);
++    let contiguous = !xor && !volume && !layout.thick && whole <= MOST_READ;
++    let mut partial = false;
++    if contiguous {
++        let mapped = crate::texture::mapped_bytes(memory as *const u8, whole as usize);
++        if mapped < whole {
++            if mapped == 0 {
++                return Err(NoTiny::Unmapped);
++            }
++            COUNTS.tiny_partial.fetch_add(1, Relaxed);
++            if !crate::asked_for!("DARNER_OMEGA_TINY_PARTIAL") {
++                return Err(NoTiny::Unmapped);
++            }
++            // A mip or array slice can fit even when the full read cannot.
++            // Check the requested spans with the bounded gather below.
++            partial = true;
+         }
++    }
++    let linear = if contiguous && !partial {
++        let read = whole as usize;
+         let mut tiled = vec![0u8; read];
+         if !crate::host::read_into(memory as *const u8, &mut tiled) {
+             return Err(NoTiny::Unmapped);
+@@ -1000,7 +1020,13 @@ fn make_tiny(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Result<ID3D12Resou
+             t
+         }
+     };
+-    if stand_in_view(&host.device, &tiny, dimension, format, words[2], at) { Ok(tiny) } else { Err(NoTiny::View) }
++    if !stand_in_view(&host.device, &tiny, dimension, format, words[2], at) {
++        return Err(NoTiny::View);
++    }
++    if partial {
++        COUNTS.tiny_partial_shown.fetch_add(1, Relaxed);
++    }
++    Ok(tiny)
+ }
+ 
+ /// Zero copies made, by format and view dimension ([`zero_view`]).
