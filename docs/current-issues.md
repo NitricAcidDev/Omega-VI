@@ -11,6 +11,8 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+Patch 310 still loses the palm row in the enabled t-tp1a capture at frames 29627 and 30000 after all 11 partial texture recoveries. The [foliage handoff](flicker-handoff.md) identifies three stationary examples with matching pass reports for tracking the inputs to the missing draws.
+
 **Freeze after the trainer's "Give the largest weapon collection" (V473, 11 December 10:55,
 RTX 5080, ScriptHook VI trainer on). Fix installed, not yet played.** The scan gives every
 weapon collection in turn. Collections 1 to 3 gave 4 listed weapons each; the fourth
