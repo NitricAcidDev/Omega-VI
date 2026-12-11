@@ -1,0 +1,43 @@
+diff --git a/crates/darner-gpu/src/hwrt.rs b/crates/darner-gpu/src/hwrt.rs
+index 1ff523a..6eca607 100644
+--- a/crates/darner-gpu/src/hwrt.rs
++++ b/crates/darner-gpu/src/hwrt.rs
+@@ -2256,6 +2256,11 @@ struct BlasCompaction {
+     bucket: u64,
+     items: Vec<(u64, std::sync::Weak<HostAs>, u32, u64)>,
+     frame: u64,
++    /// Set when the list is submitted ([`HostList::at_submit`]). A list can be closed and
++    /// reset without ever going to the card; `readback` (a pooled buffer) then still holds
++    /// what its last user left there, and a size read from it could make a compaction's
++    /// buffer too small (device removed).
++    ran: Arc<std::sync::atomic::AtomicBool>,
+ }
+ 
+ // SAFETY: D3D12 resources are free-threaded.
+@@ -2269,9 +2274,13 @@ impl Drop for BlasCompaction {
+         let mut ptr = std::ptr::null_mut();
+         let range = D3D12_RANGE { Begin: 0, End: n * 8 };
+         let mut ready = Vec::new();
++        let ran = self.ran.load(Ordering::Acquire);
++        if !ran {
++            COMPACT[4].fetch_add(n as u64, Ordering::Relaxed);
++        }
+         // SAFETY: a readback buffer of at least `n` u64, the list that copied into it reset
+         // after its last execution.
+-        if unsafe { rb.Map(0, Some(&range), Some(&mut ptr)) }.is_ok() && !ptr.is_null() {
++        if ran && unsafe { rb.Map(0, Some(&range), Some(&mut ptr)) }.is_ok() && !ptr.is_null() {
+             // SAFETY: mapped above, `n` u64 (8-byte aligned: the buffer's start).
+             let sizes = unsafe { std::slice::from_raw_parts(ptr.cast::<u64>(), n) };
+             for ((key, entry, generation, size), &compacted) in self.items.drain(..).zip(sizes) {
+@@ -4919,7 +4928,10 @@ impl HwRtManager {
+             list4.ResourceBarrier(&[to_uav]);
+         }
+         COMPACT[0].fetch_add(items.len() as u64, Ordering::Relaxed);
+-        list.hold(Box::new(BlasCompaction { readback: Some(readback), bucket, items, frame: crate::frame::current() }));
++        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
++        let submitted = ran.clone();
++        list.at_submit(move || submitted.store(true, Ordering::Release));
++        list.hold(Box::new(BlasCompaction { readback: Some(readback), bucket, items, frame: crate::frame::current(), ran }));
+     }
+ 
+     /// Compacts the BLASes whose compacted sizes came back ([`BlasCompaction`]) and that nothing
