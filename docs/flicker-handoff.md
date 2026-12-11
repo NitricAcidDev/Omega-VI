@@ -59,7 +59,8 @@ only cause (still flickers with them off), the squares around Jason (patch
    on the account picker.
 4. After each build, re-apply the process guard on bench.ps1 line 1276 (only
    count processes whose path matches `*target\diag\*`).
-5. Summary lands in `%LOCALAPPDATA%\Omega\darner\bench\<stamp>-<label>\summary.md`;
+5. Saves: scripts/bench.ps1 copies the game's data folder (`%LOCALAPPDATA%\Omega\darner\data`) into the run's own `data` folder; the real folder is never written. Benches therefore show an older checkpoint, not the owner's latest progress.
+6. Summary lands in `%LOCALAPPDATA%\Omega\darner\bench\<stamp>-<label>\summary.md`;
    strips in the `flicker` folder (`.ppm`), pass reports in `.passes.txt` when
    `DARNER_FLICKER_PASSES=1`.
 
