@@ -121,3 +121,24 @@ with 4 build jobs so the owner can watch a video; that adds noise.
 The one-frame sun and shadow dropout (item 5 above) is reviewed in current-issues.md
 (patch 320, exposure readback ordering, opt-in). It is not shown to share a cause with the
 tree flicker: the m-passes strips (30 events) hold no whole-picture dip report.
+
+## Separate issue: whole-screen grain that comes and goes (reported 11 Dec)
+
+Not the tree bug. Two screenshots of the same balcony scene (character leaning
+in sunlight, stucco wall, brown jacket): one crisp; one grainy, with a
+speckled beard, noisy stucco wall and shirt, and a less detailed window. The
+owner calls it "flickering of detail on the whole screen". Screenshots are in
+the project's library (the owner's message of 11 Dec ~20:48).
+
+Likely family: temporal or denoising. Things to check, in order:
+1. Which upscaler and frame-generation mode, and whether Ray Reconstruction
+   (patch 250, F1 toggle, off by default) or neural rendering was on. The NR
+   edge guard (patch 201, `DARNER_NEURAL_EDGES`) and the RR timing fixes in
+   patch 321 (guide images, depth plane order) touch this.
+2. Jitter, mip bias and history reset: a frame where the upscaler gets no
+   history (after a camera cut or a late guide image) looks grainy for a
+   frame or more. Check whether the grain follows camera cuts or menus.
+3. Hair strand stipple (beard) next to a clean wall points at the strand
+   passes' stochastic transparency not being resolved that frame.
+4. Capture with `DARNER_FLICKER_DETECT=1` plus a strip while it happens, and
+   record the upscaler settings from the play log's first lines.
