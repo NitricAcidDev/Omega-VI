@@ -31,3 +31,51 @@ jobs:
       # Includes xtask's repository_passes_policy, the asset-policy check.
       - name: Tests
         run: cargo test --workspace --locked
+
+  # The runner as players build it: third_party/runner with Omega's patches.
+  runner:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      # The patches are LF; a CRLF checkout would stop them from applying.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      # In number order, as scripts/Build-OmegaRunner.ps1 applies them.
+      - name: Apply the runner patches
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse third_party/runner runner-src
+          git -C runner-src init --quiet
+          $patches = Get-ChildItem scripts -Filter 'runner-*.patch' |
+            Sort-Object { [int]($_.Name -replace '^runner-(\d+).*', '$1') }, Name
+          foreach ($patch in $patches) {
+            git -C runner-src apply --whitespace=nowarn $patch.FullName
+            if ($LASTEXITCODE) { throw "$($patch.Name) does not apply" }
+          }
+      - run: rustup toolchain install
+        working-directory: runner-src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: runner-src
+      - name: Check everything, tests included
+        run: cargo check --workspace --all-targets --locked
+        working-directory: runner-src
+      # darner-game's tests need no graphics card.
+      - name: Tests of darner-game
+        run: cargo test -p darner-game --locked
+        working-directory: runner-src
+
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The launcher's version is the commit count.
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the launcher
+        shell: powershell
+        run: ./tools/omega-launcher/build.ps1
