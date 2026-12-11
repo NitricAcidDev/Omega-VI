@@ -1,0 +1,279 @@
+Omega: on NVIDIA, graphics shaders read their draw data (root constants) through a row index
+that includes a dword the host leaves at 0 (DARNER_OMEGA_USER_ZERO, on; =0: as before). With a
+fixed row, NVIDIA's compiler could keep using an earlier draw's values: black or flashing cars,
+faces, props and terrain, worse as a session goes on. Fix from larpcity/larp #2811, as in
+skuza-oss/vodka. Changes the translator: the first start translates shaders again.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index d295923..971be93 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -2917,6 +2917,11 @@ impl State {
+         if kind == darner_shader::emit::USER_PIXEL_MASK {
+             return self.pixel_mask().unwrap_or(0xf);
+         }
++        // Added to the row of every other user-data read on NVIDIA
++        // (`darner_shader::emit::USER_ZERO`).
++        if kind == darner_shader::emit::USER_ZERO {
++            return 0;
++        }
+         // All of every group, unless the dispatch says otherwise.
+         if kind == darner_shader::emit::USER_DISPATCH_THREADS_X {
+             return 0;
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 7ea4f99..1341766 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -2405,6 +2405,14 @@ fn create() -> anyhow::Result<Host> {
+                 Err(e) => tracing::warn!(error = %e, "the driver's shader cache could not be switched off"),
+             }
+         }
++        // NVIDIA's graphics stages read their user data at rows the driver cannot know
++        // (`darner_shader::emit::USER_ZERO`; `DARNER_OMEGA_USER_ZERO=0`: as before).
++        let nvidia = crate::indirect::nvidia(&device);
++        darner_shader::emit::set_host_nvidia(nvidia);
++        if nvidia {
++            let on = std::env::var_os("DARNER_OMEGA_USER_ZERO").is_none_or(|v| v != "0");
++            tracing::info!(on, "NVIDIA: graphics shaders read draw constants at a computed row, against black or flashing objects (DARNER_OMEGA_USER_ZERO)");
++        }
+         // the widest wave the GPU runs: 32 (NVIDIA) gets console wave64 compute programs whose
+         // cross-lane code stays in 32-lane halves translated for waves of 32
+         let mut o1 = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+diff --git a/crates/darner-gpu/src/indirect.rs b/crates/darner-gpu/src/indirect.rs
+index 445a904..906bc53 100644
+--- a/crates/darner-gpu/src/indirect.rs
++++ b/crates/darner-gpu/src/indirect.rs
+@@ -304,6 +304,11 @@ fn vendor(device: &ID3D12Device) -> Option<u32> {
+     }
+ }
+ 
++/// Whether `device` is an NVIDIA card's.
++pub(crate) fn nvidia(device: &ID3D12Device) -> bool {
++    vendor(device) == Some(0x10de)
++}
++
+ /// Whether `device` is an AMD card's.
+ pub(crate) fn amd(device: &ID3D12Device) -> bool {
+     vendor(device) == Some(0x1002)
+diff --git a/crates/darner-gpu/src/shader_cache.rs b/crates/darner-gpu/src/shader_cache.rs
+index ef1b152..191f2e2 100644
+--- a/crates/darner-gpu/src/shader_cache.rs
++++ b/crates/darner-gpu/src/shader_cache.rs
+@@ -125,7 +125,7 @@ pub(crate) fn counts() -> (u64, u64) {
+ /// `DARNER_HDR_CLAMP=0`, `DARNER_SAMPLED_MARKS=1` or `DARNER_DEFRAG=0` still
+ /// were. The other switches the translator reads are in the key another way or
+ /// change no translation: the tests check each of them.
+-const KEYED: [&str; 63] = [
++const KEYED: [&str; 64] = [
+     "DARNER_QUAD_HELPERS",
+     "DARNER_EXACT64",
+     "DARNER_HWRT_MIN_T",
+@@ -189,6 +189,7 @@ const KEYED: [&str; 63] = [
+     "DARNER_LICM_CBUF",
+     "DARNER_MESH_COUNTS",
+     "DARNER_OMEGA_RCP_ROUND",
++    "DARNER_OMEGA_USER_ZERO",
+ ];
+ 
+ /// What identifies a translation beside its container: the translator
+diff --git a/crates/darner-shader/src/emit/lower.rs b/crates/darner-shader/src/emit/lower.rs
+index ec092e5..7244e34 100644
+--- a/crates/darner-shader/src/emit/lower.rs
++++ b/crates/darner-shader/src/emit/lower.rs
+@@ -520,6 +520,10 @@ struct Lower<'a> {
+     params: HashMap<Value, (usize, u32)>,
+     user_data: Option<V>,
+     user_reads: BTreeMap<u32, UserData>,
++    /// The [`super::shader::USER_ZERO`] dword once loaded, and whether it is
++    /// being loaded now (its own read is at a plain row).
++    user_zero: Option<V>,
++    user_zero_loading: bool,
+     samplers: Vec<[u32; 4]>,
+     descriptors: HashMap<(Site, bool), &'a Source>,
+     scalar: HashMap<Site, Address>,
+@@ -1132,8 +1136,46 @@ pub fn sampled_marks_on() -> bool {
+ /// What the translator was told of the host, for a cache's key: the widest
+ /// wave, the view heap's limit, where the raw twins of its views start, and
+ /// what it writes for the console's own hardware.
+-pub fn host_settings() -> [u32; 4] {
+-    [host_max_wave(), super::shader::view_heap_limit(), super::shader::raw_views(), host_rdna()]
++pub fn host_settings() -> [u32; 5] {
++    [
++        host_max_wave(),
++        super::shader::view_heap_limit(),
++        super::shader::raw_views(),
++        host_rdna(),
++        u32::from(HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed)),
++    ]
++}
++
++static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Tells the translator that the host's GPU is NVIDIA's, whose graphics
++/// stages read user data at rows the driver cannot know
++/// ([`super::shader::USER_ZERO`]).
++pub fn set_host_nvidia(on: bool) {
++    HOST_NVIDIA.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
++#[cfg(test)]
++thread_local! {
++    /// For tests on this thread: whether user-data rows add the host's zero
++    /// ([`user_zero_wanted`]), whatever the host and the stage.
++    pub(super) static TEST_USER_ZERO: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
++}
++
++/// Whether a program of `stage` adds the host's zero to its user-data rows:
++/// on NVIDIA, in the stages of a graphics pipeline
++/// ([`super::shader::USER_ZERO`]); compute programs and other GPUs read their
++/// rows as before. `DARNER_OMEGA_USER_ZERO=0`: off everywhere (the shader
++/// cache keys on it).
++fn user_zero_wanted(stage: HwStage) -> bool {
++    #[cfg(test)]
++    if let Some(wanted) = TEST_USER_ZERO.get() {
++        return wanted;
++    }
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_USER_ZERO").is_none_or(|v| v != "0"))
++        && HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed)
++        && stage != HwStage::Cs
+ }
+ 
+ static HOST_RDNA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+@@ -1958,6 +2000,8 @@ impl<'a> Lower<'a> {
+             params: x.res.params.iter().map(|&(v, p, d)| (v, (p, d))).collect(),
+             user_data: None,
+             user_reads: BTreeMap::new(),
++            user_zero: None,
++            user_zero_loading: false,
+             samplers: Vec::new(),
+             descriptors: x
+                 .res
+@@ -3497,6 +3541,22 @@ impl<'a> Lower<'a> {
+         };
+         let entry = self.s.entry;
+         let row = self.s.m.i32(index / 4);
++        // The row plus a dword the host sets to 0 (`USER_ZERO`, which says why).
++        let row = if self.user_zero_loading || !user_zero_wanted(self.x.native.stage) {
++            row
++        } else {
++            let zero = match self.user_zero {
++                Some(z) => z,
++                None => {
++                    self.user_zero_loading = true;
++                    let z = self.host_word(RootType::Other(super::shader::USER_ZERO), 0, 0);
++                    self.user_zero_loading = false;
++                    self.user_zero = Some(z);
++                    z
++                }
++            };
++            self.s.m.bin(entry, Bin::Add, row, zero)
++        };
+         let r = self.s.op(
+             entry,
+             "cbufferLoadLegacy.i32",
+diff --git a/crates/darner-shader/src/emit/mod.rs b/crates/darner-shader/src/emit/mod.rs
+index 2d869c6..f28dcd1 100644
+--- a/crates/darner-shader/src/emit/mod.rs
++++ b/crates/darner-shader/src/emit/mod.rs
+@@ -144,12 +144,12 @@ use crate::{ShaderError, io, ir, resource, structure};
+ 
+ pub use bitcode::census;
+ pub use sampler::StaticSampler;
+-pub use lower::{host_settings, lds_clamped, lds_clamped_mesh, sampled_marks_on, set_host_max_wave, set_host_rdna, with_pixel_mask, with_program};
++pub use lower::{host_settings, lds_clamped, lds_clamped_mesh, sampled_marks_on, set_host_max_wave, set_host_nvidia, set_host_rdna, with_pixel_mask, with_program};
+ pub use rect::rect_list_gs;
+ pub use shader::{
+     MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, PAIR_MISS_ENTRIES, ROOT_CBV_SPACE, SAMPLED_MARKS, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEET, SLOT_MEMORY, SLOT_PAIR_MISSES, SLOT_SAMPLED, SLOT_STRIDES, SLOT_TLAS_BASE, SLOT_TLAS_MAX,
+     VIEW_START_MASK, VIEW_START_OUTSIDE, VIEW_START_SHIFT, view_start_remainder,
+-    SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, SLOT_VIEW_ADDRESSES, USER_DATA_SPACE, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X, USER_MEMORY_BASE, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_PIXEL_MASK,
++    SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, SLOT_VIEW_ADDRESSES, USER_DATA_SPACE, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X, USER_MEMORY_BASE, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_PIXEL_MASK, USER_ZERO,
+     constants_raw, program_key, raw_views, set_raw_views, set_view_heap_limit, view_heap_limit,
+ };
+ 
+@@ -5194,6 +5194,65 @@ mod barycentric_tests {
+         emit(&c, &native, &p, &st, &io, &res)
+     }
+ 
++    /// With the host asking for it (NVIDIA, graphics stages), the row of a user-data read
++    /// is the constant row plus a dword the host leaves at 0 (`USER_ZERO`); without, the
++    /// translation has no such dword.
++    #[test]
++    fn user_data_rows_take_the_hosts_zero_only_when_asked() {
++        // v_mov_b32 v2, s0; exp mrt0 v2; s_endpgm
++        let [e0, e1] = exp_mrt0(2);
++        let words = [0x7E04_0200, e0, e1, 0xBF81_0000];
++        let translate = |on: bool| {
++            let native = NativeProgram {
++                stage: HwStage::Ps,
++                wave64: false,
++                vgprs: 8,
++                layout: vec![crate::native::RootParam {
++                    root: crate::native::RootType::Constants,
++                    table_offset_dwords: 0,
++                    sgprs: 1,
++                    base_register: 0,
++                    user_data: 0,
++                    slot: 0,
++                }],
++                used: vec![],
++                io: StageIo::Ps {
++                    inputs: vec![],
++                    input_addr: 0,
++                    db_shader_control: 0,
++                    patches: vec![],
++                },
++                code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
++            };
++            let mut target = element("SV_Target", 16, 0);
++            target.usage = 15;
++            let osg1 = container::signature(&[target], false);
++            let bytes = crate::dxbc::build(&[(FourCC::OSG1, &osg1)]);
++            let c = Container::parse(&bytes).unwrap();
++            let p = ir::build(&native.patched_code(), native.wave64, native.vgprs).unwrap();
++            let res = resource::track(&p, &native.layout, native.stage, None).unwrap();
++            let io = io::raise(&p, &native).unwrap();
++            let st = structure::structure(&p).unwrap();
++            let was = lower::TEST_USER_ZERO.replace(Some(on));
++            let shader = emit(&c, &native, &p, &st, &io, &res);
++            lower::TEST_USER_ZERO.set(was);
++            shader.unwrap()
++        };
++        let zeros = |s: &HostShader| {
++            s.user_data
++                .iter()
++                .filter(|u| u.root == crate::native::RootType::Other(USER_ZERO))
++                .count()
++        };
++        let with = translate(true);
++        let without = translate(false);
++        assert_eq!(zeros(&with), 1, "{:?}", with.user_data);
++        assert_eq!(zeros(&without), 0, "{:?}", without.user_data);
++        assert_eq!(with.user_data.len(), without.user_data.len() + 1);
++        validate(&with);
++        validate(&without);
++    }
++
+     #[test]
+     fn an_unused_packed_input_matches_its_provoking_vertex_sibling() {
+         let [e0, e1] = exp_mrt0(3);
+diff --git a/crates/darner-shader/src/emit/shader.rs b/crates/darner-shader/src/emit/shader.rs
+index e9c4ae2..43fc9dc 100644
+--- a/crates/darner-shader/src/emit/shader.rs
++++ b/crates/darner-shader/src/emit/shader.rs
+@@ -168,6 +168,15 @@ pub const USER_DISPATCH_THREADS_X: u32 = 0x106;
+ /// console's `OMSetSampleMaskX` gives 16 sample bits a pixel; a host target of
+ /// one sample keeps a pixel when its sample 0 bit is set.
+ pub const USER_PIXEL_MASK: u32 = 0x108;
++/// `RootType::Other` code of a user-data dword the host sets to 0. On NVIDIA,
++/// every other user-data read of a graphics stage adds it to its row
++/// ([`super::lower`], `user_at`), so the row is one the driver cannot know
++/// when it compiles the program: NVIDIA drivers return stale values (an
++/// earlier draw's) for some reads of root constants at a row the code names,
++/// in pixel programs of mesh-shader pipelines, and objects are drawn black or
++/// flashing. The same rows read at an unknown row are right. Ported from
++/// larpcity/larp #2811 by way of skuza-oss/vodka.
++pub const USER_ZERO: u32 = 0x10a;
+ 
+ /// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
+ pub(crate) mod flags {
