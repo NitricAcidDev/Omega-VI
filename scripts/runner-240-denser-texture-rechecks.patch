@@ -1,0 +1,167 @@
+Omega: textures picked by index are looked at again closer together (DARNER_RECHECK_DENSE,
+on; =0: as before): 4, 12, 24, 40, 64, 96, 128, 192, 256 frames apart instead of 4, 12, 40,
+120, 400. Logs of 10 December: 265 textures a run the title filled again after their upload
+(scene changes reusing memory) were shown stale 40 to 207 frames before a look caught them.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 22c7961..1c7b7fb 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -393,7 +393,7 @@ fn recheck_soon() -> bool {
+ 
+ /// Frames ahead the pass before a bake takes slots from that are due only
+ /// then ([`bake_exact`]): those of notices (1 and 2), and the first looks
+-/// again ([`RECHECK_FRAMES`]), these at the frame's first bake alone (a
++/// again ([`recheck_frames`]), these at the frame's first bake alone (a
+ /// look reads 48 KiB, and a frame bakes up to sixteen times).
+ const BAKE_AHEAD: [u64; 2] = [12, 2];
+ 
+@@ -1394,7 +1394,26 @@ const GROW_KEEP_FREE: u64 = 512 << 20;
+ 
+ /// Frames after a whole upload of a texture picked by index at which its
+ /// memory is looked at again, each counted from the look before.
+-const RECHECK_FRAMES: [u64; 5] = [4, 12, 40, 120, 400];
++const RECHECK_FRAMES_SPARSE: [u64; 5] = [4, 12, 40, 120, 400];
++
++/// Omega (runner-240): the looks closer together after the first two, so a
++/// texture the title fills again later (a scene change reusing the memory)
++/// is shown stale for at most about a third of its age instead of up to
++/// 400 frames: logs of 10 December found 265 such textures a run caught
++/// 40 to 207 frames late (squares and wrong textures for seconds after a
++/// change of scene). Nine looks in 816 frames instead of five in 576; the
++/// looks that found the host copy the same cost 20 to 40 ms of pass time
++/// per 5 seconds. `DARNER_RECHECK_DENSE=0`: as before.
++const RECHECK_FRAMES_DENSE: [u64; 9] = [4, 12, 24, 40, 64, 96, 128, 192, 256];
++
++fn recheck_frames() -> &'static [u64] {
++    static DENSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    if *DENSE.get_or_init(|| std::env::var_os("DARNER_RECHECK_DENSE").is_none_or(|v| v != "0")) {
++        &RECHECK_FRAMES_DENSE
++    } else {
++        &RECHECK_FRAMES_SPARSE
++    }
++}
+ 
+ /// Slots with no host texture at all admitted just over the 72% room line.
+ pub(crate) static HEAP_TEXTURES_FIRST_FULL: AtomicU64 = AtomicU64::new(0);
+@@ -1539,7 +1558,7 @@ mod first_upload_window_tests {
+ 
+     #[test]
+     fn late_paint_rechecks_only_small_alias_candidates_after_the_regular_schedule() {
+-        let last = (super::RECHECK_FRAMES.len() - 1) as u8;
++        let last = (super::recheck_frames().len() - 1) as u8;
+         assert_eq!(super::next_texture_look(0, 0, 240, false, || panic!("no alias test during initial checks")), Some((12, 1)));
+         assert_eq!(super::next_texture_look(last, 0, 240, false, || true), Some((240, super::LATE_PAINT)));
+         assert_eq!(super::next_texture_look(last, 0, 240, false, || false), None);
+@@ -1552,13 +1571,13 @@ mod first_upload_window_tests {
+     /// its third look; others keep the regular schedule.
+     #[test]
+     fn small_alias_textures_are_looked_at_densely_early() {
+-        use super::{ALIAS_EARLY, ALIAS_EARLY_WAITS, RECHECK_FRAMES, next_texture_look};
+-        assert_eq!(next_texture_look(0, 0, 240, true, || false), Some((RECHECK_FRAMES[1], 1)));
++        use super::{ALIAS_EARLY, ALIAS_EARLY_WAITS, next_texture_look, recheck_frames};
++        assert_eq!(next_texture_look(0, 0, 240, true, || false), Some((recheck_frames()[1], 1)));
+         assert_eq!(next_texture_look(0, 0, 240, true, || true), Some((ALIAS_EARLY_WAITS[0], ALIAS_EARLY)));
+         // Later looks of the regular schedule ask nothing new.
+-        assert_eq!(next_texture_look(1, 0, 240, true, || panic!("not asked")), Some((RECHECK_FRAMES[2], 2)));
++        assert_eq!(next_texture_look(1, 0, 240, true, || panic!("not asked")), Some((recheck_frames()[2], 2)));
+         let mut looks = ALIAS_EARLY;
+-        let mut frames = RECHECK_FRAMES[0] + ALIAS_EARLY_WAITS[0];
++        let mut frames = recheck_frames()[0] + ALIAS_EARLY_WAITS[0];
+         for _ in 1..ALIAS_EARLY_WAITS.len() {
+             let (wait, next) = next_texture_look(looks, 0, 240, true, || panic!("not asked")).unwrap();
+             assert_eq!(next, looks + 1);
+@@ -1566,7 +1585,7 @@ mod first_upload_window_tests {
+             frames += wait;
+         }
+         assert_eq!(frames, 46);
+-        assert_eq!(next_texture_look(looks, 0, 240, true, || panic!("not asked")), Some((RECHECK_FRAMES[2], 2)));
++        assert_eq!(next_texture_look(looks, 0, 240, true, || panic!("not asked")), Some((recheck_frames()[2], 2)));
+         // Painted textures keep their own pace.
+         assert_eq!(next_texture_look(super::PAINTED, 4, 240, true, || true), Some((4, super::PAINTED)));
+     }
+@@ -1584,7 +1603,7 @@ mod first_upload_window_tests {
+ 
+ /// The look count of a slot a look found changed with nothing told of it
+ /// ([`painted_every`]): looked at again every so many frames for good,
+-/// not by [`RECHECK_FRAMES`].
++/// not by [`recheck_frames`].
+ const PAINTED: u8 = u8::MAX;
+ const LATE_PAINT: u8 = u8::MAX - 1;
+ 
+@@ -1607,7 +1626,7 @@ const ALIAS_EARLY: u8 = 200;
+ /// Omega: the waits (frames, each from the look before) of a small texture
+ /// whose pages the title also shows at other addresses, after its first look
+ /// found it unchanged: looked at 1 to 8 frames apart until about 46 frames
+-/// after its upload, then by [`RECHECK_FRAMES`] from its third look on.
++/// after its upload, then by [`recheck_frames`] from its third look on.
+ ///
+ /// Why: such a texture is painted through the other view of its pages, which
+ /// nothing tells of, so only a look finds the change. Tommy's runs (6 December,
+@@ -1645,7 +1664,7 @@ fn next_texture_look(
+             return Some(match ALIAS_EARLY_WAITS.get(in_early + 1) {
+                 Some(&wait) => (wait, looks + 1),
+                 // On by the regular schedule, from its third look.
+-                None => (RECHECK_FRAMES[2], 2),
++                None => (recheck_frames()[2], 2),
+             });
+         }
+         if looks == 0 && is_alias() {
+@@ -1653,10 +1672,10 @@ fn next_texture_look(
+         }
+     }
+     let next = usize::from(looks) + 1;
+-    if let Some(&wait) = RECHECK_FRAMES.get(next) {
++    if let Some(&wait) = recheck_frames().get(next) {
+         return Some((wait, next as u8));
+     }
+-    if late_wait > 0 && (looks == LATE_PAINT || next == RECHECK_FRAMES.len()) && is_alias() {
++    if late_wait > 0 && (looks == LATE_PAINT || next == recheck_frames().len()) && is_alias() {
+         return Some((late_wait, LATE_PAINT));
+     }
+     None
+@@ -1664,7 +1683,7 @@ fn next_texture_look(
+ 
+ /// How many frames apart a texture picked by index is looked at once a look
+ /// found it changed with nothing to tell of it (`DARNER_PAINTED_EVERY=<frames>`;
+-/// 0 or unset: as before, by [`RECHECK_FRAMES`], and no more after the last).
++/// 0 or unset: as before, by [`recheck_frames`], and no more after the last).
+ ///
+ /// Such a texture is one the title paints through another view of its pages
+ /// (all of 191 in a run on an RTX 3080 Ti had blocks shown elsewhere): six
+@@ -1680,7 +1699,7 @@ fn painted_every() -> u64 {
+ 
+ /// The memory (start addresses) of textures a look found painted, with
+ /// [`painted_every`]: one uploaded there again starts at that pace, under
+-/// whatever slot, and not by [`RECHECK_FRAMES`]. The mark is a slot's, and a
++/// whatever slot, and not by [`recheck_frames`]. The mark is a slot's, and a
+ /// slot written again lost it: in a run on an RTX 3080 Ti such textures were
+ /// found changed for the first time 56 and 176 frames after their upload,
+ /// at the schedule's second and third looks, shown as they were before for
+@@ -1812,7 +1831,7 @@ fn timed<T>(slot: usize, f: impl FnOnce() -> T) -> T {
+ /// came of each slot (`TextureQueue`, its lock included); reading the slots'
+ /// records (the view a slot holds, what its host slot was made from);
+ /// fingerprints made after an upload or a look that found the host copy
+-/// the same (for the looks again, `RECHECK_FRAMES`); handing first uploads
++/// the same (for the looks again, `recheck_frames`); handing first uploads
+ /// to the copy queue ahead (`texture::ahead`: the staging buffer is made
+ /// here); slots shown after their upload, flipped, or made at once; asking
+ /// whether a staged texture's memory is all there (`texture::staged`); the
+@@ -5028,7 +5047,7 @@ impl State {
+             // page alone, one whose first page is the one missing counted
+             // as not there.)
+             // A slot uploaded whole is looked at again a few times
+-            // (`RECHECK_FRAMES`): the title writes a texture's view, and
++            // (`recheck_frames`): the title writes a texture's view, and
+             // may fill the texture's memory itself only afterwards, with
+             // no descriptor write and nothing from the runtime to tell of
+             // it. The host copy then kept what the memory held at the
+@@ -5041,7 +5060,7 @@ impl State {
+             // title paints all the time through another view of their pages
+             // (all their blocks are shown at other addresses too), and each
+             // was shown four frames late, over and over.
+-            let mut again_in = RECHECK_FRAMES[0];
++            let mut again_in = recheck_frames()[0];
+             // The look count the upload's next look starts from ([`PAINTED`]).
+             let mut looks_next = 0;
+             // What the queue knew of it when the slots due were taken, while
