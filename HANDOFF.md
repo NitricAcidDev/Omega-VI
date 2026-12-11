@@ -2,8 +2,8 @@
 
 Read this first, then `AGENTS.md` (binding), `docs/current-issues.md` (every open issue with its
 evidence and what to check), `docs/performance.md` (all bench results) and `docs/runner.md`.
-Older, longer handoffs with more history: `E:\Omega\OMEGA-HANDOFF-2026-12-06.md` (outside the
-repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
+Older, longer handoffs with more history: `OMEGA-HANDOFF-2026-12-06.md` (outside the
+repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 
 ---
 
@@ -29,7 +29,7 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 - The sampling profiler (`DARNER_PROFILE=1`) costs 22% of a core: off unless profiling.
 
 ### Rules added or changed since 6 December
-- **Local only:** work only in `E:\Omega\repo` on the owner's PC. No cloud threads (Codex CLI is allowed).
+- **Local only:** work only in the shared checkout (`<repo>`) on the owner's PC. No cloud threads (Codex CLI is allowed).
 - **Priority:** higher FPS and lower RAM/VRAM with no loss of visual quality.
 - **Never build or bench while `omega.exe` or `darner.exe` is running.** Launch the game only when truly needed.
 - **Resume automatically** after a usage limit resets.
@@ -43,7 +43,7 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 - Omega VI runs an Xbox Series title (GTA VI) on Windows from the owner's own dumped files.
   It has two parts: the **runner** (`omega.exe`, Rust) and the **Omega VI Launcher** (C#/.NET 10,
   WebView2 UI, `tools/omega-launcher`).
-- Repo `E:\Omega\repo`, GitHub `NitricAcidDev/Omega-VI`, branch **`Main`** (capital M).
+- Repo `<repo>` (the shared checkout), GitHub `NitricAcidDev/Omega-VI`, branch **`Main`** (capital M).
   The version is the commit count (`git rev-list --count HEAD`). The F1 menu footer shows
   `V<count> (<commit>)`, the version of the last commit that changed the runner.
 - The runner is **Darner** upstream (GPL-3.0), vendored untouched in `third_party/runner` (never
@@ -56,44 +56,44 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 
 1. **Commit straight to `Main`, no pull requests.** Fetch before starting and before pushing.
    Stage explicit files only. Never rewrite pushed commits.
-   - Author: `Nitric Acid <73795881+NitricAcidDev@users.noreply.github.com>`.
+   - Author: the checkout's configured git identity. Don't change it.
    - Every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
      (or the agent's own line). Add a Codex co-author line only when Codex really contributed.
    - Before each commit run `cargo run -q --offline -p xtask -- policy --staged`. CI also runs it,
      and its allowlist rejects new file types.
 2. **Never build, bench or run cargo while the game runs.** The game is any of `omega.exe`,
-   `darner.exe` (old name), `sixmoon.exe` or `larp.exe` (`E:\larp-*\bin\larp.exe`). If one runs,
-   The owner is playing: only read logs. Kill any build of yours that is still running when he
-   starts the game.
-3. **Never open or launch the game yourself.** His words: "stop opening the game", "dont open
-   game". He tests in-game himself.
-4. **No bench without the owner's own okay**, as his own message or one the coordinator cites.
-   A note from another agent is not his okay. Keep benches short, about **4 runs of 4 minutes**
+   `darner.exe` (old name), `sixmoon.exe` or `larp.exe`. If one runs,
+   The owner is playing: only read logs. Kill any build of yours that is still running when the
+   owner starts the game.
+3. **Never open or launch the game yourself** unless it is truly needed. The owner
+   tests in-game and asked for the game not to be opened by agents.
+4. **No bench without the owner's own okay**, as the owner's own message or one the coordinator cites.
+   A note from another agent is not the owner's okay. Keep benches short, about **4 runs of 4 minutes**
    ("dont run the bench for this long").
 5. **The exe is always `omega.exe`** in every build (patch 108, release and diag).
-6. Everything runs **locally** on his PC. All storage lives in `%LOCALAPPDATA%\Omega` (there is
+6. Everything runs **locally** on the owner's PC. All storage lives in `%LOCALAPPDATA%\Omega` (there is
    a Storage location setting, a junction).
 7. **Goal:** Series X profile, native 1080p, hardware RT on, DLAA + Ray Reconstruction,
    **30 base FPS** with good 1 % lows, and less RAM and VRAM, **with no visual loss**. Never
    suggest lowering settings or using DLSS Quality: "the software is the limit". Report
    gameplay FPS separately from menu FPS and from frame-generation output.
-8. **Fix usage, don't cap it.** On 6 December 23:01 he complained that RAM and VRAM growth was
+8. **Fix usage, don't cap it.** On 6 December 23:01 the owner complained that RAM and VRAM growth was
    "fixed" with hard limits. Optimise the actual usage instead.
-9. **Deleting files needs his OK.** Scripts you write must exit by themselves.
+9. **Deleting files needs the owner's OK.** Scripts you write must exit by themselves.
 10. **Docs:** keep `docs/current-issues.md` current (AGENTS.md requires it), and record every
     perf result in `docs/performance.md`.
-11. He is direct and gets angry at regressions and half-done work. Do the whole job, check it,
-    then report briefly in plain words. Don't remove settings he uses, and don't add duplicate
+11. The owner is direct and dislikes regressions and half-done work. Do the whole job, check it,
+    then report briefly in plain words. Don't remove settings the owner uses, and don't add duplicate
     launcher rows.
 
 ## 3. Locks and coordination
 
-- Folder `E:\Omega\logs-share`:
-  - `tommy.lock` means the owner is busy or playing: wait.
+- Folder `<locks>` (the shared coordination folder, see `AGENTS.md`):
+  - A lock file made by the owner means the owner is busy or playing: wait.
   - `bench-speed.lock` is the speed thread's bench lock.
   - Wait for any other `*.lock` too.
   - Create your own lock while benching and delete it afterwards.
-- Several agent threads share one checkout (`E:\Omega\repo`) and one managed runner source:
+- Several agent threads share one checkout (`<repo>`) and one managed runner source:
   - Commit only your own files.
   - Pick the next free patch number right after a fetch. Two threads have collided on 104
     and on 119.
@@ -117,7 +117,7 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
   ```
   S=$LOCALAPPDATA/Omega/darner-source-9b288a70; cd $S
   export GIT_INDEX_FILE=$S/.git/omega-test-index; git read-tree 1fe1f6a
-  for p in $(ls /e/Omega/repo/scripts/runner-*.patch | sort -t- -k2,2n); do git apply --cached "$p" || echo FAIL $p; done
+  for p in $(ls <repo>/scripts/runner-*.patch | sort -t- -k2,2n); do git apply --cached "$p" || echo FAIL $p; done
   unset GIT_INDEX_FILE; rm $S/.git/omega-test-index
   ```
 - Compile check only: `cargo check -p darner-gpu`, run in a git worktree of the managed source
@@ -146,12 +146,12 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
   may be wiped):
   - `abq.sh` / `bench-main.sh` queue the runs. `SECS` sets the length; `FLICKER=1` adds `-Flicker`.
   - `rep.sh` reports frames over 100 ms, BLAS, ledger churn, VRAM, world-after time and heap feed.
-  - `gamecheck.sh` + `procs.ps1` answer whether the running game is "his", "mine" or "none".
-  - `guard.ps1` stops a bench when the owner starts his game.
-  - `closewatch.ps1` logs window closes to `logs-share\window-closes.txt`.
+  - `gamecheck.sh` + `procs.ps1` answer whether the running game is the owner's, yours or none.
+  - `guard.ps1` stops a bench when the owner starts the game.
+  - `closewatch.ps1` logs window closes to `<locks>\window-closes.txt`.
   - `fixbench.py` adds the bench.ps1 Classify try/catch; reapply it after each build.
   - `p98.sh` is the queued batch (section 8).
-- Timeline traces: `DARNER_TIMELINE` in a diag build. Earlier results: `logs-share\tl87-5.*`.
+- Timeline traces: `DARNER_TIMELINE` in a diag build. Earlier results: `<locks>\tl87-5.*`.
 
 ## 6. What "submit" is (the speed thread's current work)
 
@@ -196,7 +196,7 @@ Findings from the V430 log (`omega-play-20261206-225746-23596.log`):
 **Next for submit:**
 1. Read the `the lists' steps per frame, by part:` line in the owner's next log after Update, and
    fix the biggest part.
-2. Run one short `DARNER_TIMELINE` diag run with his settings, once he okays a bench, to see
+2. Run one short `DARNER_TIMELINE` diag run with the owner's settings, once the owner okays a bench, to see
    what fills OUT. Suspects: the title waiting on list translation, list-thread handoff
    serialisation, wake latency.
 3. Fix it, then bench short.
@@ -221,7 +221,7 @@ V430 (`99c3691a`) was the last build checked: release `omega.exe` 22.1 MB, diag 
 
 | Run | Settings |
 | --- | --- |
-| B1 | Base, his settings |
+| B1 | Base, the owner's settings |
 | HF | `FLICKER=1`, `DARNER_OMEGA_HEAP_FEED=1` |
 | CH0 | `DARNER_CRITICAL_HIGHEST=0` |
 | WG | `DARNER_WINDOW_GROW=1` + `DARNER_WINDOW_BUFFER_END=1`. This is the RAM thread's WINDOW_GROW A/B |
@@ -255,13 +255,13 @@ Report median FPS, 1 % low, p99, VRAM at minute 1 and at the end, and frames ove
 - **Startup time:** patches 100 and 101. An A/B of `DARNER_START_THIRTIETH` is owed.
 - **Codex:**
   - Codex runs were used for larp, prompts and startup work. Their folders are
-    `E:\Omega\codex-larp`, `codex-prompts`, `codex-startup*`.
+    `codex-larp`, `codex-prompts`, `codex-startup*` (beside the checkout).
   - All Codex runs were stopped on 6 December.
   - Credit Codex in a commit only when it contributed to that commit.
 
 ## 10. Next steps, in priority order
 
-1. After the owner's next Update (patches 115–121), read his newest play log:
+1. After the owner's next Update (patches 115–121), read the newest play log:
    - the STP part split;
    - LCK after load;
    - VRAM with patch 121;

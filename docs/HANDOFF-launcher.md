@@ -8,17 +8,17 @@ session picking up the launcher with no other context. The runner side is in
 
 - Push straight to `Main` (capital M). No pull requests. Fetch and rebase
   first, because several sessions push.
-- Author commits as `Nitric Acid <73795881+NitricAcidDev@users.noreply.github.com>`.
+- Author commits with the checkout's configured git identity.
   Never rewrite pushed commits.
-- `E:\Omega\repo` is a checkout other sessions share. Stage explicit paths
+- `<repo>` is a checkout other sessions share. Stage explicit paths
   only. Never `git commit -a` and never a bare `git stash`. Use your own
-  worktree for edits (this work was done in `E:\Omega\new-launcher`, branch
+  worktree for edits (this work was done in a worktree `<new-launcher>`, branch
   `new-launcher`, pushed with `git push origin HEAD:Main`).
 - Every script or command must exit on its own: hidden, non-interactive,
   with a timeout. No `-NoExit`, no `Read-Host`, no `pause`. The owner once had 20
   terminals left open and does not want that again.
 - Don't launch the game while the owner plays. Don't run the runner build or any
-  third-party release exe without his OK.
+  third-party release exe without the owner's OK.
 - Keep the launcher's look: a purple background with teal accents and an
   icon rail on the left. A restyle was reverted (c4ec46af). Add pages and
   features without restyling.
@@ -205,14 +205,14 @@ That builds to `<worktree>\target\omega-launcher`. To install into the owner's
 copy while the launcher may be open:
 
 ```powershell
-cd E:\Omega\repo\target\omega-launcher
+cd <repo>\target\omega-launcher
 Remove-Item 'Omega Launcher.old.exe','Omega Launcher.old.pdb' -ErrorAction SilentlyContinue
 Rename-Item 'Omega Launcher.exe' 'Omega Launcher.old.exe'; Rename-Item 'Omega Launcher.pdb' 'Omega Launcher.old.pdb'
-Copy-Item E:\Omega\new-launcher\target\omega-launcher\'Omega Launcher.exe',E:\Omega\new-launcher\target\omega-launcher\'Omega Launcher.pdb' .
+Copy-Item <new-launcher>\target\omega-launcher\'Omega Launcher.exe',<new-launcher>\target\omega-launcher\'Omega Launcher.pdb' .
 ```
 
 A full launcher build from the shared checkout is
-`Build-Omega.ps1 -LauncherOnly -ShortcutDirectory 'E:\Omega'`.
+`Build-Omega.ps1 -LauncherOnly -ShortcutDirectory '<install root>'`.
 
 Isolated tests never touch the owner's files:
 
@@ -231,11 +231,11 @@ html, css and js. A new file type needs adding there.
 
 ## Private copies, paths and uncommitted work
 
-- `E:\Omega\new-launcher`: the worktree used for launcher work (branch
+- `<new-launcher>`: the worktree used for launcher work (branch
   `new-launcher`, always pushed to Main). It has nothing uncommitted apart
   from this file, until this file is pushed. Reuse it, or make a new
   worktree from Main.
-- `E:\Omega\repo`: The owner's shared checkout. The launcher he uses is
+- `<repo>`: The owner's shared checkout. The launcher the owner uses is
   installed in its `target\omega-launcher`. Other sessions leave
   uncommitted work there (on 3 Dec: the runner thread's
   `scripts/play.ps1`). Never overwrite it.
@@ -256,7 +256,7 @@ html, css and js. A new file type needs adding there.
   update, and the update window closing by itself (fcdda23a, adb07f1a,
   386f3f4c).
 - The Repair false alarm (94cf8612). The broken
-  `refs/remotes/upstream/HEAD` is already gone from `E:\Omega\repo`.
+  `refs/remotes/upstream/HEAD` is already gone from `<repo>`.
 - The first-run 30 FPS cap (cb25ea70).
 - The Warm-up page, including the runner progress and cancel (269ba375), the
   previous look restored (c4ec46af), and the runner settings mirror

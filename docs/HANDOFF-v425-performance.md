@@ -49,7 +49,7 @@ changing the timeout or dropping the ordering guard. The log's heap pass
 byte totals count declared ranges, so use the transfer counters for
 actual upload size.
 
-The checkout is `E:\Omega\repo` and the installed runner is
+The checkout is `<repo>` and the installed runner is
 `%LOCALAPPDATA%\Omega\runner\omega.exe`. Use `AGENTS.md` and preserve the
 user's settings. The owner does gameplay checks. Keep raw logs and game data
 outside Git, and check the local game and build lock before compiling.

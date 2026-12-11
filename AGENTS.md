@@ -10,6 +10,37 @@
 - If an old install still keeps a `data` folder under its install root, tell the user that it needs to migrate. Close the game normally before copying saves, then run `.\scripts\Migrate-OldStorage.ps1 -LegacyRoot '<old install root>'`. The script copies data and cache into `%LOCALAPPDATA%\Omega` and preserves existing files. Verify the new location before launching again and keep the old folder as a backup.
 - Follow [the asset policy](docs/asset-policy.md). Keep game files, extracted shaders, saves, captures, and raw logs outside the repository. Summary metrics and synthetic tests belong in the repository.
 
+## Working rules for agents
+
+These rules are binding for every agent (Claude, Codex or another tool). [HANDOFF.md](HANDOFF.md) has the longer background and the current state.
+
+**Places.** In these docs `<repo>` is the shared checkout and `<locks>` is the shared coordination folder. In the reference setup they are `E:\Omega\repo` and `E:\Omega\logs-share`; adjust for another machine. Scratch folders, private build copies and raw bench output live beside the checkout, never in it.
+
+**Read first.** [HANDOFF.md](HANDOFF.md), then [current issues](docs/current-issues.md), [performance results](docs/performance.md) and [the runner](docs/runner.md). For tree, shadow or whole-frame flicker read [the flicker handoff](docs/flicker-handoff.md). The launcher has [its own handoff](docs/HANDOFF-launcher.md). When you pause or stop, write where you stopped and how to resume into `docs/current-issues.md` (and a handoff file if the topic has one) in the same push, so another agent can continue.
+
+**Goal.** More FPS and less RAM and VRAM with no loss of visual quality. The target is the Series X profile at native 1080p with hardware ray tracing and 30 base FPS (frame generation off for the measurement). Fix real usage; do not hide a problem with a hard cap or by lowering settings. Report gameplay FPS separately from menu FPS and from frame-generation output.
+
+**The owner's PC.** All work is local on the owner's PC, in the shared checkout. Do not use cloud threads unless the owner asks. Codex CLI is allowed; credit it in a commit only when it contributed to that commit. Resume automatically after a usage limit resets. The owner plays and tests in game: never change their `darner-settings.txt` (copy it into a scratch folder for benches), and never remove a setting they use.
+
+**While the game runs, do not build or bench.** The game is any running `omega.exe`, `darner.exe` (old name), `sixmoon.exe`, `larp.exe` or `vodka.exe`. Then run no cargo, rustc, build script or bench, and only read logs. Stop only processes you started, by their id; if the owner starts the game while a build or bench of yours runs, stop yours. Do not launch the game yourself unless it is truly needed.
+
+**Lock files.** Before any build or bench, check `<locks>\*.lock` and the process list. A lock means another agent or the owner holds the PC: wait for it. Create your own lock (`bench-<topic>.lock`) before you start and delete it when you finish, also after a failed turn. Release it as soon as you do not need the PC.
+
+**Benchmarks.**
+- Run one only with the owner's okay (their own message, or one the coordinator cites; another agent's note is not an okay) or when the task is explicitly a benchmark. Keep runs short (about 4 runs of 4 minutes) and use the same save, camera route, resolution and cache state for every run being compared.
+- Run-to-run noise on the owner's PC is about 15 %: do not claim a gain from one run. Use at least three runs per setting, a fixed route, or counters that do not depend on timing. Flicker counts from base-frame strips are even noisier.
+- A bench needs a diagnostics build of the managed runner source (`cargo build --profile diag -p darner --features diagnostics`) and `scripts\bench.ps1` in it; see HANDOFF.md section 4 and 5 and the flicker handoff for switches, the process guard and where results land. Set `DARNER_OMEGA_START_MENU=0` and `DARNER_CONTROLS=auto` so a scripted run does not stick on a menu.
+- The sampling profiler (`DARNER_PROFILE=1`) costs about 6 % of the frame rate in the city: leave it off unless profiling.
+- Every script you run must exit by itself: hidden, non-interactive, with a timeout; no `-NoExit`, `Read-Host` or `pause`. Delete your own temporary files and dumps. Deleting anything else needs the owner's OK.
+
+**Commits.**
+- Commit directly to `Main` with no pull requests. Fetch before you start and before you push; if the remote moved, integrate it and retry. Never rewrite pushed commits. Stage explicit paths only (several agents share one checkout; never `git commit -a` or a bare `git stash`). Use the checkout's configured git identity.
+- Run `cargo run -q --offline -p xtask -- policy --staged` before each commit; CI runs it too and its allowlist rejects new file types.
+- End each commit message with your own co-author line. Do not put game files, captures or raw logs in the repository.
+- Runner changes are `scripts/runner-NN-*.patch` files applied in numeric order (see [the runner](docs/runner.md)). Take the next free number right after a fetch, because two agents have collided on one. The launcher's Update builds the runner from `Main`, so do not push a runner patch that has not been built and at least run in a short test. Give every experimental behaviour an off switch.
+
+**Documents.** Record every diagnosis or verification in `docs/current-issues.md` and every measurement in `docs/performance.md`. Keep all markdown files in the repository free of personal names and machine names: say "the owner" or "the user", and use `<repo>` or `<locks>` for paths, as above.
+
 ## Build and run
 
 - Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Omega.ps1` to build and install the runner (`scripts\Build-OmegaRunner.ps1`: the runner's source in `third_party\runner` with the `scripts\runner-*.patch` files, see [the runner](docs/runner.md); never edit `third_party\runner` itself) and the launcher, and create `Omega VI Launcher.lnk`. The runner is installed as `%LOCALAPPDATA%\Omega\runner\omega.exe`; it is the only runner. Use `-ShortcutDirectory` for an existing install root.

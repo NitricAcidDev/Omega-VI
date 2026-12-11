@@ -36,7 +36,7 @@ maximum. This is the experience Omega VI is aiming for on every RTX 50 card.
 
 Base FPS (before generated frames) on the original test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
 native 1920×1080 output, 6× DLSS Frame Generation, the owner's own settings. Each row is the
-median of the gameplay intervals in one of his play logs (intervals with more than 1,500
+median of the gameplay intervals in one of the owner's play logs (intervals with more than 1,500
 draws a frame, so menus and loading screens are left out). The slow and fast columns are
 the slowest and fastest tenth of those intervals.
 
@@ -198,7 +198,7 @@ Off renames the mod's loadable file to `<name>.off` (the runner loads only `*.dl
 
 `Build-Omega.ps1` builds and installs the runner (`scripts\Build-OmegaRunner.ps1`) and builds the
 launcher in `target\omega-launcher`. To put the shortcut in an existing Omega folder, add
-`-ShortcutDirectory 'E:\Omega'`.
+`-ShortcutDirectory '<install root>'`.
 
 ```powershell
 .\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-x -Dlss dlaa -PerformanceLog
@@ -213,7 +213,7 @@ If an old install still keeps a `data` folder under its install root, close the 
 and run the migrator from this checkout:
 
 ```powershell
-.\scripts\Migrate-OldStorage.ps1 -LegacyRoot 'E:\OldInstall'
+.\scripts\Migrate-OldStorage.ps1 -LegacyRoot '<old install root>'
 ```
 
 It copies missing files into `%LOCALAPPDATA%\Omega\data` and `%LOCALAPPDATA%\Omega\cache`, merges
