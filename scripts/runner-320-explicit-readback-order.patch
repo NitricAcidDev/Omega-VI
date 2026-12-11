@@ -1,0 +1,306 @@
+Omega: explicit texture-to-buffer readbacks (the exposure surfaces) stay in the in-flight hazard
+ranges until they land, on both sent-ahead paths (DARNER_OMEGA_EXPLICIT_READBACK_ORDER, off;
+=1 on). Without it a later runner copy or upload could read the previous frame's exposure.
+DARNER_OMEGA_FLASH_PASSES_ALL=1 adds every recorded pipeline to whole-picture dip reports.
+Found by a static review for the one-frame full-screen sun and shadow dropout (docs/current-issues.md);
+not proven to be its cause. Written by a Codex agent; not played.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index 1341766..8a51b1f 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -6607,8 +6607,8 @@ struct Sent {
+     back: Vec<Declared>,
+     /// What was taken off it to be done on the card.
+     own: Option<card_steps::Taken>,
+-    /// Title-memory ranges written when its shader textures are copied back.
+-    texture_back_ranges: Vec<(usize, usize)>,
++    /// Title-memory ranges written when its texture readbacks land.
++    readback_ranges: Vec<(usize, usize)>,
+     /// Its bottom-of-pipe writes.
+     writes: Vec<(usize, crate::queue::Written, usize)>,
+     /// Published ([`split_send`]): what the thread that sends it does.
+@@ -7304,7 +7304,7 @@ struct Flight {
+     back: Vec<Declared>,
+     /// The list of ours that ran ahead of them ([`card_steps`]).
+     own: Option<card_steps::Taken>,
+-    texture_back_ranges: Vec<(usize, usize)>,
++    readback_ranges: Vec<(usize, usize)>,
+ }
+ 
+ /// One thing in the line of what waits for the card, in order.
+@@ -7385,12 +7385,12 @@ impl Line {
+         if lazy::narrow() { &self.narrow } else { &self.written }
+     }
+ 
+-    /// A flight's declared writes and texture read-backs join `written` (and
++    /// A flight's declared writes and readback destinations join `written` (and
+     /// `narrow`).
+-    fn joined(&mut self, back: &[Declared], textures: &[(usize, usize)]) {
+-        join_ranges(&mut self.written, back.iter().flat_map(|(_, r)| r.iter().copied()).chain(textures.iter().copied()));
++    fn joined(&mut self, back: &[Declared], readbacks: &[(usize, usize)]) {
++        join_ranges(&mut self.written, back.iter().flat_map(|(_, r)| r.iter().copied()).chain(readbacks.iter().copied()));
+         if lazy::narrow() {
+-            let mut more: Vec<(usize, usize)> = textures.to_vec();
++            let mut more: Vec<(usize, usize)> = readbacks.to_vec();
+             for (shadow, ranges) in back {
+                 if lazy::on(shadow) {
+                     for &(from, to) in ranges {
+@@ -7913,6 +7913,27 @@ pub(crate) fn joinable<'a>(ahead: impl Iterator<Item = &'a HostList>, next: &[&H
+     blocked_by(&joined, next, false).is_none()
+ }
+ 
++/// Explicit texture-to-buffer readbacks include the title's 5x1 and 1x1
++/// exposure copies. Track their destinations until the relay lands them.
++fn explicit_readback_order() -> bool {
++    crate::asked_for!("DARNER_OMEGA_EXPLICIT_READBACK_ORDER")
++}
++
++/// Keep the explicit readback destinations pending across submissions, as
++/// `joinable` already does within a joined submission.
++fn flight_readback_ranges(runs: &[&HostList]) -> Vec<(usize, usize)> {
++    let explicit = explicit_readback_order();
++    let mut ranges = Vec::new();
++    for list in runs {
++        let deferred = list.deferred();
++        ranges.extend(deferred.texture_backs.iter().map(crate::texback::Back::range));
++        if explicit {
++            ranges.extend(deferred.backs.iter().map(|&(_, at, shape)| (at, at + shape.guest_bytes())));
++        }
++    }
++    ranges
++}
++
+ /// Whether a bottom-of-pipe write of `list` meets `wait`.
+ pub(crate) fn will_meet(list: &HostList, wait: &crate::list::ValueWait) -> bool {
+     let (address, bytes) = wait.place();
+@@ -11300,9 +11321,9 @@ impl Host {
+                 if let Late::Run(flight) = item {
+                     *lists += flight.order.len().max(1);
+                     ranges.extend(flight.back.iter().flat_map(|(_, r)| r.iter().copied()));
+-                    ranges.extend(flight.texture_back_ranges.iter().copied());
++                    ranges.extend(flight.readback_ranges.iter().copied());
+                     if lazy::narrow() {
+-                        narrowed.extend(flight.texture_back_ranges.iter().copied());
++                        narrowed.extend(flight.readback_ranges.iter().copied());
+                         for (shadow, r) in &flight.back {
+                             if lazy::on(shadow) {
+                                 for &(from, to) in r {
+@@ -11590,7 +11611,7 @@ impl Host {
+         let sizes = crate::memory::asked_sizes(order.iter().map(|&i| lists[i].host()));
+         let most = {
+             let mut line = line();
+-            line.joined(&sent.back, &sent.texture_back_ranges);
++            line.joined(&sent.back, &sent.readback_ranges);
+             let Line { line: items, lists: flying, target, .. } = &mut *line;
+             *flying += order.len();
+             *target = *submitted;
+@@ -11603,7 +11624,7 @@ impl Host {
+                 card: sent.card,
+                 back: sent.back,
+                 own: sent.own,
+-                texture_back_ranges: sent.texture_back_ranges,
++                readback_ranges: sent.readback_ranges,
+             }));
+             items.extend(sent.writes.into_iter().map(|(at, what, bytes)| Late::Write(at, what, bytes)));
+             *flying >= late_most()
+@@ -11657,7 +11678,7 @@ impl Host {
+         let number = sent.number;
+         {
+             let mut line = line();
+-            line.joined(&sent.back, &sent.texture_back_ranges);
++            line.joined(&sent.back, &sent.readback_ranges);
+             let Line { line: items, lists: flying, target, .. } = &mut *line;
+             *flying += 1;
+             *target = *submitted;
+@@ -11670,7 +11691,7 @@ impl Host {
+                 card: sent.card,
+                 back: sent.back,
+                 own: sent.own,
+-                texture_back_ranges: sent.texture_back_ranges,
++                readback_ranges: sent.readback_ranges,
+             }));
+             items.extend(sent.writes.into_iter().map(|(at, what, bytes)| Late::Write(at, what, bytes)));
+         }
+@@ -12695,10 +12716,7 @@ impl Host {
+             // any thread, signals a higher one.
+             *submitted += 1;
+             let back = crate::picked::with(declared, &picked.written);
+-            let mut texture_back_ranges = Vec::new();
+-            for list in runs {
+-                texture_back_ranges.extend(list.deferred().texture_backs.iter().map(crate::texback::Back::range));
+-            }
++            let readback_ranges = flight_readback_ranges(runs);
+             let writes = runs.iter().flat_map(|l| l.deferred().writes.clone()).collect();
+             SUBMISSION_US[0].fetch_add(started.elapsed().saturating_sub(settled).as_micros() as u64, Ordering::Relaxed);
+             submitting(0, 0);
+@@ -12725,7 +12743,7 @@ impl Host {
+                 card: None,
+                 back,
+                 own,
+-                texture_back_ranges,
++                readback_ranges,
+                 writes,
+                 handoff: Some(Box::new(handoff)),
+             };
+@@ -12812,10 +12830,7 @@ impl Host {
+             }
+             split.part(5);
+             let back = crate::picked::with(declared, &picked.written);
+-            let mut texture_back_ranges = Vec::new();
+-            for list in runs {
+-                texture_back_ranges.extend(list.deferred().texture_backs.iter().map(crate::texback::Back::range));
+-            }
++            let readback_ranges = flight_readback_ranges(runs);
+             let writes = runs.iter().flat_map(|l| l.deferred().writes.clone()).collect();
+             SUBMISSION_US[0].fetch_add((prepared - started).saturating_sub(settled).as_micros() as u64, Ordering::Relaxed);
+             submitting(0, 0);
+@@ -12826,7 +12841,7 @@ impl Host {
+                 card,
+                 back,
+                 own,
+-                texture_back_ranges,
++                readback_ranges,
+                 writes,
+                 handoff: None,
+             };
+diff --git a/crates/darner-gpu/src/host/card_steps.rs b/crates/darner-gpu/src/host/card_steps.rs
+index f51f414..0e4359d 100644
+--- a/crates/darner-gpu/src/host/card_steps.rs
++++ b/crates/darner-gpu/src/host/card_steps.rs
+@@ -671,17 +671,19 @@ pub(super) fn writers(items: &[Late]) -> Vec<Writer> {
+                         copy: false,
+                     }));
+                 }
+-                for &i in &flight.order {
+-                    for &(_, at, shape) in &flight.lists[i].host().deferred().backs {
+-                        out.push(Writer {
+-                            shadow: None,
+-                            from: at,
+-                            to: at + shape.guest_bytes(),
+-                            copy: false,
+-                        });
++                if !super::explicit_readback_order() {
++                    for &i in &flight.order {
++                        for &(_, at, shape) in &flight.lists[i].host().deferred().backs {
++                            out.push(Writer {
++                                shadow: None,
++                                from: at,
++                                to: at + shape.guest_bytes(),
++                                copy: false,
++                            });
++                        }
+                     }
+                 }
+-                out.extend(flight.texture_back_ranges.iter().map(|&(from, to)| Writer {
++                out.extend(flight.readback_ranges.iter().map(|&(from, to)| Writer {
+                     shadow: None,
+                     from,
+                     to,
+@@ -3314,11 +3316,11 @@ mod tests {
+         }
+     }
+ 
+-    /// A flight's `texture_back_ranges` reach title memory only when `texback::land`
++    /// A flight's `readback_ranges` reach title memory only when `texback::land`
+     /// runs at landing: `writers` records `Writer { shadow: None }` for them so
+     /// `holder` refuses to serve stale `Shadow` bytes over `[from, to)`.
+     #[test]
+-    fn flight_texture_back_ranges_refuse_stale_shadow_holder() {
++    fn flight_readback_ranges_refuse_stale_shadow_holder() {
+         use crate::memcalls::sys::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+         const LEN: usize = 64 << 10;
+         // SAFETY: private committed test pages kept alive for the registered Shadow.
+@@ -3337,12 +3339,12 @@ mod tests {
+             card: None,
+             back: vec![(shadow.clone(), vec![(start, start + 4096)])],
+             own: None,
+-            texture_back_ranges: vec![(start + 256, start + 512)],
++            readback_ranges: vec![(start + 256, start + 512)],
+         })];
+         let active = writers(&items);
+         assert!(
+             active.iter().any(|w| w.shadow.is_none() && (w.from, w.to) == (start + 256, start + 512) && !w.copy),
+-            "writers must record Writer {{ shadow: None }} for flight.texture_back_ranges"
++            "writers must record Writer {{ shadow: None }} for flight.readback_ranges"
+         );
+         // Overlapping the pending texture readback refuses the stale Shadow copy.
+         assert_eq!(holder(&active, start + 300, start + 364).err(), Some("a read-back or a value behind a flight is written there"));
+diff --git a/crates/darner-gpu/src/host/flicker.rs b/crates/darner-gpu/src/host/flicker.rs
+index 4965a6c..86fc57b 100644
+--- a/crates/darner-gpu/src/host/flicker.rs
++++ b/crates/darner-gpu/src/host/flicker.rs
+@@ -539,7 +539,9 @@ fn work(frames: mpsc::Receiver<Frame>) {
+                 && let Some(folder) = &folder
+             {
+                 let name = format!("t{:09.3}-f{}-dip-{how}.passes.txt", dip.at, dip.frames[1]);
+-                if let Err(error) = std::fs::write(folder.join(&name), crate::passlog::report(dip.frames)) {
++                // Small exposure passes can rank below large scene batches.
++                let all = crate::asked_for!("DARNER_OMEGA_FLASH_PASSES_ALL");
++                if let Err(error) = std::fs::write(folder.join(&name), crate::passlog::report(dip.frames, all)) {
+                     tracing::warn!(%error, name, "flicker: the pipelines' counts not kept");
+                 }
+             }
+@@ -558,7 +560,7 @@ fn work(frames: mpsc::Receiver<Frame>) {
+                 if crate::passlog::on() {
+                     let frames = [e.index - 1, e.index, e.index + 1]
+                         .map(|i| classifier.recent[i].frame);
+-                    let text = crate::passlog::report(frames);
++                    let text = crate::passlog::report(frames, false);
+                     if let Err(error) = std::fs::write(folder.join(format!("{name}.passes.txt")), text) {
+                         tracing::warn!(%error, name, "flicker: the pipelines' counts not kept");
+                     }
+diff --git a/crates/darner-gpu/src/passlog.rs b/crates/darner-gpu/src/passlog.rs
+index b4a998a..e01459e 100644
+--- a/crates/darner-gpu/src/passlog.rs
++++ b/crates/darner-gpu/src/passlog.rs
+@@ -323,7 +323,7 @@ fn snapshot(frame: u64) -> Option<HashMap<usize, Counts>> {
+ }
+ 
+ /// Compare the actual frame numbers from the image strip, including skipped IDs.
+-pub(crate) fn report(frames: [u64; 3]) -> String {
++pub(crate) fn report(frames: [u64; 3], all: bool) -> String {
+     use std::fmt::Write;
+     let snapshots = frames.map(snapshot);
+     let [Some(before), Some(at), Some(after)] = snapshots else {
+@@ -341,6 +341,7 @@ pub(crate) fn report(frames: [u64; 3]) -> String {
+     });
+     // A pipeline's change: how far the middle frame stands from both sides
+     // (a dip or a spike, in draws, instances and groups together).
++    let mut differing = 0;
+     let mut rows: Vec<(u64, usize)> = keys
+         .iter()
+         .filter_map(|&k| {
+@@ -349,7 +350,9 @@ pub(crate) fn report(frames: [u64; 3]) -> String {
+             let off = (0..4)
+                 .map(|i| m[i].abs_diff(b[i]).min(m[i].abs_diff(a[i])))
+                 .sum::<u64>();
+-            (b != m || m != a).then_some((off, k))
++            let changed = b != m || m != a;
++            differing += usize::from(changed);
++            (all || changed).then_some((off, k))
+         })
+         .collect();
+     rows.sort_unstable_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+@@ -357,7 +360,10 @@ pub(crate) fn report(frames: [u64; 3]) -> String {
+     let [tb, tm, ta] = [total(&before), total(&at), total(&after)];
+     let _ = writeln!(out, "flicker across title frames {frames:?}: draws / instances / indirect calls / compute groups per pipeline");
+     let _ = writeln!(out, "all pipelines   before {tb:?}   at {tm:?}   after {ta:?}");
+-    let _ = writeln!(out, "pipelines {} / {} / {}; those that differ: {}", before.len(), at.len(), after.len(), rows.len());
++    let _ = writeln!(out, "pipelines {} / {} / {}; those that differ: {differing}", before.len(), at.len(), after.len());
++    if all {
++        let _ = writeln!(out, "all recorded pipelines are listed, including those whose counts stayed the same");
++    }
+     if frames.iter().any(|&f| wrote_in(f).is_some()) {
+         let [wb, wm, wa] = frames.map(|f| wrote_in(f).unwrap_or_default());
+         let _ = writeln!(
+@@ -366,7 +372,8 @@ pub(crate) fn report(frames: [u64; 3]) -> String {
+             wb[0], wm[0], wa[0], wb[1], wm[1], wa[1]
+         );
+     }
+-    for &(off, k) in rows.iter().take(60) {
++    let limit = if all { rows.len() } else { 60 };
++    for &(off, k) in rows.iter().take(limit) {
+         let name = names.get(&k).map_or("?", String::as_str);
+         let _ = writeln!(
+             out,
