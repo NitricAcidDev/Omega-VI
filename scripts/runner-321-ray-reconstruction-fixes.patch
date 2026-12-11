@@ -1,0 +1,711 @@
+Omega: Ray Reconstruction (patch 250) fixes: guides keyed to the recording's title frame and
+render size, each guide slot owns its textures and is pinned by both lists until reset (up to four
+sets, falls back to normal upscaling when none matches), typed and sRGB-aware source views, near and
+far planes passed in the order RR expects, RR's own supported render sizes, HDR with the title's
+pre-exposure, fallback to the normal upscaler after an RR error, and an evaluation counter in the log.
+Found by a static review (docs/current-issues.md); not played. Written by a Codex agent.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index d24b56e..adc2c46 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -7533,7 +7533,7 @@ macro_rules! once {
+ }
+ 
+ /// A view description from its words, with the format as the host has it.
+-fn srv_desc(words: &[u32; 10]) -> D3D12_SHADER_RESOURCE_VIEW_DESC {
++pub(crate) fn srv_desc(words: &[u32; 10]) -> D3D12_SHADER_RESOURCE_VIEW_DESC {
+     let mut words = *words;
+     words[0] = crate::resource::pc_format(words[0]);
+     // SAFETY: 40 bytes in the host's layout.
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+index 971be93..31c4eaa 100644
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -5851,7 +5851,12 @@ impl State {
+         DISPATCHED.fetch_add(1, Ordering::Relaxed);
+         // Omega: Ray Reconstruction's guide images, from the G-buffer this
+         // program of the title's has just read (`crate::rr`).
+-        if crate::rr::on() && p.stages.first().is_some_and(|s| s.shader.hash == crate::rr::MASKS) && self.rr_guides(list) {
++        if crate::rr::on()
++            && crate::streamline::rr_available()
++            && p.stages.first().is_some_and(|s| s.shader.hash == crate::rr::MASKS)
++            && ![x, y, z].contains(&0)
++            && self.rr_guides(list)
++        {
+             self.host_pipeline = 0;
+             self.host_heaps_set = false;
+         }
+@@ -6103,10 +6108,9 @@ impl State {
+         let Some(Root::Table(table)) = self.roots_ref(true).first() else { return false };
+         let target = |offset: u32| {
+             let view = crate::descriptor::view(table + u64::from(offset) * 4)?;
+-            match crate::descriptor::host::placed_texture(&view).unwrap_or(view) {
+-                View::Shader(r, _) => crate::resource::host_resource(r as This),
+-                _ => None,
+-            }
++            let view = crate::descriptor::host::placed_texture(&view).unwrap_or(view);
++            let View::Shader(resource, words) = view else { return None };
++            Some((resource as This, words.as_ref().map(crate::descriptor::host::srv_desc)))
+         };
+         let [Some(base), Some(normal), Some(reflectance)] = crate::rr::PLACES.map(target) else { return false };
+         crate::rr::record(list, [base, normal, reflectance])
+diff --git a/crates/darner-gpu/src/rr.hlsl b/crates/darner-gpu/src/rr.hlsl
+index 68348cd..6de31f7 100644
+--- a/crates/darner-gpu/src/rr.hlsl
++++ b/crates/darner-gpu/src/rr.hlsl
+@@ -5,11 +5,12 @@
+ //   target 1: r smoothness; g, b, a the normal, octahedral, 12 bits each way
+ //   target 2: rgb reflectance at normal incidence, stored x with F0 = x^2(2 - x^2)
+ 
+-#define RS "RootConstants(num32BitConstants=2, b0), DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0, numDescriptors=3))"
++#define RS "RootConstants(num32BitConstants=3, b0), DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0, numDescriptors=3))"
+ 
+ cbuffer Constants : register(b0)
+ {
+     uint2 size;
++    uint base_srgb_view;
+ };
+ 
+ Texture2D<float4> base_material : register(t0);
+@@ -59,7 +60,9 @@ void main(uint3 id : SV_DispatchThreadID)
+     float3 f0 = squared * (2.0 - squared);
+     // A metal has a bright F0 and no diffuse colour.
+     float metal = saturate((max(f0.r, max(f0.g, f0.b)) - 0.1) * 2.0);
+-    float3 diffuse = pow(abs(g0.rgb), 2.2) * (1.0 - metal);
++    // An sRGB SRV already returns linear RGB.
++    float3 base_linear = base_srgb_view != 0 ? g0.rgb : pow(abs(g0.rgb), 2.2);
++    float3 diffuse = base_linear * (1.0 - metal);
+ 
+     out_normal_roughness[id.xy] = float4(n, roughness);
+     out_diffuse[id.xy] = float4(diffuse, 1.0);
+diff --git a/crates/darner-gpu/src/rr.rs b/crates/darner-gpu/src/rr.rs
+index 9995d13..f872a29 100644
+--- a/crates/darner-gpu/src/rr.rs
++++ b/crates/darner-gpu/src/rr.rs
+@@ -14,8 +14,7 @@
+ //! Off, or without them, or while no G-buffer was seen: DLSS as before.
+ 
+ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+-use std::sync::Mutex;
+-use std::time::Instant;
++use std::sync::{Arc, Mutex};
+ 
+ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::Common::*;
+@@ -35,9 +34,8 @@ static ON: AtomicU32 = AtomicU32::new(UNSET);
+ pub(crate) fn on() -> bool {
+     match ON.load(Relaxed) {
+         UNSET => {
+-            let on = std::env::var(SWITCH).is_ok_and(|v| v.trim() == "1");
+-            ON.store(u32::from(on), Relaxed);
+-            on
++            let on = u32::from(std::env::var(SWITCH).is_ok_and(|v| v.trim() == "1"));
++            ON.compare_exchange(UNSET, on, Relaxed, Relaxed).map_or_else(|value| value, |_| on) == 1
+         }
+         v => v == 1,
+     }
+@@ -48,29 +46,31 @@ pub(crate) fn set(value: &str) {
+     ON.store(u32::from(value.trim() == "1"), Relaxed);
+ }
+ 
+-/// Frames of guide views recorded at once.
+-const RING: u32 = 32;
+-/// Views per frame: three read, three written.
++/// Bound the number of guide sets when lists are recorded ahead of the GPU.
++const SLOTS: usize = 4;
+ const VIEWS: u32 = 6;
+-/// Guides older than this are not used (a menu, a movie, a loading screen).
+-const FRESH_MS: u128 = 500;
+ 
+ /// Normals with roughness, diffuse albedo, specular albedo.
+ const FORMATS: [DXGI_FORMAT; 3] = [DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM];
+ 
+-#[derive(Clone)]
+ pub(crate) struct Guides {
+     pub(crate) textures: [ID3D12Resource; 3],
+     pub(crate) size: [u32; 2],
++    views: ID3D12DescriptorHeap,
++    frame: u64,
+ }
+ 
++// SAFETY: These D3D12 objects are free-threaded. Their descriptors are only
++// rewritten with exclusive ownership, after both command lists retire.
++unsafe impl Send for Guides {}
++// SAFETY: Shared access only reads the handles and metadata.
++unsafe impl Sync for Guides {}
++
+ struct Pass {
+     root: ID3D12RootSignature,
+     pso: ID3D12PipelineState,
+-    views: ID3D12DescriptorHeap,
+     step: u32,
+-    next: u32,
+-    made: Option<(Guides, Instant)>,
++    slots: Vec<Arc<Guides>>,
+ }
+ 
+ // SAFETY: D3D12 objects are free-threaded.
+@@ -94,9 +94,11 @@ fn make() -> Option<Pass> {
+     let code = crate::hlsl::compile_compute("ray reconstruction guides", include_str!("rr.hlsl"))
+         .inspect_err(|e| tracing::warn!(error = %e, "{SWITCH}: the guide shader did not compile; no Ray Reconstruction"))
+         .ok()?;
+-    // SAFETY: the code's own bytes, with the root signature inside; a heap of ours.
++    // SAFETY: the code's own bytes, with the root signature inside.
+     unsafe {
+-        let root: ID3D12RootSignature = host.device.CreateRootSignature(0, &code).ok()?;
++        let root: ID3D12RootSignature = host.device.CreateRootSignature(0, &code)
++            .inspect_err(|e| tracing::warn!(error = %e, "{SWITCH}: the guide root signature was not made"))
++            .ok()?;
+         let pso: ID3D12PipelineState = host
+             .device
+             .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
+@@ -106,22 +108,22 @@ fn make() -> Option<Pass> {
+             })
+             .inspect_err(|e| tracing::warn!(error = %e, "{SWITCH}: the guide pipeline was not made; no Ray Reconstruction"))
+             .ok()?;
+-        let views: ID3D12DescriptorHeap = host
+-            .device
+-            .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+-                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+-                NumDescriptors: VIEWS * RING,
+-                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+-                NodeMask: 0,
+-            })
+-            .ok()?;
+         let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+-        Some(Pass { root, pso, views, step, next: 0, made: None })
++        Some(Pass { root, pso, step, slots: Vec::new() })
+     }
+ }
+ 
+-fn guides(size: [u32; 2]) -> Option<Guides> {
++fn guides(size: [u32; 2], frame: u64) -> Option<Guides> {
+     let host = host()?;
++    // SAFETY: a heap of ours for this set's six views.
++    let views = unsafe {
++        host.device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
++            Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
++            NumDescriptors: VIEWS,
++            Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
++            NodeMask: 0,
++        })
++    }.ok()?;
+     let mut textures: Vec<ID3D12Resource> = Vec::with_capacity(3);
+     for format in FORMATS {
+         let desc = D3D12_RESOURCE_DESC {
+@@ -153,13 +155,16 @@ fn guides(size: [u32; 2]) -> Option<Guides> {
+         }
+         textures.push(made?);
+     }
+-    Some(Guides { textures: textures.try_into().ok()?, size })
++    Some(Guides { textures: textures.try_into().ok()?, size, views, frame })
+ }
+ 
+-/// Records the guide pass on `list`, from the G-buffer's targets 0, 1 and 2,
+-/// which must be shader-readable. `true`: the list's descriptor heaps,
+-/// pipeline and compute root signature are not the title's any more.
+-pub(crate) fn record(list: &HostList, inputs: [&ID3D12Resource; 3]) -> bool {
++fn frame() -> u64 {
++    crate::list::thin::list_frame().unwrap_or_else(crate::frame::current)
++}
++
++/// Records from the title's G-buffer views. Returns whether it changed the
++/// title's list bindings.
++pub(crate) fn record(list: &HostList, inputs: [(crate::object::This, Option<D3D12_SHADER_RESOURCE_VIEW_DESC>); 3]) -> bool {
+     let Some(host) = host() else { return false };
+     let mut state = lock();
+     match &*state {
+@@ -180,44 +185,93 @@ pub(crate) fn record(list: &HostList, inputs: [&ID3D12Resource; 3]) -> bool {
+         Some(State::Ready(_)) => {}
+     }
+     let Some(State::Ready(p)) = state.as_mut() else { return false };
++    let frame = frame();
++    if frame == 0 || p.slots.iter().any(|g| g.frame == frame) {
++        return false;
++    }
++    let [Some(base), Some(normal), Some(reflectance)] = inputs.map(|(resource, _)| crate::resource::host_resource(resource)) else {
++        return false;
++    };
++    let textures = [base, normal, reflectance];
+     // SAFETY: live textures.
+-    let desc = inputs.map(|t| unsafe { t.GetDesc() });
++    let desc = textures.map(|t| unsafe { t.GetDesc() });
++    let views = std::array::from_fn::<_, 3, _>(|i| {
++        let (resource, view) = inputs[i];
++        view.or_else(|| crate::resource::shared_whole_view(resource, textures[i])).unwrap_or_else(|| {
++            D3D12_SHADER_RESOURCE_VIEW_DESC {
++                Format: desc[i].Format,
++                ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
++                Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++                Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
++                    Texture2D: D3D12_TEX2D_SRV { MipLevels: u32::MAX, ..Default::default() },
++                },
++            }
++        })
++    });
+     let size = [desc[0].Width as u32, desc[0].Height];
+-    let rgba8 = |d: &D3D12_RESOURCE_DESC| {
+-        matches!(d.Format, DXGI_FORMAT_R8G8B8A8_TYPELESS | DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
++    if !desc.iter().zip(&views).enumerate().all(|(i, (d, view))| {
++        if view.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D {
++            return false;
++        }
++        // SAFETY: this is the Texture2D union member selected above.
++        let mip = unsafe { view.Anonymous.Texture2D };
++        d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
++            && d.DepthOrArraySize == 1
++            && d.SampleDesc.Count == 1
++            && d.Flags.0 & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0 == 0
+             && [d.Width as u32, d.Height] == size
+-    };
+-    if !desc.iter().all(rgba8) {
++            && (d.Format == view.Format || d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS)
++            && (view.Format == DXGI_FORMAT_R8G8B8A8_UNORM || (i == 0 && view.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB))
++            && view.Shader4ComponentMapping == D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
++            && mip.MostDetailedMip == 0 && mip.MipLevels != 0 && mip.PlaneSlice == 0 && mip.ResourceMinLODClamp == 0.0
++    }) {
+         static ONCE: std::sync::Once = std::sync::Once::new();
+         ONCE.call_once(|| {
+-            tracing::warn!(formats = ?desc.map(|d| (d.Format.0, d.Width, d.Height)), "{SWITCH}: the G-buffer is not where it was expected");
++            tracing::warn!(formats = ?desc.map(|d| (d.Format.0, d.Width, d.Height)), views = ?views.map(|v| (v.Format.0, v.ViewDimension.0, v.Shader4ComponentMapping)),
++                "{SWITCH}: unsupported G-buffer views; using DLSS Super Resolution");
+         });
+         return false;
+     }
+-    if p.made.as_ref().is_none_or(|(g, _)| g.size != size) {
+-        let Some(made) = guides(size) else { return false };
+-        p.made = Some((made, Instant::now()));
+-    }
+-    let Some((made, at)) = p.made.as_mut() else { return false };
+-    *at = Instant::now();
+-    let first = VIEWS * (p.next % RING);
+-    p.next = p.next.wrapping_add(1);
++    // An older recording can finish translating after a newer one. Reuse
++    // only an earlier frame's slot, and only after both GPU users let it go.
++    let slot = p.slots.iter().enumerate()
++        .filter(|(_, g)| g.frame < frame && Arc::strong_count(g) == 1)
++        .min_by_key(|(_, g)| (g.size != size, g.frame))
++        .map(|(i, _)| i);
++    let made = match slot {
++        Some(i) if p.slots[i].size == size => {
++            let Some(guide) = Arc::get_mut(&mut p.slots[i]) else { return false };
++            guide.frame = frame;
++            &p.slots[i]
++        }
++        Some(i) => {
++            let Some(guide) = guides(size, frame) else { return false };
++            p.slots[i] = Arc::new(guide);
++            &p.slots[i]
++        }
++        None if p.slots.len() < SLOTS => {
++            let Some(guide) = guides(size, frame) else { return false };
++            let i = p.slots.len();
++            p.slots.push(Arc::new(guide));
++            &p.slots[i]
++        }
++        None => {
++            static ONCE: std::sync::Once = std::sync::Once::new();
++            ONCE.call_once(|| tracing::info!(frame, "{SWITCH}: all guide slots are still in use"));
++            return false;
++        }
++    };
+     // SAFETY: queries of our heap.
+-    let (cpu_start, gpu_start) = unsafe { (p.views.GetCPUDescriptorHandleForHeapStart(), p.views.GetGPUDescriptorHandleForHeapStart()) };
+-    let cpu = |i: u32| D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu_start.ptr + ((first + i) * p.step) as usize };
+-    for (i, input) in inputs.into_iter().enumerate() {
+-        let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
+-            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+-            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+-            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+-            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+-        };
+-        // A typed (not typeless) resource only takes views of its own format.
+-        let typeless = desc[i].Format == DXGI_FORMAT_R8G8B8A8_TYPELESS;
+-        let view = D3D12_SHADER_RESOURCE_VIEW_DESC { Format: if typeless { view.Format } else { desc[i].Format }, ..view };
++    let (cpu_start, gpu_start) = unsafe { (made.views.GetCPUDescriptorHandleForHeapStart(), made.views.GetGPUDescriptorHandleForHeapStart()) };
++    let cpu = |i: u32| D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu_start.ptr + (i * p.step) as usize };
++    for (i, input) in textures.into_iter().enumerate() {
++        // The mask pass has already prepared these SRVs. Register the new
++        // read too, including the alias owner and submission-time states.
++        let shader_read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
++        crate::list::ensure_state(list, inputs[i].0, shader_read.0 as u32);
+         list.keep(input);
+         // SAFETY: a live texture and a slot of our heap.
+-        unsafe { host.device.CreateShaderResourceView(input, Some(&view), cpu(i as u32)) };
++        unsafe { host.device.CreateShaderResourceView(input, Some(&views[i]), cpu(i as u32)) };
+     }
+     for (i, texture) in made.textures.iter().enumerate() {
+         let view = D3D12_UNORDERED_ACCESS_VIEW_DESC {
+@@ -225,39 +279,44 @@ pub(crate) fn record(list: &HostList, inputs: [&ID3D12Resource; 3]) -> bool {
+             ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
+             Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_UAV::default() },
+         };
+-        list.keep(texture);
+         // SAFETY: a live texture and a slot of our heap.
+         unsafe { host.device.CreateUnorderedAccessView(texture, None, Some(&view), cpu(3 + i as u32)) };
+     }
+     let turn = |from, to| made.textures.each_ref().map(|t| crate::host::transition(t, from, to));
+     let (read, write) = (D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++    let constants = [size[0], size[1], u32::from(views[0].Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)];
+     // SAFETY: an open list; our heap, pipeline and textures, in the states named.
+     unsafe {
+         let l = &list.list;
+         l.ResourceBarrier(&turn(read, write));
+-        l.SetDescriptorHeaps(&[Some(p.views.clone())]);
++        l.SetDescriptorHeaps(&[Some(made.views.clone())]);
+         l.SetComputeRootSignature(&p.root);
+         l.SetPipelineState(&p.pso);
+-        l.SetComputeRoot32BitConstants(0, 2, size.as_ptr().cast(), 0);
+-        l.SetComputeRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu_start.ptr + u64::from(first * p.step) });
++        l.SetComputeRoot32BitConstants(0, 3, constants.as_ptr().cast(), 0);
++        l.SetComputeRootDescriptorTable(1, gpu_start);
+         l.Dispatch(size[0].div_ceil(8), size[1].div_ceil(8), 1);
+         l.ResourceBarrier(&turn(write, read));
+     }
+-    list.keep(&p.views);
++    list.hold(Box::new(Arc::clone(made)));
+     if RAN.fetch_add(1, Relaxed) == 0 {
+-        tracing::info!(?size, "{SWITCH}: first guide images made from the G-buffer");
++        tracing::info!(frame, ?size, "{SWITCH}: first guide images made from the G-buffer");
+     }
+     true
+ }
+ 
+-/// The guides for an upscaling of a `render`-sized scene, if made lately.
+-pub(crate) fn latest(render: [u32; 2]) -> Option<Guides> {
+-    match lock().as_ref() {
+-        Some(State::Ready(p)) => p
+-            .made
+-            .as_ref()
+-            .filter(|(g, at)| g.size == render && at.elapsed().as_millis() < FRESH_MS)
+-            .map(|(g, _)| g.clone()),
++/// Guide textures from the same title frame, kept until the upscale list retires.
++pub(crate) fn for_upscale(list: &HostList, render: [u32; 2]) -> Option<Arc<Guides>> {
++    let frame = frame();
++    let guides = match lock().as_ref() {
++        Some(State::Ready(p)) => p.slots.iter().find(|g| g.frame == frame && g.size == render).cloned(),
+         _ => None,
++    }?;
++    list.hold(Box::new(Arc::clone(&guides)));
++    Some(guides)
++}
++
++pub(crate) fn clear() {
++    if let Some(State::Ready(p)) = lock().as_mut() {
++        p.slots.clear();
+     }
+ }
+diff --git a/crates/darner-gpu/src/streamline.rs b/crates/darner-gpu/src/streamline.rs
+index 78ba32c..c22db8e 100644
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -324,6 +324,7 @@ struct Functions {
+     dlss_optimal: Option<abi::SlDlssGetOptimalSettings>,
+     dlss_set_options: Option<abi::SlDlssSetOptions>,
+     dlssd_set_options: Option<abi::SlDlssdSetOptions>,
++    dlssd_optimal: Option<abi::SlDlssdGetOptimalSettings>,
+     dlssg_set_options: Option<abi::SlDlssgSetOptions>,
+     dlssg_get_state: Option<abi::SlDlssgGetState>,
+     reflex_set_options: Option<abi::SlReflexSetOptions>,
+@@ -338,8 +339,6 @@ static DLSS_READY: AtomicBool = AtomicBool::new(false);
+ static RR_LOADED: AtomicBool = AtomicBool::new(false);
+ /// Ray Reconstruction refused an evaluation: DLSS alone for the rest of the run.
+ static RR_BROKEN: AtomicBool = AtomicBool::new(false);
+-/// The last upscaling was Ray Reconstruction's (its history starts anew on a change).
+-static RR_LAST: AtomicBool = AtomicBool::new(false);
+ 
+ /// Whether F1 can offer Ray Reconstruction in this run.
+ pub(crate) fn rr_available() -> bool {
+@@ -395,6 +394,13 @@ struct Calls {
+     optimal: Vec<([u32; 2], u32, Option<[[u32; 2]; 3]>)>,
+     /// The mode, sizes and preset the last options named.
+     last: Option<(u32, [u32; 2], [u32; 2])>,
++    /// RR's resolution limits are independent of SR's.
++    rr_optimal: Option<([u32; 2], u32, Option<[[u32; 2]; 3]>)>,
++    rr_enabled: bool,
++    rr_attempted: bool,
++    rr_evaluated: u64,
++    rr_last: bool,
++    reset_sr_after_rr_error: bool,
+     /// Frame generation: on, and the frames shown for each rendered one last asked of it (0 off).
+     framegen_on: bool,
+     framegen_times: u32,
+@@ -410,6 +416,12 @@ struct Calls {
+ static CALLS: Mutex<Calls> = Mutex::new(Calls {
+     optimal: Vec::new(),
+     last: None,
++    rr_optimal: None,
++    rr_enabled: false,
++    rr_attempted: false,
++    rr_evaluated: 0,
++    rr_last: false,
++    reset_sr_after_rr_error: false,
+     framegen_on: false,
+     framegen_times: 0,
+     reflex_mode: abi::REFLEX_OFF,
+@@ -1557,7 +1569,8 @@ pub(crate) fn device_made(device: &ID3D12Device) -> Option<ID3D12CommandQueue> {
+         DLSS_READY.store(ready, Release);
+         if RR_LOADED.load(Relaxed) {
+             functions.dlssd_set_options = f!(abi::FEATURE_DLSS_RR, c"slDLSSDSetOptions", abi::SlDlssdSetOptions);
+-            if functions.dlssd_set_options.is_some() {
++            functions.dlssd_optimal = f!(abi::FEATURE_DLSS_RR, c"slDLSSDGetOptimalSettings", abi::SlDlssdGetOptimalSettings);
++            if functions.dlssd_set_options.is_some() && functions.dlssd_optimal.is_some() {
+                 log_version(sl, abi::FEATURE_DLSS_RR, "DLSS Ray Reconstruction");
+             } else {
+                 RR_LOADED.store(false, Relaxed);
+@@ -2602,7 +2615,20 @@ fn evaluate(host: &crate::host::HostList, up: &Upscale, id: u64) -> bool {
+     }
+     // (`DARNER_CARD_TIMES=1`: the evaluation's own time on the card.)
+     let timed = crate::cardmeter::begin(&host.list, crate::cardmeter::Kind::Own(crate::cardmeter::Own::Dlss));
+-    let recorded = record(host.list.as_raw(), &textures, &camera, up.pre_exposure, id);
++    let guides = if crate::rr::on() && rr_available()
++        && camera.flags & plan::FFX_HIGH_DYNAMIC_RANGE != 0
++        && camera.motion_size() == camera.render
++        && textures[MOTION].is_some()
++    {
++        let guides = crate::rr::for_upscale(host, camera.render);
++        if guides.is_none() {
++            once!(info, id, render = ?camera.render, "{}: no guide images for this frame; using DLSS Super Resolution", crate::rr::SWITCH);
++        }
++        guides
++    } else {
++        None
++    };
++    let recorded = record_mode(host.list.as_raw(), &textures, &camera, up.pre_exposure, id, None, guides.as_deref());
+     crate::cardmeter::end(&host.list, timed);
+     let recorded = match recorded {
+         Ok(recorded) => recorded,
+@@ -2739,7 +2765,7 @@ fn most_generated(code: i32, max: u32) -> u32 {
+ /// frame's constants (frame `id` of the upscaling's viewport), the textures
+ /// as local tags. The textures are left in the states given.
+ fn record(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exposure: f32, id: u64) -> Result<Recorded, String> {
+-    record_mode(list, textures, camera, pre_exposure, id, None)
++    record_mode(list, textures, camera, pre_exposure, id, None, None)
+ }
+ 
+ /// `DARNER_DLSS_PLANES_ORDER=1` (read once; off by default): DLSS upscaling
+@@ -2750,7 +2776,7 @@ fn dlss_planes_order_on() -> bool {
+     crate::asked_for!("DARNER_DLSS_PLANES_ORDER")
+ }
+ 
+-fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exposure: f32, id: u64, selected: Option<u32>) -> Result<Recorded, String> {
++fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exposure: f32, id: u64, selected: Option<u32>, guides: Option<&crate::rr::Guides>) -> Result<Recorded, String> {
+     let (Some(plan), Some(sl), Some(functions)) = (PLAN.get(), SL.get(), FUNCTIONS.get()) else {
+         return Err("Streamline is not ready".into());
+     };
+@@ -2862,27 +2888,48 @@ fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pr
+     // against it (a smear, worst where depth tells most apart). Off: the
+     // planes as named, as upscaling was recorded before.
+     let in_order = dlss_planes_order_on();
+-    let mut constants = camera.for_upscaling(in_order).constants(plan.asked.jitter, plan.asked.mvec);
+-    // Ray Reconstruction (crate::rr) in DLSS's place, when it is on and this
+-    // frame's guide images are there.
+-    let rr = (selected.is_none() && crate::rr::on() && rr_available() && textures[MOTION].is_some())
+-        .then(|| crate::rr::latest(camera.render))
+-        .flatten()
+-        .zip(functions.dlssd_set_options)
+-        .filter(|(_, set_rr)| {
+-            let mut rr_options = abi::DlssdOptions::new(mode, output);
+-            rr_options.pre_exposure = options.pre_exposure;
++    let mut rr_options = abi::DlssdOptions::new(mode, output);
++    rr_options.pre_exposure = if options.pre_exposure.is_finite() { options.pre_exposure } else { 1.0 };
++    let mut rr = None;
++    if let (Some(guides), Some(set_rr), Some(optimal_rr)) = (guides, functions.dlssd_set_options, functions.dlssd_optimal)
++        && rr_available()
++    {
++        if !matches!(calls.rr_optimal, Some((o, m, _)) if o == output && m == mode) {
++            let mut settings = abi::DlssdOptimalSettings::default();
++            // SAFETY: populated options and a result structure matching the SDK.
++            let code = unsafe { optimal_rr(&rr_options, &mut settings) };
++            let sizes = [
++                [settings.optimal_render_width, settings.optimal_render_height],
++                [settings.render_width_min, settings.render_height_min],
++                [settings.render_width_max, settings.render_height_max],
++            ];
++            tracing::info!(mode = plan::sl_mode_name(mode), ?render, ?output, ?sizes, code,
++                result = abi::result_name(code), "{}: slDLSSDGetOptimalSettings", crate::rr::SWITCH);
++            calls.rr_optimal = Some((output, mode, (code == 0 && !sizes[0].contains(&0)).then_some(sizes)));
++        }
++        if let Some((_, _, Some([optimal, min, max]))) = calls.rr_optimal
++            && (render == optimal || (!min.contains(&0) && (0..2).all(|i| (min[i]..=max[i]).contains(&render[i]))))
++        {
+             // SAFETY: filled options for our viewport.
+             let code = unsafe { set_rr(&viewport, &rr_options) };
+-            if code != 0 && !RR_BROKEN.swap(true, Relaxed) {
++            if code == 0 {
++                calls.rr_enabled = true;
++                rr = Some(guides);
++            } else {
++                RR_BROKEN.store(true, Relaxed);
+                 tracing::warn!("{}: slDLSSDSetOptions: {} ({code}); DLSS without it", crate::rr::SWITCH, abi::result_name(code));
+             }
+-            code == 0
+-        })
+-        .map(|(guides, _)| guides);
+-    if selected.is_none() && RR_LAST.swap(rr.is_some(), Relaxed) != rr.is_some() {
++        }
++    }
++    if rr.is_none() && calls.rr_enabled && let Some(set_rr) = functions.dlssd_set_options {
++        rr_options.mode = 0; // DLSSMode::eOff
++        // SAFETY: options for our viewport, with RR switched off.
++        let _ = unsafe { set_rr(&viewport, &rr_options) };
++        calls.rr_enabled = false;
++    }
++    let mut constants = camera.for_upscaling(in_order || rr.is_some()).constants(plan.asked.jitter, plan.asked.mvec);
++    if calls.rr_last != rr.is_some() || (rr.is_some() && changed) || (rr.is_none() && calls.reset_sr_after_rr_error) {
+         constants.reset = abi::TRUE;
+-        tracing::info!(on = rr.is_some(), "{}: Ray Reconstruction", crate::rr::SWITCH);
+     }
+     if in_order {
+         // The jitter sequence and the rest of what upscaling is told, now and then: a smear
+@@ -2921,6 +2968,7 @@ fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pr
+             textures[i].as_ref().map(|(t, state)| (abi::Resource::texture(t.as_raw(), *state), kind, size))
+         })
+         .collect();
++    let common_tags = resources.len();
+     if let Some(guides) = rr.as_ref() {
+         let readable = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 as u32;
+         let kinds = [abi::BUFFER_NORMAL_ROUGHNESS, abi::BUFFER_ALBEDO, abi::BUFFER_SPECULAR_ALBEDO];
+@@ -2939,18 +2987,42 @@ fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pr
+     let mut inputs: Vec<*const abi::BaseStructure> = vec![std::ptr::from_ref(&viewport.base)];
+     inputs.extend(tags.iter_mut().map(|t| std::ptr::from_ref(&t.base)));
+     let feature = if rr.is_some() { abi::FEATURE_DLSS_RR } else { abi::FEATURE_DLSS };
++    calls.rr_attempted |= rr.is_some();
+     // SAFETY: an open command list; inputs that live through the call.
+     let mut code = unsafe { (sl.evaluate_feature)(feature, token, inputs.as_ptr(), inputs.len() as u32, list) };
+     if rr.is_some() && evaluated(code).is_none() {
+-        if !RR_BROKEN.swap(true, Relaxed) {
+-            tracing::warn!("{}: slEvaluateFeature: {} ({code}); DLSS without it", crate::rr::SWITCH, abi::result_name(code));
++        RR_BROKEN.store(true, Relaxed);
++        tracing::warn!(id, "{}: slEvaluateFeature: {} ({code}); DLSS without it", crate::rr::SWITCH, abi::result_name(code));
++        rr = None;
++        if let Some(set_rr) = functions.dlssd_set_options {
++            rr_options.mode = 0;
++            // SAFETY: options for our viewport, with RR switched off.
++            let _ = unsafe { set_rr(&viewport, &rr_options) };
+         }
+-        // SAFETY: as above.
++        calls.rr_enabled = false;
++        // Common constants are write-once for a frame and viewport. If the
++        // failed frame didn't carry a reset, reset SR on its next dispatch.
++        calls.reset_sr_after_rr_error = constants.reset != abi::TRUE;
++        inputs.truncate(1 + common_tags);
++        // SAFETY: as above, with only the common upscale tags.
+         code = unsafe { (sl.evaluate_feature)(abi::FEATURE_DLSS, token, inputs.as_ptr(), inputs.len() as u32, list) };
++    } else if rr.is_none() && evaluated(code).is_some() {
++        calls.reset_sr_after_rr_error = false;
+     }
+     let Some(over_budget) = evaluated(code) else {
+         return Err(format!("slEvaluateFeature: {} ({code})", abi::result_name(code)));
+     };
++    let rr_on = rr.is_some();
++    if calls.rr_last != rr_on {
++        calls.rr_last = rr_on;
++        tracing::info!(on = rr_on, id, ?render, ?output, "{}: Ray Reconstruction", crate::rr::SWITCH);
++    }
++    if rr_on {
++        calls.rr_evaluated += 1;
++        if calls.rr_evaluated % 240 == 0 {
++            tracing::info!(id, evaluations = calls.rr_evaluated, "{}: Ray Reconstruction evaluations recorded", crate::rr::SWITCH);
++        }
++    }
+     if let Some(began) = began {
+         spent(T_UPSCALE, began);
+     }
+@@ -2975,6 +3047,16 @@ pub fn upscaler_destroyed(context: usize) {
+     // SAFETY: our viewport; nothing that names it is in flight.
+     let code = unsafe { (sl.free_resources)(abi::FEATURE_DLSS, &viewport) };
+     calls.last = None;
++    if calls.rr_attempted {
++        // SAFETY: the same settled viewport also owns the DLSS-D instance.
++        let rr_code = unsafe { (sl.free_resources)(abi::FEATURE_DLSS_RR, &viewport) };
++        tracing::info!(code = rr_code, result = abi::result_name(rr_code), "{}: freed the upscaler's Ray Reconstruction resources", crate::rr::SWITCH);
++    }
++    calls.rr_enabled = false;
++    calls.rr_attempted = false;
++    calls.rr_last = false;
++    calls.reset_sr_after_rr_error = false;
++    crate::rr::clear();
+     tracing::info!(code, result = abi::result_name(code), "DLSS: the title's upscaler was destroyed; DLSS let go of its resources");
+ }
+ 
+diff --git a/crates/darner-gpu/src/streamline/abi.rs b/crates/darner-gpu/src/streamline/abi.rs
+index 9e3c103..d763d28 100644
+--- a/crates/darner-gpu/src/streamline/abi.rs
++++ b/crates/darner-gpu/src/streamline/abi.rs
+@@ -75,6 +75,7 @@ pub const BUFFER_SPECULAR_ALBEDO: u32 = 8;
+ pub const BUFFER_SPECULAR_MOTION_VECTORS: u32 = 10;
+ pub const BUFFER_NORMAL_ROUGHNESS: u32 = 14;
+ pub const DLSSD_OPTIONS: StructType = guid(0x0ad8_7504, 0x774e, 0x4bf3, [0x96, 0x33, 0xa4, 0x4d, 0x1f, 0x7f, 0x9c, 0xb8]);
++pub const DLSSD_OPTIMAL_SETTINGS: StructType = guid(0xfbd0_c637, 0xa28f, 0x41f2, [0xbc, 0x91, 0xb4, 0x21, 0xfa, 0xee, 0x8e, 0x1e]);
+ /// `sl::DLSSDNormalRoughnessMode::ePacked`: roughness in the normals' alpha.
+ pub const NORMAL_ROUGHNESS_PACKED: u32 = 1;
+ 
+@@ -126,6 +127,33 @@ impl DlssdOptions {
+     }
+ }
+ 
++#[repr(C)]
++pub struct DlssdOptimalSettings {
++    pub base: BaseStructure,
++    pub optimal_render_width: u32,
++    pub optimal_render_height: u32,
++    pub optimal_sharpness: f32,
++    pub render_width_min: u32,
++    pub render_height_min: u32,
++    pub render_width_max: u32,
++    pub render_height_max: u32,
++}
++
++impl Default for DlssdOptimalSettings {
++    fn default() -> Self {
++        Self {
++            base: BaseStructure::new(DLSSD_OPTIMAL_SETTINGS, 1),
++            optimal_render_width: 0,
++            optimal_render_height: 0,
++            optimal_sharpness: 0.0,
++            render_width_min: 0,
++            render_height_min: 0,
++            render_width_max: 0,
++            render_height_max: 0,
++        }
++    }
++}
++
+ // Buffer types (`sl::BufferType`).
+ pub const BUFFER_DEPTH: u32 = 0;
+ pub const BUFFER_MOTION_VECTORS: u32 = 1;
+@@ -725,6 +753,7 @@ pub type SlSetD3DDevice = unsafe extern "C" fn(*mut c_void) -> i32;
+ pub type SlDlssGetOptimalSettings = unsafe extern "C" fn(*const DlssOptions, *mut DlssOptimalSettings) -> i32;
+ pub type SlDlssSetOptions = unsafe extern "C" fn(*const ViewportHandle, *const DlssOptions) -> i32;
+ pub type SlDlssdSetOptions = unsafe extern "C" fn(*const ViewportHandle, *const DlssdOptions) -> i32;
++pub type SlDlssdGetOptimalSettings = unsafe extern "C" fn(*const DlssdOptions, *mut DlssdOptimalSettings) -> i32;
+ pub type SlDlssgSetOptions = unsafe extern "C" fn(*const ViewportHandle, *const DlssgOptions) -> i32;
+ pub type SlDlssgGetState = unsafe extern "C" fn(*const ViewportHandle, *mut DlssgState, *const DlssgOptions) -> i32;
+ pub type SlReflexSetOptions = unsafe extern "C" fn(*const ReflexOptions) -> i32;
+diff --git a/crates/darner-gpu/src/streamline/probe.rs b/crates/darner-gpu/src/streamline/probe.rs
+index cff61dd..f8dad53 100644
+--- a/crates/darner-gpu/src/streamline/probe.rs
++++ b/crates/darner-gpu/src/streamline/probe.rs
+@@ -203,6 +203,7 @@ fn run(output: [u32; 2], iterations: u32) -> Result<Vec<String>, String> {
+                 1.0,
+                 NEXT_ID.fetch_add(1, Relaxed) + 1,
+                 Some(mode),
++                None,
+             )?;
+         }
+         list.close();
+diff --git a/crates/darner-gpu/src/streamline/probe/combined.rs b/crates/darner-gpu/src/streamline/probe/combined.rs
+index d6016f9..c9272ce 100644
+--- a/crates/darner-gpu/src/streamline/probe/combined.rs
++++ b/crates/darner-gpu/src/streamline/probe/combined.rs
+@@ -254,7 +254,7 @@ impl Combined {
+         let id = token.unwrap_or_else(|| NEXT_ID.fetch_add(1, Relaxed) + 1);
+         let recorded = if self.skip { Ok(()) } else {
+             record_mode(self.list.list.as_raw(), &self.textures, &self.camera, 1.0,
+-                id, Some(self.mode)).map(|_| ())
++                id, Some(self.mode), None).map(|_| ())
+         };
+         // Even on a recording error, submit (and wait) before teardown can release inputs.
+         transition(&self.list.list, &self.out, UNORDERED, SHADER_READ);

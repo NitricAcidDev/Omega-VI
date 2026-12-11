@@ -115,3 +115,9 @@ Test plan: bench with and without the switch, 2 runs each (labels t-tp0a, t-tp1a
 t-tp0b, t-tp1b). Judge by the zero-copy counts and the counters above, then by
 flicker events (which are noisy, see above). Benches run at below-normal priority
 with 4 build jobs so the owner can watch a video; that adds noise.
+
+## Patch 320 and the flash lead (11 Dec evening)
+
+The one-frame sun and shadow dropout (item 5 above) is reviewed in current-issues.md
+(patch 320, exposure readback ordering, opt-in). It is not shown to share a cause with the
+tree flicker: the m-passes strips (30 events) hold no whole-picture dip report.

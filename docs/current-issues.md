@@ -404,10 +404,34 @@ with thin lists off. Patch 183 keeps the flicker strips in colour (`.ppm`) and
 logs a one-present red cast over the whole picture. The owner: the night-road
 contour blotches come from ray tracing.
 
+Rare whole-picture sun and shadow dropout, review of 11 December (no game run): frame
+48745 of bench `m-thin0` is a real lighting change in the base image (direct sun and
+shadow contrast weaken together, the rest of the picture stays), with thin lists off
+and no present force. The first wrong pass is not known; older dip reports predate the
+frame-attribution fixes. Finding: explicit texture-to-buffer copies (the 5x1 and 1x1
+exposure surfaces) were left out of the in-flight hazard ranges, so a later runner copy
+or upload could read the previous frame's value. Patch 320
+(`DARNER_OMEGA_EXPLICIT_READBACK_ORDER=1`, off) orders them;
+`DARNER_OMEGA_FLASH_PASSES_ALL=1` puts every recorded pipeline into dip reports. Not
+proven to be the cause. **To check:** the same daylight route as `m-thin0`, labels
+`flash-readback-order0/1` (3 runs each), `DARNER_FLICKER_DETECT=1`,
+`DARNER_FLICKER_PASSES=1`; in each `*-dip-*.passes.txt` look for a normally present sun,
+cascade-shadow or exposure pass that drops to zero in the middle frame.
+
 Ray tracing, read from code on 9 December (no game run):
 
-- Ray Reconstruction (patch 250, 11 December): **built, not yet run in the
-  game**. `DARNER_RAY_RECONSTRUCTION=1`, F1 > Picture > RAY RECONSTRUCTION, off
+- Ray Reconstruction (patch 250, 11 December): **built; the 11 December 18:13
+  play log shows it ran** (`first guide images made from the G-buffer`,
+  `Ray Reconstruction on=true`, no runner error), but picture quality is not
+  judged. A static review (patch 321) fixed: guides chosen by wall-clock
+  recency across thin-list threads (now keyed to the recording's title frame and
+  render size), guide textures with no lifetime tracking, near and far planes
+  passed swapped, no fallback to normal upscaling after an RR error, RR's own
+  supported render sizes ignored. Still missing: a specular hit distance guide.
+  **To check patch 321:** bench labels `rr-night-off` and `rr-night-on` (same warmed
+  save, frame generation and neural rendering off), then the log line
+  `Ray Reconstruction evaluations recorded` rising and no
+  `all guide slots are still in use`. `DARNER_RAY_RECONSTRUCTION=1`, F1 > Picture > RAY RECONSTRUCTION, off
   by default (the old `DARNER_DLSS_RR` line is still read by nothing). DLSS-D
   takes DLSS SR's place; `crate::rr` makes its guides right after
   `CS_GenerateMaterialMasks` (`f0c91b4d2578f5bf`) from the G-buffer, decoded from
