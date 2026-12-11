@@ -91,3 +91,9 @@ normal play this means nothing). Next check: count dispatches of those 12
 across all frames, not just event frames; then find what the shader is
 (translated names in `%LOCALAPPDATA%\Omega\darner\shader-names.txt`; the
 earlier notes call these the wind/foliage animation passes).
+
+**Correction (same day):** docs/current-issues.md (lines ~436-452, 9 Dec) already
+analysed these 12 pipelines: they are the wind simulation (it steps at a fixed
+rate, so fewer steps mean a shorter frame time), missing as often as extra in
+tree flicker strips (521 against 486). They are a sign of frame timing, NOT the
+cause. Do not chase them again. The tree flicker cause is still unknown.
