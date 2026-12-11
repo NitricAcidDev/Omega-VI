@@ -36,6 +36,8 @@ repo), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
 - Commit directly to `Main`, no pull requests.
 
 
+**Flicker (trees, shadows, flashes): read `docs/flicker-handoff.md` first.**
+
 ## 1. What this is
 
 - Omega VI runs an Xbox Series title (GTA VI) on Windows from the owner's own dumped files.
