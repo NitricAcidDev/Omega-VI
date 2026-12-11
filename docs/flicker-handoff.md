@@ -153,3 +153,20 @@ stays here.
 **Fixed (11 Dec evening, patch 322):** the grain was Ray Reconstruction flipping to plain DLSS about
 every few frames when no guide set matched the frame exactly (658 flips in 5 minutes in the 20:45 log).
 Patch 322 keeps RR on with the newest guide set of the last 2 frames. Owner to confirm in the balcony scene.
+
+## Patch 310 follow-up from saved gameplay frames
+
+In the enabled t-tp1a run, the last new partial texture view was counted at
+21:16:08 UTC (11 recovered views). From 21:16:09 to 21:20:09 the detector
+counted 62 A-B-A events. Visual inspection confirms the palm row disappears
+in the middle image at frames 29627 and 30000, while the balcony and character
+remain visible. Frame 31369 includes a camera change and should be excluded
+from a stationary foliage comparison. Patch 310 remains opt-in.
+
+Use m-passes frames 27992, 28520 and 28927 as visually confirmed examples
+with pass reports. All three retain thousands of indirect calls. The middle
+frames have 252, 335 and zero unchanged-texture decisions respectively, and
+zero, ten and sixteen late slots. A spike in either count is therefore not
+required. The captures do not record the resolved GPU indirect argument
+contents or the actual resources sampled by those leaf draws. Compare those
+inputs across the three frames before changing texture fallback defaults.
