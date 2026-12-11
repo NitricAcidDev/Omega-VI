@@ -360,6 +360,10 @@ ray-traced reflection hit order (`DARNER_HWRT_MIN_T=1`, above) and the heat haze
 (`731a39171b568298`, `CS_IndirectApplyDiffusionInScattering_HeatHaze`, still on by
 default; **Decal tidy-up and heat haze** = Both left out rules it out).
 
+### Flicker, 11 December status
+
+See `docs/flicker-handoff.md` for the tests, the noise problem (the same build scores 9 to 18 events a minute), what is ruled out and the open lead (patch 310, texture stand-ins for partly mapped textures).
+
 ### Trees still flicker on V464 (8 December, 21:26 session)
 
 The owner reports the tree flicker as the worst problem on V464, which already
