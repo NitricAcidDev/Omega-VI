@@ -61,6 +61,14 @@ if ([regex]::Matches($upstream, [regex]::Escape($default)).Count -ne 1) {
     throw 'Could not find the pinned trainer status-line default.'
 }
 $patched = $upstream.Replace($default, 'bool showStatus = false;')
+# "Give the largest weapon collection" tried every collection in turn. On 2026-12-11 the fourth one
+# (fists_or_knife) faulted inside the game and the game stopped drawing frames for good. Collections 1 to 3
+# are the ones seen working (4 listed weapons each, the most any gave), so the scan stops after them.
+$scanStep = 'if (scan_.index < total) {'
+if ([regex]::Matches($patched, [regex]::Escape($scanStep)).Count -ne 1) {
+    throw 'Could not find the pinned trainer weapon collection scan.'
+}
+$patched = $patched.Replace($scanStep, 'if (scan_.index < total && scan_.index <= 3) {')
 try {
     [IO.File]::WriteAllText($header, $patched, [Text.UTF8Encoding]::new($false))
     cmake -S $source -B $build -A x64
