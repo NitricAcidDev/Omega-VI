@@ -11,6 +11,35 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Freeze after the trainer's "Give the largest weapon collection" (V473, 11 December 10:55,
+RTX 5080, ScriptHook VI trainer on). Fix installed, not yet played.** The scan gives every
+weapon collection in turn. Collections 1 to 3 gave 4 listed weapons each; the fourth
+(`fists_or_knife`, 0x9D5558E1) faulted in title code (`mov al,[rcx+0x123]` with rcx 0, from
+`trainer.asi` through `shvi_core.dll`), and `shvi.log` shows "invoker: native ... faulted (bad
+arguments?)". The invoker caught the fault, but frames never resumed: the stall report shows the
+card idle and every thread waiting. The RT lines at its end are ordinary per-frame work from
+before the fault, not the cause. `scripts/Install-ScriptHookVI.ps1` now patches the pinned
+trainer so the scan stops after collection 3. The rebuilt trainer is installed (the old one is
+kept as `trainer.asi.before-scanfix-20261211`). Picking that one collection by hand can still
+call the faulting native. Check: run "Give the largest weapon collection"; `shvi.log` should end
+with "largest collection is 1" and the game keeps drawing.
+
+**Foliage that vanishes for about a second while Windows cuts the card's budget (same run).**
+At 10:54:22 Windows lowered the card's memory budget from 15,209 MB to about 13,100 MB, so
+something else on the PC took video memory. From 10:54:35 the texture queue logged "no room,
+new textures wait" and "the card has no room for more; they wait", while textures let go under
+pressure stayed at 0 (slot eviction is held back while ray queries run, patch 138). Waiting
+textures show a zero copy (fully transparent; 18,998 by 10:54:54, 11,076 of them with unmapped
+memory and 4,517 too big for a tiny copy) or a tiny copy: the vanishing foliage. The game's
+working set reached 38 GB. Next: find what takes the 2 GB (one run with other GPU apps closed),
+then decide whether slot eviction may let go of textures no RT pass reads.
+
+**Black squares around characters' heads (same run, not diagnosed).** No log line names it.
+Candidates: small textures the title rewrites with no notice ("a texture picked by index changed
+after its upload with nothing to tell of it", slots 35910/35920/30361, 172-344 KB, uploaded
+again and again), render targets read before they were drawn (gray stand-in, 1024x1024 RGBA8),
+and draws with a sample mask that drops samples (hair). Needs a screenshot of a square.
+
 **City (VC) lag that grows over a session, CPU side (V483, 9 December 23:07, 2.5 h,
 Series X 1440p DLSS Quality, hardware RT, 6x frame generation).** Frame times went from
 about 40-45 ms early to 70-130 ms late. Early on the card is the limit (card meter 28-45 ms,

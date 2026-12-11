@@ -2,6 +2,14 @@
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 FPS**, depending on the scene. The logged measurements below come from earlier runs.
 
+## Series X on the RTX 5080, V473, 11 December 2026 (log only)
+
+City driving at 1440p DLSS Quality, hardware RT, 2x frame generation: 25-31 base FPS, about
+4,400 draws a frame, the card 92-97 % busy (card-bound). At 10:54:22 Windows cut the card's
+budget from 15,209 MB to about 13,100 MB; within 13 seconds the texture queue had no room and
+new textures waited, with none let go (slot eviction is off while RT runs). The game's working
+set reached 38 GB. See the foliage entry in [current issues](current-issues.md).
+
 ## Series S at 1080p with ray tracing off, 7 December 2026
 
 V444 with DLSS Quality and 6x Frame Generation. The player reported
