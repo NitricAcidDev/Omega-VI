@@ -76,3 +76,18 @@ only cause (still flickers with them off), the squares around Jason (patch
    Darner, which show no flicker: what do they do at the first draw of a
    texture that is not resident?
 5. Check the sunlight dropout frame (flash thread) for a shared cause.
+
+## Pass reports, run m-passes (11 Dec, 30 events, 7.3 a minute)
+
+In 13 of 30 event frames the same 12 compute pipelines (a25ed0e3d4d521ba,
+5ee34f7a7bdae85b, 3e828912260f63e1, 5b7af3b2c2cfe892, 7d165f4398252728,
+00167d58cc5a78d7, fa0c0819dc86ca60, 627936a28dc0045d, 5bb23d336331db1d,
+2fa2f94f560faf39, cc7b23cc0b6a8eba, 433cc979eb566e2f) dispatch fewer groups
+(often 0 of 4096, or half) than the frame before and after. Draw counts stay
+steady. Often the same frame shows "textures: unchanged, nothing uploaded" in
+the hundreds and slots "shown late". NOT yet known: how often these computes
+drop on frames WITHOUT an event (if they alternate every other frame in
+normal play this means nothing). Next check: count dispatches of those 12
+across all frames, not just event frames; then find what the shader is
+(translated names in `%LOCALAPPDATA%\Omega\darner\shader-names.txt`; the
+earlier notes call these the wind/foliage animation passes).
