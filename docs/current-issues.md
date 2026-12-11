@@ -11,6 +11,8 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+Patch 323 closes a race between heap publication and texture upload registration. The synthetic ordering test passed. Check the balcony palm row and upload waits with DARNER_OMEGA_EARLY_UPLOAD_GUARD=1 and 0 in gameplay.
+
 Patch 310 still loses the palm row in the enabled t-tp1a capture at frames 29627 and 30000 after all 11 partial texture recoveries. The [foliage handoff](flicker-handoff.md) identifies three stationary examples with matching pass reports for tracking the inputs to the missing draws.
 
 **Freeze after the trainer's "Give the largest weapon collection" (V473, 11 December 10:55,

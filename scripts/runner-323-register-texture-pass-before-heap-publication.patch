@@ -1,0 +1,67 @@
+--- a/crates/darner-gpu/src/host/heap_order.rs
++++ b/crates/darner-gpu/src/host/heap_order.rs
+@@ -73,7 +73,7 @@
+ }
+ 
+ pub(crate) enum FrameWork {
+-    Record(Option<Open<'static, Pass>>),
++    Record(Option<Open<'static, Pass>>, Option<Open<'static, crate::texture::PreludeUpload>>),
+     Wait(Option<u64>),
+ }
+ 
+@@ -101,7 +101,7 @@
+                         return FrameWork::Wait(None);
+                     }
+                     match self.frame.compare_exchange_weak(at, frame, Ordering::AcqRel, Ordering::Acquire) {
+-                        Ok(_) => return FrameWork::Record(None),
++                        Ok(_) => return FrameWork::Record(None, None),
+                         Err(now) => at = now,
+                     }
+                 }
+@@ -109,7 +109,7 @@
+             return if self.frame.swap(frame, Ordering::AcqRel) == frame {
+                 FrameWork::Wait(None)
+             } else {
+-                FrameWork::Record(None)
++                FrameWork::Record(None, None)
+             };
+         }
+         let mut mark = self.mark.lock().unwrap_or_else(|e| e.into_inner());
+@@ -117,9 +117,15 @@
+             return FrameWork::Wait(*mark);
+         }
+         let open = QUEUED.open_detached();
++        // A worker seeing this mark can immediately close a list and
++        // snapshot the upload sequence. Include the texture pass even
++        // while the producer is still preparing buffer refreshes.
++        let uploads = (crate::toggled!("DARNER_OMEGA_EARLY_UPLOAD_GUARD")
++            && crate::texture::hoist::on())
++            .then(crate::texture::hoist::open);
+         *mark = Some(open.number());
+         self.frame.store(frame, Ordering::Release);
+-        FrameWork::Record(Some(open))
++        FrameWork::Record(Some(open), uploads)
+     }
+ }
+ 
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -3975,8 +3975,8 @@
+         let frame = crate::frame::current();
+         use crate::host::heap_order::FrameWork;
+         let pass_frame = crate::host::heap_order::pass_frame(frame, &host.buffer_pass);
+-        let ordered = match host.buffer_pass.start(pass_frame) {
+-            FrameWork::Record(open) => open,
++        let (ordered, uploads) = match host.buffer_pass.start(pass_frame) {
++            FrameWork::Record(open, uploads) => (open, uploads),
+             FrameWork::Wait(pass) => {
+                 if let Some(pass) = pass {
+                     list.skipped_heap_pass(pass);
+@@ -4017,6 +4017,7 @@
+         let pass = host.texture_pass_guard();
+         let _ = self.heap_textures(list, heap, host, None);
+         drop(pass);
++        drop(uploads);
+         stage.end();
+         #[cfg(feature = "diagnostics")]
+         HEAP_SPLIT[2].fetch_add(refreshed.elapsed().as_nanos() as u64, Ordering::Relaxed);
