@@ -14,9 +14,8 @@ and the Xbox pad's A and B as the title's icon movie draws them, or the PlayStat
 reader (darner-formats gfx::art: solid and gradient fills, lines, curves) and a small even-odd
 rasteriser draw them. Omega's logo (omega-icon.png beside the runner) sits beside OMEGA VI. UI sounds
 (Tommy's own Ogg Opus files, embedded and decoded once off the render thread with opus-pure,
-played at a quarter volume through PlaySoundW): TABS on a move or another tab, ENTER on a choice
-(Enter and clicks), BACK on back, CLOSE MENU (at half that) on closing F1 over the game (BACK over
-the start menu), CHANGE VALUE on a value change and RESET on reset; TABS and CHANGE VALUE pitched up 1.5x. DARNER_OMEGA_UI_SOUNDS=0 (launcher: Menu sounds
+played at a quarter volume through PlaySoundW): TABS on a move or another tab, ENTER on a choice, BACK on back, CLOSE MENU (at three quarters of that) on closing F1 over the game (BACK over
+the start menu), CHANGE VALUE on a value change (Enter, arrows or a click on a row) and RESET on reset; TABS and CHANGE VALUE pitched up 1.5x. DARNER_OMEGA_UI_SOUNDS=0 (launcher: Menu sounds
 off): none. D-pad or left
 stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses; B or Esc twice
 quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and presses A for the
@@ -680,7 +679,7 @@ index 77adfae..49c3ae6 100644
          let px = [b, g, r, 0xFF];
          for chunk in self.pixels_mut().chunks_exact_mut(4) {
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index e3aa0fd..7980348 100644
+index e3aa0fd..e8bf246 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
 @@ -1743,6 +1743,12 @@ fn menu_text(text: &str) -> &str {
@@ -745,16 +744,7 @@ index e3aa0fd..7980348 100644
                  self.note = match b.sensitivity(hit.step) {
                      Some(v) => darner_core::i18n::format("menu.bindings.sensitivity", &[&v]),
                      None => "menu.bindings.save_failed".to_owned(),
-@@ -4088,6 +4108,8 @@ impl Menu {
-                 }
-             } else {
-                 self.change_and_save(hit.row, hit.step);
-+                // A click is ENTER, as Enter is.
-+                crate::start_menu::sound::play(crate::start_menu::sound::Sound::Choose);
-             }
-         } else {
-             self.at = hit.row;
-@@ -4101,6 +4123,8 @@ impl Menu {
+@@ -4101,6 +4121,8 @@ impl Menu {
          if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
              return;
          }
@@ -763,7 +753,7 @@ index e3aa0fd..7980348 100644
          if self.binds.take().is_some() {
              self.note.clear();
              self.changed = true;
-@@ -4223,6 +4247,24 @@ impl Menu {
+@@ -4223,6 +4245,24 @@ impl Menu {
                  MenuKey::Pad(_) => continue,
              };
              let open = Self::open();
@@ -788,7 +778,7 @@ index e3aa0fd..7980348 100644
              // Esc in the key bindings: a wait for a key ends, else back to the settings.
              if open && vk == VK_ESCAPE && let Some(b) = self.binds.as_mut() {
                  if b.waiting.take().is_none() {
-@@ -4307,6 +4349,7 @@ impl Menu {
+@@ -4307,6 +4347,7 @@ impl Menu {
                          VK_DOWN => b.at = (b.at + 1) % n,
                          VK_RETURN if b.at == binds::ROWS.len() => self.binds = None,
                          VK_LEFT | VK_RIGHT if sensitivity => {
@@ -796,19 +786,16 @@ index e3aa0fd..7980348 100644
                              self.note = match b.sensitivity(if vk == VK_LEFT { -1 } else { 1 }) {
                                  Some(v) => darner_core::i18n::format("menu.bindings.sensitivity", &[&v]),
                                  None => "menu.bindings.save_failed".to_owned(),
-@@ -4359,7 +4402,11 @@ impl Menu {
+@@ -4359,6 +4400,9 @@ impl Menu {
                          }
                      }
                  }
--                VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
-+                VK_RETURN if self.at < ITEMS.len() => {
-+                    self.change_and_save(self.at, 1);
-+                    // Enter is ENTER, over the CHANGE VALUE of the change (Tommy, 11 December).
-+                    crate::start_menu::sound::play(crate::start_menu::sound::Sound::Choose);
-+                }
++                // Enter on a row changes its value: CHANGE VALUE (`change_and_save`), over the
++                // ENTER played for the key (Tommy, 11 December: "make sure the change value is
++                // used for the menu changing value").
+                 VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
                  VK_RETURN => self.activate_action(self.at - ITEMS.len(), confirmed),
                  _ => {}
-             }
 diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
 index 74f85dd..0cfa186 100644
 --- a/crates/darner-gpu/src/host/panel.rs
@@ -1702,7 +1689,7 @@ index d0bcffc..639395b 100644
          let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
 diff --git a/crates/darner-gpu/src/start_menu.rs b/crates/darner-gpu/src/start_menu.rs
 new file mode 100644
-index 0000000..034be38
+index 0000000..080110e
 --- /dev/null
 +++ b/crates/darner-gpu/src/start_menu.rs
 @@ -0,0 +1,992 @@
@@ -2434,9 +2421,9 @@ index 0000000..034be38
 +    /// TABS and CHANGE VALUE play this much higher, and as much shorter (Tommy, 11 December:
 +    /// "make the 2.2x sounds 1.5x"): resampled once, when they are made.
 +    const PITCH_UP: f32 = 1.5;
-+    /// CLOSE MENU plays at this share of [`VOLUME`] (Tommy, 11 December: "make close volume
-+    /// 50% less than it already is").
-+    const CLOSE_QUIETER: f32 = 0.5;
++    /// CLOSE MENU plays at this share of [`VOLUME`] (Tommy, 11 December: "use the volume like
++    /// 75% of [what it] originally was for close menu").
++    const CLOSE_QUIETER: f32 = 0.75;
 +    /// The most samples one Opus packet holds at 48 kHz (120 ms).
 +    const LONGEST_PACKET: usize = 5760;
 +
