@@ -1,0 +1,101 @@
+Omega: typed buffer views reach up to 4 KiB past their last element, within their host buffer
+(DARNER_OMEGA_VIEW_SLACK, on; =0: as before). The console lets the fog's ray-tile list run past
+its view in open sky; dropped here, those blocks kept old fog and clouds: square patches in the
+sky while the camera turns. Fix from larpcity/larp #5522, as in skuza-oss/vodka.
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index 29a8284..e532caf 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -7857,6 +7857,41 @@ fn buffer_view_ok(format: DXGI_FORMAT, first: u64, count: u32, stride: u32, raw:
+         })
+ }
+ 
++/// Omega: bytes a typed buffer view reaches past the last element the title gave it,
++/// within its host copy (larp #5522).
++///
++/// The console does not stop a typed access at the view's last element. The fog's
++/// `CS_GenerateRayCoords` (022eb4531da1421b) appends 80 x 46 ray-tile blocks to a
++/// two-class list of 80 x 45 entries a class (one R32 view of 7200 elements), and the
++/// classified reconstructions read them back by group. When every block is one class
++/// (open sky), 80 entries land past the view. Dropped on the host and read back as
++/// zeros, their blocks were never rebuilt and kept the fog and clouds of two frames
++/// before: squares in the sky while the camera turns.
++const VIEW_SLACK: u64 = 4096;
++
++/// The element count of a typed view of `count` elements of `element` bytes from
++/// element `first` of a buffer of `width` bytes, with [`VIEW_SLACK`] bytes more as far
++/// as the buffer goes. A view that is empty, or does not fit as it is, keeps its count
++/// (and is judged by [`buffer_view_ok`] as before).
++fn with_slack(first: u64, count: u32, element: u64, width: u64) -> u32 {
++    if element == 0 || count == 0 {
++        return count;
++    }
++    let room = (width / element).saturating_sub(first);
++    if room < u64::from(count) {
++        return count;
++    }
++    let wanted = u64::from(count) + VIEW_SLACK / element;
++    u32::try_from(wanted.min(room)).unwrap_or(count)
++}
++
++fn view_slack() -> bool {
++    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
++        std::env::var_os("DARNER_OMEGA_VIEW_SLACK").is_none_or(|v| v != "0")
++    });
++    *ON
++}
++
+ /// Typed buffer views need the device's format support as well as a legal
+ /// byte range. In particular, sRGB and depth formats have an element size
+ /// but no buffer support; some buffer formats support SRVs but not UAVs.
+@@ -8048,8 +8083,11 @@ fn buffer_srv_on(
+         }
+         buffer.FirstElement += offset / element;
+     }
+-    let (first, count, stride) = (buffer.FirstElement, buffer.NumElements, buffer.StructureByteStride);
+     let raw = buffer.Flags.0 & D3D12_BUFFER_SRV_FLAG_RAW.0 != 0;
++    if window.is_none() && buffer.StructureByteStride == 0 && !raw && view_slack() {
++        buffer.NumElements = with_slack(buffer.FirstElement, buffer.NumElements, element, width);
++    }
++    let (first, count, stride) = (buffer.FirstElement, buffer.NumElements, buffer.StructureByteStride);
+     if !buffer_view_ok(desc.Format, first, count, stride, raw, width, false) {
+         REFUSED_VIEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+         once!(
+@@ -8194,6 +8232,13 @@ fn buffer_uav(
+     }
+     // SAFETY: a live buffer.
+     let width = unsafe { shadow.buffer.GetDesc() }.Width;
++    let count = if window.is_none() && stride == 0 && !raw && view_slack() {
++        let more = with_slack(first, count, element, width);
++        desc.Anonymous.Buffer.NumElements = more;
++        more
++    } else {
++        count
++    };
+     if !buffer_view_ok(desc.Format, first, count, stride, raw, width, true) {
+         REFUSED_VIEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+         once!(
+@@ -14288,3 +14333,22 @@ pub(crate) fn passlog_gauges(out: &mut Vec<(&'static str, u64)>) {
+         ("targets: read before rendered, kept their last picture", noneutral::COUNTS.target_kept.load(Relaxed)),
+     ]);
+ }
++
++#[cfg(test)]
++mod view_slack_tests {
++    use super::with_slack;
++
++    #[test]
++    fn typed_views_reach_past_their_end_but_not_past_their_buffer() {
++        // The fog's ray-tile list: 7200 R32 entries, 80 written past them.
++        assert_eq!(with_slack(0, 7200, 4, 1 << 16), 8224);
++        // The buffer ends sooner than the slack does.
++        assert_eq!(with_slack(0, 7200, 4, 29120), 7280);
++        assert_eq!(with_slack(0, 7200, 4, 28800), 7200);
++        assert_eq!(with_slack(100, 7200, 4, 29200), 7200);
++        // Empty views, and views that do not fit, are left as they are.
++        assert_eq!(with_slack(0, 0, 4, 1 << 16), 0);
++        assert_eq!(with_slack(0, 7200, 4, 100), 7200);
++        assert_eq!(with_slack(0, 7200, 0, 100), 7200);
++    }
++}
