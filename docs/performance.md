@@ -1315,7 +1315,7 @@ runner below stays the fallback.
   undone (a backup patch goes to the source's `.git`). The build stages `omega.next`, which the
   launcher or `scripts/play.ps1` puts in place at the next start.
 - Run every build hidden and non-interactive, no `-NoExit` (The owner had 20 windows open on 3 Dec):
-  `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'E:\Omega\repo\scripts\Build-OmegaNvidia.ps1' -OverwriteSourceChanges"`.
+  `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "& '<repo>\scripts\Build-OmegaNvidia.ps1' -OverwriteSourceChanges"`.
 - A diagnostics runner (timelines, pop watch, lock counters, GPU timing) builds into
   `<source>\target-diag` with `cargo build --release -p darner --features diagnostics`; see the
   measuring notes above for the log filters each needs.
@@ -1340,7 +1340,7 @@ runner below stays the fallback.
   "off" switches above, plus the nine overnight changes below. This is where defaults live.
 - Codex batches 5-10 (holder tree, card-step lists/slots, heap-record rounds, ahead index,
   under-writes bulk runs, recycle thread) were tested without a clear gain and kept out of the build;
-  copies are in `E:\Omega\codex-batches` (not in git).
+  copies are in a `codex-batches` folder beside the checkout (not in git).
 
 ### The 3 December flicker (black walls, limbs, road patches)
 Nine runner commits pushed on 3 Dec between 00:01 and 00:28, all on by default, are now OFF in
@@ -1349,13 +1349,13 @@ suspect: a neutral view while a texture's replacement waits), `DARNER_AHEAD_INDE
 `DARNER_ROOM_BOUND_DEPTH`, `DARNER_RECYCLE_WORKER`, `DARNER_SEND_PLAN_SINGLE_PASS`,
 `DARNER_BUFFER_SLOT_MASK`, `DARNER_RELAY_FETCH_INDEX`, `DARNER_TEXTURE_DUE_INDEX`,
 `DARNER_LIST_INDEX`. With them off the owner reported the flicker mostly gone (3 Dec 18:48). Bring
-any back one at a time, only with the owner's OK, so he can say which one breaks the picture.
+any back one at a time, only with the owner's OK, so the owner can say which one breaks the picture.
 
 ### Open issues
 - Some trees lose their foliage; a rare one-frame flash over the whole screen (3 Dec, not traced).
 - The 14.0 FPS lock (71.4 ms flat, 84 shown with 6x frame generation) seen on some launches of
   this runner and of mandy; after the warm-up restart on 3 Dec 20:33 the rate was 14-15 FPS but
-  varying (the scene's own rate, not the lock). The owner's monitor refresh, G-Sync and whether he
+  varying (the scene's own rate, not the lock). The owner's monitor refresh, G-Sync and whether the owner
   streams were asked and not answered; Windows lists only a virtual display on that PC.
 - The launcher started the warm-up's first run with `DARNER_MENU_FPS=30` (a 30 cap) and the
   restart with 1000.
@@ -1367,7 +1367,7 @@ CPU near full (about 8 of 12 hardware threads busy), the serial submitting threa
 frame), and the card (about 47 ms busy before the read-only rule, about half busy after it, then
 waiting for the title's own submissions). ProjectLeonida/mandy hits the same wall (11-15 FPS in the
 same save). The owner's rules: no unattended benchmarks; make a change, build it into the installed
-runner with an off switch, give him a one-line change list, and he judges by playing.
+runner with an off switch, give the owner a one-line change list; the owner judges by playing.
 
 ## The runner write-watch asking without the reset, 4 December 2026
 
@@ -1439,7 +1439,7 @@ off. Also check characters (skinning), hair and indoor lighting from the screen 
 
 Goal: a steady 30 base FPS (rendered frames, frame generation not counted) on Series X native
 1080p with ray tracing off, with the owner's own settings kept (DLAA with ray reconstruction, 6×
-frame generation, water lighting, the rest of his `darner-settings.txt`). RTX 5060 Ti 16 GB,
+frame generation, water lighting, the rest of the owner's `darner-settings.txt`). RTX 5060 Ti 16 GB,
 239 Hz 1080p display. Each run is the runner's `scripts/bench.ps1` on its diagnostics build: the same
 save (Jason standing beside a car at night, outside the motel), 30 s warm-up, 150 s window, the
 game keyboard switches so the start screen passes. Numbers are medians of the per-second frame
@@ -1448,7 +1448,7 @@ lines; traffic makes the draw count vary between runs, so compare within the sam
 | Build and switch | Base FPS | ms/frame | p99 | Card busy | Flicker/min |
 | --- | --- | --- | --- | --- | --- |
 | Diag before patch 40 | 19.4 | 51.7 | 76.9 ms | 93 % | 0.8 |
-| … `DARNER_LOOPS_WAVE=1` (his file has 2) | 19.1 | 52.4 | 75.8 ms | 94 % | 0.4 |
+| … `DARNER_LOOPS_WAVE=1` (the owner's file has 2) | 19.1 | 52.4 | 75.8 ms | 94 % | 0.4 |
 | V278 (patches 40–42) | 21.1 | 47.4 | 62.6 ms | 89 % | 1.6 |
 | … `DARNER_INDIRECT_BATCH=3` | 21.6 | 46.4 | 54.9 ms | 92 % | 0 |
 | … `DARNER_NARROW_BARRIERS=1` | 21.1 | 47.5 | 62.2 ms | 93 % | 0.8 |
@@ -1503,7 +1503,7 @@ Second set, on a diagnostics build of V278 with patch 43 and upstream's `DARNER_
 Foliage flicker remains open. The bench detector's strips are 192×108 thumbnails and showed
 camera and character motion, not leaves. The owner saw foliage flicker in these runs, more in
 cutscenes. None of upstream's foliage suspects is on (submit split, present queue,
-`DARNER_SAMPLED_EVICT`, `DARNER_LEVELS_ON_DEMAND`, `DARNER_POOL_SMALL`). His
+`DARNER_SAMPLED_EVICT`, `DARNER_LEVELS_ON_DEMAND`, `DARNER_POOL_SMALL`). The owner's
 `darner-settings.txt` leaves out only `02384a60fda6f2d0` (the heap defrag), so the heat-haze and
 in-scattering pass `731a39171b568298` runs; the runner's default leaves out both, and its notes
 say that pass read the wrong distance behind hair and glass. Patch 40 also leaves out
@@ -2101,7 +2101,7 @@ two runs each way) and neither went in:
 FPS, 1% lows and pauses were the same within noise. Getting the load peak back would need tiles moved between
 heaps (copy, remap, retire), which is worth about 430 MB late in a 2.5-hour session where the tiles fill the heaps
 to about 90 %. Not done: too little for the risk. The freed-tile code is kept on the local branch
-`try-freed-release` of E:\Omega\gpu-work.
+`try-freed-release` of the `gpu-work` worktree.
 
 ## Patch 200 and the sampling profiler, bench of 10 December 2026 morning
 

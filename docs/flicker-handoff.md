@@ -6,7 +6,7 @@ flicker, and rarely a whole frame flashes. This note is for the next agent.
 ## Facts
 
 - Owner's PC: RTX 5060 Ti 16 GB, driver 621.47, Windows build 26300, HAGS on,
-  resizable BAR on, 32 GB RAM, Ryzen 5 9600X. Base FPS about 14-19. A friend
+  resizable BAR on, 32 GB RAM, Ryzen 5 9600X. Base FPS about 14-19. Other users
   on an RTX 5080 and larp users reportedly do not see it. Timing bug is the
   current theory (the card is handed data the previous frame still uses); it
   is not proven.
@@ -52,7 +52,7 @@ only cause (still flickers with them off), the squares around Jason (patch
 
 ## How to run a bench
 
-1. Check `E:\Omega\logs-share\*.lock` and that omega.exe, darner.exe, cargo and
+1. Check `<locks>\*.lock` and that omega.exe, darner.exe, cargo and
    rustc are not running. Never bench while the owner plays.
 2. Make your own lock (`bench-<name>.lock`) and delete it afterwards.
 3. Use `DARNER_OMEGA_START_MENU=0;DARNER_CONTROLS=auto`, or the bench sticks
