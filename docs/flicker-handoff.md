@@ -97,3 +97,21 @@ analysed these 12 pipelines: they are the wind simulation (it steps at a fixed
 rate, so fewer steps mean a shorter frame time), missing as often as extra in
 tree flicker strips (521 against 486). They are a sign of frame timing, NOT the
 cause. Do not chase them again. The tree flicker cause is still unknown.
+
+## Patch 310 (11 Dec evening): tiny copy from a partly mapped texture (opt-in)
+
+Written by an analysis agent, `scripts/runner-310-tiny-copy-from-partial-mapping.patch`,
+switch `DARNER_OMEGA_TINY_PARTIAL=1` (off unless set). Lead: the tiny-copy path
+checks a contiguous range from the texture base, so a partly mapped texture is
+refused (reason "unmapped") and the slot gets zeros. A zero opacity mask would
+discard foliage and its shadow caster. In the last play log: 73,143 zero copies,
+28,613 unmapped, 22,470 too big, 22,060 dimension. The patch retries through the
+existing bounded gather for the needed mip only. New per-present counters:
+"tiny copies: partial source mappings", "... views made from partial mappings",
+"slots: zero copies after unmapped reads". Not proven to be the palm's cause: no
+capture records the draw-to-slot mapping.
+
+Test plan: bench with and without the switch, 2 runs each (labels t-tp0a, t-tp1a,
+t-tp0b, t-tp1b). Judge by the zero-copy counts and the counters above, then by
+flicker events (which are noisy, see above). Benches run at below-normal priority
+with 4 build jobs so the owner can watch a video; that adds noise.
