@@ -1,0 +1,97 @@
+diff --git a/crates/darner-game/src/prompts/live.rs b/crates/darner-game/src/prompts/live.rs
+index 1bb38e9..2db4e93 100644
+--- a/crates/darner-game/src/prompts/live.rs
++++ b/crates/darner-game/src/prompts/live.rs
+@@ -595,7 +595,26 @@ fn next_look(looks: usize) -> Option<Duration> {
+ /// quick look costs a small part of a look through all of memory.
+ const NEAR_BYTES: usize = 64 << 20;
+ 
+-/// Omega: the part of a memory within [`NEAR_BYTES`] of the known slots.
++/// Omega: console addresses end here (1 TiB): the title's heaps and the views
++/// of its pages lie below, everything the runner and the driver allocate far
++/// above. The class's slots are made by the title's code, so they are below.
++/// A look through all of memory read some 24 GB (6 to 10 s of every start);
++/// about 7 GB of that is below here.
++const CONSOLE_END: usize = 1 << 40;
++
++/// Omega: every look of this number goes through all of memory, in case the
++/// slots are somewhere the others do not reach.
++const WHOLE_EVERY: usize = 4;
++
++/// Omega: whether the looks start with the title's memory alone.
++/// `DARNER_OMEGA_PROMPT_TITLE_FIRST=0`: every look through all of it, as
++/// before.
++fn title_first() -> bool {
++    static FIRST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *FIRST.get_or_init(|| std::env::var_os("DARNER_OMEGA_PROMPT_TITLE_FIRST").is_none_or(|v| v != "0"))
++}
++
++/// Omega: part of a memory: what [`Near::new`] or [`Near::title`] names.
+ struct Near<'a, M> {
+     memory: &'a M,
+     /// (start, end), sorted, none touching the next.
+@@ -603,6 +622,12 @@ struct Near<'a, M> {
+ }
+ 
+ impl<'a, M: Memory> Near<'a, M> {
++    /// The title's own memory, at console addresses ([`CONSOLE_END`]).
++    fn title(memory: &'a M) -> Self {
++        Self { memory, windows: vec![(0, CONSOLE_END)] }
++    }
++
++    /// What is within [`NEAR_BYTES`] of the known slots.
+     fn new(memory: &'a M, slots: &[Slot]) -> Self {
+         let mut around: Vec<(usize, usize)> = slots
+             .iter()
+@@ -716,11 +741,14 @@ fn follow(
+             seen_serves = serves;
+             looks += 1;
+             let took = Instant::now();
+-            let found = scan(memory, chunk);
++            // Omega: the title's memory, and now and then all of it.
++            let whole = looks % WHOLE_EVERY == 0 || !title_first();
++            let found = if whole { scan(memory, chunk) } else { scan(&Near::title(memory), chunk) };
+             let ms = took.elapsed().as_millis();
+             if found.slots.is_empty() {
+                 tracing::debug!(
+                     look = looks,
++                    whole,
+                     low_hits = found.low_hits,
+                     implausible = found.implausible,
+                     mib = found.bytes >> 20,
+@@ -736,6 +764,7 @@ fn follow(
+                     copies = slots.len(),
+                     mib = found.bytes >> 20,
+                     ms,
++                    whole,
+                     "prompts: live family slot found after {:.1} s",
+                     begun.elapsed().as_secs_f32()
+                 );
+@@ -974,6 +1003,27 @@ mod tests {
+         assert_eq!(Near::new(&heap, &both).regions(), vec![(BASE, 1 << 14)]);
+     }
+ 
++    /// Omega: the first looks stay in the title's memory; the fourth goes
++    /// through all of it.
++    #[test]
++    fn every_fourth_look_reaches_past_the_titles_memory() {
++        let heap = Fake::new(CONSOLE_END + 0x1000_0000, 1 << 14);
++        heap.slots(heap.base + 0x400, 16, slot_bits(true));
++        assert!(Near::title(&heap).regions().is_empty());
++        let turns = Cell::new(0usize);
++        follow(
++            &heap,
++            || false,
++            || 1,
++            |_| turns.set(turns.get() + 1),
++            || heap.writes.get() != 0 || turns.get() > 20,
++            4096,
++            Instant::now() - Duration::from_secs(3600),
++        );
++        assert_eq!(turns.get(), WHOLE_EVERY);
++        assert_eq!(heap.get(heap.base + 0x410), slot_bits(false));
++    }
++
+     #[test]
+     fn the_looks_thin_out_and_end() {
+         let all: Vec<_> = (0..).map_while(next_look).collect();

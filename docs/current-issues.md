@@ -281,6 +281,22 @@ readiness and identity checks. Verify foliage and materials during a Series X
 
 ## Renderer follow-ups
 
+### BLAS compaction could read sizes the card never wrote (11 December, patch 260)
+
+Found by reading the code, never seen in a crash. Patch 210 read the compacted sizes when a
+list was reset, even a list that was never submitted; its pooled readback buffer then held
+old data, which could size a compaction's buffer too small (device removed). Patch 260
+reads them only from a submitted list. Not built or played yet.
+
+### Button prompt search read all memory at every start (11 December, patch 261)
+
+Patches 99 and 182 read some 24 GB (6 to 10 s) to find the live prompt slot. Patch 261
+looks through the title's memory at console addresses first (about 7 GB) and through all
+of it only every fourth look; `DARNER_OMEGA_PROMPT_TITLE_FIRST=0` is the old way. Not
+built or played yet. **To check:** prompts still change between keyboard and pad on the
+HUD, the pause menu and the weapon wheel; the log line `prompts: live family slot found`
+should show `whole=false` and a much smaller `mib`.
+
 ### Hard outlines and a dark "mirage" patch on the road with neural rendering (10 December)
 
 The owner's 08:42 screenshot (V489) shows a hard contour around the character and
