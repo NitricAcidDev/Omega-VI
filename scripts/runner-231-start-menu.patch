@@ -15,7 +15,8 @@ reader (darner-formats gfx::art: solid and gradient fills, lines, curves) and a 
 rasteriser draw them. Omega's logo (omega-icon.png beside the runner) sits beside OMEGA VI. UI sounds
 (Tommy's own Ogg Opus files, embedded and decoded once off the render thread with opus-pure,
 played at a quarter volume through PlaySoundW): TABS on a move or another tab, ENTER on a choice, BACK on back, CLOSE MENU (at three quarters of that) on closing F1 over the game (BACK over
-the start menu), CHANGE VALUE on a value change (Enter, arrows or a click on a row) and RESET on reset; TABS and CHANGE VALUE pitched up 1.5x. DARNER_OMEGA_UI_SOUNDS=0 (launcher: Menu sounds
+the start menu), CHANGE VALUE on a value change (Enter, arrows or a click on a row; the F1 menu plays
+one sound a frame, the last asked for, so a click on a value is not heard as ENTER) and RESET on reset; TABS and CHANGE VALUE pitched up 1.5x. DARNER_OMEGA_UI_SOUNDS=0 (launcher: Menu sounds
 off): none. D-pad or left
 stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses; B or Esc twice
 quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and presses A for the
@@ -679,7 +680,7 @@ index 77adfae..49c3ae6 100644
          let px = [b, g, r, 0xFF];
          for chunk in self.pixels_mut().chunks_exact_mut(4) {
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index e3aa0fd..e8bf246 100644
+index e3aa0fd..5f6a7da 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
 @@ -1743,6 +1743,12 @@ fn menu_text(text: &str) -> &str {
@@ -714,7 +715,7 @@ index e3aa0fd..e8bf246 100644
      /// Removes the settings file: the launcher's own settings at the next start.
      fn reset(&mut self) {
 +        // Omega (runner-231): Tommy's RESET sound (over the ENTER that chose it).
-+        crate::start_menu::sound::play(crate::start_menu::sound::Sound::Reset);
++        crate::start_menu::sound::queue(crate::start_menu::sound::Sound::Reset);
          if let Some(path) = settings_file() {
              self.reset_at(&path);
          } else {
@@ -723,7 +724,7 @@ index e3aa0fd..e8bf246 100644
      /// menu without the save lines, and lost them. The save lines stay (and restart, preload).
      fn change_and_save(&mut self, i: usize, step: isize) {
 +        // Omega (runner-231): Tommy's CHANGE VALUE sound.
-+        crate::start_menu::sound::play(crate::start_menu::sound::Sound::Change);
++        crate::start_menu::sound::queue(crate::start_menu::sound::Sound::Change);
          self.change(i, step);
          if ITEMS[i].var == PRESET {
              return;
@@ -732,7 +733,7 @@ index e3aa0fd..e8bf246 100644
              return;
          };
 +        // Omega (runner-231): a click on a tab is TABS, on anything else ENTER.
-+        crate::start_menu::sound::play(if hit.tab.is_some() { crate::start_menu::sound::Sound::Move } else { crate::start_menu::sound::Sound::Choose });
++        crate::start_menu::sound::queue(if hit.tab.is_some() { crate::start_menu::sound::Sound::Move } else { crate::start_menu::sound::Sound::Choose });
          if let Some(tab) = hit.tab {
              self.show_page(tab);
              self.changed = true;
@@ -740,7 +741,7 @@ index e3aa0fd..e8bf246 100644
                  self.note.clear();
              } else if binds::ROWS.get(hit.row).is_some_and(|(name, _)| *name == binds::SENSITIVITY) {
                  // The left arrow: down. Anywhere else on the row: up.
-+                crate::start_menu::sound::play(crate::start_menu::sound::Sound::Change);
++                crate::start_menu::sound::queue(crate::start_menu::sound::Sound::Change);
                  self.note = match b.sensitivity(hit.step) {
                      Some(v) => darner_core::i18n::format("menu.bindings.sensitivity", &[&v]),
                      None => "menu.bindings.save_failed".to_owned(),
@@ -749,7 +750,7 @@ index e3aa0fd..e8bf246 100644
              return;
          }
 +        let within = self.binds.is_some() || self.picking || self.auto.done.is_some();
-+        crate::start_menu::sound::play(if within { crate::start_menu::sound::Sound::Back } else { closing_sound() });
++        crate::start_menu::sound::queue(if within { crate::start_menu::sound::Sound::Back } else { closing_sound() });
          if self.binds.take().is_some() {
              self.note.clear();
              self.changed = true;
@@ -762,16 +763,16 @@ index e3aa0fd..e8bf246 100644
 +            // from `change_and_save` and RESET from `reset` play over these). Not while a key is
 +            // being bound.
 +            if !self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
-+                use crate::start_menu::sound::{Sound, play};
++                use crate::start_menu::sound::{Sound, queue};
 +                // Esc out of a list within the menu is BACK; closing it CLOSE MENU over the game,
 +                // BACK over the start menu (its SETTINGS opened it).
 +                let within = self.binds.is_some() || self.picking || self.auto.done.is_some();
 +                match (open, vk) {
-+                    (false, VK_F1) => play(Sound::Choose),
-+                    (true, VK_ESCAPE) if within => play(Sound::Back),
-+                    (true, VK_F1 | VK_ESCAPE) => play(closing_sound()),
-+                    (true, VK_RETURN) => play(Sound::Choose),
-+                    (true, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_Q | VK_E) => play(Sound::Move),
++                    (false, VK_F1) => queue(Sound::Choose),
++                    (true, VK_ESCAPE) if within => queue(Sound::Back),
++                    (true, VK_F1 | VK_ESCAPE) => queue(closing_sound()),
++                    (true, VK_RETURN) => queue(Sound::Choose),
++                    (true, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_Q | VK_E) => queue(Sound::Move),
 +                    _ => {}
 +                }
 +            }
@@ -782,7 +783,7 @@ index e3aa0fd..e8bf246 100644
                          VK_DOWN => b.at = (b.at + 1) % n,
                          VK_RETURN if b.at == binds::ROWS.len() => self.binds = None,
                          VK_LEFT | VK_RIGHT if sensitivity => {
-+                            crate::start_menu::sound::play(crate::start_menu::sound::Sound::Change);
++                            crate::start_menu::sound::queue(crate::start_menu::sound::Sound::Change);
                              self.note = match b.sensitivity(if vk == VK_LEFT { -1 } else { 1 }) {
                                  Some(v) => darner_core::i18n::format("menu.bindings.sensitivity", &[&v]),
                                  None => "menu.bindings.save_failed".to_owned(),
@@ -796,6 +797,16 @@ index e3aa0fd..e8bf246 100644
                  VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
                  VK_RETURN => self.activate_action(self.at - ITEMS.len(), confirmed),
                  _ => {}
+@@ -4374,6 +4418,9 @@ impl Menu {
+         if toggles != 0 {
+             PAD_TOGGLES.fetch_sub(toggles, Ordering::Release);
+         }
++        // Omega (runner-231): one sound for what this frame's keys and clicks did, the last one
++        // asked for (a click on a value is CHANGE VALUE, not the ENTER of the click).
++        crate::start_menu::sound::flush();
+         self.hear_binding();
+     }
+ 
 diff --git a/crates/darner-gpu/src/host/panel.rs b/crates/darner-gpu/src/host/panel.rs
 index 74f85dd..0cfa186 100644
 --- a/crates/darner-gpu/src/host/panel.rs
@@ -1689,10 +1700,10 @@ index d0bcffc..639395b 100644
          let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
 diff --git a/crates/darner-gpu/src/start_menu.rs b/crates/darner-gpu/src/start_menu.rs
 new file mode 100644
-index 0000000..080110e
+index 0000000..3ad7d04
 --- /dev/null
 +++ b/crates/darner-gpu/src/start_menu.rs
-@@ -0,0 +1,992 @@
+@@ -0,0 +1,1011 @@
 +//! Omega (runner-220): the start menu, drawn by the runner over the title's first pictures.
 +//!
 +//! Tommy (10 December 2026): "add a menu like this when you start the game", built into the
@@ -2546,6 +2557,25 @@ index 0000000..080110e
 +    fn on() -> bool {
 +        static ON: OnceLock<bool> = OnceLock::new();
 +        *ON.get_or_init(|| std::env::var("DARNER_OMEGA_UI_SOUNDS").map_or(true, |v| v.trim() != "0"))
++    }
++
++    /// The sound [`queue`] asked for last and [`flush`] has not played yet (0: none, else the
++    /// sound's number plus one).
++    static QUEUED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++    /// Asks for `sound` at the next [`flush`], in place of one asked for before it: an action
++    /// that does several things (a click that changes a value) plays only its last sound, as
++    /// two sounds asked for at once can leave only the first heard.
++    pub(crate) fn queue(sound: Sound) {
++        QUEUED.store(sound as u8 + 1, std::sync::atomic::Ordering::Relaxed);
++    }
++
++    /// Plays the sound [`queue`] asked for last, if any.
++    pub(crate) fn flush() {
++        let queued = QUEUED.swap(0, std::sync::atomic::Ordering::Relaxed);
++        if let Some(&sound) = queued.checked_sub(1).and_then(|i| ALL.get(usize::from(i))) {
++            play(sound);
++        }
 +    }
 +
 +    /// Plays `sound` now, cutting off the one playing. The first call decodes them all.
