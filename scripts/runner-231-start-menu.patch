@@ -15,8 +15,8 @@ reader (darner-formats gfx::art: solid and gradient fills, lines, curves) and a 
 rasteriser draw them. Omega's logo (omega-icon.png beside the runner) sits beside OMEGA VI. UI sounds
 (Tommy's own Ogg Opus files, embedded and decoded once off the render thread with opus-pure,
 played at a quarter volume through PlaySoundW): TABS on a move or another tab, ENTER on a choice
-(Enter and clicks), BACK on back, CLOSE MENU on closing F1 over the game (BACK over the start
-menu), CHANGE VALUE on a value change and RESET on reset; TABS and CHANGE VALUE pitched up 1.5x. DARNER_OMEGA_UI_SOUNDS=0 (launcher: Menu sounds
+(Enter and clicks), BACK on back, CLOSE MENU (at half that) on closing F1 over the game (BACK over
+the start menu), CHANGE VALUE on a value change and RESET on reset; TABS and CHANGE VALUE pitched up 1.5x. DARNER_OMEGA_UI_SOUNDS=0 (launcher: Menu sounds
 off): none. D-pad or left
 stick, arrows/WASD or the mouse pick a tile; A, Enter, Space or a click chooses; B or Esc twice
 quits. While it is up the title gets no pad, key or mouse. CONTINUE closes it and presses A for the
@@ -1702,10 +1702,10 @@ index d0bcffc..639395b 100644
          let (a, b) = if slow { ("Too many to finish here - quit and run", "Prepare shaders in the launcher") } else { ("", "") };
 diff --git a/crates/darner-gpu/src/start_menu.rs b/crates/darner-gpu/src/start_menu.rs
 new file mode 100644
-index 0000000..55c8568
+index 0000000..034be38
 --- /dev/null
 +++ b/crates/darner-gpu/src/start_menu.rs
-@@ -0,0 +1,989 @@
+@@ -0,0 +1,992 @@
 +//! Omega (runner-220): the start menu, drawn by the runner over the title's first pictures.
 +//!
 +//! Tommy (10 December 2026): "add a menu like this when you start the game", built into the
@@ -2434,6 +2434,9 @@ index 0000000..55c8568
 +    /// TABS and CHANGE VALUE play this much higher, and as much shorter (Tommy, 11 December:
 +    /// "make the 2.2x sounds 1.5x"): resampled once, when they are made.
 +    const PITCH_UP: f32 = 1.5;
++    /// CLOSE MENU plays at this share of [`VOLUME`] (Tommy, 11 December: "make close volume
++    /// 50% less than it already is").
++    const CLOSE_QUIETER: f32 = 0.5;
 +    /// The most samples one Opus packet holds at 48 kHz (120 ms).
 +    const LONGEST_PACKET: usize = 5760;
 +
@@ -2495,8 +2498,8 @@ index 0000000..55c8568
 +            .collect()
 +    }
 +
-+    /// `samples` at [`VOLUME`] as a 16-bit mono WAV file in memory, played at `rate`.
-+    fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
++    /// `samples` at `volume` as a 16-bit mono WAV file in memory, played at `rate`.
++    fn wav(samples: &[f32], rate: u32, volume: f32) -> Vec<u8> {
 +        let data = u32::try_from(samples.len() * 2).unwrap_or(0);
 +        let mut out = Vec::with_capacity(44 + data as usize);
 +        out.extend(b"RIFF");
@@ -2512,7 +2515,7 @@ index 0000000..55c8568
 +        out.extend(b"data");
 +        out.extend(data.to_le_bytes());
 +        for &v in samples {
-+            out.extend((((v * VOLUME).clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16).to_le_bytes());
++            out.extend((((v * volume).clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16).to_le_bytes());
 +        }
 +        out
 +    }
@@ -2529,7 +2532,7 @@ index 0000000..55c8568
 +        };
 +        let pitch = if matches!(sound, Sound::Move | Sound::Change) { PITCH_UP } else { 1.0 };
 +        match decoded(ogg).map(|samples| if pitch == 1.0 { samples } else { pitched(&samples, pitch) }) {
-+            Some(samples) if !samples.is_empty() => wav(&samples, RATE),
++            Some(samples) if !samples.is_empty() => wav(&samples, RATE, VOLUME * if sound == Sound::Close { CLOSE_QUIETER } else { 1.0 }),
 +            _ => {
 +                tracing::warn!(?sound, "UI sounds: a sound did not decode");
 +                Vec::new()
@@ -2648,7 +2651,7 @@ index 0000000..55c8568
 +            let samples: Vec<i16> = wav[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
 +            assert!(samples.len() > 480 && samples.len() < 48_000 * 2, "{sound:?}: {} samples", samples.len());
 +            let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
-+            assert!(peak > 150 && peak <= i16::MAX as u16 / 4 + 1, "{sound:?} peaks at {peak}");
++            assert!(peak > 60 && peak <= i16::MAX as u16 / 4 + 1, "{sound:?} peaks at {peak}");
 +        }
 +        assert!(decoded(b"not ogg").is_none());
 +        let up = super::sound::pitched(&[1.0, 3.0, 5.0, 7.0, 9.0], 2.2);
