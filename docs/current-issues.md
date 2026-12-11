@@ -18,11 +18,17 @@ weapon collection in turn. Collections 1 to 3 gave 4 listed weapons each; the fo
 `trainer.asi` through `shvi_core.dll`), and `shvi.log` shows "invoker: native ... faulted (bad
 arguments?)". The invoker caught the fault, but frames never resumed: the stall report shows the
 card idle and every thread waiting. The RT lines at its end are ordinary per-frame work from
-before the fault, not the cause. `scripts/Install-ScriptHookVI.ps1` now patches the pinned
-trainer so the scan stops after collection 3. The rebuilt trainer is installed (the old one is
-kept as `trainer.asi.before-scanfix-20261211`). Picking that one collection by hand can still
-call the faulting native. Check: run "Give the largest weapon collection"; `shvi.log` should end
-with "largest collection is 1" and the game keeps drawing.
+before the fault, not the cause. `scripts/Install-ScriptHookVI.ps1` now builds ScriptHook VI
+v0.1.0 (a5529d4, was 57b1946): its core releases the game's native lock after a native faults,
+cuts a native off after repeated faults, and adds `shvi_crash.exe`; upstream ran every trainer
+category in game. The installer also patches the trainer so the scan stops after collection 3,
+finds Visual Studio's CMake, starts a build folder afresh when it was made under another path,
+and replaces a core it built itself. Installed on 11 December (old files in
+`<game>\shvi-backup-20261211`). The trainer went from 179 to 188 options. Its old "Keep money
+full" is gone: it called `SET_PED_MONEY`, which upstream found sets only the cash a ped drops as
+loot, not the player's balance; no native for the balance is known yet. Check: the trainer opens
+on F4, "Give the largest weapon collection" ends with "largest collection is 1" in `shvi.log`,
+and the game keeps drawing. With 4 Players Co-op on, its own older core is used instead.
 
 **Foliage that vanishes for about a second while Windows cuts the card's budget (same run).**
 At 10:54:22 Windows lowered the card's memory budget from 15,209 MB to about 13,100 MB, so

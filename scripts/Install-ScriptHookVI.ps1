@@ -20,7 +20,10 @@ if (Test-Path -LiteralPath (Join-Path $game 'shvi/omega-coop.txt') -PathType Lea
     throw 'Remove 4 Players Co-op on Mods before updating ScriptHook VI.'
 }
 
-$revision = '57b1946d1a72ef055766ac76f2145151ee53feb6'
+# v0.1.0. Since 57b1946 it releases the game's native lock after a native faults (before, the game
+# hung for good: 2026-12-11), went through an in-game test pass of every trainer category and adds
+# the crash report helper shvi_crash.exe.
+$revision = 'a5529d4cc223b4e168de36bb1ce7b1c39410149f'
 $source = Join-Path $env:LOCALAPPDATA 'Omega/scripthook-vi-source'
 $build = Join-Path $source 'omega-build-status-off'
 if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
@@ -28,6 +31,11 @@ if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
     if ($LASTEXITCODE) { throw 'Could not create the ScriptHook VI source checkout.' }
     git -C $source remote add origin https://github.com/modpapi/scripthook-vi.git
     if ($LASTEXITCODE) { throw 'Could not configure the ScriptHook VI source checkout.' }
+}
+$changes = git -C $source status --porcelain --untracked-files=no
+if ($LASTEXITCODE -or $changes) { throw 'ScriptHook VI source has local changes.' }
+$actual = git -C $source rev-parse --verify -q HEAD
+if ($actual -ne $revision) {
     git -C $source fetch --depth 1 origin $revision
     if ($LASTEXITCODE) { throw 'Could not fetch the pinned ScriptHook VI source.' }
     git -C $source switch --detach $revision
@@ -35,8 +43,23 @@ if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
 }
 $actual = git -C $source rev-parse HEAD
 if ($LASTEXITCODE -or $actual -ne $revision) { throw 'Expected the pinned ScriptHook VI source revision.' }
-$changes = git -C $source status --porcelain --untracked-files=no
-if ($LASTEXITCODE -or $changes) { throw 'ScriptHook VI source has local changes.' }
+if (!(Get-Command cmake -ErrorAction SilentlyContinue)) {
+    # Visual Studio ships CMake without putting it on PATH.
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+        $vs = & $vswhere -latest -products * -property installationPath
+        $vsCmake = Join-Path "$vs" 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin'
+        if (Test-Path -LiteralPath (Join-Path $vsCmake 'cmake.exe') -PathType Leaf) { $env:Path = "$vsCmake;$env:Path" }
+    }
+}
+if (!(Get-Command cmake -ErrorAction SilentlyContinue)) { throw 'CMake was not found (install it, or Visual Studio with C++).' }
+if (Test-Path -LiteralPath (Join-Path $build 'CMakeCache.txt') -PathType Leaf) {
+    # A build folder made under another checkout path makes CMake refuse it: start that one afresh.
+    $cacheHome = Select-String -LiteralPath (Join-Path $build 'CMakeCache.txt') -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$'
+    if ($cacheHome -and ([IO.Path]::GetFullPath($cacheHome.Matches[0].Groups[1].Value) -ne [IO.Path]::GetFullPath($source))) {
+        Rename-Item -LiteralPath $build -NewName ((Split-Path $build -Leaf) + '.moved-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    }
+}
 
 $trainerBinary = Join-Path $build 'shvi/plugins/trainer.asi'
 $trainerTarget = Join-Path $game 'shvi/plugins/trainer.asi'
@@ -73,7 +96,7 @@ try {
     [IO.File]::WriteAllText($header, $patched, [Text.UTF8Encoding]::new($false))
     cmake -S $source -B $build -A x64
     if ($LASTEXITCODE) { throw 'ScriptHook VI configuration failed.' }
-    cmake --build $build --config Release --target shvi_core trainer --parallel
+    cmake --build $build --config Release --target shvi_core shvi_crash trainer --parallel
     if ($LASTEXITCODE) { throw 'ScriptHook VI build failed.' }
 } finally {
     if ([IO.File]::ReadAllText($header) -eq $patched) {
@@ -84,18 +107,20 @@ if ($originalTrainerHash -and (Get-FileHash -LiteralPath $trainerBinary).Hash -e
     throw 'The rebuilt trainer still matches the unmodified trainer.'
 }
 
+$coreTarget = Join-Path $game 'shvi/shvi_core.dll'
 $files = [ordered]@{
     'shvi/plugins/trainer.asi' = $trainerBinary
-    'shvi/natives/1794606036.json' = (Join-Path $source 'nativedb/db/1794606036/native_table_full.json')
-    'shvi/shvi_core.dll' = (Join-Path $build 'Release/shvi_core.dll')
+    # The table the release installs (CMake: crossmap renamed to the game's PE timestamp).
+    'shvi/natives/1794606036.json' = (Join-Path $source 'crossmap/gta6_xbox_1.0.2.1.json')
+    # The core builds as ScriptHookVI.dll; Omega's runner loads it as shvi\shvi_core.dll (runner patch 07).
+    'shvi/shvi_core.dll' = (Join-Path $build 'Release/ScriptHookVI.dll')
+    'shvi/shvi_crash.exe' = (Join-Path $build 'Release/shvi_crash.exe')
 }
-$previousCore = Join-Path $source 'omega-build/Release/shvi_core.dll'
-$installedCore = Join-Path $game 'shvi/shvi_core.dll'
-if ((Test-Path -LiteralPath $previousCore -PathType Leaf) -and
-    (Test-Path -LiteralPath $installedCore -PathType Leaf) -and
-    (Get-FileHash -LiteralPath $previousCore).Hash -eq (Get-FileHash -LiteralPath $installedCore).Hash) {
-    $files['shvi/shvi_core.dll'] = $previousCore
-}
+# Cores built here before (any Omega build folder) may be replaced; a core from elsewhere is kept.
+$ownCores = @(Get-ChildItem -LiteralPath $source -Directory -Filter 'omega-build*' |
+    ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $_.FullName 'Release') -Include 'shvi_core.dll','ScriptHookVI.dll' -File -ErrorAction SilentlyContinue } |
+    ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+$replace = @()
 foreach ($relative in $files.Keys) {
     $target = Join-Path $game $relative
     $sourceFile = $files[$relative]
@@ -103,10 +128,15 @@ foreach ($relative in $files.Keys) {
     if (Test-Path -LiteralPath $target -PathType Leaf) {
         $current = (Get-FileHash -LiteralPath $target).Hash
         if ($current -eq (Get-FileHash -LiteralPath $sourceFile).Hash) { continue }
-        if ($target -ne $trainerTarget -or $current -notin @($originalTrainerHash, $managedTrainerHash)) {
-            throw "Preserving the existing ScriptHook VI file at $target."
-        }
+        $ours = if ($target -eq $trainerTarget) { $current -in @($originalTrainerHash, $managedTrainerHash) }
+                elseif ($target -eq $coreTarget) { $current -in $ownCores }
+                else { $true }  # the generated native table and the crash helper: only this release writes them
+        if (!$ours) { throw "Preserving the existing ScriptHook VI file at $target." }
+        if ($target -ne $trainerTarget) { $replace += $target }
     }
+}
+if ($replace.Count -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
+    throw 'Close the game before updating ScriptHook VI.'
 }
 Assert-RunnerClosed
 foreach ($relative in $files.Keys) {
@@ -114,6 +144,8 @@ foreach ($relative in $files.Keys) {
     $null = [IO.Directory]::CreateDirectory((Split-Path $target))
     if (!(Test-Path -LiteralPath $target)) {
         [IO.File]::Copy($files[$relative], $target)
+    } elseif ($target -in $replace) {
+        [IO.File]::Copy($files[$relative], $target, $true)
     } elseif ($target -eq $trainerTarget -and
         (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $trainerBinary).Hash) {
         if (Get-Process omega,victory,darner -ErrorAction SilentlyContinue) {
