@@ -15,7 +15,7 @@ settings directory. The preview has independent controller, prompt,
 and cache settings. An overridden cache folder is shared between
 Warm-up and gameplay inside its own `omega-vodka-cache` subdirectory.
 The preview shares Omega’s Windows job-based CPU and memory caps.
-These apply only to gameplay and default to Off. The preview uses a one-time
+These apply only to gameplay and default to Off. The preview also has its own Streamline folder override. Clearing it uses the SDK installed in the active preview slot. The preview uses a one-time
 save import and separate progress thereafter. Verify the first start
 against the existing checkpoint before changing the default. The F1 and
 launcher rows come from the same native catalog. Check a live change in
