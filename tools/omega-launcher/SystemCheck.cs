@@ -21,7 +21,8 @@ internal sealed partial class Launcher
     internal sealed record Check(string Name, Level Level, string Detail, string? Fix = null, string? FixLabel = null);
 
     /// What the checks need from the launcher, read on the UI thread first.
-    internal sealed record CheckInputs(string? GameDirectory, string? Repo, string CacheFolder, string StreamlineFolder, bool Trainer);
+    internal sealed record CheckInputs(string? GameDirectory, string? Repo, string CacheFolder,
+        string StreamlineFolder, bool Trainer, bool Preview, string? PreviewRunner);
 
     // ---- The checks (on a worker thread: no window controls here) ----
 
@@ -84,19 +85,40 @@ internal sealed partial class Launcher
             ? new("Game files", Level.Ok, game)
             : new("Game files", Level.Required, $"Choose your own Xbox game folder with {GameExe} on Home.", "game", "Choose folder"));
         // Omega's runner (Build-Omega.ps1 builds and installs it).
-        bool runner = RunnerInstalled;
-        checks.Add(new("Omega VI runner", runner ? Level.Ok : Level.Required,
-            runner ? RunnerDir : inputs.Repo is null
-                ? "The launcher is not inside an Omega VI checkout" : "Not built. Run Build-Omega.ps1 or Verify files, Repair.",
-            !runner && inputs.Repo is not null ? "repair" : null, "Repair"));
-        if (runner)
+        bool runner = inputs.Preview ? inputs.PreviewRunner is not null : RunnerInstalled;
+        if (inputs.Preview)
         {
-            string slDir = StreamlineDir(inputs.StreamlineFolder);
-            bool sl = File.Exists(Path.Combine(slDir, "sl.interposer.dll"));
-            checks.Add(new("NVIDIA DLSS files (Streamline)", sl ? Level.Ok : Level.Warning,
-                sl ? slDir : "Not downloaded. DLSS and Frame Generation stay off without them.", sl ? null : "dlss", "Download"));
-            if (gpu is { Vendor: "NVIDIA" } && NvShaderHeap() is { } heap)
-                checks.Add(new("NVIDIA shader heap", heap.Ok ? Level.Ok : Level.Warning, heap.Detail, heap.Ok ? null : "nvheap", "Raise to 2 GB"));
+            string? slot = inputs.PreviewRunner is { } previewRunner ? Path.GetDirectoryName(previewRunner) : null;
+            checks.Add(new("Omega VI preview runner", runner ? Level.Ok : Level.Required,
+                slot ?? "Preview runner missing. Use System → Update to build it.",
+                !runner && inputs.Repo is not null ? "repair" : null, "Repair"));
+            if (slot is not null)
+            {
+                bool custom = inputs.StreamlineFolder.Length > 0;
+                string slDir = custom ? inputs.StreamlineFolder : Path.Combine(slot, "streamline");
+                bool sl = PreviewStreamlinePresent(slDir);
+                checks.Add(new("NVIDIA Streamline", sl ? Level.Ok : Level.Required,
+                    sl ? slDir : custom
+                        ? "The selected Streamline folder is missing required DLLs. Change it under Settings → Folders."
+                        : "Streamline files are missing from the preview runner. Use Verify files to repair.",
+                    !sl && !custom && inputs.Repo is not null ? "repair" : null, "Repair"));
+            }
+        }
+        else
+        {
+            checks.Add(new("Omega VI runner", runner ? Level.Ok : Level.Required,
+                runner ? RunnerDir : inputs.Repo is null
+                    ? "The launcher is not inside an Omega VI checkout" : "Not built. Run Build-Omega.ps1 or Verify files, Repair.",
+                !runner && inputs.Repo is not null ? "repair" : null, "Repair"));
+            if (runner)
+            {
+                string slDir = StreamlineDir(inputs.StreamlineFolder);
+                bool sl = File.Exists(Path.Combine(slDir, "sl.interposer.dll"));
+                checks.Add(new("NVIDIA DLSS files (Streamline)", sl ? Level.Ok : Level.Warning,
+                    sl ? slDir : "Not downloaded. DLSS and Frame Generation stay off without them.", sl ? null : "dlss", "Download"));
+                if (gpu is { Vendor: "NVIDIA" } && NvShaderHeap() is { } heap)
+                    checks.Add(new("NVIDIA shader heap", heap.Ok ? Level.Ok : Level.Warning, heap.Detail, heap.Ok ? null : "nvheap", "Raise to 2 GB"));
+            }
         }
         if (inputs.GameDirectory is { } dir && (runner || inputs.Trainer))
         {
@@ -117,6 +139,10 @@ internal sealed partial class Launcher
             running.Length == 0 ? "None found" : $"{string.Join(", ", running)} is running. Close it before you play."));
         return checks;
     }
+
+    internal static bool PreviewStreamlinePresent(string folder) =>
+        File.Exists(Path.Combine(folder, "sl.interposer.dll")) &&
+        File.Exists(Path.Combine(folder, "sl.common.dll"));
 
     /// The driver's shader heap for the runner's exe names, read with the runner's own
     /// `nv-profile --status` (NVAPI driver settings, no administrator needed). The driver's
