@@ -28,7 +28,7 @@ uses the original settings rows for Vodka. It displays the runner
 defaults and records game defaults on first settings apply for
 each console. The preview now opens as its own launcher from Standard.
 Its settings cover graphics and connected Omega features. The Mods tab
-requires a Vodka compatibility pass before it can be enabled.
+exposes the ScriptHook VI trainer and external VI-MP listing in the preview. Test the hosted trainer in gameplay. Other installers still require a Vodka compatibility pass.
 Verify an unset row before and after a game launch. The owner also
 reported colored vertical bands across vehicle paint, glass and chrome
 at max settings. Retest after a normal restart with the same camera
@@ -44,8 +44,10 @@ Verify the glyphs on keyboard, Xbox and PlayStation and the two
 window icons on Windows. Verify the current HUD against the
 original Omega panel. Patch 11 adds measured Submit and VRAM
 meters. It separates copy preparation from submit and GPU waits
-because these can overlap. The per-pool labels and multiplayer tile
-still need work. Test the meters in the rebuilt preview.
+because these can overlap. Patch 12 adds frame generation, configured
+ray tracing and GPU busy rows. Test the meters in the rebuilt preview.
+The Multiplayer tile opens the VI-MP listing. In-game multiplayer
+loading and the original per-pool labels still need a port.
 Both upstream warm-ups skipped 232 containers. The stock preloader only
 used raw translations even where gameplay could use a replacement with
 its own interface. Patch 05 adds that path to the preview preloader.

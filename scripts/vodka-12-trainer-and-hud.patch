@@ -1,0 +1,188 @@
+diff --git a/apps/larp/src/omega_scripthook_host.rs b/apps/larp/src/omega_scripthook_host.rs
+new file mode 100644
+index 0000000..32292af
+--- /dev/null
++++ b/apps/larp/src/omega_scripthook_host.rs
+@@ -0,0 +1,65 @@
++use std::ffi::c_void;
++use std::os::windows::ffi::OsStrExt;
++use std::path::Path;
++
++#[repr(C)]
++struct TitleInfo {
++    struct_size: u32,
++    version: u32,
++    image_base: *mut c_void,
++    image_size: u64,
++    exe_path: *const u16,
++}
++
++#[link(name = "kernel32")]
++unsafe extern "system" {
++    fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
++    fn GetProcAddress(module: *mut c_void, name: *const u8) -> *const c_void;
++}
++
++/// Start the locally installed ScriptHook VI (`<game folder>\shvi\shvi_core.dll`) through its
++/// VIctory host ABI, with `OMEGA_PREVIEW_TRAINER=1` (Omega's play.ps1 -Trainer; the classic
++/// runner's `VICTORY_OMEGA_TRAINER` is carried over to it).
++pub(super) fn start(base: usize, size: u64, exe: &Path) {
++    if std::env::var_os("OMEGA_PREVIEW_TRAINER").is_none_or(|value| value != "1") {
++        return;
++    }
++    let Ok(exe) = std::fs::canonicalize(exe) else { return };
++    let Some(dir) = exe.parent() else { return };
++    let dll = dir.join("shvi/shvi_core.dll");
++    if !dll.is_file() {
++        return;
++    }
++    let wide = |path: &Path| path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
++    let library = wide(&dll);
++    let title_path = wide(&exe);
++    const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
++    const SEARCH_DEFAULT_DIRS: u32 = 0x1000;
++    // SAFETY: the library path is absolute and NUL-terminated. Keep the module
++    // loaded because it can register hooks that remain active for this run.
++    let module = unsafe {
++        LoadLibraryExW(library.as_ptr(), std::ptr::null_mut(), SEARCH_DLL_LOAD_DIR | SEARCH_DEFAULT_DIRS)
++    };
++    if module.is_null() {
++        eprintln!("ScriptHook VI: {}", std::io::Error::last_os_error());
++        return;
++    }
++    // SAFETY: the module is loaded and the export name is NUL-terminated.
++    let entry = unsafe { GetProcAddress(module, c"victory_on_title_mapped".as_ptr().cast()) };
++    if entry.is_null() {
++        eprintln!("ScriptHook VI: hosted entry point is missing");
++        return;
++    }
++    let title = TitleInfo {
++        struct_size: size_of::<TitleInfo>() as u32,
++        version: 1,
++        image_base: base as *mut c_void,
++        image_size: size,
++        exe_path: title_path.as_ptr(),
++    };
++    // SAFETY: the export uses the published C ABI. The title stays mapped and
++    // ScriptHook VI copies its path during the call.
++    let start: unsafe extern "C" fn(*const TitleInfo) -> i32 = unsafe { std::mem::transmute(entry) };
++    let status = unsafe { start(&title) };
++    eprintln!("ScriptHook VI: hosted start returned {status}");
++}
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -4,6 +4,10 @@ use anyhow::{Context, Result};
+ 
+ use crate::{Console, Unimplemented};
+ 
++#[cfg(windows)]
++#[path = "omega_scripthook_host.rs"]
++mod omega_scripthook_host;
++
+ pub fn run(
+     exe: &Path,
+     unimplemented: Unimplemented,
+@@ -321,6 +325,8 @@ pub fn run(
+         late.load(file, show).map_err(|e| format!("{e:#}"))
+     }));
+     // SAFETY: imports are bound; from here on we run title code.
++    #[cfg(windows)]
++    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);
+     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
+     let code = main
+         .join()
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -811,10 +811,16 @@ mod sampler {
+                 _ => "Game",
+             };
+             rows.push(line("Upscaler", mode, Tone::Value));
++            let generated = shown.map_or_else(|| "Off".to_owned(), |rate| format!("Shown {rate:.1} FPS"));
++            rows.push(line("Frame gen", generated, Tone::Value));
++            let (rt, tone) = if crate::rt::off() { ("Off", Tone::Dim) } else { ("Hardware requested", Tone::Fixed) };
++            rows.push(line("Ray tracing", rt, tone));
++            rows.push(divider());
+             // The card's last second, from the frame line.
+             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+             if !busy.is_nan() {
+-                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
++                rows.push(line("GPU busy", format!("{:.1} ms", frame_ms * busy / 100.0), Tone::Value));
++                rows.push(line("Copies", format!("{copied:.0} MB/frame"), Tone::Dim));
+             }
+             // The processors: this process's share of all of them, and the
+             // whole PC's (near 100% the PC is the limit, not the card).
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -47,8 +47,8 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
+ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum Tile { Continue, GitHub, Settings }
+-const TILES: [Tile; 3] = [Tile::Continue, Tile::GitHub, Tile::Settings];
++enum Tile { Continue, GitHub, Multiplayer, Settings }
++const TILES: [Tile; 4] = [Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings];
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ pub enum Device { Keys, Xbox, PlayStation }
+@@ -60,7 +60,7 @@ pub const RIGHT: u8 = 8;
+ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ 
+-pub enum Action { None, Settings, GitHub, Quit }
++pub enum Action { None, Settings, GitHub, Multiplayer, Quit }
+ 
+ struct Input {
+     selected: usize,
+@@ -196,6 +196,7 @@ pub fn input(held: u8, device: Device) -> Action {
+             }
+             Tile::Settings => Action::Settings,
+             Tile::GitHub => Action::GitHub,
++            Tile::Multiplayer => Action::Multiplayer,
+         };
+     }
+     let previous = input.selected;
+@@ -291,6 +292,7 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+     match tile {
+         Tile::Continue => ((92, 34, 128), (255, 96, 150), (255, 196, 110)),
+         Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
++        Tile::Multiplayer => ((33, 39, 84), (113, 86, 177), (168, 206, 253)),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
+     }
+ }
+@@ -300,6 +302,7 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+     match tile {
+         Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
+         Tile::GitHub => ("GITHUB".to_owned(), "Omega VI's page and updates".to_owned()),
++        Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "Browse multiplayer mods".to_owned()),
+         Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
+     }
+ }
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -198,7 +198,7 @@ unsafe impl Sync for Ready {}
+ static READY: OnceLock<Option<Ready>> = OnceLock::new();
+ 
+ /// `LARP_RT=off` keeps the DXR bindings valid with an empty TLAS.
+-fn off() -> bool {
++pub(crate) fn off() -> bool {
+     static OFF: OnceLock<bool> = OnceLock::new();
+     *OFF.get_or_init(|| {
+         let value = std::env::var("LARP_RT").unwrap_or_default();
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -490,6 +490,10 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+                 let _ = std::process::Command::new("explorer.exe")
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
++            start::Action::Multiplayer => {
++                let _ = std::process::Command::new("explorer.exe")
++                    .arg("https://portwatch-vi.xyz/mods/#vi-mp").spawn();
++            }
+             start::Action::Quit => larp_gpu::overlay::close_start_window(),
+         }
+     }

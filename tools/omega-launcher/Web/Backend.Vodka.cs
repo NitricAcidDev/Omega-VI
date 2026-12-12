@@ -306,6 +306,8 @@ internal sealed partial class Backend
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
         start.Environment["LARP_MNK_BINDINGS"] = Path.Combine(VodkaRoot, "bindings.ini");
         start.Environment["LARP_RT"] = PreviewRt;
+        start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly && settings.Trainer &&
+            TrainerInstalled(Path.GetDirectoryName(exe)) ? "1" : "0";
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = Path.Combine(VodkaRoot, "data");
