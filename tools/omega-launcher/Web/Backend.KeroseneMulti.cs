@@ -78,6 +78,7 @@ internal sealed partial class Backend
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "Install-KeroseneMulti.ps1"), "-RequireClosed" })
                 start.ArgumentList.Add(argument);
+            if (PreviewMode) start.ArgumentList.Add("-VodkaPreview");
             if (remove) start.ArgumentList.Add("-Remove");
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();

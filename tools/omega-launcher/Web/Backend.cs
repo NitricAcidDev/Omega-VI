@@ -107,6 +107,9 @@ internal sealed partial class Backend
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
+            case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
+            case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
+            case "viMpLaunch" when PreviewMode: return LaunchViMp(Str(args, "server"));
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
@@ -767,6 +770,7 @@ internal sealed partial class Backend
             warmup = WarmupState(),
             playtime = PlaytimeState(),
             neural = NeuralState(),
+            viMp = ViMpState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
             meritline = MeritlineState(),

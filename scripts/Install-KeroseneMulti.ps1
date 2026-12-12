@@ -18,7 +18,8 @@
 # publishes for that asset and against a pinned hash of Multi.asi, and never run.
 param(
     [switch]$Remove,
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    [switch]$VodkaPreview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,14 +29,16 @@ $url = "https://github.com/Satanas1275/Kerosene-multiplayer/releases/download/$v
 $sha256 = '4BC818C36583AA96376135E693D22220F07336D7F951E1260F77FA61D513F207'
 $asiSha256 = 'B6242687FE93FC17C6B82BAD19646B6CD2F7E1A098B8CB23A07BCAFA74628397'
 
-if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
+if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing Kerosene Multiplayer.'
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$mods = Join-Path $omega 'darner/mods'
+$homeName = if ($VodkaPreview) { 'vodka' } else { 'darner' }
+$runnerHome = Join-Path $omega $homeName
+$mods = Join-Path $runnerHome 'mods'
 $marker = Join-Path $mods 'omega-kerosene-multi.txt'
-$off = Join-Path $omega 'darner/mods-off'
+$off = Join-Path $runnerHome 'mods-off'
 
 if ($Remove) {
     # Its settings (name, lobby code) stay in mods-off\Multi for a later install.
@@ -74,7 +77,7 @@ if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath
     Move-Item -LiteralPath $part -Destination $zip -Force
 }
 
-$unpacked = Join-Path $store 'unpacked'
+$unpacked = Join-Path $store "unpacked-$homeName"
 if (Test-Path -LiteralPath $unpacked) { Remove-Item -LiteralPath $unpacked -Recurse -Force }
 Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
 $asi = Join-Path $unpacked 'Multi.asi'

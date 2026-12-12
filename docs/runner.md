@@ -42,9 +42,14 @@ the launcher write the next resolution to `output.txt`. A change takes
 effect when the launcher starts the game again. The separate hardware
 RT switch lives in the launcher. The two 1080p presets set hardware RT,
 Ray Reconstruction and DLSS Native or Balanced and disable frame generation.
-The Home console selection, window stats, start screen, F3 preference and
-VRAM limit carry across. Other graphics controls outside the preview
-section configure the regular runner.
+The Home page has Quick Settings for the preview runner and a Play time
+card with a per-save breakdown. The preview copies the original meter
+only when it imports a title's saves. Subsequent time stays in each
+profile. F1 also shows the active profile's total and time for the current save.
+
+In the preview's Mods page, enable Kerosene and Kerosene MP before a
+story launch. VI-MP starts separately from its server field in Mods and
+keeps its own saves and ViceHook. The two mods use separate directories.
 
 The expanded F3 view reports preparation, copy time, GPU waits, draws,
 drops, render sizes, upscaler, CPU and memory. The F3 panel uses Omega's font, colours and compact stat rows. Some counter groups differ from the original because this runner exposes different measurements. Set

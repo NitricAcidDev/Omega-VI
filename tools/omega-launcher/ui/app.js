@@ -63,6 +63,7 @@ function isDefault(item) {
 }
 function enabled(item) {
   if (item.local) return !item.disabled;
+  if (state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) && state.running) return false;
   if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
       ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
@@ -317,7 +318,8 @@ function row(item, compact) {
   const text = el("div", "text");
   const name = el("span", "name");
   name.append(el("span", "label", item.label));
-  if (item.live) name.append(el("span", "chip live", "LIVE"));
+  const live = item.live ? el("span", "chip live", "LIVE") : null;
+  if (live) name.append(live);
   if (item.test) name.append(el("span", "chip test", "TEST"));
   text.append(name);
   const helpEl = item.help && !compact ? el("small", "help", item.help) : null;
@@ -334,6 +336,7 @@ function row(item, compact) {
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
     control.refresh();
+    if (live) live.hidden = state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key);
     if (helpEl && helpEl.textContent !== item.help) helpEl.textContent = item.help;
     const off = !enabled(item);
     r.classList.toggle("off", off);
@@ -369,7 +372,7 @@ function show(name) {
   if (!$("#page-" + name)) return;
   closeMenu();
   page = name;
-  if (name === "settings") window.refreshVodkaGraphics?.();
+  if (name === "settings" || name === "home") window.refreshVodkaGraphics?.();
   $$(".page").forEach(p => p.classList.toggle("shown", p.id === "page-" + name));
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
@@ -396,6 +399,8 @@ function buildHome() {
   const quick = $("#quick");
   for (const key of ["__dlss", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__output", "OMEGA_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
+  for (const key of ["OMEGA_FPS_LINE", "OMEGA_PANEL", "OMEGA_VODKA_MNK", "OMEGA_DLSS_PRESET"])
+    $("#vodkaQuickOmega").append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
   $("#gamePath").replaceWith(game);
@@ -579,8 +584,11 @@ function tipNodes(text, when, need, key) {
 }
 function settingTip(item) {
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
-  const text = TIPS[item.key] || item.help || `${item.label}.`;
+  const text = state.vodkaSelected && item.key === "OMEGA_DLSS_PRESET"
+    ? "Default uses the preview runner’s K model. Auto chooses the model from the upscaler mode at launch."
+    : TIPS[item.key] || item.help || `${item.label}.`;
   const when = !runnerRow ? "Used when you press Launch."
+    : state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
     : item.live ? "Live: changes at once, also while the game runs."
     : "Applies the next time the game starts. F1 in game changes it too.";
   let need = null;
@@ -695,12 +703,52 @@ function buildVodkaGraphics() {
       await loadVodkaGraphics();
     };
   }
+  const quickKeys = ["upscaler_mode", "frame_generation", "frame_rate", "display_mode",
+    "upscaler", "resolution", "preview_rt"];
+  const menuRows = new Map();
+  function graphicsRow(setting, result, compact) {
+    const isRt = setting.key === "preview_rt";
+    const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
+      : setting.when === "restart" ? "Applies at next launch" : "";
+    const label = setting.defaultValue ? "Title default (" + choiceLabel(setting.defaultValue) + ")"
+      : "Title default (read in game)";
+    const switchable = setting.choices.length === 2 &&
+      setting.choices.includes("off") && setting.choices.includes("on") &&
+      ["off", "on"].includes(setting.defaultValue);
+    const item = {
+      local: true, key: setting.key, label: setting.label, get: () => setting.value,
+      def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
+      defaultValue: setting.defaultValue, emptyLabel: label,
+      choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, choiceLabel(value)]),
+      help: [setting.help, timing, setting.reason, switchable ? label : ""].filter(Boolean).join(" "),
+      test: setting.page === "untested",
+      async onChange(value) {
+        if (item.disabled) return;
+        const peers = menuRows.get(setting.key);
+        for (const peer of peers) { peer.item.disabled = true; peer.control.refresh(); }
+        try {
+          await call("vodkaSet", { key: setting.key, value });
+          setting.value = value;
+          if (menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
+            await loadVodkaGraphics();
+        } catch (error) {
+          toast(error.message);
+        } finally {
+          for (const peer of peers) { peer.item.disabled = !!state.running; peer.control.refresh(); }
+        }
+      },
+    };
+    const control = row(item, compact);
+    if (!menuRows.has(setting.key)) menuRows.set(setting.key, []);
+    menuRows.get(setting.key).push({ item, control });
+    return control;
+  }
   let catalogRequest = 0;
   async function loadVodkaGraphics() {
     const request = ++catalogRequest;
     try {
       const result = await call("vodkaCatalog");
-      if (panel.hidden || request !== catalogRequest || !result) return;
+      if (request !== catalogRequest || !result) return;
       presets.forEach(b => b.disabled = result.playing);
       quality.hidden = settingsCategory !== "vodka-advanced" || !result.qualityAvailable;
       if (!quality.hidden) {
@@ -727,44 +775,20 @@ function buildVodkaGraphics() {
         choices: ["hardware", "off"], value: result.rt, defaultValue: "hardware", when: "restart" });
       closeMenu();
       list.replaceChildren();
+      menuRows.clear();
+      const quickGraphics = $("#vodkaQuickGraphics");
+      quickGraphics.replaceChildren();
+      for (const key of quickKeys) {
+        const setting = result.rows.find(setting => setting.key === key);
+        if (setting) quickGraphics.append(graphicsRow(setting, result, true));
+      }
+      if (panel.hidden) return;
       for (const [page, title] of [["picture", "Picture"], ["untested", "Advanced"]]) {
         const group = el("section", "section-body");
         group.dataset.graphicsPage = page === "picture" ? "vodka-picture" : "vodka-advanced";
         group.setAttribute("aria-label", title);
         for (const setting of result.rows.filter(row => row.page === page)) {
-          const isRt = setting.key === "preview_rt";
-          const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
-            : setting.when === "restart" ? "Applies at next launch" : "";
-          const label = setting.defaultValue ? `Title default (${choiceLabel(setting.defaultValue)})` : "Title default (read in game)";
-          const switchable = setting.choices.length === 2 &&
-            setting.choices.includes("off") && setting.choices.includes("on") &&
-            ["off", "on"].includes(setting.defaultValue);
-          const item = {
-            local: true, key: setting.key, label: setting.label, get: () => setting.value,
-            def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
-            defaultValue: setting.defaultValue, emptyLabel: label,
-            choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, choiceLabel(value)]),
-            help: [setting.help, timing, setting.reason, switchable ? label : ""].filter(Boolean).join(" "),
-            live: setting.when === "live",
-            test: page === "untested",
-            async onChange(value) {
-              if (item.disabled) return;
-              item.disabled = true;
-              control.refresh();
-              try {
-                await call("vodkaSet", { key: setting.key, value });
-                setting.value = value;
-                if (page === "untested" && !quality.hidden) await loadVodkaGraphics();
-              } catch (error) {
-                toast(error.message);
-              } finally {
-                item.disabled = !!state.running;
-                control.refresh();
-              }
-            },
-          };
-          const control = row(item, false);
-          group.append(control);
+          group.append(graphicsRow(setting, result, false));
         }
         list.append(group);
       }
@@ -776,14 +800,15 @@ function buildVodkaGraphics() {
   window.refreshVodkaGraphics = () => {
     if (state.vodkaSelected && state.vodkaAvailable && !tabs.some(t => !t.hidden && t.dataset.settingsPane === settingsCategory))
       selectPage("vodka-picture");
-    else if (!panel.hidden) loadVodkaGraphics();
+    else if (state.vodkaSelected && state.vodkaAvailable) return loadVodkaGraphics();
   };
   selectPage(SECTIONS[0].id);
 }
 
 // ---- Settings ----
+const PREVIEW_RESTART_SETTINGS = new Set(["OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
-  "OMEGA_PANEL", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
+  "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder",
 ]);
 let settingsCategory = SECTIONS[0].id;
@@ -950,7 +975,18 @@ function buildMods() {
   // nothing of it loads. scripts/Install-Kerosene.ps1 does both.
   $("#keroseneInstall").onclick = () => run("keroseneInstall");
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
-  $("#viMpSource").onclick = () => run("url", { url: "https://portwatch-vi.xyz/mods/#vi-mp" });
+  $("#viMpInstall").onclick = () => run("viMpInstall");
+  $("#viMpRemove").onclick = () => run("viMpRemove");
+  const server = $("#viMpServer");
+  server.value = localStorage.getItem("viMpServer") || "";
+  $("#viMpLaunch").onclick = () => {
+    localStorage.setItem("viMpServer", server.value.trim());
+    run("viMpLaunch", { server: server.value });
+  };
+  server.onkeydown = event => {
+    if (event.key === "Enter") $("#viMpLaunch").click();
+  };
+  $("#viMpSource").onclick = () => run("url", { url: "https://github.com/bcortezf/VI-MP" });
   $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
 
   // Kerosene Multiplayer (someone else's online addon for Kerosene): installed off into the
@@ -1175,7 +1211,11 @@ function renderState() {
   $(".game-card").classList.toggle("preview", selected);
   $("#previewSummary").hidden = !selected;
   $("#openPreviewGraphics").disabled = !s.vodkaAvailable;
-  $("#quick").closest(".card").hidden = selected;
+  $("#quick").hidden = selected;
+  $("#vodkaQuick").hidden = !selected;
+  $("#vodkaQuickUnavailable").hidden = !!s.vodkaAvailable;
+  $("#vodkaQuickOmega").hidden = !s.vodkaAvailable;
+  $("#vodkaQuickGraphics").hidden = !s.vodkaAvailable;
   $("#settingsTabPicture").hidden = $("#settingsTabAdvanced").hidden = !s.vodkaAvailable;
   const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable);
   if (preview.dataset.graphicsStatus !== graphicsStatus) {
@@ -1230,6 +1270,18 @@ function renderState() {
   const ti = $("#trainerInstall");
   ti.disabled = !t.canInstall;
   ti.classList.toggle("busy", !!t.pending);
+
+  const mp = s.viMp;
+  $("#viMpControls").hidden = $("#viMpChip").hidden = $("#viMpText").hidden = !mp;
+  if (mp) {
+    $("#viMpChip").textContent = mp.installed ? ["Installed", mp.version].filter(Boolean).join(" ") : "Not installed";
+    $("#viMpChip").classList.toggle("good", !!mp.installed);
+    $("#viMpText").textContent = mp.text;
+    $("#viMpInstall").textContent = mp.installed ? "Reinstall" : "Install VI-MP";
+    $("#viMpInstall").disabled = $("#viMpRemove").disabled = !mp.canChange;
+    $("#viMpRemove").hidden = $("#viMpServer").hidden = $("#viMpLaunch").hidden = !mp.installed;
+    $("#viMpServer").disabled = $("#viMpLaunch").disabled = !mp.canLaunch;
+  }
 
   const k = s.kerosene || {};
   $("#keroseneText").textContent = k.text || "";
