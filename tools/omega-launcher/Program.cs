@@ -71,7 +71,7 @@ internal sealed partial class Launcher : Form
     internal static string RunnerMark => Path.Combine(NewRunnerDir, "omega-runner-v1");
     internal static bool RunnerInstalled => File.Exists(RunnerExe) && File.Exists(RunnerMark);
     /// Process names a game may still run under: omega.exe, and darner.exe of an older copy (only looked for, never started).
-    internal static readonly string[] RunnerProcessNames = ["omega", "darner"];
+    internal static readonly string[] RunnerProcessNames = ["omega", "darner", "vodka", "larp", "sixmoon"];
 
     /// Where the DLSS files are: the folder chosen, OMEGA_STREAMLINE_DIR, the runner's own
     /// download (`omega.exe get-dlss`, nvidia-sdk in the runner's home), or an older download.
@@ -258,5 +258,6 @@ internal sealed partial class Launcher : Form
         int FrameGeneration = 0, bool Trainer = false, bool ShowPowerShell = false, string? CacheFolder = null,
         string? StreamlineFolder = null, bool WindowTitleStats = false, string CpuLimit = "", string RamLimit = "",
         // The Mods page's switches (Web/Backend.ModSwitches.cs): an installed mod loads only when on.
-        bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true);
+        bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true,
+        bool VodkaPreview = false);
 }

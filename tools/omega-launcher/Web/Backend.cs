@@ -96,6 +96,9 @@ internal sealed partial class Backend
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
             case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
             case "storageGo": return MoveStorage(Str(args, "to"));
+            case "vodkaCatalog": return VodkaState();
+            case "vodkaSet": return SetVodkaGraphics(args);
+            case "vodkaPreset": return SetVodkaPreset(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
@@ -709,13 +712,16 @@ internal sealed partial class Backend
     {
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
-        bool ready = RunnerReady && game is not null;
+        bool hasPreview = VodkaRunner() is not null;
+        bool preview = settings.VodkaPreview;
+        bool ready = (preview ? hasPreview : RunnerReady) && game is not null;
         bool trainerReady = !trainerPending && TrainerInstalled(gameDirectory);
         string status = launchPending && statusNote is not null ? statusNote
             : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
-            : !RunnerInstalled ? "Build the runner before launching: run Build-Omega.ps1, or System → Update."
+            : preview && !hasPreview ? "The preview is unavailable. Select Standard or build the preview again."
+            : !preview && !RunnerInstalled ? "Build the standard runner or select an installed preview."
             : game is null ? "Select the folder with the game executable."
-            : statusNote ?? "Ready. Press F1 in game for the runner's menu.";
+            : statusNote ?? (preview ? "Preview ready. Progress is saved separately." : "Ready. Press F1 in game for the runner's menu.");
         int required = checks.Count(c => c.Level == Level.Required);
         int warnings = checks.Count(c => c.Level == Level.Warning);
         return new
@@ -724,7 +730,9 @@ internal sealed partial class Backend
             ready,
             launching = launchPending && shaderProcess is null,
             running = launchPending,
-            canLaunch = ready && !launchPending && !trainerPending && !kerosenePending && !keroseneMultiPending && !coopPending && !meritlinePending,
+            canLaunch = ready && LaunchIdle,
+            vodkaAvailable = hasPreview,
+            vodkaSelected = preview,
             gameValid = game is not null,
             gameDirectory,
             enabled = new
@@ -742,7 +750,8 @@ internal sealed partial class Backend
             shaders = new
             {
                 running = shaderProcess is not null,
-                canStart = shaderProcess is not null || (ready && !launchPending && !trainerPending),
+                preview = shaderPreview,
+                canStart = shaderProcess is not null || (ready && LaunchIdle),
                 text = shaderText,
                 counts = shaderCounts,
                 fraction = shaderFraction,
@@ -789,6 +798,7 @@ internal sealed partial class Backend
 
     private object? Launch(bool shadersOnly, bool confirmed)
     {
+        if (settings.VodkaPreview) return LaunchVodka(shadersOnly);
         var exe = GamePath();
         if (exe is null || repo is null || trainerPending || launchPending)
             return null;
@@ -973,7 +983,7 @@ internal sealed partial class Backend
             shaderCancelled |= runnerProgressState == "cancelled";
             WarmupFinished(shaderCancelled ? "Cancelled" : run.ExitCode == 0 ? "Done" : $"Failed ({run.ExitCode})");
             shaderText = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
-                : run.ExitCode == 0 ? "Shader preparation finished."
+                : run.ExitCode == 0 ? (shaderPreview && shaderTotal == 0 ? "No shader containers found." : "Shader preparation finished.")
                 : $"Shader preparation exited with code {run.ExitCode}. See shader-stderr.log.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -1006,7 +1016,24 @@ internal sealed partial class Backend
     /// The preloader's lines as progress.
     private void ShaderLine(string line)
     {
-        if (line.StartsWith("Preloading shaders:", StringComparison.Ordinal))
+        if (shaderPreview && line.StartsWith("containers   scanning for shaders", StringComparison.Ordinal))
+        {
+            shaderText = "Scanning for preview shaders…";
+            var scan = Regex.Match(line, @"files scanned: (\d+), unique shaders: (\d+)");
+            if (scan.Success)
+                shaderCounts = $"{Number(scan.Groups[1].Value):N0} files scanned · {Number(scan.Groups[2].Value):N0} shaders found";
+        }
+        else if (shaderPreview && Regex.Match(line, @"^PROGRESS (\d+)/(\d+)$") is { Success: true } preview)
+        {
+            int done = Number(preview.Groups[1].Value);
+            int total = Number(preview.Groups[2].Value);
+            if (total == shaderTotal && done < shaderDone) return;
+            SetShaderProgress(done, total);
+            WarmupCounted(done, total);
+            shaderCounts = "";
+            shaderText = $"Preparing preview shaders · {done:N0} / {total:N0}";
+        }
+        else if (line.StartsWith("Preloading shaders:", StringComparison.Ordinal))
             shaderText = "Translating shaders…";
         else if (Regex.Match(line, @"^(\d+) shaders in the cache, (?:([0-9]+) do not translate, )?") is { Success: true } shaders)
         {
@@ -1051,7 +1078,7 @@ internal sealed partial class Backend
     private object? CancelShaders()
     {
         if (shaderProcess is not { } run) return null;
-        if (RunnerCancel())
+        if (!shaderPreview && RunnerCancel())
         {
             shaderCancelled = true;
             shaderText = "Cancelling: the runner keeps what it has built…";
@@ -1260,6 +1287,8 @@ internal sealed partial class Backend
         if (what == "shaderLog")
         {
             string log = File.Exists(RunnerWarmupLog) ? RunnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
+            if (shaderPreview || (shaderProcess is null && ReadWarmupRuns().FirstOrDefault()?.Preview == true))
+                log = PreviewWarmupLog;
             if (!File.Exists(log)) return new { toast = "No warm-up has written a log yet." };
             Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
             return null;
