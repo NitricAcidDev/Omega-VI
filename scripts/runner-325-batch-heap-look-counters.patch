@@ -1,0 +1,96 @@
+Count buffer-view visits once per completed worker chunk instead of using
+a shared atomic for every slot. Reuse the pass's fixed grow and picked-write settings.
+DARNER_OMEGA_BATCH_HEAP_LOOKS=0 restores per-slot diagnostics accounting.
+
+diff --git a/crates/darner-gpu/src/draw.rs b/crates/darner-gpu/src/draw.rs
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -2193,6 +2193,13 @@
+ /// they show are to be refreshed.
+ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::host::HostHeap, frame: u64) -> Vec<crate::host::aside::Refresh> {
+     let started = std::time::Instant::now();
++    let grow = crate::shadow::grow();
++    let picked = crate::picked::on();
++    #[cfg(feature = "diagnostics")]
++    let batch_looks = {
++        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        *ON.get_or_init(|| std::env::var_os("DARNER_OMEGA_BATCH_HEAP_LOOKS").is_none_or(|v| v != "0"))
++    };
+     // Per host heap: the host copy and range each slot's buffer view
+     // reads, kept from pass to pass. Only the slots written since the
+     // last pass are looked at again (83,000 slots a pass otherwise, 0.1 s
+@@ -2216,7 +2223,7 @@
+     };
+     *passes += 1;
+     #[cfg(feature = "diagnostics")]
+-    if crate::shadow::grow() {
++    if grow {
+         HEAP_LOOKS[1].fetch_add(1, Ordering::Relaxed);
+     }
+     // Slots kept on a window a longer one took the place of are looked at
+@@ -2224,7 +2231,7 @@
+     // `look` makes them again on the longer one (`crate::shadow::grow`).
+     // Meanwhile what shaders write through the one is not in the other
+     // before the copy back and a refresh, a frame late.
+-    if !all && crate::shadow::grow() && crate::shadow::any_taken_over() {
++    if !all && grow && crate::shadow::any_taken_over() {
+         slots.extend(ranges.slots_where(|copy| copy.is_taken_over()));
+         slots.sort_unstable();
+         slots.dedup();
+@@ -2249,7 +2256,7 @@
+     // an unordered view.
+     let look = |batch: &mut crate::descriptor::host::QueueFlusher<'_>, index: u32| {
+         #[cfg(feature = "diagnostics")]
+-        if crate::shadow::grow() {
++        if grow && !batch_looks {
+             HEAP_LOOKS[0].fetch_add(1, Ordering::Relaxed);
+         }
+         // Table membership alone does not refresh an indexed buffer.
+@@ -2274,7 +2281,7 @@
+         #[cfg(feature = "diagnostics")]
+         if host.shows(index, &shadow.buffer) == Some(false) {
+             HEAP_VIEWS_ELSEWHERE.fetch_add(1, Ordering::Relaxed);
+-            if crate::shadow::grow() {
++            if grow {
+                 if let Some(shown) = host.shown(index) {
+                     let why = crate::shadow::copy_kind(&shown) * 5 + crate::shadow::copy_kind(&shadow.buffer);
+                     HEAP_ELSEWHERE_WHY[why].fetch_add(1, Ordering::Relaxed);
+@@ -2291,7 +2298,7 @@
+         // from the window's start), a title buffer made or let go since the
+         // slot was. Made again once, on what is found now; what it showed is
+         // retired by `keep`.
+-        if crate::shadow::grow() && host.shows(index, &shadow.buffer) == Some(false) {
++        if grow && host.shows(index, &shadow.buffer) == Some(false) {
+             host.make_again(index);
+             view = host.mirror(index, heap.handle(index)?, true)?;
+             (shadow, address, len) = crate::descriptor::host::buffer_copy(&view)?;
+@@ -2300,7 +2307,7 @@
+                 HEAP_VIEWS_STILL_ELSEWHERE.fetch_add(1, Ordering::Relaxed);
+             }
+         }
+-        let written = crate::picked::on() && view_kind(&view) == Some(ResourceType::Uav);
++        let written = picked && view_kind(&view) == Some(ResourceType::Uav);
+         Some(((shadow, address, address + len), written))
+     };
+     // Some slots at a time, on several threads.
+@@ -2329,6 +2336,11 @@
+         } else {
+             parts[n].iter().map(|&index| (index, look(&mut batch, index))).collect()
+         };
++        #[cfg(feature = "diagnostics")]
++        if grow && batch_looks {
++            // Each slot was looked at once, including those deferred until the end.
++            HEAP_LOOKS[0].fetch_add(looked.len() as u64, Ordering::Relaxed);
++        }
+         let _ = found[n].set(looked);
+     });
+     if alive
+@@ -2347,7 +2359,7 @@
+         });
+         ranges.set(index, range);
+     }
+-    if crate::picked::on() {
++    if picked {
+         crate::picked::shown(unordered, all);
+     }
+     #[cfg(feature = "diagnostics")]
