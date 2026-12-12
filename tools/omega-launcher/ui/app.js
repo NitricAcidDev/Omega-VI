@@ -622,6 +622,9 @@ document.addEventListener("keydown", hideTip);
 // ---- Preview graphics ----
 function buildVodkaGraphics() {
   const panel = $("#vodkaGraphics");
+  const quality = $("#vodkaQuality");
+  const qualityLabels = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" };
+  const choiceLabel = value => Object.hasOwn(qualityLabels, value) ? qualityLabels[value] : value;
   const list = $("#vodkaSettings");
   const search = $("#search");
   $("#openVodkaPreview").onclick = () => run("openVodkaPreview");
@@ -649,6 +652,7 @@ function buildVodkaGraphics() {
       heading.innerHTML = picture ? ICON.display : ICON.effects;
       heading.append(picture ? "Vodka picture" : "Vodka advanced");
       $("#vodkaPresets").hidden = !picture;
+      quality.hidden = true;
       filterRows();
       loadVodkaGraphics();
     }
@@ -698,6 +702,26 @@ function buildVodkaGraphics() {
       const result = await call("vodkaCatalog");
       if (panel.hidden || request !== catalogRequest || !result) return;
       presets.forEach(b => b.disabled = result.playing);
+      quality.hidden = settingsCategory !== "vodka-advanced" || !result.qualityAvailable;
+      if (!quality.hidden) {
+        const item = {
+          local: true, key: "preview_quality", label: "Advanced quality", type: "choice",
+          def: "", emptyLabel: "Title default", get: () => result.quality ?? "mixed",
+          disabled: result.playing,
+          choices: Object.entries(qualityLabels),
+          help: "Sets the advanced options that support all four quality levels. Individual settings can still be changed below.",
+          async onChange(value) {
+            if (item.disabled || value === "mixed") return;
+            item.disabled = true;
+            qualityRow.refresh();
+            await run("vodkaQuality", { value });
+            await loadVodkaGraphics();
+          },
+        };
+        if (result.quality == null) item.choices.unshift(["mixed", "Mixed"]);
+        const qualityRow = row(item, false);
+        quality.replaceChildren(qualityRow);
+      }
       result.rows.unshift({ key: "preview_rt", page: "picture", label: "Ray tracing",
         help: "Hardware builds the scene for ray tracing. Off uses an empty scene for rays.",
         choices: ["hardware", "off"], value: result.rt, defaultValue: "hardware", when: "restart" });
@@ -711,7 +735,7 @@ function buildVodkaGraphics() {
           const isRt = setting.key === "preview_rt";
           const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
             : setting.when === "restart" ? "Applies at next launch" : "";
-          const label = setting.defaultValue ? `Title default (${setting.defaultValue})` : "Title default (read in game)";
+          const label = setting.defaultValue ? `Title default (${choiceLabel(setting.defaultValue)})` : "Title default (read in game)";
           const switchable = setting.choices.length === 2 &&
             setting.choices.includes("off") && setting.choices.includes("on") &&
             ["off", "on"].includes(setting.defaultValue);
@@ -719,7 +743,7 @@ function buildVodkaGraphics() {
             local: true, key: setting.key, label: setting.label, get: () => setting.value,
             def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
             defaultValue: setting.defaultValue, emptyLabel: label,
-            choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, value]),
+            choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, choiceLabel(value)]),
             help: [setting.help, timing, setting.reason, switchable ? label : ""].filter(Boolean).join(" "),
             live: setting.when === "live",
             test: page === "untested",
@@ -730,6 +754,7 @@ function buildVodkaGraphics() {
               try {
                 await call("vodkaSet", { key: setting.key, value });
                 setting.value = value;
+                if (page === "untested" && !quality.hidden) await loadVodkaGraphics();
               } catch (error) {
                 toast(error.message);
               } finally {
@@ -925,6 +950,7 @@ function buildMods() {
   // nothing of it loads. scripts/Install-Kerosene.ps1 does both.
   $("#keroseneInstall").onclick = () => run("keroseneInstall");
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
+  $("#viMpSource").onclick = () => run("url", { url: "https://portwatch-vi.xyz/mods/#vi-mp" });
   $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
 
   // Kerosene Multiplayer (someone else's online addon for Kerosene): installed off into the

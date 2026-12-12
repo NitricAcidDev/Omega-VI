@@ -116,6 +116,7 @@
           <button class="btn" id="vodkaBalanced" title="Hardware RT and Ray Reconstruction, with frame generation off">1080p DLSS Balanced</button>
         </div>
       </div>
+      <div id="vodkaQuality" hidden></div>
       <div id="vodkaSettings"></div>
       <p class="empty muted" id="vodkaNoResults" hidden>No matching settings in this category.</p>
     </section>
@@ -126,6 +127,11 @@
   <!-- Mods -->
   <section class="page" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
+    <div class="card">
+      <div class="card-head"><h3>VI-MP</h3></div>
+      <p class="muted small">External mod listing. Check PortWatch VI for requirements and setup.</p>
+      <div class="row-actions"><button class="link" id="viMpSource">VI-MP on PortWatch VI ›</button></div>
+    </div>
     <div class="card">
       <div class="card-head"><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
       <p class="muted" id="trainerText"></p>

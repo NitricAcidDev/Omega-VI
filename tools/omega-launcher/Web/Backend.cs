@@ -101,6 +101,7 @@ internal sealed partial class Backend
             case "storageGo": return MoveStorage(Str(args, "to"));
             case "openVodkaPreview": return OpenVodkaPreview();
             case "vodkaCatalog" when PreviewMode: return VodkaState();
+            case "vodkaQuality" when PreviewMode: return SetVodkaQuality(args);
             case "vodkaSet" when PreviewMode: return SetVodkaGraphics(args);
             case "vodkaPreset" when PreviewMode: return SetVodkaPreset(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
