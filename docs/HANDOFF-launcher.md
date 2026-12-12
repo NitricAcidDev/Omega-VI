@@ -8,8 +8,10 @@ session picking up the launcher with no other context. The runner side is in
 
 The optional preview lives in `Web/Backend.Vodka.cs`. See
 [the runner](runner.md#vodka-preview) for build and storage. Keep the
-preview and regular graphics files separate. Home → Runner also selects
-which build System → Update and Verify files target. The preview uses a one-time
+preview and regular graphics files separate. The standard launcher's
+Home button opens a separate copy called `Omega Vodka Preview.exe`.
+The filename determines runner selection, updates, and the launcher
+settings directory. The preview uses a one-time
 save import and separate progress thereafter. Verify the first start
 against the existing checkpoint before changing the default. The F1 and
 launcher rows come from the same native catalog. Check a live change in
@@ -18,10 +20,14 @@ verify the round trip. Choose a resolution in F1, verify the launcher
 shows it after exit, then check the effective dimensions at the next
 start. The launcher passes that value in `LARP_RESOLUTION`. Test
 `Title default` too, which should remove the override. The preview
-and Standard share console selection, while their upscaling, RT and
-output settings are independent. Every category in Settings is a
+and Standard have separate console selection, upscaling, RT and output settings. Every category in Settings is a
 tab. The search field filters the active category. The two Vodka
-tabs are available whenever the preview is installed.
+tabs are available whenever the preview is installed. Their rows
+use the standard launcher control. The runner catalog includes
+known defaults. After the game applies its settings for the
+first time on a run, the runner saves the title values F1 read.
+The launcher keeps these readings separate by game executable
+and console. An unseen title default is labeled “read in game.”
 
 ## Ground rules from the owner
 

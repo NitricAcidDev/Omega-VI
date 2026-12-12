@@ -62,7 +62,7 @@ internal sealed class UpdateWindow : Form
     private string commit = "";
     private string fromCommit = "";
 
-    private static string LauncherExe(string repo) => Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe");
+    private static string LauncherExe(string repo) => Path.Combine(repo, "target", "omega-launcher", Launcher.PreviewMode ? Launcher.PreviewExeName : "Omega Launcher.exe");
     private static string LogFile => Path.Combine(Launcher.StateDir, "update.log");
 
     /// Starts the update for the launcher that calls it, which closes next: the update

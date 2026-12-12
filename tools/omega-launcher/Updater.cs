@@ -46,7 +46,10 @@ internal sealed partial class Launcher
             }
         }
         Log -New "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-        $launcher = Join-Path $Repo 'target\omega-launcher\Omega Launcher.exe'
+        $preview = $env:OMEGA_LAUNCHER_PREVIEW -eq '1'
+        $launcherName = if ($preview) { 'Omega Vodka Preview.exe' } else { 'Omega Launcher.exe' }
+        $launcherDir = Join-Path $Repo 'target\omega-launcher'
+        $launcher = Join-Path $launcherDir $launcherName
         # The update window shows these names; keep them in step with UpdateWindow.Steps.
         # The weights are each step's share of the overall bar (the runner build is most of the time).
         $steps = @('Get ready', 'Download the update', 'Build the runner', 'Build the launcher')
@@ -180,7 +183,8 @@ internal sealed partial class Launcher
             # ("Access to the path is denied"): closed, given 10 s, then ended. The update
             # window runs from its own copy elsewhere, so it is not among them.
             Show 0.5 'Closing other launcher windows'
-            $others = @(Get-Process 'Omega Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $launcher })
+            $others = @(Get-Process 'Omega Launcher','Omega Vodka Preview' -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -and (Split-Path -Parent $_.Path) -eq $launcherDir })
             foreach ($o in $others) { [void]$o.CloseMainWindow() }
             foreach ($o in $others) { if (-not $o.WaitForExit(10000)) { Stop-Process -Id $o.Id -Force -ErrorAction SilentlyContinue } }
             # omega.exe is the runner (darner.exe in an install from before the rename).
@@ -236,13 +240,9 @@ internal sealed partial class Launcher
             $vendoredLock = Join-Path $Repo 'third_party\runner\Cargo.lock'
             $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
             $runnerScript = 'scripts\Build-OmegaRunner.ps1'
-            $config = Join-Path $StateDir 'settings.json'
-            if (Test-Path -LiteralPath $config) {
-                $settings = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($settings.VodkaPreview -eq $true) {
-                    $runnerScript = 'scripts\Build-OmegaVodka.ps1'
-                    Note 'Updating the selected Vodka preview'
-                }
+            if ($preview) {
+                $runnerScript = 'scripts\Build-OmegaVodka.ps1'
+                Note 'Updating the Vodka preview'
             }
             $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo $runnerScript))
             if ($Overwrite -ne '1') { $runnerArgs += '-IfChanged' }

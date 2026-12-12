@@ -452,13 +452,5 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .settings-tabs { width: 100%; flex-wrap: wrap; }
 #page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
 #page-settings .section, #vodkaGraphics { width: 100%; }
-#vodkaGraphics .section-body { width: 100%; }
-#vodkaGraphics { margin-bottom: 16px; }
-#vodkaGraphics .section-body { display: block; padding: 0 16px 12px; }
-.preview-presets { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-#vodkaGraphics .search { margin: 12px 0; }
-#vodkaSettings section { padding-block: 4px; }
-.vodka-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 15rem); gap: 16px; align-items: center; padding: 8px 0; }
-.vodka-setting small { display: block; margin-top: 4px; }
-.vodka-setting select { width: 100%; text-align: left; }
-.vodka-setting option { background: #241c35; color: #efe8f7; }
+#vodkaGraphics .card-head { flex-wrap: wrap; }
+.preview-presets { display: flex; flex-wrap: wrap; gap: 8px; }

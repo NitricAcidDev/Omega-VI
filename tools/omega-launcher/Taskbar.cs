@@ -20,7 +20,7 @@ internal static class Taskbar
     /// Before any window is made.
     internal static void ClaimAppId()
     {
-        try { _ = SetCurrentProcessExplicitAppUserModelID(AppId); }
+        try { _ = SetCurrentProcessExplicitAppUserModelID(Launcher.PreviewMode ? AppId + ".Vodka" : AppId); }
         catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException) { }
     }
 

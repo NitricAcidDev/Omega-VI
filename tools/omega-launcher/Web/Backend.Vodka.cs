@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -17,7 +19,20 @@ internal sealed partial class Backend
     private static readonly string VodkaResolution = Path.Combine(VodkaRoot, "output.txt");
 
     private sealed record VodkaSetting(string Key, string Page, string Label, string Help,
-        string When, string Reason, bool AtLaunch, string[] Choices, string Value);
+        string When, string Reason, bool AtLaunch, string[] Choices, string Value, string? DefaultValue);
+
+    private object? OpenVodkaPreview()
+    {
+        if (PreviewMode) return null;
+        string exe = Path.Combine(AppContext.BaseDirectory, PreviewExeName);
+        if (!File.Exists(exe)) return new { toast = "Install the preview launcher with System → Update." };
+        Process.Start(new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = repo ?? AppContext.BaseDirectory,
+            UseShellExecute = false
+        })?.Dispose();
+        return null;
+    }
 
     private static string? VodkaRunner()
     {
@@ -42,7 +57,7 @@ internal sealed partial class Backend
         return (line[..equals].Trim(), value.Trim());
     }
 
-    private static VodkaSetting[] VodkaCatalog(string? exe)
+    private static VodkaSetting[] VodkaCatalog(string? exe, string? snapshot = null)
     {
         if (exe is null) return [];
         var path = Path.Combine(Path.GetDirectoryName(exe)!, "graphics.tsv");
@@ -54,6 +69,16 @@ internal sealed partial class Backend
                 if (VodkaEntry(line) is { } entry) values[entry.Key] = entry.Value;
         }
         string output = File.Exists(VodkaResolution) ? File.ReadAllText(VodkaResolution).Trim() : "";
+        var titleDefaults = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (snapshot is not null && File.Exists(snapshot))
+        {
+            foreach (var line in File.ReadLines(snapshot))
+            {
+                int split = line.IndexOf('\t');
+                if (split > 0 && split < line.Length - 1)
+                    titleDefaults[line[..split]] = line[(split + 1)..];
+            }
+        }
         List<VodkaSetting> settings = [];
         foreach (string line in File.ReadLines(path))
         {
@@ -63,18 +88,32 @@ internal sealed partial class Backend
                 fields[6] is not ("" or "LARP_RESOLUTION")) continue;
             if (fields[0] == "first_person") continue;
             bool atLaunch = fields[6] == "LARP_RESOLUTION";
-            string[] choices = fields[7..];
+            const string prefix = "@default=";
+            bool hasDefault = fields[7].StartsWith(prefix, StringComparison.Ordinal);
+            string? fallback = hasDefault ? fields[7][prefix.Length..] : titleDefaults.GetValueOrDefault(fields[0]);
+            string[] choices = fields[(hasDefault ? 8 : 7)..];
+            if (choices.Length == 0) continue;
             string value = atLaunch ? output : values.GetValueOrDefault(fields[0], "");
             if (!choices.Contains(value, StringComparer.Ordinal)) value = "";
             settings.Add(new(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
-                atLaunch, choices, value));
+                atLaunch, choices, value, fallback));
         }
         return [.. settings];
     }
 
-    private static object VodkaState()
+    private static string? VodkaDefaultsPath(string? game, bool seriesX)
     {
-        var rows = VodkaCatalog(VodkaRunner());
+        if (game is null) return null;
+        var exe = new FileInfo(game);
+        if (!exe.Exists) return null;
+        string identity = $"{exe.FullName}|{exe.Length}|{exe.LastWriteTimeUtc.Ticks}|{seriesX}";
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        return Path.Combine(VodkaRoot, $"title-defaults-{key}.tsv");
+    }
+
+    private object VodkaState()
+    {
+        var rows = VodkaCatalog(VodkaRunner(), VodkaDefaultsPath(GamePath(), settings.SeriesX));
         return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows };
     }
 
@@ -203,9 +242,15 @@ internal sealed partial class Backend
         start.Environment["LARP_DATA_DIR"] = Path.Combine(VodkaRoot, "data");
         start.Environment["LARP_CACHE_DIR"] = Path.Combine(VodkaRoot, "cache");
         start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
+        if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
+            start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         SyncFile();
         start.Environment["OMEGA_START_MENU"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
+        if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
+            start.Environment["LARP_PROMPTS"] = prompt;
+        if (fileValues.GetValueOrDefault("OMEGA_DS_TRIGGERS") == "0")
+            start.Environment["LARP_DS_TRIGGERS"] = "0";
         start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" : "0";
         start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
         if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is

@@ -33,7 +33,7 @@
     <header class="hero">
       <img class="hero-logo" src="omega.png" alt="">
       <div>
-        <h1>Omega VI</h1>
+        <h1 id="heroTitle">Omega VI</h1>
         <p class="muted" id="heroVersion">Launcher</p>
       </div>
       <button class="update-pill" id="updatePill" hidden></button>
@@ -51,12 +51,8 @@
       </div>
     </div>
 
-    <div class="card-head runner-choice" id="runnerChoice" hidden>
-      <h3>Runner</h3>
-      <div class="seg" role="radiogroup" aria-label="Runner">
-        <button role="radio" data-preview="false">Standard</button>
-        <button role="radio" data-preview="true">Vodka preview</button>
-      </div>
+    <div class="card-head" id="previewLauncherLink" hidden>
+      <button class="btn" id="openVodkaPreview">Open Vodka Preview Launcher ›</button>
     </div>
     <div class="card game-card">
       <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
@@ -112,17 +108,16 @@
         <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="vodka-advanced" tabindex="-1" hidden>Vodka advanced</button>
       </nav>
     </div>
-    <section id="vodkaGraphics" class="card" role="tabpanel" aria-labelledby="settingsTabPicture" hidden>
-      <div class="section-body">
-        <p class="muted small">Uses the same settings as F1 in the preview. Advanced settings are unverified. Use F1 for changes while the game runs.</p>
-        <p class="muted small">Both 1080p presets enable hardware ray tracing and Ray Reconstruction and turn frame generation off. They keep the console selected on Home.</p>
-        <div class="preview-presets">
-          <button class="btn" id="vodkaNative">1080p Native · DLAA</button>
-          <button class="btn" id="vodkaBalanced">1080p DLSS Balanced</button>
+    <section id="vodkaGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabPicture" hidden>
+      <div class="card-head">
+        <h3 id="vodkaHeading"></h3>
+        <div class="preview-presets" id="vodkaPresets" aria-label="1080p presets">
+          <button class="btn" id="vodkaNative" title="Hardware RT and Ray Reconstruction, with frame generation off">1080p Native · DLAA</button>
+          <button class="btn" id="vodkaBalanced" title="Hardware RT and Ray Reconstruction, with frame generation off">1080p DLSS Balanced</button>
         </div>
-        <div id="vodkaSettings"></div>
-        <p class="muted small" id="vodkaNoResults" hidden>No matching settings in this category.</p>
       </div>
+      <div id="vodkaSettings"></div>
+      <p class="empty muted" id="vodkaNoResults" hidden>No matching settings in this category.</p>
     </section>
     <div id="omegaSettings"><div id="sections"></div></div>
     <p class="empty muted" id="noResults" hidden>No setting matches that search.</p>

@@ -36,8 +36,11 @@ internal sealed partial class Backend
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
         fileValues = [];
-        MigrateControls();
-        MigrateLeaveOut();
+        if (!PreviewMode)
+        {
+            MigrateControls();
+            MigrateLeaveOut();
+        }
         if (TryReadFile(out var file)) Reconcile(file);
         sync.Tick += (_, _) =>
         {
@@ -96,9 +99,10 @@ internal sealed partial class Backend
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
             case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
             case "storageGo": return MoveStorage(Str(args, "to"));
-            case "vodkaCatalog": return VodkaState();
-            case "vodkaSet": return SetVodkaGraphics(args);
-            case "vodkaPreset": return SetVodkaPreset(args);
+            case "openVodkaPreview": return OpenVodkaPreview();
+            case "vodkaCatalog" when PreviewMode: return VodkaState();
+            case "vodkaSet" when PreviewMode: return SetVodkaGraphics(args);
+            case "vodkaPreset" when PreviewMode: return SetVodkaPreset(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
@@ -306,7 +310,7 @@ internal sealed partial class Backend
                 SaveSettings();
                 if (key == "Folder") trainerMessage = null;
                 // A mod's files follow its switch now with the game closed, else at the next start.
-                if (ModSwitchKey(key) || key == "Folder") TryApplyModSwitches();
+                if (!PreviewMode && (ModSwitchKey(key) || key == "Folder")) TryApplyModSwitches();
             }
             if (!launchPending) statusNote = null;
         }
@@ -369,6 +373,7 @@ internal sealed partial class Backend
     /// The runner keeps folders.txt in its default home even after F1 moves its settings.
     private static (string File, string? Previous) SettingsPaths()
     {
+        if (PreviewMode) return (Path.Combine(StateDir, "runner-preferences.txt"), null);
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test)
             return (test, null);
         const string name = "darner-settings.txt";
@@ -415,7 +420,7 @@ internal sealed partial class Backend
         {
             var (file, previous) = SettingsPaths();
             values = ReadLauncherValues(ReadSettingsLines(file, previous) ?? []);
-            AddF1Files(values);
+            if (!PreviewMode) AddF1Files(values);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -435,7 +440,7 @@ internal sealed partial class Backend
             List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, runner);
             var now = ReadLauncherValues(lines);
-            AddF1Files(now);
+            if (!PreviewMode) AddF1Files(now);
             Reconcile(now);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -713,13 +718,13 @@ internal sealed partial class Backend
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
         bool hasPreview = VodkaRunner() is not null;
-        bool preview = settings.VodkaPreview;
+        bool preview = PreviewMode;
         bool ready = (preview ? hasPreview : RunnerReady) && game is not null;
         bool trainerReady = !trainerPending && TrainerInstalled(gameDirectory);
         string status = launchPending && statusNote is not null ? statusNote
             : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
-            : preview && !hasPreview ? "The preview is unavailable. Select Standard or build the preview again."
-            : !preview && !RunnerInstalled ? "Build the standard runner or select an installed preview."
+            : preview && !hasPreview ? "Build the preview with System → Update."
+            : !preview && !RunnerInstalled ? "Build the standard runner or use System → Update."
             : game is null ? "Select the folder with the game executable."
             : statusNote ?? (preview ? "Preview ready. Progress is saved separately." : "Ready. Press F1 in game for the runner's menu.");
         int required = checks.Count(c => c.Level == Level.Required);
@@ -731,7 +736,8 @@ internal sealed partial class Backend
             launching = launchPending && shaderProcess is null,
             running = launchPending,
             canLaunch = ready && LaunchIdle,
-            vodkaAvailable = hasPreview,
+            vodkaAvailable = preview && hasPreview,
+            vodkaLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PreviewExeName)),
             vodkaSelected = preview,
             gameValid = game is not null,
             gameDirectory,
@@ -798,7 +804,7 @@ internal sealed partial class Backend
 
     private object? Launch(bool shadersOnly, bool confirmed)
     {
-        if (settings.VodkaPreview) return LaunchVodka(shadersOnly);
+        if (PreviewMode) return LaunchVodka(shadersOnly);
         var exe = GamePath();
         if (exe is null || repo is null || trainerPending || launchPending)
             return null;

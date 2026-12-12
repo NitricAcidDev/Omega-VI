@@ -170,7 +170,7 @@ internal sealed partial class Backend
             left,
             elapsed = running ? (DateTime.Now - shaderStarted).TotalSeconds : 0,
             freeRam = FreeMemoryBytes(),
-            runner = running ? shaderRunner : settings.VodkaPreview ? "Vodka preview" : "Omega's runner",
+            runner = running ? shaderRunner : PreviewMode ? "Vodka preview" : "Omega's runner",
             game = string.IsNullOrWhiteSpace(settings.Folder) ? "" : Path.GetFileName(settings.Folder.TrimEnd('\\', '/')),
             runs = ReadWarmupRuns().Select(r => new
             {

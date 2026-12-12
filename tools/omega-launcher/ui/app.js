@@ -56,11 +56,13 @@ function current(item) {
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
 }
 function isDefault(item) {
+  if (item.local) return current(item) === item.def;
   if (item.virtual) return true;
   if (runnerSetting(item.key) || fileSetting(item.key)) return raw(item.key) == null || current(item) === String(item.def ?? "");
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
+  if (item.local) return !item.disabled;
   if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
       ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
@@ -119,14 +121,14 @@ function toggle(item, onChange) {
   const b = el("button", "switch control");
   b.setAttribute("role", "switch");
   b.setAttribute("aria-label", item.label);
-  const launcher = !runnerSetting(item.key);
+  const launcher = !item.local && !runnerSetting(item.key);
   const [off, on] = item.choices || ON;
   b.onclick = () => {
     const checked = b.getAttribute("aria-checked") === "true";
     onChange(launcher ? !checked : (checked ? off : on));
   };
   b.refresh = () => {
-    const v = current(item);
+    const v = current(item) || (item.local ? item.defaultValue : "");
     b.setAttribute("aria-checked", String(launcher ? !!v : v !== off));
   };
   return b;
@@ -327,7 +329,7 @@ function row(item, compact) {
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
   reset.title = "Back to the default";
-  reset.onclick = () => change(runnerSetting(item.key) || fileSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
+  reset.onclick = () => change(item.local ? item.def : runnerSetting(item.key) || fileSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
   r.append(text, reset, control);
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
@@ -342,8 +344,11 @@ function row(item, compact) {
     reset.hidden = !changed;
     r.hidden = hiddenItem(item) || r.filtered;
   };
-  if (!rows.has(item.key)) rows.set(item.key, []);
-  rows.get(item.key).push({ refresh, row: r });
+  r.refresh = refresh;
+  if (!item.local) {
+    if (!rows.has(item.key)) rows.set(item.key, []);
+    rows.get(item.key).push({ refresh, row: r });
+  }
   refresh();
   return r;
 }
@@ -619,12 +624,11 @@ function buildVodkaGraphics() {
   const panel = $("#vodkaGraphics");
   const list = $("#vodkaSettings");
   const search = $("#search");
-  for (const button of $$("#runnerChoice button")) {
-    button.onclick = () => set("VodkaPreview", button.dataset.preview === "true");
-  }
+  $("#openVodkaPreview").onclick = () => run("openVodkaPreview");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
   function selectPage(page, focus = false) {
+    closeMenu();
     settingsCategory = page;
     const isVodka = page.startsWith("vodka-");
     for (const tab of tabs) {
@@ -640,6 +644,11 @@ function buildVodkaGraphics() {
     $("#page-settings").scrollTop = 0;
     filter();
     if (isVodka) {
+      const picture = page === "vodka-picture";
+      const heading = $("#vodkaHeading");
+      heading.innerHTML = picture ? ICON.display : ICON.effects;
+      heading.append(picture ? "Vodka picture" : "Vodka advanced");
+      $("#vodkaPresets").hidden = !picture;
       filterRows();
       loadVodkaGraphics();
     }
@@ -662,12 +671,13 @@ function buildVodkaGraphics() {
   };
   const filterRows = () => {
     const query = search.value.trim().toLowerCase();
-    for (const setting of list.querySelectorAll("label")) {
-      setting.hidden = !setting.firstElementChild.textContent.toLowerCase().includes(query);
+    for (const setting of list.querySelectorAll(".setting")) {
+      setting.filtered = !setting.search.includes(query);
+      setting.refresh();
     }
     let shown = false;
     for (const group of list.querySelectorAll("section")) {
-      group.hidden = group.dataset.graphicsPage !== settingsCategory || !group.querySelector("label:not([hidden])");
+      group.hidden = group.dataset.graphicsPage !== settingsCategory || !group.querySelector(".setting:not([hidden])");
       shown ||= !group.hidden;
     }
     $("#vodkaNoResults").hidden = shown || !query;
@@ -690,41 +700,46 @@ function buildVodkaGraphics() {
       presets.forEach(b => b.disabled = result.playing);
       result.rows.unshift({ key: "preview_rt", page: "picture", label: "Ray tracing",
         help: "Hardware builds the scene for ray tracing. Off uses an empty scene for rays.",
-        choices: ["hardware", "off"], value: result.rt, when: "restart" });
+        choices: ["hardware", "off"], value: result.rt, defaultValue: "hardware", when: "restart" });
+      closeMenu();
       list.replaceChildren();
       for (const [page, title] of [["picture", "Picture"], ["untested", "Advanced"]]) {
-        const group = el("section");
+        const group = el("section", "section-body");
         group.dataset.graphicsPage = page === "picture" ? "vodka-picture" : "vodka-advanced";
         group.setAttribute("aria-label", title);
         for (const setting of result.rows.filter(row => row.page === page)) {
-          const item = el("label", "vodka-setting");
-          const copy = el("span");
-          const when = setting.when === "frame-reset" ? "Applies after a frame reset"
-            : setting.when === "restart" ? "Applies at next launch" : "Applies live in F1";
-          copy.append(el("strong", null, setting.label),
-            el("small", "muted", [setting.help, when, setting.reason].filter(Boolean).join(" ")));
-          const select = el("select", "btn");
-          for (const value of setting.key === "preview_rt" ? setting.choices : ["", ...setting.choices]) {
-            const option = el("option", null, value || "Title default");
-            option.value = value;
-            select.append(option);
-          }
-          select.value = setting.value;
-          select.disabled = result.playing;
-          select.onchange = async () => {
-            select.disabled = true;
-            try {
-              await call("vodkaSet", { key: setting.key, value: select.value });
-              setting.value = select.value;
-            } catch (error) {
-              select.value = setting.value;
-              toast(error.message);
-            } finally {
-              select.disabled = !!state.running;
-            }
+          const isRt = setting.key === "preview_rt";
+          const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
+            : setting.when === "restart" ? "Applies at next launch" : "";
+          const label = setting.defaultValue ? `Title default (${setting.defaultValue})` : "Title default (read in game)";
+          const switchable = setting.choices.length === 2 &&
+            setting.choices.includes("off") && setting.choices.includes("on") &&
+            ["off", "on"].includes(setting.defaultValue);
+          const item = {
+            local: true, key: setting.key, label: setting.label, get: () => setting.value,
+            def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
+            defaultValue: setting.defaultValue, emptyLabel: label,
+            choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, value]),
+            help: [setting.help, timing, setting.reason, switchable ? label : ""].filter(Boolean).join(" "),
+            live: setting.when === "live",
+            test: page === "untested",
+            async onChange(value) {
+              if (item.disabled) return;
+              item.disabled = true;
+              control.refresh();
+              try {
+                await call("vodkaSet", { key: setting.key, value });
+                setting.value = value;
+              } catch (error) {
+                toast(error.message);
+              } finally {
+                item.disabled = !!state.running;
+                control.refresh();
+              }
+            },
           };
-          item.append(copy, select);
-          group.append(item);
+          const control = row(item, false);
+          group.append(control);
         }
         list.append(group);
       }
@@ -734,13 +749,18 @@ function buildVodkaGraphics() {
     }
   }
   window.refreshVodkaGraphics = () => {
-    if (!state.vodkaAvailable && settingsCategory.startsWith("vodka-")) selectPage(SECTIONS[0].id);
+    if (state.vodkaSelected && state.vodkaAvailable && !tabs.some(t => !t.hidden && t.dataset.settingsPane === settingsCategory))
+      selectPage("vodka-picture");
     else if (!panel.hidden) loadVodkaGraphics();
   };
   selectPage(SECTIONS[0].id);
 }
 
 // ---- Settings ----
+const PREVIEW_OMEGA_SETTINGS = new Set([
+  "OMEGA_PANEL", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
+  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS",
+]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
   const sections = $("#sections"), tabs = $("#settingsTabs");
@@ -778,10 +798,11 @@ function buildSettings() {
 function filter() {
   const q = $("#search").value.trim().toLowerCase();
   let shown = 0;
-  $$(".section").forEach(card => {
+  $$("#sections .section").forEach(card => {
     let n = 0;
     $$(".setting", card).forEach(r => {
-      r.filtered = q && !r.search.includes(q);
+      r.filtered = (state.vodkaSelected && !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key)) ||
+        (q && !r.search.includes(q));
       const item = byKey[r.dataset.key];
       r.hidden = r.filtered || hiddenItem(item);
       const label = $(".label", r);
@@ -1114,24 +1135,26 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 
 function renderState() {
   const s = state;
-  const preview = $("#runnerChoice");
+  const preview = $("#previewSummary");
   const selected = !!s.vodkaSelected;
-  preview.hidden = !s.vodkaAvailable && !selected;
-  for (const button of $$("button", preview)) {
-    const isPreview = button.dataset.preview === "true";
-    button.classList.toggle("on", selected === isPreview);
-    button.setAttribute("aria-checked", String(selected === isPreview));
-    button.disabled = !!s.running || (isPreview && !s.vodkaAvailable);
+  $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
+  $("#heroTitle").textContent = selected ? "Omega VI Vodka Preview" : "Omega VI";
+  $(".tab[data-page='mods']").hidden = selected;
+  for (const tab of $$("#settingsTabs button:not([id^='settingsTabPicture']):not([id^='settingsTabAdvanced'])")) {
+    const category = tab.dataset.settingsPane;
+    const rows = $$("#section-" + category + " .setting");
+    const available = rows.filter(row => !selected || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key));
+    tab.hidden = available.length === 0;
   }
   $(".game-card").classList.toggle("preview", selected);
   $("#previewSummary").hidden = !selected;
   $("#openPreviewGraphics").disabled = !s.vodkaAvailable;
   $("#quick").closest(".card").hidden = selected;
-  $("#playtimeCard").hidden = selected;
   $("#settingsTabPicture").hidden = $("#settingsTabAdvanced").hidden = !s.vodkaAvailable;
   const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable);
   if (preview.dataset.graphicsStatus !== graphicsStatus) {
     preview.dataset.graphicsStatus = graphicsStatus;
+    filter();
     window.refreshVodkaGraphics?.();
   }
   $("#status").textContent = s.status || "";
