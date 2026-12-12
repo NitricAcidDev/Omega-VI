@@ -29,11 +29,23 @@ defaults and records game defaults on first settings apply for
 each console. The preview now opens as its own launcher from Standard.
 Its settings cover graphics and connected Omega features. The Mods tab
 requires a Vodka compatibility pass before it can be enabled.
-Verify an unset row before and after a game launch.
+Verify an unset row before and after a game launch. The owner also
+reported colored vertical bands across vehicle paint, glass and chrome
+at max settings. Retest after a normal restart with the same camera
+and unchanged settings, then compare Reflection quality at Title
+default and Ultra with RT, Ray Reconstruction and other settings held
+fixed. Cause and persistence after restart are unverified.
+The same preview revision later exited with an unhandled title access
+violation on a read from `0xffffffffffffffff`. The log identifies the
+failing instruction but does not establish a connection to reflections,
+quality settings or memory pressure. Keep the crash and reflection
+checks open.
 Verify the glyphs on keyboard, Xbox and PlayStation and the two
 window icons on Windows. Verify the current HUD against the
-original Omega panel. The exact submit and VRAM bar labels and
-the multiplayer tile still need work.
+original Omega panel. Patch 11 adds measured Submit and VRAM
+meters. It separates copy preparation from submit and GPU waits
+because these can overlap. The per-pool labels and multiplayer tile
+still need work. Test the meters in the rebuilt preview.
 Both upstream warm-ups skipped 232 containers. The stock preloader only
 used raw translations even where gameplay could use a replacement with
 its own interface. Patch 05 adds that path to the preview preloader.
