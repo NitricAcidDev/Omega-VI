@@ -187,6 +187,8 @@ if it were not there. A switch flipped while the game runs counts from the next 
 | [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Ctrl+Shift+F11 or Guide |
 | DLSS neural rendering (your own `nvngx_dlssnr.dll`) | **Neural rendering** | live in F1 |
 
+See the external [VI-MP listing on PortWatch VI](https://portwatch-vi.xyz/mods/#vi-mp) for requirements and setup.
+
 Off renames the mod's loadable file to `<name>.off` (the runner loads only `*.dll` from
 `%LOCALAPPDATA%\Omega\darner\mods`, ViceHook only `*.asi`, ScriptHook VI only
 `shvi\plugins\*.asi`); the switches are `KeroseneOn`, `KeroseneMultiOn`, `CoopOn` and

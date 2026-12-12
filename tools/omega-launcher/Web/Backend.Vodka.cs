@@ -111,10 +111,32 @@ internal sealed partial class Backend
         return Path.Combine(VodkaRoot, $"title-defaults-{key}.tsv");
     }
 
+    private static readonly string[] QualityLevels = ["low", "medium", "high", "ultra"];
+
+    private static bool CanApplyQuality(VodkaSetting row) =>
+        row.Page == "untested" && QualityLevels.All(level => row.Choices.Contains(level, StringComparer.Ordinal));
+
+    private static object SetVodkaQuality(JsonObject args)
+    {
+        if (RunnerIsRunning()) throw new InvalidOperationException("Close the game before applying a quality preset.");
+        string value = Str(args, "value");
+        if (value.Length != 0 && !QualityLevels.Contains(value, StringComparer.Ordinal))
+            throw new ArgumentException("Unknown quality level.");
+        var rows = VodkaCatalog(VodkaRunner()).Where(CanApplyQuality).ToArray();
+        if (rows.Length == 0) throw new InvalidOperationException("The preview has no quality settings to update.");
+        List<string> lines = File.Exists(VodkaGraphics) ? [.. File.ReadAllLines(VodkaGraphics)] : [];
+        foreach (var row in rows) EditVodkaEntry(lines, row, value);
+        Directory.CreateDirectory(VodkaRoot);
+        WriteVodkaFile(VodkaGraphics, lines);
+        return new { toast = $"Updated {rows.Length} advanced quality settings." };
+    }
+
     private object VodkaState()
     {
         var rows = VodkaCatalog(VodkaRunner(), VodkaDefaultsPath(GamePath(), settings.SeriesX));
-        return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows };
+        var quality = rows.Where(CanApplyQuality).Select(row => row.Value).Distinct(StringComparer.Ordinal).ToArray();
+        return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows,
+            qualityAvailable = quality.Length != 0, quality = quality.Length == 1 ? quality[0] : null };
     }
 
     private string VodkaCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom

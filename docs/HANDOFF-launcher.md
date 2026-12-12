@@ -26,7 +26,9 @@ start. The launcher passes that value in `LARP_RESOLUTION`. Test
 `Title default` too, which should remove the override. The preview
 and Standard have separate console selection, upscaling, RT and output settings. Every category in Settings is a
 tab. The search field filters the active category. The two Vodka
-tabs are available whenever the preview is installed. Their rows
+tabs are available whenever the preview is installed. Advanced quality
+sets only the rows that expose all four named tiers. Title default
+clears the overrides for those same rows. Their rows
 use the standard launcher control. The runner catalog includes
 known defaults. After the game applies its settings for the
 first time on a run, the runner saves the title values F1 read.
