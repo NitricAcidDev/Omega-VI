@@ -1,0 +1,55 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -246,6 +246,9 @@ fn graphics_catalog() -> Result<()> {
+             setting.key
+         );
+         write!(output, "{}", fields.join("\t"))?;
++        if let Some(default) = setting.target.layer_default() {
++            write!(output, "\t@default={default}")?;
++        }
+         for choice in choices {
+             write!(output, "\t{choice}")?;
+         }
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -814,6 +814,7 @@ pub unsafe fn applying(block: *mut u8) {
+     // SAFETY: the caller's block, writable.
+     unsafe { ui_layout(block, first) };
+     if first {
++        snapshot_title_defaults(&s.opts);
+         println!(
+             "settings       the title's first settings apply: {}",
+             if ours.is_empty() {
+@@ -825,6 +826,30 @@ pub unsafe fn applying(block: *mut u8) {
+     }
+ }
+ 
++/// Record the same unmodified title values the F1 menu displays.
++fn snapshot_title_defaults(options: &[Opt]) {
++    let Some(path) = std::env::var_os("OMEGA_GRAPHICS_DEFAULTS").map(PathBuf::from) else {
++        return;
++    };
++    let mut rows = String::new();
++    for option in options.iter().filter(|option| option.def.target.layer_default().is_none()) {
++        if let Some(value) = option.title.filter(|v| v.is_finite()) {
++            rows.push_str(option.def.key);
++            rows.push('\t');
++            rows.push_str(&option.number(value));
++            rows.push('\n');
++        }
++    }
++    if !rows.is_empty() {
++        let _ = std::thread::Builder::new().name("omega-title-defaults".into()).spawn(move || {
++            // The launcher's settings directory is created before starting the runner.
++            if let Err(error) = save(&path, &rows) {
++                tracing::debug!(%error, "could not record graphics defaults");
++            }
++        });
++    }
++}
++
+ /// The output this run's first settings apply made current.
+ struct RunOutput {
+     /// The size the title makes its targets at, once (`(0, 0)` before it).
