@@ -117,6 +117,9 @@ internal sealed partial class Backend
         return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows };
     }
 
+    private string VodkaCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
+        ? Path.Combine(custom, "omega-vodka-cache") : Path.Combine(VodkaRoot, "cache");
+
     private bool LaunchIdle => !launchPending && !trainerPending && !kerosenePending &&
         !keroseneMultiPending && !coopPending && !meritlinePending;
 
@@ -240,7 +243,7 @@ internal sealed partial class Backend
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = Path.Combine(VodkaRoot, "data");
-        start.Environment["LARP_CACHE_DIR"] = Path.Combine(VodkaRoot, "cache");
+        start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
         if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
@@ -251,6 +254,10 @@ internal sealed partial class Backend
             start.Environment["LARP_PROMPTS"] = prompt;
         if (fileValues.GetValueOrDefault("OMEGA_DS_TRIGGERS") == "0")
             start.Environment["LARP_DS_TRIGGERS"] = "0";
+        if (fileValues.GetValueOrDefault("OMEGA_DS_LIGHTBAR") is { Length: > 0 } color)
+            start.Environment["LARP_DS_LIGHTBAR"] = color;
+        if (fileValues.GetValueOrDefault("OMEGA_VODKA_MNK") == "0")
+            start.Environment["LARP_MNK"] = "0";
         start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" : "0";
         start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
         if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is

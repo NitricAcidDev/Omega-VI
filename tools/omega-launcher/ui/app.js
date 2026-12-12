@@ -759,7 +759,7 @@ function buildVodkaGraphics() {
 // ---- Settings ----
 const PREVIEW_OMEGA_SETTINGS = new Set([
   "OMEGA_PANEL", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
-  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS",
+  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder",
 ]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
@@ -801,7 +801,7 @@ function filter() {
   $$("#sections .section").forEach(card => {
     let n = 0;
     $$(".setting", card).forEach(r => {
-      r.filtered = (state.vodkaSelected && !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key)) ||
+      r.filtered = (state.vodkaSelected ? !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
         (q && !r.search.includes(q));
       const item = byKey[r.dataset.key];
       r.hidden = r.filtered || hiddenItem(item);
@@ -1143,7 +1143,7 @@ function renderState() {
   for (const tab of $$("#settingsTabs button:not([id^='settingsTabPicture']):not([id^='settingsTabAdvanced'])")) {
     const category = tab.dataset.settingsPane;
     const rows = $$("#section-" + category + " .setting");
-    const available = rows.filter(row => !selected || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key));
+    const available = rows.filter(row => selected ? PREVIEW_OMEGA_SETTINGS.has(row.dataset.key) : !byKey[row.dataset.key]?.previewOnly);
     tab.hidden = available.length === 0;
   }
   $(".game-card").classList.toggle("preview", selected);

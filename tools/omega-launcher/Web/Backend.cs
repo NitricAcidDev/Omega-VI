@@ -1312,6 +1312,7 @@ internal sealed partial class Backend
             "logs" => StateDir,
             "gameLogs" => Path.Combine(OmegaPaths.RunnerHome, "logs"),
             "data" => root,
+            "cache" when PreviewMode => VodkaCacheDirectory(),
             "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,
