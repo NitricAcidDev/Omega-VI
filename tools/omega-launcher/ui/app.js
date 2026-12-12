@@ -1165,7 +1165,7 @@ function renderState() {
   const selected = !!s.vodkaSelected;
   $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
   $("#heroTitle").textContent = selected ? "Omega VI Vodka Preview" : "Omega VI";
-  $(".tab[data-page='mods']").hidden = selected;
+  $("#page-mods").classList.toggle("preview-mods", selected);
   for (const tab of $$("#settingsTabs button:not([id^='settingsTabPicture']):not([id^='settingsTabAdvanced'])")) {
     const category = tab.dataset.settingsPane;
     const rows = $$("#section-" + category + " .setting");
