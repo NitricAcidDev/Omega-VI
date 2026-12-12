@@ -1,0 +1,200 @@
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -1604,9 +1604,8 @@
+ /// Entry flag: the slot was uploaded in part and has a mapped-bytes count
+ /// (`>= 1`) in [`TextureQueue::mapped`].
+ const FLAG_MAPPED: u8 = 1 << 1;
+-/// Entry flag: a slot given up as streamed out whose memory came back
+-/// ([`TextureQueue::changed_soon`]): taken with the slots looked at before,
+-/// the first of a pass.
++/// Entry flag: a slot with a recovery pending after a mapping change.
++/// It is taken with the slots looked at before, ahead of unmarked new writes.
+ const FLAG_SOON: u8 = 1 << 2;
+ /// Sentinel index in [`Due::again`] meaning the slot has no [`Checked`] entry.
+ const NO_CHECKED: u32 = u32::MAX;
+@@ -2180,10 +2179,10 @@
+         }
+     }
+ 
+-    /// Slot `index` holds fresh `entry` (`flags == 0`) now.
++    /// Slot `index` holds a fresh entry or a pending remap recovery.
+     fn put(&mut self, index: u32, entry: Entry) {
+         debug_assert_eq!(entry.index, index);
+-        debug_assert_eq!(entry.flags, 0);
++        debug_assert_eq!(entry.flags & !FLAG_SOON, 0);
+         self.marks.set(index, entry.write);
+         if let Some(buckets) = &mut self.due_buckets {
+             let old_flags = buckets.put(index, entry);
+@@ -2755,19 +2754,32 @@
+     /// written now, whatever was known of it (a pass at work on it does
+     /// not take it out).
+     fn changed(&mut self, index: u32, frame: u64, due: u64) {
++        self.changed_with_flags(index, frame, due, 0);
++    }
++
++    fn changed_with_flags(&mut self, index: u32, frame: u64, due: u64, flags: u8) {
+         self.writes += 1;
+         let write = self.writes;
+         self.marks.note_write(write);
+         let due = self.entry(index).map_or(due, |e| e.due.min(due));
+-        self.put(index, Entry { due, written: frame, write, index, looks: 0, flags: 0 });
++        self.put(index, Entry { due, written: frame, write, index, looks: 0, flags });
+     }
+ 
+     /// [`TextureQueue::changed`] of a slot given up as streamed out whose
+     /// memory came back: taken first by the next pass that has it due.
+     fn changed_soon(&mut self, index: u32, frame: u64, due: u64) {
+-        self.changed(index, frame, due);
+-        let write = self.writes;
+-        self.update_same(index, write, |e| e.flags |= FLAG_SOON);
++        self.changed_with_flags(index, frame, due, FLAG_SOON);
++    }
++
++    /// A partially uploaded slot has more detail to recover after a mapping
++    /// change. Invalidate its old mapping count as for any remap, but retain
++    /// recovery priority across successive remaps before the next pass.
++    fn remapped(&mut self, index: u32, frame: u64, prioritize_mips: bool) {
++        if prioritize_mips && self.entry(index).is_some_and(|e| e.flags & (FLAG_MAPPED | FLAG_SOON) != 0) {
++            self.changed_soon(index, frame, frame + 1);
++        } else {
++            self.changed(index, frame, frame + 1);
++        }
+     }
+ 
+     /// Bytes of slot `index`'s memory that were mapped at its last upload
+@@ -4284,6 +4296,7 @@
+         if slots.is_empty() {
+             return 0;
+         }
++        let prioritize_mips = crate::toggled!("DARNER_OMEGA_STREAMING_MIP_PRIORITY");
+         let mut gone = self.gone_slots.lock().unwrap_or_else(|e| e.into_inner());
+         let mut textures = self.queue(super::queue_site::MADE_DUE);
+         for &slot in &slots {
+@@ -4291,7 +4304,7 @@
+                 textures.changed_soon(slot, frame, frame + 1);
+                 GONE_NEUTRAL[1].fetch_add(1, Relaxed);
+             } else {
+-                textures.changed(slot, frame, frame + 1);
++                textures.remapped(slot, frame, prioritize_mips);
+             }
+         }
+         drop(gone);
+@@ -12672,6 +12685,25 @@
+     }
+ 
+     #[test]
++    fn remapped_partial_mips_keep_priority_without_reusing_stale_bytes() {
++        for indexed in [false, true] {
++            let mut queue = TextureQueue::with_marks_and_index(std::sync::Arc::new(QueueMarks::new(32)), indexed);
++            queue.written(3, 10, 10, false);
++            let write = queue.entry(3).unwrap().write;
++            queue.partly(3, write, 100, 1024);
++            assert_eq!(queue.mapped(3), 1024);
++            queue.remapped(3, 11, true);
++            queue.remapped(3, 12, true);
++            assert_eq!(queue.mapped(3), 0);
++            let entry = queue.entry(3).unwrap();
++            assert_eq!(entry.due, 12);
++            assert_eq!(entry.flags, FLAG_SOON);
++            queue.remapped(3, 13, false);
++            assert_eq!(queue.entry(3).unwrap().flags, 0);
++        }
++    }
++
++    #[test]
+     fn due_buckets_matches_flat_on_sampled_wake_and_flag_soon() {
+         let mut flat = TextureQueue::with_marks_and_index(std::sync::Arc::new(QueueMarks::new(32)), false);
+         let mut idx = TextureQueue::with_marks_and_index(std::sync::Arc::new(QueueMarks::new(32)), true);
+--- a/crates/darner-gpu/src/lib.rs
++++ b/crates/darner-gpu/src/lib.rs
+@@ -484,6 +484,7 @@
+     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+     static LAST: AtomicU64 = AtomicU64::new(0);
+     let before = LAST.swap(drawn, Relaxed);
++    crate::rt_reads::base_present();
+     // `DARNER_FRAME_INTERVAL_DRAWS`: the clock by the frame's draws.
+     crate::frame::frame_drew(drawn.saturating_sub(before));
+     if WORLD_SINCE.get().is_none() && world_reached(before, drawn) && WORLD_SINCE.set(std::time::Instant::now()).is_ok() {
+--- a/crates/darner-gpu/src/rt_reads.rs
++++ b/crates/darner-gpu/src/rt_reads.rs
+@@ -48,6 +48,12 @@
+ 
+ /// Frames a tabled write waits while ray queries run (139).
+ pub(crate) const RT_GRACE: u64 = 2;
++/// Two frames at this interval already defer a slot for at least 134 ms.
++const SLOW_PRESENT_MS: u64 = 67;
++#[cfg(windows)]
++static LAST_PRESENT_TICK: AtomicU64 = AtomicU64::new(0);
++static PRESENT_INTERVAL_MS: AtomicU64 = AtomicU64::new(0);
++static SLOW_GRACE: AtomicU64 = AtomicU64::new(0);
+ 
+ fn switch(name: &str) -> bool {
+     std::env::var_os(name).is_none_or(|v| v != "0")
+@@ -79,6 +85,24 @@
+     *ON.get_or_init(|| switch("DARNER_OMEGA_RT_TABLED_GRACE"))
+ }
+ 
++fn slow_grace_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| switch("DARNER_OMEGA_RT_SLOW_GRACE"))
++}
++
++/// Measure between game presents, independent of frame-generation output.
++#[cfg(windows)]
++pub(crate) fn base_present() {
++    if !slow_grace_on() || !tabled_grace_on() {
++        return;
++    }
++    let now = crate::host::now_ms() + 1;
++    let last = LAST_PRESENT_TICK.swap(now, Relaxed);
++    if last != 0 {
++        PRESENT_INTERVAL_MS.store(now.saturating_sub(last), Relaxed);
++    }
++}
++
+ /// A dispatch with ray queries is being recorded.
+ pub(crate) fn note() {
+     let now = crate::frame::current().wrapping_add(1);
+@@ -98,14 +122,19 @@
+ }
+ 
+ /// The frames a write of a table's slot waits for its draw (139):
+-/// `normal`, or [`RT_GRACE`] while ray queries run.
++/// `normal`, or at most [`RT_GRACE`] while ray queries run.
+ pub(crate) fn tabled_grace(normal: u64, frame: u64) -> u64 {
+-    if tabled_grace_on() && active(frame) && normal > RT_GRACE {
++    if normal < RT_GRACE || !tabled_grace_on() || !active(frame) {
++        return normal;
++    }
++    if PRESENT_INTERVAL_MS.load(Relaxed) >= SLOW_PRESENT_MS {
++        SLOW_GRACE.fetch_add(1, Relaxed);
++        return 1;
++    }
++    if normal > RT_GRACE {
+         COUNTS[SHORT_GRACE].fetch_add(1, Relaxed);
+-        RT_GRACE
+-    } else {
+-        normal
+     }
++    RT_GRACE
+ }
+ 
+ /// The log's line every five seconds (with the ray-query lines), once ray
+@@ -116,7 +145,7 @@
+     }
+     let c = COUNTS.each_ref().map(|a| a.load(Relaxed));
+     tracing::info!(
+-        "textures ray queries read by index (Omega), since the start: {} ray-query dispatches ran the texture pass first, taking {} slots written since the frame's pass (DARNER_OMEGA_RT_TEXTURE_PASS={}); {} slot eviction passes skipped while ray queries run (DARNER_OMEGA_RT_SLOT_KEEP={}); {} writes of tables' slots due in {} frames, not 8 (DARNER_OMEGA_RT_TABLED_GRACE={})",
++        "textures ray queries read by index (Omega), since the start: {} ray-query dispatches ran the texture pass first, taking {} slots written since the frame's pass (DARNER_OMEGA_RT_TEXTURE_PASS={}); {} slot eviction passes skipped while ray queries run (DARNER_OMEGA_RT_SLOT_KEEP={}); {} writes of tables' slots due in {} frames (DARNER_OMEGA_RT_TABLED_GRACE={}); {} due in 1 frame after slow game presents (DARNER_OMEGA_RT_SLOW_GRACE={})",
+         c[PASSES],
+         c[TAKEN],
+         u8::from(texture_pass_on()),
+@@ -125,6 +154,8 @@
+         c[SHORT_GRACE],
+         RT_GRACE,
+         u8::from(tabled_grace_on()),
++        SLOW_GRACE.load(Relaxed),
++        u8::from(slow_grace_on()),
+     );
+ }
+ 
