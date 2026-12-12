@@ -1,0 +1,26 @@
+Omega: keep explicit texture-to-buffer readback destinations in the
+in-flight hazard ranges by default. This includes the 80-byte and 16-byte
+exposure copies. The existing hazard checks decide which later work waits
+for the relay to land the readbacks.
+
+Set DARNER_OMEGA_EXPLICIT_READBACK_ORDER=0 before launch to use the
+previous behavior. Keep the choice fixed for the process: each flight
+captures its ranges at submission, and the card-step planner uses the
+same choice when deciding whether to scan those lists for explicit copies.
+
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -7915,7 +7915,11 @@
+ /// Explicit texture-to-buffer readbacks include the title's 5x1 and 1x1
+ /// exposure copies. Track their destinations until the relay lands them.
+ fn explicit_readback_order() -> bool {
+-    crate::asked_for!("DARNER_OMEGA_EXPLICIT_READBACK_ORDER")
++    // The planner and the already recorded flights must use the same mode.
++    static ORDERED: OnceLock<bool> = OnceLock::new();
++    *ORDERED.get_or_init(|| {
++        std::env::var_os("DARNER_OMEGA_EXPLICIT_READBACK_ORDER").is_none_or(|value| value != "0")
++    })
+ }
+ 
+ /// Keep the explicit readback destinations pending across submissions, as
