@@ -297,7 +297,11 @@ internal sealed partial class Backend
         start.Environment["NO_COLOR"] = "1";
         start.Environment["LARP_SHADER_REPLACE"] = Path.Combine(slot, "shader-replace");
         start.Environment["LARP_DLSS_PATH"] = Path.Combine(slot, "dlss");
-        start.Environment["LARP_STREAMLINE_DIR"] = Path.Combine(slot, "streamline");
+        string streamline = settings.StreamlineFolder is { Length: > 0 } custom
+            ? custom : Path.Combine(slot, "streamline");
+        if (!File.Exists(Path.Combine(streamline, "sl.interposer.dll")))
+            return new { toast = "Choose a Streamline folder containing sl.interposer.dll, or clear the override to use the preview SDK." };
+        start.Environment["LARP_STREAMLINE_DIR"] = streamline;
         start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
         start.Environment["LARP_MNK_BINDINGS"] = Path.Combine(VodkaRoot, "bindings.ini");
