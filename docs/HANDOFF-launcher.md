@@ -11,7 +11,9 @@ The optional preview lives in `Web/Backend.Vodka.cs`. See
 preview and regular graphics files separate. The standard launcher's
 Home button opens a separate copy called `Omega Vodka Preview.exe`.
 The filename determines runner selection, updates, and the launcher
-settings directory. The preview uses a one-time
+settings directory. The preview has independent controller, prompt,
+and cache settings. An overridden cache folder is shared between
+Warm-up and gameplay inside its own `omega-vodka-cache` subdirectory. The preview uses a one-time
 save import and separate progress thereafter. Verify the first start
 against the existing checkpoint before changing the default. The F1 and
 launcher rows come from the same native catalog. Check a live change in

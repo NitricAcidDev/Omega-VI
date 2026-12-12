@@ -235,6 +235,7 @@ const SECTIONS = [
   {
     id: "controls", title: "Controls", icon: "keyboard",
     items: [
+      { key: "OMEGA_VODKA_MNK", label: "Mouse and keyboard", type: "toggle", choices: ["0", ""], def: "", previewOnly: true, help: "Off leaves gameplay input to the controller. Change key bindings in F1." },
       { key: "OMEGA_CONTROLS", label: "Controls", type: "choice", choices: [["", "Auto"], ["keyboard", "Mouse and keyboard"], ["gamepad", "Controller only"], ["dualsense", "DualSense (native)"]], def: "", help: "Auto: a controller and the mouse and keyboard; prompts follow the last one used. Mouse look, the key bindings and mouse capture are on with Auto and Mouse and keyboard, off with Controller only and DualSense." },
       ...BINDINGS.map(([name, label, def], i) => ({ key: "BIND_" + name, label: "Key: " + label, type: "key", def,
         help: i ? undefined : "F1's key bindings (bindings.ini, saved at once). Click, then press a key or mouse button; Esc cancels. Used with Controls on Auto or Mouse and keyboard." })),
@@ -289,6 +290,7 @@ const SECTIONS = [
   {
     id: "folders", title: "Folders", icon: "folder",
     items: [
+      { key: "CacheFolder", label: "Preview cache folder", type: "folder", previewOnly: true, placeholder: "Default: Local AppData\\Omega\\vodka\\cache", help: "Shader warm-up and gameplay use the omega-vodka-cache subfolder of your chosen folder." },
       { key: "StorageRoot", label: "Storage location", type: "storage", placeholder: "Default: Local AppData\\Omega", onChange: v => run("storage", { to: v || "" }), help: "Runners, saves, shader caches and settings. Move… moves them to another folder (the launcher restarts) and Local AppData\\Omega links there; ✕ moves them back." },
       { key: "OMEGA_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\\Omega\\data", help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
       { key: "StreamlineFolder", label: "Streamline (DLSS) folder", type: "folder", placeholder: "Default NVIDIA SDK location", help: "Must contain sl.interposer.dll." },
