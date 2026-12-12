@@ -4,6 +4,61 @@ Omega VI's runner, `omega.exe`, is built from the source of Darner (GPL-3.0,
 `https://git.gtahub.st/TrustNo1/Darner`) with Omega's changes; the credits are in the README. Its source is part of this repository, so a build never
 depends on another server being up.
 
+## Vodka preview
+
+The preview uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
+by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under
+GPL-3.0. It retains the upstream renderer and replacement shaders.
+With the game closed, run `./Build-Omega.ps1 -VodkaPreview` in PowerShell
+to build the preview and launcher. To build only the preview, run
+`./scripts/Build-OmegaVodka.ps1`.
+Pass `-Upstream` to use an existing checkout at the pinned commit and
+`-RuntimeDirectory` to reuse an existing copy of the runtime files.
+
+Select **Home → Runner → Vodka preview** after building. The launcher
+remembers this choice for Launch and Warm-up. Choose **Standard** to
+return to the original runner and save profile. System → Update builds
+the selected runner and checks the preview installation against its file
+hashes before reusing it. Repair requests a full rebuild.
+The preview has its own `omega.exe` and runtime directory under
+`%LOCALAPPDATA%\Omega\vodka-runner`. Its settings and cache are under
+`%LOCALAPPDATA%\Omega\vodka`. On the first preview launch for a title,
+the launcher copies its Omega saves and persistent storage into that
+preview folder. Further save changes stay in the profile where they were
+made. The launcher publishes the exact graphics choices from the preview
+runner, with Picture and Advanced sections. F1 opens these options in
+the game, F3 shows base frame timings, and F11 switches fullscreen. The
+Warm-up page can prepare the preview's shaders and show its live progress.
+The preview includes the Omega skyline, Continue, GitHub and Settings start
+tiles and waits for queued shaders before Continue opens the game menu.
+Use mouse, keyboard or controller. Alt+Enter is ignored. The preview leaves first-person controls to mods.
+
+**Settings → Vodka picture** and **Vodka advanced** expose 28 Picture and 81 Advanced
+options from the pinned build plus an independent hardware RT switch.
+F1 shows all 109 graphics rows, including output resolution. Both F1 and
+the launcher write the next resolution to `output.txt`. A change takes
+effect when the launcher starts the game again. The separate hardware
+RT switch lives in the launcher. The two 1080p presets set hardware RT,
+Ray Reconstruction and DLSS Native or Balanced and disable frame generation.
+The Home console selection, window stats, start screen, F3 preference and
+VRAM limit carry across. Other graphics controls outside the preview
+section configure the regular runner.
+
+The expanded F3 view reports preparation, copy time, GPU waits, draws,
+drops, render sizes, upscaler, CPU and memory. The F3 panel uses Omega's font, colours and compact stat rows. Some counter groups differ from the original because this runner exposes different measurements. Set
+`LARP_OVERLAY_THEME=ember` to use the upstream style.
+
+Shader preparation applies the same replacement eligibility checks as
+gameplay, including the fallback for a replacement with its own interface.
+Set `OMEGA_WARM_REPLACEMENTS=0` to compare with the original preloader.
+Look for `shader skipped` and `pipeline refused` in the warm-up log to
+distinguish translation failures from host pipeline creation failures.
+
+Keep the preview opt-in until the start screen, F1, F3, multiplayer,
+mods and other runner-specific options have been checked in game.
+Compare the same scene and graphics settings on the preview with Frame
+Generation off before attributing FPS or rendering changes to the port.
+
 ## Layout
 
 - `third_party/runner/` is the upstream release v2026.12.04.01 (commit `9b288a70`) as it was

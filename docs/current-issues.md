@@ -11,6 +11,28 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Vodka runner migration.** The owner reports ~21 base FPS at native
+resolution and ~30 FPS at Balanced on Vodka. An upstream gameplay log
+shows Ray Reconstruction using the title's reflection hit-distance
+guide. Keep checks open for the Omega build until camera pans, reflections,
+heat haze, foliage, streaming, and pipeline drops have been verified at
+matched settings. The preview retains the native renderer and uses an
+isolated save copy. Verify profile loading, the ported Omega start screen,
+F1 and F3 behavior, and shader compatibility before making it the default.
+The owner reported overlapping F1 values, custom start glyphs and
+scrolling launcher category links. The preview now has a bounded
+F1 value column, a native glyph provider and separate category tabs.
+Verify the glyphs on keyboard, Xbox and PlayStation and the two
+window icons on Windows. Verify the current HUD against the
+original Omega panel. The exact submit and VRAM bar labels and
+the multiplayer tile still need work.
+Both upstream warm-ups skipped 232 containers. The stock preloader only
+used raw translations even where gameplay could use a replacement with
+its own interface. Patch 05 adds that path to the preview preloader.
+Compare shader hashes with actual gameplay drops before porting any
+additional translations. Test the original menu sounds, native glyphs and mouse, keyboard and controller navigation
+on the start tiles. Multiplayer integration still needs a separate port.
+
 **V557 moving vehicle reflections, light flicker and fast travel.**
 The owner reports blotchy car paint and glass during movement, with finer
 reflections accumulating while stationary. Mirrors show recognizable detail

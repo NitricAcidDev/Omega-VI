@@ -2,6 +2,20 @@
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 FPS**, depending on the scene. The logged measurements below come from earlier runs.
 
+## Vodka v0.6.3 comparison, 12 December 2026
+
+The owner reported about 21 FPS at native resolution and 30 FPS on
+Balanced in the upstream runner. Frame generation and camera conditions
+were not controlled. Two existing upstream warm-up summaries each
+reported 25,753 prepared shaders and pipelines out of 25,985 containers,
+with 232 skipped. These are reference values only. No gameplay benchmark
+has been run on the Omega preview. The latest offline run was stopped
+at 23,232 of 25,985 to allow the installation to proceed. At the
+last classification, 198 inputs lacked a supported shader stage and
+29 lacked DXIL. The preloader logged 72 replacement applications
+and no pipeline rejections in the processed subset. Completed
+translations remain cached.
+
 ## Series X on the RTX 5080, V473, 11 December 2026 (log only)
 
 City driving at 1440p DLSS Quality, hardware RT, 2x frame generation: 25-31 base FPS, about

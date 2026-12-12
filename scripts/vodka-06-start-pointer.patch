@@ -1,0 +1,174 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 0622141..9b65724 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -65,7 +65,7 @@ pub enum Target {
+     /// [`size`]'s.
+     OutputSize { width_at: usize, height_at: usize },
+     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
+-    /// 0 windowed, 1 borderless fullscreen (default; Alt+Enter toggles).
++    /// 0 windowed, 1 borderless fullscreen (default; F11 toggles).
+     DisplayMode,
+     /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
+     Hdr,
+@@ -387,7 +387,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "display_mode",
+         page: Page::Picture,
+         label: "Window mode",
+-        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
++        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. F11 toggles while playing.",
+         target: Target::DisplayMode,
+         choices: &[c("borderless", 1.0), c("windowed", 0.0)],
+         when: When::Now,
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index e65e7b6..bfaf330 100644
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -36,6 +36,71 @@ static INPUT: Mutex<Input> = Mutex::new(Input {
+     selected: 0, held: 0, quit_until: None, device: Device::Keys,
+ });
+ 
++#[derive(Default)]
++struct Pointer {
++    tiles: Vec<Rect>,
++    down: Option<usize>,
++    hover: Option<usize>,
++    click: Option<usize>,
++}
++
++impl Pointer {
++    fn update(&mut self, x: f32, y: f32, button: Option<bool>) {
++        let tile = self.tiles.iter().position(|&(l, t, r, b)| x >= l && x < r && y >= t && y < b);
++        self.hover = tile;
++        match button {
++            Some(true) => self.down = tile,
++            Some(false) if self.down.take() == tile => self.click = tile,
++            _ => {}
++        }
++    }
++}
++
++// Window messages queue an action. Only the game's input poll executes it.
++static POINTER: std::sync::LazyLock<Mutex<Pointer>> = std::sync::LazyLock::new(Default::default);
++static SUSPENDED: AtomicBool = AtomicBool::new(false);
++
++pub fn suspend_pointer(suspended: bool) {
++    if SUSPENDED.swap(suspended, Ordering::Relaxed) != suspended {
++        cancel_pointer();
++    }
++}
++
++pub fn cancel_pointer() {
++    let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++    p.down = None;
++    p.click = None;
++    p.hover = None;
++}
++
++pub fn pointer(x: f32, y: f32, button: Option<bool>) -> bool {
++    if SUSPENDED.load(Ordering::Relaxed) {
++        return false;
++    }
++    let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++    p.update(x, y, button);
++    true
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn pointer_requires_press_and_release_in_same_tile() {
++        let mut p = Pointer { tiles: vec![(0.1, 0.2, 0.4, 0.6), (0.5, 0.2, 0.9, 0.6)], ..Default::default() };
++        p.update(0.3, 0.4, Some(true));
++        p.update(0.5, 0.4, Some(false));
++        assert_eq!(p.click, None);
++        p.update(0.4, 0.4, None);
++        assert_eq!(p.hover, None);
++        p.update(0.8, 0.4, Some(true));
++        p.update(0.7, 0.4, Some(false));
++        p.update(0.2, 0.3, None);
++        assert_eq!(p.click, Some(1));
++        assert_eq!(p.hover, Some(0));
++    }
++}
++
+ pub fn arm() {
+     if std::env::var_os("OMEGA_START_MENU").is_none_or(|value| value != "0") {
+         OPEN.store(true, Ordering::Release);
+@@ -48,8 +113,21 @@ pub fn showing() -> bool {
+ 
+ pub fn input(held: u8, device: Device) -> Action {
+     let mut input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
+-    let pressed = held & !input.held;
++    let mut pressed = held & !input.held;
+     input.held = held;
++    let (click, hover) = {
++        let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++        (p.click.take(), p.hover.take())
++    };
++    let mut device = device;
++    if pressed == 0 && let Some(tile) = click.or(hover) {
++        input.selected = tile;
++        input.device = Device::Keys;
++        if click.is_some() {
++            pressed = CHOOSE;
++            device = Device::Keys;
++        }
++    }
+     if pressed == 0 {
+         return Action::None;
+     }
+@@ -111,6 +189,9 @@ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+     let background = scene(&layout)?;
+     let gate = shown.warming.then_some("Preparing shaders");
+     let pixels = render(&background, &layout, &TILES, shown.selected, shown.quit, gate, shown.device)?;
++    let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
++    POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
++        .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
+     Some(Picture {
+         width: size.0,
+         height: size.1,
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 7c6bbe9..ae00613 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2020,6 +2020,24 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
+         }
+         PAD_CURSOR_HIDDEN.store(false, Relaxed);
+     }
++    if larp_gpu::overlay::start::showing() {
++        use larp_gpu::overlay::start;
++        if message == wm::WM_KILLFOCUS {
++            start::cancel_pointer();
++        }
++        if matches!(message, wm::WM_MOUSEMOVE | wm::WM_LBUTTONDOWN | wm::WM_LBUTTONUP) {
++            let mut rect = RECT::default();
++            // SAFETY: the window procedure supplies this live client window.
++            if unsafe { wm::GetClientRect(hwnd, &mut rect) } != 0 && rect.right > 0 && rect.bottom > 0 {
++                let x = lparam as i16 as f32 / rect.right as f32;
++                let y = (lparam >> 16) as i16 as f32 / rect.bottom as f32;
++                let button = (message != wm::WM_MOUSEMOVE).then_some(message == wm::WM_LBUTTONDOWN);
++                if start::pointer(x, y, button) {
++                    return Some(0);
++                }
++            }
++        }
++    }
+     if !enabled() {
+         return None;
+     }
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index cd2fcb9..9341c5a 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -463,6 +463,9 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
+     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
+     let settings_took_input = menu::input_with_keys(held, anything, &raw_vks);
+     let start_screen = larp_gpu::overlay::start::showing();
++    if start_screen {
++        larp_gpu::overlay::start::suspend_pointer(settings_took_input);
++    }
+     if !settings_took_input && start_screen {
+         use larp_gpu::overlay::start;
+         let mut actions = 0;

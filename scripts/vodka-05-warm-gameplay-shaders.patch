@@ -1,0 +1,75 @@
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -53,7 +53,45 @@
+ /// Translates `container` through the disk shader cache using the exact same
+ /// cache key as `larp run`.
+ pub fn warm_container(container: &[u8]) -> Result<HostShader, String> {
+-    host_shader(container)
++    use crate::shader_replace::{apply, has, stage_name, without_translation};
++    use larp_shader::{Container, FourCC};
++
++    let result = host_shader(container);
++    static REPLACEMENTS: OnceLock<bool> = OnceLock::new();
++    if !*REPLACEMENTS.get_or_init(|| {
++        std::env::var_os("OMEGA_WARM_REPLACEMENTS").is_none_or(|v| v != "0")
++    }) {
++        return result;
++    }
++    // As in pipeline::Shader::translated_slow, apply replacements after
++    // reading the cache. Never cache a replacement as a raw translation.
++    let digest = blake3::hash(container).to_hex();
++    let hash = &digest[..16];
++    match result {
++        Ok(mut host) => {
++            if let Some(stage) = stage_name(host.stage)
++                && has(hash, stage)
++                && !postfx_strips(container).any()
++            {
++                apply(hash, stage, &mut host);
++            }
++            Ok(host)
++        }
++        Err(error) => {
++            // A replacement can stand alone only with its own validated
++            // interface. Do not substitute a generic shader on failure.
++            let recover = || {
++                let parsed = Container::parse(container).ok()?;
++                let programs = larp_shader::native_programs(parsed.part(FourCC::DXIL)?.data).ok()?;
++                let native = programs.iter().find(|p| stage_name(p.stage).is_some())?;
++                let stage = stage_name(native.stage)?;
++                let mut host = without_translation(hash, stage, native)?;
++                apply(hash, stage, &mut host)?;
++                Some(host)
++            };
++            recover().ok_or(error)
++        }
++    }
+ }
+ 
+ /// Shaders found in the disk cache and newly translated during this process.
+diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
+--- a/apps/larp/src/translate.rs
++++ b/apps/larp/src/translate.rs
+@@ -1021,12 +1021,18 @@
+                                 _ => host::stub_vs(&shader)
+                                     .and_then(|vs| h.pipeline(&vs, &shader).map(drop)),
+                             };
+-                            if made.is_ok() {
+-                                pipe_count.fetch_add(1, Ordering::Relaxed);
++                            match made {
++                                Ok(()) => { pipe_count.fetch_add(1, Ordering::Relaxed); }
++                                Err(error) => {
++                                    let hash = blake3::hash(bytes).to_hex();
++                                    println!("pipeline refused #{} {:?}: {error}", &hash[..16], shader.stage);
++                                }
+                             }
+                         }
+                     }
+-                    Err(_) => {
++                    Err(error) => {
++                        let hash = blake3::hash(bytes).to_hex();
++                        println!("shader skipped #{}: {error}", &hash[..16]);
+                         skip_count.fetch_add(1, Ordering::Relaxed);
+                     }
+                 }
