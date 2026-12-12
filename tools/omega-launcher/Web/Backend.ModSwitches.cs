@@ -28,15 +28,15 @@ internal sealed partial class Backend
     private IEnumerable<(string Path, bool On)> ModFiles(Settings s, string? gameDirectory)
     {
         // Kerosene Multiplayer is an addon of Kerosene's menu: it loads only with Kerosene on.
-        bool multi = s.KeroseneMultiOn && s.KeroseneOn;
-        yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), s.KeroseneOn);
-        yield return (Path.Combine(KeroseneMods, "Multi.asi"), multi);
-        yield return (Path.Combine(KeroseneMods, "ViceHook.dll"),
-            (s.KeroseneOn && KeroseneInstalled) || (multi && KeroseneMultiInstalled));
+        bool kerosene = s.KeroseneOn && KeroseneInstalled;
+        yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), kerosene);
+        yield return (Path.Combine(KeroseneMods, "Multi.asi"), kerosene && s.KeroseneMultiOn);
+        yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
+        if (PreviewMode) yield break;
         // The old separate First Person mod: Kerosene has first person itself now, so a copy an
         // earlier launcher installed never loads.
         yield return (Path.Combine(KeroseneMods, "first_person.asi"), false);
-        yield return (Path.Combine(KeroseneMods, "Achievements.dll"), s.MeritlineOn);
+        yield return (Path.Combine(StandardMods, "Achievements.dll"), s.MeritlineOn);
         if (gameDirectory is not null) yield return (CoopPlugin(gameDirectory), s.CoopOn);
     }
 

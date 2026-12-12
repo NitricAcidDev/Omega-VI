@@ -84,6 +84,11 @@
     <div class="card">
       <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
       <div class="quick" id="quick"></div>
+      <div class="quick" id="vodkaQuick" hidden>
+        <div id="vodkaQuickGraphics" style="display: contents"></div>
+        <div id="vodkaQuickOmega" style="display: contents"></div>
+        <p class="muted small" id="vodkaQuickUnavailable" hidden>Install the preview runner to change graphics.</p>
+      </div>
     </div>
 
     <div class="launch-bar">
@@ -128,9 +133,16 @@
   <section class="page" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
     <div class="card">
-      <div class="card-head" data-preview-mod><h3>VI-MP</h3></div>
-      <p class="muted small">External mod listing. Check PortWatch VI for requirements and setup.</p>
-      <div class="row-actions"><button class="link" id="viMpSource">VI-MP on PortWatch VI ›</button></div>
+      <div class="card-head" data-preview-mod><h3>VI-MP</h3><span class="chip" id="viMpChip" hidden></span></div>
+      <p class="muted small">Dedicated-server multiplayer by bcortezf. In the preview, VI-MP uses its own freeroam saves.</p>
+      <p class="muted small" id="viMpText" hidden></p>
+      <div class="row-actions" id="viMpControls" hidden>
+        <button class="btn" id="viMpInstall">Install VI-MP</button>
+        <button class="link" id="viMpRemove" hidden>Remove</button>
+        <input type="text" id="viMpServer" aria-label="VI-MP server address" placeholder="Server address" maxlength="253" hidden>
+        <button class="btn" id="viMpLaunch" hidden>Join server</button>
+      </div>
+      <div class="row-actions"><button class="link" id="viMpSource">VI-MP on GitHub</button></div>
     </div>
     <div class="card">
       <div class="card-head" data-preview-mod><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
@@ -141,7 +153,7 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Kerosene mod menu</h3><span class="chip" id="keroseneChip">Not installed</span></div>
+      <div class="card-head" data-preview-mod><h3>Kerosene mod menu</h3><span class="chip" id="keroseneChip">Not installed</span></div>
       <p class="muted">A story-mode mod menu by ACDevkit (MIT licence): vehicles, weapons, wardrobe, teleports, noclip and more, offline only. Someone else's mod: installing downloads the pinned release from its GitHub page, checks it against the published SHA-256 and puts it in the runner's mods folder. Removed, nothing of it loads and the game runs exactly as before. Press F5 in game (controller: RB + d-pad left); F6 switches to its first-person view.</p>
       <p class="muted small" id="keroseneText"></p>
       <div class="row-actions">
@@ -153,7 +165,7 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Kerosene Multiplayer</h3><span class="chip" id="keroseneMultiChip">Not installed</span></div>
+      <div class="card-head" data-preview-mod><h3>Kerosene Multiplayer</h3><span class="chip" id="keroseneMultiChip">Not installed</span></div>
       <p class="muted">Online free-roam co-op for Kerosene by Satanas1275 (CC BY-NC-SA 4.0, early test build): players in one lobby see each other, share cars, and the host's clock, weather, police and street. Needs Kerosene. Someone else's mod: installing downloads the pinned release from its GitHub page, checks it against the published SHA-256 and puts it in the runner's mods folder, switched off. Turned on in Kerosene (F5) &gt; Addons &gt; Kerosene Multi, it connects over the internet to its author's ROCKNITE relay servers (rocknite-studio.com), which see your IP address and what you send. Off or removed, it sends nothing; removed, nothing of it loads. F8 shows its status line, alt its player list.</p>
       <p class="muted small" id="keroseneMultiText"></p>
       <div class="row-actions">

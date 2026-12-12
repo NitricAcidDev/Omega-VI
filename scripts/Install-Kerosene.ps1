@@ -12,27 +12,34 @@
 # mods-backup\<time>.
 param(
     [switch]$Remove,
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    [switch]$VodkaPreview
 )
 
 $ErrorActionPreference = 'Stop'
 $version = '0.10.1-alpha'
-$asset = "Kerosene-$version-victory-darner.zip"
+# The Vodka package ships the same native mod files with an optional XInput loader.
+# The preview's built-in loader handles ViceHook, so only the mods are installed.
+$package = if ($VodkaPreview) { 'larp' } else { 'victory-darner' }
+$asset = "Kerosene-$version-$package.zip"
 $url = "https://github.com/ACDevkit/Kerosene/releases/download/v$version/$asset"
-$sha256 = 'CFE6988FF0FAC7C214DA30D61037BD97A295578B27A668CF10F91752321EE0A2'
+$sha256 = if ($VodkaPreview) { 'EAE4D5C6810EFA65087279B0241FBA6A45CDFAA9B43CEE0549D60D37D0FEF537' }
+          else { 'CFE6988FF0FAC7C214DA30D61037BD97A295578B27A668CF10F91752321EE0A2' }
 
-if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
+if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing Kerosene.'
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$mods = Join-Path $omega 'darner/mods'
+$homeName = if ($VodkaPreview) { 'vodka' } else { 'darner' }
+$runnerHome = Join-Path $omega $homeName
+$mods = Join-Path $runnerHome 'mods'
 $marker = Join-Path $mods 'omega-kerosene.txt'
 $entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'
 
 if ($Remove) {
     # Kerosene's own settings, bookmarks and outfits stay in mods-off\Kerosene for a later install.
-    $off = Join-Path $omega 'darner/mods-off'
+    $off = Join-Path $runnerHome 'mods-off'
     foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'ViceHook.log', 'omega-kerosene.txt') {
         $path = Join-Path $mods $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
@@ -64,7 +71,7 @@ if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath
     Move-Item -LiteralPath $part -Destination $zip -Force
 }
 
-$unpacked = Join-Path $store 'unpacked'
+$unpacked = Join-Path $store "unpacked-$package"
 if (Test-Path -LiteralPath $unpacked) { Remove-Item -LiteralPath $unpacked -Recurse -Force }
 Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
 foreach ($name in $entries) {
@@ -73,11 +80,11 @@ foreach ($name in $entries) {
 
 $null = New-Item -ItemType Directory -Force $mods
 # Settings kept by an earlier Remove come back first, so the zip's files go over them as on an update.
-$kept = Join-Path $omega 'darner/mods-off/Kerosene'
+$kept = Join-Path $runnerHome 'mods-off/Kerosene'
 if (!(Test-Path -LiteralPath (Join-Path $mods 'Kerosene')) -and (Test-Path -LiteralPath $kept)) {
     Move-Item -LiteralPath $kept -Destination (Join-Path $mods 'Kerosene')
 }
-$backup = Join-Path $omega ('darner/mods-backup/' + (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
+$backup = Join-Path $runnerHome ('mods-backup/' + (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
 foreach ($name in 'ViceHook.dll', 'Kerosene.asi') {
     $path = Join-Path $mods $name
     $new = Join-Path $unpacked "mods/$name"
@@ -89,7 +96,7 @@ foreach ($name in 'ViceHook.dll', 'Kerosene.asi') {
 Copy-Item -LiteralPath (Join-Path $unpacked 'mods/ViceHook.dll') -Destination $mods -Force
 Copy-Item -LiteralPath (Join-Path $unpacked 'mods/Kerosene.asi') -Destination $mods -Force
 Copy-Item -Path (Join-Path $unpacked 'mods/Kerosene') -Destination $mods -Recurse -Force
-$licences = Join-Path $store 'licenses'
+$licences = Join-Path $store "licenses-$package"
 if (Test-Path -LiteralPath (Join-Path $unpacked 'licenses')) {
     if (Test-Path -LiteralPath $licences) { Remove-Item -LiteralPath $licences -Recurse -Force }
     Move-Item -LiteralPath (Join-Path $unpacked 'licenses') -Destination $licences

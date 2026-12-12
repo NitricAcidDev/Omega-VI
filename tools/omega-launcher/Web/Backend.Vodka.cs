@@ -182,7 +182,7 @@ internal sealed partial class Backend
         }
     }
 
-    private bool LaunchIdle => !launchPending && !trainerPending && !kerosenePending &&
+    private bool LaunchIdle => !launchPending && !trainerPending && !kerosenePending && !viMpPending &&
         !keroseneMultiPending && !coopPending && !meritlinePending;
 
     private static object? SetVodkaGraphics(JsonObject args)
@@ -264,7 +264,7 @@ internal sealed partial class Backend
         finally { File.Delete(temp); }
     }
 
-    private object? LaunchVodka(bool shadersOnly)
+    private object? LaunchVodka(bool shadersOnly, string? viMpServer = null)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -279,6 +279,10 @@ internal sealed partial class Backend
         if (antiCheatActive)
             return new { toast = "Close the running anti-cheat game before launching the preview." };
 
+        bool viMp = viMpServer is not null;
+        if (viMp && (shadersOnly || !ViMpInstalled))
+            return new { toast = "Install VI-MP in the preview before connecting." };
+
         var start = new ProcessStartInfo(runner)
         {
             WorkingDirectory = Path.GetDirectoryName(runner)!,
@@ -292,6 +296,11 @@ internal sealed partial class Backend
             : ["run", exe, "--execute", "--console", settings.SeriesX ? "series-x" : "series-s"];
         foreach (string argument in arguments) start.ArgumentList.Add(argument);
         var slot = start.WorkingDirectory;
+        string slotMods = Path.Combine(slot, "mods");
+        if (viMp && Directory.Exists(slotMods) && Directory.EnumerateFiles(slotMods).Any(path =>
+            Path.GetExtension(path).Equals(".dll", StringComparison.OrdinalIgnoreCase) ||
+            Path.GetExtension(path).Equals(".asi", StringComparison.OrdinalIgnoreCase)))
+            return new { toast = "Move the mods beside the preview runner out of its mods folder before starting VI-MP." };
         start.Environment["LARP_GAME_DIR"] = Path.GetDirectoryName(exe)!;
         start.Environment["LARP_LOG"] = "info";
         start.Environment["NO_COLOR"] = "1";
@@ -299,24 +308,47 @@ internal sealed partial class Backend
         start.Environment["LARP_DLSS_PATH"] = Path.Combine(slot, "dlss");
         string streamline = settings.StreamlineFolder is { Length: > 0 } custom
             ? custom : Path.Combine(slot, "streamline");
-        if (!File.Exists(Path.Combine(streamline, "sl.interposer.dll")))
-            return new { toast = "Choose a Streamline folder containing sl.interposer.dll, or clear the override to use the preview SDK." };
+        if (!PreviewStreamlinePresent(streamline))
+            return new { toast = "Choose a Streamline folder containing sl.interposer.dll and sl.common.dll, or clear the override to use the preview SDK." };
         start.Environment["LARP_STREAMLINE_DIR"] = streamline;
         start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
         start.Environment["LARP_MNK_BINDINGS"] = Path.Combine(VodkaRoot, "bindings.ini");
         start.Environment["LARP_RT"] = PreviewRt;
-        start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly && settings.Trainer &&
+        start.Environment["OMEGA_PREVIEW_VI_MP"] = !viMp && ViMpInstalled ? "1" : "0";
+        start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
+            !viMp && KeroseneMultiInstalled && KeroseneInstalled ? "1" : "0";
+        start.Environment.Remove("VIMP_SERVER");
+        start.Environment.Remove("VIMP_FREEROAM");
+        start.Environment.Remove("VIMP_NUI_HOST");
+        start.Environment.Remove("VIMP_LOG_UPLOAD");
+        if (viMp)
+        {
+            start.Environment["LARP_NO_MODS"] = "0";
+            start.Environment["LARP_MODS_DIR"] = ViMpMods;
+            start.Environment["VIMP_SERVER"] = viMpServer!;
+            start.Environment["VIMP_FREEROAM"] = "1";
+            start.Environment["VIMP_NUI_HOST"] = ViMpClient;
+            start.Environment["VIMP_LOG_UPLOAD"] = "0";
+            start.Environment["OMEGA_PLAYTIME"] = "0";
+        }
+        else if (!shadersOnly)
+        {
+            if (!TryApplyModSwitches()) return new { toast = modSwitchError };
+            start.Environment["LARP_MODS_DIR"] = KeroseneMods;
+        }
+        start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly && !viMp && settings.Trainer &&
             TrainerInstalled(Path.GetDirectoryName(exe)) ? "1" : "0";
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
-        start.Environment["LARP_DATA_DIR"] = Path.Combine(VodkaRoot, "data");
+        start.Environment["LARP_DATA_DIR"] = viMp ? ViMpData : Path.Combine(VodkaRoot, "data");
         start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
         if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         SyncFile();
-        start.Environment["OMEGA_START_MENU"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+        start.Environment["OMEGA_START_MENU"] = viMp ||
+            fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
         if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
             start.Environment["LARP_PROMPTS"] = prompt;
@@ -326,7 +358,8 @@ internal sealed partial class Backend
             start.Environment["LARP_DS_LIGHTBAR"] = color;
         if (fileValues.GetValueOrDefault("OMEGA_VODKA_MNK") == "0")
             start.Environment["LARP_MNK"] = "0";
-        start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" : "0";
+        start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" :
+            fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") == "0" ? "0" : "simple";
         start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
         if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is
             "4096" or "6144" or "8192" or "10240" or "12288")
@@ -334,7 +367,20 @@ internal sealed partial class Backend
             start.ArgumentList.Add("--card-budget");
             start.ArgumentList.Add(fileValues["OMEGA_VRAM_BUDGET_MB"]);
         }
-        var catalog = VodkaCatalog(runner);
+        var catalog = VodkaCatalog(runner, VodkaDefaultsPath(exe, settings.SeriesX));
+        start.Environment.Remove("LARP_DLSS_PRESET");
+        var dlssPreset = fileValues.GetValueOrDefault("OMEGA_DLSS_PRESET", "");
+        if (dlssPreset == "auto")
+        {
+            var mode = catalog.SingleOrDefault(row => row.Key == "upscaler_mode");
+            dlssPreset = (mode is { Value.Length: > 0 } ? mode.Value : mode?.DefaultValue) switch
+            {
+                "performance" => "m",
+                "ultra performance" => "l",
+                _ => "k",
+            };
+        }
+        if (dlssPreset is "j" or "k" or "l" or "m") start.Environment["LARP_DLSS_PRESET"] = dlssPreset;
         start.Environment.Remove("LARP_XESS_FG");
         var frames = catalog.SingleOrDefault(row => row.Key == "frame_generation")?.Value;
         if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" &&
@@ -359,7 +405,8 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
-        CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "data"), start.Environment["LARP_DATA_DIR"]!);
+        if (!viMp)
+            CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "data"), start.Environment["LARP_DATA_DIR"]!);
         TrackRun(start);
         return null;
     }
@@ -391,6 +438,9 @@ internal sealed partial class Backend
                 string from = Path.Combine(source, name);
                 if (Directory.Exists(from)) CopyVodkaDirectory(from, Path.Combine(pending, name));
             }
+            string meter = Path.Combine(source, "omega-playtime.txt");
+            if (File.Exists(meter) && (File.GetAttributes(meter) & FileAttributes.ReparsePoint) == 0)
+                File.Copy(meter, Path.Combine(pending, "omega-playtime.txt"));
             Directory.Move(pending, target);
         }
         finally

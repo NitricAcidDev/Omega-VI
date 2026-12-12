@@ -46,8 +46,17 @@ original Omega panel. Patch 11 adds measured Submit and VRAM
 meters. It separates copy preparation from submit and GPU waits
 because these can overlap. Patch 12 adds frame generation, configured
 ray tracing and GPU busy rows. Test the meters in the rebuilt preview.
-The Multiplayer tile opens the VI-MP listing. In-game multiplayer
-loading and the original per-pool labels still need a port.
+The Multiplayer tile is disabled when neither mod is installed.
+Preview Mods installs Kerosene MP into the preview mod directory.
+VI-MP uses its own ViceHook and data directory and connects from the
+Mods page. Verify a normal story launch with Kerosene MP and a separate
+VI-MP freeroam connection before closing either issue. The expanded
+F3 panel restores Omega's graphs and labels the measured Vodka pools.
+Compare it in gameplay and keep original per-group controls and
+remaining timing counters open.
+The preview now has its own Quick Settings and per-save play-time meter.
+Verify the Home and F1 totals, per-save continuation, pausing and idle
+time on the next gameplay check.
 Both upstream warm-ups skipped 232 containers. The stock preloader only
 used raw translations even where gameplay could use a replacement with
 its own interface. Patch 05 adds that path to the preview preloader.

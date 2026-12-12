@@ -13,13 +13,13 @@ internal sealed partial class Backend
     private string? meritlineMessage;
 
     private static bool MeritlineInstalled =>
-        ModFilePresent(Path.Combine(KeroseneMods, "Achievements.dll")) && File.Exists(Path.Combine(KeroseneMods, "omega-meritline.txt"));
+        ModFilePresent(Path.Combine(StandardMods, "Achievements.dll")) && File.Exists(Path.Combine(StandardMods, "omega-meritline.txt"));
 
     private static string? MeritlineVersion
     {
         get
         {
-            try { return File.ReadAllText(Path.Combine(KeroseneMods, "omega-meritline.txt")).Trim(); }
+            try { return File.ReadAllText(Path.Combine(StandardMods, "omega-meritline.txt")).Trim(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
         }
     }

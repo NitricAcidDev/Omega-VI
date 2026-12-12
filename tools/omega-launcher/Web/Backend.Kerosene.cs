@@ -11,7 +11,8 @@ internal sealed partial class Backend
     private bool kerosenePending;
     private string? keroseneMessage;
 
-    private static string KeroseneMods => Path.Combine(OmegaPaths.RunnerHome, "mods");
+    private static string StandardMods => Path.Combine(OmegaPaths.RunnerHome, "mods");
+    private static string KeroseneMods => PreviewMode ? Path.Combine(VodkaRoot, "mods") : StandardMods;
 
     private static bool KeroseneInstalled =>
         ModFilePresent(Path.Combine(KeroseneMods, "ViceHook.dll")) && ModFilePresent(Path.Combine(KeroseneMods, "Kerosene.asi"));
@@ -38,7 +39,8 @@ internal sealed partial class Backend
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
                 : keroseneMessage ?? ModSwitchText(installed, settings.KeroseneOn, "Kerosene") ?? (installed
                     ? "Press F5 in offline story mode (controller: RB + d-pad left); F6 switches to first person. Switch it off or remove it to start without it."
-                    : "Not installed: the game starts without it, at no cost."),
+                    : PreviewMode ? "Install Kerosene into this preview to load it at the next start."
+                        : "Not installed: the game starts without it, at no cost."),
         };
     }
 
@@ -73,6 +75,7 @@ internal sealed partial class Backend
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "Install-Kerosene.ps1"), "-RequireClosed" })
                 start.ArgumentList.Add(argument);
+            if (PreviewMode) start.ArgumentList.Add("-VodkaPreview");
             if (remove) start.ArgumentList.Add("-Remove");
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
