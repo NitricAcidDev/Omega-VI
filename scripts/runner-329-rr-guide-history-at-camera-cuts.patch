@@ -1,0 +1,105 @@
+--- a/crates/darner-gpu/src/rr.rs
++++ b/crates/darner-gpu/src/rr.rs
+@@ -309,18 +309,35 @@
+ static EXACT: AtomicU64 = AtomicU64::new(0);
+ static STALE: AtomicU64 = AtomicU64::new(0);
+ static MISSING: AtomicU64 = AtomicU64::new(0);
++static LAST_CUT: AtomicU64 = AtomicU64::new(0);
++static CUTS: AtomicU64 = AtomicU64::new(0);
++
++pub(crate) fn note_camera_cut() {
++    if !crate::toggled!("DARNER_OMEGA_RR_CUT_GUIDES") {
++        return;
++    }
++    let boundary = frame();
++    if boundary > LAST_CUT.fetch_max(boundary, Relaxed) {
++        CUTS.fetch_add(1, Relaxed);
++    }
++}
++
++fn guide_is_current(guide: u64, frame: u64, cut: u64) -> bool {
++    guide >= cut && guide <= frame && frame - guide <= STALE_FRAMES
++}
+ 
+ /// Guide textures for the upscale, kept until its list retires: those of the same title
+ /// frame, else the newest of an earlier one (at most [`STALE_FRAMES`] back). Falling back
+-/// to Super Resolution instead flips the upscaler's history every few frames, which shows
+-/// as grain that comes and goes; guides a frame old only blur a fast pan.
++/// to Super Resolution instead flips the upscaler's history. A camera reset
++/// starts a new history and its guides must come from the new view.
+ pub(crate) fn for_upscale(list: &HostList, render: [u32; 2]) -> Option<Arc<Guides>> {
+     let frame = frame();
++    let cut = LAST_CUT.load(Relaxed);
+     let guides = match lock().as_ref() {
+         Some(State::Ready(p)) => p
+             .slots
+             .iter()
+-            .filter(|g| g.size == render && g.frame <= frame && frame - g.frame <= STALE_FRAMES)
++            .filter(|g| g.size == render && guide_is_current(g.frame, frame, cut))
+             .max_by_key(|g| g.frame)
+             .cloned(),
+         _ => None,
+@@ -335,12 +352,33 @@
+ }
+ 
+ /// Upscales given a guide set of their own frame, of an earlier one, and none.
+-pub(crate) fn counts() -> [u64; 3] {
+-    [EXACT.load(Relaxed), STALE.load(Relaxed), MISSING.load(Relaxed)]
++pub(crate) fn counts() -> [u64; 4] {
++    [EXACT.load(Relaxed), STALE.load(Relaxed), MISSING.load(Relaxed), CUTS.load(Relaxed)]
+ }
+ 
+ pub(crate) fn clear() {
+     if let Some(State::Ready(p)) = lock().as_mut() {
+         p.slots.clear();
+-    }
+-}
++        LAST_CUT.store(0, Relaxed);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::guide_is_current;
++
++    #[test]
++    fn guides_preserve_stable_history_between_cuts() {
++        assert!(guide_is_current(20, 22, 19));
++        assert!(!guide_is_current(20, 23, 19));
++        assert!(!guide_is_current(23, 22, 19));
++    }
++
++    #[test]
++    fn only_the_new_views_guides_survive_a_cut() {
++        assert!(!guide_is_current(20, 21, 21));
++        assert!(guide_is_current(21, 21, 21));
++        assert!(guide_is_current(21, 22, 21));
++        assert!(!guide_is_current(20, 22, 21));
++    }
++}
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -2615,7 +2615,11 @@
+     }
+     // (`DARNER_CARD_TIMES=1`: the evaluation's own time on the card.)
+     let timed = crate::cardmeter::begin(&host.list, crate::cardmeter::Kind::Own(crate::cardmeter::Own::Dlss));
+-    let guides = if crate::rr::on() && rr_available()
++    let reconstruction = crate::rr::on() && rr_available();
++    if reconstruction && camera.reset {
++        crate::rr::note_camera_cut();
++    }
++    let guides = if reconstruction
+         && camera.flags & plan::FFX_HIGH_DYNAMIC_RANGE != 0
+         && camera.motion_size() == camera.render
+         && textures[MOTION].is_some()
+@@ -3020,8 +3024,8 @@
+     if rr_on {
+         calls.rr_evaluated += 1;
+         if calls.rr_evaluated % 240 == 0 {
+-            let [exact, stale, missing] = crate::rr::counts();
+-            tracing::info!(id, evaluations = calls.rr_evaluated, exact, stale, missing, "{}: Ray Reconstruction evaluations recorded", crate::rr::SWITCH);
++            let [exact, stale, missing, camera_cuts] = crate::rr::counts();
++            tracing::info!(id, evaluations = calls.rr_evaluated, exact, stale, missing, camera_cuts, "{}: Ray Reconstruction evaluations recorded", crate::rr::SWITCH);
+         }
+     }
+     if let Some(began) = began {
