@@ -1,0 +1,184 @@
+World detail profiles. Retail scale location from LarpCity/larp 9b3d8db98e5dfaf9c646808f9e05158765c2f9dc (GPL), crates/larp-game/src/hooks.rs.
+
+--- a/crates/darner-gpu/src/frame.rs
++++ b/crates/darner-gpu/src/frame.rs
+@@ -34,6 +34,21 @@
+ /// frame early).
+ const TOKEN_ON_TIMEOUT: u32 = 2;
+ const SIXTIETH: Duration = Duration::from_micros(16_667);
++
++struct WorldDetail {
++    apply: Box<dyn Fn() + Send + Sync>,
++    anisotropy: u32,
++}
++
++static WORLD_DETAIL: std::sync::OnceLock<WorldDetail> = std::sync::OnceLock::new();
++
++pub fn install_world_detail(anisotropy: u32, apply: impl Fn() + Send + Sync + 'static) {
++    let _ = WORLD_DETAIL.set(WorldDetail { apply: Box::new(apply), anisotropy });
++}
++
++pub(crate) fn world_anisotropy() -> u32 {
++    WORLD_DETAIL.get().map_or(1, |detail| detail.anisotropy)
++}
+ 
+ static TITLE_RATE_PATCH_FAILED: AtomicBool = AtomicBool::new(false);
+ 
+@@ -346,6 +361,9 @@
+         // Tokens count frames (consecutive), not ticks.
+         let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+         pace::begun();
++        if let Some(detail) = WORLD_DETAIL.get() {
++            (detail.apply)();
++        }
+         #[cfg(windows)]
+         {
+             crate::chain::origin(crate::queue::presented());
+--- a/crates/darner-hle/src/lib.rs
++++ b/crates/darner-hle/src/lib.rs
+@@ -33,7 +33,7 @@
+ mod host;
+ mod image_watch;
+ #[cfg(windows)]
+-pub use darner_gpu::frame::decline_coupled_interval;
++pub use darner_gpu::frame::{decline_coupled_interval, install_world_detail};
+ #[cfg(all(windows, feature = "diagnostics"))]
+ pub use darner_gpu::frame_phase;
+ pub use darner_gpu::frames_begun;
+--- a/crates/darner-gpu/src/sampler.rs
++++ b/crates/darner-gpu/src/sampler.rs
+@@ -71,7 +71,12 @@
+                     .clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX)
+             },
+             MaxAnisotropy: if aniso {
+-                self.anisotropy.clamp(1, 16)
++                let minimum = if reduction == 0 && self.mip == 2 && max_lod > min_lod {
++                    crate::frame::world_anisotropy().min(16)
++                } else {
++                    1
++                };
++                self.anisotropy.clamp(minimum, 16)
+             } else {
+                 1
+             },
+--- a/apps/darner/src/run.rs
++++ b/apps/darner/src/run.rs
+@@ -1033,7 +1033,10 @@
+     #[cfg(windows)]
+     omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);
+     // SAFETY: imports are bound; from here on we run title code.
+-    let main = unsafe { Arc::new(image).spawn_main(dlls)? };
++    let image = Arc::new(image);
++    install_world_detail(&image, hash.as_str());
++    // SAFETY: imports are bound and the image remains owned by the main thread.
++    let main = unsafe { image.spawn_main(dlls)? };
+     let code = main
+         .join()
+         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
+@@ -1041,6 +1044,59 @@
+     #[cfg(windows)]
+     darner_hle::heap_hooks::write_trace();
+     Ok(())
++}
++
++#[cfg(windows)]
++fn detail_profile(value: &str) -> Option<(f32, u32)> {
++    match value {
++        "high" => Some((1.5, 8)),
++        "ultra" => Some((2.0, 16)),
++        _ => None,
++    }
++}
++
++#[cfg(all(test, windows))]
++#[test]
++fn world_detail_is_opt_in() {
++    assert_eq!(detail_profile(""), None);
++    assert_eq!(detail_profile("0"), None);
++    assert_eq!(detail_profile("unknown"), None);
++    assert_eq!(detail_profile("high"), Some((1.5, 8)));
++    assert_eq!(detail_profile("ultra"), Some((2.0, 16)));
++}
++
++#[cfg(windows)]
++fn install_world_detail(image: &std::sync::Arc<darner_loader::LoadedImage>, hash: &str) {
++    let value = std::env::var("DARNER_WORLD_DETAIL").unwrap_or_default();
++    let Some((distance, filtering)) = detail_profile(&value) else { return };
++    // LarpCity 9b3d8db9, LodScale::scale for this exact retail image.
++    const SCALE: u32 = 0x0A15_E200;
++    let writable_data = image.info().sections.iter().any(|section| {
++        section.characteristics & 0xE000_0000 == 0xC000_0000
++            && section.rva <= SCALE
++            && SCALE + 4 <= section.rva.saturating_add(section.virtual_size)
++    });
++    if hash != native_1440p::RETAIL_BUILD || SCALE + 4 > image.info().size_of_image || !writable_data {
++        eprintln!("World detail unavailable for this image, using game defaults");
++        return;
++    }
++    let weak = std::sync::Arc::downgrade(image);
++    let applied = std::sync::atomic::AtomicBool::new(false);
++    darner_hle::install_world_detail(filtering, move || {
++        use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++        let Some(image) = weak.upgrade() else { return };
++        // SAFETY: validated writable, aligned retail f32. The upgraded
++        // owner pins the mapping for this frame's access.
++        let scale = unsafe { &*((image.base() + SCALE as usize) as *const AtomicU32) };
++        let old = scale.load(Relaxed);
++        // Limit corrections to the two known reset values.
++        if (old == 0 || old == 1.0_f32.to_bits())
++            && scale.compare_exchange(old, distance.to_bits(), Relaxed, Relaxed).is_ok()
++            && !applied.swap(true, Relaxed)
++        {
++            println!("World detail applied: {distance}x object distance, {filtering}x anisotropic minimum");
++        }
++    });
+ }
+ 
+ #[cfg(windows)]
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -285,7 +285,7 @@
+ /// The page a row is on (PRESETS and PAGE are on every page).
+ fn page_of(var: &str) -> &'static str {
+     match var {
+-        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | MIP_BIAS | RR | NR | NR_COLOUR | NR_LIMIT | NR_EDGES | NR_EXPOSURE | "DARNER_MENU_FPS" => "picture",
++        X_RES | ASPECT | S_RES | S_OUT | CONSOLE | DLSS | RT | REFLEX | ADAPTER | "DARNER_DLSS_PRESET" | SHARPEN | SHARPENER | "DARNER_WORLD_DETAIL" | MIP_BIAS | RR | NR | NR_COLOUR | NR_LIMIT | NR_EDGES | NR_EXPOSURE | "DARNER_MENU_FPS" => "picture",
+         "DARNER_NO_VIGNETTE" | "DARNER_NO_AIM_VIGNETTE" | "DARNER_NO_SCREEN_GRADIENT" | "DARNER_NO_SCREEN_OVERLAY" | "DARNER_NO_LENS_FLARE" | "DARNER_NO_DOF" => "effects",
+         "DARNER_AMBIENT" | "DARNER_SHADOW_LIFT" | "DARNER_EXPOSURE" | "DARNER_PROBE_NEUTRAL" | "DARNER_AMBIENT_SPECULAR"
+         | "DARNER_AMBIENT_AIR" | "DARNER_WATER_LIGHT" | "DARNER_LEAVE_OUT" | "DARNER_PAINTED_EVERY" => "lighting",
+@@ -695,6 +695,7 @@
+     Item { var: "DARNER_SOFT_VIEWS", label: "menu.setting.soft_views", values: &[("copies", "menu.value.on"), ("", "menu.value.off")], live: false },
+     Item { var: "DARNER_TEXTURE_NO_WAIT", label: "menu.setting.texture_no_wait", values: ON_UNSET, live: false },
+     // Large textures without their top level(s) on the card (crate::resource::quality).
++    Item { var: "DARNER_WORLD_DETAIL", label: "menu.setting.world_detail", values: &[("", "menu.option.world_detail.default"), ("high", "menu.option.world_detail.high"), ("ultra", "menu.option.world_detail.ultra")], live: false },
+     Item { var: "DARNER_TEXTURE_QUALITY", label: "menu.setting.texture_quality", values: &[("", "menu.option.texture_quality.default"), ("high", "menu.option.texture_quality.high"), ("medium", "menu.option.texture_quality.medium"), ("half", "menu.option.texture_quality.half"), ("low", "menu.option.texture_quality.low")], live: false },
+     Item { var: "DARNER_PAINTED_EVERY", label: "menu.setting.repainted_textures", values: &[("", "menu.value.off"), ("1", "menu.option.repainted_textures.1"), ("4", "menu.option.repainted_textures.4")], live: false },
+     Item { var: "DARNER_RELAY", label: "menu.setting.relay", values: STAGES, live: false },
+@@ -1033,6 +1034,11 @@
+             "menu.setting.texture_no_wait.help.1",
+             "menu.setting.texture_no_wait.help.2",
+             "menu.setting.texture_no_wait.help.3",
++        ],
++        "DARNER_WORLD_DETAIL" => [
++            "menu.setting.world_detail.help.1",
++            "menu.setting.world_detail.help.2",
++            "menu.setting.world_detail.help.3",
+         ],
+         "DARNER_TEXTURE_QUALITY" => [
+             "menu.setting.texture_quality.help.1",
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -631,6 +631,13 @@
+     "menu.setting.texture_no_wait.help.1": "ON: A TEXTURE STILL LOADING IS SHOWN WITH WHAT IS THERE,",
+     "menu.setting.texture_no_wait.help.2": "NOT WAITED FOR. FEWER STALLS, A BLURRY TEXTURE FOR A",
+     "menu.setting.texture_no_wait.help.3": "MOMENT.",
++    "menu.setting.world_detail": "WORLD DETAIL",
++    "menu.option.world_detail.default": "GAME DEFAULT",
++    "menu.option.world_detail.high": "HIGH (1.5X)",
++    "menu.option.world_detail.ultra": "ULTRA (2X)",
++    "menu.setting.world_detail.help.1": "OBJECT DISTANCE AND ANISOTROPIC FILTERING.",
++    "menu.setting.world_detail.help.2": "HIGH 1.5X / 8X. ULTRA 2X / 16X.",
++    "menu.setting.world_detail.help.3": "MORE CPU AND VRAM AT DISTANCE. RESTART TO APPLY.",
+     "menu.setting.texture_quality": "TEXTURE QUALITY",
+     "menu.setting.texture_quality.help.1": "LESS VIDEO MEMORY, BLURRIER UP CLOSE. HIGH: TEXTURES OF",
+     "menu.setting.texture_quality.help.2": "2048+ AT HALF SIZE. MEDIUM: 1024+ (4096+ AT A QUARTER).",
