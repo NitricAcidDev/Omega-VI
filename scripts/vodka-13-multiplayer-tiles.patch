@@ -1,0 +1,152 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -47,8 +47,31 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
+ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum Tile { Continue, GitHub, Multiplayer, Settings }
+-const TILES: [Tile; 4] = [Tile::Continue, Tile::GitHub, Tile::Multiplayer, Tile::Settings];
++enum Tile { Continue, GitHub, Multiplayer, ViMp, KeroseneMp, Settings }
++fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
++    let mut tiles = vec![Tile::Continue, Tile::GitHub];
++    if vi { tiles.push(Tile::ViMp); }
++    if kerosene { tiles.push(Tile::KeroseneMp); }
++    if !vi && !kerosene { tiles.push(Tile::Multiplayer); }
++    tiles.push(Tile::Settings);
++    tiles
++}
++
++fn tiles() -> &'static [Tile] {
++    static TILES: OnceLock<Vec<Tile>> = OnceLock::new();
++    TILES.get_or_init(|| tiles_for(
++        std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1"),
++        std::env::var_os("OMEGA_PREVIEW_KEROSENE_MP").is_some_and(|v| v == "1"),
++    ))
++}
++
++#[test]
++fn multiplayer_tiles_follow_installed_mods() {
++    assert!(tiles_for(false, false)[2] == Tile::Multiplayer);
++    assert!(tiles_for(true, false)[2] == Tile::ViMp);
++    assert!(tiles_for(false, true)[2] == Tile::KeroseneMp);
++    assert!(tiles_for(true, true)[2..4] == [Tile::ViMp, Tile::KeroseneMp]);
++}
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ pub enum Device { Keys, Xbox, PlayStation }
+@@ -60,7 +83,7 @@ pub const RIGHT: u8 = 8;
+ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ 
+-pub enum Action { None, Settings, GitHub, Multiplayer, Quit }
++pub enum Action { None, Settings, GitHub, ViMp, KeroseneMp, Quit }
+ 
+ struct Input {
+     selected: usize,
+@@ -152,6 +175,7 @@ pub fn showing() -> bool {
+ 
+ pub fn input(held: u8, device: Device) -> Action {
+     let mut input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
++    let tiles = tiles();
+     let mut pressed = held & !input.held;
+     input.held = held;
+     let (click, hover) = {
+@@ -159,7 +183,7 @@ pub fn input(held: u8, device: Device) -> Action {
+         (p.click.take(), p.hover.take())
+     };
+     let mut device = device;
+-    if pressed == 0 && let Some(tile) = click.or(hover) {
++    if pressed == 0 && let Some(tile) = click.or(hover) && tiles[tile] != Tile::Multiplayer {
+         if input.selected != tile { ui_audio::queue(Sound::Move); }
+         input.selected = tile;
+         input.device = Device::Keys;
+@@ -183,10 +207,10 @@ pub fn input(held: u8, device: Device) -> Action {
+     }
+     input.quit_until = None;
+     if pressed & CHOOSE != 0 {
+-        if TILES[input.selected] != Tile::Continue || !super::super::pipeline::startup_active() {
++        if tiles[input.selected] != Tile::Continue || !super::super::pipeline::startup_active() {
+             ui_audio::queue(Sound::Choose);
+         }
+-        return match TILES[input.selected] {
++        return match tiles[input.selected] {
+             Tile::Continue => {
+                 if !super::super::pipeline::startup_active() {
+                     OPEN.store(false, Ordering::Release);
+@@ -196,7 +220,9 @@ pub fn input(held: u8, device: Device) -> Action {
+             }
+             Tile::Settings => Action::Settings,
+             Tile::GitHub => Action::GitHub,
+-            Tile::Multiplayer => Action::Multiplayer,
++            Tile::Multiplayer => Action::None,
++            Tile::ViMp => Action::ViMp,
++            Tile::KeroseneMp => Action::KeroseneMp,
+         };
+     }
+     let previous = input.selected;
+@@ -205,9 +231,9 @@ pub fn input(held: u8, device: Device) -> Action {
+     } else if pressed & RIGHT != 0 && input.selected == 0 {
+         input.selected = 1;
+     } else if pressed & DOWN != 0 {
+-        input.selected = (input.selected + 1) % TILES.len();
++        input.selected = (1..tiles.len()).map(|n| (input.selected + n) % tiles.len()).find(|&i| tiles[i] != Tile::Multiplayer).unwrap_or(input.selected);
+     } else if pressed & UP != 0 {
+-        input.selected = (input.selected + TILES.len() - 1) % TILES.len();
++        input.selected = (1..tiles.len()).map(|n| (input.selected + tiles.len() - n) % tiles.len()).find(|&i| tiles[i] != Tile::Multiplayer).unwrap_or(input.selected);
+     }
+     if input.selected != previous { ui_audio::queue(Sound::Move); }
+     Action::None
+@@ -232,10 +258,10 @@ pub(super) fn view() -> View {
+ }
+ 
+ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+-    let layout = layout(size, TILES.len());
++    let layout = layout(size, tiles().len());
+     let background = scene(&layout)?;
+     let gate = shown.warming.then_some("Preparing shaders");
+-    let pixels = render(&background, &layout, &TILES, shown.selected, shown.quit, gate, shown.device)?;
++    let pixels = render(&background, &layout, tiles(), shown.selected, shown.quit, gate, shown.device)?;
+     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+     POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
+         .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
+@@ -292,7 +318,8 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+     match tile {
+         Tile::Continue => ((92, 34, 128), (255, 96, 150), (255, 196, 110)),
+         Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+-        Tile::Multiplayer => ((33, 39, 84), (113, 86, 177), (168, 206, 253)),
++        Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
++        Tile::ViMp | Tile::KeroseneMp => ((33, 39, 84), (113, 86, 177), (168, 206, 253)),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
+     }
+ }
+@@ -302,7 +329,9 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+     match tile {
+         Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
+         Tile::GitHub => ("GITHUB".to_owned(), "Omega VI's page and updates".to_owned()),
+-        Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "Browse multiplayer mods".to_owned()),
++        Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
++        Tile::ViMp => ("VI-MP".to_owned(), "View setup".to_owned()),
++        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "View setup".to_owned()),
+         Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
+     }
+ }
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -490,10 +490,14 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+                 let _ = std::process::Command::new("explorer.exe")
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
+-            start::Action::Multiplayer => {
++            start::Action::ViMp => {
+                 let _ = std::process::Command::new("explorer.exe")
+                     .arg("https://portwatch-vi.xyz/mods/#vi-mp").spawn();
+             }
++            start::Action::KeroseneMp => {
++                let _ = std::process::Command::new("explorer.exe")
++                    .arg("https://github.com/Satanas1275/Kerosene-multiplayer").spawn();
++            }
+             start::Action::Quit => larp_gpu::overlay::close_start_window(),
+         }
+     }
