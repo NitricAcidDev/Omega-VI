@@ -759,7 +759,7 @@ function buildVodkaGraphics() {
 // ---- Settings ----
 const PREVIEW_OMEGA_SETTINGS = new Set([
   "OMEGA_PANEL", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
-  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder",
+  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit",
 ]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
