@@ -1,0 +1,182 @@
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -9198,6 +9198,19 @@
+     rt_passes: std::sync::atomic::AtomicU32,
+ }
+ 
++type UploadGuard = Option<crate::texture::hoist::Open<'static, crate::texture::PreludeUpload>>;
++
++impl Hurry {
++    /// Register before draining pending. Another list can skip this pass
++    /// as soon as it sees zero, then snapshot the upload sequence at close.
++    fn take_pending(&self) -> (u64, UploadGuard) {
++        let uploads = (crate::toggled!("DARNER_OMEGA_URGENT_UPLOAD_ORDER")
++            && crate::texture::hoist::on())
++            .then(crate::texture::hoist::open);
++        (self.pending.swap(0, Ordering::AcqRel), uploads)
++    }
++}
++
+ /// Omega (patch 137): whether a texture slot written to wait for the pass
+ /// counts for the pass run ahead of ray-query dispatches
+ /// ([`HostHeap::rt_texture_pass`]).
+@@ -9284,17 +9297,17 @@
+     /// [`hurry_most`] times a frame. Without it a slot written after the
+     /// frame's pass waited for the next frame's: a frame or more of the old
+     /// texture (or the neutral one) for draws that read the new one.
+-    pub(crate) fn hurry_pass(&self, frame: u64) -> Option<std::sync::MutexGuard<'_, ()>> {
++    pub(crate) fn hurry_pass(&self, frame: u64) -> Option<(std::sync::MutexGuard<'_, ()>, UploadGuard)> {
+         use std::sync::atomic::Ordering::Relaxed;
+-        if !(hurry_on() || crate::resource::tex_residency_on()) || self.hurry.pending.load(Relaxed) == 0 {
++        if !(hurry_on() || crate::resource::tex_residency_on()) || self.hurry.pending.load(Ordering::Acquire) == 0 {
+             return None;
+         }
+-        if self.hurry.frame.swap(frame, Relaxed) != frame {
++        if self.hurry.frame.load(Relaxed) != frame && self.hurry.frame.swap(frame, Relaxed) != frame {
+             self.hurry.passes.store(0, Relaxed);
+         }
+         let passes = self.hurry.passes.load(Relaxed);
+         let most = hurry_most();
+-        if !hurry_due(self.hurry.pending.load(Relaxed), self.buffer_pass.started(frame), passes, most) {
++        if !hurry_due(self.hurry.pending.load(Ordering::Acquire), self.buffer_pass.started(frame), passes, most) {
+             if passes == most && self.hurry.passes.compare_exchange(most, most + 1, Relaxed, Relaxed).is_ok() {
+                 HURRY[HURRY_CAPPED].fetch_add(1, Relaxed);
+             }
+@@ -9304,14 +9317,14 @@
+             HURRY[HURRY_BUSY].fetch_add(1, Relaxed);
+             return None;
+         };
+-        let taken = self.hurry.pending.swap(0, Relaxed);
++        let (taken, uploads) = self.hurry.take_pending();
+         if taken == 0 {
+             return None;
+         }
+         self.hurry.passes.fetch_add(1, Relaxed);
+         HURRY[HURRY_PASSES].fetch_add(1, Relaxed);
+         HURRY[HURRY_TAKEN].fetch_add(taken, Relaxed);
+-        Some(guard)
++        Some((guard, uploads))
+     }
+ 
+     /// The guard the frame's own texture pass holds while it runs, with
+@@ -9328,17 +9341,17 @@
+     /// [`HostHeap::hurry_pass`]: only once the frame's own pass ran, with
+     /// slots written since, and at most `DARNER_OMEGA_RT_TEXTURE_PASSES`
+     /// (2) times a frame; never beside another texture pass of the heap.
+-    pub(crate) fn rt_texture_pass(&self, frame: u64) -> Option<(std::sync::MutexGuard<'_, ()>, u64)> {
++    pub(crate) fn rt_texture_pass(&self, frame: u64) -> Option<(std::sync::MutexGuard<'_, ()>, u64, UploadGuard)> {
+         use std::sync::atomic::Ordering::Relaxed;
+-        if self.sampler || self.hurry.pending.load(Relaxed) == 0 {
++        if self.sampler || self.hurry.pending.load(Ordering::Acquire) == 0 {
+             return None;
+         }
+-        if self.hurry.rt_frame.swap(frame, Relaxed) != frame {
++        if self.hurry.rt_frame.load(Relaxed) != frame && self.hurry.rt_frame.swap(frame, Relaxed) != frame {
+             self.hurry.rt_passes.store(0, Relaxed);
+         }
+         let passes = self.hurry.rt_passes.load(Relaxed);
+         if !hurry_due(
+-            self.hurry.pending.load(Relaxed),
++            self.hurry.pending.load(Ordering::Acquire),
+             self.buffer_pass.started(frame),
+             passes,
+             crate::rt_reads::texture_passes_most(),
+@@ -9346,12 +9359,12 @@
+             return None;
+         }
+         let guard = self.hurry.pass.try_lock().ok()?;
+-        let taken = self.hurry.pending.swap(0, Relaxed);
++        let (taken, uploads) = self.hurry.take_pending();
+         if taken == 0 {
+             return None;
+         }
+         self.hurry.rt_passes.fetch_add(1, Relaxed);
+-        Some((guard, taken))
++        Some((guard, taken, uploads))
+     }
+ }
+ 
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -3955,8 +3955,8 @@
+         // `DARNER_KEEP_SHOWN=3`: texture slots written since the frame's
+         // pass get theirs now, before this draw reads them
+         // (`HostHeap::hurry_pass`).
+-        if let Some(_pass) = host.hurry_pass(crate::frame::current()) {
+-            let _ = self.heap_textures(list, heap, host, None);
++        if let Some((_pass, uploads)) = host.hurry_pass(crate::frame::current()) {
++            let _ = self.heap_textures(list, heap, host, None, uploads);
+         }
+         // Stride buffers have aligned GPU addresses. Tag the list key so it
+         // is distinct from aligned guest resource pointers.
+@@ -4015,9 +4015,8 @@
+         let refreshed = std::time::Instant::now();
+         stage.next("the heap pass: textures");
+         let pass = host.texture_pass_guard();
+-        let _ = self.heap_textures(list, heap, host, None);
++        let _ = self.heap_textures(list, heap, host, None, uploads);
+         drop(pass);
+-        drop(uploads);
+         stage.end();
+         #[cfg(feature = "diagnostics")]
+         HEAP_SPLIT[2].fetch_add(refreshed.elapsed().as_nanos() as u64, Ordering::Relaxed);
+@@ -4046,10 +4045,10 @@
+         let Some(host) = heap.host() else {
+             return;
+         };
+-        if let Some((_pass, taken)) = host.rt_texture_pass(crate::frame::current()) {
++        if let Some((_pass, taken, uploads)) = host.rt_texture_pass(crate::frame::current()) {
+             crate::rt_reads::COUNTS[crate::rt_reads::PASSES].fetch_add(1, Ordering::Relaxed);
+             crate::rt_reads::COUNTS[crate::rt_reads::TAKEN].fetch_add(taken, Ordering::Relaxed);
+-            let _ = self.heap_textures(list, heap, host, None);
++            let _ = self.heap_textures(list, heap, host, None, uploads);
+         }
+     }
+ 
+@@ -4514,7 +4513,7 @@
+                     }
+                     BAKE_SERVED.store(0, Ordering::Relaxed);
+                     PASS_BUDGET.set(Some((left, 2 << 30, true)));
+-                    served = self.heap_textures(bake_list, heap, host, Some(&mut sync));
++                    served = self.heap_textures(bake_list, heap, host, Some(&mut sync), None);
+                     PASS_BUDGET.set(None);
+                 }
+                 // Whatever the pass got to: the slots this very draw picks
+@@ -4560,7 +4559,7 @@
+             EARLY_TEXTURE_PASSES[1].fetch_add(1, Ordering::Relaxed);
+             PASS_BUDGET.set(Some((left, 2 << 30, true)));
+             crate::texture::BAKING.set(exact);
+-            let _ = self.heap_textures(list, heap, host, None);
++            let _ = self.heap_textures(list, heap, host, None, None);
+             crate::texture::BAKING.set(false);
+             PASS_BUDGET.set(None);
+             BAKED_MS.fetch_add(began.elapsed().as_millis() as u64, Ordering::Relaxed);
+@@ -4573,7 +4572,7 @@
+         };
+         EARLY_TEXTURE_PASSES[0].fetch_add(1, Ordering::Relaxed);
+         PASS_BUDGET.set(Some((budget.0, budget.1, false)));
+-        let _ = self.heap_textures(list, heap, host, None);
++        let _ = self.heap_textures(list, heap, host, None, None);
+         PASS_BUDGET.set(None);
+     }
+ 
+@@ -4672,6 +4671,7 @@
+         heap: &crate::descriptor::Heap,
+         host: &crate::descriptor::host::HostHeap,
+         mut sync: Option<&mut BakeSync>,
++        uploads: Option<crate::texture::hoist::Open<'static, crate::texture::PreludeUpload>>,
+     ) -> bool {
+         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+         if !*ON.get_or_init(|| std::env::var_os("DARNER_HEAP_TEXTURES").is_none_or(|v| v != "0")) {
+@@ -4836,7 +4836,10 @@
+         // slots are taken out of the queue until the pass ends, so that a
+         // submission claims the uploads it records ahead of a list that
+         // reads a slot it took out (`crate::texture::hoist`).
+-        let mut hoisting = (!baking && crate::texture::hoist::on()).then(crate::texture::hoist::open);
++        // Reuse the producer's guard. An empty pass releases it immediately.
++        let mut hoisting = uploads.or_else(|| {
++            (!baking && crate::texture::hoist::on()).then(crate::texture::hoist::open)
++        });
+         // (And what the queue knew of each, `known`: see `Tells`.)
+         let (mut due, mut known, census) =
+             before(2, || host.texture_slots_due_known(frame, if baking { 1 << 16 } else { 4096 }));

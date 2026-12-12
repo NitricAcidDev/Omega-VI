@@ -188,3 +188,20 @@ found pending work. After the scan, the queued payload was available.
 The test uses no GPU. Check the same balcony view and slow pan for palm
 and shadow losses, plus upload wait timeouts and frame time. A timeout
 or a draw reading incorrect indirect arguments remains possible.
+
+## Urgent texture uploads and streaming, 12 December
+
+V552 still had rare one-frame palm losses according to the owner. Its
+00:15:43 log sample showed 15.2 base FPS, zero dropped draws, and 36
+texture passes stopping on time in five seconds. A preceding interval
+had 215 ms of combined upload waits, up to 29.6 ms with zero timeouts.
+The timing counters do not identify a missing palm.
+
+Patch 327 registers urgent passes for both indexed draws and ray queries
+before clearing their pending count. A consumer can otherwise see zero and
+close its list before the upload enters the sequence. This reuses a single
+guard through each scan, including the main pass added by 323. Empty queues
+release it early. Compare DARNER_OMEGA_URGENT_UPLOAD_ORDER=0 at the same
+balcony and during a slow pan. Check base-frame strips, upload wait times,
+timeouts and pass counts. Inspect any bright or dark whole-frame event
+separately with patch 324's explicit readback ordering on and off.

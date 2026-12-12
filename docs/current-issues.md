@@ -11,6 +11,22 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Rare red or white flashes and palm loss on V552 (12 December).**
+Patch 324 enables ordering of explicit texture readbacks, including exposure
+values. Compare with DARNER_OMEGA_EXPLICIT_READBACK_ORDER=0. Patch 327
+covers urgent passes that could escape the regular heap guard. See the
+[foliage handoff](flicker-handoff.md) for frame timing and retest steps.
+The latest owner log lacks a matching flash capture. Keep both issues open.
+
+**Delayed reflected and streamed detail.** Patch 326 prioritizes remaps of
+partly uploaded textures and shortens the ray-query table delay to one frame
+after a base present interval of 67 ms or longer. Compare the bus window and
+the same approach to nearby objects with DARNER_OMEGA_STREAMING_MIP_PRIORITY=0
+and DARNER_OMEGA_RT_SLOW_GRACE=0 separately. Check base frame time,
+residency and visible detail with fixed settings. An empty BLAS queue in the
+late V552 log leaves reflection history and material roughness as other
+possible causes. Check the optional World detail profiles separately.
+
 Patch 323 closes a race between heap publication and texture upload registration. The synthetic ordering test passed. Check the balcony palm row and upload waits with DARNER_OMEGA_EARLY_UPLOAD_GUARD=1 and 0 in gameplay.
 
 Patch 310 still loses the palm row in the enabled t-tp1a capture at frames 29627 and 30000 after all 11 partial texture recoveries. The [foliage handoff](flicker-handoff.md) identifies three stationary examples with matching pass reports for tracking the inputs to the missing draws.
