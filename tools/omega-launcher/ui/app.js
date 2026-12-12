@@ -364,6 +364,7 @@ function show(name) {
   if (!$("#page-" + name)) return;
   closeMenu();
   page = name;
+  if (name === "settings") window.refreshVodkaGraphics?.();
   $$(".page").forEach(p => p.classList.toggle("shown", p.id === "page-" + name));
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
@@ -613,12 +614,142 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
+// ---- Preview graphics ----
+function buildVodkaGraphics() {
+  const panel = $("#vodkaGraphics");
+  const list = $("#vodkaSettings");
+  const search = $("#search");
+  for (const button of $$("#runnerChoice button")) {
+    button.onclick = () => set("VodkaPreview", button.dataset.preview === "true");
+  }
+  const tabs = $$("#settingsTabs button");
+  const omega = $("#omegaSettings");
+  function selectPage(page, focus = false) {
+    settingsCategory = page;
+    const isVodka = page.startsWith("vodka-");
+    for (const tab of tabs) {
+      const selected = tab.dataset.settingsPane === page;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.classList.toggle("on", selected);
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected && focus) tab.focus();
+      if (selected && isVodka) panel.setAttribute("aria-labelledby", tab.id);
+    }
+    panel.hidden = !isVodka;
+    omega.hidden = isVodka;
+    $("#page-settings").scrollTop = 0;
+    filter();
+    if (isVodka) {
+      filterRows();
+      loadVodkaGraphics();
+    }
+  }
+  for (const tab of tabs) {
+    tab.onclick = () => selectPage(tab.dataset.settingsPane);
+    tab.onkeydown = event => {
+      const available = tabs.filter(button => !button.hidden);
+      const index = available.indexOf(tab);
+      const next = { ArrowLeft: (index + available.length - 1) % available.length,
+        ArrowRight: (index + 1) % available.length, Home: 0, End: available.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectPage(available[next].dataset.settingsPane, true);
+    };
+  }
+  $("#openPreviewGraphics").onclick = () => {
+    show("settings");
+    selectPage("vodka-picture", true);
+  };
+  const filterRows = () => {
+    const query = search.value.trim().toLowerCase();
+    for (const setting of list.querySelectorAll("label")) {
+      setting.hidden = !setting.firstElementChild.textContent.toLowerCase().includes(query);
+    }
+    let shown = false;
+    for (const group of list.querySelectorAll("section")) {
+      group.hidden = group.dataset.graphicsPage !== settingsCategory || !group.querySelector("label:not([hidden])");
+      shown ||= !group.hidden;
+    }
+    $("#vodkaNoResults").hidden = shown || !query;
+  };
+  search.addEventListener("input", filterRows);
+  const presets = [$("#vodkaNative"), $("#vodkaBalanced")];
+  for (const [index, button] of presets.entries()) {
+    button.onclick = async () => {
+      presets.forEach(b => b.disabled = true);
+      await run("vodkaPreset", { mode: index ? "balanced" : "native" });
+      await loadVodkaGraphics();
+    };
+  }
+  let catalogRequest = 0;
+  async function loadVodkaGraphics() {
+    const request = ++catalogRequest;
+    try {
+      const result = await call("vodkaCatalog");
+      if (panel.hidden || request !== catalogRequest || !result) return;
+      presets.forEach(b => b.disabled = result.playing);
+      result.rows.unshift({ key: "preview_rt", page: "picture", label: "Ray tracing",
+        help: "Hardware builds the scene for ray tracing. Off uses an empty scene for rays.",
+        choices: ["hardware", "off"], value: result.rt, when: "restart" });
+      list.replaceChildren();
+      for (const [page, title] of [["picture", "Picture"], ["untested", "Advanced"]]) {
+        const group = el("section");
+        group.dataset.graphicsPage = page === "picture" ? "vodka-picture" : "vodka-advanced";
+        group.setAttribute("aria-label", title);
+        for (const setting of result.rows.filter(row => row.page === page)) {
+          const item = el("label", "vodka-setting");
+          const copy = el("span");
+          const when = setting.when === "frame-reset" ? "Applies after a frame reset"
+            : setting.when === "restart" ? "Applies at next launch" : "Applies live in F1";
+          copy.append(el("strong", null, setting.label),
+            el("small", "muted", [setting.help, when, setting.reason].filter(Boolean).join(" ")));
+          const select = el("select", "btn");
+          for (const value of setting.key === "preview_rt" ? setting.choices : ["", ...setting.choices]) {
+            const option = el("option", null, value || "Title default");
+            option.value = value;
+            select.append(option);
+          }
+          select.value = setting.value;
+          select.disabled = result.playing;
+          select.onchange = async () => {
+            select.disabled = true;
+            try {
+              await call("vodkaSet", { key: setting.key, value: select.value });
+              setting.value = select.value;
+            } catch (error) {
+              select.value = setting.value;
+              toast(error.message);
+            } finally {
+              select.disabled = !!state.running;
+            }
+          };
+          item.append(copy, select);
+          group.append(item);
+        }
+        list.append(group);
+      }
+      filterRows();
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+  window.refreshVodkaGraphics = () => {
+    if (!state.vodkaAvailable && settingsCategory.startsWith("vodka-")) selectPage(SECTIONS[0].id);
+    else if (!panel.hidden) loadVodkaGraphics();
+  };
+  selectPage(SECTIONS[0].id);
+}
+
 // ---- Settings ----
+let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
-  const sections = $("#sections"), chips = $("#sectionChips");
+  const sections = $("#sections"), tabs = $("#settingsTabs");
   for (const s of SECTIONS) {
     const card = el("div", "card section");
     card.id = "section-" + s.id;
+    card.dataset.settingsCategory = s.id;
+    card.setAttribute("role", "tabpanel");
+    card.setAttribute("aria-labelledby", "settingsTab-" + s.id);
     const head = el("div", "card-head");
     const h = el("h3");
     h.innerHTML = ICON[s.icon] || "";
@@ -628,9 +759,12 @@ function buildSettings() {
     s.items.forEach(item => body.append(row(item, false)));
     card.append(head, body);
     sections.append(card);
-    const chip = el("button", null, s.title);
-    chip.onclick = () => card.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    chips.append(chip);
+    const tab = el("button", null, s.title);
+    tab.id = "settingsTab-" + s.id;
+    tab.dataset.settingsPane = s.id;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", card.id);
+    tabs.insertBefore(tab, $("#settingsTabPicture"));
   }
   $("#search").oninput = filter;
   const tools = $(".settings-tools"), scroller = $("#page-settings");
@@ -662,10 +796,11 @@ function filter() {
       }
       if (!r.hidden) n++;
     });
-    card.hidden = n === 0;
-    shown += n;
+    const active = card.dataset.settingsCategory === settingsCategory;
+    card.hidden = !active || n === 0;
+    if (active) shown += n;
   });
-  $("#noResults").hidden = shown > 0;
+  $("#noResults").hidden = shown > 0 || settingsCategory.startsWith("vodka-");
 }
 
 // ---- Warm-up ----
@@ -673,9 +808,10 @@ const gb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.rou
 const span = sec => sec == null ? "–" : sec < 60 ? Math.round(sec) + " s" : sec < 3600 ? `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s` : `${Math.floor(sec / 3600)} h ${Math.floor(sec / 60) % 60} min`;
 function renderWarmup(w, sh) {
   const pct = w.total ? Math.floor(w.done * 100 / w.total) : (sh.fraction >= 1 ? 100 : 0);
+  const scanning = w.running && sh.preview && !w.total;
   const latest = w.running ? null : w.runs?.[0];
   const complete = latest?.result === "Done";
-  const skipped = complete && (latest.shadersFailed > 0 || latest.total > latest.pipelines);
+  const skipped = complete && (latest.shadersFailed > 0 || (latest.preview && latest.total > latest.pipelines));
   $("#warmSpin").hidden = !w.running;
   $("#warmTitle").textContent = w.running ? `Pre-caching shaders with the ${w.runner.split(" · ")[0]}` : "Shader warm-up";
   const st = $("#warmState");
@@ -690,27 +826,36 @@ function renderWarmup(w, sh) {
   if (latest) {
     if (latest.shadersCached != null) {
       const failed = latest.shadersFailed ?? 0;
-      summary.push(`${latest.shadersCached.toLocaleString()} / ${(latest.shadersCached + failed).toLocaleString()} shaders cached`);
+      summary.push(`${latest.shadersCached.toLocaleString()} / ${(latest.preview ? latest.total : latest.shadersCached + failed).toLocaleString()} ${latest.preview ? "shaders prepared" : "shaders cached"}`);
       if (failed) summary.push(`${failed.toLocaleString()} could not translate`);
+      const missing = latest.preview ? latest.total - latest.shadersCached - failed : 0;
+      if (missing > 0) summary.push(`${missing.toLocaleString()} not processed`);
     }
-    if (latest.total > 0) summary.push(`${latest.pipelines.toLocaleString()} / ${latest.total.toLocaleString()} pipeline library entries ready`);
+    if (latest.total > 0 && latest.preview && latest.shadersCached != null) {
+      summary.push(`${latest.pipelines.toLocaleString()} pipelines built`);
+      const refused = latest.shadersCached - latest.pipelines;
+      if (refused > 0) summary.push(`${refused.toLocaleString()} pipelines rejected`);
+    }
+    else if (latest.total > 0 && !latest.preview) summary.push(`${latest.pipelines.toLocaleString()} / ${latest.total.toLocaleString()} pipeline library entries ready`);
   }
-  const resultText = latest ? (summary.join(" · ") || "See the warm-up log for details.") : "";
+  const resultText = latest ? [latest.runner, summary.join(" · ") || "See the warm-up log for details."].join(" · ") : "";
   if (result.textContent !== resultText) result.textContent = resultText;
   $("#warmGame").textContent = w.game || "Your game";
   $("#warmRunner").textContent = w.runner + (w.running ? " · " + ((sh.text || "").split(" · ")[0] || "Starting") : "");
-  $("#warmPhase").textContent = (sh.text || "").includes("library") ? "Building pipeline library" : "Building pipelines";
+  $("#warmPhase").textContent = scanning ? "Scanning files" : sh.preview ? "Preparing preview shaders" : (sh.text || "").includes("library") ? "Building pipeline library" : "Building pipelines";
   $("#warmCount").textContent = w.total ? `${w.done.toLocaleString()} / ${w.total.toLocaleString()}` : "";
-  $("#warmPct").textContent = pct + "%";
+  $("#warmPct").textContent = scanning ? "" : pct + "%";
+  $("#warmBar").hidden = scanning;
   $("#warmBar i").style.width = pct + "%";
   $("#warmSpeed").textContent = w.running && w.speed ? `${w.speed}/s` : "–";
   $("#warmLeft").textContent = w.running ? span(w.left) : "–";
   $("#warmRam").textContent = w.freeRam ? gb(w.freeRam) : "–";
   const tabPct = $("#warmTabPct");
   const tabHeightChanged = !!tabPct.textContent !== !!w.running;
-  tabPct.textContent = w.running ? pct + "%" : "";
+  tabPct.textContent = scanning ? "Scan" : w.running ? pct + "%" : "";
   $("#railWarm").hidden = !w.running;
-  $("#railWarmPct").textContent = pct + "%";
+  $("#railWarmPct").textContent = scanning ? "Scan" : pct + "%";
+  $("#railWarm .seg-bar").hidden = scanning;
   $("#railWarm .seg-bar i").style.width = pct + "%";
   if (tabHeightChanged) moveIndicator();
   const rows = (w.runs || []).map(r => {
@@ -969,12 +1114,32 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 
 function renderState() {
   const s = state;
+  const preview = $("#runnerChoice");
+  const selected = !!s.vodkaSelected;
+  preview.hidden = !s.vodkaAvailable && !selected;
+  for (const button of $$("button", preview)) {
+    const isPreview = button.dataset.preview === "true";
+    button.classList.toggle("on", selected === isPreview);
+    button.setAttribute("aria-checked", String(selected === isPreview));
+    button.disabled = !!s.running || (isPreview && !s.vodkaAvailable);
+  }
+  $(".game-card").classList.toggle("preview", selected);
+  $("#previewSummary").hidden = !selected;
+  $("#openPreviewGraphics").disabled = !s.vodkaAvailable;
+  $("#quick").closest(".card").hidden = selected;
+  $("#playtimeCard").hidden = selected;
+  $("#settingsTabPicture").hidden = $("#settingsTabAdvanced").hidden = !s.vodkaAvailable;
+  const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable);
+  if (preview.dataset.graphicsStatus !== graphicsStatus) {
+    preview.dataset.graphicsStatus = graphicsStatus;
+    window.refreshVodkaGraphics?.();
+  }
   $("#status").textContent = s.status || "";
   const launch = $("#launch");
   launch.disabled = !s.canLaunch;
   launch.classList.toggle("ready", !!s.canLaunch);
   launch.classList.toggle("running", !!s.launching);
-  $(".label", launch).textContent = s.launching ? "Running" : "Launch";
+  $(".label", launch).textContent = s.launching ? "Running" : selected ? "Launch preview" : "Launch";
   if (s.launching) launch.disabled = true;
   const pulse = $("#launchPulse");
   pulse.className = "pulse" + (s.running ? " busy" : s.canLaunch ? " ready" : "");
@@ -1002,7 +1167,7 @@ function renderState() {
 
   const sh = s.shaders;
   const btn = $("#shaders");
-  btn.textContent = sh.running ? "Cancel" : "Start warm-up";
+  btn.textContent = sh.running ? "Cancel" : selected ? "Warm up preview" : "Start warm-up";
   btn.disabled = !sh.canStart;
   btn.classList.toggle("busy", !!sh.running);
   $("#shaderText").textContent = sh.text || "Translates and builds every shader for the current settings.";
@@ -1148,6 +1313,7 @@ $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) close
 Promise.resolve().then(() => {
   buildHome();
   buildSettings();
+  buildVodkaGraphics();
   buildMods();
   buildSystem();
   show("home");

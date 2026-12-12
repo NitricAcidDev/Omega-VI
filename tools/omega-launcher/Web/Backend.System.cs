@@ -298,6 +298,7 @@ internal sealed partial class Backend
             return;
         }
         verifying = true;
+        bool verifyPreview = settings.VodkaPreview;
         PushState();
         Task.Run(() =>
         {
@@ -315,14 +316,19 @@ internal sealed partial class Backend
                 problems.AddRange(lines.Take(8).Select(line => "    " + line));
                 if (lines.Length > 8) problems.Add($"    … and {lines.Length - 8} more");
             }
-            foreach ((string path, string name) in new[]
+            if (verifyPreview)
             {
-                (RunnerExe, "The runner (omega.exe)"),
-                (RunnerMark, "The runner's install mark"),
-                (Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe"), "The launcher"),
-            })
-                if (!File.Exists(path))
-                    problems.Add($"{name} is missing.");
+                var exe = VodkaRunner();
+                if (exe is null) problems.Add("The Vodka preview runner is missing.");
+                else if (VodkaCatalog(exe).Length < 109) problems.Add("The preview graphics catalog is incomplete.");
+            }
+            else
+            {
+                if (!File.Exists(RunnerExe)) problems.Add("The runner (omega.exe) is missing.");
+                if (!File.Exists(RunnerMark)) problems.Add("The runner's install mark is missing.");
+            }
+            if (!File.Exists(Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe")))
+                problems.Add("The launcher is missing.");
             string? behind = Git("rev-list", "--count", "HEAD..@{u}");
             if (behind is not null && behind != "0")
                 problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");

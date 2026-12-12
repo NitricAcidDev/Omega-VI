@@ -235,7 +235,16 @@ internal sealed partial class Launcher
             # The managed runner uses the vendored release and Omega's patches.
             $vendoredLock = Join-Path $Repo 'third_party\runner\Cargo.lock'
             $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
-            $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'scripts\Build-OmegaRunner.ps1'))
+            $runnerScript = 'scripts\Build-OmegaRunner.ps1'
+            $config = Join-Path $StateDir 'settings.json'
+            if (Test-Path -LiteralPath $config) {
+                $settings = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($settings.VodkaPreview -eq $true) {
+                    $runnerScript = 'scripts\Build-OmegaVodka.ps1'
+                    Note 'Updating the selected Vodka preview'
+                }
+            }
+            $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo $runnerScript))
             if ($Overwrite -ne '1') { $runnerArgs += '-IfChanged' }
             $runnerStep = @{ Current = $false }
             Run 'powershell.exe' $runnerArgs $Repo {

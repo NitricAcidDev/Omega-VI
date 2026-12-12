@@ -1,0 +1,295 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using static OmegaLauncher.Launcher;
+
+namespace OmegaLauncher.Web;
+
+internal sealed partial class Backend
+{
+    private static readonly string VodkaRoot = Path.Combine(OmegaPaths.Root, "vodka");
+    private static readonly string VodkaGraphics = Path.Combine(VodkaRoot, "settings.ini");
+    private static readonly string VodkaRayTracing = Path.Combine(VodkaRoot, "ray-tracing.txt");
+    private static string PreviewRt => File.Exists(VodkaRayTracing) &&
+        File.ReadAllText(VodkaRayTracing).Trim() == "off" ? "off" : "hardware";
+    private static readonly string VodkaResolution = Path.Combine(VodkaRoot, "output.txt");
+
+    private sealed record VodkaSetting(string Key, string Page, string Label, string Help,
+        string When, string Reason, bool AtLaunch, string[] Choices, string Value);
+
+    private static string? VodkaRunner()
+    {
+        var root = Path.Combine(OmegaPaths.Root, "vodka-runner");
+        var selection = Path.Combine(root, "current.txt");
+        if (!File.Exists(selection)) return null;
+        var slot = File.ReadAllText(selection).Trim();
+        if (!Regex.IsMatch(slot, @"\Av063-[a-f0-9]{16}-[a-f0-9]{8}\z")) return null;
+        var exe = Path.Combine(root, slot, "omega.exe");
+        return File.Exists(exe) ? exe : null;
+    }
+
+    private static (string Key, string Value)? VodkaEntry(string line)
+    {
+        line = line.Trim();
+        if (line.Length == 0 || line[0] is ';' or '#' or '[') return null;
+        int equals = line.IndexOf('=');
+        if (equals <= 0) return null;
+        string value = line[(equals + 1)..];
+        int comment = value.IndexOfAny([';', '#']);
+        if (comment >= 0) value = value[..comment];
+        return (line[..equals].Trim(), value.Trim());
+    }
+
+    private static VodkaSetting[] VodkaCatalog(string? exe)
+    {
+        if (exe is null) return [];
+        var path = Path.Combine(Path.GetDirectoryName(exe)!, "graphics.tsv");
+        if (!File.Exists(path)) return [];
+        Dictionary<string, string> values = new(StringComparer.Ordinal);
+        if (File.Exists(VodkaGraphics))
+        {
+            foreach (string line in File.ReadLines(VodkaGraphics))
+                if (VodkaEntry(line) is { } entry) values[entry.Key] = entry.Value;
+        }
+        string output = File.Exists(VodkaResolution) ? File.ReadAllText(VodkaResolution).Trim() : "";
+        List<VodkaSetting> settings = [];
+        foreach (string line in File.ReadLines(path))
+        {
+            string[] fields = line.Split('\t');
+            if (fields.Length < 8 || !Regex.IsMatch(fields[0], @"\A[a-z][a-z0-9_]*\z") ||
+                fields[1] is not ("picture" or "untested") ||
+                fields[6] is not ("" or "LARP_RESOLUTION")) continue;
+            if (fields[0] == "first_person") continue;
+            bool atLaunch = fields[6] == "LARP_RESOLUTION";
+            string[] choices = fields[7..];
+            string value = atLaunch ? output : values.GetValueOrDefault(fields[0], "");
+            if (!choices.Contains(value, StringComparer.Ordinal)) value = "";
+            settings.Add(new(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
+                atLaunch, choices, value));
+        }
+        return [.. settings];
+    }
+
+    private static object VodkaState()
+    {
+        var rows = VodkaCatalog(VodkaRunner());
+        return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows };
+    }
+
+    private bool LaunchIdle => !launchPending && !trainerPending && !kerosenePending &&
+        !keroseneMultiPending && !coopPending && !meritlinePending;
+
+    private static object? SetVodkaGraphics(JsonObject args)
+    {
+        if (RunnerIsRunning()) throw new InvalidOperationException("Use F1 while the game is running.");
+        string key = Str(args, "key");
+        string value = Str(args, "value");
+        if (key == "preview_rt" && value is "off" or "hardware")
+        {
+            Directory.CreateDirectory(VodkaRoot);
+            WriteVodkaFile(VodkaRayTracing, [value]);
+            return null;
+        }
+        var setting = VodkaCatalog(VodkaRunner()).SingleOrDefault(row => row.Key == key);
+        if (setting is null || (value.Length > 0 && !setting.Choices.Contains(value, StringComparer.Ordinal)))
+            throw new ArgumentException("That graphics value is unavailable.");
+        Directory.CreateDirectory(VodkaRoot);
+        if (setting.AtLaunch)
+        {
+            WriteVodkaFile(VodkaResolution, [value]);
+            return null;
+        }
+
+        List<string> lines = File.Exists(VodkaGraphics) ? [.. File.ReadAllLines(VodkaGraphics)] : [];
+        EditVodkaEntry(lines, setting, value);
+        WriteVodkaFile(VodkaGraphics, lines);
+        return null;
+    }
+
+    private static object? SetVodkaPreset(JsonObject args)
+    {
+        if (RunnerIsRunning()) throw new InvalidOperationException("Close the game before applying a preset.");
+        string mode = Str(args, "mode");
+        if (mode is not ("native" or "balanced")) throw new ArgumentException("Unknown preset.");
+        var settings = VodkaCatalog(VodkaRunner()).ToDictionary(row => row.Key);
+        List<string> lines = File.Exists(VodkaGraphics) ? [.. File.ReadAllLines(VodkaGraphics)] : [];
+        foreach (var (key, value) in new[] { ("upscaler", "dlss"), ("upscaler_mode", mode),
+            ("frame_generation", "off"), ("ray_reconstruction", "on") })
+        {
+            if (!settings.TryGetValue(key, out var option) || !option.Choices.Contains(value))
+                throw new InvalidOperationException("The installed preview cannot apply this preset.");
+            EditVodkaEntry(lines, option, value);
+        }
+        Directory.CreateDirectory(VodkaRoot);
+        WriteVodkaFile(VodkaResolution, ["1920x1080"]);
+        WriteVodkaFile(VodkaRayTracing, ["hardware"]);
+        WriteVodkaFile(VodkaGraphics, lines);
+        return new { toast = "Preview preset saved for the next launch." };
+    }
+
+    private static void EditVodkaEntry(List<string> lines, VodkaSetting setting, string value)
+    {
+        string key = setting.Key;
+        int existing = lines.FindLastIndex(line => VodkaEntry(line)?.Key == key);
+        string entry = $"{key} = {(value.Length > 0 ? value : "default")}";
+        if (existing >= 0)
+        {
+            string previous = lines[existing];
+            int comment = previous.IndexOfAny([';', '#']);
+            lines[existing] = comment >= 0 ? $"{entry} {previous[comment..]}" : entry;
+        }
+        else
+        {
+            string header = $"[{setting.Page}]";
+            int section = lines.FindIndex(line => line.Trim() == header);
+            if (section < 0) lines.AddRange([header, entry]);
+            else lines.Insert(section + 1, entry);
+        }
+    }
+
+    private static void WriteVodkaFile(string path, IEnumerable<string> lines)
+    {
+        var temp = Path.Combine(VodkaRoot, $"{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllLines(temp, lines);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    private object? LaunchVodka(bool shadersOnly)
+    {
+        string? exe = GamePath();
+        string? runner = VodkaRunner();
+        if (exe is null || runner is null || !LaunchIdle || RunnerIsRunning())
+            return new { toast = "Choose a game folder and close any running game before launching the preview." };
+        bool antiCheatActive = AntiCheatProcesses.Any(name =>
+        {
+            var processes = Process.GetProcessesByName(name);
+            foreach (var process in processes) process.Dispose();
+            return processes.Length > 0;
+        });
+        if (antiCheatActive)
+            return new { toast = "Close the running anti-cheat game before launching the preview." };
+
+        var start = new ProcessStartInfo(runner)
+        {
+            WorkingDirectory = Path.GetDirectoryName(runner)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        string[] arguments = shadersOnly
+            ? ["prepare-shaders", Path.GetDirectoryName(exe)!, "--pipelines"]
+            : ["run", exe, "--execute", "--console", settings.SeriesX ? "series-x" : "series-s"];
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        var slot = start.WorkingDirectory;
+        start.Environment["LARP_GAME_DIR"] = Path.GetDirectoryName(exe)!;
+        start.Environment["LARP_LOG"] = "info";
+        start.Environment["NO_COLOR"] = "1";
+        start.Environment["LARP_SHADER_REPLACE"] = Path.Combine(slot, "shader-replace");
+        start.Environment["LARP_DLSS_PATH"] = Path.Combine(slot, "dlss");
+        start.Environment["LARP_STREAMLINE_DIR"] = Path.Combine(slot, "streamline");
+        start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
+        start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
+        start.Environment["LARP_MNK_BINDINGS"] = Path.Combine(VodkaRoot, "bindings.ini");
+        start.Environment["LARP_RT"] = PreviewRt;
+        start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
+        start.Environment["LARP_LAZY_PIPELINES"] = "0";
+        start.Environment["LARP_DATA_DIR"] = Path.Combine(VodkaRoot, "data");
+        start.Environment["LARP_CACHE_DIR"] = Path.Combine(VodkaRoot, "cache");
+        start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
+        SyncFile();
+        start.Environment["OMEGA_START_MENU"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+        start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
+        start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" : "0";
+        start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
+        if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is
+            "4096" or "6144" or "8192" or "10240" or "12288")
+        {
+            start.ArgumentList.Add("--card-budget");
+            start.ArgumentList.Add(fileValues["OMEGA_VRAM_BUDGET_MB"]);
+        }
+        var catalog = VodkaCatalog(runner);
+        start.Environment.Remove("LARP_XESS_FG");
+        var frames = catalog.SingleOrDefault(row => row.Key == "frame_generation")?.Value;
+        if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" &&
+            frames is "2x" or "3x" or "4x")
+            start.Environment["LARP_XESS_FG"] = frames[..1];
+        var output = catalog.SingleOrDefault(row => row.AtLaunch);
+        start.Environment.Remove("LARP_RESOLUTION");
+        if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
+        // The preview uses its own runner's cache and SDK layout.
+        Directory.CreateDirectory(VodkaRoot);
+        if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
+        {
+            Directory.CreateDirectory(StateDir);
+            File.WriteAllLines(Path.Combine(StateDir, "dry-run.txt"), [runner, .. start.ArgumentList]);
+            return new { toast = "Preview launch arguments written to dry-run.txt." };
+        }
+        Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);
+        if (shadersOnly)
+        {
+            WarmupStarted(settings, preview: true);
+            _ = TrackShaders(start);
+            return null;
+        }
+        CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "data"), start.Environment["LARP_DATA_DIR"]!);
+        TrackRun(start);
+        return null;
+    }
+
+    private static void CopyVodkaSaves(string game, string sourceRoot, string data)
+    {
+        string manifest = Path.Combine(Path.GetDirectoryName(game)!, "MicrosoftGame.config");
+        uint titleId = 0;
+        if (File.Exists(manifest))
+        {
+            var root = XDocument.Load(manifest).Root;
+            string? id = root?.Elements().FirstOrDefault(child => child.Name.LocalName == "TitleId")?.Value;
+            if (id is not null && !uint.TryParse(id, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out titleId))
+                throw new InvalidDataException("The game manifest has an invalid title ID.");
+        }
+        string directory = titleId.ToString("X8", CultureInfo.InvariantCulture);
+        string source = Path.Combine(sourceRoot, directory);
+        string target = Path.Combine(data, directory);
+        if (Directory.Exists(target) || !Directory.Exists(source)) return;
+        string[] copy = ["saves", "storage"];
+        if (!copy.Any(name => Directory.Exists(Path.Combine(source, name)))) return;
+        Directory.CreateDirectory(data);
+        string pending = Path.Combine(data, $".import-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(pending);
+        try
+        {
+            foreach (string name in copy)
+            {
+                string from = Path.Combine(source, name);
+                if (Directory.Exists(from)) CopyVodkaDirectory(from, Path.Combine(pending, name));
+            }
+            Directory.Move(pending, target);
+        }
+        finally
+        {
+            if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+        }
+    }
+
+    private static void CopyVodkaDirectory(string source, string target)
+    {
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("The save directory contains a link. Choose a regular save directory.");
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("The save directory contains a linked file.");
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        }
+        foreach (string directory in Directory.EnumerateDirectories(source))
+            CopyVodkaDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+    }
+}

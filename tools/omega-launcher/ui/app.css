@@ -442,3 +442,23 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .ach-foot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; }
 .ach-prog { width: 90px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .ach-prog i { display: block; height: 100%; background: var(--accent); }
+
+.runner-choice { margin: 0; }
+.game-card.preview .head-controls, .game-card.preview .field:not(:first-child),
+.game-card.preview .sets, .game-card.preview .note { display: none; }
+.game-card.preview .game-grid { grid-template-columns: auto 1fr; }
+#previewSummary { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+#previewSummary p { margin: 0; }
+.settings-tabs { width: 100%; flex-wrap: wrap; }
+#page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
+#page-settings .section, #vodkaGraphics { width: 100%; }
+#vodkaGraphics .section-body { width: 100%; }
+#vodkaGraphics { margin-bottom: 16px; }
+#vodkaGraphics .section-body { display: block; padding: 0 16px 12px; }
+.preview-presets { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+#vodkaGraphics .search { margin: 12px 0; }
+#vodkaSettings section { padding-block: 4px; }
+.vodka-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 15rem); gap: 16px; align-items: center; padding: 8px 0; }
+.vodka-setting small { display: block; margin-top: 4px; }
+.vodka-setting select { width: 100%; text-align: left; }
+.vodka-setting option { background: #241c35; color: #efe8f7; }

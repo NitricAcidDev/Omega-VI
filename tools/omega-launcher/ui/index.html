@@ -51,6 +51,13 @@
       </div>
     </div>
 
+    <div class="card-head runner-choice" id="runnerChoice" hidden>
+      <h3>Runner</h3>
+      <div class="seg" role="radiogroup" aria-label="Runner">
+        <button role="radio" data-preview="false">Standard</button>
+        <button role="radio" data-preview="true">Vodka preview</button>
+      </div>
+    </div>
     <div class="card game-card">
       <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
       <div class="game-grid">
@@ -60,6 +67,10 @@
           </div></div>
         <div class="field"><span class="field-label">Resolution preset</span><div id="resBox"></div></div>
         <div class="field rt"><span class="field-label">Ray tracing</span><div id="rtBox"></div></div>
+      </div>
+      <div id="previewSummary" hidden>
+        <button class="btn" id="openPreviewGraphics">Preview graphics ›</button>
+        <p class="muted small">First launch copies your Standard saves. Progress stays separate after that.</p>
       </div>
       <small class="sets" id="presetSets"></small>
       <small class="muted note" id="presetNote"></small>
@@ -96,9 +107,24 @@
     </header>
     <div class="settings-tools">
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search settings" autocomplete="off" spellcheck="false"></label>
-      <div class="chips" id="sectionChips"></div>
+      <nav id="settingsTabs" class="seg settings-tabs" role="tablist" aria-label="Settings categories">
+        <button id="settingsTabPicture" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="vodka-picture" tabindex="-1" hidden>Vodka picture</button>
+        <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="vodka-advanced" tabindex="-1" hidden>Vodka advanced</button>
+      </nav>
     </div>
-    <div id="sections"></div>
+    <section id="vodkaGraphics" class="card" role="tabpanel" aria-labelledby="settingsTabPicture" hidden>
+      <div class="section-body">
+        <p class="muted small">Uses the same settings as F1 in the preview. Advanced settings are unverified. Use F1 for changes while the game runs.</p>
+        <p class="muted small">Both 1080p presets enable hardware ray tracing and Ray Reconstruction and turn frame generation off. They keep the console selected on Home.</p>
+        <div class="preview-presets">
+          <button class="btn" id="vodkaNative">1080p Native · DLAA</button>
+          <button class="btn" id="vodkaBalanced">1080p DLSS Balanced</button>
+        </div>
+        <div id="vodkaSettings"></div>
+        <p class="muted small" id="vodkaNoResults" hidden>No matching settings in this category.</p>
+      </div>
+    </section>
+    <div id="omegaSettings"><div id="sections"></div></div>
     <p class="empty muted" id="noResults" hidden>No setting matches that search.</p>
   </section>
 
@@ -208,7 +234,7 @@
     <div class="card runs-card">
       <div class="card-head"><h3>Recent runs</h3><span class="chip">Last 20 kept</span></div>
       <table class="runs"><thead><tr><th>Runner</th><th class="num">Pipelines</th><th class="num">Took</th><th>Result</th><th class="num">When</th></tr></thead><tbody id="warmRuns"></tbody></table>
-      <p class="muted small" id="warmNoRuns">No warm-ups yet. Start one above; it keeps what it builds if you cancel.</p>
+      <p class="muted small" id="warmNoRuns">No warm-ups yet. Completed cache entries are kept if you cancel.</p>
     </div>
   </section>
 
