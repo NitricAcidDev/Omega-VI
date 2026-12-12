@@ -1,0 +1,146 @@
+--- a/crates/darner-gpu/src/rr.rs
++++ b/crates/darner-gpu/src/rr.rs
+@@ -158,8 +158,27 @@
+     Some(Guides { textures: textures.try_into().ok()?, size, views, frame })
+ }
+ 
+-fn frame() -> u64 {
++pub(crate) fn frame() -> u64 {
+     crate::list::thin::list_frame().unwrap_or_else(crate::frame::current)
++}
++
++/// Collect metadata for these validated reflection passes once each. This
++/// trace is limited to descriptor metadata. It does not read image contents.
++pub(crate) fn trace_reflection_pass(hash: &str) -> bool {
++    if !crate::toggled!("DARNER_OMEGA_RR_TRACE_GUIDES") {
++        return false;
++    }
++    const PASSES: [&str; 5] = [
++        "7168dd781ca7efb9", // Opaque reflection prepass with SSR
++        "130d3d04172e5456", // Screen-space resolve
++        "06bb6e728c7c99bf", // Ray misses
++        "71883e40620a567a", // Opaque reflection temporal resolve
++        "57618bcd8cc9101e", // Combined primary surface velocity
++    ];
++    static SEEN: AtomicU32 = AtomicU32::new(0);
++    let Some(index) = PASSES.iter().position(|&pass| pass == hash) else { return false };
++    let bit = 1 << index;
++    SEEN.load(Relaxed) & bit == 0 && SEEN.fetch_or(bit, Relaxed) & bit == 0
+ }
+ 
+ /// Records from the title's G-buffer views. Returns whether it changed the
+--- a/crates/darner-gpu/src/draw.rs
++++ b/crates/darner-gpu/src/draw.rs
+@@ -5867,14 +5867,17 @@
+         DISPATCHED.fetch_add(1, Ordering::Relaxed);
+         // Omega: Ray Reconstruction's guide images, from the G-buffer this
+         // program of the title's has just read (`crate::rr`).
+-        if crate::rr::on()
+-            && crate::streamline::rr_available()
+-            && p.stages.first().is_some_and(|s| s.shader.hash == crate::rr::MASKS)
+-            && ![x, y, z].contains(&0)
+-            && self.rr_guides(list)
++        if crate::rr::on() && crate::streamline::rr_available() && ![x, y, z].contains(&0)
++            && let Some(stage) = p.stages.first()
+         {
+-            self.host_pipeline = 0;
+-            self.host_heaps_set = false;
++            let hash = stage.shader.hash.as_str();
++            if crate::rr::trace_reflection_pass(hash) {
++                self.trace_rr_reflection_bindings(p, hash);
++            }
++            if hash == crate::rr::MASKS && self.rr_guides(list) {
++                self.host_pipeline = 0;
++                self.host_heaps_set = false;
++            }
+         }
+         if let Some(role) = p.stages.first().and_then(|s| s.shader.ambient)
+             && crate::ambient::on(role)
+@@ -6116,6 +6119,41 @@
+         }
+         // The clear set its own descriptor heaps on the list: the next bind sets the title's again.
+         self.host_heaps_set = false;
++    }
++
++    /// Log the real resource and view formats of the reflection pipeline's
++    /// bound images. The view format matters for typeless backing resources.
++    fn trace_rr_reflection_bindings(&self, p: &HostPipeline, hash: &str) {
++        let Some(stage) = p.stages.first() else { return };
++        let roots = self.roots_ref(true);
++        let mut images = Vec::new();
++        for used in &stage.translated().used {
++            if used.root != RootType::Table {
++                continue;
++            }
++            let Some(Root::Table(base)) = roots.get(usize::from(used.slot)) else { continue };
++            let Some(handle) = base.checked_add(u64::from(used.table_offset_dwords) * 4) else { continue };
++            let Some(view) = crate::descriptor::view(handle) else { continue };
++            let view = crate::descriptor::host::placed_texture(&view).unwrap_or(view);
++            let (resource, view_format) = match (&view, used.kind) {
++                (View::Shader(resource, words), ResourceType::Srv) => {
++                    (*resource, words.as_ref().map(|words| crate::descriptor::host::srv_desc(words).Format.0))
++                }
++                (View::Unordered(resource, _, words), ResourceType::Uav) => {
++                    (*resource, words.as_ref().map(|words| crate::descriptor::host::uav_desc(words).Format.0))
++                }
++                _ => continue,
++            };
++            let Some(texture) = crate::resource::host_resource(resource as This) else { continue };
++            // SAFETY: host_resource returns a live D3D12 reference.
++            let desc = unsafe { texture.GetDesc() };
++            if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D {
++                images.push((used.kind, used.slot, used.table_offset_dwords, resource,
++                    [desc.Width, u64::from(desc.Height)], desc.Format.0, view_format));
++            }
++        }
++        tracing::info!(hash, frame = crate::rr::frame(), ?images,
++            "RR reflection bindings (kind, root, offset, resource, extent, backing format, view format)");
+     }
+ 
+     /// Records Ray Reconstruction's guide pass from the G-buffer targets the
+--- a/crates/darner-gpu/src/streamline.rs
++++ b/crates/darner-gpu/src/streamline.rs
+@@ -2616,6 +2616,19 @@
+     // (`DARNER_CARD_TIMES=1`: the evaluation's own time on the card.)
+     let timed = crate::cardmeter::begin(&host.list, crate::cardmeter::Kind::Own(crate::cardmeter::Own::Dlss));
+     let reconstruction = crate::rr::on() && rr_available();
++    if reconstruction && crate::toggled!("DARNER_OMEGA_RR_TRACE_GUIDES") {
++        static LOGGED: std::sync::Once = std::sync::Once::new();
++        if let Some((motion, _)) = &textures[MOTION] {
++            LOGGED.call_once(|| {
++                // SAFETY: the upscale list holds this live texture.
++                let format = unsafe { motion.GetDesc() }.Format.0;
++                tracing::info!(frame = crate::rr::frame(), render = ?camera.render, motion = ?camera.motion_size(),
++                    resource = up.resources[MOTION].0 as usize, format,
++                    specular_uses_surface_motion = rr_surface_motion(),
++                    "RR primary motion input");
++            });
++        }
++    }
+     if reconstruction && camera.reset {
+         crate::rr::note_camera_cut();
+     }
+@@ -2778,6 +2791,12 @@
+ /// 8 in a row every 240 upscalings. Unset or any other value: the planes as named.
+ fn dlss_planes_order_on() -> bool {
+     crate::asked_for!("DARNER_DLSS_PLANES_ORDER")
++}
++
++// Streamline 2.14.16 accepts unset specular motion. Let a comparison run
++// omit the surface-motion approximation while still tagging primary motion.
++fn rr_surface_motion() -> bool {
++    crate::toggled!("DARNER_OMEGA_RR_SURFACE_MOTION")
+ }
+ 
+ fn record_mode(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exposure: f32, id: u64, selected: Option<u32>, guides: Option<&crate::rr::Guides>) -> Result<Recorded, String> {
+@@ -2979,8 +2998,8 @@
+         for (texture, kind) in guides.textures.iter().zip(kinds) {
+             resources.push((abi::Resource::texture(texture.as_raw(), readable), kind, guides.size));
+         }
+-        // Surfaces' motion stands in for reflections'.
+-        if let Some((t, state)) = textures[MOTION].as_ref() {
++        // Surface motion is an approximation for reflected geometry.
++        if rr_surface_motion() && let Some((t, state)) = textures[MOTION].as_ref() {
+             resources.push((abi::Resource::texture(t.as_raw(), *state), abi::BUFFER_SPECULAR_MOTION_VECTORS, camera.motion_size()));
+         }
+     }
