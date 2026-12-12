@@ -25,6 +25,27 @@ Compare the same turn around the car, the parked view and a stationary view
 of the mirror and its lamps. Check Ray Reconstruction on and off as well
 as the camera-cut guide boundary.
 
+For moving reflections, Streamline's `kBufferTypeSpecularMotionVectors` (10)
+takes reflection motion in an input-resolution RG16_FLOAT or RG32_FLOAT image.
+Today Omega puts the primary surface velocity in both slots. The alternative
+needs specular hit distance and the matching camera transforms. Offline
+inspection of V559's locally installed prepass and resolve shaders found
+packed outputs in the opaque temporal resolve. It did not confirm a texture
+with the required motion or find the transforms for hit distance.
+
+Patch 331 logs the first bound-resource layout for each known opaque reflection
+and combined-velocity pass when Ray Reconstruction runs. It includes input
+extent and the ID of the surface-motion texture tagged at the upscale. The
+trace records metadata only. Set `DARNER_OMEGA_RR_TRACE_GUIDES=0` to silence
+it. Compare source and upscale IDs, extents, and formats before selecting a
+reflection buffer. Compare `DARNER_OMEGA_RR_SURFACE_MOTION=0`, which omits
+the approximate specular tag while retaining normal motion for RR. The
+Streamline 2.14.16 plug-in accepts an unset specular input at its validation
+step. Check RR evaluation and continuous pan quality before changing the
+default. Verify a real buffer's XY convention and include reflected object
+motion before tagging it. Keep the continuous camera-pan issue open.
+
+
 The owner reports poor detail after teleporting, fast cutscenes and RydeMe.
 At 01:59:26 near the RydeMe capture, base FPS fell from 17.7 to 9.7, frame
 preparation rose to 52.7 ms, and the texture pool reached its normal room
