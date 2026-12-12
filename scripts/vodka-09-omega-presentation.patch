@@ -1,0 +1,301 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -297,7 +297,6 @@ pub fn run(
+     crate::hooks::view_pool_free(&hash, image.base());
+     crate::hooks::stream_band_choice(&hash, image.base());
+     crate::hooks::settings(&hash, image.base());
+-    crate::hooks::first_person(&hash, image.base());
+     crate::hooks::turn_limit(&hash, image.base());
+     crate::hooks::population(&hash, image.base());
+     crate::hooks::aim_vignette(&hash, image.base());
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -545,16 +545,6 @@ pub const SETTINGS: &[Setting] = &[
+         when: When::Start("the title's shaders are translated with it once, at start"),
+         env: Some("LARP_DEPTH_OF_FIELD"),
+     },
+-    Setting {
+-        key: "first_person",
+-        page: Page::Picture,
+-        label: "First-person view",
+-        about: "Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.",
+-        target: Target::FirstPerson,
+-        choices: SWITCH,
+-        when: When::Now,
+-        env: Some("LARP_FIRST_PERSON"),
+-    },
+     Setting {
+         key: "vignette",
+         page: Page::Picture,
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -748,17 +748,23 @@ mod sampler {
+                 head.push(span(0, "-", Tone::Dim));
+                 head.push(span(3, "fps", Tone::Dim));
+             }
+-            let mut rows = vec![Row { band: Band::Head, spans: head }];
+-            if let Some([rw, rh, ow, oh]) = crate::dlss::dispatch_sizes() {
+-                rows.push(line("Render", format!("{rw}x{rh} > {ow}x{oh}"), Tone::Value));
+-            }
+             if Size::of(self.toggles) == Size::Simple {
+-                if let Some([one, _, _]) = super::frame_lows(self.minute.iter().copied()) {
+-                    rows.push(line("1% low", rate_and_time(one), Tone::Value));
+-                } else {
+-                    rows.push(line("1% low", "-", Tone::Dim));
+-                }
+-                return Panel { columns: COLUMNS, rows };
++                return Panel { columns: COLUMNS, rows: vec![Row { band: Band::Head, spans: head }] };
++            }
++            let divider = || Row { band: Band::Rule, spans: Vec::new() };
++            let frame_ms = if n > 0 { sum / n as f32 } else { 0.0 };
++            let mut rows = vec![
++                line("FPS", if frame_ms > 0.0 { format!("{:.1}", 1000.0 / frame_ms) } else { "-".into() }, Tone::Value),
++                line("Frame", format!("{frame_ms:.1} ms"), Tone::Text),
++                line("Longest", format!("{longest:.0} ms"), Tone::Dim),
++                divider(),
++            ];
++            rows.push(line("Console", crate::console::current().name(), Tone::Text));
++            rows.push(line("Build", "OMEGA / VODKA 0.6.3", Tone::Dim));
++            rows.push(divider());
++            if let Some([rw, rh, ow, oh]) = crate::dlss::dispatch_sizes() {
++                rows.push(line("Scene", format!("{rw}x{rh}"), Tone::Text));
++                rows.push(line("Output", format!("{ow}x{oh}"), Tone::Text));
+             }
+             // The frames' times, a bar each, the top of the graph the
+             // longest (at least 33.3 ms, a frame at 30 fps); one more than
+@@ -836,10 +842,11 @@ mod sampler {
+             // layer's pools ([`memory`]); and the PC's memory shared with
+             // the card once it is used.
+             rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_resident())), Tone::Value));
++            let mut memory_rows = Vec::new();
+             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
+                 let target = crate::cardmem::figures().map(|f| f.target());
+                 rows.extend(vram_rows(g[0][1], target, g[0][0]));
+-                memory(&mut rows, g[0][0], g[0][1]);
++                memory(&mut memory_rows, g[0][0], g[0][1]);
+                 if g[1][1] >= 1 << 29 {
+                     let tone = if g[1][1] > g[1][0] { Tone::Fixed } else { Tone::Value };
+                     rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), tone));
+@@ -859,6 +866,7 @@ mod sampler {
+             if waiting > 0 {
+                 rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
+             }
++            rows.extend(memory_rows.into_iter().take(1));
+             Panel { columns: COLUMNS, rows }
+         }
+     }
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -518,7 +518,12 @@ fn render(background: &Canvas, l: &Layout, tiles: &[Tile], at: usize, quit: bool
+     // VI in pink, and "Welcome back" under them.
+     let big = Face::ui(l.px(104.0), true);
+     let (ow, oh) = c.text_size("OMEGA ", big);
+-    let (lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
++    let (mut lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
++    let logo = l.px(170.0) as i32;
++    let logo_top = ly + oh / 2 - logo / 2 + (12.0 * k) as i32;
++    if c.logo(lx - (10.0 * k) as i32, logo_top, logo) {
++        lx += logo + (8.0 * k) as i32;
++    }
+     c.text(lx, ly, "OMEGA ", big, theme::TEXT, shadow * 2);
+     c.text(lx + ow, ly, "VI", big, theme::PINK, shadow * 2);
+     let small = Face::ui(l.px(22.0), false);
+diff --git a/crates/larp-gpu/src/overlay/start_font.rs b/crates/larp-gpu/src/overlay/start_font.rs
+--- a/crates/larp-gpu/src/overlay/start_font.rs
++++ b/crates/larp-gpu/src/overlay/start_font.rs
+@@ -376,6 +376,21 @@ impl Canvas {
+         }
+     }
+ 
++    /// Draw the same embedded logo used by the window and the taskbar.
++    pub(super) fn logo(&mut self, x: i32, y: i32, edge: i32) -> bool {
++        use windows::Win32::Graphics::Gdi::HDC;
++        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
++        use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, IMAGE_ICON, LR_SHARED, LoadImageW, HICON};
++        use windows::core::PCWSTR;
++        // SAFETY: the resource belongs to the current module and our DC is live.
++        unsafe {
++            let Ok(module) = GetModuleHandleW(None) else { return false; };
++            let Ok(icon) = LoadImageW(Some(module.into()), PCWSTR(1usize as *const u16),
++                IMAGE_ICON, edge, edge, LR_SHARED) else { return false; };
++            DrawIconEx(HDC(self.hdc), x, y, HICON(icon.0), edge, edge, 0, None, DI_NORMAL).is_ok()
++        }
++    }
++
+     pub(super) fn pixels(&self) -> &[u8] {
+         // SAFETY: the bitmap's memory (`new`); GDI has finished what it was asked to draw.
+         unsafe {
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -424,10 +424,9 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+ /// input the title gets a pad at rest and no keys.
+ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+     use crate::settings as menu;
+-    // Virtual keys: F1, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+-    const KEYS: [(u8, u32); 11] = [
++    // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
++    const KEYS: [(u8, u32); 10] = [
+         (0x70, menu::TOGGLE),
+-        (0x76, menu::FIRST_PERSON),
+         (0x26, menu::UP),
+         (0x28, menu::DOWN),
+         (0x25, menu::LEFT),
+@@ -496,7 +495,6 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
+     }
+     larp_gpu::overlay::ui_audio::flush();
+     let taken = settings_took_input || start_screen;
+-    keys.retain(|key| key.virtual_key != 0x76);
+     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
+     mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
+     let holding = larp_gpu::pipeline::holding_input();
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -12,6 +12,7 @@ use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
+ 
+ use crate::modules::gameinput::mnk;
+ use crate::vehicle::AutoCenterMode;
++use larp_gpu::overlay::ui_audio::{self, Sound};
+ 
+ use super::{Pick, QUEUED, State, file, save, state};
+ 
+@@ -25,8 +26,6 @@ pub const BACK: u32 = 0x20;
+ pub const PREV_PAGE: u32 = 0x40;
+ pub const NEXT_PAGE: u32 = 0x80;
+ pub const TOGGLE: u32 = 0x100;
+-/// F7 switches the `first_person` option even when the menu is closed.
+-pub const FIRST_PERSON: u32 = 0x200;
+ 
+ const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
+ /// A direction held repeats after this, then this often.
+@@ -246,18 +245,12 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+ 
+     let pressed = held & !s.menu.held;
+     s.menu.held = held;
+-    if pressed & FIRST_PERSON != 0
+-        && let Some(o) = s.opts.iter().position(|o| o.def.target == Target::FirstPerson)
+-    {
+-        change(s, o, Some(usize::from(!crate::firstperson::on())));
+-        if s.menu.open {
+-            show(s);
+-        }
+-    }
+     if pressed & TOGGLE != 0 {
+         if s.menu.open {
+             close(s);
+         } else {
++            ui_audio::warm();
++            ui_audio::queue(Sound::Choose);
+             s.menu.open = true;
+             s.menu.swallow = false;
+             show(s);
+@@ -286,6 +279,13 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+         _ => {}
+     }
+     if act != 0 {
++        if act & DIRECTIONS != 0 || act & (NEXT_PAGE | PREV_PAGE) != 0 {
++            ui_audio::queue(Sound::Move);
++        } else if act & CONFIRM != 0 {
++            ui_audio::queue(Sound::Choose);
++        } else if act & BACK != 0 {
++            ui_audio::queue(Sound::Back);
++        }
+         act_on(s, act);
+         if s.menu.open {
+             show(s);
+@@ -295,6 +295,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+ }
+ 
+ fn close(s: &mut State) {
++    ui_audio::queue(Sound::Close);
+     mnk::set_capturing_rebind(false);
+     s.menu.open = false;
+     s.menu.edit = None;
+@@ -600,6 +601,7 @@ fn change(s: &mut State, o: usize, to: Pick) {
+         match save(&output, value) {
+             Ok(()) => {
+                 opt.wanted = to;
++                ui_audio::queue(Sound::Change);
+                 s.menu.note = Some("Resolution saved for next launch.".to_owned());
+             }
+             Err(error) => s.menu.note = Some(format!("Could not save resolution ({error}).")),
+@@ -611,7 +613,10 @@ fn change(s: &mut State, o: usize, to: Pick) {
+     let text = to.map_or("default", |i| def.choices[i].text);
+     s.file.set(def.key, text, def.page);
+     let saved = match save(&s.path, &s.file.text()) {
+-        Ok(()) => format!("written to {}", s.path.display()),
++        Ok(()) => {
++            ui_audio::queue(Sound::Change);
++            format!("written to {}", s.path.display())
++        }
+         Err(e) => format!("not written to {} ({e})", s.path.display()),
+     };
+     let opt = &mut s.opts[o];
+@@ -637,6 +642,14 @@ fn change(s: &mut State, o: usize, to: Pick) {
+     );
+ }
+ 
++fn value_cell(value: &str) -> String {
++    let room = usize::from(WHEN_AT - VALUE_AT - 1);
++    if value.chars().count() <= room {
++        return value.to_owned();
++    }
++    value.chars().take(room - 1).chain(['…']).collect()
++}
++
+ fn wrap(text: &str, width: usize) -> Vec<String> {
+     let mut lines = vec![String::new()];
+     for word in text.split_whitespace() {
+@@ -896,20 +909,20 @@ fn show(s: &State) {
+         let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
+         match (opt.menu_env(), s.menu.edit.filter(|_| selected)) {
+             (Some((text, _)), _) => {
+-                spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
++                spans.push(span(VALUE_AT, value_cell(text), Tone::Fixed));
+                 spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+             }
+             (None, Some(e)) => {
+                 spans.push(span(
+                     VALUE_AT,
+-                    format!("< {} >", opt.text(pick(e))),
++                    value_cell(&format!("< {} >", opt.text(pick(e)))),
+                     Tone::Value,
+                 ));
+                 let (w, t) = when_text(opt.when(s.live));
+                 spans.push(span(WHEN_AT, w, t));
+             }
+             (None, None) => {
+-                spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
++                spans.push(span(VALUE_AT, value_cell(&opt.text(opt.wanted)), Tone::Value));
+                 let (w, t) = when_text(opt.when(s.live));
+                 spans.push(span(WHEN_AT, w, t));
+             }
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -422,7 +422,7 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+ /// The settings menu's share of a poll (`crate::settings`): the actions
+ /// held on the host's pads (joined) and keyboard. While the menu takes the
+ /// input the title gets a pad at rest and no keys.
+-fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
++fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+     use crate::settings as menu;
+     // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+     const KEYS: [(u8, u32); 10] = [
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -33,7 +33,7 @@ use larp_game::hooks::SettingsManager;
+ use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+ 
+ pub use menu::{
+-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
++    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
+     input_with_keys,
+ };
+ 
