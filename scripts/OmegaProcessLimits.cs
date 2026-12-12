@@ -15,7 +15,7 @@ public static class OmegaProcessLimits
 
     public static int Run(string executable, string[] arguments, string directory, int cpuPercent, int ramGiB)
     {
-        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        IntPtr job = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
         if (job == IntPtr.Zero) throw Error("Could not create the game resource limits");
         try
         {
@@ -146,7 +146,7 @@ public static class OmegaProcessLimits
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    private static extern IntPtr CreateJobObject(IntPtr attributes, IntPtr name);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref CpuRate value, uint bytes);

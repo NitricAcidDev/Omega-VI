@@ -120,6 +120,46 @@ internal sealed partial class Backend
     private string VodkaCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
         ? Path.Combine(custom, "omega-vodka-cache") : Path.Combine(VodkaRoot, "cache");
 
+    private ProcessStartInfo WithPreviewLimits(ProcessStartInfo start)
+    {
+        if (string.IsNullOrEmpty(settings.CpuLimit) && string.IsNullOrEmpty(settings.RamLimit))
+            return start;
+        var worker = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("Could not find the preview launcher."))
+        {
+            WorkingDirectory = start.WorkingDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        worker.Environment.Clear();
+        foreach (var pair in start.Environment) worker.Environment[pair.Key] = pair.Value;
+        foreach (var arg in new[] { "--limited-preview", settings.CpuLimit, settings.RamLimit, start.FileName })
+            worker.ArgumentList.Add(arg);
+        foreach (var arg in start.ArgumentList) worker.ArgumentList.Add(arg);
+        return worker;
+    }
+
+    internal static int RunLimitedPreview(string[] args)
+    {
+        try
+        {
+            if (!string.Equals(Path.GetFileName(Environment.ProcessPath), PreviewExeName, StringComparison.OrdinalIgnoreCase) ||
+                !CpuLimits.Contains(args[1]) || !RamLimits.Contains(args[2]) ||
+                VodkaRunner() is not { } runner || !string.Equals(runner, args[3], StringComparison.OrdinalIgnoreCase) ||
+                args.Length < 5 || args[4] != "run")
+                throw new ArgumentException("Invalid limited preview launch.");
+            return OmegaProcessLimits.Run(runner, args[4..], Path.GetDirectoryName(runner)!,
+                args[1].Length == 0 ? 0 : int.Parse(args[1], CultureInfo.InvariantCulture),
+                args[2].Length == 0 ? 0 : int.Parse(args[2], CultureInfo.InvariantCulture));
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or System.ComponentModel.Win32Exception)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
+    }
+
     private bool LaunchIdle => !launchPending && !trainerPending && !kerosenePending &&
         !keroseneMultiPending && !coopPending && !meritlinePending;
 
@@ -276,11 +316,12 @@ internal sealed partial class Backend
         start.Environment.Remove("LARP_RESOLUTION");
         if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
         // The preview uses its own runner's cache and SDK layout.
+        if (!shadersOnly) start = WithPreviewLimits(start);
         Directory.CreateDirectory(VodkaRoot);
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
         {
             Directory.CreateDirectory(StateDir);
-            File.WriteAllLines(Path.Combine(StateDir, "dry-run.txt"), [runner, .. start.ArgumentList]);
+            File.WriteAllLines(Path.Combine(StateDir, "dry-run.txt"), [start.FileName, .. start.ArgumentList]);
             return new { toast = "Preview launch arguments written to dry-run.txt." };
         }
         Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);

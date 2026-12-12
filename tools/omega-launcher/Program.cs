@@ -11,6 +11,11 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length >= 4 && args[0] == "--limited-preview")
+        {
+            Environment.ExitCode = Web.Backend.RunLimitedPreview(args);
+            return;
+        }
         // One taskbar button for the launcher and its update window (a copy of this exe elsewhere).
         if (!args.Contains("--update", StringComparer.OrdinalIgnoreCase))
             Environment.SetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW",
