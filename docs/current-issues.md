@@ -11,6 +11,31 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**V557 moving vehicle reflections, light flicker and fast travel.**
+The owner reports blotchy car paint and glass during movement, with finer
+reflections accumulating while stationary. Mirrors show recognizable detail
+while lights flicker. Trees also still flicker. Around the car capture at
+00:50:06, the hardware RT queue had no pending builds or masked instances,
+and no draws were dropped. The nearest Ray Reconstruction summary counted
+892 older guide sets out of 4,560 evaluations. Patch 329 filters out guides
+from before the title's latest camera reset, and logs the reset count. Set
+`DARNER_OMEGA_RR_CUT_GUIDES=0` for comparison. The existing surface-motion
+approximation for reflection motion remains a lead for continuous pans.
+Compare the same turn around the car, the parked view and a stationary view
+of the mirror and its lamps. Check Ray Reconstruction on and off as well
+as the camera-cut guide boundary.
+
+The owner reports poor detail after teleporting, fast cutscenes and RydeMe.
+At 01:59:26 near the RydeMe capture, base FPS fell from 17.7 to 9.7, frame
+preparation rose to 52.7 ms, and the texture pool reached its normal room
+line. At 01:59:31, the textures served on their first look averaged 25.4
+frames late. The first-upload allowance still admitted thousands of
+textures. Patch 330 skips the visible-slot scan before any sampled marks
+are available and removes an unused budget calculation. Compare texture
+lateness, frame preparation and VRAM around the same trip before judging
+pop-in or FPS gains. The owner's targets are a stable 20 base FPS during
+chases and shootouts and 30 in easier scenes. Targets remain open.
+
 **Rare red or white flashes and palm loss on V552 (12 December).**
 Patch 324 enables ordering of explicit texture readbacks, including exposure
 values. Compare with DARNER_OMEGA_EXPLICIT_READBACK_ORDER=0. Patch 327

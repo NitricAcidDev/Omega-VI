@@ -1,0 +1,290 @@
+--- a/crates/darner-gpu/src/sampled.rs
++++ b/crates/darner-gpu/src/sampled.rs
+@@ -433,6 +433,13 @@
+     MARKS.get()?.as_ref()?.history.last_marked(index, from)
+ }
+ 
++/// Whether any shader sample has completed. An uninitialized or disabled
++/// sampler cannot mark any slot as hot.
++pub(crate) fn has_completed_sample() -> bool {
++    MARKS.get().and_then(Option::as_ref)
++        .is_some_and(|marks| marks.history.completed.load(Acquire) != 0)
++}
++
+ /// Whether the slot was marked in the latest completed sample's lookback
+ /// window. Unknown slots stay eligible during warm-up.
+ pub(crate) fn sampled_lately(index: u32, frames: u64) -> Option<bool> {
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -2473,7 +2473,9 @@
+     /// each when they were taken.
+     fn ordered(self, max: usize) -> (Vec<(u32, u64)>, Vec<Option<Checked>>) {
+         let rechecks = if crate::resource::tex_residency_two() { recheck_share(max) } else { 0 };
+-        self.ordered_with(max, rechecks, |index| crate::sampled::sampled_lately(index, 60) == Some(true))
++        let scan_hot = !crate::toggled!("DARNER_OMEGA_SKIP_INACTIVE_HOT_SCAN")
++            || crate::sampled::has_completed_sample();
++        self.ordered_with(max, rechecks, scan_hot, |index| crate::sampled::sampled_lately(index, 60) == Some(true))
+     }
+ 
+     /// `rechecks`: of the rechecks due ([`FLAG_CHECKED`]), at most that many,
+@@ -2483,6 +2485,7 @@
+         self,
+         max: usize,
+         rechecks: usize,
++        scan_hot: bool,
+         mut hot_slot: impl FnMut(u32) -> bool,
+     ) -> (Vec<(u32, u64)>, Vec<Option<Checked>>) {
+         if max == 0 {
+@@ -2516,32 +2519,34 @@
+         // Missing or un-uploaded textures that shaders sampled recently go
+         // first so speculative fingerprint rechecks (`FLAG_CHECKED`) never
+         // starve visible scene textures out of a time-bounded pass.
+-        let mut hot = Vec::new();
+-        fresh.retain(|&(index, write)| {
+-            if hot_slot(index) {
+-                hot.push((index, write));
+-                false
+-            } else {
+-                true
+-            }
+-        });
+-        again.retain(|&(index, write, checked_pos)| {
+-            if checked_pos == NO_CHECKED && hot_slot(index) {
+-                hot.push((index, write));
+-                false
+-            } else {
+-                true
+-            }
+-        });
+-        if !hot.is_empty() {
+-            let room = max - order.len();
+-            if hot.len() > room {
+-                hot.select_nth_unstable_by_key(room, |e| std::cmp::Reverse(e.1));
+-                hot.truncate(room);
+-            }
+-            hot.sort_unstable_by_key(|e| std::cmp::Reverse(e.1));
+-            order.extend(hot);
+-            known.resize(order.len(), None);
++        if scan_hot {
++            let mut hot = Vec::new();
++            fresh.retain(|&(index, write)| {
++                if hot_slot(index) {
++                    hot.push((index, write));
++                    false
++                } else {
++                    true
++                }
++            });
++            again.retain(|&(index, write, checked_pos)| {
++                if checked_pos == NO_CHECKED && hot_slot(index) {
++                    hot.push((index, write));
++                    false
++                } else {
++                    true
++                }
++            });
++            if !hot.is_empty() {
++                let room = max - order.len();
++                if hot.len() > room {
++                    hot.select_nth_unstable_by_key(room, |e| std::cmp::Reverse(e.1));
++                    hot.truncate(room);
++                }
++                hot.sort_unstable_by_key(|e| std::cmp::Reverse(e.1));
++                order.extend(hot);
++                known.resize(order.len(), None);
++            }
+         }
+ 
+         let need = max - order.len();
+@@ -12717,6 +12722,20 @@
+     }
+ 
+     #[test]
++    fn no_hot_scan_preserves_texture_order_before_the_first_sample() {
++        let due = || Due {
++            again: vec![(5, 3, NO_CHECKED), (2, 2, NO_CHECKED)],
++            fresh: vec![(8, 7), (7, 6), (4, 1)],
++            checked: Vec::new(),
++        };
++        for limit in 0..=6 {
++            let (baseline, _) = due().ordered_with(limit, 0, true, |_| false);
++            let (skipped, _) = due().ordered_with(limit, 0, false, |_| panic!("hot slot checked"));
++            assert_eq!(skipped, baseline);
++        }
++    }
++
++    #[test]
+     fn due_buckets_matches_flat_on_sampled_wake_and_flag_soon() {
+         let mut flat = TextureQueue::with_marks_and_index(std::sync::Arc::new(QueueMarks::new(32)), false);
+         let mut idx = TextureQueue::with_marks_and_index(std::sync::Arc::new(QueueMarks::new(32)), true);
+@@ -12770,7 +12789,7 @@
+ 
+         let mut due = Due::default();
+         let _ = q.collect_due_and_census_with(10, &mut due, false, |_| false);
+-        let (order, known) = due.ordered_with(3, 0, |slot| slot == 11 || slot == 12);
++        let (order, known) = due.ordered_with(3, 0, true, |slot| slot == 11 || slot == 12);
+         let slots: Vec<u32> = order.iter().map(|&(s, _)| s).collect();
+         // Hot missing/un-uploaded (12 newest, then 11) come before checked recheck (10).
+         assert_eq!(slots, vec![12, 11, 10]);
+@@ -12797,15 +12816,15 @@
+             due
+         };
+         // Without a share the hot ones fill a short pass, the rechecks wait.
+-        let (order, _) = collect(&q).ordered_with(2, 0, |slot| slot >= 30);
++        let (order, _) = collect(&q).ordered_with(2, 0, true, |slot| slot >= 30);
+         assert_eq!(order.iter().map(|e| e.0).collect::<Vec<_>>(), vec![31, 30]);
+         // With a share of two: the two due longest go first, then the hot.
+-        let (order, known) = collect(&q).ordered_with(4, 2, |slot| slot >= 30);
++        let (order, known) = collect(&q).ordered_with(4, 2, true, |slot| slot >= 30);
+         assert_eq!(order.iter().map(|e| e.0).collect::<Vec<_>>(), vec![20, 21, 31, 30]);
+         assert_eq!(known[0], Some((0x1000, 4096, 7, 1, 1)));
+         assert_eq!(known[2], None);
+         // The share never takes more than the pass.
+-        let (order, _) = collect(&q).ordered_with(1, 2, |slot| slot >= 30);
++        let (order, _) = collect(&q).ordered_with(1, 2, true, |slot| slot >= 30);
+         assert_eq!(order.iter().map(|e| e.0).collect::<Vec<_>>(), vec![20]);
+         assert_eq!(recheck_share(4096), 256);
+         assert_eq!(recheck_share(64), 4);
+--- a/crates/darner-gpu/src/resource.rs
++++ b/crates/darner-gpu/src/resource.rs
+@@ -3528,9 +3528,6 @@
+     // subtracted from `used` below, and are what a placed texture takes before
+     // a new block is asked for (pool.rs `texture_room`).
+     let free_blocks = crate::pool::texture_room();
+-    let counted = memory.map_or(0, |[_, used, ..]| {
+-        used.saturating_sub(free_blocks) + crate::shadow::card_room_kept() + targets_room_kept(memory)
+-    });
+     let why = first_upload_decision(
+         memory,
+         reserve,
+@@ -3538,7 +3535,6 @@
+         texture_budget_limit().is_some(),
+         mb,
+         filled,
+-        counted,
+         free_blocks,
+         // Only looked at over budget (issue #1496); a walk of every block's
+         // ranges under the pool's lock otherwise.
+@@ -3585,7 +3581,6 @@
+     explicit_limit: bool,
+     allowance_mb: u64,
+     filled: u64,
+-    _counted: u64,
+     free_blocks: u64,
+     widest_free: u64,
+ ) -> FirstUpload {
+@@ -3620,8 +3615,7 @@
+     // charging the upload to that sum refused 60,000 faces in five seconds,
+     // though nothing they needed would have grown the card's use. Only bytes
+     // past the free blocks can ask for a new heap; those still have to fit
+-    // under the budget. `counted` is kept for diagnostics and the line, not
+-    // charged twice.
++    // under the budget.
+     //
+     // `free_blocks` overstates that room, though: it counts pieces given back
+     // that rest for 2.5 s (pool.rs `REST`) and free space split into ranges
+@@ -10975,7 +10969,6 @@
+                 false,
+                 128,
+                 filled,
+-                counted,
+                 blocks,
+                 blocks
+             ),
+@@ -11017,7 +11010,6 @@
+                 false,
+                 128,
+                 filled,
+-                counted_old,
+                 blocks,
+                 blocks
+             ),
+@@ -11031,7 +11023,6 @@
+                 false,
+                 128,
+                 filled,
+-                counted_new,
+                 blocks,
+                 blocks
+             ),
+@@ -11049,7 +11040,6 @@
+                 false,
+                 128,
+                 filled,
+-                counted_new,
+                 blocks,
+                 blocks
+             ),
+@@ -11067,11 +11057,8 @@
+         let budget = 7070 * MIB;
+         let used = 7743 * MIB;
+         let free_blocks = 893 * MIB;
+-        let buffers = 59 * MIB;
+-        let targets = 407 * MIB;
+         let filled = 1922 * MIB;
+         let reserve = MIB;
+-        let counted = used - free_blocks + buffers + targets;
+         assert!(used >= budget && free_blocks >= reserve);
+         assert_eq!(
+             super::first_upload_decision(
+@@ -11081,7 +11068,6 @@
+                 false,
+                 128,
+                 filled,
+-                counted,
+                 free_blocks,
+                 free_blocks
+             ),
+@@ -11120,7 +11106,6 @@
+                 false,
+                 128,
+                 filled,
+-                0,
+                 free_blocks,
+                 widest,
+             )
+@@ -11157,7 +11142,7 @@
+         let free = 10 * MIB;
+         let filled = 100 * MIB;
+         let decide = |bytes, widest| {
+-            super::first_upload_decision(memory, bytes, false, false, 128, filled, 0, free, widest)
++            super::first_upload_decision(memory, bytes, false, false, 128, filled, free, widest)
+         };
+         assert_eq!(decide(free, free), super::FirstUpload::Allow);
+         assert_eq!(decide(free + 1, free), super::FirstUpload::WholeCard);
+@@ -11174,29 +11159,29 @@
+         let memory = Some([budget, 6172 * MIB, 539 * MIB, 149 * MIB]);
+         let ceiling = super::room_line(budget).saturating_add(128 * MIB).min(budget / 100 * 80);
+         assert_eq!(
+-            super::first_upload_decision(memory, 0, false, true, 128, 0, 0, 0, 0),
++            super::first_upload_decision(memory, 0, false, true, 128, 0, 0, 0),
+             super::FirstUpload::ExplicitBudget
+         );
+         assert_eq!(
+-            super::first_upload_decision(None, 0, false, false, 128, 0, 0, 0, 0),
++            super::first_upload_decision(None, 0, false, false, 128, 0, 0, 0),
+             super::FirstUpload::NoMemory
+         );
+         assert_eq!(
+-            super::first_upload_decision(memory, 0, false, false, 0, 0, 0, 0, 0),
++            super::first_upload_decision(memory, 0, false, false, 0, 0, 0, 0),
+             super::FirstUpload::AllowanceOff
+         );
+         assert_eq!(
+-            super::first_upload_decision(memory, 0, false, false, 128, ceiling, 0, 0, 0),
++            super::first_upload_decision(memory, 0, false, false, 128, ceiling, 0, 0),
+             super::FirstUpload::FilledCeiling
+         );
+         // 880 MiB past the 6,172 MiB in use needs a new block and reaches the
+         // 7,051 MiB budget; a byte that fits in free blocks would not.
+         assert_eq!(
+-            super::first_upload_decision(memory, 880 * MIB, false, false, 128, 0, 0, 0, 0),
++            super::first_upload_decision(memory, 880 * MIB, false, false, 128, 0, 0, 0),
+             super::FirstUpload::WholeCard
+         );
+         assert_eq!(
+-            super::first_upload_decision(memory, 0, true, false, 128, ceiling, budget, 0, 0),
++            super::first_upload_decision(memory, 0, true, false, 128, ceiling, 0, 0),
+             super::FirstUpload::Allow
+         );
+     }
