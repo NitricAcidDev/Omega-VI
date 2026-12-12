@@ -18,7 +18,7 @@ internal sealed partial class Backend
 
     private object PlaytimeState()
     {
-        string data = Path.Combine(OmegaPaths.Root, "data");
+        string data = Path.Combine(Launcher.PreviewMode ? VodkaRoot : OmegaPaths.Root, "data");
         // Read again only when a count file or a save changed.
         DateTime stamp = DateTime.MinValue;
         try

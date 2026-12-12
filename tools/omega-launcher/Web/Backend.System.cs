@@ -298,7 +298,7 @@ internal sealed partial class Backend
             return;
         }
         verifying = true;
-        bool verifyPreview = settings.VodkaPreview;
+        bool verifyPreview = PreviewMode;
         PushState();
         Task.Run(() =>
         {

@@ -12,6 +12,9 @@ internal static class Program
     private static void Main(string[] args)
     {
         // One taskbar button for the launcher and its update window (a copy of this exe elsewhere).
+        if (!args.Contains("--update", StringComparer.OrdinalIgnoreCase))
+            Environment.SetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW",
+                string.Equals(Path.GetFileName(Environment.ProcessPath), Launcher.PreviewExeName, StringComparison.OrdinalIgnoreCase) ? "1" : null);
         Taskbar.ClaimAppId();
         ApplicationConfiguration.Initialize();
         // The update window, run from a copy of this launcher (Web/UpdateWindow.cs).
@@ -37,7 +40,7 @@ internal static class Program
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
             Environment.SetEnvironmentVariable("DARNER_HOME", OmegaPaths.RunnerHome);
         // The shortcuts that start this launcher (target\omega-launcher in the checkout) carry the same ID.
-        if (Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
+        if (!Launcher.PreviewMode && Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
         {
             string current = Environment.CurrentDirectory;
             Task.Run(() => Taskbar.TagShortcuts(exe, [checkout, Directory.GetParent(checkout)?.FullName, current]));
@@ -49,16 +52,23 @@ internal static class Program
             if (!web.FellBack)
                 return;
         }
+        if (Launcher.PreviewMode)
+        {
+            MessageBox.Show("Install Microsoft Edge WebView2 to open the Vodka preview.", "Omega VI Vodka Preview");
+            return;
+        }
         Application.Run(new Launcher());
     }
 }
 
 internal sealed partial class Launcher : Form
 {
+    internal const string PreviewExeName = "Omega Vodka Preview.exe";
+    internal static bool PreviewMode => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW") == "1";
     internal const string GameExe = "game_scarlett_master.exe";
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.
     internal static readonly string StateDir = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
-        ? state : OmegaPaths.Launcher;
+        ? state : PreviewMode ? Path.Combine(OmegaPaths.Root, "vodka", "launcher") : OmegaPaths.Launcher;
     internal static readonly string StateFile = Path.Combine(StateDir, "settings.json");
 
     /// Omega's runner (Build-Omega.ps1 builds and installs it with scripts\Build-OmegaRunner.ps1),
@@ -229,11 +239,20 @@ internal sealed partial class Launcher : Form
         {
             return File.Exists(StateFile)
                 ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(StateFile)) ?? defaults
-                : defaults;
+                : PreviewMode && File.Exists(Path.Combine(OmegaPaths.Launcher, "settings.json"))
+                    ? ImportPreviewSettings(Path.Combine(OmegaPaths.Launcher, "settings.json"))
+                    : defaults;
         }
         catch (IOException) { return defaults; }
         catch (UnauthorizedAccessException) { return defaults; }
         catch (JsonException) { return defaults; }
+    }
+
+    private static Settings ImportPreviewSettings(string path)
+    {
+        var regular = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new();
+        return new Settings(Folder: regular.Folder, SeriesX: regular.SeriesX,
+            Diagnostics: regular.Diagnostics, WindowTitleStats: regular.WindowTitleStats);
     }
 
     internal static void AddResourceLimits(ICollection<string> arguments, Settings selection)
@@ -258,6 +277,5 @@ internal sealed partial class Launcher : Form
         int FrameGeneration = 0, bool Trainer = false, bool ShowPowerShell = false, string? CacheFolder = null,
         string? StreamlineFolder = null, bool WindowTitleStats = false, string CpuLimit = "", string RamLimit = "",
         // The Mods page's switches (Web/Backend.ModSwitches.cs): an installed mod loads only when on.
-        bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true,
-        bool VodkaPreview = false);
+        bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true);
 }

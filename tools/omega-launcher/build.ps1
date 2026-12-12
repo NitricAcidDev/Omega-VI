@@ -12,4 +12,7 @@ if (!$LASTEXITCODE -and $count -and $commit) {
     $version = @("-p:OmegaVersion=$count", "-p:OmegaCommit=$commit", "-p:Version=0.1.$count")
 }
 dotnet publish (Join-Path $PSScriptRoot 'OmegaLauncher.csproj') @version -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:NuGetAudit=false --ignore-failed-sources -o (Join-Path $repo 'target/omega-launcher')
-exit $LASTEXITCODE
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$output = Join-Path $repo 'target/omega-launcher'
+Copy-Item -LiteralPath (Join-Path $output 'Omega Launcher.exe') -Destination (Join-Path $output 'Omega Vodka Preview.exe') -Force
+exit 0

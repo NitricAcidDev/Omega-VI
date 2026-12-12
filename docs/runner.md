@@ -15,11 +15,13 @@ to build the preview and launcher. To build only the preview, run
 Pass `-Upstream` to use an existing checkout at the pinned commit and
 `-RuntimeDirectory` to reuse an existing copy of the runtime files.
 
-Select **Home → Runner → Vodka preview** after building. The launcher
-remembers this choice for Launch and Warm-up. Choose **Standard** to
-return to the original runner and save profile. System → Update builds
-the selected runner and checks the preview installation against its file
-hashes before reusing it. Repair requests a full rebuild.
+Select **Open Vodka Preview Launcher** on the standard launcher's Home
+page. The separate launcher always starts and warms up the Vodka runner.
+Its preferences and logs are stored under `%LOCALAPPDATA%\Omega\vodka\launcher`.
+On first open it borrows the game folder and console selection from the
+standard launcher. System → Update builds the runner for the launcher
+that opened it and checks the preview files before reusing the build.
+Repair requests a full rebuild.
 The preview has its own `omega.exe` and runtime directory under
 `%LOCALAPPDATA%\Omega\vodka-runner`. Its settings and cache are under
 `%LOCALAPPDATA%\Omega\vodka`. On the first preview launch for a title,
