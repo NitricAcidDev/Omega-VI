@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -18,10 +21,11 @@ internal sealed partial class Backend
         if (checking) return;
         checking = true;
         PushState();
-        var inputs = new CheckInputs(GamePath() is { } exe ? Path.GetDirectoryName(exe) : null, repo,
-            settings.CacheFolder?.Trim() ?? "", settings.StreamlineFolder?.Trim() ?? "", settings.Trainer);
         try
         {
+            var inputs = new CheckInputs(GamePath() is { } exe ? Path.GetDirectoryName(exe) : null, repo,
+                settings.CacheFolder?.Trim() ?? "", settings.StreamlineFolder?.Trim() ?? "", settings.Trainer,
+                PreviewMode, PreviewMode ? VodkaRunner() : null);
             checks = await Task.Run(() => CollectChecks(inputs));
         }
         catch (Exception error) { checks = [new("System check", Level.Warning, "The check itself failed: " + error.Message)]; }
@@ -299,6 +303,7 @@ internal sealed partial class Backend
         }
         verifying = true;
         bool verifyPreview = PreviewMode;
+        string? customStreamline = settings.StreamlineFolder;
         PushState();
         Task.Run(() =>
         {
@@ -318,17 +323,27 @@ internal sealed partial class Backend
             }
             if (verifyPreview)
             {
-                var exe = VodkaRunner();
-                if (exe is null) problems.Add("The Vodka preview runner is missing.");
-                else if (VodkaCatalog(exe).Length < 109) problems.Add("The preview graphics catalog is incomplete.");
+                try
+                {
+                    var exe = VodkaRunner();
+                    if (exe is null) problems.Add("The Vodka preview runner is missing.");
+                    else VerifyPreviewSlot(Path.GetDirectoryName(exe)!, problems);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    problems.Add("Could not read the preview installation. " + e.Message);
+                }
+                if (customStreamline?.Trim() is { Length: > 0 } folder && !PreviewStreamlinePresent(folder))
+                    problems.Add("The selected Streamline folder is missing required DLLs. Change it under Settings → Folders.");
             }
             else
             {
                 if (!File.Exists(RunnerExe)) problems.Add("The runner (omega.exe) is missing.");
                 if (!File.Exists(RunnerMark)) problems.Add("The runner's install mark is missing.");
             }
-            if (!File.Exists(Path.Combine(repo, "target", "omega-launcher", "Omega Launcher.exe")))
-                problems.Add("The launcher is missing.");
+            string launcher = verifyPreview ? PreviewExeName : "Omega Launcher.exe";
+            if (!File.Exists(Path.Combine(repo, "target", "omega-launcher", launcher)))
+                problems.Add($"The launcher is missing ({launcher}).");
             string? behind = Git("rev-list", "--count", "HEAD..@{u}");
             if (behind is not null && behind != "0")
                 problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
@@ -352,6 +367,65 @@ internal sealed partial class Backend
                 cmd = "update", args = new { overwrite = true, confirmed = true },
             });
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private sealed record PreviewReceipt([property: JsonPropertyName("files")] PreviewFile?[]? Files);
+    private sealed record PreviewFile([property: JsonPropertyName("name")] string? Name,
+        [property: JsonPropertyName("hash")] string? Hash);
+
+    private static void VerifyPreviewSlot(string slot, List<string> problems)
+    {
+        PreviewFile?[]? files;
+        try
+        {
+            files = JsonSerializer.Deserialize<PreviewReceipt>(File.ReadAllText(Path.Combine(slot, "installed.json")))?.Files;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            files = null;
+        }
+        if (files is null || files.Length == 0)
+        {
+            problems.Add("The preview installation receipt is missing or unreadable.");
+            return;
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var invalid = new List<string>();
+        foreach (var file in files)
+        {
+            if (file?.Name is not { Length: > 0 } name || file.Hash is not { Length: 64 } hash ||
+                !hash.All(Uri.IsHexDigit) || name.Split('\\').Any(part =>
+                    part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
+                    part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) || !names.Add(name))
+            {
+                problems.Add("The preview installation receipt contains an invalid file entry.");
+                return;
+            }
+            try
+            {
+                using var stream = File.OpenRead(Path.Combine(slot, name));
+                if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                    invalid.Add(name);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                invalid.Add(name);
+            }
+        }
+
+        foreach (string name in new[] { "omega.exe", "graphics.tsv", "SDL3.dll" })
+            if (!names.Contains(name)) invalid.Add(name);
+        if (invalid.Count > 0)
+        {
+            problems.Add($"{invalid.Count} preview file{(invalid.Count == 1 ? " is" : "s are")} missing or damaged.");
+            problems.AddRange(invalid.Take(8).Select(name => "    " + name));
+        }
+        else if (File.ReadLines(Path.Combine(slot, "graphics.tsv")).Count(line =>
+            line.Split('\t').Length >= 8) != 109)
+        {
+            problems.Add("The preview graphics catalog is incomplete.");
+        }
     }
 
     /// A remote's HEAD that points at a branch the remote no longer has (left behind
