@@ -22,6 +22,14 @@ F1 and F3 behavior, and shader compatibility before making it the default.
 The owner reported overlapping F1 values, custom start glyphs and
 scrolling launcher category links. The preview now has a bounded
 F1 value column, a native glyph provider and separate category tabs.
+The owner also reported that the launcher hid the values behind
+“Title default” and used different controls. The launcher now
+uses the original settings rows for Vodka. It displays the runner
+defaults and records game defaults on first settings apply for
+each console. The preview now opens as its own launcher from Standard.
+Its settings cover graphics and connected Omega features. The Mods tab
+requires a Vodka compatibility pass before it can be enabled.
+Verify an unset row before and after a game launch.
 Verify the glyphs on keyboard, Xbox and PlayStation and the two
 window icons on Windows. Verify the current HUD against the
 original Omega panel. The exact submit and VRAM bar labels and
