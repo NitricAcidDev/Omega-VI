@@ -17,6 +17,8 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 ## Progress
 
+**The performance figures and progress card below are from older builds.** They will be replaced with measurements from the current Omega runner.
+
 <img src="docs/images/omega-progress.svg" alt="Omega VI base FPS for Series S and Series X with ray tracing on and off" width="100%">
 
 ### Test rigs
