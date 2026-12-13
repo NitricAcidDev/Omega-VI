@@ -212,19 +212,12 @@ internal sealed partial class Backend
         };
     }
 
-    private async Task ChangeKeroseneMultiAsync(bool remove)
+    private async Task ChangeKeroseneMultiAsync(bool remove, string? releaseVersion = null)
     {
         if (repo is null || keroseneMultiPending || kerosenePending || launchPending) return;
         if (RunnerIsRunning())
         {
             keroseneMultiMessage = "Close the game before changing Kerosene Multiplayer.";
-            PushState();
-            return;
-        }
-        // The installer sees every mod file under its own name; the switches apply again after it.
-        if (!TryRestoreModFiles(out var prepared))
-        {
-            keroseneMultiMessage = prepared;
             PushState();
             return;
         }
@@ -245,6 +238,16 @@ internal sealed partial class Backend
                 start.ArgumentList.Add(argument);
             if (PreviewMode) start.ArgumentList.Add("-VodkaPreview");
             if (remove) start.ArgumentList.Add("-Remove");
+            else
+            {
+                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "keroseneMulti")?.Target
+                    ?? KeroseneMultiVersion;
+                if (releaseVersion is not null && Regex.IsMatch(releaseVersion, @"^1\.[0-9]+\.[0-9]+$"))
+                {
+                    start.ArgumentList.Add("-ReleaseVersion");
+                    start.ArgumentList.Add(releaseVersion);
+                }
+            }
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
             var errors = installer.StandardError.ReadToEndAsync();
