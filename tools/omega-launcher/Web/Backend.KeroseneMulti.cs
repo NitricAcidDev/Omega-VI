@@ -58,22 +58,54 @@ internal sealed partial class Backend
         }
     }
 
+    private static string ChapterOneTemplate(string title) =>
+        Path.Combine(OmegaPaths.Root, "kerosene-mp-chapter1", title, "saves");
+
+    private static (string? Slot, string Root) FindKeroseneSeed(string title, string storyRoot)
+    {
+        string template = ChapterOneTemplate(title);
+        if (FindChapterOneSlot(template, confirmedTemplate: true) is { } confirmed)
+            return (confirmed, template);
+        string story = Path.Combine(storyRoot, title, "saves");
+        return (FindChapterOneSlot(story), story);
+    }
+
+    private bool CanStartKeroseneSession(string game)
+    {
+        string title = SaveTitleDirectory(game);
+        return Directory.Exists(Path.Combine(KeroseneSessionSaves, title)) ||
+            FindKeroseneSeed(title, Path.Combine(OmegaPaths.Root, "data")).Slot is not null;
+    }
+
+    private string KeroseneSessionStatus()
+    {
+        if (GamePath() is not { } game) return "Choose the game folder first.";
+        try
+        {
+            return CanStartKeroseneSession(game)
+                ? "Choose Kerosene MP on the start screen to open its separate save."
+                : "Kerosene MP needs a save from just after Lucia leaves prison. Place it in " +
+                    ChapterOneTemplate(SaveTitleDirectory(game)) + ".";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return "Could not check the Kerosene MP save. " + e.Message;
+        }
+    }
+
     private static void SeedKeroseneChapterOne(string game, string storyRoot)
     {
         string title = SaveTitleDirectory(game);
         string target = Path.Combine(KeroseneSessionSaves, title);
         if (Directory.Exists(target)) return;
 
-        // A supplied profile may use a mission name instead of a chapter label.
-        string template = Path.Combine(OmegaPaths.Root, "kerosene-mp-chapter1", title, "saves");
-        string storySaves = Path.Combine(storyRoot, title, "saves");
-        string? source = Directory.Exists(template) ? template : FindChapterOneSlot(storySaves);
-        if (source is null) return; // A fresh story starts at Chapter 1.
+        var (source, sourceRoot) = FindKeroseneSeed(title, storyRoot);
+        if (source is null)
+            throw new IOException("A save from just after Lucia leaves prison is required. Put that save profile in " +
+                ChapterOneTemplate(title) + ".");
 
         string pending = Path.Combine(KeroseneSessionSaves, $".chapter1-{Guid.NewGuid():N}");
-        string destination = source == template
-            ? Path.Combine(pending, "saves")
-            : Path.Combine(pending, "saves", Path.GetRelativePath(storySaves, source));
+        string destination = Path.Combine(pending, "saves", Path.GetRelativePath(sourceRoot, source));
         try
         {
             CopyVodkaDirectory(source, destination);
@@ -85,7 +117,7 @@ internal sealed partial class Backend
         }
     }
 
-    private static string? FindChapterOneSlot(string saves)
+    private static string? FindChapterOneSlot(string saves, bool confirmedTemplate = false)
     {
         if (!Directory.Exists(saves)) return null;
         string? found = null;
@@ -99,8 +131,9 @@ internal sealed partial class Backend
                 .OrderByDescending(v => v.version).Select(v => v.path).FirstOrDefault();
             if (version is null) continue;
             var (savedAt, label) = ReadSaveHeader(Path.Combine(version, "1"));
-            if (savedAt > newest && label is not null &&
-                Regex.IsMatch(label, @"\bChapter\s*(?:1|One)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            if (savedAt > newest && (confirmedTemplate || (label is not null &&
+                Regex.IsMatch(label, @"\b(?:after Lucia leaves prison|Lucia released from prison)\b",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))))
             {
                 newest = savedAt;
                 found = version;
@@ -134,7 +167,7 @@ internal sealed partial class Backend
             text = keroseneMultiPending ? (installed ? "Removing Kerosene Multiplayer…" : "Downloading and installing Kerosene Multiplayer…")
                 : keroseneMultiMessage ?? ModSwitchText(installed, settings.KeroseneMultiOn, "Kerosene Multiplayer")
                     ?? (PreviewMode && KeroseneSessionAvailable
-                        ? "Choose Kerosene MP on the start screen to open its separate save. Continue starts story mode."
+                        ? KeroseneSessionStatus()
                         : installed
                     && kerosene && !settings.KeroseneOn ? "Inactive while Kerosene is switched off: it is an addon of Kerosene's menu."
                     : installed

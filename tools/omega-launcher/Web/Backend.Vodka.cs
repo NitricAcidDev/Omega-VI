@@ -329,7 +329,7 @@ internal sealed partial class Backend
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
-            !shadersOnly && !keroseneSession && KeroseneSessionAvailable ? "1" : "0";
+            !shadersOnly && !keroseneSession && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
         start.Environment.Remove("VIMP_SERVER");
         start.Environment.Remove("VIMP_FREEROAM");
         start.Environment.Remove("VIMP_NUI_HOST");
