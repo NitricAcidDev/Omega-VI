@@ -1,0 +1,135 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1563,7 +1563,10 @@
+ 
+ pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool) {
+     let Some(b) = load_bindings() else { return (false, false); };
+-    if interaction_focus(&b, Seat::None, &held) { return (false, false); }
++    if interaction_focus(&b, Seat::None, &held)
++        || b.buttons.iter().any(|&(vk, bit)| bit == DOWN && held(vk)) {
++        return (false, false);
++    }
+     let moving = b.axes[2..6].iter().flatten().copied().any(&held);
+     let sprint = b.sprint_mode == SprintMode::HoldA && moving && b.sprint.iter().copied().any(&held);
+     let jump = b.buttons.iter().any(|&(vk, bit)| bit == X && held(vk));
+@@ -1584,8 +1587,6 @@
+ ) -> PadState {
+     let in_world = ui == UiMode::None;
+     let focused = in_world && !radial_wheel && interaction_focus(b, seat, &held);
+-    let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
+-        && b.native_actions.enabled && crate::native_actions::jump_bound();
+     // Holding D-Pad Down opens GTA VI's Quick Navigation / Camera overlay
+     // (`CINEMATIC [Esc]`, `MARKERS [Tab][Q]`, `CAMERA 1/2/3 [Space]`); yield
+     // Space handbrake and aircraft yaw/shoot overrides so overlay buttons work
+@@ -1594,6 +1595,8 @@
+         && b.buttons
+             .iter()
+             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
++    let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel && !quick_nav_held
++        && b.native_actions.enabled && crate::native_actions::jump_bound();
+     let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
+     let handbrake_active =
+         in_world && seat == Seat::Driver && !cinematic && !quick_nav_held && b.handbrake != 0;
+@@ -1939,7 +1942,7 @@
+     let moving = b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
+     let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA
+         && b.native_actions.enabled && crate::native_actions::sprint_bound();
+-    let sprint_wanted = ui == UiMode::None && seat == Seat::None && !radial_wheel && !native_sprint
++    let sprint_wanted = ui == UiMode::None && !driving && !radial_wheel && !native_sprint
+         && !interaction_focus(b, seat, &held) && moving && b.sprint.iter().copied().any(&held);
+     let sprint_buttons = lock_sprint().step(sprint_wanted, now, b.sprint_mode);
+ 
+@@ -1973,7 +1976,9 @@
+     keys.retain(|key| {
+         let held = |vk| key_held(std::slice::from_ref(key), vk);
+         !(b.buttons.iter().any(|&(vk, _)| held(vk))
+-            || b.axes.iter().flatten().chain(&b.sprint).chain(&b.focus).copied().any(held))
++            || b.axes.iter().flatten().chain(&b.sprint).chain(&b.focus).copied().any(held)
++            || (matches!(crate::vehicle::seat(), Seat::Driver | Seat::BoatDriver)
++                && b.horn.iter().copied().any(held)))
+     });
+ }
+ 
+@@ -2499,6 +2504,25 @@
+ 
+     fn ks(vk: u8) -> KeyState {
+         KeyState { virtual_key: vk, ..Default::default() }
++    }
++
++    #[test]
++    fn wheel_and_dialogue_follow_the_active_context() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let pad = |seat, wheel, keys: &[u8]| eval_pad(&b, |vk| keys.contains(&vk), &[],
++            seat, false, wheel, UiMode::None, PadState::default(), 0, [0.0; 2]);
++        assert_eq!(pad(Seat::None, true, &[b'A']).left_trigger, 1.0);
++        assert_eq!(pad(Seat::None, true, &[b'D']).right_trigger, 1.0);
++        assert_eq!(pad(Seat::None, true, &[1]).right_trigger, 0.0);
++        assert_eq!(pad(Seat::None, true, &[2]).left_trigger, 0.0);
++        assert_eq!(pad(Seat::None, false, &[1]).right_trigger, 1.0);
++        assert_eq!(pad(Seat::None, false, &[13]).buttons & A, 0);
++        assert_ne!(pad(Seat::None, false, &[2, 13]).buttons & A, 0);
++        assert_ne!(pad(Seat::None, false, &[2, 32]).buttons & X, 0);
++        assert_ne!(pad(Seat::None, false, &[2, b'R']).buttons & B, 0);
++        assert_ne!(pad(Seat::Driver, false, &[38, b'Q']).buttons & RIGHT_SHOULDER, 0);
++        assert_ne!(pad(Seat::Driver, false, &[b'E']).buttons & LEFT_STICK, 0);
++        assert_eq!(pad(Seat::None, false, &[b'E']).buttons & LEFT_STICK, 0);
+     }
+ 
+     #[test]
+@@ -2825,7 +2849,7 @@
+         use larp_core::pad::PadControl as C;
+         let bound = bound_keys_of(&parsed);
+         let keys_of = |c: C| bound.iter().find(|(k, _)| *k == c).map(|(_, v)| v.clone()).unwrap_or_default();
+-        assert_eq!(keys_of(C::A), vec![16, 13], "A prompts show Shift first, then Enter");
++        assert_eq!(keys_of(C::A), vec![13, 16], "A prompts show Enter before the sprint alternative");
+         assert_eq!(keys_of(C::X), vec![32]);
+         assert_eq!(keys_of(C::Y), vec![b'F']);
+         assert_eq!(keys_of(C::RightTrigger), vec![1]);
+@@ -2839,7 +2863,7 @@
+         let tap_bound = bound_keys_of(&tap_sprint);
+         assert_eq!(
+             tap_bound.iter().find(|(k, _)| *k == C::A).map(|(_, v)| v.clone()).unwrap_or_default(),
+-            vec![16, 13]
++            vec![13, 16]
+         );
+         let click_sprint = parse("Sprint = Shift\nSprintMode = click\nA = Enter\n").expect("click sprint parses");
+         assert_eq!(
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -54,7 +54,8 @@
+         glyph: &dyn Fn(char) -> Option<Glyph>,
+     ) -> Result<Vec<u8>, Refusal> {
+         match self {
+-            Self::KeyCaps | Self::WeaponWheelKeys => key_caps_for(movie, glyph, self == Self::WeaponWheelKeys),
++            Self::KeyCaps => key_caps(movie, glyph),
++            Self::WeaponWheelKeys => key_caps_for(movie, glyph, true),
+             Self::PlayStation => playstation::playstation(movie, glyph),
+         }
+     }
+@@ -1475,7 +1476,10 @@
+ 
+         let own = title_like();
+         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
+-        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
++        let wheel = Style::WeaponWheelKeys.redraw(&own, &square).unwrap();
++        let looks: [(Option<Style>, &[u8]); 3] = [
++            (None, &own), (Some(Style::KeyCaps), &keys), (Some(Style::WeaponWheelKeys), &wheel),
++        ];
+ 
+         let (combined, exported) = with_alternates(&keys, &looks).unwrap();
+ 
+@@ -1504,7 +1508,8 @@
+         for (id, class) in base.classes().unwrap() {
+             assert!(classes.contains(&(id, class)));
+         }
+-        assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(), [None, Some(Style::KeyCaps)]);
+-    }
+-
+-}
++        assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(),
++            [None, Some(Style::KeyCaps), Some(Style::WeaponWheelKeys)]);
++    }
++
++}
