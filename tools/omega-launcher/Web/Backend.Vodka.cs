@@ -227,27 +227,6 @@ internal sealed partial class Backend
         return null;
     }
 
-    private static object? SetVodkaPreset(JsonObject args)
-    {
-        if (RunnerIsRunning()) throw new InvalidOperationException("Close the game before applying a preset.");
-        string mode = Str(args, "mode");
-        if (mode is not ("native" or "balanced")) throw new ArgumentException("Unknown preset.");
-        var settings = VodkaCatalog(VodkaRunner()).ToDictionary(row => row.Key);
-        List<string> lines = File.Exists(VodkaGraphics) ? [.. File.ReadAllLines(VodkaGraphics)] : [];
-        foreach (var (key, value) in new[] { ("upscaler", "dlss"), ("upscaler_mode", mode),
-            ("frame_generation", "off"), ("ray_reconstruction", "on") })
-        {
-            if (!settings.TryGetValue(key, out var option) || !option.Choices.Contains(value))
-                throw new InvalidOperationException("The installed runner cannot apply this preset.");
-            EditVodkaEntry(lines, option, value);
-        }
-        Directory.CreateDirectory(VodkaRoot);
-        WriteVodkaFile(VodkaResolution, ["1920x1080"]);
-        WriteVodkaFile(VodkaRayTracing, ["hardware"]);
-        WriteVodkaFile(VodkaGraphics, lines);
-        return new { toast = "Preset saved for the next launch." };
-    }
-
     private static void EditVodkaEntry(List<string> lines, VodkaSetting setting, string value)
     {
         string key = setting.Key;
