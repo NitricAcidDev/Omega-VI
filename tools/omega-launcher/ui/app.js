@@ -1024,19 +1024,16 @@ function renderWarmup(w, sh) {
 // ---- Mods ----
 function buildMods() {
   $("#customModsOpen").onclick = () => run("open", { what: "customMods" });
-  const trainer = { key: "Trainer", label: "Enable the trainer", type: "toggle", needs: "trainer", help: "F4 in offline story mode." };
-  byKey.Trainer = trainer;
-  LAUNCHER_DEFAULTS.Trainer = false;
-  const r = row(trainer, true);
-  r.classList.add("inline");
-  $("#trainerToggle").replaceWith(r);
   $("#trainerInstall").onclick = () => run("trainer");
+  $("#trainerRemove").onclick = () => run("trainerRemove");
+  $("#trainerSource").onclick = () => run("url", { url: "https://github.com/modpapi/scripthook-vi" });
   $("#checkModUpdates").onclick = () => run("checkModUpdates");
   $("#updateAllMods").onclick = () => run("updateAllMods");
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
   for (const [id, key, label, help] of [
+    ["trainer", "Trainer", "Load ScriptHook VI trainer", "Press F4 in offline story mode."],
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
     ["keroseneMulti", "KeroseneMultiOn", "Enable Kerosene Multiplayer", "In Omega, choose Kerosene MP on the start screen. The addon requires Kerosene to be installed."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
@@ -1045,7 +1042,7 @@ function buildMods() {
   ]) {
     const item = { key, label, type: "toggle", needs: id, help };
     byKey[key] = item;
-    LAUNCHER_DEFAULTS[key] = key !== "ViMpOn";
+    LAUNCHER_DEFAULTS[key] = key !== "ViMpOn" && key !== "Trainer";
     const t = row(item, true);
     t.classList.add("inline");
     $("#" + id + "Toggle").replaceWith(t);
@@ -1386,13 +1383,19 @@ function renderState() {
     item.textContent = name;
     return item;
   }));
-  const t = s.trainer;
+  const t = s.trainer || {};
+  const trainerUpdate = available.find(update => update.id === "trainer");
   $("#trainerText").textContent = t.text || "";
-  $("#trainerChip").textContent = t.installed ? "Installed" : "Not installed";
-  $("#trainerChip").className = "chip " + (t.installed ? "good" : "");
+  $("#trainerChip").textContent = t.installed
+    ? ["Installed", t.version ? displayVersion(t.version) : ""].filter(Boolean).join(" ") + (t.on ? "" : " · off")
+    : "Not installed";
+  $("#trainerChip").classList.toggle("good", !!t.installed && !!t.on);
   const ti = $("#trainerInstall");
-  ti.disabled = !t.canInstall;
+  ti.textContent = trainerUpdate ? `Update to ${displayVersion(trainerUpdate.target)}`
+    : t.installed ? "Reinstall" : "Install ScriptHook VI";
+  ti.disabled = $("#trainerRemove").disabled = !t.canChange || checkingMods;
   ti.classList.toggle("busy", !!t.pending);
+  $("#trainerRemove").hidden = !t.installed;
 
   const mp = s.viMp;
   $("#viMpPreviewLink").hidden = !!mp;
@@ -1585,7 +1588,7 @@ function mock(id, cmd, args) {
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { dlss: true, frameGeneration: true, runner: true, trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
-      shaders: { canStart: true }, trainer: { installed: true, canInstall: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
+      shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
   if (cmd === "set") values[args.key] = args.value;
   reply(null);
 }

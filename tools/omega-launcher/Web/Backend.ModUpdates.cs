@@ -65,8 +65,7 @@ internal sealed partial class Backend
         ModPin[] pins =
         [
             new("trainer", "ScriptHook VI", "ScriptHookVI", "revision", () => TrainerInstalled(folder),
-                () => folder is null ? null : ReadPinMarker(Path.Combine(folder, "shvi", "omega-version.txt")),
-                version => UpdateTrainerAsync(version)),
+                () => TrainerVersion(folder), version => ChangeTrainerAsync(remove: false, releaseVersion: version)),
             new("kerosene", "Kerosene", "Kerosene", "version", () => KeroseneInstalled,
                 () => KeroseneVersion, version => ChangeKeroseneAsync(remove: false, releaseVersion: version)),
             new("keroseneMulti", "Kerosene Multiplayer", "KeroseneMulti", "version", () => KeroseneMultiInstalled,
