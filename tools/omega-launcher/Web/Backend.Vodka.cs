@@ -332,7 +332,12 @@ internal sealed partial class Backend
         start.Environment.Remove("VIMP_FREEROAM");
         start.Environment.Remove("VIMP_NUI_HOST");
         start.Environment.Remove("VIMP_LOG_UPLOAD");
-        if (!shadersOnly) start.Environment["LARP_MODS_DIR"] = KeroseneMods;
+        start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
+        if (!shadersOnly)
+        {
+            start.Environment["LARP_MODS_DIR"] = KeroseneMods;
+            start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
+        }
         bool coop = !shadersOnly && settings.CoopOn && CoopInstalled(Path.GetDirectoryName(exe));
         start.Environment["OMEGA_COOP_PADS"] = coop ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly &&

@@ -51,6 +51,12 @@ Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.
 
+Use **Mods → Custom mods → Open folder** to open
+`%LOCALAPPDATA%\Omega\custom-mods`. Place compatible native `.asi` or `.dll`
+plugins directly inside. The launcher lists files it finds, and Omega
+checks the folder on the next story launch after checking its normal mod
+folders. VI-MP sessions skip the custom folder.
+
 The start screen can use local screenshots as tile art. Place 24-bit BMP
 files named continue.bmp, vi-mp.bmp, kerosene.bmp and settings.bmp in
 %LOCALAPPDATA%\Omega\menu-art. The original art is used for missing files.

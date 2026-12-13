@@ -774,6 +774,7 @@ internal sealed partial class Backend
             warmup = WarmupState(),
             playtime = PlaytimeState(),
             neural = NeuralState(),
+            customMods = CustomModsState(),
             viMp = ViMpState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
@@ -1347,6 +1348,7 @@ internal sealed partial class Backend
             "logs" => StateDir,
             "gameLogs" => Path.Combine(OmegaPaths.RunnerHome, "logs"),
             "data" => root,
+            "customMods" when PreviewMode => CustomModsFolder,
             "cache" when PreviewMode => VodkaCacheDirectory(),
             "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
@@ -1354,7 +1356,7 @@ internal sealed partial class Backend
             "settingsFile" => Path.GetDirectoryName(SettingsPaths().File),
             _ => throw new ArgumentException("Unknown folder " + what),
         };
-        if (what == "logs") Directory.CreateDirectory(StateDir);
+        if (what is "logs" or "customMods" && path is not null) Directory.CreateDirectory(path);
         if (path is null || !Directory.Exists(path))
             return new { toast = "That folder does not exist yet." };
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();

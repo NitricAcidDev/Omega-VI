@@ -1033,6 +1033,7 @@ function renderWarmup(w, sh) {
 
 // ---- Mods ----
 function buildMods() {
+  $("#customModsOpen").onclick = () => run("open", { what: "customMods" });
   const trainer = { key: "Trainer", label: "Enable the trainer", type: "toggle", needs: "trainer", help: "F4 in offline story mode." };
   byKey.Trainer = trainer;
   LAUNCHER_DEFAULTS.Trainer = false;
@@ -1345,6 +1346,19 @@ function renderState() {
   $("#shaderCounts").textContent = sh.counts || "";
   renderWarmup(s.warmup || {}, sh);
 
+  const customMods = s.customMods;
+  $("#customModsCard").hidden = !customMods;
+  const modNames = customMods?.names ?? [];
+  const modStatus = $("#customModsStatus");
+  modStatus.textContent = customMods?.error || (modNames.length ? "" : "No custom mods found.");
+  modStatus.hidden = !modStatus.textContent;
+  const modList = $("#customModsList");
+  modList.hidden = !modNames.length;
+  modList.replaceChildren(...modNames.map(name => {
+    const item = document.createElement("li");
+    item.textContent = name;
+    return item;
+  }));
   const t = s.trainer;
   $("#trainerText").textContent = t.text || "";
   $("#trainerChip").textContent = t.installed ? "Installed" : "Not installed";
