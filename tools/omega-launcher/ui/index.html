@@ -75,6 +75,7 @@
 
     <div class="card runs-card" id="playtimeCard">
       <div class="card-head"><h3>Play time</h3><span class="chip" id="playtimeChip">Not counted yet</span></div>
+      <p class="muted small" id="playtimeModes" hidden></p>
       <details class="playtime-drop" id="playtimeDrop">
         <summary><span id="playtimeSummary">Time per save</span><span class="chev">›</span></summary>
         <table class="runs" id="playtimeTable"><thead><tr><th>Save</th><th>Saved</th><th class="num">Played</th></tr></thead><tbody id="playtimeSaves"></tbody></table>
@@ -105,6 +106,8 @@
     <div class="launch-bar">
       <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">…</span></div>
       <button class="btn ghost" id="openLogs">Open logs</button>
+      <button class="btn" id="launchSandbox" hidden>Sandbox</button>
+      <button class="btn" id="launchLocalCoOp" hidden>Co-op</button>
       <button class="launch" id="launch"><span class="shine"></span><span class="label">Launch</span></button>
     </div>
   </section>
@@ -383,5 +386,18 @@
 
 <script src="catalog.js"></script>
 <script src="app.js"></script>
+<dialog class="modal" id="keroseneLobby" aria-labelledby="keroseneLobbyTitle">
+  <form class="modal-card" id="keroseneLobbyForm">
+    <h2 id="keroseneLobbyTitle">Kerosene MP</h2>
+    <p>Host a private lobby or join with a lobby code.</p>
+    <label for="keroseneLobbyCode">Lobby code</label>
+    <input id="keroseneLobbyCode" required maxlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off">
+    <div class="row-actions">
+      <button class="btn" type="submit">Join lobby</button>
+      <button class="btn" id="keroseneLobbyHost" type="button">Host lobby</button>
+      <button class="btn ghost" id="keroseneLobbyCancel" type="button">Cancel</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

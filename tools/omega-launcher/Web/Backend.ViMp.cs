@@ -161,7 +161,7 @@ internal sealed partial class Backend
         start.Environment["LARP_MODS_DIR"] = sessionMods;
         start.Environment["LARP_NO_MODS"] = "0";
         start.Environment["OMEGA_START_MENU"] = "0";
-        start.Environment["OMEGA_PLAYTIME"] = "0";
+        start.Environment["OMEGA_PLAYTIME"] = "1";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
         start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = "0";

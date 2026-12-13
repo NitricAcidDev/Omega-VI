@@ -20,6 +20,19 @@ now queues the wheel sound only when the first visible row changes. Check
 short pages, both ends of a long page, and scrolling within a long page. A headless test covered no-op wheel
 input at both ends and genuine scrolling.
 
+**Runner NG keyboard layout.** Shift and Enter were grouped under
+controller A. The new defaults give sprint its own Shift binding and
+use Enter for confirmation, with IJKL for right-stick fallback. Verify
+story sprint, menu confirmation, and minigame input in the next build.
+Kerosene MP offers Host or Join by code from its start-menu handoff,
+and keeps its opening status until its game window appears. Verify that
+each lobby action connects and story settings carry over. The terms
+screen can still appear if the title asks for confirmation. Sandbox
+uses a disposable checkpoint copy and a separate mod folder. Co-op
+has its own story saves. Check the separate playtime totals in gameplay.
+F1 navigation on first open and incorrect in-game glyphs remain open.
+Verify that A and D cycle weapons on the wheel before changing glyphs.
+
 **Brief black screen.** The owner reported the whole screen turning black
 for about a second. The latest available logs have no matching present or
 device error. Establish whether it happens on the start screen, in gameplay,
