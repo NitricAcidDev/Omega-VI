@@ -1046,7 +1046,7 @@ function buildMods() {
   // but loads nothing from the next start on.
   for (const [id, key, label, help] of [
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
-    ["keroseneMulti", "KeroseneMultiOn", "Load Kerosene Multiplayer", "Off: it stays installed but does not load. It also needs Kerosene on."],
+    ["keroseneMulti", "KeroseneMultiOn", "Enable Kerosene Multiplayer", "In Omega, choose Kerosene MP on the start screen. The addon requires Kerosene to be installed."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["coop", "CoopOn", "Load 4 Players Co-op", "Off: 4 Players Co-op stays installed but does not load."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],

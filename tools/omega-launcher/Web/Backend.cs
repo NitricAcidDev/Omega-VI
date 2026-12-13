@@ -981,16 +981,18 @@ internal sealed partial class Backend
         }
         statusNote = done;
         PushState();
-        if (nextAction == "restart")
+        if (nextAction is "restart" or "kerosene-mp")
         {
+            bool keroseneSession = nextAction == "kerosene-mp";
+            string destination = keroseneSession ? "Kerosene Multiplayer" : "Omega";
             try
             {
-                if (LaunchVodka(shadersOnly: false) is not null)
-                    window.Emit("toast", "Could not restart Omega. You can start it again from Home.");
+                if (LaunchVodka(shadersOnly: false, keroseneSession: keroseneSession) is not null)
+                    window.Emit("toast", $"Could not start {destination}. You can start Omega again from Home.");
             }
             catch (Exception e)
             {
-                window.Emit("toast", "Could not restart Omega. " + e.Message);
+                window.Emit("toast", $"Could not start {destination}. " + e.Message);
             }
         }
     }
