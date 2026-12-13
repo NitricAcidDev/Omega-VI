@@ -52,12 +52,21 @@ launch Omega can copy a local **Building a Life** checkpoint into the
 co-op profile. If that checkpoint is unavailable, use **Mods → Kerosene
 Multiplayer** to pick the story save from just after Lucia leaves prison. A prepared checkpoint under
 `kerosene-mp-chapter1\<title ID>\saves` is also supported. Existing co-op
-saves take precedence. The addon is enabled in the co-op session. The
-VI-MP tile opens its
+saves take precedence. Omega prepares its own autosave from the selected
+checkpoint when the co-op profile has no autosave yet. The tile switches
+sessions so the title opens the co-op save folder with the same graphics,
+input, and launcher settings. The VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.
 Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.
+
+**Home → Player profiles** has four slots. Choose a profile or rename the
+active one. Profile 1 retains the existing settings and saves. Other
+profiles have their own graphics settings, bindings, story and multiplayer
+saves, and achievement progress. The runner, installed mods, and default
+shader cache are shared. Switching profiles reopens the launcher when the
+game is closed.
 
 The launcher updates installed mods while the game is closed. It checks
 compatible developer releases and verifies the release assets before

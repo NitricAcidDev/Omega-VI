@@ -18,7 +18,7 @@ internal sealed partial class Backend
 
     private object PlaytimeState()
     {
-        string data = Path.Combine(OmegaPaths.Root, "data");
+        string data = Launcher.PreviewMode ? PlayerProfiles.Data : Path.Combine(OmegaPaths.Root, "data");
         // Read again only when a count file or a save changed.
         DateTime stamp = DateTime.MinValue;
         try

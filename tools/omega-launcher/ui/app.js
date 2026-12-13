@@ -407,6 +407,16 @@ function buildHome() {
   $("#browseGame").onclick = () => run("browseGame");
   $("#openLogs").onclick = () => run("open", { what: "logs" });
   $("#launch").onclick = () => run("launch");
+  $("#playerProfile").onchange = async event => {
+    const select = event.target;
+    select.disabled = true;
+    await run("switchPlayerProfile", { id: Number(select.value) });
+    select.value = String(state.playerProfiles?.active ?? 0);
+    select.disabled = !state.playerProfiles?.canSwitch;
+  };
+  const renameProfile = () => run("renamePlayerProfile", { name: $("#playerProfileName").value });
+  $("#renamePlayerProfile").onclick = renameProfile;
+  $("#playerProfileName").onkeydown = event => { if (event.key === "Enter") renameProfile(); };
   $("#updatePill").onclick = () => run("update");
 }
 // ---- Game settings card: profile, console, resolution, ray tracing ----
@@ -1299,6 +1309,20 @@ function renderState() {
     gameCard.dataset.graphicsStatus = graphicsStatus;
     filter();
     window.refreshVodkaGraphics?.();
+  }
+  const profile = s.playerProfiles;
+  const profileCard = $("#playerProfiles");
+  profileCard.hidden = !profile;
+  if (profile) {
+    const picker = $("#playerProfile");
+    const signature = JSON.stringify([profile.active, profile.entries]);
+    if (picker.dataset.profiles !== signature) {
+      picker.dataset.profiles = signature;
+      picker.replaceChildren(...profile.entries.map(entry => new Option(entry.name, entry.id)));
+      picker.value = String(profile.active);
+      $("#playerProfileName").value = profile.entries.find(entry => entry.id === profile.active)?.name ?? "";
+    }
+    picker.disabled = !profile.canSwitch;
   }
   $("#status").textContent = s.status || "";
   const launch = $("#launch");

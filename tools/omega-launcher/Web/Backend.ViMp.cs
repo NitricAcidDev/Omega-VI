@@ -9,7 +9,8 @@ internal sealed partial class Backend
 {
     private static string ViMpRoot => Path.Combine(VodkaRoot, "vi-mp");
     private static string ViMpMods => Path.Combine(ViMpRoot, "mods");
-    private static string ViMpData => Path.Combine(ViMpRoot, "data");
+    private static string ViMpProfileRoot => Path.Combine(PlayerProfiles.Root, "vi-mp");
+    private static string ViMpData => Path.Combine(ViMpProfileRoot, "data");
     private static string ViMpClient => Path.Combine(ViMpRoot, "vimp.exe");
     private static string ViMpVersionFile => Path.Combine(ViMpRoot, "version.txt");
 
@@ -104,8 +105,8 @@ internal sealed partial class Backend
         if (GamePath() is not { } game || !ViMpGameSupported(game) || VodkaRunner() is not { } runner)
             throw new InvalidOperationException("VI-MP requires Omega and game build 1.0.2.1.");
 
-        string config = Path.Combine(ViMpRoot, "omega-config.ini");
-        string sessionMods = Path.Combine(ViMpRoot, "session-mods");
+        string config = Path.Combine(ViMpProfileRoot, "omega-config.ini");
+        string sessionMods = Path.Combine(ViMpProfileRoot, "session-mods");
         Directory.CreateDirectory(sessionMods);
         Directory.CreateDirectory(ViMpData);
         string intro = story.ArgumentList.Contains("-skipToIIS") ? " -- -skipToIIS" : "";

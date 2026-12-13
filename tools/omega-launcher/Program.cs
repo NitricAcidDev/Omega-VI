@@ -91,9 +91,9 @@ internal sealed partial class Launcher : Form
     internal static bool PreviewMode => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW") == "1";
     internal const string GameExe = "game_scarlett_master.exe";
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.
-    internal static readonly string StateDir = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
-        ? state : PreviewMode ? Path.Combine(OmegaPaths.Root, "launcher-ng") : OmegaPaths.Launcher;
-    internal static readonly string StateFile = Path.Combine(StateDir, "settings.json");
+    internal static string StateDir => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
+        ? state : PreviewMode ? Path.Combine(PlayerProfiles.Root, "launcher-ng") : OmegaPaths.Launcher;
+    internal static string StateFile => Path.Combine(StateDir, "settings.json");
 
     /// Omega's runner (Build-Omega.ps1 builds and installs it with scripts\Build-OmegaRunner.ps1),
     /// with its build marker (two lines: upstream commit, build name) beside it.
@@ -263,13 +263,23 @@ internal sealed partial class Launcher : Form
         {
             return File.Exists(StateFile)
                 ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(StateFile)) ?? defaults
-                : PreviewMode && File.Exists(Path.Combine(OmegaPaths.Launcher, "settings.json"))
-                    ? ImportPreviewSettings(Path.Combine(OmegaPaths.Launcher, "settings.json"))
-                    : defaults;
+                : PreviewMode && PlayerProfiles.Active != 0
+                    ? DefaultPlayerSettings(defaults)
+                    : PreviewMode && File.Exists(Path.Combine(OmegaPaths.Launcher, "settings.json"))
+                        ? ImportPreviewSettings(Path.Combine(OmegaPaths.Launcher, "settings.json"))
+                        : defaults;
         }
         catch (IOException) { return defaults; }
         catch (UnauthorizedAccessException) { return defaults; }
         catch (JsonException) { return defaults; }
+    }
+
+    private static Settings DefaultPlayerSettings(Settings defaults)
+    {
+        string first = Path.Combine(PlayerProfiles.FirstLauncherState, "settings.json");
+        if (!File.Exists(first)) return defaults;
+        var original = JsonSerializer.Deserialize<Settings>(File.ReadAllText(first));
+        return defaults with { Folder = original?.Folder ?? defaults.Folder };
     }
 
     private static Settings ImportPreviewSettings(string path)

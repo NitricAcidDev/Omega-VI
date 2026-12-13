@@ -12,11 +12,12 @@ namespace OmegaLauncher.Web;
 internal sealed partial class Backend
 {
     private static readonly string VodkaRoot = OmegaPaths.Root;
-    private static readonly string VodkaGraphics = Path.Combine(VodkaRoot, "settings.ini");
-    private static readonly string VodkaRayTracing = Path.Combine(VodkaRoot, "ray-tracing.txt");
+    private static string ProfileRunnerSettings => PlayerProfiles.Root;
+    private static readonly string VodkaGraphics = Path.Combine(ProfileRunnerSettings, "settings.ini");
+    private static readonly string VodkaRayTracing = Path.Combine(ProfileRunnerSettings, "ray-tracing.txt");
     private static string PreviewRt => File.Exists(VodkaRayTracing) &&
         File.ReadAllText(VodkaRayTracing).Trim() == "off" ? "off" : "hardware";
-    private static readonly string VodkaResolution = Path.Combine(VodkaRoot, "output.txt");
+    private static readonly string VodkaResolution = Path.Combine(ProfileRunnerSettings, "output.txt");
 
     private sealed record VodkaSetting(string Key, string Page, string Label, string Help,
         string When, string Reason, bool AtLaunch, string[] Choices, string Value, string? DefaultValue);
@@ -249,7 +250,9 @@ internal sealed partial class Backend
 
     private static void WriteVodkaFile(string path, IEnumerable<string> lines)
     {
-        var temp = Path.Combine(VodkaRoot, $"{Guid.NewGuid():N}.tmp");
+        string directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory);
+        var temp = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
         try
         {
             File.WriteAllLines(temp, lines);
@@ -305,11 +308,14 @@ internal sealed partial class Backend
         start.Environment["LARP_STREAMLINE_DIR"] = streamline;
         start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
-        start.Environment["LARP_MNK_BINDINGS"] = Path.Combine(VodkaRoot, "bindings.ini");
+        start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
             !shadersOnly && !keroseneSession && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
+        start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
+        start.Environment.Remove("OMEGA_SHARED_TITLE_STORAGE");
+        start.Environment.Remove("OMEGA_STORY_MODS_DIR");
         start.Environment.Remove("VIMP_SERVER");
         start.Environment.Remove("VIMP_FREEROAM");
         start.Environment.Remove("VIMP_NUI_HOST");
@@ -319,7 +325,7 @@ internal sealed partial class Backend
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneMods;
             start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
-            start.Environment["VICTORY_ACH_DIR"] = Path.Combine(OmegaPaths.Root, "meritline");
+            start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
         }
         bool coop = !shadersOnly && settings.CoopOn && CoopInstalled(Path.GetDirectoryName(exe));
         start.Environment["OMEGA_COOP_PADS"] = coop ? "1" : "0";
@@ -327,7 +333,7 @@ internal sealed partial class Backend
             (coop || settings.Trainer && TrainerInstalled(Path.GetDirectoryName(exe))) ? "1" : "0";
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
-        start.Environment["LARP_DATA_DIR"] = Path.Combine(OmegaPaths.Root, "data");
+        start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
         start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
         if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
@@ -350,11 +356,13 @@ internal sealed partial class Backend
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneSessionMods;
             start.Environment["LARP_NO_MODS"] = "0";
+            // Keep the isolated data root as a fallback for older runners.
+            // Current runners share title storage and change only the save path.
+            string titleId = SaveTitleDirectory(exe);
+            start.Environment["OMEGA_SHARED_TITLE_STORAGE"] = Path.Combine(start.Environment["LARP_DATA_DIR"]!, titleId, "storage");
             start.Environment["LARP_DATA_DIR"] = KeroseneSessionSaves;
-            start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
-            start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
-            start.Environment["OMEGA_COOP_PADS"] = "0";
-            start.Environment["OMEGA_PLAYTIME"] = "0";
+            start.Environment["OMEGA_COOP_SAVE_DIR"] = Path.Combine(KeroseneSessionSaves, titleId, "saves");
+            start.Environment["OMEGA_STORY_MODS_DIR"] = KeroseneMods;
         }
         start.Environment["OMEGA_FLUXER_URL"] = FluxerInvite;
         start.Environment["OMEGA_MENU_ART_DIR"] = Path.Combine(OmegaPaths.Root, "menu-art");
@@ -441,11 +449,15 @@ internal sealed partial class Backend
         }
         if (!keroseneSession) ImportMeritline();
         if (!TryApplyModSwitches()) return new { toast = modSwitchError };
-        string storySaves = Path.Combine(OmegaPaths.Root, "data");
-        CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
+        string storySaves = PlayerProfiles.Data;
+        if (PlayerProfiles.Active == 0)
+            CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
         if (keroseneSession)
         {
             SeedKeroseneChapterOne(exe, storySaves, keroseneSave);
+            string titleId = SaveTitleDirectory(exe);
+            CopyKeroseneProfileSettings(titleId, storySaves);
+            SeedKeroseneAutosave(titleId);
             PrepareKeroseneSessionMods();
         }
         TrackRun(start);

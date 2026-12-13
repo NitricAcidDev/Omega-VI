@@ -17,8 +17,8 @@ internal sealed partial class Backend
     private bool KeroseneSessionAvailable =>
         settings.KeroseneMultiOn && KeroseneMultiInstalled && KeroseneInstalled;
 
-    private static string KeroseneSessionMods => Path.Combine(OmegaPaths.Root, "kerosene-mp-mods");
-    private static string KeroseneSessionSaves => Path.Combine(OmegaPaths.Root, "kerosene-mp-saves");
+    private static string KeroseneSessionMods => Path.Combine(PlayerProfiles.Root, "kerosene-mp-mods");
+    private static string KeroseneSessionSaves => Path.Combine(PlayerProfiles.Root, "kerosene-mp-saves");
 
     // Only the dedicated session sees the multiplayer binary. Managed copies
     // stay available for updates and keep their disabled names for story play.
@@ -76,7 +76,7 @@ internal sealed partial class Backend
     }
 
     private static string ChapterOneTemplate(string title) =>
-        Path.Combine(OmegaPaths.Root, "kerosene-mp-chapter1", title, "saves");
+        Path.Combine(PlayerProfiles.Root, "kerosene-mp-chapter1", title, "saves");
 
     private static (string? Slot, string Root) FindKeroseneSeed(string title, string storyRoot)
     {
@@ -94,7 +94,7 @@ internal sealed partial class Backend
     {
         string title = SaveTitleDirectory(game);
         return Directory.Exists(Path.Combine(KeroseneSessionSaves, title)) ||
-            FindKeroseneSeed(title, Path.Combine(OmegaPaths.Root, "data")).Slot is not null;
+            FindKeroseneSeed(title, PlayerProfiles.Data).Slot is not null;
     }
 
     private sealed record CoOpCheckpoint(string Id, string Label, long SavedAt, string Directory);
@@ -107,10 +107,10 @@ internal sealed partial class Backend
         {
             string title = SaveTitleDirectory(game);
             bool ready = CanStartKeroseneSession(game);
-            string story = Path.Combine(OmegaPaths.Root, "data", title, "saves");
+            string story = Path.Combine(PlayerProfiles.Data, title, "saves");
             object[] choices = ready ? [] : StoryCheckpoints(story).OrderByDescending(save => save.SavedAt)
                 .Select(save => new { id = save.Id, label = save.Label }).ToArray();
-            string status = ready ? "Start Kerosene MP here or from the game’s start screen."
+            string status = ready ? "Start Kerosene MP here or from the game’s start menu. It uses your co-op checkpoint."
                 : choices.Length != 0 ? "Choose the story save from just after Lucia leaves prison. Omega copies it into a separate co-op profile."
                 : "Add a save from just after Lucia leaves prison to " + ChapterOneTemplate(title) + ".";
             return new(ready, LaunchIdle && !RunnerIsRunning() && !updatingMods, choices, status);
@@ -142,6 +142,71 @@ internal sealed partial class Backend
         try
         {
             CopyVodkaDirectory(source, destination);
+            Directory.Move(pending, target);
+        }
+        finally
+        {
+            if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+        }
+    }
+
+    private static void CopyKeroseneProfileSettings(string title, string storyRoot)
+    {
+        string storySaves = Path.Combine(storyRoot, title, "saves");
+        string coopSaves = Path.Combine(KeroseneSessionSaves, title, "saves");
+        var containers = StoryCheckpoints(coopSaves)
+            .Select(save => Path.GetDirectoryName(Path.GetDirectoryName(save.Directory)!)!)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (string container in containers)
+        {
+            string source = Path.Combine(storySaves, Path.GetRelativePath(coopSaves, container));
+            if (!Directory.Exists(source)) continue;
+            foreach (string profile in Directory.EnumerateDirectories(source, "SettingsProfileSettings~*"))
+            {
+                string destination = Path.Combine(container, Path.GetFileName(profile));
+                if (Directory.Exists(destination)) continue;
+                string pending = Path.Combine(coopSaves, $".profile-{Guid.NewGuid():N}");
+                try
+                {
+                    CopyVodkaDirectory(profile, pending);
+                    Directory.Move(pending, destination);
+                }
+                finally
+                {
+                    if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
+                }
+            }
+        }
+    }
+
+    private static void SeedKeroseneAutosave(string title)
+    {
+        string saves = Path.Combine(KeroseneSessionSaves, title, "saves");
+        var checkpoints = StoryCheckpoints(saves).Take(2).ToArray();
+        if (checkpoints.Length != 1) return;
+        string source = checkpoints[0].Directory;
+        string original = Path.GetFileName(Path.GetDirectoryName(source)!).Split('~', 2)[0];
+        const string autosave = "SARC0015";
+        if (original == autosave) return;
+
+        ulong hash = 0xcbf29ce484222325UL;
+        foreach (char b in autosave) hash = unchecked((hash ^ b) * 0x100000001b3UL);
+        string account = Path.GetDirectoryName(Path.GetDirectoryName(source)!)!;
+        string target = Path.Combine(account, $"{autosave}~{hash:x16}");
+        if (Directory.Exists(target)) return;
+        string pending = Path.Combine(saves, $".autosave-{Guid.NewGuid():N}");
+        string version = Path.Combine(pending, "v1");
+        try
+        {
+            CopyVodkaDirectory(source, version);
+            string manifestPath = Path.Combine(version, "manifest");
+            byte[] manifest = File.ReadAllBytes(manifestPath);
+            if (manifest.Length < 4 + autosave.Length ||
+                System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(manifest) != autosave.Length ||
+                !manifest.AsSpan(4, autosave.Length).SequenceEqual(System.Text.Encoding.ASCII.GetBytes(original)))
+                throw new InvalidDataException("Could not read the Kerosene MP checkpoint manifest.");
+            System.Text.Encoding.ASCII.GetBytes(autosave, manifest.AsSpan(4, autosave.Length));
+            File.WriteAllBytes(manifestPath, manifest);
             Directory.Move(pending, target);
         }
         finally
