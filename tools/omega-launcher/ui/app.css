@@ -308,6 +308,17 @@ mark { background: rgba(140, 232, 225, .25); color: inherit; border-radius: 3px;
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Launch bar */
+.player-profiles .row-actions { margin-top: 12px; }
+.player-profiles select, .player-profiles input {
+  min-height: 34px;
+  font: inherit;
+  color: inherit;
+  color-scheme: dark;
+  background: #181322;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
 .launch-bar { position: sticky; bottom: -28px; margin: auto -34px -28px; padding: 16px 34px 22px; display: flex; align-items: center; gap: 12px; z-index: 4;
   background: linear-gradient(transparent, rgba(18, 13, 26, .92) 30%); }
 .launch-status { flex: 1; display: flex; align-items: center; gap: 10px; color: var(--muted); min-width: 0; }

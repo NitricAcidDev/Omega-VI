@@ -106,6 +106,10 @@ internal sealed partial class Backend
             case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
             case "preset": return ApplyPreset(Str(args, "key"), args["rayTracing"]?.GetValue<bool>());
             case "browseGame": return BrowseGame();
+            case "renamePlayerProfile" when PreviewMode:
+                PlayerProfiles.Rename(Str(args, "name")); PushState(); return null;
+            case "switchPlayerProfile" when PreviewMode:
+                return SwitchPlayerProfile(args["id"]?.GetValue<int>() ?? -1);
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
             case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
             case "storageGo": return MoveStorage(Str(args, "to"));
@@ -703,6 +707,31 @@ internal sealed partial class Backend
             message = GamePath() is null ? $"{GameExe} is not in that folder." : "Game folder set." };
     }
 
+    private object? SwitchPlayerProfile(int id)
+    {
+        if (id == PlayerProfiles.Active) return null;
+        if (!LaunchIdle || updatingMods || checkingModUpdates || RunnerIsRunning())
+            return new { toast = "Close the game and wait for any mod updates before switching profiles." };
+        string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Could not locate Omega Launcher.");
+        SaveSettings();
+        PlayerProfiles.Select(id);
+        try
+        {
+            using var next = Process.Start(new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Environment.CurrentDirectory,
+            }) ?? throw new IOException("Could not reopen the launcher.");
+        }
+        catch
+        {
+            PlayerProfiles.Select(PlayerProfiles.Active);
+            throw;
+        }
+        window.BeginInvoke(new Action(window.Close));
+        return null;
+    }
+
     private object BrowseFolder(string key, string title)
     {
         if (key is not ("CacheFolder" or "StreamlineFolder" or "F1_HOME" or "F1_CACHE") && !key.StartsWith("OMEGA_", StringComparison.Ordinal))
@@ -764,6 +793,8 @@ internal sealed partial class Backend
             vodkaSelected = preview,
             gameValid = game is not null,
             gameDirectory,
+            playerProfiles = preview ? new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
+                canSwitch = LaunchIdle && !updatingMods && !checkingModUpdates } : null,
             enabled = new
             {
                 dlss = !settings.OriginalGraphics,
@@ -951,6 +982,7 @@ internal sealed partial class Backend
         PushState();
         string done;
         string? nextAction = null;
+        bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR");
         string? restartRequest = PreviewMode && start.Environment.TryGetValue("OMEGA_PREVIEW_RESTART_REQUEST", out var request)
             ? request : null;
         try
@@ -1004,16 +1036,15 @@ internal sealed partial class Backend
         PushState();
         if (nextAction is "restart" or "kerosene-mp")
         {
-            bool keroseneSession = nextAction == "kerosene-mp";
-            string destination = keroseneSession ? "Kerosene Multiplayer" : "Omega";
+            bool launchCoOp = keroseneSession || nextAction == "kerosene-mp";
             try
             {
-                if (LaunchVodka(shadersOnly: false, keroseneSession: keroseneSession) is not null)
-                    window.Emit("toast", $"Could not start {destination}. You can start Omega again from Home.");
+                if (LaunchVodka(shadersOnly: false, keroseneSession: launchCoOp) is not null)
+                    window.Emit("toast", "Could not restart Omega. Start it again from the launcher.");
             }
             catch (Exception e)
             {
-                window.Emit("toast", $"Could not start {destination}. " + e.Message);
+                window.Emit("toast", "Could not restart Omega. " + e.Message);
             }
         }
         else

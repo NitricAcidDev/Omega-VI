@@ -92,6 +92,16 @@
       </div>
     </div>
 
+    <div id="playerProfiles" class="card player-profiles" hidden>
+      <h3>Player profiles</h3>
+      <div class="row-actions">
+        <label for="playerProfile">Active profile</label>
+        <select id="playerProfile"></select>
+        <label for="playerProfileName">Profile name</label>
+        <input id="playerProfileName" maxlength="32" type="text">
+        <button id="renamePlayerProfile" class="btn">Rename</button>
+      </div>
+    </div>
     <div class="launch-bar">
       <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">…</span></div>
       <button class="btn ghost" id="openLogs">Open logs</button>

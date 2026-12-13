@@ -16,6 +16,11 @@ internal sealed partial class Backend
 
     private static IEnumerable<string> ProgressFiles()
     {
+        if (Launcher.PreviewMode && PlayerProfiles.Active != 0)
+        {
+            yield return Path.Combine(PlayerProfiles.Root, "meritline", "progress.txt");
+            yield break;
+        }
         yield return Path.Combine(MeritlineData, "progress.txt");
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "Achievements", "progress.txt");
     }

@@ -15,7 +15,10 @@ This is the active list for agents working on the runner and launcher. Follow [A
 below the horizon and delayed hover on start-screen buttons. The waterfront
 now clips the sun at the shoreline. The focus outline is composed separately
 from the cached scene where supported. Check hover during shader preparation
-and the Continue crossfade, and check the F1 tab outline and mouse sounds.
+and the Continue crossfade, and check the F1 tab outline and mouse sounds. F1
+now queues the wheel sound only when the first visible row changes. Check
+short pages, both ends of a long page, and scrolling within a long page. A headless test covered no-op wheel
+input at both ends and genuine scrolling.
 
 **Brief black screen.** The owner reported the whole screen turning black
 for about a second. The latest available logs have no matching present or
@@ -43,7 +46,11 @@ profile from a verified post-prison Chapter 1 save and leaves story saves
 intact. The installed addon was switched off in the shared mod folder as
 intended, but the absence of an identifiable checkpoint hid its tile. Mods
 now lets the owner pick the checkpoint and start an isolated session. The
-launcher enables Multi only in that session’s settings. Verify the mod
+launcher enables Multi only in that session’s settings. The reported
+setup screen occurred with a co-op profile containing only the manual
+checkpoint. A copy now seeds the co-op autosave, with the original co-op
+checkpoint untouched. Verify that selecting the in-game tile continues
+from that save and keeps the same controls and graphics. Verify the mod
 loads from that folder, then check the tile on a subsequent start. Verify gameplay bindings against the owner’s Legacy file with
 Map on M, Weapon wheel on Tab and Cover on Q.
 
@@ -971,7 +978,18 @@ Co-op was present. The trainer updater now stages its own core in the
 backup location used by the Co-op installer and preserves the active
 Co-op core and a disabled trainer’s filename. The local pinned install
 succeeded with the Co-op core hash unchanged and the trainer still
-disabled. In-game compatibility remains to be checked.
+disabled. A later update stopped because the standby core no longer
+matched a cached build. The updater now backs up that standby file
+before replacing it. The Mods card offers the same install, reinstall,
+enable, and remove controls as other mods. Removal archives the trainer
+and keeps the shared runtime. The local update succeeded and preserved
+the previous standby core, active co-op core, and disabled trainer.
+A fixture test verified removal leaves the shared core alone. In-game
+compatibility remains to be checked.
+
+Four named launcher profiles now separate settings and save storage.
+Verify launches from two named profiles and confirm the original settings
+and saves are available in Profile 1.
 
 V419's play log identifies the executable as `Omega\runner\omega.exe`.
 The older Darner name was still present in the F1 footer and warm-up text,

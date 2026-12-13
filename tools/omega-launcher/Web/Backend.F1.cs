@@ -67,7 +67,7 @@ internal sealed partial class Backend
 
     private static string FoldersFile() => Path.Combine(TestFolder() ?? OmegaPaths.RunnerHome, "folders.txt");
 
-    private static string BindingsFile() => Launcher.PreviewMode ? Path.Combine(VodkaRoot, "bindings.ini") : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SettingsPaths().File))!, "bindings.ini");
+    private static string BindingsFile() => Launcher.PreviewMode ? Path.Combine(ProfileRunnerSettings, "bindings.ini") : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SettingsPaths().File))!, "bindings.ini");
 
     /// The F1 values of folders.txt and bindings.ini, added to the settings file's.
     private static void AddF1Files(Dictionary<string, string> values)
