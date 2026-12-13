@@ -1,0 +1,159 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1451,9 +1451,23 @@
+     /// Last instant a keyboard Right-Stick key (`I/J/K/L`) was held (1.5 s grace
+     /// window in vehicles so alternating `WASD` + `IJKL` keeps `W`/`S` on Left Stick).
+     last_look_key: Option<Instant>,
++    wheel_confirm: WheelConfirm,
+     last: Option<Instant>,
+     last_motion: Option<Instant>,
+     centered: bool,
++}
++
++#[derive(Default)]
++struct WheelConfirm {
++    release_shoulder: bool,
++}
++
++static WHEEL_SPACE_CONSUMED: AtomicBool = AtomicBool::new(false);
++
++impl WheelConfirm {
++    fn update(&mut self, wheel: bool, shoulder_held: bool, confirm: bool) {
++        self.release_shoulder = shoulder_held && (self.release_shoulder || (wheel && confirm));
++    }
+ }
+ 
+ fn mouse() -> MutexGuard<'static, Mouse> {
+@@ -1569,7 +1583,9 @@
+     }
+     let moving = b.axes[2..6].iter().flatten().copied().any(&held);
+     let sprint = b.sprint_mode == SprintMode::HoldA && moving && b.sprint.iter().copied().any(&held);
+-    let jump = b.buttons.iter().any(|&(vk, bit)| bit == X && held(vk));
++    let jump = b.buttons.iter().any(|&(vk, bit)| {
++        bit == X && held(vk) && !(vk == 0x20 && WHEEL_SPACE_CONSUMED.load(Relaxed))
++    });
+     (jump, sprint)
+ }
+ 
+@@ -1636,7 +1652,8 @@
+         .buttons
+         .iter()
+         .filter(|&&(vk, bit)| {
+-            !(bit == A && ((in_world && !focused && vk == 0x0d)
++            !(radial_wheel && (bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
++                && !(bit == A && ((in_world && !focused && !radial_wheel && vk == 0x0d)
+                 || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
+                 && !(native_jump && bit == X)
+                 && !(driving && lean_key(vk) && bit != LEFT_STICK)
+@@ -1650,6 +1667,9 @@
+         .fold(ui_pad.buttons, |v, &(_, bit)| v | bit)
+         | sprint_buttons;
+ 
++    if radial_wheel && held(b'R') {
++        buttons |= RIGHT_SHOULDER;
++    }
+     if driving && b.horn.iter().copied().any(&held) {
+         buttons |= LEFT_STICK;
+     }
+@@ -1767,6 +1787,7 @@
+         *m = Mouse::default();
+         *wheel() = Wheel::default();
+         crate::native_actions::clear_wheel();
++        WHEEL_SPACE_CONSUMED.store(false, Relaxed);
+         return Some(PadState::default());
+     }
+     if m.window != hwnd as usize {
+@@ -1901,7 +1922,12 @@
+         m.last = Some(now);
+     } else if unlocked || (crate::mouselook::installed() && !crate::mouselook::captured()) {
+         // A menu or F6 unlock: the cursor is the title's and the player's, not the look's.
+-        *m = Mouse { window: hwnd as usize, last_look_key: m.last_look_key, ..Default::default() };
++        *m = Mouse {
++            window: hwnd as usize,
++            last_look_key: m.last_look_key,
++            wheel_confirm: std::mem::take(&mut m.wheel_confirm),
++            ..Default::default()
++        };
+     } else if elapsed >= Duration::from_millis(8) {
+         m.pos_stick = [0.0; 2];
+         m.pos_mode = 0;
+@@ -1946,18 +1972,34 @@
+         && !interaction_focus(b, seat, &held) && moving && b.sprint.iter().copied().any(&held);
+     let sprint_buttons = lock_sprint().step(sprint_wanted, now, b.sprint_mode);
+ 
+-    Some(eval_pad(
++    let equipment_wheel = radial_wheel && context != StickContext::Radio;
++    let space = held(0x20);
++    let confirm = held(0x0d) || space;
++    let shoulder_held = b.buttons.iter().any(|&(vk, bit)| bit == LEFT_SHOULDER && held(vk));
++    m.wheel_confirm.update(equipment_wheel, shoulder_held, confirm);
++    let space_consumed = space && (equipment_wheel || WHEEL_SPACE_CONSUMED.load(Relaxed));
++    WHEEL_SPACE_CONSUMED.store(space_consumed, Relaxed);
++
++    let mut pad = eval_pad(
+         b,
+-        held,
++        |vk| held(vk) && !(vk == 0x20 && space_consumed),
+         keys,
+         seat,
+         cinematic,
+-        radial_wheel,
++        equipment_wheel,
+         ui,
+         ui_pad,
+         sprint_buttons,
+         m.stick,
+-    ))
++    );
++    if m.wheel_confirm.release_shoulder {
++        // The title equips the highlighted item on the wheel button's release.
++        pad.buttons &= !(LEFT_SHOULDER | A);
++    } else if equipment_wheel && confirm {
++        // A controller may be holding the wheel open while the keyboard confirms.
++        pad.buttons |= A;
++    }
++    Some(pad)
+ }
+ 
+ 
+@@ -2507,12 +2549,28 @@
+     }
+ 
+     #[test]
++    fn wheel_confirm_releases_the_virtual_shoulder_until_the_open_key_is_released() {
++        let mut wheel = WheelConfirm::default();
++        wheel.update(false, true, true);
++        assert!(!wheel.release_shoulder);
++        wheel.update(true, true, true);
++        assert!(wheel.release_shoulder);
++        wheel.update(false, true, false);
++        assert!(wheel.release_shoulder);
++        wheel.update(false, false, false);
++        assert!(!wheel.release_shoulder);
++    }
++
++    #[test]
+     fn wheel_and_dialogue_follow_the_active_context() {
+         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+         let pad = |seat, wheel, keys: &[u8]| eval_pad(&b, |vk| keys.contains(&vk), &[],
+             seat, false, wheel, UiMode::None, PadState::default(), 0, [0.0; 2]);
+         assert_eq!(pad(Seat::None, true, &[b'A']).left_trigger, 1.0);
+         assert_eq!(pad(Seat::None, true, &[b'D']).right_trigger, 1.0);
++        assert_eq!(pad(Seat::None, true, &[b'R']).buttons, RIGHT_SHOULDER);
++        assert_eq!(pad(Seat::None, true, &[b'Q']).buttons, 0);
++        assert_ne!(pad(Seat::None, true, &[13]).buttons & A, 0);
+         assert_eq!(pad(Seat::None, true, &[1]).right_trigger, 0.0);
+         assert_eq!(pad(Seat::None, true, &[2]).left_trigger, 0.0);
+         assert_eq!(pad(Seat::None, false, &[1]).right_trigger, 1.0);
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -555,6 +555,7 @@
+ 
+ fn wheel_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+     let source = match controls {
++        [PadControl::RightShoulder] => return Some(vec!["R"]),
+         [PadControl::LeftTrigger] => &[PadControl::LeftStickLeft][..],
+         [PadControl::RightTrigger] => &[PadControl::LeftStickRight][..],
+         _ => controls,

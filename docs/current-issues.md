@@ -53,7 +53,15 @@ now follow the movement keys used to cycle weapons. The runner routes
 Space and Shift to the named Jump and Sprint actions where available and
 supports the active dialogue buttons while focusing on someone. E is a
 rebindable vehicle horn and Q retains the RB gesture. Verify these inputs
-in gameplay with both controller layouts.
+in gameplay with both controller layouts. The owner reported Ctrl crouch,
+wheel confirmation, and the RMB text prompt again. The next runner can route
+Ctrl and C to a discovered native crouch control with a stick-click fallback.
+R switches Weapons and Items, and the keyboard can confirm the selection by
+releasing its virtual wheel button. Mouse-button key caps now show mouse
+symbols. With focus held on foot, tap R for Greet, hold R for Pet, press F
+for Antagonize, or press E for Rob. Verify the wheel and each interaction in
+gameplay. The Kerosene MP Break Open prompt showed Space and did not act on
+it. The native action behind that prompt is still unidentified.
 
 **Repeated title setup in Kerosene MP.** The latest Sandbox session
 already had the title's settings files but wrote a new Player profile
