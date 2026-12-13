@@ -1,0 +1,462 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -47,33 +47,63 @@
+ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum Tile { Continue, GitHub, Fluxer, Multiplayer, ViMp, KeroseneMp, Sandbox, Settings }
+-fn tiles_for(vi: bool, kerosene: bool, sandbox: bool) -> Vec<Tile> {
++enum Tile { Continue, GitHub, Fluxer, Multiplayer, ViMp, KeroseneMp, Settings, Sandbox, CoOp, Back }
++
++const KEROSENE_TILES: [Tile; 3] = [Tile::Sandbox, Tile::CoOp, Tile::Back];
++
++#[derive(Clone, Copy)]
++struct KeroseneModes {
++    sandbox: bool,
++    co_op: bool,
++}
++
++fn kerosene_modes() -> KeroseneModes {
++    static MODES: OnceLock<KeroseneModes> = OnceLock::new();
++    *MODES.get_or_init(|| KeroseneModes {
++        sandbox: std::env::var_os("OMEGA_SANDBOX_AVAILABLE").is_some_and(|v| v == "1"),
++        co_op: std::env::var_os("OMEGA_PREVIEW_KEROSENE_MP").is_some_and(|v| v == "1"),
++    })
++}
++
++impl Tile {
++    fn selectable(self) -> bool {
++        match self {
++            Tile::Multiplayer => false,
++            Tile::Sandbox => kerosene_modes().sandbox,
++            Tile::CoOp => kerosene_modes().co_op,
++            _ => true,
++        }
++    }
++}
++
++fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
+     let mut tiles = vec![Tile::Continue, Tile::GitHub, Tile::Fluxer];
+     if vi { tiles.push(Tile::ViMp); }
+     if kerosene { tiles.push(Tile::KeroseneMp); }
+     if !vi && !kerosene { tiles.push(Tile::Multiplayer); }
+-    if sandbox { tiles.push(Tile::Sandbox); }
+     tiles.push(Tile::Settings);
+     tiles
+ }
+ 
+-fn tiles() -> &'static [Tile] {
++fn tiles(kerosene: bool) -> &'static [Tile] {
++    if kerosene { return &KEROSENE_TILES; }
+     static TILES: OnceLock<Vec<Tile>> = OnceLock::new();
+-    TILES.get_or_init(|| tiles_for(
+-        std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1" || v == "active"),
+-        std::env::var_os("OMEGA_PREVIEW_KEROSENE_MP").is_some_and(|v| v == "1"),
+-        std::env::var_os("OMEGA_SANDBOX_AVAILABLE").is_some_and(|v| v == "1"),
+-    ))
++    TILES.get_or_init(|| {
++        let modes = kerosene_modes();
++        tiles_for(
++            std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1" || v == "active"),
++            modes.sandbox || modes.co_op,
++        )
++    })
+ }
+ 
+ #[test]
+ fn multiplayer_tiles_follow_installed_mods() {
+-    assert!(tiles_for(false, true, true)[3..] == [Tile::KeroseneMp, Tile::Sandbox, Tile::Settings]);
+-    assert!(tiles_for(false, false, false)[3] == Tile::Multiplayer);
+-    assert!(tiles_for(true, false, false)[3] == Tile::ViMp);
+-    assert!(tiles_for(false, true, false)[3] == Tile::KeroseneMp);
+-    assert!(tiles_for(true, true, false)[3..5] == [Tile::ViMp, Tile::KeroseneMp]);
++    assert!(tiles_for(false, false)[3] == Tile::Multiplayer);
++    assert!(tiles_for(true, false)[3] == Tile::ViMp);
++    assert!(tiles_for(false, true)[3..] == [Tile::KeroseneMp, Tile::Settings]);
++    assert!(tiles_for(true, true)[3..] == [Tile::ViMp, Tile::KeroseneMp, Tile::Settings]);
++    assert!(tiles(true) == [Tile::Sandbox, Tile::CoOp, Tile::Back]);
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -93,11 +123,12 @@
+     held: u8,
+     quit_until: Option<Instant>,
+     device: Device,
++    kerosene_parent: Option<usize>,
+ }
+ 
+ static OPEN: AtomicBool = AtomicBool::new(false);
+ static INPUT: Mutex<Input> = Mutex::new(Input {
+-    selected: 0, held: 0, quit_until: None, device: Device::Keys,
++    selected: 0, held: 0, quit_until: None, device: Device::Keys, kerosene_parent: None,
+ });
+ 
+ #[derive(Default)]
+@@ -187,7 +218,7 @@
+ 
+     #[test]
+     fn community_links_and_multiplayer_tiles_share_rows() {
+-        for kinds in [tiles_for(false, false, false), tiles_for(true, true, false)] {
++        for kinds in [tiles_for(false, false), tiles_for(true, true)] {
+             let layout = layout((1920, 1080), &kinds);
+             assert_eq!(layout.tiles.len(), kinds.len());
+             assert_eq!(layout.tiles[1].1, layout.tiles[2].1);
+@@ -226,9 +257,23 @@
+     OPEN.load(Ordering::Acquire)
+ }
+ 
++fn enter_kerosene(input: &mut Input) {
++    input.kerosene_parent = Some(input.selected);
++    input.selected = KEROSENE_TILES.iter().position(|tile| tile.selectable()).unwrap_or(2);
++    *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
++}
++
++fn leave_kerosene(input: &mut Input) {
++    if let Some(parent) = input.kerosene_parent.take() {
++        input.selected = parent;
++        *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
++    }
++}
++
+ pub fn input(held: u8, device: Device) -> Action {
+     let mut input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
+-    let tiles = tiles();
++    let kerosene = input.kerosene_parent.is_some();
++    let tiles = tiles(kerosene);
+     let mut pressed = held & !input.held;
+     input.held = held;
+     let (click, hover) = {
+@@ -237,7 +282,7 @@
+     };
+     let mut device = device;
+     if pressed == 0 && let Some(tile) = click.or(hover)
+-        && tiles.get(tile).is_some_and(|tile| *tile != Tile::Multiplayer) {
++        && tiles.get(tile).is_some_and(|tile| tile.selectable()) {
+         if input.selected != tile { ui_audio::queue(Sound::Move); }
+         input.selected = tile;
+         input.device = Device::Keys;
+@@ -253,6 +298,10 @@
+     let now = Instant::now();
+     if pressed & BACK != 0 {
+         ui_audio::queue(Sound::Back);
++        if kerosene {
++            leave_kerosene(&mut input);
++            return Action::None;
++        }
+         if input.quit_until.is_some_and(|until| until > now) {
+             return Action::Quit;
+         }
+@@ -261,16 +310,16 @@
+     }
+     input.quit_until = None;
+     if pressed & CHOOSE != 0 {
+-        if !matches!(tiles[input.selected], Tile::Continue | Tile::KeroseneMp | Tile::Sandbox)
+-            || !super::super::pipeline::startup_active() {
+-            ui_audio::queue(Sound::Choose);
+-        }
+-        return match tiles[input.selected] {
++        let tile = tiles[input.selected];
++        if !tile.selectable() || (matches!(tile, Tile::Continue | Tile::CoOp | Tile::Sandbox)
++            && super::super::pipeline::startup_active()) {
++            return Action::None;
++        }
++        ui_audio::queue(if tile == Tile::Back { Sound::Back } else { Sound::Choose });
++        return match tile {
+             Tile::Continue => {
+-                if !super::super::pipeline::startup_active() {
+-                    OPEN.store(false, Ordering::Release);
+-                    super::release_start();
+-                }
++                OPEN.store(false, Ordering::Release);
++                super::release_start();
+                 Action::None
+             }
+             Tile::Settings => Action::Settings,
+@@ -278,14 +327,24 @@
+             Tile::Multiplayer => Action::None,
+             Tile::Fluxer => Action::Fluxer,
+             Tile::ViMp => Action::ViMpBrowser,
+-            Tile::KeroseneMp if !super::super::pipeline::startup_active() => Action::KeroseneMultiplayer,
+-            Tile::KeroseneMp => Action::None,
+-            Tile::Sandbox if !super::super::pipeline::startup_active() => Action::Sandbox,
+-            Tile::Sandbox => Action::None,
++            Tile::KeroseneMp => {
++                enter_kerosene(&mut input);
++                Action::None
++            }
++            Tile::CoOp => Action::KeroseneMultiplayer,
++            Tile::Sandbox => Action::Sandbox,
++            Tile::Back => {
++                leave_kerosene(&mut input);
++                Action::None
++            }
+         };
+     }
+     let previous = input.selected;
+-    if pressed & LEFT != 0 {
++    if kerosene {
++        let step = if pressed & (LEFT | UP) != 0 { tiles.len() - 1 } else { 1 };
++        input.selected = (1..tiles.len()).map(|offset| (previous + step * offset) % tiles.len())
++            .find(|&index| tiles[index].selectable()).unwrap_or(previous);
++    } else if pressed & LEFT != 0 {
+         input.selected = if input.selected > 0
+             && paired(&tiles[input.selected - 1..=input.selected]) {
+             input.selected - 1
+@@ -296,9 +355,9 @@
+             input.selected += 1;
+         }
+     } else if pressed & DOWN != 0 {
+-        input.selected = (1..tiles.len()).map(|n| (input.selected + n) % tiles.len()).find(|&i| tiles[i] != Tile::Multiplayer).unwrap_or(input.selected);
++        input.selected = (1..tiles.len()).map(|n| (input.selected + n) % tiles.len()).find(|&i| tiles[i].selectable()).unwrap_or(input.selected);
+     } else if pressed & UP != 0 {
+-        input.selected = (1..tiles.len()).map(|n| (input.selected + tiles.len() - n) % tiles.len()).find(|&i| tiles[i] != Tile::Multiplayer).unwrap_or(input.selected);
++        input.selected = (1..tiles.len()).map(|n| (input.selected + tiles.len() - n) % tiles.len()).find(|&i| tiles[i].selectable()).unwrap_or(input.selected);
+     }
+     if input.selected != previous { ui_audio::queue(Sound::Move); }
+     Action::None
+@@ -307,6 +366,7 @@
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ pub(super) struct View {
+     pub(super) selected: Option<usize>,
++    pub(super) kerosene: bool,
+     quit: bool,
+     device: Device,
+     warming: bool,
+@@ -315,14 +375,16 @@
+ 
+ pub(super) fn view() -> View {
+     let input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
++    let kerosene = input.kerosene_parent.is_some();
+     let hover = POINTER.lock().unwrap_or_else(|e| e.into_inner()).hover
+-        .filter(|&index| tiles().get(index).is_some_and(|tile| *tile != Tile::Multiplayer));
++        .filter(|&index| tiles(kerosene).get(index).is_some_and(|tile| tile.selectable()));
+     View {
+         selected: hover.or(Some(input.selected)),
++        kerosene,
+         quit: input.quit_until.is_some_and(|until| until > Instant::now()),
+         device: hover.map_or(input.device, |_| Device::Keys),
+         warming: super::super::pipeline::startup_active(),
+-        slide: artwork().as_ref().map_or(Slide::default(), Artwork::slide),
++        slide: if kerosene { Slide::default() } else { artwork().as_ref().map_or(Slide::default(), Artwork::slide) },
+     }
+ }
+ 
+@@ -356,7 +418,7 @@
+ }
+ 
+ pub(super) fn continue_bounds(size: (u32, u32)) -> (u32, u32, u32, u32) {
+-    let (left, top, right, bottom) = layout(size, tiles()).tiles[0];
++    let (left, top, right, bottom) = layout(size, tiles(false)).tiles[0];
+     (left.ceil() as u32, top.ceil() as u32, right.floor() as u32, bottom.floor() as u32)
+ }
+ 
+@@ -366,8 +428,8 @@
+     pub coverage: Vec<u8>,
+ }
+ 
+-pub(super) fn focus_mask(size: (u32, u32), index: usize) -> Option<FocusMask> {
+-    let layout = layout(size, tiles());
++pub(super) fn focus_mask(size: (u32, u32), kerosene: bool, index: usize) -> Option<FocusMask> {
++    let layout = layout(size, tiles(kerosene));
+     let &(l, t, r, b) = layout.tiles.get(index)?;
+     let margin = 5.0 * layout.k;
+     let left = (l - margin).floor().max(0.0) as u32;
+@@ -398,14 +460,14 @@
+ 
+ #[test]
+ fn start_focus_mask_leaves_the_artwork_visible() {
+-    let mask = focus_mask((960, 540), 0).unwrap();
++    let mask = focus_mask((960, 540), false, 0).unwrap();
+     let (width, height) = mask.size;
+     assert_eq!(mask.coverage[((height / 2) * width + width / 2) as usize], 0);
+     assert!(mask.coverage.contains(&255));
+ }
+ 
+ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+-    let tiles = tiles();
++    let tiles = tiles(shown.kerosene);
+     let layout = layout(size, tiles);
+     let pixels = {
+         let mut cached = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
+@@ -419,8 +481,11 @@
+         render(background, &layout, tiles, shown, gate, art)?
+     };
+     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+-    POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
+-        .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
++    let input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
++    if input.kerosene_parent.is_some() == shown.kerosene {
++        POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
++            .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
++    }
+     Some(Picture {
+         width: size.0,
+         height: size.1,
+@@ -461,6 +526,17 @@
+     let ox = (width as f32 - plan_w) / 2.0;
+     let x = |v: f32| ox + v * plan_w / 1920.0;
+     let y = |v: f32| v * k;
++    if kinds == KEROSENE_TILES {
++        return Layout {
++            size: (width, height),
++            tiles: vec![(x(320.0), y(328.0), x(948.0), y(688.0)),
++                (x(972.0), y(328.0), x(1600.0), y(688.0)),
++                (x(320.0), y(742.0), x(510.0), y(808.0))],
++            logo: (x(320.0), y(122.0)),
++            hints: (x(120.0), y(930.0), x(1800.0), y(990.0)),
++            k,
++        };
++    }
+     let (top, bottom) = (262.0, 862.0);
+     let mut tiles = vec![(x(120.0), y(top), x(1040.0), y(bottom))];
+     let rows = kinds.len() - 1 - kinds.windows(2).filter(|pair| paired(pair)).count();
+@@ -488,7 +564,9 @@
+         Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
+         Tile::ViMp => ((19, 43, 75), (48, 114, 167), (172, 226, 255)),
+         Tile::KeroseneMp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
+-        Tile::Sandbox => ((39, 66, 63), (70, 140, 117), (189, 243, 205)),
++        Tile::Sandbox => ((62, 28, 35), (143, 70, 49), (255, 184, 119)),
++        Tile::CoOp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
++        Tile::Back => ((30, 24, 48), (44, 35, 65), theme::TEXT),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
+         Tile::Fluxer => ((31, 24, 75), (84, 66, 169), (186, 168, 255)),
+     }
+@@ -501,14 +579,21 @@
+         Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
+         Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
+         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
+-        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Play co-op with a separate save".to_owned(), capitalised)),
++        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "Sandbox and Co-op".to_owned()),
+         Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
+-        Tile::Sandbox => ("SANDBOX".to_owned(), gate.map_or_else(|| "Replay a fixed checkpoint".to_owned(), capitalised)),
++        Tile::Sandbox => ("Sandbox".to_owned(), mode_label(tile, "Replay the fixed checkpoint", "Checkpoint required", gate)),
++        Tile::CoOp => ("Co-op".to_owned(), mode_label(tile, "Host or join a story lobby", "Co-op unavailable", gate)),
++        Tile::Back => ("Back".to_owned(), String::new()),
+         Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more".to_owned()),
+     }
+ }
+ 
+ /// "GETTING THE GAME READY  45%" as "Getting the game ready  45%".
++fn mode_label(tile: Tile, ready: &str, unavailable: &str, gate: Option<&str>) -> String {
++    if !tile.selectable() { return unavailable.to_owned(); }
++    gate.map_or_else(|| ready.to_owned(), capitalised)
++}
++
+ fn capitalised(line: &str) -> String {
+     let lower = line.to_lowercase();
+     let mut c = lower.chars();
+@@ -1039,6 +1124,7 @@
+     slides: Vec<Photo>,
+     tiles: [Option<Photo>; 3],
+     fluxer: Option<Photo>,
++    kerosene_modes: [Option<Photo>; 2],
+     since: Instant,
+ }
+ 
+@@ -1054,6 +1140,7 @@
+             slides,
+             tiles: ["vi-mp.bmp", "kerosene.bmp", "settings.bmp"].map(read),
+             fluxer: read("fluxer.bmp"),
++            kerosene_modes: ["sandbox.bmp", "co-op.bmp"].map(read),
+             since: Instant::now(),
+         }
+     }
+@@ -1067,6 +1154,8 @@
+             Tile::Continue => self.slides.get(slide.index),
+             Tile::ViMp => self.tiles[0].as_ref(),
+             Tile::KeroseneMp => self.tiles[1].as_ref(),
++            Tile::Sandbox => self.kerosene_modes[0].as_ref(),
++            Tile::CoOp => self.kerosene_modes[1].as_ref().or(self.tiles[1].as_ref()),
+             Tile::Settings => self.tiles[2].as_ref(),
+             _ => None,
+         }
+@@ -1143,18 +1232,21 @@
+ 
+     // The logo: Omega's own picture (the launcher's and the window's), then OMEGA in white,
+     // VI in pink, and "Welcome back" under them.
+-    let big = Face::ui(l.px(104.0), true);
+-    let (ow, oh) = c.text_size("OMEGA ", big);
++    let big = Face::ui(l.px(if shown.kerosene { 80.0 } else { 104.0 }), true);
++    let heading = if shown.kerosene { "Kerosene MP" } else { "OMEGA " };
++    let (ow, oh) = c.text_size(heading, big);
+     let (mut lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
+-    let logo = l.px(170.0) as i32;
++    let logo = l.px(if shown.kerosene { 126.0 } else { 170.0 }) as i32;
+     let logo_top = ly + oh / 2 - logo / 2 + (12.0 * k) as i32;
+     if c.logo(lx - (10.0 * k) as i32, logo_top, logo) {
+         lx += logo + (8.0 * k) as i32;
+     }
+-    c.text(lx, ly, "OMEGA ", big, theme::TEXT, shadow * 2);
+-    c.text(lx + ow, ly, "VI", big, theme::PINK, shadow * 2);
+-    let small = Face::ui(l.px(22.0), false);
+-    c.text(lx + (4.0 * k) as i32, ly + oh, "Welcome back", small, (236, 220, 240), shadow);
++    c.text(lx, ly, heading, big, theme::TEXT, shadow * 2);
++    if !shown.kerosene {
++        c.text(lx + ow, ly, "VI", big, theme::PINK, shadow * 2);
++        let small = Face::ui(l.px(22.0), false);
++        c.text(lx + (4.0 * k) as i32, ly + oh, "Welcome back", small, (236, 220, 240), shadow);
++    }
+ 
+     for (i, (&tile, &r)) in tiles.iter().zip(&l.tiles).enumerate() {
+         let picked = Some(i) == at;
+@@ -1162,6 +1254,16 @@
+         let radius = 14.0 * k;
+         let (x0, y0, x1, y1) = r;
+         let (tw, th) = (x1 - x0, y1 - y0);
++        if tile == Tile::Back {
++            c.round_rect(r, radius, left, right, 1.0, None);
++            c.text_mid((x0 + 26.0 * k) as i32, ((y0 + y1) * 0.5) as i32, "Back",
++                Face::ui(l.px(27.0), true), theme::TEXT, false);
++            if picked {
++                c.round_rect((x0 - 5.0 * k, y0 - 5.0 * k, x1 + 5.0 * k, y1 + 5.0 * k),
++                    radius + 5.0 * k, theme::TEXT, theme::TEXT, 1.0, Some(4.0 * k));
++            }
++            continue;
++        }
+         // Its shadow on the scene.
+         c.round_rect((x0 + 6.0 * k, y0 + 10.0 * k, x1 + 6.0 * k, y1 + 10.0 * k), radius, (0, 0, 0), (0, 0, 0), 0.45, None);
+         // Its own small picture: a sky, a sun low over the water and a skyline.
+@@ -1191,7 +1293,7 @@
+         let (name, under) = words(tile, gate);
+         let narrow = tw < 500.0 * k;
+         let pad = if narrow { 20.0 } else { 30.0 } * k;
+-        let name_face = Face::ui(l.px(if i == 0 { 88.0 } else if narrow { 35.0 } else { 46.0 }), true);
++        let name_face = Face::ui(l.px(if tile == Tile::Continue { 88.0 } else if narrow { 35.0 } else { 46.0 }), true);
+         let under_face = Face::ui(l.px(if narrow { 19.0 } else { 23.0 }), false);
+         let (_, uh) = c.text_size(&under, under_face);
+         let (_, nh) = c.text_size(&name, name_face);
+@@ -1218,7 +1320,7 @@
+     let face = Face::ui(l.px(28.0), false);
+     let size = (hy1 - hy0) * BUTTON_IN_ROW;
+     let mut right = hx1;
+-    let quit_words = if quit { "Press again to quit" } else { "Quit" };
++    let quit_words = if shown.kerosene { "Back" } else if quit { "Press again to quit" } else { "Quit" };
+     for (label, button, colour) in [(quit_words, Button::Back, if quit { theme::CORAL } else { theme::TEXT }), ("Choose", Button::Choose, theme::TEXT)] {
+         let (tw, _) = c.text_size(label, face);
+         // The button's width first: the game's own picture's, or a drawn key cap as wide as
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -989,7 +989,7 @@
+ 
+     struct StartFocus {
+         output: CornerOutput,
+-        masks: std::collections::HashMap<usize, ((u32, u32), Prepared)>,
++        masks: std::collections::HashMap<(bool, usize), ((u32, u32), Prepared)>,
+     }
+ 
+     static START_FOCUS: Mutex<Option<StartFocus>> = Mutex::new(None);
+@@ -1084,10 +1084,10 @@
+                 *focus = Some(StartFocus { output, masks: Default::default() });
+             }
+             if let Some(focus) = focus.as_mut() {
+-                let mask = match focus.masks.entry(index) {
++                let mask = match focus.masks.entry((view.kerosene, index)) {
+                     std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                     std::collections::hash_map::Entry::Vacant(entry) => {
+-                        let Some(mask) = start::focus_mask(size, index).and_then(|mask| prepare_focus(host, mask))
++                        let Some(mask) = start::focus_mask(size, view.kerosene, index).and_then(|mask| prepare_focus(host, mask))
+                         else { return };
+                         entry.insert(mask)
+                     }

@@ -31,8 +31,12 @@ and keeps its opening status until its game window appears. Verify that
 each lobby action connects and story settings carry over. The terms
 screen can still appear if the title asks for confirmation. Hosted co-op
 Story uses the profile's persistent Kerosene MP save folder. Joining a lobby
-uses a disposable guest save folder. The runner's Sandbox tile loads a
-new copy of its fixed profile checkpoint and skips achievement mods.
+uses a disposable guest save folder. The Kerosene MP tile opens a runner
+submenu with **Sandbox** and **Co-op**. Sandbox loads a new copy of its
+fixed profile checkpoint and skips achievement mods. An offline input
+check covered both choices, unavailable Sandbox, and returning with the
+Back button or Escape. Check the cards with mouse, keyboard and controller
+in the installed build.
 A synthetic save test verified checkpoint reset and host, guest and personal
 save isolation.
 In gameplay, verify that hosting resumes progress, joining leaves that
