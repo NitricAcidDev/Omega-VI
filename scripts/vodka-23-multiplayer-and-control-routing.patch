@@ -129,6 +129,37 @@ diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
      input_with_keys,
  };
  
+@@ -1235,7 +1235,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn ray_reconstruction_changes_live_and_saves_from_picture_menu() {
++    fn ray_reconstruction_changes_live_and_saves_from_lighting_menu() {
+         let def = SETTINGS.iter().find(|setting| setting.target == Target::RayReconstruction).unwrap();
+         let path = std::env::temp_dir().join(format!("larp-rr-menu-{}.ini", std::process::id()));
+         let contents = "[picture]\nray_reconstruction = off\n";
+@@ -1257,16 +1257,17 @@ mod tests {
+             input(0, false);
+         };
+         press(TOGGLE);
+-        press(CONFIRM);
++        press(TAB_FOCUS);
++        press(RIGHT);
++        press(RIGHT);
++        assert!(!larp_gpu::rr::asked());
++        press(DOWN);
+         press(RIGHT);
+-        press(CONFIRM);
+         assert!(larp_gpu::rr::asked());
+         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
+         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
+ 
+-        press(CONFIRM);
+         press(LEFT);
+-        press(CONFIRM);
+         assert!(!larp_gpu::rr::asked());
+         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
+         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
 diff --git a/crates/larp-gpu/src/frame.rs b/crates/larp-gpu/src/frame.rs
 --- a/crates/larp-gpu/src/frame.rs
 +++ b/crates/larp-gpu/src/frame.rs
@@ -265,7 +296,21 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          assert!(keys_of(C::RightStickUp).is_empty());
  
          // Dedicated Sprint key in tap/holda mode also surfaces Shift on A prompts; click/hold (LS) does not.
-@@ -2651,7 +2651,7 @@ mod tests {
+@@ -2596,11 +2596,8 @@ mod tests {
+             resolve_bindings_path(None, Some(&bin), Some(&lad)),
+             (tmp.join("bindings.ini"), true)
+         );
+-        // Default bindings include IJKL right-stick minigame fallback without polluting R-stick prompts.
+-        assert_eq!(parsed.axes[6], vec![b'J']);
+-        assert_eq!(parsed.axes[7], vec![b'L']);
+-        assert_eq!(parsed.axes[8], vec![b'K']);
+-        assert_eq!(parsed.axes[9], vec![b'I']);
++        // The classic layout leaves all four right-stick keyboard axes unassigned.
++        assert!(parsed.axes[6..].iter().all(Vec::is_empty));
+ 
+         // Positional 360-degree virtual stick holds exact angle steady when mouse stops,
+         // clamps radially to the unit circle, and slides smoothly around the perimeter.
+@@ -2651,7 +2648,7 @@ mod tests {
  
      #[test]
      fn switch_shoulder_suppresses_x_only_while_aiming_on_foot_and_native_actions_parse() {
