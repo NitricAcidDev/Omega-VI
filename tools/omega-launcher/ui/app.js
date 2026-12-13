@@ -1041,6 +1041,8 @@ function buildMods() {
   r.classList.add("inline");
   $("#trainerToggle").replaceWith(r);
   $("#trainerInstall").onclick = () => run("trainer");
+  $("#checkModUpdates").onclick = () => run("checkModUpdates");
+  $("#updateAllMods").onclick = () => run("updateAllMods");
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
@@ -1347,6 +1349,24 @@ function renderState() {
   $("#shaderText").textContent = sh.text || "Translates and builds every shader for the current settings.";
   $("#shaderCounts").textContent = sh.counts || "";
   renderWarmup(s.warmup || {}, sh);
+
+  const updates = s.modUpdates || {};
+  const available = (updates.entries || []).filter(update => update.available);
+  $("#checkModUpdates").disabled = !updates.canCheck || updates.busy;
+  $("#updateAllMods").disabled = !available.length || updates.busy;
+  $("#modUpdateStatus").textContent = updates.busy ? "Applying pinned updates…" :
+    updates.checkedVersions ? (available.length ? `${available.length} pinned update${available.length === 1 ? "" : "s"} available.` :
+      "Installed mods match Omega’s pinned versions.") : "Checks the versions pinned by Omega.";
+  $("#modUpdateList").replaceChildren(...available.map(update => {
+    const line = el("div", "setting inline");
+    line.append(el("span", "", `${update.name} · ${update.target.length > 12 ? update.target.slice(0, 12) : update.target}`));
+    const button = el("button", "btn", "Update");
+    button.setAttribute("aria-label", `Update ${update.name}`);
+    button.disabled = updates.busy;
+    button.onclick = () => run("updateMod", { id: update.id });
+    line.append(button);
+    return line;
+  }));
 
   const customMods = s.customMods;
   $("#customModsCard").hidden = !customMods;
