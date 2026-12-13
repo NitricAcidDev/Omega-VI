@@ -26,7 +26,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 | Rig | CPU | GPU | Memory | Settings | Result |
 | --- | --- | --- | --- | --- | --- |
 | **High-end rig** | Ryzen 9 9900X | RTX 5080 | 64 GB DDR5 | DLSS 5, hardware RT on, every setting maxed | **Stable 30 FPS** |
-| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | — | Varies, see the table below | **15–25 FPS** in story gameplay |
+| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | 32 GB DDR5 | Varies, see the table below | **15–25 FPS** in story gameplay |
 
 ### High-end rig: RTX 5080
 
