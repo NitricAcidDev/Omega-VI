@@ -262,7 +262,7 @@ internal sealed partial class Backend
     }
 
     private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
-        string? keroseneSave = null, string? lobbyCode = null)
+        string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -279,7 +279,10 @@ internal sealed partial class Backend
 
         if (keroseneSession && !KeroseneSessionAvailable)
             return new { toast = "Install and enable Kerosene and Kerosene Multiplayer before starting its session." };
-        bool viMp = !shadersOnly && !keroseneSession && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
+        if (sandbox && (!KeroseneInstalled || !HasSandboxCheckpoint(exe)))
+            return new { toast = "Sandbox needs Kerosene and a Building a Life checkpoint." };
+        bool storyStart = !shadersOnly && !keroseneSession && !sandbox;
+        bool viMp = storyStart && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
         if (viMpBrowser && !viMp) return new { toast = "Enable VI-MP and select game build 1.0.2.1." };
         var start = new ProcessStartInfo(runner)
@@ -312,7 +315,10 @@ internal sealed partial class Backend
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
-            !shadersOnly && !keroseneSession && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
+            storyStart && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
+        start.Environment["OMEGA_SANDBOX_AVAILABLE"] =
+            storyStart && KeroseneInstalled && HasSandboxCheckpoint(exe) ? "1" : "0";
+        start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
         start.Environment.Remove("OMEGA_SHARED_TITLE_STORAGE");
         start.Environment.Remove("OMEGA_STORY_MODS_DIR");
@@ -350,7 +356,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
         }
         start.Environment["OMEGA_START_MENU"] =
-            keroseneSession || fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+            !storyStart || fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
         if (keroseneSession)
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneSessionMods;
@@ -446,23 +452,33 @@ internal sealed partial class Backend
             using var browser = OpenViMpBrowser(start);
             return null;
         }
-        if (!keroseneSession) ImportMeritline();
+        if (storyStart) ImportMeritline();
         if (!TryApplyModSwitches()) return new { toast = modSwitchError };
         string storySaves = PlayerProfiles.Data;
         if (PlayerProfiles.Active == 0)
             CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
+        SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), false);
+        string? temporarySession = null;
         if (keroseneSession)
         {
-            SeedKeroseneChapterOne(exe, storySaves, keroseneSave);
             string titleId = SaveTitleDirectory(exe);
-            CopyKeroseneProfileSettings(titleId, storySaves);
-            SeedKeroseneAutosave(titleId);
             PrepareKeroseneSessionMods(lobbyCode);
+            if (string.IsNullOrEmpty(lobbyCode))
+            {
+                SeedKeroseneChapterOne(exe, storySaves, keroseneSave);
+                CopyKeroseneProfileSettings(titleId, storySaves);
+                SeedKeroseneAutosave(titleId);
+            }
+            else
+            {
+                temporarySession = PrepareKeroseneGuest(start, titleId, storySaves, keroseneSave);
+            }
         }
-        // The ScriptHook host discovers every plugin in the shared game
-        // folder. Enable the local co-op plugin only on its own launch.
-        SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), false);
-        TrackRun(start);
+        else if (sandbox)
+        {
+            temporarySession = PrepareSandbox(start, exe, storySaves);
+        }
+        TrackRun(start, temporarySession, lobbyCode);
         return null;
     }
 

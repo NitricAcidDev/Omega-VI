@@ -29,8 +29,15 @@ story sprint, menu confirmation, and minigame input in the next build.
 Kerosene MP offers Host or Join by code from its start-menu handoff,
 and keeps its opening status until its game window appears. Verify that
 each lobby action connects and story settings carry over. The terms
-screen can still appear if the title asks for confirmation. The launcher removes the Sandbox and local Co-op buttons. Kerosene MP
-keeps its separate save and is counted as Co-op.
+screen can still appear if the title asks for confirmation. Hosted co-op
+Story uses the profile's persistent Kerosene MP save folder. Joining a lobby
+uses a disposable guest save folder. The runner's Sandbox tile loads a
+new copy of its fixed profile checkpoint and skips achievement mods.
+A synthetic save test verified checkpoint reset and host, guest and personal
+save isolation.
+In gameplay, verify that hosting resumes progress, joining leaves that
+progress intact, and Sandbox returns to the original checkpoint after an
+autosave and a relaunch.
 F1 navigation on first open and incorrect in-game glyphs remain open.
 Verify that A and D cycle weapons on the wheel before changing glyphs.
 

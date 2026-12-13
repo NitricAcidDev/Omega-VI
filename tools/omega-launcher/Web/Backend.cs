@@ -973,11 +973,13 @@ internal sealed partial class Backend
         return new { toast = text };
     }
 
-    private async void TrackRun(ProcessStartInfo start)
+    private async void TrackRun(ProcessStartInfo start, string? temporarySession = null, string? lobbyCode = null)
     {
         launchPending = true;
         bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR");
-        statusNote = keroseneSession ? "Opening Kerosene MP…" : "Starting Omega VI…";
+        bool sandbox = start.Environment.TryGetValue("OMEGA_SANDBOX", out var sandboxMode) && sandboxMode == "1";
+        statusNote = keroseneSession ? "Opening Kerosene MP…" :
+            sandbox ? "Opening Sandbox…" : "Starting Omega VI…";
         PushState();
         string done;
         string? nextAction = null;
@@ -1003,7 +1005,7 @@ internal sealed partial class Backend
                 Task windowHealth = PreviewMode ? WatchGameWindowAsync(run.Id) : Task.CompletedTask;
                 if (!keroseneSession)
                 {
-                    statusNote = "Omega VI is running.";
+                    statusNote = sandbox ? "Sandbox is running." : "Omega VI is running.";
                     PushState();
                 }
                 Task opening = keroseneSession ? WatchKeroseneWindowAsync(run) : Task.CompletedTask;
@@ -1032,6 +1034,7 @@ internal sealed partial class Backend
         }
         finally
         {
+            if (temporarySession is not null) RemoveTemporaryGameSession(temporarySession);
             launchPending = false;
         }
         statusNote = done;
@@ -1040,17 +1043,19 @@ internal sealed partial class Backend
         {
             window.Emit("chooseKeroseneLobby", new { save = "" });
         }
-        else if (nextAction == "restart")
+        else if (nextAction is "restart" or "sandbox")
         {
-            bool launchCoOp = keroseneSession;
+            bool launchSandbox = sandbox || nextAction == "sandbox";
+            string mode = launchSandbox ? "Sandbox" : keroseneSession ? "Kerosene MP" : "Omega VI";
             try
             {
-                if (LaunchVodka(shadersOnly: false, keroseneSession: launchCoOp) is not null)
-                    window.Emit("toast", "Could not restart Omega. Start it again from the launcher.");
+                if (LaunchVodka(shadersOnly: false, keroseneSession: keroseneSession,
+                    lobbyCode: lobbyCode, sandbox: launchSandbox) is not null)
+                    window.Emit("toast", $"Could not open {mode}. Start Omega again from the launcher.");
             }
             catch (Exception e)
             {
-                window.Emit("toast", "Could not restart Omega. " + e.Message);
+                window.Emit("toast", $"Could not open {mode}. " + e.Message);
             }
         }
         else
