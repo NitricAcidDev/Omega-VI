@@ -18,7 +18,9 @@ from the cached scene where supported. Check hover during shader preparation
 and the Continue crossfade, and check the F1 tab outline and mouse sounds. F1
 now queues the wheel sound only when the first visible row changes. Check
 short pages, both ends of a long page, and scrolling within a long page. A headless test covered no-op wheel
-input at both ends and genuine scrolling.
+input at both ends and genuine scrolling. The F1 footer buttons now fill
+with their accent color on hover. Check the four buttons and their click
+targets in the installed runner.
 
 **Runner NG keyboard layout.** Shift and Enter were grouped under
 controller A. The new defaults give sprint its own Shift binding and

@@ -1,0 +1,17 @@
+diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+--- a/crates/larp-gpu/src/overlay/omega_menu.rs
++++ b/crates/larp-gpu/src/overlay/omega_menu.rs
+@@ -409,8 +409,11 @@
+         (494.0, 658.0, "Save For Next Start", Hit::Save, theme::CYAN),
+     ] {
+         if action == Hit::Restart && !restart { continue; }
+-        canvas.round_rect((left*k, 549.0*k, right*k, 584.0*k), 17.0*k, ink, ink, 1.0, Some(k.max(1.0)));
+-        text(&mut canvas, (left + 16.0, 567.0), right - left - 21.0, title, font(14.0, true), ink, false);
++        let hot = hover == Some(action);
++        let outline = (!hot).then_some(k.max(1.0));
++        canvas.round_rect((left*k, 549.0*k, right*k, 584.0*k), 17.0*k, ink, ink, 1.0, outline);
++        let label = if hot { theme::BG } else { ink };
++        text(&mut canvas, (left + 16.0, 567.0), right - left - 21.0, title, font(14.0, true), label, false);
+         hit((left, 549.0, right, 584.0), action);
+     }
+     if let Some(hints) = panel.rows.last().and_then(|r| r.spans.first()) {
