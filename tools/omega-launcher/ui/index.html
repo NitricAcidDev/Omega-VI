@@ -127,6 +127,12 @@
   <!-- Mods -->
   <section class="page" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
+    <div class="card" id="customModsCard" hidden>
+      <div class="card-head" data-preview-mod><h3>Custom mods</h3><button class="btn" id="customModsOpen">Open folder</button></div>
+      <p class="muted">Add compatible .asi or .dll files directly to this folder. Omega picks them up on the next story launch.</p>
+      <p class="muted small" id="customModsStatus"></p>
+      <ul id="customModsList" hidden></ul>
+    </div>
     <div class="card">
       <div class="card-head" data-preview-mod><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
       <p class="muted" id="trainerText"></p>

@@ -140,6 +140,7 @@ internal sealed partial class Backend
         };
         foreach (var pair in story.Environment) start.Environment[pair.Key] = pair.Value;
         start.Environment.Remove("OMEGA_PREVIEW_RESTART_REQUEST");
+        start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
         start.Environment["VIMP_CONFIG"] = config;
         start.Environment.Remove("OMEGA_VI_MP_STORY_PID");
         if (storyPid is { } pid)

@@ -1,0 +1,25 @@
+diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
+--- a/apps/larp/src/mods.rs
++++ b/apps/larp/src/mods.rs
+@@ -120,7 +120,7 @@
+ }
+ 
+ /// The folders mods are read from, in order: `LARP_MODS_DIR` when set, then
+-/// `mods` beside the executable.
++/// `mods` beside the executable, then the optional custom mods folder.
+ fn mod_dirs() -> Vec<PathBuf> {
+     let mut dirs = Vec::new();
+     if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
+@@ -128,6 +128,12 @@
+     }
+     if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods"))) {
+         if !dirs.contains(&dir) {
++            dirs.push(dir);
++        }
++    }
++    if let Some(dir) = std::env::var_os("OMEGA_CUSTOM_MODS_DIR").filter(|dir| !dir.is_empty()) {
++        let dir = PathBuf::from(dir);
++        if dir.is_absolute() && !dirs.contains(&dir) {
+             dirs.push(dir);
+         }
+     }
