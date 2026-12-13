@@ -927,7 +927,7 @@ internal sealed partial class Backend
         statusNote = "Starting Omega VI…";
         PushState();
         string done;
-        bool restart = false;
+        string? nextAction = null;
         string? restartRequest = PreviewMode && start.Environment.TryGetValue("OMEGA_PREVIEW_RESTART_REQUEST", out var request)
             ? request : null;
         try
@@ -954,7 +954,7 @@ internal sealed partial class Backend
                 int exitCode = run.ExitCode;
                 if (restartRequest is not null && File.Exists(restartRequest))
                 {
-                    restart = File.ReadAllText(restartRequest).Trim() == "restart";
+                    if (exitCode == 0) nextAction = File.ReadAllText(restartRequest).Trim();
                     File.Delete(restartRequest);
                 }
                 done = exitCode == 0 ? "The game exited."
@@ -973,16 +973,21 @@ internal sealed partial class Backend
         }
         statusNote = done;
         PushState();
-        if (restart)
+        if (nextAction == "vi-mp")
+        {
+            try { OpenViMpBrowser(start); }
+            catch (Exception e) { window.Emit("toast", "Could not open the VI-MP browser. " + e.Message); }
+        }
+        else if (nextAction == "restart")
         {
             try
             {
                 if (LaunchVodka(shadersOnly: false) is not null)
-                    window.Emit("toast", "Could not restart the preview. You can start it again from Home.");
+                    window.Emit("toast", "Could not restart Omega. You can start it again from Home.");
             }
             catch (Exception e)
             {
-                window.Emit("toast", "Could not restart the preview. " + e.Message);
+                window.Emit("toast", "Could not restart Omega. " + e.Message);
             }
         }
     }
@@ -1052,7 +1057,7 @@ internal sealed partial class Backend
     {
         if (shaderPreview && line.StartsWith("containers   scanning for shaders", StringComparison.Ordinal))
         {
-            shaderText = "Scanning for preview shaders…";
+            shaderText = "Scanning for shaders…";
             var scan = Regex.Match(line, @"files scanned: (\d+), unique shaders: (\d+)");
             if (scan.Success)
                 shaderCounts = $"{Number(scan.Groups[1].Value):N0} files scanned · {Number(scan.Groups[2].Value):N0} shaders found";
@@ -1065,7 +1070,7 @@ internal sealed partial class Backend
             SetShaderProgress(done, total);
             WarmupCounted(done, total);
             shaderCounts = "";
-            shaderText = $"Preparing preview shaders · {done:N0} / {total:N0}";
+            shaderText = $"Preparing shaders · {done:N0} / {total:N0}";
         }
         else if (line.StartsWith("Preloading shaders:", StringComparison.Ordinal))
             shaderText = "Translating shaders…";

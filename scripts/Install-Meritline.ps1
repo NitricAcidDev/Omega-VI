@@ -25,7 +25,8 @@
 # network code of its own: no Winsock, WinHTTP or WinINet, no process creation, no WriteProcessMemory.
 param(
     [switch]$Remove,
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    [switch]$CurrentRunner
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,7 +41,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyC
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$mods = Join-Path $omega 'darner/mods'
+$mods = Join-Path $omega $(if ($CurrentRunner) { 'vodka/mods' } else { 'darner/mods' })
 $dll = Join-Path $mods 'Achievements.dll'
 $marker = Join-Path $mods 'omega-meritline.txt'
 

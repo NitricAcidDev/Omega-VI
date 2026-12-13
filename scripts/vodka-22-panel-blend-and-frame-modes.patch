@@ -1,0 +1,444 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -489,9 +489,9 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generation",
+         page: Page::Picture,
+         label: "Frame generation",
+-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
++        about: "Adds frames between rendered frames. 5x and 6x require supported DLSS hardware and runtime. FSR is 2x and XeSS is up to 4x on Intel Arc.",
+         target: Target::FrameGeneration,
+-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
++        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
+         when: When::Now,
+         env: Some("LARP_FRAME_GENERATION"),
+     },
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -95,7 +95,7 @@ use crate::host::{Host, HostList, transition};
+ use crate::object::This;
+ 
+ /// The most frames generated to one of the title's (a 4x rate).
+-const MOST_GENERATED: u32 = 3;
++const MOST_GENERATED: u32 = 5;
+ 
+ /// The state our input copies are in between the lists that use them.
+ const INPUT_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+diff --git a/crates/larp-gpu/src/overlay/see_through.rs b/crates/larp-gpu/src/overlay/see_through.rs
+new file mode 100644
+index 0000000..5c359fb
+--- /dev/null
++++ b/crates/larp-gpu/src/overlay/see_through.rs
+@@ -0,0 +1,222 @@
++//! A box of ours drawn see-through over the picture: the stats panel and the
++//! frame-rate line with `OMEGA_PANEL_SEE` (25, 50, 75, or 100: how much of
++//! the picture shows through its background). Its text stays solid. Without
++//! this the box is copied over the picture as it is (`CopyTextureRegion`),
++//! which cannot blend.
++//!
++//! The box is painted on the CPU as 8-bit RGBA (sRGB), its alpha 255 where
++//! there is text and 0 for the background, into a GPU-readable upload buffer; one triangle over the box's rectangle reads its pixel from that
++//! buffer and blends it over the back buffer.
++
++use std::sync::{Mutex, OnceLock};
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::*;
++use windows::Win32::Foundation::RECT;
++use windows::core::s;
++
++use crate::host::{self, Host, transition};
++
++pub(super) const SOURCE: &str = r#"
++#define RS "RootConstants(num32BitConstants=10, b0), SRV(t0)"
++cbuffer Set : register(b0) { uint left; uint top; uint pitch; uint linear_light; float solid; uint wide; uint high; uint pq; float paper_white; uint s2; };
++ByteAddressBuffer picture : register(t0);
++// SMPTE ST 2084 (PQ) and linear BT.709 to BT.2020, as in compose.rs.
++static const float PQ_M1 = 0.1593017578125, PQ_M2 = 78.84375;
++static const float PQ_C1 = 0.8359375, PQ_C2 = 18.8515625, PQ_C3 = 18.6875;
++static const float3x3 BT709_TO_BT2020 = {
++    0.6274039, 0.3292830, 0.0433131,
++    0.0690973, 0.9195404, 0.0113623,
++    0.0163914, 0.0880133, 0.8955953,
++};
++[RootSignature(RS)]
++float4 corner(uint i : SV_VertexID) : SV_Position {
++    return float4(float(i & 1) * 4.0 - 1.0, float(i >> 1) * 4.0 - 1.0, 0.0, 1.0);
++}
++[RootSignature(RS)]
++float4 shade(float4 at : SV_Position) : SV_Target {
++    // Kept inside the box: the helper lanes of a 2x2 quad the scissor cuts (a box at an odd x or
++    // y) run here too, one pixel before it, where the difference would wrap to 0xFFFFFFFF and the
++    // read land far outside the buffer (a root SRV has no bounds check: device removed, #277).
++    uint2 p = uint2(clamp(int2(at.xy) - int2(left, top), int2(0, 0), int2(wide, high) - 1));
++    uint word = picture.Load(p.y * pitch + p.x * 4);
++    float4 c = float4(word & 255, (word >> 8) & 255, (word >> 16) & 255, word >> 24) / 255.0;
++    if (linear_light != 0) {
++        float3 lo = c.rgb / 12.92;
++        float3 hi = pow((c.rgb + 0.055) / 1.055, 2.4);
++        c.rgb = lerp(hi, lo, step(c.rgb, 0.04045));
++    }
++    if (pq != 0) {
++        c.rgb = mul(BT709_TO_BT2020, pow(c.rgb, 2.2)) * (paper_white / 10000.0);
++        float3 p = pow(saturate(c.rgb), PQ_M1);
++        c.rgb = pow((PQ_C1 + PQ_C2 * p) / (1 + PQ_C3 * p), PQ_M2);
++    }
++    return float4(c.rgb, c.a > 0.5 ? 1.0 : solid);
++}
++"#;
++
++struct Pass {
++    root: ID3D12RootSignature,
++    vs: Vec<u8>,
++    ps: Vec<u8>,
++    /// One pipeline for each back buffer format met.
++    made: Mutex<Vec<(i32, Option<ID3D12PipelineState>)>>,
++}
++// SAFETY: D3D12 objects are free-threaded.
++unsafe impl Send for Pass {}
++// SAFETY: as above.
++unsafe impl Sync for Pass {}
++
++fn pass(host: &Host) -> Option<&'static Pass> {
++    static PASS: OnceLock<Option<Pass>> = OnceLock::new();
++    PASS.get_or_init(|| {
++        let made = || -> windows::core::Result<Pass> {
++            let vs = host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
++            let ps = host::compile(SOURCE, s!("shade"), s!("ps_5_1"))?;
++            // SAFETY: the root signature is inside the pixel shader.
++            let root: ID3D12RootSignature = unsafe { host.device.CreateRootSignature(0, &ps[..])? };
++            Ok(Pass { root, vs, ps, made: Mutex::default() })
++        };
++        made().inspect_err(|e| tracing::warn!(error = %e, "no see-through draw for the stats panel: it is drawn solid")).ok()
++    })
++    .as_ref()
++}
++
++impl Pass {
++    fn pipeline(&self, host: &Host, format: DXGI_FORMAT) -> Option<ID3D12PipelineState> {
++        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
++        if let Some((_, pipeline)) = made.iter().find(|m| m.0 == format.0) {
++            return pipeline.clone();
++        }
++        let pipeline = self
++            .make(host, format)
++            .inspect_err(|e| tracing::warn!(error = %e, format = format.0, "no see-through pipeline for this back buffer format"))
++            .ok();
++        made.push((format.0, pipeline.clone()));
++        pipeline
++    }
++
++    fn make(&self, host: &Host, format: DXGI_FORMAT) -> windows::core::Result<ID3D12PipelineState> {
++        let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
++        let mut blend = D3D12_BLEND_DESC::default();
++        // Ours over what is there by our alpha; the back buffer's alpha kept.
++        blend.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
++            BlendEnable: true.into(),
++            SrcBlend: D3D12_BLEND_SRC_ALPHA,
++            DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
++            BlendOp: D3D12_BLEND_OP_ADD,
++            SrcBlendAlpha: D3D12_BLEND_ZERO,
++            DestBlendAlpha: D3D12_BLEND_ONE,
++            BlendOpAlpha: D3D12_BLEND_OP_ADD,
++            RenderTargetWriteMask: 0x7,
++            ..Default::default()
++        };
++        let mut formats = [DXGI_FORMAT(0); 8];
++        formats[0] = format;
++        // SAFETY: the description points at live data and never releases its pointer.
++        unsafe {
++            let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
++                pRootSignature: std::mem::transmute_copy(&self.root),
++                VS: code(&self.vs[..]),
++                PS: code(&self.ps[..]),
++                BlendState: blend,
++                SampleMask: u32::MAX,
++                RasterizerState: D3D12_RASTERIZER_DESC {
++                    FillMode: D3D12_FILL_MODE_SOLID,
++                    CullMode: D3D12_CULL_MODE_NONE,
++                    DepthClipEnable: true.into(),
++                    ..Default::default()
++                },
++                PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
++                NumRenderTargets: 1,
++                RTVFormats: formats,
++                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                ..Default::default()
++            };
++            host.device.CreateGraphicsPipelineState(&desc)
++        }
++    }
++}
++
++/// How much of the box's background is solid (0 to 1) for `OMEGA_PANEL_SEE`
++/// (percent seen through), or none for a solid box.
++pub(super) fn solid() -> Option<f32> {
++    let see: f32 = std::env::var("OMEGA_PANEL_SEE").ok()?.trim().parse().ok()?;
++    (see > 0.0).then(|| 1.0 - see.clamp(0.0, 100.0) / 100.0)
++}
++
++/// Formats accepted by the translucent panel shader.
++pub(super) fn takes(format: DXGI_FORMAT) -> bool {
++    [DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT].contains(&format)
++}
++
++/// Records the box `picture` (RGBA8 rows of `pitch` bytes, `size` pixels,
++/// readable by pixel shaders) blended over `back` (in the copy destination
++/// state, as the overlays have it, and left so) at `at`, its background
++/// `solid` (0 to 1). False if nothing was recorded.
++#[allow(clippy::too_many_arguments)]
++pub(super) fn draw(
++    host: &Host,
++    list: &ID3D12GraphicsCommandList,
++    back: &ID3D12Resource,
++    format: DXGI_FORMAT,
++    (width, height): (u32, u32),
++    picture: &ID3D12Resource,
++    pitch: u32,
++    at: (u32, u32),
++    size: (u32, u32),
++    solid: f32,
++) -> bool {
++    if !takes(format) || at.0 >= width || at.1 >= height {
++        return false;
++    }
++    let Some(pass) = pass(host) else { return false };
++    let Some(pipeline) = pass.pipeline(host, format) else { return false };
++    let rtv = host.rtv(0, Some(back), None);
++    let linear = u32::from(format == DXGI_FORMAT_R16G16B16A16_FLOAT);
++    let pq = u32::from(format == DXGI_FORMAT_R10G10B10A2_UNORM && crate::hdr::hdr_active());
++    let words = [at.0, at.1, pitch, linear, solid.to_bits(), size.0.max(1), size.1.max(1), pq, crate::hdr::paper_white().to_bits(), 0];
++    let rect = RECT {
++        left: at.0 as i32,
++        top: at.1 as i32,
++        right: (at.0 + size.0).min(width) as i32,
++        bottom: (at.1 + size.1).min(height) as i32,
++    };
++    let l = list;
++    // SAFETY: an open list; live resources; the pass's objects live as long
++    // as the process.
++    unsafe {
++        l.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
++        l.SetGraphicsRootSignature(&pass.root);
++        l.SetPipelineState(&pipeline);
++        l.SetGraphicsRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
++        l.SetGraphicsRootShaderResourceView(1, picture.GetGPUVirtualAddress());
++        l.OMSetRenderTargets(1, Some(&rtv), false, None);
++        l.RSSetViewports(&[D3D12_VIEWPORT {
++            TopLeftX: 0.0,
++            TopLeftY: 0.0,
++            Width: width as f32,
++            Height: height as f32,
++            MinDepth: 0.0,
++            MaxDepth: 1.0,
++        }]);
++        l.RSSetScissorRects(&[rect]);
++        l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
++        l.DrawInstanced(3, 1, 0, 0);
++        l.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST)]);
++    }
++    true
++}
++
++
++pub(super) fn enabled(host: &Host, format: DXGI_FORMAT) -> Option<f32> {
++    static OPACITY: OnceLock<Option<f32>> = OnceLock::new();
++    let opacity = (*OPACITY.get_or_init(solid))?;
++    (takes(format) && pass(host)?.pipeline(host, format).is_some()).then_some(opacity)
++}
++
++#[test]
++fn blend_shader_compiles() {
++    assert!(host::compile(SOURCE, s!("corner"), s!("vs_5_1")).is_ok());
++    assert!(host::compile(SOURCE, s!("shade"), s!("ps_5_1")).is_ok());
++}
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -817,6 +817,7 @@ mod ui_sounds;
+ mod start_font;
+ mod omega_hud;
+ pub mod omega_menu;
++mod see_through;
+ 
+ pub fn close_start_window() {
+     crate::host::close_start_window();
+@@ -851,6 +852,7 @@ mod copy {
+         buffer: ID3D12Resource,
+         footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
+         inset: u32,
++        blend: Option<(DXGI_FORMAT, f32)>,
+     }
+ 
+     /// Between the corner's panel and the output's edges, before scaling.
+@@ -913,17 +915,41 @@ mod copy {
+         };
+         // SAFETY: the new mapped buffer holds pitch bytes for each row.
+         unsafe { encode(picture, texel, data, pitch as usize) };
+-        Some(Prepared { buffer, footprint, inset })
++        Some(Prepared { buffer, footprint, inset, blend: None })
+     }
+ 
+     pub(super) fn prepare_corner(panel: &Panel, (width, height, format): CornerOutput) -> Option<Prepared> {
+         let host = crate::host::host()?;
+         if let Some((picture, inset)) = super::omega_hud::draw(panel, width, height) {
+-            return prepare(host, &picture, format, texel(format)?, inset);
++            return prepare_stats(host, &picture, format, texel(format)?, inset);
+         }
+         let look = corner_look(panel, width, height)?;
+         let picture = raster(panel, look);
+-        prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
++        prepare_stats(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
++    }
++
++    fn prepare_stats(host: &crate::host::Host, picture: &Picture, format: DXGI_FORMAT, texel: Texel, inset: u32) -> Option<Prepared> {
++        let Some(solid) = super::see_through::enabled(host, format) else {
++            return prepare(host, picture, format, texel, inset);
++        };
++        let mut prepared = prepare(host, picture, DXGI_FORMAT_R8G8B8A8_UNORM, Texel::Rgba8, inset)?;
++        let pitch = prepared.footprint.Footprint.RowPitch as usize;
++        let mut data = std::ptr::null_mut();
++        // SAFETY: this upload is newly allocated and can be written while mapped.
++        unsafe { prepared.buffer.Map(0, None, Some(&mut data)).ok()?; }
++        let palette = super::palette();
++        for (y, row) in picture.pixels.chunks_exact(picture.width as usize).enumerate() {
++            for (x, &rgb) in row.iter().enumerate() {
++                let is_background = rgb == palette.bg || rgb == [17, 13, 28] || rgb == [24, 18, 40];
++                let alpha = if is_background { 0 } else { 255 };
++                // SAFETY: the allocation matches the pitch and extent used here.
++                unsafe { data.cast::<u8>().add(y * pitch + x * 4 + 3).write(alpha); }
++            }
++        }
++        // SAFETY: pairs the Map above.
++        unsafe { prepared.buffer.Unmap(0, None); }
++        prepared.blend = Some((format, solid));
++        Some(prepared)
+     }
+ 
+     /// Records into `list` the copies of the panels shown into `back` (in
+@@ -986,7 +1012,7 @@ mod copy {
+             let prepared = prepare(host, &picture, format, texel, 0)?;
+             *cached = Some(StartPicture { output, view, prepared });
+         }
+-        record_prepared(list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
++        record_prepared(host, list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
+     }
+ 
+     /// Records the panel at `place`.
+@@ -1003,7 +1029,7 @@ mod copy {
+     ) -> Option<ID3D12Resource> {
+         if place == Place::Corner && perf::off_present() {
+             let ready = perf::drawn((width, height, format))?;
+-            return record_prepared(list, back, width, height, place, &ready);
++            return record_prepared(host, list, back, width, height, place, &ready);
+         }
+         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
+         let output = (width, height, format.0);
+@@ -1020,13 +1046,18 @@ mod copy {
+         };
+         if let Some((number, picture, look)) = picture(place, d.number, (width, height), look_of) {
+             let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
+-            d.panel = Some(prepare(host, &picture, format, texel, inset)?);
++            d.panel = Some(if place == Place::Corner {
++                prepare_stats(host, &picture, format, texel, inset)?
++            } else {
++                prepare(host, &picture, format, texel, inset)?
++            });
+             d.number = number;
+         }
+-        record_prepared(list, back, width, height, place, d.panel.as_ref()?)
++        record_prepared(host, list, back, width, height, place, d.panel.as_ref()?)
+     }
+ 
+     fn record_prepared(
++        host: &crate::host::Host,
+         list: &ID3D12GraphicsCommandList,
+         back: &ID3D12Resource,
+         width: u32,
+@@ -1034,7 +1065,7 @@ mod copy {
+         place: Place,
+         panel: &Prepared,
+     ) -> Option<ID3D12Resource> {
+-        let Prepared { buffer, footprint, inset } = panel;
++        let Prepared { buffer, footprint, inset, blend } = panel;
+         let inset = *inset;
+         let f = footprint.Footprint;
+         if f.Width + inset > width || f.Height + inset > height {
+@@ -1057,6 +1088,10 @@ mod copy {
+             }
+             Place::Top => ((width - f.Width) / 2, inset),
+         };
++        if let Some((format, solid)) = *blend {
++            return super::see_through::draw(host, list, back, format, (width, height), buffer,
++                f.RowPitch, (x, y), (f.Width, f.Height), solid).then(|| buffer.clone());
++        }
+         let from = D3D12_TEXTURE_COPY_LOCATION {
+             // SAFETY: a borrowed pointer the location never releases.
+             pResource: unsafe { std::mem::transmute_copy(buffer) },
+diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.rs
+--- a/crates/larp-gpu/src/streamline.rs
++++ b/crates/larp-gpu/src/streamline.rs
+@@ -1023,7 +1023,7 @@ pub(crate) fn dlssg_rearm(count: u32) -> Option<u32> {
+     // next present retries instead of reporting a cache hit.
+     GIVEN.store(0, Relaxed);
+     dlssg(false, 1)?;
+-    let requested = count.clamp(1, 3);
++    let requested = count.clamp(1, 5);
+     let cap = STEPPED_DOWN_MAX.load(Relaxed);
+     Some(if cap > 0 { requested.min(cap) } else { requested })
+ }
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -51,6 +51,7 @@ const PAGE_COUNT: usize = TABS.len();
+ 
+ fn option_page(setting: &larp_game::settings::Setting) -> usize {
+     match setting.key {
++        "draw_scale" | "crowd_density" | "traffic_density" | "taa" | "scaling_mode" => 7,
+         "depth_of_field" | "vignette" | "aim_vignette" | "dark_edges" | "heat_haze"
+         | "motion_blur" | "motion_blur_limit" | "motion_blur_scale" => 1,
+         "ray_reconstruction" | "gamma" => 2,
+@@ -621,10 +622,17 @@ fn act_on(s: &mut State, act: u32) {
+         s.menu.cursor[page] = (at + list.len() - 1) % list.len();
+     } else if act & DOWN != 0 {
+         s.menu.cursor[page] = (at + 1) % list.len();
+-    } else if act & (LEFT | PREV_PAGE) != 0 {
++    } else if act & PREV_PAGE != 0 {
+         s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
+-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
++    } else if act & NEXT_PAGE != 0 {
+         s.menu.page = (page + 1) % PAGE_COUNT;
++    } else if act & (LEFT | RIGHT) != 0 {
++        let opt = &s.opts[o];
++        if opt.menu_env().is_none() {
++            let count = opt.def.choices.len() + 1;
++            let next = step_choice(opt.def, index(opt.wanted), if act & LEFT != 0 { count - 1 } else { 1 }, count);
++            change(s, o, pick(next));
++        }
+     } else if act & CONFIRM != 0 {
+         match s.opts[o].def.env.filter(|_| s.opts[o].menu_env().is_some()) {
+             Some(var) => {
+@@ -1064,7 +1072,7 @@ fn show(s: &State) {
+     let hints = if s.menu.edit.is_some() {
+         "Left/Right choose   A/Enter set   B/Esc cancel"
+     } else {
+-        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F1 hide"
++        "Up/Down select   Left/Right change   Q/E tabs   Esc closes"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel {
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -271,7 +271,9 @@ fn ours(target: Target, value: Option<f64>) {
+             larp_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
+         }
+         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
+-        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
++        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or_else(|| {
++            if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS { 2.0 / 3.0 } else { 0.5 }
++        })),
+         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.2)),
+         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
+         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
