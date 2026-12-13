@@ -23,6 +23,14 @@ and blends the Continue tile on the GPU on supported output formats.
 Offline tests cover photo interpolation, slide timing and Left/Right
 tab changes. Verify a full transition in the game and check that the
 mouse and arrow keys work in F1 from the start screen and in gameplay.
+The owner reported that F1 felt like a two-click editor because the rows
+could enter a separate edit mode. Check single-click changes and hover
+highlighting, and use Left/Right with both a keyboard and a controller.
+The owner also reported Shift triggering jump. The active file matches
+Legacy, and the new runner routes mapped gameplay keys through the pad
+once. The offline test checks Shift produces A and Space produces X.
+Check both in story mode with the game's Classic controller preset.
+
 The active bindings file contained the old stock aliases. Matching files
 now migrate to Classic, and a separate test covers preservation of custom
 bindings. Confirm the saved bindings in gameplay.
