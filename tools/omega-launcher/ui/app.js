@@ -778,7 +778,6 @@ function buildVodkaGraphics() {
     try {
       const result = await call("vodkaCatalog");
       if (request !== catalogRequest || !result) return;
-      presets.forEach(b => b.disabled = result.playing);
       quality.hidden = settingsCategory !== "game-quality" || !result.qualityAvailable;
       if (!quality.hidden) {
         const item = {
