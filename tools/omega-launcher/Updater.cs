@@ -47,7 +47,7 @@ internal sealed partial class Launcher
         }
         Log -New "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
         $preview = $env:OMEGA_LAUNCHER_PREVIEW -eq '1'
-        $launcherName = if ($preview) { 'Omega Vodka Preview.exe' } else { 'Omega Launcher.exe' }
+        $launcherName = if ($preview) { 'Omega Launcher.exe' } else { 'Omega Legacy Launcher.exe' }
         $launcherDir = Join-Path $Repo 'target\omega-launcher'
         $launcher = Join-Path $launcherDir $launcherName
         # The update window shows these names; keep them in step with UpdateWindow.Steps.

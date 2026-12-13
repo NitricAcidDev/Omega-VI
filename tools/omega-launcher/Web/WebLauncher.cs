@@ -43,7 +43,7 @@ internal sealed partial class WebLauncher : Form
     public WebLauncher(string[] args)
     {
         this.args = args;
-        Text = (Launcher.PreviewMode ? "Omega VI Preview" : "Omega VI Launcher") + (Launcher.BuiltVersion is { } v ? $" v{v}" : "");
+        Text = (Launcher.PreviewMode ? "Omega VI Launcher" : "Omega VI Legacy Launcher") + (Launcher.BuiltVersion is { } v ? $" v{v}" : "");
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Background;
         ClientSize = new Size(1120, 780);

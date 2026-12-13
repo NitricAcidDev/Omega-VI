@@ -341,7 +341,7 @@ internal sealed partial class Backend
                 if (!File.Exists(RunnerExe)) problems.Add("The runner (omega.exe) is missing.");
                 if (!File.Exists(RunnerMark)) problems.Add("The runner's install mark is missing.");
             }
-            string launcher = verifyPreview ? PreviewExeName : "Omega Launcher.exe";
+            string launcher = verifyPreview ? PrimaryExeName : LegacyExeName;
             if (!File.Exists(Path.Combine(repo, "target", "omega-launcher", launcher)))
                 problems.Add($"The launcher is missing ({launcher}).");
             string? behind = Git("rev-list", "--count", "HEAD..@{u}");

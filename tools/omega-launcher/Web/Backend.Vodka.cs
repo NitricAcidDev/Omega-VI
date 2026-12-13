@@ -24,7 +24,7 @@ internal sealed partial class Backend
     private object? OpenVodkaPreview()
     {
         if (PreviewMode) return null;
-        string exe = Path.Combine(AppContext.BaseDirectory, PreviewExeName);
+        string exe = Path.Combine(AppContext.BaseDirectory, PrimaryExeName);
         if (!File.Exists(exe)) return new { toast = "Install the preview launcher with System → Update." };
         Process.Start(new ProcessStartInfo(exe)
         {
@@ -36,7 +36,7 @@ internal sealed partial class Backend
 
     private object? OpenLegacyLauncher()
     {
-        string exe = Path.Combine(AppContext.BaseDirectory, "Omega Launcher.exe");
+        string exe = Path.Combine(AppContext.BaseDirectory, LegacyExeName);
         if (!File.Exists(exe)) return new { toast = "The legacy launcher is missing." };
         Process.Start(new ProcessStartInfo(exe)
         {
@@ -178,7 +178,7 @@ internal sealed partial class Backend
     {
         try
         {
-            if (!string.Equals(Path.GetFileName(Environment.ProcessPath), PreviewExeName, StringComparison.OrdinalIgnoreCase) ||
+            if (!UsesCurrentRunner(Path.GetFileName(Environment.ProcessPath)) ||
                 !CpuLimits.Contains(args[1]) || !RamLimits.Contains(args[2]) ||
                 VodkaRunner() is not { } runner || !string.Equals(runner, args[3], StringComparison.OrdinalIgnoreCase) ||
                 args.Length < 5 || args[4] != "run")

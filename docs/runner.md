@@ -1,22 +1,21 @@
 # The runner
 
-Omega VI's runner, `omega.exe`, is built from the source of Darner (GPL-3.0,
-`https://git.gtahub.st/TrustNo1/Darner`) with Omega's changes; the credits are in the README. Its source is part of this repository, so a build never
-depends on another server being up.
+Omega VI's default runner is described below. The Darner-based runner is
+available under **About → Legacy runner**. Build it with `./Build-Omega.ps1 -Legacy`.
 
-## Vodka preview
+## Default runner
 
 The preview uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
 by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under
 GPL-3.0. It retains the upstream renderer and replacement shaders.
-With the game closed, run `./Build-Omega.ps1 -VodkaPreview` in PowerShell
+With the game closed, run `./Build-Omega.ps1` in PowerShell
 to build the preview and launcher. To build only the preview, run
 `./scripts/Build-OmegaVodka.ps1`.
 Pass `-Upstream` to use an existing checkout at the pinned commit and
 `-RuntimeDirectory` to reuse an existing copy of the runtime files.
 
-Select **Open Vodka Preview Launcher** on the standard launcher's Home
-page. The separate launcher always starts and warms up the Vodka runner.
+The existing **Omega VI Launcher** shortcut starts and warms up this runner.
+The legacy launcher stays available from About.
 Its preferences and logs are stored under `%LOCALAPPDATA%\Omega\vodka\launcher`.
 On first open it borrows the game folder and console selection from the
 standard launcher. System → Update builds the runner for the launcher
@@ -66,8 +65,8 @@ Set `OMEGA_WARM_REPLACEMENTS=0` to compare with the original preloader.
 Look for `shader skipped` and `pipeline refused` in the warm-up log to
 distinguish translation failures from host pipeline creation failures.
 
-Keep the preview opt-in until the start screen, F1, F3, multiplayer,
-mods and other runner-specific options have been checked in game.
+Use the Legacy launcher for comparison while verifying the start screen,
+F1, F3 and multiplayer in the default runner.
 Compare the same scene and graphics settings on the preview with Frame
 Generation off before attributing FPS or rendering changes to the port.
 

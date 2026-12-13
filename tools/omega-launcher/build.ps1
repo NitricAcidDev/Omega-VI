@@ -15,5 +15,11 @@ if (!$LASTEXITCODE -and $count -and $commit) {
 $output = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $repo 'target/omega-launcher' }
 dotnet publish (Join-Path $PSScriptRoot 'OmegaLauncher.csproj') @version -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:NuGetAudit=false --ignore-failed-sources -o $output
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-Copy-Item -LiteralPath (Join-Path $output 'Omega Launcher.exe') -Destination (Join-Path $output 'Omega Vodka Preview.exe') -Force
+$primary = Join-Path $output 'Omega Launcher.exe'
+Copy-Item -LiteralPath $primary -Destination (Join-Path $output 'Omega Legacy Launcher.exe') -Force
+# Existing shortcuts to the former preview can still start the current build.
+$previous = Join-Path $output 'Omega Vodka Preview.exe'
+if (Test-Path -LiteralPath $previous -PathType Leaf) {
+    Copy-Item -LiteralPath $primary -Destination $previous -Force
+}
 exit 0

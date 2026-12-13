@@ -19,7 +19,7 @@ internal static class Program
         // One taskbar button for the launcher and its update window (a copy of this exe elsewhere).
         if (!args.Contains("--update", StringComparer.OrdinalIgnoreCase))
             Environment.SetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW",
-                string.Equals(Path.GetFileName(Environment.ProcessPath), Launcher.PreviewExeName, StringComparison.OrdinalIgnoreCase) ? "1" : null);
+                Launcher.UsesCurrentRunner(Path.GetFileName(Environment.ProcessPath)) ? "1" : null);
         Taskbar.ClaimAppId();
         ApplicationConfiguration.Initialize();
         // The update window, run from a copy of this launcher (Web/UpdateWindow.cs).
@@ -45,7 +45,7 @@ internal static class Program
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
             Environment.SetEnvironmentVariable("DARNER_HOME", OmegaPaths.RunnerHome);
         // The shortcuts that start this launcher (target\omega-launcher in the checkout) carry the same ID.
-        if (!Launcher.PreviewMode && Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
+        if (Launcher.PreviewMode && Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
         {
             string current = Environment.CurrentDirectory;
             Task.Run(() => Taskbar.TagShortcuts(exe, [checkout, Directory.GetParent(checkout)?.FullName, current]));
@@ -59,7 +59,7 @@ internal static class Program
         }
         if (Launcher.PreviewMode)
         {
-            MessageBox.Show("Install Microsoft Edge WebView2 to open the Vodka preview.", "Omega VI Vodka Preview");
+            MessageBox.Show("Install Microsoft Edge WebView2 to open Omega.", "Omega VI Launcher");
             return;
         }
         Application.Run(new Launcher());
@@ -68,7 +68,12 @@ internal static class Program
 
 internal sealed partial class Launcher : Form
 {
-    internal const string PreviewExeName = "Omega Vodka Preview.exe";
+    internal const string PrimaryExeName = "Omega Launcher.exe";
+    internal const string LegacyExeName = "Omega Legacy Launcher.exe";
+    internal const string PreviousPreviewExeName = "Omega Vodka Preview.exe";
+    internal static bool UsesCurrentRunner(string? exe) =>
+        string.Equals(exe, PrimaryExeName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(exe, PreviousPreviewExeName, StringComparison.OrdinalIgnoreCase);
     internal static bool PreviewMode => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW") == "1";
     internal const string GameExe = "game_scarlett_master.exe";
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.

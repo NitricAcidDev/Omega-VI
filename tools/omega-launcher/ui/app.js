@@ -1244,7 +1244,7 @@ function renderState() {
   const preview = $("#previewSummary");
   const selected = !!s.vodkaSelected;
   $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
-  $("#heroTitle").textContent = selected ? "Omega VI Preview" : "Omega VI";
+  $("#heroTitle").textContent = selected ? "Omega VI" : "Omega VI Legacy";
   $("#openLegacyLauncher").hidden = !s.legacyLauncherAvailable;
   $("#legacyRunner").hidden = !selected;
   $("#page-mods").classList.toggle("preview-mods", selected);
