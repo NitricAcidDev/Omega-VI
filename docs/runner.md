@@ -45,8 +45,8 @@ The Game quality tab includes draw distance, population density and TAA.
 The Frame generation FPS cap applies only while a generator is running.
 
 Enable each multiplayer mod in Mods to show its own start-screen tile.
-Choose **Kerosene MP** on the start screen to launch a separate co-op
-session. **Host** resumes co-op Story from the host's local
+Choose **Kerosene MP → Co-op** on the start screen to open the lobby
+picker. **Host** resumes co-op Story from the host's local
 `kerosene-mp-saves` folder inside the active Omega profile. **Join** uses
 a temporary guest save folder that is discarded after the session.
 **Continue** uses the profile's personal story saves and starts without
@@ -59,7 +59,7 @@ checkpoint when the co-op profile has no autosave yet. The tile switches
 sessions so the title opens the co-op save folder with the same graphics,
 input, and launcher settings.
 
-The runner's **Sandbox** tile appears when Kerosene and a compatible
+Choose **Kerosene MP → Sandbox** when Kerosene and a compatible
 checkpoint are available. Omega keeps a fixed copy of that checkpoint
 for the active profile. Each Sandbox session starts from a fresh copy,
 and any saves created during play are discarded at exit. Sandbox runs
@@ -97,7 +97,8 @@ folders. VI-MP sessions skip the custom folder.
 
 The start screen can use local screenshots as tile art. Place 24-bit BMP
 files named continue.bmp, vi-mp.bmp, kerosene.bmp and settings.bmp in
-%LOCALAPPDATA%\Omega\menu-art. The original art is used for missing files.
+%LOCALAPPDATA%\Omega\menu-art. Add sandbox.bmp and co-op.bmp for the two
+Kerosene MP submenu cards. The runner uses fallback art for missing files.
 Use continue-01.bmp through continue-09.bmp for the fading carousel.
 Use fluxer.bmp for the white Fluxer mark on black. The start-screen tile
 and launcher sidebar both use the [Omega VI Fluxer invite](https://fluxer.gg/q8FDrM1F).
