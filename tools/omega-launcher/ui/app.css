@@ -466,7 +466,6 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .game-card.current #renderBox, .game-card.current #profileBox,
 .game-card.current #resBox, .game-card.current #rtBox,
 .game-card.current .sets, .game-card.current .note { display: none; }
-#mainProfiles { margin-top: 14px; }
 .settings-tabs { width: 100%; flex-wrap: wrap; }
 #page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
 #page-settings .section, #vodkaGraphics { width: 100%; }

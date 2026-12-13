@@ -703,8 +703,6 @@ function buildVodkaGraphics() {
   const homeKeys = { upscaler_mode: "#mainRenderBox", resolution: "#mainResBox", preview_rt: "#mainRtBox" };
   const defaults = { display_mode: "Borderless", upscaler: "Auto", frame_generator: "Auto", reflex: "On",
     upscaler_sharpening: "0.2", upscaler_sharpener: "RCAS", frame_generation: "Off" };
-  $("#mainNative").onclick = async () => { await run("vodkaPreset", { mode: "native" }); await loadVodkaGraphics(); };
-  $("#mainBalanced").onclick = async () => { await run("vodkaPreset", { mode: "balanced" }); await loadVodkaGraphics(); };
   const quickKeys = ["upscaler_mode", "frame_generation", "frame_rate", "display_mode",
     "upscaler", "resolution", "preview_rt"];
   const menuRows = new Map();
@@ -816,7 +814,6 @@ function buildVodkaGraphics() {
       closeMenu();
       list.replaceChildren();
       menuRows.clear();
-      $("#mainNative").disabled = $("#mainBalanced").disabled = result.playing;
       for (const [key, host] of Object.entries(homeKeys)) {
         const setting = result.rows.find(row => row.key === key);
         $(host).replaceChildren();
@@ -1295,7 +1292,6 @@ function renderState() {
       : !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
   }
   gameCard.classList.toggle("current", selected);
-  $("#mainProfiles").hidden = !selected || !s.vodkaAvailable;
   $("#quick").hidden = selected;
   $("#vodkaQuick").hidden = !selected;
   $("#vodkaQuickUnavailable").hidden = !!s.vodkaAvailable;
