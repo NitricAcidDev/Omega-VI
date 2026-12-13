@@ -1,0 +1,308 @@
+diff --git a/crates/larp-gpu/src/overlay/omega_hud.rs b/crates/larp-gpu/src/overlay/omega_hud.rs
+new file mode 100644
+index 0000000..54469c3
+--- /dev/null
++++ b/crates/larp-gpu/src/overlay/omega_hud.rs
+@@ -0,0 +1,184 @@
++//! Darner's Omega stats dimensions, text and graph treatment, drawn from Vodka counters.
++use super::start_font::{
++    Canvas, Face, Rgb, border, layout_scale, s, shadow, text_px, theme, ui_scale,
++};
++use super::{Band, Panel, Picture, tone};
++
++/// Render at the same output-relative size and inset as the Darner Omega panel.
++pub(super) fn draw(panel: &Panel, width: u32, height: u32) -> Option<(Picture, u32)> {
++    let pct = ui_scale(height);
++    let lp = layout_scale(pct);
++    let step = |base| s(base, lp);
++    let line = border(pct);
++    let margin = step(10);
++    let inset = step(10);
++    let stripe = step(3).max(1);
++    let compact = matches!(panel.rows.as_slice(), [row] if row.band == Band::Head);
++    let w = step(if compact { 176 } else { 264 });
++    let right = w - margin;
++    let row_step = |band: &Band, small: bool| match band {
++        Band::Rule => step(7),
++        Band::History(_) | Band::Meter { .. } => step(18),
++        _ if small => step(13),
++        _ => step(15),
++    };
++    let small = |row: &super::Row| row.band == Band::Plain && row.spans.len() == 1;
++    let top = stripe + step(7);
++    let h = top
++        + step(7)
++        + panel
++            .rows
++            .iter()
++            .map(|row| row_step(&row.band, small(row)))
++            .sum::<u32>();
++    if w + inset > width || h + inset > height {
++        return None;
++    }
++    let mut c = Canvas::new(w, h)?;
++    c.clear(theme::BG);
++    c.stroke_border(line, h, theme::BORDER);
++    c.top_gradient_bar(w, stripe, theme::PINK, theme::CYAN);
++    let mut y = top;
++    for row in &panel.rows {
++        let face = Face::mono(text_px(if small(row) { 10 } else { 12 }, pct), false);
++        let label_face = Face::mono(text_px(9, pct), true);
++        let text = |c: &mut Canvas, left, top, text: &str, face, colour| {
++            let text = c.fitted(text, face, (right - left) as i32);
++            c.text(left as i32, top as i32, text, face, colour, shadow(pct));
++        };
++        match &row.band {
++            Band::Rule => c.fill_rect(
++                margin,
++                y + step(2),
++                right,
++                y + step(2) + line,
++                theme::DIVIDER,
++            ),
++            Band::History(samples) => {
++                let span = right - margin;
++                let graph = step(14);
++                c.fill_rect(margin, y, right, y + graph, theme::GRAPH_BG);
++                for dx in 0..span {
++                    let ago = ((span - 1 - dx) as usize * 240) / span as usize;
++                    let Some(&(sample, colour)) = samples
++                        .len()
++                        .checked_sub(1 + ago)
++                        .and_then(|at| samples.get(at))
++                    else {
++                        continue;
++                    };
++                    let pixels = u32::from(sample) * graph / 255;
++                    c.fill_rect(
++                        margin + dx,
++                        y + graph - pixels,
++                        margin + dx + 1,
++                        y + graph,
++                        tone(colour).into(),
++                    );
++                }
++                if let Some(label) = row.spans.first() {
++                    let label_w = c.text_width(&label.text, label_face).max(0) as u32;
++                    c.fill_rect(
++                        margin,
++                        y,
++                        (margin + label_w + step(4)).min(right),
++                        y + step(10),
++                        theme::GRAPH_BG,
++                    );
++                    text(
++                        &mut c,
++                        margin + step(2),
++                        y,
++                        &label.text,
++                        label_face,
++                        theme::TEXT,
++                    );
++                }
++            }
++            Band::Meter { parts, mark, .. } => {
++                let span = right - margin;
++                let graph = step(14);
++                let edge = |n: u32| margin + span * n.min(65_535) / 65_535;
++                c.fill_rect(margin, y, right, y + graph, theme::GRAPH_BG);
++                let mut at = 0u32;
++                for (amount, colour) in parts {
++                    let end = at + u32::from(*amount);
++                    let inner = edge(end).saturating_sub(line);
++                    c.fill_rect(edge(at), y, inner, y + graph, (*colour).into());
++                    at = end;
++                }
++                if let Some(mark) = mark {
++                    let at = edge(u32::from(*mark));
++                    c.fill_rect(
++                        at.min(right - 1),
++                        y,
++                        (at + line).min(right),
++                        y + graph,
++                        theme::TEXT,
++                    );
++                }
++                for span in &row.spans {
++                    let x = margin
++                        + (right - margin) * u32::from(span.column)
++                            / u32::from(panel.columns.max(1));
++                    text(&mut c, x, y, &span.text, label_face, tone(span.tone).into());
++                }
++            }
++            Band::Head => {
++                let mut x = margin;
++                for field in row.spans.iter().filter(|span| !span.text.ends_with(" ms")) {
++                    let label = if x == margin {
++                        format!("FPS: {}", field.text)
++                    } else if field.text == "fps" {
++                        continue;
++                    } else {
++                        field.text.clone()
++                    };
++                    text(&mut c, x, y, &label, face, theme::CYAN);
++                    x = (x + c.text_width(&label, face).max(0) as u32 + step(9)).min(right);
++                }
++            }
++            _ => {
++                let mut fields = row.spans.iter();
++                let Some(label) = fields.next() else {
++                    y += row_step(&row.band, small(row));
++                    continue;
++                };
++                let colour: Rgb = if small(row) {
++                    theme::MUTED
++                } else {
++                    theme::LABEL
++                };
++                text(&mut c, margin, y, &label.text, face, colour);
++                if let Some(value) = fields.next() {
++                    let room = ((right - margin) as i32
++                        - c.text_width(&label.text, face)
++                        - step(6) as i32)
++                        .max(0);
++                    let value_text = c.fitted(&value.text, face, room);
++                    c.text_right(
++                        right as i32,
++                        y as i32,
++                        value_text,
++                        face,
++                        tone(value.tone).into(),
++                        shadow(pct),
++                    );
++                }
++            }
++        }
++        y += row_step(&row.band, small(row));
++    }
++    Some((
++        Picture {
++            width: w,
++            height: h,
++            pixels: c
++                .pixels()
++                .chunks_exact(4)
++                .map(|pixel| [pixel[2], pixel[1], pixel[0]])
++                .collect(),
++        },
++        inset,
++    ))
++}
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -860,9 +860,17 @@ mod sampler {
+             ];
+             rows.push(line("Console", crate::console::current().name(), Tone::Text));
+             let id = option_env!("VODKA_BUILD_ID").and_then(|value| value.strip_prefix("omega-"));
+-            let build = id.map_or_else(|| "Omega preview".to_owned(), |id| {
+-                format!("Omega / Vodka {}", id.chars().take(8).collect::<String>())
++            static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
++            let version = VERSION.get_or_init(|| {
++                std::env::var("OMEGA_RUNNER_VERSION").ok().filter(|value| {
++                    !value.is_empty() && value.len() <= 9 && value.bytes().all(|c| c.is_ascii_digit())
++                })
+             });
++            let mut build = version.as_ref().map_or_else(|| "Omega".to_owned(), |v| format!("Omega v{v}"));
++            if let Some(id) = id {
++                use std::fmt::Write;
++                let _ = write!(build, " ({})", id.chars().take(7).collect::<String>());
++            }
+             rows.push(line("Build", build, Tone::Dim));
+             rows.push(divider());
+ 
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -257,11 +257,23 @@ pub(super) fn view() -> View {
+     }
+ }
+ 
++static BACKGROUND: Mutex<Option<((u32, u32), Vec<u8>)>> = Mutex::new(None);
++
++pub(super) fn release_background() {
++    *BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
++}
++
+ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+     let layout = layout(size, tiles().len());
+-    let background = scene(&layout)?;
+-    let gate = shown.warming.then_some("Preparing shaders");
+-    let pixels = render(&background, &layout, tiles(), shown.selected, shown.quit, gate, shown.device)?;
++    let pixels = {
++        let mut cached = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
++        if cached.as_ref().is_none_or(|(at, _)| *at != size) {
++            *cached = Some((size, scene(&layout)?.pixels().to_vec()));
++        }
++        let (_, background) = cached.as_ref()?;
++        let gate = shown.warming.then_some("Preparing shaders");
++        render(background, &layout, tiles(), shown.selected, shown.quit, gate, shown.device)?
++    };
+     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+     POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
+         .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
+@@ -539,10 +539,10 @@ const BUTTON_IN_ROW: f32 = 0.78;
+ /// Paints the menu over `background` (the [`scene`]): `at` the tile picked, `quit` a second
+ /// back quits, `gate` the start gate's line, `device` whose buttons are drawn.
+ #[allow(clippy::too_many_arguments, reason = "the parts of one picture")]
+-fn render(background: &Canvas, l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device) -> Option<Canvas> {
++fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device) -> Option<Canvas> {
+     let (w, h) = l.size;
+     let mut c = Canvas::new(w, h)?;
+-    c.copy_from(background);
++    c.pixels_mut().copy_from_slice(background);
+     let k = l.k;
+     let shadow = (2.0 * k).max(1.0) as i32;
+ 
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -810,6 +810,7 @@ mod start_art;
+ pub mod ui_audio;
+ mod ui_sounds;
+ mod start_font;
++mod omega_hud;
+ 
+ pub fn close_start_window() {
+     crate::host::close_start_window();
+@@ -911,6 +912,9 @@ mod copy {
+ 
+     pub(super) fn prepare_corner(panel: &Panel, (width, height, format): CornerOutput) -> Option<Prepared> {
+         let host = crate::host::host()?;
++        if let Some((picture, inset)) = super::omega_hud::draw(panel, width, height) {
++            return prepare(host, &picture, format, texel(format)?, inset);
++        }
+         let look = corner_look(panel, width, height)?;
+         let picture = raster(panel, look);
+         prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
+@@ -952,6 +956,7 @@ mod copy {
+ 
+     pub(super) fn release_start() {
+         *START.lock().unwrap_or_else(|e| e.into_inner()) = None;
++        start::release_background();
+     }
+ 
+     fn record_start(
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -689,7 +689,7 @@ fn when_text(when: When) -> (&'static str, Tone) {
+ fn title_bar(page: usize) -> Row {
+     let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
+     let mut column = 42;
+-    for (i, name) in ["Picture", "Advanced", "Controls"].iter().enumerate() {
++    for (i, name) in ["Picture", "Game quality", "Controls"].iter().enumerate() {
+         let tone = if i == page { Tone::Value } else { Tone::Dim };
+         let text = if i == page {
+             format!("[{name}]")
+@@ -887,8 +887,8 @@ fn show(s: &State) {
+     let mut rows = Vec::new();
+     rows.push(title_bar(page));
+     let about_page = match PAGES[page] {
+-        Page::Picture => "Read in the title's code.",
+-        Page::Untested => "Read by the title; their effect on this host is not known.",
++        Page::Picture => "Display and graphics settings",
++        Page::Untested => "Title quality settings",
+     };
+     rows.push(row(
+         Band::Plain,

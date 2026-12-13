@@ -62,6 +62,7 @@ function isDefault(item) {
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
+  if (state.vodkaSelected && !item.local && !PREVIEW_OMEGA_SETTINGS.has(item.key)) return false;
   if (item.local) return !item.disabled;
   if (state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) && state.running) return false;
   if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
@@ -336,7 +337,7 @@ function row(item, compact) {
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
     control.refresh();
-    if (live) live.hidden = state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key);
+    if (live) live.hidden = state.vodkaSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || !PREVIEW_OMEGA_SETTINGS.has(item.key));
     if (helpEl && helpEl.textContent !== item.help) helpEl.textContent = item.help;
     const off = !enabled(item);
     r.classList.toggle("off", off);
@@ -583,6 +584,8 @@ function tipNodes(text, when, need, key) {
   return box;
 }
 function settingTip(item) {
+  if (state.vodkaSelected && !item.local && !PREVIEW_OMEGA_SETTINGS.has(item.key))
+    return tipNodes("Available in the standard runner.", "", null, null);
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
   const text = state.vodkaSelected && item.key === "OMEGA_DLSS_PRESET"
     ? "Default uses the preview runner’s K model. Auto chooses the model from the upscaler mode at launch."
@@ -632,16 +635,22 @@ function buildVodkaGraphics() {
   const panel = $("#vodkaGraphics");
   const quality = $("#vodkaQuality");
   const qualityLabels = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" };
-  const choiceLabel = value => Object.hasOwn(qualityLabels, value) ? qualityLabels[value] : value;
+  const choiceLabel = value => {
+    const technical = { dlss: "DLSS", fsr: "FSR", xess: "XeSS", taa: "TAA", rcas: "RCAS", cas: "CAS", dlaa: "DLAA" };
+    return technical[value] || qualityLabels[value] ||
+      value.replace(/^(\d+)x(\d+)$/, "$1 × $2").replace(/^\d+x$/, count => count.replace("x", "×"))
+        .replace(/^[a-z]/, letter => letter.toUpperCase());
+  };
   const list = $("#vodkaSettings");
   const search = $("#search");
   $("#openVodkaPreview").onclick = () => run("openVodkaPreview");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
+  $("#section-picture .card-head").append($("#vodkaPresets"));
   function selectPage(page, focus = false) {
     closeMenu();
     settingsCategory = page;
-    const isVodka = page.startsWith("vodka-");
+    const isVodka = page === "game-quality";
     for (const tab of tabs) {
       const selected = tab.dataset.settingsPane === page;
       tab.setAttribute("aria-selected", String(selected));
@@ -655,11 +664,9 @@ function buildVodkaGraphics() {
     $("#page-settings").scrollTop = 0;
     filter();
     if (isVodka) {
-      const picture = page === "vodka-picture";
       const heading = $("#vodkaHeading");
-      heading.innerHTML = picture ? ICON.display : ICON.effects;
-      heading.append(picture ? "Vodka picture" : "Vodka advanced");
-      $("#vodkaPresets").hidden = !picture;
+      heading.innerHTML = ICON.effects;
+      heading.append("Game quality");
       quality.hidden = true;
       filterRows();
       loadVodkaGraphics();
@@ -679,7 +686,7 @@ function buildVodkaGraphics() {
   }
   $("#openPreviewGraphics").onclick = () => {
     show("settings");
-    selectPage("vodka-picture", true);
+    selectPage("picture", true);
   };
   const filterRows = () => {
     const query = search.value.trim().toLowerCase();
@@ -687,11 +694,7 @@ function buildVodkaGraphics() {
       setting.filtered = !setting.search.includes(query);
       setting.refresh();
     }
-    let shown = false;
-    for (const group of list.querySelectorAll("section")) {
-      group.hidden = group.dataset.graphicsPage !== settingsCategory || !group.querySelector(".setting:not([hidden])");
-      shown ||= !group.hidden;
-    }
+    const shown = !!list.querySelector(".setting:not([hidden])");
     $("#vodkaNoResults").hidden = shown || !query;
   };
   search.addEventListener("input", filterRows);
@@ -708,6 +711,7 @@ function buildVodkaGraphics() {
   const menuRows = new Map();
   function graphicsRow(setting, result, compact) {
     const isRt = setting.key === "preview_rt";
+    const labelText = PREVIEW_CONTROL_NAMES[setting.key] || setting.label;
     const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
       : setting.when === "restart" ? "Applies at next launch" : "";
     const label = setting.defaultValue ? "Title default (" + choiceLabel(setting.defaultValue) + ")"
@@ -716,7 +720,7 @@ function buildVodkaGraphics() {
       setting.choices.includes("off") && setting.choices.includes("on") &&
       ["off", "on"].includes(setting.defaultValue);
     const item = {
-      local: true, key: setting.key, label: setting.label, get: () => setting.value,
+      local: true, key: setting.key, label: labelText, get: () => setting.value,
       def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
       defaultValue: setting.defaultValue, emptyLabel: label,
       choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, choiceLabel(value)]),
@@ -739,6 +743,7 @@ function buildVodkaGraphics() {
       },
     };
     const control = row(item, compact);
+    control.previewGraphic = true;
     if (!menuRows.has(setting.key)) menuRows.set(setting.key, []);
     menuRows.get(setting.key).push({ item, control });
     return control;
@@ -750,7 +755,7 @@ function buildVodkaGraphics() {
       const result = await call("vodkaCatalog");
       if (request !== catalogRequest || !result) return;
       presets.forEach(b => b.disabled = result.playing);
-      quality.hidden = settingsCategory !== "vodka-advanced" || !result.qualityAvailable;
+      quality.hidden = settingsCategory !== "game-quality" || !result.qualityAvailable;
       if (!quality.hidden) {
         const item = {
           local: true, key: "preview_quality", label: "Advanced quality", type: "choice",
@@ -782,16 +787,13 @@ function buildVodkaGraphics() {
         const setting = result.rows.find(setting => setting.key === key);
         if (setting) quickGraphics.append(graphicsRow(setting, result, true));
       }
-      if (panel.hidden) return;
-      for (const [page, title] of [["picture", "Picture"], ["untested", "Advanced"]]) {
-        const group = el("section", "section-body");
-        group.dataset.graphicsPage = page === "picture" ? "vodka-picture" : "vodka-advanced";
-        group.setAttribute("aria-label", title);
-        for (const setting of result.rows.filter(row => row.page === page)) {
-          group.append(graphicsRow(setting, result, false));
-        }
-        list.append(group);
+      $$("#sections .setting").filter(row => row.previewGraphic).forEach(row => row.remove());
+      for (const setting of result.rows) {
+        const category = PREVIEW_SECTIONS[setting.key] || (setting.page === "untested" ? "game-quality" : "picture");
+        const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
+        host.append(graphicsRow(setting, result, false));
       }
+      filter();
       filterRows();
     } catch (error) {
       toast(error.message);
@@ -799,17 +801,34 @@ function buildVodkaGraphics() {
   }
   window.refreshVodkaGraphics = () => {
     if (state.vodkaSelected && state.vodkaAvailable && !tabs.some(t => !t.hidden && t.dataset.settingsPane === settingsCategory))
-      selectPage("vodka-picture");
+      selectPage("picture");
     else if (state.vodkaSelected && state.vodkaAvailable) return loadVodkaGraphics();
   };
   selectPage(SECTIONS[0].id);
 }
 
 // ---- Settings ----
+const PREVIEW_SECTIONS = {
+  resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", sync_interval: "display",
+  preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
+  frame_generation: "framegen", frame_generator: "framegen", frame_warp: "framegen", reflex: "framegen",
+  texture_detail: "memory",
+  depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
+  heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
+};
+const PREVIEW_CONTROL_NAMES = {
+  resolution: "Output resolution", upscaler_sharpening: "Sharpen amount",
+  upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap",
+};
+const PREVIEW_REPLACED = new Set([
+  "__output", "__dlss", "DARNER_MENU_RT", "OMEGA_REFLEX", "OMEGA_SHARPEN", "OMEGA_SHARPENER",
+  "OMEGA_MENU_FPS", "OMEGA_NO_VIGNETTE", "OMEGA_NO_AIM_VIGNETTE", "OMEGA_NO_SCREEN_GRADIENT",
+  "OMEGA_NO_DOF", "OMEGA_TEXTURE_QUALITY", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FG_TYPE", "OMEGA_FULLSCREEN", "OMEGA_HDR",
+]);
 const PREVIEW_RESTART_SETTINGS = new Set(["OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
-  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder",
+  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_MENU_CONSOLE",
 ]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
@@ -834,7 +853,7 @@ function buildSettings() {
     tab.dataset.settingsPane = s.id;
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-controls", card.id);
-    tabs.insertBefore(tab, $("#settingsTabPicture"));
+    tabs.insertBefore(tab, $("#settingsTabAdvanced"));
   }
   $("#search").oninput = filter;
   const tools = $(".settings-tools"), scroller = $("#page-settings");
@@ -851,13 +870,21 @@ function filter() {
   $$("#sections .section").forEach(card => {
     let n = 0;
     $$(".setting", card).forEach(r => {
-      r.filtered = (state.vodkaSelected ? !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
+      if (r.previewGraphic) {
+        r.filtered = !state.vodkaSelected || (q && !r.search.includes(q));
+        r.refresh();
+        if (!r.hidden) n++;
+        return;
+      }
+      r.filtered = (state.vodkaSelected ? PREVIEW_REPLACED.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
         (q && !r.search.includes(q));
       const item = byKey[r.dataset.key];
       r.hidden = r.filtered || hiddenItem(item);
       const label = $(".label", r);
       label.textContent = item.label;
-      if (q && !r.filtered) {
+      const standard = state.vodkaSelected && !PREVIEW_OMEGA_SETTINGS.has(item.key) && !PREVIEW_REPLACED.has(item.key);
+      if (standard) label.append(el("span", "chip", "Standard only"));
+      if (q && !r.filtered && !standard) {
         const i = item.label.toLowerCase().indexOf(q);
         if (i >= 0) {
           const m = el("mark", null, item.label.substr(i, q.length));
@@ -871,7 +898,7 @@ function filter() {
     card.hidden = !active || n === 0;
     if (active) shown += n;
   });
-  $("#noResults").hidden = shown > 0 || settingsCategory.startsWith("vodka-");
+  $("#noResults").hidden = shown > 0 || settingsCategory === "game-quality";
 }
 
 // ---- Warm-up ----
@@ -1202,11 +1229,10 @@ function renderState() {
   $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
   $("#heroTitle").textContent = selected ? "Omega VI Vodka Preview" : "Omega VI";
   $("#page-mods").classList.toggle("preview-mods", selected);
-  for (const tab of $$("#settingsTabs button:not([id^='settingsTabPicture']):not([id^='settingsTabAdvanced'])")) {
+  for (const tab of $$("#settingsTabs button:not(#settingsTabAdvanced)")) {
     const category = tab.dataset.settingsPane;
     const rows = $$("#section-" + category + " .setting");
-    const available = rows.filter(row => selected ? PREVIEW_OMEGA_SETTINGS.has(row.dataset.key) : !byKey[row.dataset.key]?.previewOnly);
-    tab.hidden = available.length === 0;
+    tab.hidden = !selected && !rows.some(row => !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
   }
   $(".game-card").classList.toggle("preview", selected);
   $("#previewSummary").hidden = !selected;
@@ -1216,8 +1242,9 @@ function renderState() {
   $("#vodkaQuickUnavailable").hidden = !!s.vodkaAvailable;
   $("#vodkaQuickOmega").hidden = !s.vodkaAvailable;
   $("#vodkaQuickGraphics").hidden = !s.vodkaAvailable;
-  $("#settingsTabPicture").hidden = $("#settingsTabAdvanced").hidden = !s.vodkaAvailable;
-  const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable);
+  $("#settingsTabAdvanced").hidden = !selected || !s.vodkaAvailable;
+  $("#vodkaPresets").hidden = !selected || !s.vodkaAvailable;
+  const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
   if (preview.dataset.graphicsStatus !== graphicsStatus) {
     preview.dataset.graphicsStatus = graphicsStatus;
     filter();

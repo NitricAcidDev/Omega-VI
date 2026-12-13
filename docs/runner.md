@@ -28,15 +28,16 @@ The preview has its own `omega.exe` and runtime directory under
 the launcher copies its Omega saves and persistent storage into that
 preview folder. Further save changes stay in the profile where they were
 made. The launcher publishes the exact graphics choices from the preview
-runner, with Picture and Advanced sections. F1 opens these options in
+runner under Omega's settings categories and Game quality. F1 opens these options in
 the game, F3 shows base frame timings, and F11 switches fullscreen. The
 Warm-up page can prepare the preview's shaders and show its live progress.
 The preview includes the Omega skyline, Continue, GitHub and Settings start
 tiles and waits for queued shaders before Continue opens the game menu.
 Use mouse, keyboard or controller. Alt+Enter is ignored. The preview leaves first-person controls to mods.
 
-**Settings → Vodka picture** and **Vodka advanced** expose 28 Picture and 81 Advanced
-options from the pinned build plus an independent hardware RT switch.
+Preview Settings sorts the pinned runner's graphics options into Omega's existing
+categories and **Game quality**. Controls unique to the standard runner remain
+visible and marked Standard only.
 F1 shows all 109 graphics rows, including output resolution. Both F1 and
 the launcher write the next resolution to `output.txt`. A change takes
 effect when the launcher starts the game again. The separate hardware
