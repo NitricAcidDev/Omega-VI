@@ -150,6 +150,9 @@ internal sealed partial class Backend
         var mode = Array.FindIndex(rows, row => row.Key == "upscaler_mode");
         if (mode >= 0)
             rows[mode] = rows[mode] with { DefaultValue = settings.SeriesX ? "performance" : "quality" };
+        var transparency = Array.FindIndex(rows, row => row.Key == "stats_transparency");
+        if (transparency >= 0 && byte.TryParse(fileValues.GetValueOrDefault("OMEGA_PANEL_SEE"), out byte previous))
+            rows[transparency] = rows[transparency] with { DefaultValue = $"{Math.Min((int)previous, 100)}%" };
         var quality = rows.Where(CanApplyQuality).Select(row => row.Value).Distinct(StringComparer.Ordinal).ToArray();
         return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows,
             qualityAvailable = quality.Length != 0, quality = quality.Length == 1 ? quality[0] : null };

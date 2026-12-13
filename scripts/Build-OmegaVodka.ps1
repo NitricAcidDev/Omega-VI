@@ -175,7 +175,9 @@ END
     }
     Copy-Item -LiteralPath $exe -Destination $slot
     $catalog = @(Invoke-Checked (Join-Path $slot 'omega.exe') @('graphics-catalog'))
-    if ($catalog.Count -ne 109 -or @($catalog | Where-Object { $_.Split([char]9).Count -lt 8 }).Count) {
+    if ($catalog.Count -lt 109 -or
+        @($catalog | Where-Object { $_.Split([char]9).Count -lt 8 }).Count -or
+        @($catalog | ForEach-Object { $_.Split([char]9)[0] } | Sort-Object -Unique).Count -ne $catalog.Count) {
         throw 'The built runner returned an incomplete graphics catalog.'
     }
     $catalog | Set-Content -LiteralPath (Join-Path $slot 'graphics.tsv') -Encoding utf8
