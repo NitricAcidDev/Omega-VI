@@ -19,15 +19,15 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
-    [switch]$VodkaPreview
+    [switch]$VodkaPreview,
+    [ValidatePattern('^1\.[0-9]+\.[0-9]+$')]
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '1.1.0'
-$asset = "kerosene-multiplayer-$version.zip"
-$url = "https://github.com/Satanas1275/Kerosene-multiplayer/releases/download/$version/$asset"
-$sha256 = '4BC818C36583AA96376135E693D22220F07336D7F951E1260F77FA61D513F207'
-$asiSha256 = 'B6242687FE93FC17C6B82BAD19646B6CD2F7E1A098B8CB23A07BCAFA74628397'
+$version = '1.1.1'
+$sha256 = '15831637F7EAE233626F8788A1F96835E6CE880B1EEEA3D990916151903CEB9C'
+$asiSha256 = '3784124088E9DCDFD8E8EAB36C42173A53EF4B16058FF169590159EB30B324CF'
 
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing Kerosene Multiplayer.'
@@ -41,7 +41,7 @@ $off = Join-Path $runnerHome 'mods-off'
 
 if ($Remove) {
     # Its settings (name, lobby code) stay in mods-off\Multi for a later install.
-    foreach ($name in 'Multi.asi', 'omega-kerosene-multi.txt') {
+    foreach ($name in 'Multi.asi', 'Multi.asi.off', 'omega-kerosene-multi.txt') {
         $path = Join-Path $mods $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
@@ -56,10 +56,30 @@ if ($Remove) {
     return
 }
 
-if (!(Test-Path -LiteralPath (Join-Path $mods 'ViceHook.dll')) -or !(Test-Path -LiteralPath (Join-Path $mods 'Kerosene.asi'))) {
-    throw 'Install Kerosene first: Kerosene Multiplayer is an addon of its menu.'
+foreach ($dependency in 'ViceHook.dll', 'Kerosene.asi') {
+    $file = Join-Path $mods $dependency
+    if (!(Test-Path -LiteralPath $file -PathType Leaf) -and !(Test-Path -LiteralPath "$file.off" -PathType Leaf)) {
+        throw 'Install Kerosene first: Kerosene Multiplayer is an addon of its menu.'
+    }
 }
 
+# The fallback release has fixed hashes. For a newer compatible tag, trust
+# GitHub's digest for that exact repository, tag, and named release asset.
+$useReleaseMetadata = $ReleaseVersion -and ([version]$ReleaseVersion -gt [version]$version)
+if ($useReleaseMetadata) { $version = $ReleaseVersion }
+$asset = "kerosene-multiplayer-$version.zip"
+$url = "https://github.com/Satanas1275/Kerosene-multiplayer/releases/download/$version/$asset"
+if ($useReleaseMetadata) {
+    $api = "https://api.github.com/repos/Satanas1275/Kerosene-multiplayer/releases/tags/$version"
+    $release = Invoke-RestMethod -Uri $api -Headers @{'User-Agent'='OmegaLauncher/1.0'} -TimeoutSec 15
+    $entry = @($release.assets | Where-Object { $_.name -ceq $asset -and $_.browser_download_url -ceq $url })
+    if ($release.tag_name -cne $version -or $release.draft -or $release.prerelease -or $entry.Count -ne 1 -or
+        $entry[0].digest -notmatch '^sha256:[a-fA-F0-9]{64}$' -or $entry[0].size -le 0 -or $entry[0].size -gt 32MB) {
+        throw "Could not verify the official Kerosene Multiplayer $version package."
+    }
+    $sha256 = $entry[0].digest.Substring(7)
+    $asiSha256 = $null # The whole verified archive covers Multi.asi.
+}
 # The zip, in a folder of its own, checked before anything is taken out of it.
 $store = Join-Path $omega "kerosene-multi/$version"
 $zip = Join-Path $store $asset
@@ -67,7 +87,7 @@ $null = New-Item -ItemType Directory -Force $store
 if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $part = "$zip.part"
-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part -TimeoutSec 45
     $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash
     if ($got -ne $sha256) {
         Remove-Item -LiteralPath $part -Force
@@ -82,7 +102,7 @@ Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
 $asi = Join-Path $unpacked 'Multi.asi'
 $ini = Join-Path $unpacked 'Multi/settings.ini'
 if (!(Test-Path -LiteralPath $asi) -or !(Test-Path -LiteralPath $ini)) { throw "$asset has no Multi.asi or Multi\settings.ini: not installed." }
-if ((Get-FileHash -LiteralPath $asi -Algorithm SHA256).Hash -ne $asiSha256) { throw "Multi.asi in $asset is not the pinned build: not installed." }
+if ($asiSha256 -and (Get-FileHash -LiteralPath $asi -Algorithm SHA256).Hash -ne $asiSha256) { throw "Multi.asi in $asset did not match its release checksum." }
 
 $null = New-Item -ItemType Directory -Force $mods
 $data = Join-Path $mods 'Multi'
@@ -98,7 +118,25 @@ $text = [Text.RegularExpressions.Regex]::Replace($text, '(?im)^\s*(enabled|on)\s
 if ($text -notmatch '(?im)^enabled=0') { $text = "enabled=0`r`n" + $text }
 [IO.File]::WriteAllText($settings, $text)
 
-Copy-Item -LiteralPath $asi -Destination $mods -Force
+$plugin = Join-Path $mods 'Multi.asi'
+if (!(Test-Path -LiteralPath $plugin -PathType Leaf) -and
+    ($VodkaPreview -or (Test-Path -LiteralPath "$plugin.off" -PathType Leaf))) {
+    $plugin += '.off'
+}
+if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue)) {
+    throw 'The game started while preparing the update. Try again after it closes.'
+}
+$stagedPlugin = $plugin + '.' + [Guid]::NewGuid().ToString('N') + '.part'
+try {
+    [IO.File]::Copy($asi, $stagedPlugin)
+    if ([IO.File]::Exists($plugin)) {
+        [IO.File]::Replace($stagedPlugin, $plugin, $plugin + '.previous')
+    } else {
+        [IO.File]::Move($stagedPlugin, $plugin)
+    }
+} finally {
+    [IO.File]::Delete($stagedPlugin)
+}
 foreach ($name in 'LICENSE', 'README.md') {
     $path = Join-Path $unpacked $name
     if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $store -Force }
