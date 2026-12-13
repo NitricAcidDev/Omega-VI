@@ -1,0 +1,156 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1451,25 +1451,13 @@
+     /// Last instant a keyboard Right-Stick key (`I/J/K/L`) was held (1.5 s grace
+     /// window in vehicles so alternating `WASD` + `IJKL` keeps `W`/`S` on Left Stick).
+     last_look_key: Option<Instant>,
+-    wheel_confirm: WheelConfirm,
+     dialogue: DialogueInput,
+     last: Option<Instant>,
+     last_motion: Option<Instant>,
+     centered: bool,
+ }
+ 
+-#[derive(Default)]
+-struct WheelConfirm {
+-    release_shoulder: bool,
+-}
+-
+ static WHEEL_SPACE_CONSUMED: AtomicBool = AtomicBool::new(false);
+-
+-impl WheelConfirm {
+-    fn update(&mut self, wheel: bool, shoulder_held: bool, confirm: bool) {
+-        self.release_shoulder = shoulder_held && (self.release_shoulder || (wheel && confirm));
+-    }
+-}
+ 
+ static DIALOGUE_FOCUS: AtomicBool = AtomicBool::new(false);
+ 
+@@ -1702,7 +1690,7 @@
+         .buttons
+         .iter()
+         .filter(|&&(vk, bit)| {
+-            !(radial_wheel && (bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
++            !(radial_wheel && (vk == 0x20 || bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
+                 && !(bit == A && ((in_world && !focused && !radial_wheel && vk == 0x0d)
+                 || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
+                 && !(native_jump && bit == X)
+@@ -1720,6 +1708,10 @@
+ 
+     if radial_wheel && held(b'R') {
+         buttons |= RIGHT_SHOULDER;
++    }
++    if radial_wheel && (held(0x0d) || held(0x20)) {
++        // The Items wheel applies the selection with A while its opener is held.
++        buttons |= A;
+     }
+     if driving && b.horn.iter().copied().any(&held) {
+         buttons |= LEFT_STICK;
+@@ -1977,7 +1969,6 @@
+         *m = Mouse {
+             window: hwnd as usize,
+             last_look_key: m.last_look_key,
+-            wheel_confirm: std::mem::take(&mut m.wheel_confirm),
+             dialogue: std::mem::take(&mut m.dialogue),
+             ..Default::default()
+         };
+@@ -2034,15 +2025,12 @@
+ 
+     let equipment_wheel = radial_wheel && context != StickContext::Radio;
+     let space = held(0x20);
+-    let confirm = held(0x0d) || space;
+-    let shoulder_held = b.buttons.iter().any(|&(vk, bit)| bit == LEFT_SHOULDER && held(vk));
+-    m.wheel_confirm.update(equipment_wheel, shoulder_held, confirm);
+     let space_consumed = space && (equipment_wheel || WHEEL_SPACE_CONSUMED.load(Relaxed));
+     WHEEL_SPACE_CONSUMED.store(space_consumed, Relaxed);
+ 
+     let mut pad = eval_pad(
+         b,
+-        |vk| held(vk) && !(vk == 0x20 && space_consumed)
++        |vk| held(vk) && !(vk == 0x20 && space_consumed && !equipment_wheel)
+             && !(context_x && vk == b'X')
+             && !(dialogue && matches!(vk, b'R' | b'F' | b'E')),
+         keys,
+@@ -2055,13 +2043,6 @@
+         m.stick,
+     );
+     pad.buttons |= dialogue_buttons;
+-    if m.wheel_confirm.release_shoulder {
+-        // The title equips the highlighted item on the wheel button's release.
+-        pad.buttons &= !(LEFT_SHOULDER | A);
+-    } else if equipment_wheel && confirm {
+-        // A controller may be holding the wheel open while the keyboard confirms.
+-        pad.buttons |= A;
+-    }
+     Some(pad)
+ }
+ 
+@@ -2630,16 +2611,18 @@
+     }
+ 
+     #[test]
+-    fn wheel_confirm_releases_the_virtual_shoulder_until_the_open_key_is_released() {
+-        let mut wheel = WheelConfirm::default();
+-        wheel.update(false, true, true);
+-        assert!(!wheel.release_shoulder);
+-        wheel.update(true, true, true);
+-        assert!(wheel.release_shoulder);
+-        wheel.update(false, true, false);
+-        assert!(wheel.release_shoulder);
+-        wheel.update(false, false, false);
+-        assert!(!wheel.release_shoulder);
++    fn wheel_confirmation_keeps_held_tab_and_sends_a_for_enter_and_space() {
++        let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let wheel = |keys: &[u8]| {
++            eval_pad(&bindings, |vk| keys.contains(&vk), &[], Seat::None, false, true,
++                UiMode::None, PadState::default(), 0, [0.0; 2]).buttons
++        };
++        for confirm in [0x0d, 0x20] {
++            assert_eq!(wheel(&[0x09, confirm]), LEFT_SHOULDER | A);
++            assert_eq!(wheel(&[confirm]), A, "a physical controller can also hold the wheel open");
++        }
++        assert_eq!(wheel(&[0x09]), LEFT_SHOULDER);
++        assert_eq!(wheel(&[]), 0);
+     }
+ 
+     #[test]
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -376,18 +376,13 @@
+         contours.push(polygon(&[(682, 305), (765, 305), (860, 382),
+             (880, 490), (682, 490)], true));
+     }
+-    if button == "MMB" {
+-        // A white channel around a dark scroll wheel.
+-        contours.push(polygon(&[(608, 300), (672, 300), (672, 480), (608, 480)], true));
+-        contours.push(polygon(&[(623, 330), (657, 330), (657, 450), (623, 450)], false));
+-    }
+     contours
+ }
+ 
+ /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
+ /// in two rows of two keys for four. `None` when a character has no glyph.
+ fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
+-    if let [button @ ("LMB" | "RMB" | "MMB")] = *keys {
++    if let [button @ ("LMB" | "RMB")] = *keys {
+         return Some(mouse_button(button));
+     }
+     let rows: Vec<String> = if keys.len() == 4 {
+@@ -1518,6 +1513,15 @@
+     }
+ 
+     #[test]
++    fn middle_click_uses_darners_mmb_keycap() {
++        let bound = [(PadControl::RightStick, vec![0x04])];
++        let keys = super::labels_for(Some(&bound), &[PadControl::RightStick]).unwrap();
++        assert_eq!(keys, ["MMB"]);
++        assert!(super::label(&keys, &HashMap::new()).is_none());
++        assert_eq!(super::label(&keys, &squares("MMB")).unwrap().len(), 3);
++    }
++
++    #[test]
+     fn a_label_with_a_character_without_a_glyph_is_not_drawn() {
+         assert_eq!(label(&["A", "B"], &squares("A")), None);
+         assert_eq!(label(&[], &squares("A")), None);
