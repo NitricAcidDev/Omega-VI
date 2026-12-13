@@ -1,0 +1,498 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -47,9 +47,9 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
+ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum Tile { Continue, GitHub, Multiplayer, ViMp, KeroseneMp, Settings, ServerBrowser, Back }
++enum Tile { Continue, GitHub, Fluxer, Multiplayer, ViMp, KeroseneMp, Settings }
+ fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
+-    let mut tiles = vec![Tile::Continue, Tile::GitHub];
++    let mut tiles = vec![Tile::Continue, Tile::GitHub, Tile::Fluxer];
+     if vi { tiles.push(Tile::ViMp); }
+     if kerosene { tiles.push(Tile::KeroseneMp); }
+     if !vi && !kerosene { tiles.push(Tile::Multiplayer); }
+@@ -67,10 +67,10 @@ fn tiles() -> &'static [Tile] {
+ 
+ #[test]
+ fn multiplayer_tiles_follow_installed_mods() {
+-    assert!(tiles_for(false, false)[2] == Tile::Multiplayer);
+-    assert!(tiles_for(true, false)[2] == Tile::ViMp);
+-    assert!(tiles_for(false, true)[2] == Tile::KeroseneMp);
+-    assert!(tiles_for(true, true)[2..4] == [Tile::ViMp, Tile::KeroseneMp]);
++    assert!(tiles_for(false, false)[3] == Tile::Multiplayer);
++    assert!(tiles_for(true, false)[3] == Tile::ViMp);
++    assert!(tiles_for(false, true)[3] == Tile::KeroseneMp);
++    assert!(tiles_for(true, true)[3..5] == [Tile::ViMp, Tile::KeroseneMp]);
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -83,11 +83,10 @@ pub const RIGHT: u8 = 8;
+ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ 
+-pub enum Action { None, Settings, GitHub, ViMpBrowser, Quit }
++pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, Quit }
+ 
+ struct Input {
+     selected: usize,
+-    vi_mp_return: Option<usize>,
+     held: u8,
+     quit_until: Option<Instant>,
+     device: Device,
+@@ -95,7 +94,7 @@ struct Input {
+ 
+ static OPEN: AtomicBool = AtomicBool::new(false);
+ static INPUT: Mutex<Input> = Mutex::new(Input {
+-    selected: 0, vi_mp_return: None, held: 0, quit_until: None, device: Device::Keys,
++    selected: 0, held: 0, quit_until: None, device: Device::Keys,
+ });
+ 
+ #[derive(Default)]
+@@ -147,6 +146,31 @@ pub fn pointer(x: f32, y: f32, button: Option<bool>) -> bool {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn continue_carousel_holds_crossfades_and_wraps() {
++        let slide = |ms| Slide::at(Duration::from_millis(ms), 2);
++        assert!(slide(0) == Slide::default());
++        assert!(slide(5999) == Slide::default());
++        assert_eq!(slide(6500).fade, FADE_STEPS / 2);
++        assert_eq!(slide(7000).index, 1);
++        assert!(slide(14000) == Slide::default());
++        assert!(Slide::at(Duration::from_secs(7), 1) == Slide::default());
++    }
++
++    #[test]
++    fn community_links_and_multiplayer_tiles_share_rows() {
++        for kinds in [tiles_for(false, false), tiles_for(true, true)] {
++            let layout = layout((1920, 1080), &kinds);
++            assert_eq!(layout.tiles.len(), kinds.len());
++            assert_eq!(layout.tiles[1].1, layout.tiles[2].1);
++            assert!(layout.tiles[1].2 < layout.tiles[2].0);
++            if kinds.contains(&Tile::KeroseneMp) {
++                assert_eq!(layout.tiles[3].1, layout.tiles[4].1);
++                assert!(layout.tiles[3].2 < layout.tiles[4].0);
++            }
++        }
++    }
++
+     #[test]
+     fn pointer_requires_press_and_release_in_same_tile() {
+         let mut p = Pointer { tiles: vec![(0.1, 0.2, 0.4, 0.6), (0.5, 0.2, 0.9, 0.6)], ..Default::default() };
+@@ -176,7 +200,7 @@ pub fn showing() -> bool {
+ 
+ pub fn input(held: u8, device: Device) -> Action {
+     let mut input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
+-    let tiles = page_tiles(input.vi_mp_return.is_some());
++    let tiles = tiles();
+     let mut pressed = held & !input.held;
+     input.held = held;
+     let (click, hover) = {
+@@ -201,7 +225,6 @@ pub fn input(held: u8, device: Device) -> Action {
+     let now = Instant::now();
+     if pressed & BACK != 0 {
+         ui_audio::queue(Sound::Back);
+-        if close_vi_mp(&mut input) { return Action::None; }
+         if input.quit_until.is_some_and(|until| until > now) {
+             return Action::Quit;
+         }
+@@ -225,28 +248,19 @@ pub fn input(held: u8, device: Device) -> Action {
+             Tile::Settings => Action::Settings,
+             Tile::GitHub => Action::GitHub,
+             Tile::Multiplayer => Action::None,
+-            Tile::ViMp => {
+-                input.vi_mp_return = Some(input.selected);
+-                input.selected = 0;
+-                reset_pointer_tiles();
+-                Action::None
+-            }
+-            Tile::ServerBrowser => Action::ViMpBrowser,
+-            Tile::Back => {
+-                close_vi_mp(&mut input);
+-                Action::None
+-            }
++            Tile::Fluxer => Action::Fluxer,
++            Tile::ViMp => Action::ViMpBrowser,
+         };
+     }
+     let previous = input.selected;
+     if pressed & LEFT != 0 {
+         input.selected = if input.selected > 0
+-            && tiles[input.selected - 1..=input.selected] == [Tile::ViMp, Tile::KeroseneMp] {
++            && paired(&tiles[input.selected - 1..=input.selected]) {
+             input.selected - 1
+         } else { 0 };
+     } else if pressed & RIGHT != 0 {
+         if input.selected == 0 { input.selected = 1; }
+-        else if tiles.get(input.selected..input.selected + 2) == Some(&[Tile::ViMp, Tile::KeroseneMp]) {
++        else if tiles.get(input.selected..input.selected + 2).is_some_and(paired) {
+             input.selected += 1;
+         }
+     } else if pressed & DOWN != 0 {
+@@ -264,22 +278,7 @@ pub(super) struct View {
+     quit: bool,
+     device: Device,
+     warming: bool,
+-    vi_mp: bool,
+-}
+-
+-fn page_tiles(vi_mp: bool) -> &'static [Tile] {
+-    if vi_mp { &[Tile::ServerBrowser, Tile::Back] } else { tiles() }
+-}
+-
+-fn reset_pointer_tiles() {
+-    *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
+-}
+-
+-fn close_vi_mp(input: &mut Input) -> bool {
+-    let Some(selected) = input.vi_mp_return.take() else { return false };
+-    input.selected = selected;
+-    reset_pointer_tiles();
+-    true
++    slide: Slide,
+ }
+ 
+ pub(super) fn view() -> View {
+@@ -289,7 +288,7 @@ pub(super) fn view() -> View {
+         quit: input.quit_until.is_some_and(|until| until > Instant::now()),
+         device: input.device,
+         warming: super::super::pipeline::startup_active(),
+-        vi_mp: input.vi_mp_return.is_some(),
++        slide: artwork().as_ref().map_or(Slide::default(), Artwork::slide),
+     }
+ }
+ 
+@@ -297,11 +296,12 @@ static BACKGROUND: Mutex<Option<((u32, u32), Vec<u8>)>> = Mutex::new(None);
+ 
+ pub(super) fn release_background() {
+     *BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
++    *artwork() = None;
+ }
+ 
+ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+-    let tiles = page_tiles(shown.vi_mp);
+-    let layout = layout(size, tiles, shown.vi_mp);
++    let tiles = tiles();
++    let layout = layout(size, tiles);
+     let pixels = {
+         let mut cached = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
+         if cached.as_ref().is_none_or(|(at, _)| *at != size) {
+@@ -309,7 +309,9 @@ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+         }
+         let (_, background) = cached.as_ref()?;
+         let gate = shown.warming.then_some("Preparing shaders");
+-        render(background, &layout, tiles, shown.selected, shown.quit, gate, shown.device, shown.vi_mp)?
++        let mut art = artwork();
++        let art = art.get_or_insert_with(Artwork::load);
++        render(background, &layout, tiles, shown, gate, art)?
+     };
+     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+     POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
+@@ -344,28 +346,31 @@ impl Layout {
+     }
+ }
+ 
+-fn layout((width, height): (u32, u32), kinds: &[Tile], vi_mp: bool) -> Layout {
++fn paired(kinds: &[Tile]) -> bool {
++    matches!(kinds, [Tile::GitHub, Tile::Fluxer] | [Tile::ViMp, Tile::KeroseneMp])
++}
++
++fn layout((width, height): (u32, u32), kinds: &[Tile]) -> Layout {
+     let k = height as f32 / 1080.0;
+     let plan_w = (width as f32).min(height as f32 * 16.0 / 9.0);
+     let ox = (width as f32 - plan_w) / 2.0;
+     let x = |v: f32| ox + v * plan_w / 1920.0;
+     let y = |v: f32| v * k;
+-    let (top, bottom) = (if vi_mp { 380.0 } else { 262.0 }, 862.0);
+-    let split = kinds.windows(2).any(|pair| pair == [Tile::ViMp, Tile::KeroseneMp]);
++    let (top, bottom) = (262.0, 862.0);
+     let mut tiles = vec![(x(120.0), y(top), x(1040.0), y(bottom))];
+-    let rows = kinds.len().saturating_sub(if split { 2 } else { 1 }).max(1);
++    let rows = kinds.len() - 1 - kinds.windows(2).filter(|pair| paired(pair)).count();
+     let gap = 20.0;
+     let each = (bottom - top - gap * (rows - 1) as f32) / rows as f32;
+     let mut row = 0;
+-    for &kind in &kinds[1..] {
++    for index in 1..kinds.len() {
+         let y0 = top + row as f32 * (each + gap);
+-        let (left, right) = match (kind, split) {
+-            (Tile::ViMp, true) => (1080.0, 1430.0),
+-            (Tile::KeroseneMp, true) => (1450.0, 1800.0),
+-            _ => (1080.0, 1800.0),
+-        };
++        let left_half = kinds.get(index..index + 2).is_some_and(paired);
++        let right_half = paired(&kinds[index - 1..=index]);
++        let (left, right) = if left_half { (1080.0, 1430.0) }
++            else if right_half { (1450.0, 1800.0) }
++            else { (1080.0, 1800.0) };
+         tiles.push((x(left), y(y0), x(right), y(y0 + each)));
+-        if !split || kind != Tile::ViMp { row += 1; }
++        if !left_half { row += 1; }
+     }
+     Layout { size: (width, height), tiles, logo: (x(120.0), y(86.0)), hints: (x(120.0), y(930.0), x(1800.0), y(990.0)), k }
+ }
+@@ -376,10 +381,10 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+         Tile::Continue => ((92, 34, 128), (255, 96, 150), (255, 196, 110)),
+         Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+         Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
+-        Tile::ViMp | Tile::ServerBrowser => ((19, 43, 75), (48, 114, 167), (172, 226, 255)),
++        Tile::ViMp => ((19, 43, 75), (48, 114, 167), (172, 226, 255)),
+         Tile::KeroseneMp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
+-        Tile::Back => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
++        Tile::Fluxer => ((31, 24, 75), (84, 66, 169), (186, 168, 255)),
+     }
+ }
+ 
+@@ -387,12 +392,11 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+     match tile {
+         Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
+-        Tile::GitHub => ("GITHUB".to_owned(), "Omega VI's page and updates".to_owned()),
++        Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
+         Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
+         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
+         Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Continue into the game".to_owned(), capitalised)),
+-        Tile::ServerBrowser => ("SERVER BROWSER".to_owned(), "Open the VI-MP client to choose a server".to_owned()),
+-        Tile::Back => ("BACK".to_owned(), "Return to the Omega start screen".to_owned()),
++        Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
+         Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
+     }
+ }
+@@ -788,60 +792,164 @@ impl Photo {
+     }
+ }
+ 
+-fn photo(c: &mut Canvas, size: (u32, u32), (l, t, r, b): Rect, radius: f32, tile: Tile) -> bool {
+-    static PHOTOS: OnceLock<[Option<Photo>; 4]> = OnceLock::new();
+-    let index = match tile {
+-        Tile::Continue => 0,
+-        Tile::ViMp | Tile::ServerBrowser => 1,
+-        Tile::KeroseneMp => 2,
+-        Tile::Settings => 3,
+-        _ => return false,
+-    };
+-    let Some(image) = &PHOTOS.get_or_init(|| {
++impl Photo {
++    fn pixel(&self, x: usize, y: usize) -> &[u8] {
++        let at = (self.height - 1 - y) * self.stride + x * 3;
++        &self.bytes[at..at + 3]
++    }
++
++    fn cover(&self, (l, t, r, b): Rect, xs: std::ops::Range<usize>, ys: std::ops::Range<usize>) -> CoveredPhoto<'_> {
++        let zoom = ((r - l) / self.width as f32).max((b - t) / self.height as f32);
++        let sample = |output: usize, middle: f32, extent: usize| {
++            ((output as f32 + 0.5 - middle) / zoom + extent as f32 / 2.0)
++                .clamp(0.0, (extent - 1) as f32) as usize
++        };
++        CoveredPhoto {
++            bytes: &self.bytes,
++            columns: xs.map(|x| sample(x, (l + r) / 2.0, self.width) * 3).collect(),
++            rows: ys.map(|y| (self.height - 1 - sample(y, (t + b) / 2.0, self.height)) * self.stride).collect(),
++        }
++    }
++}
++
++struct CoveredPhoto<'a> {
++    bytes: &'a [u8],
++    columns: Vec<usize>,
++    rows: Vec<usize>,
++}
++
++impl CoveredPhoto<'_> {
++    fn pixel(&self, x: usize, y: usize) -> &[u8] {
++        let at = self.rows[y] + self.columns[x];
++        &self.bytes[at..at + 3]
++    }
++}
++
++const SLIDE_HOLD_MS: u128 = 6000;
++const FADE_MS: u128 = 1000;
++const FADE_STEPS: u8 = 16;
++
++#[derive(Clone, Copy, Default, PartialEq, Eq)]
++struct Slide {
++    index: usize,
++    fade: u8,
++}
++
++impl Slide {
++    fn at(elapsed: Duration, count: usize) -> Self {
++        if count < 2 { return Self::default(); }
++        let slot = SLIDE_HOLD_MS + FADE_MS;
++        let elapsed = elapsed.as_millis();
++        let index = (elapsed / slot % count as u128) as usize;
++        let faded = (elapsed % slot).saturating_sub(SLIDE_HOLD_MS);
++        let fade = (faded * u128::from(FADE_STEPS) / FADE_MS) as u8;
++        Self { index, fade }
++    }
++}
++
++struct Artwork {
++    slides: Vec<Photo>,
++    tiles: [Option<Photo>; 3],
++    fluxer: Option<Photo>,
++    since: Instant,
++}
++
++impl Artwork {
++    fn load() -> Self {
+         let root = std::env::var_os("OMEGA_MENU_ART_DIR").map(std::path::PathBuf::from);
+-        ["continue.bmp", "vi-mp.bmp", "kerosene.bmp", "settings.bmp"]
+-            .map(|name| root.as_ref().and_then(|root| Photo::read(&root.join(name))))
+-    })[index] else { return false };
++        let read = |name: &str| root.as_ref().and_then(|root| Photo::read(&root.join(name)));
++        let mut slides = (1..=9).filter_map(|n| read(&format!("continue-{n:02}.bmp"))).collect::<Vec<_>>();
++        if slides.is_empty() {
++            slides.extend(read("continue.bmp"));
++        }
++        Self {
++            slides,
++            tiles: ["vi-mp.bmp", "kerosene.bmp", "settings.bmp"].map(read),
++            fluxer: read("fluxer.bmp"),
++            since: Instant::now(),
++        }
++    }
++
++    fn slide(&self) -> Slide {
++        Slide::at(self.since.elapsed(), self.slides.len())
++    }
++
++    fn photo(&self, tile: Tile, slide: Slide) -> Option<&Photo> {
++        match tile {
++            Tile::Continue => self.slides.get(slide.index),
++            Tile::ViMp => self.tiles[0].as_ref(),
++            Tile::KeroseneMp => self.tiles[1].as_ref(),
++            Tile::Settings => self.tiles[2].as_ref(),
++            _ => None,
++        }
++    }
++}
++
++fn artwork() -> std::sync::MutexGuard<'static, Option<Artwork>> {
++    static ART: Mutex<Option<Artwork>> = Mutex::new(None);
++    ART.lock().unwrap_or_else(|error| error.into_inner())
++}
++
++fn fluxer_mark(c: &mut Canvas, logo: Option<&Photo>, x: f32, y: f32, edge: u32) {
++    let Some(logo) = logo else { return };
++    let edge = edge.max(1);
++    let mut pixels = Vec::with_capacity(edge as usize * edge as usize * 4);
++    for row in 0..edge as usize {
++        for col in 0..edge as usize {
++            let source = logo.pixel(col * logo.width / edge as usize, row * logo.height / edge as usize);
++            let opacity = source.iter().copied().max().unwrap_or(0);
++            pixels.extend([255, 255, 255, opacity]);
++        }
++    }
++    let half = edge as f32 / 2.0;
++    c.blend((x - half).round() as i32, (y - half).round() as i32, edge, &pixels);
++}
++
++fn photo(
++    c: &mut Canvas, size: (u32, u32), area @ (l, t, r, b): Rect, radius: f32,
++    tile: Tile, slide: Slide, art: &Artwork,
++) -> bool {
++    let Some(image) = art.photo(tile, slide) else { return false };
++    let next = (tile == Tile::Continue && slide.fade > 0)
++        .then(|| &art.slides[(slide.index + 1) % art.slides.len()]);
++    let fade = f32::from(slide.fade) / f32::from(FADE_STEPS);
+     let radius = radius.min((r - l).min(b - t) / 2.0);
+-    let zoom = ((r - l) / image.width as f32).max((b - t) / image.height as f32);
+-    let center = ((r + l) / 2.0, (b + t) / 2.0);
++    let xs = (l.ceil() as usize)..(r.floor() as usize).min(size.0 as usize);
++    let ys = (t.ceil() as usize)..(b.floor() as usize).min(size.1 as usize);
++    let image = image.cover(area, xs.clone(), ys.clone());
++    let next = next.map(|next| next.cover(area, xs.clone(), ys.clone()));
+     let dst = c.pixels_mut();
+-    for y in (t.ceil() as usize)..(b.floor() as usize).min(size.1 as usize) {
++    for (row, y) in ys.enumerate() {
+         let fy = y as f32 + 0.5;
+-        let source_y = ((fy - center.1) / zoom + image.height as f32 / 2.0)
+-            .clamp(0.0, (image.height - 1) as f32) as usize;
+-        let source_row = image.height - 1 - source_y;
+-        for x in (l.ceil() as usize)..(r.floor() as usize).min(size.0 as usize) {
++        let ink = 0.78 - 0.32 * ((fy - t) / (b - t));
++        for (column, x) in xs.clone().enumerate() {
+             let fx = x as f32 + 0.5;
+             let edge_x = fx.clamp(l + radius, r - radius);
+             let edge_y = fy.clamp(t + radius, b - radius);
+             if (fx - edge_x).powi(2) + (fy - edge_y).powi(2) > radius * radius { continue; }
+-            let source_x = ((fx - center.0) / zoom + image.width as f32 / 2.0)
+-                .clamp(0.0, (image.width - 1) as f32) as usize;
+-            let source = source_row * image.stride + source_x * 3;
+             let target = (y * size.0 as usize + x) * 4;
+-            let ink = 0.78 - 0.32 * ((fy - t) / (b - t));
+-            for channel in 0..3 {
+-                dst[target + channel] = (f32::from(image.bytes[source + channel]) * ink) as u8;
++            let pixel = image.pixel(column, row);
++            if let Some(next) = &next {
++                let incoming = next.pixel(column, row);
++                for channel in 0..3 {
++                    dst[target + channel] =
++                        ((f32::from(pixel[channel]) * (1.0 - fade) + f32::from(incoming[channel]) * fade) * ink) as u8;
++                }
++            } else {
++                for channel in 0..3 {
++                    dst[target + channel] = (f32::from(pixel[channel]) * ink) as u8;
++                }
+             }
+         }
+     }
+     true
+ }
+ 
+-fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device, vi_mp: bool) -> Option<Canvas> {
++fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Option<&str>, art: &Artwork) -> Option<Canvas> {
++    let View { selected: at, quit, device, slide, .. } = shown;
+     let (w, h) = l.size;
+     let mut c = Canvas::new(w, h)?;
+     c.pixels_mut().copy_from_slice(background);
+-    if vi_mp {
+-        let x = l.tiles[1].0;
+-        let y = l.tiles[1].1 - l.px(100.0) as f32;
+-        let title = Face::ui(l.px(36.0), true);
+-        let body = Face::ui(l.px(21.0), false);
+-        c.text_mid(x as i32, y as i32, "VI-MP  /  MULTIPLAYER", title, theme::CYAN, false);
+-        let status = "Omega closes when the server browser opens.";
+-        c.text_mid(x as i32, (y + l.px(50.0) as f32) as i32, status, body, theme::TEXT, false);
+-    }
+     let k = l.k;
+     let shadow = (2.0 * k).max(1.0) as i32;
+ 
+@@ -870,11 +978,13 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool,
+         c.round_rect((x0 + 6.0 * k, y0 + 10.0 * k, x1 + 6.0 * k, y1 + 10.0 * k), radius, (0, 0, 0), (0, 0, 0), 0.45, None);
+         // Its own small picture: a sky, a sun low over the water and a skyline.
+         c.round_rect(r, radius, left, right, 1.0, None);
+-        let has_photo = photo(&mut c, l.size, r, radius, tile);
++        let has_photo = photo(&mut c, l.size, r, radius, tile, slide, art);
+         let d = th.min(tw) * if i == 0 { 0.62 } else { 0.7 };
+         let (sx, sy) = (x0 + tw * if i == 0 { 0.62 } else { 0.78 }, y0 + th * 0.58);
+         if tile == Tile::GitHub {
+             github_mark(&mut c, sx, sy, (d * 0.86).round() as u32);
++        } else if tile == Tile::Fluxer {
++            fluxer_mark(&mut c, art.fluxer.as_ref(), sx, sy, (d * 0.86).round() as u32);
+         } else if !has_photo {
+             c.round_rect((sx - d / 2.0, sy - d / 2.0, sx + d / 2.0, sy + d / 2.0), d / 2.0, sun, sun, 0.55, None);
+         for b in 0..4 {
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -533,6 +533,14 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+                 let _ = std::process::Command::new("explorer.exe")
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
++            start::Action::Fluxer => {
++                let url = std::env::var("OMEGA_FLUXER_URL").ok();
++                let url = url.as_deref().filter(|url| {
++                    ["https://fluxer.com/", "https://fluxer.gg/"].iter().any(|base| url.starts_with(base))
++                        && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
++                }).unwrap_or("https://fluxer.com/channels/@me");
++                let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
++            }
+             start::Action::ViMpBrowser => request_vi_mp(),
+             start::Action::Quit => larp_gpu::overlay::close_start_window(),
+         }
