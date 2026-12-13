@@ -1,0 +1,138 @@
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -803,6 +803,21 @@ mod sampler {
+         assert_eq!(mark, Some(u16::MAX));
+     }
+ 
++    fn shown_groups() -> &'static [bool; 8] {
++        static GROUPS: std::sync::OnceLock<[bool; 8]> = std::sync::OnceLock::new();
++        GROUPS.get_or_init(|| [
++            "FPS", "GAME", "PICTURE", "GPU", "MEMORY", "CPU", "SPECS", "GRAPHS",
++        ].map(|group| std::env::var_os(format!("OMEGA_PANEL_{group}")).is_none_or(|value| value != "0")))
++    }
++
++    fn finish_group(rows: &mut Vec<Row>, start: &mut usize, shown: bool) {
++        if !shown { rows.truncate(*start); }
++        if rows.len() > *start {
++            rows.push(Row { band: Band::Rule, spans: Vec::new() });
++        }
++        *start = rows.len();
++    }
++
+     impl Sampler {
+         fn panel(&self) -> Panel {
+             // The title's frames: the last second's rate, large, and its
+@@ -850,14 +865,15 @@ mod sampler {
+             if Size::of(self.toggles) == Size::Simple {
+                 return Panel { columns: COLUMNS, rows: vec![Row { band: Band::Head, spans: head }] };
+             }
+-            let divider = || Row { band: Band::Rule, spans: Vec::new() };
++            let groups = shown_groups();
++            let mut group_start = 0;
+             let frame_ms = if n > 0 { sum / n as f32 } else { 0.0 };
+             let mut rows = vec![
+                 line("FPS", if frame_ms > 0.0 { format!("{:.1}", 1000.0 / frame_ms) } else { "-".into() }, Tone::Value),
+                 line("Frame", format!("{frame_ms:.1} ms"), Tone::Text),
+                 line("Longest", format!("{longest:.0} ms"), Tone::Dim),
+-                divider(),
+             ];
++            finish_group(&mut rows, &mut group_start, groups[0]);
+             rows.push(line("Console", crate::console::current().name(), Tone::Text));
+             let id = option_env!("VODKA_BUILD_ID").and_then(|value| value.strip_prefix("omega-"));
+             static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+@@ -872,7 +888,7 @@ mod sampler {
+                 let _ = write!(build, " ({})", id.chars().take(7).collect::<String>());
+             }
+             rows.push(line("Build", build, Tone::Dim));
+-            rows.push(divider());
++            finish_group(&mut rows, &mut group_start, groups[1]);
+ 
+             let sizes = crate::dlss::dispatch_sizes();
+             if let Some([rw, rh, ow, oh]) = sizes {
+@@ -904,7 +920,7 @@ mod sampler {
+                 else if crate::rt::hardware_ready() { ("Hardware (DXR)", Tone::Rgb([255, 79, 163])) }
+                 else { ("Requested", Tone::Dim) };
+             rows.push(line("Ray tracing", rt, tone));
+-            rows.push(divider());
++            finish_group(&mut rows, &mut group_start, groups[2]);
+ 
+             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+             let [draws, dropped, prep, wait, copies] =
+@@ -927,7 +943,7 @@ mod sampler {
+                     rows.push(line("Copy prep", format!("{copies:.1} ms  {copied:.0} MB"), Tone::Dim));
+                 }
+             }
+-            rows.push(divider());
++            finish_group(&mut rows, &mut group_start, groups[3]);
+ 
+             let game_ram = crate::host::private_resident();
+             rows.push(line("Game RAM", format!("{:.1} GB", gb(game_ram)), Tone::Value));
+@@ -939,7 +955,7 @@ mod sampler {
+                 rows.push(line("Shared", format!("{:.1} GB", gb(shared[1])), Tone::Dim));
+                 memory = Some((used, budget));
+             }
+-            rows.push(divider());
++            finish_group(&mut rows, &mut group_start, groups[4]);
+ 
+             let cpu = super::cpu_percent();
+             if let Some((own, pc, busiest)) = cpu {
+@@ -974,10 +990,11 @@ mod sampler {
+                     rows.push(line(label, value, tone));
+                 }
+             }
+-            rows.push(divider());
++            finish_group(&mut rows, &mut group_start, groups[5]);
+             let ratio = |used, total| (total > 0).then_some(used as f32 / total as f32);
+             HISTORY.with_borrow_mut(|history| {
+-                history.specs(self.last, &mut rows);
++                if groups[6] { history.specs(self.last, &mut rows); }
++                if !groups[7] { return; }
+                 let samples = [
+                     (frame_ms > 0.0).then_some(1000.0 / frame_ms / 60.0),
+                     cpu.map(|(game, _, _)| game / 100.0),
+@@ -986,14 +1003,18 @@ mod sampler {
+                 ];
+                 history.append(self.toggles, self.last, samples, &mut rows);
+             });
+-            if let Some(submit) = submit_meter(prep, wait) {
++            if groups[7] && let Some(submit) = submit_meter(prep, wait) {
+                 rows.push(line("Submit", format!("{prep:.1} ms prep  {wait:.1} ms wait"), Tone::Dim));
+                 rows.push(submit);
+             }
+-            if let Some((used, budget)) = memory {
++            if groups[7] && let Some((used, budget)) = memory {
+                 rows.push(line("VRAM pools", "Budget mark", Tone::Dim));
+                 rows.push(vram_meter(budget, used));
+             }
++            if rows.last().is_some_and(|row| row.band == Band::Rule) { rows.pop(); }
++            if rows.is_empty() {
++                rows.push(Row { band: Band::Plain, spans: vec![span(0, "No stats selected", Tone::Dim)] });
++            }
+             Panel { columns: COLUMNS, rows }
+         }
+     }
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -1042,7 +1042,19 @@ mod copy {
+         }
+         let (x, y) = match place {
+             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
+-            Place::Corner => (inset, inset),
++            Place::Corner => {
++                static SIDE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
++                let (right, bottom) = *SIDE.get_or_init(|| match std::env::var("OMEGA_HUD_SIDE").as_deref() {
++                    Ok("right") => (true, false),
++                    Ok("bottom-left") => (false, true),
++                    Ok("bottom-right") => (true, true),
++                    _ => (false, false),
++                });
++                (
++                    if right { width - f.Width - inset } else { inset },
++                    if bottom { height - f.Height - inset } else { inset },
++                )
++            }
+             Place::Top => ((width - f.Width) / 2, inset),
+         };
+         let from = D3D12_TEXTURE_COPY_LOCATION {
