@@ -5,55 +5,39 @@ available under **About → Legacy runner**. Build it with `./Build-Omega.ps1 -L
 
 ## Default runner
 
-The preview uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
-by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under
-GPL-3.0. It retains the upstream renderer and replacement shaders.
-With the game closed, run `./Build-Omega.ps1` in PowerShell
-to build the preview and launcher. To build only the preview, run
-`./scripts/Build-OmegaVodka.ps1`.
-Pass `-Upstream` to use an existing checkout at the pinned commit and
-`-RuntimeDirectory` to reuse an existing copy of the runtime files.
+Omega uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
+by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under GPL-3.0.
+With the game closed, run `./Build-Omega.ps1` in PowerShell to build the
+runner and launcher. To build only the runner, use
+`./scripts/Build-OmegaVodka.ps1`. Pass `-Upstream` for a local checkout at
+the pinned revision and `-RuntimeDirectory` to reuse the runtime files.
 
-The existing **Omega VI Launcher** shortcut starts and warms up this runner.
-The legacy launcher stays available from About.
-Its preferences and logs are stored under `%LOCALAPPDATA%\Omega\vodka\launcher`.
-On first open it borrows the game folder and console selection from the
-standard launcher. System → Update builds the runner for the launcher
-that opened it and checks the preview files before reusing the build.
-Repair requests a full rebuild.
-The preview has its own `omega.exe` and runtime directory under
-`%LOCALAPPDATA%\Omega\vodka-runner`. Its settings and cache are under
-`%LOCALAPPDATA%\Omega\vodka`. On the first preview launch for a title,
-the launcher copies its Omega saves and persistent storage into that
-preview folder. Further save changes stay in the profile where they were
-made. The launcher publishes the exact graphics choices from the preview
-runner under Omega's settings categories and Game quality. F1 opens these options in
-the game, F3 shows base frame timings, and F11 switches fullscreen. The
-Warm-up page can prepare the preview's shaders and show its live progress.
-The preview includes the Omega skyline, Continue, GitHub and Settings start
-tiles and waits for queued shaders before Continue opens the game menu.
-Use mouse, keyboard or controller. Alt+Enter is ignored. The preview leaves first-person controls to mods.
+The existing **Omega VI Launcher** shortcut runs Omega. **About → Legacy
+runner** opens the former launcher. System → Update builds and checks the
+selected runner. Repair rebuilds it.
 
-Preview Settings sorts the pinned runner's graphics options into Omega's existing
-categories and **Game quality**. Preview shows the settings its runner
-supports. Its launcher and F1 use the same preview bindings file.
-F1 shows all 109 graphics rows, including output resolution. Both F1 and
-the launcher write the next resolution to `output.txt`. A change takes
-effect when the launcher starts the game again. The separate hardware
-RT switch lives in the launcher. The two 1080p presets set hardware RT,
-Ray Reconstruction and DLSS Native or Balanced and disable frame generation.
-The Home page has Quick Settings for the preview runner and a Play time
-card with a per-save breakdown. The preview copies the original meter
-only when it imports a title's saves. Subsequent time stays in each
-profile. F1 also shows the active profile's total and time for the current save.
+Omega looks for the original story saves, storage and play-time meter in
+`%LOCALAPPDATA%\Omega\data`. For titles missing from that folder, the
+launcher can import the corresponding profile from the former preview
+folder. It keeps both copies when the original profile already exists.
+Achievements continue to use the shared Meritline progress file. If
+Meritline was installed for Legacy, Omega imports its plugin on first
+story launch. Multiplayer uses a separate profile.
 
-In the preview's Mods page, enable Kerosene and Kerosene MP before a
-story launch. In the start screen, Kerosene MP continues into the game.
-The in-game Kerosene menu controls when its multiplayer connects.
-The **Load VI-MP** switch selects a separate freeroam save folder and
-ViceHook for the next launch. The VI-MP start-screen page opens the
-VI-MP client for server selection. The two multiplayer mods use separate
-directories and load in separate sessions.
+The start screen waits for queued shaders before Continue. Use F1 for
+settings, F3 for base timings and F11 for fullscreen. In F1, use Left/Right
+to change settings and Tab to focus the tab strip. Q/E and the controller
+shoulder buttons switch tabs. The launcher and F1 share graphics settings
+and bindings. Resolution changes take effect on restart. The launcher has
+Game Settings, Quick Settings, per-save play time and shader warm-up.
+The Game quality tab includes draw distance, population density and TAA.
+The Frame generation FPS cap applies only while a generator is running.
+
+Enable each multiplayer mod in Mods to show its own start-screen tile.
+Kerosene MP continues into the story session and connects from its in-game
+mod menu. VI-MP opens its server browser after Omega exits. Choosing a
+server starts the current Omega runner with VI-MP and separate saves.
+VI-MP requires game build 1.0.2.1.
 
 The expanded F3 view reports preparation, copy time, GPU waits, draws,
 drops, render sizes, upscaler, CPU and memory. The F3 panel uses Omega's font, colours and compact stat rows. Some counter groups differ from the original because this runner exposes different measurements. Set
@@ -67,7 +51,7 @@ distinguish translation failures from host pipeline creation failures.
 
 Use the Legacy launcher for comparison while verifying the start screen,
 F1, F3 and multiplayer in the default runner.
-Compare the same scene and graphics settings on the preview with Frame
+Compare the same scene and graphics settings with Frame
 Generation off before attributing FPS or rendering changes to the port.
 
 ## Layout

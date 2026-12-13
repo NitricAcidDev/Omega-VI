@@ -586,7 +586,7 @@ function settingTip(item) {
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
   const text = state.vodkaSelected && item.key === "OMEGA_DLSS_PRESET"
     ? "Default uses the preview runner’s K model. Auto chooses the model from the upscaler mode at launch."
-    : TIPS[item.key] || item.help || `${item.label}.`;
+    : TIPS[item.key] || item.detail || item.help || `${item.label}.`;
   const when = !runnerRow ? "Used when you press Launch."
     : state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
     : item.live ? "Live: changes at once, also while the game runs."
@@ -682,10 +682,6 @@ function buildVodkaGraphics() {
       selectPage(available[next].dataset.settingsPane, true);
     };
   }
-  $("#openPreviewGraphics").onclick = () => {
-    show("settings");
-    selectPage("picture", true);
-  };
   const filterRows = () => {
     const query = search.value.trim().toLowerCase();
     for (const setting of list.querySelectorAll(".setting")) {
@@ -704,6 +700,11 @@ function buildVodkaGraphics() {
       await loadVodkaGraphics();
     };
   }
+  const homeKeys = { upscaler_mode: "#mainRenderBox", resolution: "#mainResBox", preview_rt: "#mainRtBox" };
+  const defaults = { display_mode: "Borderless", upscaler: "Auto", frame_generator: "Auto", reflex: "On",
+    upscaler_sharpening: "0.2", upscaler_sharpener: "RCAS", frame_generation: "Off" };
+  $("#mainNative").onclick = async () => { await run("vodkaPreset", { mode: "native" }); await loadVodkaGraphics(); };
+  $("#mainBalanced").onclick = async () => { await run("vodkaPreset", { mode: "balanced" }); await loadVodkaGraphics(); };
   const quickKeys = ["upscaler_mode", "frame_generation", "frame_rate", "display_mode",
     "upscaler", "resolution", "preview_rt"];
   const menuRows = new Map();
@@ -732,20 +733,29 @@ function buildVodkaGraphics() {
     const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
       : setting.when === "restart" ? "Applies at next launch" : "";
     const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows) : choiceLabel(value);
-    const label = setting.defaultValue ? "Title default (" + display(setting.defaultValue) + ")"
-      : "Title default (read in game)";
+    const inherited = defaults[setting.key];
+    const fixedDefault = setting.key === "display_mode" && setting.choices.includes(setting.defaultValue)
+      ? setting.defaultValue : "";
+    const stockMode = setting.key === "upscaler_mode";
+    const label = inherited || (setting.defaultValue
+      ? (stockMode || setting.page === "untested" ? "Title default" : "Default") + " (" + display(setting.defaultValue) + ")"
+      : setting.page === "untested" || stockMode ? "Title default" : "Default");
+    const detail = [setting.help, timing, setting.reason].filter(Boolean).join(" ");
+    const help = SHORT_GRAPHICS_HELP[setting.key] ||
+      (setting.help?.match(/^.{0,115}?(?:[.!?](?=\s|$)|$)/)?.[0] ?? "See details for how this setting applies.");
     const switchable = setting.choices.length === 2 &&
       setting.choices.includes("off") && setting.choices.includes("on") &&
       ["off", "on"].includes(setting.defaultValue);
     const item = {
-      local: true, key: setting.key, label: labelText, get: () => setting.value,
-      def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
+      local: true, key: setting.key, label: labelText, get: () => setting.value || fixedDefault,
+      def: isRt ? "hardware" : fixedDefault, type: switchable ? "toggle" : "choice", disabled: result.playing,
       defaultValue: setting.defaultValue, emptyLabel: label,
       choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, display(value)]),
-      help: [setting.help, timing, setting.reason, switchable ? label : ""].filter(Boolean).join(" "),
+      help, detail,
       test: setting.page === "untested",
       async onChange(value) {
         if (item.disabled) return;
+        if (fixedDefault && value === fixedDefault) value = "";
         const peers = menuRows.get(setting.key);
         for (const peer of peers) { peer.item.disabled = true; peer.control.refresh(); }
         try {
@@ -800,6 +810,16 @@ function buildVodkaGraphics() {
       closeMenu();
       list.replaceChildren();
       menuRows.clear();
+      $("#mainNative").disabled = $("#mainBalanced").disabled = result.playing;
+      for (const [key, host] of Object.entries(homeKeys)) {
+        const setting = result.rows.find(row => row.key === key);
+        $(host).replaceChildren();
+        if (setting) {
+          const control = graphicsRow(setting, result, true);
+          control.classList.add("bare");
+          $(host).append(control);
+        }
+      }
       const quickGraphics = $("#vodkaQuickGraphics");
       quickGraphics.replaceChildren();
       for (const key of quickKeys) {
@@ -828,7 +848,20 @@ function buildVodkaGraphics() {
 }
 
 // ---- Settings ----
+const SHORT_GRAPHICS_HELP = {
+  resolution: "Sets the output size. Applies on the next launch.",
+  display_mode: "Switch between borderless and windowed. F11 also switches in game.",
+  upscaler: "Choose DLSS, FSR, XeSS, or the game’s upscaler.",
+  upscaler_mode: "Sets the internal render size.",
+  frame_generation: "Adds generated frames between rendered frames.",
+  frame_generator: "Chooses which technology generates frames. Auto picks a supported option.",
+  frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
+  reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",
+  preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
+};
 const PREVIEW_SECTIONS = {
+  draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
+  taa: "game-quality", scaling_mode: "game-quality",
   resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", sync_interval: "display",
   preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
   lighting_quality: "lighting", reflection_quality: "lighting", directional_shadow_quality: "lighting",
@@ -844,12 +877,12 @@ const PREVIEW_CONTROL_NAMES = {
   upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
 };
 const PREVIEW_STATS_SETTINGS = [
-  "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
+  "OMEGA_HUD_SIDE", "OMEGA_PANEL_SEE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
-  ...PREVIEW_STATS_SETTINGS,
+  ...PREVIEW_STATS_SETTINGS, "OMEGA_FG_FPS_CAP",
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
   "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
@@ -1241,7 +1274,7 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 
 function renderState() {
   const s = state;
-  const preview = $("#previewSummary");
+  const gameCard = $(".game-card");
   const selected = !!s.vodkaSelected;
   $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
   $("#heroTitle").textContent = selected ? "Omega VI" : "Omega VI Legacy";
@@ -1254,9 +1287,8 @@ function renderState() {
     tab.hidden = !rows.some(row => selected ? row.previewGraphic || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key)
       : !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
   }
-  $(".game-card").classList.toggle("preview", selected);
-  $("#previewSummary").hidden = !selected;
-  $("#openPreviewGraphics").disabled = !s.vodkaAvailable;
+  gameCard.classList.toggle("current", selected);
+  $("#mainProfiles").hidden = !selected || !s.vodkaAvailable;
   $("#quick").hidden = selected;
   $("#vodkaQuick").hidden = !selected;
   $("#vodkaQuickUnavailable").hidden = !!s.vodkaAvailable;
@@ -1265,8 +1297,8 @@ function renderState() {
   $("#settingsTabAdvanced").hidden = !selected || !s.vodkaAvailable;
   $("#vodkaPresets").hidden = !selected || !s.vodkaAvailable;
   const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
-  if (preview.dataset.graphicsStatus !== graphicsStatus) {
-    preview.dataset.graphicsStatus = graphicsStatus;
+  if (gameCard.dataset.graphicsStatus !== graphicsStatus) {
+    gameCard.dataset.graphicsStatus = graphicsStatus;
     filter();
     window.refreshVodkaGraphics?.();
   }

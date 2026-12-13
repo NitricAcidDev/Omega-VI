@@ -198,6 +198,7 @@ const SECTIONS = [
     id: "framegen", title: "Frame generation", icon: "rocket",
     items: [
       { key: "OMEGA_MENU_FRAMEGEN", label: "Frame generation", type: "choice", choices: [["0", "Off"], ["2", "2×"], ["3", "3×"], ["4", "4×"], ["5", "5×"], ["6", "6× (most)"]], def: "0", needs: "frameGeneration", help: "Frames shown per rendered frame. Input still runs at the base rate." },
+      { key: "OMEGA_FG_FPS_CAP", label: "Frame generation FPS cap", type: "choice", choices: [["", "Unlimited"], ["60", "60"], ["90", "90"], ["120", "120"], ["144", "144"], ["165", "165"], ["240", "240"]], def: "", help: "Limits displayed FPS while frame generation is active. Applies on restart.", previewOnly: true },
       { key: "OMEGA_MENU_FG_TYPE", label: "Frame gen type", type: "choice", choices: [["auto", "Auto"], ["dlss", "DLSS"], ["fsr", "FSR 3 (RTX 20/30, needs DLSS)"], ["fsr4", "FSR 4.0.2 (experimental)"]], def: "auto", needs: "frameGeneration" },
       { key: "OMEGA_MOVIE_GATE", label: "Frame gen paused in movies", type: "toggle", choices: ["", "1"], def: "", help: "On: Frame generation pauses while the game plays a movie. In the world the game works on a movie nearly every frame, so on may leave frame generation off the whole time.", needs: "frameGeneration" },
       { key: "OMEGA_MFG_UNLOCKER", label: "MFG unlocker (mod, RTX 20/30)", type: "toggle", choices: ON, def: "", needs: "frameGeneration", help: "Someone else's mod: downloaded at the next start, then loaded." },

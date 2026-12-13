@@ -18,7 +18,7 @@ internal sealed partial class Backend
 
     private object PlaytimeState()
     {
-        string data = Path.Combine(Launcher.PreviewMode ? VodkaRoot : OmegaPaths.Root, "data");
+        string data = Path.Combine(OmegaPaths.Root, "data");
         // Read again only when a count file or a save changed.
         DateTime stamp = DateTime.MinValue;
         try
@@ -54,12 +54,12 @@ internal sealed partial class Backend
     {
         long total = 0, since = 0, estimate = 0;
         bool counted = false;
-        var known = new Dictionary<string, PlaytimeSave>(StringComparer.Ordinal);
         var saves = new List<(long at, object save)>();
         try
         {
             foreach (string title in Directory.Exists(data) ? Directory.EnumerateDirectories(data) : [])
             {
+                var known = new Dictionary<string, PlaytimeSave>(StringComparer.Ordinal);
                 string file = Path.Combine(title, PlaytimeFile);
                 if (File.Exists(file))
                 {

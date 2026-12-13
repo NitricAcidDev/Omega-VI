@@ -55,18 +55,19 @@
       <button class="btn" id="openVodkaPreview">Open Omega Launcher ›</button>
     </div>
     <div class="card game-card">
-      <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
+      <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile main-game-control" id="mainRenderBox"></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
       <div class="game-grid">
         <div class="field"><span class="field-label">Console</span>
           <div class="seg" id="consoleSeg" role="radiogroup" aria-label="Console">
             <button role="radio" data-v="series-x" data-tip="Series X: 1440p or 4K output, sharper and heavier.">Series X</button><button role="radio" data-v="series-s" data-tip="Series S: a 1080p output, softer and faster.">Series S</button>
           </div></div>
-        <div class="field"><span class="field-label">Resolution preset</span><div id="resBox"></div></div>
-        <div class="field rt"><span class="field-label">Ray tracing</span><div id="rtBox"></div></div>
+        <div class="field"><span class="field-label">Output resolution</span><div id="resBox"></div><div class="main-game-control" id="mainResBox"></div></div>
+        <div class="field rt"><span class="field-label">Ray tracing</span><div id="rtBox"></div><div class="main-game-control" id="mainRtBox"></div></div>
       </div>
-      <div id="previewSummary" hidden>
-        <button class="btn" id="openPreviewGraphics">Preview graphics ›</button>
-        <p class="muted small">First launch copies your Standard saves. Progress stays separate after that.</p>
+      <div class="row-actions" id="mainProfiles" hidden>
+        <span class="muted">1080p presets</span>
+        <button class="btn" id="mainNative">Native · DLAA</button>
+        <button class="btn" id="mainBalanced">DLSS Balanced</button>
       </div>
       <small class="sets" id="presetSets"></small>
       <small class="muted note" id="presetNote"></small>
@@ -87,7 +88,7 @@
       <div class="quick" id="vodkaQuick" hidden>
         <div id="vodkaQuickGraphics" style="display: contents"></div>
         <div id="vodkaQuickOmega" style="display: contents"></div>
-        <p class="muted small" id="vodkaQuickUnavailable" hidden>Install the preview runner to change graphics.</p>
+        <p class="muted small" id="vodkaQuickUnavailable" hidden>Install the Omega runner to change graphics.</p>
       </div>
     </div>
 
@@ -191,7 +192,7 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Meritline achievements</h3><span class="chip" id="meritlineChip">Not installed</span></div>
+      <div class="card-head" data-preview-mod><h3>Meritline achievements</h3><span class="chip" id="meritlineChip">Not installed</span></div>
       <p class="muted">Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore, by iamdopamine (MIT code licence, early build). Someone else's mod: its published DLL only works under larp, so installing downloads its pinned source from GitHub, checks every file, adds darner's name for the same game build and builds it with Rust on this PC (about a minute, needs rustup). It reads the game's own achievement reports and has no network code. Unlocks are kept in Omega's folder. Removed, nothing of it loads. Ctrl+Shift+F11 or the Xbox Guide button opens it (Windows may also open Game Bar on Guide; change it in Meritline's settings); Q/E switch tabs. Keys pressed in its list also reach the game.</p>
       <p class="muted small" id="meritlineText"></p>
       <div class="row-actions">

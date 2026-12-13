@@ -12,14 +12,36 @@ internal sealed partial class Backend
     private bool meritlinePending;
     private string? meritlineMessage;
 
+    private static string MeritlineMods => Launcher.PreviewMode ? KeroseneMods : StandardMods;
+
+    private static void ImportMeritline()
+    {
+        string name = "omega-meritline.txt";
+        string version = Path.Combine(StandardMods, name);
+        string target = Path.Combine(KeroseneMods, name);
+        string imported = Path.Combine(VodkaRoot, "meritline-imported.txt");
+        string active = Path.Combine(StandardMods, "Achievements.dll");
+        string source = File.Exists(active) ? active : active + OffSuffix;
+        if (File.Exists(imported) || !File.Exists(version) || !File.Exists(source)) return;
+        Directory.CreateDirectory(KeroseneMods);
+        if (!File.Exists(target))
+        {
+            string plugin = Path.Combine(KeroseneMods, "Achievements.dll");
+            if (!File.Exists(plugin) && !File.Exists(plugin + OffSuffix))
+                File.Copy(source, plugin);
+            File.Copy(version, target);
+        }
+        File.WriteAllText(imported, "1");
+    }
+
     private static bool MeritlineInstalled =>
-        ModFilePresent(Path.Combine(StandardMods, "Achievements.dll")) && File.Exists(Path.Combine(StandardMods, "omega-meritline.txt"));
+        ModFilePresent(Path.Combine(MeritlineMods, "Achievements.dll")) && File.Exists(Path.Combine(MeritlineMods, "omega-meritline.txt"));
 
     private static string? MeritlineVersion
     {
         get
         {
-            try { return File.ReadAllText(Path.Combine(StandardMods, "omega-meritline.txt")).Trim(); }
+            try { return File.ReadAllText(Path.Combine(MeritlineMods, "omega-meritline.txt")).Trim(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
         }
     }
@@ -72,12 +94,15 @@ internal sealed partial class Backend
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "Install-Meritline.ps1"), "-RequireClosed" })
                 start.ArgumentList.Add(argument);
+            if (PreviewMode) start.ArgumentList.Add("-CurrentRunner");
             if (remove) start.ArgumentList.Add("-Remove");
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
             var errors = installer.StandardError.ReadToEndAsync();
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
+            if (installer.ExitCode == 0 && PreviewMode)
+                File.WriteAllText(Path.Combine(VodkaRoot, "meritline-imported.txt"), "1");
             meritlineMessage = installer.ExitCode == 0
                 ? (remove ? "Meritline removed. The game starts without it."
                     : "Meritline installed. In game: Ctrl+Shift+F11 or the Xbox Guide button.")

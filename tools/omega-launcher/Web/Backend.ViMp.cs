@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection.PortableExecutable;
+using System.Text.RegularExpressions;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -36,7 +37,7 @@ internal sealed partial class Backend
             on = settings.ViMpOn,
             text = viMpPending ? "Changing the VI-MP installationâ€¦"
                 : viMpMessage ?? (installed
-                    ? settings.ViMpOn ? "VI-MP loads on the next launch with separate freeroam saves." : "Turn on Load VI-MP to use it on the next launch."
+                    ? settings.ViMpOn ? "Open VI-MP from the game’s start screen. Multiplayer uses separate saves." : "Turn on Load VI-MP to use it on the next launch."
                     : "Install VI-MP to enable its freeroam profile."),
         };
     }
@@ -83,6 +84,71 @@ internal sealed partial class Backend
             viMpPending = false;
             PushState();
         }
+    }
+
+    private void OpenViMpBrowser(ProcessStartInfo story)
+    {
+        if (!settings.ViMpOn || !ViMpInstalled)
+            throw new InvalidOperationException("Enable and install VI-MP in Mods first.");
+        if (GamePath() is not { } game || !ViMpGameSupported(game) || VodkaRunner() is not { } runner)
+            throw new InvalidOperationException("VI-MP requires Omega and game build 1.0.2.1.");
+
+        string config = Path.Combine(ViMpRoot, "omega-config.ini");
+        string sessionMods = Path.Combine(ViMpRoot, "session-mods");
+        Directory.CreateDirectory(sessionMods);
+        Directory.CreateDirectory(ViMpData);
+        var managed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["larp"] = Path.GetDirectoryName(runner)!,
+            ["game"] = game,
+            ["runtime"] = "custom",
+            ["runtime_command"] = $"\"{runner}\" run {{game}} --execute --console {(settings.SeriesX ? "series-x" : "series-s")}",
+            ["runtime_mods"] = sessionMods,
+            ["vicehook"] = Path.Combine(ViMpMods, "ViceHook.dll"),
+            ["asi"] = Path.Combine(ViMpMods, "vimp.asi"),
+            ["auto_update"] = "off",
+        };
+        var sections = Regex.Split(File.Exists(config) ? File.ReadAllText(config) : "",
+            @"(?m)(?=^[ \t]*\[[^\r\n]+\])", RegexOptions.CultureInvariant);
+        int section = Array.FindIndex(sections, text => Regex.IsMatch(text, @"^\s*\[vimp\]",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        var settingsLines = managed.Select(pair => $"{pair.Key}={pair.Value}");
+        if (section >= 0)
+        {
+            var kept = sections[section].Split('\n').Skip(1)
+                .Where(line => !managed.ContainsKey(line.Split('=', 2)[0].Trim()));
+            sections[section] = "[vimp]\n" + string.Join('\n', settingsLines.Concat(kept)).TrimEnd() + "\n\n";
+        }
+        string contents = section < 0
+            ? "[vimp]\n" + string.Join('\n', settingsLines) + "\n\n" + string.Concat(sections)
+            : string.Concat(sections);
+        string pending = config + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            File.WriteAllText(pending, contents);
+            File.Move(pending, config, overwrite: true);
+        }
+        finally { File.Delete(pending); }
+
+        var start = new ProcessStartInfo(ViMpClient)
+        {
+            WorkingDirectory = ViMpRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var pair in story.Environment) start.Environment[pair.Key] = pair.Value;
+        start.Environment.Remove("OMEGA_PREVIEW_RESTART_REQUEST");
+        start.Environment["VIMP_CONFIG"] = config;
+        start.Environment["VIMP_LOG_UPLOAD"] = "0";
+        start.Environment["LARP_DATA_DIR"] = ViMpData;
+        start.Environment["LARP_MODS_DIR"] = sessionMods;
+        start.Environment["LARP_NO_MODS"] = "0";
+        start.Environment["OMEGA_START_MENU"] = "0";
+        start.Environment["OMEGA_PLAYTIME"] = "0";
+        start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
+        start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = "0";
+        start.Environment["OMEGA_PREVIEW_VI_MP"] = "0";
+        using var browser = Process.Start(start) ?? throw new IOException("Could not start VI-MP.");
     }
 
     private static bool ViMpGameSupported(string exe)

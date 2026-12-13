@@ -16,11 +16,12 @@ resolution and ~30 FPS at Balanced on Vodka. An upstream gameplay log
 shows Ray Reconstruction using the title's reflection hit-distance
 guide. Keep checks open for the Omega build until camera pans, reflections,
 heat haze, foliage, streaming, and pipeline drops have been verified at
-matched settings. The preview retains the native renderer and uses an
-isolated save copy. Verify profile loading, the ported Omega start screen,
+matched settings. Verify profile loading, the ported Omega start screen,
 F1 and F3 behavior, and shader compatibility in the default runner.
 The owner selected this runner as the default. The previous runner is
-available through About → Legacy runner and keeps its own saves and settings.
+available through About → Legacy runner. Both story runtimes now use the
+original Omega save directory and play-time meter. The former preview’s
+save directory is preserved. VI-MP keeps separate freeroam data.
 The owner reported overlapping F1 values, custom start glyphs and
 scrolling launcher category links. The preview now has a bounded
 F1 value column, a native glyph provider and separate category tabs.
@@ -28,9 +29,7 @@ The owner also reported that the launcher hid the values behind
 “Title default” and used different controls. The launcher now
 uses the original settings rows for Vodka. It displays the runner
 defaults and records game defaults on first settings apply for
-each console. The preview now opens as its own launcher from Standard.
-Its settings cover graphics and connected Omega features. The Mods tab
-exposes the ScriptHook VI trainer and external VI-MP listing in the preview. Test the hosted trainer in gameplay. Other installers still require a Vodka compatibility pass.
+each console. The Mods tab exposes ScriptHook VI, Kerosene, Kerosene MP, VI-MP and Meritline. Check the hosted trainer and Meritline in gameplay. Legacy-only mods still need a compatibility pass.
 Verify an unset row before and after a game launch. The owner also
 reported colored vertical bands across vehicle paint, glass and chrome
 at max settings. Retest after a normal restart with the same camera
@@ -50,14 +49,15 @@ because these can overlap. Patch 12 adds frame generation, configured
 ray tracing and GPU busy rows. Test the meters in the rebuilt preview.
 The Multiplayer tile is disabled when neither mod is installed.
 Preview Mods installs Kerosene MP into the preview mod directory.
-VI-MP uses its own ViceHook and data directory when Load VI-MP is on.
-Its start-screen page opens the upstream server browser. Kerosene MP
-continues into gameplay from its tile. Verify both launch modes and a
-VI-MP server connection before closing either issue. The expanded
+VI-MP uses a session-specific ViceHook directory and freeroam saves.
+Its start-screen page requests a normal shutdown before launching the
+configured VI-MP browser. Kerosene MP continues into story play from its
+own tile. Verify both launch modes, the two-tile case, and a VI-MP server
+connection before closing either issue. The expanded
 F3 panel restores Omega's graphs and labels the measured Vodka pools.
 The Preview now has the original stats section switches and all four
 positions at launch. Verify the controls and measured counters in gameplay.
-Transparency and the remaining timing counters still need a port.
+F3 transparency now uses Darner’s alpha compositor. Confirm text stays solid in SDR and HDR with frame generation on and off. Remaining timing counters still need a port.
 The preview now has its own Quick Settings and per-save play-time meter.
 The owner reported v576's sparse categories, start-screen input latency
 and differences from Darner's F1 and F3 layout. Preview now groups game

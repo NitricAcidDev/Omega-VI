@@ -1,0 +1,276 @@
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -442,7 +442,7 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+         (0x27, menu::RIGHT),
+         (0x0D, menu::CONFIRM),
+         (0x1B, menu::BACK),
+-        (0x09, menu::NEXT_PAGE),
++        (0x09, menu::TAB_FOCUS),
+         (0x21, menu::PREV_PAGE),
+         (0x22, menu::NEXT_PAGE),
+     ];
+@@ -500,11 +500,10 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
+             start::Action::ViMpBrowser => {
+-                if let Some(client) = std::env::var_os("OMEGA_VI_MP_CLIENT").map(std::path::PathBuf::from) {
+-                    if client.is_absolute() && client.is_file() && let Some(directory) = client.parent() {
+-                        if let Err(error) = std::process::Command::new(&client).current_dir(directory).spawn() {
+-                            tracing::warn!(%error, "Could not open the VI-MP server browser");
+-                        }
++                if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
++                    match std::fs::write(path, "vi-mp\n") {
++                        Ok(()) => larp_gpu::overlay::close_start_window(),
++                        Err(error) => tracing::warn!(%error, "Could not request the VI-MP server browser"),
+                     }
+                 }
+             }
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -26,6 +26,7 @@ pub const BACK: u32 = 0x20;
+ pub const PREV_PAGE: u32 = 0x40;
+ pub const NEXT_PAGE: u32 = 0x80;
+ pub const TOGGLE: u32 = 0x100;
++pub const TAB_FOCUS: u32 = 0x200;
+ 
+ const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
+ /// A direction held repeats after this, then this often.
+@@ -123,6 +124,7 @@ struct Rebind {
+ pub(super) struct Menu {
+     open: bool,
+     page: usize,
++    tabs_focused: bool,
+     /// Per page: the option the cursor is on and the first one shown.
+     cursor: [usize; PAGE_COUNT],
+     top: [usize; PAGE_COUNT],
+@@ -146,7 +148,7 @@ pub(super) struct Menu {
+ /// All launcher choices except the private INI options.
+ fn on_page(s: &State, page: usize) -> Vec<usize> {
+     (0..s.opts.len())
+-        .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only())
++        .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only() && s.opts[i].def.key != "desired_fps")
+         .collect()
+ }
+ 
+@@ -334,14 +336,17 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
+             overlay::close_start_window();
+         }
+         Hit::Page(next) => {
++            s.menu.tabs_focused = true;
+             s.menu.edit = None;
+             s.menu.page = (s.menu.page + if next { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT;
+         }
+         Hit::Tab(page) if page < PAGE_COUNT => {
++            s.menu.tabs_focused = true;
+             s.menu.edit = None;
+             s.menu.page = page;
+         }
+         Hit::Choice(slot, _) | Hit::Row(slot) => {
++            s.menu.tabs_focused = false;
+             let page = s.menu.page;
+             let at = s.menu.top[page] + slot;
+             let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
+@@ -369,6 +374,7 @@ fn close(s: &mut State) {
+     ui_audio::queue(Sound::Close);
+     mnk::set_capturing_rebind(false);
+     s.menu.open = false;
++    s.menu.tabs_focused = false;
+     s.menu.edit = None;
+     s.menu.rebind = None;
+     s.menu.rebind_swallow = false;
+@@ -551,9 +557,9 @@ fn act_on_controls(s: &mut State, act: u32) {
+         s.menu.cursor[CONTROLS_PAGE] = (at + list.len() - 1) % list.len();
+     } else if act & DOWN != 0 {
+         s.menu.cursor[CONTROLS_PAGE] = (at + 1) % list.len();
+-    } else if act & (LEFT | PREV_PAGE) != 0 {
++    } else if act & PREV_PAGE != 0 {
+         s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
+-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
++    } else if act & NEXT_PAGE != 0 {
+         s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
+     } else if act & CONFIRM != 0 {
+         if !mnk::enabled() {
+@@ -592,6 +598,24 @@ fn act_on_controls(s: &mut State, act: u32) {
+ }
+ 
+ fn act_on(s: &mut State, act: u32) {
++    if act & TAB_FOCUS != 0 && s.menu.edit.is_none() && s.menu.rebind.is_none() {
++        s.menu.tabs_focused = !s.menu.tabs_focused;
++        s.menu.note = s.menu.tabs_focused.then(|| "Tabs selected. Left/Right switches tabs. Down or Tab returns to settings.".to_owned());
++        return;
++    }
++    if s.menu.tabs_focused {
++        if act & (LEFT | PREV_PAGE) != 0 {
++            s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
++        } else if act & (RIGHT | NEXT_PAGE) != 0 {
++            s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
++        } else if act & (DOWN | CONFIRM) != 0 {
++            s.menu.tabs_focused = false;
++            s.menu.note = None;
++        } else if act & BACK != 0 {
++            close(s);
++        }
++        return;
++    }
+     let page = s.menu.page;
+     if page == CONTROLS_PAGE {
+         act_on_controls(s, act);
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -33,7 +33,7 @@ use larp_game::hooks::SettingsManager;
+ use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+ 
+ pub use menu::{
+-    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
++    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TAB_FOCUS, TOGGLE, UP, input,
+     input_with_keys,
+ };
+ 
+diff --git a/crates/larp-gpu/src/frame.rs b/crates/larp-gpu/src/frame.rs
+--- a/crates/larp-gpu/src/frame.rs
++++ b/crates/larp-gpu/src/frame.rs
+@@ -194,6 +194,29 @@ fn next_tick(kind: u32) -> (u64, Duration) {
+     )
+ }
+ 
++/// Pace the source frames only while a frame generator is presenting.
++fn pace_generated_output() {
++    static CAP: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
++    let cap = *CAP.get_or_init(|| std::env::var("OMEGA_FG_FPS_CAP")
++        .ok().and_then(|value| value.parse().ok()).filter(|fps| (30..=360).contains(fps)).unwrap_or(0));
++    if cap == 0 { return; }
++
++    let mut last = LAST_FRAME.lock().unwrap_or_else(|error| error.into_inner());
++    let generated = crate::dlssfg::generated_each();
++    if generated == 0 {
++        *last = None;
++        return;
++    }
++    let interval = Duration::from_secs_f64(f64::from(generated + 1) / f64::from(cap));
++    if let Some(previous) = *last {
++        let wait = interval.saturating_sub(previous.elapsed());
++        crate::framewaits::slept(wait.as_micros() as u64);
++        sleep_then_spin(wait);
++    }
++    *last = Some(Instant::now());
++}
++
+ /// Device method: blocks until the next tick (or the time-out); an origin
+ /// wait then hands out the new frame's token. Other events keep the token
+ /// the title passes. Ticks are absolute (start plus whole intervals), so
+@@ -248,6 +271,7 @@ pub(crate) extern "system" fn wait(
+     // A frame begun on a time-out takes no tick: its flip still does.
+     if origin && (hr == S_OK || flags & TOKEN_ON_TIMEOUT != 0) {
+         // Tokens count frames (consecutive), not ticks.
++        pace_generated_output();
+         let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+         // The title's frame as it begins one: the origin event's new token.
+         larp_tracy::frame_mark_named!("title frame (origin event)");
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -595,8 +595,7 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool,
+         let title = Face::ui(l.px(36.0), true);
+         let body = Face::ui(l.px(21.0), false);
+         c.text_mid(x as i32, y as i32, "VI-MP  /  MULTIPLAYER", title, theme::CYAN, false);
+-        let loaded = std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|value| value == "active");
+-        let status = if loaded { "Freeroam profile active" } else { "Turn on Load VI-MP in Omega Launcher" };
++        let status = "Open the server browser to choose a server. Omega will close first.";
+         c.text_mid(x as i32, (y + l.px(50.0) as f32) as i32, status, body, theme::TEXT, false);
+     }
+     let k = l.k;
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -345,19 +345,19 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+     ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Left trigger (aim on foot, throttle down in aircraft).", default_text: "Mouse2" },
+     ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm (A)", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
+     ControlMeta { key: "B", aliases: &[], label: "Reload / Cancel (B)", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
+-    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee (X)", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space, X" },
++    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee (X)", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
+     ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit Vehicle (Y)", about: "Xbox Y button.", default_text: "F" },
+     ControlMeta { key: "LB", aliases: &[], label: "Weapon Wheel / Loadout (LB)", about: "Xbox Left Bumper.", default_text: "Tab" },
+-    ControlMeta { key: "RB", aliases: &[], label: "Cover / Car Fire (RB)", about: "Xbox Right Bumper.", default_text: "Q, Mouse5" },
++    ControlMeta { key: "RB", aliases: &[], label: "Cover / Car Fire (RB)", about: "Xbox Right Bumper.", default_text: "Q" },
+     ControlMeta { key: "LS", aliases: &[], label: "Crouch / Horn (LS)", about: "Xbox Left Stick click (crouch on foot, horn in vehicles, gear in aircraft).", default_text: "Ctrl" },
+-    ControlMeta { key: "RS", aliases: &[], label: "Look Behind (RS)", about: "Xbox Right Stick click.", default_text: "C, Mouse3" },
++    ControlMeta { key: "RS", aliases: &[], label: "Look Behind (RS)", about: "Xbox Right Stick click.", default_text: "Mouse3" },
+     ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special (LS+RS)", about: "1-button LS + RS press simultaneously.", default_text: "CapsLock, Mouse4" },
+     ControlMeta { key: "Menu", aliases: &[], label: "Pause / Menu (Start)", about: "Open pause menu.", default_text: "Esc" },
+     ControlMeta { key: "View", aliases: &[], label: "Camera / Map (View)", about: "Cycle camera distance or open map in aircraft.", default_text: "V" },
+     ControlMeta { key: "DpadUp", aliases: &[], label: "D-Pad Up (Phone)", about: "D-Pad Up / Cellphone.", default_text: "Up" },
+     ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
+     ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
+-    ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "E, Right" },
++    ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "Right" },
+     ControlMeta { key: "Handbrake", aliases: &[], label: "Driving Handbrake (A)", about: "Land-vehicle handbrake when KeyboardDriving=1 (boats keep Space=X to jump).", default_text: "Space" },
+     ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left (X)", about: "Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw).", default_text: "Q" },
+     ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right (B)", about: "Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables).", default_text: "E" },
+@@ -377,7 +377,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+ const DEFAULT_AIM_SENSITIVITY: f32 = 0.0015;
+ 
+ const DEFAULT_BINDINGS_INI: &str = "\
+-# Save to reload bindings while playing, or use F10 -> Controls.
++# Save to reload bindings while playing, or use F1 -> Controls.
+ # Restart to change Enabled, NativeAim, MenuMouse or prompt icons.
+ # Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F8 = auto-center, [/] = AimSensitivity
+ Sensitivity = 0.135
+@@ -410,22 +410,22 @@ RT = Mouse1
+ LT = Mouse2
+ A = Shift, Enter
+ B = R, Backspace
+-X = Space, X
++X = Space
+ Y = F
+ LB = Tab
+-RB = Q, Mouse5
++RB = Q
+ LS = Ctrl
+-RS = C, Mouse3
++RS = Mouse3
+ Menu = Esc
+ View = V
+ DpadUp = Up
+ DpadDown = Down
+ DpadLeft = Left
+-DpadRight = E, Right
+-LookUp = I
+-LookDown = K
+-LookLeft = J
+-LookRight = L
++DpadRight = Right
++LookUp = none
++LookDown = none
++LookLeft = none
++LookRight = none
+ ";
+ 
+ /// The native look's settings; `None` while mouse and keyboard is off.
+@@ -2529,12 +2529,12 @@ mod tests {
+         let bound = bound_keys_of(&parsed);
+         let keys_of = |c: C| bound.iter().find(|(k, _)| *k == c).map(|(_, v)| v.clone()).unwrap_or_default();
+         assert_eq!(keys_of(C::A), vec![16, 13], "A prompts show Shift first, then Enter");
+-        assert_eq!(keys_of(C::X), vec![32, b'X']);
++        assert_eq!(keys_of(C::X), vec![32]);
+         assert_eq!(keys_of(C::Y), vec![b'F']);
+         assert_eq!(keys_of(C::RightTrigger), vec![1]);
+         assert_eq!(keys_of(C::LeftTrigger), vec![2]);
+         assert_eq!(keys_of(C::LeftStickUp), vec![b'W']);
+-        assert_eq!(keys_of(C::Right), vec![b'E', 39]);
++        assert_eq!(keys_of(C::Right), vec![39]);
+         assert!(keys_of(C::RightStickUp).is_empty());
+ 
+         // Dedicated Sprint key in tap/holda mode also surfaces Shift on A prompts; click/hold (LS) does not.
+@@ -2651,7 +2651,7 @@ mod tests {
+ 
+     #[test]
+     fn switch_shoulder_suppresses_x_only_while_aiming_on_foot_and_native_actions_parse() {
+-        let b = parse(DEFAULT_BINDINGS_INI).expect("default bindings parse");
++        let b = parse(&DEFAULT_BINDINGS_INI.replace("X = Space\n", "X = Space, X\n")).expect("bindings with Xbox X and native shoulder swap parse");
+         assert!(b.native_actions.enabled);
+         assert!(b.native_actions.wheel_weapon_switch);
+         assert_eq!(b.native_actions.headlights, b'H');

@@ -444,11 +444,12 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .ach-prog i { display: block; height: 100%; background: var(--accent); }
 
 .runner-choice { margin: 0; }
-.game-card.preview .head-controls, .game-card.preview .field:not(:first-child),
-.game-card.preview .sets, .game-card.preview .note { display: none; }
-.game-card.preview .game-grid { grid-template-columns: auto 1fr; }
-#previewSummary { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
-#previewSummary p { margin: 0; }
+.game-card .main-game-control { display: none; }
+.game-card.current .main-game-control { display: block; }
+.game-card.current #renderBox, .game-card.current #profileBox,
+.game-card.current #resBox, .game-card.current #rtBox,
+.game-card.current .sets, .game-card.current .note { display: none; }
+#mainProfiles { margin-top: 14px; }
 .settings-tabs { width: 100%; flex-wrap: wrap; }
 #page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
 #page-settings .section, #vodkaGraphics { width: 100%; }
