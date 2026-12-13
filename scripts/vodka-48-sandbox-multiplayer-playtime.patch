@@ -1,0 +1,87 @@
+diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modules/xgamesave.rs
+--- a/crates/larp-hle/src/modules/xgamesave.rs
++++ b/crates/larp-hle/src/modules/xgamesave.rs
+@@ -679,7 +679,9 @@
+         Err(NO_ACCESS)
+     } else {
+         Provider::open(&saves, text(config).as_deref()).map(|p| {
+-            crate::playtime::attach(saves.parent().unwrap_or(&saves));
++            let meter = std::env::var_os("OMEGA_MODE_PLAYTIME_DIR").map(PathBuf::from)
++                .filter(|path| path.is_absolute());
++            crate::playtime::attach(meter.as_deref().unwrap_or_else(|| saves.parent().unwrap_or(&saves)));
+             xasync::bytes(give(p))
+         })
+     };
+@@ -693,6 +695,7 @@
+     xasync::result(block, (&raw const INIT).cast(), out)
+ }
+ extern "system" fn close_provider(_: This, provider: *mut Provider) {
++    crate::playtime::flush();
+     take(provider);
+ }
+ 
+diff --git a/crates/larp-hle/src/playtime.rs b/crates/larp-hle/src/playtime.rs
+--- a/crates/larp-hle/src/playtime.rs
++++ b/crates/larp-hle/src/playtime.rs
+@@ -191,6 +191,13 @@
+     BOOK.get_or_init(|| Mutex::new(Book::new()))
+         .lock()
+         .unwrap_or_else(|e| e.into_inner())
++}
++
++pub fn flush() {
++    let mut meter = book();
++    if meter.unwritten > 0 {
++        meter.write();
++    }
+ }
+ 
+ /// The title opened its saves in `title` (`<data>\<title id>`): the count is read from there
+diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
+--- a/crates/larp-hle/src/lib.rs
++++ b/crates/larp-hle/src/lib.rs
+@@ -17,6 +17,7 @@
+ pub mod mouselook;
+ pub mod native_actions;
+ mod playtime;
++pub use playtime::flush as flush_playtime;
+ pub mod population;
+ mod registry;
+ pub mod rainrange;
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -343,6 +343,7 @@
+     let code = main
+         .join()
+         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
++    larp_hle::flush_playtime();
+     println!("title exited with {code}");
+     Ok(())
+ }
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -777,10 +777,10 @@
+         Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
+         Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
+         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
+-        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "Sandbox and Co-op".to_owned()),
++        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "Sandbox MP and Co-op MP".to_owned()),
+         Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
+-        Tile::Sandbox => ("Sandbox".to_owned(), mode_label(tile, "Host or join from the fixed checkpoint", "Checkpoint required", None)),
+-        Tile::CoOp => ("Co-op".to_owned(), mode_label(tile, "Host or join a story lobby", "Co-op unavailable", None)),
++        Tile::Sandbox => ("Sandbox MP".to_owned(), mode_label(tile, "Host or join from the fixed checkpoint", "Checkpoint required", None)),
++        Tile::CoOp => ("Co-op MP".to_owned(), mode_label(tile, "Host or join a story lobby", "Co-op unavailable", None)),
+         Tile::Back => ("Back".to_owned(), String::new()),
+         Tile::LobbyCode => ("Lobby code".to_owned(), String::new()),
+         Tile::HostLobby => ("Host lobby".to_owned(), String::new()),
+@@ -1445,7 +1445,7 @@
+         c.text(x0 as i32, (y1 + 27.0 * k) as i32, message, Face::ui(l.px(22.0), false), theme::LABEL, 0);
+     }
+     let big = Face::ui(l.px(match shown.page { Page::Home => 104.0, Page::Kerosene => 80.0, Page::Lobby => 60.0 }), true);
+-    let heading = match shown.page { Page::Home => "OMEGA ", Page::Kerosene => "Kerosene MP", Page::Lobby if shown.lobby.is_some_and(|lobby| lobby.sandbox) => "Sandbox lobby", Page::Lobby => "Co-op lobby" };
++    let heading = match shown.page { Page::Home => "OMEGA ", Page::Kerosene => "Kerosene MP", Page::Lobby if shown.lobby.is_some_and(|lobby| lobby.sandbox) => "Sandbox MP lobby", Page::Lobby => "Co-op MP lobby" };
+     let (ow, oh) = c.text_size(heading, big);
+     let (mut lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
+     let logo = l.px(if shown.page == Page::Home { 170.0 } else { 126.0 }) as i32;

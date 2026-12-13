@@ -177,7 +177,7 @@ internal sealed partial class Backend
         }
     }
 
-    private static string PrepareKeroseneGuest(ProcessStartInfo start, string title, string storyData, string? selectedSave)
+    private static TemporaryKeroseneSession PrepareKeroseneGuest(ProcessStartInfo start, string title, string storyData, string? selectedSave)
     {
         var (checkpoint, source) = FindKeroseneSeed(title, storyData);
         if (checkpoint is null && !string.IsNullOrEmpty(selectedSave))
@@ -194,15 +194,18 @@ internal sealed partial class Backend
             throw new IOException("Choose a post-prison story save under Mods → Kerosene Multiplayer.");
 
         // The title folder keeps the guest play-time meter. Only the saves are temporary.
-        string saves = Path.Combine(KeroseneGuestData, title, Guid.NewGuid().ToString("N"));
+        string guestTitle = Path.Combine(KeroseneGuestData, title);
+        string saves = Path.Combine(guestTitle, Guid.NewGuid().ToString("N"));
+        var session = new TemporaryKeroseneSession(saves, saves, Path.Combine(guestTitle, "profile"));
         try
         {
             CopyVodkaDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
             CopyKeroseneProfileSettings(title, storyData, saves);
             SeedKeroseneAutosaveAt(saves);
+            RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(guestTitle).Where(path => path != saves));
             start.Environment["LARP_DATA_DIR"] = KeroseneGuestData;
             start.Environment["OMEGA_COOP_SAVE_DIR"] = saves;
-            return saves;
+            return session;
         }
         catch
         {
@@ -255,21 +258,7 @@ internal sealed partial class Backend
             {
                 string destination = Path.Combine(container, Path.GetFileName(profile));
                 if (Directory.Exists(destination) && KeroseneProfileSettingsWrite(destination) >= KeroseneProfileSettingsWrite(profile)) continue;
-                string pending = Path.Combine(coopSaves, $".profile-{Guid.NewGuid():N}");
-                string backup = pending + ".previous";
-                try
-                {
-                    CopyVodkaDirectory(profile, pending);
-                    if (Directory.Exists(destination)) Directory.Move(destination, backup);
-                    try { Directory.Move(pending, destination); }
-                    catch
-                    {
-                        if (Directory.Exists(backup)) Directory.Move(backup, destination);
-                        throw;
-                    }
-                    RemoveTemporaryGameSession(backup);
-                }
-                finally { RemoveTemporaryGameSession(pending); }
+                ReplaceKeroseneProfileContainer(coopSaves, destination, pending => CopyVodkaDirectory(profile, pending));
             }
         }
     }
@@ -293,10 +282,8 @@ internal sealed partial class Backend
         const string autosave = "SARC0015";
         if (original == autosave) return;
 
-        ulong hash = 0xcbf29ce484222325UL;
-        foreach (char b in autosave) hash = unchecked((hash ^ b) * 0x100000001b3UL);
         string account = Path.GetDirectoryName(Path.GetDirectoryName(source)!)!;
-        string target = Path.Combine(account, $"{autosave}~{hash:x16}");
+        string target = Path.Combine(account, VodkaSaveContainerFolder(autosave));
         if (Directory.Exists(target)) return;
         string pending = Path.Combine(saves, $".autosave-{Guid.NewGuid():N}");
         string version = Path.Combine(pending, "v1");

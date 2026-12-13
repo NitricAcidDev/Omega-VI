@@ -323,6 +323,7 @@ internal sealed partial class Backend
             storyStart && KeroseneSessionAvailable && HasSandboxCheckpoint(exe) ? "1" : "0";
         start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
+        start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
         start.Environment.Remove("OMEGA_SHARED_TITLE_STORAGE");
         start.Environment.Remove("OMEGA_STORY_MODS_DIR");
@@ -462,7 +463,7 @@ internal sealed partial class Backend
         if (PlayerProfiles.Active == 0)
             CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
         SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), false);
-        string? temporarySession = null;
+        TemporaryKeroseneSession? temporarySession = null;
         if (keroseneSession)
         {
             string titleId = SaveTitleDirectory(exe);

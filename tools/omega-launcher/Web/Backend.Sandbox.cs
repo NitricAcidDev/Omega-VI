@@ -4,6 +4,8 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
+    private static string SandboxPlaytime => Path.Combine(PlayerProfiles.Root, "sandbox", "playtime");
+
     private static string SandboxCheckpoint(string title) =>
         Path.Combine(PlayerProfiles.Root, "sandbox", "checkpoint", title, "saves");
 
@@ -52,18 +54,23 @@ internal sealed partial class Backend
         return template;
     }
 
-    private static string PrepareSandbox(ProcessStartInfo start, string game, string storyData, string? lobbyCode)
+    private static TemporaryKeroseneSession PrepareSandbox(ProcessStartInfo start, string game, string storyData, string? lobbyCode)
     {
         string title = SaveTitleDirectory(game);
         string template = EnsureSandboxCheckpoint(title, storyData);
-        string session = Path.Combine(PlayerProfiles.Root, "sandbox", "sessions", Guid.NewGuid().ToString("N"));
-        string data = Path.Combine(session, "data");
-        string mods = Path.Combine(session, "mods");
+        string sandbox = Path.Combine(PlayerProfiles.Root, "sandbox");
+        string sessions = Path.Combine(sandbox, "sessions");
+        string directory = Path.Combine(sessions, Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(directory, "data");
+        string mods = Path.Combine(directory, "mods");
+        string saves = Path.Combine(data, title, "saves");
+        var session = new TemporaryKeroseneSession(directory, saves, Path.Combine(sandbox, "profile", title, "saves"));
         try
         {
-            string saves = Path.Combine(data, title, "saves");
             CopyVodkaDirectory(template, saves);
             CopyKeroseneProfileSettings(title, storyData, saves);
+            RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(sessions)
+                .Where(path => path != directory).Select(path => Path.Combine(path, "data", title, "saves")));
             PrepareKeroseneSessionMods(mods, lobbyCode);
             string titleStorage = Path.Combine(storyData, title, "storage");
             if (Directory.Exists(titleStorage))
@@ -75,13 +82,16 @@ internal sealed partial class Backend
             start.Environment["OMEGA_SANDBOX"] = "1";
             start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
             start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
-            start.Environment["OMEGA_PLAYTIME"] = "0";
-            start.Environment["VICTORY_ACH_DIR"] = Path.Combine(session, "achievements");
+            string meter = Path.Combine(SandboxPlaytime, title);
+            Directory.CreateDirectory(meter);
+            start.Environment["OMEGA_MODE_PLAYTIME_DIR"] = meter;
+            start.Environment["OMEGA_PLAYTIME"] = "1";
+            start.Environment["VICTORY_ACH_DIR"] = Path.Combine(directory, "achievements");
             return session;
         }
         catch
         {
-            RemoveTemporaryGameSession(session);
+            RemoveTemporaryGameSession(directory);
             throw;
         }
     }

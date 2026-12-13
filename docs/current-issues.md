@@ -31,8 +31,7 @@ screen. The launcher handles process startup and keeps its opening status
 until the multiplayer window appears. Sandbox stages the multiplayer addon
 in its temporary session. Both modes copy the latest Kerosene menu settings
 into the session and retain menu changes on exit. Verify live lobby
-connections and the Kerosene hotkeys in both modes. The terms
-screen can still appear if the title asks for confirmation. Hosted co-op
+connections and the Kerosene hotkeys in both modes. Hosted co-op
 Story uses the profile's persistent Kerosene MP save folder. Joining a lobby
 uses a disposable guest save folder. The Kerosene MP tile opens a runner
 submenu with **Sandbox** and **Co-op**. Sandbox loads a new copy of its
@@ -45,8 +44,31 @@ save isolation.
 In gameplay, verify that hosting resumes progress, joining leaves that
 progress intact, and Sandbox returns to the original checkpoint after an
 autosave and a relaunch.
-F1 navigation on first open and incorrect in-game glyphs remain open.
-Verify that A and D cycle weapons on the wheel before changing glyphs.
+The F1 menu now opens with keyboard focus on its tabs and anchors the
+mouse at its current position. A stationary cursor cannot select a row.
+The tab outline and row highlight follow keyboard focus. Verify the first
+arrow press after opening F1 with the pointer over a row. Incorrect in-game
+glyphs in other contexts remain open. The weapon-wheel keyboard prompts
+now follow the movement keys used to cycle weapons. The runner routes
+Space and Shift to the named Jump and Sprint actions where available and
+supports the active dialogue buttons while focusing on someone. E is a
+rebindable vehicle horn and Q retains the RB gesture. Verify these inputs
+in gameplay with both controller layouts.
+
+**Repeated title setup in Kerosene MP.** The latest Sandbox session
+already had the title's settings files but wrote a new Player profile
+after entering the title. Its temporary save directory was discarded at
+exit, so the next session had to create a Player profile again. Sandbox
+and co-op guests now retain their own game-written Player profile and
+restore it into each temporary session. The fixed checkpoint and save
+slots remain separate. Verify that confirming the game's setup once
+survives a normal quit and relaunch in the same mode. A synthetic save
+test covered normal exit, interrupted-session recovery and isolation.
+
+**Multiplayer play time.** The Home summary previously showed VI-MP as
+Multiplayer and omitted Kerosene Sandbox. Sandbox MP now records time in
+a persistent profile folder. Co-op MP combines hosted and guest time.
+Confirm both counters advance after a short multiplayer session.
 
 **Brief black screen.** The owner reported the whole screen turning black
 for about a second. The latest available logs have no matching present or
