@@ -1194,7 +1194,11 @@ function renderPlaytime(p) {
   $("#playtimeChip").className = "chip " + (p.counted ? "good" : "");
   const modes = $("#playtimeModes");
   modes.hidden = !state.vodkaSelected || !p.story;
-  if (!modes.hidden) modes.textContent = `Story ${p.story} · Multiplayer ${p.multiplayer} · Co-op ${p.coOp}`;
+  if (!modes.hidden) {
+    const times = ["Story " + p.story, "Sandbox MP " + p.sandbox, "Co-op MP " + p.coOp];
+    if (p.viMp) times.push("VI-MP " + p.viMp);
+    modes.textContent = times.join(" · ");
+  }
   const body = $("#playtimeSaves");
   body.replaceChildren(...saves.map(sv => {
     const tr = document.createElement("tr");

@@ -968,7 +968,7 @@ internal sealed partial class Backend
         return new { toast = text };
     }
 
-    private async void TrackRun(ProcessStartInfo start, string? temporarySession = null, string? lobbyCode = null,
+    private async void TrackRun(ProcessStartInfo start, TemporaryKeroseneSession? temporarySession = null, string? lobbyCode = null,
         string? keroseneSave = null)
     {
         launchPending = true;
@@ -1040,7 +1040,18 @@ internal sealed partial class Backend
                     Trace.TraceWarning("Could not keep Kerosene menu settings: {0}", e.Message);
                 }
             }
-            if (temporarySession is not null) RemoveTemporaryGameSession(temporarySession);
+            if (temporarySession is { } session)
+            {
+                try
+                {
+                    CopyKerosenePlayerProfiles(session.Saves, session.Profile);
+                    RemoveTemporaryGameSession(session.Directory);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Trace.TraceWarning("Kept temporary Kerosene files for profile recovery: {0}", e.Message);
+                }
+            }
             launchPending = false;
         }
         statusNote = done;

@@ -23,7 +23,7 @@ internal sealed partial class Backend
         DateTime stamp = DateTime.MinValue;
         try
         {
-            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, KeroseneGuestData, ViMpData } : [data];
+            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, KeroseneGuestData, SandboxPlaytime, ViMpData } : [data];
             foreach (string title in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories))
             {
                 foreach (string path in new[] { Path.Combine(title, PlaytimeFile), Path.Combine(title, "saves") })
@@ -108,14 +108,16 @@ internal sealed partial class Backend
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        long multiplayer = Launcher.PreviewMode ? ReadModeSeconds(ViMpData) : 0;
+        long viMp = Launcher.PreviewMode ? ReadModeSeconds(ViMpData) : 0;
+        long sandbox = Launcher.PreviewMode ? ReadModeSeconds(SandboxPlaytime) : 0;
         long coOp = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(KeroseneGuestData) : 0;
         return new
         {
-            counted = counted || multiplayer > 0 || coOp > 0,
-            total = Hours(total + multiplayer + coOp),
+            counted = counted || sandbox > 0 || coOp > 0 || viMp > 0,
+            total = Hours(total + sandbox + coOp + viMp),
             story = Hours(total),
-            multiplayer = Hours(multiplayer),
+            sandbox = Hours(sandbox),
+            viMp = viMp > 0 ? Hours(viMp) : null,
             coOp = Hours(coOp),
             estimate = estimate > 0 ? Hours(estimate) : null,
             since = since > 0 ? DateTimeOffset.FromUnixTimeSeconds(since).LocalDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
