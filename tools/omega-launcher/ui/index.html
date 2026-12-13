@@ -109,11 +109,10 @@
     <div class="settings-tools">
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search settings" autocomplete="off" spellcheck="false"></label>
       <nav id="settingsTabs" class="seg settings-tabs" role="tablist" aria-label="Settings categories">
-        <button id="settingsTabPicture" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="vodka-picture" tabindex="-1" hidden>Vodka picture</button>
-        <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="vodka-advanced" tabindex="-1" hidden>Vodka advanced</button>
+        <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="game-quality" tabindex="-1" hidden>Game quality</button>
       </nav>
     </div>
-    <section id="vodkaGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabPicture" hidden>
+    <section id="vodkaGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabAdvanced" hidden>
       <div class="card-head">
         <h3 id="vodkaHeading"></h3>
         <div class="preview-presets" id="vodkaPresets" aria-label="1080p presets">
@@ -122,7 +121,7 @@
         </div>
       </div>
       <div id="vodkaQuality" hidden></div>
-      <div id="vodkaSettings"></div>
+      <div id="vodkaSettings" class="section-body"></div>
       <p class="empty muted" id="vodkaNoResults" hidden>No matching settings in this category.</p>
     </section>
     <div id="omegaSettings"><div id="sections"></div></div>

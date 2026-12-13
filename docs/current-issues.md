@@ -55,6 +55,13 @@ F3 panel restores Omega's graphs and labels the measured Vodka pools.
 Compare it in gameplay and keep original per-group controls and
 remaining timing counters open.
 The preview now has its own Quick Settings and per-save play-time meter.
+The owner reported v576's sparse categories, start-screen input latency
+and differences from Darner's F1 and F3 layout. Preview now groups game
+settings under the Omega categories and Game quality, exposes the original
+runner-only controls as disabled, uses Darner's F3 panel dimensions and
+reuses the start-screen background between changes. Compare latency and
+the metrics against Darner at the same resolution. The F1 menu still uses
+Vodka's setting and timing model.
 Verify the Home and F1 totals, per-save continuation, pausing and idle
 time on the next gameplay check.
 Both upstream warm-ups skipped 232 containers. The stock preloader only

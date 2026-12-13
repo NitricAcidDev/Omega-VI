@@ -304,6 +304,7 @@ internal sealed partial class Backend
         start.Environment["LARP_GAME_DIR"] = Path.GetDirectoryName(exe)!;
         start.Environment["LARP_LOG"] = "info";
         start.Environment["NO_COLOR"] = "1";
+        if (BuiltVersion is { } version) start.Environment["OMEGA_RUNNER_VERSION"] = version;
         start.Environment["LARP_SHADER_REPLACE"] = Path.Combine(slot, "shader-replace");
         start.Environment["LARP_DLSS_PATH"] = Path.Combine(slot, "dlss");
         string streamline = settings.StreamlineFolder is { Length: > 0 } custom
