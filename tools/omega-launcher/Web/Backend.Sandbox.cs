@@ -52,7 +52,7 @@ internal sealed partial class Backend
         return template;
     }
 
-    private static string PrepareSandbox(ProcessStartInfo start, string game, string storyData)
+    private static string PrepareSandbox(ProcessStartInfo start, string game, string storyData, string? lobbyCode)
     {
         string title = SaveTitleDirectory(game);
         string template = EnsureSandboxCheckpoint(title, storyData);
@@ -61,15 +61,10 @@ internal sealed partial class Backend
         string mods = Path.Combine(session, "mods");
         try
         {
-            CopyVodkaDirectory(template, Path.Combine(data, title, "saves"));
-            Directory.CreateDirectory(mods);
-            foreach (string plugin in new[] { "ViceHook.dll", "Kerosene.asi" })
-            {
-                string file = Path.Combine(KeroseneMods, plugin);
-                File.Copy(File.Exists(file) ? file : file + OffSuffix, Path.Combine(mods, plugin));
-            }
-            string resources = Path.Combine(KeroseneMods, "Kerosene");
-            if (Directory.Exists(resources)) CopyVodkaDirectory(resources, Path.Combine(mods, "Kerosene"));
+            string saves = Path.Combine(data, title, "saves");
+            CopyVodkaDirectory(template, saves);
+            CopyKeroseneProfileSettings(title, storyData, saves);
+            PrepareKeroseneSessionMods(mods, lobbyCode);
             string titleStorage = Path.Combine(storyData, title, "storage");
             if (Directory.Exists(titleStorage))
                 CopyVodkaDirectory(titleStorage, Path.Combine(data, title, "storage"));

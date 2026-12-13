@@ -45,8 +45,9 @@ The Game quality tab includes draw distance, population density and TAA.
 The Frame generation FPS cap applies only while a generator is running.
 
 Enable each multiplayer mod in Mods to show its own start-screen tile.
-Choose **Kerosene MP → Co-op** on the start screen to open the lobby
-picker. **Host** resumes co-op Story from the host's local
+Choose **Kerosene MP → Co-op** on the runner's start screen to open
+**Host lobby** or **Join lobby**. Type or paste the six-character code in
+the code field to join. **Host lobby** resumes co-op Story from the host's local
 `kerosene-mp-saves` folder inside the active Omega profile. **Join** uses
 a temporary guest save folder that is discarded after the session.
 **Continue** uses the profile's personal story saves and starts without
@@ -59,11 +60,13 @@ checkpoint when the co-op profile has no autosave yet. The tile switches
 sessions so the title opens the co-op save folder with the same graphics,
 input, and launcher settings.
 
-Choose **Kerosene MP → Sandbox** when Kerosene and a compatible
-checkpoint are available. Omega keeps a fixed copy of that checkpoint
-for the active profile. Each Sandbox session starts from a fresh copy,
+Choose **Kerosene MP → Sandbox** to host or join a multiplayer
+Sandbox lobby. Sandbox needs the Kerosene Multiplayer addon and a compatible
+checkpoint. Each session starts from a fresh copy of the fixed checkpoint,
 and any saves created during play are discarded at exit. Sandbox runs
-without achievement mods and contributes no play time.
+without achievement mods and contributes no play time. Both multiplayer
+modes use the active profile's graphics and controls and carry over the
+latest Kerosene menu settings.
 
 The VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.

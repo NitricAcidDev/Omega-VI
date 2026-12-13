@@ -90,7 +90,7 @@ internal sealed partial class Backend
 
     public async Task<object?> Handle(string cmd, JsonObject args)
     {
-        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or "trainerRemove" or "launchKeroseneLobby" or
+        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or "trainerRemove" or
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
             "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or
             "meritlineInstall" or "meritlineRemove"))
@@ -130,13 +130,8 @@ internal sealed partial class Backend
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
-            case "keroseneMultiStart" when PreviewMode: return new { chooseKeroseneLobby = true, save = Str(args, "save") };
-            case "launchKeroseneLobby" when PreviewMode:
-                string lobby = Str(args, "code").Trim().ToUpperInvariant();
-                if (Bool(args, "join") && !System.Text.RegularExpressions.Regex.IsMatch(lobby, @"^[A-Z0-9]{6}$"))
-                    return new { toast = "Enter a six-character lobby code." };
-                return LaunchVodka(shadersOnly: false, keroseneSession: true,
-                    keroseneSave: Str(args, "save"), lobbyCode: Bool(args, "join") ? lobby : "");
+            case "keroseneMultiStart" when PreviewMode:
+                return LaunchVodka(shadersOnly: false, keroseneSave: Str(args, "save"), openKeroseneLobby: true);
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
@@ -973,13 +968,16 @@ internal sealed partial class Backend
         return new { toast = text };
     }
 
-    private async void TrackRun(ProcessStartInfo start, string? temporarySession = null, string? lobbyCode = null)
+    private async void TrackRun(ProcessStartInfo start, string? temporarySession = null, string? lobbyCode = null,
+        string? keroseneSave = null)
     {
         launchPending = true;
         bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR");
         bool sandbox = start.Environment.TryGetValue("OMEGA_SANDBOX", out var sandboxMode) && sandboxMode == "1";
-        statusNote = keroseneSession ? "Opening Kerosene MP…" :
-            sandbox ? "Opening Sandbox…" : "Starting Omega VI…";
+        bool multiplayer = keroseneSession || sandbox;
+        string mode = sandbox ? "Kerosene MP Sandbox" : keroseneSession ? "Kerosene MP Co-op" : "Omega VI";
+        bool openKeroseneLobby = start.Environment.TryGetValue("OMEGA_KEROSENE_OPEN_LOBBY", out var openLobby) && openLobby == "1";
+        statusNote = multiplayer ? $"Opening {mode}…" : "Starting Omega VI…";
         PushState();
         string done;
         string? nextAction = null;
@@ -1003,12 +1001,12 @@ internal sealed partial class Backend
                     start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
                     ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
                 Task windowHealth = PreviewMode ? WatchGameWindowAsync(run.Id) : Task.CompletedTask;
-                if (!keroseneSession)
+                if (!multiplayer)
                 {
-                    statusNote = sandbox ? "Sandbox is running." : "Omega VI is running.";
+                    statusNote = "Omega VI is running.";
                     PushState();
                 }
-                Task opening = keroseneSession ? WatchKeroseneWindowAsync(run) : Task.CompletedTask;
+                Task opening = multiplayer ? WatchKeroseneWindowAsync(run, mode) : Task.CompletedTask;
                 if (stdout is not null && stderr is not null)
                     await Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(stdout),
                         run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
@@ -1034,28 +1032,35 @@ internal sealed partial class Backend
         }
         finally
         {
+            if (multiplayer && start.Environment.TryGetValue("LARP_MODS_DIR", out string? mods) && mods is not null)
+            {
+                try { CopyNewerKeroseneMenuSettings(KeroseneMenuSettings(mods), KeroseneMenuSettings(KeroseneMods)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Trace.TraceWarning("Could not keep Kerosene menu settings: {0}", e.Message);
+                }
+            }
             if (temporarySession is not null) RemoveTemporaryGameSession(temporarySession);
             launchPending = false;
         }
         statusNote = done;
         PushState();
-        if (nextAction == "kerosene-mp")
+        bool startLobby = TryReadKeroseneLobbyAction(nextAction, out bool sandboxLobby, out string? requestedCode);
+        if (startLobby || nextAction == "restart")
         {
-            window.Emit("chooseKeroseneLobby", new { save = "" });
-        }
-        else if (nextAction is "restart" or "sandbox")
-        {
-            bool launchSandbox = sandbox || nextAction == "sandbox";
-            string mode = launchSandbox ? "Sandbox" : keroseneSession ? "Kerosene MP" : "Omega VI";
+            bool launchSandbox = startLobby ? sandboxLobby : sandbox;
+            bool launchCoOp = startLobby ? !sandboxLobby : keroseneSession;
+            string nextMode = launchSandbox ? "Kerosene MP Sandbox" : launchCoOp ? "Kerosene MP Co-op" : "Omega VI";
             try
             {
-                if (LaunchVodka(shadersOnly: false, keroseneSession: keroseneSession,
-                    lobbyCode: lobbyCode, sandbox: launchSandbox) is not null)
-                    window.Emit("toast", $"Could not open {mode}. Start Omega again from the launcher.");
+                if (LaunchVodka(shadersOnly: false, keroseneSession: launchCoOp, keroseneSave: keroseneSave,
+                    lobbyCode: startLobby ? requestedCode : lobbyCode, sandbox: launchSandbox,
+                    openKeroseneLobby: !startLobby && openKeroseneLobby) is not null)
+                    window.Emit("toast", $"Could not open {nextMode}. Start Omega again from the launcher.");
             }
             catch (Exception e)
             {
-                window.Emit("toast", $"Could not open {mode}. " + e.Message);
+                window.Emit("toast", $"Could not open {nextMode}. " + e.Message);
             }
         }
         else
@@ -1064,14 +1069,14 @@ internal sealed partial class Backend
         }
     }
 
-    private async Task WatchKeroseneWindowAsync(Process run)
+    private async Task WatchKeroseneWindowAsync(Process run, string mode)
     {
         while (!run.HasExited)
         {
             run.Refresh();
             if (run.MainWindowHandle != IntPtr.Zero)
             {
-                statusNote = "Kerosene MP is running.";
+                statusNote = $"{mode} is running.";
                 PushState();
                 return;
             }

@@ -23,14 +23,14 @@ internal sealed partial class Backend
 
     // Only the dedicated session sees the multiplayer binary. Managed copies
     // stay available for updates and keep their disabled names for story play.
-    private static void PrepareKeroseneSessionMods(string? lobbyCode)
+    private static void PrepareKeroseneSessionMods(string destination, string? lobbyCode)
     {
-        Directory.CreateDirectory(KeroseneSessionMods);
+        Directory.CreateDirectory(destination);
         foreach (string name in new[] { "ViceHook.dll", "Kerosene.asi", "Multi.asi" })
         {
             string source = Path.Combine(KeroseneMods, name);
             if (!File.Exists(source)) source += OffSuffix;
-            string target = Path.Combine(KeroseneSessionMods, name);
+            string target = Path.Combine(destination, name);
             string pending = target + "." + Guid.NewGuid().ToString("N") + ".part";
             try
             {
@@ -42,7 +42,7 @@ internal sealed partial class Backend
         foreach (string name in new[] { "Kerosene", "Multi" })
         {
             string source = Path.Combine(KeroseneMods, name);
-            string target = Path.Combine(KeroseneSessionMods, name);
+            string target = Path.Combine(destination, name);
             if (Directory.Exists(source) && !Directory.Exists(target))
             {
                 string pending = target + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -58,9 +58,18 @@ internal sealed partial class Backend
             }
         }
 
+        // Use the latest menu preferences from story or an existing co-op install.
+        string targetMenu = KeroseneMenuSettings(destination);
+        string sharedMenu = KeroseneMenuSettings(KeroseneMods);
+        string coOpMenu = KeroseneMenuSettings(KeroseneSessionMods);
+        string newest = File.Exists(coOpMenu) &&
+            (!File.Exists(sharedMenu) || File.GetLastWriteTimeUtc(coOpMenu) > File.GetLastWriteTimeUtc(sharedMenu))
+            ? coOpMenu : sharedMenu;
+        CopyNewerKeroseneMenuSettings(newest, targetMenu);
+
         // The installer leaves shared settings off. Enable the addon only
         // in the profile opened by the explicit multiplayer action.
-        string settingsPath = Path.Combine(KeroseneSessionMods, "Multi", "settings.ini");
+        string settingsPath = Path.Combine(destination, "Multi", "settings.ini");
         if (!File.Exists(settingsPath)) throw new IOException("Reinstall Kerosene Multiplayer to restore its settings.");
         string previous = File.ReadAllText(settingsPath);
         string updated = Regex.Replace(previous, @"(?im)^[ \t]*(?:enabled|on)[ \t]*=[^\r\n]*", "enabled=1");
@@ -81,6 +90,43 @@ internal sealed partial class Backend
         finally { File.Delete(staged); }
     }
 
+    private static string KeroseneMenuSettings(string mods) => Path.Combine(mods, "Kerosene", "settings.ini");
+
+    private static void CopyNewerKeroseneMenuSettings(string source, string target)
+    {
+        if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase) || !File.Exists(source) ||
+            (File.Exists(target) && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(source)))
+            return;
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        string staged = target + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            File.Copy(source, staged);
+            File.Move(staged, target, overwrite: true);
+        }
+        finally { File.Delete(staged); }
+    }
+
+    private static bool TryReadKeroseneLobbyAction(string? request, out bool sandbox, out string? code)
+    {
+        sandbox = request?.StartsWith("sandbox-", StringComparison.Ordinal) == true;
+        code = null;
+        string mode = sandbox ? "sandbox" : "kerosene";
+        if (request == mode + "-host")
+        {
+            code = "";
+            return true;
+        }
+        string prefix = mode + "-join ";
+        if (request is null || !request.StartsWith(prefix, StringComparison.Ordinal) ||
+            request.Length != prefix.Length + 6)
+            return false;
+        foreach (char c in request.AsSpan(prefix.Length))
+            if (!char.IsAsciiDigit(c) && !char.IsAsciiLetterUpper(c)) return false;
+        code = request[prefix.Length..];
+        return true;
+    }
+
     private static string ChapterOneTemplate(string title) =>
         Path.Combine(PlayerProfiles.Root, "kerosene-mp-chapter1", title, "saves");
 
@@ -98,11 +144,13 @@ internal sealed partial class Backend
             string.Equals(save.Label, "Building a Life", StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory;
 
-    private bool CanStartKeroseneSession(string game)
+    private bool CanStartKeroseneSession(string game, string? selectedSave = null)
     {
         string title = SaveTitleDirectory(game);
         return Directory.Exists(Path.Combine(KeroseneSessionSaves, title)) ||
-            FindKeroseneSeed(title, PlayerProfiles.Data).Slot is not null;
+            FindKeroseneSeed(title, PlayerProfiles.Data).Slot is not null ||
+            (!string.IsNullOrEmpty(selectedSave) &&
+                StoryCheckpoints(Path.Combine(PlayerProfiles.Data, title, "saves")).Any(save => save.Id == selectedSave));
     }
 
     private sealed record CoOpCheckpoint(string Id, string Label, long SavedAt, string Directory);
@@ -118,7 +166,7 @@ internal sealed partial class Backend
             string story = Path.Combine(PlayerProfiles.Data, title, "saves");
             object[] choices = ready ? [] : StoryCheckpoints(story).OrderByDescending(save => save.SavedAt)
                 .Select(save => new { id = save.Id, label = save.Label }).ToArray();
-            string status = ready ? "Start Kerosene MP here or from the game’s start menu. It uses your co-op checkpoint."
+            string status = ready ? "Open Co-op in the runner to host or join a lobby using your co-op checkpoint."
                 : choices.Length != 0 ? "Choose the story save from just after Lucia leaves prison. Omega copies it into a separate co-op profile."
                 : "Add a save from just after Lucia leaves prison to " + ChapterOneTemplate(title) + ".";
             return new(ready, LaunchIdle && !RunnerIsRunning() && !updatingMods, choices, status);
@@ -206,20 +254,32 @@ internal sealed partial class Backend
             foreach (string profile in Directory.EnumerateDirectories(source, "SettingsProfileSettings~*"))
             {
                 string destination = Path.Combine(container, Path.GetFileName(profile));
-                if (Directory.Exists(destination)) continue;
+                if (Directory.Exists(destination) && KeroseneProfileSettingsWrite(destination) >= KeroseneProfileSettingsWrite(profile)) continue;
                 string pending = Path.Combine(coopSaves, $".profile-{Guid.NewGuid():N}");
+                string backup = pending + ".previous";
                 try
                 {
                     CopyVodkaDirectory(profile, pending);
-                    Directory.Move(pending, destination);
+                    if (Directory.Exists(destination)) Directory.Move(destination, backup);
+                    try { Directory.Move(pending, destination); }
+                    catch
+                    {
+                        if (Directory.Exists(backup)) Directory.Move(backup, destination);
+                        throw;
+                    }
+                    RemoveTemporaryGameSession(backup);
                 }
-                finally
-                {
-                    if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
-                }
+                finally { RemoveTemporaryGameSession(pending); }
             }
         }
     }
+
+    private static DateTime KeroseneProfileSettingsWrite(string profile) =>
+        Directory.EnumerateFiles(profile, "*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        }).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
 
     private static void SeedKeroseneAutosave(string title) =>
         SeedKeroseneAutosaveAt(Path.Combine(KeroseneSessionSaves, title, "saves"));

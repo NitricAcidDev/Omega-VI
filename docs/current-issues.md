@@ -26,9 +26,12 @@ targets in the installed runner.
 controller A. The new defaults give sprint its own Shift binding and
 use Enter for confirmation, with IJKL for right-stick fallback. Verify
 story sprint, menu confirmation, and minigame input in the next build.
-Kerosene MP offers Host or Join by code from its start-menu handoff,
-and keeps its opening status until its game window appears. Verify that
-each lobby action connects and story settings carry over. The terms
+Both Kerosene MP modes offer Host or Join by code on the runner's start
+screen. The launcher handles process startup and keeps its opening status
+until the multiplayer window appears. Sandbox stages the multiplayer addon
+in its temporary session. Both modes copy the latest Kerosene menu settings
+into the session and retain menu changes on exit. Verify live lobby
+connections and the Kerosene hotkeys in both modes. The terms
 screen can still appear if the title asks for confirmation. Hosted co-op
 Story uses the profile's persistent Kerosene MP save folder. Joining a lobby
 uses a disposable guest save folder. The Kerosene MP tile opens a runner
