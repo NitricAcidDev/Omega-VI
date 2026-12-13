@@ -15,7 +15,7 @@ internal sealed partial class Backend
     private const string OffSuffix = ".off";
     private string? modSwitchError;
 
-    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "CoopOn", "Trainer"];
+    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "Trainer"];
 
     private static bool ModSwitchKey(string key) => Array.IndexOf(ModSwitchKeys, key) >= 0;
 
@@ -36,7 +36,7 @@ internal sealed partial class Backend
         yield return (Path.Combine(MeritlineMods, "Achievements.dll"), s.MeritlineOn);
         if (gameDirectory is not null)
         {
-            yield return (CoopPlugin(gameDirectory), s.CoopOn);
+            yield return (CoopPlugin(gameDirectory), false);
             yield return (TrainerPlugin(gameDirectory), s.Trainer);
         }
         if (PreviewMode) yield break;

@@ -90,9 +90,9 @@ internal sealed partial class Backend
 
     public async Task<object?> Handle(string cmd, JsonObject args)
     {
-        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or "trainerRemove" or "launchSandbox" or "launchLocalCoOp" or "launchKeroseneLobby" or
+        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or "trainerRemove" or "launchKeroseneLobby" or
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
-            "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or "coopInstall" or "coopRemove" or
+            "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or
             "meritlineInstall" or "meritlineRemove"))
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
@@ -119,8 +119,6 @@ internal sealed partial class Backend
             case "vodkaQuality" when PreviewMode: return SetVodkaQuality(args);
             case "vodkaSet" when PreviewMode: return SetVodkaGraphics(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
-            case "launchLocalCoOp" when PreviewMode: return LaunchVodka(shadersOnly: false, localCoOp: true);
-            case "launchSandbox" when PreviewMode: return LaunchVodka(shadersOnly: false, sandbox: true);
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "checkModUpdates": return await CheckModUpdates();
             case "updateAllMods": return await ApplyModUpdates(null);
@@ -141,8 +139,6 @@ internal sealed partial class Backend
                     keroseneSave: Str(args, "save"), lobbyCode: Bool(args, "join") ? lobby : "");
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
-            case "coopInstall": await ChangeCoopAsync(remove: false); return null;
-            case "coopRemove": await ChangeCoopAsync(remove: true); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
             case "meritlineRemove": await ChangeMeritlineAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
@@ -794,8 +790,6 @@ internal sealed partial class Backend
             launching = launchPending && shaderProcess is null,
             running = launchPending,
             canLaunch = ready && LaunchIdle,
-            canLaunchLocalCoOp = preview && ready && LaunchIdle && settings.CoopOn && CoopInstalled(gameDirectory),
-            canLaunchSandbox = preview && ready && LaunchIdle && KeroseneInstalled,
             vodkaAvailable = preview && hasPreview,
             legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, LegacyExeName)),
             vodkaLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
@@ -816,7 +810,6 @@ internal sealed partial class Backend
                 viMp = PreviewMode && ViMpInstalled && !viMpPending,
                 vodkaBindings = PreviewMode && File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
-                coop = CoopInstalled(gameDirectory),
             },
             shaders = new
             {
@@ -838,14 +831,13 @@ internal sealed partial class Backend
             keroseneMulti = KeroseneMultiState(),
             meritline = MeritlineState(),
             achievements = AchievementsState(),
-            coop = CoopState(gameDirectory),
             trainer = new
             {
                 pending = trainerPending,
                 installed = trainerInstalled,
                 on = settings.Trainer,
                 version = trainerInstalled ? TrainerVersion(gameDirectory) : null,
-                canChange = repo is not null && gameDirectory is not null && !trainerPending && !launchPending && !coopPending,
+                canChange = repo is not null && gameDirectory is not null && !trainerPending && !launchPending,
                 text = trainerPending ? "Changing the ScriptHook VI installation…"
                     : gameDirectory is null ? "Select your Xbox game folder on Home."
                     : trainerMessage ?? ModSwitchText(trainerInstalled, settings.Trainer, "ScriptHook VI trainer") ??
@@ -957,12 +949,9 @@ internal sealed partial class Backend
         if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
         if (s.WindowTitleStats) list.Add("-WindowTitleStats");
         if (s.Trainer && TrainerInstalled(gameDirectory)) list.Add("-Trainer");
-        bool coop = s.CoopOn && CoopInstalled(gameDirectory);
-        if (!shadersOnly && coop) list.Add("-Coop");
         // The runner's start menu shows MULTIPLAYER only with a multiplayer mod installed and
         // switched on (runner-220).
         var multiplayer = new List<string>();
-        if (coop) multiplayer.Add("coop");
         if (s.KeroseneMultiOn && s.KeroseneOn && KeroseneMultiInstalled && KeroseneInstalled) multiplayer.Add("kerosene");
         if (!shadersOnly && multiplayer.Count > 0) list.AddRange(["-Multiplayer", string.Join(",", multiplayer)]);
         list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
@@ -984,11 +973,10 @@ internal sealed partial class Backend
         return new { toast = text };
     }
 
-    private async void TrackRun(ProcessStartInfo start, string? sandboxSession = null)
+    private async void TrackRun(ProcessStartInfo start)
     {
         launchPending = true;
-        bool localCoOp = start.Environment.ContainsKey("OMEGA_LOCAL_COOP");
-        bool keroseneSession = !localCoOp && start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR");
+        bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR");
         statusNote = keroseneSession ? "Opening Kerosene MP…" : "Starting Omega VI…";
         PushState();
         string done;
@@ -1045,27 +1033,19 @@ internal sealed partial class Backend
         finally
         {
             launchPending = false;
-            if (sandboxSession is not null)
-            {
-                try { Directory.Delete(sandboxSession, recursive: true); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    Debug.WriteLine("Could not delete temporary Sandbox data. " + error.Message);
-                }
-            }
         }
         statusNote = done;
         PushState();
-        if (sandboxSession is null && nextAction == "kerosene-mp")
+        if (nextAction == "kerosene-mp")
         {
             window.Emit("chooseKeroseneLobby", new { save = "" });
         }
-        else if (sandboxSession is null && nextAction == "restart")
+        else if (nextAction == "restart")
         {
             bool launchCoOp = keroseneSession;
             try
             {
-                if (LaunchVodka(shadersOnly: false, keroseneSession: launchCoOp, localCoOp: localCoOp) is not null)
+                if (LaunchVodka(shadersOnly: false, keroseneSession: launchCoOp) is not null)
                     window.Emit("toast", "Could not restart Omega. Start it again from the launcher.");
             }
             catch (Exception e)
@@ -1254,7 +1234,7 @@ internal sealed partial class Backend
     private async Task ChangeTrainerAsync(bool remove, string? releaseVersion = null)
     {
         var game = GamePath();
-        if (game is null || repo is null || trainerPending || launchPending || coopPending) return;
+        if (game is null || repo is null || trainerPending || launchPending) return;
         if (RunnerIsRunning())
         {
             trainerMessage = "Close the game before changing ScriptHook VI.";

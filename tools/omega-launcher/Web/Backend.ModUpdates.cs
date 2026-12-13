@@ -20,7 +20,6 @@ internal sealed partial class Backend
         ["kerosene"] = "ACDevkit/Kerosene",
         ["keroseneMulti"] = "Satanas1275/Kerosene-multiplayer",
         ["meritline"] = "iamdopamine/Meritline",
-        ["coop"] = "vyksav/4PlayersCoop",
         ["viMp"] = "bcortezf/VI-MP",
     };
     private Dictionary<string, string?> upstreamModTags = new();
@@ -29,7 +28,7 @@ internal sealed partial class Backend
     private bool updatingMods;
 
     private bool ModInstallerBusy => trainerPending || kerosenePending || keroseneMultiPending ||
-        meritlinePending || coopPending || viMpPending;
+        meritlinePending || viMpPending;
 
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
@@ -72,8 +71,6 @@ internal sealed partial class Backend
                 () => KeroseneMultiVersion, version => ChangeKeroseneMultiAsync(remove: false, releaseVersion: version)),
             new("meritline", "Meritline", "Meritline", "version", () => MeritlineInstalled,
                 () => MeritlineVersion, version => ChangeMeritlineAsync(remove: false, releaseVersion: version)),
-            new("coop", "4 Players Co-op", "4PlayersCoop", "version", () => CoopInstalled(folder),
-                () => folder is null ? null : CoopVersion(folder), version => ChangeCoopAsync(remove: false, releaseVersion: version)),
             new("viMp", "VI-MP", "ViMp", "version", () => ViMpInstalled,
                 () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
         ];
@@ -105,7 +102,7 @@ internal sealed partial class Backend
                 "trainer" when !coopProvidesCore => @"^v0\.[0-9]+\.[0-9]+$",
                 "kerosene" => @"^v0\.[0-9]+\.[0-9]+(?:-alpha)?$",
                 "keroseneMulti" => @"^1\.[0-9]+\.[0-9]+$",
-                "coop" or "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
+                "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
                 "viMp" => @"^v0\.2\.[0-9]+$",
                 _ => null,
             };

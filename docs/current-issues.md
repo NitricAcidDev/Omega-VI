@@ -27,9 +27,8 @@ story sprint, menu confirmation, and minigame input in the next build.
 Kerosene MP offers Host or Join by code from its start-menu handoff,
 and keeps its opening status until its game window appears. Verify that
 each lobby action connects and story settings carry over. The terms
-screen can still appear if the title asks for confirmation. Sandbox
-uses a disposable checkpoint copy and a separate mod folder. Co-op
-has its own story saves. Check the separate playtime totals in gameplay.
+screen can still appear if the title asks for confirmation. The launcher removes the Sandbox and local Co-op buttons. Kerosene MP
+keeps its separate save and is counted as Co-op.
 F1 navigation on first open and incorrect in-game glyphs remain open.
 Verify that A and D cycle weapons on the wheel before changing glyphs.
 
