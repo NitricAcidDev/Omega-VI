@@ -408,15 +408,6 @@ function buildHome() {
   $("#browseGame").onclick = () => run("browseGame");
   $("#openLogs").onclick = () => run("open", { what: "logs" });
   $("#launch").onclick = () => run("launch");
-  $("#launchSandbox").onclick = () => run("launchSandbox");
-  $("#launchLocalCoOp").onclick = () => run("launchLocalCoOp");
-  $("#playerProfile").onchange = async event => {
-    const select = event.target;
-    select.disabled = true;
-    await run("switchPlayerProfile", { id: Number(select.value) });
-    select.value = String(state.playerProfiles?.active ?? 0);
-    select.disabled = !state.playerProfiles?.canSwitch;
-  };
   const renameProfile = () => run("renamePlayerProfile", { name: $("#playerProfileName").value });
   $("#renamePlayerProfile").onclick = renameProfile;
   $("#playerProfileName").onkeydown = event => { if (event.key === "Enter") renameProfile(); };
@@ -1050,7 +1041,6 @@ function buildMods() {
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
     ["keroseneMulti", "KeroseneMultiOn", "Enable Kerosene Multiplayer", "In Omega, choose Kerosene MP on the start screen. The addon requires Kerosene to be installed."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
-    ["coop", "CoopOn", "Load 4 Players Co-op", "Off: 4 Players Co-op stays installed but does not load."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
     const item = { key, label, type: "toggle", needs: id, help };
@@ -1091,9 +1081,6 @@ function buildMods() {
 
   // 4 Players Co-op (someone else's co-op mod): its ScriptHook VI plugin put in the game folder,
   // or removed so nothing of it loads. scripts/Install-4PlayersCoop.ps1 does both.
-  $("#coopInstall").onclick = () => run("coopInstall");
-  $("#coopRemove").onclick = () => run("coopRemove");
-  $("#coopSource").onclick = () => run("url", { url: "https://github.com/vyksav/4PlayersCoop" });
 
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
@@ -1324,19 +1311,23 @@ function renderState() {
     const signature = JSON.stringify([profile.active, profile.entries]);
     if (picker.dataset.profiles !== signature) {
       picker.dataset.profiles = signature;
-      picker.replaceChildren(...profile.entries.map(entry => new Option(entry.name, entry.id)));
-      picker.value = String(profile.active);
+      const choice = select({ label: "Active profile", local: true, virtual: true,
+        get: () => state.playerProfiles.active, choices: profile.entries.map(entry => [entry.id, entry.name]) },
+        async id => {
+          if (!state.playerProfiles.canSwitch) return;
+          choice.querySelector("button").disabled = true;
+          try { await run("switchPlayerProfile", { id }); }
+          finally { choice.querySelector("button").disabled = !state.playerProfiles.canSwitch; }
+        });
+      picker.replaceChildren(choice);
+      choice.refresh();
       $("#playerProfileName").value = profile.entries.find(entry => entry.id === profile.active)?.name ?? "";
     }
-    picker.disabled = !profile.canSwitch;
+    picker.querySelector("button").disabled = !profile.canSwitch;
   }
   $("#status").textContent = s.status || "";
   const launch = $("#launch");
   launch.disabled = !s.canLaunch;
-  $("#launchSandbox").hidden = !s.vodkaSelected;
-  $("#launchSandbox").disabled = !s.canLaunchSandbox;
-  $("#launchLocalCoOp").hidden = !s.vodkaSelected;
-  $("#launchLocalCoOp").disabled = !s.canLaunchLocalCoOp;
   launch.classList.toggle("ready", !!s.canLaunch);
   launch.classList.toggle("running", !!s.launching);
   $(".label", launch).textContent = s.launching ? "Running" : "Launch";
@@ -1491,17 +1482,6 @@ function renderState() {
   mli.classList.toggle("busy", !!ml.pending && !ml.installed);
   $("#meritlineRemove").hidden = !ml.installed;
   $("#meritlineRemove").disabled = !ml.canChange;
-
-  const co = s.coop || {};
-  $("#coopText").textContent = co.text || "";
-  $("#coopChip").textContent = co.installed ? "Installed" + (co.version ? " " + co.version : "") + (co.on === false ? " · off" : "") : "Not installed";
-  $("#coopChip").className = "chip " + (co.installed && co.on !== false ? "good" : "");
-  const ci = $("#coopInstall");
-  ci.textContent = co.installed ? "Reinstall" : "Install 4 Players Co-op";
-  ci.disabled = !co.canChange;
-  ci.classList.toggle("busy", !!co.pending && !co.installed);
-  $("#coopRemove").hidden = !co.installed;
-  $("#coopRemove").disabled = !co.canChange;
 
   const n = s.neural || {};
   $("#neuralChip").textContent = n.valid ? "Ready" : n.set ? "Invalid" : "No file";

@@ -12,7 +12,6 @@ namespace OmegaLauncher.Web;
 internal sealed partial class Backend
 {
     private const string PlaytimeFile = "omega-playtime.txt";
-    private static string LocalCoOpData => Path.Combine(PlayerProfiles.Root, "local-coop", "data");
     private (DateTime stamp, object state)? playtimeCache;
 
     private sealed record PlaytimeSave(string Name, long Seconds, bool Whole);
@@ -24,7 +23,7 @@ internal sealed partial class Backend
         DateTime stamp = DateTime.MinValue;
         try
         {
-            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, ViMpData, LocalCoOpData } : [data];
+            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, ViMpData } : [data];
             foreach (string title in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories))
             {
                 foreach (string path in new[] { Path.Combine(title, PlaytimeFile), Path.Combine(title, "saves") })
@@ -109,8 +108,8 @@ internal sealed partial class Backend
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        long multiplayer = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(ViMpData) : 0;
-        long coOp = Launcher.PreviewMode ? ReadModeSeconds(LocalCoOpData) : 0;
+        long multiplayer = Launcher.PreviewMode ? ReadModeSeconds(ViMpData) : 0;
+        long coOp = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) : 0;
         return new
         {
             counted = counted || multiplayer > 0 || coOp > 0,
