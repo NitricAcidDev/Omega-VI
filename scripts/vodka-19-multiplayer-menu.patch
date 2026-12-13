@@ -1,0 +1,226 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -47,7 +47,7 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
+ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum Tile { Continue, GitHub, Multiplayer, ViMp, KeroseneMp, Settings }
++enum Tile { Continue, GitHub, Multiplayer, ViMp, KeroseneMp, Settings, ServerBrowser, Back }
+ fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
+     let mut tiles = vec![Tile::Continue, Tile::GitHub];
+     if vi { tiles.push(Tile::ViMp); }
+@@ -60,7 +60,7 @@ fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
+ fn tiles() -> &'static [Tile] {
+     static TILES: OnceLock<Vec<Tile>> = OnceLock::new();
+     TILES.get_or_init(|| tiles_for(
+-        std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1"),
++        std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1" || v == "active"),
+         std::env::var_os("OMEGA_PREVIEW_KEROSENE_MP").is_some_and(|v| v == "1"),
+     ))
+ }
+@@ -83,10 +83,11 @@ pub const RIGHT: u8 = 8;
+ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ 
+-pub enum Action { None, Settings, GitHub, ViMp, KeroseneMp, Quit }
++pub enum Action { None, Settings, GitHub, ViMpBrowser, Quit }
+ 
+ struct Input {
+     selected: usize,
++    vi_mp_return: Option<usize>,
+     held: u8,
+     quit_until: Option<Instant>,
+     device: Device,
+@@ -94,7 +95,7 @@ struct Input {
+ 
+ static OPEN: AtomicBool = AtomicBool::new(false);
+ static INPUT: Mutex<Input> = Mutex::new(Input {
+-    selected: 0, held: 0, quit_until: None, device: Device::Keys,
++    selected: 0, vi_mp_return: None, held: 0, quit_until: None, device: Device::Keys,
+ });
+ 
+ #[derive(Default)]
+@@ -175,7 +176,7 @@ pub fn showing() -> bool {
+ 
+ pub fn input(held: u8, device: Device) -> Action {
+     let mut input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
+-    let tiles = tiles();
++    let tiles = page_tiles(input.vi_mp_return.is_some());
+     let mut pressed = held & !input.held;
+     input.held = held;
+     let (click, hover) = {
+@@ -183,7 +184,8 @@ pub fn input(held: u8, device: Device) -> Action {
+         (p.click.take(), p.hover.take())
+     };
+     let mut device = device;
+-    if pressed == 0 && let Some(tile) = click.or(hover) && tiles[tile] != Tile::Multiplayer {
++    if pressed == 0 && let Some(tile) = click.or(hover)
++        && tiles.get(tile).is_some_and(|tile| *tile != Tile::Multiplayer) {
+         if input.selected != tile { ui_audio::queue(Sound::Move); }
+         input.selected = tile;
+         input.device = Device::Keys;
+@@ -199,6 +201,7 @@ pub fn input(held: u8, device: Device) -> Action {
+     let now = Instant::now();
+     if pressed & BACK != 0 {
+         ui_audio::queue(Sound::Back);
++        if close_vi_mp(&mut input) { return Action::None; }
+         if input.quit_until.is_some_and(|until| until > now) {
+             return Action::Quit;
+         }
+@@ -207,11 +210,12 @@ pub fn input(held: u8, device: Device) -> Action {
+     }
+     input.quit_until = None;
+     if pressed & CHOOSE != 0 {
+-        if tiles[input.selected] != Tile::Continue || !super::super::pipeline::startup_active() {
++        if !matches!(tiles[input.selected], Tile::Continue | Tile::KeroseneMp)
++            || !super::super::pipeline::startup_active() {
+             ui_audio::queue(Sound::Choose);
+         }
+         return match tiles[input.selected] {
+-            Tile::Continue => {
++            Tile::Continue | Tile::KeroseneMp => {
+                 if !super::super::pipeline::startup_active() {
+                     OPEN.store(false, Ordering::Release);
+                     super::release_start();
+@@ -221,8 +225,17 @@ pub fn input(held: u8, device: Device) -> Action {
+             Tile::Settings => Action::Settings,
+             Tile::GitHub => Action::GitHub,
+             Tile::Multiplayer => Action::None,
+-            Tile::ViMp => Action::ViMp,
+-            Tile::KeroseneMp => Action::KeroseneMp,
++            Tile::ViMp => {
++                input.vi_mp_return = Some(input.selected);
++                input.selected = 0;
++                reset_pointer_tiles();
++                Action::None
++            }
++            Tile::ServerBrowser => Action::ViMpBrowser,
++            Tile::Back => {
++                close_vi_mp(&mut input);
++                Action::None
++            }
+         };
+     }
+     let previous = input.selected;
+@@ -245,6 +258,22 @@ pub(super) struct View {
+     quit: bool,
+     device: Device,
+     warming: bool,
++    vi_mp: bool,
++}
++
++fn page_tiles(vi_mp: bool) -> &'static [Tile] {
++    if vi_mp { &[Tile::ServerBrowser, Tile::Back] } else { tiles() }
++}
++
++fn reset_pointer_tiles() {
++    *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
++}
++
++fn close_vi_mp(input: &mut Input) -> bool {
++    let Some(selected) = input.vi_mp_return.take() else { return false };
++    input.selected = selected;
++    reset_pointer_tiles();
++    true
+ }
+ 
+ pub(super) fn view() -> View {
+@@ -254,6 +283,7 @@ pub(super) fn view() -> View {
+         quit: input.quit_until.is_some_and(|until| until > Instant::now()),
+         device: input.device,
+         warming: super::super::pipeline::startup_active(),
++        vi_mp: input.vi_mp_return.is_some(),
+     }
+ }
+ 
+@@ -264,7 +294,8 @@ pub(super) fn release_background() {
+ }
+ 
+ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+-    let layout = layout(size, tiles().len());
++    let tiles = page_tiles(shown.vi_mp);
++    let layout = layout(size, tiles.len());
+     let pixels = {
+         let mut cached = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
+         if cached.as_ref().is_none_or(|(at, _)| *at != size) {
+@@ -272,7 +303,7 @@ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+         }
+         let (_, background) = cached.as_ref()?;
+         let gate = shown.warming.then_some("Preparing shaders");
+-        render(background, &layout, tiles(), shown.selected, shown.quit, gate, shown.device)?
++        render(background, &layout, tiles, shown.selected, shown.quit, gate, shown.device, shown.vi_mp)?
+     };
+     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+     POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
+@@ -331,8 +362,9 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+         Tile::Continue => ((92, 34, 128), (255, 96, 150), (255, 196, 110)),
+         Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+         Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
+-        Tile::ViMp | Tile::KeroseneMp => ((33, 39, 84), (113, 86, 177), (168, 206, 253)),
++        Tile::ViMp | Tile::KeroseneMp | Tile::ServerBrowser => ((33, 39, 84), (113, 86, 177), (168, 206, 253)),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
++        Tile::Back => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+     }
+ }
+ 
+@@ -342,8 +374,10 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+         Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
+         Tile::GitHub => ("GITHUB".to_owned(), "Omega VI's page and updates".to_owned()),
+         Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
+-        Tile::ViMp => ("VI-MP".to_owned(), "View setup".to_owned()),
+-        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "View setup".to_owned()),
++        Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
++        Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Continue into the game".to_owned(), capitalised)),
++        Tile::ServerBrowser => ("SERVER BROWSER".to_owned(), "Open the VI-MP client to choose a server".to_owned()),
++        Tile::Back => ("BACK".to_owned(), "Return to the Omega start screen".to_owned()),
+         Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
+     }
+ }
+@@ -551,10 +585,20 @@ const BUTTON_IN_ROW: f32 = 0.78;
+ /// Paints the menu over `background` (the [`scene`]): `at` the tile picked, `quit` a second
+ /// back quits, `gate` the start gate's line, `device` whose buttons are drawn.
+ #[allow(clippy::too_many_arguments, reason = "the parts of one picture")]
+-fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device) -> Option<Canvas> {
++fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device, vi_mp: bool) -> Option<Canvas> {
+     let (w, h) = l.size;
+     let mut c = Canvas::new(w, h)?;
+     c.pixels_mut().copy_from_slice(background);
++    if vi_mp {
++        let x = l.size.0 as f32 * 0.56;
++        let y = l.size.1 as f32 * 0.24;
++        let title = Face::ui(l.px(36.0), true);
++        let body = Face::ui(l.px(21.0), false);
++        c.text_mid(x as i32, y as i32, "VI-MP  /  MULTIPLAYER", title, theme::CYAN, false);
++        let loaded = std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|value| value == "active");
++        let status = if loaded { "Freeroam profile active" } else { "Turn on Load VI-MP in Omega Launcher" };
++        c.text_mid(x as i32, (y + l.px(50.0) as f32) as i32, status, body, theme::TEXT, false);
++    }
+     let k = l.k;
+     let shadow = (2.0 * k).max(1.0) as i32;
+ 
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -497,13 +497,14 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+                 let _ = std::process::Command::new("explorer.exe")
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
+-            start::Action::ViMp => {
+-                let _ = std::process::Command::new("explorer.exe")
+-                    .arg("https://portwatch-vi.xyz/mods/#vi-mp").spawn();
+-            }
+-            start::Action::KeroseneMp => {
+-                let _ = std::process::Command::new("explorer.exe")
+-                    .arg("https://github.com/Satanas1275/Kerosene-multiplayer").spawn();
++            start::Action::ViMpBrowser => {
++                if let Some(client) = std::env::var_os("OMEGA_VI_MP_CLIENT").map(std::path::PathBuf::from) {
++                    if client.is_absolute() && client.is_file() && let Some(directory) = client.parent() {
++                        if let Err(error) = std::process::Command::new(&client).current_dir(directory).spawn() {
++                            tracing::warn!(%error, "Could not open the VI-MP server browser");
++                        }
++                    }
++                }
+             }
+             start::Action::Quit => larp_gpu::overlay::close_start_window(),
+         }
