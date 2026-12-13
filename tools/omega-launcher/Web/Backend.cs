@@ -86,6 +86,11 @@ internal sealed partial class Backend
 
     public async Task<object?> Handle(string cmd, JsonObject args)
     {
+        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or
+            "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
+            "keroseneMultiInstall" or "keroseneMultiRemove" or "coopInstall" or "coopRemove" or
+            "meritlineInstall" or "meritlineRemove"))
+            return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
         {
             case "ready":
@@ -107,6 +112,9 @@ internal sealed partial class Backend
             case "vodkaPreset" when PreviewMode: return SetVodkaPreset(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
+            case "checkModUpdates": return CheckModUpdates();
+            case "updateAllMods": return await ApplyModUpdates(null);
+            case "updateMod": return await ApplyModUpdates(Str(args, "id"));
             case "trainer": await UpdateTrainerAsync(); return null;
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
             case "viMpBrowse" when PreviewMode: return LaunchVodka(shadersOnly: false, viMpBrowser: true);
@@ -776,6 +784,7 @@ internal sealed partial class Backend
             playtime = PlaytimeState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
+            modUpdates = new { checkedVersions = modUpdates is not null, entries = modUpdates, busy = updatingMods, canCheck = repo is not null },
             viMp = ViMpState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),

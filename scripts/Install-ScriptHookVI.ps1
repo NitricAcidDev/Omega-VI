@@ -171,4 +171,5 @@ if ($deferred) {
     return
 }
 [IO.File]::WriteAllText($trainerMarker, (Get-FileHash -LiteralPath $trainerTarget).Hash)
+[IO.File]::WriteAllText((Join-Path $game 'shvi/omega-version.txt'), $revision)
 Write-Output 'ScriptHook VI trainer installed. Press F4 in offline story gameplay.'
