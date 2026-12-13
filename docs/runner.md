@@ -35,8 +35,10 @@ The start screen waits for queued shaders before Continue. Use F1 for
 settings, F3 for base timings and F11 for fullscreen. F1 opens with the
 tab strip focused. Use Left/Right to switch tabs and Down to select settings.
 Use Left/Right on a setting to change it, or press Tab to return to the tabs.
-You can also click tabs and settings and scroll the list with the mouse.
-Q/E and the controller shoulder buttons switch tabs. The launcher and F1 share graphics settings
+Hover over a row to highlight it and see its help. Click a value or its
+arrows to change it in one click. Q/E and the controller shoulder buttons
+switch tabs. Under Controls, rebind **Open Omega settings** or **Toggle
+performance stats** to a function key. The launcher and F1 share graphics settings
 and bindings. Resolution changes take effect on restart. The launcher has
 Game Settings, Quick Settings, per-save play time and shader warm-up.
 The Game quality tab includes draw distance, population density and TAA.
