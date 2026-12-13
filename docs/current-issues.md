@@ -16,8 +16,16 @@ missing, first-person mouse movement failing, and trainer and Co-op
 shortcuts interfering. Verify mouse hover, wheel and click in F1, mouse
 look in both camera modes, and the mod switches independently. The VI-MP
 tile now requests the browser directly. Verify it with the live window
-handoff and server launch. Check the Continue fade, Settings workshop
-image and community row on the start screen.
+handoff and server launch. Check the Settings workshop image and
+community row on the start screen. The owner reported pixelation and
+stutter in the Continue carousel. The follow-up filters the source image
+and blends the Continue tile on the GPU on supported output formats.
+Offline tests cover photo interpolation, slide timing and Left/Right
+tab changes. Verify a full transition in the game and check that the
+mouse and arrow keys work in F1 from the start screen and in gameplay.
+The active bindings file contained the old stock aliases. Matching files
+now migrate to Classic, and a separate test covers preservation of custom
+bindings. Confirm the saved bindings in gameplay.
 
 VCRR v0.2.0 reports faster Series S city driving after moving command-list
 translation off title threads. Omega already enables deferred command
