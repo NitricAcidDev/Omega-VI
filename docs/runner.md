@@ -132,6 +132,12 @@ F1, F3 and multiplayer in the default runner.
 Compare the same scene and graphics settings with Frame
 Generation off before attributing FPS or rendering changes to the port.
 
+On 13 December at 23:06, Runner NG build 54b9ff46 loaded all six prompt
+styles and reached a Kerosene Sandbox play session. The earlier build
+aborted on its first live icon movie because the slot array was still
+sized for four styles. The repaired array is sized from the style list.
+The headless prompt suite also covered all six styles.
+
 ## Layout
 
 - `third_party/runner/` is the upstream release v2026.12.04.01 (commit `9b288a70`) as it was

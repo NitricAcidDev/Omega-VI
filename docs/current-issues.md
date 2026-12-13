@@ -11,14 +11,6 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
-**Runner NG startup abort in the dialogue prompt build.** On 13 December
-at 22:01, the game aborted when the prompt hook assembled its first live
-icon movie. The runner log reports index 4 of a four-slot array in
-`live_classes` and Windows reports exit code `0xc0000409`. The repair
-generates one slot per style. All 64 prompt tests passed with the dialogue
-style in the generated movie and in the lookup hook. Confirm the first
-start after installing the repaired runner.
-
 **Runner NG start screen and input.** The owner reported the sun continuing
 below the horizon and delayed hover on start-screen buttons. The waterfront
 now clips the sun at the shoreline. The focus outline is composed separately
@@ -64,9 +56,11 @@ rebindable vehicle horn and Q retains the RB gesture. Verify these inputs
 in gameplay with both controller layouts. The owner reported Ctrl crouch,
 wheel confirmation, and the RMB text prompt again. The next runner can route
 Ctrl and C to a discovered native crouch control with a stick-click fallback.
-R switches Weapons and Items, and the keyboard can confirm the selection by
-releasing its virtual wheel button. Mouse-button key caps now show mouse
-symbols. With focus held on foot, tap R for Greet, hold R for Pet, press F
+R switches Weapons and Items. The owner reproduced Enter and Space closing
+the Items wheel without putting on the selected hat. The runner now sends
+Confirm with the wheel button held. Verify both keys apply and remove the
+hat while Tab remains held, and verify Space jumps after leaving the wheel.
+Inspect uses Darner's MMB keycap for middle click. With focus held on foot, tap R for Greet, hold R for Pet, press F
 for Antagonize, or press E for Rob. Verify the wheel and each interaction in
 gameplay. The Kerosene MP Break Open prompt showed Space and did not act on
 it. The local ScriptHook input database identifies a contextual X control
