@@ -29,7 +29,7 @@ The owner also reported that the launcher hid the values behind
 “Title default” and used different controls. The launcher now
 uses the original settings rows for Vodka. It displays the runner
 defaults and records game defaults on first settings apply for
-each console. The Mods tab exposes ScriptHook VI, Kerosene, Kerosene MP, VI-MP and Meritline. Check the hosted trainer and Meritline in gameplay. Legacy-only mods still need a compatibility pass.
+each console. The Mods tab exposes ScriptHook VI, Kerosene, Kerosene MP, VI-MP and Meritline. Check the hosted trainer and Meritline in gameplay. 4 Players Co-op now uses the current ScriptHook VI host and exposes each controller as a separate device. Verify an offline session with at least two controllers.
 Verify an unset row before and after a game launch. The owner also
 reported colored vertical bands across vehicle paint, glass and chrome
 at max settings. Retest after a normal restart with the same camera
@@ -50,14 +50,20 @@ ray tracing and GPU busy rows. Test the meters in the rebuilt preview.
 The Multiplayer tile is disabled when neither mod is installed.
 Preview Mods installs Kerosene MP into the preview mod directory.
 VI-MP uses a session-specific ViceHook directory and freeroam saves.
-Its start-screen page requests a normal shutdown before launching the
-configured VI-MP browser. Kerosene MP continues into story play from its
-own tile. Verify both launch modes, the two-tile case, and a VI-MP server
-connection before closing either issue. The expanded
+The owner reported that the browser never opened and asked to keep the
+game running until it appears. The launcher now watches for the in-game
+request, checks that the VI-MP process has a window, then tells Omega to
+close. Failure leaves story running. A server choice waits for the old
+runner to exit. The pinned VI-MP client passed a headless test that
+resolved the installed omega.exe, gamename with spaces, and selected
+server. Verify the window handoff and server join live.
+Kerosene MP continues into story play from its own tile. Both tiles share
+one row when enabled. Check the page heading, tile contrast and navigation.
+The expanded
 F3 panel restores Omega's graphs and labels the measured Vodka pools.
 The Preview now has the original stats section switches and all four
 positions at launch. Verify the controls and measured counters in gameplay.
-F3 transparency now uses Darner’s alpha compositor. Confirm text stays solid in SDR and HDR with frame generation on and off. Remaining timing counters still need a port.
+F3 transparency now uses Darner’s alpha compositor. Confirm text stays solid in SDR and HDR with frame generation on and off. The panel now shows driver-reported Reflex latency where available and shows the output size with the title’s own upscaler. Verify both in gameplay.
 The preview now has its own Quick Settings and per-save play-time meter.
 The owner reported v576's sparse categories, start-screen input latency
 and differences from Darner's F1 and F3 layout. Preview now groups game

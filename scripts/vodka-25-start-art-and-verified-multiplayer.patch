@@ -1,0 +1,470 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -240,9 +240,15 @@ pub fn input(held: u8, device: Device) -> Action {
+     }
+     let previous = input.selected;
+     if pressed & LEFT != 0 {
+-        input.selected = 0;
+-    } else if pressed & RIGHT != 0 && input.selected == 0 {
+-        input.selected = 1;
++        input.selected = if input.selected > 0
++            && tiles[input.selected - 1..=input.selected] == [Tile::ViMp, Tile::KeroseneMp] {
++            input.selected - 1
++        } else { 0 };
++    } else if pressed & RIGHT != 0 {
++        if input.selected == 0 { input.selected = 1; }
++        else if tiles.get(input.selected..input.selected + 2) == Some(&[Tile::ViMp, Tile::KeroseneMp]) {
++            input.selected += 1;
++        }
+     } else if pressed & DOWN != 0 {
+         input.selected = (1..tiles.len()).map(|n| (input.selected + n) % tiles.len()).find(|&i| tiles[i] != Tile::Multiplayer).unwrap_or(input.selected);
+     } else if pressed & UP != 0 {
+@@ -295,7 +301,7 @@ pub(super) fn release_background() {
+ 
+ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
+     let tiles = page_tiles(shown.vi_mp);
+-    let layout = layout(size, tiles.len());
++    let layout = layout(size, tiles, shown.vi_mp);
+     let pixels = {
+         let mut cached = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
+         if cached.as_ref().is_none_or(|(at, _)| *at != size) {
+@@ -338,20 +344,28 @@ impl Layout {
+     }
+ }
+ 
+-fn layout((width, height): (u32, u32), count: usize) -> Layout {
++fn layout((width, height): (u32, u32), kinds: &[Tile], vi_mp: bool) -> Layout {
+     let k = height as f32 / 1080.0;
+     let plan_w = (width as f32).min(height as f32 * 16.0 / 9.0);
+     let ox = (width as f32 - plan_w) / 2.0;
+     let x = |v: f32| ox + v * plan_w / 1920.0;
+     let y = |v: f32| v * k;
+-    let (top, bottom) = (262.0, 862.0);
++    let (top, bottom) = (if vi_mp { 380.0 } else { 262.0 }, 862.0);
++    let split = kinds.windows(2).any(|pair| pair == [Tile::ViMp, Tile::KeroseneMp]);
+     let mut tiles = vec![(x(120.0), y(top), x(1040.0), y(bottom))];
+-    let right = count.saturating_sub(1).max(1) as f32;
++    let rows = kinds.len().saturating_sub(if split { 2 } else { 1 }).max(1);
+     let gap = 20.0;
+-    let each = (bottom - top - gap * (right - 1.0)) / right;
+-    for i in 0..count.saturating_sub(1) {
+-        let y0 = top + i as f32 * (each + gap);
+-        tiles.push((x(1080.0), y(y0), x(1800.0), y(y0 + each)));
++    let each = (bottom - top - gap * (rows - 1) as f32) / rows as f32;
++    let mut row = 0;
++    for &kind in &kinds[1..] {
++        let y0 = top + row as f32 * (each + gap);
++        let (left, right) = match (kind, split) {
++            (Tile::ViMp, true) => (1080.0, 1430.0),
++            (Tile::KeroseneMp, true) => (1450.0, 1800.0),
++            _ => (1080.0, 1800.0),
++        };
++        tiles.push((x(left), y(y0), x(right), y(y0 + each)));
++        if !split || kind != Tile::ViMp { row += 1; }
+     }
+     Layout { size: (width, height), tiles, logo: (x(120.0), y(86.0)), hints: (x(120.0), y(930.0), x(1800.0), y(990.0)), k }
+ }
+@@ -362,7 +376,8 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+         Tile::Continue => ((92, 34, 128), (255, 96, 150), (255, 196, 110)),
+         Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+         Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
+-        Tile::ViMp | Tile::KeroseneMp | Tile::ServerBrowser => ((33, 39, 84), (113, 86, 177), (168, 206, 253)),
++        Tile::ViMp | Tile::ServerBrowser => ((19, 43, 75), (48, 114, 167), (172, 226, 255)),
++        Tile::KeroseneMp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
+         Tile::Back => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+     }
+@@ -585,17 +600,246 @@ const BUTTON_IN_ROW: f32 = 0.78;
+ /// Paints the menu over `background` (the [`scene`]): `at` the tile picked, `quit` a second
+ /// back quits, `gate` the start gate's line, `device` whose buttons are drawn.
+ #[allow(clippy::too_many_arguments, reason = "the parts of one picture")]
++
++// Link mark from primer/octicons (MIT, Copyright (c) 2026 GitHub Inc.).
++fn github_mark(c: &mut Canvas, x: f32, y: f32, edge: u32) {
++    const OUTLINE: &[[f64; 2]] = &[
++[6.77, 11.33],
++[6.02, 11.18],
++[5.35, 10.92],
++[4.75, 10.57],
++[4.23, 10.13],
++[3.82, 9.61],
++[3.51, 9.02],
++[3.32, 8.37],
++[3.25, 7.67],
++[3.30, 7.08],
++[3.45, 6.50],
++[3.68, 5.95],
++[4.00, 5.48],
++[3.93, 5.27],
++[3.89, 5.01],
++[3.87, 4.43],
++[3.93, 3.86],
++[3.98, 3.62],
++[4.06, 3.42],
++[4.56, 3.44],
++[5.09, 3.57],
++[5.60, 3.81],
++[6.03, 4.13],
++[6.96, 3.91],
++[7.47, 3.86],
++[8.02, 3.84],
++[8.56, 3.86],
++[9.07, 3.91],
++[9.97, 4.11],
++[10.39, 3.81],
++[10.90, 3.57],
++[11.43, 3.43],
++[11.94, 3.42],
++[12.01, 3.61],
++[12.07, 3.85],
++[12.12, 4.40],
++[12.09, 4.98],
++[12.05, 5.25],
++[11.98, 5.47],
++[12.31, 5.95],
++[12.55, 6.49],
++[12.70, 7.07],
++[12.75, 7.67],
++[12.68, 8.37],
++[12.49, 9.01],
++[12.18, 9.60],
++[11.76, 10.11],
++[11.25, 10.55],
++[10.64, 10.90],
++[9.96, 11.16],
++[9.20, 11.31],
++[9.57, 11.64],
++[9.85, 12.10],
++[10.03, 12.65],
++[10.09, 13.27],
++[10.09, 14.89],
++[10.16, 15.20],
++[10.35, 15.41],
++[10.62, 15.50],
++[10.95, 15.44],
++[11.98, 14.95],
++[12.93, 14.32],
++[13.79, 13.54],
++[14.54, 12.64],
++[15.15, 11.63],
++[15.61, 10.51],
++[15.90, 9.31],
++[16.00, 8.03],
++[15.96, 7.21],
++[15.84, 6.42],
++[15.64, 5.65],
++[15.37, 4.91],
++[15.03, 4.21],
++[14.63, 3.55],
++[14.17, 2.93],
++[13.65, 2.36],
++[13.08, 1.84],
++[12.46, 1.38],
++[11.80, 0.97],
++[11.10, 0.63],
++[10.37, 0.36],
++[9.60, 0.16],
++[8.80, 0.04],
++[7.98, 0.00],
++[7.17, 0.04],
++[6.37, 0.16],
++[5.61, 0.36],
++[4.87, 0.63],
++[4.17, 0.97],
++[3.51, 1.38],
++[2.90, 1.84],
++[2.33, 2.36],
++[1.82, 2.93],
++[1.36, 3.55],
++[0.96, 4.21],
++[0.63, 4.91],
++[0.36, 5.65],
++[0.16, 6.42],
++[0.04, 7.21],
++[0.00, 8.03],
++[0.09, 9.26],
++[0.37, 10.43],
++[0.81, 11.54],
++[1.41, 12.56],
++[2.16, 13.48],
++[3.05, 14.28],
++[4.06, 14.94],
++[5.17, 15.45],
++[5.48, 15.49],
++[5.74, 15.40],
++[5.93, 15.19],
++[6.00, 14.91],
++[6.00, 13.66],
++[5.64, 13.77],
++[5.25, 13.81],
++[4.88, 13.79],
++[4.55, 13.71],
++[3.99, 13.40],
++[3.54, 12.90],
++[3.17, 12.20],
++[3.04, 11.92],
++[2.88, 11.70],
++[2.69, 11.56],
++[2.45, 11.48],
++[2.26, 11.42],
++[2.20, 11.30],
++[2.26, 11.17],
++[2.40, 11.06],
++[2.60, 10.99],
++[2.83, 10.97],
++[3.16, 11.02],
++[3.47, 11.18],
++[3.78, 11.45],
++[4.08, 11.83],
++[4.32, 12.12],
++[4.56, 12.33],
++[4.83, 12.45],
++[5.11, 12.48],
++[5.38, 12.46],
++[5.62, 12.37],
++[5.86, 12.21],
++[6.11, 11.98],
++[6.47, 11.62],
++[6.77, 11.33],
++[6.77, 11.33],
++    ];
++    let layer = larp_formats::gfx::Layer {
++        paint: larp_formats::gfx::Paint::Solid([255, 255, 255, 255]),
++        stroke: None,
++        segments: OUTLINE.windows(2).map(|pair| [pair[0], pair[1]]).collect(),
++    };
++    if let Some(icon) = rasterize(&[layer], edge) {
++        c.blend((x - icon.width as f32 / 2.0) as i32, (y - icon.height as f32 / 2.0) as i32, icon.width, &icon.bgra);
++    }
++}
++
++struct Photo {
++    width: usize,
++    height: usize,
++    stride: usize,
++    bytes: Vec<u8>,
++}
++
++impl Photo {
++    fn read(path: &std::path::Path) -> Option<Self> {
++        let mut file = std::fs::File::open(path).ok()?;
++        if file.metadata().ok()?.len() > 12 * 1024 * 1024 { return None; }
++        use std::io::Read;
++        let mut bytes = Vec::new();
++        file.read_to_end(&mut bytes).ok()?;
++        let dword = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
++        if bytes.len() < 54 || &bytes[..2] != b"BM" || dword(14) < 40
++            || bytes[26..30] != [1, 0, 24, 0] || dword(30) != 0
++        { return None; }
++        let width = dword(18) as usize;
++        let height = dword(22) as usize;
++        if !(1..=2048).contains(&width) || !(1..=2048).contains(&height) { return None; }
++        let stride = (width * 3 + 3) & !3;
++        let offset = dword(10) as usize;
++        let pixels = bytes.get(offset..offset.checked_add(stride * height)?)?.to_vec();
++        Some(Self { width, height, stride, bytes: pixels })
++    }
++}
++
++fn photo(c: &mut Canvas, size: (u32, u32), (l, t, r, b): Rect, radius: f32, tile: Tile) -> bool {
++    static PHOTOS: OnceLock<[Option<Photo>; 4]> = OnceLock::new();
++    let index = match tile {
++        Tile::Continue => 0,
++        Tile::ViMp | Tile::ServerBrowser => 1,
++        Tile::KeroseneMp => 2,
++        Tile::Settings => 3,
++        _ => return false,
++    };
++    let Some(image) = &PHOTOS.get_or_init(|| {
++        let root = std::env::var_os("OMEGA_MENU_ART_DIR").map(std::path::PathBuf::from);
++        ["continue.bmp", "vi-mp.bmp", "kerosene.bmp", "settings.bmp"]
++            .map(|name| root.as_ref().and_then(|root| Photo::read(&root.join(name))))
++    })[index] else { return false };
++    let radius = radius.min((r - l).min(b - t) / 2.0);
++    let zoom = ((r - l) / image.width as f32).max((b - t) / image.height as f32);
++    let center = ((r + l) / 2.0, (b + t) / 2.0);
++    let dst = c.pixels_mut();
++    for y in (t.ceil() as usize)..(b.floor() as usize).min(size.1 as usize) {
++        let fy = y as f32 + 0.5;
++        let source_y = ((fy - center.1) / zoom + image.height as f32 / 2.0)
++            .clamp(0.0, (image.height - 1) as f32) as usize;
++        let source_row = image.height - 1 - source_y;
++        for x in (l.ceil() as usize)..(r.floor() as usize).min(size.0 as usize) {
++            let fx = x as f32 + 0.5;
++            let edge_x = fx.clamp(l + radius, r - radius);
++            let edge_y = fy.clamp(t + radius, b - radius);
++            if (fx - edge_x).powi(2) + (fy - edge_y).powi(2) > radius * radius { continue; }
++            let source_x = ((fx - center.0) / zoom + image.width as f32 / 2.0)
++                .clamp(0.0, (image.width - 1) as f32) as usize;
++            let source = source_row * image.stride + source_x * 3;
++            let target = (y * size.0 as usize + x) * 4;
++            let ink = 0.78 - 0.32 * ((fy - t) / (b - t));
++            for channel in 0..3 {
++                dst[target + channel] = (f32::from(image.bytes[source + channel]) * ink) as u8;
++            }
++        }
++    }
++    true
++}
++
+ fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool, gate: Option<&str>, device: Device, vi_mp: bool) -> Option<Canvas> {
+     let (w, h) = l.size;
+     let mut c = Canvas::new(w, h)?;
+     c.pixels_mut().copy_from_slice(background);
+     if vi_mp {
+-        let x = l.size.0 as f32 * 0.56;
+-        let y = l.size.1 as f32 * 0.24;
++        let x = l.tiles[1].0;
++        let y = l.tiles[1].1 - l.px(100.0) as f32;
+         let title = Face::ui(l.px(36.0), true);
+         let body = Face::ui(l.px(21.0), false);
+         c.text_mid(x as i32, y as i32, "VI-MP  /  MULTIPLAYER", title, theme::CYAN, false);
+-        let status = "Open the server browser to choose a server. Omega will close first.";
++        let status = "Omega closes when the server browser opens.";
+         c.text_mid(x as i32, (y + l.px(50.0) as f32) as i32, status, body, theme::TEXT, false);
+     }
+     let k = l.k;
+@@ -626,24 +870,35 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool,
+         c.round_rect((x0 + 6.0 * k, y0 + 10.0 * k, x1 + 6.0 * k, y1 + 10.0 * k), radius, (0, 0, 0), (0, 0, 0), 0.45, None);
+         // Its own small picture: a sky, a sun low over the water and a skyline.
+         c.round_rect(r, radius, left, right, 1.0, None);
++        let has_photo = photo(&mut c, l.size, r, radius, tile);
+         let d = th.min(tw) * if i == 0 { 0.62 } else { 0.7 };
+         let (sx, sy) = (x0 + tw * if i == 0 { 0.62 } else { 0.78 }, y0 + th * 0.58);
+-        c.round_rect((sx - d / 2.0, sy - d / 2.0, sx + d / 2.0, sy + d / 2.0), d / 2.0, sun, sun, 0.55, None);
++        if tile == Tile::GitHub {
++            github_mark(&mut c, sx, sy, (d * 0.86).round() as u32);
++        } else if !has_photo {
++            c.round_rect((sx - d / 2.0, sy - d / 2.0, sx + d / 2.0, sy + d / 2.0), d / 2.0, sun, sun, 0.55, None);
+         for b in 0..4 {
+             let by = sy + d * (0.05 + b as f32 * 0.1);
+             c.shade((sx - d / 2.0, by, sx + d / 2.0, by + d * 0.03 * (b + 1) as f32), right, right, 0.85, 0.85);
+         }
+         skyline(&mut c, (x0 + 2.0, y0 + th * 0.45, x1 - 2.0, y0 + th * 0.86), i as u32 + 7, (24, 10, 40), 0.55, None);
+         c.shade((x0 + radius * 0.3, y0 + th * 0.86, x1 - radius * 0.3, y1 - radius * 0.3), (20, 10, 40), (40, 20, 70), 0.6, 0.6);
++        }
++        if tile == Tile::Settings && !has_photo {
++            let edge = (d * 0.60).round() as i32;
++            let face = Face::ui(edge.max(10) as u32, true);
++            c.text_mid((sx - edge as f32 * 0.40) as i32, sy as i32, "\u{2699}", face, theme::TEXT, false);
++        }
+         // The words, at the bottom on the left.
+         let (name, under) = words(tile, gate);
+-        let pad = 30.0 * k;
+-        let name_face = Face::ui(l.px(if i == 0 { 96.0 } else { 58.0 }), true);
+-        let under_face = Face::ui(l.px(24.0), false);
++        let narrow = tw < 500.0 * k;
++        let pad = if narrow { 20.0 } else { 30.0 } * k;
++        let name_face = Face::ui(l.px(if i == 0 { 88.0 } else if narrow { 35.0 } else { 46.0 }), true);
++        let under_face = Face::ui(l.px(if narrow { 19.0 } else { 23.0 }), false);
+         let (_, uh) = c.text_size(&under, under_face);
+         let (_, nh) = c.text_size(&name, name_face);
+         let under_room = if under.is_empty() { 0.0 } else { uh as f32 + 18.0 * k };
+-        let name_y = y1 - pad - under_room - nh as f32;
++        let name_y = (y1 - pad - under_room - nh as f32).max(y0 + 20.0 * k);
+         c.text((x0 + pad) as i32, name_y as i32, &name, name_face, theme::TEXT, shadow * 2);
+         if !under.is_empty() {
+             let room = (tw - 2.0 * pad) as i32;
+@@ -656,7 +911,7 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool,
+         if picked {
+             c.round_rect((x0 - 5.0 * k, y0 - 5.0 * k, x1 + 5.0 * k, y1 + 5.0 * k), radius + 5.0 * k, theme::TEXT, theme::TEXT, 1.0, Some(4.0 * k));
+         } else {
+-            c.round_rect(r, radius, (10, 6, 20), (10, 6, 20), 0.42, None);
++            c.round_rect(r, radius, (10, 6, 20), (10, 6, 20), 0.14, None);
+         }
+     }
+ 
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -428,7 +428,35 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+ /// The settings menu's share of a poll (`crate::settings`): the actions
+ /// held on the host's pads (joined) and keyboard. While the menu takes the
+ /// input the title gets a pad at rest and no keys.
++static VI_MP_HANDOFF: Mutex<Option<(std::path::PathBuf, Instant)>> = Mutex::new(None);
++
++fn request_vi_mp() {
++    let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST").map(std::path::PathBuf::from)
++        else { return };
++    let mut handoff = lock(&VI_MP_HANDOFF);
++    if handoff.is_some() { return; }
++    let ready = path.with_extension("request.ready");
++    let _ = std::fs::remove_file(&ready);
++    match std::fs::write(path, format!("vi-mp:{}\n", std::process::id())) {
++        Ok(()) => *handoff = Some((ready, Instant::now())),
++        Err(error) => tracing::warn!(%error, "Could not request the VI-MP server browser"),
++    }
++}
++
++fn poll_vi_mp() {
++    let mut handoff = lock(&VI_MP_HANDOFF);
++    let Some((ready, checked)) = handoff.as_mut() else { return };
++    if checked.elapsed() < Duration::from_millis(150) { return; }
++    *checked = Instant::now();
++    if let Ok(status) = std::fs::read_to_string(&*ready) {
++        let _ = std::fs::remove_file(ready);
++        *handoff = None;
++        if status == "1" { larp_gpu::overlay::close_start_window(); }
++    }
++}
++
+ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
++    poll_vi_mp();
+     use crate::settings as menu;
+     let axes = [pad.left_x, pad.left_y, pad.right_x, pad.right_y, pad.left_trigger, pad.right_trigger];
+     let mut pad_signature = u64::from(pad.buttons);
+@@ -505,14 +533,7 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+                 let _ = std::process::Command::new("explorer.exe")
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
+-            start::Action::ViMpBrowser => {
+-                if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
+-                    match std::fs::write(path, "vi-mp\n") {
+-                        Ok(()) => larp_gpu::overlay::close_start_window(),
+-                        Err(error) => tracing::warn!(%error, "Could not request the VI-MP server browser"),
+-                    }
+-                }
+-            }
++            start::Action::ViMpBrowser => request_vi_mp(),
+             start::Action::Quit => larp_gpu::overlay::close_start_window(),
+         }
+     }
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -297,6 +297,22 @@ pub fn wait_for_previous() {
+     }
+ }
+ 
++/// A server can be chosen while the story window is closing.
++pub fn wait_for_multiplayer_story() -> bool {
++    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
++    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
++    let Some(pid) = std::env::var("OMEGA_VI_MP_STORY_PID").ok().and_then(|pid| pid.parse::<u32>().ok())
++        else { return true };
++    // SAFETY: the handle is used only to wait for termination, without debugging or modifying the process.
++    unsafe {
++        let process = OpenProcess(0x0010_0000, 0, pid); // SYNCHRONIZE
++        if process.is_null() { return true; }
++        let exited = WaitForSingleObject(process, 30_000) == WAIT_OBJECT_0;
++        CloseHandle(process);
++        exited
++    }
++}
++
+ fn end() {
+     // Release stiff DualSense triggers and stop pad rumble before ending.
+     super::gameinput::shutdown();
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -24,6 +24,8 @@ pub fn run(
+ 
+     // A title that relaunched itself: the old process must be gone first.
+     larp_hle::modules::lifecycle::wait_for_previous();
++    anyhow::ensure!(larp_hle::modules::lifecycle::wait_for_multiplayer_story(),
++        "The story session did not close before the multiplayer launch.");
+     let cfg = larp_core::Config::load()?;
+     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+     let prepared = larp_loader::prepare(&original)?;

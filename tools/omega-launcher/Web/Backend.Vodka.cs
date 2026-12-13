@@ -25,7 +25,7 @@ internal sealed partial class Backend
     {
         if (PreviewMode) return null;
         string exe = Path.Combine(AppContext.BaseDirectory, PrimaryExeName);
-        if (!File.Exists(exe)) return new { toast = "Install the preview launcher with System → Update." };
+        if (!File.Exists(exe)) return new { toast = "Install Omega Launcher with System → Update." };
         Process.Start(new ProcessStartInfo(exe)
         {
             WorkingDirectory = repo ?? AppContext.BaseDirectory,
@@ -161,7 +161,7 @@ internal sealed partial class Backend
     {
         if (string.IsNullOrEmpty(settings.CpuLimit) && string.IsNullOrEmpty(settings.RamLimit))
             return start;
-        var worker = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("Could not find the preview launcher."))
+        var worker = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("Could not find Omega Launcher."))
         {
             WorkingDirectory = start.WorkingDirectory,
             UseShellExecute = false,
@@ -185,7 +185,7 @@ internal sealed partial class Backend
                 !CpuLimits.Contains(args[1]) || !RamLimits.Contains(args[2]) ||
                 VodkaRunner() is not { } runner || !string.Equals(runner, args[3], StringComparison.OrdinalIgnoreCase) ||
                 args.Length < 5 || args[4] != "run")
-                throw new ArgumentException("Invalid limited preview launch.");
+                throw new ArgumentException("Invalid resource-limited launch.");
             return OmegaProcessLimits.Run(runner, args[4..], Path.GetDirectoryName(runner)!,
                 args[1].Length == 0 ? 0 : int.Parse(args[1], CultureInfo.InvariantCulture),
                 args[2].Length == 0 ? 0 : int.Parse(args[2], CultureInfo.InvariantCulture));
@@ -279,7 +279,7 @@ internal sealed partial class Backend
         finally { File.Delete(temp); }
     }
 
-    private object? LaunchVodka(bool shadersOnly)
+    private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -296,6 +296,7 @@ internal sealed partial class Backend
 
         bool viMp = !shadersOnly && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
+        if (viMpBrowser && !viMp) return new { toast = "Enable VI-MP and select game build 1.0.2.1." };
         var start = new ProcessStartInfo(runner)
         {
             WorkingDirectory = Path.GetDirectoryName(runner)!,
@@ -332,8 +333,10 @@ internal sealed partial class Backend
         start.Environment.Remove("VIMP_NUI_HOST");
         start.Environment.Remove("VIMP_LOG_UPLOAD");
         if (!shadersOnly) start.Environment["LARP_MODS_DIR"] = KeroseneMods;
-        start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly && settings.Trainer &&
-            TrainerInstalled(Path.GetDirectoryName(exe)) ? "1" : "0";
+        bool coop = !shadersOnly && settings.CoopOn && CoopInstalled(Path.GetDirectoryName(exe));
+        start.Environment["OMEGA_COOP_PADS"] = coop ? "1" : "0";
+        start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly &&
+            (coop || settings.Trainer && TrainerInstalled(Path.GetDirectoryName(exe))) ? "1" : "0";
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = Path.Combine(OmegaPaths.Root, "data");
@@ -350,6 +353,7 @@ internal sealed partial class Backend
         }
         start.Environment["OMEGA_START_MENU"] =
             fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+        start.Environment["OMEGA_MENU_ART_DIR"] = Path.Combine(OmegaPaths.Root, "menu-art");
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
         if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
             start.Environment["LARP_PROMPTS"] = prompt;
@@ -404,9 +408,15 @@ internal sealed partial class Backend
             start.Environment["OMEGA_PREVIEW_RESTART_REQUEST"] =
                 Path.Combine(StateDir, $"restart-{Guid.NewGuid():N}.request");
             Directory.CreateDirectory(StateDir);
-            start = WithPreviewLimits(start);
+
         }
         Directory.CreateDirectory(VodkaRoot);
+        if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_SKIP_BINK") == "1")
+        {
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add("-skipToIIS");
+        }
+        if (!shadersOnly && !viMpBrowser) start = WithPreviewLimits(start);
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
         {
             Directory.CreateDirectory(StateDir);
@@ -418,6 +428,11 @@ internal sealed partial class Backend
         {
             WarmupStarted(settings, preview: true);
             _ = TrackShaders(start);
+            return null;
+        }
+        if (viMpBrowser)
+        {
+            using var browser = OpenViMpBrowser(start);
             return null;
         }
         ImportMeritline();

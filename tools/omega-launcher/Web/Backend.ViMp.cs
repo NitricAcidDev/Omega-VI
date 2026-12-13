@@ -35,9 +35,10 @@ internal sealed partial class Backend
             version,
             canChange = repo is not null && LaunchIdle,
             on = settings.ViMpOn,
-            text = viMpPending ? "Changing the VI-MP installation…"
+            canBrowse = installed && settings.ViMpOn && LaunchIdle && !RunnerIsRunning(),
+            text = viMpPending ? "Changing the VI-MP installationâ€¦"
                 : viMpMessage ?? (installed
-                    ? settings.ViMpOn ? "Open VI-MP from the game�s start screen. Multiplayer uses separate saves." : "Turn on Load VI-MP to use it on the next launch."
+                    ? settings.ViMpOn ? "Open VI-MP from the game’s start screen. Multiplayer uses separate saves." : "Turn on Load VI-MP to use it on the next launch."
                     : "Install VI-MP to enable its freeroam profile."),
         };
     }
@@ -86,7 +87,7 @@ internal sealed partial class Backend
         }
     }
 
-    private void OpenViMpBrowser(ProcessStartInfo story)
+    private Process OpenViMpBrowser(ProcessStartInfo story, int? storyPid = null)
     {
         if (!settings.ViMpOn || !ViMpInstalled)
             throw new InvalidOperationException("Enable and install VI-MP in Mods first.");
@@ -97,12 +98,13 @@ internal sealed partial class Backend
         string sessionMods = Path.Combine(ViMpRoot, "session-mods");
         Directory.CreateDirectory(sessionMods);
         Directory.CreateDirectory(ViMpData);
+        string intro = story.ArgumentList.Contains("-skipToIIS") ? " -- -skipToIIS" : "";
         var managed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["larp"] = Path.GetDirectoryName(runner)!,
             ["game"] = game,
             ["runtime"] = "custom",
-            ["runtime_command"] = $"\"{runner}\" run {{game}} --execute --console {(settings.SeriesX ? "series-x" : "series-s")}",
+            ["runtime_command"] = $"\"{runner}\" run {{game}} --execute --console {(settings.SeriesX ? "series-x" : "series-s")}{intro}",
             ["runtime_mods"] = sessionMods,
             ["vicehook"] = Path.Combine(ViMpMods, "ViceHook.dll"),
             ["asi"] = Path.Combine(ViMpMods, "vimp.asi"),
@@ -139,6 +141,9 @@ internal sealed partial class Backend
         foreach (var pair in story.Environment) start.Environment[pair.Key] = pair.Value;
         start.Environment.Remove("OMEGA_PREVIEW_RESTART_REQUEST");
         start.Environment["VIMP_CONFIG"] = config;
+        start.Environment.Remove("OMEGA_VI_MP_STORY_PID");
+        if (storyPid is { } pid)
+            start.Environment["OMEGA_VI_MP_STORY_PID"] = pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["VIMP_LOG_UPLOAD"] = "0";
         start.Environment["LARP_DATA_DIR"] = ViMpData;
         start.Environment["LARP_MODS_DIR"] = sessionMods;
@@ -146,9 +151,56 @@ internal sealed partial class Backend
         start.Environment["OMEGA_START_MENU"] = "0";
         start.Environment["OMEGA_PLAYTIME"] = "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
+        start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = "0";
         start.Environment["OMEGA_PREVIEW_VI_MP"] = "0";
-        using var browser = Process.Start(start) ?? throw new IOException("Could not start VI-MP.");
+        return Process.Start(start) ?? throw new IOException("Could not start VI-MP.");
+    }
+
+    private async Task WatchViMpHandoff(ProcessStartInfo story, Process run, string request)
+    {
+        string ready = request + ".ready";
+        while (!run.HasExited)
+        {
+            await Task.Delay(150);
+            try
+            {
+                if (run.HasExited || !File.Exists(request)) continue;
+                string value = File.ReadAllText(request).Trim();
+                const string prefix = "vi-mp:";
+                if (!value.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !int.TryParse(value.AsSpan(prefix.Length), out int pid) || pid <= 0)
+                    continue;
+                File.Delete(request);
+                try
+                {
+                    using var browser = OpenViMpBrowser(story, pid);
+                    var started = Stopwatch.StartNew();
+                    while (!run.HasExited && started.Elapsed < TimeSpan.FromSeconds(20))
+                    {
+                        browser.Refresh();
+                        if (browser.HasExited) break;
+                        if (browser.MainWindowHandle != IntPtr.Zero)
+                        {
+                            File.WriteAllText(ready, "1");
+                            return;
+                        }
+                        await Task.Delay(150);
+                    }
+                    throw new IOException("The client did not show a window.");
+                }
+                catch (Exception error)
+                {
+                    try { File.WriteAllText(ready, "0"); }
+                    catch (IOException) { }
+                    window.Emit("toast", "VI-MP did not open. Omega is still running. " + error.Message);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                window.Emit("toast", "Could not read the VI-MP handoff. " + error.Message);
+            }
+        }
     }
 
     private static bool ViMpGameSupported(string exe)

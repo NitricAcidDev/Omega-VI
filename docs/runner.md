@@ -35,9 +35,21 @@ The Frame generation FPS cap applies only while a generator is running.
 
 Enable each multiplayer mod in Mods to show its own start-screen tile.
 Kerosene MP continues into the story session and connects from its in-game
-mod menu. VI-MP opens its server browser after Omega exits. Choosing a
-server starts the current Omega runner with VI-MP and separate saves.
+mod menu. VI-MP waits until its server browser has opened before closing Omega.
+Choose a server to start Omega with VI-MP and separate saves. The Mods
+page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.
+
+The start screen can use local screenshots as tile art. Place 24-bit BMP
+files named continue.bmp, vi-mp.bmp, kerosene.bmp and settings.bmp in
+%LOCALAPPDATA%\Omega\menu-art. The original art is used for missing files.
+Use the [official screenshots gallery](https://www.rockstargames.com/VI/media/screenshots)
+for local artwork. Game images are kept outside the repository.
+
+The GitHub link tile uses the [Primer Octicons mark](https://primer.style/octicons/icon/mark-github-16/).
+Copyright (c) 2026 GitHub Inc. The mark source is distributed under the
+[Octicons MIT license](https://github.com/primer/octicons/blob/main/LICENSE)
+and used as a link to GitHub.
 
 The expanded F3 view reports preparation, copy time, GPU waits, draws,
 drops, render sizes, upscaler, CPU and memory. The F3 panel uses Omega's font, colours and compact stat rows. Some counter groups differ from the original because this runner exposes different measurements. Set

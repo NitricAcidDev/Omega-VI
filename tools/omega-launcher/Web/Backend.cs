@@ -109,6 +109,7 @@ internal sealed partial class Backend
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "trainer": await UpdateTrainerAsync(); return null;
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
+            case "viMpBrowse" when PreviewMode: return LaunchVodka(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
@@ -727,10 +728,10 @@ internal sealed partial class Backend
         bool trainerReady = !trainerPending && TrainerInstalled(gameDirectory);
         string status = launchPending && statusNote is not null ? statusNote
             : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
-            : preview && !hasPreview ? "Build the preview with System → Update."
-            : !preview && !RunnerInstalled ? "Build the standard runner or use System → Update."
+            : preview && !hasPreview ? "Build the Omega runner with System → Update."
+            : !preview && !RunnerInstalled ? "Build the Legacy runner or use System → Update."
             : game is null ? "Select the folder with the game executable."
-            : statusNote ?? (preview ? "Preview ready. Progress is saved separately." : "Ready. Press F1 in game for the runner's menu.");
+            : statusNote ?? "Ready. Press F1 in game for settings.";
         int required = checks.Count(c => c.Level == Level.Required);
         int warnings = checks.Count(c => c.Level == Level.Warning);
         return new
@@ -943,7 +944,10 @@ internal sealed partial class Backend
             using (stdout)
             using (stderr)
             {
-                using var run = Process.Start(start) ?? throw new IOException("Could not start PowerShell.");
+                using var run = Process.Start(start) ?? throw new IOException("Could not start Omega.");
+                Task handoff = restartRequest is not null &&
+                    start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
+                    ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
                 statusNote = "Omega VI is running.";
                 PushState();
                 if (stdout is not null && stderr is not null)
@@ -951,10 +955,12 @@ internal sealed partial class Backend
                         run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
                 else
                     await run.WaitForExitAsync();
+                await handoff;
                 int exitCode = run.ExitCode;
+                if (restartRequest is not null) File.Delete(restartRequest + ".ready");
                 if (restartRequest is not null && File.Exists(restartRequest))
                 {
-                    if (exitCode == 0) nextAction = File.ReadAllText(restartRequest).Trim();
+                    nextAction = File.ReadAllText(restartRequest).Trim();
                     File.Delete(restartRequest);
                 }
                 done = exitCode == 0 ? "The game exited."
@@ -973,12 +979,7 @@ internal sealed partial class Backend
         }
         statusNote = done;
         PushState();
-        if (nextAction == "vi-mp")
-        {
-            try { OpenViMpBrowser(start); }
-            catch (Exception e) { window.Emit("toast", "Could not open the VI-MP browser. " + e.Message); }
-        }
-        else if (nextAction == "restart")
+        if (nextAction == "restart")
         {
             try
             {
