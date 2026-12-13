@@ -23,7 +23,7 @@ internal sealed partial class Backend
         DateTime stamp = DateTime.MinValue;
         try
         {
-            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, ViMpData } : [data];
+            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, KeroseneGuestData, ViMpData } : [data];
             foreach (string title in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories))
             {
                 foreach (string path in new[] { Path.Combine(title, PlaytimeFile), Path.Combine(title, "saves") })
@@ -109,7 +109,7 @@ internal sealed partial class Backend
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         long multiplayer = Launcher.PreviewMode ? ReadModeSeconds(ViMpData) : 0;
-        long coOp = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) : 0;
+        long coOp = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(KeroseneGuestData) : 0;
         return new
         {
             counted = counted || multiplayer > 0 || coOp > 0,

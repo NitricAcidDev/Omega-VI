@@ -19,6 +19,7 @@ internal sealed partial class Backend
 
     private static string KeroseneSessionMods => Path.Combine(PlayerProfiles.Root, "kerosene-mp-mods");
     private static string KeroseneSessionSaves => Path.Combine(PlayerProfiles.Root, "kerosene-mp-saves");
+    private static string KeroseneGuestData => Path.Combine(PlayerProfiles.Root, "kerosene-mp-guests");
 
     // Only the dedicated session sees the multiplayer binary. Managed copies
     // stay available for updates and keep their disabled names for story play.
@@ -89,11 +90,13 @@ internal sealed partial class Backend
         if (FindChapterOneSlot(template, confirmedTemplate: true) is { } confirmed)
             return (confirmed, template);
         string story = Path.Combine(storyRoot, title, "saves");
-        string? buildingALife = StoryCheckpoints(story)
-            .Where(save => string.Equals(save.Label, "Building a Life", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory;
-        return (buildingALife ?? FindChapterOneSlot(story), story);
+        return (FindBuildingALife(story) ?? FindChapterOneSlot(story), story);
     }
+
+    private static string? FindBuildingALife(string saves) =>
+        StoryCheckpoints(saves).Where(save =>
+            string.Equals(save.Label, "Building a Life", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory;
 
     private bool CanStartKeroseneSession(string game)
     {
@@ -123,6 +126,40 @@ internal sealed partial class Backend
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
             return new(false, false, [], "Could not check the Kerosene MP save. " + e.Message);
+        }
+    }
+
+    private static string PrepareKeroseneGuest(ProcessStartInfo start, string title, string storyData, string? selectedSave)
+    {
+        var (checkpoint, source) = FindKeroseneSeed(title, storyData);
+        if (checkpoint is null && !string.IsNullOrEmpty(selectedSave))
+        {
+            source = Path.Combine(storyData, title, "saves");
+            checkpoint = StoryCheckpoints(source).FirstOrDefault(save => save.Id == selectedSave)?.Directory;
+        }
+        if (checkpoint is null)
+        {
+            source = Path.Combine(KeroseneSessionSaves, title, "saves");
+            checkpoint = StoryCheckpoints(source).OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory;
+        }
+        if (checkpoint is null)
+            throw new IOException("Choose a post-prison story save under Mods → Kerosene Multiplayer.");
+
+        // The title folder keeps the guest play-time meter. Only the saves are temporary.
+        string saves = Path.Combine(KeroseneGuestData, title, Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyVodkaDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
+            CopyKeroseneProfileSettings(title, storyData, saves);
+            SeedKeroseneAutosaveAt(saves);
+            start.Environment["LARP_DATA_DIR"] = KeroseneGuestData;
+            start.Environment["OMEGA_COOP_SAVE_DIR"] = saves;
+            return saves;
+        }
+        catch
+        {
+            RemoveTemporaryGameSession(saves);
+            throw;
         }
     }
 

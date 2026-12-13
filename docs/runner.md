@@ -46,16 +46,26 @@ The Frame generation FPS cap applies only while a generator is running.
 
 Enable each multiplayer mod in Mods to show its own start-screen tile.
 Choose **Kerosene MP** on the start screen to launch a separate co-op
-session. Continue starts story mode without the multiplayer addon.
-Co-op saves live in `%LOCALAPPDATA%\Omega\kerosene-mp-saves`. At first
-launch Omega can copy a local **Building a Life** checkpoint into the
-co-op profile. If that checkpoint is unavailable, use **Mods → Kerosene
+session. **Host** resumes co-op Story from the host's local
+`kerosene-mp-saves` folder inside the active Omega profile. **Join** uses
+a temporary guest save folder that is discarded after the session.
+**Continue** uses the profile's personal story saves and starts without
+the multiplayer addon. At first host launch Omega can copy a local
+**Building a Life** checkpoint into the co-op profile. If that checkpoint is unavailable, use **Mods → Kerosene
 Multiplayer** to pick the story save from just after Lucia leaves prison. A prepared checkpoint under
 `kerosene-mp-chapter1\<title ID>\saves` is also supported. Existing co-op
 saves take precedence. Omega prepares its own autosave from the selected
 checkpoint when the co-op profile has no autosave yet. The tile switches
 sessions so the title opens the co-op save folder with the same graphics,
-input, and launcher settings. The VI-MP tile opens its
+input, and launcher settings.
+
+The runner's **Sandbox** tile appears when Kerosene and a compatible
+checkpoint are available. Omega keeps a fixed copy of that checkpoint
+for the active profile. Each Sandbox session starts from a fresh copy,
+and any saves created during play are discarded at exit. Sandbox runs
+without achievement mods and contributes no play time.
+
+The VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.
 Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.

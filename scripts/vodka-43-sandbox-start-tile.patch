@@ -1,0 +1,125 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -47,12 +47,13 @@
+ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum Tile { Continue, GitHub, Fluxer, Multiplayer, ViMp, KeroseneMp, Settings }
+-fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
++enum Tile { Continue, GitHub, Fluxer, Multiplayer, ViMp, KeroseneMp, Sandbox, Settings }
++fn tiles_for(vi: bool, kerosene: bool, sandbox: bool) -> Vec<Tile> {
+     let mut tiles = vec![Tile::Continue, Tile::GitHub, Tile::Fluxer];
+     if vi { tiles.push(Tile::ViMp); }
+     if kerosene { tiles.push(Tile::KeroseneMp); }
+     if !vi && !kerosene { tiles.push(Tile::Multiplayer); }
++    if sandbox { tiles.push(Tile::Sandbox); }
+     tiles.push(Tile::Settings);
+     tiles
+ }
+@@ -62,15 +63,17 @@
+     TILES.get_or_init(|| tiles_for(
+         std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1" || v == "active"),
+         std::env::var_os("OMEGA_PREVIEW_KEROSENE_MP").is_some_and(|v| v == "1"),
++        std::env::var_os("OMEGA_SANDBOX_AVAILABLE").is_some_and(|v| v == "1"),
+     ))
+ }
+ 
+ #[test]
+ fn multiplayer_tiles_follow_installed_mods() {
+-    assert!(tiles_for(false, false)[3] == Tile::Multiplayer);
+-    assert!(tiles_for(true, false)[3] == Tile::ViMp);
+-    assert!(tiles_for(false, true)[3] == Tile::KeroseneMp);
+-    assert!(tiles_for(true, true)[3..5] == [Tile::ViMp, Tile::KeroseneMp]);
++    assert!(tiles_for(false, true, true)[3..] == [Tile::KeroseneMp, Tile::Sandbox, Tile::Settings]);
++    assert!(tiles_for(false, false, false)[3] == Tile::Multiplayer);
++    assert!(tiles_for(true, false, false)[3] == Tile::ViMp);
++    assert!(tiles_for(false, true, false)[3] == Tile::KeroseneMp);
++    assert!(tiles_for(true, true, false)[3..5] == [Tile::ViMp, Tile::KeroseneMp]);
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -83,7 +86,7 @@
+ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ 
+-pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, KeroseneMultiplayer, Quit }
++pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, KeroseneMultiplayer, Sandbox, Quit }
+ 
+ struct Input {
+     selected: usize,
+@@ -184,7 +187,7 @@
+ 
+     #[test]
+     fn community_links_and_multiplayer_tiles_share_rows() {
+-        for kinds in [tiles_for(false, false), tiles_for(true, true)] {
++        for kinds in [tiles_for(false, false, false), tiles_for(true, true, false)] {
+             let layout = layout((1920, 1080), &kinds);
+             assert_eq!(layout.tiles.len(), kinds.len());
+             assert_eq!(layout.tiles[1].1, layout.tiles[2].1);
+@@ -258,7 +261,7 @@
+     }
+     input.quit_until = None;
+     if pressed & CHOOSE != 0 {
+-        if !matches!(tiles[input.selected], Tile::Continue | Tile::KeroseneMp)
++        if !matches!(tiles[input.selected], Tile::Continue | Tile::KeroseneMp | Tile::Sandbox)
+             || !super::super::pipeline::startup_active() {
+             ui_audio::queue(Sound::Choose);
+         }
+@@ -277,6 +280,8 @@
+             Tile::ViMp => Action::ViMpBrowser,
+             Tile::KeroseneMp if !super::super::pipeline::startup_active() => Action::KeroseneMultiplayer,
+             Tile::KeroseneMp => Action::None,
++            Tile::Sandbox if !super::super::pipeline::startup_active() => Action::Sandbox,
++            Tile::Sandbox => Action::None,
+         };
+     }
+     let previous = input.selected;
+@@ -483,6 +488,7 @@
+         Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
+         Tile::ViMp => ((19, 43, 75), (48, 114, 167), (172, 226, 255)),
+         Tile::KeroseneMp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
++        Tile::Sandbox => ((39, 66, 63), (70, 140, 117), (189, 243, 205)),
+         Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
+         Tile::Fluxer => ((31, 24, 75), (84, 66, 169), (186, 168, 255)),
+     }
+@@ -497,6 +503,7 @@
+         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
+         Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Play co-op with a separate save".to_owned(), capitalised)),
+         Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
++        Tile::Sandbox => ("SANDBOX".to_owned(), gate.map_or_else(|| "Replay a fixed checkpoint".to_owned(), capitalised)),
+         Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more".to_owned()),
+     }
+ }
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -547,11 +547,12 @@
+                 let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+             }
+             start::Action::ViMpBrowser => request_vi_mp(),
+-            start::Action::KeroseneMultiplayer => {
++            action @ (start::Action::KeroseneMultiplayer | start::Action::Sandbox) => {
+                 if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
+-                    match std::fs::write(path, "kerosene-mp\n") {
++                    let mode = if matches!(action, start::Action::Sandbox) { "sandbox\n" } else { "kerosene-mp\n" };
++                    match std::fs::write(path, mode) {
+                         Ok(()) => larp_gpu::overlay::close_start_window(),
+-                        Err(error) => tracing::warn!(%error, "Could not start Kerosene Multiplayer"),
++                        Err(error) => tracing::warn!(%error, "Could not switch game modes"),
+                     }
+                 }
+             }
+diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
+--- a/apps/larp/src/mods.rs
++++ b/apps/larp/src/mods.rs
+@@ -126,6 +126,9 @@
+     if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
+         dirs.push(PathBuf::from(dir));
+     }
++    if std::env::var_os("OMEGA_SANDBOX").is_some_and(|value| value == "1") {
++        return dirs;
++    }
+     if let Some(dir) = std::env::var_os("OMEGA_STORY_MODS_DIR").map(PathBuf::from) {
+         if dir.is_absolute() && !dirs.contains(&dir) {
+             dirs.push(dir);
