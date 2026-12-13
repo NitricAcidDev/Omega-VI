@@ -932,6 +932,14 @@ the per-event RT, texture and draw counters.
 
 ## Launcher follow-ups
 
+Kerosene Multiplayer 1.1.1 superseded 1.1.0, which previously appeared
+current in Omega. The launcher now checks installed mods on startup
+and periodically while idle. It installs known compatible versions and
+verifies compatible Kerosene Multiplayer 1.x releases using GitHub’s
+digest for the official Windows archive. An isolated update test fetched
+1.1.1 using that metadata and preserved the disabled plugin and settings.
+The local upgrade preserved co-op saves. Verify in-game co-op.
+
 The VI-MP updater compared against Omega’s old v0.2.7 pin even though
 upstream had released v0.2.8. The installer now pins the verified
 v0.2.8 Windows archive using the matching GitHub asset digest. The

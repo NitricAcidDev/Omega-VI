@@ -8,7 +8,7 @@ namespace OmegaLauncher.Web;
 internal sealed partial class Backend
 {
     private sealed record ModPin(string Id, string Name, string Script, string Variable,
-        Func<bool> Installed, Func<string?> InstalledVersion, Func<Task> Install);
+        Func<bool> Installed, Func<string?> InstalledVersion, Func<string, Task> Install);
 
     private sealed record ModUpdate(string Id, string Name, bool Installed, string? InstalledVersion,
         string Target, string? Upstream, bool Available);
@@ -27,6 +27,36 @@ internal sealed partial class Backend
     private bool checkingModUpdates;
     private bool updatingMods;
 
+    private bool ModInstallerBusy => trainerPending || kerosenePending || keroseneMultiPending ||
+        meritlinePending || coopPending || viMpPending;
+
+    private static Version? NumericRelease(string? version) =>
+        Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
+
+    private static bool NeedsModUpdate(string? installed, string available)
+    {
+        if (string.Equals(installed, available, StringComparison.OrdinalIgnoreCase)) return false;
+        if (NumericRelease(installed) is not { } current || NumericRelease(available) is not { } target)
+            return true;
+        return target > current || (target == current && installed!.Contains('-') && !available.Contains('-'));
+    }
+
+    private async Task RefreshAndApplyModUpdatesAsync()
+    {
+        if (!PreviewMode || repo is null || checkingModUpdates || updatingMods ||
+            launchPending || ModInstallerBusy || RunnerIsRunning()) return;
+        try
+        {
+            await CheckModUpdates();
+            if (modUpdates?.Any(mod => mod.Available) == true && !launchPending && !RunnerIsRunning())
+                await ApplyModUpdates(null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine("Automatic mod update: " + error.Message);
+        }
+    }
+
     private ModPin[] ModPins()
     {
         string? game = GamePath();
@@ -35,17 +65,17 @@ internal sealed partial class Backend
         [
             new("trainer", "ScriptHook VI", "ScriptHookVI", "revision", () => TrainerInstalled(folder),
                 () => folder is null ? null : ReadPinMarker(Path.Combine(folder, "shvi", "omega-version.txt")),
-                UpdateTrainerAsync),
+                _ => UpdateTrainerAsync()),
             new("kerosene", "Kerosene", "Kerosene", "version", () => KeroseneInstalled,
-                () => KeroseneVersion, () => ChangeKeroseneAsync(remove: false)),
+                () => KeroseneVersion, _ => ChangeKeroseneAsync(remove: false)),
             new("keroseneMulti", "Kerosene Multiplayer", "KeroseneMulti", "version", () => KeroseneMultiInstalled,
-                () => KeroseneMultiVersion, () => ChangeKeroseneMultiAsync(remove: false)),
+                () => KeroseneMultiVersion, version => ChangeKeroseneMultiAsync(remove: false, releaseVersion: version)),
             new("meritline", "Meritline", "Meritline", "version", () => MeritlineInstalled,
-                () => MeritlineVersion, () => ChangeMeritlineAsync(remove: false)),
+                () => MeritlineVersion, _ => ChangeMeritlineAsync(remove: false)),
             new("coop", "4 Players Co-op", "4PlayersCoop", "version", () => CoopInstalled(folder),
-                () => folder is null ? null : CoopVersion(folder), () => ChangeCoopAsync(remove: false)),
+                () => folder is null ? null : CoopVersion(folder), _ => ChangeCoopAsync(remove: false)),
             new("viMp", "VI-MP", "ViMp", "version", () => ViMpInstalled,
-                () => ReadPinMarker(ViMpVersionFile), () => ChangeViMpAsync(remove: false)),
+                () => ReadPinMarker(ViMpVersionFile), _ => ChangeViMpAsync(remove: false)),
         ];
         return PreviewMode ? pins : pins.Where(pin => pin.Id != "viMp").ToArray();
     }
@@ -67,8 +97,13 @@ internal sealed partial class Backend
             if (target.Length == 0) continue;
             bool installed = pin.Installed();
             string? version = installed ? pin.InstalledVersion() : null;
-            updates.Add(new(pin.Id, pin.Name, installed, version, target, upstreamModTags.GetValueOrDefault(pin.Id),
-                installed && !string.Equals(target, version, StringComparison.OrdinalIgnoreCase)));
+            string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
+            if (pin.Id == "keroseneMulti" && upstream is not null &&
+                Regex.IsMatch(upstream, @"^1\.[0-9]+\.[0-9]+$") &&
+                NumericRelease(upstream) > NumericRelease(target))
+                target = upstream;
+            updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
+                installed && NeedsModUpdate(version, target)));
         }
         return [.. updates];
     }
@@ -88,7 +123,7 @@ internal sealed partial class Backend
             upstreamModTags = tags.ToDictionary(item => item.Id, item => item.Tag);
             modUpdates = ReadModUpdates(ModPins());
             return new { toast = modUpdates.Any(update => update.Available)
-                ? "Pinned mod updates are available." : "Checked Omega’s pins and upstream releases." };
+                ? "Mod updates are available." : "Checked mod versions." };
         }
         finally
         {
@@ -117,12 +152,11 @@ internal sealed partial class Backend
 
     private async Task<object?> ApplyModUpdates(string? id)
     {
-        if (updatingMods || checkingModUpdates || launchPending || RunnerIsRunning() || trainerPending || kerosenePending ||
-            keroseneMultiPending || meritlinePending || coopPending || viMpPending)
+        if (updatingMods || checkingModUpdates || launchPending || RunnerIsRunning() || ModInstallerBusy)
             return new { toast = "Close the game and wait for any mod installer to finish." };
         ModPin[] pins = ModPins();
         ModUpdate[] wanted = ReadModUpdates(pins).Where(update => update.Available && (id is null || id == update.Id)).ToArray();
-        if (wanted.Length == 0) return new { toast = "There are no pending pinned updates." };
+        if (wanted.Length == 0) return new { toast = "No mod updates are ready to install." };
         updatingMods = true;
         PushState();
         var failed = new List<string>();
@@ -131,7 +165,7 @@ internal sealed partial class Backend
             foreach (ModUpdate update in wanted)
             {
                 ModPin pin = pins.Single(pin => pin.Id == update.Id);
-                await pin.Install();
+                await pin.Install(update.Target);
                 if (!string.Equals(pin.InstalledVersion(), update.Target, StringComparison.OrdinalIgnoreCase))
                     failed.Add(pin.Name);
             }
@@ -142,7 +176,7 @@ internal sealed partial class Backend
             modUpdates = ReadModUpdates(pins);
             PushState();
         }
-        return new { toast = failed.Count == 0 ? "Mods updated to Omega’s pinned versions." :
-            "Could not apply the pinned update for " + string.Join(", ", failed) + ". See each mod’s status." };
+        return new { toast = failed.Count == 0 ? "Mods updated." :
+            "Could not update " + string.Join(", ", failed) + ". See each mod’s status." };
     }
 }

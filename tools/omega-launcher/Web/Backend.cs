@@ -53,7 +53,11 @@ internal sealed partial class Backend
             }
         };
         sync.Start();
-        updateTimer.Tick += (_, _) => CheckForUpdates(quiet: true);
+        updateTimer.Tick += (sender, args) =>
+        {
+            CheckForUpdates(quiet: true);
+            _ = RefreshAndApplyModUpdatesAsync();
+        };
         updateTimer.Start();
     }
 
@@ -96,6 +100,7 @@ internal sealed partial class Backend
             case "ready":
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
+                _ = RefreshAndApplyModUpdatesAsync();
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
             case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
@@ -1005,6 +1010,10 @@ internal sealed partial class Backend
             {
                 window.Emit("toast", $"Could not start {destination}. " + e.Message);
             }
+        }
+        else
+        {
+            _ = RefreshAndApplyModUpdatesAsync();
         }
     }
 
