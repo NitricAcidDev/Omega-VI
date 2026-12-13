@@ -91,6 +91,11 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 @keyframes pop { from { transform: scale(0); } }
 .rail-foot { margin-top: auto; font-size: 11px; color: var(--faint); text-align: center; }
 .rail-foot .version { font: inherit; color: inherit; background: none; border: 0; padding: 4px 8px; border-radius: 8px; cursor: pointer; position: relative; }
+.rail-links { display: flex; justify-content: center; gap: 4px; }
+.rail-link { width: 31px; height: 31px; display: grid; place-items: center; border: none;
+  border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; }
+.rail-link:hover, .rail-link:focus-visible { background: rgba(255,255,255,.08); color: var(--ink); }
+.rail-link svg { width: 17px; height: 17px; fill: currentColor; }
 .rail-foot .version:hover { color: var(--ink); background: rgba(255,255,255,.06); }
 .rail-foot .version.has-update { color: var(--accent); }
 .rail-foot .version.has-update::after { content: ""; position: absolute; top: 2px; right: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }

@@ -61,8 +61,9 @@ The start screen can use local screenshots as tile art. Place 24-bit BMP
 files named continue.bmp, vi-mp.bmp, kerosene.bmp and settings.bmp in
 %LOCALAPPDATA%\Omega\menu-art. The original art is used for missing files.
 Use continue-01.bmp through continue-09.bmp for the fading carousel.
-Use fluxer.bmp for the white Fluxer mark on black. A local fluxer-url.txt
-under the Omega folder can point its tile at the project community.
+Use fluxer.bmp for the white Fluxer mark on black. The start-screen tile
+and launcher sidebar both use the [Omega VI Fluxer invite](https://fluxer.gg/q8FDrM1F).
+The sidebar also links to GitHub.
 Use the [official screenshots gallery](https://www.rockstargames.com/VI/media/screenshots)
 for local artwork. Game images are kept outside the repository.
 

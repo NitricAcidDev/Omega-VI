@@ -15,6 +15,8 @@ or publisher.
 If you've tried Omega VI, help others discover it by selecting **Endorse** on our
 [PortWatch VI listing](https://portwatch-vi.xyz/lab/#builds:~:text=Endorse-,Omega%2DVI,-NitricAcidDev/Omega%2DVI).
 
+[Join the Omega VI community on Fluxer](https://fluxer.gg/q8FDrM1F)
+
 ## Progress
 
 **The performance figures and progress card below are from older builds.** They will be replaced with measurements from the current Omega runner.
