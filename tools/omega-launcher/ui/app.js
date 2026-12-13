@@ -1154,6 +1154,8 @@ function buildSystem() {
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
   $$(".u-check").forEach(b => b.onclick = () => run("checkUpdates"));
+  $("#railFluxer").onclick = () => run("openFluxer");
+  $("#railGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
   $("#railVersion").onclick = () => { show("system"); run("checkUpdates"); };
   $$(".u-verify").forEach(b => b.onclick = () => run("verify"));
   $$(".u-force").forEach(b => b.onclick = () => run("forceUpdate"));

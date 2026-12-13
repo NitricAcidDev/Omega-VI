@@ -490,7 +490,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
 +                let url = url.as_deref().filter(|url| {
 +                    ["https://fluxer.com/", "https://fluxer.gg/"].iter().any(|base| url.starts_with(base))
 +                        && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
-+                }).unwrap_or("https://fluxer.com/channels/@me");
++                }).unwrap_or("https://fluxer.gg/q8FDrM1F");
 +                let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
 +            }
              start::Action::ViMpBrowser => request_vi_mp(),

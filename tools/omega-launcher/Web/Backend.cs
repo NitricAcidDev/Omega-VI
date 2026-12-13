@@ -127,6 +127,7 @@ internal sealed partial class Backend
             case "report": return CopyReport();
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
+            case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
             case "checkUpdates": CheckForUpdates(); return null;
             case "update": return StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"));
             case "forceUpdate": return ForceUpdate();
@@ -1323,6 +1324,8 @@ internal sealed partial class Backend
     }
 
     // ---- Small helpers ----
+
+    private const string FluxerInvite = "https://fluxer.gg/q8FDrM1F";
 
     private object? Open(string what)
     {

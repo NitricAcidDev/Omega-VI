@@ -358,7 +358,7 @@ internal sealed partial class Backend
         }
         start.Environment["OMEGA_START_MENU"] =
             fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
-        start.Environment["OMEGA_FLUXER_URL"] = ReadLinesIfPresent(Path.Combine(OmegaPaths.Root, "fluxer-url.txt"))?.FirstOrDefault()?.Trim() ?? "";
+        start.Environment["OMEGA_FLUXER_URL"] = FluxerInvite;
         start.Environment["OMEGA_MENU_ART_DIR"] = Path.Combine(OmegaPaths.Root, "menu-art");
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
         if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
