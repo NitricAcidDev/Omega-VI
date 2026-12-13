@@ -472,6 +472,8 @@ internal sealed partial class Backend
             {
                 SeedKeroseneChapterOne(exe, storySaves, keroseneSave);
                 CopyKeroseneProfileSettings(titleId, storySaves);
+                CopyKerosenePlayerProfiles(Path.Combine(storySaves, titleId, "saves"),
+                    Path.Combine(KeroseneSessionSaves, titleId, "saves"), onlyIfMissing: true);
                 SeedKeroseneAutosave(titleId);
             }
             else

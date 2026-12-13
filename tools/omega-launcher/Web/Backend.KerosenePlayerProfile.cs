@@ -21,15 +21,16 @@ internal sealed partial class Backend
                 yield return directory;
     }
 
-    private static void RestoreKerosenePlayerProfile(TemporaryKeroseneSession session, IEnumerable<string> previousSaves)
+    private static void RestoreKerosenePlayerProfile(TemporaryKeroseneSession session, IEnumerable<string> previousSaves, string storySaves)
     {
         // An interrupted launcher can leave a complete save in its scratch directory.
         foreach (string previous in previousSaves)
             CopyKerosenePlayerProfiles(previous, session.Profile);
         CopyKerosenePlayerProfiles(session.Profile, session.Saves);
+        CopyKerosenePlayerProfiles(storySaves, session.Saves, onlyIfMissing: true);
     }
 
-    private static void CopyKerosenePlayerProfiles(string source, string destination)
+    private static void CopyKerosenePlayerProfiles(string source, string destination, bool onlyIfMissing = false)
     {
         if (!Directory.Exists(source)) return;
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -38,7 +39,7 @@ internal sealed partial class Backend
             var committed = LatestKerosenePlayerVersion(container);
             if (committed is null) continue;
             string target = Path.Combine(destination, Path.GetRelativePath(source, container));
-            if (LatestKerosenePlayerVersion(target) is { } current && current.Committed >= committed.Committed)
+            if (LatestKerosenePlayerVersion(target) is { } current && (onlyIfMissing || current.Committed >= committed.Committed))
                 continue;
 
             Directory.CreateDirectory(destination);
