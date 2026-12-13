@@ -1,0 +1,80 @@
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -1473,7 +1473,7 @@
+ 
+ static CONTEXT_X_ACTIVE: AtomicBool = AtomicBool::new(false);
+ 
+-/// Whether F is currently reserved for the title's separate contextual X action.
++/// Whether the X key is currently reserved for the title's separate contextual X action.
+ pub fn context_x_active() -> bool {
+     CONTEXT_X_ACTIVE.load(Ordering::Acquire)
+ }
+@@ -1506,11 +1506,13 @@
+     let context_x = context_x && on_foot && !mnk::dialogue_focused()
+         && movement_bound(SLOT_CONTEXT_X);
+     CONTEXT_X_ACTIVE.store(context_x, Ordering::Release);
+-    let context_f_down = context_x && vk_down(b'F');
+-    static REPORTED_CONTEXT_F: AtomicBool = AtomicBool::new(false);
+-    if context_f_down && !REPORTED_CONTEXT_F.swap(true, Ordering::Relaxed) {
+-        tracing::info!("native actions: F sent to INPUT_CONTEXT_X");
+-    }
++    let context_key_down = context_x && vk_down(b'X');
++    static REPORTED_CONTEXT_KEY: AtomicBool = AtomicBool::new(false);
++    if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
++        tracing::info!("native actions: X sent to INPUT_CONTEXT_X");
++    }
++    let switch_shoulder = in_world && !(context_x && cfg.switch_shoulder == b'X')
++        && vk_down(cfg.switch_shoulder);
+     let (jump, sprint, crouch) = if on_foot {
+         mnk::native_foot_input(vk_down)
+     } else { (false, false, false) };
+@@ -1522,13 +1524,13 @@
+         wheel_dir == Some(WheelDir::Up) && radial,    // SLOT_WHEEL_PREV_HUD
+         in_world && vk_down(cfg.headlights),          // SLOT_HEADLIGHTS
+         in_world && vk_down(cfg.quick_throw),         // SLOT_QUICK_THROW
+-        in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
++        switch_shoulder,                             // SLOT_SWITCH_SHOULDER
+         in_world && vk_down(cfg.dive),                // SLOT_DIVE
+         vehicle_aim_allowed && vk_down(cfg.vehicle_aim), // SLOT_VEHICLE_AIM
+         jump,                                        // SLOT_JUMP
+         sprint,                                      // SLOT_SPRINT
+         crouch,                                      // SLOT_CROUCH
+-        context_f_down,                              // SLOT_CONTEXT_X
++        context_key_down,                            // SLOT_CONTEXT_X
+     ];
+ 
+     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2043,7 +2043,7 @@
+     let mut pad = eval_pad(
+         b,
+         |vk| held(vk) && !(vk == 0x20 && space_consumed)
+-            && !(context_x && vk == b'F')
++            && !(context_x && vk == b'X')
+             && !(dialogue && matches!(vk, b'R' | b'F' | b'E')),
+         keys,
+         seat,
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -619,7 +619,7 @@
+ 
+ fn context_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+     if controls == [PadControl::X] {
+-        return Some(vec!["F"]);
++        return Some(vec!["X"]);
+     }
+     input_labels(controls)
+ }
+@@ -1546,7 +1546,7 @@
+         let wheel = Style::WeaponWheelKeys.redraw(&own, &square).unwrap();
+         let dialogue = Style::DialogueKeys.redraw(&own, &square).unwrap();
+         let context = Style::ContextKeys.redraw(&own, &square).unwrap();
+-        assert_eq!(super::context_labels(&[larp_core::pad::PadControl::X]), Some(vec!["F"]));
++        assert_eq!(super::context_labels(&[larp_core::pad::PadControl::X]), Some(vec!["X"]));
+         let playstation = Style::PlayStation.redraw(&own, &square).unwrap();
+         let looks: [(Option<Style>, &[u8]); super::LOOKS.len()] = [
+             (None, &own),
