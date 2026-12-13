@@ -1355,20 +1355,31 @@ function renderState() {
   renderWarmup(s.warmup || {}, sh);
 
   const updates = s.modUpdates || {};
-  const available = (updates.entries || []).filter(update => update.available);
-  $("#checkModUpdates").disabled = !updates.canCheck || updates.busy;
-  $("#updateAllMods").disabled = !available.length || updates.busy;
+  const modRows = updates.entries || [];
+  const available = modRows.filter(update => update.available);
+  const checkingMods = updates.busy || updates.checking;
+  $("#checkModUpdates").disabled = !updates.canCheck || checkingMods;
+  $("#updateAllMods").disabled = !available.length || checkingMods;
   $("#modUpdateStatus").textContent = updates.busy ? "Applying pinned updates…" :
+    updates.checking ? "Checking upstream releases…" :
     updates.checkedVersions ? (available.length ? `${available.length} pinned update${available.length === 1 ? "" : "s"} available.` :
-      "Installed mods match Omega’s pinned versions.") : "Checks the versions pinned by Omega.";
-  $("#modUpdateList").replaceChildren(...available.map(update => {
-    const line = el("div", "setting inline");
-    line.append(el("span", "", `${update.name} · ${update.target.length > 12 ? update.target.slice(0, 12) : update.target}`));
-    const button = el("button", "btn", "Update");
-    button.setAttribute("aria-label", `Update ${update.name}`);
-    button.disabled = updates.busy;
-    button.onclick = () => run("updateMod", { id: update.id });
-    line.append(button);
+      "No pinned updates available.") : "Compare installed versions, Omega’s pins, and upstream releases.";
+  const displayVersion = version => /^[a-f0-9]{40}$/i.test(version) ? version.slice(0, 12) : version;
+  $("#modUpdateList").replaceChildren(...modRows.map(update => {
+    const line = el("div", "row-actions mod-update-row");
+    const installed = update.installed ? (update.installedVersion ? displayVersion(update.installedVersion) : "version unknown") : "not installed";
+    const detail = [`Installed ${installed}`, `Omega pin ${displayVersion(update.target)}`];
+    if (update.upstream) detail.push(`Upstream ${displayVersion(update.upstream)}`);
+    const description = el("div", "");
+    description.append(el("strong", "", update.name), el("div", "muted small", detail.join(" · ")));
+    line.append(description);
+    if (update.available) {
+      const button = el("button", "btn", "Update");
+      button.setAttribute("aria-label", `Update ${update.name}`);
+      button.disabled = checkingMods;
+      button.onclick = () => run("updateMod", { id: update.id });
+      line.append(button);
+    }
     return line;
   }));
 

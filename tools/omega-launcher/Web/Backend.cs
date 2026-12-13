@@ -112,7 +112,7 @@ internal sealed partial class Backend
             case "vodkaPreset" when PreviewMode: return SetVodkaPreset(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
-            case "checkModUpdates": return CheckModUpdates();
+            case "checkModUpdates": return await CheckModUpdates();
             case "updateAllMods": return await ApplyModUpdates(null);
             case "updateMod": return await ApplyModUpdates(Str(args, "id"));
             case "trainer": await UpdateTrainerAsync(); return null;
@@ -786,7 +786,7 @@ internal sealed partial class Backend
             playtime = PlaytimeState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
-            modUpdates = new { checkedVersions = modUpdates is not null, entries = modUpdates, busy = updatingMods, canCheck = repo is not null },
+            modUpdates = new { checkedVersions = modUpdates is not null, entries = modUpdates, busy = updatingMods, checking = checkingModUpdates, canCheck = repo is not null },
             viMp = ViMpState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),

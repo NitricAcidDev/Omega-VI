@@ -935,7 +935,17 @@ the per-event RT, texture and draw counters.
 The Mods update card was hidden by the Runner NG stylesheet because it
 lacked the marker used to show cards in that mode. The card now carries
 that marker. Check the installed launcher’s Mods page and verify that
-updates continue to use Omega’s pins.
+updates continue to use Omega’s pins. The updater now shows installed,
+pinned and upstream versions together. Kerosene 0.11.1-alpha was pinned
+using the author’s checksums. Check the new ViceHook with Kerosene MP
+in a separate session before treating compatibility as verified.
+
+The ScriptHook VI update logged an installer rejection when 4 Players
+Co-op was present. The trainer updater now stages its own core in the
+backup location used by the Co-op installer and preserves the active
+Co-op core and a disabled trainer’s filename. The local pinned install
+succeeded with the Co-op core hash unchanged and the trainer still
+disabled. In-game compatibility remains to be checked.
 
 V419's play log identifies the executable as `Omega\runner\omega.exe`.
 The older Darner name was still present in the F1 footer and warm-up text,
