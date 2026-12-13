@@ -1,0 +1,177 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -146,6 +146,19 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn sun_and_glow_leave_every_water_pixel_untouched() {
++        let mut canvas = Canvas::new(64, 48).unwrap();
++        let shore = 31;
++        let water = shore as usize * 64 * 4;
++        canvas.fill_rect(0, shore, 64, 48, (34, 25, 47));
++        let before = canvas.pixels().to_vec();
++        sun_disc(&mut canvas, 32.0, shore, 28.0, 0.1, false);
++        sun_disc(&mut canvas, 32.0, shore, 18.0, 1.0, true);
++        assert_ne!(canvas.pixels()[..water], before[..water]);
++        assert_eq!(canvas.pixels()[water..], before[water..]);
++    }
++
+     #[test]
+     fn continue_carousel_holds_crossfades_and_wraps() {
+         let slide = |ms| Slide::at(Duration::from_millis(ms), 2);
+@@ -480,13 +493,96 @@
+     }
+ }
+ 
+-/// The scene under the tiles, for the whole screen: a dusk sky with stars, a sun going down
+-/// over the water, a skyline along the shore and its light on the water, darker at the edges.
++/// Paint a disc only on rows above the shoreline.
++fn sun_disc(c: &mut Canvas, x: f32, shore: u32, radius: f32, alpha: f32, bands: bool) {
++    for row in ((shore as f32 - radius).floor().max(0.0) as u32)..shore {
++        let height = shore as f32 - (row as f32 + 0.5);
++        let half = (radius * radius - height * height).max(0.0).sqrt();
++        if half == 0.0 { continue; }
++        let left = x - half;
++        let right = x + half;
++        let y = row as f32;
++        let (warm, pink) = if bands {
++            let depth = height / radius;
++            let stripe = (depth * 11.0).fract();
++            let strength = if depth < 0.58 && stripe < 0.30 * (1.0 - depth) { 0.48 } else { 0.0 };
++            (mix((255, 214, 135), (226, 86, 110), strength),
++             mix((255, 149, 141), (237, 81, 129), strength))
++        } else {
++            ((255, 120, 120), (255, 150, 110))
++        };
++        c.shade((left, y, right, y + 1.0), warm, pink, alpha, alpha);
++    }
++}
++
++/// A palm with a curved trunk and feathered fronds, positioned on the shore.
++fn palm(c: &mut Canvas, x: f32, shore: f32, height: f32, lean: f32) {
++    let ink = (21, 10, 32);
++    let trunk = |t: f32| (x + lean * t * t, shore - t * height);
++    for step in 0..20 {
++        let t = step as f32 / 20.0;
++        line(c, trunk(t), trunk(t + 0.05), (height * (0.067 - 0.037 * t)).max(0.7), ink);
++    }
++    let crown = trunk(1.0);
++    for (mut dx, up, arc) in [
++        (-0.63, 0.09, 0.30), (-0.48, 0.29, 0.16), (-0.20, 0.47, 0.11),
++        (0.17, 0.41, 0.20), (0.48, 0.25, 0.25), (0.68, 0.02, 0.33),
++        (0.41, -0.18, 0.26), (-0.39, -0.16, 0.24),
++    ] {
++        dx *= lean.signum();
++        let frond = |t: f32| (crown.0 + height * dx * t,
++            crown.1 - height * (up * t + arc * 4.0 * t * (1.0 - t)));
++        for step in 0..12 {
++            let t = step as f32 / 12.0;
++            let p = frond(t);
++            line(c, p, frond(t + 1.0 / 12.0), (height * (0.023 - 0.017 * t)).max(0.55), ink);
++            if step >= 2 {
++                let tip = (p.0 + height * dx * 0.10, p.1 + height * 0.15 * (1.0 - t).sqrt());
++                line(c, p, tip, (height * (0.016 - 0.011 * t)).max(0.5), ink);
++            }
++        }
++    }
++}
++
++/// Broken highlights widen and disperse toward the foreground, leaving
++/// the water's cool base visible between the reflection bands.
++fn water_reflection(c: &mut Canvas, (w, h): (u32, u32), shore: u32, center: f32, radius: f32, scale: f32) {
++    let height = h.saturating_sub(shore).max(1) as f32;
++    let unit = |n: &mut u32| (next(n) & 1023) as f32 / 1023.0;
++    let mut seed = 0x2545_F491;
++    let mut y = shore as f32 + scale * 2.0;
++    while y < h as f32 {
++        let depth = (y - shore as f32) / height;
++        let opacity = (1.0 - depth).powf(1.15);
++        let band = radius * (0.25 + 0.46 * depth);
++        let drift = (depth * 25.0).sin() * band * 0.14;
++        let delta = (unit(&mut seed) - 0.5) * band * 0.75;
++        let x = center + drift + delta;
++        let half = band * (0.10 + 0.50 * unit(&mut seed));
++        let thickness = scale * (0.65 + depth * 2.1);
++        let shine = opacity * (0.22 + 0.33 * unit(&mut seed));
++        let warm = (255, 193, 142);
++        let pink = (242, 113, 159);
++        c.shade((x - half, y, x, y + thickness), pink, warm, 0.0, shine);
++        c.shade((x, y, x + half, y + thickness), warm, pink, shine, 0.0);
++        for i in 0..5 {
++            let x = w as f32 * (i as f32 + unit(&mut seed)) / 5.0;
++            let length = scale * (18.0 + 100.0 * depth) * (0.3 + unit(&mut seed));
++            let ripple = if i % 2 == 0 { (120, 94, 175) } else { (86, 126, 159) };
++            c.shade((x, y, x + length, y + thickness * 0.65),
++                ripple, ripple, 0.19 * opacity, 0.0);
++        }
++        y += (1.7 + 4.4 * depth) * scale.max(0.4);
++    }
++}
++
++/// A dusk sky and waterfront, drawn once and cached behind the tiles.
+ fn scene(l: &Layout) -> Option<Canvas> {
+     let (w, h) = l.size;
+     let (wf, hf) = (w as f32, h as f32);
+     let mut c = Canvas::new(w, h)?;
+-    let horizon = hf * 0.7;
++    let shore = (hf * 0.7).floor().max(1.0) as u32;
++    let horizon = shore as f32;
+     // The sky, a row at a time: night at the top, through violet and pink, to orange low down.
+     let stops: [(f32, Rgb); 5] = [(0.0, (10, 6, 26)), (0.3, (38, 14, 66)), (0.55, (110, 30, 100)), (0.85, (236, 88, 110)), (1.0, (255, 160, 96))];
+     for y in 0..h {
+@@ -500,7 +596,7 @@
+         } else {
+             // The water: the sky's low colours, darker with the depth.
+             let d = ((y as f32 - horizon) / (hf - horizon)).clamp(0.0, 1.0);
+-            mix((120, 40, 96), (16, 8, 30), d.powf(0.6))
++            mix((100, 41, 83), (12, 13, 33), d.powf(0.65))
+         };
+         c.fill_rect(0, y, w, y + 1, colour);
+     }
+@@ -513,35 +609,17 @@
+         let a = 0.25 + (next(&mut n) % 60) as f32 / 100.0;
+         c.round_rect((x - r, y - r, x + r, y + r), r, (255, 240, 255), (255, 240, 255), a * (1.0 - y / (hf * 0.4)), None);
+     }
+-    // The sun, half under the horizon, its glow, and its bands.
+-    let (sx, sr) = (wf * 0.5, hf * 0.3);
+-    for i in 0..6 {
+-        let g = sr * (1.0 + 0.18 * (i + 1) as f32);
+-        c.round_rect((sx - g, horizon - g, sx + g, horizon + g), g, (255, 120, 120), (255, 150, 110), 0.05, None);
+-    }
+-    c.round_rect((sx - sr, horizon - sr, sx + sr, horizon + sr), sr, (255, 214, 120), (255, 150, 150), 1.0, None);
+-    for i in 0..7 {
+-        let by = horizon - sr * (0.12 + i as f32 * 0.09);
+-        let bh = sr * 0.012 * (7 - i) as f32;
+-        c.shade((sx - sr, by, sx + sr, by + bh), (236, 88, 110), (236, 88, 110), 1.0, 1.0);
+-    }
+-    // The far skyline, then the near one with lit windows.
++    let (sun_x, radius) = (wf * 0.5, hf * 0.32);
++    for i in (1..=6).rev() {
++        sun_disc(&mut c, sun_x, shore, radius * (1.0 + 0.16 * i as f32), 0.04, false);
++    }
++    sun_disc(&mut c, sun_x, shore, radius, 1.0, true);
+     skyline(&mut c, (0.0, horizon - hf * 0.18, wf, horizon), 3, (70, 22, 80), 0.75, None);
+     skyline(&mut c, (0.0, horizon - hf * 0.13, wf, horizon), 11, (24, 8, 38), 0.95, Some((255, 200, 120)));
+-    // Below the horizon: the water, where the sun and the windows shine as broken lines.
+-    let water = hf - horizon;
+-    let mut n = 0x2545_F491u32;
+-    for i in 0..((water / (3.0 * l.k)) as u32) {
+-        let y = horizon + i as f32 * 3.0 * l.k + 2.0 * l.k;
+-        let d = (y - horizon) / water;
+-        let half = sr * (1.0 - d * 0.5) * (0.4 + (next(&mut n) % 60) as f32 / 100.0);
+-        let off = (next(&mut n) % 40) as f32 - 20.0;
+-        c.shade((sx - half + off * l.k, y, sx + half + off * l.k, y + 1.2 * l.k), (255, 190, 130), (255, 140, 140), 0.45 * (1.0 - d), 0.45 * (1.0 - d));
+-        if next(&mut n).is_multiple_of(3) {
+-            let x = (next(&mut n) % w) as f32;
+-            c.shade((x, y, x + 30.0 * l.k, y + l.k), (255, 200, 120), (255, 200, 120), 0.25 * (1.0 - d), 0.25 * (1.0 - d));
+-        }
+-    }
++    water_reflection(&mut c, (w, h), shore, sun_x, radius, l.k);
++    palm(&mut c, wf * 0.025, horizon, hf * 0.205, 39.0 * l.k);
++    palm(&mut c, wf * 0.978, horizon, hf * 0.25, -41.0 * l.k);
++    palm(&mut c, wf * 0.996, horizon, hf * 0.15, -21.0 * l.k);
+     // Darker towards the edges, for the tiles to stand out.
+     let steps = 24;
+     for i in 0..steps {
