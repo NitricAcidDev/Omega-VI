@@ -84,7 +84,10 @@ internal sealed partial class Backend
         if (FindChapterOneSlot(template, confirmedTemplate: true) is { } confirmed)
             return (confirmed, template);
         string story = Path.Combine(storyRoot, title, "saves");
-        return (FindChapterOneSlot(story), story);
+        string? buildingALife = StoryCheckpoints(story)
+            .Where(save => string.Equals(save.Label, "Building a Life", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory;
+        return (buildingALife ?? FindChapterOneSlot(story), story);
     }
 
     private bool CanStartKeroseneSession(string game)
