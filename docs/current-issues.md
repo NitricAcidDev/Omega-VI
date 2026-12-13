@@ -60,8 +60,12 @@ and differences from Darner's F1 and F3 layout. Preview now groups game
 settings under the Omega categories and Game quality, exposes the original
 runner-only controls as disabled, uses Darner's F3 panel dimensions and
 reuses the start-screen background between changes. Compare latency and
-the metrics against Darner at the same resolution. The F1 menu still uses
-Vodka's setting and timing model.
+the metrics against Darner at the same resolution. The owner supplied
+the two-column Darner F1 layout as the reference. Check the preview’s
+new tab strip, settings list and side help in gameplay. The launcher
+shows render dimensions for a known output size and surfaces the
+title’s lighting, shadow and reflection controls under Lighting.
+Darner-specific shader estimates and probes still require runner ports.
 Verify the Home and F1 totals, per-save continuation, pausing and idle
 time on the next gameplay check.
 Both upstream warm-ups skipped 232 containers. The stock preloader only
