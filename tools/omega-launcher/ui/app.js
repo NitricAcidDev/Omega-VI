@@ -585,7 +585,7 @@ function tipNodes(text, when, need, key) {
 function settingTip(item) {
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
   const text = state.vodkaSelected && item.key === "OMEGA_DLSS_PRESET"
-    ? "Default uses the preview runner’s K model. Auto chooses the model from the upscaler mode at launch."
+    ? "Default uses Omega’s K model. Auto chooses the model from the upscaler mode at launch."
     : TIPS[item.key] || item.detail || item.help || `${item.label}.`;
   const when = !runnerRow ? "Used when you press Launch."
     : state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
@@ -734,8 +734,10 @@ function buildVodkaGraphics() {
       : setting.when === "restart" ? "Applies at next launch" : "";
     const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows) : choiceLabel(value);
     const inherited = defaults[setting.key];
-    const fixedDefault = setting.key === "display_mode" && setting.choices.includes(setting.defaultValue)
-      ? setting.defaultValue : "";
+    const equivalentDefault = { display_mode: "borderless", reflex: "on", upscaler_sharpener: "rcas",
+      frame_generation: "off" }[setting.key];
+    const fixedDefault = equivalentDefault === setting.defaultValue && setting.choices.includes(equivalentDefault)
+      ? equivalentDefault : "";
     const stockMode = setting.key === "upscaler_mode";
     const label = inherited || (setting.defaultValue
       ? (stockMode || setting.page === "untested" ? "Title default" : "Default") + " (" + display(setting.defaultValue) + ")"
@@ -746,16 +748,20 @@ function buildVodkaGraphics() {
     const switchable = setting.choices.length === 2 &&
       setting.choices.includes("off") && setting.choices.includes("on") &&
       ["off", "on"].includes(setting.defaultValue);
+    const inheritedChoice = !fixedDefault && setting.choices.includes(setting.defaultValue)
+      ? setting.defaultValue : null;
+    const options = setting.choices.filter(value => value !== inheritedChoice);
     const item = {
-      local: true, key: setting.key, label: labelText, get: () => setting.value || fixedDefault,
+      local: true, key: setting.key, label: labelText,
+      get: () => setting.value === inheritedChoice ? "" : setting.value || fixedDefault,
       def: isRt ? "hardware" : fixedDefault, type: switchable ? "toggle" : "choice", disabled: result.playing,
       defaultValue: setting.defaultValue, emptyLabel: label,
-      choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, display(value)]),
+      choices: switchable ? ["off", "on"] : options.map(value => [value, display(value)]),
       help, detail,
       test: setting.page === "untested",
       async onChange(value) {
         if (item.disabled) return;
-        if (fixedDefault && value === fixedDefault) value = "";
+        if (value === fixedDefault || value === inheritedChoice) value = "";
         const peers = menuRows.get(setting.key);
         for (const peer of peers) { peer.item.disabled = true; peer.control.refresh(); }
         try {
@@ -880,9 +886,9 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_SEE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
-  ...PREVIEW_STATS_SETTINGS, "OMEGA_FG_FPS_CAP",
+  ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP",
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
   "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
@@ -996,7 +1002,7 @@ function renderWarmup(w, sh) {
   if (result.textContent !== resultText) result.textContent = resultText;
   $("#warmGame").textContent = w.game || "Your game";
   $("#warmRunner").textContent = w.runner + (w.running ? " · " + ((sh.text || "").split(" · ")[0] || "Starting") : "");
-  $("#warmPhase").textContent = scanning ? "Scanning files" : sh.preview ? "Preparing preview shaders" : (sh.text || "").includes("library") ? "Building pipeline library" : "Building pipelines";
+  $("#warmPhase").textContent = scanning ? "Scanning files" : sh.preview ? "Preparing shaders" : (sh.text || "").includes("library") ? "Building pipeline library" : "Building pipelines";
   $("#warmCount").textContent = w.total ? `${w.done.toLocaleString()} / ${w.total.toLocaleString()}` : "";
   $("#warmPct").textContent = scanning ? "" : pct + "%";
   $("#warmBar").hidden = scanning;
@@ -1061,6 +1067,7 @@ function buildMods() {
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
   $("#viMpInstall").onclick = () => run("viMpInstall");
   $("#viMpRemove").onclick = () => run("viMpRemove");
+  $("#viMpBrowse").onclick = () => run("viMpBrowse");
   localStorage.removeItem("viMpServer");
   $("#viMpOpenPreview").onclick = () => run("openVodkaPreview");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/bcortezf/VI-MP" });
@@ -1307,7 +1314,7 @@ function renderState() {
   launch.disabled = !s.canLaunch;
   launch.classList.toggle("ready", !!s.canLaunch);
   launch.classList.toggle("running", !!s.launching);
-  $(".label", launch).textContent = s.launching ? "Running" : selected ? "Launch preview" : "Launch";
+  $(".label", launch).textContent = s.launching ? "Running" : "Launch";
   if (s.launching) launch.disabled = true;
   const pulse = $("#launchPulse");
   pulse.className = "pulse" + (s.running ? " busy" : s.canLaunch ? " ready" : "");
@@ -1335,7 +1342,7 @@ function renderState() {
 
   const sh = s.shaders;
   const btn = $("#shaders");
-  btn.textContent = sh.running ? "Cancel" : selected ? "Warm up preview" : "Start warm-up";
+  btn.textContent = sh.running ? "Cancel" : "Start warm-up";
   btn.disabled = !sh.canStart;
   btn.classList.toggle("busy", !!sh.running);
   $("#shaderText").textContent = sh.text || "Translates and builds every shader for the current settings.";
@@ -1361,6 +1368,8 @@ function renderState() {
     $("#viMpInstall").textContent = mp.installed ? "Reinstall" : "Install VI-MP";
     $("#viMpInstall").disabled = $("#viMpRemove").disabled = !mp.canChange;
     $("#viMpRemove").hidden = !mp.installed;
+    $("#viMpBrowse").hidden = !mp.installed;
+    $("#viMpBrowse").disabled = !mp.canBrowse;
   }
 
   const k = s.kerosene || {};

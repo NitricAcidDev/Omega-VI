@@ -89,8 +89,8 @@ internal sealed partial class Launcher
         if (inputs.Preview)
         {
             string? slot = inputs.PreviewRunner is { } previewRunner ? Path.GetDirectoryName(previewRunner) : null;
-            checks.Add(new("Omega VI preview runner", runner ? Level.Ok : Level.Required,
-                slot ?? "Preview runner missing. Use System → Update to build it.",
+            checks.Add(new("Omega VI runner", runner ? Level.Ok : Level.Required,
+                slot ?? "Omega runner missing. Use System → Update to build it.",
                 !runner && inputs.Repo is not null ? "repair" : null, "Repair"));
             if (slot is not null)
             {
@@ -100,7 +100,7 @@ internal sealed partial class Launcher
                 checks.Add(new("NVIDIA Streamline", sl ? Level.Ok : Level.Required,
                     sl ? slDir : custom
                         ? "The selected Streamline folder is missing required DLLs. Change it under Settings → Folders."
-                        : "Streamline files are missing from the preview runner. Use Verify files to repair.",
+                        : "Streamline files are missing from the Omega runner. Use Verify files to repair.",
                     !sl && !custom && inputs.Repo is not null ? "repair" : null, "Repair"));
             }
         }

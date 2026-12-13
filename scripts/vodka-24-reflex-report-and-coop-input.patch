@@ -1,0 +1,276 @@
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -82,7 +82,13 @@ const PADS: usize = 4;
+ /// The title's devices: the gamepad, the keyboard.
+ const PAD: usize = 0;
+ const KEYBOARD: usize = 1;
+-const DEVICES: usize = 2;
++const DEVICES: usize = PADS + 1;
++const EXTRA_PAD: usize = 2;
++
++fn separate_pads() -> bool {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var_os("OMEGA_COOP_PADS").is_some_and(|v| v == "1"))
++}
+ 
+ /// Readings kept per device for next/previous lookups.
+ const HISTORY: usize = 32;
+@@ -875,7 +881,8 @@ impl Hub {
+             stats::poll_host(wait, typed.elapsed());
+             (pads, ps_slots, keys)
+         };
+-        let hid_ps_pad = if use_native_hid(playstation::mode(), &pads, &ps_slots) {
++        let split = separate_pads();
++        let hid_ps_pad = if !split && use_native_hid(playstation::mode(), &pads, &ps_slots) {
+             let mut pads = Vec::new();
+             playstation::pads_into(&mut pads);
+             *PS_IDS.lock().unwrap_or_else(|e| e.into_inner()) = pads.iter().map(|&(id, _)| id).collect();
+@@ -907,12 +914,13 @@ impl Hub {
+         stats::host_pads(&pads, now());
+         #[cfg(feature = "diagnostics")]
+         let keys = record_keys(keys);
+-        let mut host_pad = merged(&pads);
++        let mut host_pad = if split { pads[0].unwrap_or_default() } else { merged(&pads) };
+         if let Some(ps) = hid_ps_pad {
+             host_pad = with_keys(host_pad, &ps);
+         }
+         let (pad, keys) = menu_input(host_pad, perf_key(keys));
+-        let events = self.state().poll(&self.devices, pad, keys);
++        let extra = split.then(|| std::array::from_fn(|i| pads[i + 1]));
++        let events = self.state().poll(&self.devices, pad, keys, extra);
+         stats::polled();
+         self.deliver(events);
+     }
+@@ -955,7 +963,10 @@ impl Hub {
+ impl State {
+     /// A poll's state for the two devices: `pad` the host's pads joined,
+     /// `keys` the keyboard's.
+-    fn poll(&mut self, devices: &[Device; DEVICES], pad: PadState, keys: Vec<KeyState>) -> Vec<Event> {
++    fn poll(
++        &mut self, devices: &[Device; DEVICES], pad: PadState, keys: Vec<KeyState>,
++        extra: Option<[Option<PadState>; PADS - 1]>,
++    ) -> Vec<Event> {
+         let now = now();
+         let mut events = std::mem::take(&mut self.pending);
+         // One hold decision covers the whole poll. Keep sampling the mouse to
+@@ -978,6 +989,13 @@ impl State {
+         }
+         self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
++        if let Some(extra) = extra {
++            let muted = holding || mnk::MENU_OPEN.load(Ordering::Relaxed);
++            for (i, pad) in extra.into_iter().enumerate() {
++                let reading = pad.map(|pad| Value::Pad(if muted { PadState::default() } else { pad }));
++                self.update(devices, EXTRA_PAD + i, reading, now, &mut events);
++            }
++        }
+         events
+     }
+ 
+diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.rs
+--- a/crates/larp-gpu/src/streamline.rs
++++ b/crates/larp-gpu/src/streamline.rs
+@@ -312,6 +312,102 @@ const _: () = {
+ 
+ type Token = *const c_void;
+ 
++const REFLEX_REPORT: Guid = Guid(0x0d56_9b37, 0xa1c8, 0x4453, [0xbe, 0x4d, 0x40, 0xf4, 0xde, 0x57, 0x95, 0x2b]);
++const REFLEX_REPORT2: Guid = Guid(0x68bb_0632, 0x5e1c, 0x402b, [0x89, 0x9d, 0xb4, 0x9f, 0x63, 0x3c, 0x56, 0xc2]);
++const REFLEX_STATE: Guid = Guid(0xf0bb_5985, 0xdaf9, 0x4728, [0xb2, 0xfd, 0xae, 0x80, 0xa2, 0xbd, 0x79, 0x89]);
++
++pub const REFLEX_FRAME_REPORT_COUNT: usize = 64;
++
++/// `sl::ReflexReport` (version 1).
++#[repr(C)]
++pub struct ReflexReport {
++    pub base: Base,
++    pub frame_id: u64,
++    pub input_sample_time: u64,
++    pub sim_start_time: u64,
++    pub sim_end_time: u64,
++    pub render_submit_start_time: u64,
++    pub render_submit_end_time: u64,
++    pub present_start_time: u64,
++    pub present_end_time: u64,
++    pub driver_start_time: u64,
++    pub driver_end_time: u64,
++    pub os_render_queue_start_time: u64,
++    pub os_render_queue_end_time: u64,
++    pub gpu_render_start_time: u64,
++    pub gpu_render_end_time: u64,
++    pub gpu_active_render_time_us: u32,
++    pub gpu_frame_time_us: u32,
++}
++
++impl Default for ReflexReport {
++    fn default() -> Self {
++        Self {
++            base: Base::new(REFLEX_REPORT, 1),
++            frame_id: 0,
++            input_sample_time: 0,
++            sim_start_time: 0,
++            sim_end_time: 0,
++            render_submit_start_time: 0,
++            render_submit_end_time: 0,
++            present_start_time: 0,
++            present_end_time: 0,
++            driver_start_time: 0,
++            driver_end_time: 0,
++            os_render_queue_start_time: 0,
++            os_render_queue_end_time: 0,
++            gpu_render_start_time: 0,
++            gpu_render_end_time: 0,
++            gpu_active_render_time_us: 0,
++            gpu_frame_time_us: 0,
++        }
++    }
++}
++
++/// `sl::ReflexReport2` (version 1).
++#[repr(C)]
++pub struct ReflexReport2 {
++    pub base: Base,
++    pub camera_constructed_time: u64,
++    pub cross_adapter_copy_time_us: u32,
++}
++
++impl Default for ReflexReport2 {
++    fn default() -> Self {
++        Self {
++            base: Base::new(REFLEX_REPORT2, 1),
++            camera_constructed_time: 0,
++            cross_adapter_copy_time_us: 0,
++        }
++    }
++}
++
++/// `sl::ReflexState` (version 2).
++#[repr(C)]
++pub struct ReflexState {
++    pub base: Base,
++    pub low_latency_available: bool,
++    pub latency_report_available: bool,
++    pub stats_window_message: u32,
++    pub frame_report: [ReflexReport; REFLEX_FRAME_REPORT_COUNT],
++    pub flash_indicator_driver_controlled: bool,
++    pub frame_report2: [ReflexReport2; REFLEX_FRAME_REPORT_COUNT],
++}
++
++impl Default for ReflexState {
++    fn default() -> Self {
++        Self {
++            base: Base::new(REFLEX_STATE, 2),
++            low_latency_available: false,
++            latency_report_available: false,
++            stats_window_message: 0,
++            frame_report: std::array::from_fn(|_| ReflexReport::default()),
++            flash_indicator_driver_controlled: false,
++            frame_report2: std::array::from_fn(|_| ReflexReport2::default()),
++        }
++    }
++}
++
+ struct Api {
+     upgrade_interface: unsafe extern "C" fn(*mut *mut c_void) -> i32,
+     new_frame_token: unsafe extern "C" fn(*mut Token, *const u32) -> i32,
+@@ -320,6 +416,7 @@ struct Api {
+     dlssg_set_options: unsafe extern "C" fn(*const Viewport, *const DlssgOptions) -> i32,
+     dlssg_get_state: unsafe extern "C" fn(*const Viewport, *mut DlssgState, *const DlssgOptions) -> i32,
+     reflex_set_options: unsafe extern "C" fn(*const ReflexOptions) -> i32,
++    reflex_get_state: Option<unsafe extern "C" fn(*mut ReflexState) -> i32>,
+     reflex_sleep: unsafe extern "C" fn(Token) -> i32,
+     pcl_set_marker: unsafe extern "C" fn(u32, Token) -> i32,
+ }
+@@ -685,6 +782,9 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
+                     FEATURE_REFLEX,
+                     c"slReflexSetOptions",
+                 )?),
++                reflex_get_state: function(FEATURE_REFLEX, c"slReflexGetState").ok().map(|pointer| {
++                    std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut ReflexState) -> i32>(pointer)
++                }),
+                 reflex_sleep: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Token) -> i32>(function(
+                     FEATURE_REFLEX,
+                     c"slReflexSleep",
+@@ -828,6 +928,27 @@ pub(crate) fn reflex_mode(mode: u32) -> bool {
+     result == 0
+ }
+ 
++/// Driver-reported simulation start to GPU render end, sampled by the F3 worker.
++pub(crate) fn reflex_latency_us() -> Option<u64> {
++    let get_state = api()?.reflex_get_state?;
++    let mut state = ReflexState::default();
++    // SAFETY: this is the SDK's initialized ReflexState v2 and lives through the call.
++    if unsafe { get_state(&mut state) } != 0 || !state.latency_report_available {
++        return None;
++    }
++    state.frame_report.iter().rev().find_map(|report| {
++        let start = report.sim_start_time;
++        let end = report.gpu_render_end_time;
++        (start > 0 && end > start).then(|| end - start)
++    })
++}
++
++const _: () = {
++    assert!(std::mem::size_of::<ReflexState>() == 12848);
++    assert!(std::mem::offset_of!(ReflexState, frame_report) == 40);
++    assert!(std::mem::offset_of!(ReflexState, frame_report2) == 9776);
++};
++
+ /// Reflex's sleep before the simulation of frame `frame`.
+ pub(crate) fn reflex_sleep(frame: u64) -> bool {
+     let Some(api) = api() else { return false };
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -346,7 +346,7 @@ mod sampler {
+ 
+     use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, mark_shown, prepare_corner};
+     use crate::hostmem::{Place, Pool};
+-    use super::{BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
++    use super::{AtomicU64, BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
+ 
+     /// The panel's width in characters. The graph has a bar for each three
+     /// pixels of it before scaling ([`GRAPH`] frames).
+@@ -455,7 +455,10 @@ mod sampler {
+         })
+     }
+ 
++    static PRESENT_SIZE: AtomicU64 = AtomicU64::new(0);
++
+     pub(in crate::overlay) fn drawn(output: CornerOutput) -> Option<Prepared> {
++        PRESENT_SIZE.store(u64::from(output.0) << 32 | u64::from(output.1), Ordering::Relaxed);
+         let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
+         if Size::of(work.session) == Size::Off {
+             return None;
+@@ -891,8 +894,14 @@ mod sampler {
+             finish_group(&mut rows, &mut group_start, groups[1]);
+ 
+             let sizes = crate::dlss::dispatch_sizes();
+-            if let Some([rw, rh, ow, oh]) = sizes {
++            if let Some([rw, rh, _, _]) = sizes {
+                 rows.push(line("Scene", format!("{rw}x{rh}"), Tone::Text));
++            }
++            let output = sizes.map(|[_, _, w, h]| (w, h)).or_else(|| {
++                let size = PRESENT_SIZE.load(Ordering::Relaxed);
++                (size != 0).then_some(((size >> 32) as u32, size as u32))
++            });
++            if let Some((ow, oh)) = output {
+                 let hdr = if crate::hdr::hdr_active() { " HDR" } else { "" };
+                 rows.push(line("Output", format!("{ow}x{oh}{hdr}"), Tone::Text));
+             }
+@@ -914,6 +923,14 @@ mod sampler {
+                 Some(Mode::Boost) => ("On + boost", Tone::Now),
+                 None => ("-", Tone::Dim),
+             };
++            let reflex = if matches!(tone, Tone::Now) {
++                crate::streamline::reflex_latency_us().map_or_else(
++                    || reflex.to_owned(),
++                    |us| format!("{reflex} {:.1} ms", us as f64 / 1000.0),
++                )
++            } else {
++                reflex.to_owned()
++            };
+             rows.push(line("Reflex", reflex, tone));
+ 
+             let (rt, tone) = if crate::rt::off() { ("Off", Tone::Dim) }

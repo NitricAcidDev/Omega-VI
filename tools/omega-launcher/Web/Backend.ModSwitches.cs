@@ -33,11 +33,11 @@ internal sealed partial class Backend
         yield return (Path.Combine(KeroseneMods, "Multi.asi"), kerosene && s.KeroseneMultiOn);
         yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
         yield return (Path.Combine(MeritlineMods, "Achievements.dll"), s.MeritlineOn);
+        if (gameDirectory is not null) yield return (CoopPlugin(gameDirectory), s.CoopOn);
         if (PreviewMode) yield break;
         // The old separate First Person mod: Kerosene has first person itself now, so a copy an
         // earlier launcher installed never loads.
         yield return (Path.Combine(KeroseneMods, "first_person.asi"), false);
-        if (gameDirectory is not null) yield return (CoopPlugin(gameDirectory), s.CoopOn);
     }
 
     private string? GameDirectory() => GamePath() is { } game ? Path.GetDirectoryName(game) : null;
