@@ -55,7 +55,7 @@ game running until it appears. The launcher now watches for the in-game
 request, checks that the VI-MP process has a window, then tells Omega to
 close. Failure leaves story running. A server choice waits for the old
 runner to exit. The pinned VI-MP client passed a headless test that
-resolved the installed omega.exe, gamename with spaces, and selected
+resolved the installed omega.exe, game path with spaces, and selected
 server. Verify the window handoff and server join live.
 Kerosene MP continues into story play from its own tile. Both tiles share
 one row when enabled. Check the page heading, tile contrast and navigation.
