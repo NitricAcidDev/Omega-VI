@@ -1,4 +1,4 @@
-# Install the pinned VI:MP client for Omega's Vodka preview. Keep its own
+# Install the pinned VI:MP client for Omega. Keep its own
 # ViceHook build separate from Kerosene's, and never run anything from the zip.
 param([switch]$Remove)
 
@@ -26,9 +26,11 @@ if ($Remove) {
     return
 }
 
-$version = 'v0.2.7'
+$version = 'v0.2.8'
 $archiveName = "VI-MP-$version-windows-x64"
-$sha256 = 'A50C2B6DF4491E4A72FBBD7EA05014E65A71E89B0B7C59D46EE0A6133E5B2AAD'
+# GitHub's digest for the v0.2.8 release asset. The release text lists
+# a different digest from the Windows archive currently attached to the tag.
+$sha256 = '6CDA25CD9446C5CD06D0C3A520908361D3E956A0392AF890FE2176358E822F74'
 $url = "https://github.com/bcortezf/VI-MP/releases/download/$version/$archiveName.zip"
 $null = New-Item -ItemType Directory -Path $mods -Force
 $archive = Join-Path $root "$archiveName.zip"
@@ -72,4 +74,4 @@ finally {
         if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }
     }
 }
-"VI-MP $version installed for Vodka Preview."
+"VI-MP $version installed for Omega."

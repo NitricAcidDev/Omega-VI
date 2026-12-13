@@ -932,6 +932,12 @@ the per-event RT, texture and draw counters.
 
 ## Launcher follow-ups
 
+The VI-MP updater compared against Omega’s old v0.2.7 pin even though
+upstream had released v0.2.8. The installer now pins the verified
+v0.2.8 Windows archive using the matching GitHub asset digest. The
+release notes list an older archive hash. The v0.2.8 source retains
+Omega’s custom runtime configuration. Check a server join through Omega.
+
 The Mods update card was hidden by the Runner NG stylesheet because it
 lacked the marker used to show cards in that mode. The card now carries
 that marker. Check the installed launcher’s Mods page and verify that
