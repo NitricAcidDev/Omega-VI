@@ -32,9 +32,11 @@ Meritline was installed for Legacy, Omega imports its plugin on first
 story launch. Multiplayer uses a separate profile.
 
 The start screen waits for queued shaders before Continue. Use F1 for
-settings, F3 for base timings and F11 for fullscreen. In F1, use Left/Right
-to change settings and Tab to focus the tab strip. Q/E and the controller
-shoulder buttons switch tabs. The launcher and F1 share graphics settings
+settings, F3 for base timings and F11 for fullscreen. F1 opens with the
+tab strip focused. Use Left/Right to switch tabs and Down to select settings.
+Use Left/Right on a setting to change it, or press Tab to return to the tabs.
+You can also click tabs and settings and scroll the list with the mouse.
+Q/E and the controller shoulder buttons switch tabs. The launcher and F1 share graphics settings
 and bindings. Resolution changes take effect on restart. The launcher has
 Game Settings, Quick Settings, per-save play time and shader warm-up.
 The Game quality tab includes draw distance, population density and TAA.
