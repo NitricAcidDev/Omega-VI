@@ -2,13 +2,14 @@ param(
     [Parameter(Mandatory)]
     [string]$GameDirectory,
     [switch]$RequireClosed,
+    [switch]$Remove,
     [ValidatePattern('^v0\.[0-9]+\.[0-9]+$')]
     [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
 function Assert-RunnerClosed {
-    if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
+    if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue)) {
         throw 'Close the game before updating ScriptHook VI.'
     }
 }
@@ -17,6 +18,27 @@ $game = (Resolve-Path -LiteralPath $GameDirectory).Path
 if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathType Leaf)) {
     throw 'Select the Xbox game folder containing game_scarlett_master.exe.'
 }
+if ($Remove) {
+    # Archive the trainer and any staged plugin update. The core and native
+    # database are shared with other plugins, including 4 Players Co-op.
+    $shvi = Join-Path $game 'shvi'
+    $files = @('plugins/trainer.asi', 'plugins/trainer.asi.off',
+        'plugins/trainer.asi.next', 'plugins/trainer.asi.next-hashes',
+        'plugins/trainer.asi.off.next', 'plugins/trainer.asi.off.next-hashes',
+        'omega-version.txt') | ForEach-Object { Join-Path $shvi $_ } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+    if ($files) {
+        $backup = Join-Path $shvi ("trainer-backups/" + [Guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($backup)
+        Assert-RunnerClosed
+        foreach ($file in $files) {
+            [IO.File]::Move($file, (Join-Path $backup (Split-Path -Leaf $file)))
+        }
+    }
+    Write-Output 'ScriptHook VI trainer removed. Shared runtime files were kept.'
+    return
+}
+
 # Co-op owns the active core. Its installer restores omega-core.dll on removal.
 $coopOwnsCore = Test-Path -LiteralPath (Join-Path $game 'shvi/omega-coop.txt') -PathType Leaf
 $coreRelative = if ($coopOwnsCore) { 'shvi/omega-core.dll' } else { 'shvi/shvi_core.dll' }
@@ -136,7 +158,8 @@ $files = [ordered]@{
     $coreRelative = (Join-Path $build 'Release/ScriptHookVI.dll')
     'shvi/shvi_crash.exe' = (Join-Path $build 'Release/shvi_crash.exe')
 }
-# Cores built here before (any Omega build folder) may be replaced; a core from elsewhere is kept.
+# Identify standalone cores before replacing them. The standby core in a
+# Co-op install can also be refreshed, with its prior bytes backed up.
 $ownCores = @(Get-ChildItem -LiteralPath $source -Directory -Filter 'omega-build*' |
     ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $_.FullName 'Release') -File -ErrorAction SilentlyContinue } |
     Where-Object Name -in 'shvi_core.dll','ScriptHookVI.dll' |
@@ -153,13 +176,13 @@ foreach ($relative in $files.Keys) {
         $current = (Get-FileHash -LiteralPath $target).Hash
         if ($current -eq (Get-FileHash -LiteralPath $sourceFile).Hash) { continue }
         $ours = if ($target -eq $trainerTarget) { $current -in @($originalTrainerHash, $managedTrainerHash) }
-                elseif ($target -eq $coreTarget) { $current -in $ownCores }
+                elseif ($target -eq $coreTarget) { $coopOwnsCore -or $current -in $ownCores }
                 else { $true }  # the generated native table and the crash helper: only this release writes them
         if (!$ours) { throw "Preserving the existing ScriptHook VI file at $target." }
         if ($target -ne $trainerTarget) { $replace += $target }
     }
 }
-if ($replace.Count -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
+if ($replace.Count -and (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue)) {
     throw 'Close the game before updating ScriptHook VI.'
 }
 Assert-RunnerClosed
@@ -168,11 +191,20 @@ foreach ($relative in $files.Keys) {
     $null = [IO.Directory]::CreateDirectory((Split-Path $target))
     if (!(Test-Path -LiteralPath $target)) {
         [IO.File]::Copy($files[$relative], $target)
+    } elseif ($target -in $replace -and $target -eq $coreTarget) {
+        $id = [Guid]::NewGuid().ToString('N')
+        $stagedCore = "$target.$id.tmp"
+        try {
+            [IO.File]::Copy($files[$relative], $stagedCore)
+            [IO.File]::Replace($stagedCore, $target, "$target.$id.backup")
+        } finally {
+            [IO.File]::Delete($stagedCore)
+        }
     } elseif ($target -in $replace) {
         [IO.File]::Copy($files[$relative], $target, $true)
     } elseif ($target -eq $trainerTarget -and
         (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $trainerBinary).Hash) {
-        if (Get-Process omega,victory,darner -ErrorAction SilentlyContinue) {
+        if (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue) {
             $oldHash = (Get-FileHash -LiteralPath $target).Hash
             [IO.File]::Copy($trainerBinary, "$target.next", $true)
             $newHash = (Get-FileHash -LiteralPath $trainerBinary).Hash

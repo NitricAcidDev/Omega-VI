@@ -90,7 +90,7 @@ internal sealed partial class Backend
 
     public async Task<object?> Handle(string cmd, JsonObject args)
     {
-        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or
+        if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or "trainerRemove" or
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
             "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or "coopInstall" or "coopRemove" or
             "meritlineInstall" or "meritlineRemove"))
@@ -119,7 +119,8 @@ internal sealed partial class Backend
             case "checkModUpdates": return await CheckModUpdates();
             case "updateAllMods": return await ApplyModUpdates(null);
             case "updateMod": return await ApplyModUpdates(Str(args, "id"));
-            case "trainer": await UpdateTrainerAsync(); return null;
+            case "trainer": await ChangeTrainerAsync(remove: false); return null;
+            case "trainerRemove": await ChangeTrainerAsync(remove: true); return null;
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
             case "viMpBrowse" when PreviewMode: return LaunchVodka(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
@@ -740,7 +741,8 @@ internal sealed partial class Backend
         bool hasPreview = VodkaRunner() is not null;
         bool preview = PreviewMode;
         bool ready = (preview ? hasPreview : RunnerReady) && game is not null;
-        bool trainerReady = !trainerPending && TrainerInstalled(gameDirectory);
+        bool trainerInstalled = TrainerInstalled(gameDirectory);
+        bool trainerReady = !trainerPending && trainerInstalled;
         string status = launchPending && statusNote is not null ? statusNote
             : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
             : preview && !hasPreview ? "Build the Omega runner with System → Update."
@@ -800,11 +802,14 @@ internal sealed partial class Backend
             trainer = new
             {
                 pending = trainerPending,
-                installed = TrainerInstalled(gameDirectory),
-                canInstall = repo is not null && gameDirectory is not null && !trainerPending && !launchPending && !coopPending,
-                text = trainerPending ? "Building the supported ScriptHook VI version…"
+                installed = trainerInstalled,
+                on = settings.Trainer,
+                version = trainerInstalled ? TrainerVersion(gameDirectory) : null,
+                canChange = repo is not null && gameDirectory is not null && !trainerPending && !launchPending && !coopPending,
+                text = trainerPending ? "Changing the ScriptHook VI installation…"
                     : gameDirectory is null ? "Select your Xbox game folder on Home."
-                    : trainerMessage ?? (trainerReady ? "Press F4 in offline story mode." : "Use Install / update ScriptHook VI to install the trainer."),
+                    : trainerMessage ?? ModSwitchText(trainerInstalled, settings.Trainer, "ScriptHook VI trainer") ??
+                        (trainerInstalled ? "Press F4 in offline story mode." : "Install ScriptHook VI to use the trainer."),
             },
             checks = new
             {
@@ -1171,17 +1176,21 @@ internal sealed partial class Backend
     private bool trainerPending;
     private string? trainerMessage;
 
-    private async Task UpdateTrainerAsync(string? releaseVersion = null)
+    private static string? TrainerVersion(string? gameDirectory) => gameDirectory is null ? null
+        : ReadPinMarker(Path.Combine(gameDirectory, "shvi", "omega-version.txt"));
+
+    private async Task ChangeTrainerAsync(bool remove, string? releaseVersion = null)
     {
         var game = GamePath();
-        if (game is null || repo is null || trainerPending || launchPending) return;
+        if (game is null || repo is null || trainerPending || launchPending || coopPending) return;
         if (RunnerIsRunning())
         {
-            trainerMessage = "Close the game before updating ScriptHook VI.";
+            trainerMessage = "Close the game before changing ScriptHook VI.";
             PushState();
             return;
         }
         trainerPending = true;
+        trainerMessage = null;
         PushState();
         string log = Path.Combine(StateDir, "scripthook-update.log");
         try
@@ -1197,8 +1206,9 @@ internal sealed partial class Backend
                 "-GameDirectory", Path.GetDirectoryName(game)!, "-RequireClosed" })
                 start.ArgumentList.Add(argument);
             releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "trainer" && update.Available)?.Target
-                ?? ReadPinMarker(Path.Combine(Path.GetDirectoryName(game)!, "shvi", "omega-version.txt"));
-            if (!CoopInstalled(Path.GetDirectoryName(game)) && releaseVersion is not null &&
+                ?? TrainerVersion(Path.GetDirectoryName(game));
+            if (remove) start.ArgumentList.Add("-Remove");
+            else if (!CoopInstalled(Path.GetDirectoryName(game)) && releaseVersion is not null &&
                 System.Text.RegularExpressions.Regex.IsMatch(releaseVersion, @"^v0\.[0-9]+\.[0-9]+$"))
             {
                 start.ArgumentList.Add("-ReleaseVersion");
@@ -1209,18 +1219,21 @@ internal sealed partial class Backend
             var errors = installer.StandardError.ReadToEndAsync();
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
-            trainerMessage = installer.ExitCode == 0
-                ? "ScriptHook VI is up to date. Press F4 in offline story mode."
-                : "ScriptHook VI update failed. See scripthook-update.log in Open logs.";
+            trainerMessage = installer.ExitCode != 0
+                ? "Could not change ScriptHook VI. See scripthook-update.log in Open logs."
+                : remove ? "ScriptHook VI trainer removed. Shared runtime files were kept."
+                : settings.Trainer ? "ScriptHook VI trainer installed. Press F4 in offline story mode."
+                : "ScriptHook VI trainer installed. Turn it on here to use it.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            trainerMessage = "Could not update ScriptHook VI. " + error.Message;
+            trainerMessage = "Could not change ScriptHook VI. " + error.Message;
         }
         finally
         {
             TryApplyModSwitches();
             trainerPending = false;
+            if (modUpdates is not null) modUpdates = ReadModUpdates(ModPins());
             PushState();
         }
     }
