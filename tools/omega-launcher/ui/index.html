@@ -184,7 +184,7 @@
         <label id="keroseneMultiSaveLabel" class="coop-save-choice">Co-op starting checkpoint
           <select id="keroseneMultiSave"><option value="">Choose a story save</option></select>
         </label>
-        <button class="btn" id="keroseneMultiStart">Start Kerosene MP</button>
+        <button class="btn" id="keroseneMultiStart">Open Co-op in runner</button>
       </div>
       <div class="row-actions">
         <div class="setting inline" id="keroseneMultiToggle"></div>
@@ -372,18 +372,5 @@
 
 <script src="catalog.js"></script>
 <script src="app.js"></script>
-<dialog class="modal" id="keroseneLobby" aria-labelledby="keroseneLobbyTitle">
-  <form class="modal-card" id="keroseneLobbyForm">
-    <h2 id="keroseneLobbyTitle">Kerosene MP</h2>
-    <p>Host a private lobby or join with a lobby code.</p>
-    <label for="keroseneLobbyCode">Lobby code</label>
-    <input id="keroseneLobbyCode" required maxlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off">
-    <div class="row-actions">
-      <button class="btn" type="submit">Join lobby</button>
-      <button class="btn" id="keroseneLobbyHost" type="button">Host lobby</button>
-      <button class="btn ghost" id="keroseneLobbyCancel" type="button">Cancel</button>
-    </div>
-  </form>
-</dialog>
 </body>
 </html>

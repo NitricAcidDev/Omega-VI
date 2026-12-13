@@ -262,7 +262,7 @@ internal sealed partial class Backend
     }
 
     private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
-        string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false)
+        string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -277,10 +277,14 @@ internal sealed partial class Backend
         if (antiCheatActive)
             return new { toast = "Close the running anti-cheat game before starting Omega." };
 
-        if (keroseneSession && !KeroseneSessionAvailable)
+        if ((keroseneSession || sandbox || openKeroseneLobby) && !KeroseneSessionAvailable)
             return new { toast = "Install and enable Kerosene and Kerosene Multiplayer before starting its session." };
-        if (sandbox && (!KeroseneInstalled || !HasSandboxCheckpoint(exe)))
-            return new { toast = "Sandbox needs Kerosene and a Building a Life checkpoint." };
+        if (sandbox && !HasSandboxCheckpoint(exe))
+            return new { toast = "Sandbox needs a Building a Life checkpoint." };
+        bool coOpReady = !shadersOnly && !keroseneSession && !sandbox &&
+            KeroseneSessionAvailable && CanStartKeroseneSession(exe, keroseneSave);
+        if (openKeroseneLobby && !coOpReady)
+            return new { toast = "Choose a co-op starting checkpoint under Mods → Kerosene Multiplayer." };
         bool storyStart = !shadersOnly && !keroseneSession && !sandbox;
         bool viMp = storyStart && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
@@ -314,10 +318,10 @@ internal sealed partial class Backend
         start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
-        start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
-            storyStart && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
+        start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] =
-            storyStart && KeroseneInstalled && HasSandboxCheckpoint(exe) ? "1" : "0";
+            storyStart && KeroseneSessionAvailable && HasSandboxCheckpoint(exe) ? "1" : "0";
+        start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
         start.Environment.Remove("OMEGA_SHARED_TITLE_STORAGE");
@@ -356,7 +360,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
         }
         start.Environment["OMEGA_START_MENU"] =
-            !storyStart || fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+            !storyStart || (!openKeroseneLobby && fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0") ? "0" : "1";
         if (keroseneSession)
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneSessionMods;
@@ -462,7 +466,7 @@ internal sealed partial class Backend
         if (keroseneSession)
         {
             string titleId = SaveTitleDirectory(exe);
-            PrepareKeroseneSessionMods(lobbyCode);
+            PrepareKeroseneSessionMods(KeroseneSessionMods, lobbyCode);
             if (string.IsNullOrEmpty(lobbyCode))
             {
                 SeedKeroseneChapterOne(exe, storySaves, keroseneSave);
@@ -476,9 +480,9 @@ internal sealed partial class Backend
         }
         else if (sandbox)
         {
-            temporarySession = PrepareSandbox(start, exe, storySaves);
+            temporarySession = PrepareSandbox(start, exe, storySaves, lobbyCode);
         }
-        TrackRun(start, temporarySession, lobbyCode);
+        TrackRun(start, temporarySession, lobbyCode, keroseneSave);
         return null;
     }
 
