@@ -1,0 +1,25 @@
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -298,13 +298,18 @@
+     }
+     let wheel = overlay::omega_menu::take_scroll();
+     if wheel != 0 {
+-        ui_audio::queue(Sound::Move);
+         let page = s.menu.page;
+         let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
++        let max_top = count.saturating_sub(VISIBLE);
++        let top = &mut s.menu.top[page];
++        let next_top = top.saturating_add_signed(-(wheel as isize) * 3).min(max_top);
++        if max_top == 0 || next_top == *top {
++            return true;
++        }
++        *top = next_top;
+         s.menu.tabs_focused = false;
+-        let top = &mut s.menu.top[page];
+-        *top = top.saturating_add_signed(-(wheel as isize) * 3).min(count.saturating_sub(VISIBLE));
+         s.menu.cursor[page] = s.menu.cursor[page].clamp(*top, (*top + VISIBLE - 1).min(count.saturating_sub(1)));
++        ui_audio::queue(Sound::Move);
+         show(s);
+         return true;
+     }
