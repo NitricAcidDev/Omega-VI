@@ -41,7 +41,7 @@ internal sealed partial class Backend
         };
     }
 
-    private async Task ChangeCoopAsync(bool remove)
+    private async Task ChangeCoopAsync(bool remove, string? releaseVersion = null)
     {
         var game = GamePath();
         if (game is null || repo is null || coopPending || launchPending || trainerPending) return;
@@ -75,6 +75,16 @@ internal sealed partial class Backend
                 "-GameDirectory", Path.GetDirectoryName(game)!, "-RequireClosed" })
                 start.ArgumentList.Add(argument);
             if (remove) start.ArgumentList.Add("-Remove");
+            else
+            {
+                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "coop" && update.Available)?.Target
+                    ?? CoopVersion(Path.GetDirectoryName(game)!);
+                if (!string.IsNullOrWhiteSpace(releaseVersion))
+                {
+                    start.ArgumentList.Add("-ReleaseVersion");
+                    start.ArgumentList.Add(releaseVersion);
+                }
+            }
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
             var errors = installer.StandardError.ReadToEndAsync();

@@ -319,6 +319,7 @@ internal sealed partial class Backend
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneMods;
             start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
+            start.Environment["VICTORY_ACH_DIR"] = Path.Combine(OmegaPaths.Root, "meritline");
         }
         bool coop = !shadersOnly && settings.CoopOn && CoopInstalled(Path.GetDirectoryName(exe));
         start.Environment["OMEGA_COOP_PADS"] = coop ? "1" : "0";

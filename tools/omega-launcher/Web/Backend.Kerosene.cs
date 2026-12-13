@@ -44,7 +44,7 @@ internal sealed partial class Backend
         };
     }
 
-    private async Task ChangeKeroseneAsync(bool remove)
+    private async Task ChangeKeroseneAsync(bool remove, string? releaseVersion = null)
     {
         if (repo is null || kerosenePending || keroseneMultiPending || launchPending) return;
         if (RunnerIsRunning())
@@ -77,6 +77,16 @@ internal sealed partial class Backend
                 start.ArgumentList.Add(argument);
             if (PreviewMode) start.ArgumentList.Add("-VodkaPreview");
             if (remove) start.ArgumentList.Add("-Remove");
+            else
+            {
+                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "kerosene" && update.Available)?.Target
+                    ?? KeroseneVersion;
+                if (!string.IsNullOrWhiteSpace(releaseVersion))
+                {
+                    start.ArgumentList.Add("-ReleaseVersion");
+                    start.ArgumentList.Add(releaseVersion);
+                }
+            }
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
             var errors = installer.StandardError.ReadToEndAsync();

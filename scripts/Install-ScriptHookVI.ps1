@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory)]
     [string]$GameDirectory,
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    [ValidatePattern('^v0\.[0-9]+\.[0-9]+$')]
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,8 +25,11 @@ $coreRelative = if ($coopOwnsCore) { 'shvi/omega-core.dll' } else { 'shvi/shvi_c
 # hung for good: 2026-12-11), went through an in-game test pass of every trainer category and adds
 # the crash report helper shvi_crash.exe.
 $revision = 'a5529d4cc223b4e168de36bb1ce7b1c39410149f'
+if ($ReleaseVersion -and $coopOwnsCore) {
+    throw 'This game folder uses the ScriptHook core bundled with 4 Players Co-op.'
+}
 $source = Join-Path $env:LOCALAPPDATA 'Omega/scripthook-vi-source'
-$build = Join-Path $source 'omega-build-status-off'
+$build = Join-Path $source $(if ($ReleaseVersion) { "omega-build-$ReleaseVersion" } else { 'omega-build-status-off' })
 if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
     git init $source
     if ($LASTEXITCODE) { throw 'Could not create the ScriptHook VI source checkout.' }
@@ -33,10 +38,19 @@ if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
 }
 $changes = git -C $source status --porcelain --untracked-files=no
 if ($LASTEXITCODE -or $changes) { throw 'ScriptHook VI source has local changes.' }
+if ($ReleaseVersion) {
+    $publicRepo = 'https://github.com/modpapi/scripthook-vi.git'
+    git -C $source fetch --depth 1 --no-tags $publicRepo "refs/tags/$ReleaseVersion"
+    if ($LASTEXITCODE) { throw 'Could not fetch the official ScriptHook VI release tag.' }
+    $revision = git -C $source rev-parse 'FETCH_HEAD^{commit}'
+    if ($LASTEXITCODE -or $revision -notmatch '^[0-9a-f]{40}$') { throw 'The release tag did not resolve to a source commit.' }
+}
 $actual = git -C $source rev-parse --verify -q HEAD
 if ($actual -ne $revision) {
-    git -C $source fetch --depth 1 origin $revision
-    if ($LASTEXITCODE) { throw 'Could not fetch the pinned ScriptHook VI source.' }
+    if (!$ReleaseVersion) {
+        git -C $source fetch --depth 1 origin $revision
+        if ($LASTEXITCODE) { throw 'Could not fetch the supported ScriptHook VI source.' }
+    }
     git -C $source switch --detach $revision
     if ($LASTEXITCODE) { throw 'Could not check out the pinned ScriptHook VI source.' }
 }
@@ -69,6 +83,7 @@ if (!(Test-Path -LiteralPath $trainerTarget -PathType Leaf) -and
     $trainerTarget = Join-Path $game $trainerRelative
 }
 $trainerMarker = Join-Path $game 'shvi/omega-status-line-off'
+$coreReceipt = Join-Path $game 'shvi/omega-shvi-core.sha256'
 $deferred = $false
 $unmodifiedTrainer = Join-Path $source 'omega-build/shvi/plugins/trainer.asi'
 $originalTrainerHash = if (Test-Path -LiteralPath $unmodifiedTrainer -PathType Leaf) {
@@ -126,6 +141,9 @@ $ownCores = @(Get-ChildItem -LiteralPath $source -Directory -Filter 'omega-build
     ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $_.FullName 'Release') -File -ErrorAction SilentlyContinue } |
     Where-Object Name -in 'shvi_core.dll','ScriptHookVI.dll' |
     ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+if (Test-Path -LiteralPath $coreReceipt -PathType Leaf) {
+    $ownCores += [IO.File]::ReadAllText($coreReceipt).Trim()
+}
 $replace = @()
 foreach ($relative in $files.Keys) {
     $target = Join-Path $game $relative
@@ -177,5 +195,7 @@ if ($deferred) {
     return
 }
 [IO.File]::WriteAllText($trainerMarker, (Get-FileHash -LiteralPath $trainerTarget).Hash)
-[IO.File]::WriteAllText((Join-Path $game 'shvi/omega-version.txt'), $revision)
+[IO.File]::WriteAllText($coreReceipt, (Get-FileHash -LiteralPath $coreTarget).Hash)
+$installedVersion = if ($ReleaseVersion) { $ReleaseVersion } else { $revision }
+[IO.File]::WriteAllText((Join-Path $game 'shvi/omega-version.txt'), $installedVersion)
 Write-Output 'ScriptHook VI trainer installed. Press F4 in offline story gameplay.'

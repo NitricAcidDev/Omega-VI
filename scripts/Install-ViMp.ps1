@@ -1,6 +1,10 @@
 # Install the pinned VI:MP client for Omega. Keep its own
 # ViceHook build separate from Kerosene's, and never run anything from the zip.
-param([switch]$Remove)
+param(
+    [switch]$Remove,
+    [ValidatePattern('^v0\.2\.[0-9]+$')]
+    [string]$ReleaseVersion
+)
 
 $ErrorActionPreference = 'Stop'
 if (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue) {
@@ -32,6 +36,13 @@ $archiveName = "VI-MP-$version-windows-x64"
 # a different digest from the Windows archive currently attached to the tag.
 $sha256 = '6CDA25CD9446C5CD06D0C3A520908361D3E956A0392AF890FE2176358E822F74'
 $url = "https://github.com/bcortezf/VI-MP/releases/download/$version/$archiveName.zip"
+if ($ReleaseVersion -and ([version]($ReleaseVersion.TrimStart('v')) -gt [version]($version.TrimStart('v')))) {
+    $version = $ReleaseVersion
+    $archiveName = "VI-MP-$version-windows-x64"
+    $releaseAsset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'bcortezf/VI-MP' -Tag $version -Name "$archiveName.zip"
+    $url = $releaseAsset.Url
+    $sha256 = $releaseAsset.Sha256
+}
 $null = New-Item -ItemType Directory -Path $mods -Force
 $archive = Join-Path $root "$archiveName.zip"
 $token = [Guid]::NewGuid().ToString('N')
@@ -42,7 +53,7 @@ $trustExisting = (Test-Path -LiteralPath $archive -PathType Leaf) -and
 try {
     if (!$trustExisting) {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download -TimeoutSec 60
         if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $sha256) {
             throw "$archiveName.zip does not match the SHA-256 in the upstream release."
         }

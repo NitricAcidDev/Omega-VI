@@ -18,7 +18,9 @@ param(
     [Parameter(Mandatory)]
     [string]$GameDirectory,
     [switch]$Remove,
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    [ValidatePattern('^v?1\.[0-9]+\.[0-9]+$')]
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +35,7 @@ $files = [ordered]@{
     'runtime\shvi\natives\1794606036.json' = '4CF36D398780C4BC669EB61CEBBCDF2D92EB7C75423119FA1D4561264198F4F7'
 }
 
-if ($RequireClosed -and (Get-Process omega, victory, darner -ErrorAction SilentlyContinue)) {
+if ($RequireClosed -and (Get-Process omega, victory, darner, vodka, larp, sixmoon -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing 4 Players Co-op.'
 }
 $game = (Resolve-Path -LiteralPath $GameDirectory).Path
@@ -42,24 +44,43 @@ if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathT
 }
 $shvi = Join-Path $game 'shvi'
 $plugin = Join-Path $shvi 'plugins\story_probe.asi'
+$pluginOff = "$plugin.off"
+if (!(Test-Path -LiteralPath $plugin -PathType Leaf) -and (Test-Path -LiteralPath $pluginOff -PathType Leaf)) {
+    $plugin = $pluginOff
+}
 $core = Join-Path $shvi 'shvi_core.dll'
 $omegaCore = Join-Path $shvi 'omega-core.dll'
 $marker = Join-Path $shvi 'omega-coop.txt'
+$coreReceipt = Join-Path $shvi 'omega-coop-core.sha256'
 $coopCoreHash = $files['runtime\shvi\shvi_core.dll']
+$oldCoopCoreHash = if (Test-Path -LiteralPath $coreReceipt -PathType Leaf) {
+    [IO.File]::ReadAllText($coreReceipt).Trim()
+} else {
+    $coopCoreHash
+}
 
 if ($Remove) {
-    foreach ($path in $plugin, $marker, (Join-Path $shvi 'probe_status.txt')) {
+    foreach ($path in (Join-Path $shvi 'plugins\story_probe.asi'), $pluginOff, $marker, $coreReceipt, (Join-Path $shvi 'probe_status.txt')) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
     if (Test-Path -LiteralPath $omegaCore -PathType Leaf) {
         Move-Item -LiteralPath $omegaCore -Destination $core -Force
-    } elseif ((Test-Path -LiteralPath $core -PathType Leaf) -and (Get-FileHash -LiteralPath $core).Hash -eq $coopCoreHash) {
+    } elseif ((Test-Path -LiteralPath $core -PathType Leaf) -and (Get-FileHash -LiteralPath $core).Hash -eq $oldCoopCoreHash) {
         # No ScriptHook VI before the install: the co-op core goes too.
         Remove-Item -LiteralPath $core -Force
     }
     # coop.ini (the number of players) stays for a later install; nothing reads it without the plugin.
     '4 Players Co-op removed: nothing of it loads.'
     return
+}
+
+$useReleaseMetadata = $ReleaseVersion -and ([version]($ReleaseVersion.TrimStart('v')) -gt [version]$version)
+if ($useReleaseMetadata) {
+    $version = $ReleaseVersion.TrimStart('v')
+    $asset = "4PlayersCoop-v$version-Windows-x64.zip"
+    $releaseAsset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'vyksav/4PlayersCoop' -Tag "v$version" -Name $asset
+    $sha256 = $releaseAsset.Sha256
+    $url = $releaseAsset.Url
 }
 
 # The zip, in a folder of its own, checked before anything is taken out of it.
@@ -69,7 +90,7 @@ $null = New-Item -ItemType Directory -Force $store
 if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $part = "$zip.part"
-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part -TimeoutSec 60
     $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash
     if ($got -ne $sha256) {
         Remove-Item -LiteralPath $part -Force
@@ -96,13 +117,16 @@ try {
 }
 foreach ($name in $files.Keys) {
     $path = Join-Path $unpacked (Split-Path $name -Leaf)
-    if ((Get-FileHash -LiteralPath $path).Hash -ne $files[$name]) { throw "$name in $asset is not the pinned file: not installed." }
+    if (!$useReleaseMetadata -and (Get-FileHash -LiteralPath $path).Hash -ne $files[$name]) { throw "$name in $asset is not the pinned file: not installed." }
 }
 
+if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue)) {
+    throw 'The game started while preparing the 4 Players Co-op update.'
+}
 $null = New-Item -ItemType Directory -Force (Join-Path $shvi 'plugins'), (Join-Path $shvi 'natives')
 # Omega's own ScriptHook VI core (the trainer's) is kept once, for Remove.
 if ((Test-Path -LiteralPath $core -PathType Leaf) -and !(Test-Path -LiteralPath $omegaCore) -and
-    (Get-FileHash -LiteralPath $core).Hash -ne $coopCoreHash) {
+    !(Test-Path -LiteralPath $marker -PathType Leaf) -and (Get-FileHash -LiteralPath $core).Hash -ne $oldCoopCoreHash) {
     Copy-Item -LiteralPath $core -Destination $omegaCore
 }
 Copy-Item -LiteralPath (Join-Path $unpacked 'shvi_core.dll') -Destination $core -Force
@@ -112,5 +136,6 @@ if (!(Test-Path -LiteralPath $natives)) { Copy-Item -LiteralPath (Join-Path $unp
 $ini = Join-Path $shvi 'coop.ini'
 if (!(Test-Path -LiteralPath $ini)) { Copy-Item -LiteralPath (Join-Path $unpacked 'coop.ini') -Destination $ini }
 Remove-Item -LiteralPath $unpacked -Recurse -Force
+[IO.File]::WriteAllText($coreReceipt, (Get-FileHash -LiteralPath $core).Hash)
 [IO.File]::WriteAllText($marker, $version)
 "4 Players Co-op $version installed in $shvi. Press F8 in offline story mode (controller: L3 + R3)."

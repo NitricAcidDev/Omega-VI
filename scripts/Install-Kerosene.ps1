@@ -13,7 +13,9 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
-    [switch]$VodkaPreview
+    [switch]$VodkaPreview,
+    [ValidatePattern('^v?0\.[0-9]+\.[0-9]+(?:-alpha)?$')]
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +56,17 @@ if ($Remove) {
     return
 }
 
+if ($ReleaseVersion -and $ReleaseVersion.TrimStart('v') -ne $version) {
+    $candidate = $ReleaseVersion.TrimStart('v')
+    if ([version]($candidate.Split('-')[0]) -ge [version]($version.Split('-')[0])) {
+        $version = $candidate
+        $asset = "Kerosene-$version-$package.zip"
+        $releaseAsset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'ACDevkit/Kerosene' -Tag "v$version" -Name $asset -AllowPrerelease
+        $url = $releaseAsset.Url
+        $sha256 = $releaseAsset.Sha256
+    }
+}
+
 # The zip, in a folder of its own, checked before anything is taken out of it.
 $store = Join-Path $omega "kerosene/$version"
 $zip = Join-Path $store $asset
@@ -61,7 +74,7 @@ $null = New-Item -ItemType Directory -Force $store
 if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $part = "$zip.part"
-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part -TimeoutSec 60
     $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash
     if ($got -ne $sha256) {
         Remove-Item -LiteralPath $part -Force

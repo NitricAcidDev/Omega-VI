@@ -70,14 +70,8 @@ if ($useReleaseMetadata) { $version = $ReleaseVersion }
 $asset = "kerosene-multiplayer-$version.zip"
 $url = "https://github.com/Satanas1275/Kerosene-multiplayer/releases/download/$version/$asset"
 if ($useReleaseMetadata) {
-    $api = "https://api.github.com/repos/Satanas1275/Kerosene-multiplayer/releases/tags/$version"
-    $release = Invoke-RestMethod -Uri $api -Headers @{'User-Agent'='OmegaLauncher/1.0'} -TimeoutSec 15
-    $entry = @($release.assets | Where-Object { $_.name -ceq $asset -and $_.browser_download_url -ceq $url })
-    if ($release.tag_name -cne $version -or $release.draft -or $release.prerelease -or $entry.Count -ne 1 -or
-        $entry[0].digest -notmatch '^sha256:[a-fA-F0-9]{64}$' -or $entry[0].size -le 0 -or $entry[0].size -gt 32MB) {
-        throw "Could not verify the official Kerosene Multiplayer $version package."
-    }
-    $sha256 = $entry[0].digest.Substring(7)
+    $releaseAsset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'Satanas1275/Kerosene-multiplayer' -Tag $version -Name $asset
+    $sha256 = $releaseAsset.Sha256
     $asiSha256 = $null # The whole verified archive covers Multi.asi.
 }
 # The zip, in a folder of its own, checked before anything is taken out of it.
