@@ -88,7 +88,7 @@ internal sealed partial class Backend
     {
         if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
-            "keroseneMultiInstall" or "keroseneMultiRemove" or "coopInstall" or "coopRemove" or
+            "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or "coopInstall" or "coopRemove" or
             "meritlineInstall" or "meritlineRemove"))
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
@@ -121,6 +121,8 @@ internal sealed partial class Backend
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
+            case "keroseneMultiStart" when PreviewMode: return LaunchVodka(shadersOnly: false,
+                keroseneSession: true, keroseneSave: Str(args, "save"));
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
             case "coopInstall": await ChangeCoopAsync(remove: false); return null;
