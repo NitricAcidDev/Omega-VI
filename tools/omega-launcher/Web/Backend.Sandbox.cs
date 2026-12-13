@@ -70,7 +70,8 @@ internal sealed partial class Backend
             CopyVodkaDirectory(template, saves);
             CopyKeroseneProfileSettings(title, storyData, saves);
             RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(sessions)
-                .Where(path => path != directory).Select(path => Path.Combine(path, "data", title, "saves")));
+                .Where(path => path != directory).Select(path => Path.Combine(path, "data", title, "saves")),
+                Path.Combine(storyData, title, "saves"));
             PrepareKeroseneSessionMods(mods, lobbyCode);
             string titleStorage = Path.Combine(storyData, title, "storage");
             if (Directory.Exists(titleStorage))

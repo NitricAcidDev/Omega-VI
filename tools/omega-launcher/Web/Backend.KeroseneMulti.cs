@@ -202,7 +202,8 @@ internal sealed partial class Backend
             CopyVodkaDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
             CopyKeroseneProfileSettings(title, storyData, saves);
             SeedKeroseneAutosaveAt(saves);
-            RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(guestTitle).Where(path => path != saves));
+            RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(guestTitle).Where(path => path != saves),
+                Path.Combine(storyData, title, "saves"));
             start.Environment["LARP_DATA_DIR"] = KeroseneGuestData;
             start.Environment["OMEGA_COOP_SAVE_DIR"] = saves;
             return session;

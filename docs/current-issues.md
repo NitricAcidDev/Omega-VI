@@ -63,7 +63,12 @@ and co-op guests now retain their own game-written Player profile and
 restore it into each temporary session. The fixed checkpoint and save
 slots remain separate. Verify that confirming the game's setup once
 survives a normal quit and relaunch in the same mode. A synthetic save
-test covered normal exit, interrupted-session recovery and isolation.
+test covered normal exit, interrupted-session recovery and isolation. The
+next report reproduced on a new Sandbox session with only the title
+settings present at startup. The launcher now seeds a missing multiplayer
+Player container from the active profile's game-written Story container.
+Mode-specific Player data takes precedence on subsequent launches. The
+first launch and quit/relaunch still need a gameplay check.
 
 **Multiplayer play time.** The Home summary previously showed VI-MP as
 Multiplayer and omitted Kerosene Sandbox. Sandbox MP now records time in
