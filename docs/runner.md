@@ -48,15 +48,23 @@ Enable each multiplayer mod in Mods to show its own start-screen tile.
 Choose **Kerosene MP** on the start screen to launch a separate co-op
 session. Continue starts story mode without the multiplayer addon.
 Co-op saves live in `%LOCALAPPDATA%\Omega\kerosene-mp-saves`. At first
-launch Omega uses a local Chapter 1 slot if it can identify its label.
-Otherwise the new profile starts at Chapter 1. To use a specific Chapter 1
-checkpoint, put its profile in `kerosene-mp-chapter1` with the usual
-`<title ID>\saves` layout. Existing co-op saves take precedence.
+launch Omega needs a checkpoint from just after Lucia leaves prison. Mods
+shows the folder for a known post-prison save under
+`kerosene-mp-chapter1\<title ID>\saves`. Existing co-op saves take precedence.
 Connect from the in-game Kerosene Addons menu. The VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.
 Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.
+
+Use **Mods → Check for updates** to compare installed mods with Omega's
+pinned versions. Update one mod or use **Update all** for the listed
+updates.
+
+Phone captures save to the in-game gallery and also export a JPEG copy
+per capture. Photo Studio exports PNGs. Both use
+`Pictures\Omega VI\<Game Name>` by default. To change the export path,
+use **Settings → Folders → Photo exports** before launching the game.
 
 Use **Mods → Custom mods → Open folder** to open
 `%LOCALAPPDATA%\Omega\custom-mods`. Place compatible native `.asi` or `.dll`

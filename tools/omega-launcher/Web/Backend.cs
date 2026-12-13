@@ -959,6 +959,7 @@ internal sealed partial class Backend
                 Task handoff = restartRequest is not null &&
                     start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
                     ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
+                Task windowHealth = PreviewMode ? WatchGameWindowAsync(run.Id) : Task.CompletedTask;
                 statusNote = "Omega VI is running.";
                 PushState();
                 if (stdout is not null && stderr is not null)
@@ -966,7 +967,7 @@ internal sealed partial class Backend
                         run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
                 else
                     await run.WaitForExitAsync();
-                await handoff;
+                await Task.WhenAll(handoff, windowHealth);
                 int exitCode = run.ExitCode;
                 if (restartRequest is not null) File.Delete(restartRequest + ".ready");
                 if (restartRequest is not null && File.Exists(restartRequest))

@@ -23,10 +23,24 @@ device error. Establish whether it happens on the start screen, in gameplay,
 or during a display-mode change before treating it as the older renderer
 flicker report. No reproduction yet.
 
+**Runner NG display freeze.** Windows marks the window as unresponsive
+and the picture stops updating while sound and movement continue. The
+13 December session continued presenting until the window-close request,
+with no matching application-hang event found. Runner NG's launcher
+records the first unresponsive sample and any recovery in
+`game-window.log` so the next incident can be matched to render telemetry
+in `game-stderr.log`. Check the window and submission thread stacks
+before changing renderer waits.
+
+**Phone photo exports and Photo Studio.** Verify two consecutive phone
+captures appear as separate JPEGs in Pictures → Omega VI → the game's
+album and in the game gallery. Verify a Photo Studio PNG and repeat
+with a custom destination under Settings → Folders → Photo exports.
+
 **Kerosene Multiplayer.** Verify that normal Continue never starts the
 managed multiplayer addon. Verify the Kerosene MP tile starts the separate
-profile, seeds a labeled Chapter 1 slot or starts fresh, and leaves story
-saves intact. Verify gameplay bindings against the owner’s Legacy file with
+profile from a verified post-prison Chapter 1 save and leaves story saves
+intact. A generic Chapter 1 label does not identify this checkpoint. Verify gameplay bindings against the owner’s Legacy file with
 Map on M, Weapon wheel on Tab and Cover on Q.
 
 **Omega Runner NG follow-up.** The owner reported F1 mouse input still
