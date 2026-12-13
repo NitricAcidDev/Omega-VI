@@ -45,8 +45,15 @@ The Game quality tab includes draw distance, population density and TAA.
 The Frame generation FPS cap applies only while a generator is running.
 
 Enable each multiplayer mod in Mods to show its own start-screen tile.
-Kerosene MP continues into the story session and connects from its in-game
-mod menu. The VI-MP tile opens its server browser directly and waits until its window appears before closing Omega.
+Choose **Kerosene MP** on the start screen to launch a separate co-op
+session. Continue starts story mode without the multiplayer addon.
+Co-op saves live in `%LOCALAPPDATA%\Omega\kerosene-mp-saves`. At first
+launch Omega uses a local Chapter 1 slot if it can identify its label.
+Otherwise the new profile starts at Chapter 1. To use a specific Chapter 1
+checkpoint, put its profile in `kerosene-mp-chapter1` with the usual
+`<title ID>\saves` layout. Existing co-op saves take precedence.
+Connect from the in-game Kerosene Addons menu. The VI-MP tile opens its
+server browser directly and waits until its window appears before closing Omega.
 Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.

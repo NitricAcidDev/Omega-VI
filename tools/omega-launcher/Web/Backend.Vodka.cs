@@ -279,7 +279,7 @@ internal sealed partial class Backend
         finally { File.Delete(temp); }
     }
 
-    private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false)
+    private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -294,7 +294,9 @@ internal sealed partial class Backend
         if (antiCheatActive)
             return new { toast = "Close the running anti-cheat game before starting Omega." };
 
-        bool viMp = !shadersOnly && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
+        if (keroseneSession && !KeroseneSessionAvailable)
+            return new { toast = "Install and enable Kerosene and Kerosene Multiplayer before starting its session." };
+        bool viMp = !shadersOnly && !keroseneSession && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
         if (viMpBrowser && !viMp) return new { toast = "Enable VI-MP and select game build 1.0.2.1." };
         var start = new ProcessStartInfo(runner)
@@ -327,7 +329,7 @@ internal sealed partial class Backend
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
-            KeroseneMultiInstalled && KeroseneInstalled && settings.KeroseneMultiOn && settings.KeroseneOn ? "1" : "0";
+            !shadersOnly && !keroseneSession && KeroseneSessionAvailable ? "1" : "0";
         start.Environment.Remove("VIMP_SERVER");
         start.Environment.Remove("VIMP_FREEROAM");
         start.Environment.Remove("VIMP_NUI_HOST");
@@ -357,7 +359,17 @@ internal sealed partial class Backend
             start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
         }
         start.Environment["OMEGA_START_MENU"] =
-            fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+            keroseneSession || fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+        if (keroseneSession)
+        {
+            start.Environment["LARP_MODS_DIR"] = KeroseneSessionMods;
+            start.Environment["LARP_NO_MODS"] = "0";
+            start.Environment["LARP_DATA_DIR"] = KeroseneSessionSaves;
+            start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
+            start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
+            start.Environment["OMEGA_COOP_PADS"] = "0";
+            start.Environment["OMEGA_PLAYTIME"] = "0";
+        }
         start.Environment["OMEGA_FLUXER_URL"] = FluxerInvite;
         start.Environment["OMEGA_MENU_ART_DIR"] = Path.Combine(OmegaPaths.Root, "menu-art");
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
@@ -441,14 +453,21 @@ internal sealed partial class Backend
             using var browser = OpenViMpBrowser(start);
             return null;
         }
-        ImportMeritline();
+        if (!keroseneSession) ImportMeritline();
         if (!TryApplyModSwitches()) return new { toast = modSwitchError };
-        CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), start.Environment["LARP_DATA_DIR"]!);
+        string storySaves = Path.Combine(OmegaPaths.Root, "data");
+        CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
+        if (keroseneSession)
+        {
+            PrepareKeroseneSessionMods();
+            Directory.CreateDirectory(KeroseneSessionSaves);
+            SeedKeroseneChapterOne(exe, storySaves);
+        }
         TrackRun(start);
         return null;
     }
 
-    private static void CopyVodkaSaves(string game, string sourceRoot, string data)
+    private static string SaveTitleDirectory(string game)
     {
         string manifest = Path.Combine(Path.GetDirectoryName(game)!, "MicrosoftGame.config");
         uint titleId = 0;
@@ -459,7 +478,12 @@ internal sealed partial class Backend
             if (id is not null && !uint.TryParse(id, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out titleId))
                 throw new InvalidDataException("The game manifest has an invalid title ID.");
         }
-        string directory = titleId.ToString("X8", CultureInfo.InvariantCulture);
+        return titleId.ToString("X8", CultureInfo.InvariantCulture);
+    }
+
+    private static void CopyVodkaSaves(string game, string sourceRoot, string data)
+    {
+        string directory = SaveTitleDirectory(game);
         string source = Path.Combine(sourceRoot, directory);
         string target = Path.Combine(data, directory);
         if (Directory.Exists(target) || !Directory.Exists(source)) return;

@@ -31,7 +31,7 @@ internal sealed partial class Backend
         // Kerosene Multiplayer is an addon of Kerosene's menu: it loads only with Kerosene on.
         bool kerosene = s.KeroseneOn && KeroseneInstalled;
         yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), kerosene);
-        yield return (Path.Combine(KeroseneMods, "Multi.asi"), kerosene && s.KeroseneMultiOn);
+        yield return (Path.Combine(KeroseneMods, "Multi.asi"), !PreviewMode && kerosene && s.KeroseneMultiOn);
         yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
         yield return (Path.Combine(MeritlineMods, "Achievements.dll"), s.MeritlineOn);
         if (gameDirectory is not null)

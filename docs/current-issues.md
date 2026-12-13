@@ -11,6 +11,24 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Runner NG start screen and input.** The owner reported the sun continuing
+below the horizon and delayed hover on start-screen buttons. The waterfront
+now clips the sun at the shoreline. The focus outline is composed separately
+from the cached scene where supported. Check hover during shader preparation
+and the Continue crossfade, and check the F1 tab outline and mouse sounds.
+
+**Brief black screen.** The owner reported the whole screen turning black
+for about a second. The latest available logs have no matching present or
+device error. Establish whether it happens on the start screen, in gameplay,
+or during a display-mode change before treating it as the older renderer
+flicker report. No reproduction yet.
+
+**Kerosene Multiplayer.** Verify that normal Continue never starts the
+managed multiplayer addon. Verify the Kerosene MP tile starts the separate
+profile, seeds a labeled Chapter 1 slot or starts fresh, and leaves story
+saves intact. Verify gameplay bindings against the owner’s Legacy file with
+Map on M, Weapon wheel on Tab and Cover on Q.
+
 **Omega Runner NG follow-up.** The owner reported F1 mouse input still
 missing, first-person mouse movement failing, and trainer and Co-op
 shortcuts interfering. Verify mouse hover, wheel and click in F1, mouse
