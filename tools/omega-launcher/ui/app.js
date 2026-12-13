@@ -709,12 +709,32 @@ function buildVodkaGraphics() {
   const quickKeys = ["upscaler_mode", "frame_generation", "frame_rate", "display_mode",
     "upscaler", "resolution", "preview_rt"];
   const menuRows = new Map();
+  // The runner rounds scaled targets to full 16-pixel tiles. Native DLAA keeps the output size.
+  const modeScales = { native: 1, "ultra quality": 0.77, quality: 2 / 3,
+    balanced: 0.58, performance: 0.5, "ultra performance": 1 / 3 };
+  function modeLabel(mode, rows) {
+    const effective = key => {
+      const row = rows.find(row => row.key === key);
+      return row?.value || row?.defaultValue;
+    };
+    const size = /^(\d+)x(\d+)$/.exec(effective("resolution") || "");
+    const backend = effective("upscaler");
+    const dlss = backend === "dlss" || (backend?.startsWith("DLSS where") && state.enabled.dlss);
+    const label = mode === "native" && dlss ? "DLAA" : choiceLabel(mode);
+    if (!size || backend === "off" || !backend || !Object.hasOwn(modeScales, mode)) return label;
+    const unit = mode === "native" && dlss ? 1 : 16;
+    const side = output => Math.min(Math.floor(output / unit), Math.round(output * Math.fround(modeScales[mode]) / unit)) * unit;
+    if (mode === "native" && raw("OMEGA_MENU_CONSOLE") === "series-s" &&
+        (!dlss || Number(size[1]) > 2560 || Number(size[2]) > 1440)) return label;
+    return label + " · " + side(Number(size[1])) + " × " + side(Number(size[2]));
+  }
   function graphicsRow(setting, result, compact) {
     const isRt = setting.key === "preview_rt";
     const labelText = PREVIEW_CONTROL_NAMES[setting.key] || setting.label;
     const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
       : setting.when === "restart" ? "Applies at next launch" : "";
-    const label = setting.defaultValue ? "Title default (" + choiceLabel(setting.defaultValue) + ")"
+    const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows) : choiceLabel(value);
+    const label = setting.defaultValue ? "Title default (" + display(setting.defaultValue) + ")"
       : "Title default (read in game)";
     const switchable = setting.choices.length === 2 &&
       setting.choices.includes("off") && setting.choices.includes("on") &&
@@ -723,7 +743,7 @@ function buildVodkaGraphics() {
       local: true, key: setting.key, label: labelText, get: () => setting.value,
       def: isRt ? "hardware" : "", type: switchable ? "toggle" : "choice", disabled: result.playing,
       defaultValue: setting.defaultValue, emptyLabel: label,
-      choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, choiceLabel(value)]),
+      choices: switchable ? ["off", "on"] : setting.choices.map(value => [value, display(value)]),
       help: [setting.help, timing, setting.reason, switchable ? label : ""].filter(Boolean).join(" "),
       test: setting.page === "untested",
       async onChange(value) {
@@ -733,7 +753,8 @@ function buildVodkaGraphics() {
         try {
           await call("vodkaSet", { key: setting.key, value });
           setting.value = value;
-          if (menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
+          if (setting.key === "resolution" || setting.key === "upscaler" ||
+              menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
             await loadVodkaGraphics();
         } catch (error) {
           toast(error.message);
@@ -811,19 +832,22 @@ function buildVodkaGraphics() {
 const PREVIEW_SECTIONS = {
   resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", sync_interval: "display",
   preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
+  lighting_quality: "lighting", reflection_quality: "lighting", directional_shadow_quality: "lighting",
+  local_shadow_quality: "lighting", volumetrics_quality: "lighting", volumetrics_lighting_quality: "lighting",
+  water_lighting_quality: "lighting", water_reflection_ssr: "lighting", bvh_quality: "lighting",
   frame_generation: "framegen", frame_generator: "framegen", frame_warp: "framegen", reflex: "framegen",
-  texture_detail: "memory",
+  texture_detail: "memory", manual_mip_bias: "memory",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
   heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
 };
 const PREVIEW_CONTROL_NAMES = {
   resolution: "Output resolution", upscaler_sharpening: "Sharpen amount",
-  upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap",
+  upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
 };
 const PREVIEW_REPLACED = new Set([
   "__output", "__dlss", "DARNER_MENU_RT", "OMEGA_REFLEX", "OMEGA_SHARPEN", "OMEGA_SHARPENER",
   "OMEGA_MENU_FPS", "OMEGA_NO_VIGNETTE", "OMEGA_NO_AIM_VIGNETTE", "OMEGA_NO_SCREEN_GRADIENT",
-  "OMEGA_NO_DOF", "OMEGA_TEXTURE_QUALITY", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FG_TYPE", "OMEGA_FULLSCREEN", "OMEGA_HDR",
+  "OMEGA_NO_DOF", "OMEGA_TEXTURE_QUALITY", "OMEGA_MIP_BIAS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FG_TYPE", "OMEGA_FULLSCREEN", "OMEGA_HDR",
 ]);
 const PREVIEW_RESTART_SETTINGS = new Set(["OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
