@@ -11,7 +11,7 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
-    private static readonly string VodkaRoot = Path.Combine(OmegaPaths.Root, "vodka");
+    private static readonly string VodkaRoot = OmegaPaths.Root;
     private static readonly string VodkaGraphics = Path.Combine(VodkaRoot, "settings.ini");
     private static readonly string VodkaRayTracing = Path.Combine(VodkaRoot, "ray-tracing.txt");
     private static string PreviewRt => File.Exists(VodkaRayTracing) &&
@@ -48,7 +48,7 @@ internal sealed partial class Backend
 
     private static string? VodkaRunner()
     {
-        var root = Path.Combine(OmegaPaths.Root, "vodka-runner");
+        var root = Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
         var selection = Path.Combine(root, "current.txt");
         if (!File.Exists(selection)) return null;
         var slot = File.ReadAllText(selection).Trim();
@@ -353,6 +353,7 @@ internal sealed partial class Backend
         }
         start.Environment["OMEGA_START_MENU"] =
             fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+        start.Environment["OMEGA_FLUXER_URL"] = ReadLinesIfPresent(Path.Combine(OmegaPaths.Root, "fluxer-url.txt"))?.FirstOrDefault()?.Trim() ?? "";
         start.Environment["OMEGA_MENU_ART_DIR"] = Path.Combine(OmegaPaths.Root, "menu-art");
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
         if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
@@ -437,7 +438,7 @@ internal sealed partial class Backend
         }
         ImportMeritline();
         if (!TryApplyModSwitches()) return new { toast = modSwitchError };
-        CopyVodkaSaves(exe, Path.Combine(VodkaRoot, "data"), start.Environment["LARP_DATA_DIR"]!);
+        CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), start.Environment["LARP_DATA_DIR"]!);
         TrackRun(start);
         return null;
     }

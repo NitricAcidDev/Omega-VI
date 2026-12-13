@@ -3,7 +3,7 @@
 Omega VI's default runner is described below. The Darner-based runner is
 available under **About → Legacy runner**. Build it with `./Build-Omega.ps1 -Legacy`.
 
-## Default runner
+## Omega Runner NG
 
 Omega uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
 by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under GPL-3.0.
@@ -15,6 +15,13 @@ the pinned revision and `-RuntimeDirectory` to reuse the runtime files.
 The existing **Omega VI Launcher** shortcut runs Omega. **About → Legacy
 runner** opens the former launcher. System → Update builds and checks the
 selected runner. Repair rebuilds it.
+
+The current build lives in `%LOCALAPPDATA%\Omega\Omega-RunnerNG`. Cache,
+mods, VI-MP, settings, and bindings now live directly under the Omega
+folder. The launcher moves former preview files on first start without
+overwriting an existing destination. Launcher state lives in
+`launcher-ng`. The previous preview save folder stays available for
+one-time import when an original story profile is absent.
 
 Omega looks for the original story saves, storage and play-time meter in
 `%LOCALAPPDATA%\Omega\data`. For titles missing from that folder, the
@@ -35,7 +42,7 @@ The Frame generation FPS cap applies only while a generator is running.
 
 Enable each multiplayer mod in Mods to show its own start-screen tile.
 Kerosene MP continues into the story session and connects from its in-game
-mod menu. VI-MP waits until its server browser has opened before closing Omega.
+mod menu. The VI-MP tile opens its server browser directly and waits until its window appears before closing Omega.
 Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.
@@ -43,6 +50,9 @@ VI-MP requires game build 1.0.2.1.
 The start screen can use local screenshots as tile art. Place 24-bit BMP
 files named continue.bmp, vi-mp.bmp, kerosene.bmp and settings.bmp in
 %LOCALAPPDATA%\Omega\menu-art. The original art is used for missing files.
+Use continue-01.bmp through continue-09.bmp for the fading carousel.
+Use fluxer.bmp for the white Fluxer mark on black. A local fluxer-url.txt
+under the Omega folder can point its tile at the project community.
 Use the [official screenshots gallery](https://www.rockstargames.com/VI/media/screenshots)
 for local artwork. Game images are kept outside the repository.
 

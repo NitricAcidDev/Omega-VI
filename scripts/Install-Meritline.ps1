@@ -41,7 +41,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyC
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$mods = Join-Path $omega $(if ($CurrentRunner) { 'vodka/mods' } else { 'darner/mods' })
+$mods = Join-Path $omega $(if ($CurrentRunner) { 'mods' } else { 'darner/mods' })
 $dll = Join-Path $mods 'Achievements.dll'
 $marker = Join-Path $mods 'omega-meritline.txt'
 

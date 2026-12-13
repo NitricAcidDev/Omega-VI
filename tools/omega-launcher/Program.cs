@@ -11,6 +11,15 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--migrate-runner-ng"])
+        {
+            if (NextGenStorage.Migrate() is { } error)
+            {
+                Console.Error.WriteLine(error);
+                Environment.ExitCode = 1;
+            }
+            return;
+        }
         if (args.Length >= 4 && args[0] == "--limited-preview")
         {
             Environment.ExitCode = Web.Backend.RunLimitedPreview(args);
@@ -40,6 +49,11 @@ internal static class Program
         // A storage location chosen in Settings → Folders: the files move before anything opens them.
         if (!StorageLocation.RunPending(args))
             return;
+        if (Launcher.PreviewMode && NextGenStorage.Migrate() is { } nextGenError)
+        {
+            MessageBox.Show(nextGenError, "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         // The runner's home is Omega\darner (its upstream name for it), for every runner this
         // launcher starts (play.ps1 sets it too).
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
@@ -78,7 +92,7 @@ internal sealed partial class Launcher : Form
     internal const string GameExe = "game_scarlett_master.exe";
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.
     internal static readonly string StateDir = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
-        ? state : PreviewMode ? Path.Combine(OmegaPaths.Root, "vodka", "launcher") : OmegaPaths.Launcher;
+        ? state : PreviewMode ? Path.Combine(OmegaPaths.Root, "launcher-ng") : OmegaPaths.Launcher;
     internal static readonly string StateFile = Path.Combine(StateDir, "settings.json");
 
     /// Omega's runner (Build-Omega.ps1 builds and installs it with scripts\Build-OmegaRunner.ps1),

@@ -11,6 +11,21 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Omega Runner NG follow-up.** The owner reported F1 mouse input still
+missing, first-person mouse movement failing, and trainer and Co-op
+shortcuts interfering. Verify mouse hover, wheel and click in F1, mouse
+look in both camera modes, and the mod switches independently. The VI-MP
+tile now requests the browser directly. Verify it with the live window
+handoff and server launch. Check the Continue fade, Settings workshop
+image and community row on the start screen.
+
+VCRR v0.2.0 reports faster Series S city driving after moving command-list
+translation off title threads. Omega already enables deferred command
+lists and the same fat-LTO, one-codegen-unit x86-64-v3 build. Compare worker
+placement and submission waits with matched settings before changing the
+scheduler. VCRR's published results are from an RTX 4060 Laptop and do
+not establish an Omega FPS gain. [VCRR results](https://github.com/sh4rron/vcrr#where-it-stands)
+
 **Vodka runner migration.** The owner reports ~21 base FPS at native
 resolution and ~30 FPS at Balanced on Vodka. An upstream gameplay log
 shows Ray Reconstruction using the title's reflection hit-distance
