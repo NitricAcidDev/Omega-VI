@@ -1,0 +1,302 @@
+diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+--- a/crates/larp-gpu/src/overlay/omega_menu.rs
++++ b/crates/larp-gpu/src/overlay/omega_menu.rs
+@@ -14,11 +14,13 @@
+ struct Pointer {
+     bounds: Vec<([f32; 4], Hit)>,
+     down: Option<Hit>,
++    pressed: bool,
++    scroll: i32,
+     queued: Option<Hit>,
+ }
+ 
+ static ACTIVE: AtomicBool = AtomicBool::new(false);
+-static POINTER: Mutex<Pointer> = Mutex::new(Pointer { bounds: Vec::new(), down: None, queued: None });
++static POINTER: Mutex<Pointer> = Mutex::new(Pointer { bounds: Vec::new(), down: None, pressed: false, scroll: 0, queued: None });
+ 
+ pub fn set_interactive(active: bool) {
+     if ACTIVE.swap(active, Ordering::AcqRel) != active {
+@@ -26,15 +28,42 @@
+     }
+ }
+ 
++pub fn interactive() -> bool {
++    ACTIVE.load(Ordering::Acquire)
++}
++
++pub fn cancel_pointer() {
++    let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++    p.down = None;
++    p.pressed = false;
++    p.queued = None;
++    p.scroll = 0;
++}
++
+ pub fn pointer(x: f32, y: f32, down: Option<bool>) -> bool {
+-    if !ACTIVE.load(Ordering::Acquire) { return false }
++    if !interactive() { return false }
+     if let Some(down) = down {
+         let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++        if p.pressed == down { return true; }
++        p.pressed = down;
+         let hit = p.bounds.iter().find(|([l, t, r, b], _)| x >= *l && x < *r && y >= *t && y < *b).map(|&(_, hit)| hit);
+         if down { p.down = hit; }
+         else if p.down.take() == hit { p.queued = hit; }
+     }
+     true
++}
++
++pub fn scroll(delta: i32) {
++    if !interactive() { return; }
++    let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++    p.scroll = (p.scroll + delta).clamp(-1200, 1200);
++}
++
++pub fn take_scroll() -> i32 {
++    let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
++    let steps = p.scroll / 120;
++    p.scroll %= 120;
++    steps
+ }
+ 
+ pub fn take_click() -> Option<Hit> {
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -283,9 +283,22 @@
+         s.menu.swallow = false;
+         return false;
+     }
++    mnk::poll_overlay_pointer();
+     if let Some(hit) = overlay::omega_menu::take_click() {
+         click(s, hit);
+         if s.menu.open { show(s); }
++        return true;
++    }
++    let wheel = overlay::omega_menu::take_scroll();
++    if wheel != 0 {
++        let page = s.menu.page;
++        let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
++        s.menu.edit = None;
++        s.menu.tabs_focused = false;
++        let top = &mut s.menu.top[page];
++        *top = top.saturating_add_signed(-(wheel as isize) * 3).min(count.saturating_sub(VISIBLE));
++        s.menu.cursor[page] = s.menu.cursor[page].clamp(*top, (*top + VISIBLE - 1).min(count.saturating_sub(1)));
++        show(s);
+         return true;
+     }
+     let now = Instant::now();
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -367,10 +367,10 @@
+     ControlMeta { key: "Dive", aliases: &["dive"], label: "Swim Dive (Native)", about: "Native PC underwater dive key while swimming (requires NativeActions=1).", default_text: "Ctrl" },
+     ControlMeta { key: "VehicleAim", aliases: &["vehicle_aim"], label: "Vehicle Drive-By Aim", about: "Native PC car/boat drive-by aim without braking or opening Weapon Wheel (requires NativeActions=1).", default_text: "Mouse2" },
+     ControlMeta { key: "RightStickMouse", aliases: &["right_stick_mouse"], label: "Mouse -> Right Stick", about: "Hold under NativeAim=1 for a steady 360-degree Right Stick with mouse (hotwiring/lockpicking/fishing).", default_text: "Alt" },
+-    ControlMeta { key: "LookUp", aliases: &[], label: "Right Stick Up (Minigame)", about: "Keyboard Right Stick up fallback (hotwiring/lockpicking; yields W/S back to Left Stick in vehicles).", default_text: "I" },
+-    ControlMeta { key: "LookDown", aliases: &[], label: "Right Stick Down (Minigame)", about: "Keyboard Right Stick down fallback (hotwiring/lockpicking).", default_text: "K" },
+-    ControlMeta { key: "LookLeft", aliases: &[], label: "Right Stick Left (Minigame)", about: "Keyboard Right Stick left fallback (hotwiring/lockpicking).", default_text: "J" },
+-    ControlMeta { key: "LookRight", aliases: &[], label: "Right Stick Right (Minigame)", about: "Keyboard Right Stick right fallback (hotwiring/lockpicking).", default_text: "L" },
++    ControlMeta { key: "LookUp", aliases: &[], label: "Right Stick Up (Minigame)", about: "Keyboard Right Stick up fallback (hotwiring/lockpicking; yields W/S back to Left Stick in vehicles).", default_text: "" },
++    ControlMeta { key: "LookDown", aliases: &[], label: "Right Stick Down (Minigame)", about: "Keyboard Right Stick down fallback (hotwiring/lockpicking).", default_text: "" },
++    ControlMeta { key: "LookLeft", aliases: &[], label: "Right Stick Left (Minigame)", about: "Keyboard Right Stick left fallback (hotwiring/lockpicking).", default_text: "" },
++    ControlMeta { key: "LookRight", aliases: &[], label: "Right Stick Right (Minigame)", about: "Keyboard Right Stick right fallback (hotwiring/lockpicking).", default_text: "" },
+ ];
+ 
+ // Native look's default when a live edit removes AimSensitivity.
+@@ -379,7 +379,8 @@
+ const DEFAULT_BINDINGS_INI: &str = "\
+ # Save to reload bindings while playing, or use F1 -> Controls.
+ # Restart to change Enabled, NativeAim, MenuMouse or prompt icons.
+-# Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F8 = auto-center, [/] = AimSensitivity
++# Ctrl+Alt+F5 = on-foot mode, Ctrl+Alt+F6 = cursor lock, Ctrl+Alt+F8 = auto-center.
++# [ and ] adjust AimSensitivity.
+ Sensitivity = 0.135
+ NativeAim = 1
+ AimSensitivity = 0.0015
+@@ -1689,8 +1690,10 @@
+     let context = crate::native_actions::right_stick_context(|| *current_seat);
+     let native_minigame =
+         ui == UiMode::None && !unlocked && !radial_wheel && context == StickContext::Minigame;
++    let inside_vehicle = !matches!(*current_seat, Seat::None);
+     let camera_locked = native_minigame
+         || (context == StickContext::Idle
++            && inside_vehicle
+             && native_eligible
+             && !radial_wheel
+             && !true_cinematic
+@@ -1702,8 +1705,12 @@
+         context == StickContext::Radio,
+     );
+     let positional_stick = pos_mode != 0;
+-    crate::mouselook::set_stick_routed(native_eligible && positional_stick);
+-    let native = native_eligible && !positional_stick;
++    // A different camera (for example a first-person mod) may not pull
++    // the native look block. Send relative right-stick motion until it does.
++    let fallback_look = native_eligible && !positional_stick && !true_cinematic
++        && context == StickContext::Idle && crate::mouselook::camera_locked_for_minigame();
++    crate::mouselook::set_stick_routed(native_eligible && (positional_stick || fallback_look));
++    let native = native_eligible && !positional_stick && !fallback_look;
+     let elapsed = m.last.map_or(Duration::from_millis(8), |last| now.duration_since(last));
+     if native {
+         m.velocity = [0.0; 2];
+@@ -1733,6 +1740,13 @@
+             [0, 0]
+         };
+         m.update_positional_stick(delta, b.sensitivity);
++    } else if fallback_look {
++        m.pos_stick = [0.0; 2];
++        m.pos_mode = 0;
++        let mut delta = crate::mouselook::take_stick_delta();
++        if b.aim.invert_y { delta[1] = delta[1].saturating_neg(); }
++        m.update_look(delta, now, elapsed, b.sensitivity);
++        m.last = Some(now);
+     } else if unlocked || (crate::mouselook::installed() && !crate::mouselook::captured()) {
+         // A menu or F6 unlock: the cursor is the title's and the player's, not the look's.
+         *m = Mouse { window: hwnd as usize, last_look_key: m.last_look_key, ..Default::default() };
+@@ -1999,6 +2013,43 @@
+     }
+ }
+ 
++fn client_pointer(hwnd: HWND, mut point: POINT, from_screen: bool) -> Option<(f32, f32)> {
++    let mut rect = RECT::default();
++    // SAFETY: the window is from the foreground query or its own window procedure.
++    unsafe {
++        if hwnd.is_null() || wm::GetClientRect(hwnd, &mut rect) == 0 || rect.right <= 0 || rect.bottom <= 0 {
++            return None;
++        }
++        if from_screen && windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut point) == 0 {
++            return None;
++        }
++    }
++    Some((point.x as f32 / rect.right as f32, point.y as f32 / rect.bottom as f32))
++}
++
++/// Windows can deliver button messages to a title or mod-owned subclass.
++/// The input poll observes the same edges while F1 is open and deduplicates them.
++pub(crate) fn poll_overlay_pointer() {
++    if REBIND_CAPTURING.load(Acquire) { return; }
++    use larp_gpu::overlay::omega_menu;
++    let mut point = POINT::default();
++    let mut pid = 0;
++    // SAFETY: only query the foreground window and global button state.
++    unsafe {
++        let hwnd = wm::GetForegroundWindow();
++        wm::GetWindowThreadProcessId(hwnd, &mut pid);
++        if pid != std::process::id() {
++            omega_menu::cancel_pointer();
++            return;
++        }
++        if wm::GetCursorPos(&mut point) != 0
++            && let Some((x, y)) = client_pointer(hwnd, point, true)
++        {
++            omega_menu::pointer(x, y, Some(GetAsyncKeyState(1) < 0));
++        }
++    }
++}
++
+ /// The windows' message handler (`larp_gpu::on_window_input`): mouse
+ /// buttons and the wheel noted, the buttons forgotten with the focus, and
+ /// the cursor hidden over the client area while the look holds it. Every
+@@ -2020,16 +2071,29 @@
+         }
+         PAD_CURSOR_HIDDEN.store(false, Relaxed);
+     }
+-    if !REBIND_CAPTURING.load(Acquire)
+-        && matches!(message, wm::WM_MOUSEMOVE | wm::WM_LBUTTONDOWN | wm::WM_LBUTTONUP)
+-    {
+-        let mut rect = RECT::default();
+-        // SAFETY: this live HWND was supplied by the window procedure.
+-        if unsafe { wm::GetClientRect(hwnd, &mut rect) } != 0 && rect.right > 0 && rect.bottom > 0 {
+-            let x = lparam as i16 as f32 / rect.right as f32;
+-            let y = (lparam >> 16) as i16 as f32 / rect.bottom as f32;
+-            let button = (message != wm::WM_MOUSEMOVE).then_some(message == wm::WM_LBUTTONDOWN);
+-            if larp_gpu::overlay::omega_menu::pointer(x, y, button) { return Some(0); }
++    if larp_gpu::overlay::omega_menu::interactive() && !REBIND_CAPTURING.load(Acquire) {
++        use larp_gpu::overlay::omega_menu;
++        match message {
++            wm::WM_KILLFOCUS => omega_menu::cancel_pointer(),
++            wm::WM_SETCURSOR if (lparam & 0xFFFF) as u32 == wm::HTCLIENT => {
++                // SAFETY: show the system arrow on the window's owning thread.
++                unsafe { wm::SetCursor(wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW)) };
++                return Some(1);
++            }
++            wm::WM_MOUSEWHEEL => {
++                omega_menu::scroll(i32::from((wparam >> 16) as i16));
++                return Some(0);
++            }
++            wm::WM_LBUTTONDOWN | wm::WM_LBUTTONUP => {
++                let point = POINT { x: lparam as i16 as i32, y: (lparam >> 16) as i16 as i32 };
++                if let Some((x, y)) = client_pointer(hwnd, point, false) {
++                    omega_menu::pointer(x, y, Some(message == wm::WM_LBUTTONDOWN));
++                }
++                return Some(0);
++            }
++            wm::WM_MOUSEMOVE | wm::WM_RBUTTONDOWN | wm::WM_RBUTTONUP | wm::WM_MBUTTONDOWN | wm::WM_MBUTTONUP
++                | wm::WM_XBUTTONDOWN | wm::WM_XBUTTONUP => return Some(0),
++            _ => {}
+         }
+     }
+     if larp_gpu::overlay::start::showing() {
+@@ -2100,15 +2164,17 @@
+         return None;
+     }
+     match message {
+-        wm::WM_KEYDOWN => {
++        wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN => {
+             let is_repeat = (lparam & (1 << 30)) != 0;
+             if !is_repeat && !MENU_OPEN.load(Relaxed) {
++                // SAFETY: query modifiers without stealing the mod's function keys.
++                let mod_chord = unsafe { GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x12) < 0 };
+                 match wparam {
+-                    0x74 /* VK_F5 */ => {
++                    0x74 /* VK_F5 */ if mod_chord => {
+                         let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
+-                        tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (F5)");
++                        tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (Ctrl+Alt+F5)");
+                     }
+-                    0x75 /* VK_F6 */ => {
++                    0x75 /* VK_F6 */ if mod_chord => {
+                         let unlocked = !USER_UNLOCKED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
+                         if unlocked {
+                             crate::mouselook::set_captured(hwnd, false);
+@@ -2116,9 +2182,9 @@
+                             // SAFETY: plain Win32 call on the window's thread; a system cursor.
+                             unsafe { wm::SetCursor(wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW)) };
+                         }
+-                        tracing::info!(unlocked, "mouse and keyboard: cursor lock toggled (F6)");
++                        tracing::info!(unlocked, "mouse and keyboard: cursor lock toggled (Ctrl+Alt+F6)");
+                     }
+-                    0x77 /* VK_F8 */ if crate::vehicle::auto_center_hook_active() => {
++                    0x77 /* VK_F8 */ if mod_chord && crate::vehicle::auto_center_hook_active() => {
+                         let next = crate::vehicle::cycle_auto_center();
+                         let _ = set_vehicle_auto_center_mode(next);
+                     }
+diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
+--- a/crates/larp-hle/src/mouselook.rs
++++ b/crates/larp-hle/src/mouselook.rs
+@@ -117,6 +117,7 @@
+ /// and counts it took: a second camera blending in during the same engine tick
+ /// (or within 1.5 ms) gets the same counts.
+ static LAST_LOOK_US: AtomicU64 = AtomicU64::new(0);
++static CAPTURED_SINCE_US: AtomicU64 = AtomicU64::new(0);
+ static LATCH: std::sync::Mutex<(usize, u64, u32, i32, i32)> = std::sync::Mutex::new((0, 0, 0, 0, 0));
+ /// The window raw input was registered for (fallback path when dedicated raw thread is off).
+ static RAW_WINDOW: AtomicUsize = AtomicUsize::new(0);
+@@ -405,6 +406,8 @@
+         return true;
+     }
+     let last = LAST_LOOK_US.load(Ordering::Relaxed);
++    let captured = CAPTURED_SINCE_US.load(Ordering::Relaxed);
++    let last = last.max(captured);
+     last != 0 && now_us().saturating_sub(last) >= MINIGAME_LOCK_US
+ }
+ 
+@@ -471,6 +474,7 @@
+     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+     use windows_sys::Win32::UI::WindowsAndMessaging::{ClipCursor, GetClientRect};
+     let was = CAPTURED.swap(on, Ordering::Relaxed);
++    if on && !was { CAPTURED_SINCE_US.store(now_us(), Ordering::Relaxed); }
+     if !on {
+         discard_raw();
+         STICK_DELTA.clear();
