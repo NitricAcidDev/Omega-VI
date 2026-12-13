@@ -56,6 +56,23 @@ internal sealed partial class Backend
                 }
             }
         }
+
+        // The installer leaves shared settings off. Enable the addon only
+        // in the profile opened by the explicit multiplayer action.
+        string settingsPath = Path.Combine(KeroseneSessionMods, "Multi", "settings.ini");
+        if (!File.Exists(settingsPath)) throw new IOException("Reinstall Kerosene Multiplayer to restore its settings.");
+        string previous = File.ReadAllText(settingsPath);
+        string updated = Regex.Replace(previous, @"(?im)^[ \t]*(?:enabled|on)[ \t]*=[^\r\n]*", "enabled=1");
+        if (updated == previous && !Regex.IsMatch(previous, @"(?im)^[ \t]*enabled[ \t]*=1[ \t]*\r?$"))
+            updated = "enabled=1\r\n" + updated;
+        if (previous == updated) return;
+        string staged = settingsPath + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            File.WriteAllText(staged, updated);
+            File.Move(staged, settingsPath, overwrite: true);
+        }
+        finally { File.Delete(staged); }
     }
 
     private static string ChapterOneTemplate(string title) =>
@@ -77,33 +94,46 @@ internal sealed partial class Backend
             FindKeroseneSeed(title, Path.Combine(OmegaPaths.Root, "data")).Slot is not null;
     }
 
-    private string KeroseneSessionStatus()
+    private sealed record CoOpCheckpoint(string Id, string Label, long SavedAt, string Directory);
+    private sealed record CoOpSession(bool Ready, bool CanStart, object[] Choices, string Status);
+
+    private CoOpSession? KeroseneSessionState()
     {
-        if (GamePath() is not { } game) return "Choose the game folder first.";
+        if (!PreviewMode || !KeroseneSessionAvailable || GamePath() is not { } game) return null;
         try
         {
-            return CanStartKeroseneSession(game)
-                ? "Choose Kerosene MP on the start screen to open its separate save."
-                : "Kerosene MP needs a save from just after Lucia leaves prison. Place it in " +
-                    ChapterOneTemplate(SaveTitleDirectory(game)) + ".";
+            string title = SaveTitleDirectory(game);
+            bool ready = CanStartKeroseneSession(game);
+            string story = Path.Combine(OmegaPaths.Root, "data", title, "saves");
+            object[] choices = ready ? [] : StoryCheckpoints(story).OrderByDescending(save => save.SavedAt)
+                .Select(save => new { id = save.Id, label = save.Label }).ToArray();
+            string status = ready ? "Start Kerosene MP here or from the game’s start screen."
+                : choices.Length != 0 ? "Choose the story save from just after Lucia leaves prison. Omega copies it into a separate co-op profile."
+                : "Add a save from just after Lucia leaves prison to " + ChapterOneTemplate(title) + ".";
+            return new(ready, LaunchIdle && !RunnerIsRunning() && !updatingMods, choices, status);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
-            return "Could not check the Kerosene MP save. " + e.Message;
+            return new(false, false, [], "Could not check the Kerosene MP save. " + e.Message);
         }
     }
 
-    private static void SeedKeroseneChapterOne(string game, string storyRoot)
+    private static void SeedKeroseneChapterOne(string game, string storyRoot, string? selectedSave)
     {
         string title = SaveTitleDirectory(game);
         string target = Path.Combine(KeroseneSessionSaves, title);
         if (Directory.Exists(target)) return;
 
         var (source, sourceRoot) = FindKeroseneSeed(title, storyRoot);
+        if (source is null && !string.IsNullOrEmpty(selectedSave))
+        {
+            sourceRoot = Path.Combine(storyRoot, title, "saves");
+            source = StoryCheckpoints(sourceRoot).FirstOrDefault(save => save.Id == selectedSave)?.Directory;
+        }
         if (source is null)
-            throw new IOException("A save from just after Lucia leaves prison is required. Put that save profile in " +
-                ChapterOneTemplate(title) + ".");
+            throw new IOException("Choose a post-prison story save under Mods → Kerosene Multiplayer.");
 
+        Directory.CreateDirectory(KeroseneSessionSaves);
         string pending = Path.Combine(KeroseneSessionSaves, $".chapter1-{Guid.NewGuid():N}");
         string destination = Path.Combine(pending, "saves", Path.GetRelativePath(sourceRoot, source));
         try
@@ -117,29 +147,28 @@ internal sealed partial class Backend
         }
     }
 
-    private static string? FindChapterOneSlot(string saves, bool confirmedTemplate = false)
+    private static string? FindChapterOneSlot(string saves, bool confirmedTemplate = false) =>
+        StoryCheckpoints(saves).Where(save => confirmedTemplate ||
+            Regex.IsMatch(save.Label, @"\b(?:after Lucia leaves prison|Lucia released from prison)\b",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            .OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory;
+
+    private static IEnumerable<CoOpCheckpoint> StoryCheckpoints(string saves)
     {
-        if (!Directory.Exists(saves)) return null;
-        string? found = null;
-        long newest = 0;
+        if (!Directory.Exists(saves)) yield break;
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (string slot in Directory.EnumerateDirectories(saves, "SARC*~*", options))
         {
             string? version = Directory.EnumerateDirectories(slot, "v*")
-                .Select(path => (path, version: long.TryParse(Path.GetFileName(path)[1..], out long n) ? n : -1))
-                .Where(v => v.version >= 0 && File.Exists(Path.Combine(v.path, "manifest")))
-                .OrderByDescending(v => v.version).Select(v => v.path).FirstOrDefault();
+                .Select(path => (path, number: long.TryParse(Path.GetFileName(path)[1..], out long n) ? n : -1))
+                .Where(v => v.number >= 0 && (File.GetAttributes(v.path) & FileAttributes.ReparsePoint) == 0 &&
+                    File.Exists(Path.Combine(v.path, "manifest")))
+                .OrderByDescending(v => v.number).Select(v => v.path).FirstOrDefault();
             if (version is null) continue;
             var (savedAt, label) = ReadSaveHeader(Path.Combine(version, "1"));
-            if (savedAt > newest && (confirmedTemplate || (label is not null &&
-                Regex.IsMatch(label, @"\b(?:after Lucia leaves prison|Lucia released from prison)\b",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))))
-            {
-                newest = savedAt;
-                found = version;
-            }
+            if (savedAt > 0)
+                yield return new(Path.GetRelativePath(saves, version), label ?? Path.GetFileName(slot), savedAt, version);
         }
-        return found;
     }
 
     private static bool KeroseneMultiInstalled => ModFilePresent(Path.Combine(KeroseneMods, "Multi.asi"));
@@ -156,19 +185,20 @@ internal sealed partial class Backend
     private object KeroseneMultiState()
     {
         bool installed = KeroseneMultiInstalled, kerosene = KeroseneInstalled;
+        CoOpSession? session = KeroseneSessionState();
         return new
         {
             pending = keroseneMultiPending,
             installed,
             on = settings.KeroseneMultiOn,
             version = installed ? KeroseneMultiVersion : null,
+            session,
             canInstall = repo is not null && kerosene && !keroseneMultiPending && !kerosenePending && !launchPending,
             canChange = repo is not null && !keroseneMultiPending && !kerosenePending && !launchPending,
             text = keroseneMultiPending ? (installed ? "Removing Kerosene Multiplayer…" : "Downloading and installing Kerosene Multiplayer…")
                 : keroseneMultiMessage ?? ModSwitchText(installed, settings.KeroseneMultiOn, "Kerosene Multiplayer")
-                    ?? (PreviewMode && KeroseneSessionAvailable
-                        ? KeroseneSessionStatus()
-                        : installed
+                    ?? session?.Status
+                    ?? (installed
                     && kerosene && !settings.KeroseneOn ? "Inactive while Kerosene is switched off: it is an addon of Kerosene's menu."
                     : installed
                     ? (kerosene

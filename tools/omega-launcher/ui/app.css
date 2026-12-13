@@ -478,3 +478,14 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .preview-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .preview-mods > .card:not(:has([data-preview-mod])) { display: none; }
+#keroseneMultiSessionControls { margin-block: 10px; }
+.coop-save-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.coop-save-choice select {
+  font: inherit;
+  color: inherit;
+  color-scheme: dark;
+  background: #181322;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+}

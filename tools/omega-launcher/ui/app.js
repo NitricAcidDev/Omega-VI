@@ -1075,6 +1075,10 @@ function buildMods() {
 
   // Kerosene Multiplayer (someone else's online addon for Kerosene): installed off into the
   // runner's mods folder, or removed. scripts/Install-KeroseneMulti.ps1 does both.
+  $("#keroseneMultiStart").onclick = () => run("keroseneMultiStart", { save: $("#keroseneMultiSave").value });
+  $("#keroseneMultiSave").onchange = () => {
+    $("#keroseneMultiStart").disabled = !$("#keroseneMultiSave").value;
+  };
   $("#keroseneMultiInstall").onclick = () => run("keroseneMultiInstall");
   $("#keroseneMultiRemove").onclick = () => run("keroseneMultiRemove");
   $("#keroseneMultiSource").onclick = () => run("url", { url: "https://github.com/Satanas1275/Kerosene-multiplayer" });
@@ -1420,6 +1424,16 @@ function renderState() {
 
   const km = s.keroseneMulti || {};
   $("#keroseneMultiText").textContent = km.text || "";
+  const coOpSaves = km.session?.choices || [];
+  const savePicker = $("#keroseneMultiSave");
+  const previousSave = savePicker.value;
+  savePicker.replaceChildren(new Option("Choose a story save", ""), ...coOpSaves.map(save =>
+    new Option(save.label, save.id)));
+  savePicker.value = coOpSaves.some(save => save.id === previousSave) ? previousSave : "";
+  savePicker.disabled = !km.session?.canStart;
+  $("#keroseneMultiSaveLabel").hidden = !!km.session?.ready;
+  $("#keroseneMultiSessionControls").hidden = !km.session || (!km.session.ready && !coOpSaves.length);
+  $("#keroseneMultiStart").disabled = !km.session?.canStart || (!km.session.ready && !savePicker.value);
   $("#keroseneMultiChip").textContent = km.installed ? "Installed" + (km.version ? " " + km.version : "") + (km.on === false ? " · off" : "") : "Not installed";
   $("#keroseneMultiChip").className = "chip " + (km.installed && km.on !== false ? "good" : "");
   const kmi = $("#keroseneMultiInstall");

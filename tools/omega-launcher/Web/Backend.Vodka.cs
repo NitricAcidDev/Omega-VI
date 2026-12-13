@@ -279,7 +279,8 @@ internal sealed partial class Backend
         finally { File.Delete(temp); }
     }
 
-    private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false)
+    private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
+        string? keroseneSave = null)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -464,9 +465,8 @@ internal sealed partial class Backend
         CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
         if (keroseneSession)
         {
+            SeedKeroseneChapterOne(exe, storySaves, keroseneSave);
             PrepareKeroseneSessionMods();
-            Directory.CreateDirectory(KeroseneSessionSaves);
-            SeedKeroseneChapterOne(exe, storySaves);
         }
         TrackRun(start);
         return null;

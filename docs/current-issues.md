@@ -40,7 +40,11 @@ with a custom destination under Settings → Folders → Photo exports.
 **Kerosene Multiplayer.** Verify that normal Continue never starts the
 managed multiplayer addon. Verify the Kerosene MP tile starts the separate
 profile from a verified post-prison Chapter 1 save and leaves story saves
-intact. A generic Chapter 1 label does not identify this checkpoint. Verify gameplay bindings against the owner’s Legacy file with
+intact. The installed addon was switched off in the shared mod folder as
+intended, but the absence of an identifiable checkpoint hid its tile. Mods
+now lets the owner pick the checkpoint and start an isolated session. The
+launcher enables Multi only in that session’s settings. Verify the mod
+loads from that folder, then check the tile on a subsequent start. Verify gameplay bindings against the owner’s Legacy file with
 Map on M, Weapon wheel on Tab and Cover on Q.
 
 **Omega Runner NG follow-up.** The owner reported F1 mouse input still

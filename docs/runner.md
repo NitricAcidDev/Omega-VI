@@ -48,10 +48,12 @@ Enable each multiplayer mod in Mods to show its own start-screen tile.
 Choose **Kerosene MP** on the start screen to launch a separate co-op
 session. Continue starts story mode without the multiplayer addon.
 Co-op saves live in `%LOCALAPPDATA%\Omega\kerosene-mp-saves`. At first
-launch Omega needs a checkpoint from just after Lucia leaves prison. Mods
-shows the folder for a known post-prison save under
-`kerosene-mp-chapter1\<title ID>\saves`. Existing co-op saves take precedence.
-Connect from the in-game Kerosene Addons menu. The VI-MP tile opens its
+launch use **Mods → Kerosene Multiplayer** to pick the story save from just
+after Lucia leaves prison, then select **Start Kerosene MP**. Omega copies
+the checkpoint into the co-op profile. A prepared checkpoint under
+`kerosene-mp-chapter1\<title ID>\saves` is also supported. Existing co-op
+saves take precedence. The addon is enabled in the co-op session. The
+VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.
 Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
