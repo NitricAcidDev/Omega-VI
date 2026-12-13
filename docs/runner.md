@@ -36,8 +36,8 @@ tiles and waits for queued shaders before Continue opens the game menu.
 Use mouse, keyboard or controller. Alt+Enter is ignored. The preview leaves first-person controls to mods.
 
 Preview Settings sorts the pinned runner's graphics options into Omega's existing
-categories and **Game quality**. Controls unique to the standard runner remain
-visible and marked Standard only.
+categories and **Game quality**. Preview shows the settings its runner
+supports. Its launcher and F1 use the same preview bindings file.
 F1 shows all 109 graphics rows, including output resolution. Both F1 and
 the launcher write the next resolution to `output.txt`. A change takes
 effect when the launcher starts the game again. The separate hardware
@@ -49,8 +49,12 @@ only when it imports a title's saves. Subsequent time stays in each
 profile. F1 also shows the active profile's total and time for the current save.
 
 In the preview's Mods page, enable Kerosene and Kerosene MP before a
-story launch. VI-MP starts separately from its server field in Mods and
-keeps its own saves and ViceHook. The two mods use separate directories.
+story launch. In the start screen, Kerosene MP continues into the game.
+The in-game Kerosene menu controls when its multiplayer connects.
+The **Load VI-MP** switch selects a separate freeroam save folder and
+ViceHook for the next launch. The VI-MP start-screen page opens the
+VI-MP client for server selection. The two multiplayer mods use separate
+directories and load in separate sessions.
 
 The expanded F3 view reports preparation, copy time, GPU waits, draws,
 drops, render sizes, upscaler, CPU and memory. The F3 panel uses Omega's font, colours and compact stat rows. Some counter groups differ from the original because this runner exposes different measurements. Set

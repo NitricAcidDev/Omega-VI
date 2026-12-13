@@ -1,4 +1,5 @@
 using System.Text;
+using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
 
@@ -12,6 +13,18 @@ internal sealed partial class Backend
     /// The names of bindings.ini's lines, as F1 lists them (menu.rs `binds::ROWS`).
     private static readonly string[] BindingNames = ["MoveUp", "MoveDown", "MoveLeft", "MoveRight", "RT", "LT", "A", "B", "X", "Y",
         "LB", "RB", "LS", "RS", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LookUp", "LookDown", "LookLeft", "LookRight", "Sensitivity"];
+
+    private static readonly Dictionary<string, string[]> PreviewBindings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AimSensitivity"] = ["MouseSensitivity"],
+        ["Sensitivity"] = [],
+        ["InvertY"] = [],
+        ["VehicleAutoCenter"] = ["vehicle_auto_center"],
+        ["KeyboardDriving"] = ["keyboard_driving"],
+        ["NativeActions"] = ["native_actions"],
+        ["WheelWeaponSwitch"] = ["wheel_weapon_switch"],
+        ["MenuMouse"] = [],
+    };
 
     /// What the runner writes the first time (the repository's bindings.ini).
     private const string DefaultBindings = """
@@ -54,19 +67,23 @@ internal sealed partial class Backend
 
     private static string FoldersFile() => Path.Combine(TestFolder() ?? OmegaPaths.RunnerHome, "folders.txt");
 
-    private static string BindingsFile() => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SettingsPaths().File))!, "bindings.ini");
+    private static string BindingsFile() => Launcher.PreviewMode ? Path.Combine(VodkaRoot, "bindings.ini") : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SettingsPaths().File))!, "bindings.ini");
 
     /// The F1 values of folders.txt and bindings.ini, added to the settings file's.
     private static void AddF1Files(Dictionary<string, string> values)
     {
-        var folders = ReadKeys(ReadLinesIfPresent(FoldersFile()) ?? []);
-        values["F1_HOME"] = folders.GetValueOrDefault("DARNER_HOME", "");
-        values["F1_CACHE"] = folders.GetValueOrDefault("DARNER_CACHE_DIR", "");
+        if (!Launcher.PreviewMode)
+        {
+            var folders = ReadKeys(ReadLinesIfPresent(FoldersFile()) ?? []);
+            values["F1_HOME"] = folders.GetValueOrDefault("DARNER_HOME", "");
+            values["F1_CACHE"] = folders.GetValueOrDefault("DARNER_CACHE_DIR", "");
+        }
         foreach (string line in ReadLinesIfPresent(BindingsFile()) ?? [])
         {
             if (BindingLine(line) is not var (name, value)) continue;
             // The first line of a name counts, as in F1 (`Binds::value`).
-            values.TryAdd("BIND_" + name, value);
+            if (Launcher.PreviewMode) values["BIND_" + name] = value;
+            else values.TryAdd("BIND_" + name, value);
         }
     }
 
@@ -77,7 +94,10 @@ internal sealed partial class Backend
         int eq = code.IndexOf('=');
         if (eq < 0) return null;
         string name = code[..eq].Trim();
-        string? known = BindingNames.FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+        string? known = Launcher.PreviewMode
+            ? PreviewBindings.Keys.FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                PreviewBindings[n].Contains(name, StringComparer.OrdinalIgnoreCase))
+            : BindingNames.FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
         return known is null ? null : (known, code[(eq + 1)..].Trim());
     }
 
@@ -85,16 +105,25 @@ internal sealed partial class Backend
     {
         if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
         if (key.StartsWith("BIND_", StringComparison.Ordinal)) SetBinding(key["BIND_".Length..], text);
+        else if (Launcher.PreviewMode) throw new ArgumentException("Use the Preview’s Folders tab.");
         else SaveFolder(key == "F1_HOME", text);
     }
 
     /// As F1's KEY BINDINGS: the name's first line replaced (others of it dropped), else added.
     private static void SetBinding(string name, string value)
     {
-        string known = BindingNames.FirstOrDefault(n => n == name) ?? throw new ArgumentException("Unknown key binding " + name);
-        if (known == "Sensitivity" && !(float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s) && s > 0 && float.IsFinite(s)))
+        string[] names = Launcher.PreviewMode ? [.. PreviewBindings.Keys] : BindingNames;
+        string known = names.FirstOrDefault(n => n == name) ?? throw new ArgumentException("Unknown key binding " + name);
+        if (Launcher.PreviewMode && RunnerIsRunning()) throw new InvalidOperationException("Use F1 while the game is running.");
+        if (Launcher.PreviewMode && known == "VehicleAutoCenter" && value is not ("auto" or "on" or "off"))
+            throw new ArgumentException("Unknown vehicle auto-center mode.");
+        if (Launcher.PreviewMode && known is not ("AimSensitivity" or "Sensitivity" or "VehicleAutoCenter") && value is not ("0" or "1"))
+            throw new ArgumentException("Choose On or Off.");
+        if (known is ("Sensitivity" or "AimSensitivity") && !(float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s) && s > 0 && float.IsFinite(s)))
             throw new ArgumentException("The mouse sensitivity is a number above 0.");
         string file = BindingsFile();
+        if (Launcher.PreviewMode && !File.Exists(file))
+            throw new InvalidOperationException("Start the Preview once to create its bindings.");
         string text = File.Exists(file) ? File.ReadAllText(file) : DefaultBindings.Replace("\n", "\r\n");
         string end = text.Contains("\r\n") ? "\r\n" : "\n";
         var lines = new List<string>();

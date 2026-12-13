@@ -264,7 +264,7 @@ internal sealed partial class Backend
         finally { File.Delete(temp); }
     }
 
-    private object? LaunchVodka(bool shadersOnly, string? viMpServer = null)
+    private object? LaunchVodka(bool shadersOnly)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -279,9 +279,9 @@ internal sealed partial class Backend
         if (antiCheatActive)
             return new { toast = "Close the running anti-cheat game before launching the preview." };
 
-        bool viMp = viMpServer is not null;
-        if (viMp && (shadersOnly || !ViMpInstalled))
-            return new { toast = "Install VI-MP in the preview before connecting." };
+        bool viMp = !shadersOnly && settings.ViMpOn && ViMpInstalled;
+        if (viMp && !ViMpGameSupported(exe))
+            return new { toast = "VI-MP requires Xbox Series game build 1.0.2.1. Turn off Load VI-MP to play with this build." };
 
         var start = new ProcessStartInfo(runner)
         {
@@ -316,7 +316,8 @@ internal sealed partial class Backend
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
         start.Environment["LARP_MNK_BINDINGS"] = Path.Combine(VodkaRoot, "bindings.ini");
         start.Environment["LARP_RT"] = PreviewRt;
-        start.Environment["OMEGA_PREVIEW_VI_MP"] = !viMp && ViMpInstalled ? "1" : "0";
+        start.Environment["OMEGA_PREVIEW_VI_MP"] = ViMpInstalled ? (viMp ? "active" : "1") : "0";
+        if (ViMpInstalled) start.Environment["OMEGA_VI_MP_CLIENT"] = ViMpClient;
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
             !viMp && KeroseneMultiInstalled && KeroseneInstalled ? "1" : "0";
         start.Environment.Remove("VIMP_SERVER");
@@ -327,7 +328,6 @@ internal sealed partial class Backend
         {
             start.Environment["LARP_NO_MODS"] = "0";
             start.Environment["LARP_MODS_DIR"] = ViMpMods;
-            start.Environment["VIMP_SERVER"] = viMpServer!;
             start.Environment["VIMP_FREEROAM"] = "1";
             start.Environment["VIMP_NUI_HOST"] = ViMpClient;
             start.Environment["VIMP_LOG_UPLOAD"] = "0";
@@ -348,7 +348,13 @@ internal sealed partial class Backend
         if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         SyncFile();
-        start.Environment["OMEGA_START_MENU"] = viMp ||
+        if (shadersOnly && int.TryParse(fileValues.GetValueOrDefault("OMEGA_PRELOAD_JOBS"),
+            NumberStyles.None, CultureInfo.InvariantCulture, out int workers) && workers is >= 1 and <= 256)
+        {
+            start.ArgumentList.Add("--jobs");
+            start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
+        }
+        start.Environment["OMEGA_START_MENU"] =
             fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
         if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
@@ -391,7 +397,13 @@ internal sealed partial class Backend
         start.Environment.Remove("LARP_RESOLUTION");
         if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
         // The preview uses its own runner's cache and SDK layout.
-        if (!shadersOnly) start = WithPreviewLimits(start);
+        if (!shadersOnly)
+        {
+            start.Environment["OMEGA_PREVIEW_RESTART_REQUEST"] =
+                Path.Combine(StateDir, $"restart-{Guid.NewGuid():N}.request");
+            Directory.CreateDirectory(StateDir);
+            start = WithPreviewLimits(start);
+        }
         Directory.CreateDirectory(VodkaRoot);
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
         {

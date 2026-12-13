@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Net;
-using System.Net.Sockets;
 using System.Reflection.PortableExecutable;
 using static OmegaLauncher.Launcher;
 
@@ -36,10 +33,11 @@ internal sealed partial class Backend
             installed,
             version,
             canChange = repo is not null && LaunchIdle,
-            canLaunch = installed && LaunchIdle && GamePath() is not null && VodkaRunner() is not null,
+            on = settings.ViMpOn,
             text = viMpPending ? "Changing the VI-MP installation…"
-                : viMpMessage ?? (installed ? "Enter a server address to start VI-MP freeroam."
-                    : "Install the VI-MP client to join a server."),
+                : viMpMessage ?? (installed
+                    ? settings.ViMpOn ? "VI-MP loads on the next launch with separate freeroam saves." : "Turn on Load VI-MP to use it on the next launch."
+                    : "Install VI-MP to enable its freeroam profile."),
         };
     }
 
@@ -73,7 +71,7 @@ internal sealed partial class Backend
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(Path.Combine(StateDir, "vi-mp.log"), output.Result + Environment.NewLine + errors.Result);
             viMpMessage = installer.ExitCode == 0
-                ? (remove ? "VI-MP removed. Freeroam data was kept." : "VI-MP installed. Enter a server address to play.")
+                ? (remove ? "VI-MP removed. Freeroam data was kept." : "VI-MP installed.")
                 : "Could not change VI-MP. See vi-mp.log in Open logs.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -87,38 +85,16 @@ internal sealed partial class Backend
         }
     }
 
-    // vimp.asi takes DNS or IPv4 with an optional port, and bare IPv6 on its default port.
-    private static bool ValidViMpServer(string server)
+    private static bool ViMpGameSupported(string exe)
     {
-        if (server.Length is 0 or > 253 || server.Any(c => c > 127 || char.IsWhiteSpace(c) || char.IsControl(c)))
-            return false;
-        int colon = server.IndexOf(':');
-        if (colon >= 0 && colon != server.LastIndexOf(':'))
-            return IPAddress.TryParse(server, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6
-                && server.All(c => char.IsAsciiHexDigit(c) || c is ':' or '.');
-        string host = colon < 0 ? server : server[..colon];
-        return Uri.CheckHostName(host) is UriHostNameType.Dns or UriHostNameType.IPv4 &&
-            (colon < 0 || ushort.TryParse(server.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out ushort port)
-                && port != 0);
-    }
-
-    private object? LaunchViMp(string address)
-    {
-        if (!ViMpInstalled) return new { toast = "Install VI-MP before starting a session." };
-        string server = address.Trim();
-        if (!ValidViMpServer(server))
-            return new { toast = "Enter a hostname or IP address. For a custom port, use hostname:port." };
         try
         {
-            if (GamePath() is not { } exe) return new { toast = "Choose the game folder first." };
             using var image = new PEReader(File.OpenRead(exe));
-            if (image.PEHeaders.CoffHeader.TimeDateStamp != 1794606036)
-                return new { toast = "VI-MP requires Xbox Series game build 1.0.2.1." };
+            return image.PEHeaders.CoffHeader.TimeDateStamp == 1794606036;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
-            return new { toast = "Could not verify the game build for VI-MP." };
+            return false;
         }
-        return LaunchVodka(shadersOnly: false, viMpServer: server);
     }
 }
