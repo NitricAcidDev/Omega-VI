@@ -352,6 +352,11 @@ internal sealed partial class Backend
         if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         SyncFile();
+        if (!shadersOnly)
+        {
+            start.Environment["OMEGA_PHOTOS_DIR"] = fileValues.GetValueOrDefault("OMEGA_PHOTOS_DIR", "");
+            start.Environment["OMEGA_PICTURES_DIR"] = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        }
         if (shadersOnly && int.TryParse(fileValues.GetValueOrDefault("OMEGA_PRELOAD_JOBS"),
             NumberStyles.None, CultureInfo.InvariantCulture, out int workers) && workers is >= 1 and <= 256)
         {
