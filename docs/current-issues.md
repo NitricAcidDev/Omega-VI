@@ -11,6 +11,14 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Runner NG startup abort in the dialogue prompt build.** On 13 December
+at 22:01, the game aborted when the prompt hook assembled its first live
+icon movie. The runner log reports index 4 of a four-slot array in
+`live_classes` and Windows reports exit code `0xc0000409`. The repair
+generates one slot per style. All 64 prompt tests passed with the dialogue
+style in the generated movie and in the lookup hook. Confirm the first
+start after installing the repaired runner.
+
 **Runner NG start screen and input.** The owner reported the sun continuing
 below the horizon and delayed hover on start-screen buttons. The waterfront
 now clips the sun at the shoreline. The focus outline is composed separately
