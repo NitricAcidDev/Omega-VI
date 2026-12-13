@@ -18,7 +18,9 @@ guide. Keep checks open for the Omega build until camera pans, reflections,
 heat haze, foliage, streaming, and pipeline drops have been verified at
 matched settings. The preview retains the native renderer and uses an
 isolated save copy. Verify profile loading, the ported Omega start screen,
-F1 and F3 behavior, and shader compatibility before making it the default.
+F1 and F3 behavior, and shader compatibility in the default runner.
+The owner selected this runner as the default. The previous runner is
+available through About → Legacy runner and keeps its own saves and settings.
 The owner reported overlapping F1 values, custom start glyphs and
 scrolling launcher category links. The preview now has a bounded
 F1 value column, a native glyph provider and separate category tabs.
