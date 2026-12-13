@@ -859,6 +859,7 @@ const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
   taa: "game-quality", scaling_mode: "game-quality",
   resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", sync_interval: "display",
+  stats_transparency: "stats",
   preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
   lighting_quality: "lighting", reflection_quality: "lighting", directional_shadow_quality: "lighting",
   local_shadow_quality: "lighting", volumetrics_quality: "lighting", volumetrics_lighting_quality: "lighting",
@@ -873,7 +874,7 @@ const PREVIEW_CONTROL_NAMES = {
   upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
 };
 const PREVIEW_STATS_SETTINGS = [
-  "OMEGA_HUD_SIDE", "OMEGA_PANEL_SEE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
+  "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
 const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK", "OMEGA_PHOTOS_DIR"]);
