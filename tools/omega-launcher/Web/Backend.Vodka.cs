@@ -262,7 +262,7 @@ internal sealed partial class Backend
     }
 
     private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
-        string? keroseneSave = null)
+        string? keroseneSave = null, bool sandbox = false, string? lobbyCode = null, bool localCoOp = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -279,7 +279,11 @@ internal sealed partial class Backend
 
         if (keroseneSession && !KeroseneSessionAvailable)
             return new { toast = "Install and enable Kerosene and Kerosene Multiplayer before starting its session." };
-        bool viMp = !shadersOnly && !keroseneSession && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
+        if (localCoOp && (!settings.CoopOn || !CoopInstalled(Path.GetDirectoryName(exe))))
+            return new { toast = "Install and enable 4 Players Co-op in Mods before starting Co-op." };
+        if (sandbox && !KeroseneInstalled)
+            return new { toast = "Install Kerosene from Mods before launching Sandbox." };
+        bool viMp = !shadersOnly && !sandbox && !localCoOp && !keroseneSession && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
         if (viMpBrowser && !viMp) return new { toast = "Enable VI-MP and select game build 1.0.2.1." };
         var start = new ProcessStartInfo(runner)
@@ -312,10 +316,11 @@ internal sealed partial class Backend
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] =
-            !shadersOnly && !keroseneSession && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
+            !shadersOnly && !sandbox && !localCoOp && !keroseneSession && KeroseneSessionAvailable && CanStartKeroseneSession(exe) ? "1" : "0";
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
         start.Environment.Remove("OMEGA_SHARED_TITLE_STORAGE");
         start.Environment.Remove("OMEGA_STORY_MODS_DIR");
+        start.Environment.Remove("OMEGA_LOCAL_COOP");
         start.Environment.Remove("VIMP_SERVER");
         start.Environment.Remove("VIMP_FREEROAM");
         start.Environment.Remove("VIMP_NUI_HOST");
@@ -327,13 +332,21 @@ internal sealed partial class Backend
             start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
             start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
         }
-        bool coop = !shadersOnly && settings.CoopOn && CoopInstalled(Path.GetDirectoryName(exe));
+        bool coop = !shadersOnly && localCoOp;
         start.Environment["OMEGA_COOP_PADS"] = coop ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly &&
             (coop || settings.Trainer && TrainerInstalled(Path.GetDirectoryName(exe))) ? "1" : "0";
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
+        if (localCoOp)
+        {
+            string titleId = SaveTitleDirectory(exe);
+            start.Environment["OMEGA_LOCAL_COOP"] = "1";
+            start.Environment["OMEGA_SHARED_TITLE_STORAGE"] = Path.Combine(PlayerProfiles.Data, titleId, "storage");
+            start.Environment["LARP_DATA_DIR"] = LocalCoOpData;
+            start.Environment["OMEGA_COOP_SAVE_DIR"] = Path.Combine(LocalCoOpData, titleId, "saves");
+        }
         start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
         if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
@@ -351,7 +364,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
         }
         start.Environment["OMEGA_START_MENU"] =
-            keroseneSession || fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
+            sandbox ? "1" : keroseneSession || fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0" ? "0" : "1";
         if (keroseneSession)
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneSessionMods;
@@ -458,9 +471,14 @@ internal sealed partial class Backend
             string titleId = SaveTitleDirectory(exe);
             CopyKeroseneProfileSettings(titleId, storySaves);
             SeedKeroseneAutosave(titleId);
-            PrepareKeroseneSessionMods();
+            PrepareKeroseneSessionMods(lobbyCode);
         }
-        TrackRun(start);
+        if (localCoOp) CopyVodkaSaves(exe, storySaves, LocalCoOpData, ["saves"]);
+        // The ScriptHook host discovers every plugin in the shared game
+        // folder. Enable the local co-op plugin only on its own launch.
+        SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), localCoOp);
+        string? sandboxSession = sandbox ? PrepareSandbox(start, exe, storySaves) : null;
+        TrackRun(start, sandboxSession);
         return null;
     }
 
@@ -478,13 +496,13 @@ internal sealed partial class Backend
         return titleId.ToString("X8", CultureInfo.InvariantCulture);
     }
 
-    private static void CopyVodkaSaves(string game, string sourceRoot, string data)
+    private static void CopyVodkaSaves(string game, string sourceRoot, string data, string[]? folders = null)
     {
         string directory = SaveTitleDirectory(game);
         string source = Path.Combine(sourceRoot, directory);
         string target = Path.Combine(data, directory);
         if (Directory.Exists(target) || !Directory.Exists(source)) return;
-        string[] copy = ["saves", "storage"];
+        string[] copy = folders ?? ["saves", "storage"];
         if (!copy.Any(name => Directory.Exists(Path.Combine(source, name)))) return;
         Directory.CreateDirectory(data);
         string pending = Path.Combine(data, $".import-{Guid.NewGuid():N}");
@@ -499,7 +517,7 @@ internal sealed partial class Backend
             foreach (string name in new[] { PlaytimeFile, "omega-playtime-estimate.txt" })
             {
                 string meter = Path.Combine(source, name);
-                if (File.Exists(meter) && (File.GetAttributes(meter) & FileAttributes.ReparsePoint) == 0)
+                if (folders is null && File.Exists(meter) && (File.GetAttributes(meter) & FileAttributes.ReparsePoint) == 0)
                     File.Copy(meter, Path.Combine(pending, name));
             }
             Directory.Move(pending, target);

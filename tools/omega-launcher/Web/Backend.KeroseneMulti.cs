@@ -22,7 +22,7 @@ internal sealed partial class Backend
 
     // Only the dedicated session sees the multiplayer binary. Managed copies
     // stay available for updates and keep their disabled names for story play.
-    private static void PrepareKeroseneSessionMods()
+    private static void PrepareKeroseneSessionMods(string? lobbyCode)
     {
         Directory.CreateDirectory(KeroseneSessionMods);
         foreach (string name in new[] { "ViceHook.dll", "Kerosene.asi", "Multi.asi" })
@@ -65,6 +65,11 @@ internal sealed partial class Backend
         string updated = Regex.Replace(previous, @"(?im)^[ \t]*(?:enabled|on)[ \t]*=[^\r\n]*", "enabled=1");
         if (updated == previous && !Regex.IsMatch(previous, @"(?im)^[ \t]*enabled[ \t]*=1[ \t]*\r?$"))
             updated = "enabled=1\r\n" + updated;
+        if (lobbyCode is not null)
+        {
+            updated = Regex.Replace(updated, @"(?im)^[ \t]*lobby_(?:code|public|room|node)[ \t]*=[^\r\n]*(?:\r?\n|$)", "");
+            updated = updated.TrimEnd() + $"\r\nlobby_code={lobbyCode}\r\nlobby_public=0\r\nlobby_room=\r\nlobby_node=\r\n";
+        }
         if (previous == updated) return;
         string staged = settingsPath + "." + Guid.NewGuid().ToString("N") + ".part";
         try
@@ -150,10 +155,10 @@ internal sealed partial class Backend
         }
     }
 
-    private static void CopyKeroseneProfileSettings(string title, string storyRoot)
+    private static void CopyKeroseneProfileSettings(string title, string storyRoot, string? destinationSaves = null)
     {
         string storySaves = Path.Combine(storyRoot, title, "saves");
-        string coopSaves = Path.Combine(KeroseneSessionSaves, title, "saves");
+        string coopSaves = destinationSaves ?? Path.Combine(KeroseneSessionSaves, title, "saves");
         var containers = StoryCheckpoints(coopSaves)
             .Select(save => Path.GetDirectoryName(Path.GetDirectoryName(save.Directory)!)!)
             .Distinct(StringComparer.OrdinalIgnoreCase);
@@ -179,9 +184,11 @@ internal sealed partial class Backend
         }
     }
 
-    private static void SeedKeroseneAutosave(string title)
+    private static void SeedKeroseneAutosave(string title) =>
+        SeedKeroseneAutosaveAt(Path.Combine(KeroseneSessionSaves, title, "saves"));
+
+    private static void SeedKeroseneAutosaveAt(string saves)
     {
-        string saves = Path.Combine(KeroseneSessionSaves, title, "saves");
         var checkpoints = StoryCheckpoints(saves).Take(2).ToArray();
         if (checkpoints.Length != 1) return;
         string source = checkpoints[0].Directory;

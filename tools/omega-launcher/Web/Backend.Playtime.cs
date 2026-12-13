@@ -12,6 +12,7 @@ namespace OmegaLauncher.Web;
 internal sealed partial class Backend
 {
     private const string PlaytimeFile = "omega-playtime.txt";
+    private static string LocalCoOpData => Path.Combine(PlayerProfiles.Root, "local-coop", "data");
     private (DateTime stamp, object state)? playtimeCache;
 
     private sealed record PlaytimeSave(string Name, long Seconds, bool Whole);
@@ -23,7 +24,8 @@ internal sealed partial class Backend
         DateTime stamp = DateTime.MinValue;
         try
         {
-            foreach (string title in Directory.EnumerateDirectories(data))
+            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, ViMpData, LocalCoOpData } : [data];
+            foreach (string title in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories))
             {
                 foreach (string path in new[] { Path.Combine(title, PlaytimeFile), Path.Combine(title, "saves") })
                 {
@@ -107,10 +109,15 @@ internal sealed partial class Backend
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        long multiplayer = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(ViMpData) : 0;
+        long coOp = Launcher.PreviewMode ? ReadModeSeconds(LocalCoOpData) : 0;
         return new
         {
-            counted,
-            total = Hours(total),
+            counted = counted || multiplayer > 0 || coOp > 0,
+            total = Hours(total + multiplayer + coOp),
+            story = Hours(total),
+            multiplayer = Hours(multiplayer),
+            coOp = Hours(coOp),
             estimate = estimate > 0 ? Hours(estimate) : null,
             since = since > 0 ? DateTimeOffset.FromUnixTimeSeconds(since).LocalDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
             saves = saves.OrderByDescending(s => s.at).Select(s => s.save).ToList(),
@@ -118,6 +125,25 @@ internal sealed partial class Backend
     }
 
     /// The save time and name in a slot's header blob; (0, null) when it is not one.
+    private static long ReadModeSeconds(string root)
+    {
+        try
+        {
+            if (!Directory.Exists(root)) return 0;
+            long total = 0;
+            foreach (string title in Directory.EnumerateDirectories(root))
+            {
+                string meter = Path.Combine(title, PlaytimeFile);
+                if (!File.Exists(meter)) continue;
+                foreach (string line in File.ReadLines(meter))
+                    if (line.StartsWith("total\t", StringComparison.Ordinal) && long.TryParse(line.AsSpan(6), out long seconds))
+                        total += seconds;
+            }
+            return total;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
     private static (long savedAt, string? label) ReadSaveHeader(string path)
     {
         try

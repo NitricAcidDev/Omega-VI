@@ -33,6 +33,7 @@ function handle(r) {
   if (r.toast) toast(r.toast);
   if (r.message) toast(r.message);
   if (r.confirm) confirmBox(r.confirm);
+  if (r.chooseKeroseneLobby) chooseKeroseneLobby(r);
   if (r.show) show(r.show);
   if (r.then) run(r.then);
   return r;
@@ -407,6 +408,8 @@ function buildHome() {
   $("#browseGame").onclick = () => run("browseGame");
   $("#openLogs").onclick = () => run("open", { what: "logs" });
   $("#launch").onclick = () => run("launch");
+  $("#launchSandbox").onclick = () => run("launchSandbox");
+  $("#launchLocalCoOp").onclick = () => run("launchLocalCoOp");
   $("#playerProfile").onchange = async event => {
     const select = event.target;
     select.disabled = true;
@@ -1203,6 +1206,9 @@ function renderPlaytime(p) {
   const saves = p.saves || [];
   $("#playtimeChip").textContent = p.counted ? p.total + " played" : "Not counted yet";
   $("#playtimeChip").className = "chip " + (p.counted ? "good" : "");
+  const modes = $("#playtimeModes");
+  modes.hidden = !state.vodkaSelected || !p.story;
+  if (!modes.hidden) modes.textContent = `Story ${p.story} · Multiplayer ${p.multiplayer} · Co-op ${p.coOp}`;
   const body = $("#playtimeSaves");
   body.replaceChildren(...saves.map(sv => {
     const tr = document.createElement("tr");
@@ -1327,6 +1333,10 @@ function renderState() {
   $("#status").textContent = s.status || "";
   const launch = $("#launch");
   launch.disabled = !s.canLaunch;
+  $("#launchSandbox").hidden = !s.vodkaSelected;
+  $("#launchSandbox").disabled = !s.canLaunchSandbox;
+  $("#launchLocalCoOp").hidden = !s.vodkaSelected;
+  $("#launchLocalCoOp").disabled = !s.canLaunchLocalCoOp;
   launch.classList.toggle("ready", !!s.canLaunch);
   launch.classList.toggle("running", !!s.launching);
   $(".label", launch).textContent = s.launching ? "Running" : "Launch";
@@ -1532,6 +1542,7 @@ const events = {
     renderState();
   },
   state(s) { state = s; renderState(); },
+  chooseKeroseneLobby,
   toast(t) { toast(t); },
   confirm(c) { confirmBox(c); },
 };
@@ -1542,6 +1553,21 @@ function toast(text) {
   $("#toasts").append(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, 3800);
 }
+function chooseKeroseneLobby({ save = "" } = {}) {
+  const dialog = $("#keroseneLobby");
+  const code = $("#keroseneLobbyCode");
+  code.value = "";
+  const submit = join => {
+    if (join && !code.reportValidity()) return;
+    dialog.close();
+    run("launchKeroseneLobby", { save, join, code: code.value });
+  };
+  $("#keroseneLobbyForm").onsubmit = event => { event.preventDefault(); submit(true); };
+  $("#keroseneLobbyHost").onclick = () => submit(false);
+  $("#keroseneLobbyCancel").onclick = () => dialog.close();
+  if (!dialog.open) dialog.showModal();
+}
+
 // One modal <dialog>: the page behind it takes no focus or keys while it is open.
 let modalAction = null, modalReturn = null;
 function confirmBox(c) {
