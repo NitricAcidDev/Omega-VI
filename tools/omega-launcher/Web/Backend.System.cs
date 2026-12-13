@@ -326,7 +326,7 @@ internal sealed partial class Backend
                 try
                 {
                     var exe = VodkaRunner();
-                    if (exe is null) problems.Add("The Vodka preview runner is missing.");
+                    if (exe is null) problems.Add("The Omega Preview runner is missing.");
                     else VerifyPreviewSlot(Path.GetDirectoryName(exe)!, problems);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)

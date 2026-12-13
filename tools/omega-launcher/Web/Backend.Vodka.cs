@@ -34,6 +34,18 @@ internal sealed partial class Backend
         return null;
     }
 
+    private object? OpenLegacyLauncher()
+    {
+        string exe = Path.Combine(AppContext.BaseDirectory, "Omega Launcher.exe");
+        if (!File.Exists(exe)) return new { toast = "The legacy launcher is missing." };
+        Process.Start(new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = repo ?? AppContext.BaseDirectory,
+            UseShellExecute = false
+        })?.Dispose();
+        return null;
+    }
+
     private static string? VodkaRunner()
     {
         var root = Path.Combine(OmegaPaths.Root, "vodka-runner");
@@ -368,6 +380,12 @@ internal sealed partial class Backend
         start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" :
             fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") == "0" ? "0" : "simple";
         start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
+        start.Environment["OMEGA_HUD_SIDE"] = fileValues.GetValueOrDefault("OMEGA_HUD_SIDE", "left");
+        foreach (string group in new[] { "FPS", "GAME", "PICTURE", "GPU", "MEMORY", "CPU", "SPECS", "GRAPHS" })
+        {
+            string key = "OMEGA_PANEL_" + group;
+            start.Environment[key] = fileValues.GetValueOrDefault(key) == "0" ? "0" : "1";
+        }
         if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is
             "4096" or "6144" or "8192" or "10240" or "12288")
         {
