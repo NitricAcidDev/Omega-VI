@@ -109,7 +109,6 @@ internal sealed partial class Backend
             case "vodkaCatalog" when PreviewMode: return VodkaState();
             case "vodkaQuality" when PreviewMode: return SetVodkaQuality(args);
             case "vodkaSet" when PreviewMode: return SetVodkaGraphics(args);
-            case "vodkaPreset" when PreviewMode: return SetVodkaPreset(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "checkModUpdates": return await CheckModUpdates();

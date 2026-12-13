@@ -644,7 +644,6 @@ function buildVodkaGraphics() {
   $("#openLegacyLauncher").onclick = () => run("openLegacyLauncher");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
-  $("#section-picture .card-head").append($("#vodkaPresets"));
   function selectPage(page, focus = false) {
     closeMenu();
     settingsCategory = page;
@@ -692,14 +691,6 @@ function buildVodkaGraphics() {
     $("#vodkaNoResults").hidden = shown || !query;
   };
   search.addEventListener("input", filterRows);
-  const presets = [$("#vodkaNative"), $("#vodkaBalanced")];
-  for (const [index, button] of presets.entries()) {
-    button.onclick = async () => {
-      presets.forEach(b => b.disabled = true);
-      await run("vodkaPreset", { mode: index ? "balanced" : "native" });
-      await loadVodkaGraphics();
-    };
-  }
   const homeKeys = { upscaler_mode: "#mainRenderBox", resolution: "#mainResBox", preview_rt: "#mainRtBox" };
   const defaults = { display_mode: "Borderless", upscaler: "Auto", frame_generator: "Auto", reflex: "On",
     upscaler_sharpening: "0.2", upscaler_sharpener: "RCAS", frame_generation: "Off" };
@@ -1307,7 +1298,6 @@ function renderState() {
   $("#vodkaQuickOmega").hidden = !s.vodkaAvailable;
   $("#vodkaQuickGraphics").hidden = !s.vodkaAvailable;
   $("#settingsTabAdvanced").hidden = !selected || !s.vodkaAvailable;
-  $("#vodkaPresets").hidden = !selected || !s.vodkaAvailable;
   const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
   if (gameCard.dataset.graphicsStatus !== graphicsStatus) {
     gameCard.dataset.graphicsStatus = graphicsStatus;
