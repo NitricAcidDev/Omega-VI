@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 if (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue) {
     throw 'Close the game before changing VI-MP.'
 }
-$root = Join-Path $env:LOCALAPPDATA 'Omega/vodka/vi-mp'
+$root = Join-Path $env:LOCALAPPDATA 'Omega/vi-mp'
 $mods = Join-Path $root 'mods'
 $marker = Join-Path $root 'version.txt'
 $paths = [ordered]@{

@@ -31,8 +31,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$homeName = if ($VodkaPreview) { 'vodka' } else { 'darner' }
-$runnerHome = Join-Path $omega $homeName
+$runnerHome = if ($VodkaPreview) { $omega } else { Join-Path $omega 'darner' }
 $mods = Join-Path $runnerHome 'mods'
 $marker = Join-Path $mods 'omega-kerosene.txt'
 $entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'

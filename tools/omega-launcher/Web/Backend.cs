@@ -315,7 +315,7 @@ internal sealed partial class Backend
                 SaveSettings();
                 if (key == "Folder") trainerMessage = null;
                 // A mod's files follow its switch now with the game closed, else at the next start.
-                if (!PreviewMode && (ModSwitchKey(key) || key == "Folder")) TryApplyModSwitches();
+                if (ModSwitchKey(key) || key == "Folder") TryApplyModSwitches();
             }
             if (!launchPending) statusNote = null;
         }
@@ -710,7 +710,7 @@ internal sealed partial class Backend
 
     private bool TrainerInstalled(string? gameDirectory) => gameDirectory is not null
         && File.Exists(Path.Combine(gameDirectory, "shvi", "shvi_core.dll"))
-        && File.Exists(Path.Combine(gameDirectory, "shvi", "plugins", "trainer.asi"))
+        && ModFilePresent(TrainerPlugin(gameDirectory))
         && File.Exists(Path.Combine(gameDirectory, "shvi", "natives", "1794606036.json"));
 
     private bool launchPending;
@@ -1187,6 +1187,7 @@ internal sealed partial class Backend
         }
         finally
         {
+            TryApplyModSwitches();
             trainerPending = false;
             PushState();
         }

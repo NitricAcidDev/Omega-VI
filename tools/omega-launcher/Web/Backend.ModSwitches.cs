@@ -15,13 +15,14 @@ internal sealed partial class Backend
     private const string OffSuffix = ".off";
     private string? modSwitchError;
 
-    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "CoopOn"];
+    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "CoopOn", "Trainer"];
 
     private static bool ModSwitchKey(string key) => Array.IndexOf(ModSwitchKeys, key) >= 0;
 
     /// A mod file under its own name or switched off.
     private static bool ModFilePresent(string path) => File.Exists(path) || File.Exists(path + OffSuffix);
 
+    private static string TrainerPlugin(string gameDirectory) => Path.Combine(gameDirectory, "shvi", "plugins", "trainer.asi");
     private static string CoopPlugin(string gameDirectory) => Path.Combine(gameDirectory, "shvi", "plugins", "story_probe.asi");
 
     /// Each switchable file and whether it should load with these settings.
@@ -33,7 +34,11 @@ internal sealed partial class Backend
         yield return (Path.Combine(KeroseneMods, "Multi.asi"), kerosene && s.KeroseneMultiOn);
         yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
         yield return (Path.Combine(MeritlineMods, "Achievements.dll"), s.MeritlineOn);
-        if (gameDirectory is not null) yield return (CoopPlugin(gameDirectory), s.CoopOn);
+        if (gameDirectory is not null)
+        {
+            yield return (CoopPlugin(gameDirectory), s.CoopOn);
+            yield return (TrainerPlugin(gameDirectory), s.Trainer);
+        }
         if (PreviewMode) yield break;
         // The old separate First Person mod: Kerosene has first person itself now, so a copy an
         // earlier launcher installed never loads.

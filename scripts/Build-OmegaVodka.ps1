@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $revision = 'b41937665944205050d39aca516887a53b2796c9'
 $project = Split-Path -Parent $PSScriptRoot
-$preview = Join-Path $env:LOCALAPPDATA 'Omega\vodka-runner'
+$preview = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG'
 $build = Join-Path $project 'target\omega-vodka'
 $patches = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'vodka-*.patch' | Sort-Object Name)
 if (!$patches) { throw 'Could not find the Omega Vodka patches.' }
@@ -55,7 +55,7 @@ try {
     if ($IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
         $current = [IO.File]::ReadAllText($selection).Trim()
         if ($current -cmatch "^v063-$hash-[a-f0-9]{8}$" -and (Test-PreviewSlot (Join-Path $preview $current) $signature)) {
-            Write-Host "Runner already current (Vodka preview $hash)"
+            Write-Host "Runner NG already current ($hash)"
             return
         }
     }
@@ -187,6 +187,17 @@ END
     Copy-Item -LiteralPath (Join-Path $source 'crates\larp-gpu\d3d12ma\NOTICES.txt') -Destination (Join-Path $licenses 'D3D12MA-NOTICES.txt')
     Copy-Item -LiteralPath (Join-Path $source 'crates\larp-ultrawide\CREDITS.txt') -Destination $licenses
 
+    if (!$RuntimeDirectory) {
+        foreach ($runtimeRoot in @($preview, (Join-Path $env:LOCALAPPDATA 'Omega\vodka-runner'))) {
+            $currentFile = Join-Path $runtimeRoot 'current.txt'
+            if (!(Test-Path -LiteralPath $currentFile -PathType Leaf)) { continue }
+            $currentSlot = [IO.File]::ReadAllText($currentFile).Trim()
+            if ($currentSlot -cmatch '^v063-[a-f0-9]{16}-[a-f0-9]{8}$') {
+                $candidate = Join-Path $runtimeRoot $currentSlot
+                if (Test-Path -LiteralPath $candidate -PathType Container) { $RuntimeDirectory = $candidate; break }
+            }
+        }
+    }
     if ($RuntimeDirectory) {
         foreach ($name in 'D3D12', 'dlss', 'streamline', 'mfg', 'fsr', 'xess', 'SDL3.dll', 'sdl3-license.txt') {
             $runtime = Join-Path $RuntimeDirectory $name
@@ -208,7 +219,7 @@ END
         [IO.File]::Delete($previousSelection)
     }
     else { [IO.File]::Move($pending, $selection) }
-    Write-Host "Omega Vodka preview built at $slot"
+    Write-Host "Omega Runner NG built at $slot"
 } finally {
     $lease.Dispose()
 }
