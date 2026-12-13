@@ -302,6 +302,7 @@ const SECTIONS = [
     id: "folders", title: "Folders", icon: "folder",
     items: [
       { key: "CacheFolder", label: "Preview cache folder", type: "folder", previewOnly: true, placeholder: "Default: Local AppData\\Omega\\vodka\\cache", help: "Shader warm-up and gameplay use the omega-vodka-cache subfolder of your chosen folder." },
+      { key: "OMEGA_PHOTOS_DIR", label: "Photo exports", type: "folder", previewOnly: true, placeholder: "Default: Pictures\\Omega VI\\<Game Name>", help: "Destination for Photo Studio and phone photo copies. Applies at next launch." },
       { key: "StorageRoot", label: "Storage location", type: "storage", placeholder: "Default: Local AppData\\Omega", onChange: v => run("storage", { to: v || "" }), help: "Runners, saves, shader caches and settings. Move… moves them to another folder (the launcher restarts) and Local AppData\\Omega links there; ✕ moves them back." },
       { key: "OMEGA_DATA_DIR", label: "Data folder (saves)", type: "folder", placeholder: "Default: Local AppData\\Omega\\data", help: "Saves and game data. Close the game before moving it, and copy the old folder over." },
       { key: "StreamlineFolder", label: "Streamline (DLSS) folder", type: "folder", placeholder: "Default NVIDIA SDK location", help: "Must contain sl.interposer.dll." },
