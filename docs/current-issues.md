@@ -932,6 +932,18 @@ the per-event RT, texture and draw counters.
 
 ## Launcher follow-ups
 
+Removing the 1080p buttons left an undefined reference in the graphics
+catalog loader. A headless test reproduced that failure and verified
+that the corrected loader renders Home output controls, Quick settings,
+and Game Quality with a fixture catalog.
+
+Omega now follows compatible developer releases for the managed mods.
+The 4 Players Co-op 1.1.0 and Meritline 1.2.0 installers were verified
+locally with co-op settings, the standalone core and achievement progress
+unchanged. Verify both mods in gameplay. When Co-op supplies the active
+ScriptHook core, Omega preserves that core and keeps the matching trainer
+path. Standalone ScriptHook updates still apply Omega’s trainer fixes.
+
 Kerosene Multiplayer 1.1.1 superseded 1.1.0, which previously appeared
 current in Omega. The launcher now checks installed mods on startup
 and periodically while idle. It installs known compatible versions and

@@ -26,7 +26,9 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
-    [switch]$CurrentRunner
+    [switch]$CurrentRunner,
+    [ValidatePattern('^v?1\.[0-9]+\.[0-9]+$')]
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +54,28 @@ if ($Remove) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
     'Meritline removed: nothing of it loads.'
+    return
+}
+
+# Runner NG uses the upstream larp image layout. Keep the source build
+# below for Darner and for older installations that need Omega's catalog.
+if ($CurrentRunner -and $ReleaseVersion -and ([version]($ReleaseVersion.TrimStart('v')) -gt [version]$version) -and
+    (Test-Path -LiteralPath $marker -PathType Leaf)) {
+    $tag = 'v' + $ReleaseVersion.TrimStart('v')
+    $asset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'iamdopamine/Meritline' -Tag $tag -Name 'Achievements.dll' -AllowPrerelease
+    if (!(Test-Path -LiteralPath $dll -PathType Leaf) -and (Test-Path -LiteralPath "$dll.off" -PathType Leaf)) { $dll += '.off' }
+    $temp = "$dll." + [guid]::NewGuid().ToString('N') + '.part'
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $asset.Url -OutFile $temp -TimeoutSec 60
+        if ((Get-FileHash -LiteralPath $temp).Hash -ne $asset.Sha256) { throw 'Meritline release checksum did not match.' }
+        if (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue) {
+            throw 'Close the game before changing Meritline.'
+        }
+        if (Test-Path -LiteralPath $dll -PathType Leaf) { [IO.File]::Replace($temp, $dll, "$dll.previous") }
+        else { [IO.File]::Move($temp, $dll) }
+        [IO.File]::WriteAllText($marker, $ReleaseVersion.TrimStart('v'))
+        "Meritline $ReleaseVersion installed. Achievement progress was kept."
+    } finally { [IO.File]::Delete($temp) }
     return
 }
 

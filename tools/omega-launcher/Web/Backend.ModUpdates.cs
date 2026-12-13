@@ -16,6 +16,7 @@ internal sealed partial class Backend
     private static readonly HttpClient ModReleaseClient = new() { Timeout = TimeSpan.FromSeconds(6) };
     private static readonly Dictionary<string, string> ModReleaseRepos = new()
     {
+        ["trainer"] = "modpapi/scripthook-vi",
         ["kerosene"] = "ACDevkit/Kerosene",
         ["keroseneMulti"] = "Satanas1275/Kerosene-multiplayer",
         ["meritline"] = "iamdopamine/Meritline",
@@ -65,17 +66,17 @@ internal sealed partial class Backend
         [
             new("trainer", "ScriptHook VI", "ScriptHookVI", "revision", () => TrainerInstalled(folder),
                 () => folder is null ? null : ReadPinMarker(Path.Combine(folder, "shvi", "omega-version.txt")),
-                _ => UpdateTrainerAsync()),
+                version => UpdateTrainerAsync(version)),
             new("kerosene", "Kerosene", "Kerosene", "version", () => KeroseneInstalled,
-                () => KeroseneVersion, _ => ChangeKeroseneAsync(remove: false)),
+                () => KeroseneVersion, version => ChangeKeroseneAsync(remove: false, releaseVersion: version)),
             new("keroseneMulti", "Kerosene Multiplayer", "KeroseneMulti", "version", () => KeroseneMultiInstalled,
                 () => KeroseneMultiVersion, version => ChangeKeroseneMultiAsync(remove: false, releaseVersion: version)),
             new("meritline", "Meritline", "Meritline", "version", () => MeritlineInstalled,
-                () => MeritlineVersion, _ => ChangeMeritlineAsync(remove: false)),
+                () => MeritlineVersion, version => ChangeMeritlineAsync(remove: false, releaseVersion: version)),
             new("coop", "4 Players Co-op", "4PlayersCoop", "version", () => CoopInstalled(folder),
-                () => folder is null ? null : CoopVersion(folder), _ => ChangeCoopAsync(remove: false)),
+                () => folder is null ? null : CoopVersion(folder), version => ChangeCoopAsync(remove: false, releaseVersion: version)),
             new("viMp", "VI-MP", "ViMp", "version", () => ViMpInstalled,
-                () => ReadPinMarker(ViMpVersionFile), _ => ChangeViMpAsync(remove: false)),
+                () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
         ];
         return PreviewMode ? pins : pins.Where(pin => pin.Id != "viMp").ToArray();
     }
@@ -90,6 +91,8 @@ internal sealed partial class Backend
     {
         if (repo is null) return [];
         var updates = new List<ModUpdate>();
+        string? game = GamePath();
+        bool coopProvidesCore = game is not null && CoopInstalled(Path.GetDirectoryName(game));
         foreach (ModPin pin in pins)
         {
             string? script = ReadPinMarker(Path.Combine(repo, "scripts", $"Install-{pin.Script}.ps1"));
@@ -98,12 +101,23 @@ internal sealed partial class Backend
             bool installed = pin.Installed();
             string? version = installed ? pin.InstalledVersion() : null;
             string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
-            if (pin.Id == "keroseneMulti" && upstream is not null &&
-                Regex.IsMatch(upstream, @"^1\.[0-9]+\.[0-9]+$") &&
-                NumericRelease(upstream) > NumericRelease(target))
+            string? supportedTag = pin.Id switch
+            {
+                "trainer" when !coopProvidesCore => @"^v0\.[0-9]+\.[0-9]+$",
+                "kerosene" => @"^v0\.[0-9]+\.[0-9]+(?:-alpha)?$",
+                "keroseneMulti" => @"^1\.[0-9]+\.[0-9]+$",
+                "coop" or "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
+                "viMp" => @"^v0\.2\.[0-9]+$",
+                _ => null,
+            };
+            if (PreviewMode && upstream is not null && supportedTag is not null &&
+                Regex.IsMatch(upstream, supportedTag) && NeedsModUpdate(target, upstream))
                 target = upstream;
+            // A versioned trainer can be newer than the old commit-only fallback.
+            bool keepStandaloneTrainer = pin.Id == "trainer" && NumericRelease(version) is not null &&
+                NumericRelease(target) is null;
             updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
-                installed && NeedsModUpdate(version, target)));
+                installed && !keepStandaloneTrainer && NeedsModUpdate(version, target)));
         }
         return [.. updates];
     }
@@ -136,11 +150,17 @@ internal sealed partial class Backend
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{project}/releases/latest");
+            bool includePrerelease = project == "iamdopamine/Meritline";
+            string endpoint = includePrerelease ? "releases?per_page=5" : "releases/latest";
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{project}/{endpoint}");
             request.Headers.UserAgent.ParseAdd("OmegaLauncher/1.0");
             using var response = await ModReleaseClient.SendAsync(request);
             if (!response.IsSuccessStatusCode) return null;
             using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            if (includePrerelease)
+                return json.RootElement.EnumerateArray().Select(release => release.GetProperty("tag_name").GetString())
+                    .Where(tag => tag is not null && Regex.IsMatch(tag, @"^v1\.[0-9]+\.[0-9]+$"))
+                    .OrderByDescending(NumericRelease).FirstOrDefault();
             return json.RootElement.TryGetProperty("tag_name", out var tag) && tag.ValueKind == JsonValueKind.String
                 ? tag.GetString() : null;
         }
@@ -166,7 +186,7 @@ internal sealed partial class Backend
             {
                 ModPin pin = pins.Single(pin => pin.Id == update.Id);
                 await pin.Install(update.Target);
-                if (!string.Equals(pin.InstalledVersion(), update.Target, StringComparison.OrdinalIgnoreCase))
+                if (NeedsModUpdate(pin.InstalledVersion(), update.Target))
                     failed.Add(pin.Name);
             }
         }

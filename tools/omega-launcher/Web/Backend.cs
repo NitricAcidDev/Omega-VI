@@ -1171,7 +1171,7 @@ internal sealed partial class Backend
     private bool trainerPending;
     private string? trainerMessage;
 
-    private async Task UpdateTrainerAsync()
+    private async Task UpdateTrainerAsync(string? releaseVersion = null)
     {
         var game = GamePath();
         if (game is null || repo is null || trainerPending || launchPending) return;
@@ -1196,6 +1196,14 @@ internal sealed partial class Backend
                 "-File", Path.Combine(repo, "scripts", "Install-ScriptHookVI.ps1"),
                 "-GameDirectory", Path.GetDirectoryName(game)!, "-RequireClosed" })
                 start.ArgumentList.Add(argument);
+            releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "trainer" && update.Available)?.Target
+                ?? ReadPinMarker(Path.Combine(Path.GetDirectoryName(game)!, "shvi", "omega-version.txt"));
+            if (!CoopInstalled(Path.GetDirectoryName(game)) && releaseVersion is not null &&
+                System.Text.RegularExpressions.Regex.IsMatch(releaseVersion, @"^v0\.[0-9]+\.[0-9]+$"))
+            {
+                start.ArgumentList.Add("-ReleaseVersion");
+                start.ArgumentList.Add(releaseVersion);
+            }
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
             var errors = installer.StandardError.ReadToEndAsync();

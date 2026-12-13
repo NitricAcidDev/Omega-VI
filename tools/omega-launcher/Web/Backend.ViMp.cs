@@ -43,7 +43,7 @@ internal sealed partial class Backend
         };
     }
 
-    private async Task ChangeViMpAsync(bool remove)
+    private async Task ChangeViMpAsync(bool remove, string? releaseVersion = null)
     {
         if (repo is null || !LaunchIdle) return;
         if (RunnerIsRunning())
@@ -67,6 +67,16 @@ internal sealed partial class Backend
                 "RemoteSigned", "-File", Path.Combine(repo, "scripts", "Install-ViMp.ps1") })
                 start.ArgumentList.Add(argument);
             if (remove) start.ArgumentList.Add("-Remove");
+            else
+            {
+                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "viMp" && update.Available)?.Target
+                    ?? ReadPinMarker(ViMpVersionFile);
+                if (!string.IsNullOrWhiteSpace(releaseVersion))
+                {
+                    start.ArgumentList.Add("-ReleaseVersion");
+                    start.ArgumentList.Add(releaseVersion);
+                }
+            }
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();
             var errors = installer.StandardError.ReadToEndAsync();
