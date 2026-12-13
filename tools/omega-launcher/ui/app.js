@@ -1350,22 +1350,23 @@ function renderState() {
   const checkingMods = updates.busy || updates.checking;
   $("#checkModUpdates").disabled = !updates.canCheck || checkingMods;
   $("#updateAllMods").disabled = !available.length || checkingMods;
-  $("#modUpdateStatus").textContent = updates.busy ? "Applying pinned updates…" :
+  $("#modUpdateStatus").textContent = updates.busy ? "Installing mod updates…" :
     updates.checking ? "Checking upstream releases…" :
-    updates.checkedVersions ? (available.length ? `${available.length} pinned update${available.length === 1 ? "" : "s"} available.` :
-      "No pinned updates available.") : "Compare installed versions, Omega’s pins, and upstream releases.";
+    updates.checkedVersions ? (available.length ? `${available.length} update${available.length === 1 ? "" : "s"} available.` :
+      "No updates ready to install.") : "Installed mods update automatically while the game is closed.";
   const displayVersion = version => /^[a-f0-9]{40}$/i.test(version) ? version.slice(0, 12) : version;
   $("#modUpdateList").replaceChildren(...modRows.map(update => {
     const line = el("div", "row-actions mod-update-row");
-    const installed = update.installed ? (update.installedVersion ? displayVersion(update.installedVersion) : "version unknown") : "not installed";
-    const detail = [`Installed ${installed}`, `Omega pin ${displayVersion(update.target)}`];
-    if (update.upstream) detail.push(`Upstream ${displayVersion(update.upstream)}`);
+    const detail = [update.installed ? `Installed ${update.installedVersion ? displayVersion(update.installedVersion) : "version unknown"}` : "Not installed"];
+    if (!update.installed) detail.push(`Available ${displayVersion(update.target)}`);
+    if (update.upstream && update.upstream !== update.target)
+      detail.push(`Developer release ${displayVersion(update.upstream)}`);
     const description = el("div", "");
     description.append(el("strong", "", update.name), el("div", "muted small", detail.join(" · ")));
     line.append(description);
     if (update.available) {
-      const button = el("button", "btn", "Update");
-      button.setAttribute("aria-label", `Update ${update.name}`);
+      const button = el("button", "btn", `Update to ${displayVersion(update.target)}`);
+      button.setAttribute("aria-label", `Update ${update.name} to ${displayVersion(update.target)}`);
       button.disabled = checkingMods;
       button.onclick = () => run("updateMod", { id: update.id });
       line.append(button);

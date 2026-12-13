@@ -59,9 +59,10 @@ Choose a server to start Omega with VI-MP and separate saves. The Mods
 page also opens the server browser directly when the game is closed.
 VI-MP requires game build 1.0.2.1.
 
-Use **Mods → Check for updates** to compare installed mods with Omega's
-pinned versions. Update one mod or use **Update all** for the listed
-updates.
+The launcher updates installed mods while the game is closed. Kerosene
+Multiplayer follows verified developer releases in its compatible 1.x
+series. Other mods use the versions supported by Omega. **Mods → Check
+for updates** shows available versions and offers per-mod updates.
 
 Phone captures save to the in-game gallery and also export a JPEG copy
 per capture. Photo Studio exports PNGs. Both use
