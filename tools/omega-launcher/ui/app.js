@@ -641,6 +641,7 @@ function buildVodkaGraphics() {
   const list = $("#vodkaSettings");
   const search = $("#search");
   $("#openVodkaPreview").onclick = () => run("openVodkaPreview");
+  $("#openLegacyLauncher").onclick = () => run("openLegacyLauncher");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
   $("#section-picture .card-head").append($("#vodkaPresets"));
@@ -842,8 +843,13 @@ const PREVIEW_CONTROL_NAMES = {
   resolution: "Output resolution", upscaler_sharpening: "Sharpen amount",
   upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
 };
-const PREVIEW_RESTART_SETTINGS = new Set(["OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
+const PREVIEW_STATS_SETTINGS = [
+  "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
+  "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
+];
+const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
+  ...PREVIEW_STATS_SETTINGS,
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
   "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
@@ -1238,7 +1244,9 @@ function renderState() {
   const preview = $("#previewSummary");
   const selected = !!s.vodkaSelected;
   $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
-  $("#heroTitle").textContent = selected ? "Omega VI Vodka Preview" : "Omega VI";
+  $("#heroTitle").textContent = selected ? "Omega VI Preview" : "Omega VI";
+  $("#openLegacyLauncher").hidden = !s.legacyLauncherAvailable;
+  $("#legacyRunner").hidden = !selected;
   $("#page-mods").classList.toggle("preview-mods", selected);
   for (const tab of $$("#settingsTabs button:not(#settingsTabAdvanced)")) {
     const category = tab.dataset.settingsPane;

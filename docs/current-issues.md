@@ -53,8 +53,9 @@ Its start-screen page opens the upstream server browser. Kerosene MP
 continues into gameplay from its tile. Verify both launch modes and a
 VI-MP server connection before closing either issue. The expanded
 F3 panel restores Omega's graphs and labels the measured Vodka pools.
-Compare it in gameplay and keep original per-group controls and
-remaining timing counters open.
+The Preview now has the original stats section switches and all four
+positions at launch. Verify the controls and measured counters in gameplay.
+Transparency and the remaining timing counters still need a port.
 The preview now has its own Quick Settings and per-save play-time meter.
 The owner reported v576's sparse categories, start-screen input latency
 and differences from Darner's F1 and F3 layout. Preview now groups game

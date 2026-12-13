@@ -100,6 +100,7 @@ internal sealed partial class Backend
             case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
             case "storageGo": return MoveStorage(Str(args, "to"));
             case "openVodkaPreview": return OpenVodkaPreview();
+            case "openLegacyLauncher" when PreviewMode: return OpenLegacyLauncher();
             case "vodkaCatalog" when PreviewMode: return VodkaState();
             case "vodkaQuality" when PreviewMode: return SetVodkaQuality(args);
             case "vodkaSet" when PreviewMode: return SetVodkaGraphics(args);
@@ -740,6 +741,7 @@ internal sealed partial class Backend
             running = launchPending,
             canLaunch = ready && LaunchIdle,
             vodkaAvailable = preview && hasPreview,
+            legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, "Omega Launcher.exe")),
             vodkaLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PreviewExeName)),
             vodkaSelected = preview,
             gameValid = game is not null,
