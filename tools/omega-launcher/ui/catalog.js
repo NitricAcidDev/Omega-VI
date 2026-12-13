@@ -235,6 +235,16 @@ const SECTIONS = [
   {
     id: "controls", title: "Controls", icon: "keyboard",
     items: [
+      { key: "BIND_AimSensitivity", label: "Mouse look speed", type: "choice", def: "0.0015", needs: "vodkaBindings", previewOnly: true,
+        choices: ["0.00075", "0.001125", "0.0015", "0.00225", "0.003", "0.0045"].map((v, i) => [v, ["0.5×", "0.75×", "1×", "1.5×", "2×", "3×"][i]]) },
+      { key: "BIND_VehicleAutoCenter", label: "Vehicle auto-center", type: "choice", def: "auto", needs: "vodkaBindings", previewOnly: true,
+        choices: [["auto", "Auto"], ["off", "Off"], ["on", "On"]] },
+      ...[
+        ["InvertY", "Invert mouse Y", "0"], ["KeyboardDriving", "Keyboard driving", "1"],
+        ["NativeActions", "Native PC actions", "1"], ["WheelWeaponSwitch", "Scroll wheel weapon switch", "1"],
+        ["MenuMouse", "Mouse in menus", "1"],
+      ].map(([name, label, def]) => ({ key: "BIND_" + name, label, type: "toggle", def,
+        choices: ["0", "1"], needs: "vodkaBindings", previewOnly: true })),
       { key: "OMEGA_VODKA_MNK", label: "Mouse and keyboard", type: "toggle", choices: ["0", ""], def: "", previewOnly: true, help: "Off leaves gameplay input to the controller. Change key bindings in F1." },
       { key: "OMEGA_CONTROLS", label: "Controls", type: "choice", choices: [["", "Auto"], ["keyboard", "Mouse and keyboard"], ["gamepad", "Controller only"], ["dualsense", "DualSense (native)"]], def: "", help: "Auto: a controller and the mouse and keyboard; prompts follow the last one used. Mouse look, the key bindings and mouse capture are on with Auto and Mouse and keyboard, off with Controller only and DualSense." },
       ...BINDINGS.map(([name, label, def], i) => ({ key: "BIND_" + name, label: "Key: " + label, type: "key", def,

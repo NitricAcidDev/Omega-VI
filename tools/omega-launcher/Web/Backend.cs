@@ -109,7 +109,6 @@ internal sealed partial class Backend
             case "trainer": await UpdateTrainerAsync(); return null;
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
-            case "viMpLaunch" when PreviewMode: return LaunchViMp(Str(args, "server"));
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
@@ -424,7 +423,7 @@ internal sealed partial class Backend
         {
             var (file, previous) = SettingsPaths();
             values = ReadLauncherValues(ReadSettingsLines(file, previous) ?? []);
-            if (!PreviewMode) AddF1Files(values);
+            AddF1Files(values);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -444,7 +443,7 @@ internal sealed partial class Backend
             List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, runner);
             var now = ReadLauncherValues(lines);
-            if (!PreviewMode) AddF1Files(now);
+            AddF1Files(now);
             Reconcile(now);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -754,6 +753,8 @@ internal sealed partial class Backend
                 neural = NeuralReady(),
                 kerosene = KeroseneInstalled,
                 keroseneMulti = KeroseneMultiInstalled,
+                viMp = PreviewMode && ViMpInstalled && !viMpPending,
+                vodkaBindings = PreviewMode && File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
                 coop = CoopInstalled(gameDirectory),
             },
@@ -924,6 +925,9 @@ internal sealed partial class Backend
         statusNote = "Starting Omega VI…";
         PushState();
         string done;
+        bool restart = false;
+        string? restartRequest = PreviewMode && start.Environment.TryGetValue("OMEGA_PREVIEW_RESTART_REQUEST", out var request)
+            ? request : null;
         try
         {
             // The logs open first: a locked log must not leave the game running unwatched.
@@ -946,6 +950,11 @@ internal sealed partial class Backend
                 else
                     await run.WaitForExitAsync();
                 int exitCode = run.ExitCode;
+                if (restartRequest is not null && File.Exists(restartRequest))
+                {
+                    restart = File.ReadAllText(restartRequest).Trim() == "restart";
+                    File.Delete(restartRequest);
+                }
                 done = exitCode == 0 ? "The game exited."
                     : start.RedirectStandardError ? $"The game exited with code {exitCode}. See game-stderr.log in Open logs."
                     : $"The game exited with code {exitCode}. The runner's logs are in Local AppData under Omega\\darner\\logs.";
@@ -962,6 +971,18 @@ internal sealed partial class Backend
         }
         statusNote = done;
         PushState();
+        if (restart)
+        {
+            try
+            {
+                if (LaunchVodka(shadersOnly: false) is not null)
+                    window.Emit("toast", "Could not restart the preview. You can start it again from Home.");
+            }
+            catch (Exception e)
+            {
+                window.Emit("toast", "Could not restart the preview. " + e.Message);
+            }
+        }
     }
 
     // ---- Shader preparation ----

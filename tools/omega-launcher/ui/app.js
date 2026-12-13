@@ -62,9 +62,8 @@ function isDefault(item) {
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
-  if (state.vodkaSelected && !item.local && !PREVIEW_OMEGA_SETTINGS.has(item.key)) return false;
   if (item.local) return !item.disabled;
-  if (state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) && state.running) return false;
+  if (state.vodkaSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
   if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
       ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
@@ -584,8 +583,6 @@ function tipNodes(text, when, need, key) {
   return box;
 }
 function settingTip(item) {
-  if (state.vodkaSelected && !item.local && !PREVIEW_OMEGA_SETTINGS.has(item.key))
-    return tipNodes("Available in the standard runner.", "", null, null);
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
   const text = state.vodkaSelected && item.key === "OMEGA_DLSS_PRESET"
     ? "Default uses the preview runner’s K model. Auto chooses the model from the upscaler mode at launch."
@@ -814,6 +811,7 @@ function buildVodkaGraphics() {
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
       }
+      renderState();
       filter();
       filterRows();
     } catch (error) {
@@ -844,15 +842,12 @@ const PREVIEW_CONTROL_NAMES = {
   resolution: "Output resolution", upscaler_sharpening: "Sharpen amount",
   upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
 };
-const PREVIEW_REPLACED = new Set([
-  "__output", "__dlss", "DARNER_MENU_RT", "OMEGA_REFLEX", "OMEGA_SHARPEN", "OMEGA_SHARPENER",
-  "OMEGA_MENU_FPS", "OMEGA_NO_VIGNETTE", "OMEGA_NO_AIM_VIGNETTE", "OMEGA_NO_SCREEN_GRADIENT",
-  "OMEGA_NO_DOF", "OMEGA_TEXTURE_QUALITY", "OMEGA_MIP_BIAS", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FG_TYPE", "OMEGA_FULLSCREEN", "OMEGA_HDR",
-]);
 const PREVIEW_RESTART_SETTINGS = new Set(["OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
-  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_MENU_CONSOLE",
+  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
+  "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
+  "BIND_NativeActions", "BIND_WheelWeaponSwitch", "BIND_MenuMouse",
 ]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
@@ -900,15 +895,13 @@ function filter() {
         if (!r.hidden) n++;
         return;
       }
-      r.filtered = (state.vodkaSelected ? PREVIEW_REPLACED.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
+      r.filtered = (state.vodkaSelected ? !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
         (q && !r.search.includes(q));
       const item = byKey[r.dataset.key];
       r.hidden = r.filtered || hiddenItem(item);
       const label = $(".label", r);
       label.textContent = item.label;
-      const standard = state.vodkaSelected && !PREVIEW_OMEGA_SETTINGS.has(item.key) && !PREVIEW_REPLACED.has(item.key);
-      if (standard) label.append(el("span", "chip", "Standard only"));
-      if (q && !r.filtered && !standard) {
+      if (q && !r.filtered) {
         const i = item.label.toLowerCase().indexOf(q);
         if (i >= 0) {
           const m = el("mark", null, item.label.substr(i, q.length));
@@ -1011,12 +1004,13 @@ function buildMods() {
   for (const [id, key, label, help] of [
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
     ["keroseneMulti", "KeroseneMultiOn", "Load Kerosene Multiplayer", "Off: it stays installed but does not load. It also needs Kerosene on."],
+    ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["coop", "CoopOn", "Load 4 Players Co-op", "Off: 4 Players Co-op stays installed but does not load."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
     const item = { key, label, type: "toggle", needs: id, help };
     byKey[key] = item;
-    LAUNCHER_DEFAULTS[key] = true;
+    LAUNCHER_DEFAULTS[key] = key !== "ViMpOn";
     const t = row(item, true);
     t.classList.add("inline");
     $("#" + id + "Toggle").replaceWith(t);
@@ -1028,15 +1022,8 @@ function buildMods() {
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
   $("#viMpInstall").onclick = () => run("viMpInstall");
   $("#viMpRemove").onclick = () => run("viMpRemove");
-  const server = $("#viMpServer");
-  server.value = localStorage.getItem("viMpServer") || "";
-  $("#viMpLaunch").onclick = () => {
-    localStorage.setItem("viMpServer", server.value.trim());
-    run("viMpLaunch", { server: server.value });
-  };
-  server.onkeydown = event => {
-    if (event.key === "Enter") $("#viMpLaunch").click();
-  };
+  localStorage.removeItem("viMpServer");
+  $("#viMpOpenPreview").onclick = () => run("openVodkaPreview");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/bcortezf/VI-MP" });
   $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
 
@@ -1256,7 +1243,8 @@ function renderState() {
   for (const tab of $$("#settingsTabs button:not(#settingsTabAdvanced)")) {
     const category = tab.dataset.settingsPane;
     const rows = $$("#section-" + category + " .setting");
-    tab.hidden = !selected && !rows.some(row => !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
+    tab.hidden = !rows.some(row => selected ? row.previewGraphic || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key)
+      : !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
   }
   $(".game-card").classList.toggle("preview", selected);
   $("#previewSummary").hidden = !selected;
@@ -1323,15 +1311,16 @@ function renderState() {
   ti.classList.toggle("busy", !!t.pending);
 
   const mp = s.viMp;
+  $("#viMpPreviewLink").hidden = !!mp;
+  $("#viMpOpenPreview").disabled = !s.vodkaLauncherAvailable;
   $("#viMpControls").hidden = $("#viMpChip").hidden = $("#viMpText").hidden = !mp;
   if (mp) {
-    $("#viMpChip").textContent = mp.installed ? ["Installed", mp.version].filter(Boolean).join(" ") : "Not installed";
-    $("#viMpChip").classList.toggle("good", !!mp.installed);
+    $("#viMpChip").textContent = mp.installed ? ["Installed", mp.version].filter(Boolean).join(" ") + (mp.on ? "" : " · off") : "Not installed";
+    $("#viMpChip").classList.toggle("good", !!mp.installed && !!mp.on);
     $("#viMpText").textContent = mp.text;
     $("#viMpInstall").textContent = mp.installed ? "Reinstall" : "Install VI-MP";
     $("#viMpInstall").disabled = $("#viMpRemove").disabled = !mp.canChange;
-    $("#viMpRemove").hidden = $("#viMpServer").hidden = $("#viMpLaunch").hidden = !mp.installed;
-    $("#viMpServer").disabled = $("#viMpLaunch").disabled = !mp.canLaunch;
+    $("#viMpRemove").hidden = !mp.installed;
   }
 
   const k = s.kerosene || {};

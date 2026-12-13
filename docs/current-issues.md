@@ -48,21 +48,23 @@ because these can overlap. Patch 12 adds frame generation, configured
 ray tracing and GPU busy rows. Test the meters in the rebuilt preview.
 The Multiplayer tile is disabled when neither mod is installed.
 Preview Mods installs Kerosene MP into the preview mod directory.
-VI-MP uses its own ViceHook and data directory and connects from the
-Mods page. Verify a normal story launch with Kerosene MP and a separate
-VI-MP freeroam connection before closing either issue. The expanded
+VI-MP uses its own ViceHook and data directory when Load VI-MP is on.
+Its start-screen page opens the upstream server browser. Kerosene MP
+continues into gameplay from its tile. Verify both launch modes and a
+VI-MP server connection before closing either issue. The expanded
 F3 panel restores Omega's graphs and labels the measured Vodka pools.
 Compare it in gameplay and keep original per-group controls and
 remaining timing counters open.
 The preview now has its own Quick Settings and per-save play-time meter.
 The owner reported v576's sparse categories, start-screen input latency
 and differences from Darner's F1 and F3 layout. Preview now groups game
-settings under the Omega categories and Game quality, exposes the original
-runner-only controls as disabled, uses Darner's F3 panel dimensions and
+settings under the Omega categories and Game quality, hides Darner-only
+controls, uses Darner's F3 panel dimensions and
 reuses the start-screen background between changes. Compare latency and
 the metrics against Darner at the same resolution. The owner supplied
 the two-column Darner F1 layout as the reference. Check the preview’s
-new tab strip, settings list and side help in gameplay. The launcher
+new tab strip, mouse clicks, settings list, side help, save and
+restart from F1 in gameplay. The launcher
 shows render dimensions for a known output size and surfaces the
 title’s lighting, shadow and reflection controls under Lighting.
 Darner-specific shader estimates and probes still require runner ports.

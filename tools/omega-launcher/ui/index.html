@@ -132,18 +132,6 @@
   <section class="page" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
     <div class="card">
-      <div class="card-head" data-preview-mod><h3>VI-MP</h3><span class="chip" id="viMpChip" hidden></span></div>
-      <p class="muted small">Dedicated-server multiplayer by bcortezf. In the preview, VI-MP uses its own freeroam saves.</p>
-      <p class="muted small" id="viMpText" hidden></p>
-      <div class="row-actions" id="viMpControls" hidden>
-        <button class="btn" id="viMpInstall">Install VI-MP</button>
-        <button class="link" id="viMpRemove" hidden>Remove</button>
-        <input type="text" id="viMpServer" class="path set" aria-label="VI-MP server address" placeholder="Server address" maxlength="253" hidden>
-        <button class="btn" id="viMpLaunch" hidden>Join server</button>
-      </div>
-      <div class="row-actions"><button class="link" id="viMpSource">VI-MP on GitHub</button></div>
-    </div>
-    <div class="card">
       <div class="card-head" data-preview-mod><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
       <p class="muted" id="trainerText"></p>
       <div class="row-actions">
@@ -173,6 +161,21 @@
         <button class="link" id="keroseneMultiRemove" hidden>Remove</button>
         <span class="spacer"></span>
         <button class="link" id="keroseneMultiSource">Kerosene Multiplayer on GitHub</button>
+      </div>
+    </div>
+    <div class="card" id="viMpCard">
+      <div class="card-head" data-preview-mod><h3>VI-MP</h3><span class="chip" id="viMpChip" hidden></span></div>
+      <p class="muted">Dedicated-server multiplayer by bcortezf. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session.</p>
+      <p class="muted small" id="viMpText" hidden></p>
+      <div class="row-actions" id="viMpPreviewLink" hidden>
+        <button class="link" id="viMpOpenPreview">Manage in Vodka Preview</button>
+      </div>
+      <div class="row-actions" id="viMpControls" hidden>
+        <div class="setting inline" id="viMpToggle"></div>
+        <button class="btn" id="viMpInstall">Install VI-MP</button>
+        <button class="link" id="viMpRemove" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button class="link" id="viMpSource">VI-MP on GitHub</button>
       </div>
     </div>
     <div class="card">
