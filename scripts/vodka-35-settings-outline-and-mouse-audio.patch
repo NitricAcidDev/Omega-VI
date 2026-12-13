@@ -1,0 +1,68 @@
+diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+--- a/crates/larp-gpu/src/overlay/omega_menu.rs
++++ b/crates/larp-gpu/src/overlay/omega_menu.rs
+@@ -251,6 +251,12 @@
+                 1.0,
+                 None,
+             );
++            if active {
++                let border = (255, 255, 255);
++                canvas.round_rect(((left + 4.0) * k, 78.0 * k,
++                    (left + tab_width - 4.0) * k, 112.0 * k),
++                    7.0 * k, border, border, 1.0, Some((1.7 * k).max(1.0)));
++            }
+         }
+         let label = tab
+             .text
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -285,8 +285,12 @@
+         return true;
+     }
+     if overlay::omega_menu::take_hover_changed() {
++        let hover = overlay::omega_menu::hovered();
++        if hover.is_some() {
++            ui_audio::queue(Sound::Move);
++        }
+         if let Some(overlay::omega_menu::Hit::Row(slot) | overlay::omega_menu::Hit::Choice(slot, _)) =
+-            overlay::omega_menu::hovered()
++            hover
+         {
+             focus_row(s, slot);
+         }
+@@ -294,6 +298,7 @@
+     }
+     let wheel = overlay::omega_menu::take_scroll();
+     if wheel != 0 {
++        ui_audio::queue(Sound::Move);
+         let page = s.menu.page;
+         let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
+         s.menu.tabs_focused = false;
+@@ -352,20 +357,24 @@
+             overlay::close_start_window();
+         }
+         Hit::Page(next) => {
++            ui_audio::queue(Sound::Choose);
+             s.menu.tabs_focused = true;
+-                s.menu.page = (s.menu.page + if next { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT;
++            s.menu.page = (s.menu.page + if next { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT;
+         }
+         Hit::Tab(page) if page < PAGE_COUNT => {
++            ui_audio::queue(Sound::Choose);
+             s.menu.tabs_focused = true;
+-                s.menu.page = page;
++            s.menu.page = page;
+         }
+         Hit::Choice(slot, next) if focus_row(s, slot) => {
++            ui_audio::queue(Sound::Move);
+             act_on(s, if next { RIGHT } else { LEFT });
+         }
+         Hit::Row(slot) if focus_row(s, slot) => {
+             let action = s.menu.page == CONTROLS_PAGE
+                 && control_rows().get(s.menu.cursor[CONTROLS_PAGE])
+                     .is_some_and(|&row| control_choice_count(row) == 0);
++            ui_audio::queue(if action { Sound::Choose } else { Sound::Move });
+             act_on(s, if action { CONFIRM } else { RIGHT });
+         }
+         _ => {}
