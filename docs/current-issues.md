@@ -69,7 +69,13 @@ releasing its virtual wheel button. Mouse-button key caps now show mouse
 symbols. With focus held on foot, tap R for Greet, hold R for Pet, press F
 for Antagonize, or press E for Rob. Verify the wheel and each interaction in
 gameplay. The Kerosene MP Break Open prompt showed Space and did not act on
-it. The native action behind that prompt is still unidentified.
+it. The local ScriptHook input database identifies a contextual X control
+separate from Jump. The runner sends F to that native control while it has
+an active mapping and shows an F glyph for it. The prompt tests passed with
+all six live styles. Verify that the Staff Only door uses the contextual X
+control and opens on F. On the first dispatch the log records
+`F sent to INPUT_CONTEXT_X`. Also check that Space jumps and F still
+enters vehicles outside the active context.
 
 **Repeated title setup in Kerosene MP.** The latest Sandbox session
 already had the title's settings files but wrote a new Player profile
