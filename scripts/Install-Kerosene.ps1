@@ -17,14 +17,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '0.10.1-alpha'
+$version = '0.11.1-alpha'
 # The Vodka package ships the same native mod files with an optional XInput loader.
 # The preview's built-in loader handles ViceHook, so only the mods are installed.
 $package = if ($VodkaPreview) { 'larp' } else { 'victory-darner' }
 $asset = "Kerosene-$version-$package.zip"
 $url = "https://github.com/ACDevkit/Kerosene/releases/download/v$version/$asset"
-$sha256 = if ($VodkaPreview) { 'EAE4D5C6810EFA65087279B0241FBA6A45CDFAA9B43CEE0549D60D37D0FEF537' }
-          else { 'CFE6988FF0FAC7C214DA30D61037BD97A295578B27A668CF10F91752321EE0A2' }
+$sha256 = if ($VodkaPreview) { '8E30717AECF466633BC9CA058170E75A6CB30553D0585643BA00C863B0623D9C' }
+          else { 'B6069C4090C636363D76500C0FE7E4861459A19B6C776D8B7C1866822F970611' }
 
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing Kerosene.'
