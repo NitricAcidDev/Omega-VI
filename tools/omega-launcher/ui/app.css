@@ -478,6 +478,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .preview-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .preview-mods > .card:not(:has([data-preview-mod])) { display: none; }
+.mod-update-row { justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
 #keroseneMultiSessionControls { margin-block: 10px; }
 .coop-save-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .coop-save-choice select {
