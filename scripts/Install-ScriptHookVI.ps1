@@ -15,10 +15,9 @@ $game = (Resolve-Path -LiteralPath $GameDirectory).Path
 if (!(Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe') -PathType Leaf)) {
     throw 'Select the Xbox game folder containing game_scarlett_master.exe.'
 }
-if (Test-Path -LiteralPath (Join-Path $game 'shvi/omega-coop.txt') -PathType Leaf) {
-    # 4 Players Co-op puts its own ScriptHook VI core in place (scripts/Install-4PlayersCoop.ps1).
-    throw 'Remove 4 Players Co-op on Mods before updating ScriptHook VI.'
-}
+# Co-op owns the active core. Its installer restores omega-core.dll on removal.
+$coopOwnsCore = Test-Path -LiteralPath (Join-Path $game 'shvi/omega-coop.txt') -PathType Leaf
+$coreRelative = if ($coopOwnsCore) { 'shvi/omega-core.dll' } else { 'shvi/shvi_core.dll' }
 
 # v0.1.0. Since 57b1946 it releases the game's native lock after a native faults (before, the game
 # hung for good: 2026-12-11), went through an in-game test pass of every trainer category and adds
@@ -62,7 +61,13 @@ if (Test-Path -LiteralPath (Join-Path $build 'CMakeCache.txt') -PathType Leaf) {
 }
 
 $trainerBinary = Join-Path $build 'shvi/plugins/trainer.asi'
-$trainerTarget = Join-Path $game 'shvi/plugins/trainer.asi'
+$trainerRelative = 'shvi/plugins/trainer.asi'
+$trainerTarget = Join-Path $game $trainerRelative
+if (!(Test-Path -LiteralPath $trainerTarget -PathType Leaf) -and
+    (Test-Path -LiteralPath "$trainerTarget.off" -PathType Leaf)) {
+    $trainerRelative += '.off'
+    $trainerTarget = Join-Path $game $trainerRelative
+}
 $trainerMarker = Join-Path $game 'shvi/omega-status-line-off'
 $deferred = $false
 $unmodifiedTrainer = Join-Path $source 'omega-build/shvi/plugins/trainer.asi'
@@ -107,18 +112,19 @@ if ($originalTrainerHash -and (Get-FileHash -LiteralPath $trainerBinary).Hash -e
     throw 'The rebuilt trainer still matches the unmodified trainer.'
 }
 
-$coreTarget = Join-Path $game 'shvi/shvi_core.dll'
+$coreTarget = Join-Path $game $coreRelative
 $files = [ordered]@{
-    'shvi/plugins/trainer.asi' = $trainerBinary
+    $trainerRelative = $trainerBinary
     # The table the release installs (CMake: crossmap renamed to the game's PE timestamp).
     'shvi/natives/1794606036.json' = (Join-Path $source 'crossmap/gta6_xbox_1.0.2.1.json')
     # The core builds as ScriptHookVI.dll; Omega's runner loads it as shvi\shvi_core.dll (runner patch 07).
-    'shvi/shvi_core.dll' = (Join-Path $build 'Release/ScriptHookVI.dll')
+    $coreRelative = (Join-Path $build 'Release/ScriptHookVI.dll')
     'shvi/shvi_crash.exe' = (Join-Path $build 'Release/shvi_crash.exe')
 }
 # Cores built here before (any Omega build folder) may be replaced; a core from elsewhere is kept.
 $ownCores = @(Get-ChildItem -LiteralPath $source -Directory -Filter 'omega-build*' |
-    ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $_.FullName 'Release') -Include 'shvi_core.dll','ScriptHookVI.dll' -File -ErrorAction SilentlyContinue } |
+    ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $_.FullName 'Release') -File -ErrorAction SilentlyContinue } |
+    Where-Object Name -in 'shvi_core.dll','ScriptHookVI.dll' |
     ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
 $replace = @()
 foreach ($relative in $files.Keys) {
