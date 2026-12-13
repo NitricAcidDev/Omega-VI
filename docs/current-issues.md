@@ -928,6 +928,11 @@ the per-event RT, texture and draw counters.
 
 ## Launcher follow-ups
 
+The Mods update card was hidden by the Runner NG stylesheet because it
+lacked the marker used to show cards in that mode. The card now carries
+that marker. Check the installed launcher’s Mods page and verify that
+updates continue to use Omega’s pins.
+
 V419's play log identifies the executable as `Omega\runner\omega.exe`.
 The older Darner name was still present in the F1 footer and warm-up text,
 and the executable lacked Windows product and file descriptions. Patch 112
