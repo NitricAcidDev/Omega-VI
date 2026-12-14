@@ -76,8 +76,13 @@ The full Runner NG patch stack applies to Vodka v0.6.3 and passes a
 Windows x64 Cargo release build. Patch 332's fallback initially referenced
 `driving` before its declaration and used a stale hunk offset after earlier
 patches. It now checks the driver seat directly and applies at the correct
-stack location. The scratch release build passes; verify driver Space/X,
-station scrolling and the other input mappings in gameplay.
+stack location. On 14 December, the installed runner was V647 (`ef37ed7`),
+before the driver fallback and radio-wheel commits; its latest play log was
+V560 from 13 December. Current Main was built and installed as V651
+(`c1e4a99`); the build's frame-generation startup probe exited successfully.
+The game was not opened. Verify driver Space → A and X → X, radio-wheel up and
+down, prompt glyphs, and the other input mappings in gameplay before closing
+these checks.
 Mouse prompts now import the CC0 Kenney PNGs supplied by the v0.8.11
 controller-icons mod. Single directions use the corresponding arrow from
 the pair. Build 86338797a7de7cee passed 67 prompt tests. The generated masks
