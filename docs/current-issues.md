@@ -184,6 +184,16 @@ guide. Keep checks open for the Omega build until camera pans, reflections,
 heat haze, foliage, streaming, and pipeline drops have been verified at
 matched settings. Verify profile loading, the ported Omega start screen,
 F1 and F3 behavior, and shader compatibility in the default runner.
+Selected changes from Vodka v0.7.1 are now ported onto Omega's pinned v0.6.3:
+F5 toggles first person on the supported title build, F1 exposes an optional
+first-person FOV, and a freshly translated shader can continue in memory if
+writing its cache entry fails. Kerosene's one-time key migration sets its
+menu to F4 and disables its own first-person key. The previous combined
+patch 63 duplicated mouse artwork from patch 61 and prevented clean builds;
+it now contains only the Space-to-confirm change. On 14 December, all patches
+applied to a clean pinned source, the release build completed, and its
+graphics catalog passed the build smoke check. Gameplay camera, FOV, Kerosene
+hotkey, and forced cache-write-failure checks remain open.
 The owner selected this runner as the default. The previous runner is
 available through About → Legacy runner. Both story runtimes now use the
 original Omega save directory and play-time meter. The former preview’s

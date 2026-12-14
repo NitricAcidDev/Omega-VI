@@ -38,7 +38,7 @@ internal sealed partial class Backend
             canChange = repo is not null && !kerosenePending && !keroseneMultiPending && !launchPending,
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
                 : keroseneMessage ?? ModSwitchText(installed, settings.KeroseneOn, "Kerosene") ?? (installed
-                    ? "Press F5 in offline story mode (controller: RB + d-pad left); F6 switches to first person. Switch it off or remove it to start without it."
+                    ? "Press F4 in offline story mode (controller: RB + d-pad left); F5 toggles Omega's first person. Switch it off or remove it to start without it."
                     : PreviewMode ? "Install Kerosene into this preview to load it at the next start."
                         : "Not installed: the game starts without it, at no cost."),
         };
@@ -93,7 +93,7 @@ internal sealed partial class Backend
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
             keroseneMessage = installer.ExitCode == 0
-                ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F5 in offline story mode, F6 for first person.")
+                ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F4 in offline story mode; F5 toggles Omega's first person.")
                 : (remove ? "Could not remove Kerosene." : "Kerosene install failed.") + " See kerosene.log in Open logs.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

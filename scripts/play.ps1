@@ -114,7 +114,7 @@ if ($Trainer) {
     }
 }
 
-# Kerosene's keys moved to F5 (menu) and F6 (first person) once for an earlier install.
+# Kerosene's menu uses F4; its first-person hotkey is disabled because Omega uses F5.
 & (Join-Path $PSScriptRoot 'Set-KeroseneKeys.ps1') -Mods (Join-Path $env:LOCALAPPDATA 'Omega/darner/mods')
 # Settings left over in this window go: the runner gets only what is set here.
 Get-ChildItem Env:DARNER_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }

@@ -47,9 +47,62 @@ internal sealed partial class Backend
 
     private string? GameDirectory() => GamePath() is { } game ? Path.GetDirectoryName(game) : null;
 
+    /// One-time migration of the shared Kerosene hotkeys. Omega owns F5 for
+    /// first person; Kerosene uses F4 for its menu and has no first-person key.
+    private void ApplyKeroseneKeyDefaults()
+    {
+        if (!ModFilePresent(Path.Combine(KeroseneMods, "Kerosene.asi"))) return;
+
+        string directory = Path.Combine(KeroseneMods, "Kerosene");
+        string marker = Path.Combine(directory, "omega-keys-2");
+        if (File.Exists(marker)) return;
+
+        Directory.CreateDirectory(directory);
+        string ini = Path.Combine(directory, "settings.ini");
+        List<string> lines = File.Exists(ini) ? File.ReadAllLines(ini).ToList() : new();
+        MigrateIniDefault(lines, "menu_key", "F4", "F5", "auto");
+        MigrateIniDefault(lines, "first_person_key", "none", "F6", "auto");
+
+        string pending = ini + ".omega-tmp";
+        File.WriteAllLines(pending, lines);
+        File.Move(pending, ini, overwrite: true);
+        File.WriteAllText(marker, string.Empty);
+    }
+
+    private static void SetIniValue(List<string> lines, string key, string value)
+    {
+        int first = -1;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            int equals = lines[i].IndexOf('=');
+            if (equals < 0 || !lines[i][..equals].Trim().Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
+            if (first < 0)
+            {
+                first = i;
+                lines[i] = $"{key}={value}";
+            }
+            else lines.RemoveAt(i--);
+        }
+        if (first < 0) lines.Add($"{key}={value}");
+    }
+
+    private static void MigrateIniDefault(List<string> lines, string key, string value, params string[] previousDefaults)
+    {
+        string? current = lines.Select(line =>
+        {
+            int equals = line.IndexOf('=');
+            return equals >= 0 && line[..equals].Trim().Equals(key, StringComparison.OrdinalIgnoreCase)
+                ? line[(equals + 1)..].Trim()
+                : null;
+        }).FirstOrDefault(item => item is not null);
+        if (current is null || previousDefaults.Contains(current, StringComparer.OrdinalIgnoreCase))
+            SetIniValue(lines, key, value);
+    }
+
     /// Puts every installed mod's files where its switch says. Only with the game closed.
     private void ApplyModSwitches()
     {
+        ApplyKeroseneKeyDefaults();
         foreach (var (path, on) in ModFiles(settings, GameDirectory()).ToList())
             SetModFile(path, on);
     }

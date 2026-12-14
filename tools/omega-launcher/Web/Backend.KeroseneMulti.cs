@@ -362,7 +362,7 @@ internal sealed partial class Backend
                     && kerosene && !settings.KeroseneOn ? "Inactive while Kerosene is switched off: it is an addon of Kerosene's menu."
                     : installed
                     ? (kerosene
-                        ? "Installed, off. To play online: Kerosene (F5) > Addons > Kerosene Multi > Multiplayer > On. Switch it off or remove it to start without it."
+                        ? "Installed, off. To play online: Kerosene (F4) > Addons > Kerosene Multi > Multiplayer > On. Switch it off or remove it to start without it."
                         : "Installed but inactive: it needs Kerosene, which is not installed.")
                     : kerosene ? "Not installed: the game starts without it, at no cost."
                     : "Install Kerosene first: this is an addon of its menu."),
@@ -412,7 +412,7 @@ internal sealed partial class Backend
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
             keroseneMultiMessage = installer.ExitCode == 0
                 ? (remove ? "Kerosene Multiplayer removed. The game starts without it."
-                    : "Kerosene Multiplayer installed, off. Turn it on in Kerosene (F5) > Addons > Kerosene Multi.")
+                    : "Kerosene Multiplayer installed, off. Turn it on in Kerosene (F4) > Addons > Kerosene Multi.")
                 : (remove ? "Could not remove Kerosene Multiplayer." : "Kerosene Multiplayer install failed.") + " See kerosene-multi.log in Open logs.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

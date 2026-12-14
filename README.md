@@ -190,7 +190,7 @@ if it were not there. A switch flipped while the game runs counts from the next 
 | Mod | Switch | Key in game |
 | --- | --- | --- |
 | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) trainer | **Enable the trainer** | F4 |
-| [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu, with its own first-person view | **Load Kerosene** | F5 menu (RB + d-pad left), F6 first person |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu, with its own first-person view | **Load Kerosene** | F4 menu (RB + d-pad left); F5 first person (Omega) |
 | [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
 | [4 Players Co-op](https://github.com/vyksav/4PlayersCoop) | **Load 4 Players Co-op** | F8 (L3 + R3) |
 | [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Ctrl+Shift+F11 or Guide |
@@ -202,7 +202,8 @@ Off renames the mod's loadable file to `<name>.off` (the runner loads only `*.dl
 `%LOCALAPPDATA%\Omega\darner\mods`, ViceHook only `*.asi`, ScriptHook VI only
 `shvi\plugins\*.asi`); the switches are `KeroseneOn`, `KeroseneMultiOn`, `CoopOn` and
 `MeritlineOn` in the launcher's `settings.json`. Kerosene's keys are set once by
-`scripts/Set-KeroseneKeys.ps1` (its default F7 is the runner's memory flush). The installers
+`scripts/Set-KeroseneKeys.ps1` to menu F4 with its first-person hotkey off (its default F7 is
+the runner's memory flush; Omega uses F5 for first person). The installers
 (`scripts/Install-*.ps1`) say where each mod comes from and how it is checked.
 
 ## Build and command line
