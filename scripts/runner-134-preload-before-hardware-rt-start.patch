@@ -1,0 +1,184 @@
+Finish hardware RT preload before the title can start.
+
+--- a/apps/darner/src/main.rs
++++ b/apps/darner/src/main.rs
+@@ -744,10 +744,15 @@
+             }
+             // An explicit request also runs when the automatic preload already completed.
+             // (After the clearing above: a cache left without made pipelines is preloaded as well, #4176.)
+-            let mark = play::preload_needed(&ready);
+-            if preload || mark.is_some() {
+-                // F1's PRELOAD SHADERS records a completed preload too: the next start does not ask again.
+-                play::preload(&ready.exe, mark.as_deref().or(ready.preload_mark.as_deref()));
++            if let Some(mark) = play::rt_start_mark(&ready)? {
++                if preload || !mark.is_file() {
++                    play::preload(&ready.exe, Some(&mark), true)?;
++                }
++            } else {
++                let mark = play::preload_needed(&ready);
++                if preload || mark.is_some() {
++                    play::preload(&ready.exe, mark.as_deref().or(ready.preload_mark.as_deref()), false)?;
++                }
+             }
+             darner_core::logging::init("info");
+             // F1's MFG UNLOCKER: the mod, before the layer makes its device or loads Streamline.
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -806,6 +806,7 @@
+ /// build artifact rather than part of the title's recorded pipeline book.
+ fn is_stale_pipeline_entry(name: &str, keep_marks: bool) -> bool {
+     name == "adapters"
++        || name.starts_with("omega-rt-start-")
+         || (name == "warm-done.txt" && !keep_marks)
+         || name == "warm-bad.txt"
+         || name.starts_with("host-pipelines.")
+@@ -878,17 +879,18 @@
+ 
+ /// Runs `darner preload` over the title's folder with this start's settings
+ /// (the translations depend on them), then lets the start go on, whatever came of it.
+-pub(crate) fn preload(exe: &Path, warmup_mark: Option<&Path>) {
++pub(crate) fn preload(exe: &Path, warmup_mark: Option<&Path>, required: bool) -> Result<()> {
+     let folder = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+     let began = std::time::Instant::now();
+     // In a window of its own (`preload_ui`): how far it is, and a button to play now.
+-    let done = match std::env::current_exe().map(|program| crate::preload_ui::run(&program, &folder)) {
++    let done = match std::env::current_exe().map(|program| crate::preload_ui::run(&program, &folder, required)) {
+         Ok(crate::preload_ui::Outcome::Finished(done)) => done,
+         Ok(crate::preload_ui::Outcome::PlayNow) => {
+             keep_progress(warmup_mark);
+             let minutes = format!("{:.1}", began.elapsed().as_secs_f64() / 60.0);
+             println!("{}", tr_format("play.preload.play_now", &[&minutes]));
+-            return;
++            anyhow::ensure!(!required, "Hardware ray tracing shader preparation was skipped.");
++            return Ok(());
+         }
+         Ok(crate::preload_ui::Outcome::Quit) => {
+             keep_progress(warmup_mark);
+@@ -900,7 +902,10 @@
+     if !matches!(&done, Ok(s) if s.success()) {
+         keep_progress(warmup_mark);
+     }
++    let successful = matches!(&done, Ok(s) if s.success());
+     finish_preload(done, warmup_mark, began.elapsed().as_secs_f64() / 60.0);
++    anyhow::ensure!(successful || !required, "Hardware ray tracing shader preparation failed. See the preload log and retry.");
++    Ok(())
+ }
+ 
+ /// `DARNER_PRELOAD_RESUME=1`: a preload that stopped early leaves where it stood beside the mark
+@@ -2613,6 +2618,36 @@
+     }
+ }
+ 
++/// Hardware RT has its own completion mark inside the pipeline cache.
++pub(crate) fn rt_start_mark(ready: &Ready) -> Result<Option<PathBuf>> {
++    if std::env::var_os("DARNER_HW_RT").is_none_or(|v| v != "1")
++        || std::env::var_os("DARNER_OMEGA_RT_START_PRELOAD").is_some_and(|v| v == "0")
++        || std::env::var_os("DARNER_FIRST_START_PRELOAD").is_some_and(|v| v == "0")
++    {
++        return Ok(None);
++    }
++    let cfg = darner_core::Config::load()?;
++    let exe = std::fs::metadata(&ready.exe)?;
++    let mut key = blake3::Hasher::new();
++    key.update(b"omega-rt-start-v1");
++    key.update(&[u8::from(ready.series_s)]);
++    key.update(crate::BUILD_NAME.as_bytes());
++    key.update(ready.exe.as_os_str().as_encoded_bytes());
++    key.update(&exe.len().to_le_bytes());
++    if let Ok(time) = exe.modified()?.duration_since(std::time::UNIX_EPOCH) {
++        key.update(&time.as_nanos().to_le_bytes());
++    }
++    key.update(&darner_shader::emit::host::adapter_driver().to_le_bytes());
++    for name in ["DARNER_ADAPTER", "DARNER_EXACT64", "DARNER_LOOPS_WAVE", "DARNER_OMEGA_WATER_WAVE64"] {
++        key.update(&[0]);
++        if let Some(value) = std::env::var_os(name) {
++            key.update(value.as_encoded_bytes());
++        }
++    }
++    let cache = cfg.cache_dir.join("pipelines");
++    Ok(Some(cache.join(format!("omega-rt-start-{}", &key.finalize().to_hex().as_str()[..16]))))
++}
++
+ /// The mark to preload with: this exe's first start, or a shader cache whose
+ /// pipeline book has no host pipelines made from it (deleted by hand, cleared,
+ /// or of an earlier translator).
+--- a/apps/darner/src/preload_ui.rs
++++ b/apps/darner/src/preload_ui.rs
+@@ -374,7 +374,10 @@
+ 
+ /// Runs the preload of `folder` with `program` and shows its window until it ends or the
+ /// player chooses. Without a window (none could be made) it runs to its end as before.
+-pub(crate) fn run(program: &Path, folder: &Path) -> Outcome {
++static REQUIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub(crate) fn run(program: &Path, folder: &Path, required: bool) -> Outcome {
++    REQUIRED.store(required, Ordering::Relaxed);
+     *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = Progress::NEW;
+     ENDED.store(false, Ordering::Relaxed);
+     SAVED.store(false, Ordering::Relaxed);
+@@ -387,7 +390,11 @@
+     *LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = log.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+     let mut command = Command::new(program);
+     // `--all`, or `--used` with DARNER_PRELOAD_EARLY_FIRST=1 (`preload_scope`).
+-    command.arg("preload").arg(folder).arg(crate::preload_scope::current_argument()).env_remove("DARNER_LOG_FILE");
++    let scope = if required { "--all" } else { crate::preload_scope::current_argument() };
++    command.arg("preload").arg(folder).arg(scope).env_remove("DARNER_LOG_FILE");
++    if required {
++        command.env("DARNER_OMEGA_WARMUP_SETTINGS", "1");
++    }
+     if let Some(log) = &log {
+         command.env("DARNER_LOG_FILE", log);
+     }
+@@ -458,7 +465,7 @@
+ }
+ 
+ mod window {
+-    use super::{CHOICE, ENDED, HOVER, LOAD, Ordering, PAUSED, control, lines, preload_gate, progress};
++    use super::{CHOICE, ENDED, HOVER, LOAD, Ordering, PAUSED, REQUIRED, control, lines, preload_gate, progress};
+     use crate::preload_gate::Control;
+     use std::time::Instant;
+     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+@@ -544,7 +551,7 @@
+     /// presets, 7 pause or resume, 0 none.
+     fn button_at(x: i32, y: i32) -> u8 {
+         let inside = |r: RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+-        if inside(rect(lowered(PLAY))) {
++        if !REQUIRED.load(Ordering::Relaxed) && inside(rect(lowered(PLAY))) {
+             1
+         } else if inside(rect(lowered(QUIT))) {
+             2
+@@ -646,7 +653,9 @@
+             text(dc, &count, [MARGIN, 114, right, 136], 15, 400, WHITE, DT_LEFT);
+             text(dc, &activity, [MARGIN, 138, right, 158], 13, 400, SOFT, DT_LEFT);
+             text(dc, super::tr("preload.description"), [MARGIN, 172, right, 192], 13, 400, DIM, DT_LEFT);
+-            text(dc, super::tr(hint), [MARGIN, 192, right, 212], 13, 400, DIM, DT_LEFT);
++            let required = REQUIRED.load(Ordering::Relaxed);
++            let hint = if required { "The game opens when shader preparation finishes." } else { super::tr(hint) };
++            text(dc, hint, [MARGIN, 192, right, 212], 13, 400, DIM, DT_LEFT);
+             if !log.is_empty() {
+                 let shown = super::tr_format("preload.log", &[&log]);
+                 text(dc, &shown, [MARGIN, 276 + extra(), right, 296 + extra()], 11, 400, DIM, DT_LEFT | DT_PATH_ELLIPSIS);
+@@ -669,9 +678,11 @@
+                 small(dc, PAUSE, label, paused, hover == 7);
+             }
+             let (play_at, quit_at) = (lowered(PLAY), lowered(QUIT));
+-            let play = rect(play_at);
+-            fill(dc, &play, if hover == 1 { GREEN_HOT } else { GREEN });
+-            text(dc, super::tr("preload.play_now"), play_at, 15, 600, INK, DT_CENTER | DT_VCENTER);
++            if !required {
++                let play = rect(play_at);
++                fill(dc, &play, if hover == 1 { GREEN_HOT } else { GREEN });
++                text(dc, super::tr("preload.play_now"), play_at, 15, 600, INK, DT_CENTER | DT_VCENTER);
++            }
+             let quit = rect(quit_at);
+             if hover == 2 {
+                 fill(dc, &quit, TRACK);
+@@ -734,7 +745,7 @@
+                     }
+                     return 0;
+                 }
+-                WM_KEYDOWN if wparam == VK_RETURN => {
++                WM_KEYDOWN if wparam == VK_RETURN && !REQUIRED.load(Ordering::Relaxed) => {
+                     CHOICE.store(1, Ordering::Relaxed);
+                     DestroyWindow(hwnd);
+                     return 0;
