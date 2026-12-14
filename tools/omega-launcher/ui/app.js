@@ -1046,7 +1046,10 @@ function buildMods() {
     setUpdatesExpanded(true);
     run("checkModUpdates");
   };
-  $("#updateAllMods").onclick = () => run("updateAllMods");
+  $("#updateAllMods").onclick = () => {
+    setUpdatesExpanded(true);
+    run("updateAllMods");
+  };
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
