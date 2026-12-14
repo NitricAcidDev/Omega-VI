@@ -60,8 +60,13 @@ R switches Weapons and Items. The owner reproduced Enter and Space closing
 the Items wheel without putting on the selected hat. The runner now sends
 Confirm with the wheel button held. Verify both keys apply and remove the
 hat while Tab remains held, and verify Space jumps after leaving the wheel.
-Inspect uses Darner's MMB keycap for middle click. With focus held on foot, tap R for Greet, hold R for Pet, press F
-for Antagonize, or press E for Rob. Verify the wheel and each interaction in
+Mouse prompts now draw standalone click glyphs and individual and paired
+mouse movement arrows. Runner NG build c1b0d7362a6ce790 passed
+67 offline prompt tests.
+Verify the click and movement glyphs in gameplay
+including Inspect, which uses middle click. With focus held on foot, tap R
+for Greet, hold R for Pet, press F for Antagonize, or press E for Rob. Verify
+the wheel and each interaction in
 gameplay. The Kerosene MP Break Open prompt showed Space and did not act on
 it. The local ScriptHook input database identifies a contextual X control
 separate from Jump. Pressing X sends the native contextual X action while
