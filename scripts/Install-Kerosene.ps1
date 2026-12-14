@@ -115,6 +115,6 @@ if (Test-Path -LiteralPath (Join-Path $unpacked 'licenses')) {
 }
 Remove-Item -LiteralPath $unpacked -Recurse -Force
 [IO.File]::WriteAllText($marker, $version)
-# Menu on F5, first person on F6 (its default F7 is the runner's memory flush).
+# Kerosene menu on F4. Omega's F5 first-person toggle stays in control.
 & (Join-Path $PSScriptRoot 'Set-KeroseneKeys.ps1') -Mods $mods -Force
-"Kerosene $version installed in $mods. Press F5 in game (controller: RB + d-pad left); F6 switches to first person."
+"Kerosene $version installed in $mods. Press F4 in game (controller: RB + d-pad left). Press F5 for Omega first person."

@@ -7,6 +7,10 @@ available under **About → Legacy runner**. Build it with `./Build-Omega.ps1 -L
 
 Omega uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
 by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under GPL-3.0.
+Omega also selectively ports the first-person FOV and shader-cache write
+fallback from [Vodka v0.7.1](https://github.com/skuza-oss/vodka/commit/0585b4086b34ce767e0e2e16274ddab240ceba9a),
+authored by skuza-oss. The base stays on v0.6.3; the broader v0.7.1 changes
+are not included.
 With the game closed, run `./Build-Omega.ps1` in PowerShell to build the
 runner and launcher. To build only the runner, use
 `./scripts/Build-OmegaVodka.ps1`. Pass `-Upstream` for a local checkout at
@@ -33,7 +37,10 @@ Meritline was installed for Legacy, Omega imports its plugin on first
 story launch. Multiplayer uses a separate profile.
 
 The start screen waits for queued shaders before Continue. Use F1 for
-settings, F3 for base timings and F11 for fullscreen. F1 opens with the
+settings, F3 for base timings and F11 for fullscreen. Press F5 during
+gameplay to toggle Omega's first-person camera on supported game builds;
+the camera option is also available in F1. The optional first-person FOV
+setting leaves the game camera unchanged until you select a value. F1 opens with the
 tab strip focused. Use Left/Right to switch tabs and Down to select settings.
 Use Left/Right on a setting to change it, or press Tab to return to the tabs.
 Hover over a row to highlight it and see its help. Click a value or its
