@@ -1,5 +1,29 @@
 # Omega VI Launcher handoff
 
+## Current pickup — 14 December 2026
+
+Main is `670eaec7` (v658), and [the v658 launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v658)
+contains the self-contained launcher executable only. This release adds a
+persistent **Load ReVivedMP** switch to the Mods card; when off, the launcher
+keeps the install and data but blocks **Host or join**. It also passes
+`DARNER_MNK_BINDINGS` to the runner in ReVivedMP launches and labels shader
+preparation **Omega Runner NG**. The launcher compiled successfully; no runner
+was rebuilt or gameplay-verified for this release.
+
+The owner says input still behaves the same in game. Avoid treating the UI
+switch or a successful compile as a controls fix. See `docs/current-issues.md`
+for the live verification requests. The launcher-side binding handoff changed
+in `Web/Backend.RevivedMp.cs`; the unresolved key routing is in the runner's
+numeric patch stack and must be diagnosed there.
+
+Do not overwrite the existing unrelated local change in
+`Web/Backend.MenuArt.cs`. For FPS work, the launcher has no new measurements in
+v658; use `docs/performance.md` and `AGENTS.md`'s Series X target and benchmark
+rules. Read `HANDOFF.md` for the full continuation plan.
+
+The launcher layout below describes the architecture and remains useful, but
+the old dated “Vodka preview” notes may not reflect the latest release state.
+
 State on 5 December 2026 (after the launcher rebrand). This is written for a
 session picking up the launcher with no other context. The runner side is in
 [runner.md](runner.md).
