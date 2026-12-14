@@ -13,8 +13,9 @@ runner and launcher. To build only the runner, use
 the pinned revision and `-RuntimeDirectory` to reuse the runtime files.
 
 The existing **Omega VI Launcher** shortcut runs Omega. **About → Legacy
-runner** opens the former launcher. System → Update builds and checks the
-selected runner. Repair rebuilds it.
+runner** opens the former launcher. **Setup & Updates** installs and
+repairs packaged runners, and builds from a source checkout. See the
+[release guide](release.md) for the Windows bundle.
 
 The current build lives in `%LOCALAPPDATA%\Omega\Omega-RunnerNG`. Cache,
 mods, VI-MP, settings, and bindings now live directly under the Omega

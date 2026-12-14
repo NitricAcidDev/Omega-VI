@@ -204,7 +204,7 @@ internal sealed partial class Backend
     /// `quiet` (the timer) keeps the current text and buttons while it fetches.
     private void CheckForUpdates(bool quiet = false)
     {
-        if (repo is null || verifying || (quiet && fetching)) return;
+        if (verifying || installingRunner || (quiet && fetching)) return;
         if (!quiet)
         {
             checkingUpdates = true;
@@ -213,18 +213,25 @@ internal sealed partial class Backend
         }
         if (fetching) return; // a background check is running; its result is shown
         fetching = true;
-        Task.Run(() => Git(TimeSpan.FromSeconds(60), "fetch", "--quiet") is not null ? Git("rev-list", "--count", "HEAD..@{u}") : null)
+        bool source = repo is not null;
+        Task.Run(async () =>
+            {
+                if (!source) return await ComparePublishedCommitsAsync();
+                string? count = Git(TimeSpan.FromSeconds(60), "fetch", "--quiet") is not null
+                    ? Git("rev-list", "--count", "HEAD..@{u}") : null;
+                return int.TryParse(count, out int number) ? number : (int?)null;
+            })
             .ContinueWith(task =>
             {
                 bool shown = checkingUpdates;
                 checkingUpdates = fetching = false;
-                string? behind = task.IsCompletedSuccessfully ? task.Result : null;
-                if (behind is null || !int.TryParse(behind, out int n))
+                int? behind = task.IsCompletedSuccessfully ? task.Result : null;
+                if (behind is not int n)
                 {
                     if (!shown) return; // a failed background check leaves the last result
                     updatesWaiting = 0;
                     upToDate = false;
-                    updateText = "Could not check for updates";
+                    updateText = source ? "Could not check for updates." : "GitHub could not compare this build with Main.";
                 }
                 else
                 {
@@ -258,7 +265,12 @@ internal sealed partial class Backend
     /// for this window to close, then reopens the launcher.
     private object? StartUpdate(bool overwrite, bool confirmed)
     {
-        if (repo is null) return null;
+        if (installingRunner) return new { toast = "Wait for runner setup to finish." };
+        if (repo is null)
+        {
+            WebLauncher.OpenExternal(ReleasesUrl);
+            return null;
+        }
         if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };
         if (updatesWaiting == 0 && !confirmed && !overwrite)

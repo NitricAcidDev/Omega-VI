@@ -13,6 +13,7 @@
   <div class="tabs">
     <span class="indicator" aria-hidden="true"></span>
     <button class="tab" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+    <button class="tab" data-page="setup" title="Setup &amp; Updates"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg><span>Setup</span></button>
     <button class="tab" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
     <button class="tab" data-page="mods"><svg viewBox="0 0 24 24"><path d="M9 3h4a2 2 0 0 1 2 2v1a2 2 0 1 0 0 4v1h3a2 2 0 0 1 2 2v3a2 2 0 1 0 0 4v1H5a2 2 0 0 1-2-2v-5h1a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2h2a2 2 0 1 0 2 0z"/></svg><span>Mods</span></button>
     <button class="tab" data-page="achievements" id="achievementsTab" hidden><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 21h6"/></svg><span>Achievements</span></button>
@@ -41,8 +42,17 @@
         <h1 id="heroTitle">Omega VI</h1>
         <p class="muted" id="heroVersion">Launcher</p>
       </div>
-      <button class="update-pill" id="updatePill" hidden></button>
+      <div class="home-update-actions">
+        <button class="btn u-check">Check for updates</button>
+        <button class="update-pill" id="updatePill" data-go="setup" hidden>Update</button>
+      </div>
     </header>
+    <p id="homeUpdateNote" class="muted small" role="status" hidden></p>
+    <div class="card setup-card" id="homeSetup" hidden>
+      <div class="card-head"><h3>Get started</h3></div>
+      <p class="muted">Install the runner and select your game folder to play.</p>
+      <div class="buttons"><button class="btn primary" data-go="setup">Open setup</button></div>
+    </div>
 
     <div class="grid two">
       <button class="card status-card" id="statusCard" data-go="system">
@@ -273,23 +283,50 @@
     </div>
   </section>
 
+  <!-- Setup & Updates -->
+  <section class="page" id="page-setup">
+    <header class="page-head">
+      <div><h2>Setup &amp; Updates</h2><p class="muted">Install Omega Runner NG, choose your game folder, and keep Omega up to date.</p></div>
+    </header>
+    <div class="card setup-card" id="setupRunner">
+      <div class="card-head"><h3>Omega Runner NG</h3><span id="setupRunnerChip" class="chip">Not installed</span></div>
+      <p class="muted" id="setupRunnerDetail">Install the runner from this bundle or choose a runner package from Releases. The first install downloads the required runtimes.</p>
+      <div class="buttons">
+        <button class="btn primary" id="installBundledRunner" hidden>Install runner</button>
+        <button class="btn" id="chooseRunnerPackage">Choose runner package</button>
+        <button class="btn" id="repairRunnerPackage" hidden>Repair</button>
+        <button class="btn" id="openRunnerSetupLog" hidden>Open setup log</button>
+      </div>
+      <p class="muted small" id="runnerInstallNote" role="status" hidden></p>
+    </div>
+    <div class="card setup-card">
+      <div class="card-head"><h3>Game folder</h3><span id="setupGameChip" class="chip">Not set</span></div>
+      <p class="muted" id="setupGameDetail">Select your own Xbox game folder containing <code>game_scarlett_master.exe</code>.</p>
+      <div class="buttons">
+        <button class="btn" id="setupBrowseGame">Choose game folder</button>
+        <button class="btn primary" id="setupContinue" data-go="home" hidden>Continue to Home</button>
+      </div>
+    </div>
+    <div class="card setup-card" id="updatesCard">
+      <div class="card-head"><h3>Launcher updates</h3><span class="muted small u-version"></span></div>
+      <p class="muted u-text" role="status">Omega checks for new commits when it opens and every five minutes.</p>
+      <p id="releaseHelp" class="muted small" hidden>Packaged releases may follow new commits. Download the Windows bundle when it becomes available.</p>
+      <div class="buttons">
+        <button class="btn u-check">Check for updates</button>
+        <button class="btn u-releases">View releases</button>
+        <button class="btn u-verify" hidden>Repair</button>
+        <button class="btn u-force" hidden>Force update</button>
+        <button class="btn primary u-now" hidden>Update now</button>
+      </div>
+    </div>
+  </section>
+
   <!-- System -->
   <section class="page" id="page-system">
     <header class="page-head">
       <div><h2>System check</h2><p class="muted">Your PC and your Omega install. Red must be fixed before Omega can run; amber is worth a look.</p></div>
       <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
     </header>
-    <div class="card" id="updatesCard">
-      <div class="card-head"><h3>Updates</h3><span class="muted small u-version"></span></div>
-      <div class="row-actions">
-        <span class="muted u-text">…</span>
-        <span class="spacer"></span>
-        <button class="btn u-check" data-tip="Ask GitHub now. The launcher also checks by itself every 5 minutes while it is open.">Check for updates</button>
-        <button class="btn u-verify" data-tip="Check the checkout and the built files, then offer a repair: download, rebuild and reinstall everything.">Repair</button>
-        <button class="btn u-force" data-tip="Download the newest version and rebuild everything, even if it is up to date. Local changes are kept in a git stash.">Force update</button>
-        <button class="btn primary u-now">Update now</button>
-      </div>
-    </div>
     <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
     <p class="muted small" id="checkProgress" hidden></p>
     <div class="card checks" id="checkList"></div>
@@ -325,17 +362,6 @@
       <div class="hero-logos"><img class="hero-logo" src="launcher.png" alt="" data-tip="The launcher"><img class="hero-logo" src="omega.png" alt="" data-tip="The game runner"></div>
       <div><h1>Omega VI Launcher</h1><p class="muted" id="aboutVersion"></p></div>
     </header>
-    <div class="card" id="aboutUpdates">
-      <div class="card-head"><h3>Updates</h3><span class="muted small u-version"></span></div>
-      <div class="row-actions">
-        <span class="muted u-text">…</span>
-        <span class="spacer"></span>
-        <button class="btn u-check" data-tip="Ask GitHub now. The launcher also checks by itself every 5 minutes while it is open.">Check for updates</button>
-        <button class="btn u-verify" data-tip="Check the checkout and the built files, then offer a repair: download, rebuild and reinstall everything.">Repair</button>
-        <button class="btn u-force" data-tip="Download the newest version and rebuild everything, even if it is up to date. Local changes are kept in a git stash.">Force update</button>
-        <button class="btn primary u-now">Update now</button>
-      </div>
-    </div>
     <div class="card prose">
       <h3>About</h3>
       <p>Omega VI runs your own copy of the game on a Windows PC. It does not include the game or any of its files. Omega VI is free software under the GNU General Public License, version 3 or later.</p>

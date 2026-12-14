@@ -1,4 +1,4 @@
-param([string]$OutputDirectory)
+param([string]$OutputDirectory, [switch]$SelfContained)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $obj = Join-Path $PSScriptRoot 'obj'
@@ -7,13 +7,15 @@ $null = New-Item -ItemType Directory -Path $obj -Force
 # The version is the number of commits on the checkout's branch (and the
 # commit), baked in so the launcher shows the version it was built from.
 $count = git -C $repo rev-list --count HEAD
-$commit = git -C $repo rev-parse --short=7 HEAD
+$sourceCommit = git -C $repo rev-parse HEAD
+$commit = if ($sourceCommit) { $sourceCommit.Substring(0, 7) }
 $version = @()
 if (!$LASTEXITCODE -and $count -and $commit) {
-    $version = @("-p:OmegaVersion=$count", "-p:OmegaCommit=$commit", "-p:Version=0.1.$count")
+    $version = @("-p:OmegaVersion=$count", "-p:OmegaCommit=$commit", "-p:OmegaSourceCommit=$sourceCommit", "-p:Version=0.1.$count")
 }
 $output = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $repo 'target/omega-launcher' }
-dotnet publish (Join-Path $PSScriptRoot 'OmegaLauncher.csproj') @version -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:NuGetAudit=false --ignore-failed-sources -o $output
+$selfContainedArg = if ($SelfContained) { 'true' } else { 'false' }
+dotnet publish (Join-Path $PSScriptRoot 'OmegaLauncher.csproj') @version -c Release -r win-x64 --self-contained $selfContainedArg -p:PublishSingleFile=true -p:NuGetAudit=false --ignore-failed-sources -o $output
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $primary = Join-Path $output 'Omega Launcher.exe'
 Copy-Item -LiteralPath $primary -Destination (Join-Path $output 'Omega Legacy Launcher.exe') -Force

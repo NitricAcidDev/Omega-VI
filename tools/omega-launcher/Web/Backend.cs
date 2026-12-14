@@ -146,6 +146,12 @@ internal sealed partial class Backend
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
             case "checkUpdates": CheckForUpdates(); return null;
+            case "openReleases": WebLauncher.OpenExternal(ReleasesUrl); return null;
+            case "installRunnerPackage" when PreviewMode: return await InstallRunnerPackage(Bool(args, "bundled"));
+            case "repairRunnerPackage" when PreviewMode: return await RepairRunnerPackage();
+            case "openRunnerSetupLog" when PreviewMode:
+                if (File.Exists(RunnerSetupLog)) Process.Start(new ProcessStartInfo(RunnerSetupLog) { UseShellExecute = true })?.Dispose();
+                return null;
             case "update": return StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"));
             case "forceUpdate": return ForceUpdate();
             case "verify": VerifyFiles(); return null;
@@ -765,15 +771,17 @@ internal sealed partial class Backend
     {
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
-        bool hasPreview = VodkaRunner() is not null;
+        string? previewRunner = VodkaRunner();
+        bool hasPreview = previewRunner is not null;
         bool preview = PreviewMode;
         bool ready = (preview ? hasPreview : RunnerReady) && game is not null;
         bool trainerInstalled = TrainerInstalled(gameDirectory);
         bool trainerReady = !trainerPending && trainerInstalled;
         string status = launchPending && statusNote is not null ? statusNote
-            : repo is null ? "Place Omega VI Launcher inside the Omega VI checkout."
-            : preview && !hasPreview ? "Build the Omega runner with System → Update."
-            : !preview && !RunnerInstalled ? "Build the Legacy runner or use System → Update."
+            : installingRunner ? runnerInstallText ?? "Installing runner…"
+            : preview && !hasPreview ? "Install the runner in Setup & Updates."
+            : !preview && repo is null ? "The Legacy launcher needs the Omega VI checkout."
+            : !preview && !RunnerInstalled ? "Build Legacy from Setup & Updates."
             : game is null ? "Select the folder with the game executable."
             : statusNote ?? "Ready. Press F1 in game for settings.";
         int required = checks.Count(c => c.Level == Level.Required);
@@ -786,6 +794,7 @@ internal sealed partial class Backend
             running = launchPending,
             canLaunch = ready && LaunchIdle,
             vodkaAvailable = preview && hasPreview,
+            setup = SetupState(previewRunner),
             legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, LegacyExeName)),
             vodkaLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
             vodkaSelected = preview,
@@ -887,7 +896,7 @@ internal sealed partial class Backend
         }
 
         if (!RunnerInstalled)
-            return Note(shadersOnly, "Build the runner first: run Build-Omega.ps1, or System → Update.");
+            return Note(shadersOnly, "Build the runner first from Setup & Updates.");
         if (settings.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
             return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
         SyncFile();

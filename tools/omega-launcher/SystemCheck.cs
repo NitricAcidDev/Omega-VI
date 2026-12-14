@@ -69,16 +69,19 @@ internal sealed partial class Launcher
         string? vc = VcRuntime();
         checks.Add(new("Microsoft Visual C++ runtime (x64)", vc is not null ? Level.Ok : Level.Required,
             vc is not null ? $"Version {vc}" : "Not installed. The runner needs it to start.", vc is null ? "vcredist" : null, "Install"));
-        string? sdk = DotnetSdk();
-        checks.Add(new(".NET 10 SDK", sdk is not null ? Level.Ok : Level.Warning,
-            sdk is not null ? $"Version {sdk} · builds the launcher on update" : "Not found. Updates cannot rebuild the launcher without it.",
-            sdk is null ? "dotnet" : null, "Get .NET"));
-        string? cargo = FindCargo(inputs.Repo);
-        checks.Add(new("Rust toolchain (cargo)", cargo is not null ? Level.Ok : Level.Warning,
-            cargo ?? "Not found. Updates cannot rebuild the runner without it.", cargo is null ? "rust" : null, "Get Rust"));
-        string? git = OnPath("git.exe");
-        checks.Add(new("Git", git is not null ? Level.Ok : Level.Warning,
-            git ?? "Not found. Updates and Verify files need it.", git is null ? "git" : null, "Get Git"));
+        if (inputs.Repo is not null)
+        {
+            string? sdk = DotnetSdk();
+            checks.Add(new(".NET 10 SDK", sdk is not null ? Level.Ok : Level.Warning,
+                sdk is not null ? $"Version {sdk} · builds the launcher on update" : "Not found. Source builds need it.",
+                sdk is null ? "dotnet" : null, "Get .NET"));
+            string? cargo = FindCargo(inputs.Repo);
+            checks.Add(new("Rust toolchain (cargo)", cargo is not null ? Level.Ok : Level.Warning,
+                cargo ?? "Not found. Source builds need it.", cargo is null ? "rust" : null, "Get Rust"));
+            string? git = OnPath("git.exe");
+            checks.Add(new("Git", git is not null ? Level.Ok : Level.Warning,
+                git ?? "Not found. Source updates need it.", git is null ? "git" : null, "Get Git"));
+        }
 
         // Game and runners
         checks.Add(inputs.GameDirectory is { } game
@@ -90,8 +93,7 @@ internal sealed partial class Launcher
         {
             string? slot = inputs.PreviewRunner is { } previewRunner ? Path.GetDirectoryName(previewRunner) : null;
             checks.Add(new("Omega VI runner", runner ? Level.Ok : Level.Required,
-                slot ?? "Omega runner missing. Use System → Update to build it.",
-                !runner && inputs.Repo is not null ? "repair" : null, "Repair"));
+                slot ?? "Install Omega Runner NG in Setup & Updates."));
             if (slot is not null)
             {
                 bool custom = inputs.StreamlineFolder.Length > 0;
@@ -100,8 +102,7 @@ internal sealed partial class Launcher
                 checks.Add(new("NVIDIA Streamline", sl ? Level.Ok : Level.Required,
                     sl ? slDir : custom
                         ? "The selected Streamline folder is missing required DLLs. Change it under Settings → Folders."
-                        : "Streamline files are missing from the Omega runner. Use Verify files to repair.",
-                    !sl && !custom && inputs.Repo is not null ? "repair" : null, "Repair"));
+                        : "Streamline files are missing. Use Repair in Setup & Updates."));
             }
         }
         else

@@ -71,11 +71,6 @@ internal static class Program
             if (!web.FellBack)
                 return;
         }
-        if (Launcher.PreviewMode)
-        {
-            MessageBox.Show("Install Microsoft Edge WebView2 to open Omega.", "Omega VI Launcher");
-            return;
-        }
         Application.Run(new Launcher());
     }
 }
