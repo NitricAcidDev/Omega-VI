@@ -1,0 +1,460 @@
+diff --git a/crates/larp-game/src/prompts/menu.rs b/crates/larp-game/src/prompts/menu.rs
+--- a/crates/larp-game/src/prompts/menu.rs
++++ b/crates/larp-game/src/prompts/menu.rs
+@@ -11,7 +11,7 @@ use larp_core::pad::PadControl;
+ use larp_formats::gfx::{self, Contour, Edge, Movie, Point};
+ 
+ use super::font::Fonts;
+-use super::{BLACK, CELL_TWIPS, Style, WHITE, cap, label, read_icons};
++use super::{BLACK, CELL_TWIPS, Style, WHITE, cap, label, mouse, read_icons};
+ 
+ /// Straight pieces a curve of a cap or a label is cut into.
+ const CURVE_PIECES: u32 = 8;
+@@ -51,16 +51,23 @@ fn segments(contours: &[Contour]) -> Vec<[[f64; 2]; 2]> {
+     out
+ }
+ 
+-/// A key cap labelled `text` (the key caps' labels: `"\u{21B5}"` for Enter, `"Esc"`), as the
++/// A mouse glyph or key cap labelled `text` (the key caps' labels: `"\u{21B5}"` for Enter, `"Esc"`), as the
+ /// title's keyboard prompts draw it. `None` when the host's fonts lack a character of it.
+ #[must_use]
+ pub fn key_picture(text: &str) -> Option<Vec<gfx::Layer>> {
+-    let fonts = Fonts::open();
+-    let glyphs: HashMap<char, _> = text.chars().map(|c| Some((c, fonts.glyph(c)?))).collect::<Option<_>>()?;
+-    let letters = label(&[text], &glyphs)?;
++    let (white, black) = if let Some(picture) = mouse::picture(&[text]) {
++        picture
++    } else {
++        let fonts = Fonts::open();
++        let glyphs: HashMap<char, _> = text
++            .chars()
++            .map(|c| Some((c, fonts.glyph(c)?)))
++            .collect::<Option<_>>()?;
++        (vec![cap()], label(&[text], &glyphs)?)
++    };
+     Some(vec![
+-        gfx::Layer { paint: gfx::Paint::Solid(WHITE), stroke: None, segments: segments(&[cap()]) },
+-        gfx::Layer { paint: gfx::Paint::Solid(BLACK), stroke: None, segments: segments(&letters) },
++        gfx::Layer { paint: gfx::Paint::Solid(WHITE), stroke: None, segments: segments(&white) },
++        gfx::Layer { paint: gfx::Paint::Solid(BLACK), stroke: None, segments: segments(&black) },
+     ])
+ }
+ 
+diff --git a/after/crates/larp-game/src/prompts/mouse.rs b/crates/larp-game/src/prompts/mouse.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/larp-game/src/prompts/mouse.rs
+@@ -0,0 +1,240 @@
++//! Standalone mouse prompts, inspired by Kenney Input Prompts (CC0).
++use larp_formats::gfx::{Contour, Edge, Point};
++
++use super::CELL_TWIPS;
++
++const CENTER: i32 = CELL_TWIPS / 2;
++
++pub(super) fn picture(keys: &[&str]) -> Option<(Vec<Contour>, Vec<Contour>)> {
++    let [key] = *keys else {
++        return None;
++    };
++    let mut white = vec![body()];
++    let mut black = vec![
++        rect(340, 622, 940, 666),
++        rect(620, 151, 660, 245),
++        rect(620, 552, 660, 622),
++        wheel(false),
++    ];
++    // The wheel is painted as an outline, except when it is pressed.
++    if key != "MMB" {
++        black.push(wheel(true));
++    }
++    match key {
++        "LMB" => black.push(left_click()),
++        "RMB" => black.push(right_click()),
++        "MMB" | "Mouse" => {}
++        "M4" | "M5" => {
++            white.extend([rect(252, 514, 340, 697), rect(252, 727, 340, 910)]);
++            black.push(if key == "M4" {
++                rect(278, 542, 340, 669)
++            } else {
++                rect(278, 755, 340, 882)
++            });
++        }
++        "M←" => white.push(arrow(173, CENTER, Direction::Left)),
++        "M→" => white.push(arrow(1107, CENTER, Direction::Right)),
++        "M↑" => white.push(arrow(1107, CENTER, Direction::Up)),
++        "M↓" => white.push(arrow(1107, CENTER, Direction::Down)),
++        "M↔" => white.extend([
++            arrow(173, CENTER, Direction::Left),
++            arrow(1107, CENTER, Direction::Right),
++        ]),
++        "M↕" => white.extend([
++            arrow(1107, 511, Direction::Up),
++            arrow(1107, 769, Direction::Down),
++        ]),
++        _ => return None,
++    }
++    Some((white, black))
++}
++
++fn contour(x: i32, y: i32, edges: Vec<Edge>) -> Contour {
++    Contour {
++        start: Point { x, y },
++        edges,
++    }
++}
++
++fn line(x: i32, y: i32) -> Edge {
++    Edge::Line(Point { x, y })
++}
++
++fn curve(cx: i32, cy: i32, x: i32, y: i32) -> Edge {
++    Edge::Curve {
++        control: Point { x: cx, y: cy },
++        to: Point { x, y },
++    }
++}
++
++fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Contour {
++    contour(
++        left,
++        top,
++        vec![
++            line(right, top),
++            line(right, bottom),
++            line(left, bottom),
++            line(left, top),
++        ],
++    )
++}
++
++fn body() -> Contour {
++    contour(
++        CENTER,
++        122,
++        vec![
++            curve(940, 122, 940, 446),
++            line(940, 835),
++            curve(940, 1158, 640, 1158),
++            curve(340, 1158, 340, 835),
++            line(340, 446),
++            curve(340, 122, CENTER, 122),
++        ],
++    )
++}
++
++fn left_click() -> Contour {
++    // Leave a thin white perimeter so the pressed half is visible on dark scenes.
++    contour(
++        620,
++        161,
++        vec![
++            line(620, 245),
++            curve(562, 245, 562, 326),
++            line(562, 471),
++            curve(562, 552, 620, 552),
++            line(620, 622),
++            line(378, 622),
++            line(378, 446),
++            curve(378, 170, 620, 161),
++        ],
++    )
++}
++
++fn right_click() -> Contour {
++    contour(
++        660,
++        161,
++        vec![
++            curve(902, 170, 902, 446),
++            line(902, 622),
++            line(660, 622),
++            line(660, 552),
++            curve(718, 552, 718, 471),
++            line(718, 326),
++            curve(718, 245, 660, 245),
++            line(660, 161),
++        ],
++    )
++}
++
++fn wheel(hole: bool) -> Contour {
++    if hole {
++        // Opposite winding cuts the interior out of the black wheel outline.
++        contour(
++            CENTER,
++            282,
++            vec![
++                curve(599, 282, 599, 326),
++                line(599, 471),
++                curve(599, 515, CENTER, 515),
++                curve(681, 515, 681, 471),
++                line(681, 326),
++                curve(681, 282, CENTER, 282),
++            ],
++        )
++    } else {
++        contour(
++            620,
++            245,
++            vec![
++                line(660, 245),
++                curve(718, 245, 718, 326),
++                line(718, 471),
++                curve(718, 552, 660, 552),
++                line(620, 552),
++                curve(562, 552, 562, 471),
++                line(562, 326),
++                curve(562, 245, 620, 245),
++            ],
++        )
++    }
++}
++
++enum Direction {
++    Up,
++    Down,
++    Left,
++    Right,
++}
++
++fn arrow(x: i32, y: i32, direction: Direction) -> Contour {
++    let up = contour(
++        0,
++        -110,
++        vec![
++            line(107, -8),
++            line(77, 22),
++            line(22, -30),
++            line(22, 110),
++            line(-22, 110),
++            line(-22, -30),
++            line(-77, 22),
++            line(-107, -8),
++            line(0, -110),
++        ],
++    );
++    up.map(|p| {
++        let (dx, dy) = match direction {
++            Direction::Up => (p.x, p.y),
++            Direction::Down => (-p.x, -p.y),
++            Direction::Left => (p.y, -p.x),
++            Direction::Right => (-p.y, p.x),
++        };
++        Point {
++            x: x + dx,
++            y: y + dy,
++        }
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn mouse_pictures_fit_the_prompt_cell() {
++        for key in [
++            "LMB", "RMB", "MMB", "M4", "M5", "Mouse", "M↑", "M↓", "M←", "M→", "M↕", "M↔",
++        ] {
++            let (white, black) = picture(&[key]).unwrap();
++            for contours in [white, black] {
++                assert!(
++                    contours.iter().flat_map(Contour::points).all(|p| {
++                        (0..CELL_TWIPS).contains(&p.x) && (0..CELL_TWIPS).contains(&p.y)
++                    }),
++                    "{key}"
++                );
++                assert!(larp_formats::gfx::shape(1, [0, 0, 0, 255], &contours).is_some());
++            }
++        }
++    }
++
++    #[test]
++    fn each_direction_has_its_own_arrow() {
++        for (key, tip) in [
++            ("M←", Point { x: 63, y: CENTER }),
++            ("M→", Point { x: 1217, y: CENTER }),
++            ("M↑", Point { x: 1107, y: 530 }),
++            ("M↓", Point { x: 1107, y: 750 }),
++        ] {
++            let (white, _) = picture(&[key]).unwrap();
++            assert_eq!(white.len(), 2);
++            assert_eq!(white[1].start, tip);
++        }
++        assert_eq!(picture(&["M↔"]).unwrap().0.len(), 3);
++        assert_eq!(picture(&["M↕"]).unwrap().0.len(), 3);
++    }
++}
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -25,6 +25,7 @@ use larp_formats::gfx::{
+ 
+ #[cfg(windows)]
+ mod font;
++mod mouse;
+ #[cfg(windows)]
+ pub mod hook;
+ #[cfg(windows)]
+@@ -273,7 +274,7 @@ fn input_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+ /// [`input_labels`] with the bound keys given: with them, a control shows
+ /// the first of its keys that has a label; without, the stand-in pad's key.
+ /// When KBM bindings are active and the right stick axes have no keyboard key
+-/// (the mouse drives the right stick), right-stick prompts show `Mouse` / `M↑`
++/// (the mouse drives the right stick), right-stick prompts show mouse movement glyphs
+ /// instead of the controller `(R)` stick icon.
+ fn labels_for(
+     bound: Option<&[(PadControl, Vec<u8>)]>,
+@@ -301,7 +302,7 @@ fn labels_for(
+         .collect()
+ }
+ 
+-/// Mouse key-cap labels for unbound right-stick icons in KBM mode.
++/// Mouse movement labels for unbound right-stick icons in KBM mode.
+ fn right_stick_mouse_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+     if controls.is_empty()
+         || !controls.iter().all(|c| {
+@@ -321,6 +322,8 @@ fn right_stick_mouse_labels(controls: &[PadControl]) -> Option<Vec<&'static str>
+         [PadControl::RightStickDown] => Some(vec!["M\u{2193}"]),
+         [PadControl::RightStickLeft] => Some(vec!["M\u{2190}"]),
+         [PadControl::RightStickRight] => Some(vec!["M\u{2192}"]),
++        [PadControl::RightStickUp, PadControl::RightStickDown] => Some(vec!["M↕"]),
++        [PadControl::RightStickLeft, PadControl::RightStickRight] => Some(vec!["M↔"]),
+         _ => Some(vec!["Mouse"]),
+     }
+ }
+@@ -349,42 +352,9 @@ fn cap() -> Contour {
+     }
+ }
+ 
+-/// A mouse silhouette. The white cutouts leave the pressed button visibly filled.
+-fn mouse_button(button: &str) -> Vec<Contour> {
+-    fn polygon(coords: &[(i32, i32)], hole: bool) -> Contour {
+-        let mut points: Vec<Point> = coords.iter().map(|&(x, y)| Point { x, y }).collect();
+-        if hole {
+-            points.reverse();
+-        }
+-        let start = points[0];
+-        let edges = points.into_iter().skip(1).chain([start]).map(Edge::Line).collect();
+-        Contour { start, edges }
+-    }
+-
+-    let mut contours = vec![
+-        polygon(&[(500, 230), (780, 230), (925, 345), (955, 470), (955, 780),
+-            (895, 940), (755, 1050), (525, 1050), (385, 940), (325, 780),
+-            (325, 470), (355, 345)], false),
+-        polygon(&[(400, 565), (880, 565), (880, 760), (832, 887), (730, 975),
+-            (550, 975), (448, 887), (400, 760)], true),
+-    ];
+-    if button != "LMB" {
+-        contours.push(polygon(&[(515, 305), (598, 305), (598, 490),
+-            (400, 490), (420, 382)], true));
+-    }
+-    if button != "RMB" {
+-        contours.push(polygon(&[(682, 305), (765, 305), (860, 382),
+-            (880, 490), (682, 490)], true));
+-    }
+-    contours
+-}
+-
+ /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
+ /// in two rows of two keys for four. `None` when a character has no glyph.
+ fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
+-    if let [button @ ("LMB" | "RMB")] = *keys {
+-        return Some(mouse_button(button));
+-    }
+     let rows: Vec<String> = if keys.len() == 4 {
+         keys.chunks(2).map(<[&str]>::concat).collect()
+     } else {
+@@ -642,22 +612,24 @@ fn key_caps_for(
+     }
+     let mut bodies: Vec<ShapeBody> = Vec::new();
+     for (number, shapes) in &icons {
+-        // The back shape becomes the cap, the next one the label, and any
+-        // further ones nothing.
++        // Use the existing back and front shapes for the white and black art.
+         let [back, front, rest @ ..] = shapes.as_slice() else {
+             continue;
+         };
+         let Some(keys) = controls(*number).and_then(labels) else {
+             continue;
+         };
+-        let Some(label) = label(&keys, &glyphs).and_then(|label| gfx::shape(*front, BLACK, &label))
+-        else {
++        let (white, black) = if let Some(picture) = mouse::picture(&keys) {
++            picture
++        } else if let Some(letters) = label(&keys, &glyphs) {
++            (vec![cap()], letters)
++        } else {
+             continue;
+         };
+         // Fill style 0, as the title's own shapes have it: with the cap's
+         // colour as style 1, the first screen stayed black in one run.
+-        bodies.push(gfx::shape(*back, WHITE, &[cap()]).ok_or(Refusal::Unreadable)?);
+-        bodies.push(label);
++        bodies.push(gfx::shape(*back, WHITE, &white).ok_or(Refusal::Unreadable)?);
++        bodies.push(gfx::shape(*front, BLACK, &black).ok_or(Refusal::Unreadable)?);
+         for &shape in rest {
+             bodies.push(gfx::shape(shape, BLACK, &[]).ok_or(Refusal::Unreadable)?);
+         }
+@@ -1431,9 +1403,19 @@ mod tests {
+         assert_eq!(labels_for(Some(&bound), &[PadControl::A]), Some(vec!["Shift"]));
+         assert_eq!(labels_for(Some(&bound), &[PadControl::RightTrigger]), Some(vec!["LMB"]));
+         assert_eq!(labels_for(Some(&bound), &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
+-        // Not bound to keyboard keys (the right stick is the mouse): show Mouse key caps
+-        // instead of leaving the controller (R) stick icon.
+-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightStickUp]), Some(vec!["M\u{2191}"]));
++        // Unbound right-stick directions use mouse movement pictures.
++        for (controls, expected) in [
++            (&[PadControl::RightStickUp][..], "M↑"),
++            (&[PadControl::RightStickDown][..], "M↓"),
++            (&[PadControl::RightStickLeft][..], "M←"),
++            (&[PadControl::RightStickRight][..], "M→"),
++            (&[PadControl::RightStickUp, PadControl::RightStickDown][..], "M↕"),
++            (&[PadControl::RightStickLeft, PadControl::RightStickRight][..], "M↔"),
++        ] {
++            assert_eq!(labels_for(Some(&bound), controls), Some(vec![expected]));
++        }
++        let stick_key = [(PadControl::RightStickUp, vec![b'I'])];
++        assert_eq!(labels_for(Some(&stick_key), &[PadControl::RightStickUp]), Some(vec!["I"]));
+         assert_eq!(
+             labels_for(
+                 Some(&bound),
+@@ -1513,12 +1495,12 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn middle_click_uses_darners_mmb_keycap() {
++    fn middle_click_uses_a_mouse_picture() {
+         let bound = [(PadControl::RightStick, vec![0x04])];
+         let keys = super::labels_for(Some(&bound), &[PadControl::RightStick]).unwrap();
+         assert_eq!(keys, ["MMB"]);
+-        assert!(super::label(&keys, &HashMap::new()).is_none());
+-        assert_eq!(super::label(&keys, &squares("MMB")).unwrap().len(), 3);
++        assert_ne!(super::mouse::picture(&keys), super::mouse::picture(&["Mouse"]));
++        assert!(super::mouse::picture(&keys).is_some());
+     }
+ 
+     #[test]
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -477,8 +477,8 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>, menu_key: u8) -> (PadState, Ve
+         pad_signature = (pad_signature << 4) | u64::from((step & 15) as u32);
+     }
+     crate::playtime::note_pads(pad_signature);
+-    // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+-    const KEYS: [(u8, u32); 11] = [
++    // Virtual keys: F1, the arrows, Enter, Space, Escape, Tab, Page Up, Page Down.
++    const KEYS: [(u8, u32); 12] = [
+         (b'Q', menu::PREV_PAGE),
+         (b'E', menu::NEXT_PAGE),
+         (0x26, menu::UP),
+@@ -486,6 +486,7 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>, menu_key: u8) -> (PadState, Ve
+         (0x25, menu::LEFT),
+         (0x27, menu::RIGHT),
+         (0x0D, menu::CONFIRM),
++        (0x20, menu::CONFIRM),
+         (0x1B, menu::BACK),
+         (0x09, menu::TAB_FOCUS),
+         (0x21, menu::PREV_PAGE),
