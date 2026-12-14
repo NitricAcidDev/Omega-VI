@@ -11,6 +11,37 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Start-menu pictures differ between PCs.** Tile artwork is stored in
+`%LOCALAPPDATA%\Omega\menu-art`; the runner reads that local directory and
+shows fallback art when files are missing. Other installs therefore do not
+receive locally supplied pictures automatically. The requested repository
+bundle was rejected by automatic review because `docs/asset-policy.md`
+excludes game screenshots and captures from Git. Keep the artwork outside
+the repository; users can supply their own permitted screenshots to the
+local menu-art folder.
+
+**DLSS Neural Rendering compatibility return — port plan.** Omega's current
+runner and launcher accept a user-supplied NVIDIA-signed `nvngx_dlssnr.dll`.
+That path cannot use the additional openNR compatibility runtime described by
+VODKA v0.7.3 (`8ae22b0`). Before implementing, compare only its NR runtime,
+component installer and settings wiring against Omega's current runner; do not
+merge the whole upstream release. Keep the native NVIDIA-signed path for RTX
+50 separate from the RTX 20/30/40 compatibility path. The latter must use the
+upstream SHA-256-pinned file in its own runtime directory, require native
+Windows and the documented 610.88+ driver, and never weaken system-wide
+Authenticode checks or use an OptiScaler proxy. Do not put runtime DLLs in
+the repository. Keep NR off by default and report a distinct reason when a
+runtime is missing, its hash/signature fails, the GPU/driver is unsupported,
+or NGX does not offer `DLSSNR.Available`. Add the optional download to Get
+Runtimes only after reviewing its source and checksum, extracting only the
+verified DLL, and installing it with rollback. Preserve the existing F1
+strength setting and verify that NR off leaves normal upscaling, Ray
+Reconstruction and frame generation unchanged. VODKA calls this path
+experimental; its v0.7.3 reports include both a compatibility-loader
+verification failure on an RTX 3080 Ti and a white/gray veil report on an
+RTX 4090. Recheck those upstream issues and do not treat the port as ready
+until the owner verifies supported hardware. See the [v0.7.3 release](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3), [verification issue](https://github.com/skuza-oss/vodka/issues/2339), and [image-quality issue](https://github.com/skuza-oss/vodka/issues/2323).
+
 **Runner NG start screen and input.** The owner reported the sun continuing
 below the horizon and delayed hover on start-screen buttons. The waterfront
 now clips the sun at the shoreline. The focus outline is composed separately
