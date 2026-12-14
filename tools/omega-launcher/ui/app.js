@@ -1035,6 +1035,9 @@ function buildMods() {
   $("#trainerInstall").onclick = () => run("trainer");
   $("#trainerRemove").onclick = () => run("trainerRemove");
   $("#trainerSource").onclick = () => run("url", { url: "https://github.com/modpapi/scripthook-vi" });
+  $("#aboutFluxer").onclick = () => run("openFluxer");
+  $("#aboutGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
+  $("#aboutIssues").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI/issues" });
   const updatesToggle = $("#modUpdatesToggle");
   const updatesContent = $("#modUpdatesContent");
   const setUpdatesExpanded = expanded => {
@@ -1050,6 +1053,21 @@ function buildMods() {
     setUpdatesExpanded(true);
     run("updateAllMods");
   };
+
+  const debugCard = $("#aboutDebugTools");
+  const debugTrigger = $("#aboutDebugTrigger");
+  let debugClicks = 0, debugTimer;
+  debugTrigger.onclick = () => {
+    debugClicks++;
+    clearTimeout(debugTimer);
+    if (debugClicks >= 5) {
+      debugClicks = 0;
+      debugCard.hidden = !debugCard.hidden;
+      if (!debugCard.hidden) show("about");
+    } else debugTimer = setTimeout(() => { debugClicks = 0; }, 1600);
+  };
+  $("#menuArtEnabled").onchange = e => run("menuArtSet", { enabled: e.target.checked });
+  $("#menuArtImport").onclick = () => run("menuArtImport");
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
@@ -1302,6 +1320,10 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 
 function renderState() {
   const s = state;
+  if (s.menuArt) {
+    $("#menuArtEnabled").checked = !!s.menuArt.enabled;
+    $("#menuArtStatus").textContent = `${s.menuArt.count || 0} local image files in menu-art. ${s.menuArt.enabled ? "Using custom art when available." : "Built-in artwork is active."}`;
+  }
   const gameCard = $(".game-card");
   const selected = !!s.vodkaSelected;
   $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;

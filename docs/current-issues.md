@@ -11,14 +11,15 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
-**Start-menu pictures differ between PCs.** Tile artwork is stored in
-`%LOCALAPPDATA%\Omega\menu-art`; the runner reads that local directory and
-shows fallback art when files are missing. Other installs therefore do not
-receive locally supplied pictures automatically. The requested repository
-bundle was rejected by automatic review because `docs/asset-policy.md`
-excludes game screenshots and captures from Git. Keep the artwork outside
-the repository; users can supply their own permitted screenshots to the
-local menu-art folder.
+**Start-menu pictures differ between PCs.** Tile artwork remains local in
+`%LOCALAPPDATA%\Omega\menu-art`. In the preview launcher, five quick clicks on
+the About title reveal Debug settings, with a persistent local-art toggle and
+ZIP import using the existing BMP filenames. Import validates an allowlist,
+24-bit BMP headers, dimensions and compressed and expanded size limits. It
+does not download images or add them to Git. Verify the toggle survives
+restart, ZIP layouts with and without a top-level `menu-art` directory, bad
+archives, and fallback art when disabled or files are missing. User-supplied
+screenshots stay outside the repository under the asset policy.
 
 **DLSS Neural Rendering compatibility return — port plan.** Omega's current
 runner and launcher accept a user-supplied NVIDIA-signed `nvngx_dlssnr.dll`.
