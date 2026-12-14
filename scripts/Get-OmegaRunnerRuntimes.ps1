@@ -154,7 +154,14 @@ function Get-VerificationError {
     param([string]$Path, [string]$Sha256, [string]$Signer)
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'file is missing' }
-    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $sha.Dispose()
+        $stream.Dispose()
+    }
     if ($actual -ne $Sha256) { return "SHA-256 is $actual, expected $Sha256" }
     if ($Signer -and [IO.Path]::GetExtension($Path) -eq '.dll') {
         $signature = Get-AuthenticodeSignature -LiteralPath $Path

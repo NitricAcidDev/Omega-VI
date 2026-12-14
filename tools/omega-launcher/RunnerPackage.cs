@@ -145,6 +145,8 @@ internal static class RunnerPackage
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
+        // Windows PowerShell must find its own modules even when launched from PowerShell 7.
+        start.Environment.Remove("PSModulePath");
         foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
             script, "-Destination", stage }) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException("Windows PowerShell could not start.");
