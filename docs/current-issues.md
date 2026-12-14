@@ -65,8 +65,18 @@ while its patched mapping is active. In that context Space can send its
 mapped secondary button, or Accept in the equipment wheel. Verify phone
 Select and Reminders, equip with both keys while holding Tab, and Space
 jumping after release and another press. Check sprint independently.
+The owner also reports that mouse-wheel up/down does not change radio
+stations. The window handler only routed wheel input to the radial selector
+while camera capture was active, although opening that selector can release
+capture. Patch 333 routes wheel events whenever the radial selector is open
+and accepts those notches without requiring capture. The patch applies after
+the driving-controls patch; verify station changes in the live radio wheel
+with wheel up and down, then confirm ordinary menu scrolling is unchanged.
 The full Runner NG patch stack applies to Vodka v0.6.3 and passes a
-Windows x64 Cargo compile check. Gameplay verification remains open.
+Windows x64 Cargo release build. Patch 332's fallback initially referenced
+`driving` before its declaration; the declaration now precedes its closures.
+The corrected runner compiled and was installed. Gameplay verification remains
+open for the station scroll and the other input mappings.
 Mouse prompts now import the CC0 Kenney PNGs supplied by the v0.8.11
 controller-icons mod. Single directions use the corresponding arrow from
 the pair. Build 86338797a7de7cee passed 67 prompt tests. The generated masks
@@ -126,6 +136,16 @@ records the first unresponsive sample and any recovery in
 `game-window.log` so the next incident can be matched to render telemetry
 in `game-stderr.log`. Check the window and submission thread stacks
 before changing renderer waits.
+
+**First-person exit plays a water sound.** The owner reports that a water-like
+sound plays when leaving Omega's first-person camera (reported 14 December
+2026). The F5 path currently only calls `firstperson::set`, and the camera
+detour changes the selected camera; neither path issues an audio request. The
+cause is unverified. Reproduce by toggling first person off, then compare dry
+ground with a location in or beside water and compare F5 with the F1 setting.
+Check the game camera transition and contextual input dispatch before changing
+audio. Do not suppress the game's water sounds globally. Verify both toggle
+directions and normal water audio after a targeted fix.
 
 **Phone photo exports and Photo Studio.** Verify two consecutive phone
 captures appear as separate JPEGs in Pictures → Omega VI → the game's
@@ -1040,6 +1060,13 @@ the per-event RT, texture and draw counters.
 | Shader and pipeline coverage | Patch 72 (6 December) lowers the last compute program that stopped at "a lane mask holding lanes elsewhere read as data" (`dbdbf362`): a mask set in every lane outside an EXEC of its writing block is read as the ballot of its bit ORed with the complement of that EXEC's ballot, where one host wave is the whole console wave (folded programs on NVIDIA). A synthetic program of that shape failed with exactly that error before and lowers now; its card check is `a_mask_with_lanes_outside_exec_is_read_as_the_consoles_number_inside_a_branch` in `folded_tests.rs` (Windows, runs on the card). Confirm `dbdbf362` translates in the next warm-up log; if it still stops, its form is the two-host-wave exchange, which this does not cover. The current Series X log still reports a Wave64 translation failure. Record the affected pass and validate its host pipeline before calling coverage complete. Check that first-launch preparation and manual warm-up use the same settings as gameplay and handle cancellation. |
 
 ## Launcher follow-ups
+
+**Runner build script checkout.** On 14 December 2026,
+`Build-OmegaRunner.ps1` applied all runner patches but stopped at its managed
+source checkout with `fatal: unable to write new index file`. The same patched
+source compiled in release mode and the runner was installed using the normal
+release settings. Diagnose the scripted Git checkout/index failure before
+relying on the standard build path again.
 
 **First release install outside a checkout.** The old launcher was a single
 file that still needed the .NET Desktop Runtime. Its update controls also
