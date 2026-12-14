@@ -1,0 +1,260 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using static OmegaLauncher.Launcher;
+
+namespace OmegaLauncher.Web;
+
+internal sealed partial class Backend
+{
+    private static string RevivedMpRoot => Path.Combine(OmegaPaths.Root, "revived-mp");
+    private static string RevivedMpProgram => Path.Combine(RevivedMpRoot, "program");
+    private static string RevivedMpLauncher => Path.Combine(RevivedMpProgram, "ReVIved-Launcher.exe");
+    private static string RevivedMpVersionFile => Path.Combine(RevivedMpProgram, "version.txt");
+    private static string RevivedMpData => Path.Combine(RevivedMpRoot, "data");
+    private static string RevivedMpRuntime => Path.Combine(RevivedMpData, "runtime");
+    private static string RevivedMpLarp => Path.Combine(RevivedMpRuntime, "CNF-Larp");
+
+    private static bool RevivedMpInstalled =>
+        File.Exists(RevivedMpVersionFile) && File.Exists(RevivedMpLauncher) &&
+        Directory.Exists(Path.Combine(RevivedMpProgram, "mods")) &&
+        Directory.Exists(Path.Combine(RevivedMpProgram, "server"));
+
+    private bool revivedMpPending;
+    private string? revivedMpMessage;
+
+    private object? RevivedMpState()
+    {
+        if (!PreviewMode) return null;
+        bool installed = RevivedMpInstalled;
+        string? version = null;
+        try { if (installed) version = File.ReadAllText(RevivedMpVersionFile).Trim(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return new
+        {
+            pending = revivedMpPending,
+            installed,
+            version,
+            canChange = repo is not null && LaunchIdle,
+            canOpen = installed && !revivedMpPending && LaunchIdle && !RunnerIsRunning() && !RevivedLauncherRunning(),
+            text = revivedMpPending ? (installed ? "Updating ReVIvedMP…" : "Installing ReVIvedMP…")
+                : revivedMpMessage ?? (installed
+                    ? "Open the ReVIvedMP launcher to host or join. It keeps its settings and save backups in Omega."
+                    : "Install the official ReVIvedMP launcher and Windows server package. Host and join are managed in its own window."),
+        };
+    }
+
+    private async Task ChangeRevivedMpAsync(bool remove, string? releaseVersion = null)
+    {
+        if (repo is null || revivedMpPending || launchPending) return;
+        if (RunnerIsRunning() || RevivedLauncherRunning())
+        {
+            revivedMpMessage = "Close the game and ReVIvedMP launcher before changing its files.";
+            PushState();
+            return;
+        }
+
+        revivedMpPending = true;
+        revivedMpMessage = null;
+        PushState();
+        try
+        {
+            Directory.CreateDirectory(StateDir);
+            var start = new ProcessStartInfo("powershell.exe")
+            {
+                WorkingDirectory = repo,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", Path.Combine(repo, "scripts", "Install-ReVivedMP.ps1") })
+                start.ArgumentList.Add(argument);
+            if (remove) start.ArgumentList.Add("-Remove");
+            else
+            {
+                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "revivedMp")?.Target ?? "0.1.134";
+                releaseVersion = releaseVersion.TrimStart('v', 'V');
+                if (Regex.IsMatch(releaseVersion, @"\A[0-9]+\.[0-9]+\.[0-9]+\z"))
+                {
+                    start.ArgumentList.Add("-ReleaseVersion");
+                    start.ArgumentList.Add(releaseVersion);
+                }
+            }
+            using var installer = Process.Start(start) ?? throw new IOException("Could not start the ReVIvedMP installer.");
+            Task output = installer.StandardOutput.ReadToEndAsync();
+            Task errors = installer.StandardError.ReadToEndAsync();
+            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
+            File.WriteAllText(Path.Combine(StateDir, "revived-mp.log"), ((Task<string>)output).Result + Environment.NewLine + ((Task<string>)errors).Result);
+            revivedMpMessage = installer.ExitCode == 0
+                ? (remove ? "ReVIvedMP launcher files removed. Its data and save backups were kept." : "ReVIvedMP installed and verified.")
+                : "Could not change ReVIvedMP. See revived-mp.log in Open logs.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            revivedMpMessage = "Could not change ReVIvedMP. " + error.Message;
+        }
+        finally
+        {
+            revivedMpPending = false;
+            PushState();
+        }
+    }
+
+    private object? OpenRevivedMp()
+    {
+        if (!RevivedMpInstalled) return new { toast = "Install ReVIvedMP from Mods first." };
+        if (RevivedLauncherRunning()) return new { toast = "ReVIvedMP is already open." };
+        if (launchPending || RunnerIsRunning()) return new { toast = "Close the game before opening ReVIvedMP." };
+        try
+        {
+            if (GamePath() is not { } game || VodkaRunner() is not { } runner)
+                return new { toast = "Choose a game folder and install Omega Runner NG first." };
+            Directory.CreateDirectory(RevivedMpData);
+            string roaming = Path.Combine(RevivedMpData, "appdata");
+            string local = Path.Combine(RevivedMpData, "localappdata");
+            Directory.CreateDirectory(roaming);
+            Directory.CreateDirectory(local);
+            ConfigureRevivedRuntime(game, runner);
+            var start = new ProcessStartInfo(RevivedMpLauncher)
+            {
+                WorkingDirectory = RevivedMpProgram,
+                UseShellExecute = false,
+            };
+            start.Environment["APPDATA"] = roaming;
+            start.Environment["LOCALAPPDATA"] = local;
+            start.Environment["REVIVED_LAUNCHER_HOME"] = RevivedMpProgram;
+            SetRevivedRunnerEnvironment(start, game, runner);
+            Process.Start(start)?.Dispose();
+            return new { toast = "ReVIvedMP is opening. Host or Join will use Omega Runner NG and its current settings." };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return new { toast = "Could not open ReVIvedMP. " + error.Message };
+        }
+    }
+
+    private void ConfigureRevivedRuntime(string game, string runner)
+    {
+        string bin = Path.Combine(RevivedMpLarp, "bin");
+        Directory.CreateDirectory(bin);
+        File.WriteAllText(Path.Combine(RevivedMpLarp, "game-dir.txt"), Path.GetDirectoryName(game) + "\r\n");
+        File.WriteAllText(Path.Combine(RevivedMpLarp, "options.ini"), "frame_rate = 60\r\nstream_budget = default\r\n");
+        File.WriteAllText(Path.Combine(RevivedMpLarp, "series-s.cmd"), RevivedSeriesScript("series-s"));
+        File.WriteAllText(Path.Combine(RevivedMpLarp, "series-x.cmd"), RevivedSeriesScript("series-x"));
+
+        // ReVIved validates a Larp-shaped folder. Its host/join scripts below use the
+        // selected Omega executable directly, so keep this link only as the launcher's
+        // required marker. Recreate it after runner slot updates.
+        string marker = Path.Combine(bin, "larp.exe");
+        if (File.Exists(marker)) File.Delete(marker);
+        if (!CreateHardLink(marker, runner, IntPtr.Zero))
+            throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),
+                "Could not connect ReVIvedMP to Omega Runner NG.");
+    }
+
+    private static string RevivedSeriesScript(string console) =>
+        "@echo off\r\n" +
+        "set /p LARP_GAME_DIR=<\"%~dp0game-dir.txt\"\r\n" +
+        "set \"OMEGA_REVIVED_EXTRA_ARGS=\"\r\n" +
+        "if defined OMEGA_VRAM_BUDGET_MB set \"OMEGA_REVIVED_EXTRA_ARGS=--card-budget %OMEGA_VRAM_BUDGET_MB%\"\r\n" +
+        "set \"OMEGA_REVIVED_GAME_ARGS=\"\r\n" +
+        "if \"%OMEGA_SKIP_BINK%\"==\"1\" set \"OMEGA_REVIVED_GAME_ARGS=-- -skipToIIS\"\r\n" +
+        "\"%OMEGA_REVIVED_RUNNER%\" run \"%LARP_GAME_DIR%\\game_scarlett_master.exe\" --execute --console " + console +
+        " %OMEGA_REVIVED_EXTRA_ARGS% %OMEGA_REVIVED_GAME_ARGS%\r\n";
+
+    private void SetRevivedRunnerEnvironment(ProcessStartInfo start, string game, string runner)
+    {
+        SyncFile();
+        string slot = Path.GetDirectoryName(runner)!;
+        string gameFolder = Path.GetDirectoryName(game)!;
+        start.Environment["OMEGA_REVIVED_RUNNER"] = runner;
+        start.Environment["LARP_GAME_DIR"] = gameFolder;
+        start.Environment["LARP_LOG"] = "info";
+        start.Environment["LARP_SHADER_REPLACE"] = Path.Combine(slot, "shader-replace");
+        start.Environment["LARP_DLSS_PATH"] = Path.Combine(slot, "dlss");
+        string streamline = settings.StreamlineFolder is { Length: > 0 } custom
+            ? custom : Path.Combine(slot, "streamline");
+        if (!PreviewStreamlinePresent(streamline))
+            throw new InvalidOperationException("Choose a Streamline folder containing sl.interposer.dll and sl.common.dll, or clear the override to use the bundled SDK.");
+        start.Environment["LARP_STREAMLINE_DIR"] = streamline;
+        start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
+        start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
+        start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
+        start.Environment["LARP_RT"] = PreviewRt;
+        start.Environment["LARP_MODS_DIR"] = Path.Combine(RevivedMpProgram, "mods");
+        start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
+        start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
+        start.Environment["OMEGA_PREVIEW_VI_MP"] = "0";
+        start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = "0";
+        start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
+        start.Environment["OMEGA_COOP_PADS"] = "0";
+        start.Environment["OMEGA_START_MENU"] = "0";
+        start.Environment["OMEGA_PLAYTIME"] = "1";
+        start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
+        start.Environment["LARP_LAZY_PIPELINES"] = "0";
+        start.Environment["LARP_DATA_DIR"] = Path.Combine(RevivedMpData, "saves");
+        start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
+        start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
+        start.Environment["OMEGA_RUNNER_VERSION"] = BuiltVersion ?? "";
+        if (VodkaDefaultsPath(game, settings.SeriesX) is { } defaults)
+            start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
+        else
+            start.Environment.Remove("OMEGA_GRAPHICS_DEFAULTS");
+        start.Environment["OMEGA_PHOTOS_DIR"] = fileValues.GetValueOrDefault("OMEGA_PHOTOS_DIR", "");
+        start.Environment["OMEGA_PICTURES_DIR"] = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" :
+            fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") == "0" ? "0" : "simple";
+        start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
+        start.Environment["OMEGA_FG_FPS_CAP"] = fileValues.GetValueOrDefault("OMEGA_FG_FPS_CAP", "");
+        start.Environment["OMEGA_SKIP_BINK"] = fileValues.GetValueOrDefault("OMEGA_SKIP_BINK", "");
+        start.Environment["OMEGA_PANEL_SEE"] = fileValues.GetValueOrDefault("OMEGA_PANEL_SEE", "");
+        start.Environment["OMEGA_HUD_SIDE"] = fileValues.GetValueOrDefault("OMEGA_HUD_SIDE", "left");
+        foreach (string group in new[] { "FPS", "GAME", "PICTURE", "GPU", "MEMORY", "CPU", "SPECS", "GRAPHS" })
+            start.Environment["OMEGA_PANEL_" + group] = fileValues.GetValueOrDefault("OMEGA_PANEL_" + group) == "0" ? "0" : "1";
+        if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
+            start.Environment["LARP_PROMPTS"] = prompt;
+        if (fileValues.GetValueOrDefault("OMEGA_DS_TRIGGERS") == "0") start.Environment["LARP_DS_TRIGGERS"] = "0";
+        if (fileValues.GetValueOrDefault("OMEGA_DS_LIGHTBAR") is { Length: > 0 } color) start.Environment["LARP_DS_LIGHTBAR"] = color;
+        if (fileValues.GetValueOrDefault("OMEGA_VODKA_MNK") == "0") start.Environment["LARP_MNK"] = "0";
+        if (fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is "4096" or "6144" or "8192" or "10240" or "12288")
+            start.Environment["OMEGA_VRAM_BUDGET_MB"] = fileValues["OMEGA_VRAM_BUDGET_MB"];
+        else start.Environment.Remove("OMEGA_VRAM_BUDGET_MB");
+        var catalog = VodkaCatalog(runner, VodkaDefaultsPath(game, settings.SeriesX));
+        string? preset = fileValues.GetValueOrDefault("OMEGA_DLSS_PRESET", "");
+        if (preset == "auto")
+        {
+            var mode = catalog.SingleOrDefault(row => row.Key == "upscaler_mode");
+            preset = (mode is { Value.Length: > 0 } ? mode.Value : mode?.DefaultValue) switch
+            {
+                "performance" => "m",
+                "ultra performance" => "l",
+                _ => "k",
+            };
+        }
+        start.Environment.Remove("LARP_DLSS_PRESET");
+        if (preset is "j" or "k" or "l" or "m") start.Environment["LARP_DLSS_PRESET"] = preset;
+        start.Environment.Remove("LARP_XESS_FG");
+        string? frames = catalog.SingleOrDefault(row => row.Key == "frame_generation")?.Value;
+        if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" && frames is "2x" or "3x" or "4x")
+            start.Environment["LARP_XESS_FG"] = frames[..1];
+        var output = catalog.SingleOrDefault(row => row.AtLaunch);
+        start.Environment.Remove("LARP_RESOLUTION");
+        if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
+        Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);
+        Directory.CreateDirectory(start.Environment["LARP_DATA_DIR"]!);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateHardLink(string fileName, string existingFileName, IntPtr securityAttributes);
+
+    private static bool RevivedLauncherRunning()
+    {
+        bool running = false;
+        foreach (var process in Process.GetProcessesByName("ReVIved-Launcher"))
+        {
+            using (process) running = true;
+        }
+        return running;
+    }
+}

@@ -52,32 +52,22 @@ Game Settings, Quick Settings, per-save play time and shader warm-up.
 The Game quality tab includes draw distance, population density and TAA.
 The Frame generation FPS cap applies only while a generator is running.
 
-Enable each multiplayer mod in Mods to show its own start-screen tile.
-Choose **Kerosene MP → Co-op MP** on the runner's start screen to open
-**Host lobby** or **Join lobby**. Type or paste the six-character code in
-the code field to join. **Host lobby** resumes co-op Story from the host's local
-`kerosene-mp-saves` folder inside the active Omega profile. **Join** uses
-a temporary guest save folder that is discarded after the session.
-**Continue** uses the profile's personal story saves and starts without
-the multiplayer addon. At first host launch Omega can copy a local
-**Building a Life** checkpoint into the co-op profile. If that checkpoint is unavailable, use **Mods → Kerosene
-Multiplayer** to pick the story save from just after Lucia leaves prison. A prepared checkpoint under
-`kerosene-mp-chapter1\<title ID>\saves` is also supported. Existing co-op
-saves take precedence. Omega prepares its own autosave from the selected
-checkpoint when the co-op profile has no autosave yet. The tile switches
-sessions so the title opens the co-op save folder with the same graphics,
-input, and launcher settings.
+The current multiplayer setup is **ReVIvedMP**. Install or update it from
+**Mods**, then choose **Host** or **Join** in its official launcher. Omega
+prepares a private Larp-compatible adapter at
+`%LOCALAPPDATA%\Omega\revived-mp\data\localappdata\CNF-Larp`; ReVIvedMP
+auto-detects that adapter, and its Host/Join scripts launch Omega Runner NG.
+The session inherits the selected graphics, DLSS, resolution, bindings,
+cache, and custom-mod settings. ReVIvedMP launcher settings live under
+`revived-mp\data\appdata`, and multiplayer saves live under
+`revived-mp\data\saves`, apart from personal story saves. The install/update
+button verifies the official GitHub SHA-256. Current ReVIvedMP connections
+use a home network or VPN.
 
-Choose **Kerosene MP → Sandbox MP** to host or join a multiplayer
-Sandbox lobby. Sandbox needs the Kerosene Multiplayer addon and a compatible
-checkpoint. Each session starts from a fresh copy of the fixed checkpoint,
-and any story saves created during play are discarded at exit. Sandbox
-and co-op guests retain their own game-written Player profile so the
-title can remember completed setup across launches. Sandbox runs
-without achievement mods. Home tracks Sandbox MP and Co-op MP separately
-and includes both in the total. Both multiplayer
-modes use the active profile's graphics and controls and carry over the
-latest Kerosene menu settings.
+The previous Kerosene MP runner tile and session commands are retired in
+Omega Runner NG. Its files and existing `kerosene-mp-saves` and sandbox data
+are retained; Omega does not migrate, overwrite, or delete them. Kerosene's
+story-mode menu remains a separate optional mod.
 
 The VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.
@@ -110,12 +100,14 @@ checks the folder on the next story launch after checking its normal mod
 folders. VI-MP sessions skip the custom folder.
 
 The preview runner's start screen can use local tile artwork. In About, click
-**Omega VI Launcher** five times quickly to reveal **Debug settings**. Import a ZIP made
-from the `menu-art` folder, or containing its BMP files at the archive root.
+**Omega VI Launcher** five times quickly to reveal **Debug settings**. Turn on
+**Enable debug mode** before using custom art; when it is off, custom art is
+disabled and the runner uses built-in artwork. Import a ZIP made from the
+`menu-art` folder, or containing its BMP files at the archive root.
 The launcher accepts only recognized 24-bit BMP filenames and stores them in
 `%LOCALAPPDATA%\Omega\menu-art`; matching names replace existing files and
-unmatched files stay. Toggle **Use local menu art** off to use the runner's
-built-in artwork. Supported names are `continue.bmp`, `vi-mp.bmp`,
+unmatched files stay. With Debug mode enabled, toggle **Use local menu art** off
+to use the runner's built-in artwork. Supported names are `continue.bmp`, `vi-mp.bmp`,
 `kerosene.bmp`, `settings.bmp`, `sandbox.bmp`, `co-op.bmp`, `fluxer.bmp`, and
 `continue-01.bmp` through `continue-09.bmp` for the fading carousel. Packs
 remain on that PC; the launcher neither fetches nor ships them. Keep game

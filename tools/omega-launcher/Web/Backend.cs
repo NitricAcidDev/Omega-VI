@@ -93,7 +93,7 @@ internal sealed partial class Backend
         if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or "trainer" or "trainerRemove" or
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
             "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or
-            "meritlineInstall" or "meritlineRemove"))
+            "revivedMpOpen" or "revivedMpInstall" or "revivedMpRemove" or "meritlineInstall" or "meritlineRemove"))
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
         {
@@ -128,6 +128,9 @@ internal sealed partial class Backend
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
             case "viMpBrowse" when PreviewMode: return LaunchVodka(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
+            case "revivedMpInstall" when PreviewMode: await ChangeRevivedMpAsync(remove: false); return null;
+            case "revivedMpRemove" when PreviewMode: await ChangeRevivedMpAsync(remove: true); return null;
+            case "revivedMpOpen" when PreviewMode: return OpenRevivedMp();
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiStart" when PreviewMode:
@@ -145,6 +148,7 @@ internal sealed partial class Backend
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
+            case "debugModeSet": return SetDebugMode(Bool(args, "enabled"));
             case "menuArtSet": return SetMenuArtEnabled(Bool(args, "enabled"));
             case "menuArtImport": return ImportMenuArtPack();
             case "checkUpdates": CheckForUpdates(); return null;
@@ -814,6 +818,7 @@ internal sealed partial class Backend
                 kerosene = KeroseneInstalled,
                 keroseneMulti = KeroseneMultiInstalled,
                 viMp = PreviewMode && ViMpInstalled && !viMpPending,
+                revivedMp = PreviewMode && RevivedMpInstalled && !revivedMpPending,
                 vodkaBindings = PreviewMode && File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
             },
@@ -834,6 +839,7 @@ internal sealed partial class Backend
             customMods = CustomModsState(),
             modUpdates = new { checkedVersions = modUpdates is not null, entries = modUpdates, busy = updatingMods, checking = checkingModUpdates, canCheck = repo is not null },
             viMp = ViMpState(),
+            revivedMp = RevivedMpState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
             meritline = MeritlineState(),

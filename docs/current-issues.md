@@ -13,13 +13,15 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 **Start-menu pictures differ between PCs.** Tile artwork remains local in
 `%LOCALAPPDATA%\Omega\menu-art`. In the preview launcher, five quick clicks on
-the About title reveal Debug settings, with a persistent local-art toggle and
-ZIP import using the existing BMP filenames. Import validates an allowlist,
-24-bit BMP headers, dimensions and compressed and expanded size limits. It
-does not download images or add them to Git. Verify the toggle survives
-restart, ZIP layouts with and without a top-level `menu-art` directory, bad
-archives, and fallback art when disabled or files are missing. User-supplied
-screenshots stay outside the repository under the asset policy.
+the About title reveal Debug settings. A persistent Debug mode switch gates
+custom art: when Debug mode is off, the runner never receives the artwork
+path. The local-art toggle and ZIP import use the existing BMP filenames.
+Import validates an allowlist, 24-bit BMP headers, dimensions and compressed
+and expanded size limits. It does not download images or add them to Git.
+Verify both switches survive restart, disabling Debug mode suppresses custom
+art, ZIP layouts with and without a top-level `menu-art` directory, bad
+archives, and fallback art when files are missing. User-supplied screenshots
+stay outside the repository under the asset policy.
 
 **DLSS Neural Rendering compatibility return — port plan.** Omega's current
 runner and launcher accept a user-supplied NVIDIA-signed `nvngx_dlssnr.dll`.
@@ -58,24 +60,11 @@ targets in the installed runner.
 controller A. The new defaults give sprint its own Shift binding and
 use Enter for confirmation, with IJKL for right-stick fallback. Verify
 story sprint, menu confirmation, and minigame input in the next build.
-Both Kerosene MP modes offer Host or Join by code on the runner's start
-screen. The launcher handles process startup and keeps its opening status
-until the multiplayer window appears. Sandbox stages the multiplayer addon
-in its temporary session. Both modes copy the latest Kerosene menu settings
-into the session and retain menu changes on exit. Verify live lobby
-connections and the Kerosene hotkeys in both modes. Hosted co-op
-Story uses the profile's persistent Kerosene MP save folder. Joining a lobby
-uses a disposable guest save folder. The Kerosene MP tile opens a runner
-submenu with **Sandbox** and **Co-op**. Sandbox loads a new copy of its
-fixed profile checkpoint and skips achievement mods. An offline input
-check covered both choices, unavailable Sandbox, and returning with the
-Back button or Escape. Check the cards with mouse, keyboard and controller
-in the installed build.
-A synthetic save test verified checkpoint reset and host, guest and personal
-save isolation.
-In gameplay, verify that hosting resumes progress, joining leaves that
-progress intact, and Sandbox returns to the original checkpoint after an
-autosave and a relaunch.
+Kerosene MP's old start-screen modes are now retired from Runner NG while
+its installed files and save folders are preserved. Verify the old tile is
+absent, legacy launch requests are blocked, and the existing story menu is
+unchanged. ReVIvedMP is the replacement path described under Launcher
+follow-ups; Host/Join gameplay and save isolation still need owner verification.
 The F1 menu now opens with keyboard focus on its tabs and anchors the
 mouse at its current position. A stationary cursor cannot select a row.
 The tab outline and row highlight follow keyboard focus. Verify the first
@@ -190,19 +179,12 @@ captures appear as separate JPEGs in Pictures → Omega VI → the game's
 album and in the game gallery. Verify a Photo Studio PNG and repeat
 with a custom destination under Settings → Folders → Photo exports.
 
-**Kerosene Multiplayer.** Verify that normal Continue never starts the
-managed multiplayer addon. Verify the Kerosene MP tile starts the separate
-profile from a verified post-prison Chapter 1 save and leaves story saves
-intact. The installed addon was switched off in the shared mod folder as
-intended, but the absence of an identifiable checkpoint hid its tile. Mods
-now lets the owner pick the checkpoint and start an isolated session. The
-launcher enables Multi only in that session’s settings. The reported
-setup screen occurred with a co-op profile containing only the manual
-checkpoint. A copy now seeds the co-op autosave, with the original co-op
-checkpoint untouched. Verify that selecting the in-game tile continues
-from that save and keeps the same controls and graphics. Verify the mod
-loads from that folder, then check the tile on a subsequent start. Verify gameplay bindings against the owner’s Legacy file with
-Map on M, Weapon wheel on Tab and Cover on Q.
+**Legacy Kerosene Multiplayer.** Runner NG no longer exposes the old
+Kerosene host/co-op/sandbox flow. The shared Multiplayer plugin is switched
+off by the runner's existing mod switch without deleting it; Kerosene story
+menu remains available. Existing Kerosene saves are kept untouched. Verify
+the retired tile and commands stay unavailable and ReVIvedMP opens through
+the Mods page with Omega Runner NG.
 
 **Omega Runner NG follow-up.** The owner reported F1 mouse input still
 missing, first-person mouse movement failing, and trainer and Co-op
@@ -281,8 +263,8 @@ original Omega panel. Patch 11 adds measured Submit and VRAM
 meters. It separates copy preparation from submit and GPU waits
 because these can overlap. Patch 12 adds frame generation, configured
 ray tracing and GPU busy rows. Test the meters in the rebuilt preview.
-The Multiplayer tile is disabled when neither mod is installed.
-Preview Mods installs Kerosene MP into the preview mod directory.
+The Multiplayer tile is disabled when no supported multiplayer mod is installed.
+Preview Mods installs ReVIvedMP into its own program and multiplayer data folders.
 VI-MP uses a session-specific ViceHook directory and freeroam saves.
 The owner reported that the browser never opened and asked to keep the
 game running until it appears. The launcher now watches for the in-game
@@ -1160,6 +1142,19 @@ compatibility remains to be checked.
 Four named launcher profiles now separate settings and save storage.
 Verify launches from two named profiles and confirm the original settings
 and saves are available in Profile 1.
+
+The Kerosene multiplayer setup is retired in Omega Runner NG and replaced
+with ReVIvedMP. The Mods card installs the official Windows launcher bundle
+from a SHA-256-verified GitHub release, checks newer compatible tags, and
+opens ReVIved's Host/Join UI. The launcher creates an isolated Larp adapter
+in Omega storage; both Host and Join scripts route to Omega Runner NG with
+Omega's graphics, DLSS preset, output resolution, bindings, cache and custom
+mods. ReVIved's app data and multiplayer saves use separate folders under
+`Omega\revived-mp\data`; legacy Kerosene files and saves are retained.
+The runner build and actual host/join gameplay are not yet verified. Check
+that the ReVIved UI auto-detects the adapter, both join and host open the
+configured Omega runner, settings are carried across, and personal story
+saves and old Kerosene save data remain unchanged.
 
 V419's play log identifies the executable as `Omega\runner\omega.exe`.
 The older Darner name was still present in the F1 footer and warm-up text,

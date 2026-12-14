@@ -171,22 +171,16 @@
         <button class="link" id="keroseneSource">Kerosene on GitHub</button>
       </div>
     </div>
-    <div class="card">
-      <div class="card-head" data-preview-mod><h3>Kerosene Multiplayer</h3><span class="chip" id="keroseneMultiChip">Not installed</span></div>
-      <p class="muted">Online co-op by Satanas1275. Starting Kerosene MP enables the addon in its own session and connects to the ROCKNITE relay. F8 shows connection status.</p>
-      <p class="muted small" id="keroseneMultiText"></p>
-      <div class="row-actions" id="keroseneMultiSessionControls" hidden>
-        <label id="keroseneMultiSaveLabel" class="coop-save-choice">Co-op starting checkpoint
-          <select id="keroseneMultiSave"><option value="">Choose a story save</option></select>
-        </label>
-        <button class="btn" id="keroseneMultiStart">Open Co-op in runner</button>
-      </div>
+    <div class="card" id="revivedMpCard">
+      <div class="card-head" data-preview-mod><h3>ReVIvedMP</h3><span class="chip" id="revivedMpChip">Not installed</span></div>
+      <p class="muted">Community multiplayer for GTA VI. Omega installs and verifies the official Windows package, then opens its Host / Join setup. Those game launches use Omega Runner NG with your current graphics and controls; ReVIvedMP settings and multiplayer saves stay under Omega. Current connections use a home network or VPN.</p>
+      <p class="muted small" id="revivedMpText"></p>
       <div class="row-actions">
-        <div class="setting inline" id="keroseneMultiToggle"></div>
-        <button class="btn" id="keroseneMultiInstall">Install Kerosene Multiplayer</button>
-        <button class="link" id="keroseneMultiRemove" hidden>Remove</button>
+        <button class="btn" id="revivedMpOpen" hidden>Host or join</button>
+        <button class="btn" id="revivedMpInstall">Install ReVIvedMP</button>
+        <button class="link" id="revivedMpRemove" hidden>Remove</button>
         <span class="spacer"></span>
-        <button class="link" id="keroseneMultiSource">Kerosene Multiplayer on GitHub</button>
+        <button class="link" id="revivedMpSource">ReVIvedMP on GitHub</button>
       </div>
     </div>
     <div class="card" id="viMpCard">
@@ -388,6 +382,7 @@
       <h3>Debug settings</h3>
       <p>Local start-menu artwork stays on this PC. ZIP imports accept the same BMP filenames as the menu-art folder.</p>
       <div class="row-actions">
+        <label class="debug-art-toggle"><input type="checkbox" id="debugModeEnabled"> Enable debug mode</label>
         <label class="debug-art-toggle"><input type="checkbox" id="menuArtEnabled"> Use local menu art</label>
         <button class="btn" id="menuArtImport">Import image pack (.zip)</button>
       </div>

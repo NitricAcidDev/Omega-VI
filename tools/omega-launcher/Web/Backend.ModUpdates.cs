@@ -18,9 +18,9 @@ internal sealed partial class Backend
     {
         ["trainer"] = "modpapi/scripthook-vi",
         ["kerosene"] = "ACDevkit/Kerosene",
-        ["keroseneMulti"] = "Satanas1275/Kerosene-multiplayer",
         ["meritline"] = "iamdopamine/Meritline",
         ["viMp"] = "bcortezf/VI-MP",
+        ["revivedMp"] = "ReVIvedMP/ReVIved-MP",
     };
     private Dictionary<string, string?> upstreamModTags = new();
     private ModUpdate[]? modUpdates;
@@ -28,7 +28,7 @@ internal sealed partial class Backend
     private bool updatingMods;
 
     private bool ModInstallerBusy => trainerPending || kerosenePending || keroseneMultiPending ||
-        meritlinePending || viMpPending;
+        meritlinePending || viMpPending || revivedMpPending;
 
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
@@ -67,12 +67,12 @@ internal sealed partial class Backend
                 () => TrainerVersion(folder), version => ChangeTrainerAsync(remove: false, releaseVersion: version)),
             new("kerosene", "Kerosene", "Kerosene", "version", () => KeroseneInstalled,
                 () => KeroseneVersion, version => ChangeKeroseneAsync(remove: false, releaseVersion: version)),
-            new("keroseneMulti", "Kerosene Multiplayer", "KeroseneMulti", "version", () => KeroseneMultiInstalled,
-                () => KeroseneMultiVersion, version => ChangeKeroseneMultiAsync(remove: false, releaseVersion: version)),
             new("meritline", "Meritline", "Meritline", "version", () => MeritlineInstalled,
                 () => MeritlineVersion, version => ChangeMeritlineAsync(remove: false, releaseVersion: version)),
             new("viMp", "VI-MP", "ViMp", "version", () => ViMpInstalled,
                 () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
+            new("revivedMp", "ReVIvedMP", "ReVivedMP", "version", () => RevivedMpInstalled,
+                () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
         ];
         return PreviewMode ? pins : pins.Where(pin => pin.Id != "viMp").ToArray();
     }
@@ -101,9 +101,9 @@ internal sealed partial class Backend
             {
                 "trainer" when !coopProvidesCore => @"^v0\.[0-9]+\.[0-9]+$",
                 "kerosene" => @"^v0\.[0-9]+\.[0-9]+(?:-alpha)?$",
-                "keroseneMulti" => @"^1\.[0-9]+\.[0-9]+$",
                 "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
                 "viMp" => @"^v0\.2\.[0-9]+$",
+                "revivedMp" => @"^v[0-9]+\.[0-9]+\.[0-9]+$",
                 _ => null,
             };
             if (PreviewMode && upstream is not null && supportedTag is not null &&
