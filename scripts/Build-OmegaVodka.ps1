@@ -12,6 +12,7 @@ $revision = 'b41937665944205050d39aca516887a53b2796c9'
 $project = Split-Path -Parent $PSScriptRoot
 $preview = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG'
 $build = Join-Path $project 'target\omega-vodka'
+$mouseArt = Join-Path $PSScriptRoot 'New-OmegaMousePromptArt.ps1'
 $patches = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'vodka-*.patch' | Sort-Object Name)
 if (!$patches) { throw 'Could not find the Omega Vodka patches.' }
 
@@ -50,7 +51,7 @@ try {
     $fingerprint = $revision + (($patches | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash }) -join '')
     $hash = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($fingerprint)))).Hash.Substring(0, 16).ToLowerInvariant()
     $selection = Join-Path $preview 'current.txt'
-    $inputs = @($PSCommandPath, (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1'), (Join-Path $project 'branding\omega.png'))
+    $inputs = @($PSCommandPath, $mouseArt, (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1'), (Join-Path $project 'branding\omega.png'))
     $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '')
     if ($IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
         $current = [IO.File]::ReadAllText($selection).Trim()
@@ -98,6 +99,9 @@ try {
         Invoke-Checked git @('-C', $source, 'apply', '--check', '--whitespace=error-all', $stack)
         Invoke-Checked git @('-C', $source, 'apply', $stack)
     }
+
+    & $mouseArt -Archive (Join-Path $build 'kenney-input-prompts.zip') `
+        -OutputPath (Join-Path $source 'crates\larp-game\src\prompts\mouse_art.generated.rs')
 
     $icon = Join-Path $build 'branding'
     & (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $icon -ImagePath (Join-Path $project 'branding\omega.png')
