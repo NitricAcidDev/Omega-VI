@@ -76,6 +76,11 @@ priority over the X shortcut for switching shoulders. Check that X opens
 the Staff Only door, Space jumps, and F still enters vehicles. On the first
 native dispatch the log records `X sent to INPUT_CONTEXT_X`.
 
+**Game HUD shortcut.** Backslash uses the game's D-Pad Down action during
+gameplay. Check the HUD and minimap against the Down Arrow on foot and while
+driving. Build 9c310e7a5f4379f2 passed 21 offline input tests, including the
+HUD shortcut, rebinding, and its menu and wheel guards.
+
 **Repeated title setup in Kerosene MP.** The latest Sandbox session
 already had the title's settings files but wrote a new Player profile
 after entering the title. Its temporary save directory was discarded at

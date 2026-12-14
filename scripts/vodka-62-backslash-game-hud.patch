@@ -1,0 +1,123 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -358,6 +358,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+     ControlMeta { key: "Menu", aliases: &[], label: "Pause game", about: "Open pause menu.", default_text: "Esc" },
+     ControlMeta { key: "View", aliases: &[], label: "Map / View", about: "Map and camera controls through the game’s View button.", default_text: "M" },
+     ControlMeta { key: "DpadUp", aliases: &[], label: "Phone / Focus from vehicle", about: "Hold while driving and looking at a person to open their dialogue prompts.", default_text: "Up" },
++    ControlMeta { key: "ShowHud", aliases: &[], label: "Show game HUD / minimap", about: "Reveals the game HUD with the same D-Pad Down action used by the Down arrow.", default_text: "Backslash" },
+     ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
+     ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
+     ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "Right" },
+@@ -427,6 +428,7 @@ Menu = Esc
+ View = M
+ DpadUp = Up
+ DpadDown = Down
++ShowHud = Backslash
+ DpadLeft = Left
+ DpadRight = Right
+ LookUp = I
+@@ -470,6 +472,7 @@ struct Bindings {
+     /// Keys that sprint: the left stick clicked as the player starts moving with one held.
+     sprint: Vec<u8>,
+     horn: Vec<u8>,
++    show_hud: u8,
+     sprint_mode: SprintMode,
+     aim: AimSettings,
+     vehicle: VehicleSettings,
+@@ -560,7 +563,7 @@ fn key(name: &str) -> Option<u8> {
+         "SLASH" => 0xBF,
+         "GRAVE" | "TILDE" => 0xC0,
+         "LBRACKET" => 0xDB,
+-        "BACKSLASH" => 0xDC,
++        "BACKSLASH" | "\\" => 0xDC,
+         "RBRACKET" => 0xDD,
+         "QUOTE" | "APOSTROPHE" => 0xDE,
+         _ => return None,
+@@ -711,6 +714,7 @@ fn parse_bindings(file: &str, live: bool) -> Result<Bindings, String> {
+         sensitivity: 0.045,
+         sprint: Vec::new(),
+         horn: vec![b'E'],
++        show_hud: 0xDC,
+         sprint_mode: SprintMode::default(),
+         aim: AimSettings::default(),
+         vehicle: VehicleSettings::default(),
+@@ -842,6 +846,10 @@ fn parse_bindings(file: &str, live: bool) -> Result<Bindings, String> {
+             b.right_stick_mouse = if is_unbound(input) { 0 } else { key(input).ok_or_else(err)? };
+             continue;
+         }
++        if out.eq_ignore_ascii_case("ShowHud") {
++            b.show_hud = if is_unbound(input) { 0 } else { key(input).ok_or_else(err)? };
++            continue;
++        }
+         let target_is_sprint = out.eq_ignore_ascii_case("Sprint");
+         let target_is_horn = out.eq_ignore_ascii_case("Horn");
+         let target_btn = BUTTONS.iter().find(|(name, _)| name.eq_ignore_ascii_case(out)).map(|(_, bit)| *bit);
+@@ -1356,6 +1364,9 @@ pub(crate) fn format_binding(control_key: &str) -> String {
+     if control_key.eq_ignore_ascii_case("Horn") {
+         return fmt_list(&b.horn);
+     }
++    if control_key.eq_ignore_ascii_case("ShowHud") {
++        return fmt_one(b.show_hud);
++    }
+     if control_key.eq_ignore_ascii_case("Focus") {
+         return fmt_list(&b.focus);
+     }
+@@ -1645,7 +1656,8 @@ fn eval_pad(
+     // (`CINEMATIC [Esc]`, `MARKERS [Tab][Q]`, `CAMERA 1/2/3 [Space]`); yield
+     // Space handbrake and aircraft yaw/shoot overrides so overlay buttons work
+     // natively in cars and aircraft while keeping W/S/A/D driving intact.
+-    let quick_nav_held = in_world
++    let show_hud = in_world && !radial_wheel && b.show_hud != 0 && held(b.show_hud);
++    let quick_nav_held = show_hud || in_world
+         && b.buttons
+             .iter()
+             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+@@ -1708,6 +1720,9 @@ fn eval_pad(
+         .fold(ui_pad.buttons, |v, &(_, bit)| v | bit)
+         | sprint_buttons;
+ 
++    if show_hud {
++        buttons |= DOWN;
++    }
+     if radial_wheel && held(b'R') {
+         buttons |= RIGHT_SHOULDER;
+     }
+@@ -2066,7 +2081,8 @@ pub(super) fn filter_gameplay_keys(keys: &mut Vec<KeyState>) {
+ fn filter_bound_keys(keys: &mut Vec<KeyState>, b: &Bindings) {
+     keys.retain(|key| {
+         let held = |vk| key_held(std::slice::from_ref(key), vk);
+-        !(b.buttons.iter().any(|&(vk, _)| held(vk))
++        !(held(b.show_hud)
++            || b.buttons.iter().any(|&(vk, _)| held(vk))
+             || b.axes.iter().flatten().chain(&b.sprint).chain(&b.focus).copied().any(held)
+             || (matches!(crate::vehicle::seat(), Seat::Driver | Seat::BoatDriver)
+                 && b.horn.iter().copied().any(held)))
+@@ -2695,6 +2711,27 @@ mod tests {
+         .expect("stock bindings parse")
+     }
+ 
++    #[test]
++    fn backslash_reveals_the_game_hud_only_in_the_world() {
++        let bindings = parse("DpadDown = Down\n").unwrap();
++        let buttons = |bindings: &Bindings, vk, ui, radial_wheel| {
++            eval_pad(
++                bindings, |key| key == vk, &[], Seat::None, false, radial_wheel, ui,
++                PadState::default(), 0, [0.0; 2],
++            ).buttons
++        };
++        assert_eq!(key("\\"), Some(0xDC));
++        assert_eq!(buttons(&bindings, 0xDC, UiMode::None, false), DOWN);
++        assert_eq!(buttons(&bindings, 0x28, UiMode::None, false), DOWN);
++        assert_eq!(buttons(&bindings, 0xDC, UiMode::None, true), 0);
++        assert_eq!(buttons(&bindings, 0xDC, UiMode::Menu, false), 0);
++        let rebound = parse("ShowHud = H\n").unwrap();
++        assert_eq!(buttons(&rebound, b'H', UiMode::None, false), DOWN);
++        assert_eq!(buttons(&rebound, 0xDC, UiMode::None, false), 0);
++        let disabled = parse("ShowHud = none\n").unwrap();
++        assert_eq!(buttons(&disabled, 0xDC, UiMode::None, false), 0);
++    }
++
+     #[test]
+     fn radio_skips_automatic_stick_routes_but_keeps_manual_control() {
+         for wheel in [false, true] {
