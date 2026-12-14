@@ -56,20 +56,31 @@ rebindable vehicle horn and Q retains the RB gesture. Verify these inputs
 in gameplay with both controller layouts. The owner reported Ctrl crouch,
 wheel confirmation, and the RMB text prompt again. The next runner can route
 Ctrl and C to a discovered native crouch control with a stick-click fallback.
-R switches Weapons and Items. The owner reproduced Enter and Space closing
-the Items wheel without putting on the selected hat. The runner now sends
-Confirm with the wheel button held. Verify both keys apply and remove the
-hat while Tab remains held, and verify Space jumps after leaving the wheel.
+R switches Weapons and Items. The owner reports that Enter and Space also
+fail on phone and other game menu actions. Runner NG separates Shift from Enter, but it suppressed
+Enter's virtual A in the world and suppressed Space's virtual X while native
+Jump was bound. The title's input reference assigns item equip to
+`INPUT_GAME_MENU_ACCEPT`. Patch 64 routes Enter directly to this action
+while its patched mapping is active. In that context Space can send its
+mapped secondary button, or Accept in the equipment wheel. Verify phone
+Select and Reminders, equip with both keys while holding Tab, and Space
+jumping after release and another press. Check sprint independently.
+The full Runner NG patch stack applies to Vodka v0.6.3 and passes a
+Windows x64 Cargo compile check. Gameplay verification remains open.
 Mouse prompts now import the CC0 Kenney PNGs supplied by the v0.8.11
 controller-icons mod. Single directions use the corresponding arrow from
 the pair. Build 86338797a7de7cee passed 67 prompt tests. The generated masks
 match all 17 variants at upstream's GFx alpha cutoff. Verify click, scroll,
 and movement art in gameplay, including
-the middle-click Inspect prompt. With focus held on foot, tap R
-for Greet, hold R for Pet, press F for Antagonize, or press E for Rob. Verify
-the wheel and each interaction in
-gameplay. The Kerosene MP Break Open prompt showed Space and did not act on
-it. The local ScriptHook input database identifies a contextual X control
+the middle-click Inspect prompt. Dialogue caps display R for Greet and
+Pet, F for Antagonize and Scold, and E for Rob. When Greet and Pet are both
+offered, tapping R greets and holding R pets. The old glyphs briefly
+flashed when right-click was released. The source switches prompt styles as
+soon as focus ends, which can expose the old caps during the fade. Patch 64
+keeps the dialogue caps for up to 300 ms after release. Verify the shown
+keys and all three actions in game, then release right-click and check that
+the old caps stay out of the fade.
+The Kerosene MP Break Open prompt showed Space and did not act on it. The local ScriptHook input database identifies a contextual X control
 separate from Jump. Pressing X sends the native contextual X action while
 its mapping is active, and the prompt shows X. The contextual action takes
 priority over the X shortcut for switching shoulders. Check that X opens
