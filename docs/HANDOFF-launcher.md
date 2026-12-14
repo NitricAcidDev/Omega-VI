@@ -2,8 +2,9 @@
 
 ## Current pickup — 14 December 2026
 
-Main is `670eaec7` (v658), and [the v658 launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v658)
-contains the self-contained launcher executable only. This release adds a
+[The v658 launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v658)
+was built from `670eaec7` and contains the self-contained launcher executable
+only; later Main commits update handoffs without changing that release. It adds a
 persistent **Load ReVivedMP** switch to the Mods card; when off, the launcher
 keeps the install and data but blocks **Host or join**. It also passes
 `DARNER_MNK_BINDINGS` to the runner in ReVivedMP launches and labels shader
