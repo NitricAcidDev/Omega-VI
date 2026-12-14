@@ -11,6 +11,30 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**Controls remain broken in the owner's current gameplay.** After the latest
+runner input changes, the owner confirmed “all changes don't work” and then
+that keyboard sprint and jump still do not work. No in-game verification has
+closed this. Reproduce and inspect the native-action routing before changing
+glyphs alone. Open reports: Shift sprint and Space jump; Enter confirm and
+Space/Enter to select or equip in the phone and weapon wheel; Ctrl/C crouch;
+radio station up/down on scroll wheel; correct R/Q prompt during menu close;
+vehicle X sending native X and Space sending A; contextual Break Open; and
+correct native glyphs. Preserve M for map, Tab for weapon wheel, Q for cover,
+Shift for sprint, Space for jump and Enter for confirm. Check menu, phone,
+wheel, dialogue, on-foot and driving paths separately. The v658 launcher
+release changed no runner patches, so it cannot resolve these reports. Keep
+this issue open until the owner verifies each affected action in game.
+
+**FPS improvement is still unmeasured.** The owner requests more FPS; v658 is
+launcher-only and adds no renderer optimization. The newest summary in
+`docs/performance.md` reports a 15–25 base-FPS story range at 1920×1080 output
+on an RTX 5060 Ti 16 GB, with internal render resolution not recorded; it is
+historical, not a fresh matched baseline. The target is Series X, native
+1080p, hardware RT on, frame generation off, 30 base FPS. Before attributing a
+gain, follow `AGENTS.md`'s Series S renderer checklist and benchmark rules and
+record all available frame, draw, pipeline, memory and transfer metrics. Do not
+lower quality or add a cap to mask a bottleneck.
+
 **ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
 toggle like VI-MP and the other mods. Off leaves its installation and data in
 place and blocks Host or Join. Verify the toggle state and disabled launch

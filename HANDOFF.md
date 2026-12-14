@@ -1,9 +1,45 @@
-# Omega VI: handoff for any agent (updated 9 December 2026; sections 5-9 still describe 6 December)
+# Omega VI: handoff for any agent (current pickup 14 December 2026)
 
 Read this first, then `AGENTS.md` (binding), `docs/current-issues.md` (every open issue with its
 evidence and what to check), `docs/performance.md` (all bench results) and `docs/runner.md`.
 Older, longer handoffs with more history: `OMEGA-HANDOFF-2026-12-06.md` (outside the
 repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-performance.md`.
+
+---
+
+## Current pickup — 14 December 2026
+
+- **Main is `670eaec7` (version v658).** The v658 GitHub release contains the
+  self-contained launcher only; it does not contain a runner build. The launcher
+  change adds the ReVivedMP Mods-page enable/disable control, forwards the active
+  bindings on ReVivedMP launches, and replaces the stale “Omega Preview” shader
+  preparation label. The launcher compiled successfully. This says nothing about
+  whether the runner's in-game controls work.
+- **Controls are still reported broken in game.** The owner explicitly said the
+  latest changes left them in the same state. Do not mark the input issues fixed
+  or infer gameplay success from a build. The open reports include keyboard
+  sprint/jump, Enter/Space confirmation and equipping, Ctrl crouch, radio wheel
+  scroll up/down, vehicle X/Space emulation, wrong or stale glyphs, and contextual
+  Break Open. Read the current-controls entry in `docs/current-issues.md` and
+  reproduce from its listed code paths before making another remap. Preserve the
+  requested defaults: Shift sprint, Space jump, Enter confirm, M map, Tab weapon
+  wheel, Q cover/hide; X must send X and Space must send A while driving. The
+  owner wants the radio station up/down actions on the scroll wheel.
+- **FPS remains a primary open goal.** No FPS improvement was made or measured
+  in v658. Read `docs/performance.md` and the Series X renderer checklist in
+  `AGENTS.md`. Existing results are historical and often lack internal render
+  resolution; do not treat them as a current before/after. Establish a fresh
+  comparable baseline when the owner authorizes a bench, report base gameplay FPS
+  separately from menu and generated FPS, and include render/output resolution,
+  frame time, drops, pipeline backlog, memory and transfer costs where available.
+  Prioritize actual bottlenecks and preserve image quality; do not hide costs with
+  lower settings or caps.
+- **Next agent:** first read `AGENTS.md`, `docs/current-issues.md`,
+  `docs/performance.md`, `docs/runner.md`, and `docs/flicker-handoff.md` for
+  renderer/input work. Check game processes and `<locks>` before any build. Runner
+  work goes in the next numeric `scripts/runner-*.patch` after fetching `Main`;
+  never edit `third_party/runner`. Record the diagnosis and verification in the
+  docs in the same commit. The owner performs gameplay verification.
 
 ---
 
