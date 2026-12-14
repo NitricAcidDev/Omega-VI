@@ -1,12 +1,24 @@
 # NVIDIA Series S performance
 
-**RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 FPS**, depending on the scene. The logged measurements below come from earlier runs.
+## Resolution reporting
+
+Report every FPS result with both the internal render resolution and the output
+resolution/target (for example, `1280×720 render → 1920×1080 output`). State
+whether the FPS is base or frame-generated/presented. If the logs do not record
+one of the resolutions, write **not recorded**; do not infer it from the console
+profile or DLSS mode. Historical results below retain that distinction.
+For older entries without a per-run resolution note, the source notes did not
+preserve the render and/or output resolution; treat those values as
+**resolution not recorded**, not as results at an assumed default.
+
+**RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
 ## Vodka v0.6.3 comparison, 12 December 2026
 
 The owner reported about 21 FPS at native resolution and 30 FPS on
-Balanced in the upstream runner. Frame generation and camera conditions
-were not controlled. Two existing upstream warm-up summaries each
+Balanced in the upstream runner. Neither render nor output resolution was
+recorded. Frame generation and camera conditions were not controlled. Two
+existing upstream warm-up summaries each
 reported 25,753 prepared shaders and pipelines out of 25,985 containers,
 with 232 skipped. These are reference values only. No gameplay benchmark
 has been run on the Omega preview. The latest offline run was stopped
@@ -18,7 +30,8 @@ translations remain cached.
 
 ## Series X on the RTX 5080, V473, 11 December 2026 (log only)
 
-City driving at 1440p DLSS Quality, hardware RT, 2x frame generation: 25-31 base FPS, about
+City driving at 2560×1440 output with DLSS Quality (internal render resolution
+not recorded), hardware RT, 2x frame generation: 25–31 base FPS, about
 4,400 draws a frame, the card 92-97 % busy (card-bound). At 10:54:22 Windows cut the card's
 budget from 15,209 MB to about 13,100 MB; within 13 seconds the texture queue had no room and
 new textures waited, with none let go (slot eviction is off while RT runs). The game's working
@@ -26,7 +39,8 @@ set reached 38 GB. See the foliage entry in [current issues](current-issues.md).
 
 ## Series S at 1080p with ray tracing off, 7 December 2026
 
-V444 with DLSS Quality and 6x Frame Generation. The player reported
+V444 with 1920×1080 output, DLSS Quality (internal render resolution not
+recorded), and 6x Frame Generation. The player reported
 25–31 base FPS in lighter areas. The recorded gameplay segment at
 21:34–21:36 ranged from approximately 14.7 to 26.9 base FPS. The slower
 sample at 21:35:10 took 68.0 ms with 8,484 draws and zero unexpected draw
@@ -44,7 +58,7 @@ without cloning them again. No FPS result has been measured for this patch.
 
 ## Earlier diagnostics runs
 
-Measured 27 November 2026 on a GeForce RTX 5060 Ti with 16 GB VRAM and driver 621.24. These are 1920×1080 output runs of the diagnostics build. The lighting trace saw the Series S diffuse resolve at 1280×720.
+Measured 27 November 2026 on a GeForce RTX 5060 Ti with 16 GB VRAM and driver 621.24. These are 1920×1080 output runs of the diagnostics build; internal render resolution was not recorded. The lighting trace separately saw the Series S diffuse resolve at 1280×720; that trace value is not a recorded full-frame render resolution.
 
 The table shows medians of logged intervals with at least 4,000 draws per frame. The runs include different camera positions and load states. Use the figures to identify bottlenecks and use a matched save and camera for comparisons between builds.
 
@@ -54,7 +68,7 @@ The table shows medians of logged intervals with at least 4,000 draws per frame.
 | Story, ray tracing off | 28 | 11.4 | 87.2 ms | 63.6 ms | 100.0 MB | 29.6 MB |
 | House and porch trace, ray tracing off | 18 | 8.2 | 122.7 ms | 68.7 ms | 101.9 MB | 32.3 MB |
 
-The house trace ranged from 1.5 to 12 FPS in the selected gameplay intervals. Menus were about 30 FPS. Gameplay remains above the 33.3 ms frame budget for stable 30 FPS.
+The house trace ranged from 1.5 to 12 base FPS in the selected gameplay intervals. Menus were about 30 FPS. These are from the 1920×1080 output run above; internal render resolution was not recorded. Gameplay remains above the 33.3 ms frame budget for stable 30 FPS.
 
 The house trace had no pending pipeline builds in the sampled gameplay intervals, and it reported exhaustion of the shader-visible descriptor slots followed by dropped draws. It recorded the radiance, diffuse resolve, and volumetric lighting corrections. CPU buffer refresh and copy-back were recurring costs, and submission prep alone exceeded the 30 FPS budget. The timing counters cover overlapping work, so their values cannot be added to reconstruct frame time.
 
@@ -63,6 +77,8 @@ The house trace had no pending pipeline builds in the sampled gameplay intervals
 An earlier play log contained 9 light intervals (up to 15 draws per frame)
 and 139 gameplay intervals (at least 4,000 draws per frame). These are
 medians of the recorded intervals, without a matched before-and-after run.
+The output resolution was 1920×1080; internal render resolution was not
+recorded.
 
 | Interval | Base FPS | Frame time | Submission prep | Texture prep | Copy-back | Draws dropped | Pending pipelines |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -91,7 +107,8 @@ XMA or later audio routing.
 ### Series S gameplay check, 28 November 2026
 
 The RTX 5060 Ti run used Series S, DLSS Quality, 2× Frame Generation, ray
-tracing off, and Unified tuning. The 96 logged gameplay intervals with at
+tracing off, and Unified tuning. Render and output resolutions were not
+recorded in this section's run notes. The 96 logged gameplay intervals with at
 least 4,000 draws per frame had a median **13.7 base FPS (73.2 ms)**. At the
 95th percentile, the interval average was **101.5 ms**. The slowest logged
 interval averaged **240.0 ms**. These are interval averages and do not
@@ -126,7 +143,8 @@ Its last five logged gameplay intervals were 23.6–25.0 base FPS
 30.8–33.2 ms per frame, including 15.4–16.4 ms of buffer copy preparation.
 Two to four thousand textures were still waiting in several earlier
 intervals. This run was a smoke test at 1920×1080 output with a 1280×720
-scene, with camera movement during the run.
+scene resolution as recorded in the notes; the notes do not confirm that value
+as the renderer's internal render target. The camera moved during the run.
 
 The NVIDIA build now reads the three unpacked debug-text shaders. Each
 passed DXIL validation and D3D12 pipeline creation. An opt-in through
@@ -185,7 +203,8 @@ only. Gameplay frame times and texture artifacts still need a matched check.
 
 VIctoryUnified reports 22–24 base FPS in its RTX 4060 / i7-14700F prison-cell
 test at 960×540 internal resolution, and 18–21 FPS walking at two-thirds
-scale. The scene and internal resolution differ from Omega's samples.
+scale. Output/target resolution is not recorded for either result. The scene
+and internal resolution differ from Omega's samples.
 [VIctoryUnified benchmark notes](https://github.com/Keel62155/VIctoryUnified/blob/e423a308c711fd50d6fd70d2b0d33ae6a097b563/PROGRESS.md)
 
 For a matched test on Omega, alternate runs with **Unified tuning** off
@@ -214,8 +233,9 @@ green-material investigation also fixed a descriptor reuse race, which
 passed a targeted regression test. Matched gameplay checks of the
 green vehicles, cloth, reflections and frame-time changes are pending.
 
-Foxhound reported 27.9 base FPS in its 720p-internal Series S test and
-about 56 presented FPS with Frame Generation. Its v0.8 report still
+Foxhound reported 27.9 base FPS in its 1280×720-internal Series S test and
+about 56 presented FPS with Frame Generation. Output/target resolution is
+not recorded. Its v0.8 report still
 shows dips below 30 FPS in heavy scenes.
 [Foxhound release measurements](https://github.com/readmet3xt-lab/foxhound/releases)
 
@@ -223,7 +243,8 @@ shows dips below 30 FPS in heavy scenes.
 
 The final ten five-second gameplay samples in the 00:28 run ranged from
 17.6 to 20.3 base FPS (49.2–56.9 ms per frame) at Series S DLSS Balanced.
-Frame Generation was active. The 30 FPS title screen is excluded. Submission
+Render and output resolutions were not recorded. Frame Generation was active.
+The 30 FPS title screen is excluded. Submission
 preparation took 32.5–41.4 ms per frame, including 17.8–24.6 ms and
 53–59 MB for buffer copies. Texture preparation took 0.7–1.5 ms and
 copy-back 3.6–6.0 ms. No new pipelines were pending in those intervals,

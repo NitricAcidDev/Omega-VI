@@ -81,7 +81,7 @@ internal sealed partial class Backend
         shaderDone = shaderTotal = 0;
         shaderSamples.Clear();
         shaderStarted = DateTime.Now;
-        shaderRunner = preview ? "Omega Preview" :
+        shaderRunner = preview ? "Omega Runner NG" :
             BuiltVersion is null ? "Omega's runner" : $"Omega's runner · v{BuiltVersion}";
     }
 
@@ -170,7 +170,7 @@ internal sealed partial class Backend
             left,
             elapsed = running ? (DateTime.Now - shaderStarted).TotalSeconds : 0,
             freeRam = FreeMemoryBytes(),
-            runner = running ? shaderRunner : PreviewMode ? "Omega Preview" : "Omega's runner",
+            runner = running ? shaderRunner : PreviewMode ? "Omega Runner NG" : "Legacy runner",
             game = string.IsNullOrWhiteSpace(settings.Folder) ? "" : Path.GetFileName(settings.Folder.TrimEnd('\\', '/')),
             runs = ReadWarmupRuns().Select(r => new
             {

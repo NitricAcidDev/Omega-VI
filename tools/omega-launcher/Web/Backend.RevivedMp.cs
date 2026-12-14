@@ -34,11 +34,14 @@ internal sealed partial class Backend
             pending = revivedMpPending,
             installed,
             version,
+            on = settings.RevivedMpOn,
             canChange = repo is not null && LaunchIdle,
-            canOpen = installed && !revivedMpPending && LaunchIdle && !RunnerIsRunning() && !RevivedLauncherRunning(),
+            canOpen = installed && settings.RevivedMpOn && !revivedMpPending && LaunchIdle && !RunnerIsRunning() && !RevivedLauncherRunning(),
             text = revivedMpPending ? (installed ? "Updating ReVIvedMP…" : "Installing ReVIvedMP…")
                 : revivedMpMessage ?? (installed
-                    ? "Open the ReVIvedMP launcher to host or join. It keeps its settings and save backups in Omega."
+                    ? settings.RevivedMpOn
+                        ? "Host or join from the ReVIvedMP launcher. Turn off Load ReVIvedMP to disable it without uninstalling."
+                        : "ReVIvedMP is switched off. Turn on Load ReVIvedMP to use Host or Join again."
                     : "Install the official ReVIvedMP launcher and Windows server package. Host and join are managed in its own window."),
         };
     }
@@ -103,6 +106,7 @@ internal sealed partial class Backend
 
     private object? OpenRevivedMp()
     {
+        if (!settings.RevivedMpOn) return new { toast = "Turn on Load ReVIvedMP in Mods first." };
         if (!RevivedMpInstalled) return new { toast = "Install ReVIvedMP from Mods first." };
         if (RevivedLauncherRunning()) return new { toast = "ReVIvedMP is already open." };
         if (launchPending || RunnerIsRunning()) return new { toast = "Close the game before opening ReVIvedMP." };
@@ -180,7 +184,9 @@ internal sealed partial class Backend
         start.Environment["LARP_STREAMLINE_DIR"] = streamline;
         start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
-        start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
+        // ReVIvedMP launches Omega Runner NG as a child process. Pass the runner's actual
+        // binding-file setting so the multiplayer session gets the active profile's controls.
+        start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["LARP_MODS_DIR"] = Path.Combine(RevivedMpProgram, "mods");
         start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
