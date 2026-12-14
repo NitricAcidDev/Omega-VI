@@ -109,16 +109,21 @@ plugins directly inside. The launcher lists files it finds, and Omega
 checks the folder on the next story launch after checking its normal mod
 folders. VI-MP sessions skip the custom folder.
 
-The start screen can use local screenshots as tile art. Place 24-bit BMP
-files named continue.bmp, vi-mp.bmp, kerosene.bmp and settings.bmp in
-%LOCALAPPDATA%\Omega\menu-art. Add sandbox.bmp and co-op.bmp for the two
-Kerosene MP submenu cards. The runner uses fallback art for missing files.
-Use continue-01.bmp through continue-09.bmp for the fading carousel.
-Use fluxer.bmp for the white Fluxer mark on black. The start-screen tile
-and launcher sidebar both use the [Omega VI Fluxer invite](https://fluxer.gg/q8FDrM1F).
+The preview runner's start screen can use local tile artwork. In About, click
+**Omega VI Launcher** five times quickly to reveal **Debug settings**. Import a ZIP made
+from the `menu-art` folder, or containing its BMP files at the archive root.
+The launcher accepts only recognized 24-bit BMP filenames and stores them in
+`%LOCALAPPDATA%\Omega\menu-art`; matching names replace existing files and
+unmatched files stay. Toggle **Use local menu art** off to use the runner's
+built-in artwork. Supported names are `continue.bmp`, `vi-mp.bmp`,
+`kerosene.bmp`, `settings.bmp`, `sandbox.bmp`, `co-op.bmp`, `fluxer.bmp`, and
+`continue-01.bmp` through `continue-09.bmp` for the fading carousel. Packs
+remain on that PC; the launcher neither fetches nor ships them. Keep game
+screenshots and other user artwork outside the repository. The preview launch
+passes the artwork directory only while the toggle is enabled. With it off or
+an image missing, the runner uses its built-in fallback. The start-screen
+tile and launcher sidebar both use the [Omega VI Fluxer invite](https://fluxer.gg/q8FDrM1F).
 The sidebar also links to GitHub.
-Use the [official screenshots gallery](https://www.rockstargames.com/VI/media/screenshots)
-for local artwork. Game images are kept outside the repository.
 
 The GitHub link tile uses the [Primer Octicons mark](https://primer.style/octicons/icon/mark-github-16/).
 Copyright (c) 2026 GitHub Inc. The mark source is distributed under the

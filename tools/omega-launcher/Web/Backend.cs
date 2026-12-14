@@ -145,6 +145,8 @@ internal sealed partial class Backend
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
+            case "menuArtSet": return SetMenuArtEnabled(Bool(args, "enabled"));
+            case "menuArtImport": return ImportMenuArtPack();
             case "checkUpdates": CheckForUpdates(); return null;
             case "openReleases": WebLauncher.OpenExternal(ReleasesUrl); return null;
             case "installRunnerPackage" when PreviewMode: return await InstallRunnerPackage(Bool(args, "bundled"));
@@ -827,6 +829,7 @@ internal sealed partial class Backend
             },
             warmup = WarmupState(),
             playtime = PlaytimeState(),
+            menuArt = MenuArtState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
             modUpdates = new { checkedVersions = modUpdates is not null, entries = modUpdates, busy = updatingMods, checking = checkingModUpdates, canCheck = repo is not null },
