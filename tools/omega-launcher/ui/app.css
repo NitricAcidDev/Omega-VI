@@ -172,6 +172,10 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
 @keyframes spin { to { transform: rotate(360deg); } }
 .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 .link:hover { text-decoration: underline; }
+.mod-updates-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-align: left; }
+.mod-updates-toggle h3 { margin: 0; }
+.mod-updates-toggle > span { transition: transform var(--med) var(--ease); }
+.mod-updates-toggle[aria-expanded="true"] > span { transform: rotate(90deg); }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .row-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .spacer { flex: 1; }
