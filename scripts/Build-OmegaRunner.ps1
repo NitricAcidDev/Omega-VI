@@ -118,7 +118,10 @@ if ($fromRepo) {
         $base = (& $git "--git-dir=$gitDir" commit-tree $vendoredTree -m "Darner $release ($commit) as vendored in Omega VI")
         if ($LASTEXITCODE -or !$base) { throw 'Could not record the vendored runner source.' }
     } finally {
-        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+        foreach ($name in $saved.Keys) {
+            if ($null -eq $saved[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($name, $saved[$name], [EnvironmentVariableTarget]::Process) }
+        }
         [IO.File]::Delete($index)
     }
 } else {
@@ -186,7 +189,10 @@ try {
     $patched = (& $git -C $SourceDir commit-tree $tree -p $base -m "Darner $release with Omega's runner patches")
     if ($LASTEXITCODE -or !$patched) { throw 'Could not record the patched runner source.' }
 } finally {
-    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    foreach ($name in $saved.Keys) {
+        if ($null -eq $saved[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($name, $saved[$name], [EnvironmentVariableTarget]::Process) }
+    }
     [IO.File]::Delete($index)
 }
 # The folder is this script's: anything else in it (a change of one's own, a file left behind,

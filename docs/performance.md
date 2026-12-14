@@ -1883,6 +1883,17 @@ Force update, an old receipt, a changed binary and a local runner patch all
 reached the build path. Changing just the label and F1 footer in a warm
 Cargo check reused both the GPU and HLE crates.
 
+### Runner checkout restoration (14 December)
+
+`Build-OmegaRunner.ps1 -BuildOnly` failed after applying the patch stack because
+its cleanup restored an unset `GIT_INDEX_FILE` as an empty environment variable.
+Git treats that value as an invalid alternate index path. Cleanup now removes
+Git variables that were originally absent. A fresh workspace scratch build
+applied patches 1–333 and finished the Windows x64 release build (`Omega V650`,
+revision `4fe0d79`). The installed runner and the running game were left alone.
+This confirms the managed checkout and compile path; it is not a gameplay or
+performance comparison.
+
 ### SmoothLarp comparison (6 December)
 
 SmoothLarp's v1.0.11 release fixes a swap chain that was sized to a 4K HUD
