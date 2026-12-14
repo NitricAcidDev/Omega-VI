@@ -33,7 +33,7 @@ if ($build -cne $currentBuild) { throw 'The selected runner was built from diffe
 
 $installed = Get-Content -LiteralPath (Join-Path $slot 'installed.json') -Raw | ConvertFrom-Json
 $coreFiles = @('omega.exe', 'graphics.tsv', 'LICENSE', 'licenses/D3D12MA-LICENSE.txt',
-    'licenses/D3D12MA-NOTICES.txt', 'licenses/LARP-ULTRAWIDE-CREDITS.txt')
+    'licenses/D3D12MA-NOTICES.txt', 'licenses/CREDITS.txt')
 $hashes = [ordered]@{}
 foreach ($name in $coreFiles) {
     $entry = @($installed.files | Where-Object { $_.name.Replace('\', '/') -ceq $name })
@@ -91,14 +91,14 @@ Use Setup & Updates to check for updates, install a newer runner package, repair
 or find the release downloads. Game files are supplied separately by the player.
 '@ | Set-Content -LiteralPath (Join-Path $bundleStage 'Start Here.txt') -Encoding utf8
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $bundleStage
-    $bundle = Join-Path $output 'Omega VI Windows x64.zip'
+    $bundle = Join-Path $output 'Omega-VI-Windows-x64.zip'
     Compress-Archive -LiteralPath @(
         (Join-Path $bundleStage 'Omega Launcher.exe'),
         $package,
         (Join-Path $bundleStage 'Start Here.txt'),
         (Join-Path $bundleStage 'LICENSE')
     ) -DestinationPath $bundle
-    Copy-Item -LiteralPath $package -Destination $output
+    Copy-Item -LiteralPath $package -Destination (Join-Path $output 'Omega-Runner-NG.zip')
 
 } finally {
     $resolved = (Resolve-Path -LiteralPath $stage).Path
@@ -107,13 +107,13 @@ or find the release downloads. Game files are supplied separately by the player.
     }
 }
 
-$omegaSource = Join-Path $output 'Omega VI Source.zip'
-$runnerSource = Join-Path $output 'Vodka v0.6.3 Source.zip'
+$omegaSource = Join-Path $output 'Omega-VI-Source.zip'
+$runnerSource = Join-Path $output 'Vodka-v0.6.3-Source.zip'
 git -C $repo archive --format=zip --prefix=omega-vi/ --output=$omegaSource HEAD
 if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
 git -C $UpstreamCheckout archive --format=zip --prefix=vodka-v0.6.3/ --output=$runnerSource $revision
 if ($LASTEXITCODE) { throw 'Could not archive the upstream runner source.' }
-$assets = @($bundle, (Join-Path $output 'Omega Runner NG.zip'), $omegaSource, $runnerSource)
+$assets = @($bundle, (Join-Path $output 'Omega-Runner-NG.zip'), $omegaSource, $runnerSource)
 $checksums = foreach ($asset in $assets) {
     "$((Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant())  $(Split-Path -Leaf $asset)"
 }

@@ -11,7 +11,7 @@ internal static class RunnerPackage
     internal const string FileName = "Omega Runner NG.zip";
     internal static string Root => Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
     private static readonly string[] CoreFiles = ["omega.exe", "graphics.tsv", "LICENSE",
-        "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/LARP-ULTRAWIDE-CREDITS.txt"];
+        "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/CREDITS.txt"];
     private const long MaxCoreFile = 256L * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Package(string Build, Dictionary<string, string> Files);

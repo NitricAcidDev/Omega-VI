@@ -8,7 +8,7 @@ local Vodka checkout used to build it.
 .\scripts\Pack-OmegaRelease.ps1 -OutputDirectory 'C:\Release\Omega-VI' -RunnerDirectory '<runner slot>' -UpstreamCheckout '<Vodka checkout>'
 ```
 
-Attach **Omega VI Windows x64.zip**, **Omega Runner NG.zip**, both source
+Attach **Omega-VI-Windows-x64.zip**, **Omega-Runner-NG.zip**, both source
 archives and **SHA256SUMS.txt** to the same GitHub release. Tag the commit
 that was used to build the launcher. The Windows bundle includes a
 self-contained .NET launcher, the runner package and a short guide.
