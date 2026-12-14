@@ -1035,7 +1035,17 @@ function buildMods() {
   $("#trainerInstall").onclick = () => run("trainer");
   $("#trainerRemove").onclick = () => run("trainerRemove");
   $("#trainerSource").onclick = () => run("url", { url: "https://github.com/modpapi/scripthook-vi" });
-  $("#checkModUpdates").onclick = () => run("checkModUpdates");
+  const updatesToggle = $("#modUpdatesToggle");
+  const updatesContent = $("#modUpdatesContent");
+  const setUpdatesExpanded = expanded => {
+    updatesToggle.setAttribute("aria-expanded", String(expanded));
+    updatesContent.hidden = !expanded;
+  };
+  updatesToggle.onclick = () => setUpdatesExpanded(updatesToggle.getAttribute("aria-expanded") !== "true");
+  $("#checkModUpdates").onclick = () => {
+    setUpdatesExpanded(true);
+    run("checkModUpdates");
+  };
   $("#updateAllMods").onclick = () => run("updateAllMods");
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed

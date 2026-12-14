@@ -150,31 +150,15 @@
   <section class="page" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
     <article class="card">
-      <div class="card-head" data-preview-mod><h3>Mod updates</h3>
+      <div class="card-head" data-preview-mod><button class="link mod-updates-toggle" id="modUpdatesToggle" aria-expanded="false" aria-controls="modUpdatesContent"><span aria-hidden="true">▸</span><h3>Mod updates</h3></button>
         <div class="row-actions"><button class="btn" id="checkModUpdates">Check for updates</button>
         <button class="btn" id="updateAllMods" disabled>Update all</button></div>
       </div>
-      <p class="muted" id="modUpdateStatus" aria-live="polite">Installed mods update automatically while the game is closed.</p>
-      <div id="modUpdateList"></div>
-    </article>
-    <div class="card" id="customModsCard" hidden>
-      <div class="card-head" data-preview-mod><h3>Custom mods</h3><button class="btn" id="customModsOpen">Open folder</button></div>
-      <p class="muted">Add compatible .asi or .dll files directly to this folder. Omega picks them up on the next story launch.</p>
-      <p class="muted small" id="customModsStatus"></p>
-      <ul id="customModsList" hidden></ul>
-    </div>
-    <div class="card">
-      <div class="card-head" data-preview-mod><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
-      <p class="muted small" id="trainerText"></p>
-      <div class="row-actions">
-        <div class="setting inline" id="trainerToggle"></div>
-        <button class="btn" id="trainerInstall">Install ScriptHook VI</button>
-        <button class="link" id="trainerRemove" hidden>Remove</button>
-        <span class="spacer"></span>
-        <button class="link" id="trainerSource">ScriptHook VI on GitHub</button>
+      <div id="modUpdatesContent" hidden>
+        <p class="muted" id="modUpdateStatus" aria-live="polite">Installed mods update automatically while the game is closed.</p>
+        <div id="modUpdateList"></div>
       </div>
-      <p class="muted" id="trainerOutdated">Outdated</p>
-    </div>
+    </article>
     <div class="card">
       <div class="card-head" data-preview-mod><h3>Kerosene mod menu</h3><span class="chip" id="keroseneChip">Not installed</span></div>
       <p class="muted">A story-mode mod menu by ACDevkit (MIT licence): vehicles, weapons, wardrobe, teleports, noclip and more, offline only. Someone else's mod: installing downloads the pinned release from its GitHub page, checks it against the published SHA-256 and puts it in the runner's mods folder. Removed, nothing of it loads and the game runs exactly as before. Press F4 in game (controller: RB + d-pad left); F5 toggles Omega's first-person view.</p>
@@ -251,6 +235,24 @@
         <div class="setting inline" id="neuralStrength"></div>
       </div>
       <div id="neuralTuning"></div>
+    </div>
+    <div class="card">
+      <div class="card-head" data-preview-mod><h3>ScriptHook VI trainer</h3><span class="chip" id="trainerChip">Not installed</span></div>
+      <p class="muted small" id="trainerText"></p>
+      <div class="row-actions">
+        <div class="setting inline" id="trainerToggle"></div>
+        <button class="btn" id="trainerInstall">Install ScriptHook VI</button>
+        <button class="link" id="trainerRemove" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button class="link" id="trainerSource">ScriptHook VI on GitHub</button>
+      </div>
+      <p class="muted" id="trainerOutdated">Outdated</p>
+    </div>
+    <div class="card" id="customModsCard" hidden>
+      <div class="card-head" data-preview-mod><h3>Custom mods</h3><button class="btn" id="customModsOpen">Open folder</button></div>
+      <p class="muted">Add compatible .asi or .dll files directly to this folder. Omega picks them up on the next story launch.</p>
+      <p class="muted small" id="customModsStatus"></p>
+      <ul id="customModsList" hidden></ul>
     </div>
   </section>
 
@@ -373,16 +375,14 @@
       <div class="buttons"><button class="btn" id="openLegacyLauncher" hidden>Open Legacy Launcher</button></div>
     </div>
     <div class="card prose">
-      <h3>Launcher credits</h3>
-      <p>This launcher is a page drawn by Windows' own WebView2 runtime inside a small .NET window, the idea of <a href="https://github.com/tshadofr/Leila">Leila</a> by tshado (a Tauri app, GPL-3.0). The side rail, the System check with its one-click fixes and the Home status card were also inspired by Leila. No Leila code is included.</p>
-      <p>The picture presets, the motion timings and following Windows' "Animation effects" setting come from the Whiplash launcher by JordanFromIT (MIT licence). They were written for Omega after studying it; no Whiplash code is included.</p>
-      <p>Omega's runner is built on Darner (GPL-3.0) by its authors; Omega VI began as a fork of fxceless's victory-fork.</p>
-      <p>The runner and the trainer also stand on Foxhound, mandy (Leonida), ScriptHook VI, NVIDIA Streamline and the other projects in the README's credits. <a href="https://github.com/NitricAcidDev/Omega-VI#credits">Full credits</a></p>
-    </div>
-    <div class="card prose">
-      <h3>Reporting a problem</h3>
-      <p>Open System, select Copy system report, and paste it with the newest log from Game logs.</p>
-      <div class="buttons"><button class="btn" data-go="system">Open System check</button></div>
+      <h3>Community and support</h3>
+      <p>Join the community, view the source, or report a bug on GitHub. For a useful bug report, include a copied System report and the newest log from Game logs.</p>
+      <div class="buttons">
+        <button class="btn" id="aboutFluxer">Join Fluxer</button>
+        <button class="btn" id="aboutGitHub">View GitHub</button>
+        <button class="btn" id="aboutIssues">Report a bug</button>
+        <button class="btn" data-go="system">Open System check</button>
+      </div>
     </div>
   </section>
 </main>
