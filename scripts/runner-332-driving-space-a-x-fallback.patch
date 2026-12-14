@@ -24,22 +24,20 @@ diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/
      let (lt, rt, left_x, up, down) = (axis(0), axis(1), axis(3) - axis(2), axis(5), axis(4));
      let (left_trigger, right_trigger, left_y) = if driving { (lt.max(down), rt.max(up), 0.0) } else { (lt, rt, up - down) };
      let (right_x, right_y) = (axis(7) - axis(6), axis(9) - axis(8));
-@@ -588,10 +597,13 @@ fn stand_in_pad(keys: &[KeyState], seat: VehicleSeat, bound: Option<&[(u8, u32)]>) -> PadState {
+@@ -597,9 +606,12 @@ fn stand_in_pad(keys: &[KeyState], seat: VehicleSeat, bound: Option<&[(u8, u32)]>) -> PadState {
          } else {
              0.0
          }
      };
-+    let driving = seat == VehicleSeat::Driver;
 -    let rebound = |vk: u8| bound.is_some_and(|b| b.iter().any(|&(key, _)| same_key(key, vk)));
 +    let rebound = |vk: u8| {
-+        let driver_action = driving && matches!(vk, 0x20 | b'X');
++        let driver_action = seat == VehicleSeat::Driver && matches!(vk, 0x20 | b'X');
 +        !driver_action && bound.is_some_and(|b| b.iter().any(|&(key, _)| same_key(key, vk)))
 +    };
      let on = |control| {
          let vk = fallback_key(control);
          if rebound(vk) { 0.0 } else { on_key(vk) }
      };
--    let driving = seat == VehicleSeat::Driver;
 @@ -628,5 +640,7 @@ fn stand_in_pad(keys: &[KeyState], seat: VehicleSeat, bound: Option<&[(u8, u32)]>) -> PadState {
      let buttons = bound.into_iter().flatten().fold(buttons, |all, &(vk, bit)| {
          // A bound letter counts by its place, as the table's do ([`pad_key`]); other keys
