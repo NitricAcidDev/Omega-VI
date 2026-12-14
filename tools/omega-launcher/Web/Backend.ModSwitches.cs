@@ -15,7 +15,7 @@ internal sealed partial class Backend
     private const string OffSuffix = ".off";
     private string? modSwitchError;
 
-    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "Trainer"];
+    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "Trainer", "RevivedMpOn"];
 
     private static bool ModSwitchKey(string key) => Array.IndexOf(ModSwitchKeys, key) >= 0;
 

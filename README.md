@@ -25,21 +25,23 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 ### Test rigs
 
-| Rig | CPU | GPU | Memory | Settings | Result |
-| --- | --- | --- | --- | --- | --- |
-| **High-end rig** | Ryzen 9 9900X | RTX 5080 | 64 GB DDR5 | DLSS 5, hardware RT on, every setting maxed | **Stable 30 FPS** |
-| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | 32 GB DDR5 | Varies, see the table below | **15–25 FPS** in story gameplay |
+| Rig | CPU | GPU | Memory | Settings | Resolution | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| **High-end rig** | Ryzen 9 9900X | RTX 5080 | 64 GB DDR5 | DLSS 5, hardware RT on, every setting maxed | Render and output resolution not recorded | **Stable 30 FPS** |
+| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | 32 GB DDR5 | Varies, see the table below | 1920×1080 output; internal render resolution not recorded | **15–25 FPS** in story gameplay |
 
 ### High-end rig: RTX 5080
 
 On the RTX 5080 with a Ryzen 9 9900X and 64 GB of DDR5, the game holds a **stable
 30 FPS** with DLSS 5, hardware ray tracing on and every setting turned up to the
-maximum. This is the experience Omega VI is aiming for on every RTX 50 card.
+maximum. The render and output resolution for this result were not recorded. This
+is the experience Omega VI is aiming for on every RTX 50 card.
 
 ### Original test rig: RTX 5060 Ti, FPS by category
 
 Base FPS (before generated frames) on the original test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
-native 1920×1080 output, 6× DLSS Frame Generation, the owner's own settings. Each row is the
+1920×1080 output, 6× DLSS Frame Generation, the owner's own settings. The internal render
+resolution was not recorded for these runs. Each row is the
 median of the gameplay intervals in one of the owner's play logs (intervals with more than 1,500
 draws a frame, so menus and loading screens are left out). The slow and fast columns are
 the slowest and fastest tenth of those intervals.
@@ -138,7 +140,7 @@ PowerShell, `play.ps1 -PrepareShadersOnly` does the same.
 
 **Shader pack** (patch 190, on by default): each start used to read about 12,500 small files from the shader cache, one per translated shader and one per shader's draw details, which cost the loading screens 30-90 s of worker time. After the loading, the runner now writes the entries that run used into one file (`shader-pack.bin` in the shader cache folder) and the next start maps it and looks shaders up in memory. Nothing changes in what is drawn: entries are found by the same key as their files and checked by hash, and a missing or damaged pack just means the files are read as before. The first start after updating writes the pack; the speed-up shows from the second. `DARNER_OMEGA_SHADER_PACK=0` turns it off. The play log's `shader cache hits` line counts the entries served from the pack.
 
-**Restart once after a new runner build** (on **Home**, on by default) lets the runner do its one-time warm-up: the first start of a new `omega.exe` restarts by itself 10 seconds after it loads into the world, because a new build's first run otherwise stays at about 14 FPS. The runner keeps a mark per build, so later starts are not restarted.
+**Restart once after a new runner build** (on **Home**, on by default) lets the runner do its one-time warm-up: the first start of a new `omega.exe` restarts by itself 10 seconds after it loads into the world, because a new build's first run otherwise stays at about 14 FPS. The resolution for that startup observation was not recorded. The runner keeps a mark per build, so later starts are not restarted.
 
 **Original graphics** bypasses the lighting and reflection corrections. **Water Light** is under **Settings → Lighting and materials** and in F1; switch it to **Off** if you see dark or green water tiles.
 
@@ -194,14 +196,17 @@ if it were not there. A switch flipped while the game runs counts from the next 
 | [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
 | [4 Players Co-op](https://github.com/vyksav/4PlayersCoop) | **Load 4 Players Co-op** | F8 (L3 + R3) |
 | [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Ctrl+Shift+F11 or Guide |
+| [ReVivedMP](https://github.com/ReVIvedMP/ReVIved-MP) multiplayer | **Load ReVivedMP** | Host or join from its setup window |
 | DLSS neural rendering (your own `nvngx_dlssnr.dll`) | **Neural rendering** | live in F1 |
 
 See the external [VI-MP listing on PortWatch VI](https://portwatch-vi.xyz/mods/#vi-mp) for requirements and setup.
 
-Off renames the mod's loadable file to `<name>.off` (the runner loads only `*.dll` from
+Off renames a mod's loadable file to `<name>.off` (the runner loads only `*.dll` from
 `%LOCALAPPDATA%\Omega\darner\mods`, ViceHook only `*.asi`, ScriptHook VI only
 `shvi\plugins\*.asi`); the switches are `KeroseneOn`, `KeroseneMultiOn`, `CoopOn` and
-`MeritlineOn` in the launcher's `settings.json`. Kerosene's keys are set once by
+`MeritlineOn` and `RevivedMpOn` in the launcher's `settings.json`. ReVivedMP's **Load ReVivedMP** switch
+controls whether its **Host or join** setup can be opened; it keeps its installation and
+multiplayer data when switched off. Kerosene's keys are set once by
 `scripts/Set-KeroseneKeys.ps1` to menu F4 with its first-person hotkey off (its default F7 is
 the runner's memory flush; Omega uses F5 for first person). The installers
 (`scripts/Install-*.ps1`) say where each mod comes from and how it is checked.

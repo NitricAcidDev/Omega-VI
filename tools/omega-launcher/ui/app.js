@@ -1076,6 +1076,7 @@ function buildMods() {
     ["trainer", "Trainer", "Load ScriptHook VI trainer", "Press F4 in offline story mode."],
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
+    ["revivedMp", "RevivedMpOn", "Load ReVivedMP", "Off: ReVivedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
     const item = { key, label, type: "toggle", needs: id, help };
@@ -1482,8 +1483,8 @@ function renderState() {
 
   const revived = s.revivedMp || {};
   $("#revivedMpText").textContent = revived.text || "";
-  $("#revivedMpChip").textContent = revived.installed ? `Installed ${revived.version || ""}`.trim() : "Not installed";
-  $("#revivedMpChip").className = "chip " + (revived.installed ? "good" : "");
+  $("#revivedMpChip").textContent = revived.installed ? [`Installed ${revived.version || ""}`.trim(), revived.on ? "" : "· off"].filter(Boolean).join(" ") : "Not installed";
+  $("#revivedMpChip").className = "chip " + (revived.installed && revived.on ? "good" : "");
   $("#revivedMpInstall").textContent = revived.installed ? "Reinstall / update" : "Install ReVIvedMP";
   $("#revivedMpInstall").disabled = !revived.canChange || !!revived.pending;
   $("#revivedMpInstall").classList.toggle("busy", !!revived.pending && !revived.installed);

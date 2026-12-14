@@ -11,6 +11,18 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## High priority
 
+**ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
+toggle like VI-MP and the other mods. Off leaves its installation and data in
+place and blocks Host or Join. Verify the toggle state and disabled launch
+button in the installed launcher after restart.
+
+**ReVIvedMP ignored the selected keyboard bindings.** The launcher supplied
+`LARP_MNK_BINDINGS`, but Omega Runner NG reads `DARNER_MNK_BINDINGS`. Both the
+normal Runner NG launch path and ReVIvedMP now pass the runner's setting and
+the active profile's `bindings.ini`. Verify in a ReVIvedMP Host or Join session
+that the configured keys and their prompts match the standard Omega controls;
+compile success alone is not verification.
+
 **Start-menu pictures differ between PCs.** Tile artwork remains local in
 `%LOCALAPPDATA%\Omega\menu-art`. In the preview launcher, five quick clicks on
 the About title reveal Debug settings. A persistent Debug mode switch gates

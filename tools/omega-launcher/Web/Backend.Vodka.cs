@@ -313,7 +313,9 @@ internal sealed partial class Backend
         start.Environment["LARP_STREAMLINE_DIR"] = streamline;
         start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
-        start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
+        // Omega: this runner reads DARNER_MNK_BINDINGS. LARP_MNK_BINDINGS is not a runner
+        // setting, so the selected profile's key map was silently ignored at launch.
+        start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
