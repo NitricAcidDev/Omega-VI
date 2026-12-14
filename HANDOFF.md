@@ -9,8 +9,9 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 
 ## Current pickup — 14 December 2026
 
-- **Main is `670eaec7` (version v658).** The v658 GitHub release contains the
-  self-contained launcher only; it does not contain a runner build. The launcher
+- **The launcher release is v658, built from `670eaec7`.** It contains the
+  self-contained launcher only; it does not contain a runner build. Later commits
+  on Main update the handoff and do not change that released binary. The launcher
   change adds the ReVivedMP Mods-page enable/disable control, forwards the active
   bindings on ReVivedMP launches, and replaces the stale “Omega Preview” shader
   preparation label. The launcher compiled successfully. This says nothing about
