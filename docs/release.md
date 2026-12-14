@@ -1,0 +1,30 @@
+# Package a Windows release
+
+Build Omega Runner NG from the release commit first. Run this from the
+same clean checkout and point it at the installed runner slot and the
+local Vodka checkout used to build it.
+
+```powershell
+.\scripts\Pack-OmegaRelease.ps1 -OutputDirectory 'C:\Release\Omega-VI' -RunnerDirectory '<runner slot>' -UpstreamCheckout '<Vodka checkout>'
+```
+
+Attach **Omega VI Windows x64.zip**, **Omega Runner NG.zip**, both source
+archives and **SHA256SUMS.txt** to the same GitHub release. Tag the commit
+that was used to build the launcher. The Windows bundle includes a
+self-contained .NET launcher, the runner package and a short guide.
+WebView2 is a separate Windows runtime, and the launcher offers its
+installer when missing.
+
+**Setup & Updates** installs or repairs the runner without a source
+checkout, Git, Rust, or the .NET SDK. Setup fetches its pinned graphics and
+input runtimes from the publishers and verifies them before it activates
+the new runner slot. Game files, mods, saved games, caches, and local
+shader replacements are excluded from the archives.
+
+The launcher checks the published Main branch on startup and every five
+minutes. Home shows **Update** when the installed launcher trails Main.
+A new commit can appear before its release is packaged. For release
+builds, **Get the latest release** opens the published downloads. Extract a
+new Windows bundle to update the launcher, or choose the separate runner
+package within **Setup & Updates** to update only the runner. A checkout
+keeps its existing Git update, build and repair flow.

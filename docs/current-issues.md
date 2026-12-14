@@ -1031,6 +1031,16 @@ the per-event RT, texture and draw counters.
 
 ## Launcher follow-ups
 
+**First release install outside a checkout.** The old launcher was a single
+file that still needed the .NET Desktop Runtime. Its update controls also
+depended on Git and a source checkout. The release bundle now includes the
+.NET runtime and links to WebView2 setup if needed. Setup & Updates installs
+the runner from a package, verifies downloads before switching the active
+slot, and offers repair. Verify first run on Windows x64 without Git, Rust
+or the .NET Desktop Runtime. Check install failure leaves the old runner
+active, a second package updates it, and Home shows Update only when
+the installed launcher trails the published Main branch.
+
 Removing the 1080p buttons left an undefined reference in the graphics
 catalog loader. A headless test reproduced that failure and verified
 that the corrected loader renders Home output controls, Quick settings,

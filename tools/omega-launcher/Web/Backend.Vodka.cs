@@ -26,7 +26,7 @@ internal sealed partial class Backend
     {
         if (PreviewMode) return null;
         string exe = Path.Combine(AppContext.BaseDirectory, PrimaryExeName);
-        if (!File.Exists(exe)) return new { toast = "Install Omega Launcher with System → Update." };
+        if (!File.Exists(exe)) return new { toast = "Install Omega Launcher from Setup & Updates." };
         Process.Start(new ProcessStartInfo(exe)
         {
             WorkingDirectory = repo ?? AppContext.BaseDirectory,
@@ -201,7 +201,7 @@ internal sealed partial class Backend
         }
     }
 
-    private bool LaunchIdle => !launchPending && !trainerPending && !kerosenePending && !viMpPending &&
+    private bool LaunchIdle => !launchPending && !installingRunner && !trainerPending && !kerosenePending && !viMpPending &&
         !keroseneMultiPending && !meritlinePending;
 
     private static object? SetVodkaGraphics(JsonObject args)

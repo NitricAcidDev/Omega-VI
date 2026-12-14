@@ -410,7 +410,11 @@ function buildHome() {
   const renameProfile = () => run("renamePlayerProfile", { name: $("#playerProfileName").value });
   $("#renamePlayerProfile").onclick = renameProfile;
   $("#playerProfileName").onkeydown = event => { if (event.key === "Enter") renameProfile(); };
-  $("#updatePill").onclick = () => run("update");
+  $("#setupBrowseGame").onclick = () => run("browseGame");
+  $("#installBundledRunner").onclick = () => run("installRunnerPackage", { bundled: true });
+  $("#chooseRunnerPackage").onclick = () => run("installRunnerPackage");
+  $("#repairRunnerPackage").onclick = () => run("repairRunnerPackage");
+  $("#openRunnerSetupLog").onclick = () => run("openRunnerSetupLog");
 }
 // ---- Game settings card: profile, console, resolution, ray tracing ----
 const RT = "DARNER_MENU_RT";
@@ -1146,10 +1150,14 @@ let lastChecks = "";
 function buildSystem() {
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
-  $$(".u-check").forEach(b => b.onclick = () => run("checkUpdates"));
+  $$(".u-check").forEach(b => b.onclick = () => {
+    if (b.closest("#page-home")) $("#homeUpdateNote").hidden = false;
+    run("checkUpdates");
+  });
+  $$(".u-releases").forEach(b => b.onclick = () => run("openReleases"));
   $("#railFluxer").onclick = () => run("openFluxer");
   $("#railGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
-  $("#railVersion").onclick = () => { show("system"); run("checkUpdates"); };
+  $("#railVersion").onclick = () => { show("setup"); run("checkUpdates"); };
   $$(".u-verify").forEach(b => b.onclick = () => run("verify"));
   $$(".u-force").forEach(b => b.onclick = () => run("forceUpdate"));
   $$(".u-now").forEach(b => b.onclick = () => run("update"));
@@ -1494,21 +1502,45 @@ function renderState() {
   $("#neuralText").textContent = n.text || "";
   $("#neuralClear").hidden = !n.set;
 
-  const u = s.update;
-  const off = !u.hasRepo || u.busy;
-  $$(".u-text").forEach(e => e.textContent = u.text || (u.hasRepo ? "" : "Not inside an Omega VI checkout: updates are off."));
+  const u = s.update || {};
+  const setup = s.setup || { installed: s.vodkaAvailable, canInstall: true };
+  const portable = !u.hasRepo;
+  const off = !!u.busy || setup.busy;
+  $("#homeSetup").hidden = !s.vodkaSelected || (setup.installed && s.gameValid);
+  $("#setupRunner").hidden = !s.vodkaSelected;
+  $("#setupRunnerChip").textContent = setup.installed ? "Installed" : "Not installed";
+  $("#setupRunnerChip").classList.toggle("good", !!setup.installed);
+  $("#setupRunnerDetail").textContent = setup.installed
+    ? `Runner build ${setup.version || "installed"}. Choose a newer runner package to update it.`
+    : "Install the included runner or choose a runner package from Releases. Setup downloads and verifies the required runtimes.";
+  $("#installBundledRunner").hidden = !setup.bundled || setup.installed;
+  $("#installBundledRunner").disabled = !setup.canInstall;
+  $("#chooseRunnerPackage").textContent = setup.installed ? "Install update package" : "Choose runner package";
+  $("#chooseRunnerPackage").disabled = !setup.canInstall;
+  $("#repairRunnerPackage").hidden = !setup.installed || !portable;
+  $("#repairRunnerPackage").disabled = !setup.canInstall;
+  $("#openRunnerSetupLog").hidden = !setup.hasLog;
+  $("#runnerInstallNote").hidden = !setup.text;
+  $("#runnerInstallNote").textContent = setup.text || "";
+  $("#setupGameChip").textContent = s.gameValid ? "Found" : "Not set";
+  $("#setupGameChip").classList.toggle("good", !!s.gameValid);
+  $("#setupGameDetail").textContent = s.gameValid ? s.gameDirectory
+    : "Select your own Xbox game folder containing game_scarlett_master.exe.";
+  $("#setupContinue").hidden = !s.canLaunch;
+  $("#releaseHelp").hidden = !portable || !(u.waiting > 0);
+  $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks for new commits when it opens and every five minutes.");
+  $("#homeUpdateNote").textContent = u.text || "Checking for updates…";
   $$(".u-check").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.busy && !u.verifying); });
-  $$(".u-verify").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.verifying); });
-  $$(".u-force").forEach(b => b.disabled = off);
+  $$(".u-verify").forEach(b => { b.hidden = portable; b.disabled = off; b.classList.toggle("busy", !!u.verifying); });
+  $$(".u-force").forEach(b => { b.hidden = portable; b.disabled = off; });
   $$(".u-now").forEach(b => {
-    b.hidden = !(u.waiting > 0 || u.upToDate);
-    b.textContent = u.waiting > 0 ? "Update now" : "Rebuild";
+    b.hidden = !(u.waiting > 0 || (!portable && (u.upToDate || !setup.installed)));
+    b.textContent = portable ? "Get the latest release" : u.waiting > 0 ? "Update now" : setup.installed ? "Rebuild" : "Build runner";
     b.disabled = off;
   });
   const pill = $("#updatePill");
   pill.hidden = !(u.waiting > 0);
-  pill.textContent = `Update available · ${u.waiting} new commit${u.waiting === 1 ? "" : "s"}`;
-  pill.disabled = u.busy;
+  pill.disabled = off;
   $("#railVersion").classList.toggle("has-update", u.waiting > 0);
   refreshAll();
 }
@@ -1588,6 +1620,7 @@ Promise.resolve().then(() => {
   refreshAll();
   filter();
   renderState();
+  if (state.vodkaSelected && state.setup && (!state.setup.installed || !state.gameValid)) show("setup");
   requestAnimationFrame(() => {
     moveIndicator();
     host?.postMessage({ cmd: "rendered" });

@@ -179,7 +179,13 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
 
 .update-pill { margin-left: auto; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(140, 232, 225, .4); background: rgba(140, 232, 225, .1); color: var(--accent); cursor: pointer;
   animation: pop var(--slow) var(--spring); transition: background var(--med); }
-.update-pill:hover { background: rgba(140, 232, 225, .2); }
+.update-pill:hover { background: rgba(81, 186, 255, .19); }
+.home-update-actions { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.home-update-actions .update-pill { margin: 0; border: 1px solid #61caff; background: transparent; color: #94dcff; }
+.home-update-actions .update-pill:hover, .home-update-actions .update-pill:focus-visible { background: rgba(81, 186, 255, .18); color: #d4f1ff; }
+.setup-card p { margin: 9px 0; }
+.setup-card .buttons { margin-top: 12px; }
+.setup-card p:last-child { margin-bottom: 0; }
 
 /* Presets: the picture size and its upscale, as cards. */
 /* Game settings card (after Whiplash's) */

@@ -67,6 +67,11 @@ to regenerate the SVG.
 
 ## Quick start
 
+For a packaged install, extract the Windows x64 bundle and open **Omega Launcher.exe**.
+On **Setup & Updates**, install Omega Runner NG and choose your Xbox game folder.
+Setup downloads the required runner runtimes. See the [release guide](docs/release.md)
+if you are packaging a release from source.
+
 Omega VI targets NVIDIA GeForce RTX 50 Series. It is tested on two rigs: an RTX 5080 with a Ryzen 9 9900X, and the original RTX 5060 Ti 16 GB with a Ryzen 5 9600X. To build, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, and the .NET 10 SDK. Run these commands in PowerShell:
 
 ```powershell
