@@ -28,7 +28,7 @@ internal sealed partial class Backend
     /// Each switchable file and whether it should load with these settings.
     private IEnumerable<(string Path, bool On)> ModFiles(Settings s, string? gameDirectory)
     {
-        // Kerosene Multiplayer is an addon of Kerosene's menu: it loads only with Kerosene on.
+        // The old Kerosene MP addon stays on disk for Legacy installs, but Runner NG retires it.
         bool kerosene = s.KeroseneOn && KeroseneInstalled;
         yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), kerosene);
         yield return (Path.Combine(KeroseneMods, "Multi.asi"), !PreviewMode && kerosene && s.KeroseneMultiOn);

@@ -1066,6 +1066,7 @@ function buildMods() {
       if (!debugCard.hidden) show("about");
     } else debugTimer = setTimeout(() => { debugClicks = 0; }, 1600);
   };
+  $("#debugModeEnabled").onchange = e => run("debugModeSet", { enabled: e.target.checked });
   $("#menuArtEnabled").onchange = e => run("menuArtSet", { enabled: e.target.checked });
   $("#menuArtImport").onclick = () => run("menuArtImport");
 
@@ -1074,7 +1075,6 @@ function buildMods() {
   for (const [id, key, label, help] of [
     ["trainer", "Trainer", "Load ScriptHook VI trainer", "Press F4 in offline story mode."],
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
-    ["keroseneMulti", "KeroseneMultiOn", "Enable Kerosene Multiplayer", "In Omega, choose Kerosene MP on the start screen. The addon requires Kerosene to be installed."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
@@ -1096,17 +1096,11 @@ function buildMods() {
   localStorage.removeItem("viMpServer");
   $("#viMpOpenPreview").onclick = () => run("openVodkaPreview");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/bcortezf/VI-MP" });
+  $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
+  $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
+  $("#revivedMpRemove").onclick = () => run("revivedMpRemove");
+  $("#revivedMpSource").onclick = () => run("url", { url: "https://github.com/ReVIvedMP/ReVIved-MP" });
   $("#keroseneSource").onclick = () => run("url", { url: "https://github.com/ACDevkit/Kerosene" });
-
-  // Kerosene Multiplayer (someone else's online addon for Kerosene): installed off into the
-  // runner's mods folder, or removed. scripts/Install-KeroseneMulti.ps1 does both.
-  $("#keroseneMultiStart").onclick = () => run("keroseneMultiStart", { save: $("#keroseneMultiSave").value });
-  $("#keroseneMultiSave").onchange = () => {
-    $("#keroseneMultiStart").disabled = !$("#keroseneMultiSave").value;
-  };
-  $("#keroseneMultiInstall").onclick = () => run("keroseneMultiInstall");
-  $("#keroseneMultiRemove").onclick = () => run("keroseneMultiRemove");
-  $("#keroseneMultiSource").onclick = () => run("url", { url: "https://github.com/Satanas1275/Kerosene-multiplayer" });
 
   // Meritline (someone else's achievement overlay): built from pinned source into the runner's
   // mods folder, or removed. scripts/Install-Meritline.ps1 does both.
@@ -1321,8 +1315,10 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 function renderState() {
   const s = state;
   if (s.menuArt) {
+    $("#debugModeEnabled").checked = !!s.menuArt.debugMode;
     $("#menuArtEnabled").checked = !!s.menuArt.enabled;
-    $("#menuArtStatus").textContent = `${s.menuArt.count || 0} local image files in menu-art. ${s.menuArt.enabled ? "Using custom art when available." : "Built-in artwork is active."}`;
+    $("#menuArtEnabled").disabled = !s.menuArt.debugMode;
+    $("#menuArtStatus").textContent = `${s.menuArt.count || 0} local image files in menu-art. ${!s.menuArt.debugMode ? "Debug mode is off, so custom art is disabled." : s.menuArt.enabled ? "Using custom art when available." : "Built-in artwork is active."}`;
   }
   const gameCard = $(".game-card");
   const selected = !!s.vodkaSelected;
@@ -1484,6 +1480,18 @@ function renderState() {
     $("#viMpBrowse").disabled = !mp.canBrowse;
   }
 
+  const revived = s.revivedMp || {};
+  $("#revivedMpText").textContent = revived.text || "";
+  $("#revivedMpChip").textContent = revived.installed ? `Installed ${revived.version || ""}`.trim() : "Not installed";
+  $("#revivedMpChip").className = "chip " + (revived.installed ? "good" : "");
+  $("#revivedMpInstall").textContent = revived.installed ? "Reinstall / update" : "Install ReVIvedMP";
+  $("#revivedMpInstall").disabled = !revived.canChange || !!revived.pending;
+  $("#revivedMpInstall").classList.toggle("busy", !!revived.pending && !revived.installed);
+  $("#revivedMpRemove").hidden = !revived.installed;
+  $("#revivedMpRemove").disabled = !revived.canChange || !!revived.pending;
+  $("#revivedMpOpen").hidden = !revived.installed;
+  $("#revivedMpOpen").disabled = !revived.canOpen;
+
   const k = s.kerosene || {};
   $("#keroseneText").textContent = k.text || "";
   $("#keroseneChip").textContent = k.installed ? "Installed" + (k.version ? " " + k.version : "") + (k.on === false ? " · off" : "") : "Not installed";
@@ -1497,27 +1505,6 @@ function renderState() {
 
   renderPlaytime(s.playtime || {});
   renderAchievements(s.achievements || {});
-
-  const km = s.keroseneMulti || {};
-  $("#keroseneMultiText").textContent = km.text || "";
-  const coOpSaves = km.session?.choices || [];
-  const savePicker = $("#keroseneMultiSave");
-  const previousSave = savePicker.value;
-  savePicker.replaceChildren(new Option("Choose a story save", ""), ...coOpSaves.map(save =>
-    new Option(save.label, save.id)));
-  savePicker.value = coOpSaves.some(save => save.id === previousSave) ? previousSave : "";
-  savePicker.disabled = !km.session?.canStart;
-  $("#keroseneMultiSaveLabel").hidden = !!km.session?.ready;
-  $("#keroseneMultiSessionControls").hidden = !km.session || (!km.session.ready && !coOpSaves.length);
-  $("#keroseneMultiStart").disabled = !km.session?.canStart || (!km.session.ready && !savePicker.value);
-  $("#keroseneMultiChip").textContent = km.installed ? "Installed" + (km.version ? " " + km.version : "") + (km.on === false ? " · off" : "") : "Not installed";
-  $("#keroseneMultiChip").className = "chip " + (km.installed && km.on !== false ? "good" : "");
-  const kmi = $("#keroseneMultiInstall");
-  kmi.textContent = km.installed ? "Reinstall" : "Install Kerosene Multiplayer";
-  kmi.disabled = !km.canInstall;
-  kmi.classList.toggle("busy", !!km.pending && !km.installed);
-  $("#keroseneMultiRemove").hidden = !km.installed;
-  $("#keroseneMultiRemove").disabled = !km.canChange;
 
   const ml = s.meritline || {};
   $("#meritlineText").textContent = ml.text || "";

@@ -7,22 +7,23 @@ namespace OmegaLauncher.Web;
 internal sealed partial class Backend
 {
     private static readonly string MenuArtSettingsPath = Path.Combine(OmegaPaths.Root, "launcher-ng", "menu-art.json");
+    private static readonly string DebugModeSettingsPath = Path.Combine(OmegaPaths.Root, "launcher-ng", "debug-mode.json");
     private static readonly HashSet<string> MenuArtNames = new(
         ["continue.bmp", "vi-mp.bmp", "kerosene.bmp", "settings.bmp", "sandbox.bmp", "co-op.bmp", "fluxer.bmp",
          .. Enumerable.Range(1, 9).Select(i => $"continue-{i:00}.bmp")], StringComparer.OrdinalIgnoreCase);
 
-    private static bool MenuArtEnabled
+    private static bool DebugModeEnabled => ReadBooleanSetting(DebugModeSettingsPath, false);
+    private static bool MenuArtEnabled => DebugModeEnabled && ReadBooleanSetting(MenuArtSettingsPath, false);
+
+    private static bool ReadBooleanSetting(string path, bool fallback)
     {
-        get
+        try
         {
-            try
-            {
-                if (!File.Exists(MenuArtSettingsPath)) return true;
-                using var document = JsonDocument.Parse(File.ReadAllBytes(MenuArtSettingsPath));
-                return document.RootElement.GetBoolean();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return true; }
+            if (!File.Exists(path)) return fallback;
+            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            return document.RootElement.GetBoolean();
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return fallback; }
     }
 
     private object MenuArtState()
@@ -35,11 +36,28 @@ internal sealed partial class Backend
                 count = Directory.EnumerateFiles(folder, "*.bmp", SearchOption.TopDirectoryOnly).Count(p => MenuArtNames.Contains(Path.GetFileName(p)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new { enabled = MenuArtEnabled, count };
+        return new { debugMode = DebugModeEnabled, enabled = MenuArtEnabled, count };
+    }
+
+    private object SetDebugMode(bool enabled)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DebugModeSettingsPath)!);
+            File.WriteAllText(DebugModeSettingsPath, JsonSerializer.Serialize(enabled));
+            PushState();
+            return new { changed = true, message = enabled ? "Debug mode is on." : "Debug mode is off. Custom menu art is disabled." };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new { changed = false, message = "Could not save the debug-mode setting." };
+        }
     }
 
     private object SetMenuArtEnabled(bool enabled)
     {
+        if (enabled && !DebugModeEnabled)
+            return new { changed = false, message = "Turn on Debug mode before enabling local menu art." };
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(MenuArtSettingsPath)!);
@@ -95,6 +113,8 @@ internal sealed partial class Backend
             // Importing turns local artwork on. The user can turn it off again in this panel.
             Directory.CreateDirectory(Path.GetDirectoryName(MenuArtSettingsPath)!);
             File.WriteAllText(MenuArtSettingsPath, "true");
+            Directory.CreateDirectory(Path.GetDirectoryName(DebugModeSettingsPath)!);
+            File.WriteAllText(DebugModeSettingsPath, "true");
             PushState();
             return new { changed = true, message = $"Imported {accepted.Count} local image{(accepted.Count == 1 ? "" : "s")}. Matching files were replaced; other files were kept." };
         }

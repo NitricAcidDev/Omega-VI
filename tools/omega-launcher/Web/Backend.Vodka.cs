@@ -202,7 +202,7 @@ internal sealed partial class Backend
     }
 
     private bool LaunchIdle => !launchPending && !installingRunner && !trainerPending && !kerosenePending && !viMpPending &&
-        !keroseneMultiPending && !meritlinePending;
+        !keroseneMultiPending && !meritlinePending && !revivedMpPending;
 
     private static object? SetVodkaGraphics(JsonObject args)
     {
@@ -280,14 +280,9 @@ internal sealed partial class Backend
         if (antiCheatActive)
             return new { toast = "Close the running anti-cheat game before starting Omega." };
 
-        if ((keroseneSession || sandbox || openKeroseneLobby) && !KeroseneSessionAvailable)
-            return new { toast = "Install and enable Kerosene and Kerosene Multiplayer before starting its session." };
-        if (sandbox && !HasSandboxCheckpoint(exe))
-            return new { toast = "Sandbox needs a Building a Life checkpoint." };
-        bool coOpReady = !shadersOnly && !keroseneSession && !sandbox &&
-            KeroseneSessionAvailable && CanStartKeroseneSession(exe, keroseneSave);
-        if (openKeroseneLobby && !coOpReady)
-            return new { toast = "Choose a co-op starting checkpoint under Mods → Kerosene Multiplayer." };
+        if (keroseneSession || sandbox || openKeroseneLobby)
+            return new { toast = "Kerosene Multiplayer is retired in Omega Runner NG. Use Mods → ReVIvedMP for multiplayer." };
+        const bool coOpReady = false;
         bool storyStart = !shadersOnly && !keroseneSession && !sandbox;
         bool viMp = storyStart && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
@@ -322,8 +317,7 @@ internal sealed partial class Backend
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
-        start.Environment["OMEGA_SANDBOX_AVAILABLE"] =
-            storyStart && KeroseneSessionAvailable && HasSandboxCheckpoint(exe) ? "1" : "0";
+        start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";
         start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
