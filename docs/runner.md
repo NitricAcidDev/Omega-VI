@@ -145,6 +145,14 @@ aborted on its first live icon movie because the slot array was still
 sized for four styles. The repaired array is sized from the style list.
 The headless prompt suite also covered all six styles.
 
+## Discord presence
+
+The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Omega VI") and a **Download Omega VI** button that opens the repository's releases page (`vodka-94`, `crates/larp-hle/src/discord.rs`). It talks to the Discord app's local pipe, so nothing is sent unless Discord is open, and Discord clears it when the game closes.
+
+- **Switch:** `discord_presence` (on by default) in settings.ini, **Discord presence** on the Display page of F1 and in the launcher's Display settings. Both change it live while the game runs (the runner reads settings.ini every half second for this one option). `OMEGA_DISCORD=0` turns it off for a run.
+- **Application id:** Discord needs an application and uploaded art. Create it in the Developer Portal (name it as the presence should read, e.g. the title's name or Omega VI), upload `title.png` (the title's `xbs_logo_480.png`) and `omega.png` (`branding\omega.png`) under Rich Presence → Art Assets, then run `scripts\Export-DiscordArt.ps1 -ApplicationId <id>` (it also collects both pictures), or put the id in `OMEGA_DISCORD_APP_ID`, or write `app_id = <id>` in `%LOCALAPPDATA%\Omega\discord.ini`. With no id the presence stays off and the option says so.
+- **`discord.ini` keys** (all but `app_id` optional): `large_image` (default `title`), `small_image` (`omega`), `small_text` (`Using Omega VI`), `button_label`, `button_url` (HTTPS only).
+
 ## Runner NG update recovery
 
 On 15 December 2026, `git apply --cached --whitespace=error-all` rejected

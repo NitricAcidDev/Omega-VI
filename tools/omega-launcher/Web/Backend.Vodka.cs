@@ -206,8 +206,9 @@ internal sealed partial class Backend
 
     private static object? SetVodkaGraphics(JsonObject args)
     {
-        if (RunnerIsRunning()) throw new InvalidOperationException("Use F1 while the game is running.");
         string key = Str(args, "key");
+        // Omega: the Discord switch is read by the running game from settings.ini.
+        if (RunnerIsRunning() && key != "discord_presence") throw new InvalidOperationException("Use F1 while the game is running.");
         string value = Str(args, "value");
         if (key == "preview_rt" && value is "off" or "hardware")
         {
