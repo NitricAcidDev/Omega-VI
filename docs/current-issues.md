@@ -25,6 +25,26 @@ wheel, dialogue, on-foot and driving paths separately. The v658 launcher
 release changed no runner patches, so it cannot resolve these reports. Keep
 this issue open until the owner verifies each affected action in game.
 
+15 December diagnosis (Runner NG, read from source and the last play log, not
+played). The 14 December driving and radio-wheel fixes were `runner-332` and
+`runner-333`, which patch the Legacy (Darner) runner only; the Runner NG build
+applies `vodka-*.patch` alone, so neither reached the default runner. In Runner
+NG, Space jump, Shift sprint and Ctrl/C crouch go through native actions
+(`INPUT_JUMP`, `INPUT_SPRINT`, `INPUT_DUCK`), and patch 64 skips all three, plus
+the Space handbrake in cars, whenever the title's patched
+`INPUT_GAME_MENU_ACCEPT` mapping reports active. The play log shows that mapping
+active at bind time together with `INPUT_JUMP`, so it can be active in ordinary
+play, which would leave exactly the reported keys dead. Patch 67 stops that
+mapping from blocking the on-foot keys and the handbrake
+(`OMEGA_FOOT_KEYS_UNGATED=0` restores the old gate), sends X as pad X while
+driving when no binding claims the X key (`OMEGA_DRIVE_X=0` turns it off), and
+logs `native actions: menu accept context changed`, `first key press sent` per
+action, and the first 30 `mouse wheel notch` lines with the UI mode, radial and
+stick context, for the radio-wheel report. Trade-off: while the phone is open,
+Space now jumps instead of selecting; Enter still selects. To check: on foot
+press Space, hold Shift while moving, press Ctrl and C; in a car press Space and
+X; open the radio wheel and scroll both ways, then send `game-stderr.log`.
+
 **FPS improvement is still unmeasured.** The owner requests more FPS; v658 is
 launcher-only and adds no renderer optimization. The newest summary in
 `docs/performance.md` reports a 15–25 base-FPS story range at 1920×1080 output
