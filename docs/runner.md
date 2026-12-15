@@ -224,3 +224,13 @@ one by one. Where upstream now does the same thing, the Omega patch was dropped:
 Patch 31 (Series X 1920x1080 output) now uses upstream's output-sized UI pool; upstream alone still
 refuses outputs under 1440 lines. Patches 53-57 were added with the move: 53 recovers the frame
 generation multiplier, 54-57 are Codex's opt-in write-watch, RAM, VRAM and TLAS-view changes.
+
+### GPU defaults (vodka-92)
+
+Patch 92 turns on three GPU-side changes that Vodka 0.7.3 ships off or never
+trims, each with an off switch: narrower barrier waits
+(`VODKA_SCOPED_BARRIERS=0` off), batched texture detiling
+(`VODKA_BATCH_DETILE=0` off), and freeing the standby Super Resolution
+feature while the card is at 90 % of its memory budget, which stops 4K spill
+into PC memory (`OMEGA_SR_STANDBY_SQUEEZE=0` off). Untimed: the owner tests
+it in play; if a flicker or stall appears, set the switch to 0 and report which.
