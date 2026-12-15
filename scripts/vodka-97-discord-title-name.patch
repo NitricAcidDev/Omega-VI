@@ -1,0 +1,28 @@
+diff --git a/crates/larp-hle/src/discord.rs b/crates/larp-hle/src/discord.rs
+index 1de78f6..36f2e18 100644
+--- a/crates/larp-hle/src/discord.rs
++++ b/crates/larp-hle/src/discord.rs
+@@ -207,10 +207,11 @@ fn activity(c: &Config, title: &str, start: u64, nonce: u64) -> String {
+         String::new()
+     };
+     format!(
+-        "{{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"{nonce}\",\"args\":{{\"pid\":{},\"activity\":{{\"details\":\"{}\",\"state\":\"{}\",\"timestamps\":{{\"start\":{start}}},\"assets\":{{{assets}}}{buttons}}}}}}}",
++        "{{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"{nonce}\",\"args\":{{\"pid\":{},\"activity\":{{\"name\":\"{}\",\"details\":\"{}\",\"state\":\"{}\",\"timestamps\":{{\"start\":{start}}},\"assets\":{{{assets}}}{buttons}}}}}}}",
+         std::process::id(),
+-        esc(title),
+-        esc(&c.small_text),
++        esc(&format!("{title} with Omega VI")),
++        esc(&format!("Playing {title}")),
++        "with Omega VI",
+     )
+ }
+ 
+@@ -378,7 +379,7 @@ mod tests {
+             button_url: "https://example.org/r".into(),
+         };
+         let j = activity(&c, "A \"B\"", 5, 2);
+-        assert!(j.contains("\"details\":\"A \\\"B\\\"\""));
++        assert!(j.contains("\"details\":\"Playing A \\\"B\\\"\""));
+         assert!(j.contains("\"buttons\":[{\"label\":\"Download Omega VI\""));
+         assert!(j.starts_with('{') && j.ends_with('}'));
+     }
