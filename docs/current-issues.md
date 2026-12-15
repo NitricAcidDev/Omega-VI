@@ -77,6 +77,16 @@ toggle like VI-MP and the other mods. Off leaves its installation and data in
 place and blocks Host or Join. Verify the toggle state and disabled launch
 button in the installed launcher after restart.
 
+**Runner NG warm-ups showed "Summary unavailable".** Runs that finished
+(for example 25,758 of 25,985 shaders prepared, 227 skipped) were recorded
+without counts. The runner's `prepared` line parsed fine; the launcher read
+`shader-stdout.log` while its own writer still held it open, and
+`File.ReadLines` failed with a sharing violation. It now reads with write
+sharing, and a Runner NG summary says "skipped" instead of "could not
+translate". Runs saved before this fix keep their old text. Cancelled is
+still decided by the launcher's cancel or the runner's `cancelled` state.
+Verify the next finished warm-up shows its counts in Recent runs.
+
 **Mod Load switches showed a default.** The owner reported (15 December) that
 the Mods page's Load VI-MP row had the reset-to-default arrow and the changed
 dot, as if a mod switch had a default to go back to. Every mod Load switch
@@ -315,6 +325,17 @@ the weapon wheel's native quick-select. A notch there now pulses the left
 (`OMEGA_RADIO_SCROLL_TRIGGERS=0` restores the quick-select). The patch-67
 `mouse wheel notch` lines still show where notches stop if this does not change
 stations.
+
+Key map ignored (15 December, from the owner's 07:10 play log). The runner
+logged `created default bindings.ini` in its own slot folder: the launcher has
+passed the profile's file as `DARNER_MNK_BINDINGS` since v658, but Runner NG
+reads `LARP_MNK_BINDINGS`, so every launch used a fresh default map beside the
+exe, and F1 rebinds were saved there and lost at the next build. Runner patch
+74 also reads `DARNER_MNK_BINDINGS` (`OMEGA_DARNER_BINDINGS_ENV=0` turns that
+off), and the launcher now sets both names. To check: the log line
+`mouse and keyboard: on, as bindings.ini binds them` names
+`%LOCALAPPDATA%\Omega\bindings.ini` (or the active profile's file), and a key
+changed in F1 survives a restart.
 
 **Phone photo exports and Photo Studio.** Verify two consecutive phone
 captures appear as separate JPEGs in Pictures → Omega VI → the game's

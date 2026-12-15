@@ -130,7 +130,11 @@ internal sealed partial class Backend
         try
         {
             if (File.GetLastWriteTime(log) < shaderStarted) return (null, null);
-            foreach (string line in File.ReadLines(log))
+            // The launcher still holds shader-stdout.log open for writing here (TrackShaders
+            // disposes its writer after the run), so read it with write sharing: File.ReadLines
+            // failed with a sharing violation and every Runner NG run showed "Summary unavailable".
+            using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            while (reader.ReadLine() is { } line)
             {
                 if (shaderPreview)
                 {

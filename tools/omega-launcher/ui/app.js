@@ -983,7 +983,7 @@ function renderWarmup(w, sh) {
     if (latest.shadersCached != null) {
       const failed = latest.shadersFailed ?? 0;
       summary.push(`${latest.shadersCached.toLocaleString()} / ${(latest.preview ? latest.total : latest.shadersCached + failed).toLocaleString()} ${latest.preview ? "shaders prepared" : "shaders cached"}`);
-      if (failed) summary.push(`${failed.toLocaleString()} could not translate`);
+      if (failed) summary.push(`${failed.toLocaleString()} ${latest.preview ? "skipped" : "could not translate"}`);
       const missing = latest.preview ? latest.total - latest.shadersCached - failed : 0;
       if (missing > 0) summary.push(`${missing.toLocaleString()} not processed`);
     }
