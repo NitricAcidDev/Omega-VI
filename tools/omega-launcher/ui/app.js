@@ -1234,17 +1234,17 @@ function renderPlaytime(p) {
   $("#playtimeChip").textContent = p.counted ? p.total + " played" : "Not counted yet";
   $("#playtimeChip").className = "chip " + (p.counted ? "good" : "");
   const modes = $("#playtimeModes");
-  modes.hidden = !state.vodkaSelected || !p.story;
+  modes.hidden = !p.counted;
   if (!modes.hidden) {
-    const times = ["Story " + p.story, "Sandbox MP " + p.sandbox, "Co-op MP " + p.coOp];
-    if (p.viMp) times.push("VI-MP " + p.viMp);
+    const times = ["Story " + p.story, "Sandbox " + p.sandbox, "VI-MP " + p.viMp, "ReVIved " + p.revived];
+    if (p.coOp) times.push("Co-op MP " + p.coOp);
     modes.textContent = times.join(" · ");
   }
   const body = $("#playtimeSaves");
   body.replaceChildren(...saves.map(sv => {
     const tr = document.createElement("tr");
     const played = sv.hours == null ? "Not counted yet" : (sv.whole ? "" : "at least ") + sv.hours;
-    for (const [text, cls] of [[sv.label, ""], [sv.savedAt || "", "muted"], [played, "num" + (sv.hours == null ? " muted" : "")]]) {
+    for (const [text, cls] of [[sv.label, ""], [sv.modeLabel || "", "mode mode-" + (sv.mode || "story")], [sv.savedAt || "", "muted"], [played, "num" + (sv.hours == null ? " muted" : "")]]) {
       const td = document.createElement("td");
       td.textContent = text;
       if (cls) td.className = cls;

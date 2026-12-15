@@ -464,7 +464,7 @@ internal sealed partial class Backend
         if (shadersOnly)
         {
             WarmupStarted(settings, preview: true);
-            _ = TrackShaders(start);
+            shaderTask = TrackShaders(start);
             return null;
         }
         if (viMpBrowser)

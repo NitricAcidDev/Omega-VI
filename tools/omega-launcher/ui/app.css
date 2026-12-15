@@ -519,3 +519,10 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
   border-radius: 8px;
   padding: 7px 10px;
 }
+
+/* Play time table: the category of each save. */
+.runs td.mode { font-size: 12px; white-space: nowrap; color: var(--muted); }
+.runs td.mode-story { color: var(--ink); }
+.runs td.mode-sandbox { color: var(--warn); }
+.runs td.mode-vimp { color: var(--accent); }
+.runs td.mode-revived { color: var(--good); }
