@@ -41,6 +41,14 @@ started; it is not matched. The two runs before it stayed on the start
 screen past the 600 s boot timeout while the new build's shaders were
 prepared. Repeat matched runs with a warm cache before attributing a gain.
 
+Later on 15 December, on the 0.7.3 build with prompt routes (slot
+`092bf9f8ea0b639f`), the same save and walk saw very different scenes: 1080p
+native 29.0 base FPS (1% low 25.4) at ~4,200 draws and 21.9 (1% low 18.0) at
+~10,700 draws; 4K Quality 16.6 (1% low 15.0) at ~3,800 draws with 15.3 GB of
+video memory in use. The GPU stayed 93–96 % busy. Walk-based runs do not
+repeat the scene closely enough to compare builds; see the
+[FPS revamp plan](fps-revamp-plan.md).
+
 ## Vodka v0.6.3 comparison, 12 December 2026
 
 The owner reported about 21 FPS at native resolution and 30 FPS on
