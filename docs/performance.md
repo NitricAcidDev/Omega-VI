@@ -13,6 +13,29 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## GPU time by pass, Runner NG, 15 December 2026 (LARP_CARD_TIMES)
+
+One unattended run on slot `2587eb608205e62d`: Series X, 3840×2160 output with
+DLSS Quality (2560×1440 render), Ray Reconstruction on, neural rendering off,
+frame generation off, mods off. 18.0 base FPS, 1% low 14.8, about 9,600 draws,
+GPU 95 % busy by `nvidia-smi`, 13.7 GB of video memory. Averages over the last
+45 five-second lines (about 4 minutes):
+
+| Where the graphics queue's 51.4 ms a frame went | ms a frame | Share |
+| --- | ---: | ---: |
+| DLSS Ray Reconstruction (one call) | 12.2 | 24 % |
+| Gaps between command lists (queue idle or waiting) | 13.2 | 26 % |
+| — of which a submission not yet sent by the CPU side | 2.6 | |
+| — of which sent but not begun (1.05 ms behind a copy-queue wait) | 2.4 | |
+| — of which timestamp read-backs (measurement overhead) | 0.7 | |
+| The title's draws and dispatches (1,487 kinds) | ~24 | 47 % |
+| — the three costliest mesh + pixel draws together | 4.1 | |
+| Layer work: depth twins, texture uploads, RT builds, RCAS | ~2.3 | 4 % |
+
+The compute queue recorded no work. No single title shader costs more than
+about 1.8 ms, so replacing shaders gains a little per shader. The two large
+items are the GPU gaps between lists and Ray Reconstruction at 4K output.
+
 ## Omega Runner NG matched baseline, 15 December 2026
 
 RTX 5060 Ti 16 GB, Ryzen 5 9600X, 32 GB. Series X, hardware RT, DLSS
