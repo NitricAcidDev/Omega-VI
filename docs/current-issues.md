@@ -299,6 +299,23 @@ Check the game camera transition and contextual input dispatch before changing
 audio. Do not suppress the game's water sounds globally. Verify both toggle
 directions and normal water audio after a targeted fix.
 
+15 December (patch 72, not played). Runner NG forwards F5 to the title's own
+keyboard after using it to toggle first person, so the title also acts on that
+press; this is the likeliest source, since the camera path issues no audio.
+Patch 72 keeps F5 from the title's keyboard while the first-person toggle is
+available (`OMEGA_FIRST_PERSON_KEEP_F5=0` passes it on again) and logs
+`first person: view mode given back` with both modes on each exit. To check:
+leave first person with F5 and with the F1 setting, on land and near water. If
+the sound remains with F1 too, the log line marks the moment for the camera
+transition lead.
+
+Radio wheel scroll (patch 72, not played). Notches in the radio wheel went to
+the weapon wheel's native quick-select. A notch there now pulses the left
+(up) or right (down) trigger, as the Legacy runner's radial handling did
+(`OMEGA_RADIO_SCROLL_TRIGGERS=0` restores the quick-select). The patch-67
+`mouse wheel notch` lines still show where notches stop if this does not change
+stations.
+
 **Phone photo exports and Photo Studio.** Verify two consecutive phone
 captures appear as separate JPEGs in Pictures → Omega VI → the game's
 album and in the game gallery. Verify a Photo Studio PNG and repeat
