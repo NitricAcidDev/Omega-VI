@@ -1,0 +1,23 @@
+diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperson.rs
+--- a/crates/larp-hle/src/firstperson.rs
++++ b/crates/larp-hle/src/firstperson.rs
+@@ -46,15 +46,15 @@ pub fn set(on: bool) {
+ }
+ 
+ /// Omega: leaving first person plays a splash every time: the title cuts its
+-/// camera to the third-person one, and the sound follows that cut. The game's
+-/// sound session is muted for a moment around the change of view mode, which
+-/// waits for the mute. `OMEGA_FIRST_PERSON_HUSH=0` leaves the sound alone.
++/// camera to the third-person one, and the sound follows that cut. Muting the
++/// whole game for a moment around the change hides it, but the owner does not
++/// want any of the game's sound cut: off unless `OMEGA_FIRST_PERSON_HUSH=1`.
+ fn hush_enabled() -> bool {
+     if cfg!(test) {
+         return false;
+     }
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| !std::env::var("OMEGA_FIRST_PERSON_HUSH").is_ok_and(|v| v.trim() == "0"))
++    *ON.get_or_init(|| std::env::var("OMEGA_FIRST_PERSON_HUSH").is_ok_and(|v| v.trim() == "1"))
+ }
+ 
+ /// When the wait for the mute began (0: not yet).
