@@ -24,17 +24,20 @@ GPU 95 % busy by `nvidia-smi`, 13.7 GB of video memory. Averages over the last
 | Where the graphics queue's 51.4 ms a frame went | ms a frame | Share |
 | --- | ---: | ---: |
 | DLSS Ray Reconstruction (one call) | 12.2 | 24 % |
-| Gaps between command lists (queue idle or waiting) | 13.2 | 26 % |
+| Gaps between command lists (queue idle) | 4.6 | 9 % |
 | — of which a submission not yet sent by the CPU side | 2.6 | |
-| — of which sent but not begun (1.05 ms behind a copy-queue wait) | 2.4 | |
-| — of which timestamp read-backs (measurement overhead) | 0.7 | |
-| The title's draws and dispatches (1,487 kinds) | ~24 | 47 % |
-| — the three costliest mesh + pixel draws together | 4.1 | |
+| — of which sent but not begun (1.05 ms behind a copy-queue wait) | 1.3 | |
+| — of which between lists of one submission | 0.7 | |
+| Timestamp read-backs and list starts (mostly measurement overhead) | 1.2 | 2 % |
 | Layer work: depth twins, texture uploads, RT builds, RCAS | ~2.3 | 4 % |
+| The title's draws and dispatches (1,487 kinds) | ~31 | 61 % |
+| — the three costliest mesh + pixel draws together | 4.1 | |
 
-The compute queue recorded no work. No single title shader costs more than
-about 1.8 ms, so replacing shaders gains a little per shader. The two large
-items are the GPU gaps between lists and Ray Reconstruction at 4K output.
+The sub-rows of the gaps are parts of the 4.6 ms ("sent but not begun" includes
+the copy-queue wait). The compute queue recorded no work. No single title shader costs more than
+about 1.8 ms, so replacing shaders gains a little per shader. The largest
+single item is Ray Reconstruction at 4K output; the gaps between lists are
+the largest item that can be cut with no change on screen.
 
 ## Omega Runner NG matched baseline, 15 December 2026
 
