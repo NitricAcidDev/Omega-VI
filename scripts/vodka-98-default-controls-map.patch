@@ -1,12 +1,18 @@
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -439,11 +439,11 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+@@ -434,16 +434,16 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+     ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
+     ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
+     ControlMeta { key: "A", aliases: &[], label: "Confirm", about: "Confirm in game menus.", default_text: "Enter" },
+-    ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
++    ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back, and the other B actions).", default_text: "R, Backspace, C" },
+     ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
      ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit vehicle", about: "Xbox Y button.", default_text: "F" },
      ControlMeta { key: "LB", aliases: &[], label: "Weapon wheel", about: "Xbox Left Bumper.", default_text: "Tab" },
      ControlMeta { key: "RB", aliases: &[], label: "Take cover / Gesture", about: "Right Bumper. While focusing on a person, use it for the middle-finger gesture.", default_text: "Q" },
 -    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl, C" },
-+    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift, C" },
++    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift" },
      ControlMeta { key: "Block", aliases: &[], label: "Block / Counter", about: "Fist-fight block and counter on foot (the pad's A in a fight). While focused on someone E is B instead.", default_text: "E" },
      ControlMeta { key: "Crouch", aliases: &[], label: "Crouch only", about: "Crouches on foot and nothing else; LS prompts show the LS key (C). Ctrl on the LS line counts as this unless a Crouch line is given.", default_text: "Ctrl" },
      ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
@@ -24,12 +30,18 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  RightStickMouse = Alt
  MoveUp = W
  MoveDown = S
-@@ -519,7 +519,9 @@ X = Space
+@@ -514,12 +514,14 @@ SprintMode = holda
+ RT = Mouse1
+ LT = Mouse2
+ A = Enter
+-B = R, Backspace
++B = R, Backspace, C
+ X = Space
  Y = F
  LB = Tab
  RB = Q
 -LS = Ctrl, C
-+LS = Shift, C
++LS = Shift
 +Crouch = Ctrl
 +Block = E
  RS = Mouse3
@@ -44,13 +56,22 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              let mut keys = vec![ks(vk), ks(b'Z')];
              let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false,
                  false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
+@@ -5589,7 +5591,7 @@ mod tests {
+     #[test]
+     fn crouch_fallback_accepts_generic_control_either_side_and_c() {
+         let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
+-        for vk in [0x11, 0xA2, 0xA3, b'C'] {
++        for vk in [0x11, 0xA2, 0xA3] {
+             let keys = [ks(vk)];
+             let pad = eval_pad(&bindings, |key| key_held(&keys, key), &keys, Seat::None,
+                 false, false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
 @@ -6039,7 +6041,8 @@ mod tests {
      #[test]
      fn pilot_yaw_and_fire_prompts_match_the_keys_during_throttle() {
          use larp_core::pad::PadControl as C;
 -        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
 +        // Shift on the LS line takes the pitch keys away from flight, so fly with a plain LS.
-+        let b = parse(&DEFAULT_BINDINGS_INI.replace("LS = Shift, C", "LS = C")).unwrap();
++        let b = parse(&DEFAULT_BINDINGS_INI.replace("LS = Shift", "LS = C")).unwrap();
          let normal = bound_keys_of(&b);
          let key = |control| normal.iter().find(|(c, _)| *c == control).unwrap().1[0];
          assert_eq!(b.flight.caps.foot_label(7), Some(11));

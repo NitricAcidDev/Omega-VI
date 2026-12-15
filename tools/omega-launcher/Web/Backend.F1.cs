@@ -61,12 +61,12 @@ internal sealed partial class Backend
         RT = Mouse1
         LT = Mouse2
         A = Enter
-        B = R, Backspace
+        B = R, Backspace, C
         X = Space
         Y = F
         LB = Tab
         RB = Q
-        LS = Shift, C
+        LS = Shift
         Crouch = Ctrl
         Block = E
         RS = Mouse3
