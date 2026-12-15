@@ -751,7 +751,7 @@ function buildVodkaGraphics() {
     const item = {
       local: true, key: setting.key, label: labelText,
       get: () => setting.value === inheritedChoice ? "" : setting.value || fixedDefault,
-      def: isRt ? "hardware" : fixedDefault, type: switchable ? "toggle" : "choice", disabled: result.playing,
+      def: isRt ? "hardware" : fixedDefault, type: switchable ? "toggle" : "choice", disabled: result.playing && setting.key !== "discord_presence",
       defaultValue: setting.defaultValue, emptyLabel: label,
       choices: switchable ? ["off", "on"] : options.map(value => [value, display(value)]),
       help, detail,
@@ -770,7 +770,7 @@ function buildVodkaGraphics() {
         } catch (error) {
           toast(error.message);
         } finally {
-          for (const peer of peers) { peer.item.disabled = !!state.running; peer.control.refresh(); }
+          for (const peer of peers) { peer.item.disabled = !!state.running && setting.key !== "discord_presence"; peer.control.refresh(); }
         }
       },
     };
@@ -859,12 +859,13 @@ const SHORT_GRAPHICS_HELP = {
   frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
   reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",
   vsync: "Waits for the screen's refresh so the picture never tears. Can add lag. Off by default.",
+  discord_presence: "Shows on Discord that you are playing with Omega VI, with a Download Omega VI button. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
 };
 const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
   taa: "game-quality", scaling_mode: "game-quality",
-  resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", vsync: "display", sync_interval: "display",
+  resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", vsync: "display", discord_presence: "display", sync_interval: "display",
   stats_transparency: "stats",
   preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
   lighting_quality: "lighting", reflection_quality: "lighting", directional_shadow_quality: "lighting",
