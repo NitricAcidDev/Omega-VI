@@ -111,8 +111,3 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  /// A button the hints show.
  #[derive(Clone, Copy, PartialEq, Eq)]
  enum Button {
-@@ -1872,3 +1922,4 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
-     c.text_mid(hx0 as i32, mid as i32, pick, Face::ui(l.px(24.0), false), (220, 205, 232), false);
-     Some(c)
- }
-+
