@@ -286,12 +286,24 @@
     <header class="page-head">
       <div><h2>Setup &amp; Updates</h2><p class="muted">Install Omega Runner NG, choose your game folder, and keep Omega up to date.</p></div>
     </header>
+    <div class="card setup-card" id="updatesCard">
+      <div class="card-head"><h3>Updates</h3><span class="muted small u-version"></span></div>
+      <p class="muted u-text" role="status">Omega checks for new commits when it opens and every five minutes.</p>
+      <p id="releaseHelp" class="muted small" hidden>Packaged releases may follow new commits. Download the Windows bundle when it becomes available.</p>
+      <div class="buttons">
+        <button class="btn u-check">Check for updates</button>
+        <button class="btn u-releases">View releases</button>
+        <button class="btn u-verify" hidden>Repair</button>
+        <button class="btn u-force" hidden>Force update</button>
+        <button class="btn primary u-now" hidden>Update now</button>
+      </div>
+    </div>
     <div class="card setup-card" id="setupRunner">
       <div class="card-head"><h3>Omega Runner NG</h3><span id="setupRunnerChip" class="chip">Not installed</span></div>
       <p class="muted" id="setupRunnerDetail">Install the runner from this bundle or choose a runner package from Releases. The first install downloads the required runtimes.</p>
       <div class="buttons">
         <button class="btn primary" id="installBundledRunner" hidden>Install runner</button>
-        <button class="btn" id="chooseRunnerPackage">Choose runner package</button>
+        <button class="btn" id="chooseRunnerPackage" hidden>Choose runner package</button>
         <button class="btn" id="repairRunnerPackage" hidden>Repair</button>
         <button class="btn" id="openRunnerSetupLog" hidden>Open setup log</button>
       </div>
@@ -303,18 +315,6 @@
       <div class="buttons">
         <button class="btn" id="setupBrowseGame">Choose game folder</button>
         <button class="btn primary" id="setupContinue" data-go="home" hidden>Continue to Home</button>
-      </div>
-    </div>
-    <div class="card setup-card" id="updatesCard">
-      <div class="card-head"><h3>Launcher updates</h3><span class="muted small u-version"></span></div>
-      <p class="muted u-text" role="status">Omega checks for new commits when it opens and every five minutes.</p>
-      <p id="releaseHelp" class="muted small" hidden>Packaged releases may follow new commits. Download the Windows bundle when it becomes available.</p>
-      <div class="buttons">
-        <button class="btn u-check">Check for updates</button>
-        <button class="btn u-releases">View releases</button>
-        <button class="btn u-verify" hidden>Repair</button>
-        <button class="btn u-force" hidden>Force update</button>
-        <button class="btn primary u-now" hidden>Update now</button>
       </div>
     </div>
   </section>
