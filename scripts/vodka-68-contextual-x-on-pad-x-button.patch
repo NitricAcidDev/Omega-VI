@@ -1,19 +1,8 @@
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -197,7 +197,7 @@ pub fn run(
-                 Style::WeaponWheelKeys
-             } else if mnk::dialogue_prompts_active() {
-                 Style::DialogueKeys
--            } else if larp_hle::native_actions::context_x_active() {
-+            } else if larp_hle::native_actions::context_x_offered() {
-                 Style::ContextKeys
-             } else {
-                 Style::KeyCaps
 diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index f350b2d3..e3381932 100644
 --- a/crates/larp-hle/src/native_actions.rs
 +++ b/crates/larp-hle/src/native_actions.rs
-@@ -477,6 +477,24 @@ struct EngineState {
+@@ -560,6 +560,24 @@ struct EngineState {
      created: Vec<CreatedMap>,
      /// Whether all KBM source records (`0x1020..`, `0x2200..`) have been pre-registered.
      sources_registered: bool,
@@ -38,7 +27,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  }
  
  fn engine_state() -> std::sync::MutexGuard<'static, EngineState> {
-@@ -586,6 +604,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+@@ -734,6 +752,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
          let subscribed = KBM_SUBSCRIBED.load(Ordering::Acquire);
          let due_scan = FORCE_RESCAN.swap(false, Ordering::AcqRel) || frame % SCAN_CADENCE == 0;
          let mut context_x = false;
@@ -46,9 +35,25 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
          let mut game_menu_accept = false;
  
          // SAFETY: acquires the control system's own lock around control/source-map reads & patches.
-@@ -618,9 +637,14 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
-                     bind_actions(base, &mut st);
-                 }
+@@ -771,6 +790,15 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+             }
+             if (due_scan || changed) && (layout_seat.is_some() || patch_native) {
+                 if let Some((count, cptr)) = controls_header(base as u64) {
++                    if patch_native && context_x_all() && st.pad_x_src.is_none() {
++                        st.pad_x_src = jump_pad_source(count, cptr, st.jump_ctl);
++                        if let Some(src) = st.pad_x_src {
++                            tracing::info!(
++                                source = format_args!("{src:#x}"),
++                                "native actions: contextual X follows the pad button INPUT_JUMP reads"
++                            );
++                        }
++                    }
+                     let candidates = collect_target_mappings(base as u64, count, cptr, &st);
+                     if let Some(seat) = layout_seat {
+                         let layout = read_layout(base as u64, count, cptr, &st, &candidates);
+@@ -799,9 +827,14 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+             }
+             if patch_native {
                  sync_created_mappings(base, &st);
 -                context_x = st.context_x_ctl.is_some_and(|control| {
 -                    active_patched_control(base as u64, control, &st.patched)
@@ -64,20 +69,23 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
                  game_menu_accept = st.game_menu_accept_ctl.is_some_and(|control| {
                      active_patched_control(base as u64, control, &st.patched)
                  });
-@@ -631,9 +655,10 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
- 
-         if subscribed {
+@@ -818,10 +851,13 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+             };
              // SAFETY: verified `KBM_SET_SOURCE` & `KBM_DEVICE` on input-update thread.
--            unsafe { feed_slots(base, cfg, context_x, game_menu_accept) };
-+            unsafe { feed_slots(base, cfg, context_x, context_x_offered, game_menu_accept) };
+             unsafe {
+-                feed_slots(base, cfg, in_world, vehicle_aim_seat.is_some(), context_x, game_menu_accept)
++                feed_slots(
++                    base, cfg, in_world, vehicle_aim_seat.is_some(), context_x, context_x_offered, game_menu_accept,
++                )
+             };
          } else {
              CONTEXT_X_ACTIVE.store(false, Ordering::Release);
 +            CONTEXT_X_OFFERED.store(false, Ordering::Release);
              GAME_MENU_ACCEPT_ACTIVE.store(false, Ordering::Release);
          }
      });
-@@ -741,6 +766,63 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState) {
-     }
+@@ -1052,6 +1088,63 @@ impl MinigameScan {
+     const IDLE: Self = Self { stick: (StickContext::Idle, None), trigger_pair: false };
  }
  
 +/// Omega: whether any contextual X control (`INPUT_CONTEXT_X` and the other controls on
@@ -140,53 +148,26 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  /// Check the current control's own mappings under the title's input lock.
  unsafe fn active_patched_control(base: u64, control: u16, patched: &HashMap<u64, u64>) -> bool {
      let Some((count, controls)) = (unsafe { controls_header(base) }) else { return false; };
-@@ -984,7 +1066,13 @@ unsafe fn list_has(list: u64, m: u64) -> bool {
- 
- /// Collects candidate mapping pointers from target controls' own lists AND from
- /// active pad-source records (`0x3000..=0x3013`), plus `INPUT_JUMP` mappings.
--unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, jump_ctl: Option<u16>) -> Vec<u64> {
-+unsafe fn collect_target_mappings(
-+    base: u64,
-+    count: usize,
-+    cptr: u64,
-+    jump_ctl: Option<u16>,
-+    pad_x_src: Option<u32>,
-+) -> Vec<u64> {
-     let mut out: Vec<u64> = Vec::with_capacity(64);
-     let mut push_unique = |m: u64| {
-         if ptr_ok(m) && !out.contains(&m) {
-@@ -1042,7 +1130,10 @@ unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, jump_ctl:
+@@ -1377,7 +1470,9 @@ unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, st: &Engin
                          if idx >= count {
                              continue;
                          }
--                        if jump_ctl == Some(ctl) || slot_for_hash(unsafe { control_hash(cptr, idx) }).is_some() {
-+                        if jump_ctl == Some(ctl)
-+                            || pad_x_src == Some(key)
-+                            || slot_for_hash(unsafe { control_hash(cptr, idx) }).is_some()
+-                        if st.wanted.get(idx) == Some(&true) {
++                        if st.wanted.get(idx) == Some(&true)
++                            || (context_x_all() && st.pad_x_src == Some(key))
 +                        {
                              push_unique(m);
                          }
                      }
-@@ -1106,7 +1197,17 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
-     let Some((count, cptr)) = (unsafe { controls_header(base as u64) }) else {
-         return;
-     };
--    let cands = unsafe { collect_target_mappings(base as u64, count, cptr, st.jump_ctl) };
-+    if context_x_all() && st.pad_x_src.is_none() {
-+        st.pad_x_src = unsafe { jump_pad_source(count, cptr, st.jump_ctl) };
-+        if let Some(src) = st.pad_x_src {
-+            tracing::info!(
-+                source = format_args!("{src:#x}"),
-+                "native actions: contextual X follows the pad button INPUT_JUMP reads"
-+            );
-+        }
-+    }
+@@ -1436,6 +1531,7 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+         }
+         st.sources_registered = true;
+     }
 +    let pad_x_src = if context_x_all() { st.pad_x_src } else { None };
-+    let cands = unsafe { collect_target_mappings(base as u64, count, cptr, st.jump_ctl, pad_x_src) };
  
      // 1. Patch existing mappings for our dedicated PC actions.
      let mut newly_patched = 0u32;
-@@ -1116,9 +1217,16 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+@@ -1445,9 +1541,16 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
              continue;
          }
          let hash = unsafe { control_hash(cptr, ctl) };
@@ -205,7 +186,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
          let cur_set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
          if !ptr_ok(cur_set) {
              continue;
-@@ -1141,6 +1249,27 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+@@ -1470,6 +1573,27 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
              let c = unsafe { ((at + 8) as *const u32).read_unaligned() };
              entries.push((a, b, c));
          }
@@ -233,7 +214,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  
          let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
          let active = unsafe { ((m + 0x41) as *const u8).read() } == 1;
-@@ -1349,6 +1478,44 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+@@ -1678,6 +1802,44 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
      if newly_patched > 0 {
          tracing::debug!(newly_patched, total = st.patched.len(), "native actions: mapping scan updated");
      }
@@ -278,7 +259,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  }
  
  /// Keeps created PC-only mappings (`INPUT_NEXT_WEAPON` / `INPUT_PREV_WEAPON`) active
-@@ -1493,6 +1660,15 @@ pub fn context_x_active() -> bool {
+@@ -1823,6 +1985,15 @@ pub fn context_x_active() -> bool {
      CONTEXT_X_ACTIVE.load(Ordering::Acquire)
  }
  
@@ -294,15 +275,15 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  static GAME_MENU_ACCEPT_ACTIVE: AtomicBool = AtomicBool::new(false);
  
  /// Whether Enter is routed to the native in-world menu action.
-@@ -1504,6 +1680,7 @@ unsafe fn feed_slots(
-     base: usize,
-     cfg: mnk::NativeActionSettings,
+@@ -1836,6 +2007,7 @@ unsafe fn feed_slots(
+     in_world: bool,
+     vehicle_seated: bool,
      context_x: bool,
 +    context_x_offered: bool,
      game_menu_accept: bool,
  ) {
-     let in_world = cfg.enabled
-@@ -1566,6 +1743,7 @@ unsafe fn feed_slots(
+     let in_world = in_world
+@@ -1908,6 +2080,7 @@ unsafe fn feed_slots(
      let context_x = context_x && on_foot && !mnk::dialogue_focused()
          && movement_bound(SLOT_CONTEXT_X);
      CONTEXT_X_ACTIVE.store(context_x, Ordering::Release);
@@ -310,7 +291,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
      let context_key_down = context_x && vk_down(b'X');
      static REPORTED_CONTEXT_KEY: AtomicBool = AtomicBool::new(false);
      if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
-@@ -1684,6 +1862,82 @@ mod tests {
+@@ -2213,6 +2386,82 @@ mod tests {
          assert_eq!(p.poll(1600), None);
      }
  

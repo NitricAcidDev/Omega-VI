@@ -1,61 +1,8 @@
-diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts/hook.rs
---- a/crates/larp-game/src/prompts/hook.rs
-+++ b/crates/larp-game/src/prompts/hook.rs
-@@ -926,7 +926,7 @@
-     }
- 
-     /// What the test's pick gives: 0 the title's own, 1 key caps, 2
--    /// PlayStation symbols.
-+    /// PlayStation symbols, 3 weapon-wheel key caps.
-     static WANTED: AtomicU8 = AtomicU8::new(1);
- 
-     fn want(style: Option<Style>) {
-@@ -934,7 +934,7 @@
-             None => 0,
-             Some(Style::KeyCaps) => 1,
-             Some(Style::PlayStation) => 2,
--        Some(Style::WeaponWheelKeys) => 3,
-+            Some(Style::WeaponWheelKeys) => 3,
-         };
-         WANTED.store(code, Ordering::Relaxed);
-     }
-@@ -952,17 +952,18 @@
-         assert!(
-             CHOICE
-                 .set(Choice {
--                    styles: vec![Style::KeyCaps, Style::PlayStation],
-+                    styles: vec![Style::KeyCaps, Style::PlayStation, Style::WeaponWheelKeys],
-                     pick: Box::new(|| match WANTED.load(Ordering::Relaxed) {
-                         1 => Some(Style::KeyCaps),
-                         2 => Some(Style::PlayStation),
-+                        3 => Some(Style::WeaponWheelKeys),
-                         _ => None,
-                     }),
-                 })
-                 .is_ok()
-         );
-         let name = block(b"our.movie");
--        // Drawn like the title's, so that both styles can redraw it.
-+        // Drawn like the title's, so that all styles can redraw it.
-         let icons = title_like();
-         let again = icons.clone();
-         let other = [&b"GFX\x0b"[..], &13u32.to_le_bytes(), &[0; 5]].concat();
-@@ -1026,6 +1027,11 @@
-         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[2]));
-         want(Some(Style::KeyCaps));
-         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[1]));
-+        want(Some(Style::WeaponWheelKeys));
-+        assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[3]));
-+        let wheel = ask(3, &name, &two);
-+        assert_eq!(wheel.len(), 1);
-+        assert_ne!(wheel, served);
-         want(None);
-         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[0]));
-         // Other classes, and icons no copy exports, are looked up as asked.
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 9e0c8998..68e958ac 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -2917,8 +2917,8 @@
+@@ -5260,8 +5260,8 @@ mod tests {
              resolve_bindings_path(None, Some(&bin), Some(&lad)),
              (tmp.join("bindings.ini"), true)
          );

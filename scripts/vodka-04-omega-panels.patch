@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 45f10f33..b612e3ac 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -14390,7 +14390,7 @@
+@@ -15837,7 +15837,7 @@ impl Meter {
          crate::skinstat::line(frames);
          #[cfg(feature = "diagnostics")]
          crate::nullviews::line(frames);
@@ -10,10 +11,81 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
          crate::hostmem::second();
          crate::heaps::second();
          crate::heapfeed::line(frames);
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 8b94b805..9f3acc34 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -596,8 +596,9 @@ fn raster(panel: &Panel, look: Look) -> Picture {
+             Band::Selected | Band::Slider { selected: true, .. } => {
+                 let left = px(look.margin / 2);
+                 let right = width.saturating_sub(left);
+-                fill(left, y0, right, y1, p.selected_band());
+-                fill(left, y0, left + px(3).max(1), y1, p.accent);
++                let omega = *p == OverlayPalette::OMEGA;
++                fill(left, y0, right, y1, if omega { [35, 26, 56] } else { p.selected_band() });
++                fill(left, y0, left + px(3).max(1), y1, if omega { [255, 79, 163] } else { p.accent });
+             }
+             Band::Rule => {
+                 let line = px(y + rh / 2);
+@@ -677,6 +678,33 @@ fn raster(panel: &Panel, look: Look) -> Picture {
+             fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
+         }
+     }
++    // Use the same Windows faces as Omega's start menu. Reuse the existing
++    // bands and graphs. The corner is drawn on the performance worker.
++    if *p == OverlayPalette::OMEGA && px(GLYPH_H) >= 10
++        && let Some(mut c) = start_font::Canvas::new(width, height)
++    {
++        use start_font::Face;
++        for (out, [r, g, b]) in c.pixels_mut().chunks_exact_mut(4).zip(&pixels) {
++            out.copy_from_slice(&[*b, *g, *r, 0]);
++        }
++        for &(column, top, big, text, colour) in &texts {
++            let left = px(look.margin + column * CELL_W) as i32;
++            let mid = px(top + GLYPH_H * big / 2) as i32;
++            let text = text.to_ascii_uppercase();
++            let face = Face::mono(px(GLYPH_H * big), big > 1 || colour == p.accent);
++            let [r, g, b] = colour;
++            let end = column + text.chars().count() as u32 * big;
++            let right = end == u32::from(panel.columns) && column != 0;
++            let edge = px(w - look.margin) as i32;
++            let room = (edge - left).min(px((end - column) * CELL_W) as i32);
++            let label = c.fitted(&text, face, room);
++            c.text_mid(if right { edge } else { left }, mid, label, face, (r, g, b), right);
++        }
++        for (out, src) in pixels.iter_mut().zip(c.pixels().chunks_exact(4)) {
++            *out = [src[2], src[1], src[0]];
++        }
++        return Picture { width, height, pixels };
++    }
+     for (column, top, big, text, colour) in texts {
+         for (i, c) in text.chars().enumerate() {
+             let column = column + i as u32 * big;
+@@ -920,7 +948,8 @@ mod copy {
+ 
+         // Only F9 can shrink. Try smaller presets first, then take smaller
+         // steps for tall panels on small outputs at high desktop DPI.
+-        let requested = panel_percent?;
++        // Omega: a tall full HUD shrinks to fit even without an F9 size.
++        let requested = panel_percent.unwrap_or(100);
+         for percent in [150, 125, 100, 75] {
+             if percent < requested {
+                 look = Look::corner(at(percent));
+@@ -1226,7 +1255,8 @@ mod theme_tests {
+         assert_eq!(OverlayPalette::parse("ember"), OverlayPalette::EMBER);
+         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
+         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
+-        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::EMBER);
++        assert_eq!(OverlayPalette::parse("omega"), OverlayPalette::OMEGA);
++        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::OMEGA);
+ 
+         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
+         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);
 diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index a4559329..03648add 100644
 --- a/crates/larp-gpu/src/overlay/perf.rs
 +++ b/crates/larp-gpu/src/overlay/perf.rs
-@@ -101,9 +101,14 @@
+@@ -101,9 +101,14 @@ pub(crate) fn presented_more(n: u64) {
  /// memory a frame copied.
  static BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
  static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -29,7 +101,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
      BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
      COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
  }
-@@ -726,16 +731,18 @@
+@@ -730,16 +735,18 @@ mod sampler {
              let longest = self.times.iter().copied().fold(0.0f32, f32::max);
              let mut head = Vec::new();
              if n > 0 {
@@ -51,7 +123,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
                  head.push(right(format!("{:.1} ms", sum / n as f32), Tone::Value));
              } else {
                  head.push(span(0, "-", Tone::Dim));
-@@ -784,6 +791,27 @@
+@@ -788,6 +795,27 @@ mod sampler {
                      rows.push(line(label, "-", Tone::Dim));
                  }
              }
@@ -80,9 +152,10 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
              let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
              if !busy.is_nan() {
 diff --git a/crates/larp-gpu/src/overlay/start_font.rs b/crates/larp-gpu/src/overlay/start_font.rs
+index 879a568a..560c3a6e 100644
 --- a/crates/larp-gpu/src/overlay/start_font.rs
 +++ b/crates/larp-gpu/src/overlay/start_font.rs
-@@ -384,7 +384,7 @@
+@@ -384,7 +384,7 @@ impl Canvas {
          }
      }
  
@@ -91,76 +164,3 @@ diff --git a/crates/larp-gpu/src/overlay/start_font.rs b/crates/larp-gpu/src/ove
          // SAFETY: as `pixels`, and ours alone.
          unsafe {
              GdiFlush();
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -547,8 +547,9 @@
-             Band::Selected => {
-                 let left = px(look.margin / 2);
-                 let right = width.saturating_sub(left);
--                fill(left, y0, right, y1, p.selected_band());
--                fill(left, y0, left + px(3).max(1), y1, p.accent);
-+                let omega = *p == OverlayPalette::OMEGA;
-+                fill(left, y0, right, y1, if omega { [35, 26, 56] } else { p.selected_band() });
-+                fill(left, y0, left + px(3).max(1), y1, if omega { [255, 79, 163] } else { p.accent });
-             }
-             Band::Rule => {
-                 let line = px(y + rh / 2);
-@@ -618,6 +619,33 @@
-         } else {
-             fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
-         }
-+    }
-+    // Use the same Windows faces as Omega's start menu. Reuse the existing
-+    // bands and graphs. The corner is drawn on the performance worker.
-+    if *p == OverlayPalette::OMEGA && px(GLYPH_H) >= 10
-+        && let Some(mut c) = start_font::Canvas::new(width, height)
-+    {
-+        use start_font::Face;
-+        for (out, [r, g, b]) in c.pixels_mut().chunks_exact_mut(4).zip(&pixels) {
-+            out.copy_from_slice(&[*b, *g, *r, 0]);
-+        }
-+        for &(column, top, big, text, colour) in &texts {
-+            let left = px(look.margin + column * CELL_W) as i32;
-+            let mid = px(top + GLYPH_H * big / 2) as i32;
-+            let text = text.to_ascii_uppercase();
-+            let face = Face::mono(px(GLYPH_H * big), big > 1 || colour == p.accent);
-+            let [r, g, b] = colour;
-+            let end = column + text.chars().count() as u32 * big;
-+            let right = end == u32::from(panel.columns) && column != 0;
-+            let edge = px(w - look.margin) as i32;
-+            let room = (edge - left).min(px((end - column) * CELL_W) as i32);
-+            let label = c.fitted(&text, face, room);
-+            c.text_mid(if right { edge } else { left }, mid, label, face, (r, g, b), right);
-+        }
-+        for (out, src) in pixels.iter_mut().zip(c.pixels().chunks_exact(4)) {
-+            *out = [src[2], src[1], src[0]];
-+        }
-+        return Picture { width, height, pixels };
-     }
-     for (column, top, big, text, colour) in texts {
-         for (i, c) in text.chars().enumerate() {
-@@ -839,8 +867,12 @@
-     }
- 
-     fn corner_look(panel: &Panel, width: u32, height: u32) -> Option<Look> {
--        let look = Look::corner(corner_scale(height));
-+        let mut look = Look::corner(corner_scale(height));
-         let (w, h) = size(panel, &look);
-+        // A tall full HUD should shrink to fit, even at high desktop DPI.
-+        let fit = (width as f32 / (w + 2 * CORNER_INSET) as f32)
-+            .min(height as f32 / (h + 2 * CORNER_INSET) as f32);
-+        look.scale = look.scale.min(fit.max(0.5));
-         (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(look)
-     }
- 
-@@ -1021,7 +1053,8 @@
-         assert_eq!(OverlayPalette::parse("ember"), OverlayPalette::EMBER);
-         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
-         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
--        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::EMBER);
-+        assert_eq!(OverlayPalette::parse("omega"), OverlayPalette::OMEGA);
-+        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::OMEGA);
- 
-         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
-         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);

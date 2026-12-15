@@ -1,7 +1,33 @@
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index b1095aca..3f08396b 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -1144,7 +1144,19 @@ mod copy {
+         }
+         let (x, y) = match place {
+             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
+-            Place::Corner => (inset, inset),
++            Place::Corner => {
++                static SIDE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
++                let (right, bottom) = *SIDE.get_or_init(|| match std::env::var("OMEGA_HUD_SIDE").as_deref() {
++                    Ok("right") => (true, false),
++                    Ok("bottom-left") => (false, true),
++                    Ok("bottom-right") => (true, true),
++                    _ => (false, false),
++                });
++                (
++                    if right { width - f.Width - inset } else { inset },
++                    if bottom { height - f.Height - inset } else { inset },
++                )
++            }
+             Place::Top => ((width - f.Width) / 2, inset),
+         };
+         let from = D3D12_TEXTURE_COPY_LOCATION {
 diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index b4157fa9..3525650e 100644
 --- a/crates/larp-gpu/src/overlay/perf.rs
 +++ b/crates/larp-gpu/src/overlay/perf.rs
-@@ -803,6 +803,21 @@ mod sampler {
+@@ -806,6 +806,21 @@ mod sampler {
          assert_eq!(mark, Some(u16::MAX));
      }
  
@@ -23,7 +49,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
      impl Sampler {
          fn panel(&self) -> Panel {
              // The title's frames: the last second's rate, large, and its
-@@ -850,14 +865,15 @@ mod sampler {
+@@ -854,14 +869,15 @@ mod sampler {
              if Size::of(self.toggles) == Size::Simple {
                  return Panel { columns: COLUMNS, rows: vec![Row { band: Band::Head, spans: head }] };
              }
@@ -41,7 +67,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
              rows.push(line("Console", crate::console::current().name(), Tone::Text));
              let id = option_env!("VODKA_BUILD_ID").and_then(|value| value.strip_prefix("omega-"));
              static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-@@ -872,7 +888,7 @@ mod sampler {
+@@ -876,7 +892,7 @@ mod sampler {
                  let _ = write!(build, " ({})", id.chars().take(7).collect::<String>());
              }
              rows.push(line("Build", build, Tone::Dim));
@@ -50,7 +76,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
  
              let sizes = crate::dlss::dispatch_sizes();
              if let Some([rw, rh, ow, oh]) = sizes {
-@@ -904,7 +920,7 @@ mod sampler {
+@@ -908,7 +924,7 @@ mod sampler {
                  else if crate::rt::hardware_ready() { ("Hardware (DXR)", Tone::Rgb([255, 79, 163])) }
                  else { ("Requested", Tone::Dim) };
              rows.push(line("Ray tracing", rt, tone));
@@ -59,7 +85,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
  
              let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
              let [draws, dropped, prep, wait, copies] =
-@@ -927,7 +943,7 @@ mod sampler {
+@@ -931,7 +947,7 @@ mod sampler {
                      rows.push(line("Copy prep", format!("{copies:.1} ms  {copied:.0} MB"), Tone::Dim));
                  }
              }
@@ -68,7 +94,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
  
              let game_ram = crate::host::private_resident();
              rows.push(line("Game RAM", format!("{:.1} GB", gb(game_ram)), Tone::Value));
-@@ -939,7 +955,7 @@ mod sampler {
+@@ -943,7 +959,7 @@ mod sampler {
                  rows.push(line("Shared", format!("{:.1} GB", gb(shared[1])), Tone::Dim));
                  memory = Some((used, budget));
              }
@@ -77,7 +103,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
  
              let cpu = super::cpu_percent();
              if let Some((own, pc, busiest)) = cpu {
-@@ -974,10 +990,11 @@ mod sampler {
+@@ -978,10 +994,11 @@ mod sampler {
                      rows.push(line(label, value, tone));
                  }
              }
@@ -91,7 +117,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
                  let samples = [
                      (frame_ms > 0.0).then_some(1000.0 / frame_ms / 60.0),
                      cpu.map(|(game, _, _)| game / 100.0),
-@@ -986,14 +1003,18 @@ mod sampler {
+@@ -990,14 +1007,18 @@ mod sampler {
                  ];
                  history.append(self.toggles, self.last, samples, &mut rows);
              });
@@ -112,27 +138,3 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
              Panel { columns: COLUMNS, rows }
          }
      }
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -1042,7 +1042,19 @@ mod copy {
-         }
-         let (x, y) = match place {
-             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
--            Place::Corner => (inset, inset),
-+            Place::Corner => {
-+                static SIDE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-+                let (right, bottom) = *SIDE.get_or_init(|| match std::env::var("OMEGA_HUD_SIDE").as_deref() {
-+                    Ok("right") => (true, false),
-+                    Ok("bottom-left") => (false, true),
-+                    Ok("bottom-right") => (true, true),
-+                    _ => (false, false),
-+                });
-+                (
-+                    if right { width - f.Width - inset } else { inset },
-+                    if bottom { height - f.Height - inset } else { inset },
-+                )
-+            }
-             Place::Top => ((width - f.Width) / 2, inset),
-         };
-         let from = D3D12_TEXTURE_COPY_LOCATION {

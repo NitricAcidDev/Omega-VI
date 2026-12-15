@@ -1,4 +1,5 @@
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 5c8a40b1..248c3ccb 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
 @@ -47,7 +47,7 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
@@ -200,9 +201,10 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let shadow = (2.0 * k).max(1.0) as i32;
  
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 5607b357..daed3efd 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -497,13 +497,14 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+@@ -592,13 +592,14 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
                  let _ = std::process::Command::new("explorer.exe")
                      .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
              }

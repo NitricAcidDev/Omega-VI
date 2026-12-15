@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index 29245bff..1ddf2653 100644
 --- a/crates/larp-gpu/src/overlay/perf.rs
 +++ b/crates/larp-gpu/src/overlay/perf.rs
-@@ -653,55 +653,48 @@ mod sampler {
+@@ -656,55 +656,48 @@ mod sampler {
          }
      }
  
@@ -96,7 +97,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
      }
  
      impl Sampler {
-@@ -842,11 +835,11 @@ mod sampler {
+@@ -846,11 +839,11 @@ mod sampler {
              // layer's pools ([`memory`]); and the PC's memory shared with
              // the card once it is used.
              rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_resident())), Tone::Value));
@@ -110,7 +111,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
                  if g[1][1] >= 1 << 29 {
                      let tone = if g[1][1] > g[1][0] { Tone::Fixed } else { Tone::Value };
                      rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), tone));
-@@ -866,7 +859,14 @@ mod sampler {
+@@ -870,7 +863,14 @@ mod sampler {
              if waiting > 0 {
                  rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
              }

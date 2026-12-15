@@ -1,20 +1,21 @@
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index acb1a829..8c95c29d 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -342,10 +342,10 @@
+@@ -430,10 +430,10 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta { key: "MoveDown", aliases: &[], label: "Move backward / Brake", about: "Move backward on foot, brake/reverse in vehicles when KeyboardDriving=1.", default_text: "S" },
      ControlMeta { key: "MoveLeft", aliases: &[], label: "Move / Steer left", about: "Left stick left.", default_text: "A" },
      ControlMeta { key: "MoveRight", aliases: &[], label: "Move / Steer right", about: "Left stick right.", default_text: "D" },
 -    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-sprint", about: "Optional dedicated sprint key while moving (uses SprintMode: tap/holda/click/hold). Default none since A = Shift, Enter.", default_text: "none" },
 +    ControlMeta { key: "Sprint", aliases: &[], label: "Sprint", about: "Sprint while moving in gameplay.", default_text: "Shift" },
-     ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Right trigger (shoot on foot, throttle up in aircraft).", default_text: "Mouse1" },
-     ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Left trigger (aim on foot, throttle down in aircraft).", default_text: "Mouse2" },
+     ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
+     ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
 -    ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
 +    ControlMeta { key: "A", aliases: &[], label: "Confirm", about: "Confirm in game menus.", default_text: "Enter" },
      ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
      ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
      ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit vehicle", about: "Xbox Y button.", default_text: "F" },
-@@ -409,17 +409,17 @@
+@@ -507,17 +507,17 @@ MoveUp = W
  MoveDown = S
  MoveLeft = A
  MoveRight = D
@@ -36,7 +37,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  RS = Mouse3
  Menu = Esc
  View = M
-@@ -427,10 +427,10 @@
+@@ -525,10 +525,10 @@ DpadUp = Up
  DpadDown = Down
  DpadLeft = Left
  DpadRight = Right
@@ -51,21 +52,21 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  ";
  
  /// The native look's settings; `None` while mouse and keyboard is off.
-@@ -1601,7 +1601,9 @@
+@@ -2331,7 +2331,9 @@ fn eval_pad(
          .buttons
          .iter()
          .filter(|&&(vk, bit)| {
--            !(driving && lean_key(vk) && bit != LEFT_STICK)
+-            !(driving_buttons && lean_key(vk))
 +            !(bit == A && ((in_world && vk == 0x0d)
 +                || (!in_world && matches!(vk, 0x10 | 0xa0 | 0xa1))))
-+                && !(driving && lean_key(vk) && bit != LEFT_STICK)
++                && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
                  && !(handbrake_active && vk == b.handbrake)
                  && !(yaw_left_vk != 0 && vk == yaw_left_vk)
-                 && !(yaw_right_vk != 0 && vk == yaw_right_vk)
-@@ -1676,7 +1678,14 @@
-         };
+@@ -2465,7 +2467,14 @@ fn eval_pad(
+     if in_world && b.focus.iter().copied().any(other_held) {
+         buttons |= LEFT_STICK | RIGHT_STICK;
      }
- 
 -    let (left_x, left_y) = normalize_unit_circle(move_right - move_left, left_y);
 +    // The wheel uses the trigger actions to cycle variants. Keep these
 +    // keyboard shortcuts scoped to the wheel so WASD still moves the player.
@@ -78,7 +79,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      let (look_x, look_y) = normalize_unit_circle(look_right - look_left, look_up - look_down);
      PadState {
          buttons,
-@@ -2452,7 +2461,7 @@
+@@ -3433,7 +3442,7 @@ mod tests {
      #[test]
      fn legacy_sprint_and_jump_are_routed_once() {
          let b = parse(DEFAULT_BINDINGS_INI).unwrap();
@@ -87,7 +88,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              let mut keys = vec![ks(vk), ks(b'Z')];
              let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false,
                  false, UiMode::None, PadState::default(), 0, [0.0; 2]);
-@@ -2756,8 +2765,8 @@
+@@ -5126,8 +5135,8 @@ mod tests {
          let parsed = parse(DEFAULT_BINDINGS_INI).expect("DEFAULT_BINDINGS_INI must parse");
          assert!(parsed.vehicle.keyboard_driving);
          assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);

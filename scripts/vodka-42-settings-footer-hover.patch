@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+index fe0c4841..5e0c99ce 100644
 --- a/crates/larp-gpu/src/overlay/omega_menu.rs
 +++ b/crates/larp-gpu/src/overlay/omega_menu.rs
-@@ -409,8 +409,11 @@
+@@ -409,8 +409,11 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Picture
          (494.0, 658.0, "Save For Next Start", Hit::Save, theme::CYAN),
      ] {
          if action == Hit::Restart && !restart { continue; }

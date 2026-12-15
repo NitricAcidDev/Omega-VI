@@ -1,7 +1,8 @@
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index ae9be1c5..efa30cc9 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1316,6 +1316,25 @@ pub(crate) fn set_native_actions_enabled(on: bool) -> Result<PathBuf, String> {
+@@ -1808,6 +1808,25 @@ pub(crate) fn set_native_actions_enabled(on: bool) -> Result<PathBuf, String> {
      mutate_key("NativeActions", &["native_actions"], if on { "1" } else { "0" })
  }
  
@@ -27,36 +28,37 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  pub(crate) fn wheel_weapon_switch_enabled() -> bool {
      load_bindings().is_some_and(|b| b.native_actions.wheel_weapon_switch)
  }
-@@ -1672,6 +1691,7 @@ fn eval_pad(
+@@ -2391,6 +2410,7 @@ fn eval_pad(
      let focused = in_world && !radial_wheel && interaction_focus(b, seat, &held);
      // The phone shares the game's menu actions, even when the world UI mode stays active.
      let menu_accept = in_world && crate::native_actions::game_menu_accept_active();
 +    let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
-     // Holding D-Pad Down opens GTA VI's Quick Navigation / Camera overlay
+     // Holding D-Pad Down opens the title's Quick Navigation / Camera overlay
      // (`CINEMATIC [Esc]`, `MARKERS [Tab][Q]`, `CAMERA 1/2/3 [Space]`); yield
      // Space handbrake and aircraft yaw/shoot overrides so overlay buttons work
-@@ -1682,15 +1702,15 @@ fn eval_pad(
+@@ -2401,7 +2421,7 @@ fn eval_pad(
              .iter()
-             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+             .any(|&(vk, bit)| bit == DOWN && other_held(vk));
      let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
 -        && !quick_nav_held && !menu_accept
 +        && !quick_nav_held && !menu_blocks_foot
          && b.native_actions.enabled && crate::native_actions::jump_bound();
      let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held
          && b.native_actions.enabled && crate::native_actions::crouch_bound();
-     let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
-     let handbrake_active =
-         in_world && seat == Seat::Driver && !cinematic && !quick_nav_held
--        && !menu_accept && b.handbrake != 0;
--    let piloting = in_world && seat == Seat::AircraftPilot && !quick_nav_held && !menu_accept;
-+        && !menu_blocks_foot && b.handbrake != 0;
-+    let piloting = in_world && seat == Seat::AircraftPilot && !quick_nav_held && !menu_blocks_foot;
+@@ -2411,8 +2431,8 @@ fn eval_pad(
+     let driving_buttons = driving && !radial_wheel;
+     let driving_shortcuts = driving_buttons && !cinematic && !quick_nav_held;
+     let horn_active = driving_shortcuts && b.horn != 0;
+-    let handbrake_active = driving_shortcuts && seat == Seat::Driver && !menu_accept && b.handbrake != 0;
+-    let piloting = flying && !quick_nav_held && !menu_accept;
++    let handbrake_active = driving_shortcuts && seat == Seat::Driver && !menu_blocks_foot && b.handbrake != 0;
++    let piloting = flying && !quick_nav_held && !menu_blocks_foot;
      let yaw_left_vk = if piloting { b.aircraft_yaw_left } else { 0 };
      let yaw_right_vk = if piloting { b.aircraft_yaw_right } else { 0 };
-     let yaw_stole_rb = piloting
-@@ -1756,6 +1776,11 @@ fn eval_pad(
-     if driving && b.horn.iter().copied().any(&held) {
-         buttons |= LEFT_STICK;
+     let shoot_fallback_vk = if piloting { b.flight.fire_fallback } else { 0 };
+@@ -2481,6 +2501,11 @@ fn eval_pad(
+     if horn_active && held(b.horn) {
+         vehicle_actions |= LEFT_STICK;
      }
 +    if driving && !quick_nav_held && drive_x_enabled() && held(b'X')
 +        && !b.buttons.iter().any(|&(vk, _)| vk == b'X')
@@ -64,19 +66,20 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        buttons |= X;
 +    }
      if handbrake_active && held(b.handbrake) {
-         buttons |= A;
+         vehicle_actions |= A;
      }
-@@ -2055,7 +2080,8 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -2823,8 +2848,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
      let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA
          && b.native_actions.enabled && crate::native_actions::sprint_bound();
      let menu_accept = crate::native_actions::game_menu_accept_active();
--    let sprint_wanted = ui == UiMode::None && !driving && !radial_wheel && !native_sprint && !menu_accept
 +    let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
-+    let sprint_wanted = ui == UiMode::None && !driving && !radial_wheel && !native_sprint && !menu_blocks_foot
-         && !interaction_focus(b, seat, &held) && moving && b.sprint.iter().copied().any(&held);
-     let sprint_buttons = lock_sprint().step(sprint_wanted, now, b.sprint_mode);
+     let sprint_allowed = ui == UiMode::None && !driving && seat != Seat::AircraftPilot
+-        && !radial_wheel && !native_sprint && !menu_accept && !interaction_focus(b, seat, &held);
++        && !radial_wheel && !native_sprint && !menu_blocks_foot && !interaction_focus(b, seat, &held);
+     let (sprint_buttons, sprint_tap_release) = lock_sprint().sample(b, held, sprint_allowed, now);
  
-@@ -2078,7 +2104,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+     let quick_nav = b.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+@@ -2887,7 +2913,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
  
      let equipment_wheel = radial_wheel && context != StickContext::Radio;
      let space = held(0x20);
@@ -85,7 +88,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      let space_consumed = space && (space_used_by_ui || UI_SPACE_CONSUMED.load(Relaxed));
      UI_SPACE_CONSUMED.store(space_consumed, Relaxed);
  
-@@ -2838,6 +2864,27 @@ mod tests {
+@@ -4995,6 +5021,27 @@ mod tests {
          assert_eq!(press(&numpad, 0x62).buttons, LEFT_STICK);
      }
  
@@ -114,9 +117,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      fn driving_remaps_gas_brake_lean_handbrake_and_cinematic_auto_drive() {
          let b = stock_bindings();
 diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index a902b827..f350b2d3 100644
 --- a/crates/larp-hle/src/native_actions.rs
 +++ b/crates/larp-hle/src/native_actions.rs
-@@ -414,10 +414,13 @@ fn now_ms() -> u64 {
+@@ -489,10 +489,13 @@ fn now_ms() -> u64 {
  }
  
  /// Records an in-world `WM_MOUSEWHEEL` delta for native weapon / Weapon Wheel cycling.
@@ -130,7 +134,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
      if mnk::native_action_settings().is_some_and(|cfg| cfg.enabled && cfg.wheel_weapon_switch) {
          wheel_pulse().scroll(delta);
      }
-@@ -1515,7 +1518,16 @@ unsafe fn feed_slots(
+@@ -1848,7 +1851,16 @@ unsafe fn feed_slots(
      let game_menu_accept = game_menu_accept && in_world && !unlocked
          && (!mnk::dialogue_focused() || equipment_wheel)
          && movement_bound(SLOT_GAME_MENU_ACCEPT);
@@ -147,8 +151,8 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +    }
  
      let wheel_dir = if in_world && cfg.wheel_weapon_switch && !unlocked {
-         wheel_pulse().poll(now_ms())
-@@ -1523,6 +1535,24 @@ unsafe fn feed_slots(
+         wheel_pulse().poll_for(now_ms(), cfg)
+@@ -1856,6 +1868,24 @@ unsafe fn feed_slots(
          wheel_pulse().clear();
          None
      };
@@ -172,8 +176,8 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +    }
  
      let vehicle_aim_allowed = in_world
-         && !unlocked
-@@ -1543,9 +1573,16 @@ unsafe fn feed_slots(
+         && vehicle_seated
+@@ -1885,9 +1915,17 @@ unsafe fn feed_slots(
      }
      let switch_shoulder = in_world && !(context_x && cfg.switch_shoulder == b'X')
          && vk_down(cfg.switch_shoulder);
@@ -188,6 +192,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +            tracing::info!(action = name, menu_accept = game_menu_accept, "native actions: first key press sent");
 +        }
 +    }
- 
++
      let desired: [bool; SLOT_COUNT] = [
          wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
+         wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT

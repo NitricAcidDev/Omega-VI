@@ -1,7 +1,8 @@
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 4c7c3293..acb1a829 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -355,7 +355,7 @@
+@@ -443,7 +443,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
      ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special (LS+RS)", about: "1-button LS + RS press simultaneously.", default_text: "CapsLock, Mouse4" },
      ControlMeta { key: "Menu", aliases: &[], label: "Pause game", about: "Open pause menu.", default_text: "Esc" },
@@ -10,7 +11,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "DpadUp", aliases: &[], label: "D-Pad Up (Phone)", about: "D-Pad Up / Cellphone.", default_text: "Up" },
      ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
      ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
-@@ -422,7 +422,7 @@
+@@ -520,7 +520,7 @@ RB = Q
  LS = Ctrl
  RS = Mouse3
  Menu = Esc
@@ -19,7 +20,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  DpadUp = Up
  DpadDown = Down
  DpadLeft = Left
-@@ -979,12 +979,12 @@
+@@ -1365,12 +1365,12 @@ fn store() -> Option<&'static LiveStore> {
                      }
                  }
              } else {
@@ -36,7 +37,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
                              path = fallback;
                              tracing::info!(file = %path.display(), "mouse and keyboard: created default bindings.ini");
                          } else {
-@@ -996,7 +996,7 @@
+@@ -1382,7 +1382,7 @@ fn store() -> Option<&'static LiveStore> {
                  } else {
                      tracing::info!(file = %path.display(), "mouse and keyboard: created default bindings.ini");
                  }
@@ -45,7 +46,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              };
              match parse(&raw_text) {
                  Ok(b) if !b.enabled => {
-@@ -1406,8 +1406,16 @@
+@@ -1918,8 +1918,16 @@ pub(crate) fn set_binding(control_key: &str, vk: Option<u8>) -> Result<PathBuf,
      mutate_key(control_key, aliases, &val)
  }
  

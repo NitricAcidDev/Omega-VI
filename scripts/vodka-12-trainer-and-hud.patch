@@ -1,6 +1,6 @@
 diff --git a/apps/larp/src/omega_scripthook_host.rs b/apps/larp/src/omega_scripthook_host.rs
 new file mode 100644
-index 0000000..32292af
+index 00000000..32292af5
 --- /dev/null
 +++ b/apps/larp/src/omega_scripthook_host.rs
 @@ -0,0 +1,65 @@
@@ -70,11 +70,12 @@ index 0000000..32292af
 +    eprintln!("ScriptHook VI: hosted start returned {status}");
 +}
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 7a70615a..1f6f7dbc 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -4,6 +4,10 @@ use anyhow::{Context, Result};
- 
- use crate::{Console, Unimplemented};
+@@ -7,6 +7,10 @@ use crate::{Console, Unimplemented};
+ #[path = "gi_ultra.rs"]
+ mod gi_ultra;
  
 +#[cfg(windows)]
 +#[path = "omega_scripthook_host.rs"]
@@ -83,7 +84,7 @@ diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
  pub fn run(
      exe: &Path,
      unimplemented: Unimplemented,
-@@ -321,6 +325,8 @@ pub fn run(
+@@ -352,6 +356,8 @@ pub fn run(
          late.load(file, show).map_err(|e| format!("{e:#}"))
      }));
      // SAFETY: imports are bound; from here on we run title code.
@@ -93,9 +94,10 @@ diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
      let code = main
          .join()
 diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index 1ddf2653..695620ed 100644
 --- a/crates/larp-gpu/src/overlay/perf.rs
 +++ b/crates/larp-gpu/src/overlay/perf.rs
-@@ -811,10 +811,16 @@ mod sampler {
+@@ -815,10 +815,16 @@ mod sampler {
                  _ => "Game",
              };
              rows.push(line("Upscaler", mode, Tone::Value));
@@ -114,6 +116,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
              // The processors: this process's share of all of them, and the
              // whole PC's (near 100% the PC is the limit, not the card).
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index d92a5e60..9c545603 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
 @@ -47,8 +47,8 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
@@ -161,9 +164,10 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      }
  }
 diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index fc6cb732..014e4d1c 100644
 --- a/crates/larp-gpu/src/rt.rs
 +++ b/crates/larp-gpu/src/rt.rs
-@@ -198,7 +198,7 @@ unsafe impl Sync for Ready {}
+@@ -200,7 +200,7 @@ unsafe impl Sync for Ready {}
  static READY: OnceLock<Option<Ready>> = OnceLock::new();
  
  /// `LARP_RT=off` keeps the DXR bindings valid with an empty TLAS.
@@ -173,9 +177,10 @@ diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
      *OFF.get_or_init(|| {
          let value = std::env::var("LARP_RT").unwrap_or_default();
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 0e75b59d..da82df50 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -490,6 +490,10 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+@@ -585,6 +585,10 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
                  let _ = std::process::Command::new("explorer.exe")
                      .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
              }

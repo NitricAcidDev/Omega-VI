@@ -1,10 +1,51 @@
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+index 20cfd15d..e4be717e 100644
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -494,18 +494,13 @@ fn mouse_button(button: &str) -> Vec<Contour> {
+         contours.push(polygon(&[(682, 305), (765, 305), (860, 382),
+             (880, 490), (682, 490)], true));
+     }
+-    if button == "MMB" {
+-        // A white channel around a dark scroll wheel.
+-        contours.push(polygon(&[(608, 300), (672, 300), (672, 480), (608, 480)], true));
+-        contours.push(polygon(&[(623, 330), (657, 330), (657, 450), (623, 450)], false));
+-    }
+     contours
+ }
+ 
+ /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
+ /// in two rows of two keys for four. `None` when a character has no glyph.
+ fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
+-    if let [button @ ("LMB" | "RMB" | "MMB")] = *keys {
++    if let [button @ ("LMB" | "RMB")] = *keys {
+         return Some(mouse_button(button));
+     }
+     let rows: Vec<String> = if keys.len() == 4 {
+@@ -1774,6 +1769,15 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn middle_click_uses_darners_mmb_keycap() {
++        let bound = [(PadControl::RightStick, vec![0x04])];
++        let keys = super::labels_for(Some(&bound), &[PadControl::RightStick]).unwrap();
++        assert_eq!(keys, ["MMB"]);
++        assert!(super::label(&keys, &HashMap::new()).is_none());
++        assert_eq!(super::label(&keys, &squares("MMB")).unwrap().len(), 3);
++    }
++
+     #[test]
+     fn a_label_with_a_character_without_a_glyph_is_not_drawn() {
+         assert_eq!(label(&["A", "B"], &squares("A")), None);
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 4b1dc8ef..20e4f707 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1451,25 +1451,13 @@
-     /// Last instant a keyboard Right-Stick key (`I/J/K/L`) was held (1.5 s grace
-     /// window in vehicles so alternating `WASD` + `IJKL` keeps `W`/`S` on Left Stick).
-     last_look_key: Option<Instant>,
+@@ -2107,26 +2107,14 @@ struct Mouse {
+     pos_stick: [f32; 2],
+     /// 0 = inactive, 1 = radial wheel, 2 = Alt right-stick, 3 = locked-camera minigame.
+     pos_mode: u8,
 -    wheel_confirm: WheelConfirm,
      dialogue: DialogueInput,
      last: Option<Instant>,
@@ -18,16 +59,17 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 -}
 -
  static WHEEL_SPACE_CONSUMED: AtomicBool = AtomicBool::new(false);
--
+ 
 -impl WheelConfirm {
 -    fn update(&mut self, wheel: bool, shoulder_held: bool, confirm: bool) {
 -        self.release_shoulder = shoulder_held && (self.release_shoulder || (wheel && confirm));
 -    }
 -}
- 
+-
  static DIALOGUE_FOCUS: AtomicBool = AtomicBool::new(false);
  
-@@ -1702,7 +1690,7 @@
+ /// The live prompt style uses the same focus decision as keyboard input.
+@@ -2423,7 +2411,7 @@ fn eval_pad(
          .buttons
          .iter()
          .filter(|&&(vk, bit)| {
@@ -36,26 +78,26 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
                  && !(bit == A && ((in_world && !focused && !radial_wheel && vk == 0x0d)
                  || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
                  && !(native_jump && bit == X)
-@@ -1720,6 +1708,10 @@
- 
+@@ -2441,6 +2429,10 @@ fn eval_pad(
      if radial_wheel && held(b'R') {
          buttons |= RIGHT_SHOULDER;
-+    }
+     }
 +    if radial_wheel && (held(0x0d) || held(0x20)) {
 +        // The Items wheel applies the selection with A while its opener is held.
 +        buttons |= A;
-     }
-     if driving && b.horn.iter().copied().any(&held) {
-         buttons |= LEFT_STICK;
-@@ -1977,7 +1969,6 @@
++    }
+ 
+     // Only purpose-specific vehicle actions follow the active layout. An
+     // additional manual LS (e.g. nitro on Num2) remains a literal pad click.
+@@ -2764,7 +2756,6 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
          *m = Mouse {
              window: hwnd as usize,
-             last_look_key: m.last_look_key,
+             routing: std::mem::take(&mut m.routing),
 -            wheel_confirm: std::mem::take(&mut m.wheel_confirm),
              dialogue: std::mem::take(&mut m.dialogue),
              ..Default::default()
          };
-@@ -2034,15 +2025,12 @@
+@@ -2843,15 +2834,12 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
  
      let equipment_wheel = radial_wheel && context != StickContext::Radio;
      let space = held(0x20);
@@ -72,8 +114,8 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              && !(context_x && vk == b'X')
              && !(dialogue && matches!(vk, b'R' | b'F' | b'E')),
          keys,
-@@ -2055,13 +2043,6 @@
-         m.stick,
+@@ -2865,13 +2853,6 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         gameplay_controls,
      );
      pad.buttons |= dialogue_buttons;
 -    if m.wheel_confirm.release_shoulder {
@@ -83,10 +125,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 -        // A controller may be holding the wheel open while the keyboard confirms.
 -        pad.buttons |= A;
 -    }
-     Some(pad)
+     Some(m.triggers.finish(pad, on_foot && !unlocked))
  }
  
-@@ -2630,16 +2611,18 @@
+@@ -3598,16 +3579,18 @@ mod tests {
      }
  
      #[test]
@@ -115,42 +157,3 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      }
  
      #[test]
-diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
---- a/crates/larp-game/src/prompts.rs
-+++ b/crates/larp-game/src/prompts.rs
-@@ -376,18 +376,13 @@
-         contours.push(polygon(&[(682, 305), (765, 305), (860, 382),
-             (880, 490), (682, 490)], true));
-     }
--    if button == "MMB" {
--        // A white channel around a dark scroll wheel.
--        contours.push(polygon(&[(608, 300), (672, 300), (672, 480), (608, 480)], true));
--        contours.push(polygon(&[(623, 330), (657, 330), (657, 450), (623, 450)], false));
--    }
-     contours
- }
- 
- /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
- /// in two rows of two keys for four. `None` when a character has no glyph.
- fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
--    if let [button @ ("LMB" | "RMB" | "MMB")] = *keys {
-+    if let [button @ ("LMB" | "RMB")] = *keys {
-         return Some(mouse_button(button));
-     }
-     let rows: Vec<String> = if keys.len() == 4 {
-@@ -1518,6 +1513,15 @@
-     }
- 
-     #[test]
-+    fn middle_click_uses_darners_mmb_keycap() {
-+        let bound = [(PadControl::RightStick, vec![0x04])];
-+        let keys = super::labels_for(Some(&bound), &[PadControl::RightStick]).unwrap();
-+        assert_eq!(keys, ["MMB"]);
-+        assert!(super::label(&keys, &HashMap::new()).is_none());
-+        assert_eq!(super::label(&keys, &squares("MMB")).unwrap().len(), 3);
-+    }
-+
-+    #[test]
-     fn a_label_with_a_character_without_a_glyph_is_not_drawn() {
-         assert_eq!(label(&["A", "B"], &squares("A")), None);
-         assert_eq!(label(&[], &squares("A")), None);

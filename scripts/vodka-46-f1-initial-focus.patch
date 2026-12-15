@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+index 5e0c99ce..a58e0086 100644
 --- a/crates/larp-gpu/src/overlay/omega_menu.rs
 +++ b/crates/larp-gpu/src/overlay/omega_menu.rs
-@@ -25,9 +25,14 @@
+@@ -25,9 +25,14 @@ struct Pointer {
  static ACTIVE: AtomicBool = AtomicBool::new(false);
  static POINTER: Mutex<Pointer> = Mutex::new(Pointer { bounds: Vec::new(), down: None, pressed: false, position: None, hover: None, hover_changed: false, scroll: 0, queued: None });
  
@@ -18,7 +19,7 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
      }
  }
  
-@@ -41,8 +46,8 @@
+@@ -41,8 +46,8 @@ impl Pointer {
              x >= *l && x < *r && y >= *t && y < *b
          }).map(|&(_, hit)| hit);
          if self.position != Some((x, y)) {
@@ -29,7 +30,7 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
                  self.hover = hit;
                  self.hover_changed = true;
              }
-@@ -95,7 +100,10 @@
+@@ -95,7 +100,10 @@ fn moving_highlights_a_row_and_one_click_queues_one_change() {
          bounds: vec![([0.1, 0.1, 0.4, 0.2], Hit::Row(0)), ([0.4, 0.1, 0.5, 0.2], Hit::Choice(0, true))],
          ..Pointer::default()
      };
@@ -40,7 +41,7 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
      assert!(p.hover_changed && p.hover == Some(Hit::Row(0)));
      assert!(p.queued.is_none());
      p.update((0.45, 0.15), Some(true));
-@@ -251,7 +259,7 @@
+@@ -251,7 +259,7 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Picture
                  1.0,
                  None,
              );
@@ -49,7 +50,7 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
                  let border = (255, 255, 255);
                  canvas.round_rect(((left + 4.0) * k, 78.0 * k,
                      (left + tab_width - 4.0) * k, 112.0 * k),
-@@ -366,12 +374,14 @@
+@@ -366,12 +374,14 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Picture
              false,
          );
      }
@@ -71,9 +72,10 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
          .iter()
          .position(|r| r.band == Band::Rule)
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 8c95c29d..4e167741 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -2174,26 +2174,30 @@
+@@ -3009,26 +3009,30 @@ pub(crate) fn release_for_overlay_pointer() {
      }
  }
  
@@ -97,10 +99,9 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 -            && let Some((x, y)) = client_pointer(hwnd, point, true)
 -        {
 -            omega_menu::pointer(x, y, Some(GetAsyncKeyState(1) < 0));
--        }
 +        if pid != std::process::id() || wm::GetCursorPos(&mut point) == 0 {
 +            return None;
-+        }
+         }
 +        let (x, y) = client_pointer(hwnd, point, true)?;
 +        Some((x, y, GetAsyncKeyState(1) < 0))
 +    }
@@ -119,22 +120,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  }
  
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 8c22e2cb..91dada23 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -264,9 +264,11 @@
-             ui_audio::queue(Sound::Choose);
-             s.menu.open = true;
-             s.menu.tabs_focused = true;
--            overlay::omega_menu::set_interactive(true);
-             mnk::release_for_overlay_pointer();
-+            overlay::omega_menu::set_interactive(true, mnk::overlay_pointer_anchor());
-             s.menu.swallow = false;
-+            let direction = pressed & DIRECTIONS;
-+            if direction != 0 { act_on(s, direction); }
-             show(s);
-         }
-         return true;
-@@ -284,7 +286,7 @@
+@@ -365,7 +365,7 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
          if s.menu.open { show(s); }
          return true;
      }
@@ -143,16 +132,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          let hover = overlay::omega_menu::hovered();
          if hover.is_some() {
              ui_audio::queue(Sound::Move);
-@@ -402,7 +404,7 @@
- }
- 
- fn close(s: &mut State) {
--    overlay::omega_menu::set_interactive(false);
-+    overlay::omega_menu::set_interactive(false, None);
-     ui_audio::queue(Sound::Close);
-     mnk::set_capturing_rebind(false);
-     s.menu.open = false;
-@@ -596,6 +598,10 @@
+@@ -734,6 +734,10 @@ fn act_on(s: &mut State, act: u32) {
          } else if act & (RIGHT | NEXT_PAGE) != 0 {
              s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
          } else if act & (DOWN | CONFIRM) != 0 {
@@ -163,7 +143,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
              s.menu.tabs_focused = false;
              s.menu.note = None;
          } else if act & BACK != 0 {
-@@ -745,11 +751,13 @@
+@@ -907,11 +911,13 @@ fn when_text(when: When) -> (&'static str, Tone) {
      }
  }
  
@@ -179,7 +159,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          let text = if i == page {
              format!("[{name}]")
          } else {
-@@ -841,7 +849,7 @@
+@@ -1009,7 +1015,7 @@ fn show_controls(s: &State) {
      let at = s.menu.cursor[CONTROLS_PAGE].min(list.len().saturating_sub(1));
      let top = s.menu.top[CONTROLS_PAGE];
      let mut rows = Vec::new();
@@ -188,7 +168,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      rows.push(row(
          Band::Plain,
          vec![
-@@ -856,7 +864,7 @@
+@@ -1024,7 +1030,7 @@ fn show_controls(s: &State) {
              rows.push(row(Band::Plain, Vec::new()));
              continue;
          };
@@ -197,7 +177,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          let (label, value, when, _) = control_row_view(item);
          let label_tone = if selected { Tone::Heading } else { Tone::Text };
          let when_tone = match when {
-@@ -876,7 +884,8 @@
+@@ -1044,7 +1050,8 @@ fn show_controls(s: &State) {
      }
  
      rows.push(rule());
@@ -207,22 +187,22 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      let mut about = wrap(about_text, 35);
      about.resize(ABOUT_ROWS, String::new());
      for line in about.into_iter().take(ABOUT_ROWS) {
-@@ -885,10 +894,12 @@
+@@ -1053,10 +1060,12 @@ fn show_controls(s: &State) {
  
      let effect_text = if s.menu.rebind.is_some() {
          "Press any keyboard key or Mouse1..Mouse5 to bind. Esc cancels; Delete clears.".to_owned()
 -    } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
 +    } else if let Some(ControlRow::Bind(i)) = item {
          format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
+-    } else {
 +    } else if item.is_some() {
-+        "Applies immediately and saves to bindings.ini.".to_owned()
-     } else {
--        "Applies immediately and saves to bindings.ini.".to_owned()
+         "Applies immediately and saves to bindings.ini.".to_owned()
++    } else {
 +        String::new()
      };
      let mut effect = wrap(&effect_text, 35);
      effect.resize(EFFECT_ROWS, String::new());
-@@ -941,7 +952,7 @@
+@@ -1110,7 +1119,7 @@ fn show(s: &mut State) {
      let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
      let top = s.menu.top[page];
      let mut rows = Vec::new();
@@ -231,16 +211,16 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      let about_page = TABS[page];
      rows.push(row(
          Band::Plain,
-@@ -957,7 +968,7 @@
+@@ -1126,7 +1135,7 @@ fn show(s: &mut State) {
              continue;
          };
          let opt = &s.opts[o];
 -        let selected = top + slot == at;
 +        let selected = !s.menu.tabs_focused && top + slot == at;
-         let label_tone = if selected { Tone::Heading } else { Tone::Text };
-         let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
-         match opt.menu_env() {
-@@ -981,7 +992,7 @@
+         if opt.def.target == Target::FirstPersonFov {
+             let edit = s.menu.edit.filter(|_| selected);
+             rows.push(fov::row(opt, selected, edit));
+@@ -1158,7 +1167,7 @@ fn show(s: &mut State) {
          ));
      }
      rows.push(rule());

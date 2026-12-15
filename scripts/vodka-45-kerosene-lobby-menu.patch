@@ -1,7 +1,47 @@
+diff --git a/crates/larp-gpu/Cargo.toml b/crates/larp-gpu/Cargo.toml
+index 5ece83e7..711986bc 100644
+--- a/crates/larp-gpu/Cargo.toml
++++ b/crates/larp-gpu/Cargo.toml
+@@ -18,7 +18,7 @@ opus-pure.workspace = true
+ larp-formats.workspace = true
+ larp-pipeline.workspace = true
+ larp-shader = { workspace = true, features = ["host"] }
+-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
++windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+ windows = { workspace = true, features = [
+     "Win32_Graphics_Direct3D",
+     "Win32_Graphics_Direct3D_Fxc",
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 82beda82..3ec32f86 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -1076,7 +1076,7 @@ mod copy {
+ 
+     struct StartFocus {
+         output: CornerOutput,
+-        masks: std::collections::HashMap<(bool, usize), ((u32, u32), Prepared)>,
++        masks: std::collections::HashMap<(start::Page, usize), ((u32, u32), Prepared)>,
+     }
+ 
+     static START_FOCUS: Mutex<Option<StartFocus>> = Mutex::new(None);
+@@ -1171,10 +1171,10 @@ mod copy {
+                 *focus = Some(StartFocus { output, masks: Default::default() });
+             }
+             if let Some(focus) = focus.as_mut() {
+-                let mask = match focus.masks.entry((view.kerosene, index)) {
++                let mask = match focus.masks.entry((view.page, index)) {
+                     std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                     std::collections::hash_map::Entry::Vacant(entry) => {
+-                        let Some(mask) = start::focus_mask(size, view.kerosene, index).and_then(|mask| prepare_focus(host, mask))
++                        let Some(mask) = start::focus_mask(size, view.page, index).and_then(|mask| prepare_focus(host, mask))
+                         else { return };
+                         entry.insert(mask)
+                     }
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 7a078ebf..4817621e 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -47,9 +47,85 @@
+@@ -47,9 +47,85 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
  use super::start_font::{Canvas, Face, Rgb, mix, theme};
  
  #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,7 +128,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  
  #[derive(Clone, Copy)]
  struct KeroseneModes {
-@@ -85,8 +161,12 @@
+@@ -85,8 +161,12 @@ fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
      tiles
  }
  
@@ -103,7 +143,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      static TILES: OnceLock<Vec<Tile>> = OnceLock::new();
      TILES.get_or_init(|| {
          let modes = kerosene_modes();
-@@ -103,7 +183,8 @@
+@@ -103,7 +183,8 @@ fn multiplayer_tiles_follow_installed_mods() {
      assert!(tiles_for(true, false)[3] == Tile::ViMp);
      assert!(tiles_for(false, true)[3..] == [Tile::KeroseneMp, Tile::Settings]);
      assert!(tiles_for(true, true)[3..] == [Tile::ViMp, Tile::KeroseneMp, Tile::Settings]);
@@ -113,19 +153,18 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  }
  
  #[derive(Clone, Copy, PartialEq, Eq)]
-@@ -115,8 +196,9 @@
+@@ -115,8 +196,9 @@ pub const LEFT: u8 = 4;
  pub const RIGHT: u8 = 8;
  pub const CHOOSE: u8 = 16;
  pub const BACK: u8 = 32;
--
--pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, KeroseneMultiplayer, Sandbox, Quit }
 +pub const TAB: u8 = 64;
-+
+ 
+-pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, KeroseneMultiplayer, Sandbox, Quit }
 +pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, HostLobby { sandbox: bool }, JoinLobby { sandbox: bool, code: [u8; CODE_LENGTH] }, Quit }
  
  struct Input {
      selected: usize,
-@@ -124,11 +206,22 @@
+@@ -124,11 +206,22 @@ struct Input {
      quit_until: Option<Instant>,
      device: Device,
      kerosene_parent: Option<usize>,
@@ -148,7 +187,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  });
  
  #[derive(Default)]
-@@ -249,6 +342,14 @@
+@@ -249,6 +342,14 @@ mod tests {
  pub fn arm() {
      if std::env::var_os("OMEGA_START_MENU").is_none_or(|value| value != "0") {
          ui_audio::warm();
@@ -163,7 +202,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          OPEN.store(true, Ordering::Release);
      }
  }
-@@ -270,10 +371,65 @@
+@@ -270,10 +371,65 @@ fn leave_kerosene(input: &mut Input) {
      }
  }
  
@@ -232,7 +271,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let mut pressed = held & !input.held;
      input.held = held;
      let (click, hover) = {
-@@ -298,8 +454,8 @@
+@@ -298,8 +454,8 @@ pub fn input(held: u8, device: Device) -> Action {
      let now = Instant::now();
      if pressed & BACK != 0 {
          ui_audio::queue(Sound::Back);
@@ -243,7 +282,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
              return Action::None;
          }
          if input.quit_until.is_some_and(|until| until > now) {
-@@ -311,8 +467,9 @@
+@@ -311,8 +467,9 @@ pub fn input(held: u8, device: Device) -> Action {
      input.quit_until = None;
      if pressed & CHOOSE != 0 {
          let tile = tiles[input.selected];
@@ -255,7 +294,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
              return Action::None;
          }
          ui_audio::queue(if tile == Tile::Back { Sound::Back } else { Sound::Choose });
-@@ -331,16 +488,43 @@
+@@ -331,16 +488,43 @@ pub fn input(held: u8, device: Device) -> Action {
                  enter_kerosene(&mut input);
                  Action::None
              }
@@ -303,7 +342,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          let step = if pressed & (LEFT | UP) != 0 { tiles.len() - 1 } else { 1 };
          input.selected = (1..tiles.len()).map(|offset| (previous + step * offset) % tiles.len())
              .find(|&index| tiles[index].selectable()).unwrap_or(previous);
-@@ -366,7 +550,8 @@
+@@ -366,7 +550,8 @@ pub fn input(held: u8, device: Device) -> Action {
  #[derive(Clone, Copy, PartialEq, Eq)]
  pub(super) struct View {
      pub(super) selected: Option<usize>,
@@ -313,7 +352,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      quit: bool,
      device: Device,
      warming: bool,
-@@ -375,16 +560,17 @@
+@@ -375,16 +560,17 @@ pub(super) struct View {
  
  pub(super) fn view() -> View {
      let input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
@@ -335,7 +374,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      }
  }
  
-@@ -418,7 +604,7 @@
+@@ -418,7 +604,7 @@ impl View {
  }
  
  pub(super) fn continue_bounds(size: (u32, u32)) -> (u32, u32, u32, u32) {
@@ -344,7 +383,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      (left.ceil() as u32, top.ceil() as u32, right.floor() as u32, bottom.floor() as u32)
  }
  
-@@ -428,8 +614,8 @@
+@@ -428,8 +614,8 @@ pub(super) struct FocusMask {
      pub coverage: Vec<u8>,
  }
  
@@ -355,7 +394,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let &(l, t, r, b) = layout.tiles.get(index)?;
      let margin = 5.0 * layout.k;
      let left = (l - margin).floor().max(0.0) as u32;
-@@ -460,14 +646,14 @@
+@@ -460,14 +646,14 @@ pub(super) fn focus_mask(size: (u32, u32), kerosene: bool, index: usize) -> Opti
  
  #[test]
  fn start_focus_mask_leaves_the_artwork_visible() {
@@ -372,7 +411,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let layout = layout(size, tiles);
      let pixels = {
          let mut cached = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
-@@ -482,7 +668,7 @@
+@@ -482,7 +668,7 @@ pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
      };
      let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
      let input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
@@ -381,7 +420,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
              .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
      }
-@@ -526,6 +712,18 @@
+@@ -526,6 +712,18 @@ fn layout((width, height): (u32, u32), kinds: &[Tile]) -> Layout {
      let ox = (width as f32 - plan_w) / 2.0;
      let x = |v: f32| ox + v * plan_w / 1920.0;
      let y = |v: f32| v * k;
@@ -400,7 +439,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      if kinds == KEROSENE_TILES {
          return Layout {
              size: (width, height),
-@@ -566,7 +764,7 @@
+@@ -566,7 +764,7 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
          Tile::KeroseneMp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
          Tile::Sandbox => ((62, 28, 35), (143, 70, 49), (255, 184, 119)),
          Tile::CoOp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
@@ -409,7 +448,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
          Tile::Fluxer => ((31, 24, 75), (84, 66, 169), (186, 168, 255)),
      }
-@@ -581,9 +779,12 @@
+@@ -581,9 +779,12 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
          Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
          Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "Sandbox and Co-op".to_owned()),
          Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
@@ -424,7 +463,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more".to_owned()),
      }
  }
-@@ -1232,17 +1433,28 @@
+@@ -1232,17 +1433,28 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
  
      // The logo: Omega's own picture (the launcher's and the window's), then OMEGA in white,
      // VI in pink, and "Welcome back" under them.
@@ -458,7 +497,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          c.text(lx + ow, ly, "VI", big, theme::PINK, shadow * 2);
          let small = Face::ui(l.px(22.0), false);
          c.text(lx + (4.0 * k) as i32, ly + oh, "Welcome back", small, (236, 220, 240), shadow);
-@@ -1254,10 +1466,31 @@
+@@ -1254,10 +1466,31 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
          let radius = 14.0 * k;
          let (x0, y0, x1, y1) = r;
          let (tw, th) = (x1 - x0, y1 - y0);
@@ -493,7 +532,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
              if picked {
                  c.round_rect((x0 - 5.0 * k, y0 - 5.0 * k, x1 + 5.0 * k, y1 + 5.0 * k),
                      radius + 5.0 * k, theme::TEXT, theme::TEXT, 1.0, Some(4.0 * k));
-@@ -1320,7 +1553,7 @@
+@@ -1320,7 +1553,7 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
      let face = Face::ui(l.px(28.0), false);
      let size = (hy1 - hy0) * BUTTON_IN_ROW;
      let mut right = hx1;
@@ -502,63 +541,27 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      for (label, button, colour) in [(quit_words, Button::Back, if quit { theme::CORAL } else { theme::TEXT }), ("Choose", Button::Choose, theme::TEXT)] {
          let (tw, _) = c.text_size(label, face);
          // The button's width first: the game's own picture's, or a drawn key cap as wide as
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -989,7 +989,7 @@
- 
-     struct StartFocus {
-         output: CornerOutput,
--        masks: std::collections::HashMap<(bool, usize), ((u32, u32), Prepared)>,
-+        masks: std::collections::HashMap<(start::Page, usize), ((u32, u32), Prepared)>,
-     }
- 
-     static START_FOCUS: Mutex<Option<StartFocus>> = Mutex::new(None);
-@@ -1084,10 +1084,10 @@
-                 *focus = Some(StartFocus { output, masks: Default::default() });
-             }
-             if let Some(focus) = focus.as_mut() {
--                let mask = match focus.masks.entry((view.kerosene, index)) {
-+                let mask = match focus.masks.entry((view.page, index)) {
-                     std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                     std::collections::hash_map::Entry::Vacant(entry) => {
--                        let Some(mask) = start::focus_mask(size, view.kerosene, index).and_then(|mask| prepare_focus(host, mask))
-+                        let Some(mask) = start::focus_mask(size, view.page, index).and_then(|mask| prepare_focus(host, mask))
-                         else { return };
-                         entry.insert(mask)
-                     }
-diff --git a/crates/larp-gpu/Cargo.toml b/crates/larp-gpu/Cargo.toml
---- a/crates/larp-gpu/Cargo.toml
-+++ b/crates/larp-gpu/Cargo.toml
-@@ -18,7 +18,7 @@
- larp-formats.workspace = true
- larp-pipeline.workspace = true
- larp-shader.workspace = true
--windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
-+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
- windows = { workspace = true, features = [
-     "Win32_Graphics_Direct3D",
-     "Win32_Graphics_Direct3D_Fxc",
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index ebc49457..c361e7fb 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -455,6 +455,15 @@
-         let _ = std::fs::remove_file(ready);
-         *handoff = None;
-         if status == "1" { larp_gpu::overlay::close_start_window(); }
-+    }
-+}
-+
+@@ -454,6 +454,15 @@ fn poll_vi_mp() {
+     }
+ }
+ 
 +fn request_start_mode(mode: &str) {
 +    if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
 +        match std::fs::write(path, mode) {
 +            Ok(()) => larp_gpu::overlay::close_start_window(),
 +            Err(error) => tracing::warn!(%error, "Could not switch game modes"),
 +        }
-     }
- }
- 
-@@ -518,7 +527,7 @@
++    }
++}
++
+ /// Menu inputs held on the host's pads (joined) and keyboard.
+ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, menu_key: u8) -> u32 {
+     use crate::settings as menu;
+@@ -613,7 +622,7 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
          let mut actions = 0;
          for (from, to) in [(menu::UP, start::UP), (menu::DOWN, start::DOWN),
              (menu::LEFT, start::LEFT), (menu::RIGHT, start::RIGHT),
@@ -567,7 +570,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
          {
              if held & from != 0 {
                  actions |= to;
-@@ -531,7 +540,7 @@
+@@ -626,7 +635,7 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
          } else {
              start::Device::Xbox
          };
@@ -576,7 +579,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
              start::Action::None => {}
              start::Action::Settings => { menu::input(menu::TOGGLE | held, true); }
              start::Action::GitHub => {
-@@ -547,13 +556,12 @@
+@@ -642,13 +651,12 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
                  let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
              }
              start::Action::ViMpBrowser => request_vi_mp(),

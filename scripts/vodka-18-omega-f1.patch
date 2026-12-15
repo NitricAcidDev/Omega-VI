@@ -1,6 +1,39 @@
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 1cf9a7a3..edac7d31 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -862,6 +862,7 @@ pub mod ui_audio;
+ mod ui_sounds;
+ mod start_font;
+ mod omega_hud;
++mod omega_menu;
+ 
+ pub fn close_start_window() {
+     crate::host::close_start_window();
+@@ -1108,8 +1109,18 @@ mod copy {
+             // An unrenderable replacement must not freeze the old panel.
+             // Keep retrying transient upload failures on the next present.
+             d.panel = None;
+-            let look = look_of(&panel)?;
+-            let picture = raster(&panel, look);
++            let omega = if place == Place::Middle {
++                super::omega_menu::draw(&panel, (width, height)).map(|picture| (picture, Look::menu(1)))
++            } else {
++                None
++            };
++            let (picture, look) = match omega {
++                Some(drawn) => drawn,
++                None => {
++                    let look = look_of(&panel)?;
++                    (raster(&panel, look), look)
++                }
++            };
+             let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
+             d.panel = Some(prepare(host, &picture, format, texel, inset)?);
+             d.number = number;
 diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
 new file mode 100644
-index 0000000..9ee2e6e
+index 00000000..9ee2e6e7
 --- /dev/null
 +++ b/crates/larp-gpu/src/overlay/omega_menu.rs
 @@ -0,0 +1,254 @@
@@ -258,51 +291,11 @@ index 0000000..9ee2e6e
 +            .collect(),
 +    })
 +}
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -788,7 +788,7 @@ pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch:
- /// was drawn with (`look_of` gives it, or none if the panel does not fit),
- /// unless it is the one numbered `drawn`. Drawn outside the place's lock,
- /// which [`show`] takes.
--fn picture(place: Place, drawn: u64, look_of: impl FnOnce(&Panel) -> Option<Look>) -> Option<(u64, Picture, Look)> {
-+fn picture(place: Place, drawn: u64, output: (u32, u32), look_of: impl FnOnce(&Panel) -> Option<Look>) -> Option<(u64, Picture, Look)> {
-     let (number, panel) = {
-         let panel = SLOTS[place as usize].panel.lock().unwrap_or_else(|e| e.into_inner());
-         let (number, panel) = panel.as_ref()?;
-@@ -797,6 +797,11 @@ fn picture(place: Place, drawn: u64, look_of: impl FnOnce(&Panel) -> Option<Look
-         }
-         (*number, panel.clone())
-     };
-+    if place == Place::Middle {
-+        if let Some(picture) = omega_menu::draw(&panel, output) {
-+            return Some((number, picture, Look::menu(1)));
-+        }
-+    }
-     let look = look_of(&panel)?;
-     Some((number, raster(&panel, look), look))
- }
-@@ -811,6 +816,7 @@ pub mod ui_audio;
- mod ui_sounds;
- mod start_font;
- mod omega_hud;
-+mod omega_menu;
- 
- pub fn close_start_window() {
-     crate::host::close_start_window();
-@@ -1012,7 +1018,7 @@ mod copy {
-             }
-             Place::Corner | Place::Top => corner_look(panel, width, height),
-         };
--        if let Some((number, picture, look)) = picture(place, d.number, look_of) {
-+        if let Some((number, picture, look)) = picture(place, d.number, (width, height), look_of) {
-             let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
-             d.panel = Some(prepare(host, &picture, format, texel, inset)?);
-             d.number = number;
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 485b9276..8d203dd5 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -34,18 +34,33 @@ const REPEAT_EVERY: Duration = Duration::from_millis(90);
+@@ -52,18 +52,33 @@ const SWALLOW_MAX: Duration = Duration::from_secs(2);
  
  const COLUMNS: u16 = 76;
  /// Options shown at once; the list scrolls past them.
@@ -342,7 +335,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
  
  const AIM_SENS_STEPS: &[f32] = &[
      0.0004, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0018, 0.0022, 0.0026, 0.0030, 0.0040, 0.0050,
-@@ -130,7 +145,7 @@ pub(super) struct Menu {
+@@ -166,7 +181,7 @@ pub(super) struct Menu {
  /// All launcher choices except the private INI options.
  fn on_page(s: &State, page: usize) -> Vec<usize> {
      (0..s.opts.len())
@@ -351,7 +344,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          .collect()
  }
  
-@@ -642,6 +657,7 @@ fn change(s: &mut State, o: usize, to: Pick) {
+@@ -740,6 +755,7 @@ fn change(s: &mut State, o: usize, to: Pick) {
      );
  }
  
@@ -359,7 +352,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
  fn value_cell(value: &str) -> String {
      let room = usize::from(WHEN_AT - VALUE_AT - 1);
      if value.chars().count() <= room {
-@@ -688,8 +704,8 @@ fn when_text(when: When) -> (&'static str, Tone) {
+@@ -786,8 +802,8 @@ fn when_text(when: When) -> (&'static str, Tone) {
  
  fn title_bar(page: usize) -> Row {
      let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
@@ -370,7 +363,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          let tone = if i == page { Tone::Value } else { Tone::Dim };
          let text = if i == page {
              format!("[{name}]")
-@@ -821,7 +837,7 @@ fn show_controls(s: &State) {
+@@ -925,7 +941,7 @@ fn show_controls(s: &State) {
  
      rows.push(rule());
      let about_text = list.get(at).map_or("", |&item| control_row_view(item).3);
@@ -379,7 +372,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      about.resize(ABOUT_ROWS, String::new());
      for line in about.into_iter().take(ABOUT_ROWS) {
          rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
-@@ -834,7 +850,7 @@ fn show_controls(s: &State) {
+@@ -938,7 +954,7 @@ fn show_controls(s: &State) {
      } else {
          "Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.".to_owned()
      };
@@ -388,7 +381,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      effect.resize(EFFECT_ROWS, String::new());
      for line in effect.into_iter().take(EFFECT_ROWS) {
          rows.push(row(
-@@ -886,10 +902,7 @@ fn show(s: &State) {
+@@ -991,10 +1007,7 @@ fn show(s: &mut State) {
      let top = s.menu.top[page];
      let mut rows = Vec::new();
      rows.push(title_bar(page));
@@ -400,7 +393,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      rows.push(row(
          Band::Plain,
          vec![
-@@ -909,20 +922,20 @@ fn show(s: &State) {
+@@ -1022,20 +1035,20 @@ fn show(s: &mut State) {
          let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
          match (opt.menu_env(), s.menu.edit.filter(|_| selected)) {
              (Some((text, _)), _) => {
@@ -424,7 +417,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
                  let (w, t) = when_text(opt.when(s.live));
                  spans.push(span(WHEN_AT, w, t));
              }
-@@ -938,7 +951,7 @@ fn show(s: &State) {
+@@ -1051,7 +1064,7 @@ fn show(s: &mut State) {
      }
      rows.push(rule());
      let selected = list.get(at).map(|&o| &s.opts[o]);
@@ -433,7 +426,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      about.resize(ABOUT_ROWS, String::new());
      for line in about.into_iter().take(ABOUT_ROWS) {
          rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
-@@ -971,7 +984,7 @@ fn show(s: &State) {
+@@ -1084,7 +1097,7 @@ fn show(s: &mut State) {
          },
          None => (String::new(), Tone::Dim, String::new()),
      };

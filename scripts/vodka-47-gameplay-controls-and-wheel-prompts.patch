@@ -1,303 +1,15 @@
-diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
---- a/crates/larp-game/src/prompts.rs
-+++ b/crates/larp-game/src/prompts.rs
-@@ -38,6 +38,8 @@
-     KeyCaps,
-     /// A PlayStation pad's symbols, in the title's own button frames.
-     PlayStation,
-+    /// Keyboard caps with the movement keys that cycle items in the weapon wheel.
-+    WeaponWheelKeys,
- }
- 
- impl Style {
-@@ -52,7 +54,7 @@
-         glyph: &dyn Fn(char) -> Option<Glyph>,
-     ) -> Result<Vec<u8>, Refusal> {
-         match self {
--            Self::KeyCaps => key_caps(movie, glyph),
-+            Self::KeyCaps | Self::WeaponWheelKeys => key_caps_for(movie, glyph, self == Self::WeaponWheelKeys),
-             Self::PlayStation => playstation::playstation(movie, glyph),
-         }
-     }
-@@ -547,13 +549,31 @@
-     movie: &[u8],
-     glyph: &dyn Fn(char) -> Option<Glyph>,
- ) -> Result<Vec<u8>, Refusal> {
-+    key_caps_for(movie, glyph, false)
-+}
-+
-+fn wheel_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
-+    let source = match controls {
-+        [PadControl::LeftTrigger] => &[PadControl::LeftStickLeft][..],
-+        [PadControl::RightTrigger] => &[PadControl::LeftStickRight][..],
-+        _ => controls,
-+    };
-+    input_labels(source)
-+}
-+
-+fn key_caps_for(
-+    movie: &[u8],
-+    glyph: &dyn Fn(char) -> Option<Glyph>,
-+    wheel: bool,
-+) -> Result<Vec<u8>, Refusal> {
-+    let labels = if wheel { wheel_labels } else { input_labels };
-     let Icons { movie, icons } = read_icons(movie)?;
-     // The font is asked for each character once.
-     let mut asked = HashSet::new();
-     let mut glyphs: HashMap<char, Glyph> = HashMap::new();
-     for character in icons
-         .iter()
--        .filter_map(|&(number, _)| input_labels(controls(number)?))
-+        .filter_map(|&(number, _)| labels(controls(number)?))
-         .flatten()
-         .flat_map(str::chars)
-     {
-@@ -570,7 +590,7 @@
-         let [back, front, rest @ ..] = shapes.as_slice() else {
-             continue;
-         };
--        let Some(keys) = controls(*number).and_then(input_labels) else {
-+        let Some(keys) = controls(*number).and_then(labels) else {
-             continue;
-         };
-         let Some(label) = label(&keys, &glyphs).and_then(|label| gfx::shape(*front, BLACK, &label))
-@@ -602,11 +622,14 @@
-         None => b"platform_xbox",
-         Some(Style::KeyCaps) => b"platform_keys",
-         Some(Style::PlayStation) => b"platform_ps5x",
-+        Some(Style::WeaponWheelKeys) => b"platform_wheelkeys",
-     }
- }
- 
- /// The looks in the order of [`LOOK_MARKERS`].
--pub(crate) const LOOKS: [Option<Style>; 3] = [None, Some(Style::KeyCaps), Some(Style::PlayStation)];
-+pub(crate) const LOOKS: [Option<Style>; 4] = [
-+    None, Some(Style::KeyCaps), Some(Style::PlayStation), Some(Style::WeaponWheelKeys),
-+];
- 
- /// The package prefix of the live icon classes, which show every look and
- /// keep showing the one picked now.
-@@ -617,7 +640,8 @@
- pub(crate) const LOOK_PROBE: &[u8] = b"larp_look.Current";
- 
- /// One empty class per look of [`LOOKS`], for the probe to answer with.
--pub(crate) const LOOK_MARKERS: [&[u8]; 3] = [b"larp_look.L0", b"larp_look.L1", b"larp_look.L2"];
-+pub(crate) const LOOK_MARKERS: [&[u8]; LOOKS.len()] =
-+    [b"larp_look.L0", b"larp_look.L1", b"larp_look.L2", b"larp_look.L3"];
- 
- /// The base of the live icon classes.
- const LIVE_BASE: &[u8] = b"larp_live.LiveIcon";
-@@ -643,7 +667,7 @@
- /// of that icon in each look (`classes`: the class of each look of
- /// [`LOOKS`]) and show the one whose marker the probe answers with, frame
- /// by frame.
--fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])]) -> Option<()> {
-+fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; LOOKS.len()])]) -> Option<()> {
-     let object = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..1]);
-     let sprite = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..6]);
-     let markers: Vec<u32> = LOOK_MARKERS
-@@ -660,7 +684,7 @@
-         abc.class(marker, &object, constructor, &[], Vec::new())?;
-     }
-     let base = abc.class_name(LIVE_BASE)?;
--    let slots = [abc.qname(b"", b"larpLook0"), abc.qname(b"", b"larpLook1"), abc.qname(b"", b"larpLook2")];
-+    let slots = [b"larpLook0", b"larpLook1", b"larpLook2", b"larpLook3"].map(|name| abc.qname(b"", name));
-     let frame = abc.qname(b"", b"larpFrame");
-     let add_child = abc.qname(b"", b"addChild");
-     let add_listener = abc.qname(b"", b"addEventListener");
-@@ -695,9 +719,9 @@
-         .callpropvoid(frame, 1)
-         .returnvoid();
-     let constructor = Body {
--        parameters: 3,
-+        parameters: LOOKS.len() as u32,
-         max_stack: 8,
--        locals: 4,
-+        locals: LOOKS.len() as u32 + 1,
-         code,
-     };
-     // larpFrame(event): the look picked now is the marker the probe gives;
-@@ -711,7 +735,7 @@
-         .pushstring(probe)
-         .callproperty(get_definition, 1)
-         .setlocal(2);
--    for look in 1..3 {
-+    for look in 1..LOOKS.len() {
-         code = code
-             .getlocal(0)
-             .getproperty(slots[look])
-@@ -720,21 +744,11 @@
-             .strictequals()
-             .setproperty(visible);
-     }
--    code = code
--        .getlocal(0)
--        .getproperty(slots[0])
--        .getlocal(2)
--        .getlex(markers[1])
--        .strictequals()
--        .not()
--        .getlocal(2)
--        .getlex(markers[2])
--        .strictequals()
--        .not()
--        .bitand()
--        .convert_b()
--        .setproperty(visible)
--        .returnvoid();
-+    code = code.getlocal(0).getproperty(slots[0]).pushtrue();
-+    for &marker in &markers[1..] {
-+        code = code.getlocal(2).getlex(marker).strictequals().not().bitand();
-+    }
-+    code = code.convert_b().setproperty(visible).returnvoid();
-     let on_frame = Body {
-         parameters: 1,
-         max_stack: 6,
-@@ -752,10 +766,10 @@
-             let class = abc.class_name(class)?;
-             code = code.getlex(class);
-         }
--        code = code.constructsuper(3).returnvoid();
-+        code = code.constructsuper(LOOKS.len() as u32).returnvoid();
-         let constructor = Body {
-             parameters: 0,
--            max_stack: 4,
-+            max_stack: LOOKS.len() as u32 + 1,
-             locals: 1,
-             code,
-         };
-@@ -816,7 +830,7 @@
-     // A live class for each icon some look has; a look without it shows the
-     // first look that has it.
-     let any = exported.iter().fold(0, |all, look| all | look.numbers);
--    let live: Vec<(u32, [Vec<u8>; 3])> = (0..u64::BITS)
-+    let live: Vec<(u32, [Vec<u8>; LOOKS.len()])> = (0..u64::BITS)
-         .filter(|number| any & (1 << number) != 0)
-         .map(|number| {
-             let first = exported
-diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts/hook.rs
---- a/crates/larp-game/src/prompts/hook.rs
-+++ b/crates/larp-game/src/prompts/hook.rs
-@@ -125,6 +125,7 @@
-         None => 0,
-         Some(Style::KeyCaps) => 1,
-         Some(Style::PlayStation) => 2,
-+        Some(Style::WeaponWheelKeys) => 3,
-     }
- }
- 
-@@ -135,7 +136,7 @@
-     }
-     match style {
-         None => tracing::info!("prompts: the title loads the icon movie with its Xbox pictures"),
--        Some(Style::KeyCaps) => tracing::info!("prompts: the title loads the icon movie with key caps"),
-+        Some(Style::KeyCaps | Style::WeaponWheelKeys) => tracing::info!("prompts: the title loads the icon movie with key caps"),
-         Some(Style::PlayStation) => {
-             tracing::info!("prompts: the title loads the icon movie with PlayStation symbols");
-         }
-@@ -448,7 +449,7 @@
-             });
-             drop(kept);
-             match style {
--                Style::KeyCaps => tracing::info!(
-+                Style::KeyCaps | Style::WeaponWheelKeys => tracing::info!(
-                     bytes = redrawn.len(),
-                     "prompts: key caps drawn into the icon movie"
-                 ),
-@@ -662,13 +663,14 @@
- 
- /// Which icon numbers each look ([`look_index`]) is exported under in every
- /// icon movie served, as bits; none until one is made.
--static EXPORTED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-+static EXPORTED: [AtomicU64; LOOK_MARKERS.len()] = [const { AtomicU64::new(0) }; LOOK_MARKERS.len()];
- 
- fn look_index(style: Option<Style>) -> usize {
-     match style {
-         None => 0,
-         Some(Style::KeyCaps) => 1,
-         Some(Style::PlayStation) => 2,
-+        Some(Style::WeaponWheelKeys) => 3,
-     }
- }
- 
-@@ -932,6 +934,7 @@
-             None => 0,
-             Some(Style::KeyCaps) => 1,
-             Some(Style::PlayStation) => 2,
-+        Some(Style::WeaponWheelKeys) => 3,
-         };
-         WANTED.store(code, Ordering::Relaxed);
-     }
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -193,6 +193,11 @@
-             larp_game::prompts::use_bound_keys(mnk::bound_keys());
-         }
-         if let Some(b) = larp_game::identify(&hash) {
-+            let keyboard_style = || if larp_hle::mouselook::radial_wheel_active() {
-+                Style::WeaponWheelKeys
-+            } else {
-+                Style::KeyCaps
-+            };
-             match selected {
-                 SelectedPrompts::Auto => {
-                     let at_start = if larp_hle::modules::gameinput::playstation::connected() {
-@@ -207,8 +212,9 @@
-                     let pick: larp_game::prompts::hook::Pick = Box::new(move || {
-                         use larp_hle::modules::gameinput::LastInput;
-                         match larp_hle::modules::gameinput::last_input() {
-+                            None if at_start == Some(Style::KeyCaps) => Some(keyboard_style()),
-                             None => at_start,
--                            Some(LastInput::KeyboardMouse) => Some(Style::KeyCaps),
-+                            Some(LastInput::KeyboardMouse) => Some(keyboard_style()),
-                             Some(LastInput::PlayStationPad) => Some(Style::PlayStation),
-                             Some(LastInput::Pad) => None,
-                         }
-@@ -218,7 +224,7 @@
-                         larp_game::prompts::hook::install(
-                             &image,
-                             b.key_prompts,
--                            vec![Style::KeyCaps, Style::PlayStation],
-+                            vec![Style::KeyCaps, Style::PlayStation, Style::WeaponWheelKeys],
-                             pick,
-                         )
-                     } {
-@@ -229,12 +235,19 @@
-                 SelectedPrompts::Fixed(style) => {
-                     let label = match style {
-                         Style::PlayStation => "PlayStation symbols",
--                        Style::KeyCaps => "Keyboard key caps",
-+                        Style::KeyCaps | Style::WeaponWheelKeys => "Keyboard key caps",
-                     };
--                    let pick: larp_game::prompts::hook::Pick = Box::new(move || Some(style));
-+                    let styles = if style == Style::KeyCaps {
-+                        vec![Style::KeyCaps, Style::WeaponWheelKeys]
-+                    } else {
-+                        vec![style]
-+                    };
-+                    let pick: larp_game::prompts::hook::Pick = Box::new(move || {
-+                        Some(if style == Style::KeyCaps { keyboard_style() } else { style })
-+                    });
-                     // SAFETY: image is mapped and no title threads run yet.
-                     match unsafe {
--                        larp_game::prompts::hook::install(&image, b.key_prompts, vec![style], pick)
-+                        larp_game::prompts::hook::install(&image, b.key_prompts, styles, pick)
-                     } {
-                         Ok(()) => println!("prompts        {label}: hook placed"),
-                         Err(refused) => println!("prompts        {label}: {refused}"),
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 4e167741..a4bdc87f 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -350,13 +350,14 @@
+@@ -438,13 +438,13 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
      ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit vehicle", about: "Xbox Y button.", default_text: "F" },
      ControlMeta { key: "LB", aliases: &[], label: "Weapon wheel", about: "Xbox Left Bumper.", default_text: "Tab" },
 -    ControlMeta { key: "RB", aliases: &[], label: "Take cover / Fire from vehicle", about: "Xbox Right Bumper.", default_text: "Q" },
--    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Horn", about: "Xbox Left Stick click (crouch on foot, horn in vehicles, gear in aircraft).", default_text: "Ctrl" },
+-    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl" },
 +    ControlMeta { key: "RB", aliases: &[], label: "Take cover / Gesture", about: "Right Bumper. While focusing on a person, use it for the middle-finger gesture.", default_text: "Q" },
-+    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Horn", about: "Left Stick click. Crouch on foot, horn in vehicles, gear in aircraft.", default_text: "Ctrl, C" },
-+    ControlMeta { key: "Horn", aliases: &[], label: "Vehicle horn", about: "Honks while driving. The horn shares the game's nitrous control.", default_text: "E" },
++    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl, C" },
      ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
      ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special (LS+RS)", about: "1-button LS + RS press simultaneously.", default_text: "CapsLock, Mouse4" },
      ControlMeta { key: "Menu", aliases: &[], label: "Pause game", about: "Open pause menu.", default_text: "Esc" },
@@ -307,7 +19,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
      ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
      ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "Right" },
-@@ -421,6 +422,7 @@
+@@ -519,6 +519,7 @@ LB = Tab
  RB = Q
  LS = Ctrl, C
  RS = Mouse3
@@ -315,65 +27,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  Menu = Esc
  View = M
  DpadUp = Up
-@@ -467,6 +469,7 @@
-     sensitivity: f32,
-     /// Keys that sprint: the left stick clicked as the player starts moving with one held.
-     sprint: Vec<u8>,
-+    horn: Vec<u8>,
-     sprint_mode: SprintMode,
-     aim: AimSettings,
-     vehicle: VehicleSettings,
-@@ -707,6 +710,7 @@
-         axes: Default::default(),
-         sensitivity: 0.045,
-         sprint: Vec::new(),
-+        horn: vec![b'E'],
-         sprint_mode: SprintMode::default(),
-         aim: AimSettings::default(),
-         vehicle: VehicleSettings::default(),
-@@ -839,9 +843,10 @@
-             continue;
-         }
-         let target_is_sprint = out.eq_ignore_ascii_case("Sprint");
-+        let target_is_horn = out.eq_ignore_ascii_case("Horn");
-         let target_btn = BUTTONS.iter().find(|(name, _)| name.eq_ignore_ascii_case(out)).map(|(_, bit)| *bit);
-         let target_axis = AXES.iter().position(|s| s.eq_ignore_ascii_case(out));
--        if !target_is_sprint && target_btn.is_none() && target_axis.is_none() {
-+        if !target_is_sprint && !target_is_horn && target_btn.is_none() && target_axis.is_none() {
-             recognized -= 1;
-             tracing::warn!(line = i + 1, key = out, "bindings.ini: ignoring unknown key");
-             continue;
-@@ -853,6 +858,8 @@
-         };
-         if target_is_sprint {
-             b.sprint.extend(keys);
-+        } else if target_is_horn {
-+            b.horn = keys;
-         } else if let Some(bit) = target_btn {
-             b.buttons.extend(keys.into_iter().map(|k| (k, bit)));
-         } else if let Some(index) = target_axis {
-@@ -1205,8 +1212,8 @@
-     };
-     let axis = |idx: usize| -> Vec<u8> { dedup(b.axes[idx].clone()) };
-     let a_keys = if !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA) {
--        let mut combined = b.sprint.clone();
--        combined.extend(btn(A));
-+        let mut combined = btn(A);
-+        combined.extend(b.sprint.iter().copied());
-         dedup(combined)
-     } else {
-         btn(A)
-@@ -1344,6 +1351,9 @@
-     if control_key.eq_ignore_ascii_case("Sprint") {
-         return fmt_list(&b.sprint);
-     }
-+    if control_key.eq_ignore_ascii_case("Horn") {
-+        return fmt_list(&b.horn);
-+    }
-     if control_key.eq_ignore_ascii_case("Focus") {
-         return fmt_list(&b.focus);
-     }
-@@ -1541,6 +1551,25 @@
+@@ -2260,6 +2261,25 @@ impl GameplayControls {
  
  /// Evaluates the virtual gamepad state for the current seat, UI mode, and held keys.
  #[allow(clippy::too_many_arguments)]
@@ -399,17 +53,17 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  fn eval_pad(
      b: &Bindings,
      held: impl Fn(u8) -> bool,
-@@ -1554,6 +1583,9 @@
-     mouse_stick: [f32; 2],
- ) -> PadState {
-     let in_world = ui == UiMode::None;
+@@ -2281,6 +2301,9 @@ fn eval_pad(
+         let key = if flying { b.flight.remaining(vk) } else { vk };
+         key != 0 && held(key)
+     };
 +    let focused = in_world && !radial_wheel && interaction_focus(b, seat, &held);
 +    let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
 +        && b.native_actions.enabled && crate::native_actions::jump_bound();
-     // Holding D-Pad Down opens GTA VI's Quick Navigation / Camera overlay
+     // Holding D-Pad Down opens the title's Quick Navigation / Camera overlay
      // (`CINEMATIC [Esc]`, `MARKERS [Tab][Q]`, `CAMERA 1/2/3 [Space]`); yield
      // Space handbrake and aircraft yaw/shoot overrides so overlay buttons work
-@@ -1601,8 +1633,9 @@
+@@ -2331,8 +2354,9 @@ fn eval_pad(
          .buttons
          .iter()
          .filter(|&&(vk, bit)| {
@@ -418,21 +72,11 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +            !(bit == A && ((in_world && !focused && vk == 0x0d)
 +                || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
 +                && !(native_jump && bit == X)
-                 && !(driving && lean_key(vk) && bit != LEFT_STICK)
+                 && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
                  && !(handbrake_active && vk == b.handbrake)
-                 && !(yaw_left_vk != 0 && vk == yaw_left_vk)
-@@ -1614,6 +1647,9 @@
-         .fold(ui_pad.buttons, |v, &(_, bit)| v | bit)
-         | sprint_buttons;
- 
-+    if driving && b.horn.iter().copied().any(&held) {
-+        buttons |= LEFT_STICK;
-+    }
-     if handbrake_active && held(b.handbrake) {
-         buttons |= A;
+@@ -2469,9 +2493,9 @@ fn eval_pad(
      }
-@@ -1680,9 +1716,9 @@
- 
      // The wheel uses the trigger actions to cycle variants. Keep these
      // keyboard shortcuts scoped to the wheel so WASD still moves the player.
 -    if radial_wheel && !b.axes[0].is_empty() && !b.axes[1].is_empty() {
@@ -444,22 +88,25 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      }
      let (left_x, left_y) = normalize_unit_circle(
          if radial_wheel { 0.0 } else { move_right - move_left }, left_y);
-@@ -1901,7 +1937,10 @@
+@@ -2681,8 +2705,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     );
      let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
-     let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
-     let moving = b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
--    let sprint_wanted = ui == UiMode::None && !driving && moving && b.sprint.iter().copied().any(&held);
+     let cinematic = driving && any_cinematic;
+-    let (sprint_buttons, sprint_tap_release) =
+-        lock_sprint().sample(b, held, ui == UiMode::None && !driving && seat != Seat::AircraftPilot, now);
 +    let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA
 +        && b.native_actions.enabled && crate::native_actions::sprint_bound();
-+    let sprint_wanted = ui == UiMode::None && seat == Seat::None && !radial_wheel && !native_sprint
-+        && !interaction_focus(b, seat, &held) && moving && b.sprint.iter().copied().any(&held);
-     let sprint_buttons = lock_sprint().step(sprint_wanted, now, b.sprint_mode);
++    let sprint_allowed = ui == UiMode::None && !driving && seat != Seat::AircraftPilot
++        && !radial_wheel && !native_sprint && !interaction_focus(b, seat, &held);
++    let (sprint_buttons, sprint_tap_release) = lock_sprint().sample(b, held, sprint_allowed, now);
  
-     Some(eval_pad(
+     let quick_nav = b.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+     let gameplay = in_world && !radial_wheel && !quick_nav
 diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index 3b3b844b..ee33ad40 100644
 --- a/crates/larp-hle/src/native_actions.rs
 +++ b/crates/larp-hle/src/native_actions.rs
-@@ -119,6 +119,7 @@
+@@ -123,6 +123,7 @@ const SCAN_CADENCE: u64 = 30;
  const HASH_NEXT_WEAPON: u32 = 0xfd0f_0c2c;
  const HASH_PREV_WEAPON: u32 = 0xcc10_75a7;
  const HASH_JUMP: u32 = 0xd9d0_e1c0;
@@ -467,7 +114,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  const HASH_HUD_QUICK_SELECT_NEXT_ITEM: u32 = 0x1dfc_62af;
  const HASH_HUD_QUICK_SELECT_PREV_ITEM: u32 = 0x038a_c8cf;
  const HASH_VEH_HEADLIGHT_NEXT: u32 = 0xde54_e22b;
-@@ -234,10 +235,14 @@
+@@ -291,10 +292,14 @@ const SLOT_QUICK_THROW: usize = 5;
  const SLOT_SWITCH_SHOULDER: usize = 6;
  const SLOT_DIVE: usize = 7;
  const SLOT_VEHICLE_AIM: usize = 8;
@@ -484,7 +131,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
      (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
      (HASH_HUD_QUICK_SELECT_PREV_ITEM, SLOT_WHEEL_PREV_HUD, "INPUT_HUD_QUICK_SELECT_PREV_ITEM"),
      (HASH_VEH_HEADLIGHT_NEXT, SLOT_HEADLIGHTS, "INPUT_VEH_HEADLIGHT_NEXT"),
-@@ -1404,6 +1409,15 @@
+@@ -1731,6 +1736,15 @@ fn our_window_in_front() -> bool {
      }
  }
  
@@ -500,24 +147,50 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  fn vk_down(vk: u8) -> bool {
      match vk {
          0 => false,
-@@ -1438,6 +1452,11 @@
-         && !cinematic
-         && !mnk::force_on_foot_mode()
-         && crate::vehicle::keyboard_driving();
+@@ -1776,6 +1790,11 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
+         } else {
+             vk_down(cfg.vehicle_aim)
+         };
 +
 +    let (jump, sprint) = if in_world && !unlocked && !radial
 +        && crate::vehicle::seat() == crate::vehicle::Seat::None {
 +        mnk::native_foot_input(vk_down)
 +    } else { (false, false) };
- 
      let desired: [bool; SLOT_COUNT] = [
          wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
-@@ -1449,6 +1468,8 @@
+         wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT
+@@ -1786,6 +1805,8 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
          in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
          in_world && vk_down(cfg.dive),                // SLOT_DIVE
-         vehicle_aim_allowed && vk_down(cfg.vehicle_aim), // SLOT_VEHICLE_AIM
+         vehicle_aim,                                 // SLOT_VEHICLE_AIM
 +        jump,                                        // SLOT_JUMP
 +        sprint,                                      // SLOT_SPRINT
      ];
  
      // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 91dada23..9dca8ae4 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -276,9 +276,11 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+             ui_audio::queue(Sound::Choose);
+             s.menu.open = true;
+             s.menu.tabs_focused = true;
+-            overlay::omega_menu::set_interactive(true);
+             mnk::release_for_overlay_pointer();
++            overlay::omega_menu::set_interactive(true, mnk::overlay_pointer_anchor());
+             s.menu.swallow = None;
++            let direction = pressed & DIRECTIONS;
++            if direction != 0 { act_on(s, direction); }
+             show(s);
+         }
+         return true;
+@@ -489,7 +491,7 @@ fn close(s: &mut State) {
+ }
+ 
+ fn close_with(s: &mut State, sources: u32) {
+-    overlay::omega_menu::set_interactive(false);
++    overlay::omega_menu::set_interactive(false, None);
+     ui_audio::queue(Sound::Close);
+     fov::cancel(s);
+     s.menu.slider = None;

@@ -1,68 +1,20 @@
-diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modules/xgamesave.rs
---- a/crates/larp-hle/src/modules/xgamesave.rs
-+++ b/crates/larp-hle/src/modules/xgamesave.rs
-@@ -679,7 +679,9 @@
-         Err(NO_ACCESS)
-     } else {
-         Provider::open(&saves, text(config).as_deref()).map(|p| {
--            crate::playtime::attach(saves.parent().unwrap_or(&saves));
-+            let meter = std::env::var_os("OMEGA_MODE_PLAYTIME_DIR").map(PathBuf::from)
-+                .filter(|path| path.is_absolute());
-+            crate::playtime::attach(meter.as_deref().unwrap_or_else(|| saves.parent().unwrap_or(&saves)));
-             xasync::bytes(give(p))
-         })
-     };
-@@ -693,6 +695,7 @@
-     xasync::result(block, (&raw const INIT).cast(), out)
- }
- extern "system" fn close_provider(_: This, provider: *mut Provider) {
-+    crate::playtime::flush();
-     take(provider);
- }
- 
-diff --git a/crates/larp-hle/src/playtime.rs b/crates/larp-hle/src/playtime.rs
---- a/crates/larp-hle/src/playtime.rs
-+++ b/crates/larp-hle/src/playtime.rs
-@@ -191,6 +191,13 @@
-     BOOK.get_or_init(|| Mutex::new(Book::new()))
-         .lock()
-         .unwrap_or_else(|e| e.into_inner())
-+}
-+
-+pub fn flush() {
-+    let mut meter = book();
-+    if meter.unwritten > 0 {
-+        meter.write();
-+    }
- }
- 
- /// The title opened its saves in `title` (`<data>\<title id>`): the count is read from there
-diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
---- a/crates/larp-hle/src/lib.rs
-+++ b/crates/larp-hle/src/lib.rs
-@@ -17,6 +17,7 @@
- pub mod mouselook;
- pub mod native_actions;
- mod playtime;
-+pub use playtime::flush as flush_playtime;
- pub mod population;
- mod registry;
- pub mod rainrange;
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 44316323..59cde3a9 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -343,6 +343,7 @@
-     let code = main
-         .join()
-         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
+@@ -377,6 +377,7 @@ pub fn run(
+     // A direct entry-point return bypasses the CRT exit hook. Drain before
+     // the loader's atexit handler ends the other threads.
+     larp_hle::modules::lifecycle::drain_saves();
 +    larp_hle::flush_playtime();
      println!("title exited with {code}");
      Ok(())
  }
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 4817621e..7719611e 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -777,10 +777,10 @@
+@@ -777,10 +777,10 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
          Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
          Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
          Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
@@ -76,7 +28,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          Tile::Back => ("Back".to_owned(), String::new()),
          Tile::LobbyCode => ("Lobby code".to_owned(), String::new()),
          Tile::HostLobby => ("Host lobby".to_owned(), String::new()),
-@@ -1445,7 +1445,7 @@
+@@ -1445,7 +1445,7 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
          c.text(x0 as i32, (y1 + 27.0 * k) as i32, message, Face::ui(l.px(22.0), false), theme::LABEL, 0);
      }
      let big = Face::ui(l.px(match shown.page { Page::Home => 104.0, Page::Kerosene => 80.0, Page::Lobby => 60.0 }), true);
@@ -85,3 +37,56 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let (ow, oh) = c.text_size(heading, big);
      let (mut lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
      let logo = l.px(if shown.page == Page::Home { 170.0 } else { 126.0 }) as i32;
+diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
+index 1babf71b..928b12a6 100644
+--- a/crates/larp-hle/src/lib.rs
++++ b/crates/larp-hle/src/lib.rs
+@@ -17,6 +17,7 @@ pub mod modules;
+ pub mod mouselook;
+ pub mod native_actions;
+ mod playtime;
++pub use playtime::flush as flush_playtime;
+ pub mod population;
+ mod registry;
+ pub mod rainrange;
+diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modules/xgamesave.rs
+index ac92fc0e..ed0cb7e0 100644
+--- a/crates/larp-hle/src/modules/xgamesave.rs
++++ b/crates/larp-hle/src/modules/xgamesave.rs
+@@ -1269,7 +1269,9 @@ extern "system" fn initialize_async(
+         Err(NO_ACCESS)
+     } else {
+         Provider::open(&saves, text(config).as_deref()).map(|p| {
+-            crate::playtime::attach(saves.parent().unwrap_or(&saves));
++            let meter = std::env::var_os("OMEGA_MODE_PLAYTIME_DIR").map(PathBuf::from)
++                .filter(|path| path.is_absolute());
++            crate::playtime::attach(meter.as_deref().unwrap_or_else(|| saves.parent().unwrap_or(&saves)));
+             xasync::bytes(give(p))
+         })
+     };
+@@ -1283,6 +1285,7 @@ extern "system" fn initialize_result(
+     xasync::result(block, (&raw const INIT).cast(), out)
+ }
+ extern "system" fn close_provider(_: This, provider: *mut Provider) {
++    crate::playtime::flush();
+     take(provider);
+ }
+ 
+diff --git a/crates/larp-hle/src/playtime.rs b/crates/larp-hle/src/playtime.rs
+index 864dae44..b21bbeff 100644
+--- a/crates/larp-hle/src/playtime.rs
++++ b/crates/larp-hle/src/playtime.rs
+@@ -193,6 +193,13 @@ fn book() -> MutexGuard<'static, Book> {
+         .unwrap_or_else(|e| e.into_inner())
+ }
+ 
++pub fn flush() {
++    let mut meter = book();
++    if meter.unwritten > 0 {
++        meter.write();
++    }
++}
++
+ /// The title opened its saves in `title` (`<data>\<title id>`): the count is read from there
+ /// and starts. Later calls change nothing.
+ pub fn attach(title: &Path) {

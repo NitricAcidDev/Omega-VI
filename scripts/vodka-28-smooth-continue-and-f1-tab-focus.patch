@@ -1,7 +1,147 @@
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index c474bd17..a059bcdf 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -1055,7 +1055,7 @@ mod copy {
+         let texel = texel(format)?;
+         let mut buffers: Vec<ID3D12Resource> = Vec::new();
+         if start::showing() {
+-            buffers.extend(record_start(host, list, back, format, texel, (width, height)));
++            record_start(host, list, back, format, texel, (width, height), &mut buffers);
+         }
+         buffers.extend(PLACES
+             .iter()
+@@ -1069,6 +1069,7 @@ mod copy {
+         output: CornerOutput,
+         view: start::View,
+         prepared: Prepared,
++        next: Option<((u32, u32), Prepared)>,
+     }
+ 
+     static START: Mutex<Option<StartPicture>> = Mutex::new(None);
+@@ -1084,22 +1085,47 @@ mod copy {
+         back: &ID3D12Resource,
+         format: DXGI_FORMAT,
+         texel: Texel,
+-        (width, height): (u32, u32),
+-    ) -> Option<ID3D12Resource> {
++        size: (u32, u32),
++        buffers: &mut Vec<ID3D12Resource>,
++    ) {
+         let view = start::view();
+-        let output = (width, height, format);
++        let output = (size.0, size.1, format);
+         let mut cached = START.lock().unwrap_or_else(|e| e.into_inner());
+         if !start::showing() {
+-            return None;
++            return;
+         }
+-        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != view)
++        let next_view = view.next_slide();
++        let composite = next_view.is_some() && super::see_through::supported(host, format);
++        let still = if composite { view.without_fade() } else { view };
++        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != still)
+             || start::refresh_native_prompts(view)
+         {
+-            let picture = start::paint((width, height), view)?;
+-            let prepared = prepare(host, &picture, format, texel, 0)?;
+-            *cached = Some(StartPicture { output, view, prepared });
++            let Some(picture) = start::paint(size, still) else { return };
++            let Some(prepared) = prepare(host, &picture, format, texel, 0) else { return };
++            let next = next_view.filter(|_| composite).and_then(|next| {
++                let image = start::paint(size, next)?;
++                let (left, top, right, bottom) = start::continue_bounds(size);
++                if left >= right || top >= bottom { return None; }
++                let pixels = image.pixels.chunks_exact(size.0 as usize)
++                    .skip(top as usize).take((bottom - top) as usize)
++                    .flat_map(|row| row[left as usize..right as usize].iter().copied())
++                    .collect();
++                let crop = Picture { width: right - left, height: bottom - top, pixels };
++                let upload = prepare(host, &crop, DXGI_FORMAT_R8G8B8A8_UNORM, Texel::Rgba8, 0)?;
++                Some(((left, top), upload))
++            });
++            *cached = Some(StartPicture { output, view: still, prepared, next });
++        }
++        let Some(picture) = cached.as_ref() else { return };
++        buffers.extend(record_prepared(host, list, back, size.0, size.1, Place::Middle, &picture.prepared));
++        if view.fade() > 0.0 && let Some(&(at, ref next)) = picture.next.as_ref() {
++            let rect = (next.footprint.Footprint.Width, next.footprint.Footprint.Height);
++            if super::see_through::draw(host, list, back, format, size, &next.buffer,
++                next.footprint.Footprint.RowPitch, at, rect, view.fade(), true)
++            {
++                buffers.push(next.buffer.clone());
++            }
+         }
+-        record_prepared(host, list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
+     }
+ 
+     /// Records the panel at `place`.
+@@ -1192,7 +1218,7 @@ mod copy {
+         };
+         if let Some((format, solid)) = *blend {
+             return super::see_through::draw(host, list, back, format, (width, height), buffer,
+-                f.RowPitch, (x, y), (f.Width, f.Height), solid).then(|| buffer.clone());
++                f.RowPitch, (x, y), (f.Width, f.Height), solid, false).then(|| buffer.clone());
+         }
+         let from = D3D12_TEXTURE_COPY_LOCATION {
+             // SAFETY: a borrowed pointer the location never releases.
+diff --git a/crates/larp-gpu/src/overlay/see_through.rs b/crates/larp-gpu/src/overlay/see_through.rs
+index 5c359fb7..40b01225 100644
+--- a/crates/larp-gpu/src/overlay/see_through.rs
++++ b/crates/larp-gpu/src/overlay/see_through.rs
+@@ -19,7 +19,7 @@ use crate::host::{self, Host, transition};
+ 
+ pub(super) const SOURCE: &str = r#"
+ #define RS "RootConstants(num32BitConstants=10, b0), SRV(t0)"
+-cbuffer Set : register(b0) { uint left; uint top; uint pitch; uint linear_light; float solid; uint wide; uint high; uint pq; float paper_white; uint s2; };
++cbuffer Set : register(b0) { uint left; uint top; uint pitch; uint linear_light; float solid; uint wide; uint high; uint pq; float paper_white; uint uniform_opacity; };
+ ByteAddressBuffer picture : register(t0);
+ // SMPTE ST 2084 (PQ) and linear BT.709 to BT.2020, as in compose.rs.
+ static const float PQ_M1 = 0.1593017578125, PQ_M2 = 78.84375;
+@@ -51,7 +51,7 @@ float4 shade(float4 at : SV_Position) : SV_Target {
+         float3 p = pow(saturate(c.rgb), PQ_M1);
+         c.rgb = pow((PQ_C1 + PQ_C2 * p) / (1 + PQ_C3 * p), PQ_M2);
+     }
+-    return float4(c.rgb, c.a > 0.5 ? 1.0 : solid);
++    return float4(c.rgb, uniform_opacity == 0 && c.a > 0.5 ? 1.0 : solid);
+ }
+ "#;
+ 
+@@ -166,6 +166,7 @@ pub(super) fn draw(
+     at: (u32, u32),
+     size: (u32, u32),
+     solid: f32,
++    uniform_opacity: bool,
+ ) -> bool {
+     if !takes(format) || at.0 >= width || at.1 >= height {
+         return false;
+@@ -175,7 +176,7 @@ pub(super) fn draw(
+     let rtv = host.rtv(0, Some(back), None);
+     let linear = u32::from(format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+     let pq = u32::from(format == DXGI_FORMAT_R10G10B10A2_UNORM && crate::hdr::hdr_active());
+-    let words = [at.0, at.1, pitch, linear, solid.to_bits(), size.0.max(1), size.1.max(1), pq, crate::hdr::paper_white().to_bits(), 0];
++    let words = [at.0, at.1, pitch, linear, solid.to_bits(), size.0.max(1), size.1.max(1), pq, crate::hdr::paper_white().to_bits(), u32::from(uniform_opacity)];
+     let rect = RECT {
+         left: at.0 as i32,
+         top: at.1 as i32,
+@@ -212,7 +213,11 @@ pub(super) fn draw(
+ pub(super) fn enabled(host: &Host, format: DXGI_FORMAT) -> Option<f32> {
+     static OPACITY: OnceLock<Option<f32>> = OnceLock::new();
+     let opacity = (*OPACITY.get_or_init(solid))?;
+-    (takes(format) && pass(host)?.pipeline(host, format).is_some()).then_some(opacity)
++    supported(host, format).then_some(opacity)
++}
++
++pub(super) fn supported(host: &Host, format: DXGI_FORMAT) -> bool {
++    takes(format) && pass(host).and_then(|pass| pass.pipeline(host, format)).is_some()
+ }
+ 
+ #[test]
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 786b1f4b..407b0f6b 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -149,12 +149,24 @@
+@@ -149,14 +149,26 @@ mod tests {
      #[test]
      fn continue_carousel_holds_crossfades_and_wraps() {
          let slide = |ms| Slide::at(Duration::from_millis(ms), 2);
@@ -16,8 +156,8 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
 -        assert!(slide(14000) == Slide::default());
 +        assert!(slide(14000) == slide(0));
          assert!(Slide::at(Duration::from_secs(7), 1) == Slide::default());
-+    }
-+
+     }
+ 
 +    #[test]
 +    fn cover_interpolates_between_source_pixels() {
 +        let image = Photo { width: 2, height: 1, stride: 8, bytes: vec![0, 0, 0, 240, 120, 60, 0, 0] };
@@ -26,15 +166,15 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
 +        assert_eq!(covered.pixel(1, 1), [60.0, 30.0, 15.0]);
 +        assert_eq!(covered.pixel(2, 0), [180.0, 90.0, 45.0]);
 +        assert_eq!(covered.pixel(3, 1), [240.0, 120.0, 60.0]);
-     }
- 
-     #[test]
-@@ -297,6 +309,28 @@
- pub(super) fn release_background() {
-     *BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
-     *artwork() = None;
-+}
++    }
 +
+     #[test]
+     fn community_links_and_multiplayer_tiles_share_rows() {
+         for kinds in [tiles_for(false, false), tiles_for(true, true)] {
+@@ -299,6 +311,28 @@ pub(super) fn release_background() {
+     *artwork() = None;
+ }
+ 
 +impl View {
 +    pub(super) fn fade(self) -> f32 {
 +        f32::from(self.slide.fade) / f32::from(FADE_STEPS)
@@ -55,10 +195,12 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
 +pub(super) fn continue_bounds(size: (u32, u32)) -> (u32, u32, u32, u32) {
 +    let (left, top, right, bottom) = layout(size, tiles()).tiles[0];
 +    (left.ceil() as u32, top.ceil() as u32, right.floor() as u32, bottom.floor() as u32)
- }
- 
++}
++
  pub(super) fn paint(size: (u32, u32), shown: View) -> Option<Picture> {
-@@ -801,37 +835,53 @@
+     let tiles = tiles();
+     let layout = layout(size, tiles);
+@@ -801,37 +835,53 @@ impl Photo {
      fn cover(&self, (l, t, r, b): Rect, xs: std::ops::Range<usize>, ys: std::ops::Range<usize>) -> CoveredPhoto<'_> {
          let zoom = ((r - l) / self.width as f32).max((b - t) / self.height as f32);
          let sample = |output: usize, middle: f32, extent: usize| {
@@ -122,7 +264,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      fade: u8,
  }
  
-@@ -843,7 +893,7 @@
+@@ -843,7 +893,7 @@ impl Slide {
          let index = (elapsed / slot % count as u128) as usize;
          let faded = (elapsed % slot).saturating_sub(SLIDE_HOLD_MS);
          let fade = (faded * u128::from(FADE_STEPS) / FADE_MS) as u8;
@@ -131,7 +273,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      }
  }
  
-@@ -910,8 +960,8 @@
+@@ -910,8 +960,8 @@ fn photo(
      tile: Tile, slide: Slide, art: &Artwork,
  ) -> bool {
      let Some(image) = art.photo(tile, slide) else { return false };
@@ -142,7 +284,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let fade = f32::from(slide.fade) / f32::from(FADE_STEPS);
      let radius = radius.min((r - l).min(b - t) / 2.0);
      let xs = (l.ceil() as usize)..(r.floor() as usize).min(size.0 as usize);
-@@ -933,11 +983,11 @@
+@@ -933,11 +983,11 @@ fn photo(
                  let incoming = next.pixel(column, row);
                  for channel in 0..3 {
                      dst[target + channel] =
@@ -156,198 +298,11 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
                  }
              }
          }
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -968,7 +968,7 @@
-         let texel = texel(format)?;
-         let mut buffers: Vec<ID3D12Resource> = Vec::new();
-         if start::showing() {
--            buffers.extend(record_start(host, list, back, format, texel, (width, height)));
-+            record_start(host, list, back, format, texel, (width, height), &mut buffers);
-         }
-         buffers.extend(PLACES
-             .iter()
-@@ -982,6 +982,7 @@
-         output: CornerOutput,
-         view: start::View,
-         prepared: Prepared,
-+        next: Option<((u32, u32), Prepared)>,
-     }
- 
-     static START: Mutex<Option<StartPicture>> = Mutex::new(None);
-@@ -997,22 +998,47 @@
-         back: &ID3D12Resource,
-         format: DXGI_FORMAT,
-         texel: Texel,
--        (width, height): (u32, u32),
--    ) -> Option<ID3D12Resource> {
-+        size: (u32, u32),
-+        buffers: &mut Vec<ID3D12Resource>,
-+    ) {
-         let view = start::view();
--        let output = (width, height, format);
-+        let output = (size.0, size.1, format);
-         let mut cached = START.lock().unwrap_or_else(|e| e.into_inner());
-         if !start::showing() {
--            return None;
--        }
--        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != view)
-+            return;
-+        }
-+        let next_view = view.next_slide();
-+        let composite = next_view.is_some() && super::see_through::supported(host, format);
-+        let still = if composite { view.without_fade() } else { view };
-+        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != still)
-             || start::refresh_native_prompts(view)
-         {
--            let picture = start::paint((width, height), view)?;
--            let prepared = prepare(host, &picture, format, texel, 0)?;
--            *cached = Some(StartPicture { output, view, prepared });
--        }
--        record_prepared(host, list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
-+            let Some(picture) = start::paint(size, still) else { return };
-+            let Some(prepared) = prepare(host, &picture, format, texel, 0) else { return };
-+            let next = next_view.filter(|_| composite).and_then(|next| {
-+                let image = start::paint(size, next)?;
-+                let (left, top, right, bottom) = start::continue_bounds(size);
-+                if left >= right || top >= bottom { return None; }
-+                let pixels = image.pixels.chunks_exact(size.0 as usize)
-+                    .skip(top as usize).take((bottom - top) as usize)
-+                    .flat_map(|row| row[left as usize..right as usize].iter().copied())
-+                    .collect();
-+                let crop = Picture { width: right - left, height: bottom - top, pixels };
-+                let upload = prepare(host, &crop, DXGI_FORMAT_R8G8B8A8_UNORM, Texel::Rgba8, 0)?;
-+                Some(((left, top), upload))
-+            });
-+            *cached = Some(StartPicture { output, view: still, prepared, next });
-+        }
-+        let Some(picture) = cached.as_ref() else { return };
-+        buffers.extend(record_prepared(host, list, back, size.0, size.1, Place::Middle, &picture.prepared));
-+        if view.fade() > 0.0 && let Some(&(at, ref next)) = picture.next.as_ref() {
-+            let rect = (next.footprint.Footprint.Width, next.footprint.Footprint.Height);
-+            if super::see_through::draw(host, list, back, format, size, &next.buffer,
-+                next.footprint.Footprint.RowPitch, at, rect, view.fade(), true)
-+            {
-+                buffers.push(next.buffer.clone());
-+            }
-+        }
-     }
- 
-     /// Records the panel at `place`.
-@@ -1090,7 +1116,7 @@
-         };
-         if let Some((format, solid)) = *blend {
-             return super::see_through::draw(host, list, back, format, (width, height), buffer,
--                f.RowPitch, (x, y), (f.Width, f.Height), solid).then(|| buffer.clone());
-+                f.RowPitch, (x, y), (f.Width, f.Height), solid, false).then(|| buffer.clone());
-         }
-         let from = D3D12_TEXTURE_COPY_LOCATION {
-             // SAFETY: a borrowed pointer the location never releases.
-diff --git a/crates/larp-gpu/src/overlay/see_through.rs b/crates/larp-gpu/src/overlay/see_through.rs
---- a/crates/larp-gpu/src/overlay/see_through.rs
-+++ b/crates/larp-gpu/src/overlay/see_through.rs
-@@ -19,7 +19,7 @@
- 
- pub(super) const SOURCE: &str = r#"
- #define RS "RootConstants(num32BitConstants=10, b0), SRV(t0)"
--cbuffer Set : register(b0) { uint left; uint top; uint pitch; uint linear_light; float solid; uint wide; uint high; uint pq; float paper_white; uint s2; };
-+cbuffer Set : register(b0) { uint left; uint top; uint pitch; uint linear_light; float solid; uint wide; uint high; uint pq; float paper_white; uint uniform_opacity; };
- ByteAddressBuffer picture : register(t0);
- // SMPTE ST 2084 (PQ) and linear BT.709 to BT.2020, as in compose.rs.
- static const float PQ_M1 = 0.1593017578125, PQ_M2 = 78.84375;
-@@ -51,7 +51,7 @@
-         float3 p = pow(saturate(c.rgb), PQ_M1);
-         c.rgb = pow((PQ_C1 + PQ_C2 * p) / (1 + PQ_C3 * p), PQ_M2);
-     }
--    return float4(c.rgb, c.a > 0.5 ? 1.0 : solid);
-+    return float4(c.rgb, uniform_opacity == 0 && c.a > 0.5 ? 1.0 : solid);
- }
- "#;
- 
-@@ -166,6 +166,7 @@
-     at: (u32, u32),
-     size: (u32, u32),
-     solid: f32,
-+    uniform_opacity: bool,
- ) -> bool {
-     if !takes(format) || at.0 >= width || at.1 >= height {
-         return false;
-@@ -175,7 +176,7 @@
-     let rtv = host.rtv(0, Some(back), None);
-     let linear = u32::from(format == DXGI_FORMAT_R16G16B16A16_FLOAT);
-     let pq = u32::from(format == DXGI_FORMAT_R10G10B10A2_UNORM && crate::hdr::hdr_active());
--    let words = [at.0, at.1, pitch, linear, solid.to_bits(), size.0.max(1), size.1.max(1), pq, crate::hdr::paper_white().to_bits(), 0];
-+    let words = [at.0, at.1, pitch, linear, solid.to_bits(), size.0.max(1), size.1.max(1), pq, crate::hdr::paper_white().to_bits(), u32::from(uniform_opacity)];
-     let rect = RECT {
-         left: at.0 as i32,
-         top: at.1 as i32,
-@@ -212,7 +213,11 @@
- pub(super) fn enabled(host: &Host, format: DXGI_FORMAT) -> Option<f32> {
-     static OPACITY: OnceLock<Option<f32>> = OnceLock::new();
-     let opacity = (*OPACITY.get_or_init(solid))?;
--    (takes(format) && pass(host)?.pipeline(host, format).is_some()).then_some(opacity)
-+    supported(host, format).then_some(opacity)
-+}
-+
-+pub(super) fn supported(host: &Host, format: DXGI_FORMAT) -> bool {
-+    takes(format) && pass(host).and_then(|pass| pass.pipeline(host, format)).is_some()
- }
- 
- #[test]
-diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
---- a/crates/larp-hle/src/settings/menu.rs
-+++ b/crates/larp-hle/src/settings/menu.rs
-@@ -270,7 +270,9 @@
-             ui_audio::warm();
-             ui_audio::queue(Sound::Choose);
-             s.menu.open = true;
-+            s.menu.tabs_focused = true;
-             overlay::omega_menu::set_interactive(true);
-+            mnk::release_for_overlay_pointer();
-             s.menu.swallow = false;
-             show(s);
-         }
-@@ -630,6 +632,11 @@
-         return;
-     }
-     let page = s.menu.page;
-+    if act & UP != 0 && s.menu.edit.is_none() && s.menu.cursor[page] == 0 {
-+        s.menu.tabs_focused = true;
-+        s.menu.note = None;
-+        return;
-+    }
-     if page == CONTROLS_PAGE {
-         act_on_controls(s, act);
-         return;
-@@ -983,8 +990,10 @@
-         "Press key or Mouse1-5   Esc cancel   Delete clear"
-     } else if s.menu.edit.is_some() {
-         "Left/Right choose   A/Enter set   B/Esc cancel"
-+    } else if s.menu.tabs_focused {
-+        "Left/Right switch tabs   Down select settings   Esc close"
-     } else {
--        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F1 hide"
-+        "Up/Down select   Enter edit or rebind   Tab focus tabs   Esc close"
-     };
-     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-     overlay::show(Panel { columns: COLUMNS, rows });
-@@ -1108,8 +1117,10 @@
-     }
-     let hints = if s.menu.edit.is_some() {
-         "Left/Right choose   A/Enter set   B/Esc cancel"
-+    } else if s.menu.tabs_focused {
-+        "Left/Right switch tabs   Down select settings   Esc close"
-     } else {
--        "Up/Down select   Left/Right change   Q/E tabs   Esc closes"
-+        "Up/Down select   Left/Right change   Tab focus tabs   Esc close"
-     };
-     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-     overlay::show(Panel {
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index bfa8540b..d5a7b622 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -2027,6 +2027,21 @@
+@@ -2862,6 +2862,21 @@ fn client_pointer(hwnd: HWND, mut point: POINT, from_screen: bool) -> Option<(f3
      Some((point.x as f32 / rect.right as f32, point.y as f32 / rect.bottom as f32))
  }
  
@@ -369,7 +324,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  /// Windows can deliver button messages to a title or mod-owned subclass.
  /// The input poll observes the same edges while F1 is open and deduplicates them.
  pub(crate) fn poll_overlay_pointer() {
-@@ -2091,7 +2106,12 @@
+@@ -2927,7 +2942,12 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
                  }
                  return Some(0);
              }
@@ -384,9 +339,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              _ => {}
          }
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 3806cfd6..4376d409 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -1257,7 +1257,6 @@
+@@ -1578,7 +1578,6 @@ mod tests {
              input(0, false);
          };
          press(TOGGLE);
@@ -394,3 +350,53 @@ diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
          press(RIGHT);
          press(RIGHT);
          assert!(!larp_gpu::rr::asked());
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 8e3993fa..3442e428 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -274,7 +274,9 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+             ui_audio::warm();
+             ui_audio::queue(Sound::Choose);
+             s.menu.open = true;
++            s.menu.tabs_focused = true;
+             overlay::omega_menu::set_interactive(true);
++            mnk::release_for_overlay_pointer();
+             s.menu.swallow = None;
+             show(s);
+         }
+@@ -722,6 +724,11 @@ fn act_on(s: &mut State, act: u32) {
+         return;
+     }
+     let page = s.menu.page;
++    if act & UP != 0 && s.menu.edit.is_none() && s.menu.cursor[page] == 0 {
++        s.menu.tabs_focused = true;
++        s.menu.note = None;
++        return;
++    }
+     if page == CONTROLS_PAGE {
+         act_on_controls(s, act);
+         return;
+@@ -1088,8 +1095,10 @@ fn show_controls(s: &State) {
+         "Press key or Mouse1-5   Esc cancel   Delete clear"
+     } else if s.menu.edit.is_some() {
+         "Left/Right choose   A/Enter set   B/Esc cancel"
++    } else if s.menu.tabs_focused {
++        "Left/Right switch tabs   Down select settings   Esc close"
+     } else {
+-        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F1 hide"
++        "Up/Down select   Enter edit or rebind   Tab focus tabs   Esc close"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel { columns: COLUMNS, rows });
+@@ -1224,8 +1233,10 @@ fn show(s: &mut State) {
+         "Left/Right adjust   Down reset   A/Enter save   B/Esc cancel"
+     } else if s.menu.edit.is_some() {
+         "Left/Right choose   A/Enter set   B/Esc cancel"
++    } else if s.menu.tabs_focused {
++        "Left/Right switch tabs   Down select settings   Esc close"
+     } else {
+-        "Up/Down select   Left/Right change   Q/E tabs   Esc closes"
++        "Up/Down select   Left/Right change   Tab focus tabs   Esc close"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel {

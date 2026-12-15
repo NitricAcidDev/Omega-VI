@@ -1,7 +1,137 @@
+diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+index 9e27a00d..91a91685 100644
+--- a/crates/larp-gpu/src/overlay/omega_menu.rs
++++ b/crates/larp-gpu/src/overlay/omega_menu.rs
+@@ -219,7 +219,7 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Picture
+         &mut canvas,
+         (1144.0, 44.0),
+         280.0,
+-        "F1 or Esc closes",
++        "Esc closes",
+         font(15.0, false),
+         theme::MUTED,
+         true,
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 407b0f6b..6dbbd304 100644
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -431,7 +431,7 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
+         Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Continue into the game".to_owned(), capitalised)),
+         Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
+-        Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
++        Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more".to_owned()),
+     }
+ }
+ 
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 80e2b458..dd2717d1 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -387,14 +387,17 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
+ 
+ /// The performance panel's key, F3 (`larp_gpu::overlay::perf`): each
+ /// press shows or hides the panel. The title is not given the key.
+-fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+-    const F3: u8 = 0x72;
++fn perf_key(mut keys: Vec<KeyState>, stats_key: u8) -> Vec<KeyState> {
+     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-    let held = keys.iter().any(|k| k.virtual_key == F3);
++    let held = keys.iter().any(|k| k.virtual_key == stats_key);
++    if mnk::capturing_rebind() {
++        HELD.store(held, Ordering::Relaxed);
++        return keys;
++    }
+     if HELD.swap(held, Ordering::Relaxed) != held && held {
+         larp_gpu::overlay::perf::toggle();
+     }
+-    keys.retain(|k| k.virtual_key != F3);
++    keys.retain(|k| k.virtual_key != stats_key);
+     keys
+ }
+ 
+@@ -452,7 +455,7 @@ fn poll_vi_mp() {
+ }
+ 
+ /// Menu inputs held on the host's pads (joined) and keyboard.
+-fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
++fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, menu_key: u8) -> u32 {
+     use crate::settings as menu;
+     let axes = [pad.left_x, pad.left_y, pad.right_x, pad.right_y, pad.left_trigger, pad.right_trigger];
+     let mut pad_signature = u64::from(pad.buttons);
+@@ -462,10 +465,9 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
+     }
+     crate::playtime::note_pads(pad_signature);
+     // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+-    const KEYS: [(u8, u32); 12] = [
++    const KEYS: [(u8, u32); 11] = [
+         (b'Q', menu::PREV_PAGE),
+         (b'E', menu::NEXT_PAGE),
+-        (0x70, menu::TOGGLE),
+         (0x26, menu::UP),
+         (0x28, menu::DOWN),
+         (0x25, menu::LEFT),
+@@ -489,6 +491,9 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
+         .iter()
+         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
+         .fold(0, |all, (_, action)| all | action);
++    if keys.iter().any(|key| key.virtual_key == menu_key) {
++        held |= menu::TOGGLE;
++    }
+     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
+     // The left stick as a d-pad.
+     for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
+@@ -572,10 +577,10 @@ fn menu_back_sources_remain_distinct() {
+     let esc = [KeyState { virtual_key: 0x1B, ..KeyState::default() }];
+     let pad = PadState { buttons: B, ..PadState::default() };
+     let mut pads = [None; PADS];
+-    assert_eq!(menu_held(&PadState::default(), &esc, menu_back_buttons(&pads, None)), menu::BACK);
++    assert_eq!(menu_held(&PadState::default(), &esc, menu_back_buttons(&pads, None), 0x70), menu::BACK);
+     pads[0] = Some(pad);
+-    assert_eq!(menu_held(&pad, &[], menu_back_buttons(&pads, None)), menu::PAD_BACK);
+-    assert_eq!(menu_held(&pad, &esc, menu_back_buttons(&pads, None)), menu::BACK | menu::PAD_BACK);
++    assert_eq!(menu_held(&pad, &[], menu_back_buttons(&pads, None), 0x70), menu::PAD_BACK);
++    assert_eq!(menu_held(&pad, &esc, menu_back_buttons(&pads, None), 0x70), menu::BACK | menu::PAD_BACK);
+     pads[2] = Some(pad);
+     assert_eq!(menu_back_buttons(&pads, Some(pad)), menu::PAD_BACK * 0b10101);
+     pads[0] = None;
+@@ -592,9 +597,9 @@ fn filter_menu_input(pad: &mut PadState, keys: &mut Vec<KeyState>, back: u32, cl
+ }
+ 
+ /// While the settings menu takes the input the title gets a pad at rest and no keys.
+-fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings::BackPads) -> (PadState, Vec<KeyState>) {
++fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings::BackPads, menu_key: u8) -> (PadState, Vec<KeyState>) {
+     poll_vi_mp();
+-    let held = menu_held(&pad, &keys, back.held);
++    let held = menu_held(&pad, &keys, back.held, menu_key);
+     let anything = !keys.is_empty() || pad.pressed();
+     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
+     let (settings_took_input, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
+@@ -1831,7 +1836,9 @@ impl Hub {
+         } else {
+             Default::default()
+         };
+-        let (pad, keys) = menu_input(host_pad, perf_key(keys), back);
++        let [menu_key, stats_key] = mnk::overlay_hotkeys();
++        let (pad, mut keys) = menu_input(host_pad, perf_key(keys, stats_key), back, menu_key);
++        keys.retain(|key| key.virtual_key != menu_key);
+         // Omega co-op (OMEGA_COOP_PADS=1): pads 2-4 go to their own players.
+         let extra = split.then(|| std::array::from_fn(|i| pads[i + 1]));
+         let events = self.state().poll(&self.devices, pad, keys, extra);
+@@ -1903,6 +1910,8 @@ impl State {
+         }
+         let typed = self.taps.poll(typed, retain_taps, now);
+         self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
++        let mut keys = keys;
++        mnk::filter_gameplay_keys(&mut keys);
+         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
+         if let Some(extra) = extra {
+             let muted = holding || mnk::MENU_OPEN.load(Ordering::Relaxed);
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index a6c0f57b..4c7c3293 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -336,24 +336,26 @@
+@@ -424,24 +424,26 @@ pub(crate) struct ControlMeta {
  }
  
  pub(crate) const CONTROLS: &[ControlMeta] = &[
@@ -10,15 +140,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 -    ControlMeta { key: "MoveLeft", aliases: &[], label: "Strafe / Steer Left", about: "Left stick left.", default_text: "A" },
 -    ControlMeta { key: "MoveRight", aliases: &[], label: "Strafe / Steer Right", about: "Left stick right.", default_text: "D" },
 -    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-Sprint (Optional)", about: "Optional dedicated sprint key while moving (uses SprintMode: tap/holda/click/hold). Default none since A = Shift, Enter.", default_text: "none" },
--    ControlMeta { key: "RT", aliases: &[], label: "Shoot / Right Trigger", about: "Right trigger (shoot on foot, throttle up in aircraft).", default_text: "Mouse1" },
--    ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Left trigger (aim on foot, throttle down in aircraft).", default_text: "Mouse2" },
+-    ControlMeta { key: "RT", aliases: &[], label: "Shoot / Right Trigger", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
+-    ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
 -    ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm (A)", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
 -    ControlMeta { key: "B", aliases: &[], label: "Reload / Cancel (B)", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
 -    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee (X)", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
 -    ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit Vehicle (Y)", about: "Xbox Y button.", default_text: "F" },
 -    ControlMeta { key: "LB", aliases: &[], label: "Weapon Wheel / Loadout (LB)", about: "Xbox Left Bumper.", default_text: "Tab" },
 -    ControlMeta { key: "RB", aliases: &[], label: "Cover / Car Fire (RB)", about: "Xbox Right Bumper.", default_text: "Q" },
--    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Horn (LS)", about: "Xbox Left Stick click (crouch on foot, horn in vehicles, gear in aircraft).", default_text: "Ctrl" },
+-    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear (LS)", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl" },
 -    ControlMeta { key: "RS", aliases: &[], label: "Look Behind (RS)", about: "Xbox Right Stick click.", default_text: "Mouse3" },
 +    ControlMeta { key: "SettingsMenu", aliases: &[], label: "Open Omega settings", about: "Opens and closes this menu. Choose a function key.", default_text: "F1" },
 +    ControlMeta { key: "StatsOverlay", aliases: &[], label: "Toggle performance stats", about: "Shows or hides the performance overlay. Choose a different function key from Settings.", default_text: "F3" },
@@ -27,15 +157,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    ControlMeta { key: "MoveLeft", aliases: &[], label: "Move / Steer left", about: "Left stick left.", default_text: "A" },
 +    ControlMeta { key: "MoveRight", aliases: &[], label: "Move / Steer right", about: "Left stick right.", default_text: "D" },
 +    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-sprint", about: "Optional dedicated sprint key while moving (uses SprintMode: tap/holda/click/hold). Default none since A = Shift, Enter.", default_text: "none" },
-+    ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Right trigger (shoot on foot, throttle up in aircraft).", default_text: "Mouse1" },
-+    ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Left trigger (aim on foot, throttle down in aircraft).", default_text: "Mouse2" },
++    ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
++    ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
 +    ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
 +    ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
 +    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
 +    ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit vehicle", about: "Xbox Y button.", default_text: "F" },
 +    ControlMeta { key: "LB", aliases: &[], label: "Weapon wheel", about: "Xbox Left Bumper.", default_text: "Tab" },
 +    ControlMeta { key: "RB", aliases: &[], label: "Take cover / Fire from vehicle", about: "Xbox Right Bumper.", default_text: "Q" },
-+    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Horn", about: "Xbox Left Stick click (crouch on foot, horn in vehicles, gear in aircraft).", default_text: "Ctrl" },
++    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl" },
 +    ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
      ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special (LS+RS)", about: "1-button LS + RS press simultaneously.", default_text: "CapsLock, Mouse4" },
 -    ControlMeta { key: "Menu", aliases: &[], label: "Pause / Menu (Start)", about: "Open pause menu.", default_text: "Esc" },
@@ -45,35 +175,35 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "DpadUp", aliases: &[], label: "D-Pad Up (Phone)", about: "D-Pad Up / Cellphone.", default_text: "Up" },
      ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
      ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
-@@ -387,6 +389,8 @@
- InvertY = 0
- MenuMouse = 1
+@@ -481,6 +483,8 @@ MenuMouse = 1
  Prompts = auto
+ # Set to 0 when your on-foot bindings already match the game controller layout.
+ AutoPadLayout = 1
 +SettingsMenu = F1
 +StatsOverlay = F3
  KeyboardDriving = 1
  VehicleAutoCenter = auto
  NativeActions = 1
-@@ -479,6 +483,7 @@
-     /// Modifier held under `NativeAim = 1` to steer the analog Right Stick with the mouse
-     /// (carjacking / lockpicking / fishing; default Alt).
-     right_stick_mouse: u8,
+@@ -602,6 +606,7 @@ struct Bindings {
+     /// LT/RT holds and their top-row decrease/increase keys. Zero means unavailable.
+     light_triggers: [u8; 2],
+     trigger_trim: [[u8; 2]; 2],
 +    hotkeys: [u8; 2],
  }
  
- fn key(name: &str) -> Option<u8> {
-@@ -712,6 +717,7 @@
-         aircraft_yaw_left: b'Q',
-         aircraft_yaw_right: b'E',
+ /// Resolve collisions once per bindings revision. Keep the original lists for
+@@ -1023,6 +1028,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
          right_stick_mouse: 0x12,
+         light_triggers: [0; 2],
+         trigger_trim: [[0; 2]; 2],
 +        hotkeys: DEFAULT_HOTKEYS,
      };
      let mut focus_explicit = false;
-     for (i, line) in file.trim_start_matches('\u{FEFF}').lines().enumerate() {
-@@ -723,6 +729,11 @@
+     let mut horn_explicit = false;
+@@ -1035,6 +1041,11 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
+         let err = || format!("line {}: {}", i + 1, line);
          let (out, input) = line.split_once('=').ok_or_else(err)?;
          let out = out.trim();
-         recognized += 1;
 +        if let Some(index) = hotkey_index(out) {
 +            b.hotkeys[index] = key(input).filter(|vk| (0x70..=0x7B).contains(vk))
 +                .ok_or_else(|| format!("{} must be a function key", HOTKEY_NAMES[index]))?;
@@ -82,8 +212,8 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          if out.eq_ignore_ascii_case("Enabled") {
              b.enabled = flag(input).ok_or_else(err)?;
              continue;
-@@ -1296,6 +1307,23 @@
-     mutate_key("WheelWeaponSwitch", &["wheel_weapon_switch"], if on { "1" } else { "0" })
+@@ -1802,6 +1813,23 @@ pub(crate) fn set_auto_pad_layout(on: bool) -> Result<PathBuf, String> {
+     mutate_key("AutoPadLayout", &["auto_pad_layout"], if on { "1" } else { "0" })
  }
  
 +const HOTKEY_NAMES: [&str; 2] = ["SettingsMenu", "StatsOverlay"];
@@ -106,7 +236,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  pub(crate) fn format_binding(control_key: &str) -> String {
      let Some(b) = load_bindings() else {
          return "(off)".to_owned();
-@@ -1310,6 +1338,9 @@
+@@ -1816,6 +1844,9 @@ pub(crate) fn format_binding(control_key: &str) -> String {
      let fmt_one = |vk: u8| -> String {
          if vk == 0 { "(unbound)".to_owned() } else { vk_name(vk) }
      };
@@ -116,7 +246,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      if control_key.eq_ignore_ascii_case("Sprint") {
          return fmt_list(&b.sprint);
      }
-@@ -1354,6 +1385,19 @@
+@@ -1866,6 +1897,19 @@ pub(crate) fn format_binding(control_key: &str) -> String {
  }
  
  pub(crate) fn set_binding(control_key: &str, vk: Option<u8>) -> Result<PathBuf, String> {
@@ -136,7 +266,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      let aliases = CONTROLS
          .iter()
          .find(|m| m.key.eq_ignore_ascii_case(control_key))
-@@ -1858,6 +1902,25 @@
+@@ -2681,6 +2725,25 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
  }
  
  
@@ -159,15 +289,13 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    });
 +}
 +
- /// Whether `vk` is held in `keys`. The poll reports Shift, Ctrl and Alt by
- /// side only (`0xA0`..=`0xA5`, as devices do), so their generic keys
- /// (`0x10`..=`0x12`, the names Shift, Ctrl and Alt) are either side's.
-@@ -2376,6 +2439,27 @@
+ /// The poll reports Shift, Ctrl and Alt by side only (`0xA0`..=`0xA5`).
+ /// Each generic modifier (`0x10`..=`0x12`) matches either physical key.
+ fn key_sides(vk: u8) -> [u8; 2] {
+@@ -3359,6 +3422,27 @@ mod tests {
+         );
+     }
  
-     fn ks(vk: u8) -> KeyState {
-         KeyState { virtual_key: vk, ..Default::default() }
-+    }
-+
 +    #[test]
 +    fn legacy_sprint_and_jump_are_routed_once() {
 +        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
@@ -187,89 +315,16 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        let b = parse("SettingsMenu = F2\nStatsOverlay = F7\n").unwrap();
 +        assert_eq!(b.hotkeys, [0x71, 0x76]);
 +        assert!(parse("SettingsMenu = Space\n").is_err());
-     }
- 
++    }
++
      #[test]
-diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
---- a/crates/larp-hle/src/modules/gameinput.rs
-+++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -388,14 +388,17 @@
- 
- /// The performance panel's key, F3 (`larp_gpu::overlay::perf`): each
- /// press shows or hides the panel. The title is not given the key.
--fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
--    const F3: u8 = 0x72;
-+fn perf_key(mut keys: Vec<KeyState>, stats_key: u8) -> Vec<KeyState> {
-     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
--    let held = keys.iter().any(|k| k.virtual_key == F3);
-+    let held = keys.iter().any(|k| k.virtual_key == stats_key);
-+    if mnk::capturing_rebind() {
-+        HELD.store(held, Ordering::Relaxed);
-+        return keys;
-+    }
-     if HELD.swap(held, Ordering::Relaxed) != held && held {
-         larp_gpu::overlay::perf::toggle();
-     }
--    keys.retain(|k| k.virtual_key != F3);
-+    keys.retain(|k| k.virtual_key != stats_key);
-     keys
- }
- 
-@@ -455,7 +458,7 @@
-     }
- }
- 
--fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
-+fn menu_input(pad: PadState, keys: Vec<KeyState>, menu_key: u8) -> (PadState, Vec<KeyState>) {
-     poll_vi_mp();
-     use crate::settings as menu;
-     let axes = [pad.left_x, pad.left_y, pad.right_x, pad.right_y, pad.left_trigger, pad.right_trigger];
-@@ -466,10 +469,9 @@
-     }
-     crate::playtime::note_pads(pad_signature);
-     // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
--    const KEYS: [(u8, u32); 12] = [
-+    const KEYS: [(u8, u32); 11] = [
-         (b'Q', menu::PREV_PAGE),
-         (b'E', menu::NEXT_PAGE),
--        (0x70, menu::TOGGLE),
-         (0x26, menu::UP),
-         (0x28, menu::DOWN),
-         (0x25, menu::LEFT),
-@@ -494,6 +496,9 @@
-         .iter()
-         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
-         .fold(0, |all, (_, action)| all | action);
-+    if keys.iter().any(|key| key.virtual_key == menu_key) {
-+        held |= menu::TOGGLE;
-+    }
-     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
-     // The left stick as a d-pad.
-     for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
-@@ -947,7 +952,9 @@
-         if let Some(ps) = hid_ps_pad {
-             host_pad = with_keys(host_pad, &ps);
-         }
--        let (pad, keys) = menu_input(host_pad, perf_key(keys));
-+        let [menu_key, stats_key] = mnk::overlay_hotkeys();
-+        let (pad, mut keys) = menu_input(host_pad, perf_key(keys, stats_key), menu_key);
-+        keys.retain(|key| key.virtual_key != menu_key);
-         let extra = split.then(|| std::array::from_fn(|i| pads[i + 1]));
-         let events = self.state().poll(&self.devices, pad, keys, extra);
-         stats::polled();
-@@ -1017,6 +1024,8 @@
-             note_input(LastInput::KeyboardMouse);
-         }
-         self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
-+        let mut keys = keys;
-+        mnk::filter_gameplay_keys(&mut keys);
-         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
-         if let Some(extra) = extra {
-             let muted = holding || mnk::MENU_OPEN.load(Ordering::Relaxed);
+     fn migrates_only_the_stock_layout_to_classic() {
+         let old = "X=Space,X\nRB=Q,Mouse5\nRS=C, Mouse3\nDpadRight=E, Right\nLookUp=I\nLookDown=K\nLookLeft=J\nLookRight=L\nY=G\n";
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 7f28a161..910492fe 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -88,6 +88,8 @@
+@@ -108,6 +108,8 @@ enum ControlRow {
  
  fn control_rows() -> Vec<ControlRow> {
      let mut rows = vec![
@@ -278,8 +333,8 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          ControlRow::AimSensitivity,
          ControlRow::StickSensitivity,
          ControlRow::InvertY,
-@@ -98,7 +100,7 @@
-         ControlRow::WheelWeaponSwitch,
+@@ -119,7 +121,7 @@ fn control_rows() -> Vec<ControlRow> {
+         ControlRow::AutoPadLayout,
          ControlRow::PromptStyle,
      ];
 -    for i in 0..mnk::CONTROLS.len() {
@@ -287,28 +342,16 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          rows.push(ControlRow::Bind(i));
      }
      rows.push(ControlRow::ResetDefaults);
-@@ -212,11 +214,6 @@
-             .or_else(|| raw_vks.iter().copied().find(|&vk| vk != 0));
-         if let Some(vk) = key_vk {
-             mnk::set_capturing_rebind(false);
--            if vk == 0x70 /* VK_F1 */ {
--                close(s);
--                s.menu.held = held;
--                return true;
--            }
-             s.menu.rebind = None;
-             s.menu.rebind_swallow = true;
-             let meta = mnk::CONTROLS[rb.control_idx];
-@@ -781,7 +778,7 @@
+@@ -938,7 +940,7 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
              "Keyboard driving",
              if mnk::keyboard_driving_setting() { "on" } else { "off" }.to_owned(),
              "now",
--            "W/S gas/brake, Shift/Ctrl lean, Space handbrake (boats keep jump), Q/E aircraft yaw. F5 toggles.",
-+            "W/S gas/brake, Shift/Ctrl lean, Space handbrake (boats keep jump), Q/E aircraft yaw.",
+-            "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear. F5 toggles.",
++            "W/S gas/brake or throttle, Shift/Ctrl lean or pitch, Space handbrake/boat jump, Q/E yaw, G gear.",
          ),
          ControlRow::VehicleAutoCenter => (
              "Vehicle auto-center",
-@@ -792,7 +789,7 @@
+@@ -949,7 +951,7 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
              }
              .to_owned(),
              if crate::vehicle::auto_center_hook_active() { "now" } else { "next start" },
@@ -317,7 +360,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          ),
          ControlRow::NativeActions => (
              "Native PC actions",
-@@ -834,7 +831,7 @@
+@@ -997,7 +999,7 @@ fn show_controls(s: &State) {
      rows.push(row(
          Band::Plain,
          vec![
@@ -326,7 +369,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
              span(WHEN_AT + 6, format!("{}/{}", at + 1, list.len()), Tone::Dim),
          ],
      ));
-@@ -877,7 +874,7 @@
+@@ -1040,7 +1042,7 @@ fn show_controls(s: &State) {
      } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
          format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
      } else {
@@ -335,27 +378,3 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      };
      let mut effect = wrap(&effect_text, 35);
      effect.resize(EFFECT_ROWS, String::new());
-diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
---- a/crates/larp-gpu/src/overlay/omega_menu.rs
-+++ b/crates/larp-gpu/src/overlay/omega_menu.rs
-@@ -219,7 +219,7 @@
-         &mut canvas,
-         (1144.0, 44.0),
-         280.0,
--        "F1 or Esc closes",
-+        "Esc closes",
-         font(15.0, false),
-         theme::MUTED,
-         true,
-diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
---- a/crates/larp-gpu/src/overlay/start.rs
-+++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -431,7 +431,7 @@
-         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
-         Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Continue into the game".to_owned(), capitalised)),
-         Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
--        Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more (F1)".to_owned()),
-+        Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more".to_owned()),
-     }
- }
- 

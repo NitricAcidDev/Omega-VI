@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+index 91a91685..fe0c4841 100644
 --- a/crates/larp-gpu/src/overlay/omega_menu.rs
 +++ b/crates/larp-gpu/src/overlay/omega_menu.rs
-@@ -251,6 +251,12 @@
+@@ -251,6 +251,12 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Picture
                  1.0,
                  None,
              );
@@ -15,9 +16,10 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
          let label = tab
              .text
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 910492fe..468af875 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -285,8 +285,12 @@
+@@ -366,8 +366,12 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
          return true;
      }
      if overlay::omega_menu::take_hover_changed() {
@@ -31,7 +33,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          {
              focus_row(s, slot);
          }
-@@ -294,6 +298,7 @@
+@@ -375,6 +379,7 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
      }
      let wheel = overlay::omega_menu::take_scroll();
      if wheel != 0 {
@@ -39,7 +41,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          let page = s.menu.page;
          let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
          s.menu.tabs_focused = false;
-@@ -352,20 +357,24 @@
+@@ -435,20 +440,24 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
              overlay::close_start_window();
          }
          Hit::Page(next) => {

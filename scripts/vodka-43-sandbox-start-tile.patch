@@ -1,7 +1,22 @@
+diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
+index 80ff441b..d75259df 100644
+--- a/apps/larp/src/mods.rs
++++ b/apps/larp/src/mods.rs
+@@ -125,6 +125,9 @@ fn mod_dirs() -> Vec<PathBuf> {
+     if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
+         dirs.push(PathBuf::from(dir));
+     }
++    if std::env::var_os("OMEGA_SANDBOX").is_some_and(|value| value == "1") {
++        return dirs;
++    }
+     if let Some(dir) = std::env::var_os("OMEGA_STORY_MODS_DIR").map(PathBuf::from) {
+         if dir.is_absolute() && !dirs.contains(&dir) {
+             dirs.push(dir);
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 46c9765d..d932c1fe 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -47,12 +47,13 @@
+@@ -47,12 +47,13 @@ pub(super) fn refresh_native_prompts(view: View) -> bool {
  use super::start_font::{Canvas, Face, Rgb, mix, theme};
  
  #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17,7 +32,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      tiles.push(Tile::Settings);
      tiles
  }
-@@ -62,15 +63,17 @@
+@@ -62,15 +63,17 @@ fn tiles() -> &'static [Tile] {
      TILES.get_or_init(|| tiles_for(
          std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1" || v == "active"),
          std::env::var_os("OMEGA_PREVIEW_KEROSENE_MP").is_some_and(|v| v == "1"),
@@ -39,7 +54,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  }
  
  #[derive(Clone, Copy, PartialEq, Eq)]
-@@ -83,7 +86,7 @@
+@@ -83,7 +86,7 @@ pub const RIGHT: u8 = 8;
  pub const CHOOSE: u8 = 16;
  pub const BACK: u8 = 32;
  
@@ -48,7 +63,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  
  struct Input {
      selected: usize,
-@@ -184,7 +187,7 @@
+@@ -184,7 +187,7 @@ mod tests {
  
      #[test]
      fn community_links_and_multiplayer_tiles_share_rows() {
@@ -57,7 +72,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
              let layout = layout((1920, 1080), &kinds);
              assert_eq!(layout.tiles.len(), kinds.len());
              assert_eq!(layout.tiles[1].1, layout.tiles[2].1);
-@@ -258,7 +261,7 @@
+@@ -258,7 +261,7 @@ pub fn input(held: u8, device: Device) -> Action {
      }
      input.quit_until = None;
      if pressed & CHOOSE != 0 {
@@ -66,7 +81,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
              || !super::super::pipeline::startup_active() {
              ui_audio::queue(Sound::Choose);
          }
-@@ -277,6 +280,8 @@
+@@ -277,6 +280,8 @@ pub fn input(held: u8, device: Device) -> Action {
              Tile::ViMp => Action::ViMpBrowser,
              Tile::KeroseneMp if !super::super::pipeline::startup_active() => Action::KeroseneMultiplayer,
              Tile::KeroseneMp => Action::None,
@@ -75,7 +90,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          };
      }
      let previous = input.selected;
-@@ -483,6 +488,7 @@
+@@ -483,6 +488,7 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
          Tile::Multiplayer => ((28, 28, 33), (83, 83, 91), (140, 140, 148)),
          Tile::ViMp => ((19, 43, 75), (48, 114, 167), (172, 226, 255)),
          Tile::KeroseneMp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
@@ -83,7 +98,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          Tile::Settings => ((96, 44, 36), (236, 128, 84), (255, 214, 150)),
          Tile::Fluxer => ((31, 24, 75), (84, 66, 169), (186, 168, 255)),
      }
-@@ -497,6 +503,7 @@
+@@ -497,6 +503,7 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
          Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
          Tile::KeroseneMp => ("KEROSENE MP".to_owned(), gate.map_or_else(|| "Play co-op with a separate save".to_owned(), capitalised)),
          Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
@@ -92,9 +107,10 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      }
  }
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 85dc0b36..ebc49457 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -547,11 +547,12 @@
+@@ -642,11 +642,12 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
                  let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
              }
              start::Action::ViMpBrowser => request_vi_mp(),
@@ -110,16 +126,3 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
                      }
                  }
              }
-diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
---- a/apps/larp/src/mods.rs
-+++ b/apps/larp/src/mods.rs
-@@ -126,6 +126,9 @@
-     if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
-         dirs.push(PathBuf::from(dir));
-     }
-+    if std::env::var_os("OMEGA_SANDBOX").is_some_and(|value| value == "1") {
-+        return dirs;
-+    }
-     if let Some(dir) = std::env::var_os("OMEGA_STORY_MODS_DIR").map(PathBuf::from) {
-         if dir.is_absolute() && !dirs.contains(&dir) {
-             dirs.push(dir);

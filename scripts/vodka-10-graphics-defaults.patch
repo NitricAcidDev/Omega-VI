@@ -1,7 +1,8 @@
 diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index c920827b..af371364 100644
 --- a/apps/larp/src/main.rs
 +++ b/apps/larp/src/main.rs
-@@ -246,6 +246,9 @@ fn graphics_catalog() -> Result<()> {
+@@ -282,6 +282,9 @@ fn graphics_catalog() -> Result<()> {
              setting.key
          );
          write!(output, "{}", fields.join("\t"))?;
@@ -12,9 +13,10 @@ diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
              write!(output, "\t{choice}")?;
          }
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 144a5250..a2861fb5 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -814,6 +814,7 @@ pub unsafe fn applying(block: *mut u8) {
+@@ -941,6 +941,7 @@ pub unsafe fn applying(block: *mut u8) {
      // SAFETY: the caller's block, writable.
      unsafe { ui_layout(block, first) };
      if first {
@@ -22,7 +24,7 @@ diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
          println!(
              "settings       the title's first settings apply: {}",
              if ours.is_empty() {
-@@ -825,6 +826,30 @@ pub unsafe fn applying(block: *mut u8) {
+@@ -952,6 +953,30 @@ pub unsafe fn applying(block: *mut u8) {
      }
  }
  
