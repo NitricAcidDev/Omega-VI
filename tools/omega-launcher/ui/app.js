@@ -858,12 +858,13 @@ const SHORT_GRAPHICS_HELP = {
   frame_generator: "Chooses which technology generates frames. Auto picks a supported option.",
   frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
   reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",
+  vsync: "Waits for the screen's refresh so the picture never tears. Can add lag. Off by default.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
 };
 const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
   taa: "game-quality", scaling_mode: "game-quality",
-  resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", sync_interval: "display",
+  resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", vsync: "display", sync_interval: "display",
   stats_transparency: "stats",
   preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
   lighting_quality: "lighting", reflection_quality: "lighting", directional_shadow_quality: "lighting",
