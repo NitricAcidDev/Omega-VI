@@ -229,6 +229,26 @@ found on the pad's X button` (control hash) and `contextual X prompt changed`
 beside it, and that a Jump prompt shows Space; if Break Open still fails, the
 hashes in `game-stderr.log` name its control.
 
+**Prompt glyphs in general (Runner NG on Vodka 0.7.3, patch 73, not played).**
+The owner asked for prompts that follow what the game offers and the last
+device used, never random or stale caps. Two general causes, read from
+source. First, a key cap came from the bindings' pad line, not from the key
+Omega's input path actually presses that button with: on foot A showed Enter
+although Enter never presses A there (Shift sprints), and the routes added for
+focused dialogue (R, F, E), contextual X (X), the weapon wheel (A/D for
+LT/RT, R for RB) and X while driving never reached a prompt. The 0.7.3 port
+also dropped the earlier Omega wheel, dialogue and context X looks. Patch 73
+adds seven route caps to the icon movie and, each poll, picks per button the
+route the input path takes, beside upstream's on-foot and driving layouts.
+Second, the device switch re-noted a held pad trigger or a resting stick past
+the threshold on every poll while mouse motion noted the keyboard, so prompts
+could swap looks frame by frame, and a held key kept the keyboard look. Now
+only a new press of a button, direction or key switches the look.
+`OMEGA_PROMPT_ROUTES=0` restores both. Each gameplay icon now holds 25 looks
+instead of 18. Check on foot (A shows Shift, X shows Space, X on Break Open),
+holding focus on a person (R, F, E), the open weapon wheel (A, D, R), driving
+(X), and that resting a pad while using the mouse no longer flickers prompts.
+
 **Game HUD shortcut.** Backslash uses the game's D-Pad Down action during
 gameplay. Check the HUD and minimap against the Down Arrow on foot and while
 driving. Build 9c310e7a5f4379f2 passed 21 offline input tests, including the
