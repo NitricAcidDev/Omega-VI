@@ -1113,20 +1113,6 @@ internal sealed partial class Backend
             string nextMode = nextAction == "single-sandbox" ? "Sandbox" : "Story";
             try
             {
-                // Like a normal start, compile the pipelines first (the Warm-up page); with
-                // everything cached this ends within moments.
-                if (PreviewMode && LaunchVodka(shadersOnly: true) is { } notPrepared)
-                {
-                    window.Emit("toast", notPrepared.GetType().GetProperty("toast")?.GetValue(notPrepared) as string
-                        ?? $"Could not prepare the shaders for {nextMode}.");
-                    return;
-                }
-                if (shaderTask is { } preparing) await preparing;
-                if (shaderCancelled)
-                {
-                    window.Emit("toast", $"Shader preparation was cancelled, so {nextMode} did not start.");
-                    return;
-                }
                 object? failed = LaunchVodka(shadersOnly: false, soloSandbox: nextAction == "single-sandbox", singleDirect: true);
                 string? toast = failed?.GetType().GetProperty("toast")?.GetValue(failed) as string;
                 if (failed is not null) window.Emit("toast", toast ?? $"Could not open {nextMode}. Start Omega again from the launcher.");
@@ -1168,7 +1154,6 @@ internal sealed partial class Backend
     // ---- Shader preparation ----
 
     private Process? shaderProcess;
-    private Task? shaderTask;
     private bool shaderCancelled;
     private string shaderText = "";
     private string shaderCounts = "";
