@@ -745,15 +745,15 @@ function buildVodkaGraphics() {
     const switchable = setting.choices.length === 2 &&
       setting.choices.includes("off") && setting.choices.includes("on") &&
       ["off", "on"].includes(setting.defaultValue);
-    const inheritedChoice = !fixedDefault && setting.choices.includes(setting.defaultValue)
+    const inheritedChoice = !isRt && !fixedDefault && setting.choices.includes(setting.defaultValue)
       ? setting.defaultValue : null;
     const options = setting.choices.filter(value => value !== inheritedChoice);
     const item = {
       local: true, key: setting.key, label: labelText,
-      get: () => setting.value === inheritedChoice ? "" : setting.value || fixedDefault,
+      get: () => isRt ? setting.value || "hardware" : setting.value === inheritedChoice ? "" : setting.value || fixedDefault,
       def: isRt ? "hardware" : fixedDefault, type: switchable ? "toggle" : "choice", disabled: result.playing && setting.key !== "discord_presence",
       defaultValue: setting.defaultValue, emptyLabel: label,
-      choices: switchable ? ["off", "on"] : options.map(value => [value, display(value)]),
+      choices: switchable ? ["off", "on"] : options.map(value => [value, isRt ? (value === "hardware" ? "Hardware (RTX)" : "Off") : display(value)]),
       help, detail,
       test: setting.page === "untested",
       async onChange(value) {
