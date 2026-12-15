@@ -1237,7 +1237,6 @@ function renderPlaytime(p) {
   modes.hidden = !p.counted;
   if (!modes.hidden) {
     const times = ["Story " + p.story, "Sandbox " + p.sandbox, "VI-MP " + p.viMp, "ReVIved " + p.revived];
-    if (p.coOp) times.push("Co-op MP " + p.coOp);
     modes.textContent = times.join(" · ");
   }
   const body = $("#playtimeSaves");

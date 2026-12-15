@@ -128,19 +128,18 @@ internal sealed partial class Backend
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             seconds[key] = total;
         }
-        // Older Sandbox multiplayer sessions count as Sandbox; Kerosene co-op keeps its own total.
-        long sandbox = seconds["sandbox"] + ReadModeSeconds(SandboxPlaytime);
-        long coOp = ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(KeroseneGuestData);
+        // Older Sandbox and Kerosene multiplayer sessions count as Sandbox.
+        long sandbox = seconds["sandbox"] + ReadModeSeconds(SandboxPlaytime) +
+            ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(KeroseneGuestData);
         long story = seconds["story"], viMp = seconds["vimp"], revived = seconds["revived"];
         return new
         {
-            counted = counted || sandbox > 0 || coOp > 0,
-            total = Hours(story + sandbox + viMp + revived + coOp),
+            counted = counted || sandbox > 0,
+            total = Hours(story + sandbox + viMp + revived),
             story = Hours(story),
             sandbox = Hours(sandbox),
             viMp = Hours(viMp),
             revived = Hours(revived),
-            coOp = coOp > 0 ? Hours(coOp) : null,
             estimate = estimate > 0 ? Hours(estimate) : null,
             since = since > 0 ? DateTimeOffset.FromUnixTimeSeconds(since).LocalDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
             saves = saves.OrderByDescending(s => s.at).Select(s => s.save).ToList(),
