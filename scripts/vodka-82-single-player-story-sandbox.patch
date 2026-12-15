@@ -1,0 +1,318 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -48,14 +48,17 @@ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Tile {
++    // `Continue` is the big home tile, now SINGLE PLAYER: it keeps Continue's pictures and
++    // opens the Single Player page with Story and Sandbox.
+     Continue, GitHub, Fluxer, Multiplayer, RevivedMp, ViMp, KeroseneMp, Settings,
+-    Sandbox, CoOp, Back, LobbyCode, HostLobby, JoinLobby,
++    Sandbox, CoOp, Back, LobbyCode, HostLobby, JoinLobby, Story, SoloSandbox,
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+-pub(super) enum Page { Home, Kerosene, Lobby }
++pub(super) enum Page { Home, Kerosene, Lobby, Single }
+ 
+ const KEROSENE_TILES: [Tile; 3] = [Tile::Sandbox, Tile::CoOp, Tile::Back];
++const SINGLE_TILES: [Tile; 3] = [Tile::Story, Tile::SoloSandbox, Tile::Back];
+ const LOBBY_TILES: [Tile; 4] = [Tile::LobbyCode, Tile::HostLobby, Tile::JoinLobby, Tile::Back];
+ const CODE_LENGTH: usize = 6;
+ const LOBBY_CHARACTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+@@ -148,6 +151,7 @@ impl Tile {
+             Tile::RevivedMp => revived_mp() == Revived::Ready,
+             Tile::Sandbox => kerosene_modes().sandbox,
+             Tile::CoOp => kerosene_modes().co_op,
++            Tile::SoloSandbox => single_mode() == Single::Sandbox || solo_sandbox_ready(),
+             _ => true,
+         }
+     }
+@@ -168,6 +172,31 @@ fn revived_mp() -> Revived {
+     })
+ }
+ 
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Single { Story, Sandbox }
++
++/// The single-player mode this run plays, as the launcher reports it in `OMEGA_SINGLE_MODE`:
++/// `sandbox` plays the Sandbox saves, anything else the story saves.
++fn single_mode() -> Single {
++    static MODE: OnceLock<Single> = OnceLock::new();
++    *MODE.get_or_init(|| match std::env::var("OMEGA_SINGLE_MODE").as_deref() {
++        Ok("sandbox") => Single::Sandbox,
++        _ => Single::Story,
++    })
++}
++
++/// The launcher found the Sandbox saves or the chapter one save that starts them
++/// (`OMEGA_SOLO_SANDBOX=1`).
++fn solo_sandbox_ready() -> bool {
++    static READY: OnceLock<bool> = OnceLock::new();
++    *READY.get_or_init(|| std::env::var_os("OMEGA_SOLO_SANDBOX").is_some_and(|v| v == "1"))
++}
++
++/// The Single Player tile for `mode`.
++fn single_tile(mode: Single) -> Tile {
++    match mode { Single::Story => Tile::Story, Single::Sandbox => Tile::SoloSandbox }
++}
++
+ /// The home tiles' white marks (play, two people, wrench). `OMEGA_START_ICONS=0` draws the
+ /// earlier sun and skyline in their place.
+ fn start_icons() -> bool {
+@@ -189,6 +218,7 @@ fn tiles(page: Page) -> &'static [Tile] {
+     match page {
+         Page::Kerosene => return &KEROSENE_TILES,
+         Page::Lobby => return &LOBBY_TILES,
++        Page::Single => return &SINGLE_TILES,
+         Page::Home => {}
+     }
+     static TILES: OnceLock<Vec<Tile>> = OnceLock::new();
+@@ -209,6 +239,8 @@ fn multiplayer_tiles_follow_installed_mods() {
+     assert!(tiles_for(true, true)[3..] == [Tile::RevivedMp, Tile::ViMp, Tile::KeroseneMp, Tile::Settings]);
+     assert!(tiles(Page::Kerosene) == [Tile::Sandbox, Tile::CoOp, Tile::Back]);
+     assert!(tiles(Page::Lobby) == [Tile::LobbyCode, Tile::HostLobby, Tile::JoinLobby, Tile::Back]);
++    assert!(tiles(Page::Single) == [Tile::Story, Tile::SoloSandbox, Tile::Back]);
++    assert!(tiles_for(false, false)[0] == Tile::Continue);
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -222,7 +254,7 @@ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ pub const TAB: u8 = 64;
+ 
+-pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, RevivedMp, HostLobby { sandbox: bool }, JoinLobby { sandbox: bool, code: [u8; CODE_LENGTH] }, Quit }
++pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, RevivedMp, SwitchSingle { sandbox: bool }, HostLobby { sandbox: bool }, JoinLobby { sandbox: bool, code: [u8; CODE_LENGTH] }, Quit }
+ 
+ struct Input {
+     selected: usize,
+@@ -230,6 +262,7 @@ struct Input {
+     quit_until: Option<Instant>,
+     device: Device,
+     kerosene_parent: Option<usize>,
++    single_parent: Option<usize>,
+     lobby: Option<LobbyCode>,
+     lobby_keys: u64,
+ }
+@@ -238,6 +271,7 @@ impl Input {
+     fn page(&self) -> Page {
+         if self.lobby.is_some() { Page::Lobby }
+         else if self.kerosene_parent.is_some() { Page::Kerosene }
++        else if self.single_parent.is_some() { Page::Single }
+         else { Page::Home }
+     }
+ }
+@@ -245,7 +279,7 @@ impl Input {
+ static OPEN: AtomicBool = AtomicBool::new(false);
+ static INPUT: Mutex<Input> = Mutex::new(Input {
+     selected: 0, held: 0, quit_until: None, device: Device::Keys, kerosene_parent: None,
+-    lobby: None, lobby_keys: 0,
++    single_parent: None, lobby: None, lobby_keys: 0,
+ });
+ 
+ #[derive(Default)]
+@@ -395,6 +429,13 @@ fn leave_kerosene(input: &mut Input) {
+     }
+ }
+ 
++fn enter_single(input: &mut Input) {
++    input.single_parent = Some(input.selected);
++    // The mode this run plays is picked first, so Choose twice still continues the game.
++    input.selected = SINGLE_TILES.iter().position(|&tile| tile == single_tile(single_mode())).unwrap_or(0);
++    *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
++}
++
+ fn enter_lobby(input: &mut Input, sandbox: bool) {
+     input.lobby = Some(LobbyCode { sandbox, ..LobbyCode::default() });
+     input.lobby_keys = 0;
+@@ -407,6 +448,9 @@ fn back(input: &mut Input) {
+         let mode = if lobby.sandbox { Tile::Sandbox } else { Tile::CoOp };
+         input.selected = KEROSENE_TILES.iter().position(|&tile| tile == mode).unwrap();
+         *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
++    } else if let Some(parent) = input.single_parent.take() {
++        input.selected = parent;
++        *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Pointer::default();
+     } else {
+         leave_kerosene(input);
+     }
+@@ -492,17 +536,25 @@ pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
+     if pressed & CHOOSE != 0 {
+         let tile = tiles[input.selected];
+         let warming = super::super::pipeline::startup_active();
+-        if !tile.selectable() || (matches!(tile, Tile::Continue | Tile::HostLobby | Tile::JoinLobby) && warming)
++        // Story or Sandbox continue this run when it already plays that mode; that waits for
++        // the shaders like Continue did. The other one restarts the game in its mode.
++        let continues = matches!(tile, Tile::Story | Tile::SoloSandbox) && tile == single_tile(single_mode());
++        if !tile.selectable() || (matches!(tile, Tile::HostLobby | Tile::JoinLobby) && warming) || (continues && warming)
+             || (tile == Tile::JoinLobby && !input.lobby.is_some_and(LobbyCode::ready)) {
+             return Action::None;
+         }
+         ui_audio::queue(if tile == Tile::Back { Sound::Back } else { Sound::Choose });
+         return match tile {
+             Tile::Continue => {
++                enter_single(&mut input);
++                Action::None
++            }
++            Tile::Story | Tile::SoloSandbox if continues => {
+                 OPEN.store(false, Ordering::Release);
+                 super::release_start();
+                 Action::None
+             }
++            Tile::Story | Tile::SoloSandbox => Action::SwitchSingle { sandbox: tile == Tile::SoloSandbox },
+             Tile::Settings => Action::Settings,
+             Tile::GitHub => Action::GitHub,
+             Tile::Multiplayer => Action::None,
+@@ -749,7 +801,7 @@ fn layout((width, height): (u32, u32), kinds: &[Tile]) -> Layout {
+             k,
+         };
+     }
+-    if kinds == KEROSENE_TILES {
++    if kinds == KEROSENE_TILES || kinds == SINGLE_TILES {
+         return Layout {
+             size: (width, height),
+             tiles: vec![(x(320.0), y(328.0), x(948.0), y(688.0)),
+@@ -788,6 +840,8 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+         Tile::RevivedMp => ((10, 62, 38), (40, 168, 88), (176, 255, 204)),
+         Tile::Sandbox => ((62, 28, 35), (143, 70, 49), (255, 184, 119)),
+         Tile::CoOp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
++        Tile::Story => ((54, 20, 96), (150, 64, 222), (226, 190, 255)),
++        Tile::SoloSandbox => ((8, 52, 62), (24, 150, 160), (170, 248, 240)),
+         Tile::Back | Tile::LobbyCode | Tile::HostLobby | Tile::JoinLobby => ((30, 24, 48), (44, 35, 65), theme::TEXT),
+         Tile::Settings => ((14, 34, 86), (44, 116, 214), (170, 214, 255)),
+         Tile::Fluxer => ((31, 24, 75), (84, 66, 169), (186, 168, 255)),
+@@ -797,7 +851,13 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+ /// A tile's name and the line under it.
+ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+     match tile {
+-        Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
++        Tile::Continue => ("SINGLE PLAYER".to_owned(), gate.map_or_else(|| "Story and Sandbox".to_owned(), capitalised)),
++        Tile::Story => ("STORY".to_owned(), single_line(Single::Story, "Your story saves", gate)),
++        Tile::SoloSandbox => ("SANDBOX".to_owned(), if tile.selectable() {
++            single_line(Single::Sandbox, "From the chapter one save", gate)
++        } else {
++            "Needs the chapter one save".to_owned()
++        }),
+         Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
+         Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
+         Tile::RevivedMp => ("REVIVED".to_owned(), match revived_mp() {
+@@ -818,6 +878,15 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+     }
+ }
+ 
++/// The line under Story or Sandbox: the mode this run plays continues, the other restarts.
++fn single_line(mode: Single, about: &str, gate: Option<&str>) -> String {
++    if single_mode() == mode {
++        gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)
++    } else {
++        format!("{about}. Restarts the game")
++    }
++}
++
+ /// "GETTING THE GAME READY  45%" as "Getting the game ready  45%".
+ fn mode_label(tile: Tile, ready: &str, unavailable: &str, gate: Option<&str>) -> String {
+     if !tile.selectable() { return unavailable.to_owned(); }
+@@ -1466,10 +1535,55 @@ fn disc(centre: [f64; 2], radius: f64) -> Vec<[[f64; 2]; 2]> {
+     closed(&points)
+ }
+ 
+-/// A white disc with a play triangle cut out (even-odd fill), on a 0 to 100 square.
+-fn play_shape() -> Vec<[[f64; 2]; 2]> {
++/// A white disc with one person cut out of it (Single Player), on a 0 to 100 square: the
++/// multiplayer tiles' figure, alone and larger.
++fn person_shape() -> Vec<[[f64; 2]; 2]> {
++    use std::f64::consts::PI;
++    let mut segments = disc([50.0, 50.0], 50.0);
++    segments.extend(disc([50.0, 33.0], 13.5));
++    let mut body: Vec<[f64; 2]> = (0..=32).map(|i| {
++        let a = PI + PI * f64::from(i) / 32.0;
++        [50.0 + 21.0 * a.cos(), 76.0 + 26.0 * a.sin()]
++    }).collect();
++    body.push([71.0, 77.0]);
++    body.push([29.0, 77.0]);
++    segments.extend(closed(&body));
++    segments
++}
++
++/// A white disc with an open book cut out of it (Story), on a 0 to 100 square: two pages
++/// with curved tops, the spine left white between them.
++fn book_shape() -> Vec<[[f64; 2]; 2]> {
++    let mut segments = disc([50.0, 50.0], 50.0);
++    for side in [-1.0f64, 1.0] {
++        let inner = 50.0 + side * 2.5;
++        let outer = 50.0 + side * 29.0;
++        // The top edge rises from the spine and dips at the outside, like a page lying open.
++        let mut page: Vec<[f64; 2]> = (0..=16).map(|i| {
++            let t = f64::from(i) / 16.0;
++            [inner + (outer - inner) * t, 34.0 - 6.0 * (t * std::f64::consts::PI).sin() + 3.0 * t]
++        }).collect();
++        page.push([outer, 70.0]);
++        page.extend((0..=16).map(|i| {
++            let t = 1.0 - f64::from(i) / 16.0;
++            [inner + (outer - inner) * t, 70.0 - 4.0 * (t * std::f64::consts::PI).sin() + 3.0 * (1.0 - t)]
++        }));
++        segments.extend(closed(&page));
++    }
++    segments
++}
++
++/// A white disc with a cube cut out of it (Sandbox), on a 0 to 100 square: its three faces
++/// as separate cut-outs, so the white between them draws the edges.
++fn cube_shape() -> Vec<[[f64; 2]; 2]> {
+     let mut segments = disc([50.0, 50.0], 50.0);
+-    segments.extend(closed(&[[39.0, 29.0], [73.0, 50.0], [39.0, 71.0]]));
++    let (cx, cy, r) = (50.0f64, 51.0f64, 27.0f64);
++    let (dx, dy) = (r * 0.866, r * 0.5);
++    let gap = 2.2;
++    // Top face: a rhombus above the middle; left and right faces below it.
++    segments.extend(closed(&[[cx, cy - r + gap], [cx + dx - gap, cy - dy], [cx, cy - gap], [cx - dx + gap, cy - dy]]));
++    segments.extend(closed(&[[cx - dx + gap * 0.6, cy - dy + gap * 1.4], [cx - gap * 0.6, cy + gap * 0.7], [cx - gap * 0.6, cy + r - gap], [cx - dx + gap * 0.6, cy + dy - gap * 0.4]]));
++    segments.extend(closed(&[[cx + dx - gap * 0.6, cy - dy + gap * 1.4], [cx + gap * 0.6, cy + gap * 0.7], [cx + gap * 0.6, cy + r - gap], [cx + dx - gap * 0.6, cy + dy - gap * 0.4]]));
+     segments
+ }
+ 
+@@ -1604,8 +1718,8 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
+             else { "Use left or right to change a character, then press Choose." };
+         c.text(x0 as i32, (y1 + 27.0 * k) as i32, message, Face::ui(l.px(22.0), false), theme::LABEL, 0);
+     }
+-    let big = Face::ui(l.px(match shown.page { Page::Home => 104.0, Page::Kerosene => 80.0, Page::Lobby => 60.0 }), true);
+-    let heading = match shown.page { Page::Home => "OMEGA ", Page::Kerosene => "Kerosene MP", Page::Lobby if shown.lobby.is_some_and(|lobby| lobby.sandbox) => "Sandbox MP lobby", Page::Lobby => "Co-op MP lobby" };
++    let big = Face::ui(l.px(match shown.page { Page::Home => 104.0, Page::Kerosene | Page::Single => 80.0, Page::Lobby => 60.0 }), true);
++    let heading = match shown.page { Page::Home => "OMEGA ", Page::Kerosene => "Kerosene MP", Page::Single => "Single Player", Page::Lobby if shown.lobby.is_some_and(|lobby| lobby.sandbox) => "Sandbox MP lobby", Page::Lobby => "Co-op MP lobby" };
+     let (ow, oh) = c.text_size(heading, big);
+     let (mut lx, ly) = (l.logo.0 as i32, l.logo.1 as i32);
+     let logo = l.px(if shown.page == Page::Home { 170.0 } else { 126.0 }) as i32;
+@@ -1669,14 +1783,16 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
+             github_mark(&mut c, sx, sy, mark);
+         } else if tile == Tile::Fluxer {
+             fluxer_mark(&mut c, art.fluxer.as_ref(), sx, sy, mark);
+-        } else if !has_photo && shown.page == Page::Home && start_icons() {
++        } else if !has_photo && matches!(shown.page, Page::Home | Page::Single) && start_icons() {
+             // Every home tile follows the GitHub tile: its colours and one white mark on the
+             // right. Debug mode's local pictures replace the mark with the picture.
+-            let (mx, my, edge) = if tile == Tile::Continue {
++            let (mx, my, edge) = if tile == Tile::Continue || shown.page == Page::Single {
+                 (x0 + tw * 0.74, y0 + th * 0.40, (th.min(tw) * 0.36).round() as u32)
+             } else { (sx, sy, mark) };
+             let shape = match tile {
+-                Tile::Continue => Some(play_shape()),
++                Tile::Continue => Some(person_shape()),
++                Tile::Story => Some(book_shape()),
++                Tile::SoloSandbox => Some(cube_shape()),
+                 Tile::Settings => Some(wrench_shape()),
+                 Tile::Multiplayer | Tile::RevivedMp | Tile::ViMp | Tile::KeroseneMp => Some(people_shape()),
+                 _ => None,
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -695,6 +695,10 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
+             start::Action::ViMpBrowser => request_vi_mp(),
+             // The launcher reads this after the game closes and opens ReVIvedMP's Host or Join.
+             start::Action::RevivedMp => request_start_mode("revived-mp"),
++            // Story or Sandbox from the Single Player page, when this run plays the other one:
++            // the launcher starts the game again with that mode's saves.
++            start::Action::SwitchSingle { sandbox } =>
++                request_start_mode(if sandbox { "single-sandbox" } else { "single-story" }),
+             start::Action::HostLobby { sandbox } =>
+                 request_start_mode(if sandbox { "sandbox-host" } else { "kerosene-host" }),
+             start::Action::JoinLobby { sandbox, code } => {
