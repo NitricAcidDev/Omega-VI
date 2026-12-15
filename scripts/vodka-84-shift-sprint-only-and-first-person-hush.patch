@@ -1,0 +1,277 @@
+diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperson.rs
+--- a/crates/larp-hle/src/firstperson.rs
++++ b/crates/larp-hle/src/firstperson.rs
+@@ -30,10 +30,117 @@ pub fn available() -> bool {
+ 
+ /// The option's value (`crate::settings`).
+ pub fn set(on: bool) {
+-    ON.store(on, Ordering::Release);
++    let was = ON.swap(on, Ordering::AcqRel);
++    if was && !on && HELD.load(Ordering::Relaxed) && hush_enabled() {
++        // The view is given back once the game's sound is muted (or after a cap).
++        WAIT_FROM.store(0, Ordering::Relaxed);
++        LEAVE_AT.store(0, Ordering::Release);
++        std::thread::Builder::new()
++            .name("first-person-hush".into())
++            .spawn(hush)
++            .ok();
++    } else {
++        LEAVE_AT.store(1, Ordering::Release);
++    }
+     larp_gpu::framewarp::set_first_person(on);
+ }
+ 
++/// Omega: leaving first person plays a splash every time: the title cuts its
++/// camera to the third-person one, and the sound follows that cut. The game's
++/// sound session is muted for a moment around the change of view mode, which
++/// waits for the mute. `OMEGA_FIRST_PERSON_HUSH=0` leaves the sound alone.
++fn hush_enabled() -> bool {
++    if cfg!(test) {
++        return false;
++    }
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_FIRST_PERSON_HUSH").is_ok_and(|v| v.trim() == "0"))
++}
++
++/// When the wait for the mute began (0: not yet).
++static WAIT_FROM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++/// 0 while the give-back waits for the mute; else when it may happen.
++static LEAVE_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
++static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++
++fn now_ms() -> u64 {
++    STARTED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 2
++}
++
++const HUSH_MS: u64 = 450;
++const HUSH_WAIT_CAP_MS: u64 = 120;
++
++fn hush() {
++    let asked = now_ms();
++    // SAFETY: COM on this thread of our own.
++    let muted = unsafe { set_session_mute(true) };
++    LEAVE_AT.store(now_ms(), Ordering::Release);
++    tracing::info!(muted, waited_ms = now_ms() - asked, "first person: sound muted for the change of view");
++    if muted > 0 {
++        std::thread::sleep(std::time::Duration::from_millis(HUSH_MS));
++        // SAFETY: as above.
++        unsafe { set_session_mute(false) };
++    }
++}
++
++/// Mutes or unmutes this process's sound sessions on the default output; how many.
++unsafe fn set_session_mute(mute: bool) -> u32 {
++    use windows::Win32::Media::Audio::{
++        IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume,
++        MMDeviceEnumerator, eConsole, eRender,
++    };
++    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
++    use windows::core::Interface;
++    // SAFETY: COM calls with parameters built here.
++    unsafe {
++        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
++        let run = || -> windows::core::Result<u32> {
++            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
++            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
++            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
++            let sessions = manager.GetSessionEnumerator()?;
++            let pid = std::process::id();
++            let mut done = 0;
++            for i in 0..sessions.GetCount()? {
++                let Ok(control) = sessions.GetSession(i) else { continue };
++                let Ok(control2) = control.cast::<IAudioSessionControl2>() else { continue };
++                if control2.GetProcessId().ok() != Some(pid) {
++                    continue;
++                }
++                if let Ok(volume) = control.cast::<ISimpleAudioVolume>()
++                    && volume.SetMute(mute, std::ptr::null()).is_ok()
++                {
++                    done += 1;
++                }
++            }
++            Ok(done)
++        };
++        run().unwrap_or_else(|error| {
++            tracing::warn!(%error, mute, "first person: could not change the sound session");
++            0
++        })
++    }
++}
++
++fn may_leave() -> bool {
++    let at = LEAVE_AT.load(Ordering::Acquire);
++    at != 0 || {
++        // Capped: the mute never answered.
++        let now = now_ms();
++        let from = match WAIT_FROM.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed) {
++            Ok(_) => now,
++            Err(f) => f,
++        };
++        if now - from >= HUSH_WAIT_CAP_MS {
++            WAIT_FROM.store(0, Ordering::Relaxed);
++            LEAVE_AT.store(now, Ordering::Release);
++            true
++        } else {
++            false
++        }
++    }
++}
++
+ pub fn on() -> bool {
+     ON.load(Ordering::Acquire)
+ }
+@@ -56,7 +163,7 @@ pub unsafe fn selecting(mode: *mut u32) {
+             // SAFETY: as above.
+             unsafe { mode.write_unaligned(FIRST_PERSON) };
+         }
+-    } else if HELD.swap(false, Ordering::Relaxed) {
++    } else if HELD.load(Ordering::Relaxed) && may_leave() && HELD.swap(false, Ordering::Relaxed) {
+         let saved = SAVED.load(Ordering::Relaxed);
+         // Omega: the owner hears a water-like sound on leaving first person.
+         tracing::info!(from = now, to = saved, "first person: view mode given back");
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1823,9 +1823,7 @@ fn route_caps(state: RouteState) -> larp_game::prompts::RouteCaps {
+         return caps.with(SOURCE_A, ROUTE_R).with(SOURCE_Y, ROUTE_R).with(SOURCE_X, ROUTE_F).with(SOURCE_B, ROUTE_E);
+     }
+     if state.on_foot {
+-        if state.sprint_on_a && !state.menu_accept {
+-            caps = caps.with(SOURCE_A, ROUTE_SPRINT);
+-        }
++        // Omega: Shift is sprint only, so A prompts show A's own key (Enter).
+         if state.context_x {
+             caps = caps.with(SOURCE_X, ROUTE_X);
+         }
+@@ -2705,18 +2703,21 @@ fn split_crouch_keys(b: &mut Bindings, explicit: Option<Vec<u8>>, enabled: bool)
+     b.crouch = take;
+ }
+ 
+-/// Omega: the keys that press the pad's A on foot, the sprint keys when
+-/// sprint is on A, are held: they also block and counter in a fist fight
+-/// (`native_actions::SLOT_MELEE_A`). A Down key held for camera views wins.
++/// Omega: A's keys (Enter, never a sprint key) are held: on foot they press
++/// the pad's A actions (`native_actions::SLOT_MELEE_A`). A Down key held for
++/// camera views wins.
+ pub(crate) fn melee_a_keys_held(held: impl Fn(u8) -> bool) -> bool {
+     let Some(b) = load_bindings() else { return false; };
+     melee_a_keys_held_with(&b, held)
+ }
+ 
++/// Omega: Shift is sprint and nothing else (the owner's rule): the pad's A
++/// actions on foot (block, counter, A prompts) take the keys of the `A` line
++/// (Enter), never a sprint key, even one the `A` line also names.
+ fn melee_a_keys_held_with(b: &Bindings, held: impl Fn(u8) -> bool) -> bool {
+-    matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA)
+-        && !b.buttons.iter().any(|&(vk, bit)| bit == DOWN && held(vk))
+-        && b.sprint.iter().copied().filter(|&vk| vk != 0).any(&held)
++    let sprint_key = |vk: u8| b.sprint.iter().any(|&s| s != 0 && key_sides(s).iter().any(|side| key_sides(vk).contains(side)));
++    !b.buttons.iter().any(|&(vk, bit)| bit == DOWN && held(vk))
++        && b.buttons.iter().any(|&(vk, bit)| bit == A && vk != 0 && !sprint_key(vk) && held(vk))
+ }
+ 
+ pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool, bool) {
+@@ -4711,14 +4712,11 @@ mod tests {
+         use larp_game::prompts::RouteCaps;
+         let none = RouteCaps::default();
+         assert_eq!(route_caps(RouteState::default()), none);
+-        // On foot: the sprint key presses A, unless Enter accepts a menu.
++        // On foot: Shift is sprint only, so A keeps its own key's cap.
+         let foot = RouteState { on_foot: true, sprint_on_a: true, ..Default::default() };
+-        assert_eq!(route_caps(foot), none.with(SOURCE_A, ROUTE_SPRINT));
++        assert_eq!(route_caps(foot), none);
+         assert_eq!(route_caps(RouteState { menu_accept: true, ..foot }), none);
+-        assert_eq!(
+-            route_caps(RouteState { context_x: true, ..foot }),
+-            none.with(SOURCE_A, ROUTE_SPRINT).with(SOURCE_X, ROUTE_X),
+-        );
++        assert_eq!(route_caps(RouteState { context_x: true, ..foot }), none.with(SOURCE_X, ROUTE_X));
+         // A contextual X prompt off foot says nothing.
+         assert_eq!(route_caps(RouteState { context_x: true, ..Default::default() }), none);
+         // Focused on someone: R greets (A) and pets (Y), F is X, E is B.
+@@ -4748,16 +4746,15 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn fist_fight_block_follows_the_sprint_keys_standing_still() {
++    fn pad_a_actions_take_the_a_key_and_never_shift() {
+         let text = "MoveUp = W\nMoveDown = S\nMoveLeft = A\nMoveRight = D\n\
+                     A = Enter\nX = Space\nSprint = Shift\nSprintMode = holda\n";
+         let b = parse(text).expect("parses");
+-        assert!(melee_a_keys_held_with(&b, |vk| vk == 0x10), "Shift blocks without moving");
+-        assert!(!melee_a_keys_held_with(&b, |vk| vk == 0x0d), "Enter does not");
++        assert!(!melee_a_keys_held_with(&b, |vk| vk == 0x10), "Shift is sprint only");
++        assert!(melee_a_keys_held_with(&b, |vk| vk == 0x0d), "Enter presses A actions");
+         assert!(!melee_a_keys_held_with(&b, |_| false));
+-        let click = parse(&text.replace("holda", "click")).expect("parses");
+-        assert_eq!(click.sprint_mode, SprintMode::Click);
+-        assert!(!melee_a_keys_held_with(&click, |vk| vk == 0x10), "sprint not on A");
++        let both = parse(&text.replace("A = Enter", "A = Shift, Enter")).expect("parses");
++        assert!(!melee_a_keys_held_with(&both, |vk| vk == 0xa0), "a sprint key on the A line stays sprint");
+     }
+ 
+     /// Glyphs follow the bind in force: a rebind while playing changes the
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -373,21 +373,19 @@ fn ptr_ok(at: u64) -> bool {
+     at >= 0x1_0000 && (at >> 47) == 0 && (at & 3) == 0
+ }
+ 
+-/// Omega: whether the sprint keys also press the fist-fight block and
+-/// counter, which share the pad's A button with sprint. Native sprint left them
+-/// with no key on foot (Enter is held back there), so a keyboard could not
+-/// block or counter. `OMEGA_MELEE_A=0` turns this off.
++/// Omega: whether A's keys (Enter) press the fist-fight block and counter,
++/// which share the pad's A button with sprint. Native sprint left them with no
++/// key on foot (Enter is held back there). Never Shift: it is sprint only.
++/// `OMEGA_MELEE_A=0` turns this off.
+ fn melee_a_enabled() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| !std::env::var("OMEGA_MELEE_A").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
+-/// Omega: whether the sprint keys press every other on-foot control on the pad's A
+-/// button too (the button `INPUT_SPRINT` reads), as the pad does: contextual A
+-/// prompts, fight moves and the like. On foot Enter is held back for the title's
+-/// own confirm and native sprint keeps Shift off the emulated pad, so no key
+-/// reached them, while their prompts show the sprint key. `OMEGA_PAD_A_ALL=0`
+-/// leaves only sprint, block and counter on those keys.
++/// Omega: whether A's own keys (Enter) press every on-foot control on the pad's A
++/// button (contextual A prompts, block, counter): on foot Enter is held back
++/// from the emulated pad for the title's own confirm, so no key reached them.
++/// Shift stays sprint only. `OMEGA_PAD_A_ALL=0` leaves only block and counter.
+ fn pad_a_all() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| melee_a_enabled() && !std::env::var("OMEGA_PAD_A_ALL").is_ok_and(|v| v.trim() == "0"))
+@@ -1607,7 +1605,7 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+             && st.jump_ctl != u16::try_from(ctl).ok()
+             && hash != HASH_JUMP
+             && !CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash);
+-        // Omega: another on-foot control on the pad's A button joins sprint's keys.
++        // Omega: another on-foot control on the pad's A button joins A's keys.
+         let maybe_pad_a = target.is_none()
+             && pad_a_src.is_some()
+             && st.sprint_ctl != u16::try_from(ctl).ok()
+@@ -1669,7 +1667,7 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+                         ctl,
+                         class = format_args!("{vt:#x}"),
+                         active = unsafe { ((m + 0x41) as *const u8).read() } == 1,
+-                        "native actions: pad A control found, on the sprint keys"
++                        "native actions: pad A control found, on the A keys"
+                     );
+                 }
+                 SLOT_MELEE_A
+@@ -2231,10 +2229,8 @@ unsafe fn feed_slots(
+         mnk::native_foot_input(vk_down)
+     } else { (false, false, false) };
+     // Omega: the pad's A also blocks and counters in a fist fight.
+-    // Omega: while the title's menu accept is up on foot, prompts show Enter for the
+-    // pad's A, so Enter presses the other A controls as well ([`pad_a_all`]).
+-    let melee_a = foot_keys && !mnk::dialogue_focused()
+-        && (mnk::melee_a_keys_held(vk_down) || (pad_a_all() && game_menu_accept && vk_down(0x0d)));
++    // Omega: the pad's A actions on foot take A's own keys (Enter), never Shift.
++    let melee_a = foot_keys && !mnk::dialogue_focused() && mnk::melee_a_keys_held(vk_down);
+     static REPORTED_FOOT: AtomicU8 = AtomicU8::new(0);
+     for (bit, down, name) in [(1u8, jump, "INPUT_JUMP"), (2, sprint, "INPUT_SPRINT"), (4, crouch, "INPUT_DUCK")] {
+         if down && REPORTED_FOOT.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
