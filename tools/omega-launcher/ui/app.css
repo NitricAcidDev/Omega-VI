@@ -494,6 +494,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 }
 #section-display .section-body [data-key="display_mode"] { order: 0; }
 #section-display .section-body [data-key="hdr"] { order: 1; }
+#section-display .section-body [data-key="vsync"] { order: 1; }
 #section-display .section-body [data-key="sync_interval"] { order: 2; grid-column: 1 / -1; }
 #section-display .section-body [data-key="OMEGA_FPS_LINE"] { order: 3; }
 #section-display .section-body [data-key="OMEGA_HUD_SIDE"] { order: 4; }
