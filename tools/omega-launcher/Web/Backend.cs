@@ -422,7 +422,17 @@ internal sealed partial class Backend
 
     private static string[]? ReadLinesIfPresent(string file)
     {
-        try { return File.ReadAllLines(file); }
+        // Share writing and deleting: this runs every second, and a plain read blocked the
+        // runner's F1 save from replacing settings.ini ("being used by another process").
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            var lines = new List<string>();
+            while (reader.ReadLine() is { } line) lines.Add(line);
+            return [.. lines];
+        }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
 

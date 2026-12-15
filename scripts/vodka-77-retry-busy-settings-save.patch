@@ -1,0 +1,131 @@
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -384,11 +384,59 @@ pub(crate) fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
+     name.push(format!(".{}.new", std::process::id()));
+     let new = std::path::PathBuf::from(name);
+     std::fs::write(&new, text)?;
+-    std::fs::rename(&new, path).inspect_err(|_| {
++    replace_with(&new, path, text).inspect_err(|_| {
+         let _ = std::fs::remove_file(&new);
+     })
+ }
+ 
++/// Omega: F1 choices failed with "being used by another process" (os error 32):
++/// the launcher reads settings.ini every second and a scanner can hold the
++/// fresh sibling for a moment, and a single rename gave up at once. Retry the
++/// rename briefly, then write the file in place, which a reader that shares
++/// writing allows. `OMEGA_SETTINGS_SAVE_RETRY=0` keeps the single rename.
++fn save_retry() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_SETTINGS_SAVE_RETRY").is_ok_and(|v| v.trim() == "0"))
++}
++
++fn busy(e: &std::io::Error) -> bool {
++    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
++    matches!(e.raw_os_error(), Some(5 | 32 | 33))
++}
++
++fn replace_with(new: &Path, path: &Path, text: &str) -> std::io::Result<()> {
++    replace_with_tries(new, path, text, if save_retry() { 10 } else { 1 })
++}
++
++fn replace_with_tries(new: &Path, path: &Path, text: &str, tries: u32) -> std::io::Result<()> {
++    let mut last = None;
++    for attempt in 0..tries {
++        match std::fs::rename(new, path) {
++            Ok(()) => return Ok(()),
++            Err(e) if busy(&e) => {
++                last = Some(e);
++                if attempt + 1 < tries {
++                    std::thread::sleep(std::time::Duration::from_millis(30));
++                }
++            }
++            Err(e) => return Err(e),
++        }
++    }
++    let e = last.unwrap_or_else(|| std::io::Error::other("settings.ini could not be replaced"));
++    if tries <= 1 {
++        return Err(e);
++    }
++    // In place: open the existing file for writing and replace its text.
++    use std::io::Write as _;
++    let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(path).map_err(|_| e)?;
++    file.write_all(text.as_bytes())?;
++    file.sync_all()?;
++    drop(file);
++    let _ = std::fs::remove_file(new);
++    tracing::info!(path = %path.display(), "settings: saved in place after the file stayed busy");
++    Ok(())
++}
++
+ /// Flush a private sibling file, then check that the source has not changed
+ /// while writing. Never truncate a different writer's pending .ini.new file.
+ fn save(path: &Path, previous: Option<&str>, text: &str) -> std::io::Result<()> {
+@@ -404,7 +452,7 @@ fn save(path: &Path, previous: Option<&str>, text: &str) -> std::io::Result<()>
+         if read_settings(path)?.as_deref() != previous {
+             return Err(std::io::Error::other("settings.ini changed while saving"));
+         }
+-        std::fs::rename(&new, path)
++        replace_with(&new, path, text)
+     })();
+     if result.is_err() {
+         let _ = std::fs::remove_file(new);
+@@ -1290,6 +1338,57 @@ fn thread() -> String {
+ mod tests {
+     use super::*;
+ 
++    #[cfg(windows)]
++    fn busy_dir(name: &str) -> std::path::PathBuf {
++        let dir = std::env::temp_dir().join(format!("omega-settings-{name}-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dir);
++        std::fs::create_dir_all(&dir).unwrap();
++        dir
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn save_waits_out_a_reader_that_blocks_replacing() {
++        use std::os::windows::fs::OpenOptionsExt;
++        let dir = busy_dir("wait");
++        let path = dir.join("settings.ini");
++        std::fs::write(&path, "a=1\n").unwrap();
++        let new = dir.join("settings.ini.new");
++        std::fs::write(&new, "a=2\n").unwrap();
++        // FILE_SHARE_READ | FILE_SHARE_WRITE, no FILE_SHARE_DELETE: as a .NET reader with sharing.
++        let reader = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
++        let release = std::thread::spawn(move || {
++            std::thread::sleep(std::time::Duration::from_millis(60));
++            drop(reader);
++        });
++        replace_with_tries(&new, &path, "a=2\n", 10).unwrap();
++        release.join().unwrap();
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a=2\n");
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn save_writes_in_place_while_a_sharing_reader_stays() {
++        use std::os::windows::fs::OpenOptionsExt;
++        let dir = busy_dir("inplace");
++        let path = dir.join("settings.ini");
++        std::fs::write(&path, "a=1\n").unwrap();
++        let new = dir.join("settings.ini.new");
++        std::fs::write(&new, "a=22\n").unwrap();
++        let reader = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
++        replace_with_tries(&new, &path, "a=22\n", 3).unwrap();
++        assert!(!new.exists(), "the sibling is removed after an in-place save");
++        drop(reader);
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a=22\n");
++        // With one try (OMEGA_SETTINGS_SAVE_RETRY=0) the busy file is an error.
++        std::fs::write(&new, "a=3\n").unwrap();
++        let reader = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
++        assert!(replace_with_tries(&new, &path, "a=3\n", 1).is_err());
++        drop(reader);
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++
+     #[test]
+     fn frame_rate_uses_the_effective_setting_and_keeps_the_title_default_separate() {
+         let file = file::File::parse("[picture]\nframe_rate = 30\nframe_rate = 40\nframe_rate = 45\n");
