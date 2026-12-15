@@ -131,6 +131,20 @@ there is no Debug mode checkbox any more. The card's visibility is Debug mode
 and is saved, so it stays open after a restart until five more clicks hide
 it. When it is hidden, the runner never receives the artwork path. The
 local-art toggle and ZIP import use the existing BMP filenames.
+
+**Single Player page (patch 82, not yet seen in game).** The big home tile is
+now SINGLE PLAYER (one-person mark; it keeps Continue's carousel pictures) and
+opens a page with STORY (book mark) and SANDBOX (cube mark). The launcher
+passes `OMEGA_SINGLE_MODE` (`story` or `sandbox`) and `OMEGA_SOLO_SANDBOX=1`
+when Sandbox can start. Choosing the mode the run already plays continues it
+(as Continue did); the other one closes the game with a `single-story` or
+`single-sandbox` request and the launcher starts it again in that mode.
+Sandbox keeps its own saves in `%LOCALAPPDATA%\Omega\sandbox-single\<title>\saves`
+(only `OMEGA_COOP_SAVE_DIR` changes; title storage, settings and mods stay the
+story's). The first Sandbox start copies the chapter one save from
+`kerosene-mp-chapter1` (or the story's matching checkpoint) there. Delete that
+folder to start Sandbox over. The launcher's Play always starts Story.
+Rendered and unit-tested offline.
 Import validates an allowlist, 24-bit BMP headers, dimensions and compressed
 and expanded size limits. It does not download images or add them to Git.
 Verify the card and the local-art switch survive restart, hiding the card suppresses custom
