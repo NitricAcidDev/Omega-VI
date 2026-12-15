@@ -30,7 +30,7 @@ internal sealed partial class Backend
         ["AutoPadLayout"] = ["auto_pad_layout"],
         ["MoveUp"] = [], ["MoveDown"] = [], ["MoveLeft"] = [], ["MoveRight"] = [],
         ["Sprint"] = [], ["RT"] = [], ["LT"] = [], ["A"] = [], ["B"] = [], ["X"] = [], ["Y"] = [],
-        ["LB"] = [], ["RB"] = [], ["LS"] = [], ["Crouch"] = [], ["RS"] = [], ["Focus"] = [],
+        ["LB"] = [], ["RB"] = [], ["LS"] = [], ["Crouch"] = [], ["Block"] = [], ["RS"] = [], ["Focus"] = [],
         ["Menu"] = [], ["View"] = [], ["DpadUp"] = [], ["DpadDown"] = [], ["DpadLeft"] = [], ["DpadRight"] = [],
         ["LookUp"] = [], ["LookDown"] = [], ["LookLeft"] = [], ["LookRight"] = [],
     };
@@ -39,7 +39,7 @@ internal sealed partial class Backend
     private static readonly HashSet<string> PreviewKeyBindings = new(StringComparer.OrdinalIgnoreCase)
     {
         "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Sprint", "RT", "LT", "A", "B", "X", "Y", "LB", "RB",
-        "LS", "Crouch", "RS", "Focus", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft", "DpadRight",
+        "LS", "Crouch", "Block", "RS", "Focus", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft", "DpadRight",
         "LookUp", "LookDown", "LookLeft", "LookRight",
     };
 
