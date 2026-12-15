@@ -186,6 +186,7 @@ internal sealed partial class Backend
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
         // ReVIvedMP launches Omega Runner NG as a child process. Pass the runner's actual
         // binding-file setting so the multiplayer session gets the active profile's controls.
+        start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
         start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["LARP_MODS_DIR"] = Path.Combine(RevivedMpProgram, "mods");

@@ -313,16 +313,18 @@ internal sealed partial class Backend
         start.Environment["LARP_STREAMLINE_DIR"] = streamline;
         start.Environment["LARP_FSR_PATH"] = Path.Combine(slot, "fsr");
         start.Environment["LARP_XESS_PATH"] = Path.Combine(slot, "xess");
-        // Omega: this runner reads DARNER_MNK_BINDINGS. LARP_MNK_BINDINGS is not a runner
-        // setting, so the selected profile's key map was silently ignored at launch.
+        // Omega Runner NG reads LARP_MNK_BINDINGS; without it the runner made a default
+        // bindings.ini beside its exe and ignored the profile's keys. Runner patch 74 also
+        // accepts DARNER_MNK_BINDINGS, which older launchers sent.
+        start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
         start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";
-        // The start menu's multiplayer tile names ReVIvedMP when it is installed and switched on;
-        // Host or Join itself stays in the launcher's Mods page.
-        start.Environment["OMEGA_REVIVED_MP"] = settings.RevivedMpOn && RevivedMpInstalled ? "1" : "0";
+        // The start menu's ReVIvedMP tile: "1" opens Host or Join (the game closes and the
+        // launcher opens ReVIvedMP), "off" when switched off in Mods, "0" when not installed.
+        start.Environment["OMEGA_REVIVED_MP"] = !RevivedMpInstalled ? "0" : settings.RevivedMpOn ? "1" : "off";
         start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
