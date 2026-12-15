@@ -1,0 +1,61 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index ea81d7a..3e3135b 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -401,9 +401,11 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
+ 
+ /// Adapted from @frizzynero's Whiskey v0.1.2. Runtime recording only.
+ /// Keep the experiment outside the pipeline manifest's LARP_/VKD3D_ inputs.
++/// Omega: on unless `VODKA_SCOPED_BARRIERS=0` (narrower barrier waits keep the
++/// card from idling behind syncs it does not need).
+ pub(crate) fn scoped_barriers() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("VODKA_SCOPED_BARRIERS").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| !std::env::var_os("VODKA_SCOPED_BARRIERS").is_some_and(|v| v == "0"))
+ }
+ 
+ /// Append only the required layout transitions. In particular, layouts()
+diff --git a/crates/larp-gpu/src/detile_gpu.rs b/crates/larp-gpu/src/detile_gpu.rs
+index f90cac0..03a996b 100644
+--- a/crates/larp-gpu/src/detile_gpu.rs
++++ b/crates/larp-gpu/src/detile_gpu.rs
+@@ -379,7 +379,8 @@ fn parameters(layout: &Layout, mip: u32, row_pitch: u32) -> Option<[u32; 24]> {
+ // visual checks are complete, outside the manifest's LARP_ inputs.
+ fn batch_enabled() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("VODKA_BATCH_DETILE").is_some_and(|v| v == "1"))
++    // Omega: on unless `VODKA_BATCH_DETILE=0`.
++    *ON.get_or_init(|| !std::env::var_os("VODKA_BATCH_DETILE").is_some_and(|v| v == "0"))
+ }
+ 
+ enum Command<'a, O, D> {
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 866b69b..a7fcdcf 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -1509,6 +1509,16 @@ fn keep_sr_with_rr() -> bool {
+     *KEEP.get_or_init(|| crate::enabled_by_default("LARP_DLSS_KEEP_SR"))
+ }
+ 
++/// Omega: free the standby Super Resolution feature (a second 4K DLSS feature
++/// in card memory) while the card is within a tenth of its budget, so the 4K
++/// run does not spill into PC memory over the x8 link. A fall back from RR to
++/// SR then makes the feature again. `OMEGA_SR_STANDBY_SQUEEZE=0` keeps it.
++fn sr_standby_squeezed() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| crate::enabled_by_default("OMEGA_SR_STANDBY_SQUEEZE"))
++        && crate::cardmem::fresh_figures().is_some_and(|m| m.budget > 0 && m.used.saturating_mul(10) >= m.budget.saturating_mul(9))
++}
++
+ // Tequila 94e3ef8: RR can first succeed well after dispatch one. Prepare
+ // SR on that creation if there's room and the fallback slot is vacant.
+ // Check vacancy under the same lock as creation so a concurrent SR
+@@ -1935,7 +1945,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+                 list.hold(Box::new(feature));
+                 evaluated_reset = result.map_err(crate::rr::eval_failed).ok();
+                 if evaluated_reset.is_some() {
+-                    if !keep_sr_with_rr() {
++                    if !keep_sr_with_rr() || sr_standby_squeezed() {
+                         release_idle(&ctx.feature);
+                     } else if made && crate::enabled_by_default("LARP_RR_PREWARM_SR") {
+                         let mut slot = ctx.feature.lock().unwrap_or_else(|e| e.into_inner());
