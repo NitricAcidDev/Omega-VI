@@ -120,6 +120,7 @@ internal sealed partial class Backend
             Directory.CreateDirectory(roaming);
             Directory.CreateDirectory(local);
             ConfigureRevivedRuntime(game, runner);
+            ConnectRevivedLauncher(roaming);
             var start = new ProcessStartInfo(RevivedMpLauncher)
             {
                 WorkingDirectory = RevivedMpProgram,
@@ -155,6 +156,25 @@ internal sealed partial class Backend
         if (!CreateHardLink(marker, runner, IntPtr.Zero))
             throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),
                 "Could not connect ReVIvedMP to Omega Runner NG.");
+    }
+
+    // ReVIvedMP keeps its Layer folder in launcher.toml (larp_root), so a folder chosen in its
+    // Settings > Game (or found by Find it) wins over Omega's CNF-Larp folder and Host/Join then
+    // start another layer. Point it back at Omega's folder on every open and drop a chosen Layer
+    // exe, so Host/Join go through series-s.cmd / series-x.cmd and Omega Runner NG.
+    // Off switch: OMEGA_REVIVED_LAYER=0 in the runner settings file keeps the user's own choice.
+    private void ConnectRevivedLauncher(string roaming)
+    {
+        if (fileValues.GetValueOrDefault("OMEGA_REVIVED_LAYER") == "0") return;
+        string folder = Path.Combine(roaming, "ReVIved");
+        Directory.CreateDirectory(folder);
+        string file = Path.Combine(folder, "launcher.toml");
+        string? existing = File.Exists(file) ? File.ReadAllText(file) : null;
+        string connected = RevivedLauncherToml.Connect(existing, RevivedMpLarp, settings.SeriesX);
+        if (connected == existing) return;
+        string temporary = file + ".omega-tmp";
+        File.WriteAllText(temporary, connected);
+        File.Move(temporary, file, overwrite: true);
     }
 
     private static string RevivedSeriesScript(string console) =>
