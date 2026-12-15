@@ -226,3 +226,49 @@ and take new Vodka releases instead.
 3. Item 2, then item 1 on the top programs, checked offline.
 4. Item 4 if RT traces are near the top of the list.
 5. Items 5 and 6 from what card times show.
+
+## 6. Measured per-pass card times, 15 December evening
+
+`LARP_CARD_TIMES=1` runs on the owner's card (RTX 5060 Ti), Series X,
+hardware RT, frame generation off, Neural Rendering off, the owner's other
+settings. Two 4K Quality runs from earlier that evening, then three short runs
+(one minute measured after a 10 s settle; scenes differ between runs, so
+compare the per-pass rows, not the FPS). Card time is ms a frame on the
+graphics queue; the compute queue ran nothing (0.00 ms) in every run.
+
+| Run | Output → render | Upscaler | FPS | Card time | DLSS pass | Card idle | of it: work not yet sent |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4K Q (2 runs) | 3840×2160 → 2560×1440 | RR | 18.0–18.8 | 48–53 ms | **11.4–13.1 ms** | 3.5–6.0 ms | 1.9–3.6 ms |
+| 1080p native | 1920×1080 → 1920×1080 | RR (DLAA) | 29.1 | 31–32 ms | 6.1–6.2 ms | 3.3–4.9 ms | 0.9–2.7 ms |
+| 4K Q, RR off | 3840×2160 → 2560×1440 | SR | 28.0 | 27–33 ms | 3.0–3.2 ms | 3.3–3.7 ms | 1.1–1.4 ms |
+| 4K Q, Reflex off | 3840×2160 → 2560×1440 | SR (RR not made) | 23.1 | 44–46 ms | 2.9–3.1 ms | 1.7–2.1 ms | ~0 |
+
+What this changes in the ranking:
+
+1. **Ray Reconstruction is the largest single cost at 4K: 11.5–13 ms, a
+   quarter of the frame.** DLSS Super Resolution at the same sizes takes
+   3.0 ms, so RR costs about **8.5 ms more** at 4K (and the title's own
+   denoisers still run under RR, `apps/larp/src/run.rs:503-520`). In the
+   19.1 FPS baseline scene that is roughly 52 → 44 ms, about 23 FPS. RR's
+   cost follows the output size (6.2 ms at 1080p, 11.5 at 4K). Options:
+   RR off at 4K (a picture change: the owner's call); a cheaper RR model
+   preset (`LARP_RR_PRESET`, default F, `crates/larp-gpu/src/rr.rs:107-126`),
+   to be timed and compared by eye; nothing in the runner can make NGX's
+   own evaluation cheaper.
+2. **Reflex costs about 1.5 ms of card time a frame** when the card is the
+   limit: with it on, the title starts recording 28 ms after a present and the
+   card waits 1–3.6 ms for work not yet sent; with it off that wait is gone
+   and idle falls from 3.3–3.7 to 1.7–2.1 ms. No picture change, more input
+   latency. A middle way: keep Reflex but let one frame's work queue ahead
+   when the card was idle last frame.
+3. The title's own work has no single big pass: the heaviest pixel programs
+   are 1.5–2.2 ms each (`19acd330dacc8f32`, `3b8e20bfbc47af72`,
+   `2af15279e972b948` at 4K Q), then a long tail over about 1,600 kinds.
+   Replacement shaders (item 1) still apply, but each wins under 1 ms.
+4. Small fixed items: the present's copy 0.55 ms plus 0.47 ms idle behind it,
+   depth texture twins 0.54 ms, RT structure builds 0.5 ms, RCAS 0.27–0.33 ms,
+   waits for the copy queue 0.7–1.2 ms.
+
+The Reflex-off run's RR feature was never made in its short window, so it ran
+SR; its FPS is not a Reflex-only result. Repeat with RR running before
+quoting a Reflex gain in FPS.
