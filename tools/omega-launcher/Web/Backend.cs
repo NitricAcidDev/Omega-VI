@@ -1003,12 +1003,13 @@ internal sealed partial class Backend
         string? keroseneSave = null)
     {
         launchPending = true;
-        bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR");
+        bool soloSandbox = start.Environment.TryGetValue("OMEGA_SINGLE_MODE", out var singleMode) && singleMode == "sandbox";
+        bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR") && !soloSandbox;
         bool sandbox = start.Environment.TryGetValue("OMEGA_SANDBOX", out var sandboxMode) && sandboxMode == "1";
         bool multiplayer = keroseneSession || sandbox;
         string mode = sandbox ? "Kerosene MP Sandbox" : keroseneSession ? "Kerosene MP Co-op" : "Omega VI";
         bool openKeroseneLobby = start.Environment.TryGetValue("OMEGA_KEROSENE_OPEN_LOBBY", out var openLobby) && openLobby == "1";
-        statusNote = multiplayer ? $"Opening {mode}…" : "Starting Omega VI…";
+        statusNote = multiplayer ? $"Opening {mode}…" : soloSandbox ? "Starting Omega VI Sandbox…" : "Starting Omega VI…";
         PushState();
         string done;
         string? nextAction = null;
@@ -1034,7 +1035,7 @@ internal sealed partial class Backend
                 Task windowHealth = PreviewMode ? WatchGameWindowAsync(run.Id) : Task.CompletedTask;
                 if (!multiplayer)
                 {
-                    statusNote = "Omega VI is running.";
+                    statusNote = soloSandbox ? "Omega VI Sandbox is running." : "Omega VI is running.";
                     PushState();
                 }
                 Task opening = multiplayer ? WatchKeroseneWindowAsync(run, mode) : Task.CompletedTask;
@@ -1099,6 +1100,22 @@ internal sealed partial class Backend
                     lobbyCode: startLobby ? requestedCode : lobbyCode, sandbox: launchSandbox,
                     openKeroseneLobby: !startLobby && openKeroseneLobby) is not null)
                     window.Emit("toast", $"Could not open {nextMode}. Start Omega again from the launcher.");
+            }
+            catch (Exception e)
+            {
+                window.Emit("toast", $"Could not open {nextMode}. " + e.Message);
+            }
+        }
+        else if (nextAction is "single-story" or "single-sandbox")
+        {
+            // The start menu's Single Player page closed the game to play the other mode.
+            for (int wait = 0; wait < 50 && RunnerIsRunning(); wait++) await Task.Delay(100);
+            string nextMode = nextAction == "single-sandbox" ? "Sandbox" : "Story";
+            try
+            {
+                object? failed = LaunchVodka(shadersOnly: false, soloSandbox: nextAction == "single-sandbox");
+                string? toast = failed?.GetType().GetProperty("toast")?.GetValue(failed) as string;
+                if (failed is not null) window.Emit("toast", toast ?? $"Could not open {nextMode}. Start Omega again from the launcher.");
             }
             catch (Exception e)
             {

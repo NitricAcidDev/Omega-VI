@@ -265,7 +265,8 @@ internal sealed partial class Backend
     }
 
     private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
-        string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false)
+        string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
+        bool soloSandbox = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -326,6 +327,11 @@ internal sealed partial class Backend
         // launcher opens ReVIvedMP), "off" when switched off in Mods, "0" when not installed.
         start.Environment["OMEGA_REVIVED_MP"] = !RevivedMpInstalled ? "0" : settings.RevivedMpOn ? "1" : "off";
         start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
+        // The start menu's Single Player page: which mode this run plays, and whether Sandbox
+        // can start (its saves, or the chapter one save that makes them, exist).
+        soloSandbox &= storyStart;
+        start.Environment["OMEGA_SINGLE_MODE"] = soloSandbox ? "sandbox" : "story";
+        start.Environment["OMEGA_SOLO_SANDBOX"] = storyStart && SoloSandboxReady(exe) ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
@@ -491,6 +497,14 @@ internal sealed partial class Backend
         else if (sandbox)
         {
             temporarySession = PrepareSandbox(start, exe, storySaves, lobbyCode);
+        }
+        else if (soloSandbox)
+        {
+            try { PrepareSoloSandbox(start, exe, storySaves); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                return new { toast = "Could not open Sandbox. " + e.Message };
+            }
         }
         TrackRun(start, temporarySession, lobbyCode, keroseneSave);
         return null;
