@@ -16,6 +16,17 @@ internal sealed partial class Backend
 
     private sealed record PlaytimeSave(string Name, long Seconds, bool Whole);
 
+    /// The four play time categories and where each keeps its title folders (a title folder holds
+    /// omega-playtime.txt and the game's saves): Story is data\, Sandbox is Single Player's
+    /// sandbox-single\, VI-MP its own data folder and ReVIved (ReVIvedMP) its saves folder.
+    private static (string key, string label, string root)[] PlaytimeCategories(string data) =>
+    [
+        ("story", "Story", data),
+        ("sandbox", "Sandbox", SoloSandboxRoot),
+        ("vimp", "VI-MP", ViMpData),
+        ("revived", "ReVIved", Path.Combine(RevivedMpData, "saves")),
+    ];
+
     private object PlaytimeState()
     {
         string data = Launcher.PreviewMode ? PlayerProfiles.Data : Path.Combine(OmegaPaths.Root, "data");
@@ -23,7 +34,8 @@ internal sealed partial class Backend
         DateTime stamp = DateTime.MinValue;
         try
         {
-            var roots = Launcher.PreviewMode ? new[] { data, KeroseneSessionSaves, KeroseneGuestData, SandboxPlaytime, ViMpData } : [data];
+            var roots = PlaytimeCategories(data).Select(c => c.root)
+                .Concat([KeroseneSessionSaves, KeroseneGuestData, SandboxPlaytime]);
             foreach (string title in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories))
             {
                 foreach (string path in new[] { Path.Combine(title, PlaytimeFile), Path.Combine(title, "saves") })
@@ -53,72 +65,82 @@ internal sealed partial class Backend
 
     private static object ReadPlaytime(string data)
     {
-        long total = 0, since = 0, estimate = 0;
+        long since = 0, estimate = 0;
         bool counted = false;
+        var seconds = new Dictionary<string, long>();
         var saves = new List<(long at, object save)>();
-        try
+        foreach (var (key, label, root) in PlaytimeCategories(data))
         {
-            foreach (string title in Directory.Exists(data) ? Directory.EnumerateDirectories(data) : [])
+            long total = 0;
+            try
             {
-                var known = new Dictionary<string, PlaytimeSave>(StringComparer.Ordinal);
-                string file = Path.Combine(title, PlaytimeFile);
-                if (File.Exists(file))
+                foreach (string title in Directory.Exists(root) ? Directory.EnumerateDirectories(root) : [])
                 {
-                    counted = true;
-                    foreach (string line in File.ReadAllLines(file))
+                    var known = new Dictionary<string, PlaytimeSave>(StringComparer.Ordinal);
+                    string file = Path.Combine(title, PlaytimeFile);
+                    if (File.Exists(file))
                     {
-                        string[] f = line.Split('\t');
-                        if (f.Length >= 2 && f[0] == "total" && long.TryParse(f[1], out long t)) total += t;
-                        else if (f.Length >= 2 && f[0] == "since" && long.TryParse(f[1], out long s) && (since == 0 || s < since)) since = s;
-                        else if (f.Length >= 4 && f[0] == "save" && long.TryParse(f[2], out long sec)) known[f[1]] = new PlaytimeSave(f[1], sec, f[3] == "1");
+                        counted = true;
+                        foreach (string line in File.ReadAllLines(file))
+                        {
+                            string[] f = line.Split('\t');
+                            if (f.Length >= 2 && f[0] == "total" && long.TryParse(f[1], out long t)) total += t;
+                            else if (f.Length >= 2 && f[0] == "since" && long.TryParse(f[1], out long s) && (since == 0 || s < since)) since = s;
+                            else if (f.Length >= 4 && f[0] == "save" && long.TryParse(f[2], out long sec)) known[f[1]] = new PlaytimeSave(f[1], sec, f[3] == "1");
+                        }
                     }
-                }
-                // An estimate of the play before the count, already added to the count
-                // (omega-playtime-estimate.txt: "estimate <seconds> <saves> <count began>").
-                string guess = Path.Combine(title, "omega-playtime-estimate.txt");
-                if (File.Exists(guess))
-                {
-                    foreach (string line in File.ReadAllLines(guess))
+                    // An estimate of the play before the count, already added to the count
+                    // (omega-playtime-estimate.txt: "estimate <seconds> <saves> <count began>").
+                    string guess = Path.Combine(title, "omega-playtime-estimate.txt");
+                    if (File.Exists(guess))
                     {
-                        string[] f = line.Split('\t');
-                        if (f.Length >= 2 && f[0] == "estimate" && long.TryParse(f[1], out long e)) estimate += e;
+                        foreach (string line in File.ReadAllLines(guess))
+                        {
+                            string[] f = line.Split('\t');
+                            if (f.Length >= 2 && f[0] == "estimate" && long.TryParse(f[1], out long e)) estimate += e;
+                        }
                     }
-                }
-                string saveRoot = Path.Combine(title, "saves");
-                if (!Directory.Exists(saveRoot)) continue;
-                foreach (string container in Directory.EnumerateDirectories(saveRoot, "SARC*~*", SearchOption.AllDirectories))
-                {
-                    string name = Path.GetFileName(container).Split('~')[0];
-                    string? version = Directory.EnumerateDirectories(container, "v*")
-                        .OrderByDescending(v => long.TryParse(Path.GetFileName(v)[1..], out long n) ? n : -1)
-                        .FirstOrDefault();
-                    if (version is null) continue;
-                    var (savedAt, label) = ReadSaveHeader(Path.Combine(version, "1"));
-                    known.TryGetValue(name, out var count);
-                    saves.Add((savedAt, new
+                    string saveRoot = Path.Combine(title, "saves");
+                    if (!Directory.Exists(saveRoot)) saveRoot = title;
+                    foreach (string container in Directory.EnumerateDirectories(saveRoot, "SARC*~*", SearchOption.AllDirectories))
                     {
-                        name,
-                        label = string.IsNullOrWhiteSpace(label) ? name : label,
-                        savedAt = savedAt > 0 ? DateTimeOffset.FromUnixTimeSeconds(savedAt).LocalDateTime.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture) : null,
-                        seconds = count?.Seconds,
-                        whole = count?.Whole ?? false,
-                        hours = count is null ? null : Hours(count.Seconds),
-                    }));
+                        string name = Path.GetFileName(container).Split('~')[0];
+                        string? version = Directory.EnumerateDirectories(container, "v*")
+                            .OrderByDescending(v => long.TryParse(Path.GetFileName(v)[1..], out long n) ? n : -1)
+                            .FirstOrDefault();
+                        if (version is null) continue;
+                        var (savedAt, header) = ReadSaveHeader(Path.Combine(version, "1"));
+                        known.TryGetValue(name, out var count);
+                        saves.Add((savedAt, new
+                        {
+                            name,
+                            mode = key,
+                            modeLabel = label,
+                            label = string.IsNullOrWhiteSpace(header) ? name : header,
+                            savedAt = savedAt > 0 ? DateTimeOffset.FromUnixTimeSeconds(savedAt).LocalDateTime.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture) : null,
+                            seconds = count?.Seconds,
+                            whole = count?.Whole ?? false,
+                            hours = count is null ? null : Hours(count.Seconds),
+                        }));
+                    }
                 }
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            seconds[key] = total;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        long viMp = Launcher.PreviewMode ? ReadModeSeconds(ViMpData) : 0;
-        long sandbox = Launcher.PreviewMode ? ReadModeSeconds(SandboxPlaytime) : 0;
-        long coOp = Launcher.PreviewMode ? ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(KeroseneGuestData) : 0;
+        // Older Sandbox multiplayer sessions count as Sandbox; Kerosene co-op keeps its own total.
+        long sandbox = seconds["sandbox"] + ReadModeSeconds(SandboxPlaytime);
+        long coOp = ReadModeSeconds(KeroseneSessionSaves) + ReadModeSeconds(KeroseneGuestData);
+        long story = seconds["story"], viMp = seconds["vimp"], revived = seconds["revived"];
         return new
         {
-            counted = counted || sandbox > 0 || coOp > 0 || viMp > 0,
-            total = Hours(total + sandbox + coOp + viMp),
-            story = Hours(total),
+            counted = counted || sandbox > 0 || coOp > 0,
+            total = Hours(story + sandbox + viMp + revived + coOp),
+            story = Hours(story),
             sandbox = Hours(sandbox),
-            viMp = viMp > 0 ? Hours(viMp) : null,
-            coOp = Hours(coOp),
+            viMp = Hours(viMp),
+            revived = Hours(revived),
+            coOp = coOp > 0 ? Hours(coOp) : null,
             estimate = estimate > 0 ? Hours(estimate) : null,
             since = since > 0 ? DateTimeOffset.FromUnixTimeSeconds(since).LocalDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
             saves = saves.OrderByDescending(s => s.at).Select(s => s.save).ToList(),
