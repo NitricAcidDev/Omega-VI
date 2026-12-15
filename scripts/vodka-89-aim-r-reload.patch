@@ -1,0 +1,100 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2107,6 +2107,14 @@ pub(crate) fn space_confirm_enabled() -> bool {
+     *ON.get_or_init(|| !std::env::var("OMEGA_SPACE_CONFIRM").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
++/// Omega: while aiming with a gun in hand (the title's reload is live) R
++/// reloads instead of greeting, which sent the pad's A and jumped.
++/// `OMEGA_AIM_R_RELOAD=0` keeps the aim key's dialogue keys always.
++pub(crate) fn aim_r_reload_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_AIM_R_RELOAD").is_ok_and(|v| v.trim() == "0"))
++}
++
+ /// Omega: in the weapon and item wheels Space and X press the pad's X (item
+ /// use, such as healing), and Enter or a left click confirm (A).
+ /// `OMEGA_WHEEL_KEYS=0` gives Space back to confirm there.
+@@ -3332,7 +3340,10 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     }
+     let dialogue_context = !unlocked && ui == UiMode::None && !radial_wheel
+         && seat == Seat::None && actual_seat == Seat::None;
+-    let dialogue = dialogue_context && interaction_focus(b, seat, held);
++    // Omega: aiming a gun is not talking to someone. With reload live, R
++    // reloads, F and E keep their own jobs.
++    let gun_aim = aim_r_reload_enabled() && crate::native_actions::reload_active();
++    let dialogue = dialogue_context && !gun_aim && interaction_focus(b, seat, held);
+     DIALOGUE_FOCUS.store(dialogue, Relaxed);
+     if !dialogue_context {
+         m.last_dialogue_focus = None;
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -124,6 +124,7 @@ const HASH_NEXT_WEAPON: u32 = 0xfd0f_0c2c;
+ const HASH_PREV_WEAPON: u32 = 0xcc10_75a7;
+ const HASH_JUMP: u32 = 0xd9d0_e1c0;
+ const HASH_SPRINT: u32 = joaat("INPUT_SPRINT");
++const HASH_RELOAD: u32 = joaat("INPUT_RELOAD");
+ const HASH_CONTEXT_X: u32 = joaat("INPUT_CONTEXT_X");
+ /// Omega: the fist-fight block and counter, on the pad's A button with sprint
+ /// (seen in the 15 December play log on `0x3006`).
+@@ -614,6 +615,8 @@ struct EngineState {
+     bind_passes: u32,
+     /// Omega: `INPUT_SPRINT`'s control index.
+     sprint_ctl: Option<u16>,
++    /// Omega: `INPUT_RELOAD`, whose live pad mapping says a gun can reload.
++    reload_ctl: Option<u16>,
+     /// Omega: the pad's A button on foot (the layout's sprint button), once a foot layout was read.
+     pad_a_src: Option<u32>,
+     /// Omega: other controls on that pad button, bound to the sprint keys ([`pad_a_all`]).
+@@ -938,6 +941,11 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+                 game_menu_accept = st.game_menu_accept_ctl.is_some_and(|control| {
+                     active_patched_control(base as u64, control, &st.patched)
+                 });
++                // Omega: reload is live (a gun in hand), so R stays reload while aiming.
++                let reload = controls_header(base as u64).is_some_and(|(count, cptr)| {
++                    active_pad_source(count, cptr, st.reload_ctl).is_some()
++                });
++                note_reload_active(reload);
+             }
+             drop(st);
+             unlock(base + SYSTEM_LOCK);
+@@ -1046,12 +1054,15 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
+     st.context_x_ctl = None;
+     st.game_menu_accept_ctl = None;
+     st.sprint_ctl = None;
++    st.reload_ctl = None;
+     for i in 0..count {
+         let h = unsafe { control_hash(cptr, i) };
+         if h == HASH_JUMP {
+             st.jump_ctl = u16::try_from(i).ok();
+         } else if h == HASH_SPRINT {
+             st.sprint_ctl = u16::try_from(i).ok();
++        } else if h == HASH_RELOAD {
++            st.reload_ctl = u16::try_from(i).ok();
+         } else if h == HASH_CONTEXT_X {
+             st.context_x_ctl = u16::try_from(i).ok();
+         } else if h == HASH_GAME_MENU_ACCEPT {
+@@ -2177,6 +2188,21 @@ pub fn context_x_offered() -> bool {
+ }
+ 
+ static GAME_MENU_ACCEPT_ACTIVE: AtomicBool = AtomicBool::new(false);
++static RELOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
++
++fn note_reload_active(active: bool) {
++    static REPORTS: AtomicU32 = AtomicU32::new(0);
++    if RELOAD_ACTIVE.swap(active, Ordering::Release) != active
++        && REPORTS.fetch_add(1, Ordering::Relaxed) < 40
++    {
++        tracing::info!(active, "native actions: reload control live changed");
++    }
++}
++
++/// Omega: the title's reload has a live pad mapping (a gun in hand).
++pub fn reload_active() -> bool {
++    RELOAD_ACTIVE.load(Ordering::Acquire)
++}
+ 
+ /// Whether Enter is routed to the native in-world menu action.
+ pub(crate) fn game_menu_accept_active() -> bool {
