@@ -19,7 +19,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 ## Progress
 
-**The performance figures and progress card below are from older builds.** They will be replaced with measurements from the current Omega runner.
+**The RTX 5060 Ti figures below are matched runs of Omega Runner NG from 15 December 2026.** The progress card and the older per-build table are from the previous runner.
 
 <img src="docs/images/omega-progress.svg" alt="Omega VI base FPS for Series S and Series X with ray tracing on and off" width="100%">
 
@@ -28,7 +28,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 | Rig | CPU | GPU | Memory | Settings | Resolution | Result |
 | --- | --- | --- | --- | --- | --- | --- |
 | **High-end rig** | Ryzen 9 9900X | RTX 5080 | 64 GB DDR5 | DLSS 5, hardware RT on, every setting maxed | Render and output resolution not recorded | **Stable 30 FPS** |
-| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | 32 GB DDR5 | Varies, see the table below | 1920×1080 output; internal render resolution not recorded | **15–25 FPS** in story gameplay |
+| Original test rig | Ryzen 5 9600X | RTX 5060 Ti 16 GB | 32 GB DDR5 | Series X, hardware RT, DLAA + RR, frame generation off | 1920×1080 render and output | **28.0 base FPS**, 1% low 26.3 |
 
 ### High-end rig: RTX 5080
 
@@ -37,7 +37,24 @@ On the RTX 5080 with a Ryzen 9 9900X and 64 GB of DDR5, the game holds a **stabl
 maximum. The render and output resolution for this result were not recorded. This
 is the experience Omega VI is aiming for on every RTX 50 card.
 
-### Original test rig: RTX 5060 Ti, FPS by category
+### Original test rig: RTX 5060 Ti, Omega Runner NG (15 December 2026)
+
+Base FPS (frame generation off) on the original test PC, Series X profile, hardware ray
+tracing, Ray Reconstruction on, the owner's other graphics settings, mods off. Each row is
+four unattended runs of 4 minutes from the same story save, walking and panning the camera
+after a 1-minute warm-up; the runs agree within 1 %. The 1% low is the 99th-percentile time
+between presents. Build: Omega Runner NG before the Vodka 0.7.3 rebase.
+
+| Output → render | Upscaling | Base FPS | 1% low | Worst frame | GPU busy | VRAM |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1920×1080 → 1920×1080 | DLAA + RR | **28.0** | 26.3 | 41–54 ms | 99 % | 9.9 GB |
+| 3840×2160 → 2560×1440 | DLSS Quality + RR | **19.1** | 18.3 | 57 ms | 99 % | 12.2 GB |
+
+The card is the limit at both sizes (CPU preparation is about 4 ms a frame). Matched runs
+on the Vodka 0.7.3 build are pending; one unmatched run reached 31.9 base FPS with a 1% low
+of 28.2 at 1080p native. Busy city streets are not covered by this walk and are slower.
+
+### Original test rig: older runner, FPS by category (historical)
 
 Base FPS (before generated frames) on the original test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
 1920×1080 output, 6× DLSS Frame Generation, the owner's own settings. The internal render
@@ -95,8 +112,8 @@ Frame Generation off.
 
 **The high-end rig is already there:** the RTX 5080 holds a stable 30 FPS with
 DLSS 5, hardware ray tracing on and every setting maxed. On the original RTX 5060 Ti
-rig, Series X with hardware RT runs at a median of 18.5 base FPS (see the table
-above), so the remaining work is bringing mid-range cards up to the same line.
+rig, Omega Runner NG measures 28.0 base FPS with a 1% low of 26.3 at native 1080p
+(see the table above), so the remaining work is closing that gap on mid-range cards.
 
 The way there is **porting, not emulating**: patching the title's renderer so it
 behaves the way a PC renderer does, rather than having the layer watch and copy
