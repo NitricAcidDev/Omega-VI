@@ -1,0 +1,76 @@
+# FPS revamp plan for Omega Runner NG (15 December 2026)
+
+Goal: a locked 30 base FPS at native 1920×1080 (Series X, hardware RT, DLAA +
+Ray Reconstruction, frame generation off) with 1% lows near 30, then 28–32 at
+3840×2160 output with DLSS Quality. This plan comes from reading the Runner NG
+source (Vodka 0.7.3 plus `scripts/vodka-*.patch`) and from the 15 December
+runs in [performance.md](performance.md).
+
+## What the runs say
+
+- The RTX 5060 Ti is the limit: 93–99 % busy in every run, at 2,800 and at
+  10,700 draws a frame. CPU preparation is 4–8 ms a frame, far under the
+  33.3 ms budget. CPU-side work (submission, threads, PGO) cannot reach 30 FPS
+  on this card; only less GPU work can.
+- 1080p native: 28.0 base FPS (1% low 26.3) in a light scene, about 22 in a
+  busy one. The gap to a locked 30 is about 2 ms a frame in light scenes and
+  about 12 ms in busy ones.
+- 4K Quality: 16.6–19.1 base FPS, and video memory reached 15.3 GB of 16 GB.
+
+## Step 0: find where the GPU time goes (one short run)
+
+No log yet says which passes cost the most. The runner already measures it:
+`LARP_CARD_TIMES=1` adds "the card's time by what ran" to the 5-second log
+lines, by shader. One 4-minute run at native 1080p ranks the passes. Every
+step below should be picked and sized from that list, not guessed. This is
+the one test the plan needs before code changes.
+
+## Revamps, largest first
+
+1. **Hand-written replacements for the costliest shaders.** The runner ships
+   109 replacement shaders (`shader-replace/`, 94 compute). Vodka's own
+   0.7.2 gains came from this route: direct root bindings, paired lanes in
+   shadow shaders, early depth recovery. Translated console shaders carry
+   emulation overhead (console wave-64 programs run as paired 32-lane waves on
+   NVIDIA, scalar registers become loads, branches stay generic). Rewriting the
+   top 10–20 shaders from step 0 for NVIDIA, output-identical, is the biggest
+   lever without visual loss. Each replacement is tested against the
+   translation by capture comparison.
+2. **Faster ray tracing structures.** Only the top-level structure is built
+   for fast tracing (`fast_trace_flags` in `crates/larp-gpu/src/rt.rs`).
+   Static bottom-level structures are not, because fast-trace builds are about
+   1.47× larger and no longer fit the title's fixed pool slots (holes in RT
+   shadows, issue 66 upstream). Giving host structures their own storage,
+   apart from the title's slot sizes, would let static geometry use fast-trace
+   builds, which usually trace noticeably faster on NVIDIA. Needs a VRAM check,
+   since the 4K target already sits near 16 GB.
+3. **Translator improvements for the passes that stay translated.** Once
+   step 0 names the hot shaders, look at what their translations spend on
+   (lane-pair emulation, scalar-to-vector moves, resource loads that could
+   be root constants) and fix those patterns in `crates/larp-shader`, so every
+   shader that uses them gets faster, not only the hand-replaced ones.
+4. **Opt-in switches already in the code, to A/B once:**
+   `VODKA_SCOPED_BARRIERS=1` (narrower barrier waits),
+   `VODKA_BATCH_DETILE=1` (batched texture detiling) and
+   `LARP_PIXEL_WAVE_SKIP=1` (skips idle pixel-shader wave work). They are off
+   upstream until matched checks are done; each costs a short run and a visual
+   check, no code.
+5. **Memory for the 4K target.** At 15.3 GB of 16 GB the 4K runs are close to
+   spilling into PC memory, which costs frames and 1% lows. Trim spare heaps
+   and parked textures before the 4K work, without lowering texture detail.
+
+## Not worth it on this card
+
+- Submission and threading work, and a PGO build: the CPU already has 25+ ms
+  to spare a frame.
+- Frame generation, lower upscaler modes or lower settings: these do not
+  meet the goal as set.
+- DLSS 5 Neural Rendering (in 0.7.3): it adds GPU work, so it lowers base FPS.
+  Keep it as an off-by-default choice.
+
+## Testing
+
+Matched runs need the same scene. The 15 December 0.7.3 runs started from the
+same save but saw 3,800 to 10,700 draws a frame, so walk-based runs cannot
+compare builds. Compare with `LARP_CARD_TIMES` per-shader GPU time (it does
+not depend on the scene) or with a fixed camera that does not move.
