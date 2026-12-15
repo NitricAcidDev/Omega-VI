@@ -13,6 +13,34 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## Omega Runner NG matched baseline, 15 December 2026
+
+RTX 5060 Ti 16 GB, Ryzen 5 9600X, 32 GB. Series X, hardware RT, DLSS
+(DLAA for native), Ray Reconstruction on, frame generation off, mods off,
+the owner's other graphics settings. Each run: a pinned runner copy, a fresh
+copy of the owner's story save (Dawson Farms), scripted pad input that walks
+back and forth and pans the camera, 240 s measured after a 60 s warm-up.
+Base FPS is the median of 5-second frame lines; the 1% low is 1000 divided by
+the median 99th-percentile time between presents.
+
+Build before the 0.7.3 rebase (slot `7e7c8ca910651086`), 4 runs each,
+interleaved, run-to-run spread under 1 %:
+
+| Output → render | Base FPS | 1% low | p99 frame | Worst frame | CPU prep | Draws | GPU busy | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1920×1080 → 1920×1080 (DLAA) | 28.0 | 26.3 | 38 ms | 41–54 ms | 4.0 ms | ~2,830 | 99 % | 9.9 GB |
+| 3840×2160 → 2560×1440 (Quality) | 19.1 | 18.3 | 54.5 ms | 57 ms | 4.2 ms | ~2,810 | 99 % | 12.2 GB |
+
+No draws were dropped. The card is the limit at both sizes; CPU preparation
+is far below the 33.3 ms budget.
+
+Vodka 0.7.3 build (slot `e089360c4716bf9f`): one 1920×1080 native run gave
+31.9 base FPS, 1% low 28.2, worst frame 77 ms, GPU 98 % busy, but at ~3,970
+draws, because it reached the world only at 358 s, after the walk had
+started; it is not matched. The two runs before it stayed on the start
+screen past the 600 s boot timeout while the new build's shaders were
+prepared. Repeat matched runs with a warm cache before attributing a gain.
+
 ## Vodka v0.6.3 comparison, 12 December 2026
 
 The owner reported about 21 FPS at native resolution and 30 FPS on

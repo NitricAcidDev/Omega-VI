@@ -57,15 +57,20 @@ records `minigame pad fallback changed`. Not yet played. To check: Space and
 Enter select in the phone and pause menu, Space still jumps on foot without
 opening anything, and keys still work in a minigame such as lockpicking.
 
-**FPS improvement is still unmeasured.** The owner requests more FPS; v658 is
-launcher-only and adds no renderer optimization. The newest summary in
-`docs/performance.md` reports a 15–25 base-FPS story range at 1920×1080 output
-on an RTX 5060 Ti 16 GB, with internal render resolution not recorded; it is
-historical, not a fresh matched baseline. The target is Series X, native
-1080p, hardware RT on, frame generation off, 30 base FPS. Before attributing a
-gain, follow `AGENTS.md`'s Series S renderer checklist and benchmark rules and
-record all available frame, draw, pipeline, memory and transfer metrics. Do not
-lower quality or add a cap to mask a bottleneck.
+**FPS is below the 30 base-FPS target and GPU-bound.** The owner wants a
+locked 30 base FPS everywhere at native 1080p (Series X, hardware RT, DLAA,
+frame generation off), heavy scenes included, with 1% lows near 30 as a
+pass/fail measure; second target 28–32 at 3840×2160 output with DLSS Quality
+(2560×1440 render). The 15 December matched baseline (see
+`docs/performance.md`) on the build before the Vodka 0.7.3 rebase measured
+28.0 base FPS, 1% low 26.3 at 1920×1080 native and 19.1, 1% low 18.3 at
+3840×2160 Quality, with the GPU 99 % busy and about 4 ms of CPU preparation a
+frame. A single unmatched run on the 0.7.3 build gave 31.9 base FPS, 1% low
+28.2; its first two runs sat on the start screen past a 10-minute boot
+timeout, so warm the 0.7.3 shader cache and repeat matched runs before
+claiming a gain. Heaviest known scenes (city driving at 7,000–9,700 draws,
+the opening cinematic, the beach, dense foliage) are not covered by the
+unattended walk. Do not lower quality or add a cap to mask a bottleneck.
 
 **ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
 toggle like VI-MP and the other mods. Off leaves its installation and data in
