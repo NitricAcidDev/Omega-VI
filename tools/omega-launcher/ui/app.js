@@ -1076,7 +1076,7 @@ function buildMods() {
     ["trainer", "Trainer", "Load ScriptHook VI trainer", "Press F4 in offline story mode."],
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
-    ["revivedMp", "RevivedMpOn", "Load ReVivedMP", "Off: ReVivedMP stays installed, but Host or Join is disabled."],
+    ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
     const item = { key, label, type: "toggle", needs: id, help };

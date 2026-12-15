@@ -118,7 +118,7 @@ internal sealed partial class Backend
             PushState();
             return new { changed = true, message = $"Imported {accepted.Count} local image{(accepted.Count == 1 ? "" : "s")}. Matching files were replaced; other files were kept." };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or NotSupportedException)
         {
             return new { changed = false, message = "Could not import that pack: " + e.Message };
         }
