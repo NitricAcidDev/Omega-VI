@@ -261,6 +261,17 @@ instead of 18. Check on foot (A shows Shift, X shows Space, X on Break Open),
 holding focus on a person (R, F, E), the open weapon wheel (A, D, R), driving
 (X), and that resting a pad while using the mouse no longer flickers prompts.
 
+**X in a carjack fight (patch 76, from the 15 December 07:36 play log).**
+Patch 68 took "the pad's X" from the first mapping of `INPUT_JUMP`, which was
+an inactive one on A (`source=0x3006`). The X key then pressed 28 A-button
+controls, `INPUT_CONTEXT_A` among them, and none on X, so X could not fight
+back while stealing an occupied car, and the prompt routes' contextual X cap
+followed the wrong button. Patch 76 reads the button from the active mapping of
+`INPUT_CONTEXT_X`, else of `INPUT_JUMP`, and waits for one to be active.
+`OMEGA_CONTEXT_X_SOURCE=0` restores the old pick. The log line `contextual X
+follows the pad button INPUT_JUMP reads` should now show `source=0x3007`.
+Check X in a carjack fight and on Break Open, and that Space still jumps.
+
 **Game HUD shortcut.** Backslash uses the game's D-Pad Down action during
 gameplay. Check the HUD and minimap against the Down Arrow on foot and while
 driving. Build 9c310e7a5f4379f2 passed 21 offline input tests, including the
@@ -338,6 +349,19 @@ off), and the launcher now sets both names. To check: the log line
 `mouse and keyboard: on, as bindings.ini binds them` names
 `%LOCALAPPDATA%\Omega\bindings.ini` (or the active profile's file), and a key
 changed in F1 survives a restart.
+
+F1 choices not saved (15 December, v674, owner's screenshot and 07:45 log).
+F1 showed "Could not save settings.ini" and the log had three `menu choice not
+saved` lines with os error 32 (file in use). Nothing held the file a minute
+later. The runner saves by renaming a fresh sibling over settings.ini and gave
+up on the first refusal; the launcher reads settings.ini every second with a
+plain .NET read, which does not share deleting and so blocks that rename, and
+a scanner can hold the fresh sibling briefly. Runner patch 77 retries the
+rename for about 0.3 s and then writes the file in place
+(`OMEGA_SETTINGS_SAVE_RETRY=0` keeps the single rename); the launcher's
+per-second read now shares writing and deleting. To check: change several F1
+settings in a row with the launcher open, see no orange note, and find them
+still set after a restart.
 
 **Phone photo exports and Photo Studio.** Verify two consecutive phone
 captures appear as separate JPEGs in Pictures → Omega VI → the game's

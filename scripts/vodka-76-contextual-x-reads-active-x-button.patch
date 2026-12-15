@@ -1,0 +1,144 @@
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -791,7 +791,11 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+             if (due_scan || changed) && (layout_seat.is_some() || patch_native) {
+                 if let Some((count, cptr)) = controls_header(base as u64) {
+                     if patch_native && context_x_all() && st.pad_x_src.is_none() {
+-                        st.pad_x_src = jump_pad_source(count, cptr, st.jump_ctl);
++                        st.pad_x_src = if context_x_source_fix() {
++                            context_x_pad_source(count, cptr, st.context_x_ctl, st.jump_ctl)
++                        } else {
++                            jump_pad_source(count, cptr, st.jump_ctl)
++                        };
+                         if let Some(src) = st.pad_x_src {
+                             tracing::info!(
+                                 source = format_args!("{src:#x}"),
+@@ -1805,6 +1809,60 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+     st.bind_passes = st.bind_passes.saturating_add(1);
+ }
+ 
++/// Omega: whether the pad's X button is read from the active mappings of
++/// `INPUT_CONTEXT_X` (then `INPUT_JUMP`). Patch 68 took the first mapping of
++/// `INPUT_JUMP`, which in play was an inactive one on A (0x3006): the X key then
++/// pressed 28 A-button controls (`INPUT_CONTEXT_A` among them) and none on X, so
++/// X could not fight back in a carjack. `OMEGA_CONTEXT_X_SOURCE=0` restores that pick.
++fn context_x_source_fix() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_CONTEXT_X_SOURCE").is_ok_and(|v| v.trim() == "0"))
++}
++
++/// Omega: the pad button source of `control`'s first *active* mapping
++/// (`+0x41 == 1`), sticks excluded.
++unsafe fn active_pad_source(count: usize, cptr: u64, control: Option<u16>) -> Option<u32> {
++    let index = usize::from(control?);
++    if index >= count {
++        return None;
++    }
++    let obj = cptr + (index * CONTROL_SIZE) as u64;
++    let n = unsafe { ((obj + 4) as *const u32).read_unaligned() } as usize;
++    let list = unsafe { ((obj + 8) as *const u64).read_unaligned() };
++    if n == 0 || n > 16 || !ptr_ok(list) {
++        return None;
++    }
++    (0..n).find_map(|k| {
++        let m = unsafe { ((list + (k * 8) as u64) as *const u64).read_unaligned() };
++        if !ptr_ok(m) || unsafe { ((m + 0x41) as *const u8).read() } != 1 {
++            return None;
++        }
++        let set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
++        if !ptr_ok(set) {
++            return None;
++        }
++        let cnt = unsafe { ((set + 4) as *const u32).read_unaligned() } as usize;
++        let eptr = unsafe { ((set + 8) as *const u64).read_unaligned() };
++        if cnt == 0 || cnt > 32 || !ptr_ok(eptr) {
++            return None;
++        }
++        (0..cnt)
++            .map(|j| unsafe { ((eptr + (j * 12) as u64) as *const u32).read_unaligned() })
++            .find(|src| (0x3000..=0x300f).contains(src))
++    })
++}
++
++/// Omega: the pad's X button: what `INPUT_CONTEXT_X` reads, else `INPUT_JUMP`,
++/// from active mappings only. `None` until one is active, so the next scan tries again.
++unsafe fn context_x_pad_source(
++    count: usize,
++    cptr: u64,
++    context_x_ctl: Option<u16>,
++    jump_ctl: Option<u16>,
++) -> Option<u32> {
++    unsafe { active_pad_source(count, cptr, context_x_ctl).or_else(|| active_pad_source(count, cptr, jump_ctl)) }
++}
++
+ /// Omega: the pad button source (`0x3000..=0x300f`, sticks excluded) of `INPUT_JUMP`'s
+ /// own mappings: the pad's X button, which the title's contextual X prompts share.
+ unsafe fn jump_pad_source(count: usize, cptr: u64, jump_ctl: Option<u16>) -> Option<u32> {
+@@ -2346,6 +2404,66 @@ mod tests {
+         assert_eq!(joaat("input_next_weapon"), joaat("INPUT_NEXT_WEAPON"));
+     }
+ 
++    /// The carjack fight-back prompt is on pad X, but `INPUT_JUMP`'s first mapping
++    /// (inactive) read A: the pad's X must come from the active mappings.
++    #[test]
++    fn contextual_x_reads_the_active_x_button_not_jumps_first_mapping() {
++        #[repr(C, align(8))]
++        struct Block<const N: usize>([u8; N]);
++        fn put<const N: usize>(b: &mut Block<N>, at: usize, v: &[u8]) {
++            b.0[at..at + v.len()].copy_from_slice(v);
++        }
++        fn entries(src: u32) -> Block<12> {
++            let mut e = Block::<12>([0; 12]);
++            put(&mut e, 0, &src.to_le_bytes());
++            put(&mut e, 4, &NO_SOURCE.to_le_bytes());
++            e
++        }
++        fn set_of(e: &Block<12>) -> Block<16> {
++            let mut s = Block::<16>([0; 16]);
++            put(&mut s, 0, &1u32.to_le_bytes());
++            put(&mut s, 4, &1u32.to_le_bytes());
++            put(&mut s, 8, &(e.0.as_ptr() as u64).to_le_bytes());
++            s
++        }
++        fn mapping(set: &Block<16>, active: bool) -> Block<0x60> {
++            let mut m = Block::<0x60>([0; 0x60]);
++            put(&mut m, 0x10, &(set.0.as_ptr() as u64).to_le_bytes());
++            m.0[0x41] = u8::from(active);
++            m
++        }
++        let (on_a, on_x) = (entries(0x3006), entries(0x3007));
++        let (set_a, set_x) = (set_of(&on_a), set_of(&on_x));
++        let jump_a = mapping(&set_a, false);
++        let jump_x = mapping(&set_x, true);
++        let context_x = mapping(&set_x, true);
++        let context_idle = mapping(&set_x, false);
++        let jump_list = [jump_a.0.as_ptr() as u64, jump_x.0.as_ptr() as u64];
++        let context_list = [context_x.0.as_ptr() as u64];
++        let idle_list = [context_idle.0.as_ptr() as u64];
++
++        let mut controls = Block::<{ 3 * CONTROL_SIZE }>([0; 3 * CONTROL_SIZE]);
++        for (index, n, list) in [
++            (0usize, 2u32, jump_list.as_ptr() as u64),
++            (1, 1, context_list.as_ptr() as u64),
++            (2, 1, idle_list.as_ptr() as u64),
++        ] {
++            put(&mut controls, index * CONTROL_SIZE + 4, &n.to_le_bytes());
++            put(&mut controls, index * CONTROL_SIZE + 8, &list.to_le_bytes());
++        }
++        let cptr = controls.0.as_ptr() as u64;
++
++        // The old pick: the first mapping, inactive, on A.
++        assert_eq!(unsafe { jump_pad_source(3, cptr, Some(0)) }, Some(0x3006));
++        // INPUT_CONTEXT_X's active mapping names X.
++        assert_eq!(unsafe { context_x_pad_source(3, cptr, Some(1), Some(0)) }, Some(0x3007));
++        // With INPUT_CONTEXT_X idle, INPUT_JUMP's active mapping does.
++        assert_eq!(unsafe { context_x_pad_source(3, cptr, Some(2), Some(0)) }, Some(0x3007));
++        // Nothing active: no answer yet, the next scan asks again.
++        assert_eq!(unsafe { context_x_pad_source(3, cptr, Some(2), None) }, None);
++        assert_eq!(unsafe { context_x_pad_source(3, cptr, None, None) }, None);
++    }
++
+     #[test]
+     fn reserved_scroll_does_not_leak_or_block_the_other_direction() {
+         for (delta, expected) in [(120, WheelDir::Down), (-120, WheelDir::Up)] {
