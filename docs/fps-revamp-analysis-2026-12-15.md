@@ -32,7 +32,7 @@ From the matched baseline (`docs/performance.md`, 15 December, pre-0.7.3 slot):
   (replacement `shaders/replace/7c649c422f6208e4.pixel.hlsl`: tonemap, bloom
   composite, dither).
 
-**Bench caveat.** The 0.7.3 bench runs copy Tommy's `settings.ini`, which has
+**Bench caveat.** The 0.7.3 bench runs copy the owner's `settings.ini`, which has
 `neural_rendering = on`. The `q073c` log shows DLSS 5 Neural Rendering made at
 3840×2160 with the model at full size (stderr 16:33:36), and VRAM reached
 15.3 GB of 16 GB. The 0.6.3 baseline had no Neural Rendering. So 16.6 FPS
@@ -86,9 +86,9 @@ Gains are estimates from the code and the numbers above, not measurements.
 `LARP_CARD_TIMES=1` (`crates/larp-gpu/src/cardzones.rs:56-77`, `:115-120`)
 already sums the card's time by program and prints the heaviest forty with
 each frame line, plus the time a queue stood idle or waited for the other
-queue ("behind"). It has never been run on Tommy's card.
+queue ("behind"). It has never been run on the owner's card.
 
-Proposed, when Tommy allows a short session: three runs of about 5 minutes,
+Proposed, when the owner allows a short session: three runs of about 5 minutes,
 Neural Rendering off, same save and pad script:
 
 1. 1920×1080 native (DLAA),
@@ -137,7 +137,7 @@ Everything here runs at 3840×2160 every frame:
   pass, the model, and a second pass, on the graphics queue behind every
   compute flight. Its working size is the `neural_rendering_scale` setting
   (whole, 3/4, 1/2; `larp-game/src/settings.rs:547`). The bench ran it at
-  full 4K. Off is Tommy's toggle; 3/4 is a small visual change.
+  full 4K. Off is the owner's toggle; 3/4 is a small visual change.
 - **Ray Reconstruction** evaluates to the output size, after three G-buffer
   conversion passes (`crates/larp-gpu/src/rr.rs:1-7`). With RR on the title's
   own reflection and shadow denoisers still run
@@ -206,17 +206,21 @@ and take new Vodka releases instead.
 
 - **1080p native, 30 locked:** −2.4 ms is reachable with items 1 and 4, or
   with item 1 alone if the top programs are poorly translated.
-- **4K Quality, 28–32:** −17 to −19 ms (a third of the card's frame) is not
-  likely from runner changes alone with Ray Reconstruction on and visuals
-  unchanged. Items 1, 3 and 4 together might give 15–25 %. The rest would
-  need a lower render scale at 4K (Balanced), or turning off some of the
-  title options set in Tommy's file (`rt_lod_light_shadows`,
-  `shadow_long_shadows`, `tree_tessellation_enabled`, all `on`), which change
-  the picture and are his call.
+- **4K Quality, 28–32:** the official 4K benchmark uses DLSS Quality
+  (2560×1440 render) with the owner's game options, so a lower render scale
+  or lighter options are not on the table. That leaves −17 to −19 ms (a third
+  of the card's frame) to come from the runner. Items 1, 3 and 4 together
+  might give 15–25 %, which is short of it on today's numbers. Closing the
+  rest means going deeper on the same items: replacements for every program
+  in the top twenty of the 4K card-times list, not the top five, and every
+  pass after the upscaler made as cheap as it can be at 4K. Item 0's run 3
+  (4K Performance) decides how much of the gap is output-size work, and so
+  how far item 3 can go. Neural Rendering, when on, adds to the gap; FPS
+  claims for the official run should state whether it was on.
 
 ## 5. Suggested order
 
-1. Item 0: one short profiling session, with Tommy's OK, NR off.
+1. Item 0: one short profiling session, with the owner's OK, NR off.
 2. Item 3's picture-neutral parts (standby SR, RCAS fusion) if run 3 shows
    output-size work is large.
 3. Item 2, then item 1 on the top programs, checked offline.
