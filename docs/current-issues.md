@@ -347,7 +347,7 @@ first launch and quit/relaunch still need a gameplay check.
 
 **Multiplayer play time.** The Home summary previously showed VI-MP as
 Multiplayer and omitted Kerosene Sandbox. Sandbox MP now records time in
-a persistent profile folder. Co-op MP combines hosted and guest time.
+a persistent profile folder. Older Kerosene hosted and guest time is counted under Sandbox.
 Confirm both counters advance after a short multiplayer session.
 
 **Brief black screen.** The owner reported the whole screen turning black
