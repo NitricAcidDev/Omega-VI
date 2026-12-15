@@ -108,8 +108,8 @@ const HIDDEN_ITEMS = [
 // F1's key bindings (menu.rs `binds::ROWS`): the name in bindings.ini, the label, the default.
 const BINDINGS = [
   ["MoveUp", "Move forward", "W"], ["MoveDown", "Move back", "S"], ["MoveLeft", "Move left", "A"], ["MoveRight", "Move right", "D"],
-  ["RT", "RT (shoot, accelerate)", "Mouse1"], ["LT", "LT (aim, brake)", "Mouse2"], ["A", "A (confirm)", "Enter"], ["B", "B (back)", "R, Backspace"],
-  ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Left stick click (sprint)", "Shift, C"], ["RS", "Right stick click", "Mouse3"],
+  ["RT", "RT (shoot, accelerate)", "Mouse1"], ["LT", "LT (aim, brake)", "Mouse2"], ["A", "A (confirm)", "Enter"], ["B", "B (back)", "R, Backspace, C"],
+  ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Left stick click (sprint)", "Shift"], ["RS", "Right stick click", "Mouse3"],
   ["Sprint", "Sprint", "Shift"], ["Block", "Block / counter", "E"], ["Crouch", "Crouch only", "Ctrl"], ["Focus", "Focus (LS+RS)", "CapsLock"],
   ["Menu", "Menu", "Esc"], ["View", "View", "M"], ["DpadUp", "D-pad up", "Up"], ["DpadDown", "D-pad down", "Down"], ["DpadLeft", "D-pad left", "Left"], ["DpadRight", "D-pad right", "Right"],
   ["LookUp", "Look up (keys)", ""], ["LookDown", "Look down (keys)", ""], ["LookLeft", "Look left (keys)", ""], ["LookRight", "Look right (keys)", ""],

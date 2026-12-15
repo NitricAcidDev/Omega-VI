@@ -11,11 +11,11 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Sprint | Shift (sprint only, never on A / confirm) |
 | Sprint mode | Hold A (native sprint) |
 | A (confirm) | Enter (Space also confirms in menus and the phone) |
-| B (back / reload) | R, Backspace |
+| B (back / reload / other B actions) | R, Backspace, C |
 | X (jump / item) | Space |
 | Y (car in or out) | F |
 | LB / RB | Tab / Q |
-| Left stick click (sprint in this game) | Shift, C |
+| Left stick click (sprint in this game) | Shift |
 | Crouch only | Ctrl |
 | Block / counter | E |
 | Focus (LS+RS) | Caps Lock (toggle) |
