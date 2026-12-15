@@ -37,7 +37,7 @@ internal sealed partial class Backend
             on = settings.RevivedMpOn,
             canChange = repo is not null && LaunchIdle,
             canOpen = installed && settings.RevivedMpOn && !revivedMpPending && LaunchIdle && !RunnerIsRunning() && !RevivedLauncherRunning(),
-            text = revivedMpPending ? (installed ? "Updating ReVIvedMP…" : "Installing ReVIvedMP…")
+            text = revivedMpPending ? (installed ? "Reinstalling ReVIvedMP…" : "Installing ReVIvedMP…")
                 : revivedMpMessage ?? (installed
                     ? settings.RevivedMpOn
                         ? "Host or join from the ReVIvedMP launcher. Turn off Load ReVIvedMP to disable it without uninstalling."

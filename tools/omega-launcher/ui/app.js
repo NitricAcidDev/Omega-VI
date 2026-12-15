@@ -1488,7 +1488,7 @@ function renderState() {
   $("#revivedMpText").textContent = revived.text || "";
   $("#revivedMpChip").textContent = revived.installed ? [`Installed ${revived.version || ""}`.trim(), revived.on ? "" : "· off"].filter(Boolean).join(" ") : "Not installed";
   $("#revivedMpChip").className = "chip " + (revived.installed && revived.on ? "good" : "");
-  $("#revivedMpInstall").textContent = revived.installed ? "Reinstall / update" : "Install ReVIvedMP";
+  $("#revivedMpInstall").textContent = revived.installed ? "Reinstall" : "Install ReVIvedMP";
   $("#revivedMpInstall").disabled = !revived.canChange || !!revived.pending;
   $("#revivedMpInstall").classList.toggle("busy", !!revived.pending && !revived.installed);
   $("#revivedMpRemove").hidden = !revived.installed;
