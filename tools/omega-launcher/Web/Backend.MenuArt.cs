@@ -46,7 +46,7 @@ internal sealed partial class Backend
             Directory.CreateDirectory(Path.GetDirectoryName(DebugModeSettingsPath)!);
             File.WriteAllText(DebugModeSettingsPath, JsonSerializer.Serialize(enabled));
             PushState();
-            return new { changed = true, message = enabled ? "Debug mode is on." : "Debug mode is off. Custom menu art is disabled." };
+            return new { changed = true, message = enabled ? "Debug settings unlocked." : "Debug settings hidden. The start menu uses the built-in tiles." };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -57,7 +57,7 @@ internal sealed partial class Backend
     private object SetMenuArtEnabled(bool enabled)
     {
         if (enabled && !DebugModeEnabled)
-            return new { changed = false, message = "Turn on Debug mode before enabling local menu art." };
+            return new { changed = false, message = "Unlock Debug settings in About before enabling local menu art." };
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(MenuArtSettingsPath)!);

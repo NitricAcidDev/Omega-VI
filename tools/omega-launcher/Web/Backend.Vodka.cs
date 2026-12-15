@@ -320,6 +320,9 @@ internal sealed partial class Backend
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";
+        // The start menu's multiplayer tile names ReVIvedMP when it is installed and switched on;
+        // Host or Join itself stays in the launcher's Mods page.
+        start.Environment["OMEGA_REVIVED_MP"] = settings.RevivedMpOn && RevivedMpInstalled ? "1" : "0";
         start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
