@@ -1,0 +1,171 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -955,7 +955,13 @@ fn save_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+     }
+     let tmp = path.with_extension("ini.new");
+     std::fs::write(&tmp, text)?;
+-    std::fs::rename(&tmp, path)
++    // Omega: the launcher or a scanner can hold bindings.ini for a moment, as
++    // settings.ini (os error 32); retry, then write in place, as F1 settings do.
++    // `OMEGA_BINDINGS_SAVE_RETRY=0` keeps the single rename.
++    if std::env::var("OMEGA_BINDINGS_SAVE_RETRY").is_ok_and(|v| v.trim() == "0") || !path.is_file() {
++        return std::fs::rename(&tmp, path);
++    }
++    crate::settings::replace_with(&tmp, path, text)
+ }
+ 
+ /// Older builds wrote their upstream defaults to disk, which took priority
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -382,6 +382,17 @@ fn melee_a_enabled() -> bool {
+     *ON.get_or_init(|| !std::env::var("OMEGA_MELEE_A").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
++/// Omega: whether the sprint keys press every other on-foot control on the pad's A
++/// button too (the button `INPUT_SPRINT` reads), as the pad does: contextual A
++/// prompts, fight moves and the like. On foot Enter is held back for the title's
++/// own confirm and native sprint keeps Shift off the emulated pad, so no key
++/// reached them, while their prompts show the sprint key. `OMEGA_PAD_A_ALL=0`
++/// leaves only sprint, block and counter on those keys.
++fn pad_a_all() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| melee_a_enabled() && !std::env::var("OMEGA_PAD_A_ALL").is_ok_and(|v| v.trim() == "0"))
++}
++
+ fn slot_for_hash(hash: u32) -> Option<usize> {
+     if hash == EXTRA_VEHICLE_AIM_HASH {
+         return Some(SLOT_VEHICLE_AIM);
+@@ -589,6 +600,12 @@ struct EngineState {
+     context_x_transient: HashMap<u64, bool>,
+     /// Omega: completed `bind_actions` passes.
+     bind_passes: u32,
++    /// Omega: `INPUT_SPRINT`'s control index.
++    sprint_ctl: Option<u16>,
++    /// Omega: the pad source `INPUT_SPRINT` reads (the pad's A button), from its active mappings.
++    pad_a_src: Option<u32>,
++    /// Omega: other controls on that pad button, bound to the sprint keys ([`pad_a_all`]).
++    pad_a_extra: Vec<u16>,
+ }
+ 
+ /// Omega: X sends every contextual action on the pad's X button (the button Space jumps
+@@ -822,6 +839,16 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+                             );
+                         }
+                     }
++                    if patch_native && pad_a_all() && st.pad_a_src.is_none() {
++                        st.pad_a_src = active_pad_source(count, cptr, st.sprint_ctl)
++                            .filter(|&src| Some(src) != st.pad_x_src);
++                        if let Some(src) = st.pad_a_src {
++                            tracing::info!(
++                                source = format_args!("{src:#x}"),
++                                "native actions: sprint keys follow the pad button INPUT_SPRINT reads"
++                            );
++                        }
++                    }
+                     let candidates = collect_target_mappings(base as u64, count, cptr, &st);
+                     if let Some(seat) = layout_seat {
+                         let layout = read_layout(base as u64, count, cptr, &st, &candidates);
+@@ -968,10 +995,13 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
+     st.jump_ctl = None;
+     st.context_x_ctl = None;
+     st.game_menu_accept_ctl = None;
++    st.sprint_ctl = None;
+     for i in 0..count {
+         let h = unsafe { control_hash(cptr, i) };
+         if h == HASH_JUMP {
+             st.jump_ctl = u16::try_from(i).ok();
++        } else if h == HASH_SPRINT {
++            st.sprint_ctl = u16::try_from(i).ok();
+         } else if h == HASH_CONTEXT_X {
+             st.context_x_ctl = u16::try_from(i).ok();
+         } else if h == HASH_GAME_MENU_ACCEPT {
+@@ -1495,6 +1525,7 @@ unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, st: &Engin
+                         }
+                         if st.wanted.get(idx) == Some(&true)
+                             || (context_x_all() && st.pad_x_src == Some(key))
++                            || (pad_a_all() && st.pad_a_src == Some(key))
+                         {
+                             push_unique(m);
+                         }
+@@ -1555,6 +1586,7 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+         st.sources_registered = true;
+     }
+     let pad_x_src = if context_x_all() { st.pad_x_src } else { None };
++    let pad_a_src = if pad_a_all() { st.pad_a_src } else { None };
+ 
+     // 1. Patch existing mappings for our dedicated PC actions.
+     let mut newly_patched = 0u32;
+@@ -1571,7 +1603,13 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+             && st.jump_ctl != u16::try_from(ctl).ok()
+             && hash != HASH_JUMP
+             && !CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash);
+-        if target.is_none() && !maybe_context_x {
++        // Omega: another on-foot control on the pad's A button joins sprint's keys.
++        let maybe_pad_a = target.is_none()
++            && pad_a_src.is_some()
++            && st.sprint_ctl != u16::try_from(ctl).ok()
++            && !matches!(hash, HASH_SPRINT | HASH_JUMP | HASH_GAME_MENU_ACCEPT)
++            && !CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash);
++        if target.is_none() && !maybe_context_x && !maybe_pad_a {
+             continue;
+         }
+         let cur_set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
+@@ -1598,7 +1636,7 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+         }
+         let slot = match target {
+             Some(slot) => slot,
+-            None if entries.iter().any(|e| Some(e.0) == pad_x_src) => {
++            None if maybe_context_x && entries.iter().any(|e| Some(e.0) == pad_x_src) => {
+                 if let Ok(control) = u16::try_from(ctl)
+                     && !st.context_x_extra.contains(&control)
+                     && st.context_x_extra.len() < 32
+@@ -1615,6 +1653,23 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState, count: usize, cptr: u6
+                 }
+                 SLOT_CONTEXT_X
+             }
++            None if maybe_pad_a && entries.iter().any(|e| Some(e.0) == pad_a_src) => {
++                if let Ok(control) = u16::try_from(ctl)
++                    && !st.pad_a_extra.contains(&control)
++                    && st.pad_a_extra.len() < 48
++                {
++                    st.pad_a_extra.push(control);
++                    let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
++                    tracing::info!(
++                        control_hash = format_args!("{hash:#010x}"),
++                        ctl,
++                        class = format_args!("{vt:#x}"),
++                        active = unsafe { ((m + 0x41) as *const u8).read() } == 1,
++                        "native actions: pad A control found, on the sprint keys"
++                    );
++                }
++                SLOT_MELEE_A
++            }
+             None => continue,
+         };
+ 
+@@ -2172,7 +2227,10 @@ unsafe fn feed_slots(
+         mnk::native_foot_input(vk_down)
+     } else { (false, false, false) };
+     // Omega: the pad's A also blocks and counters in a fist fight.
+-    let melee_a = foot_keys && !mnk::dialogue_focused() && mnk::melee_a_keys_held(vk_down);
++    // Omega: while the title's menu accept is up on foot, prompts show Enter for the
++    // pad's A, so Enter presses the other A controls as well ([`pad_a_all`]).
++    let melee_a = foot_keys && !mnk::dialogue_focused()
++        && (mnk::melee_a_keys_held(vk_down) || (pad_a_all() && game_menu_accept && vk_down(0x0d)));
+     static REPORTED_FOOT: AtomicU8 = AtomicU8::new(0);
+     for (bit, down, name) in [(1u8, jump, "INPUT_JUMP"), (2, sprint, "INPUT_SPRINT"), (4, crouch, "INPUT_DUCK")] {
+         if down && REPORTED_FOOT.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -406,7 +406,7 @@ fn busy(e: &std::io::Error) -> bool {
+     matches!(e.raw_os_error(), Some(5 | 32 | 33))
+ }
+ 
+-fn replace_with(new: &Path, path: &Path, text: &str) -> std::io::Result<()> {
++pub(crate) fn replace_with(new: &Path, path: &Path, text: &str) -> std::io::Result<()> {
+     replace_with_tries(new, path, text, if save_retry() { 10 } else { 1 })
+ }
+ 
