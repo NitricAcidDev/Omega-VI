@@ -102,6 +102,20 @@ the active profile's `bindings.ini`. Verify in a ReVIvedMP Host or Join session
 that the configured keys and their prompts match the standard Omega controls;
 compile success alone is not verification.
 
+**ReVIvedMP's Host and Join started another layer.** ReVIvedMP keeps its Layer
+folder in its own `launcher.toml` (`larp_root`, plus an optional `layer_exe`),
+so a folder chosen or found in its Settings > Game (another emulator in the
+reported case) won over Omega's `revived-mp\data\runtime\CNF-Larp` adapter and
+the game started without Omega Runner NG or its settings. On every open from
+Omega (Mods card or the start-menu tile) the launcher now writes `larp_root`
+to the adapter folder and the console to match Omega's, and removes
+`layer_exe`, `saves_data` and `shaders_dir`, so Host and Join go through the
+adapter's `series-s.cmd`/`series-x.cmd` with Omega's environment. All other
+ReVIvedMP settings are kept. Off switch: `OMEGA_REVIVED_LAYER=0` in the runner
+settings file. The rewrite was unit-tested on a copy of a real `launcher.toml`
+and the launcher compiled; verify in ReVIvedMP's Settings > Game that the
+Layer folder shows the CNF-Larp adapter and that Host or Join starts Runner NG.
+
 **Start-menu pictures differ between PCs.** Tile artwork remains local in
 `%LOCALAPPDATA%\Omega\menu-art`. The default start menu (patch 69) now draws
 every home tile like the GitHub tile: purple Continue with a play mark, the
