@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Globalization;
@@ -331,7 +331,7 @@ internal sealed partial class Backend
         // can start (its saves, or the chapter one save that makes them, exist).
         soloSandbox &= storyStart;
         start.Environment["OMEGA_SINGLE_MODE"] = soloSandbox ? "sandbox" : "story";
-        start.Environment["OMEGA_SOLO_SANDBOX"] = storyStart && SoloSandboxReady(exe) ? "1" : "0";
+        start.Environment["OMEGA_SOLO_SANDBOX"] = storyStart && SoloSandboxReady(exe, repo) ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
@@ -500,7 +500,7 @@ internal sealed partial class Backend
         }
         else if (soloSandbox)
         {
-            try { PrepareSoloSandbox(start, exe, storySaves); }
+            try { PrepareSoloSandbox(start, exe, storySaves, repo); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 return new { toast = "Could not open Sandbox. " + e.Message };

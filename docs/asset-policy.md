@@ -40,6 +40,15 @@ source by the project owner's decision (2026-11-23, 2026-12-05), entered as an e
 repository's licence does not cover them. Nothing else of this kind is
 accepted.
 
+## Default Sandbox save exception
+
+`saves/sandbox-default/` holds one game save (a "Building a Life" checkpoint,
+about 331 KB, four files) that the launcher copies into Sandbox's own save
+folder the first time Sandbox opens. The project owner decided on 2026-12-15
+to keep it in the repository so a fresh install starts Sandbox there. Its
+four files are entered as exceptions in `xtask/src/policy.rs`. Nothing else
+of this kind is accepted.
+
 ## Where data lives
 
 Outside the repository, in `%LOCALAPPDATA%\Omega` (the launcher's Settings → Folders):
