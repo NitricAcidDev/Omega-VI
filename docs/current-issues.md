@@ -9,6 +9,14 @@ This is the active list for agents working on the runner and launcher. Follow [A
 - Treat screenshots, captures and logs as evidence. Keep their raw files, game files and saves outside Git. Never assume a successful compile proves that gameplay is fixed.
 - Use existing logs and offline tests. The owner performs gameplay checks. Leave a running game alone, preserve saved settings and make visual changes easy to turn off for comparison.
 
+## Update recovery · 15 December 2026
+
+Two PCs stopped at Build the runner on `bd7e1aa0`. Git rejected a blank
+line at the end of `start.rs` added by the final hunk of NG patch 91.
+The corrected stack `2587eb608205e62d` passed the strict build. See the
+[build notes](runner.md#runner-ng-update-recovery). From a failed update,
+choose **Retry** to pull the fix. Existing runner slots and caches can stay.
+
 ## High priority
 
 **Controls remain broken in the owner's current gameplay.** After the latest

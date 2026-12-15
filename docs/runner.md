@@ -145,6 +145,20 @@ aborted on its first live icon movie because the slot array was still
 sized for four styles. The repaired array is sized from the style list.
 The headless prompt suite also covered all six styles.
 
+## Runner NG update recovery
+
+On 15 December 2026, `git apply --cached --whitespace=error-all` rejected
+line 22181 of `patches-271f2a3602f346fc.patch` before Cargo started. The last
+hunk of `scripts/vodka-91-single-player-ground-and-direct-start.patch` added
+only a blank line after the closing brace of `crates/larp-gpu/src/overlay/start.rs`.
+Removing that hunk changed the stack hash to `2587eb608205e62d`.
+
+On Windows x64, `scripts/Build-OmegaVodka.ps1 -IfChanged` applied the corrected
+stack to `8ae22b0` with strict whitespace checks, compiled the release,
+ran the graphics catalog check and activated the new slot. For a similar
+failure, locate the offending hunk in the source patch. The updater generates
+the combined patch again on each build.
+
 ## Layout
 
 - `third_party/runner/` is the upstream release v2026.12.04.01 (commit `9b288a70`) as it was
