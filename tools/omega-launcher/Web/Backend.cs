@@ -1092,6 +1092,14 @@ internal sealed partial class Backend
                 window.Emit("toast", $"Could not open {nextMode}. " + e.Message);
             }
         }
+        else if (nextAction == "revived-mp")
+        {
+            // The start menu's ReVIvedMP tile closed the game to open Host or Join.
+            for (int wait = 0; wait < 50 && RunnerIsRunning(); wait++) await Task.Delay(100);
+            object? opened = OpenRevivedMp();
+            string? toast = opened?.GetType().GetProperty("toast")?.GetValue(opened) as string;
+            if (toast is not null) window.Emit("toast", toast);
+        }
         else
         {
             _ = RefreshAndApplyModUpdatesAsync();
