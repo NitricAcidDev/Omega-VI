@@ -8,14 +8,14 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Control | Default |
 | --- | --- |
 | Move | W A S D |
-| Sprint | Shift (sprint only, never confirm and never left stick click) |
-| Sprint mode | Tap A (the game's own sprint: A pressed over and over while moving) |
+| Sprint | Shift (sprint only, never on A / confirm) |
+| Sprint mode | Hold A (native sprint) |
 | A (confirm) | Enter (Space also confirms in menus and the phone) |
 | B (back / reload) | R, Backspace |
 | X (jump / item) | Space |
 | Y (car in or out) | F |
 | LB / RB | Tab / Q |
-| Left stick click | C |
+| Left stick click (sprint in this game) | Shift, C |
 | Crouch only | Ctrl |
 | Block / counter | E |
 | Focus (LS+RS) | Caps Lock (toggle) |
