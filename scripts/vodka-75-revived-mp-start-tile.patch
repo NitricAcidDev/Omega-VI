@@ -1,0 +1,147 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -48,7 +48,7 @@ use super::start_font::{Canvas, Face, Rgb, mix, theme};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Tile {
+-    Continue, GitHub, Fluxer, Multiplayer, ViMp, KeroseneMp, Settings,
++    Continue, GitHub, Fluxer, Multiplayer, RevivedMp, ViMp, KeroseneMp, Settings,
+     Sandbox, CoOp, Back, LobbyCode, HostLobby, JoinLobby,
+ }
+ 
+@@ -145,6 +145,7 @@ impl Tile {
+     fn selectable(self) -> bool {
+         match self {
+             Tile::Multiplayer => false,
++            Tile::RevivedMp => revived_mp() == Revived::Ready,
+             Tile::Sandbox => kerosene_modes().sandbox,
+             Tile::CoOp => kerosene_modes().co_op,
+             _ => true,
+@@ -152,11 +153,19 @@ impl Tile {
+     }
+ }
+ 
+-/// ReVIvedMP is installed and switched on in the launcher (`OMEGA_REVIVED_MP=1`). Its Host
+-/// and Join live in the launcher, so the start menu only names it.
+-fn revived_mp() -> bool {
+-    static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("OMEGA_REVIVED_MP").is_some_and(|v| v == "1"))
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Revived { Ready, Off, Missing }
++
++/// ReVIvedMP as the launcher reports it in `OMEGA_REVIVED_MP`: `1` installed and switched on,
++/// `off` installed but switched off, anything else not installed. Choosing the tile when it is
++/// ready closes the game and the launcher opens ReVIvedMP's Host or Join.
++fn revived_mp() -> Revived {
++    static STATE: OnceLock<Revived> = OnceLock::new();
++    *STATE.get_or_init(|| match std::env::var("OMEGA_REVIVED_MP").as_deref() {
++        Ok("1") => Revived::Ready,
++        Ok("off") => Revived::Off,
++        _ => Revived::Missing,
++    })
+ }
+ 
+ /// The home tiles' white marks (play, two people, wrench). `OMEGA_START_ICONS=0` draws the
+@@ -167,10 +176,11 @@ fn start_icons() -> bool {
+ }
+ 
+ fn tiles_for(vi: bool, kerosene: bool) -> Vec<Tile> {
+-    let mut tiles = vec![Tile::Continue, Tile::GitHub, Tile::Fluxer];
++    // ReVIvedMP always has its tile (it says how to get it when it is not ready), so the
++    // "no multiplayer mods" tile is gone.
++    let mut tiles = vec![Tile::Continue, Tile::GitHub, Tile::Fluxer, Tile::RevivedMp];
+     if vi { tiles.push(Tile::ViMp); }
+     if kerosene { tiles.push(Tile::KeroseneMp); }
+-    if !vi && !kerosene { tiles.push(Tile::Multiplayer); }
+     tiles.push(Tile::Settings);
+     tiles
+ }
+@@ -193,10 +203,10 @@ fn tiles(page: Page) -> &'static [Tile] {
+ 
+ #[test]
+ fn multiplayer_tiles_follow_installed_mods() {
+-    assert!(tiles_for(false, false)[3] == Tile::Multiplayer);
+-    assert!(tiles_for(true, false)[3] == Tile::ViMp);
+-    assert!(tiles_for(false, true)[3..] == [Tile::KeroseneMp, Tile::Settings]);
+-    assert!(tiles_for(true, true)[3..] == [Tile::ViMp, Tile::KeroseneMp, Tile::Settings]);
++    assert!(tiles_for(false, false)[3..] == [Tile::RevivedMp, Tile::Settings]);
++    assert!(tiles_for(true, false)[3..] == [Tile::RevivedMp, Tile::ViMp, Tile::Settings]);
++    assert!(tiles_for(false, true)[3..] == [Tile::RevivedMp, Tile::KeroseneMp, Tile::Settings]);
++    assert!(tiles_for(true, true)[3..] == [Tile::RevivedMp, Tile::ViMp, Tile::KeroseneMp, Tile::Settings]);
+     assert!(tiles(Page::Kerosene) == [Tile::Sandbox, Tile::CoOp, Tile::Back]);
+     assert!(tiles(Page::Lobby) == [Tile::LobbyCode, Tile::HostLobby, Tile::JoinLobby, Tile::Back]);
+ }
+@@ -212,7 +222,7 @@ pub const CHOOSE: u8 = 16;
+ pub const BACK: u8 = 32;
+ pub const TAB: u8 = 64;
+ 
+-pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, HostLobby { sandbox: bool }, JoinLobby { sandbox: bool, code: [u8; CODE_LENGTH] }, Quit }
++pub enum Action { None, Settings, GitHub, Fluxer, ViMpBrowser, RevivedMp, HostLobby { sandbox: bool }, JoinLobby { sandbox: bool, code: [u8; CODE_LENGTH] }, Quit }
+ 
+ struct Input {
+     selected: usize,
+@@ -496,6 +506,7 @@ pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
+             Tile::Settings => Action::Settings,
+             Tile::GitHub => Action::GitHub,
+             Tile::Multiplayer => Action::None,
++            Tile::RevivedMp => Action::RevivedMp,
+             Tile::Fluxer => Action::Fluxer,
+             Tile::ViMp => Action::ViMpBrowser,
+             Tile::KeroseneMp => {
+@@ -717,7 +728,7 @@ impl Layout {
+ }
+ 
+ fn paired(kinds: &[Tile]) -> bool {
+-    matches!(kinds, [Tile::GitHub, Tile::Fluxer] | [Tile::ViMp, Tile::KeroseneMp])
++    matches!(kinds, [Tile::GitHub, Tile::Fluxer] | [Tile::RevivedMp, Tile::ViMp | Tile::KeroseneMp])
+ }
+ 
+ fn layout((width, height): (u32, u32), kinds: &[Tile]) -> Layout {
+@@ -774,6 +785,7 @@ fn colours(tile: Tile) -> (Rgb, Rgb, Rgb) {
+         Tile::Continue => ((54, 20, 96), (150, 64, 222), (226, 190, 255)),
+         Tile::GitHub => ((28, 30, 48), (74, 82, 118), (160, 170, 210)),
+         Tile::Multiplayer | Tile::ViMp | Tile::KeroseneMp => ((104, 36, 16), (238, 124, 48), (255, 206, 150)),
++        Tile::RevivedMp => ((10, 62, 38), (40, 168, 88), (176, 255, 204)),
+         Tile::Sandbox => ((62, 28, 35), (143, 70, 49), (255, 184, 119)),
+         Tile::CoOp => ((48, 25, 75), (135, 67, 132), (255, 172, 222)),
+         Tile::Back | Tile::LobbyCode | Tile::HostLobby | Tile::JoinLobby => ((30, 24, 48), (44, 35, 65), theme::TEXT),
+@@ -787,11 +799,12 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
+     match tile {
+         Tile::Continue => ("CONTINUE".to_owned(), gate.map_or_else(|| "Pick up where you left off".to_owned(), capitalised)),
+         Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
+-        Tile::Multiplayer => ("MULTIPLAYER".to_owned(), if revived_mp() {
+-            "ReVIvedMP: Host or Join in the launcher".to_owned()
+-        } else {
+-            "No multiplayer mods installed".to_owned()
+-        }),
++        Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
++        Tile::RevivedMp => ("REVIVED".to_owned(), match revived_mp() {
++            Revived::Ready => "Multiplayer: host or join",
++            Revived::Off => "Switched off in the launcher's Mods",
++            Revived::Missing => "Install it in the launcher's Mods",
++        }.to_owned()),
+         Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
+         Tile::KeroseneMp => ("KEROSENE MP".to_owned(), "Sandbox MP and Co-op MP".to_owned()),
+         Tile::Fluxer => ("FLUXER".to_owned(), "Community chat".to_owned()),
+@@ -1665,7 +1678,7 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], shown: View, gate: Opti
+             let shape = match tile {
+                 Tile::Continue => Some(play_shape()),
+                 Tile::Settings => Some(wrench_shape()),
+-                Tile::Multiplayer | Tile::ViMp | Tile::KeroseneMp => Some(people_shape()),
++                Tile::Multiplayer | Tile::RevivedMp | Tile::ViMp | Tile::KeroseneMp => Some(people_shape()),
+                 _ => None,
+             };
+             if let Some(shape) = shape {
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -693,6 +693,8 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
+                 let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+             }
+             start::Action::ViMpBrowser => request_vi_mp(),
++            // The launcher reads this after the game closes and opens ReVIvedMP's Host or Join.
++            start::Action::RevivedMp => request_start_mode("revived-mp"),
+             start::Action::HostLobby { sandbox } =>
+                 request_start_mode(if sandbox { "sandbox-host" } else { "kerosene-host" }),
+             start::Action::JoinLobby { sandbox, code } => {
