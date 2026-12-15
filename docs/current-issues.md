@@ -17,6 +17,45 @@ The corrected stack `2587eb608205e62d` passed the strict build. See the
 [build notes](runner.md#runner-ng-update-recovery). From a failed update,
 choose **Retry** to pull the fix. Existing runner slots and caches can stay.
 
+## Resetting ray tracing is buggy · 15 December 2026
+
+The owner reported (15 December, in the project thread): "when resetting
+raytracing" there is a bug. No capture or log came with it, so the symptom is
+not yet pinned down. Ask for: which control (F1 row, launcher Picture or Home
+row, or the frame reset after a Picture change), what was on screen, and
+`game-stderr.log`.
+
+What "resetting RT" does in the code (read, not played):
+
+- The hardware RT backend is chosen once. `LARP_RT=off` is read into a
+  `OnceLock` in `crates/larp-gpu/src/rt.rs` (`off()`), and the TLAS/BLAS
+  state (`READY`, also a `OnceLock`) is made at the first ask. A change of the
+  launcher's Ray tracing row writes the setting for the next launch only
+  ("Applies on the next launch", `app.js` `preview_rt`). Nothing tears the RT
+  state down or rebuilds it while the game runs, so a live toggle of RT cannot
+  be expected to reach it.
+- RT-related game settings that change in game (`rt_directional_shadows`,
+  `rt_local_shadows`, `bvh_quality`, `rt_lod_light_shadows`,
+  `rt_dynamic_shadows`) are `When::Now` or `When::Reset`. A `Reset` change
+  asks the title for a frame reset: at the next frame boundary the render
+  thread commits the settings, gives the alias pool back, re-runs 48
+  callbacks that make targets, pools and passes, and builds the pool anew
+  (`crates/larp-game/src/settings.rs`, `When`). Acceleration structures kept
+  from before the reset (BLAS compaction patches 210/260, kept-BLAS patch 71,
+  TLAS caches 47/48/57) are the likeliest place for stale state, so a reset
+  while RT is on is the first suspect for missing shadows or flicker
+  afterwards.
+- `bvh_quality` and `reflection_quality` are listed in the settings table with
+  a warning: a crash was reported after changing reflections during play.
+
+Leads, cheapest first: (1) log the RT row of F3 (`Off`, `Hardware requested`,
+`Hardware (DXR)`) before and after the reset; (2) repeat with
+`DARNER_OMEGA_RT_FAST_TRACE=0` and with ray reconstruction off to split RT from
+RR; (3) check `game-stderr.log` for `host ray tracing` lines and BLAS
+build/refit counts across the reset. Not fixed: there is no small, obvious
+fix with an off switch yet, and the symptom is unconfirmed. See also
+[the debug settings map](debug-settings-map.md).
+
 ## High priority
 
 **Controls remain broken in the owner's current gameplay.** After the latest

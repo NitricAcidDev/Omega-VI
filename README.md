@@ -54,6 +54,27 @@ The card is the limit at both sizes (CPU preparation is about 4 ms a frame). Mat
 on the Vodka 0.7.3 build are pending; one unmatched run reached 31.9 base FPS with a 1% low
 of 28.2 at 1080p native. Busy city streets are not covered by this walk and are slower.
 
+### Port watch score
+
+**The score is the base FPS of Omega VI at 3840×2160 output with DLSS Quality, hardware ray tracing on and every graphic working, measured with PresentMon.**
+
+| | |
+| --- | --- |
+| **Port watch score** | **Pending the official PresentMon run:** `__` FPS, 1% low `__` |
+| Output → render | 3840×2160 → 2560×1440, DLSS Quality |
+| Ray tracing | Hardware, on. Ray Reconstruction on, frame generation off |
+| CPU | AMD Ryzen 5 9600X |
+| GPU | NVIDIA GeForce RTX 5060 Ti 16 GB, driver 621.47 |
+| Memory | 32 GB DDR5 |
+| Runner | Omega Runner NG; build and commit are recorded with the run |
+
+Until that run is done, the closest measured numbers on the same PC are two 4K Quality
+runs from 15 December 2026 (Series X, hardware RT, Ray Reconstruction on, Neural
+Rendering off, frame generation off, the owner's settings): **18.8 FPS (1% low 15.5)
+and 18.0 FPS**. Scenes differ between runs, so read them as a range, not a score. The
+official number is captured by the owner with PresentMon once the owner says the game
+is ready; it then replaces the blanks above. Nothing here is a prediction.
+
 ### Original test rig: older runner, FPS by category (historical)
 
 Base FPS (before generated frames) on the original test PC (Ryzen 5 9600X, RTX 5060 Ti 16 GB),
