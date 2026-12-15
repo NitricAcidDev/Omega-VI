@@ -234,3 +234,11 @@ trims, each with an off switch: narrower barrier waits
 feature while the card is at 90 % of its memory budget, which stops 4K spill
 into PC memory (`OMEGA_SR_STANDBY_SQUEEZE=0` off). Untimed: the owner tests
 it in play; if a flicker or stall appears, set the switch to 0 and report which.
+
+### Finer early submission (vodka-93)
+
+Patch 93 makes send-as-prepared split a submission into up to 3 groups of
+256-weight steps whatever the CPU's thread count (upstream uses 2 groups and
+512 on 12 threads or fewer), to cut the 2.6 ms a frame the card idles waiting
+for an unsent submission at 4K. `OMEGA_SEND_FINE=0` restores upstream values;
+`LARP_SEND_AS_PREPARED_PARTS` and `..._MIN_WEIGHT` still override. Untimed.
