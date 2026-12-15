@@ -1,0 +1,125 @@
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -2532,7 +2532,10 @@ static FIRST_PERSON_MODE_AT: AtomicUsize = AtomicUsize::new(0);
+ /// At the entry of the title's camera selector, on its camera thread: the
+ /// view mode is held at first person or given back
+ /// (`larp_hle::firstperson`).
+-extern "C" fn first_person_selecting() {
++extern "C" fn first_person_selecting(director: usize) {
++    // Omega: the selector's first argument (rcx, kept by the naked entry)
++    // is the title's camera director.
++    larp_hle::firstperson::watch(director);
+     // SAFETY: the title's own accessor, which takes no arguments, called on the camera thread
+     // as the title calls it.
+     let state = unsafe { std::mem::transmute::<usize, extern "C" fn() -> usize>(FIRST_PERSON_STATE.load(Ordering::Acquire)) }();
+diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperson.rs
+--- a/crates/larp-hle/src/firstperson.rs
++++ b/crates/larp-hle/src/firstperson.rs
+@@ -31,6 +31,9 @@ pub fn available() -> bool {
+ /// The option's value (`crate::settings`).
+ pub fn set(on: bool) {
+     let was = ON.swap(on, Ordering::AcqRel);
++    if was != on {
++        WATCH_LEFT.store(WATCH_LINES, Ordering::Release);
++    }
+     if was && !on && HELD.load(Ordering::Relaxed) && hush_enabled() {
+         // The view is given back once the game's sound is muted (or after a cap).
+         WAIT_FROM.store(0, Ordering::Relaxed);
+@@ -172,6 +175,96 @@ pub unsafe fn selecting(mode: *mut u32) {
+     }
+ }
+ 
++/// Omega: the splash heard on leaving first person. What the title's camera
++/// director holds around each change of view, logged for a few camera
++/// updates after it (`OMEGA_FIRST_PERSON_WATCH=0` off): its camera and the
++/// one before, their kind and both of their frames' positions, so a frame
++/// that starts somewhere else (under the water) shows in the play log.
++static WATCH_LEFT: AtomicU32 = AtomicU32::new(0);
++const WATCH_LINES: u32 = 40;
++static WATCH_SEEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
++
++fn watch_enabled() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_FIRST_PERSON_WATCH").is_ok_and(|v| v.trim() == "0"))
++}
++
++/// Reads `N` bytes at `at` of this process without faulting; None if unreadable.
++fn peek<const N: usize>(at: usize) -> Option<[u8; N]> {
++    if at < 0x10000 {
++        return None;
++    }
++    let mut out = [0u8; N];
++    let mut got = 0usize;
++    // SAFETY: the kernel copies from our own address space and reports a
++    // range it cannot read instead of faulting.
++    let ok = unsafe {
++        windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(
++            windows_sys::Win32::System::Threading::GetCurrentProcess(),
++            at as *const _,
++            out.as_mut_ptr().cast(),
++            N,
++            &mut got,
++        )
++    };
++    (ok != 0 && got == N).then_some(out)
++}
++
++fn peek_usize(at: usize) -> usize {
++    peek::<8>(at).map_or(0, usize::from_le_bytes)
++}
++
++fn peek_u32(at: usize) -> u32 {
++    peek::<4>(at).map_or(0, u32::from_le_bytes)
++}
++
++fn peek_vec3(at: usize) -> String {
++    match peek::<12>(at) {
++        Some(b) => {
++            let f = |i: usize| f32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
++            format!("({:.1}, {:.1}, {:.1})", f(0), f(4), f(8))
++        }
++        None => "-".into(),
++    }
++}
++
++/// One camera of the director: its kind (the hash the selector names) and
++/// its two frames' positions, the one the title takes marked by its flag.
++fn describe_camera(camera: usize) -> String {
++    if camera == 0 {
++        return "none".into();
++    }
++    let kind = peek_u32(peek_usize(camera + 0x10) + 8);
++    let flags = peek::<1>(camera + 0x29C).map_or(0, |b| b[0]);
++    format!(
++        "{kind:#010x} at {:#x} frame {} other {} flags {flags:#x}",
++        camera,
++        peek_vec3(camera + 0x50),
++        peek_vec3(camera + 0x100)
++    )
++}
++
++/// At the selector's entry with the title's camera director: logs it while
++/// a change of view is being watched.
++pub fn watch(director: usize) {
++    if cfg!(test) || director == 0 || WATCH_LEFT.load(Ordering::Acquire) == 0 || !watch_enabled() {
++        return;
++    }
++    let mode = peek_u32(director + 0xA68);
++    let line = format!(
++        "camera {}; before {}; switch state {mode}",
++        describe_camera(peek_usize(director + 0x910)),
++        describe_camera(peek_usize(director + 0x918))
++    );
++    let mut seen = WATCH_SEEN.lock().unwrap_or_else(|e| e.into_inner());
++    if seen.as_deref() == Some(line.as_str()) {
++        return;
++    }
++    let left = WATCH_LEFT.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
++    tracing::info!(on = on(), left, "first person watch: {line}");
++    *seen = Some(line);
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
