@@ -394,6 +394,14 @@ per-second read now shares writing and deleting. To check: change several F1
 settings in a row with the launcher open, see no orange note, and find them
 still set after a restart.
 
+**T as D-Pad Right (character switch).** Runner patch 79 adds T as a second
+D-Pad Right key next to WASD, so T switches character like the Right arrow,
+which keeps working. T is added only while D-Pad Right has a key and no other
+bindings.ini line names T, so a player's own T bind wins; prompts still show
+the arrow first (`OMEGA_T_DPAD_RIGHT=0` leaves T unbound). To check: press T
+and Right on foot and both open the character switch; bind T to another
+action in F1 and T then does only that.
+
 **Phone photo exports and Photo Studio.** Verify two consecutive phone
 captures appear as separate JPEGs in Pictures → Omega VI → the game's
 album and in the game gallery. Verify a Photo Studio PNG and repeat
