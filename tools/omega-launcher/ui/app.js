@@ -890,6 +890,8 @@ const PREVIEW_OMEGA_SETTINGS = new Set([
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_PHOTOS_DIR", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
   "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
   "BIND_NativeActions", "BIND_WheelWeaponSwitch", "BIND_MenuMouse",
+  "BIND_SprintMode", "BIND_FocusMode", "BIND_AutoPadLayout", "BIND_Sensitivity",
+  ...BINDINGS.map(([name]) => "BIND_" + name),
 ]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {

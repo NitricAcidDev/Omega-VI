@@ -110,6 +110,7 @@ const BINDINGS = [
   ["MoveUp", "Move forward", "W"], ["MoveDown", "Move back", "S"], ["MoveLeft", "Move left", "A"], ["MoveRight", "Move right", "D"],
   ["RT", "RT (shoot, accelerate)", "Mouse1"], ["LT", "LT (aim, brake)", "Mouse2"], ["A", "A (confirm)", "Shift, Enter"], ["B", "B (back)", "R, Backspace"],
   ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Left stick click", "Ctrl"], ["RS", "Right stick click", "Mouse3"],
+  ["Sprint", "Sprint", "Shift"], ["Crouch", "Crouch only", "Ctrl"], ["Focus", "Focus (LS+RS)", "CapsLock, Mouse4"],
   ["Menu", "Menu", "Esc"], ["View", "View", "V"], ["DpadUp", "D-pad up", "Up"], ["DpadDown", "D-pad down", "Down"], ["DpadLeft", "D-pad left", "Left"], ["DpadRight", "D-pad right", "Right"],
   ["LookUp", "Look up (keys)", ""], ["LookDown", "Look down (keys)", ""], ["LookLeft", "Look left (keys)", ""], ["LookRight", "Look right (keys)", ""],
 ];
@@ -242,6 +243,11 @@ const SECTIONS = [
         choices: ["0.00075", "0.001125", "0.0015", "0.00225", "0.003", "0.0045"].map((v, i) => [v, ["0.5×", "0.75×", "1×", "1.5×", "2×", "3×"][i]]) },
       { key: "BIND_VehicleAutoCenter", label: "Vehicle auto-center", type: "choice", def: "auto", needs: "vodkaBindings", previewOnly: true,
         choices: [["auto", "Auto"], ["off", "Off"], ["on", "On"]] },
+      { key: "BIND_SprintMode", label: "Sprint mode", type: "choice", def: "holda", needs: "vodkaBindings", previewOnly: true,
+        choices: [["tap", "Tap A"], ["holda", "Hold A"], ["click", "Click LS"], ["hold", "Hold LS"]], help: "As F1's Sprint mode." },
+      { key: "BIND_FocusMode", label: "Focus key", type: "choice", def: "toggle", needs: "vodkaBindings", previewOnly: true,
+        choices: [["toggle", "Toggle"], ["hold", "Hold"]], help: "Toggle: each press of the Focus key (Caps Lock) turns focus on or off. Hold: focus while held." },
+      { key: "BIND_AutoPadLayout", label: "Follow the game's button layout", type: "toggle", def: "1", choices: ["0", "1"], needs: "vodkaBindings", previewOnly: true },
       ...[
         ["InvertY", "Invert mouse Y", "0"], ["KeyboardDriving", "Keyboard driving", "1"],
         ["NativeActions", "Native PC actions", "1"], ["WheelWeaponSwitch", "Scroll wheel weapon switch", "1"],
@@ -251,6 +257,7 @@ const SECTIONS = [
       { key: "OMEGA_VODKA_MNK", label: "Mouse and keyboard", type: "toggle", choices: ["0", ""], def: "", previewOnly: true, help: "Off leaves gameplay input to the controller. Change key bindings in F1." },
       { key: "OMEGA_CONTROLS", label: "Controls", type: "choice", choices: [["", "Auto"], ["keyboard", "Mouse and keyboard"], ["gamepad", "Controller only"], ["dualsense", "DualSense (native)"]], def: "", help: "Auto: a controller and the mouse and keyboard; prompts follow the last one used. Mouse look, the key bindings and mouse capture are on with Auto and Mouse and keyboard, off with Controller only and DualSense." },
       ...BINDINGS.map(([name, label, def], i) => ({ key: "BIND_" + name, label: "Key: " + label, type: "key", def,
+        previewOnly: ["Sprint", "Crouch", "Focus"].includes(name) || undefined,
         help: i ? undefined : "F1's key bindings (bindings.ini, saved at once). Click, then press a key or mouse button; Esc cancels. Used with Controls on Auto or Mouse and keyboard." })),
       { key: "BIND_Sensitivity", label: "Mouse sensitivity", type: "choice", choices: SENS, def: "0.135", help: "Stick deflection per cursor pixel (bindings.ini). F1 steps it by 0.015." },
       { key: "OMEGA_VEHICLE_AUTO_CENTER", label: "Vehicle auto-center", type: "toggle", choices: ["0", ""], def: "", live: true, help: "On (default, as on the console): The game swings the camera back behind a vehicle you drive. Off: The camera stays where you turned it." },

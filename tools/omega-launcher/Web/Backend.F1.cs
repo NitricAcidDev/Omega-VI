@@ -24,6 +24,23 @@ internal sealed partial class Backend
         ["NativeActions"] = ["native_actions"],
         ["WheelWeaponSwitch"] = ["wheel_weapon_switch"],
         ["MenuMouse"] = [],
+        // Omega: the rest of F1's Controls page, so the launcher and F1 show the same file.
+        ["SprintMode"] = [],
+        ["FocusMode"] = [],
+        ["AutoPadLayout"] = ["auto_pad_layout"],
+        ["MoveUp"] = [], ["MoveDown"] = [], ["MoveLeft"] = [], ["MoveRight"] = [],
+        ["Sprint"] = [], ["RT"] = [], ["LT"] = [], ["A"] = [], ["B"] = [], ["X"] = [], ["Y"] = [],
+        ["LB"] = [], ["RB"] = [], ["LS"] = [], ["Crouch"] = [], ["RS"] = [], ["Focus"] = [],
+        ["Menu"] = [], ["View"] = [], ["DpadUp"] = [], ["DpadDown"] = [], ["DpadLeft"] = [], ["DpadRight"] = [],
+        ["LookUp"] = [], ["LookDown"] = [], ["LookLeft"] = [], ["LookRight"] = [],
+    };
+
+    /// Omega: Runner NG bindings.ini names that hold keys, not a switch.
+    private static readonly HashSet<string> PreviewKeyBindings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Sprint", "RT", "LT", "A", "B", "X", "Y", "LB", "RB",
+        "LS", "Crouch", "RS", "Focus", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft", "DpadRight",
+        "LookUp", "LookDown", "LookLeft", "LookRight",
     };
 
     /// What the runner writes the first time (the repository's bindings.ini).
@@ -117,7 +134,15 @@ internal sealed partial class Backend
         if (Launcher.PreviewMode && RunnerIsRunning()) throw new InvalidOperationException("Use F1 while the game is running.");
         if (Launcher.PreviewMode && known == "VehicleAutoCenter" && value is not ("auto" or "on" or "off"))
             throw new ArgumentException("Unknown vehicle auto-center mode.");
-        if (Launcher.PreviewMode && known is not ("AimSensitivity" or "Sensitivity" or "VehicleAutoCenter") && value is not ("0" or "1"))
+        if (Launcher.PreviewMode && known == "SprintMode" && value is not ("tap" or "holda" or "click" or "hold"))
+            throw new ArgumentException("Unknown sprint mode.");
+        if (Launcher.PreviewMode && known == "FocusMode" && value is not ("toggle" or "hold"))
+            throw new ArgumentException("Unknown focus key mode.");
+        if (Launcher.PreviewMode && PreviewKeyBindings.Contains(known) &&
+            !System.Text.RegularExpressions.Regex.IsMatch(value, @"\A[A-Za-z0-9 ,]{0,80}\z"))
+            throw new ArgumentException("Keys are names such as C, Ctrl or Mouse4, separated by commas.");
+        if (Launcher.PreviewMode && known is not ("AimSensitivity" or "Sensitivity" or "VehicleAutoCenter" or "SprintMode" or "FocusMode")
+            && !PreviewKeyBindings.Contains(known) && value is not ("0" or "1"))
             throw new ArgumentException("Choose On or Off.");
         if (known is ("Sensitivity" or "AimSensitivity") && !(float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s) && s > 0 && float.IsFinite(s)))
             throw new ArgumentException("The mouse sensitivity is a number above 0.");
