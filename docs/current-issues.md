@@ -107,9 +107,11 @@ compile success alone is not verification.
 every home tile like the GitHub tile: purple Continue with a play mark, the
 Fluxer symbol, an orange multiplayer tile with two people, and a blue Settings
 tile with a wrench (`OMEGA_START_ICONS=0` brings back the sun and skyline).
-The multiplayer tile names ReVIvedMP when the launcher passes
-`OMEGA_REVIVED_MP=1` (installed and switched on); Host or Join stays in the
-launcher. Rendered and unit-tested offline, not yet seen in game. In the
+Patch 75 adds a green REVIVED tile (two people) beside VI-MP. The launcher
+passes `OMEGA_REVIVED_MP` as `1` (installed and on), `off` or `0`; when ready,
+choosing the tile closes the game with a `revived-mp` request and the
+launcher then opens ReVIvedMP's Host or Join. Off or missing, the tile says
+so and cannot be chosen. It replaces the "no multiplayer mods" tile. Rendered and unit-tested offline, not yet seen in game. In the
 preview launcher, five quick clicks on the About title show Debug settings;
 there is no Debug mode checkbox any more. The card's visibility is Debug mode
 and is saved, so it stays open after a restart until five more clicks hide
