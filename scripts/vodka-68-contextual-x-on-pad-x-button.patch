@@ -1,0 +1,397 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 3ae6a4f..1ab754f 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -197,7 +197,7 @@ pub fn run(
+                 Style::WeaponWheelKeys
+             } else if mnk::dialogue_prompts_active() {
+                 Style::DialogueKeys
+-            } else if larp_hle::native_actions::context_x_active() {
++            } else if larp_hle::native_actions::context_x_offered() {
+                 Style::ContextKeys
+             } else {
+                 Style::KeyCaps
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index 5bdbaf5..ca43812 100644
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -477,6 +477,24 @@ struct EngineState {
+     created: Vec<CreatedMap>,
+     /// Whether all KBM source records (`0x1020..`, `0x2200..`) have been pre-registered.
+     sources_registered: bool,
++    /// Omega: the pad source `INPUT_JUMP` reads (the pad's X button), found from its mappings.
++    pad_x_src: Option<u32>,
++    /// Omega: other controls on that pad button, bound to the X key with `INPUT_CONTEXT_X`.
++    context_x_extra: Vec<u16>,
++    /// Omega: patched contextual X mapping -> whether it was ever seen inactive (or was
++    /// bound after the first scan). Only such mappings mark a prompt on screen; a mapping
++    /// active the whole time says nothing about the prompt shown.
++    context_x_transient: HashMap<u64, bool>,
++    /// Omega: completed `bind_actions` passes.
++    bind_passes: u32,
++}
++
++/// Omega: X sends every contextual action on the pad's X button (the button Space jumps
++/// with), not only `INPUT_CONTEXT_X`, and the X key cap shows only while one is offered.
++/// `OMEGA_CONTEXT_X_ALL=0` goes back to `INPUT_CONTEXT_X` alone.
++fn context_x_all() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_CONTEXT_X_ALL").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
+ fn engine_state() -> std::sync::MutexGuard<'static, EngineState> {
+@@ -586,6 +604,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+         let subscribed = KBM_SUBSCRIBED.load(Ordering::Acquire);
+         let due_scan = FORCE_RESCAN.swap(false, Ordering::AcqRel) || frame % SCAN_CADENCE == 0;
+         let mut context_x = false;
++        let mut context_x_offered = false;
+         let mut game_menu_accept = false;
+ 
+         // SAFETY: acquires the control system's own lock around control/source-map reads & patches.
+@@ -618,9 +637,14 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+                     bind_actions(base, &mut st);
+                 }
+                 sync_created_mappings(base, &st);
+-                context_x = st.context_x_ctl.is_some_and(|control| {
+-                    active_patched_control(base as u64, control, &st.patched)
+-                });
++                if context_x_all() {
++                    (context_x, context_x_offered) = contextual_x_state(base as u64, &mut st);
++                } else {
++                    context_x = st.context_x_ctl.is_some_and(|control| {
++                        active_patched_control(base as u64, control, &st.patched)
++                    });
++                    context_x_offered = context_x;
++                }
+                 game_menu_accept = st.game_menu_accept_ctl.is_some_and(|control| {
+                     active_patched_control(base as u64, control, &st.patched)
+                 });
+@@ -631,9 +655,10 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+ 
+         if subscribed {
+             // SAFETY: verified `KBM_SET_SOURCE` & `KBM_DEVICE` on input-update thread.
+-            unsafe { feed_slots(base, cfg, context_x, game_menu_accept) };
++            unsafe { feed_slots(base, cfg, context_x, context_x_offered, game_menu_accept) };
+         } else {
+             CONTEXT_X_ACTIVE.store(false, Ordering::Release);
++            CONTEXT_X_OFFERED.store(false, Ordering::Release);
+             GAME_MENU_ACCEPT_ACTIVE.store(false, Ordering::Release);
+         }
+     });
+@@ -741,6 +766,63 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState) {
+     }
+ }
+ 
++/// Omega: whether any contextual X control (`INPUT_CONTEXT_X` and the other controls on
++/// the pad's X button) is active through a mapping we patched, and whether one of those
++/// mappings marks an offered prompt (see `EngineState::context_x_transient`).
++unsafe fn contextual_x_state(base: u64, st: &mut EngineState) -> (bool, bool) {
++    let Some((count, controls)) = (unsafe { controls_header(base) }) else { return (false, false); };
++    unsafe { contextual_x_state_in(count, controls, st) }
++}
++
++unsafe fn contextual_x_state_in(count: usize, controls: u64, st: &mut EngineState) -> (bool, bool) {
++    let fresh_default = st.bind_passes > 1;
++    let (mut any, mut offered) = (false, false);
++    let mut offered_hash = 0u32;
++    for control in st.context_x_ctl.into_iter().chain(st.context_x_extra.iter().copied()) {
++        let index = usize::from(control);
++        if index >= count || !unsafe { control_enabled(controls, count, control) } {
++            continue;
++        }
++        let entry = controls + (index * CONTROL_SIZE) as u64;
++        let length = unsafe { ((entry + 4) as *const u32).read_unaligned() } as usize;
++        let mappings = unsafe { ((entry + 8) as *const u64).read_unaligned() };
++        if !(1..=16).contains(&length) || !ptr_ok(mappings) {
++            continue;
++        }
++        for k in 0..length {
++            let mapping = unsafe { ((mappings + (k * 8) as u64) as *const u64).read_unaligned() };
++            let patched = st.patched.get(&mapping).is_some_and(|&set| unsafe {
++                ptr_ok(mapping) && ((mapping + 0x10) as *const u64).read_unaligned() == set
++            });
++            if !patched {
++                continue;
++            }
++            let active = unsafe { ((mapping + 0x41) as *const u8).read() } == 1;
++            let transient = st.context_x_transient.entry(mapping).or_insert(fresh_default);
++            if !active {
++                *transient = true;
++            }
++            any |= active;
++            if active && *transient && !offered {
++                offered = true;
++                offered_hash = unsafe { control_hash(controls, index) };
++            }
++        }
++    }
++    static WAS_OFFERED: AtomicBool = AtomicBool::new(false);
++    static OFFER_REPORTS: AtomicU32 = AtomicU32::new(0);
++    if WAS_OFFERED.swap(offered, Ordering::Relaxed) != offered
++        && OFFER_REPORTS.fetch_add(1, Ordering::Relaxed) < 40
++    {
++        tracing::info!(
++            offered,
++            control_hash = format_args!("{offered_hash:#010x}"),
++            "native actions: contextual X prompt changed"
++        );
++    }
++    (any, offered)
++}
++
+ /// Check the current control's own mappings under the title's input lock.
+ unsafe fn active_patched_control(base: u64, control: u16, patched: &HashMap<u64, u64>) -> bool {
+     let Some((count, controls)) = (unsafe { controls_header(base) }) else { return false; };
+@@ -984,7 +1066,13 @@ unsafe fn list_has(list: u64, m: u64) -> bool {
+ 
+ /// Collects candidate mapping pointers from target controls' own lists AND from
+ /// active pad-source records (`0x3000..=0x3013`), plus `INPUT_JUMP` mappings.
+-unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, jump_ctl: Option<u16>) -> Vec<u64> {
++unsafe fn collect_target_mappings(
++    base: u64,
++    count: usize,
++    cptr: u64,
++    jump_ctl: Option<u16>,
++    pad_x_src: Option<u32>,
++) -> Vec<u64> {
+     let mut out: Vec<u64> = Vec::with_capacity(64);
+     let mut push_unique = |m: u64| {
+         if ptr_ok(m) && !out.contains(&m) {
+@@ -1042,7 +1130,10 @@ unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, jump_ctl:
+                         if idx >= count {
+                             continue;
+                         }
+-                        if jump_ctl == Some(ctl) || slot_for_hash(unsafe { control_hash(cptr, idx) }).is_some() {
++                        if jump_ctl == Some(ctl)
++                            || pad_x_src == Some(key)
++                            || slot_for_hash(unsafe { control_hash(cptr, idx) }).is_some()
++                        {
+                             push_unique(m);
+                         }
+                     }
+@@ -1106,7 +1197,17 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+     let Some((count, cptr)) = (unsafe { controls_header(base as u64) }) else {
+         return;
+     };
+-    let cands = unsafe { collect_target_mappings(base as u64, count, cptr, st.jump_ctl) };
++    if context_x_all() && st.pad_x_src.is_none() {
++        st.pad_x_src = unsafe { jump_pad_source(count, cptr, st.jump_ctl) };
++        if let Some(src) = st.pad_x_src {
++            tracing::info!(
++                source = format_args!("{src:#x}"),
++                "native actions: contextual X follows the pad button INPUT_JUMP reads"
++            );
++        }
++    }
++    let pad_x_src = if context_x_all() { st.pad_x_src } else { None };
++    let cands = unsafe { collect_target_mappings(base as u64, count, cptr, st.jump_ctl, pad_x_src) };
+ 
+     // 1. Patch existing mappings for our dedicated PC actions.
+     let mut newly_patched = 0u32;
+@@ -1116,9 +1217,16 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+             continue;
+         }
+         let hash = unsafe { control_hash(cptr, ctl) };
+-        let Some(slot) = slot_for_hash(hash) else {
++        let target = slot_for_hash(hash);
++        // Omega: another control on the pad's X button joins INPUT_CONTEXT_X on the X key.
++        let maybe_context_x = target.is_none()
++            && pad_x_src.is_some()
++            && st.jump_ctl != u16::try_from(ctl).ok()
++            && hash != HASH_JUMP
++            && !CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash);
++        if target.is_none() && !maybe_context_x {
+             continue;
+-        };
++        }
+         let cur_set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
+         if !ptr_ok(cur_set) {
+             continue;
+@@ -1141,6 +1249,27 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+             let c = unsafe { ((at + 8) as *const u32).read_unaligned() };
+             entries.push((a, b, c));
+         }
++        let slot = match target {
++            Some(slot) => slot,
++            None if entries.iter().any(|e| Some(e.0) == pad_x_src) => {
++                if let Ok(control) = u16::try_from(ctl)
++                    && !st.context_x_extra.contains(&control)
++                    && st.context_x_extra.len() < 32
++                {
++                    st.context_x_extra.push(control);
++                    let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
++                    tracing::info!(
++                        control_hash = format_args!("{hash:#010x}"),
++                        ctl,
++                        class = format_args!("{vt:#x}"),
++                        active = unsafe { ((m + 0x41) as *const u8).read() } == 1,
++                        "native actions: contextual X control found on the pad's X button"
++                    );
++                }
++                SLOT_CONTEXT_X
++            }
++            None => continue,
++        };
+ 
+         let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
+         let active = unsafe { ((m + 0x41) as *const u8).read() } == 1;
+@@ -1349,6 +1478,44 @@ unsafe fn bind_actions(base: usize, st: &mut EngineState) {
+     if newly_patched > 0 {
+         tracing::debug!(newly_patched, total = st.patched.len(), "native actions: mapping scan updated");
+     }
++    st.bind_passes = st.bind_passes.saturating_add(1);
++}
++
++/// Omega: the pad button source (`0x3000..=0x300f`, sticks excluded) of `INPUT_JUMP`'s
++/// own mappings: the pad's X button, which the title's contextual X prompts share.
++unsafe fn jump_pad_source(count: usize, cptr: u64, jump_ctl: Option<u16>) -> Option<u32> {
++    let index = usize::from(jump_ctl?);
++    if index >= count {
++        return None;
++    }
++    let obj = cptr + (index * CONTROL_SIZE) as u64;
++    let n = unsafe { ((obj + 4) as *const u32).read_unaligned() } as usize;
++    let list = unsafe { ((obj + 8) as *const u64).read_unaligned() };
++    if n == 0 || n > 16 || !ptr_ok(list) {
++        return None;
++    }
++    for k in 0..n {
++        let m = unsafe { ((list + (k * 8) as u64) as *const u64).read_unaligned() };
++        if !ptr_ok(m) {
++            continue;
++        }
++        let set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
++        if !ptr_ok(set) {
++            continue;
++        }
++        let cnt = unsafe { ((set + 4) as *const u32).read_unaligned() } as usize;
++        let eptr = unsafe { ((set + 8) as *const u64).read_unaligned() };
++        if cnt == 0 || cnt > 32 || !ptr_ok(eptr) {
++            continue;
++        }
++        for j in 0..cnt {
++            let src = unsafe { ((eptr + (j * 12) as u64) as *const u32).read_unaligned() };
++            if (0x3000..=0x300f).contains(&src) {
++                return Some(src);
++            }
++        }
++    }
++    None
+ }
+ 
+ /// Keeps created PC-only mappings (`INPUT_NEXT_WEAPON` / `INPUT_PREV_WEAPON`) active
+@@ -1493,6 +1660,15 @@ pub fn context_x_active() -> bool {
+     CONTEXT_X_ACTIVE.load(Ordering::Acquire)
+ }
+ 
++static CONTEXT_X_OFFERED: AtomicBool = AtomicBool::new(false);
++
++/// Omega: whether a contextual X prompt is on screen now, so prompts show the X key cap.
++/// Unlike [`context_x_active`], a contextual X mapping active since the first scan does
++/// not count: it is always on and would turn the Jump prompt's Space into X.
++pub fn context_x_offered() -> bool {
++    CONTEXT_X_OFFERED.load(Ordering::Acquire)
++}
++
+ static GAME_MENU_ACCEPT_ACTIVE: AtomicBool = AtomicBool::new(false);
+ 
+ /// Whether Enter is routed to the native in-world menu action.
+@@ -1504,6 +1680,7 @@ unsafe fn feed_slots(
+     base: usize,
+     cfg: mnk::NativeActionSettings,
+     context_x: bool,
++    context_x_offered: bool,
+     game_menu_accept: bool,
+ ) {
+     let in_world = cfg.enabled
+@@ -1566,6 +1743,7 @@ unsafe fn feed_slots(
+     let context_x = context_x && on_foot && !mnk::dialogue_focused()
+         && movement_bound(SLOT_CONTEXT_X);
+     CONTEXT_X_ACTIVE.store(context_x, Ordering::Release);
++    CONTEXT_X_OFFERED.store(context_x && context_x_offered, Ordering::Release);
+     let context_key_down = context_x && vk_down(b'X');
+     static REPORTED_CONTEXT_KEY: AtomicBool = AtomicBool::new(false);
+     if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
+@@ -1684,6 +1862,82 @@ mod tests {
+         assert_eq!(p.poll(1600), None);
+     }
+ 
++    /// Omega: the pad source INPUT_JUMP reads, and which contextual X mappings mark a prompt.
++    #[test]
++    fn contextual_x_follows_jump_button_and_ignores_always_on_mappings() {
++        #[repr(C, align(8))]
++        struct Block<const N: usize>([u8; N]);
++        fn put<const N: usize>(b: &mut Block<N>, at: usize, v: &[u8]) {
++            b.0[at..at + v.len()].copy_from_slice(v);
++        }
++        // A mapping's entry set: pad X, then our source (as after a patch).
++        let mut entries = Block::<24>([0; 24]);
++        put(&mut entries, 0, &0x3002u32.to_le_bytes());
++        put(&mut entries, 4, &NO_SOURCE.to_le_bytes());
++        put(&mut entries, 12, &0x1029u32.to_le_bytes());
++        put(&mut entries, 16, &NO_SOURCE.to_le_bytes());
++        let mut set = Block::<16>([0; 16]);
++        put(&mut set, 0, &2u32.to_le_bytes());
++        put(&mut set, 4, &2u32.to_le_bytes());
++        put(&mut set, 8, &(entries.0.as_ptr() as u64).to_le_bytes());
++        let set_ptr = set.0.as_ptr() as u64;
++
++        let mut jump_map = Block::<0x60>([0; 0x60]);
++        put(&mut jump_map, 0x10, &set_ptr.to_le_bytes());
++        let mut always = Block::<0x60>([0; 0x60]);
++        put(&mut always, 0x10, &set_ptr.to_le_bytes());
++        always.0[0x41] = 1;
++        let mut prompt = Block::<0x60>([0; 0x60]);
++        put(&mut prompt, 0x10, &set_ptr.to_le_bytes());
++        prompt.0[0x41] = 1;
++        let always_p = always.0.as_mut_ptr();
++        let prompt_p = prompt.0.as_mut_ptr();
++        let set_active = |p: *mut u8, on: u8| unsafe { p.add(0x41).write_volatile(on) };
++        let jump_list = [jump_map.0.as_ptr() as u64];
++        let always_list = [always_p as u64];
++        let prompt_list = [prompt_p as u64];
++
++        let mut controls = Block::<{ 3 * CONTROL_SIZE }>([0; 3 * CONTROL_SIZE]);
++        for (index, hash, list) in [
++            (0usize, HASH_JUMP, jump_list.as_ptr() as u64),
++            (1, HASH_CONTEXT_X, always_list.as_ptr() as u64),
++            (2, 0x1234_5678, prompt_list.as_ptr() as u64),
++        ] {
++            let at = index * CONTROL_SIZE;
++            put(&mut controls, at + 4, &1u32.to_le_bytes());
++            put(&mut controls, at + 8, &list.to_le_bytes());
++            put(&mut controls, at + 0x128, &hash.to_le_bytes());
++            controls.0[at + CONTROL_FLAGS_OFFSET as usize] = CONTROL_ENABLED_BIT;
++        }
++        let cptr = controls.0.as_ptr() as u64;
++
++        assert_eq!(unsafe { jump_pad_source(3, cptr, Some(0)) }, Some(0x3002));
++        assert_eq!(unsafe { jump_pad_source(3, cptr, None) }, None);
++
++        let mut st = EngineState { context_x_ctl: Some(1), bind_passes: 1, ..Default::default() };
++        st.patched.insert(always_list[0], set_ptr);
++        // Active from the first scan: X is reserved, but no prompt is marked.
++        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, false));
++
++        // A mapping found on a later scan marks a prompt while active.
++        st.context_x_extra.push(2);
++        st.patched.insert(prompt_list[0], set_ptr);
++        st.bind_passes = 2;
++        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, true));
++        set_active(prompt_p, 0);
++        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, false));
++
++        // The first-scan mapping counts once it was seen off and comes back.
++        set_active(always_p, 0);
++        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (false, false));
++        set_active(always_p, 1);
++        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, true));
++
++        // An unpatched mapping is ignored.
++        st.patched.clear();
++        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (false, false));
++    }
++
+     #[test]
+     fn active_context_reader_detects_lockpick_mapping() {
+         #[repr(C, align(8))]

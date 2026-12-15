@@ -179,6 +179,22 @@ its mapping is active, and the prompt shows X. The contextual action takes
 priority over the X shortcut for switching shoulders. Check that X opens
 the Staff Only door, Space jumps, and F still enters vehicles. On the first
 native dispatch the log records `X sent to INPUT_CONTEXT_X`.
+15 December, patch 68 (read from source, not played). On foot, Space only
+reaches the native `INPUT_JUMP` source: while Jump is bound the virtual pad
+never presses X, and the X key reached `INPUT_CONTEXT_X` alone. Any other
+prompt the title puts on the pad's X button got no input from either key, and
+nothing confirms that Break Open is `INPUT_CONTEXT_X`. The 14 December log also
+shows the `INPUT_CONTEXT_X` mapping active on the start screen, so the X key
+cap could replace Space on Jump prompts too. Patch 68 finds the pad button
+`INPUT_JUMP` reads, binds every other control on that button to the X key on
+foot (Space still jumps only), and shows the X key cap only while one of those
+mappings is offered: a mapping active since the first scan does not count.
+`OMEGA_CONTEXT_X_ALL=0` returns to the patch 57 behaviour. Log lines:
+`contextual X follows the pad button INPUT_JUMP reads`, `contextual X control
+found on the pad's X button` (control hash) and `contextual X prompt changed`
+(the hash of the prompt's control). Check X on the Break Open door, Space jump
+beside it, and that a Jump prompt shows Space; if Break Open still fails, the
+hashes in `game-stderr.log` name its control.
 
 **Game HUD shortcut.** Backslash uses the game's D-Pad Down action during
 gameplay. Check the HUD and minimap against the Down Arrow on foot and while
