@@ -66,7 +66,7 @@ internal sealed partial class Backend
         Y = F
         LB = Tab
         RB = Q
-        LS = C
+        LS = Shift, C
         Crouch = Ctrl
         Block = E
         RS = Mouse3
@@ -77,7 +77,7 @@ internal sealed partial class Backend
         DpadLeft = Left
         DpadRight = Right
         Sprint = Shift
-        SprintMode = tap
+        SprintMode = holda
         Focus = CapsLock
 
         """;

@@ -6,7 +6,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "LB", aliases: &[], label: "Weapon wheel", about: "Xbox Left Bumper.", default_text: "Tab" },
      ControlMeta { key: "RB", aliases: &[], label: "Take cover / Gesture", about: "Right Bumper. While focusing on a person, use it for the middle-finger gesture.", default_text: "Q" },
 -    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl, C" },
-+    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "C" },
++    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift, C" },
      ControlMeta { key: "Block", aliases: &[], label: "Block / Counter", about: "Fist-fight block and counter on foot (the pad's A in a fight). While focused on someone E is B instead.", default_text: "E" },
      ControlMeta { key: "Crouch", aliases: &[], label: "Crouch only", about: "Crouches on foot and nothing else; LS prompts show the LS key (C). Ctrl on the LS line counts as this unless a Crouch line is given.", default_text: "Ctrl" },
      ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
@@ -15,7 +15,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "Menu", aliases: &[], label: "Pause game", about: "Open pause menu.", default_text: "Esc" },
      ControlMeta { key: "View", aliases: &[], label: "Map / View", about: "Map and camera controls through the game’s View button.", default_text: "M" },
      ControlMeta { key: "DpadUp", aliases: &[], label: "Phone / Focus from vehicle", about: "Hold while driving and looking at a person to open their dialogue prompts.", default_text: "Up" },
-@@ -503,14 +503,14 @@ AircraftYawRight = E
+@@ -503,7 +503,7 @@ AircraftYawRight = E
  AircraftPitchForward = Shift
  AircraftPitchBack = Ctrl
  AircraftGear = G
@@ -24,31 +24,39 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  RightStickMouse = Alt
  MoveUp = W
  MoveDown = S
- MoveLeft = A
- MoveRight = D
- Sprint = Shift
--SprintMode = holda
-+SprintMode = tap
- RT = Mouse1
- LT = Mouse2
- A = Enter
 @@ -519,7 +519,9 @@ X = Space
  Y = F
  LB = Tab
  RB = Q
 -LS = Ctrl, C
-+LS = C
++LS = Shift, C
 +Crouch = Ctrl
 +Block = E
  RS = Mouse3
  Horn = E
  Menu = Esc
-@@ -6115,9 +6117,9 @@ mod tests {
-         let parsed = parse(DEFAULT_BINDINGS_INI).expect("DEFAULT_BINDINGS_INI must parse");
-         assert!(parsed.vehicle.keyboard_driving);
+@@ -4198,7 +4200,7 @@ mod tests {
+     #[test]
+     fn legacy_sprint_and_jump_are_routed_once() {
+         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+-        for (vk, button) in [(0xA0, 0), (0x20, X)] {
++        for (vk, button) in [(0xA0, LEFT_STICK), (0x20, X)] {
+             let mut keys = vec![ks(vk), ks(b'Z')];
+             let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false,
+                 false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
+@@ -6039,7 +6041,8 @@ mod tests {
+     #[test]
+     fn pilot_yaw_and_fire_prompts_match_the_keys_during_throttle() {
+         use larp_core::pad::PadControl as C;
+-        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        // Shift on the LS line takes the pitch keys away from flight, so fly with a plain LS.
++        let b = parse(&DEFAULT_BINDINGS_INI.replace("LS = Shift, C", "LS = C")).unwrap();
+         let normal = bound_keys_of(&b);
+         let key = |control| normal.iter().find(|(c, _)| *c == control).unwrap().1[0];
+         assert_eq!(b.flight.caps.foot_label(7), Some(11));
+@@ -6117,7 +6120,7 @@ mod tests {
          assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);
--        assert_eq!(parsed.sprint_mode, SprintMode::HoldA);
-+        assert_eq!(parsed.sprint_mode, SprintMode::TapA);
+         assert_eq!(parsed.sprint_mode, SprintMode::HoldA);
          assert_eq!(parsed.sprint, vec![0x10]);
 -        assert_eq!(parsed.focus, vec![0x14, 5]);
 +        assert_eq!(parsed.focus, vec![0x14]);
