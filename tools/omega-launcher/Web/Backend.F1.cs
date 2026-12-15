@@ -60,20 +60,25 @@ internal sealed partial class Backend
         MoveRight = D
         RT = Mouse1
         LT = Mouse2
-        A = Shift, Enter
+        A = Enter
         B = R, Backspace
         X = Space
         Y = F
         LB = Tab
         RB = Q
-        LS = Ctrl
+        LS = C
+        Crouch = Ctrl
+        Block = E
         RS = Mouse3
         Menu = Esc
-        View = V
+        View = M
         DpadUp = Up
         DpadDown = Down
         DpadLeft = Left
         DpadRight = Right
+        Sprint = Shift
+        SprintMode = tap
+        Focus = CapsLock
 
         """;
 
