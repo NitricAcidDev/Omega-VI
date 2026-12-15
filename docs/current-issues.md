@@ -272,6 +272,23 @@ followed the wrong button. Patch 76 reads the button from the active mapping of
 follows the pad button INPUT_JUMP reads` should now show `source=0x3007`.
 Check X in a carjack fight and on Break Open, and that Space still jumps.
 
+**Glyphs from the bind in force, and the fist-fight block (patch 78, not played).**
+Every key cap is drawn once, from the keys bound at start. An F1 rebind or a
+saved `bindings.ini` changes the keys while playing, so caps could keep naming
+the old key. Patch 78 compares, per look and button, the label drawn with the
+label the bindings give now (on each bindings change) and shows the pad
+picture for a cap that no longer matches, until the next start redraws it.
+The 07:36 log also showed `INPUT_MELEE_BLOCK` (`0xb5eeefb7`) and
+`INPUT_MELEE_COUNTER` (`0xef3a81b7`) on the pad's A with sprint. On foot native
+sprint takes the sprint keys and Enter is held back, so no key reached block
+or counter (before patch 76 the X key pressed them by mistake). Patch 78 binds
+both natively to the sprint keys on foot, standing still too, outside menus
+and focused dialogue; the on-foot A prompt already names the sprint key.
+`OMEGA_PROMPT_ROUTES=0` turns the glyph check off, `OMEGA_MELEE_A=0` the block.
+Check: hold Shift in a fist fight to block, tap it to counter; rebind a key in
+F1 and see its prompt show the pad button instead of the old key. The log
+should list `bound action action="INPUT_MELEE_BLOCK"`.
+
 **Game HUD shortcut.** Backslash uses the game's D-Pad Down action during
 gameplay. Check the HUD and minimap against the Down Arrow on foot and while
 driving. Build 9c310e7a5f4379f2 passed 21 offline input tests, including the
