@@ -266,7 +266,7 @@ internal sealed partial class Backend
 
     private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
-        bool soloSandbox = false)
+        bool soloSandbox = false, bool singleDirect = false)
     {
         string? exe = GamePath();
         string? runner = VodkaRunner();
@@ -331,6 +331,8 @@ internal sealed partial class Backend
         // can start (its saves, or the chapter one save that makes them, exist).
         soloSandbox &= storyStart;
         start.Environment["OMEGA_SINGLE_MODE"] = soloSandbox ? "sandbox" : "story";
+        // Picked on the Single Player page: the runner goes straight into the game once ready.
+        start.Environment["OMEGA_SINGLE_DIRECT"] = storyStart && singleDirect ? "1" : "0";
         start.Environment["OMEGA_SOLO_SANDBOX"] = storyStart && SoloSandboxReady(exe, repo) ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
@@ -506,6 +508,8 @@ internal sealed partial class Backend
                 return new { toast = "Could not open Sandbox. " + e.Message };
             }
         }
+        // Settings changed in Sandbox come back to Story too.
+        if (storyStart && !soloSandbox) SyncSoloSandboxProfile(SaveTitleDirectory(exe), storySaves);
         TrackRun(start, temporarySession, lobbyCode, keroseneSave);
         return null;
     }
