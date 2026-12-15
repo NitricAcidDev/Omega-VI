@@ -1062,11 +1062,13 @@ function buildMods() {
     clearTimeout(debugTimer);
     if (debugClicks >= 5) {
       debugClicks = 0;
+      // The card's visibility is debug mode itself: the launcher saves it, so the card stays
+      // open (and local art stays allowed) after a restart until it is hidden the same way.
       debugCard.hidden = !debugCard.hidden;
       if (!debugCard.hidden) show("about");
+      run("debugModeSet", { enabled: !debugCard.hidden });
     } else debugTimer = setTimeout(() => { debugClicks = 0; }, 1600);
   };
-  $("#debugModeEnabled").onchange = e => run("debugModeSet", { enabled: e.target.checked });
   $("#menuArtEnabled").onchange = e => run("menuArtSet", { enabled: e.target.checked });
   $("#menuArtImport").onclick = () => run("menuArtImport");
 
@@ -1316,7 +1318,7 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 function renderState() {
   const s = state;
   if (s.menuArt) {
-    $("#debugModeEnabled").checked = !!s.menuArt.debugMode;
+    $("#aboutDebugTools").hidden = !s.menuArt.debugMode;
     $("#menuArtEnabled").checked = !!s.menuArt.enabled;
     $("#menuArtEnabled").disabled = !s.menuArt.debugMode;
     $("#menuArtStatus").textContent = `${s.menuArt.count || 0} local image files in menu-art. ${!s.menuArt.debugMode ? "Debug mode is off, so custom art is disabled." : s.menuArt.enabled ? "Using custom art when available." : "Built-in artwork is active."}`;

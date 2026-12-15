@@ -68,13 +68,21 @@ that the configured keys and their prompts match the standard Omega controls;
 compile success alone is not verification.
 
 **Start-menu pictures differ between PCs.** Tile artwork remains local in
-`%LOCALAPPDATA%\Omega\menu-art`. In the preview launcher, five quick clicks on
-the About title reveal Debug settings. A persistent Debug mode switch gates
-custom art: when Debug mode is off, the runner never receives the artwork
-path. The local-art toggle and ZIP import use the existing BMP filenames.
+`%LOCALAPPDATA%\Omega\menu-art`. The default start menu (patch 69) now draws
+every home tile like the GitHub tile: purple Continue with a play mark, the
+Fluxer symbol, an orange multiplayer tile with two people, and a blue Settings
+tile with a wrench (`OMEGA_START_ICONS=0` brings back the sun and skyline).
+The multiplayer tile names ReVIvedMP when the launcher passes
+`OMEGA_REVIVED_MP=1` (installed and switched on); Host or Join stays in the
+launcher. Rendered and unit-tested offline, not yet seen in game. In the
+preview launcher, five quick clicks on the About title show Debug settings;
+there is no Debug mode checkbox any more. The card's visibility is Debug mode
+and is saved, so it stays open after a restart until five more clicks hide
+it. When it is hidden, the runner never receives the artwork path. The
+local-art toggle and ZIP import use the existing BMP filenames.
 Import validates an allowlist, 24-bit BMP headers, dimensions and compressed
 and expanded size limits. It does not download images or add them to Git.
-Verify both switches survive restart, disabling Debug mode suppresses custom
+Verify the card and the local-art switch survive restart, hiding the card suppresses custom
 art, ZIP layouts with and without a top-level `menu-art` directory, bad
 archives, and fallback art when files are missing. User-supplied screenshots
 stay outside the repository under the asset policy.

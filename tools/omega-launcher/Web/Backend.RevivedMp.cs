@@ -193,6 +193,7 @@ internal sealed partial class Backend
         start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
         start.Environment["OMEGA_PREVIEW_VI_MP"] = "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = "0";
+        start.Environment["OMEGA_REVIVED_MP"] = "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
         start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_START_MENU"] = "0";
