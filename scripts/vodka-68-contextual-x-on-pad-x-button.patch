@@ -1,5 +1,4 @@
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
-index 3ae6a4f..1ab754f 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
 @@ -197,7 +197,7 @@ pub fn run(
@@ -12,7 +11,6 @@ index 3ae6a4f..1ab754f 100644
              } else {
                  Style::KeyCaps
 diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
-index 5bdbaf5..ca43812 100644
 --- a/crates/larp-hle/src/native_actions.rs
 +++ b/crates/larp-hle/src/native_actions.rs
 @@ -477,6 +477,24 @@ struct EngineState {
