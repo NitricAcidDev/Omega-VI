@@ -128,7 +128,10 @@ internal sealed partial class Backend
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
             case "viMpBrowse" when PreviewMode: return LaunchVodka(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
-            case "revivedMpInstall" when PreviewMode: await ChangeRevivedMpAsync(remove: false); return null;
+            case "revivedMpInstall" when PreviewMode:
+                // Reinstall keeps the installed version; moving to a newer one is the Updates card's job.
+                await ChangeRevivedMpAsync(remove: false, releaseVersion: RevivedMpInstalled ? ReadPinMarker(RevivedMpVersionFile) : null);
+                return null;
             case "revivedMpRemove" when PreviewMode: await ChangeRevivedMpAsync(remove: true); return null;
             case "revivedMpOpen" when PreviewMode: return OpenRevivedMp();
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
