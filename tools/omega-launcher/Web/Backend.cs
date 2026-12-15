@@ -1113,7 +1113,7 @@ internal sealed partial class Backend
             string nextMode = nextAction == "single-sandbox" ? "Sandbox" : "Story";
             try
             {
-                object? failed = LaunchVodka(shadersOnly: false, soloSandbox: nextAction == "single-sandbox");
+                object? failed = LaunchVodka(shadersOnly: false, soloSandbox: nextAction == "single-sandbox", singleDirect: true);
                 string? toast = failed?.GetType().GetProperty("toast")?.GetValue(failed) as string;
                 if (failed is not null) window.Emit("toast", toast ?? $"Could not open {nextMode}. Start Omega again from the launcher.");
             }
