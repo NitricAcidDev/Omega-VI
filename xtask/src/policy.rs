@@ -40,6 +40,22 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "third_party/runner/crates/darner-formats/src/bcpack-tables.bin",
         "the BCPack format's constant tables in the vendored runner source: nothing decodes without them (owner's decisions, 2026-11-23 and 2026-12-05; docs/asset-policy.md)",
     ),
+    (
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/0",
+        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+    ),
+    (
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/1",
+        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+    ),
+    (
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/blobs",
+        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+    ),
+    (
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/manifest",
+        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+    ),
 ];
 
 /// The runner's upstream source, vendored as it was released (docs/runner.md): its own
