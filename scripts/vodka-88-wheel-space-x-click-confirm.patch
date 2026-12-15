@@ -1,0 +1,188 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1813,6 +1813,8 @@ fn live_keys_of(b: &Bindings) -> larp_game::prompts::LiveKeys {
+ struct RouteState {
+     /// The weapon or item wheel is open (not the radio).
+     equipment_wheel: bool,
++    /// In that wheel Space and X press X, Enter and a click confirm.
++    wheel_keys: bool,
+     /// Focused on someone on foot: R, F and E press A/Y, X and B.
+     dialogue: bool,
+     /// On foot in the world with the bindings' own layout.
+@@ -1833,7 +1835,12 @@ struct RouteState {
+ fn route_caps(state: RouteState) -> larp_game::prompts::RouteCaps {
+     let mut caps = larp_game::prompts::RouteCaps::default();
+     if state.equipment_wheel {
+-        return caps.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R);
++        caps = caps.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R);
++        // Omega: X uses the selected item (Zombix heals); the X key does it.
++        if state.wheel_keys {
++            caps = caps.with(SOURCE_X, ROUTE_X);
++        }
++        return caps;
+     }
+     if state.dialogue {
+         return caps.with(SOURCE_A, ROUTE_R).with(SOURCE_Y, ROUTE_R).with(SOURCE_X, ROUTE_F).with(SOURCE_B, ROUTE_E);
+@@ -2093,13 +2100,21 @@ pub(crate) fn pad_fallback_active() -> bool {
+ }
+ 
+ /// Omega: Space confirms like Enter wherever the title's menu-accept action is
+-/// active (phone, menus, wheels), alongside its native jump.
+-/// `OMEGA_SPACE_CONFIRM=0` keeps Space to the weapon and item wheels.
++/// active (phone, menus), alongside its native jump. The weapon and item
++/// wheels follow [`wheel_keys_enabled`]. `OMEGA_SPACE_CONFIRM=0` turns it off.
+ pub(crate) fn space_confirm_enabled() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| !std::env::var("OMEGA_SPACE_CONFIRM").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
++/// Omega: in the weapon and item wheels Space and X press the pad's X (item
++/// use, such as healing), and Enter or a left click confirm (A).
++/// `OMEGA_WHEEL_KEYS=0` gives Space back to confirm there.
++pub(crate) fn wheel_keys_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_WHEEL_KEYS").is_ok_and(|v| v.trim() == "0"))
++}
++
+ /// Omega: in the radio wheel a wheel notch pulses the left (up) or right
+ /// (down) trigger, the pad's way to step through stations, instead of the
+ /// weapon wheel's native quick-select. `OMEGA_RADIO_SCROLL_TRIGGERS=0`
+@@ -2797,6 +2812,8 @@ fn eval_pad_with(
+     pad_fallback: bool,
+ ) -> PadState {
+     let in_world = ui == UiMode::None;
++    // Omega: in the weapon and item wheels Space and X are X, Enter and a click A.
++    let wheel_keys = radial_wheel && in_world && wheel_keys_enabled();
+     // Flight axes and gear remain available during Quick Navigation. Only
+     // yaw and the Space override yield to the overlay.
+     let flying = in_world && seat == Seat::AircraftPilot;
+@@ -2864,7 +2881,7 @@ fn eval_pad_with(
+         .buttons
+         .iter()
+         .filter(|&&(vk, bit)| {
+-            !(radial_wheel && (vk == 0x20 || bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
++            !(radial_wheel && ((vk == 0x20 && !wheel_keys) || bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
+                 // Omega: on foot Enter stays the title's own confirm; seated it is a literal A.
+                 && !(bit == A && ((in_world && seat == Seat::None && !focused && !radial_wheel && !pad_fallback && vk == 0x0d)
+                 || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
+@@ -2887,10 +2904,16 @@ fn eval_pad_with(
+     if radial_wheel && held(b'R') {
+         buttons |= RIGHT_SHOULDER;
+     }
+-    if radial_wheel && !menu_accept && (held(0x0d) || held(0x20)) {
++    if radial_wheel && !menu_accept
++        && (held(0x0d) || (!wheel_keys && held(0x20)) || (wheel_keys && held(0x01)))
++    {
+         // The Items wheel applies the selection with A while its opener is held.
+         buttons |= A;
+     }
++    // Omega: the X key presses the wheel's X (use the item, e.g. Zombix heals).
++    if wheel_keys && held(b'X') {
++        buttons |= X;
++    }
+ 
+     // Only purpose-specific vehicle actions follow the active layout. An
+     // additional manual LS (e.g. nitro on Num2) remains a literal pad click.
+@@ -3329,6 +3352,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         follow_live_keys(b);
+         route_caps(RouteState {
+             equipment_wheel: in_world && equipment_wheel,
++            wheel_keys: wheel_keys_enabled(),
+             dialogue: DIALOGUE_PROMPTS_ACTIVE.load(Relaxed),
+             on_foot: on_foot && selected == PadLayout::default(),
+             menu_accept,
+@@ -4122,16 +4146,20 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn wheel_confirmation_keeps_held_tab_and_sends_a_for_enter_and_space() {
++    fn wheel_confirmation_keeps_held_tab_and_sends_a_for_enter_and_click() {
+         let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
+         let wheel = |keys: &[u8]| {
+             eval_pad(&bindings, |vk| keys.contains(&vk), &[], Seat::None, false, true,
+                 UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default()).buttons
+         };
+-        for confirm in [0x0d, 0x20] {
++        for confirm in [0x0d, 0x01] {
+             assert_eq!(wheel(&[0x09, confirm]), LEFT_SHOULDER | A);
+             assert_eq!(wheel(&[confirm]), A, "a physical controller can also hold the wheel open");
+         }
++        // Space and X use the selected item (the pad's X), never confirm.
++        for item in [0x20, b'X'] {
++            assert_eq!(wheel(&[0x09, item]), LEFT_SHOULDER | X);
++        }
+         assert_eq!(wheel(&[0x09]), LEFT_SHOULDER);
+         assert_eq!(wheel(&[]), 0);
+     }
+@@ -4755,6 +4783,12 @@ mod tests {
+             route_caps(RouteState { equipment_wheel: true, ..dialogue }),
+             none.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R),
+         );
++        // With the wheel keys, its X prompt shows the X key.
++        assert_eq!(
++            route_caps(RouteState { equipment_wheel: true, wheel_keys: true, ..dialogue }),
++            none.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R)
++                .with(SOURCE_X, ROUTE_X),
++        );
+         assert_eq!(route_caps(RouteState { drive_x: true, ..Default::default() }), none.with(SOURCE_X, ROUTE_X));
+ 
+         let b = parse(
+@@ -5219,15 +5253,16 @@ mod tests {
+                 let shown = normal.iter().find(|(c, _)| *c == control).unwrap().1[0];
+                 let vk = key_sides(shown)[0];
+                 let wheel = sample(seat, true, UiMode::None, &[vk, b'W']);
+-                // Omega: in the Items wheel Space applies the selection with A and R is RB (Next).
+-                let in_wheel = match vk { 0x20 => A, b'R' => RIGHT_SHOULDER, _ => button };
++                // Omega: in the Items wheel Space stays X (use the item) and R is RB (Next).
++                let in_wheel = match vk { b'R' => RIGHT_SHOULDER, _ => button };
+                 assert_eq!((wheel.buttons, wheel.left_y, wheel.right_trigger), (in_wheel, 0.0, 1.0));
+                 // Omega: Shift never confirms in a menu.
+                 let in_menu = if lean_key(vk) && button == A { 0 } else { button };
+                 assert_eq!(sample(seat, false, UiMode::Menu, &[vk]).buttons, in_menu);
+             }
++            // Omega: a left click in the wheel confirms (A), never fires.
+             let released = sample(seat, true, UiMode::None, &[b'N', 1]);
+-            assert_eq!((released.buttons, released.right_trigger), (0, 0.0));
++            assert_eq!((released.buttons, released.right_trigger), (A, 0.0));
+             let driving = sample(seat, false, UiMode::None, &[b'N', 1, 0xA0, 0x20]);
+             let space = if seat == Seat::Driver { A } else { X };
+             assert_eq!(driving.buttons, LEFT_STICK | RIGHT_SHOULDER | space);
+@@ -5698,9 +5733,9 @@ mod tests {
+         assert_eq!(rmb.buttons, 0);
+         assert_eq!(rmb.left_trigger, 0.0);
+ 
+-        // Radial wheel suppresses LMB -> RB.
++        // Radial wheel suppresses LMB -> RB; Omega: the click confirms (A) there.
+         let wheel = eval_pad(&b, |vk| vk == 1, &[], Seat::Driver, false, true, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
+-        assert_eq!(wheel.buttons, 0);
++        assert_eq!(wheel.buttons, A);
+ 
+         // Cinematic Camera: Space yields back to X (Auto Drive), LMB/RMB stay RT/LT.
+         let cin = eval_pad(
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -2269,7 +2269,13 @@ unsafe fn feed_slots(
+     if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
+         tracing::info!("native actions: X sent to INPUT_CONTEXT_X");
+     }
++    // Omega: in the weapon and item wheels Space and X use the item (pad X);
++    // Enter and a left click confirm.
++    let wheel_keys = equipment_wheel && mnk::wheel_keys_enabled();
++    let wheel_space_confirm = if equipment_wheel { !wheel_keys } else { mnk::space_confirm_enabled() };
++    let wheel_click = wheel_keys && mnk::mouse_button_held(0x01, 0);
+     let switch_shoulder = in_world && !(context_x && cfg.switch_shoulder == b'X')
++        && !(wheel_keys && cfg.switch_shoulder == b'X')
+         && vk_down(cfg.switch_shoulder);
+     let menu_blocks_foot = game_menu_accept && mnk::menu_accept_gates_foot_keys();
+     let foot_keys = on_foot && !menu_blocks_foot && !mnk::pad_fallback_active();
+@@ -2303,7 +2309,7 @@ unsafe fn feed_slots(
+         crouch,                                      // SLOT_CROUCH
+         context_key_down,                            // SLOT_CONTEXT_X
+         game_menu_accept
+-            && (vk_down(0x0d) || ((equipment_wheel || mnk::space_confirm_enabled()) && vk_down(0x20))), // SLOT_GAME_MENU_ACCEPT
++            && (vk_down(0x0d) || (wheel_space_confirm && vk_down(0x20)) || wheel_click), // SLOT_GAME_MENU_ACCEPT
+         melee_a,                                     // SLOT_MELEE_A
+         block,                                       // SLOT_BLOCK
+     ];
