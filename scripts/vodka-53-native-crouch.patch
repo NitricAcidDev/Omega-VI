@@ -1,56 +1,8 @@
-diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
---- a/crates/larp-hle/src/native_actions.rs
-+++ b/crates/larp-hle/src/native_actions.rs
-@@ -237,10 +237,13 @@
- const SLOT_VEHICLE_AIM: usize = 8;
- const SLOT_JUMP: usize = 9;
- const SLOT_SPRINT: usize = 10;
--const SLOT_COUNT: usize = 11;
-+const SLOT_CROUCH: usize = 11;
-+const SLOT_COUNT: usize = 12;
- 
- /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
--const PATCH_TARGETS: [(u32, usize, &str); 11] = [
-+const PATCH_TARGETS: [(u32, usize, &str); 13] = [
-+    (joaat("INPUT_DUCK"), SLOT_CROUCH, "INPUT_DUCK"),
-+    (joaat("INPUT_CROUCH"), SLOT_CROUCH, "INPUT_CROUCH"),
-     (HASH_JUMP, SLOT_JUMP, "INPUT_JUMP"),
-     (HASH_SPRINT, SLOT_SPRINT, "INPUT_SPRINT"),
-     (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
-@@ -1411,6 +1414,8 @@
- 
- pub(crate) fn jump_bound() -> bool { movement_bound(SLOT_JUMP) }
- 
-+pub(crate) fn crouch_bound() -> bool { movement_bound(SLOT_CROUCH) }
-+
- pub(crate) fn sprint_bound() -> bool { movement_bound(SLOT_SPRINT) }
- 
- fn movement_bound(slot: usize) -> bool {
-@@ -1453,10 +1458,10 @@
-         && !mnk::force_on_foot_mode()
-         && crate::vehicle::keyboard_driving();
- 
--    let (jump, sprint) = if in_world && !unlocked && !radial
-+    let (jump, sprint, crouch) = if in_world && !unlocked && !radial
-         && crate::vehicle::seat() == crate::vehicle::Seat::None {
-         mnk::native_foot_input(vk_down)
--    } else { (false, false) };
-+    } else { (false, false, false) };
- 
-     let desired: [bool; SLOT_COUNT] = [
-         wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
-@@ -1470,6 +1475,7 @@
-         vehicle_aim_allowed && vk_down(cfg.vehicle_aim), // SLOT_VEHICLE_AIM
-         jump,                                        // SLOT_JUMP
-         sprint,                                      // SLOT_SPRINT
-+        crouch,                                      // SLOT_CROUCH
-     ];
- 
-     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index f0f300aa..f0afd174 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1575,18 +1575,21 @@
+@@ -2285,18 +2285,21 @@ fn interaction_focus(b: &Bindings, seat: Seat, held: impl Fn(u8) -> bool) -> boo
      }
  }
  
@@ -78,47 +30,97 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  }
  
  fn eval_pad(
-@@ -1613,6 +1616,8 @@
-             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+@@ -2331,6 +2334,8 @@ fn eval_pad(
+             .any(|&(vk, bit)| bit == DOWN && other_held(vk));
      let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel && !quick_nav_held
          && b.native_actions.enabled && crate::native_actions::jump_bound();
 +    let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held
 +        && b.native_actions.enabled && crate::native_actions::crouch_bound();
      let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
-     let handbrake_active =
-         in_world && seat == Seat::Driver && !cinematic && !quick_nav_held && b.handbrake != 0;
-@@ -1656,6 +1661,7 @@
+     // The wheel shows literal button caps. Give it Space, Shift and Ctrl
+     // while keeping steering, throttle and brake available.
+@@ -2377,6 +2382,7 @@ fn eval_pad(
                  && !(bit == A && ((in_world && !focused && !radial_wheel && vk == 0x0d)
                  || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
                  && !(native_jump && bit == X)
 +                && !(native_crouch && bit == LEFT_STICK)
-                 && !(driving && lean_key(vk) && bit != LEFT_STICK)
+                 && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
                  && !(handbrake_active && vk == b.handbrake)
-                 && !(yaw_left_vk != 0 && vk == yaw_left_vk)
-@@ -2034,7 +2040,7 @@
-         0x12 => [0xA4, 0xA5],
-         _ => [vk, vk],
-     };
+@@ -2847,7 +2853,7 @@ fn key_sides(vk: u8) -> [u8; 2] {
+ 
+ fn key_held(keys: &[KeyState], vk: u8) -> bool {
+     let sides = key_sides(vk);
 -    keys.iter().any(|k| sides.contains(&k.virtual_key))
 +    keys.iter().any(|k| k.virtual_key == vk || sides.contains(&k.virtual_key))
  }
  
  /// A sprint click starts this long after the player starts moving (the
-@@ -2658,6 +2664,17 @@
-         assert_eq!(b.aircraft_yaw_left, 5);
-         assert_eq!(b.aircraft_yaw_right, 6);
+@@ -4785,6 +4791,17 @@ mod tests {
          assert_eq!(b.right_stick_mouse, 0xA4);
-+    }
-+
+     }
+ 
 +    #[test]
 +    fn crouch_fallback_accepts_generic_control_either_side_and_c() {
 +        let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
 +        for vk in [0x11, 0xA2, 0xA3, b'C'] {
 +            let keys = [ks(vk)];
 +            let pad = eval_pad(&bindings, |key| key_held(&keys, key), &keys, Seat::None,
-+                false, false, UiMode::None, PadState::default(), 0, [0.0; 2]);
++                false, false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
 +            assert_eq!(pad.buttons, LEFT_STICK);
 +        }
-     }
- 
++    }
++
      #[test]
+     fn driving_separates_horn_and_lean_and_keeps_non_modifier_ls() {
+         let press = |b: &Bindings, vk| {
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index ee33ad40..bab14a01 100644
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -294,10 +294,13 @@ const SLOT_DIVE: usize = 7;
+ const SLOT_VEHICLE_AIM: usize = 8;
+ const SLOT_JUMP: usize = 9;
+ const SLOT_SPRINT: usize = 10;
+-const SLOT_COUNT: usize = 11;
++const SLOT_CROUCH: usize = 11;
++const SLOT_COUNT: usize = 12;
+ 
+ /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
+-const PATCH_TARGETS: [(u32, usize, &str); 11] = [
++const PATCH_TARGETS: [(u32, usize, &str); 13] = [
++    (joaat("INPUT_DUCK"), SLOT_CROUCH, "INPUT_DUCK"),
++    (joaat("INPUT_CROUCH"), SLOT_CROUCH, "INPUT_CROUCH"),
+     (HASH_JUMP, SLOT_JUMP, "INPUT_JUMP"),
+     (HASH_SPRINT, SLOT_SPRINT, "INPUT_SPRINT"),
+     (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
+@@ -1738,6 +1741,8 @@ fn our_window_in_front() -> bool {
+ 
+ pub(crate) fn jump_bound() -> bool { movement_bound(SLOT_JUMP) }
+ 
++pub(crate) fn crouch_bound() -> bool { movement_bound(SLOT_CROUCH) }
++
+ pub(crate) fn sprint_bound() -> bool { movement_bound(SLOT_SPRINT) }
+ 
+ fn movement_bound(slot: usize) -> bool {
+@@ -1791,10 +1796,10 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
+             vk_down(cfg.vehicle_aim)
+         };
+ 
+-    let (jump, sprint) = if in_world && !unlocked && !radial
++    let (jump, sprint, crouch) = if in_world && !unlocked && !radial
+         && crate::vehicle::seat() == crate::vehicle::Seat::None {
+         mnk::native_foot_input(vk_down)
+-    } else { (false, false) };
++    } else { (false, false, false) };
+     let desired: [bool; SLOT_COUNT] = [
+         wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
+         wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT
+@@ -1807,6 +1812,7 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
+         vehicle_aim,                                 // SLOT_VEHICLE_AIM
+         jump,                                        // SLOT_JUMP
+         sprint,                                      // SLOT_SPRINT
++        crouch,                                      // SLOT_CROUCH
+     ];
+ 
+     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.

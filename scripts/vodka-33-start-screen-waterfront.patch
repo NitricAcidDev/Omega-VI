@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 6dbbd304..8bf28166 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -146,6 +146,19 @@
+@@ -146,6 +146,19 @@ pub fn pointer(x: f32, y: f32, button: Option<bool>) -> bool {
  #[cfg(test)]
  mod tests {
      use super::*;
@@ -21,7 +22,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      #[test]
      fn continue_carousel_holds_crossfades_and_wraps() {
          let slide = |ms| Slide::at(Duration::from_millis(ms), 2);
-@@ -480,13 +493,96 @@
+@@ -480,13 +493,96 @@ fn skyline(c: &mut Canvas, r: Rect, seed: u32, colour: Rgb, alpha: f32, lit: Opt
      }
  }
  
@@ -121,7 +122,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      // The sky, a row at a time: night at the top, through violet and pink, to orange low down.
      let stops: [(f32, Rgb); 5] = [(0.0, (10, 6, 26)), (0.3, (38, 14, 66)), (0.55, (110, 30, 100)), (0.85, (236, 88, 110)), (1.0, (255, 160, 96))];
      for y in 0..h {
-@@ -500,7 +596,7 @@
+@@ -500,7 +596,7 @@ fn scene(l: &Layout) -> Option<Canvas> {
          } else {
              // The water: the sky's low colours, darker with the depth.
              let d = ((y as f32 - horizon) / (hf - horizon)).clamp(0.0, 1.0);
@@ -130,7 +131,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          };
          c.fill_rect(0, y, w, y + 1, colour);
      }
-@@ -513,35 +609,17 @@
+@@ -513,35 +609,17 @@ fn scene(l: &Layout) -> Option<Canvas> {
          let a = 0.25 + (next(&mut n) % 60) as f32 / 100.0;
          c.round_rect((x - r, y - r, x + r, y + r), r, (255, 240, 255), (255, 240, 255), a * (1.0 - y / (hf * 0.4)), None);
      }
@@ -145,12 +146,11 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
 -        let by = horizon - sr * (0.12 + i as f32 * 0.09);
 -        let bh = sr * 0.012 * (7 - i) as f32;
 -        c.shade((sx - sr, by, sx + sr, by + bh), (236, 88, 110), (236, 88, 110), 1.0, 1.0);
--    }
--    // The far skyline, then the near one with lit windows.
 +    let (sun_x, radius) = (wf * 0.5, hf * 0.32);
 +    for i in (1..=6).rev() {
 +        sun_disc(&mut c, sun_x, shore, radius * (1.0 + 0.16 * i as f32), 0.04, false);
-+    }
+     }
+-    // The far skyline, then the near one with lit windows.
 +    sun_disc(&mut c, sun_x, shore, radius, 1.0, true);
      skyline(&mut c, (0.0, horizon - hf * 0.18, wf, horizon), 3, (70, 22, 80), 0.75, None);
      skyline(&mut c, (0.0, horizon - hf * 0.13, wf, horizon), 11, (24, 8, 38), 0.95, Some((255, 200, 120)));

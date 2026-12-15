@@ -1,7 +1,8 @@
 diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+index b7e9cf15..20cfd15d 100644
 --- a/crates/larp-game/src/prompts.rs
 +++ b/crates/larp-game/src/prompts.rs
-@@ -343,9 +343,47 @@
+@@ -467,9 +467,47 @@ fn cap() -> Contour {
      }
  }
  

@@ -1,24 +1,8 @@
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -242,7 +242,12 @@
-     // Which processors title threads run on, before anything starts one.
-     larp_hle::modules::placement::start();
-     // The settings file before the hooks that read it.
--    larp_hle::settings::load(larp_hle::runtime::title().settings_file());
-+    let settings = std::env::var_os("OMEGA_GRAPHICS_FILE")
-+        .filter(|path| !path.is_empty())
-+        .map(std::path::PathBuf::from)
-+        .unwrap_or_else(|| larp_hle::runtime::title().settings_file());
-+    larp_hle::settings::load(settings);
-+    larp_gpu::overlay::start::arm();
-     larp_loader::report_crashes();
-     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
-     larp_hle::modules::kernel::report_host_aborts();
 diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index bf8c9d18..1718e35b 100644
 --- a/apps/larp/build.rs
 +++ b/apps/larp/build.rs
-@@ -31,6 +31,11 @@
+@@ -36,6 +36,11 @@ fn main() {
      if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
          println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
          println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
@@ -30,29 +14,48 @@ diff --git a/apps/larp/build.rs b/apps/larp/build.rs
      }
      replacements();
      build_id();
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index ff83a0ab..8c404fb7 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -260,7 +260,12 @@ pub fn run(
+     // Which processors title threads run on, before anything starts one.
+     larp_hle::modules::placement::start();
+     // The settings file before the hooks that read it.
+-    larp_hle::settings::load(larp_hle::runtime::title().settings_file());
++    let settings = std::env::var_os("OMEGA_GRAPHICS_FILE")
++        .filter(|path| !path.is_empty())
++        .map(std::path::PathBuf::from)
++        .unwrap_or_else(|| larp_hle::runtime::title().settings_file());
++    larp_hle::settings::load(settings);
++    larp_gpu::overlay::start::arm();
+     larp_loader::report_crashes();
+     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
+         if larp_loader::enable_parachute_guard(&hash, image.base()) {
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index aa464a9a..be42830e 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -14187,8 +14187,7 @@
-     /// ([`Meter::intervals_line`]).
-     presented: Option<std::time::Instant>,
+@@ -15580,8 +15580,7 @@ struct Meter {
      intervals: Vec<u32>,
+     prep_copies: HitchCopies,
+     back_copies: HitchCopies,
 -    /// The caption the window had, once read.
 -    caption: Option<Vec<u16>>,
 +    caption_set: bool,
      plots: Plots,
  }
  
-@@ -14204,7 +14203,7 @@
-             logged: now,
-             presented: None,
+@@ -15599,7 +15598,7 @@ impl Meter {
              intervals: Vec::new(),
+             prep_copies: HitchCopies::default(),
+             back_copies: HitchCopies::default(),
 -            caption: None,
 +            caption_set: false,
              plots: Plots::new(),
          }
      }
-@@ -14585,17 +14585,20 @@
+@@ -16032,17 +16031,20 @@ impl Meter {
                  }
              }
          }
@@ -63,17 +66,16 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
 -            let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
 -            buffer.truncate(n.max(0) as usize);
 -            self.caption = Some(buffer);
--        }
--        let Some(caption) = &self.caption else { return };
--        let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
--        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
 +        static SHOW_STATS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 +        let stats = *SHOW_STATS.get_or_init(|| {
 +            std::env::var_os("OMEGA_WINDOW_STATS").is_some_and(|value| value == "1")
 +        });
 +        if !stats && self.caption_set {
 +            return;
-+        }
+         }
+-        let Some(caption) = &self.caption else { return };
+-        let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
 +        self.caption_set = true;
 +        let title = if stats {
 +            format!("Omega | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame")
@@ -84,17 +86,14 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
          text.push(0);
          // Setting the text waits for the window's thread (a title thread,
          // which may not pump for a while), so a thread of ours does it and
-@@ -16013,25 +16013,22 @@
+@@ -17717,25 +17719,22 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
          }
          return false;
      }
 -    // Alt held: bit 29 of the key's flags.
-+    if hwnd as usize != shown {
-+        return false;
-+    }
-     const ALT: isize = 1 << 29;
+-    const ALT: isize = 1 << 29;
 -    // The key was already down: a repeat.
-     const REPEAT: isize = 1 << 30;
+-    const REPEAT: isize = 1 << 30;
 -    const VK_RETURN: usize = 0x0D;
 -    let enter = match message {
 -        WM_SYSKEYDOWN => wparam == VK_RETURN,
@@ -104,19 +103,21 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
 -        _ => false,
 -    };
 -    if !enter || lparam & ALT == 0 || hwnd as usize != shown {
--        return false;
--    }
++    if hwnd as usize != shown {
+         return false;
+     }
 -    if message == WM_SYSKEYDOWN && lparam & REPEAT == 0 {
 -        switch_borderless(HWND(hwnd));
--    }
--    true
++    const ALT: isize = 1 << 29;
++    const REPEAT: isize = 1 << 30;
 +    const VK_F11: usize = 0x7A;
 +    if message == WM_KEYDOWN && wparam == VK_F11 {
 +        if lparam & REPEAT == 0 {
 +            switch_borderless(HWND(hwnd));
 +        }
 +        return true;
-+    }
+     }
+-    true
 +    // Consume Alt+Enter so the title and the default window menu ignore it.
 +    lparam & ALT != 0
 +        && ((message == WM_SYSKEYDOWN && wparam == 0x0D)
@@ -124,7 +125,7 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
  }
  
  /// How a window was before [`switch_borderless`] made it cover its monitor.
-@@ -16427,6 +16424,8 @@
+@@ -18131,6 +18130,8 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
              hInstance: instance.into(),
              lpszClassName: CLASS,
              hCursor: LoadCursorW(None, IDC_ARROW)?,
@@ -133,7 +134,7 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
              ..Default::default()
          };
          RegisterClassExW(&class);
-@@ -16440,7 +16439,7 @@
+@@ -18144,7 +18145,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
          CreateWindowExW(
              WINDOW_EX_STYLE(0),
              CLASS,

@@ -3,12 +3,17 @@
 param(
     [string]$Upstream,
     [string]$RuntimeDirectory,
+    # NVIDIA's signed DLSS 5 Neural Rendering model (RTX 50). Copied into the
+    # slot's dlss folder when it matches the hash Vodka 0.7.3 pins.
+    [string]$NeuralRenderingDll = (Join-Path $env:LOCALAPPDATA 'Omega\nvidia-sdk\dlssnr\nvngx_dlssnr.dll'),
     [switch]$IfChanged,
     [ValidateRange(1, 32)][int]$Jobs = 4
 )
 
 $ErrorActionPreference = 'Stop'
-$revision = 'b41937665944205050d39aca516887a53b2796c9'
+# Vodka v0.7.3. Slots keep the v063- name: the launcher and packer match it.
+$revision = '8ae22b02f19c15bf0da60a8f0d4fb076004e88f7'
+$neuralRenderingHash = '2BC19BC09A7B89DD44F73E2AC0108FCC586E2154BDD0830F242F4F040E28789F'
 $project = Split-Path -Parent $PSScriptRoot
 $preview = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG'
 $build = Join-Path $project 'target\omega-vodka'
@@ -63,9 +68,9 @@ try {
     $source = Join-Path $build "source-$hash"
     if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
         if (!$Upstream) {
-            $Upstream = Join-Path $build 'upstream'
+            $Upstream = Join-Path $build 'upstream-073'
             if (!(Test-Path -LiteralPath (Join-Path $Upstream '.git'))) {
-                Invoke-Checked git @('clone', '--depth', '1', '--branch', 'v0.6.3', 'https://github.com/skuza-oss/vodka.git', $Upstream)
+                Invoke-Checked git @('clone', '--depth', '1', '--branch', 'v0.7.3', 'https://github.com/skuza-oss/vodka.git', $Upstream)
             }
         }
         $actual = Invoke-Checked git @('-C', $Upstream, 'rev-parse', "$revision^{commit}")
@@ -109,8 +114,8 @@ try {
     @'
 1 ICON "omega.ico"
 1 VERSIONINFO
-FILEVERSION 0,6,3,0
-PRODUCTVERSION 0,6,3,0
+FILEVERSION 0,7,3,0
+PRODUCTVERSION 0,7,3,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -119,11 +124,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Omega\0"
-            VALUE "FileVersion", "0.6.3.0\0"
+            VALUE "FileVersion", "0.7.3.0\0"
             VALUE "InternalName", "omega\0"
             VALUE "OriginalFilename", "omega.exe\0"
             VALUE "ProductName", "Omega VI\0"
-            VALUE "ProductVersion", "0.6.3.0\0"
+            VALUE "ProductVersion", "0.7.3.0\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -211,6 +216,25 @@ END
         }
     }
     & (Join-Path $source 'scripts\get-runtimes.ps1') -Destination $slot -Components D3D12,DLSS,DLSSRR,Streamline,MFG,FSR,XeSS,SDL3
+    # DLSS 5 Neural Rendering stays off until it is turned on in F1 or the launcher.
+    $neuralTarget = Join-Path $slot 'dlss\nvngx_dlssnr.dll'
+    if (Test-Path -LiteralPath $NeuralRenderingDll -PathType Leaf) {
+        $neuralSignature = Get-AuthenticodeSignature -LiteralPath $NeuralRenderingDll
+        if ((Get-FileHash -LiteralPath $NeuralRenderingDll).Hash -cne $neuralRenderingHash -or
+            $neuralSignature.Status -ne 'Valid' -or
+            $neuralSignature.SignerCertificate.Subject -notmatch '(^|, )CN=NVIDIA Corporation(,|$)') {
+            throw "$NeuralRenderingDll is not NVIDIA's signed DLSS 5 model that Vodka 0.7.3 pins."
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $neuralTarget) | Out-Null
+        Copy-Item -LiteralPath $NeuralRenderingDll -Destination $neuralTarget -Force
+    } elseif (Test-Path -LiteralPath $neuralTarget -PathType Leaf) {
+        if ((Get-FileHash -LiteralPath $neuralTarget).Hash -cne $neuralRenderingHash) {
+            Remove-Item -LiteralPath $neuralTarget
+            Write-Warning 'Removed an unpinned DLSS 5 model from the previous runtime files.'
+        }
+    } else {
+        Write-Warning "DLSS 5 Neural Rendering is unavailable: $NeuralRenderingDll was not found."
+    }
     Assert-Idle
     $files = foreach ($file in Get-ChildItem -LiteralPath $slot -File -Recurse) {
         @{ name = $file.FullName.Substring($slot.Length + 1); hash = (Get-FileHash -LiteralPath $file.FullName).Hash }

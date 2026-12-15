@@ -1,6 +1,36 @@
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 04dd42ff..1cf9a7a3 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -861,6 +861,7 @@ mod start_art;
+ pub mod ui_audio;
+ mod ui_sounds;
+ mod start_font;
++mod omega_hud;
+ 
+ pub fn close_start_window() {
+     crate::host::close_start_window();
+@@ -1003,6 +1004,9 @@ mod copy {
+     pub(super) fn prepare_corner(panel: &Panel, output: Output) -> Option<Prepared> {
+         let host = crate::host::host()?;
+         let format = output.format;
++        if let Some((picture, inset)) = super::omega_hud::draw(panel, output.width, output.height) {
++            return prepare(host, &picture, format, texel(format)?, inset);
++        }
+         let look = corner_look(panel, output)?;
+         let picture = raster(panel, look);
+         prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
+@@ -1044,6 +1048,7 @@ mod copy {
+ 
+     pub(super) fn release_start() {
+         *START.lock().unwrap_or_else(|e| e.into_inner()) = None;
++        start::release_background();
+     }
+ 
+     fn record_start(
 diff --git a/crates/larp-gpu/src/overlay/omega_hud.rs b/crates/larp-gpu/src/overlay/omega_hud.rs
 new file mode 100644
-index 0000000..54469c3
+index 00000000..20774174
 --- /dev/null
 +++ b/crates/larp-gpu/src/overlay/omega_hud.rs
 @@ -0,0 +1,184 @@
@@ -189,9 +219,10 @@ index 0000000..54469c3
 +    ))
 +}
 diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index 39750cda..b4157fa9 100644
 --- a/crates/larp-gpu/src/overlay/perf.rs
 +++ b/crates/larp-gpu/src/overlay/perf.rs
-@@ -860,9 +860,17 @@ mod sampler {
+@@ -864,9 +864,17 @@ mod sampler {
              ];
              rows.push(line("Console", crate::console::current().name(), Tone::Text));
              let id = option_env!("VODKA_BUILD_ID").and_then(|value| value.strip_prefix("omega-"));
@@ -212,6 +243,7 @@ diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/p
              rows.push(divider());
  
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 737a1971..5c8a40b1 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
 @@ -257,11 +257,23 @@ pub(super) fn view() -> View {
@@ -241,7 +273,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
      POINTER.lock().unwrap_or_else(|e| e.into_inner()).tiles = layout.tiles.iter()
          .map(|&(l, t, r, b)| (l / w, t / h, r / w, b / h)).collect();
-@@ -539,10 +539,10 @@ const BUTTON_IN_ROW: f32 = 0.78;
+@@ -539,10 +551,10 @@ const BUTTON_IN_ROW: f32 = 0.78;
  /// Paints the menu over `background` (the [`scene`]): `at` the tile picked, `quit` a second
  /// back quits, `gate` the start gate's line, `device` whose buttons are drawn.
  #[allow(clippy::too_many_arguments, reason = "the parts of one picture")]
@@ -254,39 +286,11 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      let k = l.k;
      let shadow = (2.0 * k).max(1.0) as i32;
  
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -810,6 +810,7 @@ mod start_art;
- pub mod ui_audio;
- mod ui_sounds;
- mod start_font;
-+mod omega_hud;
- 
- pub fn close_start_window() {
-     crate::host::close_start_window();
-@@ -911,6 +912,9 @@ mod copy {
- 
-     pub(super) fn prepare_corner(panel: &Panel, (width, height, format): CornerOutput) -> Option<Prepared> {
-         let host = crate::host::host()?;
-+        if let Some((picture, inset)) = super::omega_hud::draw(panel, width, height) {
-+            return prepare(host, &picture, format, texel(format)?, inset);
-+        }
-         let look = corner_look(panel, width, height)?;
-         let picture = raster(panel, look);
-         prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
-@@ -952,6 +956,7 @@ mod copy {
- 
-     pub(super) fn release_start() {
-         *START.lock().unwrap_or_else(|e| e.into_inner()) = None;
-+        start::release_background();
-     }
- 
-     fn record_start(
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 284dc195..485b9276 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -689,7 +689,7 @@ fn when_text(when: When) -> (&'static str, Tone) {
+@@ -787,7 +787,7 @@ fn when_text(when: When) -> (&'static str, Tone) {
  fn title_bar(page: usize) -> Row {
      let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
      let mut column = 42;
@@ -295,7 +299,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          let tone = if i == page { Tone::Value } else { Tone::Dim };
          let text = if i == page {
              format!("[{name}]")
-@@ -887,8 +887,8 @@ fn show(s: &State) {
+@@ -992,8 +992,8 @@ fn show(s: &mut State) {
      let mut rows = Vec::new();
      rows.push(title_bar(page));
      let about_page = match PAGES[page] {

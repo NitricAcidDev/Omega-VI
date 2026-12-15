@@ -1,5 +1,5 @@
 diff --git a/apps/larp/Cargo.toml b/apps/larp/Cargo.toml
-index bdc535b2..001460a8 100644
+index 631cefa0..86e97de7 100644
 --- a/apps/larp/Cargo.toml
 +++ b/apps/larp/Cargo.toml
 @@ -8,7 +8,7 @@ license.workspace = true
@@ -12,10 +12,10 @@ index bdc535b2..001460a8 100644
  
  [dependencies]
 diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
-index d8a94aaa..33b0a412 100644
+index 5f2995b3..c920827b 100644
 --- a/apps/larp/src/main.rs
 +++ b/apps/larp/src/main.rs
-@@ -76,9 +76,9 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
+@@ -77,9 +77,9 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
  
  #[derive(Parser)]
  #[command(
@@ -27,17 +27,17 @@ index d8a94aaa..33b0a412 100644
  )]
  struct Cli {
      #[command(subcommand)]
-@@ -87,6 +87,9 @@ struct Cli {
- 
- #[derive(Subcommand)]
- enum Command {
+@@ -118,6 +118,9 @@ enum Command {
+         #[arg(long, default_value_t = 24)]
+         blocks: u32,
+     },
 +    /// Print the supported graphics settings for the launcher.
 +    GraphicsCatalog,
 +
      /// Summarise one PE image: headers, sections, imports, TLS, build id.
      Inspect {
          file: PathBuf,
-@@ -210,6 +213,47 @@ enum Console {
+@@ -246,6 +249,47 @@ enum Console {
      SeriesS,
  }
  
@@ -85,127 +85,19 @@ index d8a94aaa..33b0a412 100644
  fn main() -> Result<()> {
      #[cfg(windows)]
      tune_allocator();
-@@ -220,6 +264,7 @@ fn main() -> Result<()> {
-     larp_tracy::wait_for_profiler();
-     let cli = Cli::parse();
-     match cli.command {
+@@ -282,6 +326,7 @@ fn main() -> Result<()> {
+             larp_gpu::sharpen::replay::run(&capture, &out, candidate.as_deref(), blocks)
+                 .map_err(anyhow::Error::msg)
+         }
 +        Command::GraphicsCatalog => graphics_catalog(),
          Command::Inspect {
              file,
              imports,
-diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index 6ec46a37..d1e881d9 100644
---- a/crates/larp-hle/src/settings.rs
-+++ b/crates/larp-hle/src/settings.rs
-@@ -1,7 +1,7 @@
- //! The layer's settings for the title (`larp_game::settings`): the
- //! settings file beside the saves, the values it gives put into the
- //! title's settings blocks at the title's own points, and the menu over
--//! the game that changes them (F10, [`input`]).
-+//! the game that changes them (F1, [`input`]).
- //!
- //! How a value reaches the title: at the entry of every
- //! `frame_settings_mgr_apply` ([`applying`]), the block the title is about
-diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
-index d6cb6a3f..887a7480 100644
---- a/crates/larp-hle/src/settings/menu.rs
-+++ b/crates/larp-hle/src/settings/menu.rs
-@@ -1,4 +1,4 @@
--//! The settings menu over the game: toggled with F10, driven by a pad's
-+//! The settings menu over the game: toggled with F1, driven by a pad's
- //! d-pad or left stick, A and B and the shoulders, or by the keyboard's
- //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
- //! gives the buttons held at each of its polls). While it is open, and
-@@ -200,7 +200,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
-             .or_else(|| raw_vks.iter().copied().find(|&vk| vk != 0));
-         if let Some(vk) = key_vk {
-             mnk::set_capturing_rebind(false);
--            if vk == 0x79 /* VK_F10 */ {
-+            if vk == 0x70 /* VK_F1 */ {
-                 close(s);
-                 s.menu.held = held;
-                 return true;
-@@ -663,9 +663,9 @@ fn when_text(when: When) -> (&'static str, Tone) {
- }
- 
- fn title_bar(page: usize) -> Row {
--    let mut title = vec![span(1, "Settings", Tone::Heading)];
-+    let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
-     let mut column = 42;
--    for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
-+    for (i, name) in ["Picture", "Advanced", "Controls"].iter().enumerate() {
-         let tone = if i == page { Tone::Value } else { Tone::Dim };
-         let text = if i == page {
-             format!("[{name}]")
-@@ -844,7 +844,7 @@ fn show_controls(s: &State) {
-     } else if s.menu.edit.is_some() {
-         "Left/Right choose   A/Enter set   B/Esc cancel"
-     } else {
--        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
-+        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F1 hide"
-     };
-     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-     overlay::show(Panel { columns: COLUMNS, rows });
-@@ -969,7 +969,7 @@ fn show(s: &State) {
-     let hints = if s.menu.edit.is_some() {
-         "Left/Right choose   A/Enter set   B/Esc cancel"
-     } else {
--        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
-+        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F1 hide"
-     };
-     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-     overlay::show(Panel {
-diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index c311cc9b..942ff4fc 100644
---- a/crates/larp-hle/src/modules/gameinput.rs
-+++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -39,7 +39,7 @@ mod ps5_trigger;
- mod touchpad;
- pub(crate) use mnk::aim_settings;
- 
--/// The F10 settings menu has the input.
-+/// The F1 settings menu has the input.
- pub(crate) fn f10_open() -> bool {
-     mnk::MENU_OPEN.load(Ordering::Relaxed)
- }
-@@ -380,16 +380,16 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
-     }
- }
- 
--/// The performance panel's key, F9 (`larp_gpu::overlay::perf`): each
-+/// The performance panel's key, F3 (`larp_gpu::overlay::perf`): each
- /// press shows or hides the panel. The title is not given the key.
- fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
--    const F9: u8 = 0x78;
-+    const F3: u8 = 0x72;
-     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
--    let held = keys.iter().any(|k| k.virtual_key == F9);
-+    let held = keys.iter().any(|k| k.virtual_key == F3);
-     if HELD.swap(held, Ordering::Relaxed) != held && held {
-         larp_gpu::overlay::perf::toggle();
-     }
--    keys.retain(|k| k.virtual_key != F9);
-+    keys.retain(|k| k.virtual_key != F3);
-     keys
- }
- 
-@@ -424,9 +424,9 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
- /// input the title gets a pad at rest and no keys.
- fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
-     use crate::settings as menu;
--    // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
-+    // Virtual keys: F1, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
-     const KEYS: [(u8, u32); 11] = [
--        (0x79, menu::TOGGLE),
-+        (0x70, menu::TOGGLE),
-         (0x76, menu::FIRST_PERSON),
-         (0x26, menu::UP),
-         (0x28, menu::DOWN),
 diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
-index e929496e..6ef3f871 100644
+index 9e8df021..95f9bc68 100644
 --- a/crates/larp-gpu/src/overlay.rs
 +++ b/crates/larp-gpu/src/overlay.rs
-@@ -214,10 +214,10 @@ impl Look {
+@@ -231,10 +231,10 @@ impl Look {
      }
  }
  
@@ -220,7 +112,7 @@ index e929496e..6ef3f871 100644
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  struct OverlayPalette {
      bg: [u8; 3],
-@@ -251,6 +251,22 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
+@@ -268,6 +268,22 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
  }
  
  impl OverlayPalette {
@@ -243,7 +135,7 @@ index e929496e..6ef3f871 100644
      const EMBER: Self = Self {
          bg: [0x0c, 0x0b, 0x0a],
          bg_elevated: [0x14, 0x12, 0x10],
-@@ -349,6 +365,7 @@ impl OverlayPalette {
+@@ -366,6 +382,7 @@ impl OverlayPalette {
  
      fn from_preset(name: &str) -> Option<Self> {
          match name.trim().to_ascii_lowercase().as_str() {
@@ -251,7 +143,7 @@ index e929496e..6ef3f871 100644
              "ember" => Some(Self::EMBER),
              "obsidian" => Some(Self::OBSIDIAN),
              "paper" => Some(Self::PAPER),
-@@ -360,7 +377,7 @@ impl OverlayPalette {
+@@ -377,7 +394,7 @@ impl OverlayPalette {
      }
  
      fn parse(spec: &str) -> Self {
@@ -260,7 +152,7 @@ index e929496e..6ef3f871 100644
          for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
              if let Some((key, val)) = part.split_once('=') {
                  if key.eq_ignore_ascii_case("preset") {
-@@ -409,7 +409,7 @@
+@@ -426,7 +443,7 @@ fn palette() -> &'static OverlayPalette {
              .ok()
              .filter(|s| !s.trim().is_empty())
              .map(|s| OverlayPalette::parse(&s))
@@ -269,7 +161,7 @@ index e929496e..6ef3f871 100644
      })
  }
  
-@@ -591,7 +591,16 @@
+@@ -649,7 +666,16 @@ fn raster(panel: &Panel, look: Look) -> Picture {
      }
      if look.border {
          let stripe = px(2).max(1);
@@ -287,3 +179,102 @@ index e929496e..6ef3f871 100644
      }
      for (column, top, big, text, colour) in texts {
          for (i, c) in text.chars().enumerate() {
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index cc3769c8..7aa28658 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -43,7 +43,7 @@ pub(crate) use feedback::set_feedback_strength;
+ use feedback::{Feedback, Motors};
+ pub(crate) use mnk::aim_settings;
+ 
+-/// The F10 settings menu has the input.
++/// The F1 settings menu has the input.
+ pub(crate) fn f10_open() -> bool {
+     mnk::MENU_OPEN.load(Ordering::Relaxed)
+ }
+@@ -379,16 +379,16 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
+     }
+ }
+ 
+-/// The performance panel's key, F9 (`larp_gpu::overlay::perf`): each
++/// The performance panel's key, F3 (`larp_gpu::overlay::perf`): each
+ /// press shows or hides the panel. The title is not given the key.
+ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+-    const F9: u8 = 0x78;
++    const F3: u8 = 0x72;
+     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-    let held = keys.iter().any(|k| k.virtual_key == F9);
++    let held = keys.iter().any(|k| k.virtual_key == F3);
+     if HELD.swap(held, Ordering::Relaxed) != held && held {
+         larp_gpu::overlay::perf::toggle();
+     }
+-    keys.retain(|k| k.virtual_key != F9);
++    keys.retain(|k| k.virtual_key != F3);
+     keys
+ }
+ 
+@@ -421,9 +421,9 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+ /// Menu inputs held on the host's pads (joined) and keyboard.
+ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
+     use crate::settings as menu;
+-    // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
++    // Virtual keys: F1, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+     const KEYS: [(u8, u32); 11] = [
+-        (0x79, menu::TOGGLE),
++        (0x70, menu::TOGGLE),
+         (0x76, menu::FIRST_PERSON),
+         (0x26, menu::UP),
+         (0x28, menu::DOWN),
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 05c02382..4cb8201a 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -1,7 +1,7 @@
+ //! The layer's settings for the title (`larp_game::settings`): the
+ //! settings file beside the saves, the values it gives put into the
+ //! title's settings blocks at the title's own points, and the menu over
+-//! the game that changes them (F10, [`input`]).
++//! the game that changes them (F1, [`input`]).
+ //!
+ //! How a value reaches the title: at the entry of every
+ //! `frame_settings_mgr_apply` ([`applying`]), the block the title is about
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 1166796f..5bfe5865 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -1,4 +1,4 @@
+-//! The settings menu over the game: toggled with F10, driven by a pad's
++//! The settings menu over the game: toggled with F1, driven by a pad's
+ //! d-pad or left stick, A and B and the shoulders, or by the keyboard's
+ //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
+ //! gives the buttons held at each of its polls). The menu takes the input
+@@ -753,9 +753,9 @@ fn when_text(when: When) -> (&'static str, Tone) {
+ }
+ 
+ fn title_bar(page: usize) -> Row {
+-    let mut title = vec![span(1, "Settings", Tone::Heading)];
++    let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
+     let mut column = 42;
+-    for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
++    for (i, name) in ["Picture", "Advanced", "Controls"].iter().enumerate() {
+         let tone = if i == page { Tone::Value } else { Tone::Dim };
+         let text = if i == page {
+             format!("[{name}]")
+@@ -940,7 +940,7 @@ fn show_controls(s: &State) {
+     } else if s.menu.edit.is_some() {
+         "Left/Right choose   A/Enter set   B/Esc cancel"
+     } else {
+-        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
++        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F1 hide"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel { columns: COLUMNS, rows });
+@@ -1076,7 +1076,7 @@ fn show(s: &mut State) {
+     } else if s.menu.edit.is_some() {
+         "Left/Right choose   A/Enter set   B/Esc cancel"
+     } else {
+-        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
++        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F1 hide"
+     };
+     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
+     overlay::show(Panel {

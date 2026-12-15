@@ -1,4 +1,18 @@
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index edac7d31..b1095aca 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -862,7 +862,7 @@ pub mod ui_audio;
+ mod ui_sounds;
+ mod start_font;
+ mod omega_hud;
+-mod omega_menu;
++pub mod omega_menu;
+ 
+ pub fn close_start_window() {
+     crate::host::close_start_window();
 diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/overlay/omega_menu.rs
+index 9ee2e6e7..00fd2fd4 100644
 --- a/crates/larp-gpu/src/overlay/omega_menu.rs
 +++ b/crates/larp-gpu/src/overlay/omega_menu.rs
 @@ -1,6 +1,74 @@
@@ -191,22 +205,26 @@ diff --git a/crates/larp-gpu/src/overlay/omega_menu.rs b/crates/larp-gpu/src/ove
      Some(Picture {
          width: px(WIDTH),
          height: px(HEIGHT),
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -816,7 +816,7 @@ pub mod ui_audio;
- mod ui_sounds;
- mod start_font;
- mod omega_hud;
--mod omega_menu;
-+pub mod omega_menu;
- 
- pub fn close_start_window() {
-     crate::host::close_start_window();
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index daed3efd..1a8d8c11 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -429,7 +429,9 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
+     }
+     crate::playtime::note_pads(pad_signature);
+     // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+-    const KEYS: [(u8, u32); 10] = [
++    const KEYS: [(u8, u32); 12] = [
++        (b'Q', menu::PREV_PAGE),
++        (b'E', menu::NEXT_PAGE),
+         (0x70, menu::TOGGLE),
+         (0x26, menu::UP),
+         (0x28, menu::DOWN),
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 130045b6..adfdd847 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -2020,6 +2020,18 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
+@@ -2858,6 +2858,18 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
          }
          PAD_CURSOR_HIDDEN.store(false, Relaxed);
      }
@@ -225,33 +243,20 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      if larp_gpu::overlay::start::showing() {
          use larp_gpu::overlay::start;
          if message == wm::WM_KILLFOCUS {
-diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
---- a/crates/larp-hle/src/modules/gameinput.rs
-+++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -432,7 +432,9 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
-     }
-     crate::playtime::note_pads(pad_signature);
-     // Virtual keys: F1, the arrows, Enter, Escape, Tab, Page Up, Page Down.
--    const KEYS: [(u8, u32); 10] = [
-+    const KEYS: [(u8, u32); 12] = [
-+        (b'Q', menu::PREV_PAGE),
-+        (b'E', menu::NEXT_PAGE),
-         (0x70, menu::TOGGLE),
-         (0x26, menu::UP),
-         (0x28, menu::DOWN),
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 8d203dd5..2c4f09a4 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -267,6 +267,7 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+@@ -270,6 +270,7 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
              ui_audio::warm();
              ui_audio::queue(Sound::Choose);
              s.menu.open = true;
 +            overlay::omega_menu::set_interactive(true);
-             s.menu.swallow = false;
+             s.menu.swallow = None;
              show(s);
          }
-@@ -279,6 +280,11 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
-         s.menu.swallow = false;
+@@ -351,6 +352,11 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+         }
          return false;
      }
 +    if let Some(hit) = overlay::omega_menu::take_click() {
@@ -262,7 +267,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      let now = Instant::now();
      let mut act = pressed;
      match s.menu.repeat {
-@@ -309,7 +315,56 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+@@ -383,11 +389,60 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
      true
  }
  
@@ -315,7 +320,11 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
 +}
 +
  fn close(s: &mut State) {
+     close_with(s, BACK_SOURCES);
+ }
+ 
+ fn close_with(s: &mut State, sources: u32) {
 +    overlay::omega_menu::set_interactive(false);
      ui_audio::queue(Sound::Close);
-     mnk::set_capturing_rebind(false);
-     s.menu.open = false;
+     fov::cancel(s);
+     s.menu.slider = None;

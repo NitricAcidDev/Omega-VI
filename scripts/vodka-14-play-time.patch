@@ -1,4 +1,5 @@
 diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
+index 213e8896..1babf71b 100644
 --- a/crates/larp-hle/src/lib.rs
 +++ b/crates/larp-hle/src/lib.rs
 @@ -16,6 +16,7 @@ mod host;
@@ -10,11 +11,12 @@ diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
  mod registry;
  pub mod rainrange;
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index e9ed9132..5607b357 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -424,6 +424,13 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
- /// input the title gets a pad at rest and no keys.
- fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+@@ -421,6 +421,13 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+ /// Menu inputs held on the host's pads (joined) and keyboard.
+ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
      use crate::settings as menu;
 +    let axes = [pad.left_x, pad.left_y, pad.right_x, pad.right_y, pad.left_trigger, pad.right_trigger];
 +    let mut pad_signature = u64::from(pad.buttons);
@@ -27,9 +29,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
      const KEYS: [(u8, u32); 10] = [
          (0x70, menu::TOGGLE),
 diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modules/xgamesave.rs
+index 59ed39f7..ac92fc0e 100644
 --- a/crates/larp-hle/src/modules/xgamesave.rs
 +++ b/crates/larp-hle/src/modules/xgamesave.rs
-@@ -493,6 +493,11 @@ impl Update {
+@@ -560,6 +560,11 @@ impl Update {
          if let Some(old) = &current {
              let _ = std::fs::remove_dir_all(&old.dir);
          }
@@ -41,14 +44,15 @@ diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modu
          S_OK
      }
  }
-@@ -536,12 +541,21 @@ fn delete(root: &Path, name: &str) -> HRESULT {
-         return io_error(&dir, &e);
+@@ -1067,6 +1072,7 @@ fn delete(root: &Path, name: &str) -> HRESULT {
+         return io_error!("delete_container", e);
      }
      let _ = std::fs::remove_dir_all(&gone);
 +    crate::playtime::deleted(name);
      S_OK
  }
  
+@@ -1102,6 +1108,14 @@ fn read_payload(path: &Path, expected: u64) -> Result<Vec<u8>, HRESULT> {
  /// Reads the named blobs (all of them for `None`) of a container.
  fn read(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
      let _saves = saves_lock();
@@ -61,10 +65,10 @@ diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modu
 +
 +fn read_locked(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
      let version = current_named(&c.dir, &c.name)
-         .map_err(|e| io_error(&c.dir, &e))?
+         .map_err(|e| io_error!("load_read_base", e))?
          .ok_or(BLOB_NOT_FOUND)?;
-@@ -664,7 +678,10 @@ extern "system" fn initialize_async(
-     let result = if saves.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+@@ -1254,7 +1268,10 @@ extern "system" fn initialize_async(
+         save_warning!("open_provider", "missing_save_root", NO_ACCESS);
          Err(NO_ACCESS)
      } else {
 -        Provider::open(&saves, text(config).as_deref()).map(|p| xasync::bytes(give(p)))
@@ -76,9 +80,10 @@ diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modu
      xasync::finished_with(block, (&raw const INIT).cast(), result)
  }
 diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
+index 551eefaf..694f1e6f 100644
 --- a/crates/larp-hle/src/mouselook.rs
 +++ b/crates/larp-hle/src/mouselook.rs
-@@ -903,6 +903,10 @@ pub fn radial_wheel_active() -> bool {
+@@ -927,6 +927,10 @@ pub fn radial_wheel_active() -> bool {
      }
  }
  
@@ -91,7 +96,7 @@ diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
  /// world (the weapon wheel included).
 diff --git a/crates/larp-hle/src/playtime.rs b/crates/larp-hle/src/playtime.rs
 new file mode 100644
-index 0000000..864dae4
+index 00000000..864dae44
 --- /dev/null
 +++ b/crates/larp-hle/src/playtime.rs
 @@ -0,0 +1,405 @@
@@ -501,15 +506,16 @@ index 0000000..864dae4
 +    }
 +}
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index d65ad9d7..284dc195 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -990,6 +990,9 @@ fn show(s: &State) {
+@@ -1103,6 +1103,9 @@ fn show(s: &mut State) {
          );
      }
      rows.push(rule());
 +    if let Some(time) = crate::playtime::line() {
 +        rows.push(row(Band::Plain, vec![span(1, time, Tone::Dim)]));
 +    }
-     let hints = if s.menu.edit.is_some() {
-         "Left/Right choose   A/Enter set   B/Esc cancel"
-     } else {
+     let hints = if s.menu.edit.is_some() && selected.is_some_and(|o| o.def.target == Target::FirstPersonFov) {
+         "Left/Right adjust   Down reset   A/Enter save   B/Esc cancel"
+     } else if s.menu.edit.is_some() {

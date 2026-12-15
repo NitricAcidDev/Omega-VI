@@ -1,388 +1,8 @@
-diff --git a/apps/larp/src/first_person_fov.rs b/apps/larp/src/first_person_fov.rs
-new file mode 100644
---- /dev/null
-+++ b/apps/larp/src/first_person_fov.rs
-@@ -0,0 +1,354 @@
-+//! First-person base FOV at the title's final camera handoff, build 1.0.2.1.
-+//!
-+//! References (MIT, no code imported): ChuangHoward902/gta6-fov-wheel,
-+//! 83a740dc, README (nominal vertical FOV and lens scaling), and
-+//! erfet/VI-FirstPerson, 03f6642e, src/main.cpp (final frame vs feedback).
-+//! The director selection and stack call site below come from the local build.
-+//! See also larpcity/larp#490 for the horizontal 16:9 convention.
-+
-+use larp_loader::callhook::{self, Regs};
-+use std::sync::OnceLock;
-+use std::sync::atomic::{AtomicUsize, Ordering};
-+
-+const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
-+const PUBLISH_CALL: usize = 0x00c6_cb20;
-+const PUBLISH: usize = 0x00f5_1cb0;
-+const STACK_FRAME: usize = 0x1d0;
-+const FOV: usize = 0x50;
-+const VIEW_STATE: usize = 0x0507_3c20;
-+const VIEW_VTABLE: usize = 0x065b_7d70;
-+const VIEW_MODE: usize = 0x98;
-+const GAMEPLAY_VTABLE: usize = 0x065b_6020;
-+const GAMEPLAY: usize = 0x099f_ece8;
-+const DIRECTOR: usize = 0x098c_14e8;
-+const DIRECTORS: usize = 0x098c_14f4;
-+const CAMERA: usize = 0x098c_1580;
-+const CAMERA_CLASS: usize = 0x098c_1590;
-+const CAMERAS: usize = 0x098c_15b4;
-+static BASE: AtomicUsize = AtomicUsize::new(0);
-+
-+fn trace_lens() -> bool {
-+    static TRACE: OnceLock<bool> = OnceLock::new();
-+    *TRACE.get_or_init(|| std::env::var("LARP_TRACE_FOV").as_deref() == Ok("1"))
-+}
-+
-+/// The reference is approximate. Apply a constant magnification change to
-+/// the actual lens so a zoom, including its easing, keeps the same ratio.
-+/// The frame copy at 0x53afaa0 accepts 1..=130 vertical degrees.
-+fn adjusted(native: f32, horizontal: f32) -> Option<f32> {
-+    if !(70.0..=120.0).contains(&horizontal) || !(1.0..=130.0).contains(&native) {
-+        return None;
-+    }
-+    let half_tan = |degrees: f32| (f64::from(degrees).to_radians() * 0.5).tan();
-+    let scale = half_tan(horizontal) * (9.0 / 16.0) / half_tan(54.0);
-+    let vertical = (2.0 * (half_tan(native) * scale).atan()).to_degrees() as f32;
-+    (1.0..=130.0).contains(&vertical).then_some(vertical)
-+}
-+
-+#[derive(Clone, Copy)]
-+struct Selection {
-+    gameplay: usize,
-+    director: usize,
-+    directors: u32,
-+    camera: usize,
-+    cameras: u32,
-+    class: u32,
-+}
-+
-+impl Selection {
-+    // The title's exclusive gameplay check (0x34fbb0), plus the camera
-+    // list built at 0xc6c7d9. Only accept the two gameplay classes tested
-+    // at 0xc6c67c and 0xc6c699. Skip blends and separate optical cameras.
-+    fn gameplay_only(self) -> bool {
-+        self.directors == 1
-+            && self.gameplay != 0
-+            && self.director == self.gameplay
-+            && self.cameras == 1
-+            && self.camera != 0
-+            && matches!(self.class, 0x1f13_c983 | 0xa2e9_2989)
-+    }
-+
-+    /// # Safety
-+    /// A live gameplay selection with its director and a live or null view.
-+    unsafe fn lens(self, base: usize, view: usize) -> Option<f32> {
-+        let director = self.director;
-+        // SAFETY: the live gameplay director's vtable, render state (0x5406d30),
-+        // contributing camera (0x53af744) and current child (0x420d51a).
-+        unsafe {
-+            if (director as *const usize).read() != base + GAMEPLAY_VTABLE
-+                || ((director + 0x258) as *const u32).read() != 1
-+                || ((director + 0x25e) as *const u8).read() != 0
-+                || ((director + 0x238) as *const usize).read() != self.camera
-+                || ((director + 0x910) as *const usize).read() != self.camera
-+            {
-+                return None;
-+            }
-+        }
-+
-+        // Require actual mode 2, never the requested mode or its fallback.
-+        // SAFETY: the accessor returns a live view component or null. The
-+        // director's independent output frame was copied at 0x53af717.
-+        unsafe {
-+            if view == 0
-+                || (view as *const usize).read() != base + VIEW_VTABLE
-+                || ((view + VIEW_MODE) as *const u32).read() != 2
-+            {
-+                return None;
-+            }
-+            Some(((director + 0x180 + FOV) as *const f32).read())
-+        }
-+    }
-+}
-+
-+// SAFETY: called synchronously by the camera thread between selection
-+// and publication, with the verified image mapped. The title holds both
-+// winning objects alive here. No object pointer survives this call.
-+unsafe fn gameplay_lens(base: usize) -> Option<f32> {
-+    // SAFETY: the list counts, winners and class have just been committed
-+    // by 0xc6c9a7..0xc6caf5. All globals are in this build's mapped data.
-+    let selected = unsafe {
-+        Selection {
-+            gameplay: ((base + GAMEPLAY) as *const usize).read(),
-+            director: ((base + DIRECTOR) as *const usize).read(),
-+            directors: ((base + DIRECTORS) as *const u32).read(),
-+            camera: ((base + CAMERA) as *const usize).read(),
-+            cameras: ((base + CAMERAS) as *const u32).read(),
-+            class: ((base + CAMERA_CLASS) as *const u32).read(),
-+        }
-+    };
-+    if trace_lens() {
-+        static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
-+        let state = ((selected.directors as usize) << 48)
-+            | ((selected.cameras as usize) << 32)
-+            | selected.class as usize;
-+        if PREVIOUS.swap(state, Ordering::Relaxed) != state {
-+            tracing::info!(
-+                "first-person FOV: directors={} cameras={} class={:08x} gameplay={}",
-+                selected.directors,
-+                selected.cameras,
-+                selected.class,
-+                selected.gameplay_only()
-+            );
-+        }
-+    }
-+    if !selected.gameplay_only() {
-+        return None;
-+    }
-+
-+    // SAFETY: same zero-argument accessor as the F7 selector.
-+    let view_state =
-+        unsafe { std::mem::transmute::<usize, extern "C" fn() -> usize>(base + VIEW_STATE) };
-+    // SAFETY: selected is the live gameplay selection and the accessor
-+    // returns a live view component or null.
-+    unsafe { selected.lens(base, view_state()) }
-+}
-+
-+fn apply(lens: &mut f32, native: f32, horizontal: f32) {
-+    // A different value is a later override or a reused, already adjusted
-+    // frame. Never derive a new angle from our previous output.
-+    if lens.to_bits() == native.to_bits()
-+        && let Some(value) = adjusted(native, horizontal)
-+    {
-+        *lens = value;
-+    }
-+}
-+
-+unsafe extern "C" fn before_publish(regs: *mut Regs) {
-+    let Some(horizontal) = larp_hle::settings::first_person_fov() else {
-+        return;
-+    };
-+    if !larp_hle::firstperson::on() {
-+        return;
-+    }
-+    let base = BASE.load(Ordering::Acquire);
-+    // SAFETY: callhook stores the original return slot at the end of Regs.
-+    let regs = unsafe { &*regs };
-+    let caller_sp = std::ptr::addr_of!(regs.ret) as usize + size_of::<u64>();
-+    if base == 0
-+        || regs.ret as usize != base + PUBLISH_CALL + 5
-+        || regs.rcx as usize != caller_sp + STACK_FRAME
-+    {
-+        return;
-+    }
-+    // SAFETY: checked publisher call, during the camera update.
-+    if let Some(native) = unsafe { gameplay_lens(base) } {
-+        // SAFETY: RCX points at the caller's aligned, private stack frame.
-+        // Only this field changes. The title publishes it at 0xf5202a.
-+        let lens = unsafe { &mut *((regs.rcx as usize + FOV) as *mut f32) };
-+        let before = *lens;
-+        apply(lens, native, horizontal);
-+        if trace_lens() {
-+            static FRAMES: AtomicUsize = AtomicUsize::new(0);
-+            let n = FRAMES.fetch_add(1, Ordering::Relaxed);
-+            if n < 3 || n.is_multiple_of(30) {
-+                tracing::info!(
-+                    "first-person FOV: frame={n} requested={horizontal} native={native:.3} input={before:.3} output={lens:.3}"
-+                );
-+            }
-+        }
-+    }
-+}
-+
-+fn supported(hash: &str) -> bool {
-+    hash.eq_ignore_ascii_case(BUILD)
-+}
-+
-+/// Called only after the selector hook succeeds, before title startup.
-+///
-+/// # Safety
-+/// `base` is the mapped title image identified by `hash`, still idle.
-+pub(super) unsafe fn install(hash: &str, base: usize) {
-+    if base == 0 || !supported(hash) {
-+        return;
-+    }
-+    // lea rcx,[rsp+1d0h] immediately before the sole call to the publisher.
-+    // Check the stack argument, the publisher's copy and the FOV store.
-+    const CHECKS: &[(usize, &[u8])] = &[
-+        (PUBLISH_CALL - 8, &[0x48, 0x8d, 0x8c, 0x24, 0xd0, 1, 0, 0]),
-+        (0x00f5_202a, &[0xe8, 0x81, 0xd8, 0x45, 0x04]),
-+        (0x053a_fac5, &[0xc5, 0xfa, 0x11, 0x41, 0x50]),
-+        (VIEW_STATE, &[0x48, 0x83, 0xec, 0x28, 0xe8, 0xa7, 0, 0, 0]),
-+    ];
-+    for &(rva, expected) in CHECKS {
-+        // SAFETY: the hash pins all four ranges to mapped title code.
-+        if unsafe { std::slice::from_raw_parts((base + rva) as *const u8, expected.len()) }
-+            != expected
-+        {
-+            tracing::warn!("first-person FOV disabled: unexpected code at title+{rva:#x}");
-+            return;
-+        }
-+    }
-+
-+    // SAFETY: verified idle image. redirect_call also checks the original
-+    // call target and preserves the publisher's ABI and registers.
-+    match unsafe { callhook::redirect_call(base + PUBLISH_CALL, base + PUBLISH, before_publish) } {
-+        Ok(()) => {
-+            BASE.store(base, Ordering::Release);
-+            tracing::debug!("first-person FOV: camera handoff at title+{PUBLISH_CALL:#x}");
-+        }
-+        Err(e) => tracing::warn!("first-person FOV disabled: {e}"),
-+    }
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+
-+    const GAME: Selection = Selection {
-+        gameplay: 1,
-+        director: 1,
-+        directors: 1,
-+        camera: 2,
-+        cameras: 1,
-+        class: 0x1f13_c983,
-+    };
-+
-+    #[test]
-+    fn only_the_single_gameplay_camera_qualifies() {
-+        assert!(GAME.gameplay_only());
-+        assert!(
-+            Selection {
-+                class: 0xa2e9_2989,
-+                ..GAME
-+            }
-+            .gameplay_only()
-+        );
-+        for other in [
-+            Selection {
-+                director: 3,
-+                ..GAME
-+            },
-+            Selection {
-+                gameplay: 0,
-+                director: 0,
-+                ..GAME
-+            },
-+            Selection {
-+                directors: 2,
-+                ..GAME
-+            },
-+            Selection { camera: 0, ..GAME },
-+            Selection { cameras: 2, ..GAME },
-+            Selection { class: 0, ..GAME },
-+        ] {
-+            assert!(!other.gameplay_only());
-+        }
-+    }
-+
-+    #[test]
-+    fn requires_a_current_first_person_view_and_matching_child() {
-+        let mut director = [0usize; 0x918 / 8];
-+        let mut view = [0usize; 0x100 / 8];
-+        director[0] = GAMEPLAY_VTABLE;
-+        director[0x258 / 8] = 1;
-+        director[0x238 / 8] = GAME.camera;
-+        director[0x910 / 8] = GAME.camera;
-+        director[(0x180 + FOV) / 8] = 54.0f32.to_bits() as usize;
-+        view[0] = VIEW_VTABLE;
-+        let read = |director: &[usize], view: &[usize]| {
-+            let address = director.as_ptr() as usize;
-+            let selected = Selection {
-+                director: address,
-+                gameplay: address,
-+                ..GAME
-+            };
-+            // SAFETY: aligned local arrays covering all the fields above.
-+            unsafe { selected.lens(0, view.as_ptr() as usize) }
-+        };
-+        for mode in [0, 1, 3] {
-+            view[VIEW_MODE / 8] = mode;
-+            assert_eq!(read(&director, &view), None);
-+        }
-+        view[VIEW_MODE / 8] = 2;
-+        assert_eq!(read(&director, &view), Some(54.0));
-+        for offset in [0, 0x238, 0x258, 0x910] {
-+            let mut other = director;
-+            other[offset / 8] = 0;
-+            assert_eq!(read(&other, &view), None);
-+        }
-+        view[0] = 0;
-+        assert_eq!(read(&director, &view), None);
-+    }
-+
-+    #[test]
-+    fn horizontal_reference_and_relative_zoom_are_preserved() {
-+        for degrees in 70..=120 {
-+            let requested = degrees as f32;
-+            let normal = adjusted(54.0, requested).unwrap();
-+            let zoom = adjusted(27.0, requested).unwrap();
-+            let tangent = |v: f32| (v.to_radians() * 0.5).tan();
-+            let horizontal = (2.0 * (tangent(normal) * (16.0 / 9.0)).atan()).to_degrees();
-+            assert!((horizontal - requested).abs() < 0.0001);
-+            assert!(
-+                (tangent(zoom) / tangent(normal) - tangent(27.0) / tangent(54.0)).abs() < 0.00001
-+            );
-+        }
-+    }
-+
-+    #[test]
-+    fn never_rescales_a_reused_frame_or_replaces_an_override() {
-+        let mut frame = 54.0;
-+        let expected = adjusted(54.0, 110.0).unwrap();
-+        for _ in 0..100 {
-+            apply(&mut frame, 54.0, 110.0);
-+            assert_eq!(frame, expected);
-+        }
-+        let mut other = 24.0;
-+        apply(&mut other, 54.0, 110.0);
-+        assert_eq!(other, 24.0);
-+    }
-+
-+    #[test]
-+    fn invalid_lenses_and_unsupported_builds_are_untouched() {
-+        for native in [0.0, -1.0, 131.0, f32::NAN, f32::INFINITY] {
-+            assert_eq!(adjusted(native, 90.0), None);
-+        }
-+        for target in [0.0, 69.0, 121.0, f32::NAN, f32::INFINITY] {
-+            assert_eq!(adjusted(54.0, target), None);
-+        }
-+        assert_eq!(adjusted(130.0, 120.0), None);
-+        assert!(supported(BUILD));
-+        assert!(!supported("unknown"));
-+        assert!(!supported(&BUILD[..8]));
-+    }
-+}
-diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
---- a/apps/larp/src/main.rs
-+++ b/apps/larp/src/main.rs
-@@ -6,6 +6,7 @@
- mod agility;
- mod census;
- mod copyback;
-+mod first_person_fov;
- mod heap_events;
- mod hooks;
- mod inspect;
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -316,6 +316,7 @@
-     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
-     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
-     crate::hooks::streamed_final(&hash, image.base());
-+    crate::hooks::first_person(&hash, image.base());
-     larp_hle::mouselook::install_for(&hash, image.base());
-     larp_hle::vehicle::install_for(&hash, image.base());
-     larp_hle::native_actions::install_for(&hash, image.base());
 diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index efedb494..6251584d 100644
 --- a/apps/larp/src/hooks.rs
 +++ b/apps/larp/src/hooks.rs
-@@ -2366,7 +2366,7 @@
+@@ -2588,7 +2588,7 @@ extern "C" fn first_person_select() {
  
  /// Detours the title's camera selector in the image at `base`, if it is a
  /// build we have it for: the `first_person` option (the settings file, the
@@ -391,21 +11,43 @@ diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
  /// before the title runs.
  pub fn first_person(blake3_hex: &str, base: usize) {
      let Some(p) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.first_person.as_ref()) else {
-@@ -2381,7 +2381,12 @@
-     match unsafe {
+@@ -2604,7 +2604,8 @@ pub fn first_person(blake3_hex: &str, base: usize) {
          larp_loader::detour(base + f.rva, f.entry, f.rip_relative, first_person_select as *const () as usize, &FIRST_PERSON_SELECT)
      } {
--        Ok(()) => tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F7 or the menu)", f.rva),
-+        Ok(()) => {
+         Ok(()) => {
+-            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F7 or the menu)", f.rva);
 +            larp_hle::firstperson::mark_available();
-+            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F5 or the menu)", f.rva);
-+            // SAFETY: same idle, hash-identified image as the selector above.
-+            unsafe { crate::first_person_fov::install(blake3_hex, base) };
-+        }
-         Err(e) => tracing::warn!("hook: the camera selector at title+{:#x} not placed: {e}; the first-person option does nothing", f.rva),
-     }
- }
++            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F5, F7 or the menu)", f.rva);
+             // SAFETY: same idle, hash-identified image as the selector above.
+             unsafe { crate::first_person_fov::install(blake3_hex, base) };
+         }
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 59cde3a9..78856ca4 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -327,6 +327,7 @@ pub fn run(
+     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
+     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
+     crate::hooks::streamed_final(&hash, image.base());
++    crate::hooks::first_person(&hash, image.base());
+     larp_hle::mouselook::install_for(&hash, image.base());
+     larp_hle::vehicle::install_for(&hash, image.base());
+     larp_hle::native_actions::install_for(&hash, image.base());
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index f013d759..203324d7 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -537,7 +537,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "neural_rendering",
+         page: Page::Picture,
+         label: "Neural Rendering (DLSS 5)",
+-        about: "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
++        about: "Off by default. Needs DLSS, FSR or XeSS upscaling. RTX 50 cards use the NVIDIA-signed model Omega installs. Costs FPS and VRAM.",
+         target: Target::NeuralRendering,
+         choices: &[c("off", 0.0), c("on", 1.0)],
+         when: When::Now,
 diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperson.rs
+index 38eb47a2..9e99b3a4 100644
 --- a/crates/larp-hle/src/firstperson.rs
 +++ b/crates/larp-hle/src/firstperson.rs
 @@ -1,6 +1,6 @@
@@ -416,7 +58,7 @@ diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperso
  //!
  //! The title's own test for that view is true when its view mode is 2; its
  //! camera selector then picks the first-person camera. While the option is
-@@ -14,9 +14,19 @@
+@@ -14,10 +14,20 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
  const FIRST_PERSON: u32 = 2;
  
  static ON: AtomicBool = AtomicBool::new(false);
@@ -424,7 +66,7 @@ diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperso
  /// The mode is ours, and what the title's was.
  static HELD: AtomicBool = AtomicBool::new(false);
  static SAVED: AtomicU32 = AtomicU32::new(0);
-+
+ 
 +/// Called after the build's camera detour is installed.
 +pub fn mark_available() {
 +    AVAILABLE.store(true, Ordering::Release);
@@ -433,162 +75,21 @@ diff --git a/crates/larp-hle/src/firstperson.rs b/crates/larp-hle/src/firstperso
 +pub fn available() -> bool {
 +    AVAILABLE.load(Ordering::Acquire)
 +}
- 
++
  /// The option's value (`crate::settings`).
  pub fn set(on: bool) {
-diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
---- a/crates/larp-game/src/settings.rs
-+++ b/crates/larp-game/src/settings.rs
-@@ -57,6 +57,8 @@
-     TextureDetail,
-     /// The title's first-person camera: 0 off, 1 on.
-     FirstPerson,
-+    /// Horizontal field of view at 16:9. Default leaves the camera alone.
-+    FirstPersonFov,
-     /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
-     /// title's own look).
-     ScreenEffect(ScreenEffect),
-@@ -98,6 +100,7 @@
-             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
-             Target::TextureDetail => Some("full"),
-             Target::FirstPerson => Some("off"),
-+            Target::FirstPersonFov => Some("game"),
-             Target::ScreenEffect(_) => Some("on"),
-             Target::DisplayMode => Some("borderless"),
-             Target::StatsTransparency => Some("0%"),
-@@ -122,6 +125,7 @@
-             | Target::FrameGenerator
-             | Target::TextureDetail
-             | Target::FirstPerson
-+            | Target::FirstPersonFov
-             | Target::ScreenEffect(_)
-             | Target::DisplayMode
-             | Target::StatsTransparency
-@@ -300,6 +304,13 @@
- 
- const fn c(text: &'static str, value: f64) -> Choice {
-     Choice { text, value }
-+}
-+
-+// Keep the INI text and the available angles identical.
-+macro_rules! degrees {
-+    ($($angle:literal),+ $(,)?) => {
-+        &[$(c(stringify!($angle), $angle as f64)),+]
-+    };
- }
- 
- const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
-@@ -650,6 +661,32 @@
-             c("29/30", 10.0),
-         ],
-         when: When::Reset,
-+        env: None,
-+    },
-+    Setting {
-+        key: "first_person",
-+        page: Page::Picture,
-+        label: "First-person view",
-+        about: "Switches to the character's view on foot and while driving. F5 also toggles it. Game build 1.0.2.1 only.",
-+        target: Target::FirstPerson,
-+        choices: SWITCH,
-+        when: When::Now,
-+        env: None,
-+    },
-+    Setting {
-+        key: "first_person_fov",
-+        page: Page::Picture,
-+        label: "First-person FOV",
-+        about: "Base horizontal field of view at 16:9. Zoom still works.",
-+        target: Target::FirstPersonFov,
-+        choices: degrees![
-+            70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-+            80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
-+            90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-+            100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
-+            110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
-+        ],
-+        when: When::Now,
-         env: None,
-     },
-     Setting {
-diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
---- a/crates/larp-hle/src/settings.rs
-+++ b/crates/larp-hle/src/settings.rs
-@@ -27,7 +27,7 @@
- 
- use std::path::{Path, PathBuf};
- use std::sync::Mutex;
--use std::sync::atomic::{AtomicBool, Ordering};
-+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
- 
- use larp_game::hooks::SettingsManager;
- use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
-@@ -225,6 +225,7 @@
-         Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
-         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
-         // option's own values.
-+        Target::FirstPersonFov => parse(s, text.trim()).flatten().map(|i| s.choices[i].value),
-         Target::TextureDetail | Target::FirstPerson => match text.trim() {
-             "0" => Some(0.0),
-             "1" => Some(1.0),
-@@ -260,6 +261,14 @@
- 
- /// Gives the layer the value of one of its own options that takes effect
- /// while the title runs (`None`: its default); nothing for the others.
-+static FIRST_PERSON_FOV: AtomicU8 = AtomicU8::new(0);
-+
-+/// Horizontal first-person FOV at 16:9, or None to leave the game in control.
-+pub fn first_person_fov() -> Option<f32> {
-+    let degrees = FIRST_PERSON_FOV.load(Ordering::Relaxed);
-+    (degrees != 0).then_some(f32::from(degrees))
-+}
-+
- fn ours(target: Target, value: Option<f64>) {
-     use larp_gpu::reflex::{self, Mode};
-     match target {
-@@ -284,6 +293,7 @@
-         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
-         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
-         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
-+        Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
-         // Read once, at the first translation; the aim vignette by `apps/larp` through
-         // [`screen_effect_kept`].
-         Target::ScreenEffect(effect) => {
-@@ -322,7 +332,9 @@
-         Target::Hdr => larp_gpu::hdr::status(),
-         Target::CrowdDensity => crate::population::crowd_status(),
-         Target::TrafficDensity => crate::population::traffic_status(),
-+        Target::FirstPerson if !crate::firstperson::available() => "Unavailable for this game build.".into(),
-         Target::FirstPerson
-+        | Target::FirstPersonFov
-         | Target::ScreenEffect(_)
-         | Target::DrawScale
-         | Target::StatsTransparency
-@@ -656,6 +668,7 @@
-             | Target::FrameGenerator
-             | Target::TextureDetail
-             | Target::FirstPerson
-+            | Target::FirstPersonFov
-             | Target::ScreenEffect(_)
-             | Target::DisplayMode
-             | Target::StatsTransparency
-@@ -693,6 +706,7 @@
-             | Target::FrameGenerator
-             | Target::TextureDetail
-             | Target::FirstPerson
-+            | Target::FirstPersonFov
-             | Target::ScreenEffect(_)
-             | Target::DisplayMode
-             | Target::StatsTransparency
+     ON.store(on, Ordering::Release);
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index d7553982..ae9be1c5 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1331,9 +1331,19 @@
+@@ -1831,9 +1831,20 @@ fn hotkey_index(name: &str) -> Option<usize> {
      HOTKEY_NAMES.iter().position(|key| key.eq_ignore_ascii_case(name))
  }
  
 +fn overlay_hotkey_allowed(vk: u8) -> bool {
-+    (0x70..=0x7B).contains(&vk) && !matches!(vk, 0x73 | 0x74 | 0x75 | 0x77 | 0x7A)
++    // F4-F8 and F11 belong to other runner and mod shortcuts.
++    (0x70..=0x7B).contains(&vk) && !matches!(vk, 0x73..=0x77 | 0x7A)
 +}
 +
  pub(super) fn overlay_hotkeys() -> [u8; 2] {
@@ -604,16 +105,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      })
  }
  
-@@ -1410,12 +1420,12 @@
+@@ -1913,12 +1924,12 @@ pub(crate) fn format_binding(control_key: &str) -> String {
  pub(crate) fn set_binding(control_key: &str, vk: Option<u8>) -> Result<PathBuf, String> {
      if let Some(index) = hotkey_index(control_key) {
          let vk = vk.unwrap_or(DEFAULT_HOTKEYS[index]);
 -        if !(0x70..=0x7B).contains(&vk) {
 -            return Err("Choose F1 through F12 for an Omega shortcut.".to_owned());
--        }
 +        if !overlay_hotkey_allowed(vk) {
-+            return Err("Choose F1–F3, F7, F9, F10 or F12 for this shortcut.".to_owned());
-+        }
++            return Err("Choose F1–F3, F9, F10 or F12 for this shortcut.".to_owned());
+         }
 +        let other = overlay_hotkeys()[1 - index];
          return save_edit(|text| {
 -            let old = parse(text)?;
@@ -622,7 +122,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
                  return Err("Settings and the stats overlay need different keys.".to_owned());
              }
              Ok(upsert_ini_key(text, control_key, &[], &vk_name(vk)))
-@@ -2512,6 +2522,12 @@
+@@ -3324,6 +3335,12 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
                          let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                          tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (Ctrl+Alt+F5)");
                      }
@@ -635,3 +135,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
                      0x75 /* VK_F6 */ if mod_chord => {
                          let unlocked = !USER_UNLOCKED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                          if unlocked {
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index f8178343..72aaea40 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -354,6 +354,7 @@ fn ours_status(target: Target) -> String {
+         Target::Hdr => larp_gpu::hdr::status(),
+         Target::CrowdDensity => crate::population::crowd_status(),
+         Target::TrafficDensity => crate::population::traffic_status(),
++        Target::FirstPerson if !crate::firstperson::available() => "Unavailable for this game build.".into(),
+         Target::FirstPerson
+         | Target::FirstPersonFov
+         | Target::ScreenEffect(_)

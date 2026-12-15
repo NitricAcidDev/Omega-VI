@@ -1,7 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
+index a0f87984..546380b8 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -279,6 +279,7 @@ dependencies = [
+@@ -288,6 +288,7 @@ dependencies = [
   "larp-pipeline",
   "larp-shader",
   "larp-tracy",
@@ -10,9 +11,10 @@ diff --git a/Cargo.lock b/Cargo.lock
   "tracing",
   "windows",
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 8c404fb7..9e3f07c6 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -247,6 +247,20 @@ pub fn run(
+@@ -265,6 +265,20 @@ pub fn run(
          .map(std::path::PathBuf::from)
          .unwrap_or_else(|| larp_hle::runtime::title().settings_file());
      larp_hle::settings::load(settings);
@@ -32,10 +34,45 @@ diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
 +    });
      larp_gpu::overlay::start::arm();
      larp_loader::report_crashes();
-     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
+diff --git a/crates/larp-formats/src/gfx.rs b/crates/larp-formats/src/gfx.rs
+index fdbfbb7e..565688fb 100644
+--- a/crates/larp-formats/src/gfx.rs
++++ b/crates/larp-formats/src/gfx.rs
+@@ -8,6 +8,9 @@
+ use std::collections::HashMap;
+ use std::ops::Range;
+ 
++mod art;
++pub use art::{Layer, Paint};
++
+ /// Tag codes of the SWF tag stream.
+ const END: u16 = 0;
+ const SHOW_FRAME: u16 = 1;
+@@ -344,6 +347,20 @@ impl<'a> Movie<'a> {
+         look(body.get(2..)?)
+     }
+ 
++    /// Omega (runner-231): what the shape `id` paints ([`Layer`]), when one `DefineShape3`
++    /// defines it and its fields can be read.
++    #[must_use]
++    pub fn shape_art(&self, id: u16) -> Option<Vec<Layer>> {
++        if self.shape_counts.get(&id) != Some(&1) {
++            return None;
++        }
++        let body = self
++            .bodies(DEFINE_SHAPE_3)
++            .find(|body| u16_at(body, 0) == Some(id))?;
++        art::read(body.get(2..)?)
++    }
++
++
+     /// Whether the movie defines buttons, whose records place characters
+     /// this module does not read.
+     #[must_use]
 diff --git a/crates/larp-formats/src/gfx/art.rs b/crates/larp-formats/src/gfx/art.rs
 new file mode 100644
-index 0000000..25eb990
+index 00000000..25eb9902
 --- /dev/null
 +++ b/crates/larp-formats/src/gfx/art.rs
 @@ -0,0 +1,254 @@
@@ -293,41 +330,21 @@ index 0000000..25eb990
 +    }
 +    Some(layers)
 +}
-diff --git a/crates/larp-formats/src/gfx.rs b/crates/larp-formats/src/gfx.rs
---- a/crates/larp-formats/src/gfx.rs
-+++ b/crates/larp-formats/src/gfx.rs
-@@ -8,6 +8,9 @@
- use std::collections::HashMap;
- use std::ops::Range;
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+index 899e3ef0..b7e9cf15 100644
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -28,6 +28,8 @@ use larp_formats::gfx::{
+ mod font;
+ #[cfg(windows)]
+ pub mod hook;
++#[cfg(windows)]
++pub mod menu;
+ mod playstation;
  
-+mod art;
-+pub use art::{Layer, Paint};
-+
- /// Tag codes of the SWF tag stream.
- const END: u16 = 0;
- const SHOW_FRAME: u16 = 1;
-@@ -319,6 +322,20 @@ impl<'a> Movie<'a> {
-         look(body.get(2..)?)
-     }
- 
-+    /// Omega (runner-231): what the shape `id` paints ([`Layer`]), when one `DefineShape3`
-+    /// defines it and its fields can be read.
-+    #[must_use]
-+    pub fn shape_art(&self, id: u16) -> Option<Vec<Layer>> {
-+        if self.shape_counts.get(&id) != Some(&1) {
-+            return None;
-+        }
-+        let body = self
-+            .bodies(DEFINE_SHAPE_3)
-+            .find(|body| u16_at(body, 0) == Some(id))?;
-+        art::read(body.get(2..)?)
-+    }
-+
-+
-     /// Whether the movie defines buttons, whose records place characters
-     /// this module does not read.
-     #[must_use]
+ /// What the icon movie's button pictures become.
 diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts/hook.rs
+index f9f74a2e..c3be4d93 100644
 --- a/crates/larp-game/src/prompts/hook.rs
 +++ b/crates/larp-game/src/prompts/hook.rs
 @@ -208,6 +208,13 @@ static KEPT: Mutex<Kept> = Mutex::new(Kept {
@@ -346,7 +363,7 @@ diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts
  }
 diff --git a/crates/larp-game/src/prompts/menu.rs b/crates/larp-game/src/prompts/menu.rs
 new file mode 100644
-index 0000000..f55fdc7
+index 00000000..f55fdc7d
 --- /dev/null
 +++ b/crates/larp-game/src/prompts/menu.rs
 @@ -0,0 +1,105 @@
@@ -455,19 +472,8 @@ index 0000000..f55fdc7
 +        }
 +    }
 +}
-diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
---- a/crates/larp-game/src/prompts.rs
-+++ b/crates/larp-game/src/prompts.rs
-@@ -27,6 +27,8 @@ use larp_formats::gfx::{
- mod font;
- #[cfg(windows)]
- pub mod hook;
-+#[cfg(windows)]
-+pub mod menu;
- mod playstation;
- 
- /// What the icon movie's button pictures become.
 diff --git a/crates/larp-gpu/Cargo.toml b/crates/larp-gpu/Cargo.toml
+index 6911d006..5ece83e7 100644
 --- a/crates/larp-gpu/Cargo.toml
 +++ b/crates/larp-gpu/Cargo.toml
 @@ -14,6 +14,7 @@ tracing.workspace = true
@@ -477,11 +483,12 @@ diff --git a/crates/larp-gpu/Cargo.toml b/crates/larp-gpu/Cargo.toml
 +opus-pure.workspace = true
  larp-formats.workspace = true
  larp-pipeline.workspace = true
- larp-shader.workspace = true
+ larp-shader = { workspace = true, features = ["host"] }
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index b612e3ac..ea8f4bf8 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -15025,6 +15025,14 @@ impl Host {
+@@ -16484,6 +16484,14 @@ impl Host {
                  Ordering::Release,
              );
              SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
@@ -496,7 +503,33 @@ diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
              // Apply startup window mode asynchronously via PostMessageW to the
              // window thread so we never deadlock the Win32 message loop from
              // the render thread. Defaults to borderless fullscreen unless
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 9f3acc34..3d395a2b 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -852,6 +852,9 @@ use copy::{Output as CornerOutput, Prepared, prepare_corner};
+ 
+ /// The copy of the drawn panel into the back buffer (D3D12).
+ pub mod start;
++mod start_art;
++pub mod ui_audio;
++mod ui_sounds;
+ mod start_font;
+ 
+ pub fn close_start_window() {
+@@ -1052,7 +1055,9 @@ mod copy {
+         if !start::showing() {
+             return None;
+         }
+-        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != view) {
++        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != view)
++            || start::refresh_native_prompts(view)
++        {
+             let picture = start::paint((width, height), view)?;
+             let prepared = prepare(host, &picture, format, texel, 0)?;
+             *cached = Some(StartPicture { output, view, prepared });
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index bfaf330a..95790cc0 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
 @@ -6,6 +6,44 @@ use std::sync::atomic::{AtomicBool, Ordering};
@@ -631,7 +664,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      c.text_mid(hx0 as i32, mid as i32, pick, Face::ui(l.px(24.0), false), (220, 205, 232), false);
 diff --git a/crates/larp-gpu/src/overlay/start_art.rs b/crates/larp-gpu/src/overlay/start_art.rs
 new file mode 100644
-index 0000000..e21a854
+index 00000000..e21a854d
 --- /dev/null
 +++ b/crates/larp-gpu/src/overlay/start_art.rs
 @@ -0,0 +1,128 @@
@@ -765,7 +798,7 @@ index 0000000..e21a854
 +}
 diff --git a/crates/larp-gpu/src/overlay/ui_audio.rs b/crates/larp-gpu/src/overlay/ui_audio.rs
 new file mode 100644
-index 0000000..d16dfd5
+index 00000000..d16dfd59
 --- /dev/null
 +++ b/crates/larp-gpu/src/overlay/ui_audio.rs
 @@ -0,0 +1,205 @@
@@ -976,7 +1009,7 @@ index 0000000..d16dfd5
 +pub(crate) fn play(_: Sound) {}
 diff --git a/crates/larp-gpu/src/overlay/ui_sounds.rs b/crates/larp-gpu/src/overlay/ui_sounds.rs
 new file mode 100644
-index 0000000..6524e45
+index 00000000..6524e45d
 --- /dev/null
 +++ b/crates/larp-gpu/src/overlay/ui_sounds.rs
 @@ -0,0 +1,546 @@
@@ -1526,38 +1559,15 @@ index 0000000..6524e45
 +    0xD1, 0xC9, 0x86, 0x21, 0xEB, 0xC9, 0x1F, 0x00, 0xFB, 0x5A, 0x72, 0x70, 0x88, 0x00, 0x1F, 0x85, 0xFE, 0x65, 0x37, 0x1B,
 +    0x73, 0x85, 0xAF, 0x24, 0xFB, 0x36, 0xD2,
 +];
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -801,6 +801,9 @@ use copy::{CornerOutput, Prepared, prepare_corner};
- 
- /// The copy of the drawn panel into the back buffer (D3D12).
- pub mod start;
-+mod start_art;
-+pub mod ui_audio;
-+mod ui_sounds;
- mod start_font;
- 
- pub fn close_start_window() {
-@@ -960,7 +963,9 @@ mod copy {
-         if !start::showing() {
-             return None;
-         }
--        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != view) {
-+        if cached.as_ref().is_none_or(|picture| picture.output != output || picture.view != view)
-+            || start::refresh_native_prompts(view)
-+        {
-             let picture = start::paint((width, height), view)?;
-             let prepared = prepare(host, &picture, format, texel, 0)?;
-             *cached = Some(StartPicture { output, view, prepared });
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 491008b6..5eb16bb3 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -494,6 +494,7 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
+@@ -589,6 +589,7 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
              start::Action::Quit => larp_gpu::overlay::close_start_window(),
          }
      }
 +    larp_gpu::overlay::ui_audio::flush();
      let taken = settings_took_input || start_screen;
-     keys.retain(|key| key.virtual_key != 0x76);
-     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
+     filter_menu_input(&mut pad, &mut keys, back.held, closing);
+     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);

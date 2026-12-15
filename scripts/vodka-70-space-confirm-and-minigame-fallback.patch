@@ -1,7 +1,8 @@
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index efa30cc9..4a05dcf6 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1328,6 +1328,29 @@ pub(crate) fn menu_accept_gates_foot_keys() -> bool {
+@@ -1820,6 +1820,29 @@ pub(crate) fn menu_accept_gates_foot_keys() -> bool {
      })
  }
  
@@ -31,7 +32,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  /// Omega: X sends the pad's X while driving when no binding claims the X key.
  /// `OMEGA_DRIVE_X=0` turns this off.
  fn drive_x_enabled() -> bool {
-@@ -1675,6 +1698,7 @@ pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool, bool)
+@@ -2386,6 +2409,7 @@ pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool, bool)
      (jump, sprint, crouch)
  }
  
@@ -39,12 +40,14 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  fn eval_pad(
      b: &Bindings,
      held: impl Fn(u8) -> bool,
-@@ -1686,6 +1710,22 @@ fn eval_pad(
-     ui_pad: PadState,
+@@ -2398,6 +2422,25 @@ fn eval_pad(
      sprint_buttons: u32,
      mouse_stick: [f32; 2],
+     gameplay_controls: GameplayControls,
 +) -> PadState {
-+    eval_pad_with(b, held, keys, seat, cinematic, radial_wheel, ui, ui_pad, sprint_buttons, mouse_stick, false)
++    eval_pad_with(
++        b, held, keys, seat, cinematic, radial_wheel, ui, ui_pad, sprint_buttons, mouse_stick, gameplay_controls, false,
++    )
 +}
 +
 +fn eval_pad_with(
@@ -58,13 +61,14 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    ui_pad: PadState,
 +    sprint_buttons: u32,
 +    mouse_stick: [f32; 2],
++    gameplay_controls: GameplayControls,
 +    pad_fallback: bool,
  ) -> PadState {
      let in_world = ui == UiMode::None;
-     let focused = in_world && !radial_wheel && interaction_focus(b, seat, &held);
-@@ -1702,9 +1742,9 @@ fn eval_pad(
+     // Flight axes and gear remain available during Quick Navigation. Only
+@@ -2421,9 +2464,9 @@ fn eval_pad(
              .iter()
-             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+             .any(|&(vk, bit)| bit == DOWN && other_held(vk));
      let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
 -        && !quick_nav_held && !menu_blocks_foot
 +        && !quick_nav_held && !menu_blocks_foot && !pad_fallback
@@ -73,8 +77,8 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held && !pad_fallback
          && b.native_actions.enabled && crate::native_actions::crouch_bound();
      let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
-     let handbrake_active =
-@@ -1747,9 +1787,9 @@ fn eval_pad(
+     // The wheel shows literal button caps. Give it Space, Shift and Ctrl
+@@ -2468,9 +2511,9 @@ fn eval_pad(
          .iter()
          .filter(|&&(vk, bit)| {
              !(radial_wheel && (vk == 0x20 || bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
@@ -85,11 +89,11 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +                && !(menu_accept && !pad_fallback && bit == A && vk == 0x0d)
                  && !(native_jump && bit == X)
                  && !(native_crouch && bit == LEFT_STICK)
-                 && !(driving && lean_key(vk) && bit != LEFT_STICK)
-@@ -2077,7 +2117,11 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+                 && !(driving_buttons && lean_key(vk))
+@@ -2845,7 +2888,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     );
      let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
-     let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
-     let moving = b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
+     let cinematic = driving && any_cinematic;
 -    let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA
 +    let pad_fallback = camera_locked && minigame_pad_fallback_enabled();
 +    if PAD_FALLBACK.swap(pad_fallback, Relaxed) != pad_fallback {
@@ -99,7 +103,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          && b.native_actions.enabled && crate::native_actions::sprint_bound();
      let menu_accept = crate::native_actions::game_menu_accept_active();
      let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
-@@ -2108,7 +2152,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -2917,7 +2964,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
      let space_consumed = space && (space_used_by_ui || UI_SPACE_CONSUMED.load(Relaxed));
      UI_SPACE_CONSUMED.store(space_consumed, Relaxed);
  
@@ -108,15 +112,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          b,
          |vk| held(vk) && !(vk == 0x20 && space_consumed && !space_used_by_ui)
              && !(context_x && vk == b'X')
-@@ -2121,6 +2165,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
-         ui_pad,
+@@ -2931,6 +2978,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
          sprint_buttons,
          m.stick,
+         gameplay_controls,
 +        pad_fallback,
      );
      pad.buttons |= dialogue_buttons;
-     Some(pad)
-@@ -2864,6 +2909,23 @@ mod tests {
+     Some(m.triggers.finish(pad, on_foot && !unlocked))
+@@ -5021,6 +5069,23 @@ mod tests {
          assert_eq!(press(&numpad, 0x62).buttons, LEFT_STICK);
      }
  
@@ -141,9 +145,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      fn omega_layout_driving_sends_x_for_x_and_a_for_space() {
          let b = parse(
 diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index e3381932..19abcdbc 100644
 --- a/crates/larp-hle/src/native_actions.rs
 +++ b/crates/larp-hle/src/native_actions.rs
-@@ -1574,7 +1574,7 @@ unsafe fn feed_slots(
+@@ -2089,7 +2089,7 @@ unsafe fn feed_slots(
      let switch_shoulder = in_world && !(context_x && cfg.switch_shoulder == b'X')
          && vk_down(cfg.switch_shoulder);
      let menu_blocks_foot = game_menu_accept && mnk::menu_accept_gates_foot_keys();
@@ -152,7 +157,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
          mnk::native_foot_input(vk_down)
      } else { (false, false, false) };
      static REPORTED_FOOT: AtomicU8 = AtomicU8::new(0);
-@@ -1598,7 +1598,8 @@ unsafe fn feed_slots(
+@@ -2113,7 +2113,8 @@ unsafe fn feed_slots(
          sprint,                                      // SLOT_SPRINT
          crouch,                                      // SLOT_CROUCH
          context_key_down,                            // SLOT_CONTEXT_X

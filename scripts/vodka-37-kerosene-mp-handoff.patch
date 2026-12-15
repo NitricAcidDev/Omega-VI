@@ -1,7 +1,8 @@
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index db6729a7..46c9765d 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
-@@ -83,7 +83,7 @@
+@@ -83,7 +83,7 @@ pub const RIGHT: u8 = 8;
  pub const CHOOSE: u8 = 16;
  pub const BACK: u8 = 32;
  
@@ -10,7 +11,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
  
  struct Input {
      selected: usize,
-@@ -250,7 +250,7 @@
+@@ -263,7 +263,7 @@ pub fn input(held: u8, device: Device) -> Action {
              ui_audio::queue(Sound::Choose);
          }
          return match tiles[input.selected] {
@@ -19,7 +20,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
                  if !super::super::pipeline::startup_active() {
                      OPEN.store(false, Ordering::Release);
                      super::release_start();
-@@ -262,6 +262,8 @@
+@@ -275,6 +275,8 @@ pub fn input(held: u8, device: Device) -> Action {
              Tile::Multiplayer => Action::None,
              Tile::Fluxer => Action::Fluxer,
              Tile::ViMp => Action::ViMpBrowser,
@@ -28,7 +29,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          };
      }
      let previous = input.selected;
-@@ -429,7 +431,7 @@
+@@ -493,7 +495,7 @@ fn words(tile: Tile, gate: Option<&str>) -> (String, String) {
          Tile::GitHub => ("GITHUB".to_owned(), "Code and updates".to_owned()),
          Tile::Multiplayer => ("MULTIPLAYER".to_owned(), "No multiplayer mods installed".to_owned()),
          Tile::ViMp => ("VI-MP".to_owned(), "Multiplayer and servers".to_owned()),
@@ -38,9 +39,10 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          Tile::Settings => ("SETTINGS".to_owned(), "Picture, controls and more".to_owned()),
      }
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index dd2717d1..85dc0b36 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -547,6 +547,14 @@
+@@ -642,6 +642,14 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
                  let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
              }
              start::Action::ViMpBrowser => request_vi_mp(),

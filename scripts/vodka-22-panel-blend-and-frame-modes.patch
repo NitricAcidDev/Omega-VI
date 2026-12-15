@@ -1,7 +1,8 @@
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index c1c4efd4..ab4bb2dd 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -489,9 +489,9 @@ pub const SETTINGS: &[Setting] = &[
+@@ -543,9 +543,9 @@ pub const SETTINGS: &[Setting] = &[
          key: "frame_generation",
          page: Page::Picture,
          label: "Frame generation",
@@ -14,6 +15,7 @@ diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
          env: Some("LARP_FRAME_GENERATION"),
      },
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 864d5c1b..221690ef 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
 @@ -95,7 +95,7 @@ use crate::host::{Host, HostList, transition};
@@ -25,9 +27,134 @@ diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
  
  /// The state our input copies are in between the lists that use them.
  const INPUT_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 3f08396b..c474bd17 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -863,6 +863,7 @@ mod ui_sounds;
+ mod start_font;
+ mod omega_hud;
+ pub mod omega_menu;
++mod see_through;
+ 
+ pub fn close_start_window() {
+     crate::host::close_start_window();
+@@ -911,6 +912,7 @@ mod copy {
+         buffer: ID3D12Resource,
+         footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
+         inset: u32,
++        blend: Option<(DXGI_FORMAT, f32)>,
+     }
+ 
+     /// Between the corner's panel and the output's edges, before scaling.
+@@ -999,18 +1001,42 @@ mod copy {
+         };
+         // SAFETY: the new mapped buffer holds pitch bytes for each row.
+         unsafe { encode(picture, texel, data, pitch as usize) };
+-        Some(Prepared { buffer, footprint, inset })
++        Some(Prepared { buffer, footprint, inset, blend: None })
+     }
+ 
+     pub(super) fn prepare_corner(panel: &Panel, output: Output) -> Option<Prepared> {
+         let host = crate::host::host()?;
+         let format = output.format;
+         if let Some((picture, inset)) = super::omega_hud::draw(panel, output.width, output.height) {
+-            return prepare(host, &picture, format, texel(format)?, inset);
++            return prepare_stats(host, &picture, format, texel(format)?, inset);
+         }
+         let look = corner_look(panel, output)?;
+         let picture = raster(panel, look);
+-        prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
++        prepare_stats(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
++    }
++
++    fn prepare_stats(host: &crate::host::Host, picture: &Picture, format: DXGI_FORMAT, texel: Texel, inset: u32) -> Option<Prepared> {
++        let Some(solid) = super::see_through::enabled(host, format) else {
++            return prepare(host, picture, format, texel, inset);
++        };
++        let mut prepared = prepare(host, picture, DXGI_FORMAT_R8G8B8A8_UNORM, Texel::Rgba8, inset)?;
++        let pitch = prepared.footprint.Footprint.RowPitch as usize;
++        let mut data = std::ptr::null_mut();
++        // SAFETY: this upload is newly allocated and can be written while mapped.
++        unsafe { prepared.buffer.Map(0, None, Some(&mut data)).ok()?; }
++        let palette = super::palette();
++        for (y, row) in picture.pixels.chunks_exact(picture.width as usize).enumerate() {
++            for (x, &rgb) in row.iter().enumerate() {
++                let is_background = rgb == palette.bg || rgb == [17, 13, 28] || rgb == [24, 18, 40];
++                let alpha = if is_background { 0 } else { 255 };
++                // SAFETY: the allocation matches the pitch and extent used here.
++                unsafe { data.cast::<u8>().add(y * pitch + x * 4 + 3).write(alpha); }
++            }
++        }
++        // SAFETY: pairs the Map above.
++        unsafe { prepared.buffer.Unmap(0, None); }
++        prepared.blend = Some((format, solid));
++        Some(prepared)
+     }
+ 
+     /// Records into `list` the copies of the panels shown into `back` (in
+@@ -1073,7 +1099,7 @@ mod copy {
+             let prepared = prepare(host, &picture, format, texel, 0)?;
+             *cached = Some(StartPicture { output, view, prepared });
+         }
+-        record_prepared(list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
++        record_prepared(host, list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
+     }
+ 
+     /// Records the panel at `place`.
+@@ -1091,7 +1117,7 @@ mod copy {
+         let output = Output::new(place, width, height, format);
+         if place == Place::Corner && perf::off_present() {
+             let ready = perf::drawn(output)?;
+-            return record_prepared(list, back, width, height, place, &ready);
++            return record_prepared(host, list, back, width, height, place, &ready);
+         }
+         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
+         if drawn.as_ref().is_some_and(|d| d.output != output) {
+@@ -1122,13 +1148,18 @@ mod copy {
+                 }
+             };
+             let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
+-            d.panel = Some(prepare(host, &picture, format, texel, inset)?);
++            d.panel = Some(if place == Place::Corner {
++                prepare_stats(host, &picture, format, texel, inset)?
++            } else {
++                prepare(host, &picture, format, texel, inset)?
++            });
+             d.number = number;
+         }
+-        record_prepared(list, back, width, height, place, d.panel.as_ref()?)
++        record_prepared(host, list, back, width, height, place, d.panel.as_ref()?)
+     }
+ 
+     fn record_prepared(
++        host: &crate::host::Host,
+         list: &ID3D12GraphicsCommandList,
+         back: &ID3D12Resource,
+         width: u32,
+@@ -1136,7 +1167,7 @@ mod copy {
+         place: Place,
+         panel: &Prepared,
+     ) -> Option<ID3D12Resource> {
+-        let Prepared { buffer, footprint, inset } = panel;
++        let Prepared { buffer, footprint, inset, blend } = panel;
+         let inset = *inset;
+         let f = footprint.Footprint;
+         if f.Width + inset > width || f.Height + inset > height {
+@@ -1159,6 +1190,10 @@ mod copy {
+             }
+             Place::Top => ((width - f.Width) / 2, inset),
+         };
++        if let Some((format, solid)) = *blend {
++            return super::see_through::draw(host, list, back, format, (width, height), buffer,
++                f.RowPitch, (x, y), (f.Width, f.Height), solid).then(|| buffer.clone());
++        }
+         let from = D3D12_TEXTURE_COPY_LOCATION {
+             // SAFETY: a borrowed pointer the location never releases.
+             pResource: unsafe { std::mem::transmute_copy(buffer) },
 diff --git a/crates/larp-gpu/src/overlay/see_through.rs b/crates/larp-gpu/src/overlay/see_through.rs
 new file mode 100644
-index 0000000..5c359fb
+index 00000000..5c359fb7
 --- /dev/null
 +++ b/crates/larp-gpu/src/overlay/see_through.rs
 @@ -0,0 +1,222 @@
@@ -253,133 +380,11 @@ index 0000000..5c359fb
 +    assert!(host::compile(SOURCE, s!("corner"), s!("vs_5_1")).is_ok());
 +    assert!(host::compile(SOURCE, s!("shade"), s!("ps_5_1")).is_ok());
 +}
-diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
---- a/crates/larp-gpu/src/overlay.rs
-+++ b/crates/larp-gpu/src/overlay.rs
-@@ -817,6 +817,7 @@ mod ui_sounds;
- mod start_font;
- mod omega_hud;
- pub mod omega_menu;
-+mod see_through;
- 
- pub fn close_start_window() {
-     crate::host::close_start_window();
-@@ -851,6 +852,7 @@ mod copy {
-         buffer: ID3D12Resource,
-         footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-         inset: u32,
-+        blend: Option<(DXGI_FORMAT, f32)>,
-     }
- 
-     /// Between the corner's panel and the output's edges, before scaling.
-@@ -913,17 +915,41 @@ mod copy {
-         };
-         // SAFETY: the new mapped buffer holds pitch bytes for each row.
-         unsafe { encode(picture, texel, data, pitch as usize) };
--        Some(Prepared { buffer, footprint, inset })
-+        Some(Prepared { buffer, footprint, inset, blend: None })
-     }
- 
-     pub(super) fn prepare_corner(panel: &Panel, (width, height, format): CornerOutput) -> Option<Prepared> {
-         let host = crate::host::host()?;
-         if let Some((picture, inset)) = super::omega_hud::draw(panel, width, height) {
--            return prepare(host, &picture, format, texel(format)?, inset);
-+            return prepare_stats(host, &picture, format, texel(format)?, inset);
-         }
-         let look = corner_look(panel, width, height)?;
-         let picture = raster(panel, look);
--        prepare(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
-+        prepare_stats(host, &picture, format, texel(format)?, look.px(CORNER_INSET))
-+    }
-+
-+    fn prepare_stats(host: &crate::host::Host, picture: &Picture, format: DXGI_FORMAT, texel: Texel, inset: u32) -> Option<Prepared> {
-+        let Some(solid) = super::see_through::enabled(host, format) else {
-+            return prepare(host, picture, format, texel, inset);
-+        };
-+        let mut prepared = prepare(host, picture, DXGI_FORMAT_R8G8B8A8_UNORM, Texel::Rgba8, inset)?;
-+        let pitch = prepared.footprint.Footprint.RowPitch as usize;
-+        let mut data = std::ptr::null_mut();
-+        // SAFETY: this upload is newly allocated and can be written while mapped.
-+        unsafe { prepared.buffer.Map(0, None, Some(&mut data)).ok()?; }
-+        let palette = super::palette();
-+        for (y, row) in picture.pixels.chunks_exact(picture.width as usize).enumerate() {
-+            for (x, &rgb) in row.iter().enumerate() {
-+                let is_background = rgb == palette.bg || rgb == [17, 13, 28] || rgb == [24, 18, 40];
-+                let alpha = if is_background { 0 } else { 255 };
-+                // SAFETY: the allocation matches the pitch and extent used here.
-+                unsafe { data.cast::<u8>().add(y * pitch + x * 4 + 3).write(alpha); }
-+            }
-+        }
-+        // SAFETY: pairs the Map above.
-+        unsafe { prepared.buffer.Unmap(0, None); }
-+        prepared.blend = Some((format, solid));
-+        Some(prepared)
-     }
- 
-     /// Records into `list` the copies of the panels shown into `back` (in
-@@ -986,7 +1012,7 @@ mod copy {
-             let prepared = prepare(host, &picture, format, texel, 0)?;
-             *cached = Some(StartPicture { output, view, prepared });
-         }
--        record_prepared(list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
-+        record_prepared(host, list, back, width, height, Place::Middle, &cached.as_ref()?.prepared)
-     }
- 
-     /// Records the panel at `place`.
-@@ -1003,7 +1029,7 @@ mod copy {
-     ) -> Option<ID3D12Resource> {
-         if place == Place::Corner && perf::off_present() {
-             let ready = perf::drawn((width, height, format))?;
--            return record_prepared(list, back, width, height, place, &ready);
-+            return record_prepared(host, list, back, width, height, place, &ready);
-         }
-         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
-         let output = (width, height, format.0);
-@@ -1020,13 +1046,18 @@ mod copy {
-         };
-         if let Some((number, picture, look)) = picture(place, d.number, (width, height), look_of) {
-             let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
--            d.panel = Some(prepare(host, &picture, format, texel, inset)?);
-+            d.panel = Some(if place == Place::Corner {
-+                prepare_stats(host, &picture, format, texel, inset)?
-+            } else {
-+                prepare(host, &picture, format, texel, inset)?
-+            });
-             d.number = number;
-         }
--        record_prepared(list, back, width, height, place, d.panel.as_ref()?)
-+        record_prepared(host, list, back, width, height, place, d.panel.as_ref()?)
-     }
- 
-     fn record_prepared(
-+        host: &crate::host::Host,
-         list: &ID3D12GraphicsCommandList,
-         back: &ID3D12Resource,
-         width: u32,
-@@ -1034,7 +1065,7 @@ mod copy {
-         place: Place,
-         panel: &Prepared,
-     ) -> Option<ID3D12Resource> {
--        let Prepared { buffer, footprint, inset } = panel;
-+        let Prepared { buffer, footprint, inset, blend } = panel;
-         let inset = *inset;
-         let f = footprint.Footprint;
-         if f.Width + inset > width || f.Height + inset > height {
-@@ -1057,6 +1088,10 @@ mod copy {
-             }
-             Place::Top => ((width - f.Width) / 2, inset),
-         };
-+        if let Some((format, solid)) = *blend {
-+            return super::see_through::draw(host, list, back, format, (width, height), buffer,
-+                f.RowPitch, (x, y), (f.Width, f.Height), solid).then(|| buffer.clone());
-+        }
-         let from = D3D12_TEXTURE_COPY_LOCATION {
-             // SAFETY: a borrowed pointer the location never releases.
-             pResource: unsafe { std::mem::transmute_copy(buffer) },
 diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.rs
+index 613b33ea..6de00fcb 100644
 --- a/crates/larp-gpu/src/streamline.rs
 +++ b/crates/larp-gpu/src/streamline.rs
-@@ -1023,7 +1023,7 @@ pub(crate) fn dlssg_rearm(count: u32) -> Option<u32> {
+@@ -1160,7 +1160,7 @@ pub(crate) fn dlssg_rearm(count: u32) -> Option<u32> {
      // next present retries instead of reporting a cache hit.
      GIVEN.store(0, Relaxed);
      dlssg(false, 1)?;
@@ -388,10 +393,26 @@ diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.
      let cap = STEPPED_DOWN_MAX.load(Relaxed);
      Some(if cap > 0 { requested.min(cap) } else { requested })
  }
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index a2861fb5..a9ffbaf7 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -298,7 +298,9 @@ fn ours(target: Target, value: Option<f64>) {
+             larp_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
+         }
+         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
+-        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
++        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or_else(|| {
++            if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS { 2.0 / 3.0 } else { 0.5 }
++        })),
+         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.2)),
+         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
+         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 2c4f09a4..932b44c9 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -51,6 +51,7 @@ const PAGE_COUNT: usize = TABS.len();
+@@ -69,6 +69,7 @@ const PAGE_COUNT: usize = TABS.len();
  
  fn option_page(setting: &larp_game::settings::Setting) -> usize {
      match setting.key {
@@ -399,7 +420,7 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
          "depth_of_field" | "vignette" | "aim_vignette" | "dark_edges" | "heat_haze"
          | "motion_blur" | "motion_blur_limit" | "motion_blur_scale" => 1,
          "ray_reconstruction" | "gamma" => 2,
-@@ -621,10 +622,17 @@ fn act_on(s: &mut State, act: u32) {
+@@ -716,10 +717,17 @@ fn act_on(s: &mut State, act: u32) {
          s.menu.cursor[page] = (at + list.len() - 1) % list.len();
      } else if act & DOWN != 0 {
          s.menu.cursor[page] = (at + 1) % list.len();
@@ -419,8 +440,8 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      } else if act & CONFIRM != 0 {
          match s.opts[o].def.env.filter(|_| s.opts[o].menu_env().is_some()) {
              Some(var) => {
-@@ -1064,7 +1072,7 @@ fn show(s: &State) {
-     let hints = if s.menu.edit.is_some() {
+@@ -1179,7 +1187,7 @@ fn show(s: &mut State) {
+     } else if s.menu.edit.is_some() {
          "Left/Right choose   A/Enter set   B/Esc cancel"
      } else {
 -        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F1 hide"
@@ -428,17 +449,3 @@ diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings
      };
      rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
      overlay::show(Panel {
-diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
---- a/crates/larp-hle/src/settings.rs
-+++ b/crates/larp-hle/src/settings.rs
-@@ -271,7 +271,9 @@ fn ours(target: Target, value: Option<f64>) {
-             larp_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
-         }
-         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
--        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
-+        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or_else(|| {
-+            if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS { 2.0 / 3.0 } else { 0.5 }
-+        })),
-         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.2)),
-         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
-         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),

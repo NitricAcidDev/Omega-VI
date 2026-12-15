@@ -5,12 +5,14 @@ available under **About → Legacy runner**. Build it with `./Build-Omega.ps1 -L
 
 ## Omega Runner NG
 
-Omega uses [Vodka v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)
-by skuza-oss at commit b41937665944205050d39aca516887a53b2796c9 under GPL-3.0.
-Omega also selectively ports the first-person FOV and shader-cache write
-fallback from [Vodka v0.7.1](https://github.com/skuza-oss/vodka/commit/0585b4086b34ce767e0e2e16274ddab240ceba9a),
-authored by skuza-oss. The base stays on v0.6.3; the broader v0.7.1 changes
-are not included.
+Omega uses [Vodka v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3)
+by skuza-oss at commit 8ae22b02f19c15bf0da60a8f0d4fb076004e88f7 under GPL-3.0.
+Patches 55 and 65 are part of v0.7.3 and were removed; patch 71 holds the
+fixes the rebase needed. Build slots keep the `v063-` prefix because the
+launcher and packer match it. The build copies NVIDIA's signed DLSS 5
+Neural Rendering model (`nvngx_dlssnr.dll`, the hash v0.7.3 pins) from
+`%LOCALAPPDATA%\Omega\nvidia-sdk\dlssnr` into the slot's `dlss` folder.
+Neural Rendering stays off by default and needs an RTX 50 card.
 With the game closed, run `./Build-Omega.ps1` in PowerShell to build the
 runner and launcher. To build only the runner, use
 `./scripts/Build-OmegaVodka.ps1`. Pass `-Upstream` for a local checkout at

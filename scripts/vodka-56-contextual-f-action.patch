@@ -1,7 +1,29 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 1fbbf0b9..fd7b1c3f 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2838,6 +2838,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         && seat == Seat::None && actual_seat == Seat::None && interaction_focus(b, seat, held);
+     DIALOGUE_FOCUS.store(dialogue, Relaxed);
+     let dialogue_buttons = m.dialogue.buttons(dialogue, now, held);
++    let context_x = !dialogue && !unlocked && ui == UiMode::None && !radial_wheel
++        && actual_seat == Seat::None && crate::native_actions::context_x_active();
+ 
+     let equipment_wheel = radial_wheel && context != StickContext::Radio;
+     let space = held(0x20);
+@@ -2850,6 +2852,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     let mut pad = eval_pad(
+         b,
+         |vk| held(vk) && !(vk == 0x20 && space_consumed)
++            && !(context_x && vk == b'F')
+             && !(dialogue && matches!(vk, b'R' | b'F' | b'E')),
+         keys,
+         seat,
 diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+index bab14a01..1a8fa1eb 100644
 --- a/crates/larp-hle/src/native_actions.rs
 +++ b/crates/larp-hle/src/native_actions.rs
-@@ -120,6 +120,7 @@
+@@ -124,6 +124,7 @@ const HASH_NEXT_WEAPON: u32 = 0xfd0f_0c2c;
  const HASH_PREV_WEAPON: u32 = 0xcc10_75a7;
  const HASH_JUMP: u32 = 0xd9d0_e1c0;
  const HASH_SPRINT: u32 = joaat("INPUT_SPRINT");
@@ -9,7 +31,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  const HASH_HUD_QUICK_SELECT_NEXT_ITEM: u32 = 0x1dfc_62af;
  const HASH_HUD_QUICK_SELECT_PREV_ITEM: u32 = 0x038a_c8cf;
  const HASH_VEH_HEADLIGHT_NEXT: u32 = 0xde54_e22b;
-@@ -238,10 +239,12 @@
+@@ -295,10 +296,12 @@ const SLOT_VEHICLE_AIM: usize = 8;
  const SLOT_JUMP: usize = 9;
  const SLOT_SPRINT: usize = 10;
  const SLOT_CROUCH: usize = 11;
@@ -24,15 +46,15 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
      (joaat("INPUT_DUCK"), SLOT_CROUCH, "INPUT_DUCK"),
      (joaat("INPUT_CROUCH"), SLOT_CROUCH, "INPUT_CROUCH"),
      (HASH_JUMP, SLOT_JUMP, "INPUT_JUMP"),
-@@ -455,6 +458,7 @@
-     minigame_ctls: Vec<u16>,
-     camera_look_ctls: Vec<u16>,
-     jump_ctl: Option<u16>,
+@@ -538,6 +541,7 @@ struct EngineState {
+     layout_targets: Vec<Option<LayoutTarget>>,
+     wanted: Vec<bool>,
+     target_indices: Vec<usize>,
 +    context_x_ctl: Option<u16>,
      /// Mapping address -> our patched `new_set` pointer, so each mapping is patched once
      /// and a recycled heap address with a fresh game set is safely detected and re-patched.
      patched: HashMap<u64, u64>,
-@@ -574,6 +578,7 @@
+@@ -722,6 +726,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
  
          let subscribed = KBM_SUBSCRIBED.load(Ordering::Acquire);
          let due_scan = FORCE_RESCAN.swap(false, Ordering::AcqRel) || frame % SCAN_CADENCE == 0;
@@ -40,9 +62,9 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
  
          // SAFETY: acquires the control system's own lock around control/source-map reads & patches.
          unsafe {
-@@ -605,6 +610,9 @@
-                     bind_actions(base, &mut st);
-                 }
+@@ -786,6 +791,9 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+             }
+             if patch_native {
                  sync_created_mappings(base, &st);
 +                context_x = st.context_x_ctl.is_some_and(|control| {
 +                    active_context_x(base as u64, control, &st.patched)
@@ -50,18 +72,18 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
              }
              drop(st);
              unlock(base + SYSTEM_LOCK);
-@@ -612,7 +620,9 @@
- 
-         if subscribed {
+@@ -798,7 +806,9 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+                 cfg
+             };
              // SAFETY: verified `KBM_SET_SOURCE` & `KBM_DEVICE` on input-update thread.
--            unsafe { feed_slots(base, cfg) };
-+            unsafe { feed_slots(base, cfg, context_x) };
+-            unsafe { feed_slots(base, cfg, in_world, vehicle_aim_seat.is_some()) };
++            unsafe { feed_slots(base, cfg, in_world, vehicle_aim_seat.is_some(), context_x) };
 +        } else {
 +            CONTEXT_X_ACTIVE.store(false, Ordering::Release);
          }
      });
  }
-@@ -695,10 +705,13 @@
+@@ -883,10 +893,13 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
      st.minigame_ctls.clear();
      st.camera_look_ctls.clear();
      st.jump_ctl = None;
@@ -73,14 +95,12 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +        } else if h == HASH_CONTEXT_X {
 +            st.context_x_ctl = u16::try_from(i).ok();
          }
-         if MINIGAME_RIGHT_STICK_HASHES.contains(&h)
-             && let Ok(idx) = u16::try_from(i)
-@@ -711,6 +724,29 @@
-             st.camera_look_ctls.push(idx);
-         }
-     }
-+}
-+
+         let target = layout_target(seat, h);
+         let wanted = target.is_some() || slot_for_hash(h).is_some();
+@@ -1022,6 +1035,29 @@ impl MinigameScan {
+     const IDLE: Self = Self { stick: (StickContext::Idle, None), trigger_pair: false };
+ }
+ 
 +/// Check the current control's own mappings under the title's input lock.
 +unsafe fn active_context_x(base: u64, control: u16, patched: &HashMap<u64, u64>) -> bool {
 +    let Some((count, controls)) = (unsafe { controls_header(base) }) else { return false; };
@@ -102,14 +122,16 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +                && ((mapping + 0x10) as *const u64).read_unaligned() == source_set
 +        })
 +    })
- }
- 
- /// Return the active right-stick context and matching control index. A known
-@@ -1435,7 +1471,14 @@
++}
++
+ /// Return the active right-stick context, control index and scripted trigger pair. A known
+ /// minigame takes priority over the radio, which takes priority over the guess
+ /// based on missing camera look. A minigame is detected when either:
+@@ -1763,7 +1799,14 @@ fn vk_down(vk: u8) -> bool {
      }
  }
  
--unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings) {
+-unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool, vehicle_seated: bool) {
 +static CONTEXT_X_ACTIVE: AtomicBool = AtomicBool::new(false);
 +
 +/// Whether F is currently reserved for the title's separate contextual X action.
@@ -117,13 +139,13 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +    CONTEXT_X_ACTIVE.load(Ordering::Acquire)
 +}
 +
-+unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, context_x: bool) {
-     let in_world = cfg.enabled
++unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool, vehicle_seated: bool, context_x: bool) {
+     let in_world = in_world
+         && cfg.enabled
          && our_window_in_front()
-         && !mnk::menu_open()
-@@ -1458,8 +1501,17 @@
-         && !mnk::force_on_foot_mode()
-         && crate::vehicle::keyboard_driving();
+@@ -1796,8 +1839,17 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
+             vk_down(cfg.vehicle_aim)
+         };
  
 -    let (jump, sprint, crouch) = if in_world && !unlocked && !radial
 -        && crate::vehicle::seat() == crate::vehicle::Seat::None {
@@ -140,8 +162,8 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
 +    let (jump, sprint, crouch) = if on_foot {
          mnk::native_foot_input(vk_down)
      } else { (false, false, false) };
- 
-@@ -1476,6 +1528,7 @@
+     let desired: [bool; SLOT_COUNT] = [
+@@ -1813,6 +1865,7 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
          jump,                                        // SLOT_JUMP
          sprint,                                      // SLOT_SPRINT
          crouch,                                      // SLOT_CROUCH
@@ -149,7 +171,7 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
      ];
  
      // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
-@@ -1513,6 +1566,9 @@
+@@ -2018,6 +2071,9 @@ mod tests {
          assert_eq!(joaat("INPUT_NEXT_WEAPON"), HASH_NEXT_WEAPON);
          assert_eq!(joaat("INPUT_PREV_WEAPON"), HASH_PREV_WEAPON);
          assert_eq!(joaat("INPUT_JUMP"), HASH_JUMP);
@@ -159,205 +181,3 @@ diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_
          assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_NEXT_ITEM"), HASH_HUD_QUICK_SELECT_NEXT_ITEM);
          assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_PREV_ITEM"), HASH_HUD_QUICK_SELECT_PREV_ITEM);
          assert_eq!(joaat("INPUT_VEH_HEADLIGHT_NEXT"), HASH_VEH_HEADLIGHT_NEXT);
-diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
---- a/crates/larp-hle/src/modules/gameinput/mnk.rs
-+++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -2029,6 +2029,8 @@
-         && seat == Seat::None && *current_seat == Seat::None && interaction_focus(b, seat, held);
-     DIALOGUE_FOCUS.store(dialogue, Relaxed);
-     let dialogue_buttons = m.dialogue.buttons(dialogue, now, held);
-+    let context_x = !dialogue && !unlocked && ui == UiMode::None && !radial_wheel
-+        && *current_seat == Seat::None && crate::native_actions::context_x_active();
- 
-     let equipment_wheel = radial_wheel && context != StickContext::Radio;
-     let space = held(0x20);
-@@ -2041,6 +2043,7 @@
-     let mut pad = eval_pad(
-         b,
-         |vk| held(vk) && !(vk == 0x20 && space_consumed)
-+            && !(context_x && vk == b'F')
-             && !(dialogue && matches!(vk, b'R' | b'F' | b'E')),
-         keys,
-         seat,
-diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
---- a/crates/larp-game/src/prompts.rs
-+++ b/crates/larp-game/src/prompts.rs
-@@ -42,6 +42,8 @@
-     WeaponWheelKeys,
-     /// Keyboard caps for on-foot interaction while the focus input is held.
-     DialogueKeys,
-+    /// Keyboard caps while the title's separate contextual X action is active.
-+    ContextKeys,
- }
- 
- impl Style {
-@@ -59,6 +61,7 @@
-             Self::KeyCaps => key_caps(movie, glyph),
-             Self::WeaponWheelKeys => key_caps_for(movie, glyph, wheel_labels),
-             Self::DialogueKeys => key_caps_for(movie, glyph, dialogue_labels),
-+            Self::ContextKeys => key_caps_for(movie, glyph, context_labels),
-             Self::PlayStation => playstation::playstation(movie, glyph),
-         }
-     }
-@@ -614,6 +617,13 @@
-     }
- }
- 
-+fn context_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
-+    if controls == [PadControl::X] {
-+        return Some(vec!["F"]);
-+    }
-+    input_labels(controls)
-+}
-+
- fn key_caps_for(
-     movie: &[u8],
-     glyph: &dyn Fn(char) -> Option<Glyph>,
-@@ -676,13 +686,14 @@
-         Some(Style::PlayStation) => b"platform_ps5x",
-         Some(Style::WeaponWheelKeys) => b"platform_wheelkeys",
-         Some(Style::DialogueKeys) => b"platform_dialoguekeys",
-+        Some(Style::ContextKeys) => b"platform_contextkeys",
-     }
- }
- 
- /// The looks in the order of [`LOOK_MARKERS`].
--pub(crate) const LOOKS: [Option<Style>; 5] = [
-+pub(crate) const LOOKS: [Option<Style>; 6] = [
-     None, Some(Style::KeyCaps), Some(Style::PlayStation), Some(Style::WeaponWheelKeys),
--    Some(Style::DialogueKeys),
-+    Some(Style::DialogueKeys), Some(Style::ContextKeys),
- ];
- 
- /// The package prefix of the live icon classes, which show every look and
-@@ -695,7 +706,8 @@
- 
- /// One empty class per look of [`LOOKS`], for the probe to answer with.
- pub(crate) const LOOK_MARKERS: [&[u8]; LOOKS.len()] =
--    [b"larp_look.L0", b"larp_look.L1", b"larp_look.L2", b"larp_look.L3", b"larp_look.L4"];
-+    [b"larp_look.L0", b"larp_look.L1", b"larp_look.L2", b"larp_look.L3", b"larp_look.L4",
-+        b"larp_look.L5"];
- 
- /// The base of the live icon classes.
- const LIVE_BASE: &[u8] = b"larp_live.LiveIcon";
-@@ -1533,6 +1545,8 @@
-         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
-         let wheel = Style::WeaponWheelKeys.redraw(&own, &square).unwrap();
-         let dialogue = Style::DialogueKeys.redraw(&own, &square).unwrap();
-+        let context = Style::ContextKeys.redraw(&own, &square).unwrap();
-+        assert_eq!(super::context_labels(&[larp_core::pad::PadControl::X]), Some(vec!["F"]));
-         let playstation = Style::PlayStation.redraw(&own, &square).unwrap();
-         let looks: [(Option<Style>, &[u8]); super::LOOKS.len()] = [
-             (None, &own),
-@@ -1540,6 +1554,7 @@
-             (Some(Style::PlayStation), &playstation),
-             (Some(Style::WeaponWheelKeys), &wheel),
-             (Some(Style::DialogueKeys), &dialogue),
-+            (Some(Style::ContextKeys), &context),
-         ];
- 
-         let (combined, exported) = with_alternates(&keys, &looks).unwrap();
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -197,6 +197,8 @@
-                 Style::WeaponWheelKeys
-             } else if mnk::dialogue_focused() {
-                 Style::DialogueKeys
-+            } else if larp_hle::native_actions::context_x_active() {
-+                Style::ContextKeys
-             } else {
-                 Style::KeyCaps
-             };
-@@ -226,7 +228,7 @@
-                         larp_game::prompts::hook::install(
-                             &image,
-                             b.key_prompts,
--                            vec![Style::KeyCaps, Style::PlayStation, Style::WeaponWheelKeys, Style::DialogueKeys],
-+                            vec![Style::KeyCaps, Style::PlayStation, Style::WeaponWheelKeys, Style::DialogueKeys, Style::ContextKeys],
-                             pick,
-                         )
-                     } {
-@@ -237,10 +239,10 @@
-                 SelectedPrompts::Fixed(style) => {
-                     let label = match style {
-                         Style::PlayStation => "PlayStation symbols",
--                        Style::KeyCaps | Style::WeaponWheelKeys | Style::DialogueKeys => "Keyboard key caps",
-+                        Style::KeyCaps | Style::WeaponWheelKeys | Style::DialogueKeys | Style::ContextKeys => "Keyboard key caps",
-                     };
-                     let styles = if style == Style::KeyCaps {
--                        vec![Style::KeyCaps, Style::WeaponWheelKeys, Style::DialogueKeys]
-+                        vec![Style::KeyCaps, Style::WeaponWheelKeys, Style::DialogueKeys, Style::ContextKeys]
-                     } else {
-                         vec![style]
-                     };
-diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts/hook.rs
---- a/crates/larp-game/src/prompts/hook.rs
-+++ b/crates/larp-game/src/prompts/hook.rs
-@@ -127,6 +127,7 @@
-         Some(Style::PlayStation) => 2,
-         Some(Style::WeaponWheelKeys) => 3,
-         Some(Style::DialogueKeys) => 4,
-+        Some(Style::ContextKeys) => 5,
-     }
- }
- 
-@@ -137,7 +138,7 @@
-     }
-     match style {
-         None => tracing::info!("prompts: the title loads the icon movie with its Xbox pictures"),
--        Some(Style::KeyCaps | Style::WeaponWheelKeys | Style::DialogueKeys) => tracing::info!("prompts: the title loads the icon movie with key caps"),
-+        Some(Style::KeyCaps | Style::WeaponWheelKeys | Style::DialogueKeys | Style::ContextKeys) => tracing::info!("prompts: the title loads the icon movie with key caps"),
-         Some(Style::PlayStation) => {
-             tracing::info!("prompts: the title loads the icon movie with PlayStation symbols");
-         }
-@@ -450,7 +451,7 @@
-             });
-             drop(kept);
-             match style {
--                Style::KeyCaps | Style::WeaponWheelKeys | Style::DialogueKeys => tracing::info!(
-+                Style::KeyCaps | Style::WeaponWheelKeys | Style::DialogueKeys | Style::ContextKeys => tracing::info!(
-                     bytes = redrawn.len(),
-                     "prompts: key caps drawn into the icon movie"
-                 ),
-@@ -673,6 +674,7 @@
-         Some(Style::PlayStation) => 2,
-         Some(Style::WeaponWheelKeys) => 3,
-         Some(Style::DialogueKeys) => 4,
-+        Some(Style::ContextKeys) => 5,
-     }
- }
- 
-@@ -938,6 +940,7 @@
-             Some(Style::PlayStation) => 2,
-             Some(Style::WeaponWheelKeys) => 3,
-             Some(Style::DialogueKeys) => 4,
-+            Some(Style::ContextKeys) => 5,
-         };
-         WANTED.store(code, Ordering::Relaxed);
-     }
-@@ -955,12 +958,13 @@
-         assert!(
-             CHOICE
-                 .set(Choice {
--                    styles: vec![Style::KeyCaps, Style::PlayStation, Style::WeaponWheelKeys, Style::DialogueKeys],
-+                    styles: vec![Style::KeyCaps, Style::PlayStation, Style::WeaponWheelKeys, Style::DialogueKeys, Style::ContextKeys],
-                     pick: Box::new(|| match WANTED.load(Ordering::Relaxed) {
-                         1 => Some(Style::KeyCaps),
-                         2 => Some(Style::PlayStation),
-                         3 => Some(Style::WeaponWheelKeys),
-                         4 => Some(Style::DialogueKeys),
-+                        5 => Some(Style::ContextKeys),
-                         _ => None,
-                     }),
-                 })
-@@ -1041,6 +1045,9 @@
-         let dialogue = ask(3, &name, &two);
-         assert_eq!(dialogue.len(), 1);
-         assert_ne!(dialogue, served);
-+        want(Some(Style::ContextKeys));
-+        assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[5]));
-+        assert_eq!(ask(3, &name, &two).len(), 1);
-         want(None);
-         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[0]));
-         // Other classes, and icons no copy exports, are looked up as asked.

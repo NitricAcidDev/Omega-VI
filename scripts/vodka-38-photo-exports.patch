@@ -1,7 +1,20 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index a06aebec..634be44b 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -98,6 +98,7 @@ pub fn run(
+     larp_hle::modules::files::mount_at('G', title_dir);
+     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
+     larp_hle::modules::files::mount_at('T', &temp);
++    larp_hle::modules::display::configure_photo_exports(&storage, exe, title.id);
+     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
+     larp_hle::console::set(match console {
+         Console::SeriesX => larp_hle::console::Console::SeriesX,
 diff --git a/crates/larp-hle/src/modules/display.rs b/crates/larp-hle/src/modules/display.rs
+index 26dba624..56e3978c 100644
 --- a/crates/larp-hle/src/modules/display.rs
 +++ b/crates/larp-hle/src/modules/display.rs
-@@ -133,13 +133,35 @@
+@@ -133,13 +133,35 @@ fn last_error() -> HRESULT {
      (0x8007_0000 | (code & 0xffff)) as i32
  }
  
@@ -46,6 +59,7 @@ diff --git a/crates/larp-hle/src/modules/display.rs b/crates/larp-hle/src/module
  static HDR_VTABLE: Methods<5> = Methods([
 diff --git a/crates/larp-hle/src/modules/display/photo.rs b/crates/larp-hle/src/modules/display/photo.rs
 new file mode 100644
+index 00000000..d98a9d74
 --- /dev/null
 +++ b/crates/larp-hle/src/modules/display/photo.rs
 @@ -0,0 +1,333 @@
@@ -382,14 +396,3 @@ new file mode 100644
 +        assert_eq!(phone_jpeg(&record[..2]), None);
 +    }
 +}
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -83,6 +83,7 @@
-     larp_hle::modules::files::mount_at('G', title_dir);
-     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
-     larp_hle::modules::files::mount_at('T', &temp);
-+    larp_hle::modules::display::configure_photo_exports(&storage, exe, title.id);
-     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
-     larp_hle::console::set(match console {
-         Console::SeriesX => larp_hle::console::Console::SeriesX,

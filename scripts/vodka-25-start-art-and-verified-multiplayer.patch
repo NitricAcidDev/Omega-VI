@@ -1,4 +1,18 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 1f6f7dbc..a06aebec 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -27,6 +27,8 @@ pub fn run(
+ 
+     // A title that relaunched itself: the old process must be gone first.
+     larp_hle::modules::lifecycle::wait_for_previous();
++    anyhow::ensure!(larp_hle::modules::lifecycle::wait_for_multiplayer_story(),
++        "The story session did not close before the multiplayer launch.");
+     let cfg = larp_core::Config::load()?;
+     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+     let mut prepared = larp_loader::prepare(&original)?;
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index f64e6828..9d5f3903 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
 @@ -240,9 +240,15 @@ pub fn input(held: u8, device: Device) -> Action {
@@ -376,12 +390,13 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
      }
  
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 71c25dd7..d112e086 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -428,7 +428,35 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
- /// The settings menu's share of a poll (`crate::settings`): the actions
- /// held on the host's pads (joined) and keyboard. While the menu takes the
- /// input the title gets a pad at rest and no keys.
+@@ -424,6 +424,33 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+     keys
+ }
+ 
 +static VI_MP_HANDOFF: Mutex<Option<(std::path::PathBuf, Instant)>> = Mutex::new(None);
 +
 +fn request_vi_mp() {
@@ -409,12 +424,18 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
 +    }
 +}
 +
- fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
-+    poll_vi_mp();
+ /// Menu inputs held on the host's pads (joined) and keyboard.
+ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
      use crate::settings as menu;
-     let axes = [pad.left_x, pad.left_y, pad.right_x, pad.right_y, pad.left_trigger, pad.right_trigger];
-     let mut pad_signature = u64::from(pad.buttons);
-@@ -505,14 +533,7 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+@@ -566,6 +593,7 @@ fn filter_menu_input(pad: &mut PadState, keys: &mut Vec<KeyState>, back: u32, cl
+ 
+ /// While the settings menu takes the input the title gets a pad at rest and no keys.
+ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings::BackPads) -> (PadState, Vec<KeyState>) {
++    poll_vi_mp();
+     let held = menu_held(&pad, &keys, back.held);
+     let anything = !keys.is_empty() || pad.pressed();
+     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
+@@ -600,14 +628,7 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
                  let _ = std::process::Command::new("explorer.exe")
                      .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
              }
@@ -431,9 +452,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modu
          }
      }
 diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index 66954e56..1dce9644 100644
 --- a/crates/larp-hle/src/modules/lifecycle.rs
 +++ b/crates/larp-hle/src/modules/lifecycle.rs
-@@ -297,6 +297,22 @@ pub fn wait_for_previous() {
+@@ -317,6 +317,22 @@ pub fn wait_for_previous() {
      }
  }
  
@@ -456,15 +478,3 @@ diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modu
  fn end() {
      // Release stiff DualSense triggers and stop pad rumble before ending.
      super::gameinput::shutdown();
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -24,6 +24,8 @@ pub fn run(
- 
-     // A title that relaunched itself: the old process must be gone first.
-     larp_hle::modules::lifecycle::wait_for_previous();
-+    anyhow::ensure!(larp_hle::modules::lifecycle::wait_for_multiplayer_story(),
-+        "The story session did not close before the multiplayer launch.");
-     let cfg = larp_core::Config::load()?;
-     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
-     let prepared = larp_loader::prepare(&original)?;

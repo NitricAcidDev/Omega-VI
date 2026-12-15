@@ -1,169 +1,8 @@
-diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
---- a/crates/larp-hle/src/modules/gameinput.rs
-+++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -442,7 +442,7 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
-         (0x27, menu::RIGHT),
-         (0x0D, menu::CONFIRM),
-         (0x1B, menu::BACK),
--        (0x09, menu::NEXT_PAGE),
-+        (0x09, menu::TAB_FOCUS),
-         (0x21, menu::PREV_PAGE),
-         (0x22, menu::NEXT_PAGE),
-     ];
-@@ -500,11 +500,10 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
-                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
-             }
-             start::Action::ViMpBrowser => {
--                if let Some(client) = std::env::var_os("OMEGA_VI_MP_CLIENT").map(std::path::PathBuf::from) {
--                    if client.is_absolute() && client.is_file() && let Some(directory) = client.parent() {
--                        if let Err(error) = std::process::Command::new(&client).current_dir(directory).spawn() {
--                            tracing::warn!(%error, "Could not open the VI-MP server browser");
--                        }
-+                if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
-+                    match std::fs::write(path, "vi-mp\n") {
-+                        Ok(()) => larp_gpu::overlay::close_start_window(),
-+                        Err(error) => tracing::warn!(%error, "Could not request the VI-MP server browser"),
-                     }
-                 }
-             }
-diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
---- a/crates/larp-hle/src/settings/menu.rs
-+++ b/crates/larp-hle/src/settings/menu.rs
-@@ -26,6 +26,7 @@ pub const BACK: u32 = 0x20;
- pub const PREV_PAGE: u32 = 0x40;
- pub const NEXT_PAGE: u32 = 0x80;
- pub const TOGGLE: u32 = 0x100;
-+pub const TAB_FOCUS: u32 = 0x200;
- 
- const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
- /// A direction held repeats after this, then this often.
-@@ -123,6 +124,7 @@ struct Rebind {
- pub(super) struct Menu {
-     open: bool,
-     page: usize,
-+    tabs_focused: bool,
-     /// Per page: the option the cursor is on and the first one shown.
-     cursor: [usize; PAGE_COUNT],
-     top: [usize; PAGE_COUNT],
-@@ -146,7 +148,7 @@ pub(super) struct Menu {
- /// All launcher choices except the private INI options.
- fn on_page(s: &State, page: usize) -> Vec<usize> {
-     (0..s.opts.len())
--        .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only())
-+        .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only() && s.opts[i].def.key != "desired_fps")
-         .collect()
- }
- 
-@@ -334,14 +336,17 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
-             overlay::close_start_window();
-         }
-         Hit::Page(next) => {
-+            s.menu.tabs_focused = true;
-             s.menu.edit = None;
-             s.menu.page = (s.menu.page + if next { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT;
-         }
-         Hit::Tab(page) if page < PAGE_COUNT => {
-+            s.menu.tabs_focused = true;
-             s.menu.edit = None;
-             s.menu.page = page;
-         }
-         Hit::Choice(slot, _) | Hit::Row(slot) => {
-+            s.menu.tabs_focused = false;
-             let page = s.menu.page;
-             let at = s.menu.top[page] + slot;
-             let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
-@@ -369,6 +374,7 @@ fn close(s: &mut State) {
-     ui_audio::queue(Sound::Close);
-     mnk::set_capturing_rebind(false);
-     s.menu.open = false;
-+    s.menu.tabs_focused = false;
-     s.menu.edit = None;
-     s.menu.rebind = None;
-     s.menu.rebind_swallow = false;
-@@ -551,9 +557,9 @@ fn act_on_controls(s: &mut State, act: u32) {
-         s.menu.cursor[CONTROLS_PAGE] = (at + list.len() - 1) % list.len();
-     } else if act & DOWN != 0 {
-         s.menu.cursor[CONTROLS_PAGE] = (at + 1) % list.len();
--    } else if act & (LEFT | PREV_PAGE) != 0 {
-+    } else if act & PREV_PAGE != 0 {
-         s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
--    } else if act & (RIGHT | NEXT_PAGE) != 0 {
-+    } else if act & NEXT_PAGE != 0 {
-         s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
-     } else if act & CONFIRM != 0 {
-         if !mnk::enabled() {
-@@ -592,6 +598,24 @@ fn act_on_controls(s: &mut State, act: u32) {
- }
- 
- fn act_on(s: &mut State, act: u32) {
-+    if act & TAB_FOCUS != 0 && s.menu.edit.is_none() && s.menu.rebind.is_none() {
-+        s.menu.tabs_focused = !s.menu.tabs_focused;
-+        s.menu.note = s.menu.tabs_focused.then(|| "Tabs selected. Left/Right switches tabs. Down or Tab returns to settings.".to_owned());
-+        return;
-+    }
-+    if s.menu.tabs_focused {
-+        if act & (LEFT | PREV_PAGE) != 0 {
-+            s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
-+        } else if act & (RIGHT | NEXT_PAGE) != 0 {
-+            s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
-+        } else if act & (DOWN | CONFIRM) != 0 {
-+            s.menu.tabs_focused = false;
-+            s.menu.note = None;
-+        } else if act & BACK != 0 {
-+            close(s);
-+        }
-+        return;
-+    }
-     let page = s.menu.page;
-     if page == CONTROLS_PAGE {
-         act_on_controls(s, act);
-diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
---- a/crates/larp-hle/src/settings.rs
-+++ b/crates/larp-hle/src/settings.rs
-@@ -33,7 +33,7 @@ use larp_game::hooks::SettingsManager;
- use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
- 
- pub use menu::{
--    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
-+    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TAB_FOCUS, TOGGLE, UP, input,
-     input_with_keys,
- };
- 
-@@ -1235,7 +1235,7 @@ mod tests {
-     }
- 
-     #[test]
--    fn ray_reconstruction_changes_live_and_saves_from_picture_menu() {
-+    fn ray_reconstruction_changes_live_and_saves_from_lighting_menu() {
-         let def = SETTINGS.iter().find(|setting| setting.target == Target::RayReconstruction).unwrap();
-         let path = std::env::temp_dir().join(format!("larp-rr-menu-{}.ini", std::process::id()));
-         let contents = "[picture]\nray_reconstruction = off\n";
-@@ -1257,16 +1257,17 @@ mod tests {
-             input(0, false);
-         };
-         press(TOGGLE);
--        press(CONFIRM);
-+        press(TAB_FOCUS);
-+        press(RIGHT);
-+        press(RIGHT);
-+        assert!(!larp_gpu::rr::asked());
-+        press(DOWN);
-         press(RIGHT);
--        press(CONFIRM);
-         assert!(larp_gpu::rr::asked());
-         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
-         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
- 
--        press(CONFIRM);
-         press(LEFT);
--        press(CONFIRM);
-         assert!(!larp_gpu::rr::asked());
-         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
-         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
 diff --git a/crates/larp-gpu/src/frame.rs b/crates/larp-gpu/src/frame.rs
+index 63f3bd20..9691a08e 100644
 --- a/crates/larp-gpu/src/frame.rs
 +++ b/crates/larp-gpu/src/frame.rs
-@@ -194,6 +194,29 @@ fn next_tick(kind: u32) -> (u64, Duration) {
+@@ -234,6 +234,29 @@ fn next_tick(kind: u32) -> (u64, Duration) {
      )
  }
  
@@ -193,7 +32,7 @@ diff --git a/crates/larp-gpu/src/frame.rs b/crates/larp-gpu/src/frame.rs
  /// Device method: blocks until the next tick (or the time-out); an origin
  /// wait then hands out the new frame's token. Other events keep the token
  /// the title passes. Ticks are absolute (start plus whole intervals), so
-@@ -248,6 +271,7 @@ pub(crate) extern "system" fn wait(
+@@ -291,6 +314,7 @@ pub(crate) extern "system" fn wait(
      // A frame begun on a time-out takes no tick: its flip still does.
      if origin && (hr == S_OK || flags & TOKEN_ON_TIMEOUT != 0) {
          // Tokens count frames (consecutive), not ticks.
@@ -202,6 +41,7 @@ diff --git a/crates/larp-gpu/src/frame.rs b/crates/larp-gpu/src/frame.rs
          // The title's frame as it begins one: the origin event's new token.
          larp_tracy::frame_mark_named!("title frame (origin event)");
 diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+index 248c3ccb..f64e6828 100644
 --- a/crates/larp-gpu/src/overlay/start.rs
 +++ b/crates/larp-gpu/src/overlay/start.rs
 @@ -595,8 +595,7 @@ fn render(background: &[u8], l: &Layout, tiles: &[Tile], at: usize, quit: bool,
@@ -214,11 +54,41 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          c.text_mid(x as i32, (y + l.px(50.0) as f32) as i32, status, body, theme::TEXT, false);
      }
      let k = l.k;
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 1a8d8c11..ef791bcb 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -439,7 +439,7 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
+         (0x27, menu::RIGHT),
+         (0x0D, menu::CONFIRM),
+         (0x1B, menu::BACK),
+-        (0x09, menu::NEXT_PAGE),
++        (0x09, menu::TAB_FOCUS),
+         (0x21, menu::PREV_PAGE),
+         (0x22, menu::NEXT_PAGE),
+     ];
+@@ -595,11 +595,10 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
+                     .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+             }
+             start::Action::ViMpBrowser => {
+-                if let Some(client) = std::env::var_os("OMEGA_VI_MP_CLIENT").map(std::path::PathBuf::from) {
+-                    if client.is_absolute() && client.is_file() && let Some(directory) = client.parent() {
+-                        if let Err(error) = std::process::Command::new(&client).current_dir(directory).spawn() {
+-                            tracing::warn!(%error, "Could not open the VI-MP server browser");
+-                        }
++                if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
++                    match std::fs::write(path, "vi-mp\n") {
++                        Ok(()) => larp_gpu::overlay::close_start_window(),
++                        Err(error) => tracing::warn!(%error, "Could not request the VI-MP server browser"),
+                     }
+                 }
+             }
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index adfdd847..090ecbf5 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -345,19 +345,19 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
-     ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Left trigger (aim on foot, throttle down in aircraft).", default_text: "Mouse2" },
+@@ -433,19 +433,19 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+     ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
      ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm (A)", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
      ControlMeta { key: "B", aliases: &[], label: "Reload / Cancel (B)", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
 -    ControlMeta { key: "X", aliases: &[], label: "Jump / Melee (X)", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space, X" },
@@ -227,7 +97,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "LB", aliases: &[], label: "Weapon Wheel / Loadout (LB)", about: "Xbox Left Bumper.", default_text: "Tab" },
 -    ControlMeta { key: "RB", aliases: &[], label: "Cover / Car Fire (RB)", about: "Xbox Right Bumper.", default_text: "Q, Mouse5" },
 +    ControlMeta { key: "RB", aliases: &[], label: "Cover / Car Fire (RB)", about: "Xbox Right Bumper.", default_text: "Q" },
-     ControlMeta { key: "LS", aliases: &[], label: "Crouch / Horn (LS)", about: "Xbox Left Stick click (crouch on foot, horn in vehicles, gear in aircraft).", default_text: "Ctrl" },
+     ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear (LS)", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Ctrl" },
 -    ControlMeta { key: "RS", aliases: &[], label: "Look Behind (RS)", about: "Xbox Right Stick click.", default_text: "C, Mouse3" },
 +    ControlMeta { key: "RS", aliases: &[], label: "Look Behind (RS)", about: "Xbox Right Stick click.", default_text: "Mouse3" },
      ControlMeta { key: "Focus", aliases: &[], label: "Focus / Special (LS+RS)", about: "1-button LS + RS press simultaneously.", default_text: "CapsLock, Mouse4" },
@@ -238,10 +108,10 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
 -    ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "E, Right" },
 +    ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "Right" },
+     ControlMeta { key: "Horn", aliases: &[], label: "Horn", about: "Sound the horn while driving. Ctrl and Shift are reserved for leaning by default.", default_text: "N" },
      ControlMeta { key: "Handbrake", aliases: &[], label: "Driving Handbrake (A)", about: "Land-vehicle handbrake when KeyboardDriving=1 (boats keep Space=X to jump).", default_text: "Space" },
      ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left (X)", about: "Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw).", default_text: "Q" },
-     ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right (B)", about: "Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables).", default_text: "E" },
-@@ -377,7 +377,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+@@ -469,7 +469,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
  const DEFAULT_AIM_SENSITIVITY: f32 = 0.0015;
  
  const DEFAULT_BINDINGS_INI: &str = "\
@@ -250,7 +120,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  # Restart to change Enabled, NativeAim, MenuMouse or prompt icons.
  # Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F8 = auto-center, [/] = AimSensitivity
  Sensitivity = 0.135
-@@ -410,22 +410,22 @@ RT = Mouse1
+@@ -508,22 +508,22 @@ RT = Mouse1
  LT = Mouse2
  A = Shift, Enter
  B = R, Backspace
@@ -281,7 +151,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  ";
  
  /// The native look's settings; `None` while mouse and keyboard is off.
-@@ -2529,12 +2529,12 @@ mod tests {
+@@ -4901,12 +4901,12 @@ mod tests {
          let bound = bound_keys_of(&parsed);
          let keys_of = |c: C| bound.iter().find(|(k, _)| *k == c).map(|(_, v)| v.clone()).unwrap_or_default();
          assert_eq!(keys_of(C::A), vec![16, 13], "A prompts show Shift first, then Enter");
@@ -295,8 +165,8 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        assert_eq!(keys_of(C::Right), vec![39]);
          assert!(keys_of(C::RightStickUp).is_empty());
  
-         // Dedicated Sprint key in tap/holda mode also surfaces Shift on A prompts; click/hold (LS) does not.
-@@ -2596,11 +2596,8 @@ mod tests {
+         // Legacy v2026.12.05 bindings.ini (Enabled, MouseSensitivity, unknown keys, [section]) parses cleanly.
+@@ -4955,11 +4955,8 @@ mod tests {
              resolve_bindings_path(None, Some(&bin), Some(&lad)),
              (tmp.join("bindings.ini"), true)
          );
@@ -310,7 +180,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  
          // Positional 360-degree virtual stick holds exact angle steady when mouse stops,
          // clamps radially to the unit circle, and slides smoothly around the perimeter.
-@@ -2651,7 +2648,7 @@ mod tests {
+@@ -5012,7 +5009,7 @@ mod tests {
  
      #[test]
      fn switch_shoulder_suppresses_x_only_while_aiming_on_foot_and_native_actions_parse() {
@@ -319,3 +189,131 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          assert!(b.native_actions.enabled);
          assert!(b.native_actions.wheel_weapon_switch);
          assert_eq!(b.native_actions.headlights, b'H');
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index a9ffbaf7..3806cfd6 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -34,7 +34,7 @@ use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Tar
+ 
+ pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids};
+ pub use menu::{
+-    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
++    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TAB_FOCUS, TOGGLE, UP, input,
+     input_with_keys,
+ };
+ 
+@@ -1578,16 +1578,17 @@ mod tests {
+             input(0, false);
+         };
+         press(TOGGLE);
+-        press(CONFIRM);
++        press(TAB_FOCUS);
++        press(RIGHT);
++        press(RIGHT);
++        assert!(!larp_gpu::rr::asked());
++        press(DOWN);
+         press(RIGHT);
+-        press(CONFIRM);
+         assert!(larp_gpu::rr::asked());
+         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
+         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
+ 
+-        press(CONFIRM);
+         press(LEFT);
+-        press(CONFIRM);
+         assert!(!larp_gpu::rr::asked());
+         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
+         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 932b44c9..85a566ff 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -35,6 +35,8 @@ pub const FIRST_PERSON: u32 = 0x200;
+ pub(crate) const PAD_BACK: u32 = 0x400;
+ pub(crate) const BACK_PADS: usize = 5;
+ pub(crate) const SCRIPT_BACK: u32 = PAD_BACK << BACK_PADS;
++/// Omega: Tab moves focus to the page tabs (bit above the back sources).
++pub const TAB_FOCUS: u32 = 0x1_0000;
+ const BACK_SOURCES: u32 = BACK | SCRIPT_BACK | (((1 << BACK_PADS) - 1) * PAD_BACK);
+ 
+ #[derive(Clone, Copy, Debug, Default)]
+@@ -159,6 +161,7 @@ struct CloseHold {
+ pub(super) struct Menu {
+     open: bool,
+     page: usize,
++    tabs_focused: bool,
+     /// Per page: the option the cursor is on and the first one shown.
+     cursor: [usize; PAGE_COUNT],
+     top: [usize; PAGE_COUNT],
+@@ -182,7 +185,7 @@ pub(super) struct Menu {
+ /// All launcher choices except the private INI options.
+ fn on_page(s: &State, page: usize) -> Vec<usize> {
+     (0..s.opts.len())
+-        .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only())
++        .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only() && s.opts[i].def.key != "desired_fps")
+         .collect()
+ }
+ 
+@@ -408,14 +411,17 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
+             overlay::close_start_window();
+         }
+         Hit::Page(next) => {
++            s.menu.tabs_focused = true;
+             s.menu.edit = None;
+             s.menu.page = (s.menu.page + if next { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT;
+         }
+         Hit::Tab(page) if page < PAGE_COUNT => {
++            s.menu.tabs_focused = true;
+             s.menu.edit = None;
+             s.menu.page = page;
+         }
+         Hit::Choice(slot, _) | Hit::Row(slot) => {
++            s.menu.tabs_focused = false;
+             let page = s.menu.page;
+             let at = s.menu.top[page] + slot;
+             let count = if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() };
+@@ -449,6 +455,7 @@ fn close_with(s: &mut State, sources: u32) {
+     s.menu.slider = None;
+     mnk::set_capturing_rebind(false);
+     s.menu.open = false;
++    s.menu.tabs_focused = false;
+     s.menu.edit = None;
+     s.menu.rebind = None;
+     s.menu.repeat = None;
+@@ -642,9 +649,9 @@ fn act_on_controls(s: &mut State, act: u32) {
+         s.menu.cursor[CONTROLS_PAGE] = (at + list.len() - 1) % list.len();
+     } else if act & DOWN != 0 {
+         s.menu.cursor[CONTROLS_PAGE] = (at + 1) % list.len();
+-    } else if act & (LEFT | PREV_PAGE) != 0 {
++    } else if act & PREV_PAGE != 0 {
+         s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
+-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
++    } else if act & NEXT_PAGE != 0 {
+         s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
+     } else if act & CONFIRM != 0 {
+         if !mnk::enabled() {
+@@ -683,6 +690,24 @@ fn act_on_controls(s: &mut State, act: u32) {
+ }
+ 
+ fn act_on(s: &mut State, act: u32) {
++    if act & TAB_FOCUS != 0 && s.menu.edit.is_none() && s.menu.rebind.is_none() {
++        s.menu.tabs_focused = !s.menu.tabs_focused;
++        s.menu.note = s.menu.tabs_focused.then(|| "Tabs selected. Left/Right switches tabs. Down or Tab returns to settings.".to_owned());
++        return;
++    }
++    if s.menu.tabs_focused {
++        if act & (LEFT | PREV_PAGE) != 0 {
++            s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
++        } else if act & (RIGHT | NEXT_PAGE) != 0 {
++            s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
++        } else if act & (DOWN | CONFIRM) != 0 {
++            s.menu.tabs_focused = false;
++            s.menu.note = None;
++        } else if act & BACK != 0 {
++            close(s);
++        }
++        return;
++    }
+     let page = s.menu.page;
+     if page == CONTROLS_PAGE {
+         act_on_controls(s, act);

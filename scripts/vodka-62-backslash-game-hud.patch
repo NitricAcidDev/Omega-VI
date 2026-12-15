@@ -1,7 +1,8 @@
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 1c23288c..17315337 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -358,6 +358,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+@@ -445,6 +445,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta { key: "Menu", aliases: &[], label: "Pause game", about: "Open pause menu.", default_text: "Esc" },
      ControlMeta { key: "View", aliases: &[], label: "Map / View", about: "Map and camera controls through the game’s View button.", default_text: "M" },
      ControlMeta { key: "DpadUp", aliases: &[], label: "Phone / Focus from vehicle", about: "Hold while driving and looking at a person to open their dialogue prompts.", default_text: "Up" },
@@ -9,7 +10,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "DpadDown", aliases: &[], label: "D-Pad Down", about: "D-Pad Down / Quick Navigation.", default_text: "Down" },
      ControlMeta { key: "DpadLeft", aliases: &[], label: "D-Pad Left", about: "D-Pad Left / Vehicle Menu.", default_text: "Left" },
      ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "Right" },
-@@ -427,6 +428,7 @@ Menu = Esc
+@@ -524,6 +525,7 @@ Menu = Esc
  View = M
  DpadUp = Up
  DpadDown = Down
@@ -17,15 +18,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  DpadLeft = Left
  DpadRight = Right
  LookUp = I
-@@ -470,6 +472,7 @@ struct Bindings {
-     /// Keys that sprint: the left stick clicked as the player starts moving with one held.
+@@ -580,6 +582,7 @@ struct Bindings {
+     sensitivity: f32,
+     /// Optional auto-sprint keys, independent of the direct A binding.
      sprint: Vec<u8>,
-     horn: Vec<u8>,
 +    show_hud: u8,
      sprint_mode: SprintMode,
      aim: AimSettings,
      vehicle: VehicleSettings,
-@@ -560,7 +563,7 @@ fn key(name: &str) -> Option<u8> {
+@@ -785,7 +788,7 @@ fn key(name: &str) -> Option<u8> {
          "SLASH" => 0xBF,
          "GRAVE" | "TILDE" => 0xC0,
          "LBRACKET" => 0xDB,
@@ -34,28 +35,28 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          "RBRACKET" => 0xDD,
          "QUOTE" | "APOSTROPHE" => 0xDE,
          _ => return None,
-@@ -711,6 +714,7 @@ fn parse_bindings(file: &str, live: bool) -> Result<Bindings, String> {
+@@ -1011,6 +1014,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
+         axes: Default::default(),
          sensitivity: 0.045,
          sprint: Vec::new(),
-         horn: vec![b'E'],
 +        show_hud: 0xDC,
          sprint_mode: SprintMode::default(),
          aim: AimSettings::default(),
          vehicle: VehicleSettings::default(),
-@@ -842,6 +846,10 @@ fn parse_bindings(file: &str, live: bool) -> Result<Bindings, String> {
-             b.right_stick_mouse = if is_unbound(input) { 0 } else { key(input).ok_or_else(err)? };
+@@ -1177,6 +1181,10 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
+             b.right_stick_mouse = single()?;
              continue;
          }
 +        if out.eq_ignore_ascii_case("ShowHud") {
-+            b.show_hud = if is_unbound(input) { 0 } else { key(input).ok_or_else(err)? };
++            b.show_hud = single()?;
 +            continue;
 +        }
          let target_is_sprint = out.eq_ignore_ascii_case("Sprint");
-         let target_is_horn = out.eq_ignore_ascii_case("Horn");
          let target_btn = BUTTONS.iter().find(|(name, _)| name.eq_ignore_ascii_case(out)).map(|(_, bit)| *bit);
-@@ -1356,6 +1364,9 @@ pub(crate) fn format_binding(control_key: &str) -> String {
-     if control_key.eq_ignore_ascii_case("Horn") {
-         return fmt_list(&b.horn);
+         let target_axis = AXES.iter().position(|s| s.eq_ignore_ascii_case(out));
+@@ -1853,6 +1861,9 @@ pub(crate) fn format_binding(control_key: &str) -> String {
+     if control_key.eq_ignore_ascii_case("Sprint") {
+         return fmt_list(&b.sprint);
      }
 +    if control_key.eq_ignore_ascii_case("ShowHud") {
 +        return fmt_one(b.show_hud);
@@ -63,7 +64,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      if control_key.eq_ignore_ascii_case("Focus") {
          return fmt_list(&b.focus);
      }
-@@ -1645,7 +1656,8 @@ fn eval_pad(
+@@ -2363,7 +2374,8 @@ fn eval_pad(
      // (`CINEMATIC [Esc]`, `MARKERS [Tab][Q]`, `CAMERA 1/2/3 [Space]`); yield
      // Space handbrake and aircraft yaw/shoot overrides so overlay buttons work
      // natively in cars and aircraft while keeping W/S/A/D driving intact.
@@ -72,28 +73,28 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    let quick_nav_held = show_hud || in_world
          && b.buttons
              .iter()
-             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
-@@ -1708,6 +1720,9 @@ fn eval_pad(
-         .fold(ui_pad.buttons, |v, &(_, bit)| v | bit)
-         | sprint_buttons;
- 
+             .any(|&(vk, bit)| bit == DOWN && other_held(vk));
+@@ -2428,6 +2440,9 @@ fn eval_pad(
+                 && button_held(vk, bit)
+         })
+         .fold(0, |v, &(_, bit)| v | bit);
 +    if show_hud {
 +        buttons |= DOWN;
 +    }
      if radial_wheel && held(b'R') {
          buttons |= RIGHT_SHOULDER;
      }
-@@ -2066,7 +2081,8 @@ pub(super) fn filter_gameplay_keys(keys: &mut Vec<KeyState>) {
+@@ -2876,7 +2891,8 @@ pub(super) fn filter_gameplay_keys(keys: &mut Vec<KeyState>) {
  fn filter_bound_keys(keys: &mut Vec<KeyState>, b: &Bindings) {
      keys.retain(|key| {
          let held = |vk| key_held(std::slice::from_ref(key), vk);
 -        !(b.buttons.iter().any(|&(vk, _)| held(vk))
-+        !(held(b.show_hud)
++        !((b.show_hud != 0 && held(b.show_hud))
 +            || b.buttons.iter().any(|&(vk, _)| held(vk))
              || b.axes.iter().flatten().chain(&b.sprint).chain(&b.focus).copied().any(held)
              || (matches!(crate::vehicle::seat(), Seat::Driver | Seat::BoatDriver)
-                 && b.horn.iter().copied().any(held)))
-@@ -2695,6 +2711,27 @@ mod tests {
+                 && b.horn != 0 && held(b.horn)))
+@@ -3661,6 +3677,27 @@ mod tests {
          .expect("stock bindings parse")
      }
  
