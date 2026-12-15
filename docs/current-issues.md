@@ -77,6 +77,14 @@ toggle like VI-MP and the other mods. Off leaves its installation and data in
 place and blocks Host or Join. Verify the toggle state and disabled launch
 button in the installed launcher after restart.
 
+**Mod Load switches showed a default.** The owner reported (15 December) that
+the Mods page's Load VI-MP row had the reset-to-default arrow and the changed
+dot, as if a mod switch had a default to go back to. Every mod Load switch
+(ScriptHook VI trainer, Kerosene, VI-MP, ReVIvedMP, Meritline) is now marked
+`noDefault` in `ui/app.js`, so it shows neither. The saved value and the
+first-run state are unchanged. Launcher compiled; verify on the Mods page that
+no Load row shows the arrow or the dot in either position.
+
 **ReVIvedMP ignored the selected keyboard bindings.** The launcher supplied
 `LARP_MNK_BINDINGS`, but Omega Runner NG reads `DARNER_MNK_BINDINGS`. Both the
 normal Runner NG launch path and ReVIvedMP now pass the runner's setting and

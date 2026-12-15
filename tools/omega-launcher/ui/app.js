@@ -342,7 +342,8 @@ function row(item, compact) {
     r.classList.toggle("off", off);
     $$("button, input", r).forEach(x => { x.disabled = off; });
     if (off && openMenu && r.contains(openMenu.wrap)) closeMenu();
-    const changed = !isDefault(item);
+    // A mod's Load switch is the user's choice, not a setting with a default to go back to.
+    const changed = !item.noDefault && !isDefault(item);
     r.classList.toggle("changed", changed);
     reset.hidden = !changed;
     r.hidden = hiddenItem(item) || r.filtered;
@@ -1081,7 +1082,7 @@ function buildMods() {
     ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
-    const item = { key, label, type: "toggle", needs: id, help };
+    const item = { key, label, type: "toggle", needs: id, help, noDefault: true };
     byKey[key] = item;
     LAUNCHER_DEFAULTS[key] = key !== "ViMpOn" && key !== "Trainer";
     const t = row(item, true);
