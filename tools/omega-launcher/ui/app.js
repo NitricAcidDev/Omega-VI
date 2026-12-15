@@ -1540,11 +1540,11 @@ function renderState() {
   $("#setupRunnerChip").textContent = setup.installed ? "Installed" : "Not installed";
   $("#setupRunnerChip").classList.toggle("good", !!setup.installed);
   $("#setupRunnerDetail").textContent = setup.installed
-    ? `Runner build ${setup.version || "installed"}. Choose a newer runner package to update it.`
+    ? `Runner build ${setup.version || "installed"}.`
     : "Install the included runner or choose a runner package from Releases. Setup downloads and verifies the required runtimes.";
   $("#installBundledRunner").hidden = !setup.bundled || setup.installed;
   $("#installBundledRunner").disabled = !setup.canInstall;
-  $("#chooseRunnerPackage").textContent = setup.installed ? "Install update package" : "Choose runner package";
+  $("#chooseRunnerPackage").hidden = !!setup.installed;
   $("#chooseRunnerPackage").disabled = !setup.canInstall;
   $("#repairRunnerPackage").hidden = !setup.installed || !portable;
   $("#repairRunnerPackage").disabled = !setup.canInstall;
