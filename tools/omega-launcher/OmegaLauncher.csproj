@@ -31,5 +31,8 @@
     <EmbeddedResource Include="obj/launcher.png" LogicalName="launcher.png" />
     <!-- The new launcher's page (HTML, CSS, JavaScript), served from inside the exe. -->
     <EmbeddedResource Include="ui/**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The default Sandbox save (docs/asset-policy.md), so an installed launcher without the
+         checkout beside it still starts Sandbox from it. -->
+    <EmbeddedResource Include="../../saves/sandbox-default/**/*" LogicalName="sandbox-default/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

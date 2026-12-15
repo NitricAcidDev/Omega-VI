@@ -14,10 +14,50 @@ internal sealed partial class Backend
 
     private static string SoloSandboxSaves(string title) => Path.Combine(SoloSandboxRoot, title, "saves");
 
-    /// The checkout's default Sandbox saves for `title`, when it has them.
-    private static string? SoloSandboxDefault(string? checkout, string title) =>
-        checkout is null ? null : Path.Combine(checkout, "saves", "sandbox-default", title, "saves") is var path &&
-            StoryCheckpoints(path).Any() ? path : null;
+    /// The default Sandbox saves for `title`: the checkout's, or else the copy built into the
+    /// launcher, unpacked once into sandbox-default beside the other Omega files.
+    private static string? SoloSandboxDefault(string? checkout, string title)
+    {
+        if (checkout is not null && Path.Combine(checkout, "saves", "sandbox-default", title, "saves") is var path &&
+            StoryCheckpoints(path).Any())
+            return path;
+        string unpacked = Path.Combine(PlayerProfiles.Root, "sandbox-default", title, "saves");
+        if (!StoryCheckpoints(unpacked).Any()) UnpackSandboxDefault(title, unpacked);
+        return StoryCheckpoints(unpacked).Any() ? unpacked : null;
+    }
+
+    private static void UnpackSandboxDefault(string title, string saves)
+    {
+        var assembly = typeof(Backend).Assembly;
+        // Resource names keep the folders with `\` from the build: sandbox-default/<title>\saves\...
+        string prefix = $"sandbox-default/{title}\\saves\\";
+        string[] names = assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (names.Length == 0) return;
+        string parent = Path.GetDirectoryName(saves)!;
+        Directory.CreateDirectory(parent);
+        string pending = Path.Combine(parent, $".saves-{Guid.NewGuid():N}");
+        try
+        {
+            foreach (string name in names)
+            {
+                string relative = name[prefix.Length..].Replace('/', '\\');
+                if (relative.Split('\\').Any(part => part is "" or "." or ".."))
+                    throw new InvalidDataException("A built-in Sandbox save has an invalid path.");
+                string target = Path.Combine(pending, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                using Stream source = assembly.GetManifestResourceStream(name)!;
+                using FileStream file = File.Create(target);
+                source.CopyTo(file);
+            }
+            if (Directory.Exists(saves)) Directory.Delete(saves, recursive: true);
+            Directory.Move(pending, saves);
+        }
+        finally
+        {
+            RemoveTemporaryGameSession(pending);
+        }
+    }
 
     /// The Sandbox saves exist, or the default or chapter one save that starts them does.
     private static bool SoloSandboxReady(string game, string? checkout)
