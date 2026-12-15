@@ -45,6 +45,18 @@ Space now jumps instead of selecting; Enter still selects. To check: on foot
 press Space, hold Shift while moving, press Ctrl and C; in a car press Space and
 X; open the radio wheel and scroll both ways, then send `game-stderr.log`.
 
+Patch 70 (15 December, the owner asked for native input where possible with
+a fallback for minigames). Space also feeds the native `INPUT_GAME_MENU_ACCEPT`
+action, as Enter does, so it confirms wherever the title has that action
+active (phone, menus, wheels) and still jumps on foot; the title picks which
+action applies (`OMEGA_SPACE_CONFIRM=0` keeps Space to the weapon and item
+wheels). In minigames and locked-camera vehicle scenes, where native actions
+may not be read, Space, Shift, Ctrl/C and Enter press the emulated pad (X, A,
+LS, A) instead (`OMEGA_MINIGAME_PAD_FALLBACK=0` turns this off); the log
+records `minigame pad fallback changed`. Not yet played. To check: Space and
+Enter select in the phone and pause menu, Space still jumps on foot without
+opening anything, and keys still work in a minigame such as lockpicking.
+
 **FPS improvement is still unmeasured.** The owner requests more FPS; v658 is
 launcher-only and adds no renderer optimization. The newest summary in
 `docs/performance.md` reports a 15–25 base-FPS story range at 1920×1080 output

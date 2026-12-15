@@ -1,0 +1,164 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1328,6 +1328,29 @@ pub(crate) fn menu_accept_gates_foot_keys() -> bool {
+     })
+ }
+ 
++/// Omega: in minigames and locked-camera vehicle scenes the native actions may
++/// not be read, so Space, Shift, Ctrl/C and Enter also press the emulated pad
++/// there. `OMEGA_MINIGAME_PAD_FALLBACK=0` turns this off.
++static PAD_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++fn minigame_pad_fallback_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_MINIGAME_PAD_FALLBACK").is_ok_and(|v| v.trim() == "0"))
++}
++
++/// Whether the keys go to the emulated pad instead of native actions this frame.
++pub(crate) fn pad_fallback_active() -> bool {
++    PAD_FALLBACK.load(Relaxed)
++}
++
++/// Omega: Space confirms like Enter wherever the title's menu-accept action is
++/// active (phone, menus, wheels), alongside its native jump.
++/// `OMEGA_SPACE_CONFIRM=0` keeps Space to the weapon and item wheels.
++pub(crate) fn space_confirm_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_SPACE_CONFIRM").is_ok_and(|v| v.trim() == "0"))
++}
++
+ /// Omega: X sends the pad's X while driving when no binding claims the X key.
+ /// `OMEGA_DRIVE_X=0` turns this off.
+ fn drive_x_enabled() -> bool {
+@@ -1675,6 +1698,7 @@ pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool, bool)
+     (jump, sprint, crouch)
+ }
+ 
++#[cfg(test)]
+ fn eval_pad(
+     b: &Bindings,
+     held: impl Fn(u8) -> bool,
+@@ -1686,6 +1710,22 @@ fn eval_pad(
+     ui_pad: PadState,
+     sprint_buttons: u32,
+     mouse_stick: [f32; 2],
++) -> PadState {
++    eval_pad_with(b, held, keys, seat, cinematic, radial_wheel, ui, ui_pad, sprint_buttons, mouse_stick, false)
++}
++
++fn eval_pad_with(
++    b: &Bindings,
++    held: impl Fn(u8) -> bool,
++    keys: &[KeyState],
++    seat: Seat,
++    cinematic: bool,
++    radial_wheel: bool,
++    ui: UiMode,
++    ui_pad: PadState,
++    sprint_buttons: u32,
++    mouse_stick: [f32; 2],
++    pad_fallback: bool,
+ ) -> PadState {
+     let in_world = ui == UiMode::None;
+     let focused = in_world && !radial_wheel && interaction_focus(b, seat, &held);
+@@ -1702,9 +1742,9 @@ fn eval_pad(
+             .iter()
+             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+     let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
+-        && !quick_nav_held && !menu_blocks_foot
++        && !quick_nav_held && !menu_blocks_foot && !pad_fallback
+         && b.native_actions.enabled && crate::native_actions::jump_bound();
+-    let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held
++    let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held && !pad_fallback
+         && b.native_actions.enabled && crate::native_actions::crouch_bound();
+     let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
+     let handbrake_active =
+@@ -1747,9 +1787,9 @@ fn eval_pad(
+         .iter()
+         .filter(|&&(vk, bit)| {
+             !(radial_wheel && (vk == 0x20 || bit == RIGHT_SHOULDER || (vk == b'R' && bit == B)))
+-                && !(bit == A && ((in_world && !focused && !radial_wheel && vk == 0x0d)
++                && !(bit == A && ((in_world && !focused && !radial_wheel && !pad_fallback && vk == 0x0d)
+                 || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
+-                && !(menu_accept && bit == A && vk == 0x0d)
++                && !(menu_accept && !pad_fallback && bit == A && vk == 0x0d)
+                 && !(native_jump && bit == X)
+                 && !(native_crouch && bit == LEFT_STICK)
+                 && !(driving && lean_key(vk) && bit != LEFT_STICK)
+@@ -2077,7 +2117,11 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+     let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
+     let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
+     let moving = b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
+-    let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA
++    let pad_fallback = camera_locked && minigame_pad_fallback_enabled();
++    if PAD_FALLBACK.swap(pad_fallback, Relaxed) != pad_fallback {
++        tracing::info!(pad_fallback, ?context, "mouse and keyboard: minigame pad fallback changed");
++    }
++    let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA && !pad_fallback
+         && b.native_actions.enabled && crate::native_actions::sprint_bound();
+     let menu_accept = crate::native_actions::game_menu_accept_active();
+     let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
+@@ -2108,7 +2152,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+     let space_consumed = space && (space_used_by_ui || UI_SPACE_CONSUMED.load(Relaxed));
+     UI_SPACE_CONSUMED.store(space_consumed, Relaxed);
+ 
+-    let mut pad = eval_pad(
++    let mut pad = eval_pad_with(
+         b,
+         |vk| held(vk) && !(vk == 0x20 && space_consumed && !space_used_by_ui)
+             && !(context_x && vk == b'X')
+@@ -2121,6 +2165,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         ui_pad,
+         sprint_buttons,
+         m.stick,
++        pad_fallback,
+     );
+     pad.buttons |= dialogue_buttons;
+     Some(pad)
+@@ -2864,6 +2909,23 @@ mod tests {
+         assert_eq!(press(&numpad, 0x62).buttons, LEFT_STICK);
+     }
+ 
++    #[test]
++    fn minigame_fallback_sends_enter_as_a_on_foot() {
++        let b = parse("A = Enter\nX = Space\nLS = Ctrl, C\nSprint = Shift\nSprintMode = holda\n")
++            .expect("Omega layout parses");
++        let enter = [ks(0x0d)];
++        let native = eval_pad_with(&b, |vk| key_held(&enter, vk), &enter, Seat::None, false, false,
++            UiMode::None, PadState::default(), 0, [0.0; 2], false);
++        assert_eq!(native.buttons & A, 0, "Enter stays native on foot");
++        let fallback = eval_pad_with(&b, |vk| key_held(&enter, vk), &enter, Seat::None, false, false,
++            UiMode::None, PadState::default(), 0, [0.0; 2], true);
++        assert_eq!(fallback.buttons & A, A, "Enter presses A in a minigame");
++        let space = [ks(0x20)];
++        let fallback = eval_pad_with(&b, |vk| key_held(&space, vk), &space, Seat::None, false, false,
++            UiMode::None, PadState::default(), 0, [0.0; 2], true);
++        assert_eq!(fallback.buttons & X, X, "Space presses X in a minigame");
++    }
++
+     #[test]
+     fn omega_layout_driving_sends_x_for_x_and_a_for_space() {
+         let b = parse(
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -1574,7 +1574,7 @@ unsafe fn feed_slots(
+     let switch_shoulder = in_world && !(context_x && cfg.switch_shoulder == b'X')
+         && vk_down(cfg.switch_shoulder);
+     let menu_blocks_foot = game_menu_accept && mnk::menu_accept_gates_foot_keys();
+-    let (jump, sprint, crouch) = if on_foot && !menu_blocks_foot {
++    let (jump, sprint, crouch) = if on_foot && !menu_blocks_foot && !mnk::pad_fallback_active() {
+         mnk::native_foot_input(vk_down)
+     } else { (false, false, false) };
+     static REPORTED_FOOT: AtomicU8 = AtomicU8::new(0);
+@@ -1598,7 +1598,8 @@ unsafe fn feed_slots(
+         sprint,                                      // SLOT_SPRINT
+         crouch,                                      // SLOT_CROUCH
+         context_key_down,                            // SLOT_CONTEXT_X
+-        game_menu_accept && (vk_down(0x0d) || (equipment_wheel && vk_down(0x20))), // SLOT_GAME_MENU_ACCEPT
++        game_menu_accept
++            && (vk_down(0x0d) || ((equipment_wheel || mnk::space_confirm_enabled()) && vk_down(0x20))), // SLOT_GAME_MENU_ACCEPT
+     ];
+ 
+     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
