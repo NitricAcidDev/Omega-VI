@@ -51,6 +51,8 @@ const NEEDS_TEXT = {
   keroseneMulti: "Install Kerosene Multiplayer first.",
   coop: "Install 4 Players Co-op first.",
   meritline: "Install Meritline first.",
+  viMp: "Install VI-MP first (Mods).",
+  revivedMp: "Install ReVIvedMP first (Mods).",
 };
 
 // Longer tooltip text (docs/runner.md), for settings without a help line.
