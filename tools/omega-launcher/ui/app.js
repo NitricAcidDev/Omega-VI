@@ -836,7 +836,6 @@ function buildVodkaGraphics() {
         const category = PREVIEW_SECTIONS[setting.key] || (setting.page === "untested" ? "game-quality" : "picture");
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
-        if (ADVANCED_ALSO.has(setting.key)) $("#section-advanced-ng .section-body").append(graphicsRow(setting, result, false));
       }
       renderState();
       filter();
@@ -867,8 +866,6 @@ const SHORT_GRAPHICS_HELP = {
   discord_presence: "Shows on Discord that you are playing with Omega VI, with a Download Omega VI button. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
 };
-// Catalog rows that also appear on the Advanced page (the same row, kept in step).
-const ADVANCED_ALSO = new Set(["preview_rt", "ray_reconstruction", "reflex", "discord_presence", "frame_warp", "vsync"]);
 const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
   taa: "game-quality", scaling_mode: "game-quality",
