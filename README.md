@@ -231,7 +231,7 @@ if it were not there. A switch flipped while the game runs counts from the next 
 | --- | --- | --- |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu, with its own first-person view | **Load Kerosene** | F4 menu (RB + d-pad left); F5 first person (Omega) |
 | [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
-| [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Ctrl+Shift+F11 or Guide |
+| [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Home or Guide (Runner NG; Ctrl+Shift+F11 on Darner) |
 | [ReVivedMP](https://github.com/ReVIvedMP/ReVIved-MP) multiplayer | **Load ReVivedMP** | Host or join from its setup window |
 | DLSS neural rendering (your own `nvngx_dlssnr.dll`) | **Neural rendering** | live in F1 |
 
