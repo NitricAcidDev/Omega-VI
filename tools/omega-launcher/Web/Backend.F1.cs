@@ -61,12 +61,12 @@ internal sealed partial class Backend
         RT = Mouse1
         LT = Mouse2
         A = Enter
-        B = R, Backspace, C
+        B = R, Backspace
         X = Space
         Y = F
         LB = Tab
         RB = Q
-        LS = Shift
+        LS = C
         Crouch = Ctrl
         Block = E
         RS = Mouse3
@@ -80,7 +80,7 @@ internal sealed partial class Backend
         LookDown = K
         LookLeft = J
         LookRight = L
-        Sprint = none
+        Sprint = Shift
         SprintMode = console
         Focus = CapsLock
 

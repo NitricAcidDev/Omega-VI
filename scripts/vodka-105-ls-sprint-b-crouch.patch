@@ -27,37 +27,46 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "MoveLeft", aliases: &[], label: "Move / Steer left", about: "Left stick left.", default_text: "A" },
      ControlMeta { key: "MoveRight", aliases: &[], label: "Move / Steer right", about: "Left stick right.", default_text: "D" },
 -    ControlMeta { key: "Sprint", aliases: &[], label: "Sprint", about: "Sprint while moving in gameplay.", default_text: "Shift" },
-+    ControlMeta { key: "Sprint", aliases: &[], label: "Sprint key (extra)", about: "Optional extra on-foot sprint key that sends the pad A button (see SprintMode). Sprint is normally the left stick click (LS line); leave this none.", default_text: "none" },
++    ControlMeta { key: "Sprint", aliases: &[], label: "Sprint", about: "Sprint on foot while moving, never crouch. Console style: press once to jog, again to sprint (Sprint mode).", default_text: "Shift" },
      ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
      ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
      ControlMeta { key: "A", aliases: &[], label: "Confirm", about: "Confirm in game menus.", default_text: "Enter" },
 -    ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back, and the other B actions).", default_text: "R, Backspace, C" },
-+    ControlMeta { key: "B", aliases: &[], label: "Crouch / Reload / Back", about: "Xbox B button: crouch on foot, reload, cancel/back.", default_text: "R, Backspace, C" },
++    ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back).", default_text: "R, Backspace" },
      ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
      ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit vehicle", about: "Xbox Y button.", default_text: "F" },
      ControlMeta { key: "LB", aliases: &[], label: "Weapon wheel", about: "Xbox Left Bumper.", default_text: "Tab" },
      ControlMeta { key: "RB", aliases: &[], label: "Take cover / Gesture", about: "Right Bumper. While focusing on a person, use it for the middle-finger gesture.", default_text: "Q" },
 -    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift" },
-+    ControlMeta { key: "LS", aliases: &[], label: "Sprint / Gear", about: "Left stick click: sprint on foot (press once to jog, again to sprint, as on the console), gear in the air. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift" },
++    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "C" },
      ControlMeta { key: "Block", aliases: &[], label: "Block / Counter", about: "Fist-fight block and counter on foot (the pad's A in a fight). While focused on someone E is B instead.", default_text: "E" },
      ControlMeta { key: "Crouch", aliases: &[], label: "Crouch only", about: "Crouches on foot and nothing else; LS prompts show the LS key (C). Ctrl on the LS line counts as this unless a Crouch line is given.", default_text: "Ctrl" },
      ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
-@@ -509,8 +509,8 @@ MoveUp = W
- MoveDown = S
+@@ -510,16 +510,16 @@ MoveDown = S
  MoveLeft = A
  MoveRight = D
--Sprint = Shift
+ Sprint = Shift
 -SprintMode = holda
-+Sprint = none
 +SprintMode = console
  RT = Mouse1
  LT = Mouse2
  A = Enter
+-B = R, Backspace, C
++B = R, Backspace
+ X = Space
+ Y = F
+ LB = Tab
+ RB = Q
+-LS = Shift
++LS = C
+ Crouch = Ctrl
+ Block = E
+ RS = Mouse3
 @@ -1353,6 +1353,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
          b.axes[10].push(0x10);
          b.axes[11].push(0x11);
      }
-+    migrate_ls_sprint(&mut b);
++    migrate_sprint_on_ls(&mut b);
      split_crouch_keys(&mut b, crouch_explicit, crouch_key_enabled());
      b.bound_pad = b.buttons.iter().fold(0, |mask, &(_, bit)| mask | bit)
          | if b.axes[0].is_empty() { 0 } else { LT }
@@ -97,132 +106,108 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      if state.dialogue {
          return caps.with(SOURCE_A, ROUTE_R).with(SOURCE_Y, ROUTE_R).with(SOURCE_X, ROUTE_F).with(SOURCE_B, ROUTE_E);
      }
-@@ -2674,6 +2683,8 @@ struct GameplayControls {
-     shoulder_bound: bool,
-     blocked_triggers: [bool; 2],
-     sprint_tap_release: bool,
-+    /// Console sprint on foot: the step the LS line's Shift is at (`None` = not that mode).
-+    console: Option<ConsoleLevel>,
- }
- 
- // Read from the original mask, so swaps and cycles cannot cascade.
-@@ -2724,6 +2735,34 @@ fn crouch_key_enabled() -> bool {
+@@ -1972,7 +1981,7 @@ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     // The same cap names menu Confirm and on-foot A. Only direct A keys
+     // work in menus, so keep movement-only sprint keys as label fallbacks.
+     let mut a_keys = btn(A);
+-    if !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA) {
++    if !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA | SprintMode::Console) {
+         a_keys.extend_from_slice(&b.sprint);
+         a_keys = dedup(a_keys);
+     }
+@@ -2724,6 +2733,28 @@ fn crouch_key_enabled() -> bool {
      *ON.get_or_init(|| !std::env::var("OMEGA_CROUCH_KEY").is_ok_and(|v| v.trim() == "0"))
  }
  
-+/// Omega: in this title the left stick click (LS line, Shift) is sprint and B (with C) is
-+/// crouch. A 16 December file that moved C onto LS gets Shift back on LS and C on B, and a
-+/// separate `Sprint` key equal to an LS key is dropped (it pressed A as well).
-+/// `OMEGA_LS_SPRINT_MIGRATE=0` keeps the file as written.
-+fn migrate_ls_sprint(b: &mut Bindings) {
-+    if std::env::var("OMEGA_LS_SPRINT_MIGRATE").is_ok_and(|v| v.trim() == "0") {
++/// Omega: the 15 December defaults put Shift on LS, which crouches in this title, while
++/// Shift also sprints through A. A file that still has the sprint key on the LS line
++/// loses it there (LS falls back to C, taken off B). `OMEGA_SPRINT_LS_MIGRATE=0` keeps it.
++fn migrate_sprint_on_ls(b: &mut Bindings) {
++    if std::env::var("OMEGA_SPRINT_LS_MIGRATE").is_ok_and(|v| v.trim() == "0")
++        || matches!(b.sprint_mode, SprintMode::Click | SprintMode::HoldLs)
++    {
 +        return;
 +    }
-+    let ls: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == LEFT_STICK).map(|&(vk, _)| vk).collect();
-+    let sprint_is_shift = b.sprint.iter().any(|&vk| matches!(vk, 0x10 | 0xA0 | 0xA1));
-+    if ls == [b'C'] && sprint_is_shift {
-+        b.buttons.retain(|&(_, bit)| bit != LEFT_STICK);
-+        b.buttons.push((0x10, LEFT_STICK));
-+        if !b.buttons.iter().any(|&(vk, bit)| bit == B && vk == b'C') {
-+            b.buttons.push((b'C', B));
-+        }
++    let sprint_key = |vk: u8| b.sprint.iter().any(|&s| s != 0 && key_sides(s).iter().any(|side| key_sides(vk).contains(side)));
++    let shared: Vec<u8> = b.buttons.iter()
++        .filter(|&&(vk, bit)| bit == LEFT_STICK && vk != 0 && sprint_key(vk)).map(|&(vk, _)| vk).collect();
++    if shared.is_empty() {
++        return;
 +    }
-+    let shares = |vk: u8| key_sides(vk).iter().any(|side| b.sprint.iter().any(|&s| s != 0 && key_sides(s).contains(side)));
-+    if !matches!(b.sprint_mode, SprintMode::Click | SprintMode::HoldLs)
-+        && b.buttons.iter().any(|&(vk, bit)| bit == LEFT_STICK && vk != 0 && shares(vk))
-+    {
-+        b.sprint.clear();
-+        if b.sprint_mode == SprintMode::HoldA {
-+            b.sprint_mode = SprintMode::Console;
-+        }
++    b.buttons.retain(|&(vk, bit)| !(bit == LEFT_STICK && shared.contains(&vk)));
++    if !b.buttons.iter().any(|&(_, bit)| bit == LEFT_STICK) {
++        b.buttons.retain(|&(vk, bit)| !(bit == B && vk == b'C'));
++        b.buttons.push((b'C', LEFT_STICK));
 +    }
 +}
 +
  fn split_crouch_keys(b: &mut Bindings, explicit: Option<Vec<u8>>, enabled: bool) {
      if !enabled {
          if let Some(keys) = explicit {
-@@ -2887,6 +2926,10 @@ fn eval_pad_with(
-         }
-         other_held(vk)
-     };
-+    // Omega: on foot in console mode the LS line's Shift is stepped (jog, sprint), not held.
-+    let console = gameplay_controls.console
-+        .filter(|_| in_world && seat == Seat::None && !radial_wheel && !focused && !pad_fallback);
-+    let console_foot = console.is_some();
-     let mut buttons = b
-         .buttons
-         .iter()
-@@ -2898,6 +2941,7 @@ fn eval_pad_with(
-                 && !(menu_accept && !pad_fallback && bit == A && vk == 0x0d)
-                 && !(native_jump && bit == X)
-                 && !(native_crouch && bit == LEFT_STICK)
-+                && !(console_foot && bit == LEFT_STICK && matches!(vk, 0x10 | 0xA0 | 0xA1))
-                 && !(driving_buttons && lean_key(vk))
-                 && !(horn_active && vk == b.horn)
-                 && !(handbrake_active && vk == b.handbrake)
-@@ -2908,6 +2952,9 @@ fn eval_pad_with(
-                 && button_held(vk, bit)
-         })
-         .fold(0, |v, &(_, bit)| v | bit);
-+    if console == Some(ConsoleLevel::Sprint) {
-+        buttons |= LEFT_STICK;
-+    }
-     if show_hud {
-         buttons |= DOWN;
+@@ -2781,7 +2812,11 @@ pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool, bool)
+         return (false, false, crouch);
      }
-@@ -3072,6 +3119,8 @@ fn eval_pad_with(
+     let moving = b.axes[2..6].iter().flatten().copied().any(&held);
+-    let sprint = b.sprint_mode == SprintMode::HoldA && moving && b.sprint.iter().copied().any(&held);
++    let sprint = moving && match b.sprint_mode {
++        SprintMode::HoldA => b.sprint.iter().copied().any(&held),
++        SprintMode::Console => console_level() == ConsoleLevel::Jog,
++        _ => false,
++    };
+     let jump = b.buttons.iter().any(|&(vk, bit)| {
+         bit == X && held(vk) && !(vk == 0x20 && UI_SPACE_CONSUMED.load(Relaxed))
+     });
+@@ -3291,10 +3326,20 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     if PAD_FALLBACK.swap(pad_fallback, Relaxed) != pad_fallback {
+         tracing::info!(pad_fallback, ?context, "mouse and keyboard: minigame pad fallback changed");
      }
-     let (left_x, left_y) = normalize_unit_circle(
-         if radial_wheel { 0.0 } else { move_right - move_left }, left_y);
-+    let jog = if console == Some(ConsoleLevel::Jog) { jog_scale() } else { 1.0 };
-+    let (left_x, left_y) = (left_x * jog, left_y * jog);
-     let (look_x, look_y) = normalize_unit_circle(look_right - look_left, look_up - look_down);
-     PadState {
-         buttons,
-@@ -3297,6 +3346,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+-    let native_sprint = seat == Seat::None && b.sprint_mode == SprintMode::HoldA && !pad_fallback
+-        && b.native_actions.enabled && crate::native_actions::sprint_bound();
+     let menu_accept = crate::native_actions::game_menu_accept_active();
      let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
++    let console_ok = seat == Seat::None && ui == UiMode::None && !radial_wheel && !pad_fallback
++        && !menu_blocks_foot && !interaction_focus(b, seat, &held);
++    if b.sprint_mode == SprintMode::Console {
++        console_update(b, &held, console_ok, now);
++    } else {
++        set_console_level(ConsoleLevel::Off);
++    }
++    let native_sprint = seat == Seat::None
++        && (b.sprint_mode == SprintMode::HoldA
++            || (b.sprint_mode == SprintMode::Console && console_level() == ConsoleLevel::Jog))
++        && !pad_fallback
++        && b.native_actions.enabled && crate::native_actions::sprint_bound();
      let sprint_allowed = ui == UiMode::None && !driving && seat != Seat::AircraftPilot
          && !radial_wheel && !native_sprint && !menu_blocks_foot && !interaction_focus(b, seat, &held);
-+    let console_step = (b.sprint_mode == SprintMode::Console).then(|| {
-+        let ok = seat == Seat::None && ui == UiMode::None && !radial_wheel && !pad_fallback
-+            && !menu_blocks_foot && !interaction_focus(b, seat, &held);
-+        console_update(b, &held, ok, now)
-+    });
      let (sprint_buttons, sprint_tap_release) = lock_sprint().sample(b, held, sprint_allowed, now);
- 
-     let quick_nav = b.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
-@@ -3327,6 +3381,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
-         gameplay_controls.layout = selected;
-         gameplay_controls.shoulder_bound = crate::native_actions::shoulder_bound();
-         gameplay_controls.sprint_tap_release = sprint_tap_release && !unlocked && !positional_stick;
-+        gameplay_controls.console = console_step;
-         foot_caps(selected)
-     } else if route_driving {
-         gameplay_controls.layout = selected;
-@@ -3371,6 +3426,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+@@ -3369,8 +3414,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+             dialogue: DIALOGUE_PROMPTS_ACTIVE.load(Relaxed),
+             on_foot: on_foot && selected == PadLayout::default(),
              menu_accept,
-             sprint_on_a: !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA),
+-            sprint_on_a: !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA),
++            sprint_on_a: !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA | SprintMode::Console),
              context_x: crate::native_actions::context_x_offered(),
 +            back_menu: ui != UiMode::None || menu_accept,
              drive_x: route_driving && drive_x_enabled() && !b.buttons.iter().any(|&(vk, _)| vk == b'X'),
          })
          .show();
-@@ -3490,10 +3546,13 @@ pub(crate) enum SprintMode {
+@@ -3490,10 +3536,14 @@ pub(crate) enum SprintMode {
      Click,
      /// Left stick held in while moving (Standard FPS preset).
      HoldLs,
-+    /// Omega, console style, on the LS line's Shift: press once to jog (a lighter run), press
-+    /// again to sprint (left stick click held); a third press stops. Standing still starts over.
++    /// Omega, console style: the sprint key once jogs (A held), twice sprints (A tapped),
++    /// a third press stops; moving on keeps the step until the player stands still.
 +    Console,
  }
  
  impl SprintMode {
 -    pub(crate) const ALL: [Self; 4] = [Self::TapA, Self::HoldA, Self::Click, Self::HoldLs];
-+    pub(crate) const ALL: [Self; 5] = [Self::Console, Self::TapA, Self::HoldA, Self::Click, Self::HoldLs];
++    /// What F1 offers. The older values still parse (and keep working in an old file) but are not offered.
++    pub(crate) const ALL: [Self; 1] = [Self::Console];
  
      pub(crate) const fn as_str(self) -> &'static str {
          match self {
-@@ -3501,6 +3560,7 @@ impl SprintMode {
+@@ -3501,6 +3551,7 @@ impl SprintMode {
              Self::HoldLs => "hold",
              Self::TapA => "tap",
              Self::HoldA => "holda",
@@ -230,7 +215,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          }
      }
  
-@@ -3510,6 +3570,7 @@ impl SprintMode {
+@@ -3510,6 +3561,7 @@ impl SprintMode {
              "hold" | "holdls" => Self::HoldLs,
              "tap" | "tapa" => Self::TapA,
              "holda" => Self::HoldA,
@@ -238,7 +223,31 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              _ => return None,
          })
      }
-@@ -3551,6 +3612,7 @@ impl Sprint {
+@@ -3526,11 +3578,18 @@ struct Sprint {
+ impl Sprint {
+     /// A zero mask can mean either no sprint or the release between two taps.
+     fn sample(&mut self, b: &Bindings, held: impl Fn(u8) -> bool, enabled: bool, now: Instant) -> (u32, bool) {
+-        let wanted = enabled
+-            && b.sprint.iter().copied().any(&held)
+-            && b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
+-        let buttons = self.step(wanted, now, b.sprint_mode);
+-        (buttons, wanted && b.sprint_mode == SprintMode::TapA && buttons == 0)
++        let moving = b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
++        let (wanted, mode) = if b.sprint_mode == SprintMode::Console {
++            match console_level() {
++                ConsoleLevel::Off => (false, SprintMode::TapA),
++                ConsoleLevel::Jog => (enabled && moving, SprintMode::HoldA),
++                ConsoleLevel::Sprint => (enabled && moving, SprintMode::TapA),
++            }
++        } else {
++            (enabled && b.sprint.iter().copied().any(&held) && moving, b.sprint_mode)
++        };
++        let buttons = self.step(wanted, now, mode);
++        (buttons, wanted && mode == SprintMode::TapA && buttons == 0)
+     }
+ 
+     /// The pad buttons sprint presses now.
+@@ -3551,6 +3610,7 @@ impl Sprint {
              }
              SprintMode::HoldLs => LEFT_STICK,
              SprintMode::HoldA => A,
@@ -246,7 +255,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              SprintMode::TapA => {
                  let period = (SPRINT_TAP_ON + SPRINT_TAP_OFF).as_micros();
                  if t.as_micros() % period < SPRINT_TAP_ON.as_micros() { A } else { 0 }
-@@ -3559,6 +3621,84 @@ impl Sprint {
+@@ -3559,6 +3619,73 @@ impl Sprint {
      }
  }
  
@@ -255,9 +264,9 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +pub(crate) enum ConsoleLevel {
 +    #[default]
 +    Off,
-+    /// A lighter run: the stick scaled down ([`jog_scale`]).
++    /// The title's jog: its sprint input held (native when bound, else A).
 +    Jog,
-+    /// Sprint: the left stick click held.
++    /// Sprint: A tapped as the title's sprint taps it.
 +    Sprint,
 +}
 +
@@ -269,23 +278,13 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    match CONSOLE_LEVEL.load(Relaxed) { 1 => ConsoleLevel::Jog, 2 => ConsoleLevel::Sprint, _ => ConsoleLevel::Off }
 +}
 +
-+/// Stick deflection of the jog step. `OMEGA_JOG_STICK` (0.2 to 0.95) changes it.
-+fn jog_scale() -> f32 {
-+    static SCALE: OnceLock<f32> = OnceLock::new();
-+    *SCALE.get_or_init(|| {
-+        std::env::var("OMEGA_JOG_STICK").ok().and_then(|v| v.trim().parse::<f32>().ok())
-+            .map_or(0.6, |v| v.clamp(0.2, 0.95))
-+    })
++fn set_console_level(level: ConsoleLevel) {
++    CONSOLE_LEVEL.store(level as u8, Relaxed);
 +}
 +
-+/// The keys of the LS line that count as the console sprint key.
-+fn console_keys(b: &Bindings) -> impl Iterator<Item = u8> + '_ {
-+    b.buttons.iter().filter_map(|&(vk, bit)| (bit == LEFT_STICK && matches!(vk, 0x10 | 0xA0 | 0xA1)).then_some(vk))
-+}
-+
-+/// The press count behind [`ConsoleLevel`]: each new press of the key while moving goes
-+/// Off -> Jog -> Sprint -> Off. Standing still for a moment, a menu, a vehicle or a wheel
-+/// starts over.
++/// The press count behind [`ConsoleLevel`]: each new press of the sprint key while moving
++/// goes Off -> Jog -> Sprint -> Off. Standing still for a moment, or a menu, a vehicle
++/// or a wheel, starts over.
 +#[derive(Default)]
 +struct ConsoleSprint {
 +    level: ConsoleLevel,
@@ -314,9 +313,9 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    }
 +}
 +
-+fn console_update(b: &Bindings, held: &impl Fn(u8) -> bool, ok: bool, now: Instant) -> ConsoleLevel {
++fn console_update(b: &Bindings, held: &impl Fn(u8) -> bool, ok: bool, now: Instant) {
 +    static STATE: OnceLock<Mutex<ConsoleSprint>> = OnceLock::new();
-+    let key = console_keys(b).any(held);
++    let key = b.sprint.iter().copied().any(held);
 +    let moving = b.axes[2..6].iter().any(|vks| vks.iter().copied().any(held));
 +    let mut state = STATE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
 +    let before = state.level;
@@ -324,14 +323,13 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    if level != before {
 +        tracing::info!(?level, "mouse and keyboard: console sprint step");
 +    }
-+    CONSOLE_LEVEL.store(level as u8, Relaxed);
-+    level
++    set_console_level(level);
 +}
 +
  fn lock_sprint() -> MutexGuard<'static, Sprint> {
      static SPRINT: OnceLock<Mutex<Sprint>> = OnceLock::new();
      SPRINT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-@@ -4197,6 +4337,65 @@ mod tests {
+@@ -4197,10 +4324,71 @@ mod tests {
          assert_ne!(pad(Seat::Driver, false, &[38, b'Q']).buttons & RIGHT_SHOULDER, 0);
      }
  
@@ -342,36 +340,29 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        let mut c = ConsoleSprint::default();
 +        assert_eq!(c.step(false, true, true, at(0)), ConsoleLevel::Off);
 +        assert_eq!(c.step(true, true, true, at(10)), ConsoleLevel::Jog);
-+        assert_eq!(c.step(true, true, true, at(50)), ConsoleLevel::Jog, "holding is one press");
++        // Holding the key is one press.
++        assert_eq!(c.step(true, true, true, at(50)), ConsoleLevel::Jog);
 +        assert_eq!(c.step(false, true, true, at(100)), ConsoleLevel::Jog);
 +        assert_eq!(c.step(true, true, true, at(150)), ConsoleLevel::Sprint);
-+        assert_eq!(c.step(false, false, true, at(300)), ConsoleLevel::Sprint, "a turn keeps it");
-+        assert_eq!(c.step(false, false, true, at(600)), ConsoleLevel::Off, "standing still resets");
-+        assert_eq!(c.step(true, false, true, at(700)), ConsoleLevel::Off, "no press while standing");
++        assert_eq!(c.step(false, true, true, at(200)), ConsoleLevel::Sprint);
++        // A short stop (turning) keeps it; standing still loses it.
++        assert_eq!(c.step(false, false, true, at(300)), ConsoleLevel::Sprint);
++        assert_eq!(c.step(false, false, true, at(600)), ConsoleLevel::Off);
++        // A press while standing counts for nothing.
++        assert_eq!(c.step(true, false, true, at(700)), ConsoleLevel::Off);
 +        assert_eq!(c.step(false, true, true, at(710)), ConsoleLevel::Off);
 +        assert_eq!(c.step(true, true, true, at(800)), ConsoleLevel::Jog);
-+        assert_eq!(c.step(false, true, true, at(810)), ConsoleLevel::Jog);
-+        assert_eq!(c.step(true, true, true, at(900)), ConsoleLevel::Sprint);
-+        assert_eq!(c.step(false, true, true, at(910)), ConsoleLevel::Sprint);
-+        assert_eq!(c.step(true, true, true, at(1000)), ConsoleLevel::Off, "a third press stops");
-+        assert_eq!(c.step(true, true, false, at(1010)), ConsoleLevel::Off);
++        assert_eq!(c.step(true, true, false, at(810)), ConsoleLevel::Off);
 +    }
 +
 +    #[test]
-+    fn console_levels_jog_the_stick_and_click_ls_only_for_sprint() {
-+        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
-+        let keys = [ks(b'W'), ks(0xA0)];
-+        let pad = |console| eval_pad(
-+            &b, |vk| key_held(&keys, vk), &keys, Seat::None, false, false, UiMode::None,
-+            PadState::default(), 0, [0.0; 2], GameplayControls { console, ..Default::default() },
-+        );
-+        assert_eq!(pad(None).buttons & LEFT_STICK, LEFT_STICK, "other modes press LS as before");
-+        let off = pad(Some(ConsoleLevel::Off));
-+        assert_eq!((off.buttons & LEFT_STICK, off.left_y), (0, 1.0));
-+        let jog = pad(Some(ConsoleLevel::Jog));
-+        assert_eq!((jog.buttons & LEFT_STICK, jog.left_y), (0, jog_scale()));
-+        let sprint = pad(Some(ConsoleLevel::Sprint));
-+        assert_eq!((sprint.buttons & LEFT_STICK, sprint.left_y), (LEFT_STICK, 1.0));
++    fn migrates_shift_off_ls_when_it_is_also_the_sprint_key() {
++        let b = parse("MoveUp = W\nB = R, Backspace, C\nLS = Shift\nSprint = Shift\nSprintMode = holda\n").unwrap();
++        let ls: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == LEFT_STICK).map(|&(vk, _)| vk).collect();
++        assert_eq!(ls, vec![b'C']);
++        assert!(!b.buttons.iter().any(|&(vk, bit)| vk == b'C' && bit == B));
++        let own = parse("MoveUp = W\nLS = Shift\nSprint = Shift\nSprintMode = hold\n").unwrap();
++        assert!(own.buttons.iter().any(|&(vk, bit)| bit == LEFT_STICK && vk == 0x10));
 +    }
 +
 +    #[test]
@@ -383,37 +374,61 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        assert_eq!(route_caps(RouteState { on_foot: true, ..Default::default() }), none);
 +    }
 +
++    /// The controls Tommy decided on 15 December. If this fails, someone changed the shipped
++    /// keymap: change docs/default-controls.md, the launcher (Backend.F1.cs, catalog.js) and
++    /// this test together, and only on his say-so.
 +    #[test]
-+    fn migrates_c_on_ls_back_to_shift_and_drops_a_duplicate_sprint_key() {
-+        let b = parse("MoveUp = W\nB = R, Backspace\nLS = C\nSprint = Shift\nSprintMode = holda\n").unwrap();
-+        let ls: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == LEFT_STICK).map(|&(vk, _)| vk).collect();
-+        assert_eq!(ls, vec![0x10]);
-+        assert!(b.buttons.iter().any(|&(vk, bit)| vk == b'C' && bit == B));
-+        assert!(b.sprint.is_empty());
-+        let own = parse("MoveUp = W\nLS = Ctrl, C\nSprint = Shift\n").unwrap();
-+        assert!(!own.sprint.is_empty());
++    fn shipped_default_controls_are_the_15_december_map() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let keys = |bit: u32| -> Vec<u8> { b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect() };
++        assert_eq!(b.sprint, vec![0x10], "Shift is the sprint key");
++        assert_eq!(b.sprint_mode, SprintMode::Console);
++        assert!(!keys(LEFT_STICK).iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1)), "Shift never crouches");
++        assert_eq!(keys(LEFT_STICK), vec![b'C'], "C is the LS key");
++        assert_eq!(b.crouch, vec![0x11], "Ctrl is crouch only");
++        assert_eq!(keys(A), vec![0x0d], "Enter confirms");
++        assert_eq!(keys(X), vec![0x20], "Space is X");
++        assert_eq!(keys(B), vec![b'R', 0x08], "R and Backspace are B");
++        assert_eq!(b.block, vec![b'E'], "E blocks");
++        assert_eq!(b.focus, vec![0x14], "Caps Lock focuses");
++        assert_eq!(keys(RIGHT_STICK), vec![0x04], "Mouse3 is RS");
 +    }
 +
      #[test]
      fn legacy_sprint_and_jump_are_routed_once() {
          let b = parse(DEFAULT_BINDINGS_INI).unwrap();
-@@ -6118,8 +6317,8 @@ mod tests {
+-        for (vk, button) in [(0xA0, LEFT_STICK), (0x20, X)] {
++        for (vk, button) in [(b'C', LEFT_STICK), (0x20, X)] {
+             let mut keys = vec![ks(vk), ks(b'Z')];
+             let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false,
+                 false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
+@@ -5591,7 +5779,7 @@ mod tests {
+     #[test]
+     fn crouch_fallback_accepts_generic_control_either_side_and_c() {
+         let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
+-        for vk in [0x11, 0xA2, 0xA3] {
++        for vk in [0x11, 0xA2, 0xA3, b'C'] {
+             let keys = [ks(vk)];
+             let pad = eval_pad(&bindings, |key| key_held(&keys, key), &keys, Seat::None,
+                 false, false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
+@@ -6118,7 +6306,7 @@ mod tests {
          let parsed = parse(DEFAULT_BINDINGS_INI).expect("DEFAULT_BINDINGS_INI must parse");
          assert!(parsed.vehicle.keyboard_driving);
          assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);
 -        assert_eq!(parsed.sprint_mode, SprintMode::HoldA);
--        assert_eq!(parsed.sprint, vec![0x10]);
 +        assert_eq!(parsed.sprint_mode, SprintMode::Console);
-+        assert!(parsed.sprint.is_empty());
+         assert_eq!(parsed.sprint, vec![0x10]);
          assert_eq!(parsed.focus, vec![0x14]);
          assert_eq!(parsed.aircraft_yaw_left, b'Q');
-         assert_eq!(parsed.aircraft_yaw_right, b'E');
-@@ -6135,7 +6334,7 @@ mod tests {
-         use larp_core::pad::PadControl as C;
-         let bound = bound_keys_of(&parsed);
-         let keys_of = |c: C| bound.iter().find(|(k, _)| *k == c).map(|(_, v)| v.clone()).unwrap_or_default();
--        assert_eq!(keys_of(C::A), vec![13, 16], "A prompts show Enter before the sprint alternative");
-+        assert_eq!(keys_of(C::A), vec![13], "A prompts show Enter; no extra sprint key by default");
-         assert_eq!(keys_of(C::X), vec![32]);
-         assert_eq!(keys_of(C::Y), vec![b'F']);
-         assert_eq!(keys_of(C::RightTrigger), vec![1]);
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -972,7 +972,7 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
+             "Sprint mode",
+             mnk::sprint_mode().as_str().to_owned(),
+             "now",
+-            "Optional Auto-Sprint mode: tap (auto-tap A), holda (hold A), click/hold (LS for Standard FPS).",
++            "console: press Sprint (Shift) once to jog, twice to sprint, a third time to stop.",
+         ),
+         ControlRow::FocusMode => (
+             "Focus key",
