@@ -109,6 +109,7 @@ internal sealed partial class Backend
         string sessionMods = Path.Combine(ViMpProfileRoot, "session-mods");
         Directory.CreateDirectory(sessionMods);
         Directory.CreateDirectory(ViMpData);
+        SyncGameSettingsTo(ViMpData, game);
         string intro = story.ArgumentList.Contains("-skipToIIS") ? " -- -skipToIIS" : "";
         var managed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
