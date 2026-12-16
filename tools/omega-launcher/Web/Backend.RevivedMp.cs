@@ -142,10 +142,34 @@ internal sealed partial class Backend
         }
     }
 
+    // ReVIved checks <Layer>\data (the saves "larp has now") before it lets LAUNCH run, and the
+    // game itself uses LARP_DATA_DIR = revived-mp\data\saves. Make the first a junction to the
+    // second, so the launcher stays ready and both see the same saves. A real folder is left alone.
+    private static void EnsureRevivedLarpData()
+    {
+        try
+        {
+            string link = Path.Combine(RevivedMpLarp, "data");
+            if (Directory.Exists(link) || File.Exists(link)) return;
+            if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);
+            string saves = Path.Combine(RevivedMpData, "saves");
+            Directory.CreateDirectory(saves);
+            var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+            foreach (string argument in new[] { "/c", "mklink", "/J", link, saves }) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+            process?.WaitForExit(10000);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Trace.TraceWarning("Could not link the ReVIvedMP Layer data folder: {0}", e.Message);
+        }
+    }
+
     private void ConfigureRevivedRuntime(string game, string runner)
     {
         string bin = Path.Combine(RevivedMpLarp, "bin");
         Directory.CreateDirectory(bin);
+        EnsureRevivedLarpData();
         File.WriteAllText(Path.Combine(RevivedMpLarp, "game-dir.txt"), Path.GetDirectoryName(game) + "\r\n");
         File.WriteAllText(Path.Combine(RevivedMpLarp, "options.ini"), "frame_rate = 60\r\nstream_budget = default\r\n");
         File.WriteAllText(Path.Combine(RevivedMpLarp, "series-s.cmd"), RevivedSeriesScript("series-s"));
