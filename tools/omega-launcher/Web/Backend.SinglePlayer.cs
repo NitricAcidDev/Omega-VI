@@ -5,7 +5,7 @@ namespace OmegaLauncher.Web;
 // Single Player's Sandbox: the start menu's Single Player page (runner patch vodka-82) offers
 // Story and Sandbox. Story plays the usual saves in data\. Sandbox keeps its own saves in
 // sandbox-single\<title>\saves, started once from the checkout's default Sandbox save
-// (saves\sandbox-default: a Building a Life checkpoint, the owner's decision of 15 Dec 2026)
+// (saves\sandbox-default: a Building a Life autosave, the owner's decisions of 15 and 16 Dec 2026)
 // or, without it, from the chapter one save Kerosene MP used (kerosene-mp-chapter1). Only the
 // saves move (OMEGA_COOP_SAVE_DIR): the title storage, settings and mods stay the story's.
 internal sealed partial class Backend
