@@ -1,0 +1,448 @@
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -471,6 +471,40 @@ pub fn key_has_label(virtual_key: u8) -> bool {
+     key_label(virtual_key).is_some()
+ }
+ 
++static FOCUS_PAIR_ALLOWED: AtomicBool = AtomicBool::new(true);
++
++/// Milliseconds since the prompts first asked, never zero.
++pub fn clock_ms() -> u64 {
++    static START: OnceLock<std::time::Instant> = OnceLock::new();
++    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1
++}
++
++/// When each pad source's live key cap last asked for its look ([`clock_ms`], zero for
++/// never). Live icons ask every frame they are drawn, so this says which buttons the
++/// prompts on screen name now.
++static CAP_SEEN_MS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
++
++pub(crate) fn note_cap_seen(source: u8) {
++    if let Some(seen) = CAP_SEEN_MS.get(usize::from(source)) {
++        seen.store(clock_ms(), Ordering::Relaxed);
++    }
++}
++
++/// Whether a prompt naming pad source `source` was drawn within the last `ms`.
++pub fn cap_shown_within(source: u8, ms: u64) -> bool {
++    CAP_SEEN_MS.get(usize::from(source)).is_some_and(|seen| {
++        let at = seen.load(Ordering::Relaxed);
++        at != 0 && clock_ms().saturating_sub(at) <= ms
++    })
++}
++
++/// Omega: whether stick-click prompts may pair up as Focus: in the world only. On the map
++/// Recenter (left click) and 2D view (right click) are two prompts shown together, and
++/// pairing them showed the Focus key on Recenter and nothing on 2D view.
++pub fn allow_focus_pair(allowed: bool) {
++    FOCUS_PAIR_ALLOWED.store(allowed, Ordering::Relaxed);
++}
++
+ /// Omega: a prompt that names the left stick click and the right stick click together is
+ /// the pad's Focus (both clicks at once). The keys have a single key for that, so the left
+ /// click cap shows it and the right click cap shows nothing. Each live icon probes its source
+@@ -478,7 +512,7 @@ pub fn key_has_label(virtual_key: u8) -> bool {
+ /// make a pair, and the pair look holds for [`PAIR_HOLD_MS`]. The look to show for `source`,
+ /// when it is part of the pair. Off with `OMEGA_FOCUS_PAIR=0` (no Focus route key is given).
+ pub(crate) fn focus_pair_look(source: u8) -> Option<usize> {
+-    if source != LEFT_CLICK_SOURCE && source != RIGHT_CLICK_SOURCE {
++    if (source != LEFT_CLICK_SOURCE && source != RIGHT_CLICK_SOURCE) || !FOCUS_PAIR_ALLOWED.load(Ordering::Relaxed) {
+         return None;
+     }
+     let keys = ROUTE_KEYS.get()?;
+@@ -486,8 +520,7 @@ pub(crate) fn focus_pair_look(source: u8) -> Option<usize> {
+     if !key_has_label(focus) || *keys.get(ROUTE_BLANK)? != Some(BLANK_KEY) {
+         return None;
+     }
+-    static START: OnceLock<std::time::Instant> = OnceLock::new();
+-    let now = u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1;
++    let now = clock_ms();
+     let (own, other) = if source == LEFT_CLICK_SOURCE {
+         (&LEFT_SEEN_MS, &RIGHT_SEEN_MS)
+     } else {
+@@ -2286,6 +2319,13 @@ mod tests {
+         assert_eq!(super::focus_pair_look(13), Some(blank), "right click of the pair");
+         assert_eq!(super::focus_pair_look(10), Some(focus), "and every frame after");
+         assert_eq!(super::focus_pair_look(6), None, "other sources keep their look");
++        // The map's Recenter (left click) and 2D view (right click) show together but are
++        // two prompts: no pair there, each keeps its own cap.
++        super::allow_focus_pair(false);
++        assert_eq!(super::focus_pair_look(10), None, "map: Recenter keeps its own key");
++        assert_eq!(super::focus_pair_look(13), None, "map: 2D view keeps its own key");
++        super::allow_focus_pair(true);
++        assert_eq!(super::focus_pair_look(10), Some(focus), "back in the world, the pair again");
+     }
+ 
+     #[test]
+diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts/hook.rs
+--- a/crates/larp-game/src/prompts/hook.rs
++++ b/crates/larp-game/src/prompts/hook.rs
+@@ -729,6 +729,7 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
+         return Some(LOOK_MARKERS[if seated { super::SEAT_LOOKS - 1 } else { look_index(style) }]);
+     }
+     if let Some(number) = super::cap_number(name) {
++        super::note_cap_seen(number);
+         let marker = match pick() {
+             Some(Style::KeyCaps) => super::focus_pair_look(number)
+                 .unwrap_or_else(|| super::KeyCapLayout(super::KEY_CAPS.load(Ordering::Relaxed)).marker_with_routes(number)),
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1804,6 +1804,7 @@ const SOURCE_X: u8 = 7;
+ const SOURCE_LT: u8 = 9;
+ const SOURCE_RB: u8 = 11;
+ const SOURCE_RT: u8 = 12;
++const SOURCE_RS: u8 = 13;
+ 
+ fn route_keys_of(b: &Bindings) -> [Option<u8>; larp_game::prompts::ROUTE_SLOTS] {
+     let first = |keys: &[u8]| keys.iter().copied().find(|&vk| vk != 0);
+@@ -1877,6 +1878,8 @@ struct RouteState {
+     drive_x: bool,
+     /// A menu or the phone is up: B is Back there.
+     back_menu: bool,
++    /// The pause map: the Focus key presses the right stick click (2D view).
++    map: bool,
+ }
+ 
+ /// Which pad sources show a route's key, from the routes `state` takes. Each
+@@ -1919,6 +1922,11 @@ fn route_caps(state: RouteState) -> larp_game::prompts::RouteCaps {
+     if state.drive_x {
+         caps = caps.with(SOURCE_X, ROUTE_X);
+     }
++    if state.map {
++        // Omega: the map's right stick click (2D view) is the Focus key there; the mouse
++        // buttons, Mouse3 included, are the map's own.
++        caps = caps.with(SOURCE_RS, ROUTE_FOCUS);
++    }
+     caps
+ }
+ 
+@@ -2575,6 +2583,28 @@ fn focus_toggle_enabled() -> bool {
+     *ON.get_or_init(|| !std::env::var("OMEGA_FOCUS_TOGGLE").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
++/// One poll of the Focus switch: a fresh press while `active` (in the world,
++/// no menu) flips it and returns the new state; out of the world it lets go.
++fn step_focus_latch(focus_down: bool, active: bool) -> Option<bool> {
++    let was_down = FOCUS_DOWN.swap(focus_down, Relaxed);
++    if !active {
++        FOCUS_LATCH.store(false, Relaxed);
++        None
++    } else if focus_down && !was_down {
++        Some(!FOCUS_LATCH.fetch_xor(true, Relaxed))
++    } else {
++        None
++    }
++}
++
++/// The window lost the focus (alt-tab, a click elsewhere): Focus lets go,
++/// and a Focus key still down when it comes back is not a new press. Only a
++/// real press of the key in the window switches Focus.
++fn blur_focus_latch() {
++    FOCUS_LATCH.store(false, Relaxed);
++    FOCUS_DOWN.store(true, Relaxed);
++}
++
+ pub(crate) fn focus_toggle() -> bool {
+     load_bindings().is_some_and(|b| b.focus_toggle)
+ }
+@@ -2751,6 +2781,8 @@ struct GameplayControls {
+     sprint_tap_release: bool,
+     /// Console sprint is at its jog step: the stick is scaled.
+     console_jog: bool,
++    /// Photo mode: menu keys, with C its Reset camera (left stick click) alone.
++    photo: bool,
+ }
+ 
+ // Read from the original mask, so swaps and cycles cannot cascade.
+@@ -2988,6 +3020,9 @@ fn eval_pad_with(
+     // A key on both the B line and the LS line (C) is the LS line's alone there: the
+     // B line goes to the melee button in that layout, and the LS line already presses B.
+     let ls_key = |vk: u8| b.buttons.iter().any(|&(k, bit)| bit == LEFT_STICK && k == vk);
++    // Omega: on the pause map the left stick click is Recenter and its prompt shows C, so C
++    // presses it alone there, not also B (which leaves the map); Backspace and R still do.
++    let map = ui == UiMode::Map || gameplay_controls.photo;
+     let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
+     // The wheel shows literal button caps. Give it Space, Shift and Ctrl
+     // while keeping steering, throttle and brake available.
+@@ -3038,6 +3073,7 @@ fn eval_pad_with(
+                 && !(native_jump && bit == X && !foot_routed)
+                 && !(native_crouch && bit == LEFT_STICK && !foot_routed)
+                 && !(foot_routed && bit == B && (ls_key(vk) || vk == 0x08))
++                && !(map && bit == B && ls_key(vk))
+                 && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
+                 && !(handbrake_active && vk == b.handbrake)
+@@ -3206,6 +3242,10 @@ fn eval_pad_with(
+     if in_world && focus_on {
+         buttons |= LEFT_STICK | RIGHT_STICK;
+     }
++    // Omega: on the pause map the Focus key (Caps Lock) is the right stick click, 2D view.
++    if map && b.focus.iter().copied().any(&other_held) {
++        buttons |= RIGHT_STICK;
++    }
+     // The wheel uses the trigger actions to cycle variants. Keep these
+     // keyboard shortcuts scoped to the wheel so WASD still moves the player.
+     if radial_wheel {
+@@ -3285,6 +3325,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         UI_SPACE_CONSUMED.store(false, Relaxed);
+         DIALOGUE_FOCUS.store(false, Relaxed);
+         DIALOGUE_PROMPTS_ACTIVE.store(false, Relaxed);
++        blur_focus_latch();
+         forget_buttons();
+         return Some(Sample { pad: PadState::default(), retain_taps: false });
+     }
+@@ -3344,7 +3385,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     // virtual right stick that holds its exact angle steady when you stop moving.
+     let in_world = ui == UiMode::None && crate::mouselook::menu_or_paused().is_none();
+     let native_eligible = crate::mouselook::installed() && in_world && !unlocked;
+-    crate::mouselook::set_captured(hwnd, native_eligible);
++    // Omega: photo mode's camera turns with the right stick: the mouse is captured and
++    // drives it (relative), as the fallback look does in the world.
++    let photo = ui == UiMode::None && !in_world && crate::mouselook::photo_mode();
++    let photo_look = photo && crate::mouselook::installed() && !unlocked;
++    crate::mouselook::set_captured(hwnd, native_eligible || photo_look);
+     let radial_wheel = crate::mouselook::radial_wheel_active();
+     let rs_mouse = native_eligible && rs_mouse_held;
+     crate::mouselook::set_right_stick_override(rs_mouse);
+@@ -3367,9 +3412,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     let positional_stick = pos_mode != 0;
+     // A different camera (for example a first-person mod) may not pull
+     // the native look block. Send relative right-stick motion until it does.
+-    let fallback_look = native_eligible && !positional_stick && !true_cinematic
++    let fallback_look = photo_look || native_eligible && !positional_stick && !true_cinematic
+         && context == StickContext::Idle && crate::mouselook::camera_locked_for_minigame();
+-    crate::mouselook::set_stick_routed(native_eligible && (positional_stick || fallback_look));
++    crate::mouselook::set_stick_routed(photo_look || native_eligible && (positional_stick || fallback_look));
+     let native = native_eligible && !positional_stick && !fallback_look;
+     let elapsed = m.last.map_or(Duration::from_millis(8), |last| now.duration_since(last));
+     if native {
+@@ -3470,7 +3515,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     let analog = mode == TriggerMode::Scripted;
+     m.triggers.step(now, mode, [aiming, b.axes[1].iter().copied().any(&held)], mode.trim(b, held));
+     let on_foot = foot_gameplay && !any_cinematic && !minigame_override && !analog;
+-    let mut gameplay_controls = GameplayControls::default();
++    let mut gameplay_controls = GameplayControls { photo, ..Default::default() };
+     // Menus, quick navigation, F5 and physical pads retain their own icons.
+     let route_driving = in_world && driving && !radial_wheel && !quick_nav && !any_cinematic;
+     let selected = if (on_foot && b.auto_pad_layout) || route_driving {
+@@ -3544,10 +3589,14 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+             sprint_on_a: !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA),
+             context_x: crate::native_actions::context_x_offered(),
+             choke: choke && on_foot,
+-            back_menu: back_menu_caps(ui != UiMode::None, menu_accept, on_foot && selected != PadLayout::default()),
++            back_menu: back_menu_caps(ui != UiMode::None || photo, menu_accept, on_foot && selected != PadLayout::default()),
+             drive_x: route_driving && drive_x_enabled() && !b.buttons.iter().any(|&(vk, _)| vk == b'X'),
++            map: ui == UiMode::Map,
+         })
+         .show();
++        // The stick-click pair (Focus) is a world prompt. On the map the two clicks are
++        // separate prompts (Recenter, 2D view) shown together, not a pair.
++        larp_game::prompts::allow_focus_pair(ui == UiMode::None && !photo);
+     }
+     let space = held(0x20);
+     let space_used_by_ui = equipment_wheel || menu_blocks_foot;
+@@ -3556,14 +3605,10 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     // Omega: each press of a Focus key turns focus on or off ([`FOCUS_LATCH`]);
+     // a pause or menu lets it go.
+     let focus_down = b.focus.iter().copied().any(&held);
+-    let was_down = FOCUS_DOWN.swap(focus_down, Relaxed);
+-    if ui != UiMode::None || !in_world {
+-        FOCUS_LATCH.store(false, Relaxed);
+-    } else if focus_down && !was_down {
+-        let on = !FOCUS_LATCH.fetch_xor(true, Relaxed);
+-        if b.focus_toggle && focus_toggle_enabled() {
+-            tracing::debug!(on, "mouse and keyboard: focus toggled");
+-        }
++    if let Some(on) = step_focus_latch(focus_down, ui == UiMode::None && in_world)
++        && b.focus_toggle && focus_toggle_enabled()
++    {
++        tracing::debug!(on, "mouse and keyboard: focus toggled");
+     }
+ 
+     let mut pad = eval_pad_with(
+@@ -3576,7 +3621,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         seat,
+         cinematic,
+         equipment_wheel,
+-        ui,
++        if photo { UiMode::Menu } else { ui },
+         ui_pad,
+         sprint_buttons,
+         m.stick,
+@@ -4599,6 +4644,26 @@ mod tests {
+     /// The controls Tommy decided on 15 December. If this fails, someone changed the shipped
+     /// keymap: change docs/default-controls.md, the launcher (Backend.F1.cs, catalog.js) and
+     /// this test together, and only on his say-so.
++    #[test]
++    fn leaving_and_coming_back_to_the_window_never_switches_focus() {
++        FOCUS_LATCH.store(false, Relaxed);
++        FOCUS_DOWN.store(false, Relaxed);
++        assert_eq!(step_focus_latch(true, true), Some(true), "Caps Lock turns it on");
++        assert_eq!(step_focus_latch(false, true), None);
++        blur_focus_latch();
++        assert!(!FOCUS_LATCH.load(Relaxed), "alt-tab lets it go");
++        for _ in 0..3 {
++            assert_eq!(step_focus_latch(false, true), None, "coming back presses nothing");
++        }
++        assert!(!FOCUS_LATCH.load(Relaxed));
++        blur_focus_latch();
++        assert_eq!(step_focus_latch(true, true), None, "a key held while away is not a press");
++        assert_eq!(step_focus_latch(false, true), None);
++        assert_eq!(step_focus_latch(true, true), Some(true), "a real press still works");
++        FOCUS_LATCH.store(false, Relaxed);
++        FOCUS_DOWN.store(false, Relaxed);
++    }
++
+     #[test]
+     fn shipped_default_controls_are_the_15_december_map() {
+         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+@@ -5334,6 +5399,81 @@ mod tests {
+         TEST_NATIVE_BOUND.with(|n| n.set(false));
+     }
+ 
++    /// Omega: every pause-map prompt names a key that presses its button there: Select (A)
++    /// Enter, Exit (B) Backspace, Add marker (X) Space, Y, LB/RB, Recenter (left stick click)
++    /// C and 2D view (right stick click) Caps Lock. No prompt is left without a key cap, and
++    /// a key never also presses another map button (C used to leave the map as B too).
++    #[test]
++    fn every_map_prompt_names_a_key_that_presses_its_button() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let routes = route_keys_of(&b);
++        let name = |vk: u8| larp_game::prompts::key_has_label(vk);
++        let caps = route_caps(RouteState { back_menu: back_menu_caps(true, false, false), map: true, ..Default::default() });
++        // Y, B, A, X, LB, LS, RB, RS: the map's buttons.
++        for source in [4u8, 5, 6, 7, 8, 10, 11, 13] {
++            let key = match caps.slot(source) {
++                Some(slot) => routes[slot].expect("route key"),
++                None => b.buttons.iter()
++                    .filter(|&&(vk, bit)| bit == PAD_SOURCES[usize::from(source)] && name(vk) && !is_mouse_button(vk))
++                    .map(|&(vk, _)| vk).next()
++                    .unwrap_or_else(|| panic!("source {source}: no keyboard key, its prompt shows no cap")),
++            };
++            assert!(name(key) && key != larp_game::prompts::BLANK_KEY, "source {source}: key {key:#04x} has a cap");
++            let keys = [ks(key)];
++            let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false, false, UiMode::Map,
++                PadState::default(), 0, [0.0; 2], GameplayControls::default());
++            let want = PAD_SOURCES[usize::from(source)];
++            assert_eq!(pad.buttons & (A | B | X | Y | LEFT_STICK | RIGHT_STICK), want & (A | B | X | Y | LEFT_STICK | RIGHT_STICK),
++                "source {source} key {key:#04x}: pressed {:#x}", pad.buttons);
++            assert!(pad.buttons & want != 0, "source {source} key {key:#04x}");
++        }
++        assert_eq!(caps.slot(SOURCE_RS), Some(ROUTE_FOCUS), "2D view shows Caps Lock");
++        assert_eq!(caps.slot(SOURCE_B), Some(ROUTE_BACK), "Exit shows Backspace");
++        // Outside the map Caps Lock is Focus (both clicks) and C is still Back in menus.
++        let press = |vk: u8, ui| {
++            let keys = [ks(vk)];
++            eval_pad(&b, |k| key_held(&keys, k), &keys, Seat::None, false, false, ui,
++                PadState::default(), 0, [0.0; 2], GameplayControls::default()).buttons
++        };
++        assert_eq!(press(0x14, UiMode::Menu) & RIGHT_STICK, 0);
++        assert_eq!(press(b'C', UiMode::Menu) & B, B);
++    }
++
++    /// Omega: every photo-mode prompt names a key that presses its button there (the mouse
++    /// is captured, its buttons are the bindings'): Zoom (LT, RT) the mouse buttons, Hide UI
++    /// (Y) F, Reset camera (left stick click) C, Restore default (X) Space, Save photo (A)
++    /// Enter, Back (B) Backspace. C does not also press Back there.
++    #[test]
++    fn every_photo_mode_prompt_names_a_key_that_presses_its_button() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let routes = route_keys_of(&b);
++        let caps = route_caps(RouteState { back_menu: back_menu_caps(true, false, false), ..Default::default() });
++        let photo = GameplayControls { photo: true, ..Default::default() };
++        let buttons = A | B | X | Y | LEFT_STICK | RIGHT_STICK;
++        for source in [4u8, 5, 6, 7, 9, 10, 12] {
++            let key = match caps.slot(source) {
++                Some(slot) => routes[slot].expect("route key"),
++                None => b.buttons.iter()
++                    .filter(|&&(vk, bit)| bit == PAD_SOURCES[usize::from(source)] && larp_game::prompts::key_has_label(vk))
++                    .map(|&(vk, _)| vk).next()
++                    .or_else(|| match source { 9 => b.axes[0].first().copied(), 12 => b.axes[1].first().copied(), _ => None })
++                    .unwrap_or_else(|| panic!("source {source}: no key")),
++            };
++            let keys = [ks(key)];
++            let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false, false, UiMode::Menu,
++                PadState::default(), 0, [0.0; 2], photo);
++            let what = format!("source {source} key {key:#04x}: {pad:?}");
++            match source {
++                9 => assert!(pad.left_trigger > 0.0 && pad.buttons & buttons == 0, "{what}"),
++                12 => assert!(pad.right_trigger > 0.0 && pad.buttons & buttons == 0, "{what}"),
++                _ => assert_eq!(pad.buttons & buttons, PAD_SOURCES[usize::from(source)], "{what}"),
++            }
++        }
++        // The captured mouse turns the camera through the right stick.
++        let pad = eval_pad(&b, |_| false, &[], Seat::None, false, false, UiMode::Menu, PadState::default(), 0, [0.5, -0.25], photo);
++        assert_eq!((pad.right_x, pad.right_y), (0.5, -0.25));
++    }
++
+     /// Omega: every driving prompt names a key that does its control. For each control
+     /// the driving key caps name (`driving_keys_of`), its first key, pressed alone in a car
+     /// and in a boat, moves that control (a bulldozer's arm and a bike's lean are the left
+diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
+--- a/crates/larp-hle/src/mouselook.rs
++++ b/crates/larp-hle/src/mouselook.rs
+@@ -1076,7 +1076,43 @@ pub fn ui_mode() -> UiMode {
+     if map_active() {
+         return UiMode::Map;
+     }
+-    if menu_or_paused().is_some() { UiMode::Menu } else { UiMode::None }
++    if menu_or_paused().is_some() && !photo_mode() { UiMode::Menu } else { UiMode::None }
++}
++
++/// Omega: photo mode is on: paused, not the map, with its zoom prompts (LT and RT) on
++/// screen, or the interface hidden since (no prompt drawn at all). Its camera turns with
++/// the right stick, so the mouse is captured and drives that stick there, and its
++/// buttons (zoom) are the bindings', not a menu cursor's. Another menu's prompts without
++/// the zoom pair end it. `OMEGA_PHOTO_LOOK=0` leaves photo mode a menu.
++pub fn photo_mode() -> bool {
++    static ON: AtomicBool = AtomicBool::new(false);
++    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    if *OFF.get_or_init(|| std::env::var("OMEGA_PHOTO_LOOK").is_ok_and(|v| v.trim() == "0"))
++        || !MENUS_ON.load(Ordering::Relaxed)
++        || map_active()
++        || menu_or_paused().is_none()
++    {
++        ON.store(false, Ordering::Relaxed);
++        return false;
++    }
++    use larp_game::prompts::cap_shown_within;
++    const RECENT_MS: u64 = 300;
++    let zoom = cap_shown_within(PHOTO_ZOOM[0], RECENT_MS) && cap_shown_within(PHOTO_ZOOM[1], RECENT_MS);
++    let any = (0..16).any(|source| cap_shown_within(source, RECENT_MS));
++    let on = photo_step(ON.load(Ordering::Relaxed), zoom, any);
++    if ON.swap(on, Ordering::Relaxed) != on {
++        tracing::info!(on, "mouse and keyboard: photo mode camera look");
++    }
++    on
++}
++
++/// The pad sources of photo mode's zoom prompts: LT and RT.
++const PHOTO_ZOOM: [u8; 2] = [9, 12];
++
++/// One step of [`photo_mode`]: on with the zoom prompts, kept while no prompt is drawn
++/// (Hide UI), off once other prompts show without them.
++fn photo_step(was: bool, zoom: bool, any: bool) -> bool {
++    zoom || (was && !any)
+ }
+ 
+ /// The wheel zooms the map about the cursor (else the triggers zoom it).
+@@ -1823,6 +1859,17 @@ unsafe fn install_menus(base: usize) {
+ mod tests {
+     use super::{AtomicPair, MouseOwner, mouse_owner, rect_inside, registered_raw_devices, share_latched, window_class};
+ 
++    #[test]
++    fn photo_mode_follows_its_zoom_prompts_and_survives_hide_ui() {
++        use super::photo_step;
++        assert!(!photo_step(false, false, true), "a pause menu's prompts: a menu");
++        assert!(!photo_step(false, false, false), "nothing drawn yet: still a menu");
++        assert!(photo_step(false, true, true), "zoom (LT and RT) on screen: photo mode");
++        assert!(photo_step(true, false, false), "Hide UI draws no prompt: still photo mode");
++        assert!(photo_step(true, true, true), "the interface back");
++        assert!(!photo_step(true, false, true), "Back to the pause menu: its prompts, no zoom");
++    }
++
+     #[test]
+     fn slow_camera_ticks_still_receive_recent_motion() {
+         let motion = super::LookMotion::new();

@@ -34,3 +34,9 @@ Seated (cars, bikes, boats, work vehicles such as the bulldozer's arm, and aircr
 In Default 1/3 the B button's prompts on foot show C, also while aiming a throwable (Plant), and Backspace presses B there too (Back on the phone), never the melee button (`scripts/vodka-122`). Menus still show Backspace for Back.
 
 Home opens Meritline, the achievements mod (`scripts/vodka-124`). Its release build only stores F-keys and Ctrl/Shift/Alt chords, so the runner answers only that mod's own key reads: while Home is down it sees its stored shortcut (Ctrl+Shift+F8 by default) held. The game and the other mods never see F8, so the open key no longer clashes with the ReVIvedMP mod menu, 4 Players Co-op or Kerosene Multiplayer. Nothing else in the runner or the mods uses Home. `OMEGA_MERITLINE_HOME=0` turns it off.
+
+Leaving the game window (alt-tab, a click elsewhere) lets Focus go, and coming back never counts as a Caps Lock press, even with the key still down; only a real press in the window switches Focus (`scripts/vodka-125`).
+
+On the pause map Recenter (left stick click) shows and is C, and 2D view (right stick click) shows and is Caps Lock; C does not also leave the map there (Backspace and R do). The map's two stick-click prompts are no longer taken for the Focus pair. The test `every_map_prompt_names_a_key_that_presses_its_button` checks every map prompt.
+
+Photo mode captures the mouse: it turns the camera through the right stick, its buttons zoom (LT, RT), and the keys are the menu keys, with C Reset camera alone (not also Back). The runner knows photo mode by its zoom prompts on screen while paused, kept while Hide UI draws none; other menus' prompts end it. `OMEGA_PHOTO_LOOK=0` leaves photo mode a menu. The test `every_photo_mode_prompt_names_a_key_that_presses_its_button` checks its prompts.
