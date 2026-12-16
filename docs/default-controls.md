@@ -8,15 +8,14 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Control | Default |
 | --- | --- |
 | Move | W A S D |
-| Sprint | Left stick click (Shift), below; the extra Sprint key that sends A is none |
-| Sprint mode | Console: Shift once = jog (stick scaled to 0.6, `OMEGA_JOG_STICK`), twice = sprint (LS held), third press stops, standing still resets |
+| Sprint | Shift (sprint only, never crouch). Sprint mode console: once = jog, twice = sprint, a third press stops, standing still resets |
 | A (confirm) | Enter (Space also confirms in menus and the phone) |
-| B (crouch / reload / back) | R, Backspace, C (menu and phone Back prompts show Backspace) |
+| B (reload / back) | R, Backspace (menu and phone Back prompts show Backspace) |
 | X (jump / item) | Space |
 | Y (car in or out) | F |
 | LB / RB | Tab / Q |
-| Left stick click (sprint in this game) | Shift |
-| Crouch only (B actions off) | Ctrl |
+| Crouch / gear (the LS line) | C |
+| Crouch only | Ctrl |
 | Block / counter | E |
 | Focus (LS+RS) | Caps Lock (toggle) |
 | Right stick click | Mouse3 |
@@ -24,4 +23,4 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Menu / View | Esc / M |
 | Fire / Aim | Mouse1 / Mouse2 |
 
-In this game B crouches and the left stick click sprints A saved file with C alone on `LS` gets Shift back on `LS` and C on B, and a `Sprint` key equal to an `LS` key is dropped (Hold A becomes Console). `OMEGA_LS_SPRINT_MIGRATE=0` keeps the file as written.
+Shift is the Sprint key and never sits on the LS (crouch) line: a saved file that has it there loses it from that line (C takes over, taken off B). `OMEGA_SPRINT_LS_MIGRATE=0` keeps the file as written. The test `shipped_default_controls_are_the_15_december_map` in `mnk.rs` fails if these defaults change.

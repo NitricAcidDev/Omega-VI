@@ -106,9 +106,9 @@ const HIDDEN_ITEMS = [
 // F1's key bindings (menu.rs `binds::ROWS`): the name in bindings.ini, the label, the default.
 const BINDINGS = [
   ["MoveUp", "Move forward", "W"], ["MoveDown", "Move back", "S"], ["MoveLeft", "Move left", "A"], ["MoveRight", "Move right", "D"],
-  ["RT", "RT (shoot, accelerate)", "Mouse1"], ["LT", "LT (aim, brake)", "Mouse2"], ["A", "A (confirm)", "Enter"], ["B", "B (crouch, reload, back)", "R, Backspace, C"],
-  ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Left stick click (sprint)", "Shift"], ["RS", "Right stick click", "Mouse3"],
-  ["Sprint", "Extra sprint key (sends A; leave none)", "none"], ["Block", "Block / counter", "E"], ["Crouch", "Crouch only", "Ctrl"], ["Focus", "Focus (LS+RS)", "CapsLock"],
+  ["RT", "RT (shoot, accelerate)", "Mouse1"], ["LT", "LT (aim, brake)", "Mouse2"], ["A", "A (confirm)", "Enter"], ["B", "B (reload, back)", "R, Backspace"],
+  ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Crouch / gear", "C"], ["RS", "Right stick click", "Mouse3"],
+  ["Sprint", "Sprint (jog, then sprint)", "Shift"], ["Block", "Block / counter", "E"], ["Crouch", "Crouch only", "Ctrl"], ["Focus", "Focus (LS+RS)", "CapsLock"],
   ["Menu", "Menu", "Esc"], ["View", "View", "M"], ["DpadUp", "D-pad up", "Up"], ["DpadDown", "D-pad down", "Down"], ["DpadLeft", "D-pad left", "Left"], ["DpadRight", "D-pad right", "Right"],
   ["LookUp", "Look up (keys)", "I"], ["LookDown", "Look down (keys)", "K"], ["LookLeft", "Look left (keys)", "J"], ["LookRight", "Look right (keys)", "L"],
 ];
@@ -242,7 +242,7 @@ const SECTIONS = [
       { key: "BIND_VehicleAutoCenter", label: "Vehicle auto-center", type: "choice", def: "auto", needs: "vodkaBindings", previewOnly: true,
         choices: [["auto", "Auto"], ["off", "Off"], ["on", "On"]] },
       { key: "BIND_SprintMode", label: "Sprint mode", type: "choice", def: "console", needs: "vodkaBindings", previewOnly: true,
-        choices: [["console", "Console (jog, then sprint)"], ["tap", "Tap A"], ["holda", "Hold A"], ["click", "Click LS"], ["hold", "Hold LS"]], help: "As F1's Sprint mode. Console: on foot, press the left stick click key (Shift) once to jog (lighter run), again to sprint, a third time to stop; standing still starts over. The others use the extra Sprint key." },
+        choices: [["console", "Console (jog, then sprint)"]], help: "On foot, press the Sprint key (Shift) once to jog (a lighter run), again to sprint, a third time to stop. Standing still starts over. Shift never crouches: crouch is C and Ctrl." },
       { key: "BIND_FocusMode", label: "Focus key", type: "choice", def: "toggle", needs: "vodkaBindings", previewOnly: true,
         choices: [["toggle", "Toggle"], ["hold", "Hold"]], help: "Toggle: each press of the Focus key (Caps Lock) turns focus on or off. Hold: focus while held." },
       { key: "BIND_AutoPadLayout", label: "Follow the game's button layout", type: "toggle", def: "1", choices: ["0", "1"], needs: "vodkaBindings", previewOnly: true },
