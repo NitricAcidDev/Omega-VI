@@ -527,6 +527,7 @@ internal sealed partial class Backend
                 return new { toast = "Could not open Sandbox. " + e.Message };
             }
         }
+        if (sandbox || soloSandbox) LockSandboxAchievements(start);
         // Settings changed in Sandbox come back to Story too.
         if (storyStart && !soloSandbox) SyncSoloSandboxProfile(SaveTitleDirectory(exe), storySaves);
         TrackRun(start, temporarySession, lobbyCode, keroseneSave);
