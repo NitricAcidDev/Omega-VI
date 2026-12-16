@@ -218,6 +218,7 @@ const SECTIONS = [
       { key: "OMEGA_HDR", label: "HDR (turn on Windows HDR)", type: "toggle", choices: ["", "1"], def: "", help: "On: The game renders HDR for your screen's brightness. Turn on HDR in Windows first. Off: SDR, as before." },
       { key: "OMEGA_MENU_LANGUAGE", label: "Interface language", type: "choice", choices: [["auto", "System language"], ["en", "English"], ["zh-CN", "简体中文 (Chinese)"]], def: "auto", help: "The language of the runner's menus and startup messages. Restart to apply." },
       { key: "OMEGA_SKIP_BINK", label: "Skip intro videos", type: "toggle", choices: ["", "1"], def: "", help: "Skips the logos and intro videos at the start. Videos during play still play." },
+      { key: "OMEGA_ENV_OMEGA_VSYNC_OPTION", label: "Show the VSync option", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_VSYNC_OPTION", previewOnly: true, help: "Shows VSync in F1 and in the launcher's Display page. Applies at the next start." },
     ],
   },
   {
@@ -268,6 +269,23 @@ const SECTIONS = [
       { key: "OMEGA_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
       { key: "DARNER_MOUSE_SENS", label: "Mouse look speed", type: "choice", choices: [["0.00075", "0.5×"], ["0.001125", "0.75×"], ["0.0015", "1×"], ["0.00225", "1.5×"], ["0.003", "2×"], ["0.0045", "3×"]], def: "0.0015" },
       { key: "DARNER_MOUSE_INVERT_Y", label: "Invert mouse Y", type: "toggle", choices: ON, def: "" },
+      { type: "heading", label: "Camera", help: "On by default, each with an off switch that restores the older behaviour. Apply at the next start." },
+      { key: "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH", label: "First person uses the game's own view switch", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FIRST_PERSON_GAME_SWITCH", previewOnly: true, help: "Patch 89. On: first person asks the game to change view, as Kerosene does, instead of making a second camera. Off: the old camera. Applies at the next start." },
+      { type: "heading", label: "Keyboard and mouse actions", help: "On by default, each with an off switch that restores the older behaviour. Apply at the next start." },
+      { key: "OMEGA_ENV_OMEGA_PAD_A_ALL", label: "Controller A on every action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PAD_A_ALL", previewOnly: true, help: "Gives the keys the same actions as pad A in every place the foot layout uses it. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_MELEE_A", label: "Melee on A", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_MELEE_A", previewOnly: true, help: "Pad A also does the melee actions, with the prompt showing the sprint key. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_SPACE_CONFIRM", label: "Space confirms in menus", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_SPACE_CONFIRM", previewOnly: true, help: "Space accepts in menus and dialogue. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_WHEEL_KEYS", label: "Mouse wheel keys", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_WHEEL_KEYS", previewOnly: true, help: "Wheel notches act as keys in the weapon and radio wheels. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_CROUCH_KEY", label: "Ctrl crouches", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_CROUCH_KEY", previewOnly: true, help: "Ctrl is a crouch-only key. Off keeps it a plain left-stick key. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_BLOCK_KEY", label: "Block on E", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_BLOCK_KEY", previewOnly: true, help: "Block and counter on E. Off puts them back on Enter. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_AIM_R_RELOAD", label: "Aim key reloads", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_AIM_R_RELOAD", previewOnly: true, help: "R reloads while aiming. Off keeps the aim key's dialogue keys always. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_FOCUS_TOGGLE", label: "Focus key toggles", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FOCUS_TOGGLE", previewOnly: true, help: "Caps Lock toggles focus. Off holds it as before, whatever the file says. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_RADIO_SCROLL_TRIGGERS", label: "Radio wheel scroll triggers", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_RADIO_SCROLL_TRIGGERS", previewOnly: true, help: "Scrolling steps through the radio. Off restores the quick-select. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_CONTEXT_X_ALL", label: "X sends every contextual action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_CONTEXT_X_ALL", previewOnly: true, help: "The X key sends all pad-X context actions. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_DRIVE_X", label: "X while driving", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_DRIVE_X", previewOnly: true, help: "X works while driving. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_BINDINGS_SAVE_RETRY", label: "Retry saving key bindings", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_BINDINGS_SAVE_RETRY", previewOnly: true, help: "Saves bindings.ini again when the launcher or a scanner holds it for a moment. Applies at the next start." },
+      { type: "heading", label: "Button prompts", help: "On by default." },
+      { key: "OMEGA_ENV_OMEGA_PROMPT_ROUTES", label: "Button prompts follow presses", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PROMPT_ROUTES", previewOnly: true, help: "The prompt glyphs follow the last device pressed. Off: the older switch. Applies at the next start." },
     ],
   },
   {
@@ -307,27 +325,6 @@ const SECTIONS = [
       { type: "heading", label: "Measuring", help: "Switches for finding out what the game is doing. Leave them off for normal play and for FPS comparisons unless the test needs them." },
       { key: "OMEGA_ENV_LARP_CARD_TIMES", label: "GPU time per pass", type: "toggle", choices: ["", "1"], def: "", status: "default-off", env: "LARP_CARD_TIMES", previewOnly: true, help: "Logs the milliseconds the card spends on each pass, every few seconds, in the runner log. Small cost. Used for the 15 December table." },
       { key: "OMEGA_ENV_LARP_LOG", label: "Runner log detail", type: "choice", choices: [["","Info (normal)"],["warn","Warnings only"],["debug","Debug (large)"]], def: "", status: "default-on", env: "LARP_LOG", previewOnly: true, help: "How much the runner writes to game-stderr.log. Info is what the launcher uses normally; Debug is large and slows the game." },
-      { type: "heading", label: "Controls and first person", help: "On by default, each with an off switch that restores the older behaviour. Turn one off only to find out whether it causes a problem." },
-      { key: "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH", label: "First person uses the game's own view switch", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FIRST_PERSON_GAME_SWITCH", previewOnly: true, help: "Patch 89. On: first person asks the game to change view, as Kerosene does, instead of making a second camera. Off: the old camera. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_PAD_A_ALL", label: "Controller A on every action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PAD_A_ALL", previewOnly: true, help: "Gives the keys the same actions as pad A in every place the foot layout uses it. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_MELEE_A", label: "Melee on A", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_MELEE_A", previewOnly: true, help: "Pad A also does the melee actions, with the prompt showing the sprint key. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_SPACE_CONFIRM", label: "Space confirms in menus", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_SPACE_CONFIRM", previewOnly: true, help: "Space accepts in menus and dialogue. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_WHEEL_KEYS", label: "Mouse wheel keys", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_WHEEL_KEYS", previewOnly: true, help: "Wheel notches act as keys in the weapon and radio wheels. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_CROUCH_KEY", label: "Ctrl crouches", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_CROUCH_KEY", previewOnly: true, help: "Ctrl is a crouch-only key. Off keeps it a plain left-stick key. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_BLOCK_KEY", label: "Block on E", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_BLOCK_KEY", previewOnly: true, help: "Block and counter on E. Off puts them back on Enter. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_AIM_R_RELOAD", label: "Aim key reloads", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_AIM_R_RELOAD", previewOnly: true, help: "R reloads while aiming. Off keeps the aim key's dialogue keys always. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_FOCUS_TOGGLE", label: "Focus key toggles", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FOCUS_TOGGLE", previewOnly: true, help: "Caps Lock toggles focus. Off holds it as before, whatever the file says. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_RADIO_SCROLL_TRIGGERS", label: "Radio wheel scroll triggers", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_RADIO_SCROLL_TRIGGERS", previewOnly: true, help: "Scrolling steps through the radio. Off restores the quick-select. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_PROMPT_ROUTES", label: "Button prompts follow presses", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PROMPT_ROUTES", previewOnly: true, help: "The prompt glyphs follow the last device pressed. Off: the older switch. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_CONTEXT_X_ALL", label: "X sends every contextual action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_CONTEXT_X_ALL", previewOnly: true, help: "The X key sends all pad-X context actions. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_DRIVE_X", label: "X while driving", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_DRIVE_X", previewOnly: true, help: "X works while driving. Applies at the next start." },
-      { type: "heading", label: "Start menu and small extras", help: "On by default, with off switches for the newest start menu touches." },
-      { key: "OMEGA_ENV_OMEGA_START_ICONS", label: "Start menu icons", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_START_ICONS", previewOnly: true, help: "The tile icons on the start menu. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_START_GROUND", label: "Start menu skyline", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_START_GROUND", previewOnly: true, help: "The shore, lamps and horizon line behind the start menu. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_EARLY_WINDOW_BRAND", label: "Name the early window", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_EARLY_WINDOW_BRAND", previewOnly: true, help: "Names the first window Omega VI instead of leaving it blank. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_BINDINGS_SAVE_RETRY", label: "Retry saving key bindings", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_BINDINGS_SAVE_RETRY", previewOnly: true, help: "Saves bindings.ini again when the launcher or a scanner holds it for a moment. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_VSYNC_OPTION", label: "Show the VSync option", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_VSYNC_OPTION", previewOnly: true, help: "Shows VSync in F1 and in the launcher's Display page. Applies at the next start." },
-      { type: "heading", label: "Same rows as on other pages", help: "Ray tracing, Ray Reconstruction, Reflex, Discord presence and the stats panel, repeated here so they can be flipped while testing. Changing one here changes it there." },
     ],
   },
   {
@@ -341,6 +338,10 @@ const SECTIONS = [
       { key: "ShowPowerShell", label: "Show the PowerShell window", type: "toggle" },
       { key: "AudioTrace", label: "Audio tracing", type: "toggle", help: "Leave off for performance comparisons." },
       { key: "OMEGA_PROFILE", label: "Profiling", type: "toggle", choices: ON, def: "", test: true, help: "Off by default. Next start: samples where the runner's busiest threads spend their time and writes profile-top.txt beside the game log every 20 seconds and when the game closes. Costs a little FPS. Open it with Profile report under System > Folders." },
+      { type: "heading", label: "Start menu looks", help: "On by default, with off switches for the newest start menu touches. Apply at the next start." },
+      { key: "OMEGA_ENV_OMEGA_START_ICONS", label: "Start menu icons", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_START_ICONS", previewOnly: true, help: "The tile icons on the start menu. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_START_GROUND", label: "Start menu skyline", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_START_GROUND", previewOnly: true, help: "The shore, lamps and horizon line behind the start menu. Applies at the next start." },
+      { key: "OMEGA_ENV_OMEGA_EARLY_WINDOW_BRAND", label: "Name the early window", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_EARLY_WINDOW_BRAND", previewOnly: true, help: "Names the first window Omega VI instead of leaving it blank. Applies at the next start." },
     ],
   },
   {
@@ -360,12 +361,3 @@ const SECTIONS = [
 const LAUNCHER_DEFAULTS = { OriginalGraphics: false,
   WindowTitleStats: false, ShowPowerShell: false, AudioTrace: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
 
-// The Advanced page repeats a few rows that live on other pages (same key, so they stay in step).
-{
-  const find = key => SECTIONS.flatMap(x => x.items).find(i => i.key === key);
-  const advanced = SECTIONS.find(x => x.id === "advanced-ng");
-  for (const key of ["OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_PANEL_SEE", "WindowTitleStats"]) {
-    const item = find(key);
-    if (item) advanced.items.push(item);
-  }
-}
