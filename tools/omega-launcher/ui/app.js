@@ -1054,9 +1054,6 @@ function renderWarmup(w, sh) {
 // ---- Mods ----
 function buildMods() {
   $("#customModsOpen").onclick = () => run("open", { what: "customMods" });
-  $("#trainerInstall").onclick = () => run("trainer");
-  $("#trainerRemove").onclick = () => run("trainerRemove");
-  $("#trainerSource").onclick = () => run("url", { url: "https://github.com/modpapi/scripthook-vi" });
   $("#aboutFluxer").onclick = () => run("openFluxer");
   $("#aboutGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
   $("#aboutIssues").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI/issues" });
@@ -1097,7 +1094,6 @@ function buildMods() {
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
   for (const [id, key, label, help] of [
-    ["trainer", "Trainer", "Load ScriptHook VI trainer", "Press F4 in offline story mode."],
     ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
@@ -1105,7 +1101,7 @@ function buildMods() {
   ]) {
     const item = { key, label, type: "toggle", needs: id, help, noDefault: true };
     byKey[key] = item;
-    LAUNCHER_DEFAULTS[key] = key !== "ViMpOn" && key !== "Trainer";
+    LAUNCHER_DEFAULTS[key] = key !== "ViMpOn";
     const t = row(item, true);
     t.classList.add("inline");
     $("#" + id + "Toggle").replaceWith(t);
@@ -1475,20 +1471,6 @@ function renderState() {
     item.textContent = name;
     return item;
   }));
-  const t = s.trainer || {};
-  const trainerUpdate = available.find(update => update.id === "trainer");
-  $("#trainerText").textContent = t.text || "";
-  $("#trainerChip").textContent = t.installed
-    ? ["Installed", t.version ? displayVersion(t.version) : ""].filter(Boolean).join(" ") + (t.on ? "" : " · off")
-    : "Not installed";
-  $("#trainerChip").classList.toggle("good", !!t.installed && !!t.on);
-  const ti = $("#trainerInstall");
-  ti.textContent = trainerUpdate ? `Update to ${displayVersion(trainerUpdate.target)}`
-    : t.installed ? "Reinstall" : "Install ScriptHook VI";
-  ti.disabled = $("#trainerRemove").disabled = !t.canChange || checkingMods;
-  ti.classList.toggle("busy", !!t.pending);
-  $("#trainerRemove").hidden = !t.installed;
-
   const mp = s.viMp;
   $("#viMpPreviewLink").hidden = !!mp;
   $("#viMpOpenPreview").disabled = !s.vodkaLauncherAvailable;

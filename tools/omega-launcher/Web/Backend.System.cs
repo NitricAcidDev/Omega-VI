@@ -40,7 +40,6 @@ internal sealed partial class Backend
         {
             case "game": return new { show = "home", then = "browseGame" };
             case "repair": VerifyFiles(); return null;
-            case "trainer": return new { show = "mods", then = "trainer" };
             case "pagefile": Process.Start(new ProcessStartInfo("SystemPropertiesPerformance.exe") { UseShellExecute = true })?.Dispose(); return null;
             case "dotnet": WebLauncher.OpenExternal("https://dotnet.microsoft.com/download/dotnet/10.0"); return null;
             case "rust": WebLauncher.OpenExternal("https://rustup.rs"); return null;

@@ -16,7 +16,6 @@ internal sealed partial class Backend
     private static readonly HttpClient ModReleaseClient = new() { Timeout = TimeSpan.FromSeconds(6) };
     private static readonly Dictionary<string, string> ModReleaseRepos = new()
     {
-        ["trainer"] = "modpapi/scripthook-vi",
         ["kerosene"] = "ACDevkit/Kerosene",
         ["meritline"] = "iamdopamine/Meritline",
         ["viMp"] = "VI-MP/VI-MP",
@@ -27,7 +26,7 @@ internal sealed partial class Backend
     private bool checkingModUpdates;
     private bool updatingMods;
 
-    private bool ModInstallerBusy => trainerPending || kerosenePending || keroseneMultiPending ||
+    private bool ModInstallerBusy => kerosenePending || keroseneMultiPending ||
         meritlinePending || viMpPending || revivedMpPending;
 
     private static Version? NumericRelease(string? version) =>
@@ -55,11 +54,8 @@ internal sealed partial class Backend
     private ModPin[] ModPins()
     {
         string? game = GamePath();
-        string? folder = game is null ? null : Path.GetDirectoryName(game);
         ModPin[] pins =
         [
-            new("trainer", "ScriptHook VI", "ScriptHookVI", "revision", () => TrainerInstalled(folder),
-                () => TrainerVersion(folder), version => ChangeTrainerAsync(remove: false, releaseVersion: version)),
             new("kerosene", "Kerosene", "Kerosene", "version", () => KeroseneInstalled,
                 () => KeroseneVersion, version => ChangeKeroseneAsync(remove: false, releaseVersion: version)),
             new("meritline", "Meritline", "Meritline", "version", () => MeritlineInstalled,
@@ -83,7 +79,6 @@ internal sealed partial class Backend
         if (repo is null) return [];
         var updates = new List<ModUpdate>();
         string? game = GamePath();
-        bool coopProvidesCore = game is not null && CoopInstalled(Path.GetDirectoryName(game));
         foreach (ModPin pin in pins)
         {
             string? script = ReadPinMarker(Path.Combine(repo, "scripts", $"Install-{pin.Script}.ps1"));
@@ -92,15 +87,12 @@ internal sealed partial class Backend
             bool installed = pin.Installed();
             string? version = installed ? pin.InstalledVersion() : null;
             string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
-            string? supportedTag = pin.Id == "trainer" && coopProvidesCore ? null : ModReleases.TagPattern(pin.Id);
+            string? supportedTag = ModReleases.TagPattern(pin.Id);
             if (PreviewMode && upstream is not null && supportedTag is not null &&
                 Regex.IsMatch(upstream, supportedTag) && NeedsModUpdate(target, upstream))
                 target = upstream;
-            // A versioned trainer can be newer than the old commit-only fallback.
-            bool keepStandaloneTrainer = pin.Id == "trainer" && NumericRelease(version) is not null &&
-                NumericRelease(target) is null;
             updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
-                installed && !keepStandaloneTrainer && NeedsModUpdate(version, target)));
+                installed && NeedsModUpdate(version, target)));
         }
         return [.. updates];
     }
