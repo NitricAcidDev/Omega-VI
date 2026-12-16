@@ -52,7 +52,7 @@ internal sealed partial class Backend
         # 40 ms apart when queued), e.g. "DpadUp = Up, WheelUp". Bound to nothing by default.
         # Sensitivity is stick deflection per cursor pixel over an 8 ms polling interval.
         # LookUp, LookDown, LookLeft and LookRight push the right stick from keys (the mouse still
-        # looks), e.g. "LookUp = I". Bound to nothing by default.
+        # looks). I, J, K and L by default.
         Sensitivity = 0.135
         MoveUp = W
         MoveDown = S
@@ -76,6 +76,10 @@ internal sealed partial class Backend
         DpadDown = Down
         DpadLeft = Left
         DpadRight = Right
+        LookUp = I
+        LookDown = K
+        LookLeft = J
+        LookRight = L
         Sprint = Shift
         SprintMode = holda
         Focus = CapsLock
