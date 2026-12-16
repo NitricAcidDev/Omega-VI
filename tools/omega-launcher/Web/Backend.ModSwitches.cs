@@ -48,19 +48,21 @@ internal sealed partial class Backend
     private string? GameDirectory() => GamePath() is { } game ? Path.GetDirectoryName(game) : null;
 
     /// One-time migration of the shared Kerosene hotkeys. Omega owns F5 for
-    /// first person; Kerosene uses F4 for its menu and has no first-person key.
+    /// first person; Kerosene uses F4 for its menu, Page Up for noclip (its auto key F11 is the
+    /// runner's fullscreen) and has no first-person key.
     private void ApplyKeroseneKeyDefaults()
     {
         if (!ModFilePresent(Path.Combine(KeroseneMods, "Kerosene.asi"))) return;
 
         string directory = Path.Combine(KeroseneMods, "Kerosene");
-        string marker = Path.Combine(directory, "omega-keys-2");
+        string marker = Path.Combine(directory, "omega-keys-3");
         if (File.Exists(marker)) return;
 
         Directory.CreateDirectory(directory);
         string ini = Path.Combine(directory, "settings.ini");
         List<string> lines = File.Exists(ini) ? File.ReadAllLines(ini).ToList() : new();
         MigrateIniDefault(lines, "menu_key", "F4", "F5", "auto");
+        MigrateIniDefault(lines, "noclip_key", "Page Up", "F11", "auto");
         MigrateIniDefault(lines, "first_person_key", "none", "F6", "auto");
 
         string pending = ini + ".omega-tmp";
