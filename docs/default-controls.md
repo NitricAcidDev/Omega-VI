@@ -31,4 +31,4 @@ In Default 1/3 every key presses its whole pad button, so a prompt's key always 
 
 Seated (cars, bikes, boats, work vehicles such as the bulldozer's arm, and aircraft whose pitch keys are Shift and Ctrl), W and S are the pedals, so prompts for the left stick's up and down show Shift and Ctrl, the keys that move it there (`scripts/vodka-120`). The test `every_driving_prompt_names_a_key_that_does_its_control` checks each driving prompt's key in a car and a boat.
 
-In Default 1/3 the B button's prompts on foot show C, also while aiming a throwable (Plant), and Backspace presses B there too (Back on the phone), never the melee button (`scripts/vodka-121`). Menus still show Backspace for Back.
+In Default 1/3 the B button's prompts on foot show C, also while aiming a throwable (Plant), and Backspace presses B there too (Back on the phone), never the melee button (`scripts/vodka-122`). Menus still show Backspace for Back.
