@@ -45,7 +45,6 @@ const NEEDS_TEXT = {
   dlss: "Needs Original graphics off.",
   frameGeneration: "Needs DLSS on.",
   runner: "Build the runner first: run Build-Omega.ps1 or System → Update.",
-  trainer: "Install ScriptHook VI first (Mods).",
   neural: "Choose a valid nvngx_dlssnr.dll first.",
   kerosene: "Install Kerosene first.",
   keroseneMulti: "Install Kerosene Multiplayer first.",

@@ -155,7 +155,7 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
   pipeline, Streamline).
   - A row is greyed out when its `needs` (a flag of `state.enabled`) is
     not met.
-- **Mods:** the ScriptHook VI trainer (install or update) and mods.
+- **Mods:** install, update and switch each mod.
 - **Warm-up:** shader preparation.
   - Start/Cancel button, a segmented progress bar showing done/total and
     percent, speed, time left, free RAM, Show log, and the last 20 runs.

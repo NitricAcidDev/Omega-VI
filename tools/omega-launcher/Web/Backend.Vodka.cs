@@ -219,7 +219,7 @@ internal sealed partial class Backend
         }
     }
 
-    private bool LaunchIdle => !launchPending && !installingRunner && !trainerPending && !kerosenePending && !viMpPending &&
+    private bool LaunchIdle => !launchPending && !installingRunner && !kerosenePending && !viMpPending &&
         !keroseneMultiPending && !meritlinePending && !revivedMpPending;
 
     private static object? SetVodkaGraphics(JsonObject args)
@@ -370,8 +370,7 @@ internal sealed partial class Backend
             start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
         }
         start.Environment["OMEGA_COOP_PADS"] = "0";
-        start.Environment["OMEGA_PREVIEW_TRAINER"] = !shadersOnly &&
-            settings.Trainer && TrainerInstalled(Path.GetDirectoryName(exe)) ? "1" : "0";
+        start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;

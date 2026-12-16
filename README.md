@@ -229,7 +229,6 @@ if it were not there. A switch flipped while the game runs counts from the next 
 
 | Mod | Switch | Key in game |
 | --- | --- | --- |
-| [ScriptHook VI](https://github.com/modpapi/scripthook-vi) trainer | **Enable the trainer** | F4 |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu, with its own first-person view | **Load Kerosene** | F4 menu (RB + d-pad left); F5 first person (Omega) |
 | [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
 | [4 Players Co-op](https://github.com/vyksav/4PlayersCoop) | **Load 4 Players Co-op** | F8 (L3 + R3) |

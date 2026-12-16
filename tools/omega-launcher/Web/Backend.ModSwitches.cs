@@ -15,14 +15,13 @@ internal sealed partial class Backend
     private const string OffSuffix = ".off";
     private string? modSwitchError;
 
-    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "Trainer", "RevivedMpOn"];
+    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "RevivedMpOn"];
 
     private static bool ModSwitchKey(string key) => Array.IndexOf(ModSwitchKeys, key) >= 0;
 
     /// A mod file under its own name or switched off.
     private static bool ModFilePresent(string path) => File.Exists(path) || File.Exists(path + OffSuffix);
 
-    private static string TrainerPlugin(string gameDirectory) => Path.Combine(gameDirectory, "shvi", "plugins", "trainer.asi");
     private static string CoopPlugin(string gameDirectory) => Path.Combine(gameDirectory, "shvi", "plugins", "story_probe.asi");
 
     /// Each switchable file and whether it should load with these settings.
@@ -37,7 +36,6 @@ internal sealed partial class Backend
         if (gameDirectory is not null)
         {
             yield return (CoopPlugin(gameDirectory), false);
-            yield return (TrainerPlugin(gameDirectory), s.Trainer);
         }
         if (PreviewMode) yield break;
         // The old separate First Person mod: Kerosene has first person itself now, so a copy an

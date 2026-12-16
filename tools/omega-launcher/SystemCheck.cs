@@ -121,13 +121,6 @@ internal sealed partial class Launcher
                     checks.Add(new("NVIDIA shader heap", heap.Ok ? Level.Ok : Level.Warning, heap.Detail, heap.Ok ? null : "nvheap", "Raise to 2 GB"));
             }
         }
-        if (inputs.GameDirectory is { } dir && (runner || inputs.Trainer))
-        {
-            bool hook = File.Exists(Path.Combine(dir, "shvi", "shvi_core.dll")) && File.Exists(Path.Combine(dir, "shvi", "plugins", "trainer.asi"));
-            checks.Add(new("ScriptHook VI trainer (optional)", hook || !inputs.Trainer ? Level.Ok : Level.Warning,
-                hook ? "Installed · F4 in offline story mode" : "Not installed", hook ? null : "trainer", "Install"));
-        }
-
         // Space for the shader cache
         string cacheRoot = inputs.CacheFolder.Length > 0 ? inputs.CacheFolder : OmegaPaths.Root;
         long? free = FreeGb(cacheRoot);

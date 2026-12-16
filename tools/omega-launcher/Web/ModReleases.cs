@@ -12,7 +12,6 @@ internal static class ModReleases
     /// <summary>Tags each mod may follow. Anything else (betas, side builds like "-l4.1.15") is ignored.</summary>
     public static string TagPattern(string id) => id switch
     {
-        "trainer" => @"^v0\.[0-9]+\.[0-9]+$",
         "kerosene" => @"^v[0-9]+\.[0-9]+\.[0-9]+(?:-alpha)?$",
         "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
         "viMp" => @"^v[0-9]+\.[0-9]+\.[0-9]+$",
