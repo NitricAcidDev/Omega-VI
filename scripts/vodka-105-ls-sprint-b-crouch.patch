@@ -329,7 +329,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  fn lock_sprint() -> MutexGuard<'static, Sprint> {
      static SPRINT: OnceLock<Mutex<Sprint>> = OnceLock::new();
      SPRINT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-@@ -4197,10 +4324,71 @@ mod tests {
+@@ -4197,10 +4324,73 @@ mod tests {
          assert_ne!(pad(Seat::Driver, false, &[38, b'Q']).buttons & RIGHT_SHOULDER, 0);
      }
  
@@ -392,6 +392,8 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        assert_eq!(b.block, vec![b'E'], "E blocks");
 +        assert_eq!(b.focus, vec![0x14], "Caps Lock focuses");
 +        assert_eq!(keys(RIGHT_STICK), vec![0x04], "Mouse3 is RS");
++        assert!(keys(RIGHT).contains(&b'T'), "T is also D-pad right");
++        assert_eq!(b.hotkeys[0], 0x70, "F1 opens settings");
 +    }
 +
      #[test]
@@ -402,7 +404,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              let mut keys = vec![ks(vk), ks(b'Z')];
              let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false,
                  false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
-@@ -5591,7 +5779,7 @@ mod tests {
+@@ -5591,7 +5781,7 @@ mod tests {
      #[test]
      fn crouch_fallback_accepts_generic_control_either_side_and_c() {
          let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
@@ -411,7 +413,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              let keys = [ks(vk)];
              let pad = eval_pad(&bindings, |key| key_held(&keys, key), &keys, Seat::None,
                  false, false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
-@@ -6118,7 +6306,7 @@ mod tests {
+@@ -6118,7 +6308,7 @@ mod tests {
          let parsed = parse(DEFAULT_BINDINGS_INI).expect("DEFAULT_BINDINGS_INI must parse");
          assert!(parsed.vehicle.keyboard_driving);
          assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);
