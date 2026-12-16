@@ -245,8 +245,8 @@ Off renames a mod's loadable file to `<name>.off` (the runner loads only `*.dll`
 `MeritlineOn` and `RevivedMpOn` in the launcher's `settings.json`. ReVivedMP's **Load ReVivedMP** switch
 controls whether its **Host or join** setup can be opened; it keeps its installation and
 multiplayer data when switched off. Kerosene's keys are set once by
-`scripts/Set-KeroseneKeys.ps1` to menu F4 with its first-person hotkey off (its default F7 is
-the runner's memory flush; Omega uses F5 for first person). The installers
+`scripts/Set-KeroseneKeys.ps1` to menu F4 and noclip Page Up (its default F11 is the runner's fullscreen key), with its
+first-person hotkey off (its default F7 is the runner's memory flush; Omega uses F5 for first person). The installers
 (`scripts/Install-*.ps1`) say where each mod comes from and how it is checked.
 
 ## Build and command line
