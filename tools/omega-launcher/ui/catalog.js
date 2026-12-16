@@ -320,7 +320,6 @@ const SECTIONS = [
       { type: "heading", label: "Measuring", help: "Switches for finding out what the game is doing. Leave them off for normal play and for FPS comparisons unless the test needs them." },
       { key: "OMEGA_ENV_LARP_CARD_TIMES", label: "GPU time per pass", type: "toggle", choices: ["", "1"], def: "", status: "default-off", env: "LARP_CARD_TIMES", previewOnly: true, help: "Logs the milliseconds the card spends on each pass, every few seconds, in the runner log. Small cost. Used for the 15 December table." },
       { key: "OMEGA_ENV_LARP_LOG", label: "Runner log detail", type: "choice", choices: [["","Info (normal)"],["warn","Warnings only"],["debug","Debug (large)"]], def: "", status: "default-on", env: "LARP_LOG", previewOnly: true, help: "How much the runner writes to game-stderr.log. Info is what the launcher uses normally; Debug is large and slows the game." },
-      { key: "OMEGA_ENV_OMEGA_PLAIN_PRESENT", label: "PresentMon-friendly present", type: "toggle", choices: ["", "1"], def: "", status: "default-off", env: "OMEGA_PLAIN_PRESENT", previewOnly: true, help: "Patch 106. On: the game presents through the system's own swap chain instead of Streamline's, so PresentMon can see omega.exe. Turns off DLSS frame generation and Streamline Reflex while it is on; upscaling stays. Use it for PresentMon runs only. Applies at the next start." },
     ],
   },
   {
