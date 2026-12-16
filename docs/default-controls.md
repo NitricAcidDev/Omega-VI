@@ -10,11 +10,11 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Move | W A S D |
 | Sprint | Shift (sprint only, never crouch). Sprint mode console: once = jog (stick at 0.6, `OMEGA_JOG_STICK`), twice = sprint (the game's own sprint, the left stick click on the pad), a third press stops, standing still resets |
 | A (confirm) | Enter (Space also confirms in menus and the phone) |
-| B (reload / back) | R, Backspace (menu and phone Back prompts show Backspace) |
+| B (reload / back) | R, Backspace, C (menu and phone Back prompts show Backspace) |
 | X (jump / item) | Space |
 | Y (car in or out) | F |
 | LB / RB | Tab / Q |
-| Crouch / gear (the LS line) | C |
+| Crouch and B (the LS line, C also acts as B) | C |
 | Crouch only | Ctrl |
 | Block / counter | E |
 | Focus (LS+RS) | Caps Lock (toggle) |
