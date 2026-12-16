@@ -77,5 +77,17 @@ const string atom = """
 Check(ModReleases.FromAtomFeed(atom, ModReleases.TagPattern("viMp")) == "v0.3.2", "atom feed picks v0.3.2");
 Check(ModReleases.FromAtomFeed("<feed/>", ModReleases.TagPattern("viMp")) is null, "empty feed");
 
+// ReVIvedMP keybinds: Omega's defaults fill missing keys, move ReVIvedMP's own defaults once,
+// and never touch a bind the user chose.
+string fresh = RevivedLauncherToml.SeedKeys(null, firstTime: true);
+Check(fresh == "voice_key = 113\n\n[keys]\nchat = 89\nplayer_list = 90\nmod_menu = 119\n", "fresh file gets F2, Y, Z, F8");
+string stock = "name = \"\"\nvoice_key = 114\n\n[hosting]\nport = 7777\n\n[keys]\nchat = 84\n";
+string seeded = RevivedLauncherToml.SeedKeys(stock, firstTime: true);
+Check(seeded == "name = \"\"\nvoice_key = 113\n\n[hosting]\nport = 7777\n\n[keys]\nchat = 89\nplayer_list = 90\nmod_menu = 119\n", "stock defaults move to Omega's once");
+Check(RevivedLauncherToml.SeedKeys(stock, firstTime: false).Contains("voice_key = 114\n") && RevivedLauncherToml.SeedKeys(stock, firstTime: false).Contains("chat = 84\n"), "after the first time F3 and T stay");
+string chosen = "voice_key = 86\n[keys]\nchat = 75\nplayer_list = 80\nmod_menu = 120\n[split]\non = false\n";
+Check(RevivedLauncherToml.SeedKeys(chosen, firstTime: true) == chosen, "user binds kept");
+Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding twice changes nothing");
+
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;

@@ -123,6 +123,7 @@ internal sealed partial class Backend
             SeedMultiplayerDefaultSave(Path.Combine(RevivedMpData, "saves"), game);
             SyncGameSettingsTo(Path.Combine(RevivedMpData, "saves"), game);
             ConnectRevivedLauncher(roaming);
+            SeedRevivedKeys(roaming);
             var start = new ProcessStartInfo(RevivedMpLauncher)
             {
                 WorkingDirectory = RevivedMpProgram,
@@ -177,6 +178,34 @@ internal sealed partial class Backend
         string temporary = file + ".omega-tmp";
         File.WriteAllText(temporary, connected);
         File.Move(temporary, file, overwrite: true);
+    }
+
+    // Omega's keybind defaults for ReVIvedMP (RevivedLauncherToml.SeedKeys): missing keys on
+    // every open, ReVIvedMP's own defaults moved once (marker beside the file).
+    // Off switch: OMEGA_REVIVED_KEYS=0 in the runner settings file.
+    private void SeedRevivedKeys(string roaming)
+    {
+        if (fileValues.GetValueOrDefault("OMEGA_REVIVED_KEYS") == "0") return;
+        try
+        {
+            string folder = Path.Combine(roaming, "ReVIved");
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, "launcher.toml");
+            string marker = file + ".omega-keys";
+            string? existing = File.Exists(file) ? File.ReadAllText(file) : null;
+            string seeded = RevivedLauncherToml.SeedKeys(existing, firstTime: !File.Exists(marker));
+            if (seeded != existing)
+            {
+                string temporary = file + ".omega-tmp";
+                File.WriteAllText(temporary, seeded);
+                File.Move(temporary, file, overwrite: true);
+            }
+            if (!File.Exists(marker)) File.WriteAllText(marker, "1\r\n");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Best effort; never block opening ReVIvedMP.
+        }
     }
 
     private static string RevivedSeriesScript(string console) =>
