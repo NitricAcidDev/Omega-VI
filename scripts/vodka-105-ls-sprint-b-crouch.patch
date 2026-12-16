@@ -106,7 +106,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  }
  
  // Read from the original mask, so swaps and cycles cannot cascade.
-@@ -2724,6 +2735,33 @@ fn crouch_key_enabled() -> bool {
+@@ -2724,6 +2735,34 @@ fn crouch_key_enabled() -> bool {
      *ON.get_or_init(|| !std::env::var("OMEGA_CROUCH_KEY").is_ok_and(|v| v.trim() == "0"))
  }
  
@@ -119,7 +119,8 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +        return;
 +    }
 +    let ls: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == LEFT_STICK).map(|&(vk, _)| vk).collect();
-+    if ls == [b'C'] {
++    let sprint_is_shift = b.sprint.iter().any(|&vk| matches!(vk, 0x10 | 0xA0 | 0xA1));
++    if ls == [b'C'] && sprint_is_shift {
 +        b.buttons.retain(|&(_, bit)| bit != LEFT_STICK);
 +        b.buttons.push((0x10, LEFT_STICK));
 +        if !b.buttons.iter().any(|&(vk, bit)| bit == B && vk == b'C') {
@@ -140,7 +141,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  fn split_crouch_keys(b: &mut Bindings, explicit: Option<Vec<u8>>, enabled: bool) {
      if !enabled {
          if let Some(keys) = explicit {
-@@ -2887,6 +2925,10 @@ fn eval_pad_with(
+@@ -2887,6 +2926,10 @@ fn eval_pad_with(
          }
          other_held(vk)
      };
@@ -151,7 +152,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      let mut buttons = b
          .buttons
          .iter()
-@@ -2898,6 +2940,7 @@ fn eval_pad_with(
+@@ -2898,6 +2941,7 @@ fn eval_pad_with(
                  && !(menu_accept && !pad_fallback && bit == A && vk == 0x0d)
                  && !(native_jump && bit == X)
                  && !(native_crouch && bit == LEFT_STICK)
@@ -159,7 +160,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
                  && !(driving_buttons && lean_key(vk))
                  && !(horn_active && vk == b.horn)
                  && !(handbrake_active && vk == b.handbrake)
-@@ -2908,6 +2951,9 @@ fn eval_pad_with(
+@@ -2908,6 +2952,9 @@ fn eval_pad_with(
                  && button_held(vk, bit)
          })
          .fold(0, |v, &(_, bit)| v | bit);
@@ -169,7 +170,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      if show_hud {
          buttons |= DOWN;
      }
-@@ -3072,6 +3118,8 @@ fn eval_pad_with(
+@@ -3072,6 +3119,8 @@ fn eval_pad_with(
      }
      let (left_x, left_y) = normalize_unit_circle(
          if radial_wheel { 0.0 } else { move_right - move_left }, left_y);
@@ -178,7 +179,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      let (look_x, look_y) = normalize_unit_circle(look_right - look_left, look_up - look_down);
      PadState {
          buttons,
-@@ -3297,6 +3345,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+@@ -3297,6 +3346,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
      let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
      let sprint_allowed = ui == UiMode::None && !driving && seat != Seat::AircraftPilot
          && !radial_wheel && !native_sprint && !menu_blocks_foot && !interaction_focus(b, seat, &held);
@@ -190,7 +191,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      let (sprint_buttons, sprint_tap_release) = lock_sprint().sample(b, held, sprint_allowed, now);
  
      let quick_nav = b.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
-@@ -3327,6 +3380,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+@@ -3327,6 +3381,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
          gameplay_controls.layout = selected;
          gameplay_controls.shoulder_bound = crate::native_actions::shoulder_bound();
          gameplay_controls.sprint_tap_release = sprint_tap_release && !unlocked && !positional_stick;
@@ -198,7 +199,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          foot_caps(selected)
      } else if route_driving {
          gameplay_controls.layout = selected;
-@@ -3371,6 +3425,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+@@ -3371,6 +3426,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
              menu_accept,
              sprint_on_a: !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA),
              context_x: crate::native_actions::context_x_offered(),
@@ -206,7 +207,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              drive_x: route_driving && drive_x_enabled() && !b.buttons.iter().any(|&(vk, _)| vk == b'X'),
          })
          .show();
-@@ -3490,10 +3545,13 @@ pub(crate) enum SprintMode {
+@@ -3490,10 +3546,13 @@ pub(crate) enum SprintMode {
      Click,
      /// Left stick held in while moving (Standard FPS preset).
      HoldLs,
@@ -221,7 +222,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  
      pub(crate) const fn as_str(self) -> &'static str {
          match self {
-@@ -3501,6 +3559,7 @@ impl SprintMode {
+@@ -3501,6 +3560,7 @@ impl SprintMode {
              Self::HoldLs => "hold",
              Self::TapA => "tap",
              Self::HoldA => "holda",
@@ -229,7 +230,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          }
      }
  
-@@ -3510,6 +3569,7 @@ impl SprintMode {
+@@ -3510,6 +3570,7 @@ impl SprintMode {
              "hold" | "holdls" => Self::HoldLs,
              "tap" | "tapa" => Self::TapA,
              "holda" => Self::HoldA,
@@ -237,7 +238,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              _ => return None,
          })
      }
-@@ -3551,6 +3611,7 @@ impl Sprint {
+@@ -3551,6 +3612,7 @@ impl Sprint {
              }
              SprintMode::HoldLs => LEFT_STICK,
              SprintMode::HoldA => A,
@@ -245,7 +246,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              SprintMode::TapA => {
                  let period = (SPRINT_TAP_ON + SPRINT_TAP_OFF).as_micros();
                  if t.as_micros() % period < SPRINT_TAP_ON.as_micros() { A } else { 0 }
-@@ -3559,6 +3620,84 @@ impl Sprint {
+@@ -3559,6 +3621,84 @@ impl Sprint {
      }
  }
  
@@ -330,7 +331,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  fn lock_sprint() -> MutexGuard<'static, Sprint> {
      static SPRINT: OnceLock<Mutex<Sprint>> = OnceLock::new();
      SPRINT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-@@ -4197,6 +4336,65 @@ mod tests {
+@@ -4197,6 +4337,65 @@ mod tests {
          assert_ne!(pad(Seat::Driver, false, &[38, b'Q']).buttons & RIGHT_SHOULDER, 0);
      }
  
@@ -396,7 +397,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      #[test]
      fn legacy_sprint_and_jump_are_routed_once() {
          let b = parse(DEFAULT_BINDINGS_INI).unwrap();
-@@ -6118,8 +6316,8 @@ mod tests {
+@@ -6118,8 +6317,8 @@ mod tests {
          let parsed = parse(DEFAULT_BINDINGS_INI).expect("DEFAULT_BINDINGS_INI must parse");
          assert!(parsed.vehicle.keyboard_driving);
          assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);
@@ -407,3 +408,12 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          assert_eq!(parsed.focus, vec![0x14]);
          assert_eq!(parsed.aircraft_yaw_left, b'Q');
          assert_eq!(parsed.aircraft_yaw_right, b'E');
+@@ -6135,7 +6334,7 @@ mod tests {
+         use larp_core::pad::PadControl as C;
+         let bound = bound_keys_of(&parsed);
+         let keys_of = |c: C| bound.iter().find(|(k, _)| *k == c).map(|(_, v)| v.clone()).unwrap_or_default();
+-        assert_eq!(keys_of(C::A), vec![13, 16], "A prompts show Enter before the sprint alternative");
++        assert_eq!(keys_of(C::A), vec![13], "A prompts show Enter; no extra sprint key by default");
+         assert_eq!(keys_of(C::X), vec![32]);
+         assert_eq!(keys_of(C::Y), vec![b'F']);
+         assert_eq!(keys_of(C::RightTrigger), vec![1]);
