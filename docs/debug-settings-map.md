@@ -7,11 +7,15 @@ A short map, written 15 December 2026 from the launcher catalog (`tools/omega-la
 | Place | How to reach it | What lives there |
 | --- | --- | --- |
 | **F1 menu** (in game) | F1 | Picture, frame generation, controls, display. Most rows write `settings.ini` and take effect live or on a frame reset; rows that need a restart say so. |
-| **Launcher settings** | Launcher → the settings pages (Picture, Screen effects, Lighting, Memory, Frame generation, Display and info, Stats panel, Controls, Tools, **Advanced (for tests)**, Runner and launch, Folders) | The same options as `OMEGA_*` values the launcher passes to the runner at start. A row marked *live* also changes while the game runs. |
+| **Launcher settings** | Launcher → the settings pages (Picture, Screen effects, Lighting, Memory, Frame generation, Display and info, Stats panel, Controls, Tools, **Advanced**, Runner and launch, Folders) | The same options as `OMEGA_*` values the launcher passes to the runner at start. A row marked *live* also changes while the game runs. |
 | **Launcher debug card** | Launcher → About, click the title five times (it toggles) | Debug mode: **Use local menu art** and **Import image pack (.zip)**. The card's visibility is debug mode itself and is saved. |
 | **Environment switches** | Set before launch (PowerShell `$env:NAME = 'value'`), or via the launcher row that writes them | `OMEGA_*` (Omega's patches), `LARP_*` (upstream Vodka/larp), `VODKA_*` (build). Omega's patches name their off switch in the patch file and in `docs/current-issues.md`. |
 
 `settings.ini` and `bindings.ini` sit in the runner folder under `%LOCALAPPDATA%\Omega` (Storage location in the launcher moves it). The runner reads settings.ini again every half second for live options such as `discord_presence`.
+
+## The Advanced page (Runner NG)
+
+One page for the switches that are tests, measurements or off switches. Each row has a status chip: ON BY DEFAULT, OFF BY DEFAULT, EXPERIMENTAL or PROVEN (nothing is proven yet; patches 92 and 93 gave 18.8 against 18.0 FPS at 4K Quality, inside the ~15 % run noise). A row named `OMEGA_ENV_<NAME>` is saved in settings.ini and the launcher passes it to the runner as the environment variable `<NAME>` at the next start; empty means not set, so the runner's own default stays. Only OMEGA_, LARP_ and VODKA_ names are passed. Rows: speed patches (OMEGA_SEND_FINE, VODKA_SCOPED_BARRIERS, VODKA_BATCH_DETILE, OMEGA_SR_STANDBY_SQUEEZE, LARP_RT_FAST_TRACE, LARP_RR_PRESET), measuring (LARP_CARD_TIMES, LARP_LOG), the controls and first-person off switches, start menu extras, and copies of the rows for ray tracing, Ray Reconstruction, Reflex, frame warp, VSync, Discord presence and the stats panel (same keys as on their own pages, so they stay in step). A switch becomes ON by default only after a measured gain. OMEGA_PROFILE and the F2 advisor are not in Runner NG, so they have no row.
 
 ## Most useful ones
 

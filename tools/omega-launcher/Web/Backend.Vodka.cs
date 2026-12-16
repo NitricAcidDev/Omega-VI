@@ -161,6 +161,24 @@ internal sealed partial class Backend
     private string VodkaCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
         ? Path.Combine(custom, "omega-vodka-cache") : Path.Combine(VodkaRoot, "cache");
 
+    /// The Advanced page's switches: a row named OMEGA_ENV_NAME (a value in settings.ini) becomes the
+    /// environment variable NAME for the runner. Empty means not set, so the runner's own default
+    /// stays. Only OMEGA_, LARP_ and VODKA_ names with short plain values are passed on.
+    private void ApplyAdvancedEnvironment(ProcessStartInfo start)
+    {
+        const string prefix = "OMEGA_ENV_";
+        foreach (var (key, value) in fileValues)
+        {
+            if (!key.StartsWith(prefix, StringComparison.Ordinal) || value.Length is 0 or > 64) continue;
+            string name = key[prefix.Length..];
+            bool allowed = name.StartsWith("OMEGA_", StringComparison.Ordinal) ||
+                name.StartsWith("LARP_", StringComparison.Ordinal) || name.StartsWith("VODKA_", StringComparison.Ordinal);
+            if (!allowed || !name.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_')) continue;
+            if (!value.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) continue;
+            start.Environment[name] = value;
+        }
+    }
+
     private ProcessStartInfo WithPreviewLimits(ProcessStartInfo start)
     {
         if (string.IsNullOrEmpty(settings.CpuLimit) && string.IsNullOrEmpty(settings.RamLimit))
@@ -454,6 +472,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add("--");
             start.ArgumentList.Add("-skipToIIS");
         }
+        ApplyAdvancedEnvironment(start);
         if (!shadersOnly && !viMpBrowser) start = WithPreviewLimits(start);
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
         {

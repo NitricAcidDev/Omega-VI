@@ -42,7 +42,7 @@ function handle(r) {
 let info = {}, values = {}, state = { enabled: {}, checks: { list: [] }, shaders: {}, trainer: {}, update: {} };
 const rows = new Map();          // key -> [refresh functions]
 const recent = new Map();        // keys this page set in the last second (no flash for those)
-const allItems = [...SECTIONS.flatMap(s => s.items), ...HIDDEN_ITEMS];
+const allItems = [...SECTIONS.flatMap(s => s.items).filter(i => i.type !== "heading"), ...HIDDEN_ITEMS];
 const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
@@ -312,6 +312,9 @@ function storage(item, onChange) {
   return wrap;
 }
 
+// Advanced page: where a switch stands. "proven" is only for a switch measured better than run noise.
+const STATUS_TEXT = { "default-on": "ON BY DEFAULT", "default-off": "OFF BY DEFAULT", experimental: "EXPERIMENTAL", proven: "PROVEN" };
+
 function row(item, compact) {
   const r = el("div", "setting");
   r.dataset.key = item.key;
@@ -321,6 +324,7 @@ function row(item, compact) {
   const live = item.live ? el("span", "chip live", "LIVE") : null;
   if (live) name.append(live);
   if (item.test) name.append(el("span", "chip test", "TEST"));
+  if (item.status) name.append(el("span", "chip status " + item.status, STATUS_TEXT[item.status] || item.status));
   text.append(name);
   const helpEl = item.help && !compact ? el("small", "help", item.help) : null;
   if (helpEl) text.append(helpEl);
@@ -832,6 +836,7 @@ function buildVodkaGraphics() {
         const category = PREVIEW_SECTIONS[setting.key] || (setting.page === "untested" ? "game-quality" : "picture");
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
+        if (ADVANCED_ALSO.has(setting.key)) $("#section-advanced-ng .section-body").append(graphicsRow(setting, result, false));
       }
       renderState();
       filter();
@@ -862,6 +867,8 @@ const SHORT_GRAPHICS_HELP = {
   discord_presence: "Shows on Discord that you are playing with Omega VI, with a Download Omega VI button. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
 };
+// Catalog rows that also appear on the Advanced page (the same row, kept in step).
+const ADVANCED_ALSO = new Set(["preview_rt", "ray_reconstruction", "reflex", "discord_presence", "frame_warp", "vsync"]);
 const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
   taa: "game-quality", scaling_mode: "game-quality",
@@ -884,8 +891,9 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK", "OMEGA_PHOTOS_DIR"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK", "OMEGA_PHOTOS_DIR"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
+  ...allItems.filter(i => i.env).map(i => i.key),
   ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP",
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_PHOTOS_DIR", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
@@ -909,7 +917,13 @@ function buildSettings() {
     h.append(s.title);
     head.append(h);
     const body = el("div", "section-body");
-    s.items.forEach(item => body.append(row(item, false)));
+    s.items.forEach(item => {
+      if (item.type !== "heading") return body.append(row(item, false));
+      const group = el("div", "group-head");
+      group.append(el("h4", null, item.label));
+      if (item.help) group.append(el("small", "help", item.help));
+      body.append(group);
+    });
     card.append(head, body);
     sections.append(card);
     const tab = el("button", null, s.title);
@@ -955,6 +969,12 @@ function filter() {
         }
       }
       if (!r.hidden) n++;
+    });
+    $$(".group-head", card).forEach(head => {
+      let any = false;
+      for (let n = head.nextElementSibling; n && !n.classList.contains("group-head"); n = n.nextElementSibling)
+        if (n.classList.contains("setting") && !n.hidden) any = true;
+      head.hidden = !any;
     });
     const active = card.dataset.settingsCategory === settingsCategory;
     card.hidden = !active || n === 0;
