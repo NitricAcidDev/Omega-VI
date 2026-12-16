@@ -31,7 +31,7 @@ One page for the switches that are tests, measurements or off switches. Each row
 - `OMEGA_PANEL_COST=1`: what the panel itself costs per frame.
 - `LARP_LOG=info` (or `debug`): the runner's log level; the logs are `game-stderr.log` and the `omega-play-*` logs in the runner folder.
 - `LARP_CAPTURE`, `LARP_CAPTURE_FULLRES`, `LARP_CAPTURE_WORLD`, `LARP_CAPTURE_FRAMES`: capture back buffers (see upstream `docs/visual-regression.md`).
-- PresentMon: not a setting; run it on the game process for the official score (README, Port watch score).
+- PresentMon: not a setting; run it on the game process for the official score (README, Port watch score). If PresentMon does not list omega.exe (Streamline's proxy swap chain), turn on Advanced > Measuring > PresentMon-friendly present (`OMEGA_PLAIN_PRESENT=1`, vodka-106): plain DXGI present, no DLSS frame generation or Streamline Reflex while on.
 
 **Flicker and picture bugs** (Advanced / Lighting pages, marked as tests)
 - `OMEGA_FLICKER_DETECT` Flicker capture, `OMEGA_FLICKER_PASSES` Flicker draw counts (per-frame counters beside each captured event), `OMEGA_BVH_QUARANTINE`, `OMEGA_TEXTURE_BACK_PROBE`.

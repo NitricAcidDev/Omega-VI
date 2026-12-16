@@ -1,0 +1,38 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -2344,7 +2344,8 @@
+             "host device: selected hardware adapter"
+         );
+         if nvidia {
+-            if usage.needs_streamline(crate::xefg::on()) {
++            // OMEGA_PLAIN_PRESENT=1 keeps Streamline out: the system's own swap chain, for PresentMon.
++            if usage.needs_streamline(crate::xefg::on()) && !crate::streamline::plain_present() {
+                 crate::streamline::init(&device);
+             }
+             #[cfg(feature = "aftermath")]
+diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.rs
+--- a/crates/larp-gpu/src/streamline.rs
++++ b/crates/larp-gpu/src/streamline.rs
+@@ -429,6 +429,21 @@
+ 
+ static API: OnceLock<Result<Api, String>> = OnceLock::new();
+ 
++/// `OMEGA_PLAIN_PRESENT=1`: Streamline is not set up, so the swap chain is
++/// the system's own and every present is a plain DXGI present of the game's
++/// process, which PresentMon can follow. DLSS frame generation and Streamline's
++/// Reflex are off then (upscaling is not affected). Off by default.
++pub(crate) fn plain_present() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var_os("OMEGA_PLAIN_PRESENT").is_some_and(|v| v == "1");
++        if on {
++            tracing::info!("Streamline: not set up (OMEGA_PLAIN_PRESENT=1); the swap chain is the system's, for PresentMon");
++        }
++        on
++    })
++}
++
+ /// Whether Streamline is set up: the swap chain is its proxy, Reflex goes
+ /// through it and DLSS frame generation is there.
+ pub fn active() -> bool {
