@@ -1,0 +1,224 @@
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -13,7 +13,7 @@
+ 
+ use std::collections::{HashMap, HashSet};
+ use std::sync::OnceLock;
+-use std::sync::atomic::{AtomicU16, AtomicU64, AtomicU8, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicU8, Ordering};
+ 
+ use larp_core::pad::{
+     PadControl, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
+@@ -1010,6 +1010,23 @@ pub(crate) const LOOK_MARKERS: [&[u8]; LOOK_COUNT] = [
+ ];
+ 
+ const CAP_PROBE: &[u8] = b"larp_look.Cap";
++
++/// Omega: the left stick's up, down and up-and-down icons. Seated (driving or a boat),
++/// W and S are the pedals and the stick's up and down are the lean keys (a bulldozer's
++/// arm, a bike's lean), so these icons get a fourth look, the driving key caps.
++pub(crate) const SEAT_ICONS: [u32; 3] = [12, 13, 18];
++pub(crate) const SEAT_LOOKS: usize = 4;
++/// The class those icons look up each frame: the driving look's marker while seated
++/// with key caps shown ([`show_seated_stick`]), else [`LOOK_PROBE`]'s answer.
++pub(crate) const SEAT_PROBE: &[u8] = b"larp_look.Seat";
++pub(crate) static SEATED_STICK: AtomicBool = AtomicBool::new(false);
++
++/// Omega: whether the left stick's up and down are the lean keys now (seated).
++pub fn show_seated_stick(on: bool) {
++    if SEATED_STICK.load(Ordering::Relaxed) != on {
++        SEATED_STICK.store(on, Ordering::Relaxed);
++    }
++}
+ const DRIVE_PLATFORM: &[u8] = b"platform_drive";
+ 
+ // One ASCII suffix per input keeps the lookup on the UI thread constant time.
+@@ -1067,7 +1084,11 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, Vec<Vec<u8>>)]) -> Option<()> {
+     }
+     // Most icons retain their original three children. Only the small
+     // group with alternate key caps needs the rest. No glyph work per frame.
+-    for (count, base_name) in [(3, LIVE_BASE), (LOOK_MARKERS.len(), &b"larp_live.GameplayIcon"[..])] {
++    for (count, base_name) in [
++        (3, LIVE_BASE),
++        (SEAT_LOOKS, &b"larp_live.SeatIcon"[..]),
++        (LOOK_MARKERS.len(), &b"larp_live.GameplayIcon"[..]),
++    ] {
+         if !numbers.iter().any(|(_, classes)| classes.len() == count) {
+             continue;
+         }
+@@ -1186,7 +1207,11 @@ fn live_base(
+             let class = abc.class_name(class)?;
+             code = code.getlex(class);
+         }
+-        let probe = if count == 3 { abc.string(LOOK_PROBE) } else { abc.string(&cap_probe(*number)?) };
++        let probe = match count {
++            3 => abc.string(LOOK_PROBE),
++            SEAT_LOOKS => abc.string(SEAT_PROBE),
++            _ => abc.string(&cap_probe(*number)?),
++        };
+         code = code.pushstring(probe).constructsuper(count as u32 + 1).returnvoid();
+         let constructor = Body {
+             parameters: 0,
+@@ -1307,7 +1332,7 @@ pub(crate) fn with_alternates_and_routes(
+             let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) else {
+                 continue;
+             };
+-            if !matches!(number, 16 | 30..=32 | LITERAL_A_ICON | 35..=37)
++            if !matches!(number, 12 | 13 | 16 | 18 | 30..=32 | LITERAL_A_ICON | 35..=37)
+                 || driving_icons & (1 << number) != 0
+             {
+                 continue;
+@@ -1373,6 +1398,9 @@ pub(crate) fn with_alternates_and_routes(
+             let mut classes = LOOKS.map(class).to_vec();
+             if key_icons & (1 << number) != 0 && PAD_ICONS.contains(&number) {
+                 add_gameplay_caps(&mut classes, number, key_icons, driving_icons, route_icons);
++            } else if SEAT_ICONS.contains(&number) && key_icons & driving_icons & (1 << number) != 0 {
++                // Omega: the left stick's up and down while seated: the lean keys.
++                classes.push(icon_class(DRIVE_PLATFORM, number));
+             }
+             (number, classes)
+         })
+@@ -2070,6 +2098,37 @@ mod tests {
+         assert_eq!(icon_number(b"icon_99999999999"), None);
+     }
+ 
++    #[test]
++    fn seated_the_left_stick_up_and_down_icons_show_the_lean_keys() {
++        use super::{Style, draw_key_caps, labels_for};
++        use larp_formats::gfx::Movie;
++
++        let own = super::playstation::tests::title_like();
++        let walking = [(PadControl::LeftStickUp, vec![b'W']), (PadControl::LeftStickDown, vec![b'S'])];
++        let seated = [(PadControl::LeftStickUp, vec![0x10]), (PadControl::LeftStickDown, vec![0x11])];
++        let keys = draw_key_caps(&own, &square, &|c| labels_for(Some(&walking), c)).unwrap();
++        let driving = draw_key_caps(&own, &square, &|c| labels_for(Some(&seated), c)).unwrap();
++        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
++        let combined = super::with_alternates(&keys, &looks, Some(&driving)).unwrap().0;
++        let movie = Movie::parse(&combined).unwrap();
++        let classes = movie.classes().unwrap();
++        let sprites = movie.sprites().unwrap();
++        let look = |class: Vec<u8>| {
++            let &(id, _) = classes.iter().find(|(_, name)| *name == class.as_slice())
++                .unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&class)));
++            let sprite = sprites.iter().find(|s| s.id == id).unwrap();
++            movie.shape_look(super::still_shapes(sprite).unwrap()[1]).unwrap()
++        };
++        for number in super::SEAT_ICONS {
++            if !super::ICONS.iter().any(|&(n, _)| n == number) {
++                continue;
++            }
++            let keyboard = look(super::icon_class(super::alternate_platform(Some(Style::KeyCaps)), number));
++            let lean = look(super::icon_class(super::DRIVE_PLATFORM, number));
++            assert_ne!(keyboard, lean, "icon {number}: Shift/Ctrl, not W/S");
++        }
++    }
++
+     #[test]
+     fn live_a_and_x_select_separate_literal_and_handbrake_sprites() {
+         use super::{KeyCapLayout, LITERAL_A_SLOT, Style, cap_number, cap_probe, draw_key_caps, labels_for};
+diff --git a/crates/larp-game/src/prompts/hook.rs b/crates/larp-game/src/prompts/hook.rs
+--- a/crates/larp-game/src/prompts/hook.rs
++++ b/crates/larp-game/src/prompts/hook.rs
+@@ -723,6 +723,11 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
+     if name == LOOK_PROBE {
+         return Some(LOOK_MARKERS[look_index(pick())]);
+     }
++    if name == super::SEAT_PROBE {
++        let style = pick();
++        let seated = style == Some(Style::KeyCaps) && super::SEATED_STICK.load(Ordering::Relaxed);
++        return Some(LOOK_MARKERS[if seated { super::SEAT_LOOKS - 1 } else { look_index(style) }]);
++    }
+     if let Some(number) = super::cap_number(name) {
+         let marker = match pick() {
+             Some(Style::KeyCaps) => super::focus_pair_look(number)
+@@ -1060,6 +1065,15 @@ mod tests {
+         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[1]));
+         want(None);
+         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[0]));
++        // Omega: the left stick's up/down icons show the driving look while seated with key caps.
++        let seat = super::super::SEAT_PROBE;
++        super::super::show_seated_stick(true);
++        assert_eq!(redirected(seat), Some(LOOK_MARKERS[0]), "no key caps: the pad picture");
++        want(Some(Style::KeyCaps));
++        assert_eq!(redirected(seat), Some(LOOK_MARKERS[super::super::SEAT_LOOKS - 1]), "seated: Shift and Ctrl");
++        super::super::show_seated_stick(false);
++        assert_eq!(redirected(seat), Some(LOOK_MARKERS[1]), "on foot: W and S");
++        want(None);
+         // Other classes, and icons no copy exports, are looked up as asked.
+         assert_eq!(redirected(b"platform_xbsx.input_icons.Main"), None);
+         assert_eq!(redirected(b"rockstar.input_icons.InputIconV2"), None);
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2006,6 +2006,10 @@ fn driving_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+         (C::LeftTrigger, b.axes[4].clone()),
+         (C::RightTrigger, b.axes[5].clone()),
+         (C::RightShoulder, fire),
++        // Omega: seated, the left stick's up and down are the lean keys (eval_pad_with's
++        // lean_held: Shift forward, Ctrl back), never W and S (the pedals).
++        (C::LeftStickUp, vec![0x10]),
++        (C::LeftStickDown, vec![0x11]),
+     ]
+ }
+ 
+@@ -3478,6 +3482,12 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         larp_game::prompts::KeyCapLayout::default()
+     };
+     caps.show();
++    // Omega: seated and not in a cinematic camera, Shift and Ctrl are the stick's up and down
++    // (W and S are the pedals): in cars, bikes, boats and work vehicles (a bulldozer's arm),
++    // and flying when the pitch keys are Shift and Ctrl (the default).
++    let flight_pitch_lean = in_world && seat == Seat::AircraftPilot && !quick_nav && !radial_wheel
++        && b.flight.pitch[0].first() == Some(&0x10) && b.flight.pitch[1].first() == Some(&0x11);
++    larp_game::prompts::show_seated_stick((route_driving && !cinematic) || flight_pitch_lean);
+     if gameplay && !analog {
+         gameplay_controls.blocked_triggers = m.triggers.held_over;
+     }
+@@ -5302,6 +5312,46 @@ mod tests {
+         TEST_NATIVE_BOUND.with(|n| n.set(false));
+     }
+ 
++    /// Omega: every driving prompt names a key that does its control. For each control
++    /// the driving key caps name (`driving_keys_of`), its first key, pressed alone in a car
++    /// and in a boat, moves that control (a bulldozer's arm and a bike's lean are the left
++    /// stick's up and down: Shift and Ctrl, not W and S).
++    #[test]
++    fn every_driving_prompt_names_a_key_that_does_its_control() {
++        use larp_core::pad::PadControl as C;
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        // The poll reports Shift and Ctrl by side.
++        let side = |vk: u8| match vk { 0x10 => 0xA0, 0x11 => 0xA2, 0x12 => 0xA4, other => other };
++        for seat in [Seat::Driver, Seat::BoatDriver] {
++            for (control, keys) in driving_keys_of(&b) {
++                let Some(&key) = keys.iter().find(|&&vk| larp_game::prompts::key_has_label(vk)) else { continue };
++                if seat == Seat::BoatDriver && control == C::A {
++                    continue; // boats have no handbrake
++                }
++                let held = [ks(side(key))];
++                let pad = eval_pad(&b, |vk| key_held(&held, vk), &held, seat, false, false, UiMode::None,
++                    PadState::default(), 0, [0.0; 2], GameplayControls::default());
++                let what = format!("{seat:?} {control:?} key {key:#04x}: {pad:?}");
++                let done = match control {
++                    C::LeftStickUp => pad.left_y > 0.0,
++                    C::LeftStickDown => pad.left_y < 0.0,
++                    C::LeftTrigger => pad.left_trigger > 0.0,
++                    C::RightTrigger => pad.right_trigger > 0.0,
++                    C::LeftStick => pad.buttons & LEFT_STICK != 0,
++                    C::A => pad.buttons & A != 0,
++                    C::X => pad.buttons & X != 0,
++                    C::B => pad.buttons & B != 0,
++                    C::RightShoulder => pad.buttons & RIGHT_SHOULDER != 0,
++                    c if c == larp_game::prompts::LITERAL_A_SLOT => pad.buttons & A != 0,
++                    other => panic!("no check for {other:?}"),
++                };
++                assert!(done, "{what}");
++            }
++        }
++        let keys = driving_keys_of(&b);
++        assert!(keys.contains(&(C::LeftStickUp, vec![0x10])) && keys.contains(&(C::LeftStickDown, vec![0x11])));
++    }
++
+     #[test]
+     fn block_defaults_to_e_and_follows_its_line() {
+         let b = parse("A = Enter\nSprint = Shift\n").expect("parses");
