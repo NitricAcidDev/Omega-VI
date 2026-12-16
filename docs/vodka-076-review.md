@@ -73,3 +73,28 @@ PIX-driven frame pacing, promoted descriptor cache) is worth little FPS here. Wo
    they depend on 0.7.4 changes, so each needs a hand check first.
 
 Ray Reconstruction defaults and all keybinds are unchanged by this review.
+
+## Back-ported on 0.7.3 (16 December, pushed, not built into the runner)
+
+Both patches apply on top of the series (checked with `git apply --check` on v0.7.3 plus all
+committed patches) and their unit tests pass in a scratch target (`larp-gpu` lib: 71 pipeline
+and driver-cache tests; `larp-hle`: 53 dstorage tests). No game run, no runner slot built.
+
+- **vodka-110** (upstream `a40d8cf`): warm-maps NVIDIA's DXCache at startup so the first uncached
+  in-world pipeline no longer freezes 4 to 12 s while the driver maps its cache, and bounds
+  in-world waits for uncached non-cull pipelines (4 s, 10 s for bakes; culling and startup waits
+  stay unbounded). Off switches: `LARP_DRIVER_CACHE_TRIM=0` (warm-map and trimmer, Vodka's own)
+  and `OMEGA_PSO_WAIT_LIMIT=0` (unbounded waits as before). Dropped the 0.7.4 thread-priority
+  donation call (`boost_pipeline_owner`) the upstream code also made. A pipeline whose wait
+  expires drops its draws until ready, so hair or lighting can be wrong for a moment.
+- **vodka-111** (upstream `19c68e6`, Elijah-J PR #2619, DirectStorage part only): an archive read
+  that fails with Windows error 1450 releases the decoded cache once and resumes at the unread
+  byte instead of failing the request. Off switch: `OMEGA_READ_PRESSURE_RETRY=0`.
+
+Not separable on 0.7.3 (needs the 0.7.4 translator/priority rework or conflicts in `draw.rs`):
+the rest of the driving stall commit (`thin.rs`, mips, cardmem) and the promoted-stage
+descriptor cache fix (`b3fd722`, 7 conflicts in `draw.rs`). The ASLR fix (`8080459`) applies
+but only matters when Windows maps the game near the top of the address space, so it is left.
+
+Play-test: startup and first minutes in the world for freezes (log lines
+`driver shader cache`, `pipeline: world wait expired`), and heavy streaming while driving.
