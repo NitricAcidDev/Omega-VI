@@ -130,6 +130,14 @@ main { position: relative; z-index: 1; flex: 1; min-width: 0; height: 100%; }
 .chip.bad { color: var(--bad); border-color: rgba(240, 113, 133, .35); background: rgba(240, 113, 133, .08); }
 .chip.live { font-size: 10.5px; padding: 1px 7px; color: var(--accent); border-color: rgba(140, 232, 225, .3); margin-left: 8px; letter-spacing: .04em; }
 .chip.test { font-size: 10.5px; padding: 1px 7px; color: var(--warn); border-color: rgba(244, 196, 108, .3); margin-left: 8px; letter-spacing: .04em; }
+.chip.status { font-size: 10.5px; padding: 1px 7px; margin-left: 8px; letter-spacing: .04em; }
+.chip.status.default-on { color: var(--accent); border-color: rgba(140, 232, 225, .3); }
+.chip.status.default-off { color: var(--muted); }
+.chip.status.experimental { color: var(--warn); border-color: rgba(244, 196, 108, .3); }
+.chip.status.proven { color: var(--good); border-color: rgba(140, 232, 225, .5); background: rgba(140, 232, 225, .12); }
+.group-head { padding: 18px 4px 6px; border-top: 1px solid var(--line); }
+.group-head:first-child { border-top: 0; padding-top: 6px; }
+.group-head h4 { margin: 0 0 4px; font-size: 13.5px; }
 
 .status-card { display: flex; align-items: center; gap: 14px; text-align: left; cursor: pointer; color: inherit; }
 .status-card:hover { border-color: var(--line-hot); background: var(--panel-hover); transform: translateY(-1px); }

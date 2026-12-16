@@ -269,6 +269,7 @@ internal sealed partial class Backend
         var output = catalog.SingleOrDefault(row => row.AtLaunch);
         start.Environment.Remove("LARP_RESOLUTION");
         if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
+        ApplyAdvancedEnvironment(start);
         Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);
         Directory.CreateDirectory(start.Environment["LARP_DATA_DIR"]!);
     }
