@@ -1,0 +1,22 @@
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -2563,6 +2563,18 @@ mod tests {
+         assert_eq!(classic.resolve(foot), PadLayout::default(), "a readable Classic layout stays");
+     }
+ 
++    #[test]
++    fn the_assumed_layout_shows_the_keys_that_really_do_each_action() {
++        use larp_game::prompts::KeyCapLayout;
++        let assumed = LayoutMasks::assumed_default();
++        let caps = KeyCapLayout::foot(|source| assumed.source(source));
++        // Game's A (jump) shows the X role (Space), game's B (crouch) the LS role (C),
++        // game's X (melee) the B role (R): never Enter for jump, never R for crouch.
++        assert_eq!(caps.foot_label(6), Some(7), "jump tip: Space");
++        assert_eq!(caps.foot_label(5), Some(10), "crouch tip: C");
++        assert_eq!(caps.foot_label(7), Some(5), "melee tip: R");
++    }
++
+     #[test]
+     fn every_primary_assignment_preserves_all_literal_and_remapped_destinations() {
+         let mut masks = LayoutMasks::default();
