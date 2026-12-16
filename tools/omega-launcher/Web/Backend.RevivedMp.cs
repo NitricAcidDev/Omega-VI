@@ -120,6 +120,7 @@ internal sealed partial class Backend
             Directory.CreateDirectory(roaming);
             Directory.CreateDirectory(local);
             ConfigureRevivedRuntime(game, runner);
+            SeedMultiplayerDefaultSave(Path.Combine(RevivedMpData, "saves"), game);
             SyncGameSettingsTo(Path.Combine(RevivedMpData, "saves"), game);
             ConnectRevivedLauncher(roaming);
             var start = new ProcessStartInfo(RevivedMpLauncher)

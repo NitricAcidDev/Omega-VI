@@ -59,6 +59,54 @@ internal sealed partial class Backend
         }
     }
 
+    /// VI-MP and ReVIvedMP keep their saves in their own data folders. The first time one of
+    /// them opens with no checkpoint there, it gets the default Sandbox save too (the owner's
+    /// decision of 16 Dec 2026). Saves already there are never touched.
+    private void SeedMultiplayerDefaultSave(string dataRoot, string game)
+    {
+        try
+        {
+            string title = SaveTitleDirectory(game);
+            string saves = Path.Combine(dataRoot, title, "saves");
+            if (StoryCheckpoints(saves).Any()) return;
+            if (SoloSandboxDefault(repo, title) is not { } preset ||
+                StoryCheckpoints(preset).OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory is not { } checkpoint)
+                return;
+            Directory.CreateDirectory(Path.GetDirectoryName(saves)!);
+            string pending = Path.Combine(Path.GetDirectoryName(saves)!, $".saves-{Guid.NewGuid():N}");
+            try
+            {
+                CopyVodkaDirectory(checkpoint, Path.Combine(pending, Path.GetRelativePath(preset, checkpoint)));
+                CopyKeroseneProfileSettings(title, PlayerProfiles.Data, pending);
+                SeedKeroseneAutosaveAt(pending);
+                string story = Path.Combine(PlayerProfiles.Data, title, "saves");
+                if (Directory.Exists(story)) ReplacePlayerProfiles(story, pending);
+                // Other files of the folder (profile, play time) may exist already; only the saves move in.
+                MergeSeededSaves(pending, saves);
+            }
+            finally
+            {
+                RemoveTemporaryGameSession(pending);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            Trace.TraceWarning("Could not give the multiplayer folder the default save: {0}", e.Message);
+        }
+    }
+
+    private static void MergeSeededSaves(string pending, string saves)
+    {
+        if (!Directory.Exists(saves)) { Directory.Move(pending, saves); return; }
+        foreach (string file in Directory.EnumerateFiles(pending, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(saves, Path.GetRelativePath(pending, file));
+            if (File.Exists(target)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
+
     /// The Sandbox saves exist, or the default or chapter one save that starts them does.
     private static bool SoloSandboxReady(string game, string? checkout)
     {
