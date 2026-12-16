@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
@@ -92,5 +93,44 @@ internal sealed partial class Backend
             });
         }
         return new { available = list.Count > 0, unlocked, count = list.Count, score, total, list };
+    }
+
+    /// No achievements in Sandbox (Single Player's and Kerosene MP's), but the list still opens.
+    /// The runner (patch 123) keeps the game's progress reports away from Meritline in a Sandbox
+    /// run; on top of that Meritline is pointed at a copy of the story's progress, so whatever an
+    /// older runner lets through lands in the copy and never in the real list. Both off with
+    /// OMEGA_SANDBOX_ACHIEVEMENTS_LOCK=0 in the runner settings file.
+    private void LockSandboxAchievements(ProcessStartInfo start)
+    {
+        const string name = "OMEGA_SANDBOX_ACHIEVEMENTS_LOCK";
+        bool on = fileValues.GetValueOrDefault(name) != "0"
+            && !(start.Environment.TryGetValue(name, out var set) && set == "0");
+        start.Environment[name] = on ? "1" : "0";
+        if (!on) return;
+        string real = Path.Combine(PlayerProfiles.Root, "meritline");
+        // Kerosene MP's Sandbox already has a session folder of its own; Single Player's gets one.
+        string view = start.Environment.TryGetValue("VICTORY_ACH_DIR", out var dir) && dir is { Length: > 0 }
+            && !string.Equals(Path.GetFullPath(dir), Path.GetFullPath(real), StringComparison.OrdinalIgnoreCase)
+            ? dir : Path.Combine(PlayerProfiles.Root, "sandbox-single", "meritline-view");
+        try
+        {
+            Directory.CreateDirectory(view);
+            string progress = Path.Combine(real, "progress.txt");
+            string copy = Path.Combine(view, "progress.txt");
+            if (File.Exists(progress)) File.Copy(progress, copy, overwrite: true);
+            else if (File.Exists(copy)) File.Delete(copy);
+            string themes = Path.Combine(real, "themes");
+            if (Directory.Exists(themes))
+            {
+                Directory.CreateDirectory(Path.Combine(view, "themes"));
+                foreach (string file in Directory.GetFiles(themes))
+                    File.Copy(file, Path.Combine(view, "themes", Path.GetFileName(file)), overwrite: true);
+            }
+            start.Environment["VICTORY_ACH_DIR"] = view;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The runner's lock still holds; Meritline keeps the folder it was given.
+        }
     }
 }
