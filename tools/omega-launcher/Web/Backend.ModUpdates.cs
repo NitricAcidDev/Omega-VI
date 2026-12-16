@@ -19,7 +19,7 @@ internal sealed partial class Backend
         ["trainer"] = "modpapi/scripthook-vi",
         ["kerosene"] = "ACDevkit/Kerosene",
         ["meritline"] = "iamdopamine/Meritline",
-        ["viMp"] = "bcortezf/VI-MP",
+        ["viMp"] = "VI-MP/VI-MP",
         ["revivedMp"] = "ReVIvedMP/ReVIved-MP",
     };
     private Dictionary<string, string?> upstreamModTags = new();
@@ -33,13 +33,8 @@ internal sealed partial class Backend
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
 
-    private static bool NeedsModUpdate(string? installed, string available)
-    {
-        if (string.Equals(installed, available, StringComparison.OrdinalIgnoreCase)) return false;
-        if (NumericRelease(installed) is not { } current || NumericRelease(available) is not { } target)
-            return true;
-        return target > current || (target == current && installed!.Contains('-') && !available.Contains('-'));
-    }
+    private static bool NeedsModUpdate(string? installed, string available) =>
+        ModReleases.NeedsUpdate(installed, available);
 
     private async Task RefreshAndApplyModUpdatesAsync()
     {
@@ -97,15 +92,7 @@ internal sealed partial class Backend
             bool installed = pin.Installed();
             string? version = installed ? pin.InstalledVersion() : null;
             string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
-            string? supportedTag = pin.Id switch
-            {
-                "trainer" when !coopProvidesCore => @"^v0\.[0-9]+\.[0-9]+$",
-                "kerosene" => @"^v0\.[0-9]+\.[0-9]+(?:-alpha)?$",
-                "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
-                "viMp" => @"^v0\.2\.[0-9]+$",
-                "revivedMp" => @"^v[0-9]+\.[0-9]+\.[0-9]+$",
-                _ => null,
-            };
+            string? supportedTag = pin.Id == "trainer" && coopProvidesCore ? null : ModReleases.TagPattern(pin.Id);
             if (PreviewMode && upstream is not null && supportedTag is not null &&
                 Regex.IsMatch(upstream, supportedTag) && NeedsModUpdate(target, upstream))
                 target = upstream;
@@ -129,7 +116,7 @@ internal sealed partial class Backend
         try
         {
             var tags = await Task.WhenAll(pins.Where(pin => ModReleaseRepos.ContainsKey(pin.Id))
-                .Select(async pin => (pin.Id, Tag: await ReadModReleaseAsync(ModReleaseRepos[pin.Id]))));
+                .Select(async pin => (pin.Id, Tag: await ReadModReleaseAsync(pin.Id, ModReleaseRepos[pin.Id]))));
             upstreamModTags = tags.ToDictionary(item => item.Id, item => item.Tag);
             modUpdates = ReadModUpdates(ModPins());
             return new { toast = modUpdates.Any(update => update.Available)
@@ -142,28 +129,47 @@ internal sealed partial class Backend
         }
     }
 
-    private static async Task<string?> ReadModReleaseAsync(string project)
+    // ETag and last good answer per repository: a 304 does not count against GitHub's 60 requests
+    // an hour per address, and a failed check keeps the last known release instead of forgetting it.
+    private static readonly Dictionary<string, (string? ETag, string? Tag)> ModReleaseCache = new();
+
+    private static async Task<string?> ReadModReleaseAsync(string id, string project)
     {
+        string pattern = ModReleases.TagPattern(id);
+        ModReleaseCache.TryGetValue(project, out var cached);
         try
         {
-            bool includePrerelease = project == "iamdopamine/Meritline";
-            string endpoint = includePrerelease ? "releases?per_page=5" : "releases/latest";
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{project}/{endpoint}");
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"https://api.github.com/repos/{project}/releases?per_page=30");
             request.Headers.UserAgent.ParseAdd("OmegaLauncher/1.0");
+            if (cached.ETag is not null && cached.Tag is not null)
+                request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
             using var response = await ModReleaseClient.SendAsync(request);
-            if (!response.IsSuccessStatusCode) return null;
-            using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-            if (includePrerelease)
-                return json.RootElement.EnumerateArray().Select(release => release.GetProperty("tag_name").GetString())
-                    .Where(tag => tag is not null && Regex.IsMatch(tag, @"^v1\.[0-9]+\.[0-9]+$"))
-                    .OrderByDescending(NumericRelease).FirstOrDefault();
-            return json.RootElement.TryGetProperty("tag_name", out var tag) && tag.ValueKind == JsonValueKind.String
-                ? tag.GetString() : null;
+            if (response.StatusCode == System.Net.HttpStatusCode.NotModified && cached.Tag is not null)
+                return cached.Tag;
+            if (response.IsSuccessStatusCode)
+            {
+                string? tag = ModReleases.FromReleaseList(await response.Content.ReadAsStringAsync(),
+                    pattern, ModReleases.AllowsPrerelease(id));
+                if (tag is not null)
+                {
+                    ModReleaseCache[project] = (response.Headers.ETag?.ToString(), tag);
+                    return tag;
+                }
+            }
+            // Rate limited, renamed or otherwise refused: the public feed lists the same tags.
+            using var feed = await ModReleaseClient.GetAsync($"https://github.com/{project}/releases.atom");
+            if (feed.IsSuccessStatusCode &&
+                ModReleases.FromAtomFeed(await feed.Content.ReadAsStringAsync(), pattern) is { } fromFeed)
+            {
+                ModReleaseCache[project] = (null, fromFeed);
+                return fromFeed;
+            }
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or RegexMatchTimeoutException)
         {
-            return null;
         }
+        return cached.Tag;
     }
 
     private async Task<object?> ApplyModUpdates(string? id)
