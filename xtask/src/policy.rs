@@ -41,20 +41,20 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the BCPack format's constant tables in the vendored runner source: nothing decodes without them (owner's decisions, 2026-11-23 and 2026-12-05; docs/asset-policy.md)",
     ),
     (
-        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/0",
-        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v69/0",
+        "the default Sandbox save (a Building a Life autosave) that Sandbox starts from on a fresh install (owner's decisions, 2026-12-15 and 2026-12-16; docs/asset-policy.md)",
     ),
     (
-        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/1",
-        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v69/1",
+        "the default Sandbox save (a Building a Life autosave) that Sandbox starts from on a fresh install (owner's decisions, 2026-12-15 and 2026-12-16; docs/asset-policy.md)",
     ),
     (
-        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/blobs",
-        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v69/blobs",
+        "the default Sandbox save (a Building a Life autosave) that Sandbox starts from on a fresh install (owner's decisions, 2026-12-15 and 2026-12-16; docs/asset-policy.md)",
     ),
     (
-        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0004~f3a9b8e1a0577362/v1/manifest",
-        "the default Sandbox save (a Building a Life checkpoint) that Sandbox starts from on a fresh install (owner's decision, 2026-12-15; docs/asset-policy.md)",
+        "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v69/manifest",
+        "the default Sandbox save (a Building a Life autosave) that Sandbox starts from on a fresh install (owner's decisions, 2026-12-15 and 2026-12-16; docs/asset-policy.md)",
     ),
 ];
 

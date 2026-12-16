@@ -42,10 +42,11 @@ accepted.
 
 ## Default Sandbox save exception
 
-`saves/sandbox-default/` holds one game save (a "Building a Life" checkpoint,
-about 331 KB, four files) that the launcher copies into Sandbox's own save
+`saves/sandbox-default/` holds one game save (a "Building a Life" autosave,
+about 345 KB, four files) that the launcher copies into Sandbox's own save
 folder the first time Sandbox opens. The project owner decided on 2026-12-15
-to keep it in the repository so a fresh install starts Sandbox there. Its
+to keep it in the repository so a fresh install starts Sandbox there, and on
+2026-12-16 replaced it with his latest Sandbox autosave. Its
 four files are entered as exceptions in `xtask/src/policy.rs`. Nothing else
 of this kind is accepted.
 
