@@ -736,7 +736,7 @@ function buildVodkaGraphics() {
     const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows) : choiceLabel(value);
     const inherited = defaults[setting.key];
     const equivalentDefault = { display_mode: "borderless", reflex: "on", upscaler_sharpener: "rcas",
-      frame_generation: "off" }[setting.key];
+      frame_generation: "off", ray_reconstruction: "on" }[setting.key];
     const fixedDefault = equivalentDefault === setting.defaultValue && setting.choices.includes(equivalentDefault)
       ? equivalentDefault : "";
     const stockMode = setting.key === "upscaler_mode";

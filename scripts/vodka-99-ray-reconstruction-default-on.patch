@@ -1,0 +1,42 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 203324d7..1c48cbdc 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -100,7 +100,7 @@ impl Target {
+             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
+             Target::UpscalerScale => Some("performance"),
+             Target::Sharpening => Some("0.2"),
+-            Target::RayReconstruction => Some("off"),
++            Target::RayReconstruction => Some("on"),
+             Target::NeuralRendering => Some("off"),
+             Target::NeuralRenderingScale => Some("100%"),
+             Target::Sharpener => Some("rcas"),
+@@ -527,7 +527,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "ray_reconstruction",
+         page: Page::Picture,
+         label: "Ray Reconstruction",
+-        about: "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
++        about: "On by default. Use DLSS to denoise ray-traced reflections and shadows. Needs nvngx_dlssd.dll, else DLSS Super Resolution runs. The title's spatial filters are configured at startup.",
+         target: Target::RayReconstruction,
+         choices: &[c("off", 0.0), c("on", 1.0)],
+         when: When::Now,
+diff --git a/crates/larp-gpu/src/rr.rs b/crates/larp-gpu/src/rr.rs
+index 42824894..2b2d7249 100644
+--- a/crates/larp-gpu/src/rr.rs
++++ b/crates/larp-gpu/src/rr.rs
+@@ -1,5 +1,5 @@
+ //! DLSS Ray Reconstruction (`NVSDK_NGX_Feature_SuperSamplingDenoising = 13`) in place of
+-//! DLSS Super Resolution when `LARP_RR=1` or `settings.ini` enables `ray_reconstruction`.
++//! DLSS Super Resolution unless `LARP_RR=0` or `settings.ini` turns `ray_reconstruction` off (Omega: on by default).
+ //!
+ //! Converts the title's G-buffer targets into linear diffuse albedo (`RGBA16F`),
+ //! integrated specular albedo (`RGBA16F`, `EnvBRDFApprox2`), and world-space normals + linear
+@@ -76,7 +76,7 @@ pub fn asked() -> bool {
+         2 => true,
+         _ => {
+             static ENV: OnceLock<bool> = OnceLock::new();
+-            *ENV.get_or_init(|| env_flag("LARP_RR").or_else(|| env_flag("DARNER_RR")).unwrap_or(false))
++            *ENV.get_or_init(|| env_flag("LARP_RR").or_else(|| env_flag("DARNER_RR")).unwrap_or(true))
+         }
+     }
+ }

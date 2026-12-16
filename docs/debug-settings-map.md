@@ -40,7 +40,7 @@ One page for the switches that are tests, measurements or off switches. Each row
 **Ray tracing and upscaling**
 - `LARP_RT=off`: hardware RT builds nothing and rays hit an empty scene. Read once at start.
 - `LARP_RT_FAST_TRACE`: BLAS promotion (`all`) or off (`0`).
-- Ray Reconstruction: F1 / launcher row `ray_reconstruction` (off by default).
+- Ray Reconstruction: F1 / launcher row `ray_reconstruction` (on by default since vodka-99; `LARP_RR=0` turns it off).
 
 **Controls and prompts** (each patch has an `=0` off switch; the list is in `docs/current-issues.md`)
 `OMEGA_FOOT_KEYS_UNGATED`, `OMEGA_DRIVE_X`, `OMEGA_SPACE_CONFIRM`, `OMEGA_WHEEL_KEYS`, `OMEGA_PROMPT_ROUTES`, `OMEGA_CONTEXT_X_ALL`, `OMEGA_PAD_A_ALL`, `OMEGA_CROUCH_KEY`, `OMEGA_BLOCK_KEY`, `OMEGA_AIM_R_RELOAD`, `OMEGA_RADIO_SCROLL_TRIGGERS`, `OMEGA_T_DPAD_RIGHT`, `OMEGA_MINIGAME_PAD_FALLBACK`. The log lines `native actions: menu accept context changed`, `first key press sent` and `mouse wheel notch` show what each key did.
