@@ -22,5 +22,6 @@ exactly this. Saved bindings.ini files are never rewritten.
 | D-pad | arrow keys, T also D-pad right |
 | Menu / View | Esc / M |
 | Fire / Aim | Mouse1 / Mouse2 |
+| Button layout | follows the game's own layout setting (`AutoPadLayout = 1`): the target is gta6controls.com Xbox Default layout 1/3 (A jump, left stick click run, B crouch, X melee); Classic 2/3 also works |
 
 Shift is the Sprint key and never sits on the LS (crouch) line: a saved file that has it there loses it from that line (C takes over, taken off B). `OMEGA_SPRINT_LS_MIGRATE=0` keeps the file as written. The test `shipped_default_controls_are_the_15_december_map` in `mnk.rs` fails if these defaults change.

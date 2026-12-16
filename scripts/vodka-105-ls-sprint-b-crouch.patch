@@ -42,6 +42,15 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
      ControlMeta { key: "Block", aliases: &[], label: "Block / Counter", about: "Fist-fight block and counter on foot (the pad's A in a fight). While focused on someone E is B instead.", default_text: "E" },
      ControlMeta { key: "Crouch", aliases: &[], label: "Crouch only", about: "Crouches on foot and nothing else; LS prompts show the LS key (C). Ctrl on the LS line counts as this unless a Crouch line is given.", default_text: "Ctrl" },
      ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
+@@ -485,7 +485,7 @@ InvertY = 0
+ MenuMouse = 1
+ Prompts = auto
+ # Omega keys press literal pad buttons. 1 follows the game's controller preset instead.
+-AutoPadLayout = 0
++AutoPadLayout = 1
+ SettingsMenu = F1
+ StatsOverlay = F3
+ KeyboardDriving = 1
 @@ -510,16 +510,16 @@ MoveDown = S
  MoveLeft = A
  MoveRight = D
@@ -353,7 +362,16 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
  fn lock_sprint() -> MutexGuard<'static, Sprint> {
      static SPRINT: OnceLock<Mutex<Sprint>> = OnceLock::new();
      SPRINT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-@@ -4197,10 +4339,93 @@ mod tests {
+@@ -3941,7 +4083,7 @@ mod tests {
+ 
+     #[test]
+     fn auto_pad_layout_is_a_live_setting_not_an_action_binding() {
+-        assert!(!parse(DEFAULT_BINDINGS_INI).unwrap().auto_pad_layout);
++        assert!(parse(DEFAULT_BINDINGS_INI).unwrap().auto_pad_layout, "the keymap follows the game's layout (Default 1/3 or Classic 2/3)");
+         assert!(parse(UPSTREAM_BINDINGS_INI).unwrap().auto_pad_layout);
+         let b = parse("auto_pad_layout = off").unwrap();
+         assert!(!b.auto_pad_layout);
+@@ -4197,10 +4339,94 @@ mod tests {
          assert_ne!(pad(Seat::Driver, false, &[38, b'Q']).buttons & RIGHT_SHOULDER, 0);
      }
  
@@ -425,6 +443,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +    fn shipped_default_controls_are_the_15_december_map() {
 +        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
 +        let keys = |bit: u32| -> Vec<u8> { b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect() };
++        assert!(b.auto_pad_layout, "keys follow the game's button layout");
 +        assert_eq!(b.sprint, vec![0x10], "Shift is the sprint key");
 +        assert_eq!(b.sprint_mode, SprintMode::Console);
 +        assert!(!keys(LEFT_STICK).iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1)), "Shift never crouches");
@@ -448,7 +467,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              let mut keys = vec![ks(vk), ks(b'Z')];
              let pad = eval_pad(&b, |vk| key_held(&keys, vk), &keys, Seat::None, false,
                  false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
-@@ -5591,7 +5816,7 @@ mod tests {
+@@ -5591,7 +5817,7 @@ mod tests {
      #[test]
      fn crouch_fallback_accepts_generic_control_either_side_and_c() {
          let bindings = parse(DEFAULT_BINDINGS_INI).unwrap();
@@ -457,7 +476,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
              let keys = [ks(vk)];
              let pad = eval_pad(&bindings, |key| key_held(&keys, key), &keys, Seat::None,
                  false, false, UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default());
-@@ -6118,7 +6343,7 @@ mod tests {
+@@ -6118,7 +6344,7 @@ mod tests {
          let parsed = parse(DEFAULT_BINDINGS_INI).expect("DEFAULT_BINDINGS_INI must parse");
          assert!(parsed.vehicle.keyboard_driving);
          assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);
@@ -466,7 +485,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
          assert_eq!(parsed.sprint, vec![0x10]);
          assert_eq!(parsed.focus, vec![0x14]);
          assert_eq!(parsed.aircraft_yaw_left, b'Q');
-@@ -6135,7 +6360,7 @@ mod tests {
+@@ -6135,7 +6361,7 @@ mod tests {
          use larp_core::pad::PadControl as C;
          let bound = bound_keys_of(&parsed);
          let keys_of = |c: C| bound.iter().find(|(k, _)| *k == c).map(|(_, v)| v.clone()).unwrap_or_default();
