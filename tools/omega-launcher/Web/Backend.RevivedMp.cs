@@ -133,7 +133,8 @@ internal sealed partial class Backend
             start.Environment["LOCALAPPDATA"] = local;
             start.Environment["REVIVED_LAUNCHER_HOME"] = RevivedMpProgram;
             SetRevivedRunnerEnvironment(start, game, runner);
-            Process.Start(start)?.Dispose();
+            var opened = Process.Start(start);
+            if (opened is not null) _ = WatchRevivedLauncherAsync(opened);
             return new { toast = "ReVIvedMP is opening. Host or Join will use Omega Runner NG and its current settings." };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -162,6 +163,57 @@ internal sealed partial class Backend
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             Trace.TraceWarning("Could not link the ReVIvedMP Layer data folder: {0}", e.Message);
+        }
+    }
+
+    // While the ReVIved launcher is open, keep its Layer folder as it needs it (the data link), so a
+    // second Host/Join works without reopening Omega, and log the game's starts and exits
+    // (logs\revived-watch.log) so a "second launch" report shows what really happened.
+    private async Task WatchRevivedLauncherAsync(Process launcher)
+    {
+        string log = Path.Combine(StateDir, "revived-watch.log");
+        void Log(string line)
+        {
+            try { File.AppendAllText(log, $"{DateTimeOffset.Now:O} {line}{Environment.NewLine}"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        try
+        {
+            using (launcher)
+            {
+                Directory.CreateDirectory(StateDir);
+                Log($"ReVIved launcher opened (pid {launcher.Id}).");
+                var seen = new HashSet<int>();
+                string? layerState = null;
+                while (!launcher.HasExited)
+                {
+                    EnsureRevivedLarpData();
+                    string state = string.Join(" ", new[]
+                    {
+                        Directory.Exists(Path.Combine(RevivedMpLarp, "data")) ? "data" : "NO-data",
+                        File.Exists(Path.Combine(RevivedMpLarp, "bin", "larp.exe")) ? "larp.exe" : "NO-larp.exe",
+                        File.Exists(Path.Combine(RevivedMpLarp, "game-dir.txt")) ? "game-dir" : "NO-game-dir",
+                        Directory.Exists(Path.Combine(RevivedMpLarp, "mods")) && Directory.EnumerateFiles(Path.Combine(RevivedMpLarp, "mods"), "revived-*.dll").Any() ? "dll" : "NO-dll",
+                    });
+                    if (state != layerState) { layerState = state; Log("Layer: " + state); }
+                    var now = new HashSet<int>();
+                    foreach (var game in Process.GetProcessesByName("omega"))
+                    {
+                        using (game) { now.Add(game.Id); if (seen.Add(game.Id)) Log($"Game started (pid {game.Id})."); }
+                    }
+                    foreach (int gone in seen.Where(id => !now.Contains(id)).ToArray())
+                    {
+                        seen.Remove(gone);
+                        Log($"Game exited (pid {gone}).");
+                    }
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+                }
+                Log("ReVIved launcher closed.");
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Log("Watch stopped: " + e.Message);
         }
     }
 
