@@ -59,51 +59,54 @@ internal sealed partial class Backend
         }
     }
 
-    /// VI-MP and ReVIvedMP keep their saves in their own data folders. The first time one of
-    /// them opens with no checkpoint there, it gets the default Sandbox save too (the owner's
-    /// decision of 16 Dec 2026). Saves already there are never touched.
+    /// VI-MP and ReVIvedMP keep their saves in their own data folders. Once per folder (a marker
+    /// file beside the title's saves), the default Sandbox save is added there as its own manual
+    /// slot (SARC0004, "Building a Life"), so it shows in the game's Load menu next to the
+    /// autosave the mode already made. Saves already there are never touched, and an existing
+    /// SARC0004 slot is left alone (the owner's decisions of 16 Dec 2026).
     private void SeedMultiplayerDefaultSave(string dataRoot, string game)
     {
         try
         {
             string title = SaveTitleDirectory(game);
             string saves = Path.Combine(dataRoot, title, "saves");
-            if (StoryCheckpoints(saves).Any()) return;
+            string marker = Path.Combine(dataRoot, title, "omega-default-save.txt");
+            if (File.Exists(marker)) return;
             if (SoloSandboxDefault(repo, title) is not { } preset ||
                 StoryCheckpoints(preset).OrderByDescending(save => save.SavedAt).FirstOrDefault()?.Directory is not { } checkpoint)
                 return;
-            Directory.CreateDirectory(Path.GetDirectoryName(saves)!);
-            string pending = Path.Combine(Path.GetDirectoryName(saves)!, $".saves-{Guid.NewGuid():N}");
-            try
+            const string slot = "SARC0004";
+            string account = Path.Combine(saves, Path.GetRelativePath(preset, Path.GetDirectoryName(Path.GetDirectoryName(checkpoint)!)!));
+            string target = Path.Combine(account, VodkaSaveContainerFolder(slot));
+            Directory.CreateDirectory(account);
+            if (!Directory.Exists(target))
             {
-                CopyVodkaDirectory(checkpoint, Path.Combine(pending, Path.GetRelativePath(preset, checkpoint)));
-                CopyKeroseneProfileSettings(title, PlayerProfiles.Data, pending);
-                SeedKeroseneAutosaveAt(pending);
-                string story = Path.Combine(PlayerProfiles.Data, title, "saves");
-                if (Directory.Exists(story)) ReplacePlayerProfiles(story, pending);
-                // Other files of the folder (profile, play time) may exist already; only the saves move in.
-                MergeSeededSaves(pending, saves);
+                string original = Path.GetFileName(Path.GetDirectoryName(checkpoint)!).Split('~', 2)[0];
+                string pending = Path.Combine(saves, $".default-{Guid.NewGuid():N}");
+                try
+                {
+                    string version = Path.Combine(pending, "v1");
+                    CopyVodkaDirectory(checkpoint, version);
+                    string manifestPath = Path.Combine(version, "manifest");
+                    byte[] manifest = File.ReadAllBytes(manifestPath);
+                    if (manifest.Length < 4 + slot.Length || original.Length != slot.Length ||
+                        System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(manifest) != slot.Length ||
+                        !manifest.AsSpan(4, slot.Length).SequenceEqual(System.Text.Encoding.ASCII.GetBytes(original)))
+                        throw new InvalidDataException("Could not read the default save manifest.");
+                    System.Text.Encoding.ASCII.GetBytes(slot, manifest.AsSpan(4, slot.Length));
+                    File.WriteAllBytes(manifestPath, manifest);
+                    Directory.Move(pending, target);
+                }
+                finally
+                {
+                    RemoveTemporaryGameSession(pending);
+                }
             }
-            finally
-            {
-                RemoveTemporaryGameSession(pending);
-            }
+            File.WriteAllText(marker, "1\r\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
         {
             Trace.TraceWarning("Could not give the multiplayer folder the default save: {0}", e.Message);
-        }
-    }
-
-    private static void MergeSeededSaves(string pending, string saves)
-    {
-        if (!Directory.Exists(saves)) { Directory.Move(pending, saves); return; }
-        foreach (string file in Directory.EnumerateFiles(pending, "*", SearchOption.AllDirectories))
-        {
-            string target = Path.Combine(saves, Path.GetRelativePath(pending, file));
-            if (File.Exists(target)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
         }
     }
 
