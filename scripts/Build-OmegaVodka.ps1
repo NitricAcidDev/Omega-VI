@@ -18,7 +18,7 @@ $project = Split-Path -Parent $PSScriptRoot
 $preview = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG'
 $build = Join-Path $project 'target\omega-vodka'
 $mouseArt = Join-Path $PSScriptRoot 'New-OmegaMousePromptArt.ps1'
-$patches = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'vodka-*.patch' | Sort-Object Name)
+$patches = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'vodka-*.patch' | Sort-Object { [int]($_.Name -replace '^vodka-(\d+)-.*$', '$1') })
 if (!$patches) { throw 'Could not find the Omega Vodka patches.' }
 
 function Assert-Idle {

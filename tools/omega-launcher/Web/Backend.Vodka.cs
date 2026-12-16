@@ -149,7 +149,7 @@ internal sealed partial class Backend
         var rows = VodkaCatalog(VodkaRunner(), VodkaDefaultsPath(GamePath(), settings.SeriesX));
         var mode = Array.FindIndex(rows, row => row.Key == "upscaler_mode");
         if (mode >= 0)
-            rows[mode] = rows[mode] with { DefaultValue = settings.SeriesX ? "performance" : "quality" };
+            rows[mode] = rows[mode] with { DefaultValue = "quality" };
         var transparency = Array.FindIndex(rows, row => row.Key == "stats_transparency");
         if (transparency >= 0 && byte.TryParse(fileValues.GetValueOrDefault("OMEGA_PANEL_SEE"), out byte previous))
             rows[transparency] = rows[transparency] with { DefaultValue = $"{Math.Min((int)previous, 100)}%" };

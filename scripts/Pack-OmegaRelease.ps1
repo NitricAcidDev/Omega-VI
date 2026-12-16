@@ -26,7 +26,7 @@ if ($slotName -cnotmatch '^v063-([a-f0-9]{16})-[a-f0-9]{8}$') { throw 'Select a 
 $build = $Matches[1]
 $revision = 'b41937665944205050d39aca516887a53b2796c9'
 $patchHashes = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'vodka-*.patch' |
-    Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+    Sort-Object { [int]($_.Name -replace '^vodka-(\d+)-.*$', '$1') } | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
 $fingerprint = $revision + ($patchHashes -join '')
 $currentBuild = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($fingerprint)))).Hash.Substring(0, 16).ToLowerInvariant()
 if ($build -cne $currentBuild) { throw 'The selected runner was built from different patches. Build this revision before packaging.' }

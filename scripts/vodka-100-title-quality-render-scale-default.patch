@@ -1,0 +1,39 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -98,7 +98,7 @@ impl Target {
+         match self {
+             Target::Field { .. } | Target::OutputSize { .. } => None,
+             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
+-            Target::UpscalerScale => Some("performance"),
++            Target::UpscalerScale => Some("quality"),
+             Target::Sharpening => Some("0.2"),
+             Target::RayReconstruction => Some("on"),
+             Target::NeuralRendering => Some("off"),
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -74,7 +74,7 @@ const DEFAULT: u32 = u32::MAX;
+ /// What is asked for: the upscaler, and the render size as a part of the
+ /// output size (an `f32`'s bits).
+ static ASKED_UPSCALER: AtomicU32 = AtomicU32::new(DEFAULT);
+-static ASKED_SCALE: AtomicU32 = AtomicU32::new(0x3F00_0000);
++static ASKED_SCALE: AtomicU32 = AtomicU32::new(0x3F2A_AAAB); // Omega: 2/3 (Quality), as the setting default
+ 
+ /// What the title is answered with: the scale's bits, the upscaler above
+ /// them ([`UPSCALER_SHIFT`]); nothing until the title first asks.
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -303,7 +303,10 @@ fn ours(target: Target, value: Option<f64>) {
+         }
+         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
+         Target::UpscalerScale => larp_gpu::dlss::ask_scale(value.unwrap_or_else(|| {
+-            if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS { 2.0 / 3.0 } else { 0.5 }
++            // Omega: Quality (the console's picture) on both consoles; Vodka's own
++            // Series X default was Performance. `OMEGA_FULL_RENDER_SCALE=0` gives that back.
++            let full = !std::env::var("OMEGA_FULL_RENDER_SCALE").is_ok_and(|v| v.trim() == "0");
++            if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS || full { 2.0 / 3.0 } else { 0.5 }
+         })),
+         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.2)),
+         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),

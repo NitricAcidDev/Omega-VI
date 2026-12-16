@@ -51,3 +51,5 @@ One page for the switches that are tests, measurements or off switches. Each row
 - Folders: `F1_HOME` runner folder, `F1_CACHE` shader cache folder. A `DARNER_HOME` / `LARP_CACHE_DIR` set in Windows wins.
 
 For the full list of switches, search `scripts/vodka-*.patch` for `OMEGA_` and the upstream docs for `LARP_`.
+
+- Upscaler mode default: Quality (the console picture) on both consoles since vodka-100. Vodka's own Series X default was Performance (half size); `OMEGA_FULL_RENDER_SCALE=0` gives that back. An explicit `upscaler_mode` in settings.ini is untouched.
