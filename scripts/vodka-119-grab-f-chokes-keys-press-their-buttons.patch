@@ -1,0 +1,310 @@
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -327,6 +327,12 @@ impl RouteCaps {
+         Self((self.0 & !(15 << shift)) | (((slot + 1) as u64) << shift))
+     }
+ 
++    /// The route slot `source` shows, when a route claims it.
++    #[must_use]
++    pub fn slot(self, source: u8) -> Option<usize> {
++        self.marker(source).map(|look| look - ROUTE_LOOK)
++    }
++
+     pub fn show(self) {
+         if ROUTE_CAPS.load(Ordering::Relaxed) != self.0 {
+             ROUTE_CAPS.store(self.0, Ordering::Relaxed);
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -287,6 +287,25 @@ pub(crate) fn wheel_scroll(hwnd: HWND, delta: i32) {
+     }
+ }
+ 
++/// Omega: left click is held with no gun out (the grab, RT on the pad): F is the
++/// choke then. A gun out (reload live) or no click leaves F as Y (pick up, car in/out).
++pub(crate) fn choke_grab_held() -> bool {
++    mouse_button_held(0x01, 0) && !crate::native_actions::reload_active()
++}
++
++/// Omega: F chokes while grabbing (`choke_grab_held`); `OMEGA_CONTEXT_F=0` leaves F as Y always.
++fn choke_f_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_CONTEXT_F").is_ok_and(|v| v.trim() == "0"))
++}
++
++/// Omega: the pad buttons F presses while grabbing: the jump button of the layout (the
++/// X line's button: A in Default 1/3, X in Classic), which the game reads as the choke
++/// while it holds someone. Space presses that same button.
++fn choke_buttons(layout: PadLayout) -> u32 {
++    route_bits(layout, X)
++}
++
+ /// True while mouse button `vk` (`1..=6`) is held in-world (combining `WM_*BUTTONDOWN`
+ /// latching with live `GetAsyncKeyState` while respecting `SWALLOWED`, a click
+ /// that brought the window to the front (`FOCUS_CLICK`) and UI focus).
+@@ -1840,12 +1859,20 @@ struct RouteState {
+     dialogue: bool,
+     /// On foot in the world with the bindings' own layout.
+     on_foot: bool,
++    /// On foot in the world with the keys routed to the game's layout (Default 1/3).
++    routed_foot: bool,
++    /// The on-foot layout in use (identity unless `routed_foot`).
++    layout: PadLayout,
++    /// There is a sprint key to show.
++    sprint_key: bool,
+     /// Enter goes to the title's in-world menu accept.
+     menu_accept: bool,
+     /// The sprint keys sprint through A.
+     sprint_on_a: bool,
+     /// A contextual X prompt is offered; the X key does it.
+     context_x: bool,
++    /// On foot with left click held unarmed (the grab): F presses the jump button (choke).
++    choke: bool,
+     /// Driving with X sending the pad's X.
+     drive_x: bool,
+     /// A menu or the phone is up: B is Back there.
+@@ -1873,11 +1900,22 @@ fn route_caps(state: RouteState) -> larp_game::prompts::RouteCaps {
+     }
+     if state.on_foot {
+         // Omega: Shift is sprint only, so A prompts show A's own key (Enter).
+-        // Omega: F does the contextual X action (the choke while holding someone).
++        // Classic: the jump button's contextual actions take the X key.
+         if state.context_x {
+-            caps = caps.with(SOURCE_X, ROUTE_F);
++            caps = caps.with(SOURCE_X, ROUTE_X);
+         }
+     }
++    if state.routed_foot && state.sprint_key {
++        // Default 1/3: the button the A line goes to is the left stick click, the
++        // game's sprint; the sprint key (Shift) presses it, never Enter.
++        caps = caps.with(state.layout.source(SOURCE_A), ROUTE_SPRINT);
++    }
++    if (state.on_foot || state.routed_foot) && state.choke {
++        // Omega: while grabbing, F presses the jump button (the choke), see `choke_buttons`.
++        caps = caps.with(state.layout.source(SOURCE_X), ROUTE_F);
++        // F is not Y then, and no other key is: a Y prompt shows a blank cap, not F.
++        caps = caps.with(SOURCE_Y, ROUTE_BLANK);
++    }
+     if state.drive_x {
+         caps = caps.with(SOURCE_X, ROUTE_X);
+     }
+@@ -2872,6 +2910,20 @@ fn eval_pad(
+     )
+ }
+ 
++/// The native jump or crouch slot is bound (tests can say so).
++fn native_bound(bound: fn() -> bool) -> bool {
++    #[cfg(test)]
++    if TEST_NATIVE_BOUND.with(std::cell::Cell::get) {
++        return true;
++    }
++    bound()
++}
++
++#[cfg(test)]
++thread_local! {
++    static TEST_NATIVE_BOUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
+ fn eval_pad_with(
+     b: &Bindings,
+     held: impl Fn(u8) -> bool,
+@@ -2911,9 +2963,19 @@ fn eval_pad_with(
+             .any(|&(vk, bit)| bit == DOWN && other_held(vk));
+     let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
+         && !quick_nav_held && !menu_blocks_foot && !pad_fallback
+-        && b.native_actions.enabled && crate::native_actions::jump_bound();
++        && b.native_actions.enabled && native_bound(crate::native_actions::jump_bound);
+     let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held && !pad_fallback
+-        && b.native_actions.enabled && crate::native_actions::crouch_bound();
++        && b.native_actions.enabled && native_bound(crate::native_actions::crouch_bound);
++    // Omega: keys routed to the game's layout on foot (Default 1/3). Each line's keys
++    // then press their button in full, as the pad does: Space presses the jump button
++    // (jump, block, the A prompts) and C the crouch button (crouch, the B prompts), on
++    // top of the native jump and crouch. Natively alone, the button's other actions
++    // had no key, though their prompts showed Space or C.
++    let foot_routed = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held
++        && gameplay_controls.layout != PadLayout::default();
++    // A key on both the B line and the LS line (C) is the LS line's alone there: the
++    // B line goes to the melee button in that layout, and the LS line already presses B.
++    let ls_key = |vk: u8| b.buttons.iter().any(|&(k, bit)| bit == LEFT_STICK && k == vk);
+     let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
+     // The wheel shows literal button caps. Give it Space, Shift and Ctrl
+     // while keeping steering, throttle and brake available.
+@@ -2961,8 +3023,9 @@ fn eval_pad_with(
+                 && !(bit == A && ((in_world && seat == Seat::None && !focused && !radial_wheel && !pad_fallback && vk == 0x0d)
+                 || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
+                 && !(menu_accept && !pad_fallback && bit == A && vk == 0x0d)
+-                && !(native_jump && bit == X)
+-                && !(native_crouch && bit == LEFT_STICK)
++                && !(native_jump && bit == X && !foot_routed)
++                && !(native_crouch && bit == LEFT_STICK && !foot_routed)
++                && !(foot_routed && bit == B && ls_key(vk))
+                 && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
+                 && !(handbrake_active && vk == b.handbrake)
+@@ -3439,6 +3502,10 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         && actual_seat == Seat::None && crate::native_actions::context_x_active();
+ 
+     let equipment_wheel = radial_wheel && context != StickContext::Radio;
++    // Omega: left click held unarmed on foot (the grab): F presses the jump button, the
++    // choke, instead of Y. Without the grab F stays Y (pick up, car in/out).
++    let choke = !dialogue && !unlocked && ui == UiMode::None && !radial_wheel && !quick_nav
++        && actual_seat == Seat::None && choke_f_enabled() && choke_grab_held();
+     if omega_prompt_routes() {
+         follow_live_keys(b);
+         route_caps(RouteState {
+@@ -3446,9 +3513,13 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+             wheel_keys: wheel_keys_enabled(),
+             dialogue: DIALOGUE_PROMPTS_ACTIVE.load(Relaxed),
+             on_foot: on_foot && selected == PadLayout::default(),
++            routed_foot: on_foot && selected != PadLayout::default(),
++            layout: if on_foot { selected } else { PadLayout::default() },
++            sprint_key: b.sprint.iter().any(|&vk| vk != 0 && larp_game::prompts::key_has_label(vk)),
+             menu_accept,
+             sprint_on_a: !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA),
+             context_x: crate::native_actions::context_x_offered(),
++            choke: choke && on_foot,
+             back_menu: ui != UiMode::None || menu_accept,
+             drive_x: route_driving && drive_x_enabled() && !b.buttons.iter().any(|&(vk, _)| vk == b'X'),
+         })
+@@ -3474,7 +3545,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+     let mut pad = eval_pad_with(
+         b,
+         |vk| held(vk) && !(vk == 0x20 && space_consumed && !space_used_by_ui)
+-            && !(context_x && matches!(vk, b'X' | b'F'))
++            && !(context_x && vk == b'X')
++            && !(choke && vk == b'F')
+             && !(dialogue && matches!(vk, b'R' | b'F' | b'E')),
+         keys,
+         seat,
+@@ -3488,6 +3560,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+         pad_fallback,
+     );
+     pad.buttons |= dialogue_buttons;
++    if choke && held(b'F') {
++        pad.buttons |= choke_buttons(gameplay_controls.layout);
++    }
+     if radial_wheel && context == StickContext::Radio && radio_scroll_triggers() {
+         if held(WHEEL_UP) {
+             pad.left_trigger = 1.0;
+@@ -5108,7 +5183,15 @@ mod tests {
+         let foot = RouteState { on_foot: true, sprint_on_a: true, ..Default::default() };
+         assert_eq!(route_caps(foot), none);
+         assert_eq!(route_caps(RouteState { menu_accept: true, ..foot }), none);
+-        assert_eq!(route_caps(RouteState { context_x: true, ..foot }), none.with(SOURCE_X, ROUTE_F), "F chokes");
++        assert_eq!(route_caps(RouteState { context_x: true, ..foot }), none.with(SOURCE_X, ROUTE_X), "no grab: F stays interact");
++        assert_eq!(route_caps(RouteState { context_x: true, choke: true, ..foot }), none.with(SOURCE_X, ROUTE_F).with(SOURCE_Y, ROUTE_BLANK), "grab held: F chokes");
++        // Default 1/3: the left stick click (where the A line goes) shows the sprint key,
++        // and while grabbing the jump button (A there) shows F.
++        let one_three = PadLayout::with_routes(&[(6, 10), (10, 5), (5, 7), (7, 6)]);
++        let routed = RouteState { routed_foot: true, layout: one_three, sprint_key: true, ..Default::default() };
++        assert_eq!(route_caps(routed), none.with(10, ROUTE_SPRINT));
++        assert_eq!(route_caps(RouteState { context_x: true, ..routed }), none.with(10, ROUTE_SPRINT), "R shows on the melee button");
++        assert_eq!(route_caps(RouteState { choke: true, ..routed }), none.with(10, ROUTE_SPRINT).with(SOURCE_A, ROUTE_F).with(SOURCE_Y, ROUTE_BLANK));
+         // A contextual X prompt off foot says nothing.
+         assert_eq!(route_caps(RouteState { context_x: true, ..Default::default() }), none);
+         // Focused on someone: R greets (A) and pets (Y), F is X, E is B.
+@@ -5143,6 +5226,82 @@ mod tests {
+         assert_eq!(keys[ROUTE_X], Some(b'X'));
+     }
+ 
++    /// Omega: every on-foot prompt names a key that presses its button. For each pad
++    /// button a prompt can show on foot, in Classic and Default 1/3, plain, with a
++    /// contextual X action offered and while grabbing (left click held unarmed), take
++    /// the key its cap shows (a route's key, else the line the layout sends there) and
++    /// press it alone with the native jump and crouch bound, as in the game. The button
++    /// must be pressed, unless the key reaches every action on it natively (listed).
++    #[test]
++    fn every_on_foot_prompt_names_a_key_that_presses_its_button() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let routes = route_keys_of(&b);
++        let sprint = routes[ROUTE_SPRINT].expect("a sprint key");
++        let one_three = PadLayout::with_routes(&[(6, 10), (10, 5), (5, 7), (7, 6)]);
++        let name = |vk: u8| larp_game::prompts::key_has_label(vk).then(|| format!("{vk:#04x}"));
++        TEST_NATIVE_BOUND.with(|n| n.set(true));
++        // Y, B, A, X, LB, LS, RB, RS: the buttons with on-foot key caps.
++        for source in [4u8, 5, 6, 7, 8, 10, 11, 13] {
++            for layout in [PadLayout::default(), one_three] {
++                let routed = layout != PadLayout::default();
++                for (context_x, choke) in [(false, false), (true, false), (false, true)] {
++                    let state = RouteState {
++                        on_foot: !routed, routed_foot: routed, layout, sprint_key: true,
++                        context_x, choke, ..Default::default()
++                    };
++                    let caps = route_caps(state);
++                    let line = foot_caps(layout).foot_label(source).unwrap_or(source);
++                    let key = match caps.slot(source) {
++                        Some(slot) => routes[slot].expect("route key"),
++                        None => b.buttons.iter()
++                            .filter(|&&(vk, bit)| bit == PAD_SOURCES[usize::from(line)] && name(vk).is_some())
++                            .map(|&(vk, _)| vk).next().expect("a key on the line"),
++                    };
++                    if key == larp_game::prompts::BLANK_KEY {
++                        continue; // a blank cap names no key
++                    }
++                    let what = format!("source {source} routed {routed} context_x {context_x} choke {choke} key {key:#04x}");
++                    // Keys that reach the button's actions natively, not through the pad.
++                    let native = key == sprint && caps.slot(source) == Some(ROUTE_SPRINT)
++                        || !routed && source == SOURCE_A && key == 0x0d // pad A extras take Enter
++                        || !routed && source == SOURCE_X && key == 0x20 // native jump; X shows when offered
++                        || !routed && source == 10 && key == b'C' // native crouch
++                        || key == b'X' && caps.slot(source) == Some(ROUTE_X); // contextual X slot
++                    let keys = [ks(key)];
++                    let f_choke = choke && key == b'F';
++                    let mut pad = eval_pad(
++                        &b, |vk| key_held(&keys, vk) && !(f_choke && vk == b'F'), &keys, Seat::None, false, false,
++                        UiMode::None, PadState::default(), 0, [0.0; 2],
++                        GameplayControls { layout, ..Default::default() },
++                    );
++                    if f_choke {
++                        pad.buttons |= choke_buttons(layout);
++                    }
++                    assert!(native || pad.buttons & PAD_SOURCES[usize::from(source)] != 0, "{what}: pressed {:#x}", pad.buttons);
++                }
++            }
++        }
++        // Default 1/3 specifics: C crouches (B) and never punches (X); R punches; F is Y
++        // without the grab and the jump button (A, the choke) with it; Space is A in full.
++        let press = |vk: u8| {
++            let keys = [ks(vk)];
++            eval_pad(&b, |k| key_held(&keys, k), &keys, Seat::None, false, false, UiMode::None,
++                PadState::default(), 0, [0.0; 2], GameplayControls { layout: one_three, ..Default::default() }).buttons
++        };
++        assert_eq!(press(b'C') & (B | X), B, "C is the crouch button only");
++        assert_eq!(press(b'R') & X, X, "R is the melee button");
++        assert_eq!(press(b'F'), Y, "F picks up without the grab");
++        assert_eq!(choke_buttons(one_three), A, "F with the grab is the jump button");
++        assert_eq!(choke_buttons(PadLayout::default()), X, "Classic: X is the jump button");
++        assert_eq!(press(0x20) & A, A, "Space presses the jump button, block and A prompts too");
++        // In menus C stays a Back key (the B line, unrouted).
++        let keys = [ks(b'C')];
++        let menu = eval_pad(&b, |k| key_held(&keys, k), &keys, Seat::None, false, false, UiMode::Menu,
++            PadState::default(), 0, [0.0; 2], GameplayControls { layout: one_three, ..Default::default() });
++        assert_eq!(menu.buttons & B, B);
++        TEST_NATIVE_BOUND.with(|n| n.set(false));
++    }
++
+     #[test]
+     fn block_defaults_to_e_and_follows_its_line() {
+         let b = parse("A = Enter\nSprint = Shift\n").expect("parses");
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -2336,12 +2336,9 @@ unsafe fn feed_slots(
+         && movement_bound(SLOT_CONTEXT_X);
+     CONTEXT_X_ACTIVE.store(context_x, Ordering::Release);
+     CONTEXT_X_OFFERED.store(context_x && context_x_offered, Ordering::Release);
+-    // Omega: F is the choke key (and any contextual X action) while one is offered;
+-    // `OMEGA_CONTEXT_F=0` leaves F as Y alone.
+-    static CONTEXT_F: OnceLock<bool> = OnceLock::new();
+-    let context_f = context_x_offered
+-        && *CONTEXT_F.get_or_init(|| !std::env::var("OMEGA_CONTEXT_F").is_ok_and(|v| v.trim() == "0"));
+-    let context_key_down = context_x && (vk_down(b'X') || (context_f && vk_down(b'F')));
++    // Omega: F no longer sends the contextual X actions (the punches on the melee
++    // button in Default 1/3): while grabbing it presses the jump button (mnk::choke_buttons).
++    let context_key_down = context_x && vk_down(b'X');
+     static REPORTED_CONTEXT_KEY: AtomicBool = AtomicBool::new(false);
+     if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
+         tracing::info!("native actions: X sent to INPUT_CONTEXT_X");

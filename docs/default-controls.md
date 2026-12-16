@@ -17,7 +17,7 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Crouch and B (the LS line, C also acts as B) | C |
 | Crouch only | Ctrl |
 | Block / counter | E |
-| Choke (hold LMB to grab, then F) | F: sends the contextual X action while one is offered; the prompt shows F (`OMEGA_CONTEXT_F=0` off) |
+| Choke (hold LMB to grab, then F) | F: while left click is held with no gun out, F presses the jump button, which the game reads as the choke while you hold someone; the prompt shows F. Otherwise F is Y (pick up, car in or out). `OMEGA_CONTEXT_F=0` off |
 | Focus (LS+RS) | Caps Lock (toggle) |
 | Right stick click | Mouse3 |
 | D-pad | arrow keys, T also D-pad right |
@@ -26,3 +26,5 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Button layout | follows the game's own layout setting (`AutoPadLayout = 1`): the target is gta6controls.com Xbox Default layout 1/3 (A jump, left stick click run, B crouch, X melee); Classic 2/3 also works |
 
 Shift is the Sprint key and never sits on the LS (crouch) line: a saved file that has it there loses it from that line (C takes over, taken off B). `OMEGA_SPRINT_LS_MIGRATE=0` keeps the file as written. The test `shipped_default_controls_are_the_15_december_map` in `mnk.rs` fails if these defaults change.
+
+In Default 1/3 every key presses its whole pad button, so a prompt's key always does what it names (`scripts/vodka-119`): Space presses the jump button (jump, block, the A prompts), C the crouch button (crouch and the B prompts) and R the melee button. C no longer also presses the melee button there (in menus it is still Back). The left stick click prompt (sprint) shows Shift. The test `every_on_foot_prompt_names_a_key_that_presses_its_button` in `mnk.rs` checks every on-foot prompt's key in Classic and Default 1/3, plain, with a contextual X action and while grabbing.
