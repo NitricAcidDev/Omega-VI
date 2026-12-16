@@ -8,7 +8,7 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Control | Default |
 | --- | --- |
 | Move | W A S D |
-| Sprint | Shift (sprint only, never crouch). Sprint mode console: once = jog, twice = sprint, a third press stops, standing still resets |
+| Sprint | Shift (sprint only, never crouch). Sprint mode console: once = jog (stick at 0.6, `OMEGA_JOG_STICK`), twice = sprint (the game's own sprint, the left stick click on the pad), a third press stops, standing still resets |
 | A (confirm) | Enter (Space also confirms in menus and the phone) |
 | B (reload / back) | R, Backspace (menu and phone Back prompts show Backspace) |
 | X (jump / item) | Space |
