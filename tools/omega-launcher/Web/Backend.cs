@@ -1028,7 +1028,11 @@ internal sealed partial class Backend
             using (stdout)
             using (stderr)
             {
-                using var run = Process.Start(start) ?? throw new IOException("Could not start Omega.");
+                // Started by Explorer, not by this window, so PresentMon lists the game on its own; the
+                // logs are then written by the game itself. If that fails, the old way: a child with pipes.
+                using var detached = stdout is not null && stderr is not null
+                    ? DetachedProcess.Start(start, stdout.SafeFileHandle, stderr.SafeFileHandle) : null;
+                using var run = detached?.Process ?? Process.Start(start) ?? throw new IOException("Could not start Omega.");
                 Task handoff = restartRequest is not null &&
                     start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
                     ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
@@ -1039,13 +1043,13 @@ internal sealed partial class Backend
                     PushState();
                 }
                 Task opening = multiplayer ? WatchKeroseneWindowAsync(run, mode) : Task.CompletedTask;
-                if (stdout is not null && stderr is not null)
+                if (detached is null && stdout is not null && stderr is not null)
                     await Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(stdout),
                         run.StandardError.BaseStream.CopyToAsync(stderr), run.WaitForExitAsync());
                 else
                     await run.WaitForExitAsync();
                 await Task.WhenAll(handoff, windowHealth, opening);
-                int exitCode = run.ExitCode;
+                int exitCode = detached?.ExitCode ?? run.ExitCode;
                 if (restartRequest is not null) File.Delete(restartRequest + ".ready");
                 if (restartRequest is not null && File.Exists(restartRequest))
                 {
