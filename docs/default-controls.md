@@ -17,6 +17,7 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Crouch and B (the LS line, C also acts as B) | C |
 | Crouch only | Ctrl |
 | Block / counter | E |
+| Choke (hold LMB to grab, then F) | F: sends the contextual X action while one is offered; the prompt shows F (`OMEGA_CONTEXT_F=0` off) |
 | Focus (LS+RS) | Caps Lock (toggle) |
 | Right stick click | Mouse3 |
 | D-pad | arrow keys, T also D-pad right |
