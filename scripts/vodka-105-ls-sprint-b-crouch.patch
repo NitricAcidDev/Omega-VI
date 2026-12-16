@@ -1,0 +1,117 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -430,16 +430,16 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+     ControlMeta { key: "MoveDown", aliases: &[], label: "Move backward / Brake", about: "Move backward on foot, brake/reverse in vehicles when KeyboardDriving=1.", default_text: "S" },
+     ControlMeta { key: "MoveLeft", aliases: &[], label: "Move / Steer left", about: "Left stick left.", default_text: "A" },
+     ControlMeta { key: "MoveRight", aliases: &[], label: "Move / Steer right", about: "Left stick right.", default_text: "D" },
+-    ControlMeta { key: "Sprint", aliases: &[], label: "Sprint", about: "Sprint while moving in gameplay.", default_text: "Shift" },
++    ControlMeta { key: "Sprint", aliases: &[], label: "Sprint key (extra)", about: "Optional extra on-foot sprint key that sends the pad A button (see SprintMode). Sprint is normally the left stick click (LS line); leave this none.", default_text: "none" },
+     ControlMeta { key: "RT", aliases: &[], label: "Fire", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
+     ControlMeta { key: "LT", aliases: &[], label: "Aim", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
+     ControlMeta { key: "A", aliases: &[], label: "Confirm", about: "Confirm in game menus.", default_text: "Enter" },
+-    ControlMeta { key: "B", aliases: &[], label: "Reload / Back", about: "Xbox B button (reload, cancel/back, and the other B actions).", default_text: "R, Backspace, C" },
++    ControlMeta { key: "B", aliases: &[], label: "Crouch / Reload / Back", about: "Xbox B button: crouch on foot, reload, cancel/back.", default_text: "Backspace, R, C" },
+     ControlMeta { key: "X", aliases: &[], label: "Jump / Melee", about: "Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).", default_text: "Space" },
+     ControlMeta { key: "Y", aliases: &[], label: "Enter / Exit vehicle", about: "Xbox Y button.", default_text: "F" },
+     ControlMeta { key: "LB", aliases: &[], label: "Weapon wheel", about: "Xbox Left Bumper.", default_text: "Tab" },
+     ControlMeta { key: "RB", aliases: &[], label: "Take cover / Gesture", about: "Right Bumper. While focusing on a person, use it for the middle-finger gesture.", default_text: "Q" },
+-    ControlMeta { key: "LS", aliases: &[], label: "Crouch / Gear", about: "Crouch on foot. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift" },
++    ControlMeta { key: "LS", aliases: &[], label: "Sprint / Gear", about: "Left stick click: sprint on foot (press once to jog, again to sprint, as on the console), gear in the air. Driving uses Shift/Ctrl to lean. In flight dedicated pitch keys take priority.", default_text: "Shift" },
+     ControlMeta { key: "Block", aliases: &[], label: "Block / Counter", about: "Fist-fight block and counter on foot (the pad's A in a fight). While focused on someone E is B instead.", default_text: "E" },
+     ControlMeta { key: "Crouch", aliases: &[], label: "Crouch only", about: "Crouches on foot and nothing else; LS prompts show the LS key (C). Ctrl on the LS line counts as this unless a Crouch line is given.", default_text: "Ctrl" },
+     ControlMeta { key: "RS", aliases: &[], label: "Look behind", about: "Xbox Right Stick click.", default_text: "Mouse3" },
+@@ -509,12 +509,12 @@ MoveUp = W
+ MoveDown = S
+ MoveLeft = A
+ MoveRight = D
+-Sprint = Shift
++Sprint = none
+ SprintMode = holda
+ RT = Mouse1
+ LT = Mouse2
+ A = Enter
+-B = R, Backspace, C
++B = Backspace, R, C
+ X = Space
+ Y = F
+ LB = Tab
+@@ -1353,6 +1353,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
+         b.axes[10].push(0x10);
+         b.axes[11].push(0x11);
+     }
++    migrate_ls_sprint(&mut b);
+     split_crouch_keys(&mut b, crouch_explicit, crouch_key_enabled());
+     b.bound_pad = b.buttons.iter().fold(0, |mask, &(_, bit)| mask | bit)
+         | if b.axes[0].is_empty() { 0 } else { LT }
+@@ -2724,6 +2725,40 @@ fn crouch_key_enabled() -> bool {
+     *ON.get_or_init(|| !std::env::var("OMEGA_CROUCH_KEY").is_ok_and(|v| v.trim() == "0"))
+ }
+ 
++/// Omega: in this title the left stick click (LS line, Shift) is sprint and B (with C) is
++/// crouch. A 16 December file that moved C onto LS gets Shift back on LS and C on B, and a
++/// separate `Sprint` key equal to an LS key is dropped (it pressed A as well).
++/// `OMEGA_LS_SPRINT_MIGRATE=0` keeps the file as written.
++fn migrate_ls_sprint(b: &mut Bindings) {
++    if std::env::var("OMEGA_LS_SPRINT_MIGRATE").is_ok_and(|v| v.trim() == "0") {
++        return;
++    }
++    let ls: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == LEFT_STICK).map(|&(vk, _)| vk).collect();
++    if ls == [b'C'] {
++        b.buttons.retain(|&(_, bit)| bit != LEFT_STICK);
++        b.buttons.push((0x10, LEFT_STICK));
++        if !b.buttons.iter().any(|&(vk, bit)| bit == B && vk == b'C') {
++            b.buttons.push((b'C', B));
++        }
++    }
++    // Prompts show a button's first key: Backspace leads so Back reads Backspace.
++    let b_keys: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == B).map(|&(vk, _)| vk).collect();
++    if b_keys.len() > 1 && b_keys[0] != 0x08 && b_keys.contains(&0x08)
++        && b_keys.iter().all(|vk| matches!(*vk, 0x08 | b'R' | b'C'))
++    {
++        let mut at = 0;
++        b.buttons.retain(|&(vk, bit)| !(bit == B && vk == 0x08));
++        b.buttons.iter().position(|&(_, bit)| bit == B).map(|i| at = i);
++        b.buttons.insert(at, (0x08, B));
++    }
++    let shares = |vk: u8| key_sides(vk).iter().any(|side| b.sprint.iter().any(|&s| s != 0 && key_sides(s).contains(side)));
++    if !matches!(b.sprint_mode, SprintMode::Click | SprintMode::HoldLs)
++        && b.buttons.iter().any(|&(vk, bit)| bit == LEFT_STICK && vk != 0 && shares(vk))
++    {
++        b.sprint.clear();
++    }
++}
++
+ fn split_crouch_keys(b: &mut Bindings, explicit: Option<Vec<u8>>, enabled: bool) {
+     if !enabled {
+         if let Some(keys) = explicit {
+@@ -4197,6 +4232,20 @@ mod tests {
+         assert_ne!(pad(Seat::Driver, false, &[38, b'Q']).buttons & RIGHT_SHOULDER, 0);
+     }
+ 
++    #[test]
++    fn migrates_c_on_ls_back_to_shift_and_drops_a_duplicate_sprint_key() {
++        let b = parse("MoveUp = W\nB = R, Backspace\nLS = C\nSprint = Shift\nSprintMode = holda\n").unwrap();
++        let ls: Vec<u8> = b.buttons.iter().filter(|&&(_, bit)| bit == LEFT_STICK).map(|&(vk, _)| vk).collect();
++        assert_eq!(ls, vec![0x10]);
++        assert!(b.buttons.iter().any(|&(vk, bit)| vk == b'C' && bit == B));
++        assert!(b.sprint.is_empty());
++        let order = parse("MoveUp = W\nB = R, Backspace, C\n").unwrap();
++        let keys: Vec<u8> = order.buttons.iter().filter(|&&(_, bit)| bit == B).map(|&(vk, _)| vk).collect();
++        assert_eq!(keys, vec![0x08, b'R', b'C']);
++        let own = parse("MoveUp = W\nLS = Ctrl, C\nSprint = Shift\n").unwrap();
++        assert!(!own.sprint.is_empty());
++    }
++
+     #[test]
+     fn legacy_sprint_and_jump_are_routed_once() {
+         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+@@ -6119,7 +6168,7 @@ mod tests {
+         assert!(parsed.vehicle.keyboard_driving);
+         assert_eq!(parsed.vehicle.auto_center, AutoCenterMode::Auto);
+         assert_eq!(parsed.sprint_mode, SprintMode::HoldA);
+-        assert_eq!(parsed.sprint, vec![0x10]);
++        assert!(parsed.sprint.is_empty());
+         assert_eq!(parsed.focus, vec![0x14]);
+         assert_eq!(parsed.aircraft_yaw_left, b'Q');
+         assert_eq!(parsed.aircraft_yaw_right, b'E');
