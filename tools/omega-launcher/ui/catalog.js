@@ -48,7 +48,6 @@ const NEEDS_TEXT = {
   neural: "Choose a valid nvngx_dlssnr.dll first.",
   kerosene: "Install Kerosene first.",
   keroseneMulti: "Install Kerosene Multiplayer first.",
-  coop: "Install 4 Players Co-op first.",
   meritline: "Install Meritline first.",
   viMp: "Install VI-MP first (Mods).",
   revivedMp: "Install ReVIvedMP first (Mods).",

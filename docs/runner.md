@@ -86,8 +86,7 @@ game is closed.
 
 The launcher updates installed mods while the game is closed. It checks
 compatible developer releases and verifies the release assets before
-installation. When 4 Players Co-op supplies the active ScriptHook core,
-the launcher preserves it. **Mods → Check for updates** shows available
+installation. **Mods → Check for updates** shows available
 versions and offers per-mod updates.
 
 Phone captures save to the in-game gallery and also export a JPEG copy

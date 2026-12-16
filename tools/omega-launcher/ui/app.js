@@ -1129,9 +1129,6 @@ function buildMods() {
   $("#meritlineRemove").onclick = () => run("meritlineRemove");
   $("#meritlineSource").onclick = () => run("url", { url: "https://github.com/iamdopamine/Meritline" });
 
-  // 4 Players Co-op (someone else's co-op mod): its ScriptHook VI plugin put in the game folder,
-  // or removed so nothing of it loads. scripts/Install-4PlayersCoop.ps1 does both.
-
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
   // (OMEGA_NEURAL: empty is off, else the strength); the strength chosen while off is kept
