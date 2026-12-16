@@ -1,40 +1,17 @@
 {
-  "updated": "2026-12-10",
-  "featured": {
-    "pc": "Ryzen 9 9900X / RTX 5080 / 64 GB DDR5",
-    "label": "High-end rig / RT on",
-    "note": "Every setting maxed, hardware RT, DLSS 5",
-    "fps": "30 FPS",
-    "badge": "Stable"
-  },
-  "pc": "Ryzen 5 9600X / RTX 5060 Ti 16 GB",
+  "updated": "2026-12-16",
+  "setting": "Series X / RT on / 1080p output / DLSS Quality",
   "goalFps": 30,
-  "profiles": [
+  "rigs": [
     {
-      "console": "Series S",
-      "mode": "RT off",
-      "low": 20.7,
-      "high": 20.7,
-      "note": "V444 log median, 25-31 in light areas"
+      "name": "High-end rig",
+      "pc": "Ryzen 9 9900X / RTX 5080 / 64 GB DDR5",
+      "note": "Measurement pending"
     },
     {
-      "console": "Series S",
-      "mode": "RT on",
-      "note": "Current measurement pending"
-    },
-    {
-      "console": "Series X",
-      "mode": "RT off",
-      "low": 22.5,
-      "high": 22.5,
-      "note": "V448 log median"
-    },
-    {
-      "console": "Series X",
-      "mode": "RT on",
-      "low": 18.5,
-      "high": 18.5,
-      "note": "V448 log median, DLSS Quality"
+      "name": "RTX 5060 Ti rig",
+      "pc": "Ryzen 5 9600X / RTX 5060 Ti 16 GB",
+      "note": "Measurement pending"
     }
   ]
 }
