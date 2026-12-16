@@ -112,7 +112,7 @@ const BINDINGS = [
   ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Left stick click (sprint)", "Shift"], ["RS", "Right stick click", "Mouse3"],
   ["Sprint", "Sprint", "Shift"], ["Block", "Block / counter", "E"], ["Crouch", "Crouch only", "Ctrl"], ["Focus", "Focus (LS+RS)", "CapsLock"],
   ["Menu", "Menu", "Esc"], ["View", "View", "M"], ["DpadUp", "D-pad up", "Up"], ["DpadDown", "D-pad down", "Down"], ["DpadLeft", "D-pad left", "Left"], ["DpadRight", "D-pad right", "Right"],
-  ["LookUp", "Look up (keys)", ""], ["LookDown", "Look down (keys)", ""], ["LookLeft", "Look left (keys)", ""], ["LookRight", "Look right (keys)", ""],
+  ["LookUp", "Look up (keys)", "I"], ["LookDown", "Look down (keys)", "K"], ["LookLeft", "Look left (keys)", "J"], ["LookRight", "Look right (keys)", "L"],
 ];
 
 // F1's sections, in its page order (menu.rs `page_of`): every F1 row is in the section of
@@ -264,7 +264,6 @@ const SECTIONS = [
       { key: "OMEGA_KEY_STICK_MENU", label: "Map key speed", type: "choice", choices: [["0.25", "0.25"], ["0.4", "0.4"], ["", "0.5 (default)"], ["0.75", "0.75"], ["1", "1 (full)"]], def: "", live: true, help: "How far the keys push the stick in the map and menus, so WASD moves the selection slower. 1 is full speed, as the game has it. Default 0.5. On foot keys are not changed." },
       { key: "OMEGA_IME_ENGLISH", label: "English keyboard", type: "toggle", choices: ON, def: "", help: "Selects an installed US English layout at start." },
       { key: "OMEGA_PROMPTS", label: "Button prompts", type: "choice", choices: [["", "Auto (follows the device in use)"], ["keys", "Keyboard keys"], ["playstation", "PlayStation"], ["xbox", "Xbox"]], def: "", help: "Auto: keys with Mouse and keyboard, PlayStation buttons when a PlayStation controller is connected at start, Xbox otherwise." },
-      { key: "OMEGA_ENV_OMEGA_PROMPT_ROUTES", label: "Button prompts follow presses", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PROMPT_ROUTES", previewOnly: true, help: "The prompt glyphs follow the last device pressed. Off: the older switch. Applies at the next start." },
       { key: "OMEGA_DS_TRIGGERS", label: "DualSense adaptive triggers", type: "toggle", choices: ["0", ""], def: "", help: "Trigger resistance and rumble from the game on a PlayStation 5 controller." },
       { key: "OMEGA_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
       { key: "DARNER_MOUSE_SENS", label: "Mouse look speed", type: "choice", choices: [["0.00075", "0.5×"], ["0.001125", "0.75×"], ["0.0015", "1×"], ["0.00225", "1.5×"], ["0.003", "2×"], ["0.0045", "3×"]], def: "0.0015" },
