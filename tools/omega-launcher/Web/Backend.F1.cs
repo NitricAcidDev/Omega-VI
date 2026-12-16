@@ -82,6 +82,7 @@ internal sealed partial class Backend
         LookRight = L
         Sprint = Shift
         SprintMode = console
+        AutoPadLayout = 1
         Focus = CapsLock
 
         """;
