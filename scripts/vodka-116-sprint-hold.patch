@@ -1,0 +1,75 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -3693,24 +3693,47 @@ struct ConsoleSprint {
+     level: ConsoleLevel,
+     key_was_down: bool,
+     last_moving: Option<Instant>,
++    /// The key went down while standing still: counts as a press once moving starts.
++    pending: bool,
++    held_since: Option<Instant>,
++    held_promoted: bool,
+ }
+ 
++/// Holding the key this long after the press goes on from jog to sprint.
++const CONSOLE_HOLD_SPRINT: Duration = Duration::from_millis(350);
++
+ impl ConsoleSprint {
+     fn step(&mut self, key: bool, moving: bool, ok: bool, now: Instant) -> ConsoleLevel {
+-        let pressed = key && !self.key_was_down;
++        let edge = key && !self.key_was_down;
+         self.key_was_down = key;
++        if edge {
++            self.held_since = Some(now);
++            self.held_promoted = false;
++            self.pending = !moving;
++        } else if !key {
++            self.held_since = None;
++            self.pending = false;
++        }
+         if moving {
+             self.last_moving = Some(now);
+         }
+         let lapsed = self.last_moving.map_or(true, |t| now.duration_since(t) > CONSOLE_MOVE_GRACE);
+         if !ok || lapsed {
+             self.level = ConsoleLevel::Off;
+-        } else if pressed && moving {
++        } else if moving && (edge || self.pending) {
++            // A key held down before moving counts as one press when moving starts.
++            self.pending = false;
+             self.level = match self.level {
+                 ConsoleLevel::Off => ConsoleLevel::Jog,
+                 ConsoleLevel::Jog => ConsoleLevel::Sprint,
+                 ConsoleLevel::Sprint => ConsoleLevel::Off,
+             };
++        } else if moving && key && !self.held_promoted && self.level == ConsoleLevel::Jog
++            && self.held_since.is_some_and(|t| now.duration_since(t) >= CONSOLE_HOLD_SPRINT)
++        {
++            // Keeping it held while jogging goes on to sprint.
++            self.held_promoted = true;
++            self.level = ConsoleLevel::Sprint;
+         }
+         self.level
+     }
+@@ -4389,6 +4412,21 @@ mod tests {
+         assert_eq!(c.step(true, true, false, at(810)), ConsoleLevel::Off);
+     }
+ 
++    #[test]
++    fn holding_sprint_counts_as_a_press_and_a_long_hold_goes_on_to_sprint() {
++        let t0 = Instant::now();
++        let at = |ms: u64| t0 + Duration::from_millis(ms);
++        let mut c = ConsoleSprint::default();
++        // Key held first, then walking: that is one press (jog).
++        assert_eq!(c.step(true, false, true, at(0)), ConsoleLevel::Off);
++        assert_eq!(c.step(true, true, true, at(100)), ConsoleLevel::Jog);
++        assert_eq!(c.step(true, true, true, at(200)), ConsoleLevel::Jog);
++        // Still held: on to sprint, once.
++        assert_eq!(c.step(true, true, true, at(500)), ConsoleLevel::Sprint);
++        assert_eq!(c.step(true, true, true, at(900)), ConsoleLevel::Sprint);
++        assert_eq!(c.step(false, true, true, at(950)), ConsoleLevel::Sprint);
++    }
++
+     #[test]
+     fn migrates_shift_off_ls_when_it_is_also_the_sprint_key() {
+         let b = parse("MoveUp = W\nB = R, Backspace, C\nLS = Shift\nSprint = Shift\nSprintMode = holda\n").unwrap();
