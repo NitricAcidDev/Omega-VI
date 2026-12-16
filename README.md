@@ -231,7 +231,6 @@ if it were not there. A switch flipped while the game runs counts from the next 
 | --- | --- | --- |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu, with its own first-person view | **Load Kerosene** | F4 menu (RB + d-pad left); F5 first person (Omega) |
 | [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
-| [4 Players Co-op](https://github.com/vyksav/4PlayersCoop) | **Load 4 Players Co-op** | F8 (L3 + R3) |
 | [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Ctrl+Shift+F11 or Guide |
 | [ReVivedMP](https://github.com/ReVIvedMP/ReVIved-MP) multiplayer | **Load ReVivedMP** | Host or join from its setup window |
 | DLSS neural rendering (your own `nvngx_dlssnr.dll`) | **Neural rendering** | live in F1 |
@@ -239,8 +238,7 @@ if it were not there. A switch flipped while the game runs counts from the next 
 See the external [VI-MP listing on PortWatch VI](https://portwatch-vi.xyz/mods/#vi-mp) for requirements and setup.
 
 Off renames a mod's loadable file to `<name>.off` (the runner loads only `*.dll` from
-`%LOCALAPPDATA%\Omega\darner\mods`, ViceHook only `*.asi`, ScriptHook VI only
-`shvi\plugins\*.asi`); the switches are `KeroseneOn`, `KeroseneMultiOn`, `CoopOn` and
+`%LOCALAPPDATA%\Omega\darner\mods`, ViceHook only `*.asi`); the switches are `KeroseneOn`, `KeroseneMultiOn`,
 `MeritlineOn` and `RevivedMpOn` in the launcher's `settings.json`. ReVivedMP's **Load ReVivedMP** switch
 controls whether its **Host or join** setup can be opened; it keeps its installation and
 multiplayer data when switched off. Kerosene's keys are set once by
