@@ -1120,7 +1120,7 @@ function buildMods() {
   $("#viMpBrowse").onclick = () => run("viMpBrowse");
   localStorage.removeItem("viMpServer");
   $("#viMpOpenPreview").onclick = () => run("openVodkaPreview");
-  $("#viMpSource").onclick = () => run("url", { url: "https://github.com/bcortezf/VI-MP" });
+  $("#viMpSource").onclick = () => run("url", { url: "https://github.com/VI-MP/VI-MP" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
   $("#revivedMpRemove").onclick = () => run("revivedMpRemove");

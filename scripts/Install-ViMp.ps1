@@ -2,7 +2,7 @@
 # ViceHook build separate from Kerosene's, and never run anything from the zip.
 param(
     [switch]$Remove,
-    [ValidatePattern('^v0\.2\.[0-9]+$')]
+    [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+$')]
     [string]$ReleaseVersion
 )
 
@@ -35,11 +35,11 @@ $archiveName = "VI-MP-$version-windows-x64"
 # GitHub's digest for the v0.2.8 release asset. The release text lists
 # a different digest from the Windows archive currently attached to the tag.
 $sha256 = '6CDA25CD9446C5CD06D0C3A520908361D3E956A0392AF890FE2176358E822F74'
-$url = "https://github.com/bcortezf/VI-MP/releases/download/$version/$archiveName.zip"
+$url = "https://github.com/VI-MP/VI-MP/releases/download/$version/$archiveName.zip"
 if ($ReleaseVersion -and ([version]($ReleaseVersion.TrimStart('v')) -gt [version]($version.TrimStart('v')))) {
     $version = $ReleaseVersion
     $archiveName = "VI-MP-$version-windows-x64"
-    $releaseAsset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'bcortezf/VI-MP' -Tag $version -Name "$archiveName.zip"
+    $releaseAsset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'VI-MP/VI-MP' -Tag $version -Name "$archiveName.zip"
     $url = $releaseAsset.Url
     $sha256 = $releaseAsset.Sha256
 }
