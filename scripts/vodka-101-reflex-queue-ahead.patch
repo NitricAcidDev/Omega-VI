@@ -1,0 +1,198 @@
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 221690e..161e633 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -352,6 +352,11 @@ fn asked() -> u32 {
+     ASKED.load(Relaxed)
+ }
+ 
++/// Keep driver pacing throughout frame generation, including pending mode changes.
++pub(crate) fn generation_requested_or_running() -> bool {
++    asked() != 0 || generated_each() != 0 || crate::xefg::on()
++}
++
+ /// The generator asked for, and the count asked for within what it offers.
+ /// For XeSS, 0 (FSR's, which turns the layer's generation off): that is
+ /// Intel's swap chain (`crate::xefg`), taken at startup, and the layer's
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 3b25ca7..65f16b2 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -1291,6 +1291,11 @@ static COPY_BACK: [std::sync::atomic::AtomicU64; 2] =
+ /// ends that queue's idle stretch.
+ static CARD_CLOCK_US: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+ 
++/// Completed stretches with both queues empty. The frame-rate log resets this counter.
++pub(crate) fn card_idle_us() -> u64 {
++    CARD_CLOCK_US[0].load(Ordering::Relaxed)
++}
++
+ /// Of the thread that holds the submission lock: the microseconds it has
+ /// worked so far (preparing, copying back; not its waits for the card), and
+ /// since when it works now ([`now_us`] plus one; 0: it does not).
+diff --git a/crates/larp-gpu/src/reflex.rs b/crates/larp-gpu/src/reflex.rs
+index 641b280..a2aa222 100644
+--- a/crates/larp-gpu/src/reflex.rs
++++ b/crates/larp-gpu/src/reflex.rs
+@@ -431,6 +431,71 @@ static NOT_BEGUN: AtomicU64 = AtomicU64::new(0);
+ static NOT_RUN: AtomicU64 = AtomicU64::new(0);
+ static REFUSED: AtomicU64 = AtomicU64::new(0);
+ 
++/// OMEGA_REFLEX_AHEAD lets an occasional tick start up to 2 ms earlier than
++/// predicted when the card is busy but runs out of queued work. Set to 0
++/// to leave every sleep to the driver.
++fn ahead_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| crate::enabled_by_default("OMEGA_REFLEX_AHEAD"))
++}
++
++#[derive(Clone, Copy)]
++struct Sample {
++    mode: u8,
++    at: u64,
++    idle: u64,
++    presents: u64,
++    sleep: u64,
++}
++
++// Only the update thread ticks. Consume both samples on a local wait so
++// neither it nor the driver's first correction becomes a recurring estimate.
++thread_local! {
++    static HISTORY: std::cell::Cell<[Option<Sample>; 2]> = const { std::cell::Cell::new([None; 2]) };
++}
++
++static LOCAL_WAITS: AtomicU64 = AtomicU64::new(0);
++
++fn pacing_sample() -> Option<Sample> {
++    if !ahead_enabled() {
++        return None;
++    }
++    let mode = GIVEN.load(Relaxed);
++    if (mode != Mode::On as u8 && mode != Mode::Boost as u8) || crate::dlssfg::generation_requested_or_running() {
++        HISTORY.set([None; 2]);
++        return None;
++    }
++    Some(Sample {
++        mode,
++        at: crate::host::now_us(),
++        idle: crate::host::card_idle_us(),
++        presents: OF_A_TICK.load(Relaxed),
++        sleep: 0,
++    })
++}
++
++// Neither driver call takes a deadline. Predict from two recent driver
++// sleeps, only with regular tick-backed presents and >= 90% busy queues.
++// The card clock is a proxy for starvation and resets with the log.
++fn local_wait([older, last]: [Option<Sample>; 2], now: Sample) -> Option<u64> {
++    let (older, last) = (older?, last?);
++    let period = now.at.checked_sub(last.at)?;
++    let previous = last.at.checked_sub(older.at)?;
++    let idle = now.idle.checked_sub(last.idle)?;
++    if older.mode != last.mode || last.mode != now.mode
++        || last.presents.checked_sub(older.presents) != Some(1)
++        || now.presents.checked_sub(last.presents) != Some(1)
++        || !(16_000..=80_000).contains(&period)
++        || period.abs_diff(previous) > 2_000
++        || !(500..=period / 10).contains(&idle)
++        || last.sleep.abs_diff(older.sleep) > 1_000
++        || !(2_000..=period * 3 / 4).contains(&last.sleep)
++    {
++        return None;
++    }
++    Some(last.sleep - idle.min(2_000).min(last.sleep / 2))
++}
++
+ fn mark(api: Backend, frame: u64, kind: Kind) {
+     let given = match api {
+         Backend::Streamline => crate::streamline::marker(kind as u32, frame),
+@@ -448,21 +513,41 @@ fn mark(api: Backend, frame: u64, kind: Kind) {
+ /// The title's update thread is about to run a game tick: the driver's
+ /// sleep, then the simulation of a new frame begins.
+ pub fn tick_begin() {
+-    let Some(api) = api() else { return };
++    let Some(api) = api() else {
++        if ahead_enabled() {
++            HISTORY.set([None; 2]);
++        }
++        return;
++    };
+     // Numbered first: Streamline's sleep is for the frame about to begin.
+     let frame = number();
+     {
+         let _zone = larp_tracy::zone!("Reflex: the driver's sleep before the game tick");
++        let sample = pacing_sample();
++        let wait = sample.and_then(|now| local_wait(HISTORY.get(), now));
+         let before = Instant::now();
+-        let slept_ok = match api {
+-            Backend::Streamline => crate::streamline::reflex_sleep(frame),
+-            // SAFETY: the host device.
+-            Backend::Nvapi(api) => unsafe { (api.sleep)(api.device as *mut c_void) == 0 },
++        let slept_ok = if let Some(us) = wait {
++            std::thread::sleep(std::time::Duration::from_micros(us));
++            LOCAL_WAITS.fetch_add(1, Relaxed);
++            true
++        } else {
++            match api {
++                Backend::Streamline => crate::streamline::reflex_sleep(frame),
++                // SAFETY: the host device.
++                Backend::Nvapi(api) => unsafe { (api.sleep)(api.device as *mut c_void) == 0 },
++            }
+         };
+         if !slept_ok {
+             REFUSED.fetch_add(1, Relaxed);
+         }
+         let slept = before.elapsed().as_micros() as u64;
++        if let Some(now) = sample {
++            HISTORY.set(if slept_ok && wait.is_none() {
++                [HISTORY.get()[1], Some(Sample { sleep: slept, ..now })]
++            } else {
++                [None; 2]
++            });
++        }
+         crate::host::note_hitch_us(crate::host::HITCH_REFLEX, slept);
+         SLEEPS.fetch_add(1, Relaxed);
+         SLEPT_US.fetch_add(slept, Relaxed);
+@@ -556,6 +641,12 @@ pub(crate) fn line() {
+     if !ACTIVE.load(Relaxed) {
+         return;
+     }
++    if ahead_enabled() {
++        let local = LOCAL_WAITS.swap(0, Relaxed);
++        if local != 0 {
++            tracing::debug!(local, "Reflex ahead: locally paced ticks since the last line");
++        }
++    }
+     let sleeps = SLEEPS.swap(0, Relaxed);
+     let slept = SLEPT_US.swap(0, Relaxed);
+     tracing::debug!(
+@@ -570,3 +661,29 @@ pub(crate) fn line() {
+         REFUSED.swap(0, Relaxed),
+     );
+ }
++
++#[cfg(test)]
++mod ahead_tests {
++    use super::{Sample, local_wait};
++
++    #[test]
++    fn bounded_wait_only_after_stable_driver_ticks() {
++        let first = Sample { mode: 1, at: 0, idle: 0, presents: 4, sleep: 20_000 };
++        let last = Sample { at: 50_000, idle: 1_500, presents: 5, ..first };
++        let now = Sample { at: 100_000, idle: 3_000, presents: 6, ..first };
++        let history = [Some(first), Some(last)];
++        assert_eq!(local_wait(history, now), Some(18_500));
++        assert_eq!(local_wait(history, Sample { idle: 6_500, ..now }), Some(18_000));
++        assert_eq!(local_wait([None, Some(last)], now), None);
++        for rejected in [
++            Sample { idle: 0, ..now },
++            Sample { idle: last.idle, ..now },
++            Sample { idle: 7_000, ..now },
++            Sample { presents: 5, ..now },
++            Sample { mode: 2, ..now },
++            Sample { at: 120_000, ..now },
++        ] {
++            assert_eq!(local_wait(history, rejected), None);
++        }
++    }
++}

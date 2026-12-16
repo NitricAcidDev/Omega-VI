@@ -251,3 +251,22 @@ Patch 93 makes send-as-prepared split a submission into up to 3 groups of
 512 on 12 threads or fewer), to cut the 2.6 ms a frame the card idles waiting
 for an unsent submission at 4K. `OMEGA_SEND_FINE=0` restores upstream values;
 `LARP_SEND_AS_PREPARED_PARTS` and `..._MIN_WEIGHT` still override. Untimed.
+
+### Idle-gap patches 101-103 (overnight 16 December)
+
+Three patches from the FPS revamp plan (card idle gaps, no picture change).
+Each change has an off switch (`NAME=0`). Untimed; the owner tests in play.
+
+- **101 Reflex queue ahead** (`OMEGA_REFLEX_AHEAD=0` off): when both queues
+  sat empty for part of the last frame, the frame-start sleep is shortened by
+  that idle time (at most 2 ms and half the sleep) so recording queues ahead
+  of the card. Bounded, one tick in three at most; may add up to a frame of
+  input latency. Frame generation and XeLL keep the driver's pacing.
+- **102 Copy queue gaps**: `OMEGA_COPY_EARLY_SIGNAL=0` signals the final copy
+  before heap-upload bookkeeping; `OMEGA_COPY_LATE_WAIT=0` checks tile and heap
+  scatter fences just before the copy list is submitted, saving a queue wait
+  when graphics finished meanwhile. `OMEGA_COPY_TWIN_EDGES=1` (opt-in, off by
+  default) trims partly synchronized depth-twin copies.
+- **103 Sharpen scope and thin boost**: `OMEGA_4K_SHARPEN_SYNC=0` restores
+  the wider sync scope around the RCAS dispatch; `OMEGA_THIN_EARLY_BOOST=0`
+  stops boosting a thin-list owner's priority before its list closes.
