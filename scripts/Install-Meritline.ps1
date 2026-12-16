@@ -74,7 +74,7 @@ if ($CurrentRunner -and $ReleaseVersion -and ([version]($ReleaseVersion.TrimStar
         if (Test-Path -LiteralPath $dll -PathType Leaf) { [IO.File]::Replace($temp, $dll, "$dll.previous") }
         else { [IO.File]::Move($temp, $dll) }
         [IO.File]::WriteAllText($marker, $ReleaseVersion.TrimStart('v'))
-        "Meritline $ReleaseVersion installed. Achievement progress was kept."
+        "Meritline $ReleaseVersion installed. Achievement progress was kept. In game: Home or the Xbox Guide button opens it."
     } finally { [IO.File]::Delete($temp) }
     return
 }

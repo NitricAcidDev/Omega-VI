@@ -58,7 +58,7 @@ internal sealed partial class Backend
             canChange = repo is not null && !meritlinePending && !launchPending,
             text = meritlinePending ? (installed ? "Removing Meritline…" : "Downloading Meritline's source and building it (about a minute)…")
                 : meritlineMessage ?? ModSwitchText(installed, settings.MeritlineOn, "Meritline") ?? (installed
-                    ? "Installed. In game: Ctrl+Shift+F11 or the Xbox Guide button opens the list. Switch it off or remove it to start without it."
+                    ? "Installed. In game: Home (Runner NG) or the Xbox Guide button opens the list. Switch it off or remove it to start without it."
                     : "Not installed: the game starts without it, at no cost."),
         };
     }
@@ -115,7 +115,7 @@ internal sealed partial class Backend
                 File.WriteAllText(Path.Combine(VodkaRoot, "meritline-imported.txt"), "1");
             meritlineMessage = installer.ExitCode == 0
                 ? (remove ? "Meritline removed. The game starts without it."
-                    : "Meritline installed. In game: Ctrl+Shift+F11 or the Xbox Guide button.")
+                    : "Meritline installed. In game: Home (Runner NG) or the Xbox Guide button.")
                 : (remove ? "Could not remove Meritline." : "Meritline install failed.") + " See meritline.log in Open logs.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
