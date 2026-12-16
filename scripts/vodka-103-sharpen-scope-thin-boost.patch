@@ -1,0 +1,80 @@
+diff --git a/crates/larp-gpu/src/list/thin.rs b/crates/larp-gpu/src/list/thin.rs
+index 7436f27..88a420c 100644
+--- a/crates/larp-gpu/src/list/thin.rs
++++ b/crates/larp-gpu/src/list/thin.rs
+@@ -42,7 +42,7 @@
+ //! ours or the title's own translate them is tried and chosen while the
+ //! title runs ([`adapt`]).
+ //!
+-//! Translating threads: the logical processors less two, at most 8 (the
++//! Translating threads: half the available logical processors, clamped to 2..=8 (the
+ //! best of 4, 8, 16 and 32 at a heavy spot; more contend inside
+ //! translation).
+ 
+@@ -815,6 +815,13 @@ impl Drop for OwnerGuard<'_> {
+     }
+ }
+ 
++/// Boost active demand-mode translators as their lists are marked required.
++/// OMEGA_THIN_EARLY_BOOST=0 waits until the whole batch has been closed.
++fn early_boost() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| crate::enabled_by_default("OMEGA_THIN_EARLY_BOOST"))
++}
++
+ fn boost_owner(rec: &Recording) {
+     if priority_mode() != PriorityMode::Demand {
+         return;
+@@ -1505,6 +1512,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
+     let prioritize = early_priority();
+     let by_size = largest_first();
+     let demand_boost = priority_mode() == PriorityMode::Demand;
++    let boost_before_close = prioritize && demand_boost && early_boost();
+     let mut priority = None;
+     let mut inline_us = 0u64;
+     let mut sleep_us = 0u64;
+@@ -1538,6 +1546,11 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
+         if prioritize && let Some(r) = &front.recording && !r.done() {
+             priority.get_or_insert_with(Submission::begin);
+             r.required.store(true, Release);
++            // An owner already inside a chunk missed the entry-time boost.
++            // Retry after close as usual in case ownership changes during handoff.
++            if boost_before_close {
++                boost_owner(r);
++            }
+         }
+         front.close();
+         front.submitted = true;
+diff --git a/crates/larp-gpu/src/sharpen.rs b/crates/larp-gpu/src/sharpen.rs
+index ff24463..f928988 100644
+--- a/crates/larp-gpu/src/sharpen.rs
++++ b/crates/larp-gpu/src/sharpen.rs
+@@ -131,6 +131,13 @@ fn uses_rcas_tile(mode: Mode, hdr: bool, tile_opt_in: bool) -> bool {
+ /// SRV, the title output's UAV), which last until its list has run.
+ const VIEWS: u32 = 64;
+ 
++/// OMEGA_4K_SHARPEN_SYNC=0 restores all-shading sync around the scratch SRV read.
++/// Only the sharpening compute dispatch reads it between these two barriers.
++fn compute_sharpen_sync() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| crate::enabled_by_default("OMEGA_4K_SHARPEN_SYNC"))
++}
++
+ /// The first subresource, as a barrier's range.
+ const FIRST: [u32; 6] = [0; 6];
+ 
+@@ -668,7 +675,13 @@ pub(crate) fn record_from(
+     } else {
+         None
+     };
+-    let [src_to_srv, src_to_uav] = crate::barriers::around(src, FIRST, LAYOUT_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE);
++    let [mut src_to_srv, mut src_to_uav] =
++        crate::barriers::around(src, FIRST, LAYOUT_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE);
++    if compute_sharpen_sync() {
++        // Keep both NGX-facing scopes intact, including the unknown preceding SyncAfter.
++        src_to_srv.sync[1] = crate::barriers::SYNC_COMPUTE_SHADING;
++        src_to_uav.sync[0] = crate::barriers::SYNC_COMPUTE_SHADING;
++    }
+     let zone_name = match mode {
+         Mode::Rcas => "layer: AMD RCAS sharpening of DLSS's picture",
+         Mode::Cas => "layer: AMD CAS sharpening of DLSS's picture",
