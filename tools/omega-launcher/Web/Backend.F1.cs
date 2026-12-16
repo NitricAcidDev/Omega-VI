@@ -61,12 +61,12 @@ internal sealed partial class Backend
         RT = Mouse1
         LT = Mouse2
         A = Enter
-        B = R, Backspace
+        B = Backspace, R, C
         X = Space
         Y = F
         LB = Tab
         RB = Q
-        LS = C
+        LS = Shift
         Crouch = Ctrl
         Block = E
         RS = Mouse3
@@ -80,8 +80,8 @@ internal sealed partial class Backend
         LookDown = K
         LookLeft = J
         LookRight = L
-        Sprint = Shift
-        SprintMode = console
+        Sprint = none
+        SprintMode = holda
         Focus = CapsLock
 
         """;
@@ -143,7 +143,7 @@ internal sealed partial class Backend
         if (Launcher.PreviewMode && RunnerIsRunning()) throw new InvalidOperationException("Use F1 while the game is running.");
         if (Launcher.PreviewMode && known == "VehicleAutoCenter" && value is not ("auto" or "on" or "off"))
             throw new ArgumentException("Unknown vehicle auto-center mode.");
-        if (Launcher.PreviewMode && known == "SprintMode" && value is not ("console" or "tap" or "holda" or "click" or "hold"))
+        if (Launcher.PreviewMode && known == "SprintMode" && value is not ("tap" or "holda" or "click" or "hold"))
             throw new ArgumentException("Unknown sprint mode.");
         if (Launcher.PreviewMode && known == "FocusMode" && value is not ("toggle" or "hold"))
             throw new ArgumentException("Unknown focus key mode.");

@@ -8,15 +8,15 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Control | Default |
 | --- | --- |
 | Move | W A S D |
-| Sprint | Shift (sprint only, never crouch, never A / confirm) |
-| Sprint mode | Console: press Shift once to jog, again to sprint, a third press stops; standing still starts over (`SprintMode`: console, tap, holda, click, hold) |
+| Sprint | Left stick click, below (an extra Sprint key that sends A is none by default) |
+| Sprint mode | Hold A (only used with that extra key) |
 | A (confirm) | Enter (Space also confirms in menus and the phone) |
-| B (back / reload) | R, Backspace |
+| B (crouch / reload / back) | Backspace, R, C (Back prompts show Backspace) |
 | X (jump / item) | Space |
 | Y (car in or out) | F |
 | LB / RB | Tab / Q |
-| Left stick click (crouch on foot, gear) | C |
-| Crouch only | Ctrl |
+| Left stick click (sprint in this game) | Shift |
+| Crouch only (B actions off) | Ctrl |
 | Block / counter | E |
 | Focus (LS+RS) | Caps Lock (toggle) |
 | Right stick click | Mouse3 |
@@ -24,4 +24,4 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Menu / View | Esc / M |
 | Fire / Aim | Mouse1 / Mouse2 |
 
-The game itself puts crouch on the left stick click and sprint on A. Shift is never on the left stick line: a saved file that still has Shift on both `LS` and `Sprint` loses it from `LS` (C takes over, taken off B). `OMEGA_SPRINT_LS_MIGRATE=0` keeps the old line.
+In this game B crouches and the left stick click sprints (press once to jog, again to sprint, as on the console). A saved file with C alone on `LS` gets Shift back on `LS` and C on B, and a `Sprint` key equal to an `LS` key is dropped. `OMEGA_LS_SPRINT_MIGRATE=0` keeps the file as written.
