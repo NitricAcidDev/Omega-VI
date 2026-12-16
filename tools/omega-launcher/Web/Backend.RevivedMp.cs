@@ -122,6 +122,9 @@ internal sealed partial class Backend
             ConfigureRevivedRuntime(game, runner);
             SeedMultiplayerDefaultSave(Path.Combine(RevivedMpData, "saves"), game);
             SyncGameSettingsTo(Path.Combine(RevivedMpData, "saves"), game);
+            // The Layer runs the game with its own data folder (CNF-Larp\data); give it the same default save and settings.
+            SeedMultiplayerDefaultSave(Path.Combine(RevivedMpLarp, "data"), game);
+            SyncGameSettingsTo(Path.Combine(RevivedMpLarp, "data"), game);
             ConnectRevivedLauncher(roaming);
             SeedRevivedKeys(roaming);
             var start = new ProcessStartInfo(RevivedMpLauncher)
