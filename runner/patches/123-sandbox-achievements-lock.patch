@@ -23,7 +23,7 @@ diff --git a/apps/larp/src/sandbox_achievements.rs b/apps/larp/src/sandbox_achie
 new file mode 100644
 --- /dev/null
 +++ b/apps/larp/src/sandbox_achievements.rs
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,238 @@
 +//! Omega: no achievements in Sandbox. The title reports achievement progress as
 +//! `"action":"progressUpdate"` request bodies handed to libHttpClient's
 +//! `HCHttpCallRequestSetRequestBodyBytes` / `...String`; an achievements mod
@@ -135,30 +135,72 @@ new file mode 100644
 +    swapped
 +}
 +
++/// libHttpClient's own two body functions, from the one loaded module that exports both.
++/// Not from the title's import slots: Meritline can hook those before the runner gets here
++/// (it watches for the title image on its own thread), and then the slots hold its hooks.
++#[cfg(windows)]
++fn library_exports() -> Option<(usize, usize)> {
++    #[link(name = "kernel32")]
++    unsafe extern "system" {
++        fn GetCurrentProcess() -> *mut c_void;
++        fn K32EnumProcessModules(process: *mut c_void, modules: *mut *mut c_void, size: u32, needed: *mut u32) -> i32;
++        fn GetProcAddress(module: *mut c_void, name: *const u8) -> usize;
++    }
++    let mut modules = vec![std::ptr::null_mut::<c_void>(); 2048];
++    let mut needed = 0u32;
++    // SAFETY: a buffer of the size given; the pseudo handle needs no closing.
++    let ok = unsafe {
++        K32EnumProcessModules(GetCurrentProcess(), modules.as_mut_ptr(), (modules.len() * 8) as u32, &mut needed)
++    };
++    if ok == 0 {
++        return None;
++    }
++    let count = (needed as usize / 8).min(modules.len());
++    let mut found = modules[..count].iter().filter_map(|&module| {
++        // SAFETY: loaded module handles and NUL-terminated names.
++        let bytes = unsafe { GetProcAddress(module, b"HCHttpCallRequestSetRequestBodyBytes\0".as_ptr()) };
++        let string = unsafe { GetProcAddress(module, b"HCHttpCallRequestSetRequestBodyString\0".as_ptr()) };
++        (bytes != 0 && string != 0).then_some((bytes, string))
++    });
++    let first = found.next()?;
++    // Two libraries with these exports: no telling which is the title's.
++    found.next().is_none().then_some(first)
++}
++
++#[cfg(not(windows))]
++fn library_exports() -> Option<(usize, usize)> {
++    None
++}
++
 +/// In a Sandbox run, starts the watcher for the title's two body imports. Call once
 +/// imports are bound.
 +pub fn install(image: &larp_loader::LoadedImage) {
 +    if !active() {
++        println!("sandbox achievements: not a Sandbox run (or OMEGA_SANDBOX_ACHIEVEMENTS_LOCK=0)");
 +        return;
 +    }
-+    let (Some((bytes_rva, real_bytes)), Some((string_rva, real_string))) =
++    let (Some((bytes_rva, bound_bytes)), Some((string_rva, bound_string))) =
 +        (image.bound_import(DLL, BYTES), image.bound_import(DLL, STRING))
 +    else {
-+        tracing::info!("sandbox achievements: the title imports no libHttpClient body calls; nothing to hold back");
++        println!("sandbox achievements: the title imports no libHttpClient body calls; nothing to hold back");
 +        return;
 +    };
-+    if real_bytes == 0 || real_string == 0 {
++    let Some((real_bytes, real_string)) = library_exports() else {
++        println!("sandbox achievements: NOT locked, libHttpClient's exports were not found");
 +        return;
-+    }
++    };
 +    REAL_BYTES.store(real_bytes, Ordering::Release);
 +    REAL_STRING.store(real_string, Ordering::Release);
-+    let base = image.base();
-+    watch(
-+        [
-+            (base + bytes_rva as usize, real_bytes, body_bytes as *const () as usize, &NEXT_BYTES),
-+            (base + string_rva as usize, real_string, body_string as *const () as usize, &NEXT_STRING),
-+        ],
++    println!(
++        "sandbox achievements: watching (slots hold {}, {})",
++        if bound_bytes == real_bytes { "libHttpClient" } else { "a hook" },
++        if bound_string == real_string { "libHttpClient" } else { "a hook" },
 +    );
++    let base = image.base();
++    watch([
++        (base + bytes_rva as usize, real_bytes, body_bytes as *const () as usize, &NEXT_BYTES),
++        (base + string_rva as usize, real_string, body_string as *const () as usize, &NEXT_STRING),
++    ]);
 +}
 +
 +#[cfg(windows)]
@@ -180,7 +222,7 @@ new file mode 100644
 +                // SAFETY: as above.
 +                if unsafe { swap_slot(slot, now, ours) } {
 +                    done[i] = true;
-+                    tracing::info!("sandbox achievements: in front of the hook at {now:#x} (slot {i})");
++                    println!("sandbox achievements: in front of the hook at {now:#x} (slot {i})");
 +                }
 +            }
 +            if done.iter().all(|&d| d) {
