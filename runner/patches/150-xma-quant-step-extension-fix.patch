@@ -1,0 +1,57 @@
+diff --git a/crates/larp-formats/src/xma.rs b/crates/larp-formats/src/xma.rs
+--- a/crates/larp-formats/src/xma.rs
++++ b/crates/larp-formats/src/xma.rs
+@@ -1312,19 +1312,33 @@ impl Decoder {
+             }
+             // Quantisation step (16-bit samples: 90 * 16 >> 4).
+             let mut quant_step = 90;
+-            let mut step = b.signed(6);
++            let step = b.signed(6);
+             quant_step += step;
+             if step == -32 || step == 31 {
+                 let negative = step == -32;
+                 let mut quant = 0;
+-                while b.pos + 5 < b.end {
+-                    step = b.read(5) as i32;
+-                    if step != 31 {
+-                        break;
++                if xma_quant_fix() {
++                    // Omega: upstream 0.7.7 (#1020). Read the extension up to
++                    // the very last 5 bits, and add the final group once.
++                    while b.pos + 5 <= b.end {
++                        let ext = b.read(5) as i32;
++                        quant += ext;
++                        if ext != 31 {
++                            break;
++                        }
++                    }
++                    quant_step += if negative { -quant } else { quant };
++                } else {
++                    let mut step = step;
++                    while b.pos + 5 < b.end {
++                        step = b.read(5) as i32;
++                        if step != 31 {
++                            break;
++                        }
++                        quant += 31;
+                     }
+-                    quant += 31;
++                    quant_step += if negative { -(quant + step) } else { quant + step };
+                 }
+-                quant_step += if negative { -(quant + step) } else { quant + step };
+             }
+             if self.channels_for_cur_subframe == 1 {
+                 self.ch[self.channel_indexes[0]].quant_step = quant_step;
+@@ -1460,6 +1474,12 @@ fn window_overlap(block: &mut [f32], window: &[f32]) {
+     }
+ }
+ 
++/// Omega: on unless `OMEGA_XMA_QUANT_FIX=0` (the old extension reading).
++fn xma_quant_fix() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| !std::env::var_os("OMEGA_XMA_QUANT_FIX").is_some_and(|v| v == "0"))
++}
++
+ fn to_i16(v: f32) -> i16 {
+     (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16
+ }
