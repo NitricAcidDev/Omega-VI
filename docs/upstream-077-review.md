@@ -12,6 +12,15 @@ Base is still upstream v0.7.3 plus our patch stack. 0.7.7 is 50 commits on 0.7.6
 | 149 | #1099 | add the console's secondary sampler LOD bias to the primary one (signs and some decals were sampled too blurry) | `OMEGA_SECONDARY_MIP_BIAS=0` |
 | 150 | #1020 | XMA quantisation-step extension: read up to the last 5 bits, count the final group once (rare audio glitches) | `OMEGA_XMA_QUANT_FIX=0` |
 
+| 152 | #2830 | when Windows maps the game near the top of the address space, look for the HUD-scale and page-pool stub memory below the image as well as above it | `OMEGA_HIGH_ASLR_STUBS=0` |
+
+## Also checked across 0.7.4 to 0.7.6 (not ported)
+
+- DLSS SR release under Ray Reconstruction on small cards: we already have `OMEGA_SR_STANDBY_SQUEEZE`.
+- Promoted-stage descriptor cache poisoning fix and descriptor slot fixes: about 1,000 changed lines in `draw.rs`/`descriptor*`, entangled.
+- Alt+Enter exclusive-fullscreen recovery, View+Menu overlay chord, camera-hook crash log: small but sit in `host.rs`/`gameinput.rs`; low value for us.
+- Settings.ini persist retry, launcher features, HDR sliders, Perf Alerts, Frame Warp, rain fix toggle: launcher/UI or off by default.
+
 ## Ranked, not ported
 
 | Rank | Change | Why not now | Risk |
