@@ -36,7 +36,7 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
                  .with(SOURCE_X, ROUTE_X),
          );
          assert_eq!(route_caps(RouteState { drive_x: true, ..Default::default() }), none.with(SOURCE_X, ROUTE_X));
-@@ -5512,6 +5516,53 @@ mod tests {
+@@ -5512,6 +5516,75 @@ mod tests {
          }
          let keys = driving_keys_of(&b);
          assert!(keys.contains(&(C::LeftStickUp, vec![0x10])) && keys.contains(&(C::LeftStickDown, vec![0x11])));
@@ -87,6 +87,28 @@ diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/
 +            }
 +        }
 +        TEST_NATIVE_BOUND.with(|n| n.set(false));
++    }
++
++    /// Omega: flying, each button prompt's key (the flight caps' inverse of the bindings'
++    /// lines) presses that button, or its control natively (yaw, gear, pitch).
++    #[test]
++    fn every_aircraft_prompt_names_a_key_that_presses_its_button() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let caps = b.flight.caps;
++        for source in [4u8, 5, 6, 7, 8, 10, 11] {
++            let line = caps.foot_label(source).unwrap_or(source);
++            let Some(key) = b.buttons.iter()
++                .filter(|&&(vk, bit)| bit == PAD_SOURCES[usize::from(line)] && larp_game::prompts::key_has_label(vk) && !is_mouse_button(vk))
++                .map(|&(vk, _)| vk).next() else { continue };
++            let held = [ks(key)];
++            let pad = eval_pad(&b, |vk| key_held(&held, vk), &held, Seat::AircraftPilot, false, false, UiMode::None,
++                PadState::default(), 0, [0.0; 2], GameplayControls::default());
++            // Keys the flight controls take (yaw, gear, pitch) press no button on purpose.
++            let flight_key = b.flight.consumed.contains(&key) || b.flight.gear == key
++                || [b.aircraft_yaw_left, b.aircraft_yaw_right].contains(&key);
++            assert!(flight_key || pad.buttons & PAD_SOURCES[usize::from(source)] != 0,
++                "source {source} shows key {key:#04x} (line {line}) but pressed {:#x}", pad.buttons);
++        }
      }
  
      #[test]
