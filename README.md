@@ -31,10 +31,10 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 - **Controls**: Xbox and DualSense controllers, or keyboard and mouse with raw-input mouse look
   and Grand Theft Auto V style key bindings. Button prompts follow what you use (keyboard, Xbox
   or PlayStation pictures) and show the key that really presses each button.
-- **Mods**, each with its own on/off switch: Kerosene, Kerosene Multiplayer, Meritline
-  achievements, ReVIvedMP and DLSS neural rendering.
+- **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
+  rendering, plus the multiplayer options VI-MP and ReVIvedMP.
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
-  Sandbox or the multiplayer mod, and for VI-MP and ReVIved the server and player count, with no
+  Sandbox or the multiplayer option, and for VI-MP and ReVIved the server and player count, with no
   paths, accounts or addresses.
 - **Single Player Story and Sandbox**: Sandbox has its own saves, starts from a chapter-one
   save, and never unlocks achievements (the list stays viewable).
@@ -240,26 +240,48 @@ changed in F1 → **Key bindings** (`bindings.ini`); `InvertY = 1` there inverts
 triggers and light bar are in the launcher's input settings. **Button prompts** picks keyboard,
 Xbox or PlayStation pictures (Auto follows the controls).
 
-## Mods
+## Mods and multiplayer
 
-Optional, all off until installed on the launcher's **Mods** page; each installs or removes with
-the game closed. Every installed mod has an on/off switch: off, it stays installed with its own
-settings but loads nothing from the next start on.
+Everything here is optional and installed from the launcher's **Mods** page with the game closed.
+Installers download a pinned release, check it against a published hash and put it in Omega's
+folders; **Mod updates** at the top of the page checks for newer releases and updates installed mods
+while the game is closed. Each installed item has a **Load** switch: off, it stays installed with its
+own settings but loads nothing from the next start on.
 
-| Mod | Switch | Key in game |
+### Mods
+
+| Mod | What it does | Switch | In game |
+| --- | --- | --- | --- |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit | A story-mode mod menu: vehicles, weapons, wardrobe, teleports, noclip and more, offline only. Recommended: it fixes the game's weather bug. Leave its **Fix Game Weather** off for now (in Kerosene 0.13.0 it stalls the game under Omega) | **Load Kerosene** | **F4** (controller: RB + d-pad left); **F5** toggles Omega's first-person view |
+| [Meritline](https://github.com/iamdopamine/Meritline) by iamdopamine | Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore. Unlocks are kept in Omega's folder. Sandbox never unlocks achievements | **Load Meritline** | **Home** or the Xbox Guide button; Ctrl+Shift+F11 in the older runner |
+| DLSS neural rendering | NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card, and your own NVIDIA-signed `nvngx_dlssnr.dll`: Omega never downloads or ships it | **Neural rendering** (also live in F1) | F1 |
+| Custom mods | Your own compatible `.asi` or `.dll` files in the mods folder (the card appears when there are some), picked up on the next story launch | | |
+
+Frame generation for older RTX cards through someone else's **MFG unlocker** mod is a separate
+toggle under **Settings** (it downloads the mod at the next start).
+
+### Multiplayer
+
+These are separate multiplayer projects, not mods, but they are installed and switched from the same
+page. Multiplayer uses its own saves and starts from the Sandbox default save; the start menu shows
+a **Multiplayer** tile when one is installed.
+
+| Option | What it is | Switch |
 | --- | --- | --- |
-| [Kerosene](https://github.com/ACDevkit/Kerosene) mod menu | **Load Kerosene** | F4 menu (RB + d-pad left); F5 first person (Omega) |
-| [Kerosene Multiplayer](https://github.com/Satanas1275/Kerosene-multiplayer) (needs Kerosene on) | **Load Kerosene Multiplayer** | Kerosene > Addons > Kerosene Multi |
-| [Meritline](https://github.com/iamdopamine/Meritline) achievements | **Load Meritline** | Home or Guide |
-| [ReVivedMP](https://github.com/ReVIvedMP/ReVIved-MP) multiplayer | **Load ReVivedMP** | Host or join from its setup window |
-| DLSS neural rendering (your own `nvngx_dlssnr.dll`) | **Neural rendering** | live in F1 |
+| [VI-MP](https://portwatch-vi.xyz/mods/#vi-mp) by bcortezf | Dedicated-server multiplayer with a server browser. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session | **Load VI-MP** |
+| [ReVIvedMP](https://github.com/ReVIvedMP/ReVIved-MP) | Community multiplayer. Omega installs and verifies the official Windows package, then opens its **Host or join** setup; current connections use a home network or VPN | **Load ReVivedMP** |
 
-See the external [VI-MP listing on PortWatch VI](https://portwatch-vi.xyz/mods/#vi-mp) for
-requirements and setup. Off renames a mod's loadable file to `<name>.off`; the switches are
-`KeroseneOn`, `KeroseneMultiOn`, `MeritlineOn` and `RevivedMpOn` in the launcher's
-`settings.json`. `scripts/Set-KeroseneKeys.ps1` sets Kerosene's menu to F4 and noclip to Page Up
-(its defaults clash with the runner's fullscreen and memory-flush keys). The installers
-(`scripts/Install-*.ps1`) say where each mod comes from and how it is checked.
+### Removed
+
+The **ScriptHook VI** trainer card, **4 Players Co-op** and the old First Person mod are no longer
+offered (Kerosene has a first-person view), and the Kerosene Multiplayer addon has no card on the
+Mods page.
+
+The switches are stored in the launcher's `settings.json`. Off renames a mod's loadable file to
+`<name>.off` (the runner loads only `*.dll` from its mods folder). `scripts/Set-KeroseneKeys.ps1` sets
+Kerosene's menu to F4 and noclip to Page Up, because its defaults clash with the runner's fullscreen
+and memory-flush keys. The installers (`scripts/Install-*.ps1`) say where each item comes from and
+how it is checked.
 
 ## Migrate an old installation
 
