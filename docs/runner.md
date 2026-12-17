@@ -153,7 +153,19 @@ The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Ome
 - **Switch:** `discord_presence` (on by default) in settings.ini, **Discord presence** on the Display page of F1 and in the launcher's Display settings. Both change it live while the game runs (the runner reads settings.ini every half second for this one option). `OMEGA_DISCORD=0` turns it off for a run.
 - **Dynamic to the running title (`vodka-95`):** the title's name comes from its `MicrosoftGame.config`, and the large picture is its store art, looked up once at start in Microsoft's public catalog by the manifest's store id (`curl.exe`, an https address Discord shows directly; nothing is uploaded). It falls back to `large_image` of `discord.ini`, then the Omega VI icon. The small picture is the Omega VI icon, an https address in this repository (`branding/omega.png`), so no art needs uploading to Discord. `art_lookup = 0` in `discord.ini` skips the lookup.
 - **Application id:** Discord only shows presence for a registered application. The Omega VI application's id (public, not a secret) is `DEFAULT_APP_ID` in `discord.rs`, so every install has it. `OMEGA_DISCORD_APP_ID` or `app_id = <id>` in `%LOCALAPPDATA%\Omega\discord.ini` overrides it. The big "Playing …" text is the application's name, so the title's name shows on the line under it.
-- **`discord.ini` keys** (all optional): `app_id`, `large_image`, `small_image`, `small_text` (`Using Omega VI`), `button_label`, `button_url` (HTTPS only), `art_lookup`.
+- **`discord.ini` keys** (all optional): `app_id`, `large_image`, `small_image`, `small_text` (`Using Omega VI`), `button_label`, `button_url` (HTTPS only), `art_lookup`, `show_server`, `show_players`.
+- **What the two text lines say (`vodka-127`):** the mode first, then who is playing with you.
+
+  | Mode | First line | Second line |
+  | --- | --- | --- |
+  | Story | `Story mode` | `Single player` |
+  | Sandbox (Single Player page or Kerosene sandbox) | `Sandbox mode` | `Single player` |
+  | VI-MP | `Multiplayer · VI-MP` | the server's announced name and `2 of 32 players` |
+  | ReVIved MP | `Multiplayer · ReVIved MP` | `3 of 16 players` (the mod does not name its server) |
+  | Kerosene Multiplayer | `Co-op · Kerosene MP` | `Online co-op` (no count: the add-on writes none) |
+
+  The launcher names the mode in `OMEGA_PRESENCE_MODE` (`story`, `sandbox`, `vimp`, `revived`, `kerosene`); a runner started without it works the mode out from `OMEGA_SINGLE_MODE`, `OMEGA_SANDBOX`, `VIMP_CONFIG`, `OMEGA_REVIVED_RUNNER` and `OMEGA_COOP_SAVE_DIR`. For the two mods that log who is in, the runner reads the mod's own log every 3 s while the presence is on (`OMEGA_PRESENCE_LOG_DIR`: VI-MP's `session-mods` folder, ReVIved's `sessions` folder) and updates Discord when the text changed, at most every 5 s. VI-MP's count is the player itself plus the named players its log has shown and not dropped; ReVIved's is the join/leave list of its client log. Both are best effort: a mod that stops logging leaves the last count.
+- **Privacy:** only the mode, a server name and a count leave the PC. Player names, addresses, ports, file paths and account names are never read into the text. A server name that looks like an IPv4 or IPv6 address, `host:port`, a host name with dots, `localhost`, a mail address or a path is dropped (VI-MP then shows only the count), control characters are removed and the name is cut to 40 characters. `show_server = 0` and `show_players = 0` in `discord.ini` hide either part; the `discord_presence` switch (and `OMEGA_DISCORD=0`) still turns the whole presence off.
 
 ## Runner NG update recovery
 

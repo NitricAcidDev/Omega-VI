@@ -350,6 +350,10 @@ internal sealed partial class Backend
         // can start (its saves, or the chapter one save that makes them, exist).
         soloSandbox &= storyStart;
         start.Environment["OMEGA_SINGLE_MODE"] = soloSandbox ? "sandbox" : "story";
+        // What the Discord presence says (story, sandbox, vimp, revived, kerosene), and the folder
+        // of the multiplayer mod's log it reads the server and player count from (none here).
+        start.Environment["OMEGA_PRESENCE_MODE"] = soloSandbox ? "sandbox" : "story";
+        start.Environment.Remove("OMEGA_PRESENCE_LOG_DIR");
         // Picked on the Single Player page: the runner goes straight into the game once ready.
         start.Environment["OMEGA_SINGLE_DIRECT"] = storyStart && singleDirect ? "1" : "0";
         start.Environment["OMEGA_SOLO_SANDBOX"] = storyStart && SoloSandboxReady(exe, repo) ? "1" : "0";
@@ -402,6 +406,7 @@ internal sealed partial class Backend
             start.Environment["OMEGA_SHARED_TITLE_STORAGE"] = Path.Combine(start.Environment["LARP_DATA_DIR"]!, titleId, "storage");
             start.Environment["LARP_DATA_DIR"] = KeroseneSessionSaves;
             start.Environment["OMEGA_COOP_SAVE_DIR"] = Path.Combine(KeroseneSessionSaves, titleId, "saves");
+            start.Environment["OMEGA_PRESENCE_MODE"] = "kerosene";
             start.Environment["OMEGA_STORY_MODS_DIR"] = KeroseneMods;
         }
         start.Environment["OMEGA_FLUXER_URL"] = FluxerInvite;

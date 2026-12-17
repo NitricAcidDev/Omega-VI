@@ -159,6 +159,9 @@ internal sealed partial class Backend
         if (storyPid is { } pid)
             start.Environment["OMEGA_VI_MP_STORY_PID"] = pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["VIMP_LOG_UPLOAD"] = "0";
+        // Discord presence: VI-MP writes its log (server name, who is in) into the session mods folder.
+        start.Environment["OMEGA_PRESENCE_MODE"] = "vimp";
+        start.Environment["OMEGA_PRESENCE_LOG_DIR"] = sessionMods;
         start.Environment["LARP_DATA_DIR"] = ViMpData;
         start.Environment["LARP_MODS_DIR"] = sessionMods;
         start.Environment["LARP_NO_MODS"] = "0";

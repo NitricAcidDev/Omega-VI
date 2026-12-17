@@ -863,7 +863,7 @@ const SHORT_GRAPHICS_HELP = {
   frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
   reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",
   vsync: "Waits for the screen's refresh so the picture never tears. Can add lag. Off by default.",
-  discord_presence: "Shows on Discord that you are playing with Omega VI, with a Download Omega VI button. Works while playing.",
+  discord_presence: "Shows on Discord that you are playing with Omega VI: the mode (Story, Sandbox or the multiplayer mod) and, online, the server name and how many players are in. No names, addresses or paths. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
 };
 const PREVIEW_SECTIONS = {
