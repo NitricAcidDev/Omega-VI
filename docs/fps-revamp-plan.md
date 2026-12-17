@@ -74,3 +74,13 @@ Matched runs need the same scene. The 15 December 0.7.3 runs started from the
 same save but saw 3,800 to 10,700 draws a frame, so walk-based runs cannot
 compare builds. Compare with `LARP_CARD_TIMES` per-shader GPU time (it does
 not depend on the scene) or with a fixed camera that does not move.
+
+## Overnight code-only change, 16-17 December
+
+- `vodka-140`: `LARP_PIXEL_WAVE_SKIP=1` (off by default) now lets pixel shaders with no
+  derivative, implicit-LOD sample, quad or wave op, discard or unknown call use the
+  wave skip (`guarded.rs`). Before, the switch only enabled uniform gating, so the
+  earlier "no result" run was a full shader recompile, not a hang. Unit tests only.
+  To test: set the switch to 1, let the first launch compile shaders, then compare
+  card times and look for lighting flicker. Scoped barriers and batch detile are already
+  on by default since vodka-92, so no A/B of those is left.
