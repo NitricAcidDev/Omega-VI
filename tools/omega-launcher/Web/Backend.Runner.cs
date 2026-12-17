@@ -406,7 +406,6 @@ internal sealed partial class Backend
             start.Environment["OMEGA_SHARED_TITLE_STORAGE"] = Path.Combine(start.Environment["LARP_DATA_DIR"]!, titleId, "storage");
             start.Environment["LARP_DATA_DIR"] = KeroseneSessionSaves;
             start.Environment["OMEGA_COOP_SAVE_DIR"] = Path.Combine(KeroseneSessionSaves, titleId, "saves");
-            start.Environment["OMEGA_PRESENCE_MODE"] = "kerosene";
             start.Environment["OMEGA_STORY_MODS_DIR"] = KeroseneMods;
         }
         start.Environment["OMEGA_FLUXER_URL"] = FluxerInvite;
