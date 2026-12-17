@@ -1,0 +1,92 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1888,7 +1888,9 @@ struct RouteState {
+ fn route_caps(state: RouteState) -> larp_game::prompts::RouteCaps {
+     let mut caps = larp_game::prompts::RouteCaps::default();
+     if state.equipment_wheel {
+-        caps = caps.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R);
++        caps = caps.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R)
++            // R is RB in the wheel, so a B prompt shows Backspace, which still presses B.
++            .with(SOURCE_B, ROUTE_BACK);
+         // Omega: X uses the selected item (Zombix heals); the X key does it.
+         if state.wheel_keys {
+             caps = caps.with(SOURCE_X, ROUTE_X);
+@@ -3076,6 +3078,8 @@ fn eval_pad_with(
+                 && !(map && bit == B && ls_key(vk))
+                 && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
++                // Omega: the horn has its own key; a key shared with another line (C is also B) does not honk it.
++                && !(horn_active && bit == LEFT_STICK && b.buttons.iter().any(|&(k, other)| k == vk && other != LEFT_STICK))
+                 && !(handbrake_active && vk == b.handbrake)
+                 && !(yaw_left_vk != 0 && vk == yaw_left_vk)
+                 && !(yaw_right_vk != 0 && vk == yaw_right_vk)
+@@ -5292,12 +5296,12 @@ mod tests {
+         // The open wheel: A and D switch categories (LT/RT), R is RB.
+         assert_eq!(
+             route_caps(RouteState { equipment_wheel: true, ..dialogue }),
+-            none.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R),
++            none.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R).with(SOURCE_B, ROUTE_BACK),
+         );
+         // With the wheel keys, its X prompt shows the X key.
+         assert_eq!(
+             route_caps(RouteState { equipment_wheel: true, wheel_keys: true, ..dialogue }),
+-            none.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R)
++            none.with(SOURCE_LT, ROUTE_LEFT).with(SOURCE_RT, ROUTE_RIGHT).with(SOURCE_RB, ROUTE_R).with(SOURCE_B, ROUTE_BACK)
+                 .with(SOURCE_X, ROUTE_X),
+         );
+         assert_eq!(route_caps(RouteState { drive_x: true, ..Default::default() }), none.with(SOURCE_X, ROUTE_X));
+@@ -5512,6 +5516,53 @@ mod tests {
+         }
+         let keys = driving_keys_of(&b);
+         assert!(keys.contains(&(C::LeftStickUp, vec![0x10])) && keys.contains(&(C::LeftStickDown, vec![0x11])));
++        // The crouch key (C, on the LS line) never honks: only the horn key does.
++        for seat in [Seat::Driver, Seat::BoatDriver] {
++            for (vk, honks) in [(b'C', false), (b'E', true)] {
++                let held = [ks(vk)];
++                let pad = eval_pad(&b, |k| key_held(&held, k), &held, seat, false, false, UiMode::None,
++                    PadState::default(), 0, [0.0; 2], GameplayControls::default());
++                assert_eq!(pad.buttons & LEFT_STICK != 0, honks, "{seat:?} key {vk:#04x}");
++            }
++        }
++    }
++
++    /// Omega: the weapon wheel, menus and phone, and a passenger seat: each button prompt's
++    /// key presses that button there (the wheel's B shows Backspace, R is RB there).
++    #[test]
++    fn every_wheel_menu_and_passenger_prompt_names_a_key_that_presses_its_button() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let routes = route_keys_of(&b);
++        let buttons = A | B | X | Y | LEFT_SHOULDER | RIGHT_SHOULDER;
++        TEST_NATIVE_BOUND.with(|n| n.set(true));
++        // (name, route state, seat, wheel open, ui)
++        let contexts = [
++            ("wheel", RouteState { equipment_wheel: true, wheel_keys: true, ..Default::default() }, Seat::None, true, UiMode::None),
++            ("menu", RouteState { back_menu: back_menu_caps(true, false, false), ..Default::default() }, Seat::None, false, UiMode::Menu),
++            ("phone", RouteState { back_menu: back_menu_caps(false, true, false), menu_accept: true, ..Default::default() }, Seat::None, false, UiMode::None),
++            ("passenger", RouteState::default(), Seat::Passenger, false, UiMode::None),
++        ];
++        for (name, state, seat, wheel, ui) in contexts {
++            let caps = route_caps(state);
++            for source in [4u8, 5, 6, 7, 8, 11] {
++                let key = match caps.slot(source) {
++                    Some(slot) => routes[slot].expect("route key"),
++                    None => b.buttons.iter()
++                        .filter(|&&(vk, bit)| bit == PAD_SOURCES[usize::from(source)] && larp_game::prompts::key_has_label(vk) && !is_mouse_button(vk))
++                        .map(|&(vk, _)| vk).next()
++                        .unwrap_or_else(|| panic!("{name} source {source}: no key")),
++                };
++                let held = [ks(key)];
++                let pad = eval_pad(&b, |vk| key_held(&held, vk), &held, seat, false, wheel, ui,
++                    PadState::default(), 0, [0.0; 2], GameplayControls::default());
++                let want = PAD_SOURCES[usize::from(source)];
++                // A phone's Enter is the title's own accept (native), not the pad.
++                let native = name == "phone" && (source == SOURCE_A || source == SOURCE_X); // menu accept gates the native jump there (not modelled)
++                assert!(native || pad.buttons & want != 0, "{name} source {source} key {key:#04x}: pressed {:#x}", pad.buttons);
++                assert!(native || pad.buttons & buttons & !want == 0, "{name} source {source} key {key:#04x} also pressed {:#x}", pad.buttons);
++            }
++        }
++        TEST_NATIVE_BOUND.with(|n| n.set(false));
+     }
+ 
+     #[test]
