@@ -1,0 +1,220 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -414,6 +414,13 @@ pub(crate) struct NativeActionSettings {
+     pub switch_shoulder: u8,
+     pub dive: u8,
+     pub vehicle_aim: u8,
++    /// Omega: extra native keys (patch 152). 0 = off.
++    pub camera_view: u8,
++    pub look_behind: u8,
++    pub radio_next: u8,
++    pub radio_prev: u8,
++    pub holster: u8,
++    pub prev_weapon: u8,
+ }
+ 
+ impl Default for NativeActionSettings {
+@@ -428,6 +435,12 @@ impl Default for NativeActionSettings {
+             switch_shoulder: b'X',
+             dive: 0x11, // Ctrl
+             vehicle_aim: 2, // Mouse2
++            camera_view: b'V',
++            look_behind: b'B',
++            radio_next: 0xBE, // Period
++            radio_prev: 0xBC, // Comma
++            holster: b'Z',
++            prev_weapon: 5, // Mouse4
+         }
+     }
+ }
+@@ -482,6 +495,12 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+     ControlMeta { key: "SwitchShoulder", aliases: &["switch_shoulder"], label: "Switch Shoulder (Aiming)", about: "Native PC camera shoulder swap while aiming on foot without jumping (requires NativeActions=1).", default_text: "X" },
+     ControlMeta { key: "Dive", aliases: &["dive"], label: "Swim Dive (Native)", about: "Native PC underwater dive key while swimming (requires NativeActions=1).", default_text: "Ctrl" },
+     ControlMeta { key: "VehicleAim", aliases: &["vehicle_aim"], label: "Vehicle Drive-By Aim", about: "Native PC car/boat drive-by aim without braking or opening Weapon Wheel (requires NativeActions=1).", default_text: "Mouse2" },
++    ControlMeta { key: "CameraView", aliases: &["camera_view"], label: "Camera View / Cinematic (hold)", about: "Native PC camera view change; hold for the cinematic camera (requires NativeActions=1; none turns it off).", default_text: "V" },
++    ControlMeta { key: "LookBehind", aliases: &["look_behind"], label: "Look Behind (Vehicle)", about: "Native PC look behind in vehicles (requires NativeActions=1; none turns it off).", default_text: "B" },
++    ControlMeta { key: "RadioNext", aliases: &["radio_next"], label: "Radio Next Station", about: "Native PC next radio station in vehicles (requires NativeActions=1; none turns it off).", default_text: "Period" },
++    ControlMeta { key: "RadioPrev", aliases: &["radio_prev"], label: "Radio Previous Station", about: "Native PC previous radio station in vehicles (requires NativeActions=1; none turns it off).", default_text: "Comma" },
++    ControlMeta { key: "Holster", aliases: &["holster"], label: "Holster / Unholster Weapon", about: "Native PC holster toggle on foot (requires NativeActions=1; none turns it off).", default_text: "Z" },
++    ControlMeta { key: "PrevWeapon", aliases: &["prev_weapon"], label: "Previous Weapon (Quick Select)", about: "Native PC previous-weapon tap, same as wheel up on foot (requires NativeActions=1; none turns it off).", default_text: "Mouse4" },
+     ControlMeta { key: "RightStickMouse", aliases: &["right_stick_mouse"], label: "Mouse -> Right Stick", about: "Hold under NativeAim=1 for a steady 360-degree Right Stick with mouse (hotwiring/lockpicking/fishing).", default_text: "Alt" },
+     ControlMeta { key: "LookUp", aliases: &[], label: "Right Stick Up (Minigame)", about: "Keyboard Right Stick up fallback. Hold the mouse right-stick modifier (default Alt) for full WASD in vehicles.", default_text: "I" },
+     ControlMeta { key: "LookDown", aliases: &[], label: "Right Stick Down (Minigame)", about: "Keyboard Right Stick down fallback (hotwiring/lockpicking).", default_text: "K" },
+@@ -516,6 +535,12 @@ QuickThrow = G
+ SwitchShoulder = X
+ Dive = Ctrl
+ VehicleAim = Mouse2
++CameraView = V
++LookBehind = B
++RadioNext = Period
++RadioPrev = Comma
++Holster = Z
++PrevWeapon = Mouse4
+ Handbrake = Space
+ AircraftYawLeft = Q
+ AircraftYawRight = E
+@@ -1106,6 +1131,8 @@ impl Bindings {
+             b.horn, b.handbrake, b.aircraft_yaw_left, b.aircraft_yaw_right, b.aircraft_gear,
+             b.right_stick_mouse, b.native_actions.headlights, b.native_actions.quick_throw,
+             b.native_actions.switch_shoulder, b.native_actions.dive, b.native_actions.vehicle_aim,
++            b.native_actions.camera_view, b.native_actions.look_behind, b.native_actions.radio_next,
++            b.native_actions.radio_prev, b.native_actions.holster, b.native_actions.prev_weapon,
+         ];
+         fn unique(keys: impl Iterator<Item = u8>) -> impl Iterator<Item = u8> {
+             let mut seen = [false; 256];
+@@ -1305,6 +1332,30 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
+             b.native_actions.vehicle_aim = single()?;
+             continue;
+         }
++        if out.eq_ignore_ascii_case("CameraView") || out.eq_ignore_ascii_case("camera_view") {
++            b.native_actions.camera_view = single()?;
++            continue;
++        }
++        if out.eq_ignore_ascii_case("LookBehind") || out.eq_ignore_ascii_case("look_behind") {
++            b.native_actions.look_behind = single()?;
++            continue;
++        }
++        if out.eq_ignore_ascii_case("RadioNext") || out.eq_ignore_ascii_case("radio_next") {
++            b.native_actions.radio_next = single()?;
++            continue;
++        }
++        if out.eq_ignore_ascii_case("RadioPrev") || out.eq_ignore_ascii_case("radio_prev") {
++            b.native_actions.radio_prev = single()?;
++            continue;
++        }
++        if out.eq_ignore_ascii_case("Holster") || out.eq_ignore_ascii_case("holster") {
++            b.native_actions.holster = single()?;
++            continue;
++        }
++        if out.eq_ignore_ascii_case("PrevWeapon") || out.eq_ignore_ascii_case("prev_weapon") {
++            b.native_actions.prev_weapon = single()?;
++            continue;
++        }
+         if out.eq_ignore_ascii_case("Focus") {
+             has_actions = true;
+             if !focus_explicit {
+@@ -1401,6 +1452,8 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
+                 b.handbrake, b.aircraft_yaw_left, b.aircraft_yaw_right, b.aircraft_gear, b.right_stick_mouse,
+                 b.native_actions.headlights, b.native_actions.quick_throw, b.native_actions.switch_shoulder,
+                 b.native_actions.dive, b.native_actions.vehicle_aim,
++                b.native_actions.camera_view, b.native_actions.look_behind, b.native_actions.radio_next,
++                b.native_actions.radio_prev, b.native_actions.holster, b.native_actions.prev_weapon,
+             ].contains(&key)
+     };
+     // Older files do not declare Horn. Never take N from another action
+@@ -2363,6 +2416,24 @@ pub(crate) fn format_binding(control_key: &str) -> String {
+     if control_key.eq_ignore_ascii_case("VehicleAim") {
+         return fmt_one(b.native_actions.vehicle_aim);
+     }
++    if control_key.eq_ignore_ascii_case("CameraView") {
++        return fmt_one(b.native_actions.camera_view);
++    }
++    if control_key.eq_ignore_ascii_case("LookBehind") {
++        return fmt_one(b.native_actions.look_behind);
++    }
++    if control_key.eq_ignore_ascii_case("RadioNext") {
++        return fmt_one(b.native_actions.radio_next);
++    }
++    if control_key.eq_ignore_ascii_case("RadioPrev") {
++        return fmt_one(b.native_actions.radio_prev);
++    }
++    if control_key.eq_ignore_ascii_case("Holster") {
++        return fmt_one(b.native_actions.holster);
++    }
++    if control_key.eq_ignore_ascii_case("PrevWeapon") {
++        return fmt_one(b.native_actions.prev_weapon);
++    }
+     if control_key.eq_ignore_ascii_case("RightStickMouse") {
+         return fmt_one(b.right_stick_mouse);
+     }
+@@ -7081,6 +7152,27 @@ mod tests {
+         assert_eq!(b.native_actions.dive, 0x11);
+         assert_eq!(b.native_actions.vehicle_aim, 2);
+ 
++        // Patch 152: five more native keys, each free of every other binding and each switchable off.
++        let n = b.native_actions;
++        assert_eq!(
++            (n.camera_view, n.look_behind, n.radio_next, n.radio_prev, n.holster, n.prev_weapon),
++            (b'V', b'B', 0xBE, 0xBC, b'Z', 5)
++        );
++        for vk in [n.camera_view, n.look_behind, n.radio_next, n.radio_prev, n.holster, n.prev_weapon] {
++            assert!(
++                !b.buttons.iter().any(|&(k, _)| k == vk)
++                    && !b.axes.iter().any(|axis| axis.contains(&vk))
++                    && !b.sprint.contains(&vk)
++                    && !b.focus.contains(&vk)
++                    && ![b.horn, b.handbrake, b.aircraft_yaw_left, b.aircraft_yaw_right, b.aircraft_gear,
++                        b.right_stick_mouse, n.headlights, n.quick_throw, n.switch_shoulder, n.dive, n.vehicle_aim]
++                        .contains(&vk),
++                "native key {vk:#x} clashes with another binding"
++            );
++        }
++        let off = parse(&DEFAULT_BINDINGS_INI.replace("CameraView = V", "CameraView = none").replace("Holster = Z", "Holster = G")).unwrap();
++        assert_eq!((off.native_actions.camera_view, off.native_actions.holster), (0, b'G'));
++
+         // Aiming on foot (Mouse2 + X): X is suppressed from Xbox X so only native shoulder swap fires.
+         let aim_x = eval_pad(
+             &b,
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -307,10 +307,21 @@ const SLOT_GAME_MENU_ACCEPT: usize = 13;
+ const SLOT_MELEE_A: usize = 14;
+ /// Omega: fist-fight block and counter on their own key (`Block`, default E).
+ const SLOT_BLOCK: usize = 15;
+-const SLOT_COUNT: usize = 16;
++const SLOT_CAMERA: usize = 16;
++const SLOT_LOOK_BEHIND: usize = 17;
++const SLOT_RADIO_NEXT: usize = 18;
++const SLOT_RADIO_PREV: usize = 19;
++const SLOT_HOLSTER: usize = 20;
++const SLOT_COUNT: usize = 21;
+ 
+ /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
+-const PATCH_TARGETS: [(u32, usize, &str); 17] = [
++const PATCH_TARGETS: [(u32, usize, &str); 23] = [
++    (joaat("INPUT_NEXT_CAMERA"), SLOT_CAMERA, "INPUT_NEXT_CAMERA"),
++    (joaat("INPUT_VEH_CIN_CAM"), SLOT_CAMERA, "INPUT_VEH_CIN_CAM"),
++    (joaat("INPUT_VEH_LOOK_BEHIND"), SLOT_LOOK_BEHIND, "INPUT_VEH_LOOK_BEHIND"),
++    (joaat("INPUT_VEH_NEXT_RADIO"), SLOT_RADIO_NEXT, "INPUT_VEH_NEXT_RADIO"),
++    (joaat("INPUT_VEH_PREV_RADIO"), SLOT_RADIO_PREV, "INPUT_VEH_PREV_RADIO"),
++    (joaat("INPUT_SELECT_WEAPON_UNARMED"), SLOT_HOLSTER, "INPUT_SELECT_WEAPON_UNARMED"),
+     (HASH_MELEE_BLOCK, SLOT_MELEE_A, "INPUT_MELEE_BLOCK"),
+     (HASH_MELEE_COUNTER, SLOT_MELEE_A, "INPUT_MELEE_COUNTER"),
+     (HASH_GAME_MENU_ACCEPT, SLOT_GAME_MENU_ACCEPT, "INPUT_GAME_MENU_ACCEPT"),
+@@ -2370,7 +2381,7 @@ unsafe fn feed_slots(
+ 
+     let desired: [bool; SLOT_COUNT] = [
+         wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
+-        wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT
++        (wheel_dir == Some(WheelDir::Up) && !radial) || (in_world && !radial && vk_down(cfg.prev_weapon)), // SLOT_WHEEL_PREV_FOOT
+         wheel_dir == Some(WheelDir::Down) && radial && !radio_triggers, // SLOT_WHEEL_NEXT_HUD
+         wheel_dir == Some(WheelDir::Up) && radial && !radio_triggers,   // SLOT_WHEEL_PREV_HUD
+         in_world && vk_down(cfg.headlights),          // SLOT_HEADLIGHTS
+@@ -2386,6 +2397,11 @@ unsafe fn feed_slots(
+             && (vk_down(0x0d) || (wheel_space_confirm && vk_down(0x20)) || wheel_click), // SLOT_GAME_MENU_ACCEPT
+         melee_a,                                     // SLOT_MELEE_A
+         block,                                       // SLOT_BLOCK
++        in_world && vk_down(cfg.camera_view),        // SLOT_CAMERA
++        in_world && vk_down(cfg.look_behind),        // SLOT_LOOK_BEHIND
++        in_world && vk_down(cfg.radio_next),         // SLOT_RADIO_NEXT
++        in_world && vk_down(cfg.radio_prev),         // SLOT_RADIO_PREV
++        in_world && vk_down(cfg.holster),            // SLOT_HOLSTER
+     ];
+ 
+     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
+@@ -2657,6 +2673,13 @@ mod tests {
+         assert_eq!(button_src(SLOT_MELEE_A), 0x102e);
+         assert_eq!(button_src(SLOT_BLOCK), 0x102f);
+         assert!(PATCH_TARGETS.iter().all(|&(h, slot, _)| slot < SLOT_COUNT && slot_for_hash(h).is_some()));
++        // Patch 152: the five extra native keys each have a slot of their own.
++        assert_eq!(slot_for_hash(joaat("INPUT_NEXT_CAMERA")), Some(SLOT_CAMERA));
++        assert_eq!(slot_for_hash(joaat("INPUT_VEH_CIN_CAM")), Some(SLOT_CAMERA));
++        assert_eq!(slot_for_hash(joaat("INPUT_VEH_LOOK_BEHIND")), Some(SLOT_LOOK_BEHIND));
++        assert_eq!(slot_for_hash(joaat("INPUT_VEH_NEXT_RADIO")), Some(SLOT_RADIO_NEXT));
++        assert_eq!(slot_for_hash(joaat("INPUT_VEH_PREV_RADIO")), Some(SLOT_RADIO_PREV));
++        assert_eq!(slot_for_hash(joaat("INPUT_SELECT_WEAPON_UNARMED")), Some(SLOT_HOLSTER));
+     }
+ 
+     /// The carjack fight-back prompt is on pad X, but `INPUT_JUMP`'s first mapping
