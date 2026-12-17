@@ -2,6 +2,8 @@
 
 <img src="branding/omega.png" alt="Omega VI logo" width="120" align="right">
 
+**Omega VI is a quality-focused build. Its current aim is perfect console parity: the picture, lighting, reflections and behaviour of the Xbox Series build, with no loss of visual quality.** That is the goal, not a claim that it is there yet; the known differences are listed in [current issues](docs/current-issues.md).
+
 **Omega VI runs the Xbox Series build of the game natively on a Windows PC.** It ports the
 title's renderer to Direct3D 12 instead of emulating the console: shaders are translated
 ahead of time, ray tracing runs on the card's own DXR hardware, and NVIDIA DLSS (DLAA, Ray
