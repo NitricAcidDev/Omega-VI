@@ -83,7 +83,7 @@ internal sealed partial class Launcher : Form
 {
     internal const string PrimaryExeName = "Omega Launcher.exe";
     internal const string LegacyExeName = "Omega Legacy Launcher.exe";
-    internal const string PreviousPreviewExeName = "Omega Vodka Preview.exe";
+    internal const string PreviousPreviewExeName = LegacyNames.OldExeName;
     internal static bool UsesCurrentRunner(string? exe) =>
         string.Equals(exe, PrimaryExeName, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(exe, PreviousPreviewExeName, StringComparison.OrdinalIgnoreCase);
@@ -104,7 +104,7 @@ internal sealed partial class Launcher : Form
     internal static string RunnerMark => Path.Combine(NewRunnerDir, "omega-runner-v1");
     internal static bool RunnerInstalled => File.Exists(RunnerExe) && File.Exists(RunnerMark);
     /// Process names a game may still run under: omega.exe, and darner.exe of an older copy (only looked for, never started).
-    internal static readonly string[] RunnerProcessNames = ["omega", "darner", "vodka", "larp", "sixmoon"];
+    internal static readonly string[] RunnerProcessNames = ["omega", "darner", LegacyNames.OldProcessName, "larp", "sixmoon"];
 
     /// Where the DLSS files are: the folder chosen, OMEGA_STREAMLINE_DIR, the runner's own
     /// download (`omega.exe get-dlss`, nvidia-sdk in the runner's home), or an older download.

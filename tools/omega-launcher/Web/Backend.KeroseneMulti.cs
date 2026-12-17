@@ -48,7 +48,7 @@ internal sealed partial class Backend
                 string pending = target + "." + Guid.NewGuid().ToString("N") + ".part";
                 try
                 {
-                    CopyVodkaDirectory(source, pending);
+                    CopyPreviewDirectory(source, pending);
                     Directory.Move(pending, target);
                 }
                 finally
@@ -199,7 +199,7 @@ internal sealed partial class Backend
         var session = new TemporaryKeroseneSession(saves, saves, Path.Combine(guestTitle, "profile"));
         try
         {
-            CopyVodkaDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
+            CopyPreviewDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
             CopyKeroseneProfileSettings(title, storyData, saves);
             SeedKeroseneAutosaveAt(saves);
             RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(guestTitle).Where(path => path != saves),
@@ -236,7 +236,7 @@ internal sealed partial class Backend
         string destination = Path.Combine(pending, "saves", Path.GetRelativePath(sourceRoot, source));
         try
         {
-            CopyVodkaDirectory(source, destination);
+            CopyPreviewDirectory(source, destination);
             Directory.Move(pending, target);
         }
         finally
@@ -260,7 +260,7 @@ internal sealed partial class Backend
             {
                 string destination = Path.Combine(container, Path.GetFileName(profile));
                 if (Directory.Exists(destination) && KeroseneProfileSettingsWrite(destination) >= KeroseneProfileSettingsWrite(profile)) continue;
-                ReplaceKeroseneProfileContainer(coopSaves, destination, pending => CopyVodkaDirectory(profile, pending));
+                ReplaceKeroseneProfileContainer(coopSaves, destination, pending => CopyPreviewDirectory(profile, pending));
             }
         }
     }
@@ -285,13 +285,13 @@ internal sealed partial class Backend
         if (original == autosave) return;
 
         string account = Path.GetDirectoryName(Path.GetDirectoryName(source)!)!;
-        string target = Path.Combine(account, VodkaSaveContainerFolder(autosave));
+        string target = Path.Combine(account, PreviewSaveContainerFolder(autosave));
         if (Directory.Exists(target)) return;
         string pending = Path.Combine(saves, $".autosave-{Guid.NewGuid():N}");
         string version = Path.Combine(pending, "v1");
         try
         {
-            CopyVodkaDirectory(source, version);
+            CopyPreviewDirectory(source, version);
             string manifestPath = Path.Combine(version, "manifest");
             byte[] manifest = File.ReadAllBytes(manifestPath);
             if (manifest.Length < 4 + autosave.Length ||
@@ -394,7 +394,7 @@ internal sealed partial class Backend
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "Install-KeroseneMulti.ps1"), "-RequireClosed" })
                 start.ArgumentList.Add(argument);
-            if (PreviewMode) start.ArgumentList.Add("-VodkaPreview");
+            if (PreviewMode) start.ArgumentList.Add("-PreviewRunner");
             if (remove) start.ArgumentList.Add("-Remove");
             else
             {

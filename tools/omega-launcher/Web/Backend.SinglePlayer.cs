@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace OmegaLauncher.Web;
 
-// Single Player's Sandbox: the start menu's Single Player page (runner patch vodka-82) offers
+// Single Player's Sandbox: the start menu's Single Player page (runner patch 082) offers
 // Story and Sandbox. Story plays the usual saves in data\. Sandbox keeps its own saves in
 // sandbox-single\<title>\saves, started once from the checkout's default Sandbox save
 // (saves\sandbox-default: a Building a Life autosave, the owner's decisions of 15 and 16 Dec 2026)
@@ -77,7 +77,7 @@ internal sealed partial class Backend
                 return;
             const string slot = "SARC0004";
             string account = Path.Combine(saves, Path.GetRelativePath(preset, Path.GetDirectoryName(Path.GetDirectoryName(checkpoint)!)!));
-            string target = Path.Combine(account, VodkaSaveContainerFolder(slot));
+            string target = Path.Combine(account, PreviewSaveContainerFolder(slot));
             Directory.CreateDirectory(account);
             if (!Directory.Exists(target))
             {
@@ -86,7 +86,7 @@ internal sealed partial class Backend
                 try
                 {
                     string version = Path.Combine(pending, "v1");
-                    CopyVodkaDirectory(checkpoint, version);
+                    CopyPreviewDirectory(checkpoint, version);
                     string manifestPath = Path.Combine(version, "manifest");
                     byte[] manifest = File.ReadAllBytes(manifestPath);
                     if (manifest.Length < 4 + slot.Length || original.Length != slot.Length ||
@@ -144,7 +144,7 @@ internal sealed partial class Backend
             string pending = Path.Combine(parent, $".saves-{Guid.NewGuid():N}");
             try
             {
-                CopyVodkaDirectory(checkpoint, Path.Combine(pending, Path.GetRelativePath(source, checkpoint)));
+                CopyPreviewDirectory(checkpoint, Path.Combine(pending, Path.GetRelativePath(source, checkpoint)));
                 CopyKeroseneProfileSettings(title, storyData, pending);
                 SeedKeroseneAutosaveAt(pending);
                 Directory.Move(pending, saves);
@@ -186,14 +186,14 @@ internal sealed partial class Backend
         {
             string target = Path.Combine(destination, Path.GetRelativePath(source, profile));
             if (Directory.Exists(target) && KeroseneProfileSettingsWrite(target) >= KeroseneProfileSettingsWrite(profile)) continue;
-            ReplaceKeroseneProfileContainer(destination, target, pending => CopyVodkaDirectory(profile, pending));
+            ReplaceKeroseneProfileContainer(destination, target, pending => CopyPreviewDirectory(profile, pending));
         }
     }
 
     private static void ReplacePlayerProfiles(string story, string sandbox)
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (string container in Directory.EnumerateDirectories(story, VodkaSaveContainerFolder("Player"), options).ToArray())
+        foreach (string container in Directory.EnumerateDirectories(story, PreviewSaveContainerFolder("Player"), options).ToArray())
         {
             if (LatestKerosenePlayerVersion(container) is not { } latest) continue;
             string target = Path.Combine(sandbox, Path.GetRelativePath(story, container));
@@ -202,7 +202,7 @@ internal sealed partial class Backend
                 File.ReadAllBytes(Path.Combine(version, "0")).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(latest.Directory, "0"))))
                 continue;
             ReplaceKeroseneProfileContainer(sandbox, target, pending =>
-                CopyVodkaDirectory(latest.Directory, Path.Combine(pending, Path.GetFileName(latest.Directory))));
+                CopyPreviewDirectory(latest.Directory, Path.Combine(pending, Path.GetFileName(latest.Directory))));
         }
     }
 }

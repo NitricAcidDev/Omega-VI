@@ -7,7 +7,7 @@ internal static class NextGenStorage
     internal static string? Migrate()
     {
         string root = OmegaPaths.Root;
-        string old = Path.Combine(root, "vodka");
+        string old = Path.Combine(root, LegacyNames.OldStorageFolder);
         if (!Directory.Exists(old) || File.Exists(Path.Combine(root, "runner-ng-migrated.txt"))) return null;
 
         try

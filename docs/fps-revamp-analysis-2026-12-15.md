@@ -1,7 +1,7 @@
-# FPS revamp analysis, Runner NG (Vodka 0.7.3), 15 December 2026
+# FPS revamp analysis, Runner NG (upstream 0.7.3), 15 December 2026
 
-Read-only code review of Omega Runner NG: Vodka 0.7.3 (`8ae22b02`) plus
-`scripts/vodka-NN-*.patch`, read in the port clone `vodka073-port/up`
+Read-only code review of Omega Runner NG: upstream 0.7.3 (`8ae22b02`) plus
+`runner/patches/NNN-*.patch`, read in a scratch port clone
 (branch `omega-063`). No game runs, benchmarks or builds were made for it.
 Line numbers are from that clone.
 
@@ -41,7 +41,7 @@ differ (3,800 vs 2,800).
 
 ## 2. What is already in the runner (so not a revamp to do)
 
-The usual "big CPU revamps" are in upstream Vodka already:
+The usual "big CPU revamps" are in upstream upstream already:
 
 - **Multi-threaded list recording:** deferred "thin" lists
   (`crates/larp-gpu/src/list/thin.rs:1-40`); the title's list calls are
@@ -51,7 +51,7 @@ The usual "big CPU revamps" are in upstream Vodka already:
 - **Async compute on a true compute queue,** on by default
   (`crates/larp-gpu/src/queues.rs:84-101`).
 - **Pipeline/shader caching and warm-up:** shader cache plus Omega's
-  `vodka-05-warm-gameplay-shaders.patch`.
+  `patch 5-warm-gameplay-shaders.patch`.
 - **Asynchronous residency** of new read-only textures
   (`crates/larp-gpu/src/residency.rs:1-13`).
 - **Translator optimizations:** the 57 shader switches in
@@ -114,13 +114,13 @@ five non-replaced programs at 1.5–5 ms together, that is 5–15 % of the frame
 
 - Risk: a replacement that differs from the console's output shows as
   flicker or wrong colour. The exact-output checks of item 2 and
-  `docs/visual-regression.md` in the Vodka tree guard it.
+  `docs/visual-regression.md` in the upstream tree guard it.
 - Upstream friction: low. Replacements are separate files, so rebases on new
-  Vodka versions do not conflict. Offer good ones upstream.
+  upstream versions do not conflict. Offer good ones upstream.
 
 ### 2. Offline GPU replay for any pass
 
-`docs/gpu-replay.md` (Vodka tree) captures one pass's inputs during play and
+`docs/gpu-replay.md` (upstream tree) captures one pass's inputs during play and
 replays it with the game closed, with timing and an exact pixel compare. Today
 it supports one workload: the RCAS sharpen. Extending the capture to "the
 Nth dispatch or draw of program `<hash>`" (inputs, root data, bound views)
@@ -200,7 +200,7 @@ work moves the bottleneck, or for the heaviest city scenes.
 
 `larp-shader` is about 85,000 lines and changes with every upstream release.
 Omega changes there would conflict at each rebase. Leave codegen to upstream
-and take new Vodka releases instead.
+and take new upstream releases instead.
 
 ## 4. Honest outlook
 

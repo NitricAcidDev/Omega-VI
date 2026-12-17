@@ -7,7 +7,7 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
-    private static string ViMpRoot => Path.Combine(VodkaRoot, "vi-mp");
+    private static string ViMpRoot => Path.Combine(PreviewRoot, "vi-mp");
     private static string ViMpMods => Path.Combine(ViMpRoot, "mods");
     private static string ViMpProfileRoot => Path.Combine(PlayerProfiles.Root, "vi-mp");
     private static string ViMpData => Path.Combine(ViMpProfileRoot, "data");
@@ -102,7 +102,7 @@ internal sealed partial class Backend
     {
         if (!settings.ViMpOn || !ViMpInstalled)
             throw new InvalidOperationException("Enable and install VI-MP in Mods first.");
-        if (GamePath() is not { } game || !ViMpGameSupported(game) || VodkaRunner() is not { } runner)
+        if (GamePath() is not { } game || !ViMpGameSupported(game) || PreviewRunnerExe() is not { } runner)
             throw new InvalidOperationException("VI-MP requires Omega and game build 1.0.2.1.");
 
         string config = Path.Combine(ViMpProfileRoot, "omega-config.ini");

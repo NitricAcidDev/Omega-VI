@@ -5,7 +5,7 @@ internal sealed partial class Backend
     private sealed record TemporaryKeroseneSession(string Directory, string Saves, string Profile);
     private sealed record PlayerVersion(string Directory, DateTime Committed);
 
-    private static string VodkaSaveContainerFolder(string name)
+    private static string PreviewSaveContainerFolder(string name)
     {
         ulong hash = 0xcbf29ce484222325UL;
         foreach (char b in name) hash = unchecked((hash ^ b) * 0x100000001b3UL);
@@ -34,7 +34,7 @@ internal sealed partial class Backend
     {
         if (!Directory.Exists(source)) return;
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (string container in Directory.EnumerateDirectories(source, VodkaSaveContainerFolder("Player"), options))
+        foreach (string container in Directory.EnumerateDirectories(source, PreviewSaveContainerFolder("Player"), options))
         {
             var committed = LatestKerosenePlayerVersion(container);
             if (committed is null) continue;
@@ -44,7 +44,7 @@ internal sealed partial class Backend
 
             Directory.CreateDirectory(destination);
             ReplaceKeroseneProfileContainer(destination, target, pending =>
-                CopyVodkaDirectory(committed.Directory, Path.Combine(pending, Path.GetFileName(committed.Directory))));
+                CopyPreviewDirectory(committed.Directory, Path.Combine(pending, Path.GetFileName(committed.Directory))));
         }
     }
 

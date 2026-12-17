@@ -23,7 +23,7 @@ The presence now says what is being played (`Story mode`, `Sandbox mode`,
 `Multiplayer · VI-MP`, `Multiplayer · ReVIved MP`, `Co-op · Kerosene MP`) and,
 for VI-MP and ReVIved, how many players are in; VI-MP also shows the server's
 announced name. See [Discord presence](runner.md#discord-presence)
-(`vodka-127`, launcher environment `OMEGA_PRESENCE_MODE` and
+(`patch 127`, launcher environment `OMEGA_PRESENCE_MODE` and
 `OMEGA_PRESENCE_LOG_DIR`). Unit tests cover the mode choice, the text, the
 address and path filter for server names, both log parsers (on lines from real
 sessions) and the log follower. Not yet checked in a live session: the count
@@ -92,7 +92,7 @@ this issue open until the owner verifies each affected action in game.
 15 December diagnosis (Runner NG, read from source and the last play log, not
 played). The 14 December driving and radio-wheel fixes were `runner-332` and
 `runner-333`, which patch the Legacy (Darner) runner only; the Runner NG build
-applies `vodka-*.patch` alone, so neither reached the default runner. In Runner
+applies `runner/patches/*.patch` alone, so neither reached the default runner. In Runner
 NG, Space jump, Shift sprint and Ctrl/C crouch go through native actions
 (`INPUT_JUMP`, `INPUT_SPRINT`, `INPUT_DUCK`), and patch 64 skips all three, plus
 the Space handbrake in cars, whenever the title's patched
@@ -126,7 +126,7 @@ locked 30 base FPS everywhere at native 1080p (Series X, hardware RT, DLAA,
 frame generation off), heavy scenes included, with 1% lows near 30 as a
 pass/fail measure; second target 28–32 at 3840×2160 output with DLSS Quality
 (2560×1440 render). The 15 December matched baseline (see
-`docs/performance.md`) on the build before the Vodka 0.7.3 rebase measured
+`docs/performance.md`) on the build before the upstream 0.7.3 rebase measured
 28.0 base FPS, 1% low 26.3 at 1920×1080 native and 19.1, 1% low 18.3 at
 3840×2160 Quality, with the GPU 99 % busy and about 4 ms of CPU preparation a
 frame. A single unmatched run on the 0.7.3 build gave 31.9 base FPS, 1% low
@@ -219,7 +219,7 @@ stay outside the repository under the asset policy.
 **DLSS Neural Rendering compatibility return — port plan.** Omega's current
 runner and launcher accept a user-supplied NVIDIA-signed `nvngx_dlssnr.dll`.
 That path cannot use the additional openNR compatibility runtime described by
-VODKA v0.7.3 (`8ae22b0`). Before implementing, compare only its NR runtime,
+upstream v0.7.3 (`8ae22b0`). Before implementing, compare only its NR runtime,
 component installer and settings wiring against Omega's current runner; do not
 merge the whole upstream release. Keep the native NVIDIA-signed path for RTX
 50 separate from the RTX 20/30/40 compatibility path. The latter must use the
@@ -232,7 +232,7 @@ or NGX does not offer `DLSSNR.Available`. Add the optional download to Get
 Runtimes only after reviewing its source and checksum, extracting only the
 verified DLL, and installing it with rollback. Preserve the existing F1
 strength setting and verify that NR off leaves normal upscaling, Ray
-Reconstruction and frame generation unchanged. VODKA calls this path
+Reconstruction and frame generation unchanged. upstream calls this path
 experimental; its v0.7.3 reports include both a compatibility-loader
 verification failure on an RTX 3080 Ti and a white/gray veil report on an
 RTX 4090. Recheck those upstream issues and do not treat the port as ready
@@ -286,7 +286,7 @@ capture. Patch 333 routes wheel events whenever the radial selector is open
 and accepts those notches without requiring capture. The patch applies after
 the driving-controls patch; verify station changes in the live radio wheel
 with wheel up and down, then confirm ordinary menu scrolling is unchanged.
-The full Runner NG patch stack applies to Vodka v0.6.3 and passes a
+The full Runner NG patch stack applies to upstream v0.6.3 and passes a
 Windows x64 Cargo release build. Patch 332's fallback initially referenced
 `driving` before its declaration and used a stale hunk offset after earlier
 patches. It now checks the driver seat directly and applies at the correct
@@ -333,7 +333,7 @@ found on the pad's X button` (control hash) and `contextual X prompt changed`
 beside it, and that a Jump prompt shows Space; if Break Open still fails, the
 hashes in `game-stderr.log` name its control.
 
-**Prompt glyphs in general (Runner NG on Vodka 0.7.3, patch 73, not played).**
+**Prompt glyphs in general (Runner NG on upstream 0.7.3, patch 73, not played).**
 The owner asked for prompts that follow what the game offers and the last
 device used, never random or stale caps. Two general causes, read from
 source. First, a key cap came from the bindings' pad line, not from the key
@@ -523,14 +523,14 @@ placement and submission waits with matched settings before changing the
 scheduler. VCRR's published results are from an RTX 4060 Laptop and do
 not establish an Omega FPS gain. [VCRR results](https://github.com/sh4rron/vcrr#where-it-stands)
 
-**Vodka runner migration.** The owner reports ~21 base FPS at native
-resolution and ~30 FPS at Balanced on Vodka. An upstream gameplay log
+**upstream runner migration.** The owner reports ~21 base FPS at native
+resolution and ~30 FPS at Balanced on the upstream runner. An upstream gameplay log
 shows Ray Reconstruction using the title's reflection hit-distance
 guide. Keep checks open for the Omega build until camera pans, reflections,
 heat haze, foliage, streaming, and pipeline drops have been verified at
 matched settings. Verify profile loading, the ported Omega start screen,
 F1 and F3 behavior, and shader compatibility in the default runner.
-Selected changes from Vodka v0.7.1 are now ported onto Omega's pinned v0.6.3:
+Selected changes from upstream v0.7.1 are now ported onto Omega's pinned v0.6.3:
 F5 toggles first person on the supported title build, F1 exposes an optional
 first-person FOV, and a freshly translated shader can continue in memory if
 writing its cache entry fails. Kerosene's one-time key migration sets its
@@ -549,7 +549,7 @@ scrolling launcher category links. The preview now has a bounded
 F1 value column, a native glyph provider and separate category tabs.
 The owner also reported that the launcher hid the values behind
 “Title default” and used different controls. The launcher now
-uses the original settings rows for Vodka. It displays the runner
+uses the original settings rows of the upstream runner. It displays the runner
 defaults and records game defaults on first settings apply for
 each console. The Mods tab exposes ScriptHook VI, Kerosene, Kerosene MP, VI-MP and Meritline. Check the hosted trainer and Meritline in gameplay. 4 Players Co-op now uses the current ScriptHook VI host and exposes each controller as a separate device. Verify an offline session with at least two controllers.
 Verify an unset row before and after a game launch. The owner also
@@ -582,7 +582,7 @@ server. Verify the window handoff and server join live.
 Kerosene MP continues into story play from its own tile. Both tiles share
 one row when enabled. Check the page heading, tile contrast and navigation.
 The expanded
-F3 panel restores Omega's graphs and labels the measured Vodka pools.
+F3 panel restores Omega's graphs and labels the measured upstream pools.
 The Preview now has the original stats section switches and all four
 positions at launch. Verify the controls and measured counters in gameplay.
 F3 transparency now uses Darner’s alpha compositor. Confirm text stays solid in SDR and HDR with frame generation on and off. The panel now shows driver-reported Reflex latency where available and shows the output size with the title’s own upscaler. Verify both in gameplay.
@@ -976,9 +976,9 @@ readiness and identity checks. Verify foliage and materials during a Series X
 | Base FPS, RAM and VRAM | Late V264 Series X gameplay reached 12 FPS at 83 ms per frame. The log reported 28,700–29,000 MiB committed, about 12,900 MiB of local GPU memory, and 3,400 MiB shared. Write tracking and buffer refresh were recurring CPU costs. The 4 December V262 and V264 Series X runs used hardware RT, DLAA with ray reconstruction, and 6× frame generation on the RTX 5060 Ti. Their log reports a median of 80–92% "card about busy", so those runs were GPU-bound. The submitting thread took about 33 ms. The V253 Series S DLSS Quality run without RT reports a median of 52% busy and a submitting thread of about 32 ms per frame. That profile is limited by the CPU: write watch about 7.4 ms, list refreshes 7–10 ms and copies in card memory about 3.8 ms. Measure CPU submission work on Series S with RT off. Measure GPU cost on Series X with RT, DLAA and the frame-generation multiplier recorded. Focus on submission and idle-pool costs without reducing visible texture detail. Compare matched warmed gameplay separately from menu FPS and frame-generation output. On 4 December, V278 on Series X native 1080p, RT off, DLAA with ray reconstruction and 6× frame generation reached 21.1 base FPS (47.4 ms), and 23.1 FPS (43.4 ms) with `DARNER_ALIAS_SHARE=1`, which patch 43 makes the default. The card was at full clock and 86–99 % utilization but only about 90 W of 180 W, and removing every barrier wait gained only about 2 ms. The rest of the 33.3 ms target lies in how translated shaders run and in the title's compute queues sharing one host queue (see the performance notes). On 5 December evening (V320, same profile with hardware RT, frame generation off) the card meter counted 38 ms of card work in a 63 ms frame: the card waited for thin-list translation, 190 ms of CPU a frame on patch 51’s 3 threads. Patch 51 now uses all but four logical processors (8 on the 9600X): 22.6 FPS and 14.0 FPS 1 % low against 14.1 and 9.4, card 87.5 % busy. RAM: 24–28 GB private, about 5 GB of it host copies of title memory; larp (gamingwithhomie/larp) avoids those with a graphics-heap feed, the next large port. `DARNER_GPU_OWNED=1` crashed at start (title breakpoint); `DARNER_HEAP_HOOKS=1` gained nothing. Patch 78 (6 December): with **Flicker draw counts** on (`DARNER_FLICKER_PASSES=1`, on in the owner's settings) every draw took two global locks shared by all eight list-translating threads; the counts are now kept per thread and added up only for a report. **To check (The owner):** with Flicker capture and Flicker draw counts still on, base FPS and 1 % low on the bench save against the last run; the `passes.txt` beside a strip should still list pipelines and counters. Patch 79: the host's own draw counter and the early texture pass's frame mark no longer write one shared cache line at every draw (no switch; same numbers). Patch 86 makes `DARNER_PLACED_REUSE` the default (the only clear win of an eight-switch A/B, 6 December morning, in the performance notes). **Slow mode, open:** 4 of 13 bench runs, a baseline among them, ran at about 12 FPS with the card 11-13 % busy and only 23-35 ms of preparing, 40-50 ms a frame unaccounted for (`omega-play-20261206-050549-17864` against `-052450-13908`). A timeline of a slow run put those 40-50 ms in a lock convoy: six list threads and the heap's views job each waited 62-69 ms on one slot lock in `HostHeap::mirror_inner` under the pass over buffer views, because that pass (every sixteenth slot, eight threads) met only 32 of the 512 slot locks. Patch 87 spreads them by a hash (`DARNER_MADE_SPREAD=0` for the old way). PC bench with patch 87: slow mode 1 of 7 runs (was 7 of 19). Its timeline put the rest on one slot lock held 16-209 ms by title job threads put off the processor at normal priority while our above-normal helpers kept every core busy; patch 88 raises a holder to the waiter's priority until it lets go (`DARNER_MADE_BOOST=0` off). The owner's own play: 19-22 FPS average, Series X with RT. **To check (PC):** 6-8 baseline bench runs; count slow ones. |
 | Submit thread: STP and OUT fill the frame | The owner, 6 December 23:01: the F1 submit bar "just fills up with LCK and OUT". What the bar is: the submitting thread takes each frame's translated command lists, records the steps they need first (refreshes of title memory the card reads, copies, uploads), sends them to the card and returns. STP is those steps, LCK the wait for the submission lock and earlier frames' sends, OUT the time the thread sat idle waiting for the title or the list-translating threads. V430 log (`omega-play-20261206-225746-23596`): in the 10 FPS stall at 23:00:44–53 STP took 27–53 ms although refreshes took only 6–10 ms and copies 2 ms; LCK spiked to about 60 ms just after load; at a steady 19 FPS (about 51 ms frames, about 1,900 draws) preparing took only 13–18 ms, so OUT is most of the frame. Patch 120 splits STP in the once-a-second submit line into six parts (refreshes ahead of writes; forwards and hoisted uploads taken, which waits for texture passes; the lists' deferred steps and preludes planned; preludes recorded; the batch filled; the last refreshes). No switch, no behaviour change. **To check:** after the next Update, in a stall read the `the lists' steps per frame, by part:` line; the biggest part is the next fix. OUT needs one timeline run (`DARNER_TIMELINE`) with the owner's settings, when he okays a short bench. |
 | Orange electronic road signs | The last readable evidence shows a dark LED board. The runner retries late-painted small texture updates, but the active sign message has yet to be seen in a current build. Check a board known to display a message at the same position in daylight and at night. If blank, trace the label texture or emissive draw and check whether it is populated before upload. |
-| Black or flashing cars and faces, a dark face at the makeup mirror, squares of old fog in the sky | Three fixes ported on 11 December from skuza-oss/vodka (they come from larpcity/larp). Patch 270 (larp #2811): on NVIDIA, graphics shaders read their root constants through a row that includes a dword the host leaves at 0, so the driver's compiler cannot keep an earlier draw's values (`DARNER_OMEGA_USER_ZERO=0`: as before). Patch 271 (larp #3260): colour exports numbered densely over `CB_SHADER_MASK` go to the right render targets (`DARNER_OMEGA_COMPACT_EXPORTS=0`: as before). Patch 272 (larp #5522): typed buffer views reach up to 4 KiB past their last element, within their buffer, for the fog's ray-tile list (`DARNER_OMEGA_VIEW_SLACK=0`: as before). Patches 270 and 271 change the translator, so the first start after the update translates shaders again. Unit tests pass; nothing is checked in game. **To check (The owner):** cars, faces and props over a long session; the makeup mirror scene; the open sky while turning the camera. |
-| Runner built for newer processor instructions | Since 11 December `Build-OmegaRunner.ps1` builds with `-C target-cpu=x86-64-v3` (AVX2 and the rest in all of the runner), as vodka does; `-BaselineCpu` builds without. The game itself needs AVX2. Benchmarked the same day on the owner's PC (scripted walk, Series X, ray tracing, frame generation 6x, two runs each against a baseline build): no difference beyond run noise of about 15 %. |
-| Frame preparation limits FPS in the city (CPU) | 11 December, Ryzen 5 9600X + RTX 5060 Ti, scripted walk, frame generation off: about 20 FPS at 7000+ draws, processor about 80 to 90 % busy, card about 60 %. The submitting thread needs 30 to 40 ms a frame: some 5 asking the write watch, 15 to 18 in the lists' steps (9 to 11 of it refreshes), 5 to 6 copying in card memory. skuza-oss/vodka reports 3.9 ms of preparation on a Ryzen 5 7600 (other route, not reproduced here). Tried from a sampler profile and not applied, because on/off runs showed no gain: skipping the heaps' records wait in our own present submission (about 0.1 ms a frame), and making title-memory windows without holding the `LOOSE` write lock (translating threads waited 15 to 16 % of their time either way). Lock waits in a profile taken with `DARNER_PROFILE=1` look larger than they are without it. **Next, paused 11 December 18:14 (the owner wants only flicker work for now):** a build tuned by profile (PGO). `llvm-tools` is installed for toolchain 1.98.1 on the owner's PC (the owner's yes, 11 December). Nothing is built or committed yet. Upstream already has the machinery in `third_party/runner/scripts/pgo.ps1` (the instrumented exe writes its profile when `DARNER_EXIT_AFTER_WORLD_S` ends the run). To resume, with no game and no lock running: (1) build a plain release copy and an instrumented one from the same patched source, each with `CARGO_PROFILE_RELEASE_LTO=fat`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` and `RUSTFLAGS=-C target-cpu=x86-64-v3` (the instrumented one adds `-Cprofile-generate=<folder> --cfg darner_pgo_gen`); (2) record one scripted run of the instrumented exe in the owner's settings (Series X, ray tracing, frame generation 6x, neural and ray reconstruction, `DARNER_PROFILE` empty) with `DARNER_EXIT_AFTER_WORLD_S=300` and `LLVM_PROFILE_FILE=<folder>\world-%p.profraw`; `scripts\bench.ps1` drives release builds too; (3) `llvm-profdata merge`, build with `-Cprofile-use=<merged.profdata>`, and bench it against the plain copy, two runs each; (4) only if faster, make `Build-OmegaRunner.ps1` use the profile (kept in `%LOCALAPPDATA%\Omega\pgo`, `-NoPgo` to skip) and say so in the build name. Scripts for steps 1 to 3 (`ab-pgo.ps1`, `pgo-source.ps1`, `ab-bench.ps1`, `ab-watch.ps1`, `wait-free.ps1`) are in the scratch folder `vodka-ab\scripts` beside the checkout on the owner's PC, with the owner's settings copy for the recording in `home-train` there. The other lever is splitting the game's command recording over more threads as vodka does. |
+| Black or flashing cars and faces, a dark face at the makeup mirror, squares of old fog in the sky | Three fixes ported on 11 December from the upstream runner (credited in the README; they come from larpcity/larp). Patch 270 (larp #2811): on NVIDIA, graphics shaders read their root constants through a row that includes a dword the host leaves at 0, so the driver's compiler cannot keep an earlier draw's values (`DARNER_OMEGA_USER_ZERO=0`: as before). Patch 271 (larp #3260): colour exports numbered densely over `CB_SHADER_MASK` go to the right render targets (`DARNER_OMEGA_COMPACT_EXPORTS=0`: as before). Patch 272 (larp #5522): typed buffer views reach up to 4 KiB past their last element, within their buffer, for the fog's ray-tile list (`DARNER_OMEGA_VIEW_SLACK=0`: as before). Patches 270 and 271 change the translator, so the first start after the update translates shaders again. Unit tests pass; nothing is checked in game. **To check (The owner):** cars, faces and props over a long session; the makeup mirror scene; the open sky while turning the camera. |
+| Runner built for newer processor instructions | Since 11 December `Build-OmegaRunner.ps1` builds with `-C target-cpu=x86-64-v3` (AVX2 and the rest in all of the runner), as the upstream runner does; `-BaselineCpu` builds without. The game itself needs AVX2. Benchmarked the same day on the owner's PC (scripted walk, Series X, ray tracing, frame generation 6x, two runs each against a baseline build): no difference beyond run noise of about 15 %. |
+| Frame preparation limits FPS in the city (CPU) | 11 December, Ryzen 5 9600X + RTX 5060 Ti, scripted walk, frame generation off: about 20 FPS at 7000+ draws, processor about 80 to 90 % busy, card about 60 %. The submitting thread needs 30 to 40 ms a frame: some 5 asking the write watch, 15 to 18 in the lists' steps (9 to 11 of it refreshes), 5 to 6 copying in card memory. The upstream project reports 3.9 ms of preparation on a Ryzen 5 7600 (other route, not reproduced here). Tried from a sampler profile and not applied, because on/off runs showed no gain: skipping the heaps' records wait in our own present submission (about 0.1 ms a frame), and making title-memory windows without holding the `LOOSE` write lock (translating threads waited 15 to 16 % of their time either way). Lock waits in a profile taken with `DARNER_PROFILE=1` look larger than they are without it. **Next, paused 11 December 18:14 (the owner wants only flicker work for now):** a build tuned by profile (PGO). `llvm-tools` is installed for toolchain 1.98.1 on the owner's PC (the owner's yes, 11 December). Nothing is built or committed yet. Upstream already has the machinery in `third_party/runner/scripts/pgo.ps1` (the instrumented exe writes its profile when `DARNER_EXIT_AFTER_WORLD_S` ends the run). To resume, with no game and no lock running: (1) build a plain release copy and an instrumented one from the same patched source, each with `CARGO_PROFILE_RELEASE_LTO=fat`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` and `RUSTFLAGS=-C target-cpu=x86-64-v3` (the instrumented one adds `-Cprofile-generate=<folder> --cfg darner_pgo_gen`); (2) record one scripted run of the instrumented exe in the owner's settings (Series X, ray tracing, frame generation 6x, neural and ray reconstruction, `DARNER_PROFILE` empty) with `DARNER_EXIT_AFTER_WORLD_S=300` and `LLVM_PROFILE_FILE=<folder>\world-%p.profraw`; `scripts\bench.ps1` drives release builds too; (3) `llvm-profdata merge`, build with `-Cprofile-use=<merged.profdata>`, and bench it against the plain copy, two runs each; (4) only if faster, make `Build-OmegaRunner.ps1` use the profile (kept in `%LOCALAPPDATA%\Omega\pgo`, `-NoPgo` to skip) and say so in the build name. Scripts for steps 1 to 3 (`ab-pgo.ps1`, `pgo-source.ps1`, `ab-bench.ps1`, `ab-watch.ps1`, `wait-free.ps1`) are in the scratch folder `ab\scripts` beside the checkout on the owner's PC, with the owner's settings copy for the recording in `home-train` there. The other lever is splitting the game's command recording over more threads as the upstream runner does. |
 
 ## Renderer follow-ups
 

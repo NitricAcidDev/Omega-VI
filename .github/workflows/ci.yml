@@ -65,6 +65,22 @@ jobs:
         run: cargo test -p darner-game --locked
         working-directory: runner-src
 
+  # The manifest-driven runner build (docs/runner-build.md): its offline tests, then the pinned
+  # upstream with every patch of runner/manifest.json applied (nothing compiled).
+  runner-build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # The patches are LF; a CRLF checkout would stop them from applying.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - name: Tests of the build scripts
+        shell: powershell
+        run: ./scripts/tests/Test-RunnerBuild.ps1
+      - name: Apply the patches to the pinned upstream
+        shell: powershell
+        run: ./scripts/Build-OmegaRunnerNG.ps1 -SourceOnly
+
   launcher:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -79,3 +95,6 @@ jobs:
       - name: Build the launcher
         shell: powershell
         run: ./tools/omega-launcher/build.ps1
+      # Mod releases, mod folders and the renamed-settings handling (tools/omega-launcher-tests).
+      - name: Launcher checks
+        run: dotnet run --project tools/omega-launcher-tests -c Release

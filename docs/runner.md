@@ -5,8 +5,11 @@ available under **About → Legacy runner**. Build it with `./Build-Omega.ps1 -L
 
 ## Omega Runner NG
 
-Omega uses [Vodka v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3)
-by skuza-oss at commit 8ae22b02f19c15bf0da60a8f0d4fb076004e88f7 under GPL-3.0.
+Omega builds its runner from an upstream source pinned in
+[`runner/manifest.json`](../runner/manifest.json) (v0.7.3, commit
+8ae22b02f19c15bf0da60a8f0d4fb076004e88f7, GPL-3.0; credited in the README)
+with Omega's patches in `runner/patches`. [Runner build](runner-build.md)
+explains the manifest and how to add a feature from another repository.
 Patches 55 and 65 are part of v0.7.3 and were removed; patch 71 holds the
 fixes the rebase needed. Build slots keep the `v063-` prefix because the
 launcher and packer match it. The build copies NVIDIA's signed DLSS 5
@@ -15,7 +18,7 @@ Neural Rendering model (`nvngx_dlssnr.dll`, the hash v0.7.3 pins) from
 Neural Rendering stays off by default and needs an RTX 50 card.
 With the game closed, run `./Build-Omega.ps1` in PowerShell to build the
 runner and launcher. To build only the runner, use
-`./scripts/Build-OmegaVodka.ps1`. Pass `-Upstream` for a local checkout at
+`./scripts/Build-OmegaRunnerNG.ps1` (`-ShowPlan` lists what it would build). Pass `-Upstream` for a local checkout at
 the pinned revision and `-RuntimeDirectory` to reuse the runtime files.
 
 The existing **Omega VI Launcher** shortcut runs Omega. **About → Legacy
@@ -148,13 +151,13 @@ The headless prompt suite also covered all six styles.
 
 ## Discord presence
 
-The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Omega VI") and a **Download Omega VI** button that opens the repository's releases page (`vodka-94`, `crates/larp-hle/src/discord.rs`). It talks to the Discord app's local pipe, so nothing is sent unless Discord is open, and Discord clears it when the game closes.
+The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Omega VI") and a **Download Omega VI** button that opens the repository's releases page (`patch 94`, `crates/larp-hle/src/discord.rs`). It talks to the Discord app's local pipe, so nothing is sent unless Discord is open, and Discord clears it when the game closes.
 
 - **Switch:** `discord_presence` (on by default) in settings.ini, **Discord presence** on the Display page of F1 and in the launcher's Display settings. Both change it live while the game runs (the runner reads settings.ini every half second for this one option). `OMEGA_DISCORD=0` turns it off for a run.
-- **Dynamic to the running title (`vodka-95`):** the title's name comes from its `MicrosoftGame.config`, and the large picture is its store art, looked up once at start in Microsoft's public catalog by the manifest's store id (`curl.exe`, an https address Discord shows directly; nothing is uploaded). It falls back to `large_image` of `discord.ini`, then the Omega VI icon. The small picture is the Omega VI icon, an https address in this repository (`branding/omega.png`), so no art needs uploading to Discord. `art_lookup = 0` in `discord.ini` skips the lookup.
+- **Dynamic to the running title (`patch 95`):** the title's name comes from its `MicrosoftGame.config`, and the large picture is its store art, looked up once at start in Microsoft's public catalog by the manifest's store id (`curl.exe`, an https address Discord shows directly; nothing is uploaded). It falls back to `large_image` of `discord.ini`, then the Omega VI icon. The small picture is the Omega VI icon, an https address in this repository (`branding/omega.png`), so no art needs uploading to Discord. `art_lookup = 0` in `discord.ini` skips the lookup.
 - **Application id:** Discord only shows presence for a registered application. The Omega VI application's id (public, not a secret) is `DEFAULT_APP_ID` in `discord.rs`, so every install has it. `OMEGA_DISCORD_APP_ID` or `app_id = <id>` in `%LOCALAPPDATA%\Omega\discord.ini` overrides it. The big "Playing …" text is the application's name, so the title's name shows on the line under it.
 - **`discord.ini` keys** (all optional): `app_id`, `large_image`, `small_image`, `small_text` (`Using Omega VI`), `button_label`, `button_url` (HTTPS only), `art_lookup`, `show_server`, `show_players`.
-- **What the two text lines say (`vodka-127`):** the mode first, then who is playing with you.
+- **What the two text lines say (`patch 127`):** the mode first, then who is playing with you.
 
   | Mode | First line | Second line |
   | --- | --- | --- |
@@ -171,11 +174,11 @@ The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Ome
 
 On 15 December 2026, `git apply --cached --whitespace=error-all` rejected
 line 22181 of `patches-271f2a3602f346fc.patch` before Cargo started. The last
-hunk of `scripts/vodka-91-single-player-ground-and-direct-start.patch` added
+hunk of `runner/patches/091-single-player-ground-and-direct-start.patch` added
 only a blank line after the closing brace of `crates/larp-gpu/src/overlay/start.rs`.
 Removing that hunk changed the stack hash to `2587eb608205e62d`.
 
-On Windows x64, `scripts/Build-OmegaVodka.ps1 -IfChanged` applied the corrected
+On Windows x64, `scripts/Build-OmegaRunnerNG.ps1 -IfChanged` applied the corrected
 stack to `8ae22b0` with strict whitespace checks, compiled the release,
 ran the graphics catalog check and activated the new slot. For a similar
 failure, locate the offending hunk in the source patch. The updater generates
@@ -247,17 +250,17 @@ Patch 31 (Series X 1920x1080 output) now uses upstream's output-sized UI pool; u
 refuses outputs under 1440 lines. Patches 53-57 were added with the move: 53 recovers the frame
 generation multiplier, 54-57 are Codex's opt-in write-watch, RAM, VRAM and TLAS-view changes.
 
-### GPU defaults (vodka-92)
+### GPU defaults (patch 92)
 
-Patch 92 turns on three GPU-side changes that Vodka 0.7.3 ships off or never
+Patch 92 turns on three GPU-side changes that upstream 0.7.3 ships off or never
 trims, each with an off switch: narrower barrier waits
-(`VODKA_SCOPED_BARRIERS=0` off), batched texture detiling
-(`VODKA_BATCH_DETILE=0` off), and freeing the standby Super Resolution
+(`OMEGA_SCOPED_BARRIERS=0` off), batched texture detiling
+(`OMEGA_BATCH_DETILE=0` off), and freeing the standby Super Resolution
 feature while the card is at 90 % of its memory budget, which stops 4K spill
 into PC memory (`OMEGA_SR_STANDBY_SQUEEZE=0` off). Untimed: the owner tests
 it in play; if a flicker or stall appears, set the switch to 0 and report which.
 
-### Finer early submission (vodka-93)
+### Finer early submission (patch 93)
 
 Patch 93 makes send-as-prepared split a submission into up to 3 groups of
 256-weight steps whatever the CPU's thread count (upstream uses 2 groups and

@@ -3,7 +3,7 @@
 Goal: a locked 30 base FPS at native 1920×1080 (Series X, hardware RT, DLAA +
 Ray Reconstruction, frame generation off) with 1% lows near 30, then 28–32 at
 3840×2160 output with DLSS Quality. This plan comes from reading the Runner NG
-source (Vodka 0.7.3 plus `scripts/vodka-*.patch`) and from the 15 December
+source (upstream 0.7.3 plus `runner/patches/*.patch`) and from the 15 December
 runs in [performance.md](performance.md).
 
 ## What the runs say
@@ -28,7 +28,7 @@ the one test the plan needs before code changes.
 ## Revamps, largest first
 
 1. **Hand-written replacements for the costliest shaders.** The runner ships
-   109 replacement shaders (`shader-replace/`, 94 compute). Vodka's own
+   109 replacement shaders (`shader-replace/`, 94 compute). upstream's own
    0.7.2 gains came from this route: direct root bindings, paired lanes in
    shadow shaders, early depth recovery. Translated console shaders carry
    emulation overhead (console wave-64 programs run as paired 32-lane waves on
@@ -50,8 +50,8 @@ the one test the plan needs before code changes.
    be root constants) and fix those patterns in `crates/larp-shader`, so every
    shader that uses them gets faster, not only the hand-replaced ones.
 4. **Opt-in switches already in the code, to A/B once:**
-   `VODKA_SCOPED_BARRIERS=1` (narrower barrier waits),
-   `VODKA_BATCH_DETILE=1` (batched texture detiling) and
+   `OMEGA_SCOPED_BARRIERS=1` (narrower barrier waits),
+   `OMEGA_BATCH_DETILE=1` (batched texture detiling) and
    `LARP_PIXEL_WAVE_SKIP=1` (skips idle pixel-shader wave work). They are off
    upstream until matched checks are done; each costs a short run and a visual
    check, no code.
@@ -77,10 +77,10 @@ not depend on the scene) or with a fixed camera that does not move.
 
 ## Overnight code-only change, 16-17 December
 
-- `vodka-140`: `LARP_PIXEL_WAVE_SKIP=1` (off by default) now lets pixel shaders with no
+- `patch 140`: `LARP_PIXEL_WAVE_SKIP=1` (off by default) now lets pixel shaders with no
   derivative, implicit-LOD sample, quad or wave op, discard or unknown call use the
   wave skip (`guarded.rs`). Before, the switch only enabled uniform gating, so the
   earlier "no result" run was a full shader recompile, not a hang. Unit tests only.
   To test: set the switch to 1, let the first launch compile shaders, then compare
   card times and look for lighting flicker. Scoped barriers and batch detile are already
-  on by default since vodka-92, so no A/B of those is left.
+  on by default since patch 92, so no A/B of those is left.

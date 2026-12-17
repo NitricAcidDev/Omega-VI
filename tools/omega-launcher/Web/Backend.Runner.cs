@@ -11,18 +11,18 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
-    private static readonly string VodkaRoot = OmegaPaths.Root;
+    private static readonly string PreviewRoot = OmegaPaths.Root;
     private static string ProfileRunnerSettings => PlayerProfiles.Root;
-    private static readonly string VodkaGraphics = Path.Combine(ProfileRunnerSettings, "settings.ini");
-    private static readonly string VodkaRayTracing = Path.Combine(ProfileRunnerSettings, "ray-tracing.txt");
-    private static string PreviewRt => File.Exists(VodkaRayTracing) &&
-        File.ReadAllText(VodkaRayTracing).Trim() == "off" ? "off" : "hardware";
-    private static readonly string VodkaResolution = Path.Combine(ProfileRunnerSettings, "output.txt");
+    private static readonly string PreviewGraphics = Path.Combine(ProfileRunnerSettings, "settings.ini");
+    private static readonly string PreviewRayTracing = Path.Combine(ProfileRunnerSettings, "ray-tracing.txt");
+    private static string PreviewRt => File.Exists(PreviewRayTracing) &&
+        File.ReadAllText(PreviewRayTracing).Trim() == "off" ? "off" : "hardware";
+    private static readonly string PreviewResolution = Path.Combine(ProfileRunnerSettings, "output.txt");
 
-    private sealed record VodkaSetting(string Key, string Page, string Label, string Help,
+    private sealed record PreviewSetting(string Key, string Page, string Label, string Help,
         string When, string Reason, bool AtLaunch, string[] Choices, string Value, string? DefaultValue);
 
-    private object? OpenVodkaPreview()
+    private object? OpenPreviewLauncher()
     {
         if (PreviewMode) return null;
         string exe = Path.Combine(AppContext.BaseDirectory, PrimaryExeName);
@@ -47,7 +47,7 @@ internal sealed partial class Backend
         return null;
     }
 
-    private static string? VodkaRunner()
+    private static string? PreviewRunnerExe()
     {
         var root = Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
         var selection = Path.Combine(root, "current.txt");
@@ -58,7 +58,7 @@ internal sealed partial class Backend
         return File.Exists(exe) ? exe : null;
     }
 
-    private static (string Key, string Value)? VodkaEntry(string line)
+    private static (string Key, string Value)? PreviewEntry(string line)
     {
         line = line.Trim();
         if (line.Length == 0 || line[0] is ';' or '#' or '[') return null;
@@ -70,18 +70,18 @@ internal sealed partial class Backend
         return (line[..equals].Trim(), value.Trim());
     }
 
-    private static VodkaSetting[] VodkaCatalog(string? exe, string? snapshot = null)
+    private static PreviewSetting[] PreviewCatalog(string? exe, string? snapshot = null)
     {
         if (exe is null) return [];
         var path = Path.Combine(Path.GetDirectoryName(exe)!, "graphics.tsv");
         if (!File.Exists(path)) return [];
         Dictionary<string, string> values = new(StringComparer.Ordinal);
-        if (File.Exists(VodkaGraphics))
+        if (File.Exists(PreviewGraphics))
         {
-            foreach (string line in File.ReadLines(VodkaGraphics))
-                if (VodkaEntry(line) is { } entry) values[entry.Key] = entry.Value;
+            foreach (string line in File.ReadLines(PreviewGraphics))
+                if (PreviewEntry(line) is { } entry) values[entry.Key] = entry.Value;
         }
-        string output = File.Exists(VodkaResolution) ? File.ReadAllText(VodkaResolution).Trim() : "";
+        string output = File.Exists(PreviewResolution) ? File.ReadAllText(PreviewResolution).Trim() : "";
         var titleDefaults = new Dictionary<string, string>(StringComparer.Ordinal);
         if (snapshot is not null && File.Exists(snapshot))
         {
@@ -92,7 +92,7 @@ internal sealed partial class Backend
                     titleDefaults[line[..split]] = line[(split + 1)..];
             }
         }
-        List<VodkaSetting> settings = [];
+        List<PreviewSetting> settings = [];
         foreach (string line in File.ReadLines(path))
         {
             string[] fields = line.Split('\t');
@@ -114,39 +114,39 @@ internal sealed partial class Backend
         return [.. settings];
     }
 
-    private static string? VodkaDefaultsPath(string? game, bool seriesX)
+    private static string? PreviewDefaultsPath(string? game, bool seriesX)
     {
         if (game is null) return null;
         var exe = new FileInfo(game);
         if (!exe.Exists) return null;
         string identity = $"{exe.FullName}|{exe.Length}|{exe.LastWriteTimeUtc.Ticks}|{seriesX}";
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
-        return Path.Combine(VodkaRoot, $"title-defaults-{key}.tsv");
+        return Path.Combine(PreviewRoot, $"title-defaults-{key}.tsv");
     }
 
     private static readonly string[] QualityLevels = ["low", "medium", "high", "ultra"];
 
-    private static bool CanApplyQuality(VodkaSetting row) =>
+    private static bool CanApplyQuality(PreviewSetting row) =>
         row.Page == "untested" && QualityLevels.All(level => row.Choices.Contains(level, StringComparer.Ordinal));
 
-    private static object SetVodkaQuality(JsonObject args)
+    private static object SetPreviewQuality(JsonObject args)
     {
         if (RunnerIsRunning()) throw new InvalidOperationException("Close the game before applying a quality preset.");
         string value = Str(args, "value");
         if (value.Length != 0 && !QualityLevels.Contains(value, StringComparer.Ordinal))
             throw new ArgumentException("Unknown quality level.");
-        var rows = VodkaCatalog(VodkaRunner()).Where(CanApplyQuality).ToArray();
+        var rows = PreviewCatalog(PreviewRunnerExe()).Where(CanApplyQuality).ToArray();
         if (rows.Length == 0) throw new InvalidOperationException("The runner has no quality settings to update.");
-        List<string> lines = File.Exists(VodkaGraphics) ? [.. File.ReadAllLines(VodkaGraphics)] : [];
-        foreach (var row in rows) EditVodkaEntry(lines, row, value);
-        Directory.CreateDirectory(VodkaRoot);
-        WriteVodkaFile(VodkaGraphics, lines);
+        List<string> lines = File.Exists(PreviewGraphics) ? [.. File.ReadAllLines(PreviewGraphics)] : [];
+        foreach (var row in rows) EditPreviewEntry(lines, row, value);
+        Directory.CreateDirectory(PreviewRoot);
+        WritePreviewFile(PreviewGraphics, lines);
         return new { toast = $"Updated {rows.Length} advanced quality settings." };
     }
 
-    private object VodkaState()
+    private object PreviewState()
     {
-        var rows = VodkaCatalog(VodkaRunner(), VodkaDefaultsPath(GamePath(), settings.SeriesX));
+        var rows = PreviewCatalog(PreviewRunnerExe(), PreviewDefaultsPath(GamePath(), settings.SeriesX));
         var mode = Array.FindIndex(rows, row => row.Key == "upscaler_mode");
         if (mode >= 0)
             rows[mode] = rows[mode] with { DefaultValue = "quality" };
@@ -158,12 +158,12 @@ internal sealed partial class Backend
             qualityAvailable = quality.Length != 0, quality = quality.Length == 1 ? quality[0] : null };
     }
 
-    private string VodkaCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
-        ? Path.Combine(custom, "omega-vodka-cache") : Path.Combine(VodkaRoot, "cache");
+    private string PreviewCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
+        ? LegacyNames.CacheDirectory(custom) : Path.Combine(PreviewRoot, "cache");
 
     /// The Advanced page's switches: a row named OMEGA_ENV_NAME (a value in settings.ini) becomes the
     /// environment variable NAME for the runner. Empty means not set, so the runner's own default
-    /// stays. Only OMEGA_, LARP_ and VODKA_ names with short plain values are passed on.
+    /// stays. Only OMEGA_, LARP_ names (and the older prefix) with short plain values are passed on.
     private void ApplyAdvancedEnvironment(ProcessStartInfo start)
     {
         const string prefix = "OMEGA_ENV_";
@@ -172,7 +172,7 @@ internal sealed partial class Backend
             if (!key.StartsWith(prefix, StringComparison.Ordinal) || value.Length is 0 or > 64) continue;
             string name = key[prefix.Length..];
             bool allowed = name.StartsWith("OMEGA_", StringComparison.Ordinal) ||
-                name.StartsWith("LARP_", StringComparison.Ordinal) || name.StartsWith("VODKA_", StringComparison.Ordinal);
+                name.StartsWith("LARP_", StringComparison.Ordinal) || name.StartsWith(LegacyNames.OldEnvironmentPrefix, StringComparison.Ordinal);
             if (!allowed || !name.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_')) continue;
             if (!value.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) continue;
             start.Environment[name] = value;
@@ -205,7 +205,7 @@ internal sealed partial class Backend
         {
             if (!UsesCurrentRunner(Path.GetFileName(Environment.ProcessPath)) ||
                 !CpuLimits.Contains(args[1]) || !RamLimits.Contains(args[2]) ||
-                VodkaRunner() is not { } runner || !string.Equals(runner, args[3], StringComparison.OrdinalIgnoreCase) ||
+                PreviewRunnerExe() is not { } runner || !string.Equals(runner, args[3], StringComparison.OrdinalIgnoreCase) ||
                 args.Length < 5 || args[4] != "run")
                 throw new ArgumentException("Invalid resource-limited launch.");
             return OmegaProcessLimits.Run(runner, args[4..], Path.GetDirectoryName(runner)!,
@@ -222,7 +222,7 @@ internal sealed partial class Backend
     private bool LaunchIdle => !launchPending && !installingRunner && !kerosenePending && !viMpPending &&
         !keroseneMultiPending && !meritlinePending && !revivedMpPending;
 
-    private static object? SetVodkaGraphics(JsonObject args)
+    private static object? SetPreviewGraphics(JsonObject args)
     {
         string key = Str(args, "key");
         // Omega: the Discord switch is read by the running game from settings.ini.
@@ -230,30 +230,30 @@ internal sealed partial class Backend
         string value = Str(args, "value");
         if (key == "preview_rt" && value is "off" or "hardware")
         {
-            Directory.CreateDirectory(VodkaRoot);
-            WriteVodkaFile(VodkaRayTracing, [value]);
+            Directory.CreateDirectory(PreviewRoot);
+            WritePreviewFile(PreviewRayTracing, [value]);
             return null;
         }
-        var setting = VodkaCatalog(VodkaRunner()).SingleOrDefault(row => row.Key == key);
+        var setting = PreviewCatalog(PreviewRunnerExe()).SingleOrDefault(row => row.Key == key);
         if (setting is null || (value.Length > 0 && !setting.Choices.Contains(value, StringComparer.Ordinal)))
             throw new ArgumentException("That graphics value is unavailable.");
-        Directory.CreateDirectory(VodkaRoot);
+        Directory.CreateDirectory(PreviewRoot);
         if (setting.AtLaunch)
         {
-            WriteVodkaFile(VodkaResolution, [value]);
+            WritePreviewFile(PreviewResolution, [value]);
             return null;
         }
 
-        List<string> lines = File.Exists(VodkaGraphics) ? [.. File.ReadAllLines(VodkaGraphics)] : [];
-        EditVodkaEntry(lines, setting, value);
-        WriteVodkaFile(VodkaGraphics, lines);
+        List<string> lines = File.Exists(PreviewGraphics) ? [.. File.ReadAllLines(PreviewGraphics)] : [];
+        EditPreviewEntry(lines, setting, value);
+        WritePreviewFile(PreviewGraphics, lines);
         return null;
     }
 
-    private static void EditVodkaEntry(List<string> lines, VodkaSetting setting, string value)
+    private static void EditPreviewEntry(List<string> lines, PreviewSetting setting, string value)
     {
         string key = setting.Key;
-        int existing = lines.FindLastIndex(line => VodkaEntry(line)?.Key == key);
+        int existing = lines.FindLastIndex(line => PreviewEntry(line)?.Key == key);
         string entry = $"{key} = {(value.Length > 0 ? value : "default")}";
         if (existing >= 0)
         {
@@ -270,7 +270,7 @@ internal sealed partial class Backend
         }
     }
 
-    private static void WriteVodkaFile(string path, IEnumerable<string> lines)
+    private static void WritePreviewFile(string path, IEnumerable<string> lines)
     {
         string directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
@@ -283,12 +283,12 @@ internal sealed partial class Backend
         finally { File.Delete(temp); }
     }
 
-    private object? LaunchVodka(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
+    private object? LaunchPreview(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
         bool soloSandbox = false, bool singleDirect = false)
     {
         string? exe = GamePath();
-        string? runner = VodkaRunner();
+        string? runner = PreviewRunnerExe();
         if (exe is null || runner is null || !LaunchIdle || RunnerIsRunning())
             return new { toast = "Choose a game folder and close any running game before starting Omega." };
         bool antiCheatActive = AntiCheatProcesses.Any(name =>
@@ -378,9 +378,9 @@ internal sealed partial class Backend
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
-        start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
-        start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
-        if (!shadersOnly && VodkaDefaultsPath(exe, settings.SeriesX) is { } defaults)
+        start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
+        start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
+        if (!shadersOnly && PreviewDefaultsPath(exe, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         SyncFile();
         if (!shadersOnly)
@@ -421,7 +421,7 @@ internal sealed partial class Backend
             start.Environment["LARP_DS_TRIGGERS"] = "0";
         if (fileValues.GetValueOrDefault("OMEGA_DS_LIGHTBAR") is { Length: > 0 } color)
             start.Environment["LARP_DS_LIGHTBAR"] = color;
-        if (fileValues.GetValueOrDefault("OMEGA_VODKA_MNK") == "0")
+        if (fileValues.GetValueOrDefault("OMEGA_MOUSE_KEYBOARD") == "0")
             start.Environment["LARP_MNK"] = "0";
         start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" :
             fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") == "0" ? "0" : "simple";
@@ -440,7 +440,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add("--card-budget");
             start.ArgumentList.Add(fileValues["OMEGA_VRAM_BUDGET_MB"]);
         }
-        var catalog = VodkaCatalog(runner, VodkaDefaultsPath(exe, settings.SeriesX));
+        var catalog = PreviewCatalog(runner, PreviewDefaultsPath(exe, settings.SeriesX));
         start.Environment.Remove("LARP_DLSS_PRESET");
         var dlssPreset = fileValues.GetValueOrDefault("OMEGA_DLSS_PRESET", "");
         if (dlssPreset == "auto")
@@ -470,7 +470,7 @@ internal sealed partial class Backend
             Directory.CreateDirectory(StateDir);
 
         }
-        Directory.CreateDirectory(VodkaRoot);
+        Directory.CreateDirectory(PreviewRoot);
         if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_SKIP_BINK") == "1")
         {
             start.ArgumentList.Add("--");
@@ -500,7 +500,7 @@ internal sealed partial class Backend
         if (!TryApplyModSwitches()) return new { toast = modSwitchError };
         string storySaves = PlayerProfiles.Data;
         if (PlayerProfiles.Active == 0)
-            CopyVodkaSaves(exe, Path.Combine(OmegaPaths.Root, "vodka", "data"), storySaves);
+            CopyPreviewSaves(exe, Path.Combine(OmegaPaths.Root, LegacyNames.OldStorageFolder, "data"), storySaves);
         SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), false);
         TemporaryKeroseneSession? temporarySession = null;
         if (keroseneSession)
@@ -553,7 +553,7 @@ internal sealed partial class Backend
         return titleId.ToString("X8", CultureInfo.InvariantCulture);
     }
 
-    private static void CopyVodkaSaves(string game, string sourceRoot, string data, string[]? folders = null)
+    private static void CopyPreviewSaves(string game, string sourceRoot, string data, string[]? folders = null)
     {
         string directory = SaveTitleDirectory(game);
         string source = Path.Combine(sourceRoot, directory);
@@ -569,7 +569,7 @@ internal sealed partial class Backend
             foreach (string name in copy)
             {
                 string from = Path.Combine(source, name);
-                if (Directory.Exists(from)) CopyVodkaDirectory(from, Path.Combine(pending, name));
+                if (Directory.Exists(from)) CopyPreviewDirectory(from, Path.Combine(pending, name));
             }
             foreach (string name in new[] { PlaytimeFile, "omega-playtime-estimate.txt" })
             {
@@ -585,7 +585,7 @@ internal sealed partial class Backend
         }
     }
 
-    private static void CopyVodkaDirectory(string source, string target)
+    private static void CopyPreviewDirectory(string source, string target)
     {
         if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("The save directory contains a link. Choose a regular save directory.");
@@ -597,6 +597,6 @@ internal sealed partial class Backend
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
         }
         foreach (string directory in Directory.EnumerateDirectories(source))
-            CopyVodkaDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+            CopyPreviewDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
     }
 }

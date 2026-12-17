@@ -36,6 +36,7 @@ internal sealed partial class Backend
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
         fileValues = [];
+        MigrateRenamedKeys();
         if (!PreviewMode)
         {
             MigrateControls();
@@ -113,18 +114,18 @@ internal sealed partial class Backend
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
             case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
             case "storageGo": return MoveStorage(Str(args, "to"));
-            case "openVodkaPreview": return OpenVodkaPreview();
+            case "openPreviewLauncher": return OpenPreviewLauncher();
             case "openLegacyLauncher" when PreviewMode: return OpenLegacyLauncher();
-            case "vodkaCatalog" when PreviewMode: return VodkaState();
-            case "vodkaQuality" when PreviewMode: return SetVodkaQuality(args);
-            case "vodkaSet" when PreviewMode: return SetVodkaGraphics(args);
+            case "previewCatalog" when PreviewMode: return PreviewState();
+            case "previewQuality" when PreviewMode: return SetPreviewQuality(args);
+            case "previewSet" when PreviewMode: return SetPreviewGraphics(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "checkModUpdates": return await CheckModUpdates();
             case "updateAllMods": return await ApplyModUpdates(null);
             case "updateMod": return await ApplyModUpdates(Str(args, "id"));
             case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
-            case "viMpBrowse" when PreviewMode: return LaunchVodka(shadersOnly: false, viMpBrowser: true);
+            case "viMpBrowse" when PreviewMode: return LaunchPreview(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
             case "revivedMpInstall" when PreviewMode:
                 // Reinstall keeps the installed version; moving to a newer one is the Updates card's job.
@@ -135,7 +136,7 @@ internal sealed partial class Backend
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiStart" when PreviewMode:
-                return LaunchVodka(shadersOnly: false, keroseneSave: Str(args, "save"), openKeroseneLobby: true);
+                return LaunchPreview(shadersOnly: false, keroseneSave: Str(args, "save"), openKeroseneLobby: true);
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
@@ -494,6 +495,22 @@ internal sealed partial class Backend
         }
     }
 
+    /// Once, when the file still has settings saved under names from before the runner stopped
+    /// carrying its upstream's name (LegacyNames.SettingKeys): they are renamed in place, values
+    /// kept, so a player's choice survives the update.
+    private static void MigrateRenamedKeys()
+    {
+        try
+        {
+            var (file, previous) = SettingsPaths();
+            if (ReadSettingsLines(file, previous) is not { } read) return;
+            List<string> lines = [.. read];
+            if (!LegacyNames.RenameSettingLines(lines, "DARNER_")) return;
+            WriteLines(file, lines, new(StringComparer.Ordinal));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// The runner's input switches before runner-63, now all in DARNER_CONTROLS.
     private static readonly string[] OldInputKeys = ["DARNER_MNK", "DARNER_MOUSE_CAPTURE", "DARNER_GAME_KEYBOARD"];
 
@@ -782,7 +799,7 @@ internal sealed partial class Backend
     {
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
-        string? previewRunner = VodkaRunner();
+        string? previewRunner = PreviewRunnerExe();
         bool hasPreview = previewRunner is not null;
         bool preview = PreviewMode;
         bool ready = (preview ? hasPreview : RunnerReady) && game is not null;
@@ -802,11 +819,11 @@ internal sealed partial class Backend
             launching = launchPending && shaderProcess is null,
             running = launchPending,
             canLaunch = ready && LaunchIdle,
-            vodkaAvailable = preview && hasPreview,
+            previewAvailable = preview && hasPreview,
             setup = SetupState(previewRunner),
             legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, LegacyExeName)),
-            vodkaLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
-            vodkaSelected = preview,
+            previewLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
+            previewSelected = preview,
             gameValid = game is not null,
             gameDirectory,
             playerProfiles = preview ? new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
@@ -821,7 +838,7 @@ internal sealed partial class Backend
                 keroseneMulti = KeroseneMultiInstalled,
                 viMp = PreviewMode && ViMpInstalled && !viMpPending,
                 revivedMp = PreviewMode && RevivedMpInstalled && !revivedMpPending,
-                vodkaBindings = PreviewMode && File.Exists(BindingsFile()),
+                previewBindings = PreviewMode && File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
             },
             shaders = new
@@ -870,7 +887,7 @@ internal sealed partial class Backend
 
     private object? Launch(bool shadersOnly, bool confirmed)
     {
-        if (PreviewMode) return LaunchVodka(shadersOnly);
+        if (PreviewMode) return LaunchPreview(shadersOnly);
         var exe = GamePath();
         if (exe is null || repo is null || launchPending)
             return null;
@@ -1076,7 +1093,7 @@ internal sealed partial class Backend
             string nextMode = launchSandbox ? "Kerosene MP Sandbox" : launchCoOp ? "Kerosene MP Co-op" : "Omega VI";
             try
             {
-                if (LaunchVodka(shadersOnly: false, keroseneSession: launchCoOp, keroseneSave: keroseneSave,
+                if (LaunchPreview(shadersOnly: false, keroseneSession: launchCoOp, keroseneSave: keroseneSave,
                     lobbyCode: startLobby ? requestedCode : lobbyCode, sandbox: launchSandbox,
                     openKeroseneLobby: !startLobby && openKeroseneLobby) is not null)
                     window.Emit("toast", $"Could not open {nextMode}. Start Omega again from the launcher.");
@@ -1093,7 +1110,7 @@ internal sealed partial class Backend
             string nextMode = nextAction == "single-sandbox" ? "Sandbox" : "Story";
             try
             {
-                object? failed = LaunchVodka(shadersOnly: false, soloSandbox: nextAction == "single-sandbox", singleDirect: true);
+                object? failed = LaunchPreview(shadersOnly: false, soloSandbox: nextAction == "single-sandbox", singleDirect: true);
                 string? toast = failed?.GetType().GetProperty("toast")?.GetValue(failed) as string;
                 if (failed is not null) window.Emit("toast", toast ?? $"Could not open {nextMode}. Start Omega again from the launcher.");
             }
@@ -1440,7 +1457,7 @@ internal sealed partial class Backend
             "viMpSaves" => ViMpData,
             "sandboxSaves" => SoloSandboxRoot,
             "customMods" when PreviewMode => CustomModsFolder,
-            "cache" when PreviewMode => VodkaCacheDirectory(),
+            "cache" when PreviewMode => PreviewCacheDirectory(),
             "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,

@@ -19,7 +19,7 @@ internal sealed partial class Backend
         string name = "omega-meritline.txt";
         string version = Path.Combine(StandardMods, name);
         string target = Path.Combine(KeroseneMods, name);
-        string imported = Path.Combine(VodkaRoot, "meritline-imported.txt");
+        string imported = Path.Combine(PreviewRoot, "meritline-imported.txt");
         string active = Path.Combine(StandardMods, "Achievements.dll");
         string source = File.Exists(active) ? active : active + OffSuffix;
         if (File.Exists(imported) || !File.Exists(version) || !File.Exists(source)) return;
@@ -112,7 +112,7 @@ internal sealed partial class Backend
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
             if (installer.ExitCode == 0 && PreviewMode)
-                File.WriteAllText(Path.Combine(VodkaRoot, "meritline-imported.txt"), "1");
+                File.WriteAllText(Path.Combine(PreviewRoot, "meritline-imported.txt"), "1");
             meritlineMessage = installer.ExitCode == 0
                 ? (remove ? "Meritline removed. The game starts without it."
                     : "Meritline installed. In game: Home (Runner NG) or the Xbox Guide button.")

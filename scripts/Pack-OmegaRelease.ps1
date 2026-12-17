@@ -9,27 +9,26 @@ $ErrorActionPreference = 'Stop'
 if (Get-Process -Name omega, darner, vodka, larp, sixmoon -ErrorAction SilentlyContinue) {
     throw 'Close the game before packaging a release.'
 }
+. (Join-Path $PSScriptRoot 'lib\RunnerBuild.ps1')
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$manifest = Read-RunnerManifest (Join-Path $repo 'runner\manifest.json')
+$plan = Get-RunnerPlan $repo $manifest
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if ($output -eq $repo -or $output.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose a release output folder outside the source checkout.'
 }
 if (!$RunnerDirectory) {
-    $runners = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG'
+    $runners = Join-Path $env:LOCALAPPDATA $manifest.slot.install
     $selected = [IO.File]::ReadAllText((Join-Path $runners 'current.txt')).Trim()
-    if ($selected -cnotmatch '^v063-[a-f0-9]{16}-[a-f0-9]{8}$') { throw 'No valid Runner NG build is selected.' }
+    if ($selected -cnotmatch ('^' + $manifest.slot.prefix + '-[a-f0-9]{16}-[a-f0-9]{8}$')) { throw 'No valid Runner NG build is selected.' }
     $RunnerDirectory = Join-Path $runners $selected
 }
 $slot = (Resolve-Path -LiteralPath $RunnerDirectory).Path
 $slotName = Split-Path -Leaf $slot
-if ($slotName -cnotmatch '^v063-([a-f0-9]{16})-[a-f0-9]{8}$') { throw 'Select a built Runner NG slot.' }
+if ($slotName -cnotmatch ('^' + $manifest.slot.prefix + '-([a-f0-9]{16})-[a-f0-9]{8}$')) { throw 'Select a built Runner NG slot.' }
 $build = $Matches[1]
-$revision = 'b41937665944205050d39aca516887a53b2796c9'
-$patchHashes = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'vodka-*.patch' |
-    Sort-Object { [int]($_.Name -replace '^vodka-(\d+)-.*$', '$1') } | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
-$fingerprint = $revision + ($patchHashes -join '')
-$currentBuild = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($fingerprint)))).Hash.Substring(0, 16).ToLowerInvariant()
-if ($build -cne $currentBuild) { throw 'The selected runner was built from different patches. Build this revision before packaging.' }
+$revision = $plan.Base.commit
+if ($build -cne $plan.Hash) { throw 'The selected runner was built from different patches. Build this revision before packaging.' }
 
 $installed = Get-Content -LiteralPath (Join-Path $slot 'installed.json') -Raw | ConvertFrom-Json
 $coreFiles = @('omega.exe', 'graphics.tsv', 'LICENSE', 'licenses/D3D12MA-LICENSE.txt',
@@ -43,12 +42,15 @@ foreach ($name in $coreFiles) {
     $hashes[$name] = $hash
 }
 
-if (!$UpstreamCheckout) { $UpstreamCheckout = Join-Path $repo 'target\omega-vodka\upstream' }
+if (!$UpstreamCheckout) {
+    $cache = if ($plan.Base.cache) { $plan.Base.cache } else { 'upstream-' + $plan.Base.id }
+    $UpstreamCheckout = Join-Path (Resolve-RunnerBuildDirectory $repo $manifest) $cache
+}
 if (!(Test-Path -LiteralPath $UpstreamCheckout -PathType Container)) {
-    throw 'Provide -UpstreamCheckout with a Vodka checkout containing the pinned revision.'
+    throw 'Provide -UpstreamCheckout with a checkout of the base source containing the pinned revision.'
 }
 git -C $UpstreamCheckout cat-file -e "$revision^{commit}"
-if ($LASTEXITCODE) { throw 'The upstream checkout does not contain the pinned Vodka revision.' }
+if ($LASTEXITCODE) { throw 'The upstream checkout does not contain the pinned revision.' }
 $changes = @(git -C $repo status --porcelain)
 if ($LASTEXITCODE -or $changes.Count) { throw 'Commit the source changes before packaging so the binary and source archives match.' }
 
@@ -108,10 +110,10 @@ or find the release downloads. Game files are supplied separately by the player.
 }
 
 $omegaSource = Join-Path $output 'Omega-VI-Source.zip'
-$runnerSource = Join-Path $output 'Vodka-v0.6.3-Source.zip'
+$runnerSource = Join-Path $output 'Runner-Upstream-Source.zip'
 git -C $repo archive --format=zip --prefix=omega-vi/ --output=$omegaSource HEAD
 if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
-git -C $UpstreamCheckout archive --format=zip --prefix=vodka-v0.6.3/ --output=$runnerSource $revision
+git -C $UpstreamCheckout archive --format=zip --prefix="runner-upstream-$($plan.Base.ref)/" --output=$runnerSource $revision
 if ($LASTEXITCODE) { throw 'Could not archive the upstream runner source.' }
 $assets = @($bundle, (Join-Path $output 'Omega-Runner-NG.zip'), $omegaSource, $runnerSource)
 $checksums = foreach ($asset in $assets) {

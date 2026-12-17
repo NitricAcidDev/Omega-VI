@@ -2,10 +2,10 @@
 
 Build Omega Runner NG from the release commit first. Run this from the
 same clean checkout and point it at the installed runner slot and the
-local Vodka checkout used to build it.
+local upstream checkout used to build it.
 
 ```powershell
-.\scripts\Pack-OmegaRelease.ps1 -OutputDirectory 'C:\Release\Omega-VI' -RunnerDirectory '<runner slot>' -UpstreamCheckout '<Vodka checkout>'
+.\scripts\Pack-OmegaRelease.ps1 -OutputDirectory 'C:\Release\Omega-VI' -RunnerDirectory '<runner slot>' -UpstreamCheckout '<upstream checkout>'
 ```
 
 Attach **Omega-VI-Windows-x64.zip**, **Omega-Runner-NG.zip**, both source

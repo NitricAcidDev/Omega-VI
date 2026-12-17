@@ -512,8 +512,8 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .game-card.current .sets, .game-card.current .note { display: none; }
 .settings-tabs { width: 100%; flex-wrap: wrap; }
 #page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
-#page-settings .section, #vodkaGraphics { width: 100%; }
-#vodkaGraphics .card-head { flex-wrap: wrap; }
+#page-settings .section, #previewGraphics { width: 100%; }
+#previewGraphics .card-head { flex-wrap: wrap; }
 
 .preview-mods > .card:not(:has([data-preview-mod])) { display: none; }
 .mod-update-row { justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }

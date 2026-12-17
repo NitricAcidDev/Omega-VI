@@ -77,3 +77,6 @@ Thumbs.db
 /tools/omega-launcher/obj/
 Omega Launcher.lnk
 Omega VI Launcher.lnk
+
+# Per-machine runner build choices (docs/runner-build.md).
+/runner/local.json
