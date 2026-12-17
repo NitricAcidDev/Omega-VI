@@ -1,3 +1,4 @@
+using OmegaLauncher;
 using OmegaLauncher.Web;
 
 int failures = 0, count = 0;
@@ -88,6 +89,80 @@ Check(RevivedLauncherToml.SeedKeys(stock, firstTime: false).Contains("voice_key 
 string chosen = "voice_key = 86\n[keys]\nchat = 75\nplayer_list = 80\nmod_menu = 120\n[split]\non = false\n";
 Check(RevivedLauncherToml.SeedKeys(chosen, firstTime: true) == chosen, "user binds kept");
 Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding twice changes nothing");
+
+// Mod folders: old installs are moved into mod-data in place, nothing is lost, and until a move
+// worked the old folder is still the one in use.
+{
+    string root = Path.Combine(Path.GetTempPath(), "omega-modfolders-" + Guid.NewGuid().ToString("N"));
+    void Put(string relative, string text)
+    {
+        string full = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, text);
+    }
+    try
+    {
+        Put("kerosene/0.12.0-alpha/Kerosene.zip", "k");
+        Put("kerosene-multi/1.1.1/Multi.zip", "m");
+        Put("custom-mods/Mine.asi", "c");
+        Put("darner/mods-off/Kerosene/settings.ini", "off");
+        Put("mods-backup/2026-12-13_164723/Kerosene.asi", "b");
+        Put("mods/Kerosene.asi", "live");
+        Put("data/save.dat", "save");
+        Check(ModFolders.Resolve(root, "kerosene") == Path.Combine(root, "kerosene"), "old kerosene folder used before the move");
+        Check(ModFolders.Resolve(root, "off") == Path.Combine(root, "darner", "mods-off"), "old mods-off under darner used before the move");
+        Check(ModFolders.Resolve(root, "custom") == Path.Combine(root, "custom-mods"), "old custom-mods used before the move");
+        Check(ModFolders.Resolve(root, "backup") == Path.Combine(root, "mods-backup"), "old mods-backup used before the move");
+        Check(ModFolders.Resolve(root, "kerosene-multi") == Path.Combine(root, "kerosene-multi"), "old kerosene-multi used before the move");
+        Check(ModFolders.Resolve(root, "first-person") == Path.Combine(root, "mod-data", "first-person"), "missing folder resolves to the new place");
+
+        // A file in use: that folder stays, the others move, the old one is still resolved.
+        using (var held = new FileStream(Path.Combine(root, "kerosene-multi/1.1.1/Multi.zip"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var first = ModFolders.Migrate(root);
+            Check(first.Count == 4, "four folders moved while one was in use (" + first.Count + ")");
+            Check(Directory.Exists(Path.Combine(root, "kerosene-multi")) && !Directory.Exists(Path.Combine(root, "mod-data", "kerosene-multi")), "folder in use stays");
+            Check(ModFolders.Resolve(root, "kerosene-multi") == Path.Combine(root, "kerosene-multi"), "folder in use still resolves to the old place");
+        }
+        var second = ModFolders.Migrate(root);
+        Check(second.Count == 1 && Directory.Exists(Path.Combine(root, "mod-data", "kerosene-multi", "1.1.1")), "folder moves at the next start");
+        Check(ModFolders.Migrate(root).Count == 0, "migrating twice does nothing");
+        Check(File.ReadAllText(Path.Combine(root, "mod-data", "kerosene", "0.12.0-alpha", "Kerosene.zip")) == "k", "kerosene store kept");
+        Check(File.ReadAllText(Path.Combine(root, "mod-data", "custom", "Mine.asi")) == "c", "custom mods kept");
+        Check(File.ReadAllText(Path.Combine(root, "mod-data", "off", "Kerosene", "settings.ini")) == "off", "Kerosene settings kept");
+        Check(File.Exists(Path.Combine(root, "mod-data", "backup", "2026-12-13_164723", "Kerosene.asi")), "backups kept");
+        Check(File.ReadAllText(Path.Combine(root, "mods", "Kerosene.asi")) == "live" && File.ReadAllText(Path.Combine(root, "data", "save.dat")) == "save", "live mods and saves untouched");
+        Check(ModFolders.Resolve(root, "custom") == Path.Combine(root, "mod-data", "custom"), "new place used after the move");
+
+        // A new place that already exists wins; the old one is left alone.
+        Put("custom-mods/Other.asi", "o");
+        Check(ModFolders.Migrate(root).Count == 0 && File.Exists(Path.Combine(root, "custom-mods", "Other.asi")), "existing new folder is not merged over");
+
+        // The same move done by the PowerShell helper the mod install scripts use.
+        string root2 = root + "-ps";
+        Directory.CreateDirectory(Path.Combine(root2, "darner", "mods-off", "Kerosene"));
+        File.WriteAllText(Path.Combine(root2, "darner", "mods-off", "Kerosene", "settings.ini"), "off");
+        Directory.CreateDirectory(Path.Combine(root2, "kerosene", "0.13.0-alpha"));
+        string script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../scripts/Move-OmegaMods.ps1"));
+        if (File.Exists(script))
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                 $". '{script}'; $before = Get-OmegaModFolder 'off' '{root2}'; Move-OmegaModFolders '{root2}'; $before; Get-OmegaModFolder 'off' '{root2}'"])
+            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+            using var run = System.Diagnostics.Process.Start(info)!;
+            string[] lines = run.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            run.WaitForExit(60000);
+            bool gameRunning = System.Diagnostics.Process.GetProcessesByName("omega").Length > 0;
+            Check(lines.Length == 2 && lines[0] == Path.Combine(root2, "darner", "mods-off"), "script resolves the old mods-off first");
+            Check(gameRunning || (lines.Length == 2 && lines[1] == Path.Combine(root2, "mod-data", "off") &&
+                File.ReadAllText(Path.Combine(root2, "mod-data", "off", "Kerosene", "settings.ini")) == "off" &&
+                Directory.Exists(Path.Combine(root2, "mod-data", "kerosene", "0.13.0-alpha"))), "script moves the folders and keeps the files");
+        }
+        if (Directory.Exists(root2)) Directory.Delete(root2, true);
+    }
+    finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+}
 
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;

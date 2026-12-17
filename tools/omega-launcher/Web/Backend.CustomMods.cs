@@ -2,7 +2,7 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
-    private static string CustomModsFolder => Path.Combine(OmegaPaths.Root, "custom-mods");
+    private static string CustomModsFolder => ModFolders.Resolve("custom");
 
     private static object? CustomModsState()
     {

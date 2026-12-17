@@ -34,13 +34,15 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
 $runnerHome = if ($VodkaPreview) { $omega } else { Join-Path $omega 'darner' }
+. (Join-Path $PSScriptRoot "Move-OmegaMods.ps1")
+Move-OmegaModFolders $omega
 $mods = Join-Path $runnerHome 'mods'
 $marker = Join-Path $mods 'omega-kerosene.txt'
 $entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'
 
 if ($Remove) {
     # Kerosene's own settings, bookmarks and outfits stay in mods-off\Kerosene for a later install.
-    $off = Join-Path $runnerHome 'mods-off'
+    $off = Get-OmegaModFolder 'off' $omega
     foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'ViceHook.log', 'omega-kerosene.txt') {
         $path = Join-Path $mods $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
@@ -68,7 +70,7 @@ if ($ReleaseVersion -and $ReleaseVersion.TrimStart('v') -ne $version) {
 }
 
 # The zip, in a folder of its own, checked before anything is taken out of it.
-$store = Join-Path $omega "kerosene/$version"
+$store = Join-Path (Get-OmegaModFolder 'kerosene' $omega) $version
 $zip = Join-Path $store $asset
 $null = New-Item -ItemType Directory -Force $store
 if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
@@ -92,11 +94,11 @@ foreach ($name in $entries) {
 
 $null = New-Item -ItemType Directory -Force $mods
 # Settings kept by an earlier Remove come back first, so the zip's files go over them as on an update.
-$kept = Join-Path $runnerHome 'mods-off/Kerosene'
+$kept = Join-Path (Get-OmegaModFolder 'off' $omega) 'Kerosene'
 if (!(Test-Path -LiteralPath (Join-Path $mods 'Kerosene')) -and (Test-Path -LiteralPath $kept)) {
     Move-Item -LiteralPath $kept -Destination (Join-Path $mods 'Kerosene')
 }
-$backup = Join-Path $runnerHome ('mods-backup/' + (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
+$backup = Join-Path (Get-OmegaModFolder 'backup' $omega) ((Get-Date -Format 'yyyy-MM-dd_HHmmss'))
 foreach ($name in 'ViceHook.dll', 'Kerosene.asi') {
     $path = Join-Path $mods $name
     $new = Join-Path $unpacked "mods/$name"

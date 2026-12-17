@@ -95,7 +95,9 @@ per capture. Photo Studio exports PNGs. Both use
 use **Settings → Folders → Photo exports** before launching the game.
 
 Use **Mods → Custom mods → Open folder** to open
-`%LOCALAPPDATA%\Omega\custom-mods`. Place compatible native `.asi` or `.dll`
+`%LOCALAPPDATA%\Omega\mod-data\custom` (an older install keeps `custom-mods` until the
+launcher has moved it; every mod folder other than the runner's `mods` now lives in
+`mod-data`: `kerosene`, `kerosene-multi`, `meritline-build`, `custom`, `off`, `backup`). Place compatible native `.asi` or `.dll`
 plugins directly inside. The launcher lists files it finds, and Omega
 checks the folder on the next story launch after checking its normal mod
 folders. VI-MP sessions skip the custom folder.

@@ -100,7 +100,7 @@ $cargo = Get-Command cargo -ErrorAction SilentlyContinue
 if (!$cargo) { throw 'Meritline is built from source on this PC and needs Rust (rustup.rs): cargo was not found.' }
 
 # The source, in a folder of its own, checked before anything is built from it.
-$store = Join-Path $omega "meritline-build/$version"
+$store = Join-Path (Get-OmegaModFolder 'meritline-build' $omega) $version
 $zip = Join-Path $store "Meritline-$version.zip"
 $null = New-Item -ItemType Directory -Force $store
 if (!(Test-Path -LiteralPath $zip -PathType Leaf)) {

@@ -35,9 +35,11 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
 $runnerHome = if ($VodkaPreview) { $omega } else { Join-Path $omega 'darner' }
+. (Join-Path $PSScriptRoot "Move-OmegaMods.ps1")
+Move-OmegaModFolders $omega
 $mods = Join-Path $runnerHome 'mods'
 $marker = Join-Path $mods 'omega-kerosene-multi.txt'
-$off = Join-Path $runnerHome 'mods-off'
+$off = Get-OmegaModFolder 'off' $omega
 
 if ($Remove) {
     # Its settings (name, lobby code) stay in mods-off\Multi for a later install.
@@ -75,7 +77,7 @@ if ($useReleaseMetadata) {
     $asiSha256 = $null # The whole verified archive covers Multi.asi.
 }
 # The zip, in a folder of its own, checked before anything is taken out of it.
-$store = Join-Path $omega "kerosene-multi/$version"
+$store = Join-Path (Get-OmegaModFolder 'kerosene-multi' $omega) $version
 $zip = Join-Path $store $asset
 $null = New-Item -ItemType Directory -Force $store
 if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {

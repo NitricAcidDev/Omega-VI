@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />
     <Compile Include="../omega-launcher/Web/RevivedLauncherToml.cs" Link="RevivedLauncherToml.cs" />
+    <Compile Include="../omega-launcher/ModFolders.cs" Link="ModFolders.cs" />
   </ItemGroup>
 </Project>
