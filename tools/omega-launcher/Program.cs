@@ -54,6 +54,10 @@ internal static class Program
             MessageBox.Show(nextGenError, "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
+        // The mods' own folders (kerosene, custom-mods, mods-off ...) move into Omega\mod-data;
+        // an old install keeps working from the old place until this has worked.
+        if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is not { Length: > 0 } && !Launcher.RunnerIsRunning())
+            ModFolders.Migrate();
         // The runner's home is Omega\darner (its upstream name for it), for every runner this
         // launcher starts (play.ps1 sets it too).
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
