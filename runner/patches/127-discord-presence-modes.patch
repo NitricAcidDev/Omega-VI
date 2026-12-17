@@ -1,5 +1,5 @@
 diff --git a/crates/larp-hle/src/discord.rs b/crates/larp-hle/src/discord.rs
-index 36f2e18..d297a6a 100644
+index 36f2e18..bb8b43a 100644
 --- a/crates/larp-hle/src/discord.rs
 +++ b/crates/larp-hle/src/discord.rs
 @@ -8,6 +8,14 @@
@@ -7,7 +7,7 @@ index 36f2e18..d297a6a 100644
  //! address in the repository).
  //!
 +//! The two text lines say what is being played: the mode (Story, Sandbox, or
-+//! the multiplayer mod: VI-MP, ReVIved MP, Kerosene MP) and, online, the
++//! the multiplayer mod: VI-MP, ReVIved MP) and, online, the
 +//! server's announced name and how many players are in, read from the mod's
 +//! own log (`OMEGA_PRESENCE_LOG_DIR`, else the mods folder for VI-MP). Only a
 +//! count and a server name leave the PC: no player names, addresses, ports or
@@ -49,7 +49,7 @@ index 36f2e18..d297a6a 100644
              "large_image" => c.large_image = v,
              "small_image" => c.small_image = v,
              "small_text" => c.small_text = v,
-@@ -190,10 +208,389 @@ fn frame(op: u32, json: &str) -> Vec<u8> {
+@@ -190,10 +208,383 @@ fn frame(op: u32, json: &str) -> Vec<u8> {
      f
  }
  
@@ -61,11 +61,10 @@ index 36f2e18..d297a6a 100644
 +    Sandbox,
 +    ViMp,
 +    Revived,
-+    Kerosene,
 +}
 +
 +/// The mode of this run. `OMEGA_PRESENCE_MODE` (story, sandbox, vimp,
-+/// revived, kerosene) is the launcher's word; without it the mode follows
++/// revived) is the launcher's word; without it the mode follows
 +/// the variables the launch paths already set.
 +fn mode_from(get: &dyn Fn(&str) -> Option<String>) -> Mode {
 +    let set = |k: &str| get(k).is_some_and(|v| !v.trim().is_empty());
@@ -75,15 +74,12 @@ index 36f2e18..d297a6a 100644
 +        Some("sandbox") => return Mode::Sandbox,
 +        Some("vimp" | "vi-mp") => return Mode::ViMp,
 +        Some("revived" | "revivedmp") => return Mode::Revived,
-+        Some("kerosene" | "kerosene-mp") => return Mode::Kerosene,
 +        _ => {}
 +    }
 +    if set("OMEGA_REVIVED_RUNNER") {
 +        Mode::Revived
 +    } else if set("VIMP_CONFIG") {
 +        Mode::ViMp
-+    } else if set("OMEGA_COOP_SAVE_DIR") {
-+        Mode::Kerosene
 +    } else if is("OMEGA_SANDBOX", "1") || is("OMEGA_SINGLE_MODE", "sandbox") {
 +        Mode::Sandbox
 +    } else {
@@ -98,7 +94,6 @@ index 36f2e18..d297a6a 100644
 +            Mode::Sandbox => "Sandbox mode",
 +            Mode::ViMp => "Multiplayer · VI-MP",
 +            Mode::Revived => "Multiplayer · ReVIved MP",
-+            Mode::Kerosene => "Co-op · Kerosene MP",
 +        }
 +    }
 +
@@ -106,7 +101,6 @@ index 36f2e18..d297a6a 100644
 +    fn plain_state(self) -> &'static str {
 +        match self {
 +            Mode::Story | Mode::Sandbox => "Single player",
-+            Mode::Kerosene => "Online co-op",
 +            Mode::ViMp | Mode::Revived => "In an online session",
 +        }
 +    }
@@ -441,7 +435,7 @@ index 36f2e18..d297a6a 100644
      }
      if !c.small_image.is_empty() {
          if !assets.is_empty() {
-@@ -210,8 +607,8 @@ fn activity(c: &Config, title: &str, start: u64, nonce: u64) -> String {
+@@ -210,8 +601,8 @@ fn activity(c: &Config, title: &str, start: u64, nonce: u64) -> String {
          "{{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"{nonce}\",\"args\":{{\"pid\":{},\"activity\":{{\"name\":\"{}\",\"details\":\"{}\",\"state\":\"{}\",\"timestamps\":{{\"start\":{start}}},\"assets\":{{{assets}}}{buttons}}}}}}}",
          std::process::id(),
          esc(&format!("{title} with Omega VI")),
@@ -452,7 +446,7 @@ index 36f2e18..d297a6a 100644
      )
  }
  
-@@ -287,6 +684,22 @@ fn run(mut c: Config, title: String, store_id: String) {
+@@ -287,6 +678,22 @@ fn run(mut c: Config, title: String, store_id: String) {
          }
      }
      let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -475,7 +469,7 @@ index 36f2e18..d297a6a 100644
      let mut pipe: Option<File> = None;
      let mut shown = false;
      let mut last_send = Instant::now();
-@@ -298,6 +711,14 @@ fn run(mut c: Config, title: String, store_id: String) {
+@@ -298,6 +705,14 @@ fn run(mut c: Config, title: String, store_id: String) {
          // The launcher's switch is a change of settings.ini; F1's is at once.
          crate::settings::poll_external("discord_presence", &mut seen);
          let want = enabled();
@@ -490,7 +484,7 @@ index 36f2e18..d297a6a 100644
          if let Some(f) = pipe.as_mut() {
              if !drain(f) {
                  pipe = None;
-@@ -319,12 +740,16 @@ fn run(mut c: Config, title: String, store_id: String) {
+@@ -319,12 +734,16 @@ fn run(mut c: Config, title: String, store_id: String) {
                  }
              }
              (true, true) => {
@@ -510,7 +504,7 @@ index 36f2e18..d297a6a 100644
                          last_send = Instant::now();
                          set_status("On: shown on Discord.");
                      } else {
-@@ -367,9 +792,8 @@ mod tests {
+@@ -367,9 +786,8 @@ mod tests {
          assert_eq!(pick_art("{}"), None);
      }
  
@@ -522,7 +516,7 @@ index 36f2e18..d297a6a 100644
              app_id: "1".into(),
              art_lookup: true,
              large_image: "title".into(),
-@@ -377,10 +801,179 @@ mod tests {
+@@ -377,10 +795,181 @@ mod tests {
              small_text: "Using Omega VI".into(),
              button_label: "Download Omega VI".into(),
              button_url: "https://example.org/r".into(),
@@ -557,7 +551,10 @@ index 36f2e18..d297a6a 100644
 +        assert_eq!(mode_from(&env_of(&[("OMEGA_SINGLE_MODE", "sandbox")])), Mode::Sandbox);
 +        assert_eq!(mode_from(&env_of(&[("OMEGA_SINGLE_MODE", "story")])), Mode::Story);
 +        assert_eq!(mode_from(&env_of(&[("OMEGA_SANDBOX", "1")])), Mode::Sandbox);
-+        assert_eq!(mode_from(&env_of(&[("OMEGA_COOP_SAVE_DIR", "x")])), Mode::Kerosene);
++        // A save folder moved for Single Player is not a multiplayer mode.
++        assert_eq!(mode_from(&env_of(&[("OMEGA_COOP_SAVE_DIR", "x"), ("OMEGA_SINGLE_MODE", "sandbox")])), Mode::Sandbox);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_COOP_SAVE_DIR", "x")])), Mode::Story);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_PRESENCE_MODE", "kerosene")])), Mode::Story);
 +        assert_eq!(mode_from(&env_of(&[("VIMP_CONFIG", "x")])), Mode::ViMp);
 +        assert_eq!(mode_from(&env_of(&[("OMEGA_REVIVED_RUNNER", "x")])), Mode::Revived);
 +        // The launcher's word wins over what else is set.
@@ -611,7 +608,6 @@ index 36f2e18..d297a6a 100644
 +        assert_eq!(lines(Mode::Revived, &Online { server: None, players: Some(1), max: None }, &c).1, "1 player");
 +        assert_eq!(lines(Mode::Revived, &alone, &c).1, "1 of 16 players");
 +        assert_eq!(lines(Mode::Revived, &Online::default(), &c).1, "In an online session");
-+        assert_eq!(lines(Mode::Kerosene, &Online::default(), &c), ("Co-op · Kerosene MP".into(), "Online co-op".into()));
 +        // The switches hide each part.
 +        let mut hidden = config_for_tests();
 +        hidden.show_server = false;

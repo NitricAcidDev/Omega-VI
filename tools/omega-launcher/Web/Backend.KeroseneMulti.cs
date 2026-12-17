@@ -206,7 +206,6 @@ internal sealed partial class Backend
                 Path.Combine(storyData, title, "saves"));
             start.Environment["LARP_DATA_DIR"] = KeroseneGuestData;
             start.Environment["OMEGA_COOP_SAVE_DIR"] = saves;
-            start.Environment["OMEGA_PRESENCE_MODE"] = "kerosene";
             return session;
         }
         catch
