@@ -1,0 +1,194 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -27,6 +27,9 @@ pub fn run(
+     use larp_hle::{HleResolver, HostPolicy};
+     use larp_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
+ 
++    // The runner's taskbar identity, before any window of this process.
++    #[cfg(windows)]
++    larp_hle::modules::lifecycle::claim_app_id();
+     // A title that relaunched itself: the old process must be gone first.
+     larp_hle::modules::lifecycle::wait_for_previous();
+     anyhow::ensure!(larp_hle::modules::lifecycle::wait_for_multiplayer_story(),
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18248,14 +18248,29 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+     // SAFETY: registers our class once and creates a window of it.
+     unsafe {
+         let instance = GetModuleHandleW(None)?;
++        // The Omega icon (the executable's resource 1) at the sizes the
++        // system draws it at, on the class, so the taskbar button and the
++        // task switcher have it from the window's first moment; the window
++        // is made hidden, gets the same on itself and its title, and is
++        // shown after that. Black behind the picture until the first frame.
++        let icon = |cx: i32, cy: i32| {
++            LoadImageW(Some(instance.into()), PCWSTR(1usize as *const u16), IMAGE_ICON, cx, cy, LR_SHARED)
++                .map(|h| HICON(h.0))
++                .unwrap_or_default()
++        };
++        let big = icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
++        let small = icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+         let class = WNDCLASSEXW {
+             cbSize: size_of::<WNDCLASSEXW>() as u32,
+             lpfnWndProc: Some(window_proc),
+             hInstance: instance.into(),
+             lpszClassName: CLASS,
+             hCursor: LoadCursorW(None, IDC_ARROW)?,
+-            hIcon: LoadIconW(Some(instance.into()), PCWSTR(1usize as *const u16))
+-                .unwrap_or_default(),
++            hIcon: big,
++            hIconSm: small,
++            hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH(
++                windows::Win32::Graphics::Gdi::GetStockObject(windows::Win32::Graphics::Gdi::BLACK_BRUSH).0,
++            ),
+             ..Default::default()
+         };
+         RegisterClassExW(&class);
+@@ -18266,11 +18281,11 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+             bottom: height as i32,
+         };
+         AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, false)?;
+-        CreateWindowExW(
++        let hwnd = CreateWindowExW(
+             WINDOW_EX_STYLE(0),
+             CLASS,
+             w!("Omega"),
+-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
++            WS_OVERLAPPEDWINDOW,
+             CW_USEDEFAULT,
+             CW_USEDEFAULT,
+             rect.right - rect.left,
+@@ -18279,7 +18294,14 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+             None,
+             Some(instance.into()),
+             None,
+-        )
++        )?;
++        for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
++            if !icon.is_invalid() {
++                SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
++            }
++        }
++        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
++        Ok(hwnd)
+     }
+ }
+ 
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -77,6 +77,7 @@ pub extern "system" fn CreateWindowExW(
+     // The title names its window for its region ("Americas") until our
+     // caption is set at the first present; a top-level window gets ours
+     // and our icon from its creation, so the taskbar never shows the other.
++    let top_level = top_level(parent, style);
+     let branded = brands(parent, style, name.is_null() || unsafe { *name } == 0);
+     let omega = w!("Omega");
+     let name = if branded { omega } else { name };
+@@ -86,7 +87,7 @@ pub extern "system" fn CreateWindowExW(
+             ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
+         )
+     };
+-    if branded {
++    if top_level && icons_early() {
+         set_icon(hwnd);
+     }
+     hook(hwnd);
+@@ -110,6 +111,7 @@ pub extern "system" fn CreateWindowExA(
+ ) -> HWND {
+     let (x, y, width, height) = fit(parent, x, y, width, height);
+     // See [`CreateWindowExW`].
++    let top_level = top_level(parent, style);
+     let branded = brands(parent, style, name.is_null() || unsafe { *name } == 0);
+     let omega = c"Omega".as_ptr().cast::<u8>();
+     let name = if branded { omega } else { name };
+@@ -119,7 +121,7 @@ pub extern "system" fn CreateWindowExA(
+             ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
+         )
+     };
+-    if branded {
++    if top_level && icons_early() {
+         set_icon(hwnd);
+     }
+     hook(hwnd);
+@@ -149,24 +151,71 @@ fn brands(parent: HWND, style: u32, unnamed: bool) -> bool {
+     on && !unnamed && parent.is_null() && style & wm::WS_CHILD == 0
+ }
+ 
+-/// The executable's icon (the same the swap chain's window gets later) on a
+-/// window before it is shown.
++/// A top-level window: no parent (a message-only window has one) and not a
++/// child. Each gets the Omega icon, named or not, so none shows the system's
++/// blank one on the taskbar or in the task switcher.
++fn top_level(parent: HWND, style: u32) -> bool {
++    parent.is_null() && style & wm::WS_CHILD == 0
++}
++
++/// Whether the windows the title makes get the Omega icon the moment they
++/// exist: `OMEGA_EARLY_WINDOW_ICON=0` leaves them to the swap chain's window.
++fn icons_early() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("OMEGA_EARLY_WINDOW_ICON").is_none_or(|v| v != "0"))
++}
++
++/// The executable's icon (resource 1, the one the swap chain's window gets
++/// later too) at the sizes the system draws it at, on the window and on its
++/// class, before the title gets the window back. The window's own icon is
++/// only found by a message the title answers once it pumps, which it does
++/// not while it loads; the shell then reads the class's, which needs no
++/// answer, so the class must hold it.
+ fn set_icon(hwnd: HWND) {
+     if hwnd.is_null() {
+         return;
+     }
+-    // SAFETY: a window this thread just created; resource 1 is the exe's icon.
++    // SAFETY: a window this thread just created; resource 1 is the exe's icon,
++    // loaded shared (the system owns and keeps it).
+     unsafe {
+         let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+-        let icon = wm::LoadIconW(module, 1usize as PCWSTR);
+-        if !icon.is_null() {
+-            for size in [wm::ICON_SMALL, wm::ICON_BIG] {
+-                wm::SendMessageW(hwnd, wm::WM_SETICON, size as usize, icon as isize);
++        let load = |cx: i32, cy: i32| {
++            wm::LoadImageW(module, 1usize as PCWSTR, wm::IMAGE_ICON, cx, cy, wm::LR_SHARED)
++        };
++        let big = load(wm::GetSystemMetrics(wm::SM_CXICON), wm::GetSystemMetrics(wm::SM_CYICON));
++        let small = load(wm::GetSystemMetrics(wm::SM_CXSMICON), wm::GetSystemMetrics(wm::SM_CYSMICON));
++        for (kind, icon, class) in [
++            (wm::ICON_BIG, big, wm::GCLP_HICON),
++            (wm::ICON_SMALL, small, wm::GCLP_HICONSM),
++        ] {
++            if icon.is_null() {
++                continue;
+             }
++            wm::SetClassLongPtrW(hwnd, class, icon as isize);
++            wm::SendMessageW(hwnd, wm::WM_SETICON, kind as usize, icon as isize);
+         }
+     }
+ }
+ 
++/// The runner's own taskbar identity, claimed before any window exists: the
++/// process's windows then show as the Omega runner from the first one,
++/// instead of under an identity the shell works out from the path of a
++/// folder that changes at every update. `OMEGA_RUNNER_APPID=0` leaves it.
++pub fn claim_app_id() {
++    #[link(name = "shell32")]
++    unsafe extern "system" {
++        fn SetCurrentProcessExplicitAppUserModelID(app_id: PCWSTR) -> i32;
++    }
++    if std::env::var_os("OMEGA_RUNNER_APPID").is_some_and(|v| v == "0") {
++        return;
++    }
++    // SAFETY: a NUL-terminated id, before this process makes a window.
++    let result = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("OmegaVI.Runner")) };
++    if result < 0 {
++        tracing::debug!(result, "window: could not claim the runner's taskbar identity");
++    }
++}
++
+ /// A console title sizes its window to its render target (
+ /// the title: 3840x2160 on a Series X), which can exceed the host's screen.
+ /// A top-level window larger than the work area is shrunk to fit, keeping
