@@ -19,7 +19,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 ## Progress
 
-**The RTX 5060 Ti figures below are matched runs of Omega Runner NG from 15 December 2026.** The progress card shows Series X with hardware ray tracing on at 1080p output with DLSS Quality for both rigs; a cell reads pending until a run at that setting is recorded. The older per-build table is from the previous runner.
+**The RTX 5060 Ti table below is from matched runs of Omega Runner NG on 15 December 2026.** The progress card shows Series X with hardware ray tracing on at 1080p output with DLSS Quality for both rigs; a cell reads pending until a gameplay measurement at that setting is recorded. The older per-build table is from the previous runner.
 
 <img src="docs/images/omega-progress.svg" alt="Omega VI base FPS on both test rigs: Series X, ray tracing on, 1080p output, DLSS Quality" width="100%">
 
