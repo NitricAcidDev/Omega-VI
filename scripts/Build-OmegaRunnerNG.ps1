@@ -229,7 +229,7 @@ END
     # What this build is made of, kept beside the files for anyone asking later.
     [ordered]@{
         hash = $hash
-        sources = @($plan.Base) + @($plan.Overlays) | ForEach-Object { [ordered]@{ id = $_.id; repository = $_.repository; ref = $_.ref; commit = $_.commit } }
+        sources = @(@($plan.Base) + @($plan.Overlays) | ForEach-Object { [ordered]@{ id = $_.id; repository = $_.repository; ref = $_.ref; commit = $_.commit } })
         patchSets = @($plan.Sets | ForEach-Object { [ordered]@{ id = $_.Id; patches = $_.Patches.Count } })
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $slot 'build-info.json') -Encoding utf8
 
