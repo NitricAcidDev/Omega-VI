@@ -39,6 +39,23 @@ about 1.8 ms, so replacing shaders gains a little per shader. The largest
 single item is Ray Reconstruction at 4K output; the gaps between lists are
 the largest item that can be cut with no change on screen.
 
+## Series X, 1080p output, DLSS Quality, 17 December 2026
+
+Three unattended runs of 4 minutes on the RTX 5060 Ti rig (Series X, hardware ray tracing, frame
+generation off, neural rendering off, the owner's other settings, same story save and walk/pan
+route as the 15 December baseline, current Runner NG build). DLSS Quality at 1920×1080 output
+renders at 1280×720.
+
+| Run | Base FPS | 1% low | GPU busy |
+| --- | ---: | ---: | ---: |
+| 1 | 46.3 | 31.8 | 80 % |
+| 2 | 39.3 | 25.7 | 74 % |
+| 3 | 40.5 | 27.7 | 80 % |
+
+The median is 40.5 base FPS (1% low 27.7). The runs spread by more than the 1 % seen on the
+15 December runs, so read it as roughly 39–46. This is the figure on the README card; the
+RTX 5080 rig has not been measured at this setting yet.
+
 ## Omega Runner NG matched baseline, 15 December 2026
 
 RTX 5060 Ti 16 GB, Ryzen 5 9600X, 32 GB. Series X, hardware RT, DLSS
