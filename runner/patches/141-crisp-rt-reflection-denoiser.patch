@@ -27,8 +27,8 @@ new file mode 100644
 +//! Omega: crisper ray-traced reflections. The title's stochastic-reflection
 +//! denoiser keeps its history long (ramp 8, blend 0.05) and clamps roughness low,
 +//! which shows as boiling, grainy reflections once Ray Reconstruction follows it.
-+//! The "Crisp" values here are the live reflection tuning that larp-more-better
-+//! v0.6.x ships (its `rtultra` module, GPL-3.0-or-later, verified there against
++//! The "Crisp" values here are a live reflection tuning from another project
++//! (credited in the README, GPL-3.0-or-later, checked there against
 +//! this retail build): a shorter history ramp, a higher blend floor, a higher
 +//! roughness floor and 1.5x trace distance (fewer misses to the sky fallback).
 +//! Each global is written only while it holds the shipped value, so anything else
