@@ -67,7 +67,7 @@
     </div>
 
     <div class="card-head" id="previewLauncherLink" hidden>
-      <button class="btn" id="openVodkaPreview">Open Omega Launcher ›</button>
+      <button class="btn" id="openPreviewLauncher">Open Omega Launcher ›</button>
     </div>
     <div class="card game-card">
       <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile main-game-control" id="mainRenderBox"></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
@@ -96,10 +96,10 @@
     <div class="card">
       <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
       <div class="quick" id="quick"></div>
-      <div class="quick" id="vodkaQuick" hidden>
-        <div id="vodkaQuickGraphics" style="display: contents"></div>
-        <div id="vodkaQuickOmega" style="display: contents"></div>
-        <p class="muted small" id="vodkaQuickUnavailable" hidden>Install the Omega runner to change graphics.</p>
+      <div class="quick" id="previewQuick" hidden>
+        <div id="previewQuickGraphics" style="display: contents"></div>
+        <div id="previewQuickOmega" style="display: contents"></div>
+        <p class="muted small" id="previewQuickUnavailable" hidden>Install the Omega runner to change graphics.</p>
       </div>
     </div>
 
@@ -131,16 +131,16 @@
     <div class="settings-tools">
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search settings" autocomplete="off" spellcheck="false"></label>
       <nav id="settingsTabs" class="seg settings-tabs" role="tablist" aria-label="Settings categories">
-        <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="vodkaGraphics" data-settings-pane="game-quality" tabindex="-1" hidden>Game quality</button>
+        <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="previewGraphics" data-settings-pane="game-quality" tabindex="-1" hidden>Game quality</button>
       </nav>
     </div>
-    <section id="vodkaGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabAdvanced" hidden>
+    <section id="previewGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabAdvanced" hidden>
       <div class="card-head">
-        <h3 id="vodkaHeading"></h3>
+        <h3 id="previewHeading"></h3>
       </div>
-      <div id="vodkaQuality" hidden></div>
-      <div id="vodkaSettings" class="section-body"></div>
-      <p class="empty muted" id="vodkaNoResults" hidden>No matching settings in this category.</p>
+      <div id="previewQuality" hidden></div>
+      <div id="previewSettings" class="section-body"></div>
+      <p class="empty muted" id="previewNoResults" hidden>No matching settings in this category.</p>
     </section>
     <div id="omegaSettings"><div id="sections"></div></div>
     <p class="empty muted" id="noResults" hidden>No setting matches that search.</p>

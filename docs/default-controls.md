@@ -1,6 +1,6 @@
 # Default keyboard and mouse controls (Runner NG)
 
-These ship from the repository: `scripts/vodka-98-default-controls-map.patch` (runner and F1),
+These ship from the repository: `runner/patches/098-default-controls-map.patch` (runner and F1),
 `tools/omega-launcher/ui/catalog.js` (launcher Controls page) and `Web/Backend.F1.cs`
 (the file the launcher writes when none exists). A fresh install and "reset to defaults" give
 exactly this. Saved bindings.ini files are never rewritten.
@@ -27,18 +27,18 @@ exactly this. Saved bindings.ini files are never rewritten.
 
 Shift is the Sprint key and never sits on the LS (crouch) line: a saved file that has it there loses it from that line (C takes over, taken off B). `OMEGA_SPRINT_LS_MIGRATE=0` keeps the file as written. The test `shipped_default_controls_are_the_15_december_map` in `mnk.rs` fails if these defaults change.
 
-In Default 1/3 every key presses its whole pad button, so a prompt's key always does what it names (`scripts/vodka-119`): Space presses the jump button (jump, block, the A prompts), C the crouch button (crouch and the B prompts) and R the melee button. C no longer also presses the melee button there (in menus it is still Back). The left stick click prompt (sprint) shows Shift. The test `every_on_foot_prompt_names_a_key_that_presses_its_button` in `mnk.rs` checks every on-foot prompt's key in Classic and Default 1/3, plain, with a contextual X action and while grabbing.
+In Default 1/3 every key presses its whole pad button, so a prompt's key always does what it names (`patch 119`): Space presses the jump button (jump, block, the A prompts), C the crouch button (crouch and the B prompts) and R the melee button. C no longer also presses the melee button there (in menus it is still Back). The left stick click prompt (sprint) shows Shift. The test `every_on_foot_prompt_names_a_key_that_presses_its_button` in `mnk.rs` checks every on-foot prompt's key in Classic and Default 1/3, plain, with a contextual X action and while grabbing.
 
-Seated (cars, bikes, boats, work vehicles such as the bulldozer's arm, and aircraft whose pitch keys are Shift and Ctrl), W and S are the pedals, so prompts for the left stick's up and down show Shift and Ctrl, the keys that move it there (`scripts/vodka-120`). The test `every_driving_prompt_names_a_key_that_does_its_control` checks each driving prompt's key in a car and a boat.
+Seated (cars, bikes, boats, work vehicles such as the bulldozer's arm, and aircraft whose pitch keys are Shift and Ctrl), W and S are the pedals, so prompts for the left stick's up and down show Shift and Ctrl, the keys that move it there (`patch 120`). The test `every_driving_prompt_names_a_key_that_does_its_control` checks each driving prompt's key in a car and a boat.
 
-In Default 1/3 the B button's prompts on foot show C, also while aiming a throwable (Plant), and Backspace presses B there too (Back on the phone), never the melee button (`scripts/vodka-122`). Menus still show Backspace for Back.
+In Default 1/3 the B button's prompts on foot show C, also while aiming a throwable (Plant), and Backspace presses B there too (Back on the phone), never the melee button (`patch 122`). Menus still show Backspace for Back.
 
-Home opens Meritline, the achievements mod (`scripts/vodka-124`). Its release build only stores F-keys and Ctrl/Shift/Alt chords, so the runner answers only that mod's own key reads: while Home is down it sees its stored shortcut (Ctrl+Shift+F8 by default) held. The game and the other mods never see F8, so the open key no longer clashes with the ReVIvedMP mod menu, 4 Players Co-op or Kerosene Multiplayer. Nothing else in the runner or the mods uses Home. `OMEGA_MERITLINE_HOME=0` turns it off.
+Home opens Meritline, the achievements mod (`patch 124`). Its release build only stores F-keys and Ctrl/Shift/Alt chords, so the runner answers only that mod's own key reads: while Home is down it sees its stored shortcut (Ctrl+Shift+F8 by default) held. The game and the other mods never see F8, so the open key no longer clashes with the ReVIvedMP mod menu, 4 Players Co-op or Kerosene Multiplayer. Nothing else in the runner or the mods uses Home. `OMEGA_MERITLINE_HOME=0` turns it off.
 
-Leaving the game window (alt-tab, a click elsewhere) lets Focus go, and coming back never counts as a Caps Lock press, even with the key still down; only a real press in the window switches Focus (`scripts/vodka-125`).
+Leaving the game window (alt-tab, a click elsewhere) lets Focus go, and coming back never counts as a Caps Lock press, even with the key still down; only a real press in the window switches Focus (`patch 125`).
 
 On the pause map Recenter (left stick click) shows and is C, and 2D view (right stick click) shows and is Caps Lock; C does not also leave the map there (Backspace and R do). The map's two stick-click prompts are no longer taken for the Focus pair. The test `every_map_prompt_names_a_key_that_presses_its_button` checks every map prompt.
 
 Photo mode captures the mouse: it turns the camera through the right stick, its buttons zoom (LT, RT), and the keys are the menu keys, with C Reset camera alone (not also Back). The runner knows photo mode by its zoom prompts on screen while paused, kept while Hide UI draws none; other menus' prompts end it. `OMEGA_PHOTO_LOOK=0` leaves photo mode a menu. The test `every_photo_mode_prompt_names_a_key_that_presses_its_button` checks its prompts.
 
-The weapon wheel's B prompt shows Backspace (R is RB while the wheel is open), and C, which is also on the B line, no longer honks the horn in cars and boats: only the horn key (E) does (`scripts/vodka-126`). Tests `every_wheel_menu_and_passenger_prompt_names_a_key_that_presses_its_button` and `every_aircraft_prompt_names_a_key_that_presses_its_button` check the wheel, menus, phone, passenger seat and flying. Not covered because the game's own state decides them: dialogue prompts (caps follow their pressed buttons by construction) and minigames.
+The weapon wheel's B prompt shows Backspace (R is RB while the wheel is open), and C, which is also on the B line, no longer honks the horn in cars and boats: only the horn key (E) does (`patch 126`). Tests `every_wheel_menu_and_passenger_prompt_names_a_key_that_presses_its_button` and `every_aircraft_prompt_names_a_key_that_presses_its_button` check the wheel, menus, phone, passenger seat and flying. Not covered because the game's own state decides them: dialogue prompts (caps follow their pressed buttons by construction) and minigames.

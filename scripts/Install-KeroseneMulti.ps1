@@ -19,7 +19,8 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
-    [switch]$VodkaPreview,
+    [Alias('VodkaPreview')]
+    [switch]$PreviewRunner,
     [ValidatePattern('^1\.[0-9]+\.[0-9]+$')]
     [string]$ReleaseVersion
 )
@@ -34,7 +35,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$runnerHome = if ($VodkaPreview) { $omega } else { Join-Path $omega 'darner' }
+$runnerHome = if ($PreviewRunner) { $omega } else { Join-Path $omega 'darner' }
 . (Join-Path $PSScriptRoot "Move-OmegaMods.ps1")
 Move-OmegaModFolders $omega
 $mods = Join-Path $runnerHome 'mods'
@@ -116,7 +117,7 @@ if ($text -notmatch '(?im)^enabled=0') { $text = "enabled=0`r`n" + $text }
 
 $plugin = Join-Path $mods 'Multi.asi'
 if (!(Test-Path -LiteralPath $plugin -PathType Leaf) -and
-    ($VodkaPreview -or (Test-Path -LiteralPath "$plugin.off" -PathType Leaf))) {
+    ($PreviewRunner -or (Test-Path -LiteralPath "$plugin.off" -PathType Leaf))) {
     $plugin += '.off'
 }
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue)) {

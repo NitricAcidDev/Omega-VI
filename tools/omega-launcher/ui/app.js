@@ -63,7 +63,7 @@ function isDefault(item) {
 }
 function enabled(item) {
   if (item.local) return !item.disabled;
-  if (state.vodkaSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
+  if (state.previewSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
   if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
       ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
   return !item.needs || !!state.enabled[item.needs];
@@ -340,7 +340,7 @@ function row(item, compact) {
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
     control.refresh();
-    if (live) live.hidden = state.vodkaSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || !PREVIEW_OMEGA_SETTINGS.has(item.key));
+    if (live) live.hidden = state.previewSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || !PREVIEW_OMEGA_SETTINGS.has(item.key));
     if (helpEl && helpEl.textContent !== item.help) helpEl.textContent = item.help;
     const off = !enabled(item);
     r.classList.toggle("off", off);
@@ -377,7 +377,7 @@ function show(name) {
   if (!$("#page-" + name)) return;
   closeMenu();
   page = name;
-  if (name === "settings" || name === "home") window.refreshVodkaGraphics?.();
+  if (name === "settings" || name === "home") window.refreshPreviewGraphics?.();
   $$(".page").forEach(p => p.classList.toggle("shown", p.id === "page-" + name));
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
@@ -404,8 +404,8 @@ function buildHome() {
   const quick = $("#quick");
   for (const key of ["__dlss", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__output", "OMEGA_DLSS_PRESET"])
     quick.append(row(byKey[key], true));
-  for (const key of ["OMEGA_FPS_LINE", "OMEGA_PANEL", "OMEGA_VODKA_MNK", "OMEGA_DLSS_PRESET"])
-    $("#vodkaQuickOmega").append(row(byKey[key], true));
+  for (const key of ["OMEGA_FPS_LINE", "OMEGA_PANEL", "OMEGA_MOUSE_KEYBOARD", "OMEGA_DLSS_PRESET"])
+    $("#previewQuickOmega").append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
   game.id = "gamePath";
   $("#gamePath").replaceWith(game);
@@ -596,11 +596,11 @@ function tipNodes(text, when, need, key) {
 }
 function settingTip(item) {
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
-  const text = state.vodkaSelected && item.key === "OMEGA_DLSS_PRESET"
+  const text = state.previewSelected && item.key === "OMEGA_DLSS_PRESET"
     ? "Default uses Omega’s K model. Auto chooses the model from the upscaler mode at launch."
     : TIPS[item.key] || item.detail || item.help || `${item.label}.`;
   const when = !runnerRow ? "Used when you press Launch."
-    : state.vodkaSelected && PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
+    : state.previewSelected && PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
     : item.live ? "Live: changes at once, also while the game runs."
     : "Applies the next time the game starts. F1 in game changes it too.";
   let need = null;
@@ -640,9 +640,9 @@ document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
 // ---- Preview graphics ----
-function buildVodkaGraphics() {
-  const panel = $("#vodkaGraphics");
-  const quality = $("#vodkaQuality");
+function buildPreviewGraphics() {
+  const panel = $("#previewGraphics");
+  const quality = $("#previewQuality");
   const qualityLabels = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" };
   const choiceLabel = value => {
     const technical = { dlss: "DLSS", fsr: "FSR", xess: "XeSS", taa: "TAA", rcas: "RCAS", cas: "CAS", dlaa: "DLAA" };
@@ -650,35 +650,35 @@ function buildVodkaGraphics() {
       value.replace(/^(\d+)x(\d+)$/, "$1 × $2").replace(/^\d+x$/, count => count.replace("x", "×"))
         .replace(/^[a-z]/, letter => letter.toUpperCase());
   };
-  const list = $("#vodkaSettings");
+  const list = $("#previewSettings");
   const search = $("#search");
-  $("#openVodkaPreview").onclick = () => run("openVodkaPreview");
+  $("#openPreviewLauncher").onclick = () => run("openPreviewLauncher");
   $("#openLegacyLauncher").onclick = () => run("openLegacyLauncher");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
   function selectPage(page, focus = false) {
     closeMenu();
     settingsCategory = page;
-    const isVodka = page === "game-quality";
+    const isPreviewPage = page === "game-quality";
     for (const tab of tabs) {
       const selected = tab.dataset.settingsPane === page;
       tab.setAttribute("aria-selected", String(selected));
       tab.classList.toggle("on", selected);
       tab.tabIndex = selected ? 0 : -1;
       if (selected && focus) tab.focus();
-      if (selected && isVodka) panel.setAttribute("aria-labelledby", tab.id);
+      if (selected && isPreviewPage) panel.setAttribute("aria-labelledby", tab.id);
     }
-    panel.hidden = !isVodka;
-    omega.hidden = isVodka;
+    panel.hidden = !isPreviewPage;
+    omega.hidden = isPreviewPage;
     $("#page-settings").scrollTop = 0;
     filter();
-    if (isVodka) {
-      const heading = $("#vodkaHeading");
+    if (isPreviewPage) {
+      const heading = $("#previewHeading");
       heading.innerHTML = ICON.effects;
       heading.append("Game quality");
       quality.hidden = true;
       filterRows();
-      loadVodkaGraphics();
+      loadPreviewGraphics();
     }
   }
   for (const tab of tabs) {
@@ -700,7 +700,7 @@ function buildVodkaGraphics() {
       setting.refresh();
     }
     const shown = !!list.querySelector(".setting:not([hidden])");
-    $("#vodkaNoResults").hidden = shown || !query;
+    $("#previewNoResults").hidden = shown || !query;
   };
   search.addEventListener("input", filterRows);
   const homeKeys = { upscaler_mode: "#mainRenderBox", resolution: "#mainResBox", preview_rt: "#mainRtBox" };
@@ -766,11 +766,11 @@ function buildVodkaGraphics() {
         const peers = menuRows.get(setting.key);
         for (const peer of peers) { peer.item.disabled = true; peer.control.refresh(); }
         try {
-          await call("vodkaSet", { key: setting.key, value });
+          await call("previewSet", { key: setting.key, value });
           setting.value = value;
           if (setting.key === "resolution" || setting.key === "upscaler" ||
               menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
-            await loadVodkaGraphics();
+            await loadPreviewGraphics();
         } catch (error) {
           toast(error.message);
         } finally {
@@ -785,10 +785,10 @@ function buildVodkaGraphics() {
     return control;
   }
   let catalogRequest = 0;
-  async function loadVodkaGraphics() {
+  async function loadPreviewGraphics() {
     const request = ++catalogRequest;
     try {
-      const result = await call("vodkaCatalog");
+      const result = await call("previewCatalog");
       if (request !== catalogRequest || !result) return;
       quality.hidden = settingsCategory !== "game-quality" || !result.qualityAvailable;
       if (!quality.hidden) {
@@ -802,8 +802,8 @@ function buildVodkaGraphics() {
             if (item.disabled || value === "mixed") return;
             item.disabled = true;
             qualityRow.refresh();
-            await run("vodkaQuality", { value });
-            await loadVodkaGraphics();
+            await run("previewQuality", { value });
+            await loadPreviewGraphics();
           },
         };
         if (result.quality == null) item.choices.unshift(["mixed", "Mixed"]);
@@ -825,7 +825,7 @@ function buildVodkaGraphics() {
           $(host).append(control);
         }
       }
-      const quickGraphics = $("#vodkaQuickGraphics");
+      const quickGraphics = $("#previewQuickGraphics");
       quickGraphics.replaceChildren();
       for (const key of quickKeys) {
         const setting = result.rows.find(setting => setting.key === key);
@@ -844,10 +844,10 @@ function buildVodkaGraphics() {
       toast(error.message);
     }
   }
-  window.refreshVodkaGraphics = () => {
-    if (state.vodkaSelected && state.vodkaAvailable && !tabs.some(t => !t.hidden && t.dataset.settingsPane === settingsCategory))
+  window.refreshPreviewGraphics = () => {
+    if (state.previewSelected && state.previewAvailable && !tabs.some(t => !t.hidden && t.dataset.settingsPane === settingsCategory))
       selectPage("picture");
-    else if (state.vodkaSelected && state.vodkaAvailable) return loadVodkaGraphics();
+    else if (state.previewSelected && state.previewAvailable) return loadPreviewGraphics();
   };
   selectPage(SECTIONS[0].id);
 }
@@ -888,12 +888,12 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VODKA_MNK", "OMEGA_PHOTOS_DIR"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
   ...allItems.filter(i => i.env).map(i => i.key),
   ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP",
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
-  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_VODKA_MNK", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_PHOTOS_DIR", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
+  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_MOUSE_KEYBOARD", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_PHOTOS_DIR", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
   "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
   "BIND_NativeActions", "BIND_WheelWeaponSwitch", "BIND_MenuMouse",
   "BIND_SprintMode", "BIND_FocusMode", "BIND_AutoPadLayout", "BIND_Sensitivity",
@@ -946,12 +946,12 @@ function filter() {
     let n = 0;
     $$(".setting", card).forEach(r => {
       if (r.previewGraphic) {
-        r.filtered = !state.vodkaSelected || (q && !r.search.includes(q));
+        r.filtered = !state.previewSelected || (q && !r.search.includes(q));
         r.refresh();
         if (!r.hidden) n++;
         return;
       }
-      r.filtered = (state.vodkaSelected ? !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
+      r.filtered = (state.previewSelected ? !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
         (q && !r.search.includes(q));
       const item = byKey[r.dataset.key];
       r.hidden = r.filtered || hiddenItem(item);
@@ -1115,7 +1115,7 @@ function buildMods() {
   $("#viMpRemove").onclick = () => run("viMpRemove");
   $("#viMpBrowse").onclick = () => run("viMpBrowse");
   localStorage.removeItem("viMpServer");
-  $("#viMpOpenPreview").onclick = () => run("openVodkaPreview");
+  $("#viMpOpenPreview").onclick = () => run("openPreviewLauncher");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/VI-MP/VI-MP" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
@@ -1338,8 +1338,8 @@ function renderState() {
     $("#menuArtStatus").textContent = `${s.menuArt.count || 0} local image files in menu-art. ${!s.menuArt.debugMode ? "Debug mode is off, so custom art is disabled." : s.menuArt.enabled ? "Using custom art when available." : "Built-in artwork is active."}`;
   }
   const gameCard = $(".game-card");
-  const selected = !!s.vodkaSelected;
-  $("#previewLauncherLink").hidden = !s.vodkaLauncherAvailable;
+  const selected = !!s.previewSelected;
+  $("#previewLauncherLink").hidden = !s.previewLauncherAvailable;
   $("#heroTitle").textContent = selected ? "Omega VI" : "Omega VI Legacy";
   $("#openLegacyLauncher").hidden = !s.legacyLauncherAvailable;
   $("#legacyRunner").hidden = !selected;
@@ -1352,16 +1352,16 @@ function renderState() {
   }
   gameCard.classList.toggle("current", selected);
   $("#quick").hidden = selected;
-  $("#vodkaQuick").hidden = !selected;
-  $("#vodkaQuickUnavailable").hidden = !!s.vodkaAvailable;
-  $("#vodkaQuickOmega").hidden = !s.vodkaAvailable;
-  $("#vodkaQuickGraphics").hidden = !s.vodkaAvailable;
-  $("#settingsTabAdvanced").hidden = !selected || !s.vodkaAvailable;
-  const graphicsStatus = String(!!s.running) + "/" + String(!!s.vodkaAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
+  $("#previewQuick").hidden = !selected;
+  $("#previewQuickUnavailable").hidden = !!s.previewAvailable;
+  $("#previewQuickOmega").hidden = !s.previewAvailable;
+  $("#previewQuickGraphics").hidden = !s.previewAvailable;
+  $("#settingsTabAdvanced").hidden = !selected || !s.previewAvailable;
+  const graphicsStatus = String(!!s.running) + "/" + String(!!s.previewAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
   if (gameCard.dataset.graphicsStatus !== graphicsStatus) {
     gameCard.dataset.graphicsStatus = graphicsStatus;
     filter();
-    window.refreshVodkaGraphics?.();
+    window.refreshPreviewGraphics?.();
   }
   const profile = s.playerProfiles;
   const profileCard = $("#playerProfiles");
@@ -1470,7 +1470,7 @@ function renderState() {
   }));
   const mp = s.viMp;
   $("#viMpPreviewLink").hidden = !!mp;
-  $("#viMpOpenPreview").disabled = !s.vodkaLauncherAvailable;
+  $("#viMpOpenPreview").disabled = !s.previewLauncherAvailable;
   $("#viMpControls").hidden = $("#viMpChip").hidden = $("#viMpText").hidden = !mp;
   if (mp) {
     $("#viMpChip").textContent = mp.installed ? ["Installed", mp.version].filter(Boolean).join(" ") + (mp.on ? "" : " · off") : "Not installed";
@@ -1528,11 +1528,11 @@ function renderState() {
   $("#neuralClear").hidden = !n.set;
 
   const u = s.update || {};
-  const setup = s.setup || { installed: s.vodkaAvailable, canInstall: true };
+  const setup = s.setup || { installed: s.previewAvailable, canInstall: true };
   const portable = !u.hasRepo;
   const off = !!u.busy || setup.busy;
-  $("#homeSetup").hidden = !s.vodkaSelected || (setup.installed && s.gameValid);
-  $("#setupRunner").hidden = !s.vodkaSelected;
+  $("#homeSetup").hidden = !s.previewSelected || (setup.installed && s.gameValid);
+  $("#setupRunner").hidden = !s.previewSelected;
   $("#setupRunnerChip").textContent = setup.installed ? "Installed" : "Not installed";
   $("#setupRunnerChip").classList.toggle("good", !!setup.installed);
   $("#setupRunnerDetail").textContent = setup.installed
@@ -1628,7 +1628,7 @@ $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) close
 Promise.resolve().then(() => {
   buildHome();
   buildSettings();
-  buildVodkaGraphics();
+  buildPreviewGraphics();
   buildMods();
   buildSystem();
   show("home");
@@ -1645,7 +1645,7 @@ Promise.resolve().then(() => {
   refreshAll();
   filter();
   renderState();
-  if (state.vodkaSelected && state.setup && (!state.setup.installed || !state.gameValid)) show("setup");
+  if (state.previewSelected && state.setup && (!state.setup.installed || !state.gameValid)) show("setup");
   requestAnimationFrame(() => {
     moveIndicator();
     host?.postMessage({ cmd: "rendered" });

@@ -1,0 +1,131 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -597,7 +597,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
++        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside omega.exe; takes effect on restart).",
+         target: Target::FrameGenerator,
+         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Now,
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -401,11 +401,16 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
+ 
+ /// Adapted from @frizzynero's Whiskey v0.1.2. Runtime recording only.
+ /// Keep the experiment outside the pipeline manifest's LARP_/VKD3D_ inputs.
+-/// Omega: on unless `VODKA_SCOPED_BARRIERS=0` (narrower barrier waits keep the
+-/// card from idling behind syncs it does not need).
++/// Omega: on unless `OMEGA_SCOPED_BARRIERS=0` (narrower barrier waits keep the
++/// card from idling behind syncs it does not need). The switch's older name,
++/// `VODKA_SCOPED_BARRIERS`, still works.
+ pub(crate) fn scoped_barriers() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| !std::env::var_os("VODKA_SCOPED_BARRIERS").is_some_and(|v| v == "0"))
++    *ON.get_or_init(|| {
++        !["OMEGA_SCOPED_BARRIERS", "VODKA_SCOPED_BARRIERS"]
++            .iter()
++            .any(|name| std::env::var_os(name).is_some_and(|v| v == "0"))
++    })
+ }
+ 
+ /// Append only the required layout transitions. In particular, layouts()
+diff --git a/crates/larp-gpu/src/detile_gpu.rs b/crates/larp-gpu/src/detile_gpu.rs
+--- a/crates/larp-gpu/src/detile_gpu.rs
++++ b/crates/larp-gpu/src/detile_gpu.rs
+@@ -379,8 +379,12 @@ fn parameters(layout: &Layout, mip: u32, row_pitch: u32) -> Option<[u32; 24]> {
+ // visual checks are complete, outside the manifest's LARP_ inputs.
+ fn batch_enabled() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    // Omega: on unless `VODKA_BATCH_DETILE=0`.
+-    *ON.get_or_init(|| !std::env::var_os("VODKA_BATCH_DETILE").is_some_and(|v| v == "0"))
++    // Omega: on unless `OMEGA_BATCH_DETILE=0` (the older name `VODKA_BATCH_DETILE=0` also works).
++    *ON.get_or_init(|| {
++        !["OMEGA_BATCH_DETILE", "VODKA_BATCH_DETILE"]
++            .iter()
++            .any(|name| std::env::var_os(name).is_some_and(|v| v == "0"))
++    })
+ }
+ 
+ enum Command<'a, O, D> {
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -1934,8 +1934,8 @@ impl DeviceFailure {
+         match self.error.code().0 as u32 {
+             0x887e_0003 => "The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)".into(),
+             0x887a_0004 if self.missing_barriers =>
+-                "VODKA requires Direct3D 12 enhanced barriers (0x887A0004).".into(),
+-            code => format!("VODKA could not initialize Direct3D 12 (0x{code:08X})."),
++                "Omega requires Direct3D 12 enhanced barriers (0x887A0004).".into(),
++            code => format!("Omega could not initialize Direct3D 12 (0x{code:08X})."),
+         }
+     }
+ }
+@@ -1977,15 +1977,15 @@ mod device_startup_tests {
+         let slot = OnceLock::<Result<(), String>>::new();
+         assert!(initialize_once(&slot, || Err(failure(0x8000_4005))).ok().is_none());
+         let required = initialize_once(&slot, || panic!("retried failed device creation"));
+-        assert_eq!(required, Err("VODKA could not initialize Direct3D 12 (0x80004005)."));
++        assert_eq!(required, Err("Omega could not initialize Direct3D 12 (0x80004005)."));
+     }
+ 
+     #[test]
+     fn only_the_feature_check_diagnoses_missing_barriers() {
+         let mut unsupported = failure(0x887a_0004);
+-        assert_eq!(unsupported.startup_message(), "VODKA could not initialize Direct3D 12 (0x887A0004).");
++        assert_eq!(unsupported.startup_message(), "Omega could not initialize Direct3D 12 (0x887A0004).");
+         unsupported.missing_barriers = true;
+-        assert_eq!(unsupported.startup_message(), "VODKA requires Direct3D 12 enhanced barriers (0x887A0004).");
++        assert_eq!(unsupported.startup_message(), "Omega requires Direct3D 12 enhanced barriers (0x887A0004).");
+         assert_eq!(
+             failure(0x887e_0003).startup_message(),
+             "The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)"
+diff --git a/crates/larp-gpu/src/streamline.rs b/crates/larp-gpu/src/streamline.rs
+--- a/crates/larp-gpu/src/streamline.rs
++++ b/crates/larp-gpu/src/streamline.rs
+@@ -562,7 +562,7 @@ fn dlss_int8_wanted() -> bool {
+ fn dlss_int8_ini(sr_mode: &str, rr_mode: &str, fg: bool) -> String {
+     let enabled = u8::from(fg);
+     format!(
+-        "; Generated by VODKA from LARP_DLSS_INT8\n\
++        "; Generated by Omega from LARP_DLSS_INT8\n\
+          [General]\nEnabled={enabled}\n\n\
+          [SuperResolution]\nMode={sr_mode}\n\n\
+          [RayReconstruction]\nMode={rr_mode}\n\n\
+@@ -1442,7 +1442,7 @@ mod tests {
+         assert_eq!(
+             dlss_int8_ini(sr_mode, rr_mode, false),
+             concat!(
+-                "; Generated by VODKA from LARP_DLSS_INT8\n",
++                "; Generated by Omega from LARP_DLSS_INT8\n",
+                 "[General]\nEnabled=0\n\n",
+                 "[SuperResolution]\nMode=L-PERF\n\n",
+                 "[RayReconstruction]\nMode=Performance\n\n",
+diff --git a/crates/larp-gpu/src/writers.rs b/crates/larp-gpu/src/writers.rs
+--- a/crates/larp-gpu/src/writers.rs
++++ b/crates/larp-gpu/src/writers.rs
+@@ -330,7 +330,7 @@ pub(crate) fn report() {
+                 s.highest,
+                 chain(&key.0),
+                 match layers_frame(&key.0) {
+-                    Some(off) => format!(" (the layer's write, at vodka.exe+{off:#x})"),
++                    Some(off) => format!(" (the layer's write, at omega.exe+{off:#x})"),
+                     None => String::new(),
+                 },
+                 at_words(&w.at),
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -184,7 +184,7 @@ fn library_path() -> Result<String, String> {
+         .map(|folder| folder.join(LIBRARY))
+         .find(|file| file.is_file())
+         .map(|file| file.display().to_string())
+-        .ok_or_else(|| format!("Could not find {LIBRARY} beside vodka.exe or in its xess subfolder. Set LARP_XESS_PATH to the folder containing {LIBRARY}."))
++        .ok_or_else(|| format!("Could not find {LIBRARY} beside omega.exe or in its xess subfolder. Set LARP_XESS_PATH to the folder containing {LIBRARY}."))
+ }
+ 
+ fn wide(s: &str) -> Vec<u16> {

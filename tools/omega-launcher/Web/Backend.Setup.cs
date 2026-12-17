@@ -69,7 +69,7 @@ internal sealed partial class Backend
     private async Task<object?> RepairRunnerPackage()
     {
         if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game before repairing the runner." };
-        if (VodkaRunner() is not { } runner) return await InstallRunnerPackage(File.Exists(BundledRunner));
+        if (PreviewRunnerExe() is not { } runner) return await InstallRunnerPackage(File.Exists(BundledRunner));
 
         installingRunner = true;
         runnerInstallText = "Checking installed runner filesâ€¦";

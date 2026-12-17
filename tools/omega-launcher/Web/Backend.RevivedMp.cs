@@ -112,7 +112,7 @@ internal sealed partial class Backend
         if (launchPending || RunnerIsRunning()) return new { toast = "Close the game before opening ReVIvedMP." };
         try
         {
-            if (GamePath() is not { } game || VodkaRunner() is not { } runner)
+            if (GamePath() is not { } game || PreviewRunnerExe() is not { } runner)
                 return new { toast = "Choose a game folder and install Omega Runner NG first." };
             Directory.CreateDirectory(RevivedMpData);
             string roaming = Path.Combine(RevivedMpData, "appdata");
@@ -332,10 +332,10 @@ internal sealed partial class Backend
         start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = Path.Combine(RevivedMpData, "saves");
-        start.Environment["LARP_CACHE_DIR"] = VodkaCacheDirectory();
-        start.Environment["OMEGA_GRAPHICS_FILE"] = VodkaGraphics;
+        start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
+        start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
         start.Environment["OMEGA_RUNNER_VERSION"] = BuiltVersion ?? "";
-        if (VodkaDefaultsPath(game, settings.SeriesX) is { } defaults)
+        if (PreviewDefaultsPath(game, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         else
             start.Environment.Remove("OMEGA_GRAPHICS_DEFAULTS");
@@ -354,11 +354,11 @@ internal sealed partial class Backend
             start.Environment["LARP_PROMPTS"] = prompt;
         if (fileValues.GetValueOrDefault("OMEGA_DS_TRIGGERS") == "0") start.Environment["LARP_DS_TRIGGERS"] = "0";
         if (fileValues.GetValueOrDefault("OMEGA_DS_LIGHTBAR") is { Length: > 0 } color) start.Environment["LARP_DS_LIGHTBAR"] = color;
-        if (fileValues.GetValueOrDefault("OMEGA_VODKA_MNK") == "0") start.Environment["LARP_MNK"] = "0";
+        if (fileValues.GetValueOrDefault("OMEGA_MOUSE_KEYBOARD") == "0") start.Environment["LARP_MNK"] = "0";
         if (fileValues.GetValueOrDefault("OMEGA_VRAM_BUDGET_MB", "") is "4096" or "6144" or "8192" or "10240" or "12288")
             start.Environment["OMEGA_VRAM_BUDGET_MB"] = fileValues["OMEGA_VRAM_BUDGET_MB"];
         else start.Environment.Remove("OMEGA_VRAM_BUDGET_MB");
-        var catalog = VodkaCatalog(runner, VodkaDefaultsPath(game, settings.SeriesX));
+        var catalog = PreviewCatalog(runner, PreviewDefaultsPath(game, settings.SeriesX));
         string? preset = fileValues.GetValueOrDefault("OMEGA_DLSS_PRESET", "");
         if (preset == "auto")
         {

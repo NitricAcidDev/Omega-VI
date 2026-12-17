@@ -23,22 +23,22 @@ v658; use `docs/performance.md` and `AGENTS.md`'s Series X target and benchmark
 rules. Read `HANDOFF.md` for the full continuation plan.
 
 The launcher layout below describes the architecture and remains useful, but
-the old dated “Vodka preview” notes may not reflect the latest release state.
+the old dated “upstream preview” notes may not reflect the latest release state.
 
 State on 5 December 2026 (after the launcher rebrand). This is written for a
 session picking up the launcher with no other context. The runner side is in
 [runner.md](runner.md).
 
-## Vodka preview, 12 December
+## Runner NG preview, 12 December
 
-The optional preview lives in `Web/Backend.Vodka.cs`. See
-[the runner](runner.md#vodka-preview) for build and storage. Keep the
+The optional preview lives in `Web/Backend.Runner.cs`. See
+[the runner](runner.md) for build and storage. Keep the
 preview and regular graphics files separate. The standard launcher's
-Home button opens a separate copy called `Omega Vodka Preview.exe`.
+Home button opens a separate copy called the former preview launcher copy.
 The filename determines runner selection, updates, and the launcher
 settings directory. The preview has independent controller, prompt,
 and cache settings. An overridden cache folder is shared between
-Warm-up and gameplay inside its own `omega-vodka-cache` subdirectory.
+Warm-up and gameplay inside its own `omega-runner-cache` subdirectory.
 The preview shares Omega’s Windows job-based CPU and memory caps.
 These apply only to gameplay and default to Off. The preview also has its own Streamline folder override. Clearing it uses the SDK installed in the active preview slot. The preview uses a one-time
 save import and separate progress thereafter. Verify the first start
@@ -50,7 +50,7 @@ shows it after exit, then check the effective dimensions at the next
 start. The launcher passes that value in `LARP_RESOLUTION`. Test
 `Title default` too, which should remove the override. The preview
 and Standard have separate console selection, upscaling, RT and output settings. Every category in Settings is a
-tab. The search field filters the active category. The two Vodka
+tab. The search field filters the active category. The two upstream
 tabs are available whenever the preview is installed. Advanced quality
 sets only the rows that expose all four named tiers. Title default
 clears the overrides for those same rows. Their rows

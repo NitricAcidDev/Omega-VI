@@ -43,7 +43,7 @@ Base FPS (frame generation off) on the original test PC, Series X profile, hardw
 tracing, Ray Reconstruction on, the owner's other graphics settings, mods off. Each row is
 four unattended runs of 4 minutes from the same story save, walking and panning the camera
 after a 1-minute warm-up; the runs agree within 1 %. The 1% low is the 99th-percentile time
-between presents. Build: Omega Runner NG before the Vodka 0.7.3 rebase.
+between presents. Build: Omega Runner NG before the upstream 0.7.3 rebase.
 
 | Output → render | Upscaling | Base FPS | 1% low | Worst frame | GPU busy | VRAM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -51,7 +51,7 @@ between presents. Build: Omega Runner NG before the Vodka 0.7.3 rebase.
 | 3840×2160 → 2560×1440 | DLSS Quality + RR | **19.1** | 18.3 | 57 ms | 99 % | 12.2 GB |
 
 The card is the limit at both sizes (CPU preparation is about 4 ms a frame). Matched runs
-on the Vodka 0.7.3 build are pending; one unmatched run reached 31.9 base FPS with a 1% low
+on the upstream 0.7.3 build are pending; one unmatched run reached 31.9 base FPS with a 1% low
 of 28.2 at 1080p native. Busy city streets are not covered by this walk and are slower.
 
 ### Port watch score
@@ -186,6 +186,10 @@ The launcher passes the console, DLSS mode, frame generation and frame limit; th
 
 ## The runner
 
+Omega Runner NG is built by `scripts\Build-OmegaRunnerNG.ps1` from `runner/manifest.json` (the
+pinned upstream source, optional extra sources, and the patches in `runner/patches`); see
+[Runner build](docs/runner-build.md). The rest of this section describes the legacy runner.
+
 `omega.exe` is Omega's runner. `scripts\Build-OmegaRunner.ps1` builds it from the upstream
 release vendored in `third_party\runner` (see [the runner](docs/runner.md) and the credits
 below) with Omega's `scripts\runner-*.patch` files, and installs it as
@@ -292,7 +296,14 @@ The measurements are in the [performance report](docs/performance.md).
 
 ## Credits
 
-Omega's runner is built on [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors
+Omega Runner NG, the default runner, is built from [Vodka](https://github.com/skuza-oss/vodka) by
+skuza-oss and its contributors (GPL-3.0). The exact upstream commit and every other source are
+pinned in [`runner/manifest.json`](runner/manifest.json); Omega's changes to them are the patches in
+`runner/patches`. Many of those patches port fixes from other projects, credited in each patch's
+header: larp and LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
+[Runner build](docs/runner-build.md) explains how another upstream's features are added.
+
+The legacy runner is built on [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors
 (GPL-3.0), vendored unchanged in `third_party/runner` with its own licence and credits; Omega's
 changes to it are the `scripts/runner-*.patch` files. Omega VI began as a fork of fxceless's
 victory-fork. Ports from other projects are credited where they are used: larp by gamingwithhomie

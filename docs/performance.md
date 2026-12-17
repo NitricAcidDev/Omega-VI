@@ -77,7 +77,7 @@ interleaved, run-to-run spread under 1 %:
 No draws were dropped. The card is the limit at both sizes; CPU preparation
 is far below the 33.3 ms budget.
 
-Vodka 0.7.3 build (slot `e089360c4716bf9f`): one 1920×1080 native run gave
+upstream 0.7.3 build (slot `e089360c4716bf9f`): one 1920×1080 native run gave
 31.9 base FPS, 1% low 28.2, worst frame 77 ms, GPU 98 % busy, but at ~3,970
 draws, because it reached the world only at 358 s, after the walk had
 started; it is not matched. The two runs before it stayed on the start
@@ -92,7 +92,7 @@ video memory in use. The GPU stayed 93–96 % busy. Walk-based runs do not
 repeat the scene closely enough to compare builds; see the
 [FPS revamp plan](fps-revamp-plan.md).
 
-## Vodka v0.6.3 comparison, 12 December 2026
+## upstream v0.6.3 comparison, 12 December 2026
 
 The owner reported about 21 FPS at native resolution and 30 FPS on
 Balanced in the upstream runner. Neither render nor output resolution was

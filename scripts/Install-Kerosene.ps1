@@ -13,19 +13,20 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
-    [switch]$VodkaPreview,
+    [Alias('VodkaPreview')]
+    [switch]$PreviewRunner,
     [ValidatePattern('^v?0\.[0-9]+\.[0-9]+(?:-alpha)?$')]
     [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
 $version = '0.11.1-alpha'
-# The Vodka package ships the same native mod files with an optional XInput loader.
-# The preview's built-in loader handles ViceHook, so only the mods are installed.
-$package = if ($VodkaPreview) { 'larp' } else { 'victory-darner' }
+# The package for the managed runner ships the same native mod files with an optional XInput loader.
+# The runner's built-in loader handles ViceHook, so only the mods are installed.
+$package = if ($PreviewRunner) { 'larp' } else { 'victory-darner' }
 $asset = "Kerosene-$version-$package.zip"
 $url = "https://github.com/ACDevkit/Kerosene/releases/download/v$version/$asset"
-$sha256 = if ($VodkaPreview) { '8E30717AECF466633BC9CA058170E75A6CB30553D0585643BA00C863B0623D9C' }
+$sha256 = if ($PreviewRunner) { '8E30717AECF466633BC9CA058170E75A6CB30553D0585643BA00C863B0623D9C' }
           else { 'B6069C4090C636363D76500C0FE7E4861459A19B6C776D8B7C1866822F970611' }
 
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
@@ -33,7 +34,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$runnerHome = if ($VodkaPreview) { $omega } else { Join-Path $omega 'darner' }
+$runnerHome = if ($PreviewRunner) { $omega } else { Join-Path $omega 'darner' }
 . (Join-Path $PSScriptRoot "Move-OmegaMods.ps1")
 Move-OmegaModFolders $omega
 $mods = Join-Path $runnerHome 'mods'

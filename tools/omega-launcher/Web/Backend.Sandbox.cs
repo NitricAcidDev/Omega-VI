@@ -38,7 +38,7 @@ internal sealed partial class Backend
         try
         {
             string saves = Path.Combine(pending, "saves");
-            CopyVodkaDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
+            CopyPreviewDirectory(checkpoint, Path.Combine(saves, Path.GetRelativePath(source, checkpoint)));
             CopyKeroseneProfileSettings(title, storyData, saves);
             SeedKeroseneAutosaveAt(saves);
             Directory.Move(pending, destination);
@@ -67,7 +67,7 @@ internal sealed partial class Backend
         var session = new TemporaryKeroseneSession(directory, saves, Path.Combine(sandbox, "profile", title, "saves"));
         try
         {
-            CopyVodkaDirectory(template, saves);
+            CopyPreviewDirectory(template, saves);
             CopyKeroseneProfileSettings(title, storyData, saves);
             RestoreKerosenePlayerProfile(session, PreviousKeroseneSessions(sessions)
                 .Where(path => path != directory).Select(path => Path.Combine(path, "data", title, "saves")),
@@ -75,7 +75,7 @@ internal sealed partial class Backend
             PrepareKeroseneSessionMods(mods, lobbyCode);
             string titleStorage = Path.Combine(storyData, title, "storage");
             if (Directory.Exists(titleStorage))
-                CopyVodkaDirectory(titleStorage, Path.Combine(data, title, "storage"));
+                CopyPreviewDirectory(titleStorage, Path.Combine(data, title, "storage"));
 
             start.Environment["LARP_DATA_DIR"] = data;
             start.Environment["LARP_MODS_DIR"] = mods;

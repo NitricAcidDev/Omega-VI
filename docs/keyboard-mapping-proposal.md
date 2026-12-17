@@ -4,7 +4,7 @@ Status: proposal only. No default changes. The locked map in `docs/default-contr
 
 ## What the audit found about the shipped map
 
-- Conflicts inside one context were two: C pressed the left stick click (horn) in cars and boats, and the weapon wheel's B prompt showed R while R was RB. Both fixed in `scripts/vodka-126`.
+- Conflicts inside one context were two: C pressed the left stick click (horn) in cars and boats, and the weapon wheel's B prompt showed R while R was RB. Both fixed in `patch 126`.
 - Deliberate overlaps that remain: C is both B and the left stick click on foot (crouch and Back prompts), Space is jump on foot, handbrake in cars and confirm in menus, E is block on foot, horn in cars and yaw right flying, Q is RB on foot and yaw left flying. Each is one key per context.
 - Keys with no prompt cap (cannot be shown as a glyph): punctuation keys, the Windows key, numpad operators. The defaults use none of them.
 
@@ -31,4 +31,4 @@ Status: proposal only. No default changes. The locked map in `docs/default-contr
 
 ## Suggested next step
 
-Nothing to change before Tommy plays the 126 build. If a swap is wanted, the lowest-risk one is moving cover/block to Q only if RB can live elsewhere in the weapon wheel (it is already RB only when no wheel is open). Any change goes through `vodka-98-default-controls-map.patch`, `catalog.js`, `Backend.F1.cs` and the `shipped_default_controls_are_the_15_december_map` test together.
+Nothing to change before Tommy plays the 126 build. If a swap is wanted, the lowest-risk one is moving cover/block to Q only if RB can live elsewhere in the weapon wheel (it is already RB only when no wheel is open). Any change goes through `patch 98-default-controls-map.patch`, `catalog.js`, `Backend.F1.cs` and the `shipped_default_controls_are_the_15_december_map` test together.

@@ -164,5 +164,32 @@ Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding
     finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 }
 
+// Names from before the runner stopped carrying its upstream's name still work (LegacyNames).
+{
+    var lines = new List<string> { "# header", "DARNER_VODKA_MNK=0", "DARNER_PANEL=1", "DARNER_ENV_VODKA_SCOPED_BARRIERS=0" };
+    Check(LegacyNames.RenameSettingLines(lines, "DARNER_"), "old setting keys are found");
+    Check(string.Join("|", lines) == "# header|DARNER_MOUSE_KEYBOARD=0|DARNER_PANEL=1|DARNER_ENV_OMEGA_SCOPED_BARRIERS=0", "old keys renamed in place, values kept");
+    var both = new List<string> { "DARNER_VODKA_MNK=0", "DARNER_MOUSE_KEYBOARD=1" };
+    LegacyNames.RenameSettingLines(both, "DARNER_");
+    Check(string.Join("|", both) == "DARNER_MOUSE_KEYBOARD=1", "a key saved under the new name wins; the old line goes");
+    var plain = new List<string> { "DARNER_PANEL=1", "# DARNER_VODKA_MNK=0" };
+    Check(!LegacyNames.RenameSettingLines(plain, "DARNER_") && plain.Count == 2, "comments and unrelated lines are left alone");
+    Check(LegacyNames.CurrentKey("OMEGA_VODKA_MNK") == "OMEGA_MOUSE_KEYBOARD" && LegacyNames.CurrentKey("OMEGA_PANEL") == "OMEGA_PANEL", "current key names");
+
+    string cacheChoice = Path.Combine(Path.GetTempPath(), "omega-legacy-names-" + Guid.NewGuid().ToString("N"));
+    string old = Path.Combine(cacheChoice, LegacyNames.OldCacheFolderName);
+    Directory.CreateDirectory(old);
+    File.WriteAllText(Path.Combine(old, "shader.bin"), "hours of work");
+    try
+    {
+        string moved = LegacyNames.CacheDirectory(cacheChoice);
+        Check(moved == Path.Combine(cacheChoice, LegacyNames.CacheFolderName) &&
+            File.ReadAllText(Path.Combine(moved, "shader.bin")) == "hours of work" && !Directory.Exists(old), "a cache under the old folder name is renamed with its contents");
+        Check(LegacyNames.CacheDirectory(cacheChoice) == moved, "the renamed cache is found again");
+        Check(LegacyNames.CacheDirectory(Path.Combine(cacheChoice, "empty")) == Path.Combine(cacheChoice, "empty", LegacyNames.CacheFolderName), "a new cache folder takes the current name");
+    }
+    finally { if (Directory.Exists(cacheChoice)) Directory.Delete(cacheChoice, true); }
+}
+
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;

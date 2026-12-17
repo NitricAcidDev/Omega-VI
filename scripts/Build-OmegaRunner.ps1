@@ -13,7 +13,7 @@ param(
     # a bench of the same save shows the same gameplay FPS and 1 % low.
     [switch]$ThinLto,
     # By default the compiler may use AVX2 and the rest of x86-64-v3 in all of the runner, as
-    # skuza-oss/vodka builds, not only in the few places that ask the processor at run time. The
+    # the upstream runner builds, not only in the few places that ask the processor at run time. The
     # game's own code needs AVX2, so every processor that runs it has them. -BaselineCpu builds
     # without, to compare, in a cache of its own, and the build name says "baseline CPU".
     [switch]$BaselineCpu

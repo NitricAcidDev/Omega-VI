@@ -22,7 +22,7 @@ These rules are binding for every agent (Claude, Codex or another tool). [HANDOF
 
 **The owner's PC.** All work is local on the owner's PC, in the shared checkout. Do not use cloud threads unless the owner asks. Codex CLI is allowed; credit it in a commit only when it contributed to that commit. Resume automatically after a usage limit resets. The owner plays and tests in game: never change their `darner-settings.txt` (copy it into a scratch folder for benches), and never remove a setting they use.
 
-**While the game runs, do not build or bench.** The game is any running `omega.exe`, `darner.exe` (old name), `sixmoon.exe`, `larp.exe` or `vodka.exe`. Then run no cargo, rustc, build script or bench, and only read logs. Stop only processes you started, by their id; if the owner starts the game while a build or bench of yours runs, stop yours. Do not launch the game yourself unless it is truly needed.
+**While the game runs, do not build or bench.** The game is any running `omega.exe`, `darner.exe` (old name), `sixmoon.exe` or `larp.exe`. Then run no cargo, rustc, build script or bench, and only read logs. Stop only processes you started, by their id; if the owner starts the game while a build or bench of yours runs, stop yours. Do not launch the game yourself unless it is truly needed.
 
 **Lock files.** Before any build or bench, check `<locks>\*.lock` and the process list. A lock means another agent or the owner holds the PC: wait for it. Create your own lock (`bench-<topic>.lock`) before you start and delete it when you finish, also after a failed turn. Release it as soon as you do not need the PC.
 
@@ -38,6 +38,7 @@ These rules are binding for every agent (Claude, Codex or another tool). [HANDOF
 - Run `cargo run -q --offline -p xtask -- policy --staged` before each commit; CI runs it too and its allowlist rejects new file types.
 - End each commit message with your own co-author line. Do not put game files, captures or raw logs in the repository.
 - Runner changes are `scripts/runner-NN-*.patch` files applied in numeric order (see [the runner](docs/runner.md)). Take the next free number right after a fetch, because two agents have collided on one. The launcher's Update builds the runner from `Main`, so do not push a runner patch that has not been built and at least run in a short test. Give every experimental behaviour an off switch.
+- Runner NG (the default runner) changes are `runner/patches/NNN-lower-case-words.patch` files (three digits), applied in number order onto the upstream source that `runner/manifest.json` pins, by `scripts/Build-OmegaRunnerNG.ps1`. Take the next free number right after a fetch. Features from other repositories are added as sources or patch sets in the manifest, not by editing the builder: see [Runner build](docs/runner-build.md). Run `scripts/tests/Test-RunnerBuild.ps1` after changing the manifest, the builder or the launcher's renamed settings. Do not put the upstream project's name in new file, script, patch, setting or UI names; credits go in the README.
 
 **Documents.** Record every diagnosis or verification in `docs/current-issues.md` and every measurement in `docs/performance.md`. Keep all markdown files in the repository free of personal names and machine names: say "the owner" or "the user", and use `<repo>` or `<locks>` for paths, as above.
 

@@ -241,7 +241,7 @@ internal sealed partial class Launcher
             $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
             $runnerScript = 'scripts\Build-OmegaRunner.ps1'
             if ($preview) {
-                $runnerScript = 'scripts\Build-OmegaVodka.ps1'
+                $runnerScript = 'scripts\Build-OmegaRunnerNG.ps1'
                 Note 'Updating the Omega runner'
             }
             $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo $runnerScript))

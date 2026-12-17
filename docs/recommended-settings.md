@@ -5,7 +5,7 @@ Goal: the console picture (hardware ray tracing on, Ray Reconstruction on, no
 visual cuts) at the best frame rate that allows. Written from existing notes only:
 [performance.md](performance.md), [fps-revamp-analysis-2026-12-15.md](fps-revamp-analysis-2026-12-15.md),
 [debug-settings-map.md](debug-settings-map.md), the launcher catalog
-(`tools/omega-launcher/ui/catalog.js`) and Vodka 0.7.3's settings table
+(`tools/omega-launcher/ui/catalog.js`) and upstream 0.7.3's settings table
 (`crates/larp-game/src/settings.rs`). **No game, benchmark or build was run for
 this page.** Anything that would need a measurement is under "Proposed tests".
 
@@ -137,8 +137,8 @@ Leave or set as follows; none changes the picture:
   shader cache note).
 - Patches 92 and 93 (scoped barriers, batched detile, standby SR squeeze, finer
   early submission) are already on by default. **Unproven**: no matched run has
-  shown a gain. Their off switches are `VODKA_SCOPED_BARRIERS=0`,
-  `VODKA_BATCH_DETILE=0`, `OMEGA_SR_STANDBY_SQUEEZE=0` and `OMEGA_SEND_FINE=0`.
+  shown a gain. Their off switches are `OMEGA_SCOPED_BARRIERS=0`,
+  `OMEGA_BATCH_DETILE=0`, `OMEGA_SR_STANDBY_SQUEEZE=0` and `OMEGA_SEND_FINE=0`.
   Do not add to this list; do not touch them until the A/B below.
 
 ## Launcher rows that do not apply to NG
@@ -146,7 +146,7 @@ Leave or set as follows; none changes the picture:
 The launcher catalog's **Lighting**, **Memory**, **Advanced (for tests)** pages and
 the legacy picture rows (Profile, Light estimate, World detail, Texture LOD bias,
 OMEGA_SHARPEN, OMEGA_THIN and so on) are read by the legacy Darner runner; none
-of their keys appears in the NG patches (`scripts/vodka-*.patch`). Leave them
+of their keys appears in the NG patches (`runner/patches/*.patch`). Leave them
 alone for NG. The NG picture lives in the F1 menu and `settings.ini`, which the
 launcher shares.
 

@@ -1,7 +1,8 @@
 param(
     [string]$ShortcutDirectory = $PSScriptRoot,
     [switch]$LauncherOnly,
-    [switch]$VodkaPreview,
+    [Alias('VodkaPreview')]
+    [switch]$PreviewRunner,
     [switch]$Legacy
 )
 
@@ -9,11 +10,11 @@ $ErrorActionPreference = 'Stop'
 $shortcutRoot = (Resolve-Path -LiteralPath $ShortcutDirectory).Path
 Push-Location $PSScriptRoot
 try {
-    if (($VodkaPreview -and $Legacy) -or ($LauncherOnly -and ($VodkaPreview -or $Legacy))) {
-        throw 'Choose one of -VodkaPreview, -Legacy or -LauncherOnly.'
+    if (($PreviewRunner -and $Legacy) -or ($LauncherOnly -and ($PreviewRunner -or $Legacy))) {
+        throw 'Choose one of -PreviewRunner, -Legacy or -LauncherOnly.'
     }
     if (!$LauncherOnly -and !$Legacy) {
-        & (Join-Path $PSScriptRoot 'scripts/Build-OmegaVodka.ps1') -IfChanged
+        & (Join-Path $PSScriptRoot 'scripts/Build-OmegaRunnerNG.ps1') -IfChanged
     } elseif ($Legacy) {
         # The runner (scripts/Build-OmegaRunner.ps1), installed as
         # %LOCALAPPDATA%\Omega\runner\omega.exe.

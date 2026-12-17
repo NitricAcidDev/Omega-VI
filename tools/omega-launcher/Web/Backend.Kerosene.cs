@@ -12,7 +12,7 @@ internal sealed partial class Backend
     private string? keroseneMessage;
 
     private static string StandardMods => Path.Combine(OmegaPaths.RunnerHome, "mods");
-    private static string KeroseneMods => PreviewMode ? Path.Combine(VodkaRoot, "mods") : StandardMods;
+    private static string KeroseneMods => PreviewMode ? Path.Combine(PreviewRoot, "mods") : StandardMods;
 
     private static bool KeroseneInstalled =>
         ModFilePresent(Path.Combine(KeroseneMods, "ViceHook.dll")) && ModFilePresent(Path.Combine(KeroseneMods, "Kerosene.asi"));
@@ -75,7 +75,7 @@ internal sealed partial class Backend
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "Install-Kerosene.ps1"), "-RequireClosed" })
                 start.ArgumentList.Add(argument);
-            if (PreviewMode) start.ArgumentList.Add("-VodkaPreview");
+            if (PreviewMode) start.ArgumentList.Add("-PreviewRunner");
             if (remove) start.ArgumentList.Add("-Remove");
             else
             {

@@ -1,6 +1,6 @@
-# Vodka 0.7.6 review (16 December 2026)
+# upstream 0.7.6 review (16 December 2026)
 
-Base now: Vodka v0.7.3 (`8ae22b02`) plus `scripts/vodka-01 … vodka-108`. Upstream releases since:
+Base now: upstream v0.7.3 (`8ae22b02`) plus `patches 01 to 108`. Upstream releases since:
 v0.7.4 (`18b1fcf3`), v0.7.5 (`926b76cb`, launcher-only), v0.7.6 (`0f331e08`, 4 days of
 changes in 165 files, +32k/-4k lines). Nothing here was built, run or benchmarked.
 
@@ -22,8 +22,8 @@ changes in 165 files, +32k/-4k lines). Nothing here was built, run or benchmarke
 
 - Pin change is therefore **not done**: the series does not apply to 0.7.6, resolving it means
   hand-editing about 25 of our patches including controls patches the controls thread is
-  editing now (uncommitted `vodka-105` on disk), and the result cannot be unit-tested while
-  `omega.exe` runs and the controls/FPS threads build. `Build-OmegaVodka.ps1` still pins v0.7.3.
+  editing now (uncommitted `patch 105` on disk), and the result cannot be unit-tested while
+  `omega.exe` runs and the controls/FPS threads build. `Build-OmegaRunnerNG.ps1` still pins v0.7.3.
 
 ## What 0.7.6 (and 0.7.4) would give us
 
@@ -46,7 +46,7 @@ PIX-driven frame pacing, promoted descriptor cache) is worth little FPS here. Wo
 ## Overlap with our patches
 
 - **Upstream now covers (drop or shrink when porting):** 92 Series-S-only Quality default is
-  upstream, but ours is for both consoles (keep, fix context); `VODKA_BATCH_DETILE` is still
+  upstream, but ours is for both consoles (keep, fix context); `OMEGA_BATCH_DETILE` is still
   opt-in upstream, our 92 default-on stays; 93/102 copy-queue and early-submission work
   overlaps upstream's coalesced copy batches (re-measure before keeping both); 103 thin boost
   overlaps upstream translator priority inheritance; 80 (VSync) overlaps upstream `vsync`.
@@ -59,17 +59,17 @@ PIX-driven frame pacing, promoted descriptor cache) is worth little FPS here. Wo
 ## Port plan (when allowed)
 
 1. Wait for `omega.exe` closed and no controls/FPS build; take the controls thread's commit of
-   `vodka-105` first.
+   `patch 105` first.
 2. Branch from v0.7.3 + stack, `git merge v0.7.6`, resolve the 50 hunks (host.rs and overlay
    are the long ones; gameinput/mnk are mechanical context but belong to the controls thread).
 3. Regenerate the series against v0.7.6 patch by patch (sequential `git apply --reject`,
-   one commit per patch) so numbering stays; update `Build-OmegaVodka.ps1` revision, tag,
+   one commit per patch) so numbering stays; update `Build-OmegaRunnerNG.ps1` revision, tag,
    FileVersion, slot name check and the DLSS 5 hash note together with the patches.
 4. `cargo test -p larp-hle -p larp-game -p larp-gpu` and the Omega unit tests in the slot
    build; then Tommy tests: noisy shadows and flicker (split-lighting change), startup freeze,
    fast driving, controls, F1/F10 menus, VSync, RR toggle.
 5. Alternative with less risk: back-port only the self-contained fixes (DXCache warm-map,
-   descriptor cache poisoning, DirectStorage 1450 retry) as new `vodka-109+` patches on 0.7.3;
+   descriptor cache poisoning, DirectStorage 1450 retry) as new `patch 109+` patches on 0.7.3;
    they depend on 0.7.4 changes, so each needs a hand check first.
 
 Ray Reconstruction defaults and all keybinds are unchanged by this review.
@@ -80,14 +80,14 @@ Both patches apply on top of the series (checked with `git apply --check` on v0.
 committed patches) and their unit tests pass in a scratch target (`larp-gpu` lib: 71 pipeline
 and driver-cache tests; `larp-hle`: 53 dstorage tests). No game run, no runner slot built.
 
-- **vodka-110** (upstream `a40d8cf`): warm-maps NVIDIA's DXCache at startup so the first uncached
+- **patch 110** (upstream `a40d8cf`): warm-maps NVIDIA's DXCache at startup so the first uncached
   in-world pipeline no longer freezes 4 to 12 s while the driver maps its cache, and bounds
   in-world waits for uncached non-cull pipelines (4 s, 10 s for bakes; culling and startup waits
-  stay unbounded). Off switches: `LARP_DRIVER_CACHE_TRIM=0` (warm-map and trimmer, Vodka's own)
+  stay unbounded). Off switches: `LARP_DRIVER_CACHE_TRIM=0` (warm-map and trimmer, upstream's own)
   and `OMEGA_PSO_WAIT_LIMIT=0` (unbounded waits as before). Dropped the 0.7.4 thread-priority
   donation call (`boost_pipeline_owner`) the upstream code also made. A pipeline whose wait
   expires drops its draws until ready, so hair or lighting can be wrong for a moment.
-- **vodka-111** (upstream `19c68e6`, Elijah-J PR #2619, DirectStorage part only): an archive read
+- **patch 111** (upstream `19c68e6`, Elijah-J PR #2619, DirectStorage part only): an archive read
   that fails with Windows error 1450 releases the decoded cache once and resumes at the unread
   byte instead of failing the request. Off switch: `OMEGA_READ_PRESSURE_RETRY=0`.
 

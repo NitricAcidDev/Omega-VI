@@ -25,7 +25,7 @@ internal sealed partial class Backend
         {
             var inputs = new CheckInputs(GamePath() is { } exe ? Path.GetDirectoryName(exe) : null, repo,
                 settings.CacheFolder?.Trim() ?? "", settings.StreamlineFolder?.Trim() ?? "", settings.Trainer,
-                PreviewMode, PreviewMode ? VodkaRunner() : null);
+                PreviewMode, PreviewMode ? PreviewRunnerExe() : null);
             checks = await Task.Run(() => CollectChecks(inputs));
         }
         catch (Exception error) { checks = [new("System check", Level.Warning, "The check itself failed: " + error.Message)]; }
@@ -336,7 +336,7 @@ internal sealed partial class Backend
             {
                 try
                 {
-                    var exe = VodkaRunner();
+                    var exe = PreviewRunnerExe();
                     if (exe is null) problems.Add("The Omega runner is missing.");
                     else VerifyPreviewSlot(Path.GetDirectoryName(exe)!, problems);
                 }
