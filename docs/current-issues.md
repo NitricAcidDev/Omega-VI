@@ -17,6 +17,23 @@ The corrected stack `2587eb608205e62d` passed the strict build. See the
 [build notes](runner.md#runner-ng-update-recovery). From a failed update,
 choose **Retry** to pull the fix. Existing runner slots and caches can stay.
 
+## Discord presence shows the mode and the session · 17 December 2026
+
+The presence now says what is being played (`Story mode`, `Sandbox mode`,
+`Multiplayer · VI-MP`, `Multiplayer · ReVIved MP`, `Co-op · Kerosene MP`) and,
+for VI-MP and ReVIved, how many players are in; VI-MP also shows the server's
+announced name. See [Discord presence](runner.md#discord-presence)
+(`vodka-127`, launcher environment `OMEGA_PRESENCE_MODE` and
+`OMEGA_PRESENCE_LOG_DIR`). Unit tests cover the mode choice, the text, the
+address and path filter for server names, both log parsers (on lines from real
+sessions) and the log follower. Not yet checked in a live session: the count
+against a real VI-MP or ReVIved room, and that Discord shows the new lines.
+VI-MP's count is inferred from named players in its log (it has no join line),
+so a room where the log lags can be off by one for a few seconds. Kerosene
+Multiplayer writes no count, so only the mode shows. Off switches:
+`discord_presence`, `OMEGA_DISCORD=0`, `show_server = 0` and
+`show_players = 0` in `discord.ini`.
+
 ## Resetting ray tracing is buggy · 15 December 2026
 
 The owner reported (15 December, in the project thread): "when resetting

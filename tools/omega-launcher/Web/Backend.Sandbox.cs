@@ -81,6 +81,7 @@ internal sealed partial class Backend
             start.Environment["LARP_MODS_DIR"] = mods;
             start.Environment["LARP_NO_MODS"] = "0";
             start.Environment["OMEGA_SANDBOX"] = "1";
+            start.Environment["OMEGA_PRESENCE_MODE"] = "sandbox";
             start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
             start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
             string meter = Path.Combine(SandboxPlaytime, title);

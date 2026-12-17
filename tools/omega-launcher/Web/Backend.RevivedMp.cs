@@ -300,6 +300,9 @@ internal sealed partial class Backend
         string slot = Path.GetDirectoryName(runner)!;
         string gameFolder = Path.GetDirectoryName(game)!;
         start.Environment["OMEGA_REVIVED_RUNNER"] = runner;
+        // Discord presence: ReVIved writes one folder per session with client.log (who is in).
+        start.Environment["OMEGA_PRESENCE_MODE"] = "revived";
+        start.Environment["OMEGA_PRESENCE_LOG_DIR"] = Path.Combine(RevivedMpData, "appdata", "ReVIved", "sessions");
         start.Environment["LARP_GAME_DIR"] = gameFolder;
         start.Environment["LARP_LOG"] = "info";
         start.Environment["LARP_SHADER_REPLACE"] = Path.Combine(slot, "shader-replace");

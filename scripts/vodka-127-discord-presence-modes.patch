@@ -1,0 +1,709 @@
+diff --git a/crates/larp-hle/src/discord.rs b/crates/larp-hle/src/discord.rs
+index 36f2e18..d297a6a 100644
+--- a/crates/larp-hle/src/discord.rs
++++ b/crates/larp-hle/src/discord.rs
+@@ -8,6 +8,14 @@
+ //! skips the lookup. The small picture is the Omega VI icon (an https
+ //! address in the repository).
+ //!
++//! The two text lines say what is being played: the mode (Story, Sandbox, or
++//! the multiplayer mod: VI-MP, ReVIved MP, Kerosene MP) and, online, the
++//! server's announced name and how many players are in, read from the mod's
++//! own log (`OMEGA_PRESENCE_LOG_DIR`, else the mods folder for VI-MP). Only a
++//! count and a server name leave the PC: no player names, addresses, ports or
++//! paths. A server name that looks like an address or a path is dropped.
++//! `show_server = 0` and `show_players = 0` in discord.ini hide either one.
++//!
+ //! The switch is the `discord_presence` option (F1, the launcher,
+ //! `discord_presence` in settings.ini); it works live: off clears the
+ //! presence at once, on shows it again. `OMEGA_DISCORD=0` leaves it off for
+@@ -74,12 +82,20 @@ struct Config {
+     small_text: String,
+     button_label: String,
+     button_url: String,
++    show_server: bool,
++    show_players: bool,
++}
++
++fn truthy(v: &str) -> bool {
++    !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "no" | "false")
+ }
+ 
+ fn config() -> Config {
+     let mut c = Config {
+         app_id: DEFAULT_APP_ID.into(),
+         art_lookup: true,
++        show_server: true,
++        show_players: true,
+         large_image: String::new(),
+         small_image: OMEGA_ICON.into(),
+         small_text: "Using Omega VI".into(),
+@@ -99,7 +115,9 @@ fn config() -> Config {
+         let v = v.trim().to_owned();
+         match k.trim().to_ascii_lowercase().as_str() {
+             "app_id" | "application_id" => c.app_id = v,
+-            "art_lookup" => c.art_lookup = !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "no" | "false"),
++            "art_lookup" => c.art_lookup = truthy(&v),
++            "show_server" => c.show_server = truthy(&v),
++            "show_players" => c.show_players = truthy(&v),
+             "large_image" => c.large_image = v,
+             "small_image" => c.small_image = v,
+             "small_text" => c.small_text = v,
+@@ -190,10 +208,389 @@ fn frame(op: u32, json: &str) -> Vec<u8> {
+     f
+ }
+ 
+-fn activity(c: &Config, title: &str, start: u64, nonce: u64) -> String {
++/// What the player is doing, as the launcher reports it.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Mode {
++    Story,
++    Sandbox,
++    ViMp,
++    Revived,
++    Kerosene,
++}
++
++/// The mode of this run. `OMEGA_PRESENCE_MODE` (story, sandbox, vimp,
++/// revived, kerosene) is the launcher's word; without it the mode follows
++/// the variables the launch paths already set.
++fn mode_from(get: &dyn Fn(&str) -> Option<String>) -> Mode {
++    let set = |k: &str| get(k).is_some_and(|v| !v.trim().is_empty());
++    let is = |k: &str, want: &str| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case(want));
++    match get("OMEGA_PRESENCE_MODE").map(|m| m.trim().to_ascii_lowercase()).as_deref() {
++        Some("story") => return Mode::Story,
++        Some("sandbox") => return Mode::Sandbox,
++        Some("vimp" | "vi-mp") => return Mode::ViMp,
++        Some("revived" | "revivedmp") => return Mode::Revived,
++        Some("kerosene" | "kerosene-mp") => return Mode::Kerosene,
++        _ => {}
++    }
++    if set("OMEGA_REVIVED_RUNNER") {
++        Mode::Revived
++    } else if set("VIMP_CONFIG") {
++        Mode::ViMp
++    } else if set("OMEGA_COOP_SAVE_DIR") {
++        Mode::Kerosene
++    } else if is("OMEGA_SANDBOX", "1") || is("OMEGA_SINGLE_MODE", "sandbox") {
++        Mode::Sandbox
++    } else {
++        Mode::Story
++    }
++}
++
++impl Mode {
++    fn details(self) -> &'static str {
++        match self {
++            Mode::Story => "Story mode",
++            Mode::Sandbox => "Sandbox mode",
++            Mode::ViMp => "Multiplayer · VI-MP",
++            Mode::Revived => "Multiplayer · ReVIved MP",
++            Mode::Kerosene => "Co-op · Kerosene MP",
++        }
++    }
++
++    /// The second line when nothing more is known.
++    fn plain_state(self) -> &'static str {
++        match self {
++            Mode::Story | Mode::Sandbox => "Single player",
++            Mode::Kerosene => "Online co-op",
++            Mode::ViMp | Mode::Revived => "In an online session",
++        }
++    }
++
++    fn online(self) -> bool {
++        !matches!(self, Mode::Story | Mode::Sandbox)
++    }
++}
++
++/// What a multiplayer mod's log says about the session.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++struct Online {
++    server: Option<String>,
++    players: Option<u32>,
++    max: Option<u32>,
++}
++
++/// A server name that is safe to show, or `None`: printable, at most 40
++/// characters, and nothing that is an address (IPv4, IPv6, `host:port`,
++/// a host name with dots, `localhost`), a path or a mail address.
++fn clean_server(raw: &str) -> Option<String> {
++    let s: String = raw.chars().filter(|c| !c.is_control()).collect();
++    let s = s.trim();
++    if s.is_empty() || s.contains(['\\', '/', '@']) || s.to_ascii_lowercase().contains("localhost") {
++        return None;
++    }
++    for token in s.split_whitespace() {
++        let t = token.trim_matches(|c: char| matches!(c, '[' | ']' | '(' | ')' | ',' | ';'));
++        // host:port, or an IPv6 address.
++        if t.matches(':').count() >= 2 {
++            return None;
++        }
++        if let Some((_, port)) = t.rsplit_once(':') {
++            if (2..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit()) {
++                return None;
++            }
++        }
++        let host = t.split(':').next().unwrap_or(t);
++        let labels: Vec<&str> = host.split('.').collect();
++        if labels.len() >= 2 {
++            let numeric = |l: &&str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit());
++            // Dotted numbers (an IPv4 address; three or four groups).
++            if labels.len() >= 3 && labels.iter().all(numeric) {
++                return None;
++            }
++            // A host name: dot-separated labels of letters, digits and dashes
++            // that end in letters (`play.example.com`).
++            let label_ok = |l: &&str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
++            let tld = labels[labels.len() - 1];
++            if labels.iter().all(label_ok) && tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic()) {
++                return None;
++            }
++        }
++    }
++    Some(s.chars().take(40).collect::<String>().trim().to_owned())
++}
++
++/// The two text lines of the presence.
++fn lines(mode: Mode, online: &Online, c: &Config) -> (String, String) {
++    let state = if mode.online() {
++        let mut parts: Vec<String> = Vec::new();
++        if c.show_server {
++            if let Some(server) = &online.server {
++                parts.push(server.clone());
++            }
++        }
++        if c.show_players {
++            match (online.players, online.max) {
++                (Some(n), Some(max)) if max >= n && max > 1 => parts.push(format!("{n} of {max} players")),
++                (Some(1), _) => parts.push("1 player".to_owned()),
++                (Some(n), _) => parts.push(format!("{n} players")),
++                _ => {}
++            }
++        }
++        if parts.is_empty() { mode.plain_state().to_owned() } else { parts.join(" · ") }
++    } else {
++        mode.plain_state().to_owned()
++    };
++    (mode.details().to_owned(), state)
++}
++
++/// Follows the log of the running multiplayer mod, adding what is new.
++#[derive(Default)]
++struct Follower {
++    path: Option<std::path::PathBuf>,
++    offset: u64,
++    carry: String,
++}
++
++enum Log {
++    /// VI-MP: `vimp-*.log` in the mods folder of the session.
++    ViMp(ViMpLog),
++    /// ReVIved: `sessions\*\client.log`.
++    Revived(ReLog),
++}
++
++impl Log {
++    fn feed(&mut self, line: &str) {
++        match self {
++            Log::ViMp(l) => l.feed(line),
++            Log::Revived(l) => l.feed(line),
++        }
++    }
++
++    fn online(&self) -> Online {
++        match self {
++            Log::ViMp(l) => l.online(),
++            Log::Revived(l) => l.online(),
++        }
++    }
++
++    fn clear(&mut self) {
++        match self {
++            Log::ViMp(l) => *l = ViMpLog::default(),
++            Log::Revived(l) => *l = ReLog::default(),
++        }
++    }
++}
++
++/// The newest log of the kind in `dir` written since `since`.
++fn newest_log(dir: &std::path::Path, vimp: bool, since: SystemTime) -> Option<std::path::PathBuf> {
++    let mut best: Option<(SystemTime, std::path::PathBuf)> = None;
++    for entry in std::fs::read_dir(dir).ok()?.flatten() {
++        let path = entry.path();
++        let candidate = if vimp {
++            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
++            // vimp-<profile>.log is the session's log; a file of a few bytes
++            // (vimp-<profile>-<server>.log) is not.
++            let big = entry.metadata().map_or(false, |m| m.len() >= 1024);
++            (name.starts_with("vimp-") && name.ends_with(".log") && big).then_some(path)
++        } else {
++            entry.file_type().ok().filter(|t| t.is_dir()).map(|_| path.join("client.log"))
++        };
++        let Some(path) = candidate else { continue };
++        let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else { continue };
++        if modified >= since && best.as_ref().map_or(true, |(t, _)| modified > *t) {
++            best = Some((modified, path));
++        }
++    }
++    best.map(|(_, p)| p)
++}
++
++impl Follower {
++    /// Reads what the log gained since the last call (at most 4 MB at once).
++    fn poll(&mut self, dir: &std::path::Path, vimp: bool, since: SystemTime, log: &mut Log) {
++        let Some(path) = newest_log(dir, vimp, since) else { return };
++        let len = std::fs::metadata(&path).map_or(0, |m| m.len());
++        if self.path.as_deref() != Some(path.as_path()) || len < self.offset {
++            self.path = Some(path.clone());
++            self.offset = 0;
++            self.carry.clear();
++            log.clear();
++        }
++        if len <= self.offset {
++            return;
++        }
++        let Ok(mut f) = File::open(&path) else { return };
++        use std::io::Seek;
++        if f.seek(std::io::SeekFrom::Start(self.offset)).is_err() {
++            return;
++        }
++        let mut bytes = Vec::new();
++        if f.take((len - self.offset).min(4 << 20)).read_to_end(&mut bytes).is_err() {
++            return;
++        }
++        self.offset += bytes.len() as u64;
++        self.carry.push_str(&String::from_utf8_lossy(&bytes));
++        while let Some(i) = self.carry.find('\n') {
++            let line: String = self.carry.drain(..=i).collect();
++            log.feed(line.trim_end());
++        }
++        // A line that never ends is not a line of ours.
++        if self.carry.len() > 64 * 1024 {
++            self.carry.clear();
++        }
++    }
++}
++
++/// The text between `open` and `close` in `s`, after the first `open`.
++fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
++    let at = s.find(open)? + open.len();
++    let end = s[at..].find(close)?;
++    Some(&s[at..at + end])
++}
++
++fn leading_number(s: &str) -> Option<u32> {
++    let end = s.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(s.len());
++    s[..end].parse().ok()
++}
++
++/// `kind ID (NAME)` with a name, anywhere in the line: the id and that the
++/// name is not empty. `kind` is a whole word (`player`, `ent`, `entity`).
++fn named(line: &str, kind: &str) -> Option<(u32, bool, usize)> {
++    let mut from = 0;
++    while let Some(i) = line[from..].find(kind) {
++        let at = from + i;
++        from = at + kind.len();
++        let before_ok = at == 0 || line.as_bytes()[at - 1] == b' ' || line.as_bytes()[at - 1] == b']';
++        let rest = &line[at + kind.len()..];
++        if !before_ok || !rest.starts_with(' ') {
++            continue;
++        }
++        let rest = &rest[1..];
++        let Some(id) = leading_number(rest) else { continue };
++        let after = &rest[id.to_string().len()..];
++        let Some(inner) = after.strip_prefix(" (") else { continue };
++        let Some(close) = inner.find(')') else { continue };
++        return Some((id, !inner[..close].trim().is_empty(), at + kind.len() + 1 + id.to_string().len() + 2 + close + 1));
++    }
++    None
++}
++
++/// VI-MP's own log (`vimp-<profile>.log`): the server it announced, its
++/// capacity and the named players seen and not gone since.
++#[derive(Default)]
++struct ViMpLog {
++    server: Option<String>,
++    max: Option<u32>,
++    me: Option<u32>,
++    others: std::collections::BTreeSet<u32>,
++}
++
++impl ViMpLog {
++    fn feed(&mut self, line: &str) {
++        if let Some(rest) = line.split_once("welcome: we are player ").map(|(_, r)| r) {
++            self.me = leading_number(rest);
++            return;
++        }
++        if let Some(rest) = line.split_once("freeroam: server \"").map(|(_, r)| r) {
++            if let Some((name, tail)) = rest.split_once('"') {
++                self.server = clean_server(name);
++                // (A/B players): B is how many the server takes.
++                if let Some(counts) = between(tail, "(", " players)") {
++                    if let Some((_, b)) = counts.split_once('/') {
++                        self.max = b.trim().parse().ok();
++                    }
++                }
++            }
++            return;
++        }
++        if let Some((id, true, end)) = named(line, "entity") {
++            if line[end..].trim_start().starts_with("gone") {
++                self.others.remove(&id);
++                return;
++            }
++        }
++        for kind in ["player", "ent"] {
++            if let Some((id, true, _)) = named(line, kind) {
++                if Some(id) != self.me {
++                    self.others.insert(id);
++                }
++                return;
++            }
++        }
++    }
++
++    fn online(&self) -> Online {
++        Online {
++            server: self.server.clone(),
++            players: Some(1 + self.others.len() as u32),
++            max: self.max.filter(|m| *m > 0),
++        }
++    }
++}
++
++/// ReVIved's client log: who is in (`joined as #N; already in: [...]`,
++/// `#N "name" joined`, `#N "name" left`) and the room's size
++/// (`(max N players)`). Names are read only to be ignored.
++#[derive(Default)]
++struct ReLog {
++    me: Option<u32>,
++    others: std::collections::BTreeSet<u32>,
++    max: Option<u32>,
++    seen: bool,
++}
++
++impl ReLog {
++    fn feed(&mut self, line: &str) {
++        if let Some(rest) = line.split_once("joined as #").map(|(_, r)| r) {
++            // Only the first form (`#N; already in: [...]`) carries the list.
++            let id = leading_number(rest);
++            if let (Some(id), Some(list)) = (id, rest[id.map_or(0, |i| i.to_string().len())..].strip_prefix("; already in: [")) {
++                self.me = Some(id);
++                self.seen = true;
++                let list = list.split(']').next().unwrap_or("");
++                let mut found = 0u32;
++                for part in list.split('#').skip(1) {
++                    if let Some(other) = leading_number(part) {
++                        self.others.insert(other);
++                        found += 1;
++                    }
++                }
++                // A list without ids still counts its entries.
++                if found == 0 && !list.trim().is_empty() {
++                    for k in 0..list.split(',').count() as u32 {
++                        self.others.insert(u32::MAX - k);
++                    }
++                }
++            }
++            return;
++        }
++        if let Some(max) = between(line, "(max ", " players)") {
++            self.max = max.trim().parse().ok().filter(|m: &u32| *m > 0);
++            return;
++        }
++        // `#N "name" joined` / `#N "name" left`
++        if let Some(rest) = line.split_once("] #").map(|(_, r)| r) {
++            if let Some(id) = leading_number(rest) {
++                let after = &rest[id.to_string().len()..];
++                if after.starts_with(" \"") {
++                    if after.trim_end().ends_with(" joined") && Some(id) != self.me {
++                        self.others.insert(id);
++                    } else if after.trim_end().ends_with(" left") {
++                        self.others.remove(&id);
++                    }
++                }
++            }
++        }
++    }
++
++    fn online(&self) -> Online {
++        Online { server: None, players: self.seen.then(|| 1 + self.others.len() as u32), max: self.max }
++    }
++}
++
++fn activity(c: &Config, title: &str, mode: Mode, online: &Online, start: u64, nonce: u64) -> String {
++    let (details, state) = lines(mode, online, c);
+     let mut assets = String::new();
+     if !c.large_image.is_empty() {
+-        assets.push_str(&format!("\"large_image\":\"{}\",\"large_text\":\"{}\"", esc(&c.large_image), esc(title)));
++        assets.push_str(&format!("\"large_image\":\"{}\",\"large_text\":\"{}\"", esc(&c.large_image), esc(&format!("{title} · {details}"))));
+     }
+     if !c.small_image.is_empty() {
+         if !assets.is_empty() {
+@@ -210,8 +607,8 @@ fn activity(c: &Config, title: &str, start: u64, nonce: u64) -> String {
+         "{{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"{nonce}\",\"args\":{{\"pid\":{},\"activity\":{{\"name\":\"{}\",\"details\":\"{}\",\"state\":\"{}\",\"timestamps\":{{\"start\":{start}}},\"assets\":{{{assets}}}{buttons}}}}}}}",
+         std::process::id(),
+         esc(&format!("{title} with Omega VI")),
+-        esc(&format!("Playing {title}")),
+-        "with Omega VI",
++        esc(&details),
++        esc(&state),
+     )
+ }
+ 
+@@ -287,6 +684,22 @@ fn run(mut c: Config, title: String, store_id: String) {
+         }
+     }
+     let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
++    let mode = mode_from(&|k| std::env::var(k).ok());
++    // The multiplayer mod's own log says who is in; only for those modes.
++    let since = SystemTime::now().checked_sub(Duration::from_secs(120)).unwrap_or(UNIX_EPOCH);
++    let log_dir = std::env::var_os("OMEGA_PRESENCE_LOG_DIR")
++        .or_else(|| (mode == Mode::ViMp).then(|| std::env::var_os("LARP_MODS_DIR")).flatten())
++        .map(std::path::PathBuf::from)
++        .filter(|d| d.is_absolute());
++    let mut log = match mode {
++        Mode::ViMp => Some(Log::ViMp(ViMpLog::default())),
++        Mode::Revived => Some(Log::Revived(ReLog::default())),
++        _ => None,
++    };
++    let mut follower = Follower::default();
++    let mut last_read: Option<Instant> = None;
++    let mut online = Online::default();
++    let mut shown_lines = (String::new(), String::new());
+     let mut pipe: Option<File> = None;
+     let mut shown = false;
+     let mut last_send = Instant::now();
+@@ -298,6 +711,14 @@ fn run(mut c: Config, title: String, store_id: String) {
+         // The launcher's switch is a change of settings.ini; F1's is at once.
+         crate::settings::poll_external("discord_presence", &mut seen);
+         let want = enabled();
++        // The mod's log, every 3 s while the presence is on.
++        if want && last_read.map_or(true, |t| t.elapsed() >= Duration::from_secs(3)) {
++            last_read = Some(Instant::now());
++            if let (Some(dir), Some(log)) = (log_dir.as_deref(), log.as_mut()) {
++                follower.poll(dir, mode == Mode::ViMp, since, log);
++                online = log.online();
++            }
++        }
+         if let Some(f) = pipe.as_mut() {
+             if !drain(f) {
+                 pipe = None;
+@@ -319,12 +740,16 @@ fn run(mut c: Config, title: String, store_id: String) {
+                 }
+             }
+             (true, true) => {
+-                // Sent again every 30 s, so a Discord that restarts is not missed.
+-                if !shown || last_send.elapsed() > Duration::from_secs(30) {
++                // Sent again every 30 s, so a Discord that restarts is not missed,
++                // and when the text changed (at most every 5 s: Discord limits updates).
++                let now_lines = lines(mode, &online, &c);
++                let changed = now_lines != shown_lines && last_send.elapsed() >= Duration::from_secs(5);
++                if !shown || changed || last_send.elapsed() > Duration::from_secs(30) {
+                     nonce += 1;
+-                    let ok = pipe.as_mut().is_some_and(|f| f.write_all(&frame(1, &activity(&c, &title, start, nonce))).is_ok());
++                    let ok = pipe.as_mut().is_some_and(|f| f.write_all(&frame(1, &activity(&c, &title, mode, &online, start, nonce))).is_ok());
+                     if ok {
+                         shown = true;
++                        shown_lines = now_lines;
+                         last_send = Instant::now();
+                         set_status("On: shown on Discord.");
+                     } else {
+@@ -367,9 +792,8 @@ mod tests {
+         assert_eq!(pick_art("{}"), None);
+     }
+ 
+-    #[test]
+-    fn activity_has_the_expected_shape() {
+-        let c = Config {
++    fn config_for_tests() -> Config {
++        Config {
+             app_id: "1".into(),
+             art_lookup: true,
+             large_image: "title".into(),
+@@ -377,10 +801,179 @@ mod tests {
+             small_text: "Using Omega VI".into(),
+             button_label: "Download Omega VI".into(),
+             button_url: "https://example.org/r".into(),
+-        };
+-        let j = activity(&c, "A \"B\"", 5, 2);
+-        assert!(j.contains("\"details\":\"Playing A \\\"B\\\"\""));
++            show_server: true,
++            show_players: true,
++        }
++    }
++
++    fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
++        move |k| pairs.iter().find(|(name, _)| *name == k).map(|(_, v)| (*v).to_owned())
++    }
++
++    #[test]
++    fn activity_has_the_expected_shape() {
++        let c = config_for_tests();
++        let j = activity(&c, "A \"B\"", Mode::Story, &Online::default(), 5, 2);
++        assert!(j.contains("\"details\":\"Story mode\""));
++        assert!(j.contains("\"state\":\"Single player\""));
++        assert!(j.contains("\"name\":\"A \\\"B\\\" with Omega VI\""));
++        assert!(j.contains("\"large_text\":\"A \\\"B\\\" · Story mode\""));
+         assert!(j.contains("\"buttons\":[{\"label\":\"Download Omega VI\""));
+         assert!(j.starts_with('{') && j.ends_with('}'));
+     }
+-}
++
++    #[test]
++    fn the_mode_follows_the_launcher() {
++        assert_eq!(mode_from(&env_of(&[])), Mode::Story);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_SINGLE_MODE", "sandbox")])), Mode::Sandbox);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_SINGLE_MODE", "story")])), Mode::Story);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_SANDBOX", "1")])), Mode::Sandbox);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_COOP_SAVE_DIR", "x")])), Mode::Kerosene);
++        assert_eq!(mode_from(&env_of(&[("VIMP_CONFIG", "x")])), Mode::ViMp);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_REVIVED_RUNNER", "x")])), Mode::Revived);
++        // The launcher's word wins over what else is set.
++        assert_eq!(mode_from(&env_of(&[("OMEGA_PRESENCE_MODE", "vimp"), ("OMEGA_SINGLE_MODE", "sandbox")])), Mode::ViMp);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_PRESENCE_MODE", "Revived")])), Mode::Revived);
++        assert_eq!(mode_from(&env_of(&[("OMEGA_PRESENCE_MODE", "story"), ("VIMP_CONFIG", "x")])), Mode::Story);
++    }
++
++    #[test]
++    fn server_names_never_show_an_address_or_a_path() {
++        assert_eq!(clean_server("AUTHENTIC VI:MP").as_deref(), Some("AUTHENTIC VI:MP"));
++        assert_eq!(clean_server("  Vice City RP v1.2  ").as_deref(), Some("Vice City RP v1.2"));
++        assert_eq!(clean_server("Caf\u{e9} \u{d1}o\u{f1}o").as_deref(), Some("Caf\u{e9} \u{d1}o\u{f1}o"));
++        for bad in [
++            "",
++            "   ",
++            "203.0.113.7",
++            "203.0.113.7:7788",
++            "Play on 10.0.0.2 now",
++            "example.com",
++            "play.example.com:30140",
++            "my-home.ddns.net",
++            "[2001:db8::1]:7777",
++            "2001:db8::1",
++            "localhost",
++            "C:\\Users\\someone",
++            "/home/someone",
++            "someone@example.org",
++            "host:7788",
++        ] {
++            assert_eq!(clean_server(bad), None, "{bad:?}");
++        }
++        let long = "x".repeat(80);
++        assert_eq!(clean_server(&long).map(|s| s.chars().count()), Some(40));
++        assert_eq!(clean_server("bad\u{7}name").as_deref(), Some("badname"));
++    }
++
++    #[test]
++    fn the_text_says_the_mode_the_server_and_the_players() {
++        let c = config_for_tests();
++        let online = Online { server: Some("AUTHENTIC VI:MP".into()), players: Some(2), max: Some(32) };
++        assert_eq!(lines(Mode::Story, &online, &c), ("Story mode".into(), "Single player".into()));
++        assert_eq!(lines(Mode::Sandbox, &online, &c), ("Sandbox mode".into(), "Single player".into()));
++        assert_eq!(
++            lines(Mode::ViMp, &online, &c),
++            ("Multiplayer · VI-MP".into(), "AUTHENTIC VI:MP · 2 of 32 players".into())
++        );
++        let room = Online { server: None, players: Some(3), max: None };
++        assert_eq!(lines(Mode::Revived, &room, &c), ("Multiplayer · ReVIved MP".into(), "3 players".into()));
++        let alone = Online { server: None, players: Some(1), max: Some(16) };
++        assert_eq!(lines(Mode::Revived, &Online { server: None, players: Some(1), max: None }, &c).1, "1 player");
++        assert_eq!(lines(Mode::Revived, &alone, &c).1, "1 of 16 players");
++        assert_eq!(lines(Mode::Revived, &Online::default(), &c).1, "In an online session");
++        assert_eq!(lines(Mode::Kerosene, &Online::default(), &c), ("Co-op · Kerosene MP".into(), "Online co-op".into()));
++        // The switches hide each part.
++        let mut hidden = config_for_tests();
++        hidden.show_server = false;
++        assert_eq!(lines(Mode::ViMp, &online, &hidden).1, "2 of 32 players");
++        hidden.show_players = false;
++        assert_eq!(lines(Mode::ViMp, &online, &hidden).1, "In an online session");
++    }
++
++    #[test]
++    fn vimp_log_gives_the_server_and_the_players_in() {
++        let mut log = ViMpLog::default();
++        for line in [
++            "[14:19:11.690 s23279.388] welcome: we are player 14349",
++            "[14:19:11.690] freeroam: server \"AUTHENTIC VI:MP\" (1/32 players), no spawn point",
++            "[14:19:11.878 s1] pvp: player 13935 (barwi): copy in the civilians' group, invincible (1 so far)",
++            "[14:19:12.000 s1] player 14225 (): no news for 5 s, removed (kept 60 s in case its news comes again)",
++            "[14:19:13.528 s1] ent 14349 (Someone): made | off 1.00 m",
++            "[14:19:13.600 s1] ent 20001 (Other): made | off 1.00 m",
++        ] {
++            log.feed(line);
++        }
++        let on = log.online();
++        assert_eq!(on.server.as_deref(), Some("AUTHENTIC VI:MP"));
++        assert_eq!(on.max, Some(32));
++        // Me, barwi and Other; the unnamed ghost and my own entity do not count.
++        assert_eq!(on.players, Some(3));
++        log.feed("[14:19:20.545 s1] entity 13935 (barwi) gone");
++        log.feed("[14:19:20.545 s1] entity 14313 () gone");
++        assert_eq!(log.online().players, Some(2));
++        log.feed("[14:19:21.000 s1] entity 20001 (Other) gone");
++        assert_eq!(log.online().players, Some(1));
++    }
++
++    #[test]
++    fn vimp_log_hides_a_server_that_is_an_address() {
++        let mut log = ViMpLog::default();
++        log.feed("[0] freeroam: server \"203.0.113.7:7788\" (1/8 players)");
++        assert_eq!(log.online().server, None);
++        assert_eq!(log.online().max, Some(8));
++    }
++
++    #[test]
++    fn revived_log_counts_who_joined_and_left() {
++        let mut log = ReLog::default();
++        assert_eq!(log.online().players, None);
++        for line in [
++            "[    0.205] net: connecting to 203.0.113.7:7777 as \"SomeName\"",
++            "[    0.220] joined as #1; already in: []",
++            "[    1.221] player list: this server sends ping and voice (max 16 players)",
++            "[    5.221] joined as #1, in world false, sent 0, snapshots 100, rtt 2.1 ms",
++            "[   24.925] #2 \"gooseman\" joined",
++            "[   77.169] #2 outfit: 5 items",
++        ] {
++            log.feed(line);
++        }
++        let on = log.online();
++        assert_eq!(on.players, Some(2));
++        assert_eq!(on.max, Some(16));
++        assert_eq!(on.server, None);
++        log.feed("[  524.447] #2 \"gooseman\" left");
++        assert_eq!(log.online().players, Some(1));
++        // Joining a room that already has people.
++        let mut log = ReLog::default();
++        log.feed("[    0.220] joined as #3; already in: [#1 \"a\", #2 \"b\"]");
++        assert_eq!(log.online().players, Some(3));
++        log.feed("[    9.000] #4 \"c\" joined");
++        log.feed("[    9.100] #2 \"b\" left");
++        assert_eq!(log.online().players, Some(3));
++    }
++
++    #[test]
++    fn a_followed_log_is_read_as_it_grows_and_restarts_with_a_new_file() {
++        let dir = std::env::temp_dir().join(format!("omega-discord-test-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dir);
++        std::fs::create_dir_all(dir.join("20261217-010101")).unwrap();
++        let first = dir.join("20261217-010101").join("client.log");
++        std::fs::write(&first, "[    0.220] joined as #1; already in: []\n[    1.0] #2 \"x\" joi").unwrap();
++        let since = SystemTime::now().checked_sub(Duration::from_secs(60)).unwrap();
++        let mut log = Log::Revived(ReLog::default());
++        let mut follower = Follower::default();
++        follower.poll(&dir, false, since, &mut log);
++        // The cut line waits for its end.
++        assert_eq!(log.online().players, Some(1));
++        let mut text = std::fs::read_to_string(&first).unwrap();
++        text.push_str("ned\n");
++        std::fs::write(&first, text).unwrap();
++        follower.poll(&dir, false, since, &mut log);
++        assert_eq!(log.online().players, Some(2));
++        // A file older than the run is not ours.
++        let future = SystemTime::now() + Duration::from_secs(3600);
++        assert!(newest_log(&dir, false, future).is_none());
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++}
+\ No newline at end of file
