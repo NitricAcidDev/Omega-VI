@@ -84,3 +84,26 @@ not depend on the scene) or with a fixed camera that does not move.
   To test: set the switch to 1, let the first launch compile shaders, then compare
   card times and look for lighting flicker. Scoped barriers and batch detile are already
   on by default since patch 92, so no A/B of those is left.
+
+## Card times in the world, 17 December (1080p native, DLAA, RR on, NR off)
+
+One `LARP_CARD_TIMES=1` run (pinned 09:13 slot, 300 s, world in 68 s, about 2,260 draws a
+frame, 38 base FPS median, 1% low 25.9, GPU 99 %). Card time was 23.4–27.0 ms a frame
+over 1,370–1,500 kinds. No single pass dominates:
+
+| Item | ms a frame |
+| --- | ---: |
+| DLSS Ray Reconstruction | 5.8 |
+| Gaps between lists (not yet sent 1.0, sent and not begun 0.8, the timestamp read-backs this log adds 0.6–0.75, lists of one submission 0.5–0.8) | 2.2–2.5 |
+| Waits behind the title's barriers | 0.5–0.6 |
+| Depth textures and their twins (7–18 copies) | 0.4–0.7 |
+| RT structure builds | 0.5 |
+| Heaviest title program (compute 2dc364df5d3278b8) | 0.46–0.58 |
+| Next programs (34fb51b8a0312e82, pixel 48e74d16cbfa45e3, 5cf00dc39042edaf) | 0.35–0.48 each |
+| Uploads into texture objects, copies back, present's copy | 0.25–0.34 each |
+
+So the title's work is a flat tail of 1,400 programs at 0.5 ms or less each. Replacing
+single shaders cannot add up to a gain here; RR is the one large block (22 % at 1080p,
+about 11.5 ms at 4K). The cheapest picture-neutral wins left are small (depth twins,
+barriers, RT builds, about 0.3–0.5 ms each); the large one is RR's model preset
+(`LARP_RR_PRESET`, default F), which is a visual choice for the owner.
