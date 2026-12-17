@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-16",
+  "updated": "2026-12-17",
   "setting": "Series X / RT on / 1080p output / DLSS Quality",
   "goalFps": 30,
   "rigs": [
@@ -11,7 +11,8 @@
     {
       "name": "RTX 5060 Ti rig",
       "pc": "Ryzen 5 9600X / RTX 5060 Ti 16 GB",
-      "note": "Measurement pending"
+      "fps": "40.5 FPS",
+      "note": "Median of 3 runs, 39.3\u201346.3"
     }
   ]
 }
