@@ -13,6 +13,34 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## GPU submission range storage · 18 December 2026
+
+Patch 157 reuses the allocated buffer when merging CPU-side ranges for GPU
+copies and descriptor tracking. The comparison used the same diagnostics
+binary with `OMEGA_REUSE_GPU_RANGES` set to 0 or 1. Both settings used Series X,
+1920×1080 render → 1920×1080 output, DLSS native, hardware ray tracing, ray
+reconstruction and neural rendering. Frame generation was off in all four
+logs. Menu and load frames were excluded. Each run used the same copied
+story save, the same timed walk and pan script, and 96 seconds of gameplay
+after warm-up. The angle and workload still diverged between runs.
+
+| Run | Base FPS median | Frame ms | Prep ms | P99 frame ms | Draws/frame | Copy MB/frame | End VRAM MB | End working set MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off A | 22.0 | 45.5 | 15.6 | 64.7 | 4,146 | 0.70 | 11,547 | 12,383 |
+| On A | 14.3 | 70.0 | 20.8 | 99.0 | 11,173 | 2.20 | 11,734 | 12,158 |
+| On B | 23.6 | 42.3 | 15.6 | 60.8 | 2,362 | 0.40 | 11,448 | 12,036 |
+| Off B | 22.2 | 45.0 | 16.3 | 65.2 | 3,508 | 0.55 | 11,613 | 11,917 |
+
+All timed windows reported zero dropped draws and zero pending pipelines.
+The GPU time field read zero at the median in all four runs and did not
+provide a useful GPU timing comparison. The B runs entered gameplay at
+69 seconds and started timing at 130 seconds. In their 2,000–2,999
+draws-per-frame samples, the median was 24.5 base FPS with the patch on
+and 24.6 off (ten windows each). No repeatable FPS improvement was shown.
+Patch 157 remains experimental. A matched stationary capture before a
+timed pan would address the workload difference. Visual parity was not
+checked frame by frame.
+
 ## GPU time by pass, Runner NG, 15 December 2026 (LARP_CARD_TIMES)
 
 One unattended run on slot `2587eb608205e62d`: Series X, 3840×2160 output with
