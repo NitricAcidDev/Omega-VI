@@ -381,6 +381,7 @@ function show(name) {
   $$(".page").forEach(p => p.classList.toggle("shown", p.id === "page-" + name));
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
+  if (name === "photos") refreshPhotos();
   if (name === "system" && !state.checks.list.length && !state.checks.checking) run("checks");
 }
 function moveIndicator() {
@@ -397,6 +398,58 @@ document.addEventListener("click", e => {
   const open = e.target.closest("[data-open]");
   if (open) run("open", { what: open.dataset.open });
 });
+
+// ---- Photos ----
+let gallery = [];
+let shownPhotos = 0;
+let galleryRequest = 0;
+
+function appendPhotos() {
+  const grid = $("#photosGrid");
+  for (const photo of gallery.slice(shownPhotos, shownPhotos + 24)) {
+    const tile = el("button", "photo-tile");
+    tile.type = "button";
+    tile.title = photo.name;
+    tile.setAttribute("aria-label", "Open " + photo.name);
+    tile.onclick = () => run("openPhoto", { id: photo.id });
+    const img = el("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = "";
+    img.src = "photo-preview/" + encodeURIComponent(photo.id);
+    const caption = el("span", "photo-caption", photo.name);
+    const date = new Date(photo.taken).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const detail = el("span", "photo-detail muted small", [photo.album, date].filter(Boolean).join(" · "));
+    tile.append(img, caption, detail);
+    grid.append(tile);
+    shownPhotos++;
+  }
+  $("#photosMore").hidden = shownPhotos >= gallery.length;
+}
+
+async function refreshPhotos() {
+  const request = ++galleryRequest;
+  const status = $("#photosStatus");
+  gallery = [];
+  shownPhotos = 0;
+  $("#photosMore").hidden = true;
+  $("#photosGrid").replaceChildren();
+  status.textContent = "Loading photos…";
+  try {
+    const result = await call("listPhotos");
+    if (request !== galleryRequest || !result) return;
+    gallery = result.photos;
+    $("#photosPath").textContent = result.root;
+    status.textContent = gallery.length ? `${gallery.length} ${gallery.length === 1 ? "photo" : "photos"}` : "No photos in this folder yet.";
+    appendPhotos();
+  } catch (error) {
+    if (request === galleryRequest) status.textContent = "Could not load photos. " + error.message;
+  }
+}
+
+$("#photosRefresh").onclick = refreshPhotos;
+$("#photosFolder").onclick = () => run("openPhotosFolder");
+$("#photosMore").onclick = appendPhotos;
 
 // ---- Home ----
 function buildHome() {
@@ -1331,6 +1384,7 @@ function renderAchievements(a) {
 $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v; renderAchievements(state.achievements || {}); });
 
 function renderState() {
+  $("#photosTab").hidden = state.photosEnabled === false;
   const s = state;
   if (s.menuArt) {
     $("#aboutDebugTools").hidden = !s.menuArt.debugMode;
