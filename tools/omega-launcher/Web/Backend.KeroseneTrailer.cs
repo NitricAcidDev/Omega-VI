@@ -80,8 +80,11 @@ internal sealed partial class Backend
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
             string text = output.Result + errors.Result;
-            if (installer.ExitCode != 0 && !remove && text.Contains("no longer applies"))
-                keroseneTrailerMessage = "PR 254 does not apply to this Kerosene release, so nothing was built. The official Kerosene is unchanged.";
+            string? placed = text.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith("PR 254 could not be placed", StringComparison.Ordinal));
+            if (installer.ExitCode != 0 && !remove && placed is not null)
+                keroseneTrailerMessage = placed;
+            else if (installer.ExitCode != 0 && !remove && text.Contains("The Kerosene build failed"))
+                keroseneTrailerMessage = "PR 254 was placed in this Kerosene release, but it did not build, so nothing was installed. The official Kerosene is unchanged. See kerosene-trailer-test.log in Open logs.";
             else
             keroseneTrailerMessage = installer.ExitCode == 0
                 ? (remove ? "Official Kerosene restored. The PR 254 test build is gone."
