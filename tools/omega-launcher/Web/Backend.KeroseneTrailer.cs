@@ -17,15 +17,17 @@ internal sealed partial class Backend
     private object KeroseneTrailerState()
     {
         bool installed = KeroseneTrailerInstalled;
+        // The switch follows what is really loaded: a Kerosene update removes the test build, and the switch goes off with it.
+        bool on = settings.TrailerTestOn && (installed || keroseneTrailerPending);
         return new
         {
             pending = keroseneTrailerPending,
             installed,
-            on = settings.TrailerTestOn,
+            on,
             experimental = true,
             canChange = repo is not null && !keroseneTrailerPending && !kerosenePending && !keroseneMultiPending && !launchPending,
             text = keroseneTrailerPending ? (settings.TrailerTestOn ? "Building Kerosene with PR 254 on this PC. This takes a few minutes…" : "Restoring the official Kerosene…")
-                : keroseneTrailerMessage ?? (settings.TrailerTestOn
+                : keroseneTrailerMessage ?? (on
                     ? (installed
                         ? "On: Kerosene 0.13.5 built with PR 254 (Vehicle > Trailer Management). Not verified in game."
                         : "On, not built yet: the first turn-on builds it on this PC, which takes a few minutes and needs the Visual Studio C++ tools.")
