@@ -2,6 +2,10 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Current state · 18 December 2026
+
+Omega Runner NG is the only runner. Done: the reflection grain fix, the photo export fix and the glyph fixes. Still open: dusk sun glare on water, and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
+
 ## Maintain this file
 
 - Add newly discovered issues here with the affected build, profile, symptom, and best known way to reproduce them. Update the existing entry when new captures or logs change the diagnosis.
@@ -540,8 +544,7 @@ it now contains only the Space-to-confirm change. On 14 December, all patches
 applied to a clean pinned source, the release build completed, and its
 graphics catalog passed the build smoke check. Gameplay camera, FOV, Kerosene
 hotkey, and forced cache-write-failure checks remain open.
-The owner selected this runner as the default. The previous runner is
-available through About → Legacy runner. Both story runtimes now use the
+Both story runtimes now use the
 original Omega save directory and play-time meter. The former preview’s
 save directory is preserved. VI-MP keeps separate freeroam data.
 The owner reported overlapping F1 values, custom start glyphs and

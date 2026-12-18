@@ -93,19 +93,6 @@ Quality runs from 15 December 2026 (Series X, hardware RT, Ray Reconstruction on
 Rendering off, frame generation off): **18.8 FPS (1% low 15.5) and 18.0 FPS**. Scenes differ
 between runs, so read them as a range, not a score.
 
-### Older runner, FPS by category (historical)
-
-Base FPS (before generated frames) on the 5060 Ti rig, 1920×1080 output, 6× DLSS Frame Generation,
-the owner's own settings, from play logs of the previous runner. The internal render resolution
-was not recorded. Each row is the median of the gameplay intervals in one play log (intervals with
-more than 1,500 draws a frame); the slow and fast columns are the slowest and fastest tenth.
-
-| Profile | Ray tracing | Upscaling | Slow 10 % | Median | Fast 10 % | Build |
-| --- | --- | --- | ---: | ---: | ---: | --- |
-| Series X | Hardware RT | DLSS Quality + RR | 5.9 | **18.5** | 26.4 | V448, 8 Dec 2026 |
-| Series X | Off | DLSS Quality | 11.8 | **22.5** | 29.8 | V448, 7–8 Dec 2026 |
-| Series S | Off | DLSS Quality | 15.2 | **20.7** | 29.2 | V444, 7 Dec 2026 |
-
 FPS is the base rendering rate before generated frames. See the
 [performance report](docs/performance.md) for test details and
 [current issues](docs/current-issues.md) for visual problems. To change the card, edit
@@ -222,9 +209,7 @@ launcher's **Storage location** setting moves all of it to another folder.
 ```
 
 NVIDIA's DLSS files (Streamline) are downloaded once with **System → Download** in the launcher or
-`& "$env:LOCALAPPDATA\Omega\runner\omega.exe" get-dlss`. A legacy runner
-(`scripts\Build-OmegaRunner.ps1`, see [the runner](docs/runner.md)) is still in the repository.
-Every runner setting is described in a comment where it is read, and the F1 menu lists the ones
+`& "$env:LOCALAPPDATA\Omega\runner\omega.exe" get-dlss`. Every runner setting is described in a comment where it is read, and the F1 menu lists the ones
 players change.
 
 ## Controls
@@ -253,7 +238,7 @@ own settings but loads nothing from the next start on.
 | Mod | What it does | Switch | In game |
 | --- | --- | --- | --- |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit | A story-mode mod menu: vehicles, weapons, wardrobe, teleports, noclip and more, offline only. Recommended: it fixes the game's weather bug. Leave its **Fix Game Weather** off for now (in Kerosene 0.13.0 it stalls the game under Omega) | **Load Kerosene** | **F4** (controller: RB + d-pad left); **F5** toggles Omega's first-person view |
-| [Meritline](https://github.com/iamdopamine/Meritline) by iamdopamine | Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore. Unlocks are kept in Omega's folder. Sandbox never unlocks achievements | **Load Meritline** | **Home** or the Xbox Guide button; Ctrl+Shift+F11 in the older runner |
+| [Meritline](https://github.com/iamdopamine/Meritline) by iamdopamine | Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore. Unlocks are kept in Omega's folder. Sandbox never unlocks achievements | **Load Meritline** | **Home** or the Xbox Guide button; Ctrl+Shift+F11 |
 | DLSS neural rendering | NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card, and your own NVIDIA-signed `nvngx_dlssnr.dll`: Omega never downloads or ships it | **Neural rendering** (also live in F1) | F1 |
 | Custom mods | Your own compatible `.asi` or `.dll` files in the mods folder (the card appears when there are some), picked up on the next story launch | | |
 
