@@ -1,0 +1,66 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2677,6 +2677,14 @@
+ fn focus_toggle_enabled() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+     *ON.get_or_init(|| !std::env::var("OMEGA_FOCUS_TOGGLE").is_ok_and(|v| v.trim() == "0"))
++}
++
++// A driver needs a fresh LS+RS edge for each activation. Leaving the
++// clicks latched also masks independent horn and look-behind presses.
++fn driver_focus_press(seat: Seat) -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    matches!(seat, Seat::Driver | Seat::BoatDriver)
++        && *ON.get_or_init(|| !std::env::var("OMEGA_DRIVER_FOCUS_PRESS").is_ok_and(|v| v.trim() == "0"))
+ }
+
+ /// One poll of the Focus switch: a fresh press while `active` (in the world,
+@@ -3356,7 +3364,7 @@
+     }
+     // Held, or toggled on by an earlier press (`FocusMode = toggle`).
+     let focus_on = b.focus.iter().copied().any(other_held)
+-        || (b.focus_toggle && focus_toggle_enabled() && FOCUS_LATCH.load(Relaxed));
++        || (!driver_focus_press(seat) && b.focus_toggle && focus_toggle_enabled() && FOCUS_LATCH.load(Relaxed));
+     if in_world && focus_on && !menu_accept {
+         buttons |= LEFT_STICK | RIGHT_STICK;
+     }
+@@ -3724,7 +3732,7 @@
+     // Omega: each press of a Focus key turns focus on or off ([`FOCUS_LATCH`]);
+     // a pause or menu lets it go.
+     let focus_down = b.focus.iter().copied().any(&held);
+-    if let Some(on) = step_focus_latch(focus_down, ui == UiMode::None && in_world && !menu_accept)
++    if let Some(on) = step_focus_latch(focus_down, ui == UiMode::None && in_world && !menu_accept && !driver_focus_press(seat))
+         && b.focus_toggle && focus_toggle_enabled()
+     {
+         tracing::debug!(on, "mouse and keyboard: focus toggled");
+@@ -4782,6 +4790,29 @@
+         assert_eq!(step_focus_latch(true, true), Some(true), "a real press still works");
+         FOCUS_LATCH.store(false, Relaxed);
+         FOCUS_DOWN.store(false, Relaxed);
++    }
++
++    #[test]
++    fn driving_caps_lock_clicks_both_sticks_on_each_press_while_steering() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let pair = LEFT_STICK | RIGHT_STICK;
++        for seat in [Seat::Driver, Seat::BoatDriver] {
++            let sample = |down: bool| {
++                let mut keys = vec![ks(b'W'), ks(b'A')];
++                if down {
++                    keys.push(ks(0x14));
++                }
++                eval_pad(&b, |vk| key_held(&keys, vk), &keys, seat, false, false, UiMode::None,
++                    PadState::default(), 0, [0.0; 2], GameplayControls::default())
++            };
++            let normal = sample(false);
++            for down in [true, false, true, false] {
++                let pad = sample(down);
++                assert_eq!(pad.buttons & pair, if down { pair } else { 0 });
++                assert_eq!(pad.buttons & !pair, normal.buttons & !pair);
++                assert_eq!((pad.left_x, pad.right_trigger), (normal.left_x, normal.right_trigger));
++            }
++        }
+     }
+
+     #[test]
