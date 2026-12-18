@@ -405,6 +405,29 @@
 </main>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog id="photoViewer" class="photo-viewer" aria-labelledby="photoViewerTitle">
+  <header class="photo-viewer-header">
+    <div class="photo-viewer-name"><h2 id="photoViewerTitle"></h2><p class="muted small" id="photoViewerInfo"></p></div>
+    <button type="button" class="btn" id="photoViewerClose" autofocus>Close</button>
+  </header>
+  <div id="photoViewport" class="photo-viewport" tabindex="0" aria-label="Photo preview. Scroll to zoom or drag to pan.">
+    <div class="photo-canvas"><img id="photoViewerImage" draggable="false" alt=""></div>
+    <p id="photoViewerError" class="photo-viewer-error" role="status" hidden>Could not open this photo.</p>
+  </div>
+  <footer class="photo-viewer-controls">
+    <div class="buttons">
+      <button type="button" class="btn" id="photoPrevious" aria-label="Previous photo">←</button>
+      <button type="button" class="btn" id="photoNext" aria-label="Next photo">→</button>
+    </div>
+    <div class="buttons">
+      <button type="button" class="btn" id="photoZoomOut" aria-label="Zoom out">−</button>
+      <button type="button" class="btn" id="photoFit" title="Fit to window">Fit</button>
+      <button type="button" class="btn" id="photoZoomIn" aria-label="Zoom in">+</button>
+      <output class="muted small" id="photoZoomLevel" aria-label="Zoom level"></output>
+    </div>
+    <button type="button" class="btn" id="photoExternal">Open externally</button>
+  </footer>
+</dialog>
 <dialog class="modal" id="modal" aria-labelledby="modalTitle">
   <div class="modal-card">
     <h3 id="modalTitle"></h3>

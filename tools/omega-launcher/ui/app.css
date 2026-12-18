@@ -545,3 +545,22 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .photo-caption, .photo-detail { padding: 8px 10px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-detail { padding-top: 3px; padding-bottom: 10px; }
 #photosMore { margin-top: 14px; }
+
+.photo-viewer { width: min(1100px, 94vw); height: min(800px, 92vh); max-width: none; max-height: none;
+  padding: 0; overflow: hidden; border: 1px solid rgba(191, 156, 242, .35); border-radius: 16px;
+  background: #1d162b; color: var(--ink); box-shadow: 0 24px 90px #0009; }
+.photo-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.photo-viewer::backdrop { background: rgba(8, 5, 14, .83); }
+.photo-viewer-header, .photo-viewer-controls { display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 10px; padding: 12px 16px; }
+.photo-viewer-controls .buttons { margin: 0; align-items: center; }
+.photo-viewer-name { flex: 1; min-width: 0; }
+.photo-viewer-name h2, .photo-viewer-name p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-viewer-name h2 { font-size: 17px; }
+.photo-viewport { position: relative; overflow: auto; background: #100c17; overscroll-behavior: contain; user-select: none; }
+.photo-viewport.dragging { cursor: grabbing; }
+.photo-canvas { display: grid; place-items: center; width: max-content; height: max-content; min-width: 100%; min-height: 100%; }
+.photo-canvas img { display: block; max-width: none; max-height: none; }
+.photo-viewer-error { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
+.photo-context { position: fixed; z-index: 20; background: #2a203a; box-shadow: 0 6px 24px #0008; }
+#photoZoomLevel { min-width: 4ch; text-align: right; }
