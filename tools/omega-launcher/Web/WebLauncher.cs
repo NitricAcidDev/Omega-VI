@@ -258,8 +258,20 @@ internal sealed partial class WebLauncher : Form
     }
 
     /// The page's files, from the exe's embedded resources.
-    private void ServePage(object? sender, CoreWebView2WebResourceRequestedEventArgs e) =>
-        e.Response = Serve(view.CoreWebView2, e.Request.Uri);
+    private void ServePage(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var core = view.CoreWebView2;
+        string path = new Uri(e.Request.Uri).AbsolutePath;
+        if (path.StartsWith("/photo-preview/", StringComparison.Ordinal))
+        {
+            var image = backend.PhotoImage(path["/photo-preview/".Length..]);
+            e.Response = image is { } photo
+                ? core.Environment.CreateWebResourceResponse(photo.Stream, 200, "OK", $"Content-Type: {photo.Mime}\r\nCache-Control: no-store")
+                : core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+            return;
+        }
+        e.Response = Serve(core, e.Request.Uri);
+    }
 
     /// One of the page's files (also the update window's), or a 404.
     internal static CoreWebView2WebResourceResponse Serve(CoreWebView2 core, string uri)

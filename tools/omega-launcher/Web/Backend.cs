@@ -99,6 +99,9 @@ internal sealed partial class Backend
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
         {
+            case "listPhotos": return await ListPhotos();
+            case "openPhoto": return OpenPhoto(Str(args, "id"));
+            case "openPhotosFolder": return OpenPhotosFolder();
             case "ready":
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
@@ -816,6 +819,7 @@ internal sealed partial class Backend
         int warnings = checks.Count(c => c.Level == Level.Warning);
         return new
         {
+            photosEnabled = PhotosEnabled,
             status,
             ready,
             launching = launchPending && shaderProcess is null,

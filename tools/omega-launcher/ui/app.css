@@ -535,3 +535,13 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .runs td.mode-sandbox { color: var(--warn); }
 .runs td.mode-vimp { color: var(--accent); }
 .runs td.mode-revived { color: var(--good); }
+
+.photo-path { overflow-wrap: anywhere; }
+.photos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.photo-tile { display: grid; align-content: start; min-width: 0; padding: 0; text-align: left; overflow: hidden;
+  border: 1px solid rgba(191, 156, 242, .23); border-radius: 12px; background: rgba(19, 14, 29, .62); color: inherit; cursor: pointer; }
+.photo-tile:hover, .photo-tile:focus-visible { border-color: #8ee9ec; }
+.photo-tile img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #15101d; }
+.photo-caption, .photo-detail { padding: 8px 10px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-detail { padding-top: 3px; padding-bottom: 10px; }
+#photosMore { margin-top: 14px; }
