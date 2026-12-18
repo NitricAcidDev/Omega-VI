@@ -94,6 +94,7 @@ internal sealed partial class Backend
         if (updatingMods && cmd is ("launch" or "shaders" or "viMpBrowse" or
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
             "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or
+            "keroseneTrailerInstall" or "keroseneTrailerRemove" or
             "revivedMpOpen" or "revivedMpInstall" or "revivedMpRemove" or "meritlineInstall" or "meritlineRemove"))
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
@@ -139,6 +140,8 @@ internal sealed partial class Backend
                 return LaunchPreview(shadersOnly: false, keroseneSave: Str(args, "save"), openKeroseneLobby: true);
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
+            case "keroseneTrailerInstall": await ChangeKeroseneTrailerAsync(remove: false); return null;
+            case "keroseneTrailerRemove": await ChangeKeroseneTrailerAsync(remove: true); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
             case "meritlineRemove": await ChangeMeritlineAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
@@ -861,6 +864,7 @@ internal sealed partial class Backend
             revivedMp = RevivedMpState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
+            keroseneTrailer = KeroseneTrailerState(),
             meritline = MeritlineState(),
             achievements = AchievementsState(),
             checks = new

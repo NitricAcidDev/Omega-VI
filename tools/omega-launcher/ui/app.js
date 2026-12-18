@@ -1111,6 +1111,8 @@ function buildMods() {
   // nothing of it loads. scripts/Install-Kerosene.ps1 does both.
   $("#keroseneInstall").onclick = () => run("keroseneInstall");
   $("#keroseneRemove").onclick = () => run("keroseneRemove");
+  $("#keroseneTrailerInstall").onclick = () => run("keroseneTrailerInstall");
+  $("#keroseneTrailerRemove").onclick = () => run("keroseneTrailerRemove");
   $("#viMpInstall").onclick = () => run("viMpInstall");
   $("#viMpRemove").onclick = () => run("viMpRemove");
   $("#viMpBrowse").onclick = () => run("viMpBrowse");
@@ -1505,6 +1507,16 @@ function renderState() {
   ki.classList.toggle("busy", !!k.pending && !k.installed);
   $("#keroseneRemove").hidden = !k.installed;
   $("#keroseneRemove").disabled = !k.canChange;
+
+  const kt = s.keroseneTrailer || {};
+  $("#keroseneTrailerText").textContent = kt.text || "";
+  $("#keroseneTrailerChip").textContent = kt.installed ? "Installed · experimental" : "Not installed";
+  $("#keroseneTrailerChip").className = "chip " + (kt.installed ? "warn" : "");
+  $("#keroseneTrailerInstall").textContent = kt.installed ? "Rebuild" : "Build and install";
+  $("#keroseneTrailerInstall").disabled = !kt.canChange;
+  $("#keroseneTrailerInstall").classList.toggle("busy", !!kt.pending);
+  $("#keroseneTrailerRemove").hidden = !kt.installed;
+  $("#keroseneTrailerRemove").disabled = !kt.canChange;
 
   renderPlaytime(s.playtime || {});
   renderAchievements(s.achievements || {});
