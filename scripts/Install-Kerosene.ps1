@@ -44,7 +44,7 @@ $entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'
 if ($Remove) {
     # Kerosene's own settings, bookmarks and outfits stay in mods-off\Kerosene for a later install.
     $off = Get-OmegaModFolder 'off' $omega
-    foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'ViceHook.log', 'omega-kerosene.txt') {
+    foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'ViceHook.log', 'omega-kerosene.txt', 'omega-kerosene-trailer-test.txt') {
         $path = Join-Path $mods $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
@@ -118,6 +118,9 @@ if (Test-Path -LiteralPath (Join-Path $unpacked 'licenses')) {
 }
 Remove-Item -LiteralPath $unpacked -Recurse -Force
 [IO.File]::WriteAllText($marker, $version)
+# An official install replaces a Trailer Editor PR Test build, so that test's marker goes with it.
+$trailerMarker = Join-Path $mods 'omega-kerosene-trailer-test.txt'
+if (Test-Path -LiteralPath $trailerMarker) { Remove-Item -LiteralPath $trailerMarker -Force }
 # Kerosene menu on F4. Omega's F5 first-person toggle stays in control.
 & (Join-Path $PSScriptRoot 'Set-KeroseneKeys.ps1') -Mods $mods -Force
 "Kerosene $version installed in $mods. Press F4 in game (controller: RB + d-pad left). Press F5 for Omega first person."

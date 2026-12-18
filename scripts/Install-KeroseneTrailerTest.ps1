@@ -1,0 +1,114 @@
+# Kerosene "Trailer Editor PR Test": EXPERIMENTAL. Kerosene 0.13.5-alpha built from source with
+# ACDevkit/Kerosene pull request 254 (Vehicle > Trailer Management) applied, as an optional mod on the
+# launcher's Mods page. Not verified in game: the PR's own test notes list in-game testing as pending.
+#
+# What it does: installs the official Kerosene 0.13.5-alpha first (Install-Kerosene.ps1), then
+# replaces only Kerosene.asi with a build of the same source plus the PR. The source is the GitHub
+# tag archive, checked against a pinned SHA-256. The patch is in scripts\kerosene-patches, checked
+# against a pinned SHA-256, and must apply to that tag with git apply, or nothing is built. The
+# PR's tests\ files are left out (the build does not need them). The build uses the Visual Studio
+# C++ tools already on this PC (vswhere finds them; build.bat builds Kerosene.asi with MSVC).
+#
+# Off (or -Remove): Install-Kerosene.ps1 copies the official Kerosene.asi back over the test build,
+# and the marker file goes. Kerosene's settings and bookmarks are not touched.
+# Kerosene updates: Install-Kerosene.ps1 removes the test marker when it installs the official file,
+# so the launcher shows this option as off after an update. Turn it on again to rebuild.
+param(
+    [switch]$Remove,
+    [switch]$RequireClosed
+)
+
+$ErrorActionPreference = 'Stop'
+$version = '0.13.5-alpha'
+$archiveUrl = "https://codeload.github.com/ACDevkit/Kerosene/zip/refs/tags/v$version"
+$archiveSha256 = '3AE86B7DEFC43BFF3F477365F0B9700C27D4511C05C68052E68F649CD1B68977'
+$patchFile = Join-Path $PSScriptRoot 'kerosene-patches\254-trailer-management.patch'
+$patchSha256 = 'B49E682FD24BE11F45D86016F487BFEB6C1580410E62BCA7986FE2E5E4D2871E'
+
+if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
+    throw 'Close the game before changing Kerosene.'
+}
+
+$omega = Join-Path $env:LOCALAPPDATA 'Omega'
+. (Join-Path $PSScriptRoot 'Move-OmegaMods.ps1')
+Move-OmegaModFolders $omega
+$mods = Join-Path $omega 'darner\mods'
+$marker = Join-Path $mods 'omega-kerosene-trailer-test.txt'
+$installer = Join-Path $PSScriptRoot 'Install-Kerosene.ps1'
+
+if ($Remove) {
+    & $installer -RequireClosed:$RequireClosed
+    if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+    'Kerosene Trailer Editor PR Test removed: the official Kerosene is back.'
+    return
+}
+
+$git = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
+if (!$git) { $git = 'C:\Program Files\Git\cmd\git.exe' }
+if (!(Test-Path -LiteralPath $git)) { throw 'Git for Windows is needed to apply the patch. Install it, then turn this on again.' }
+
+# Visual Studio's C++ tools: vswhere by its full path, then the compiler's own folders set by hand.
+# (vcvars64.bat is not used: it fails on this PC's install path, which has brackets in it.)
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+if (!(Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio Build Tools with the C++ workload are not installed: the Trailer Editor PR Test needs them.' }
+$vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+if (!$vsPath) { throw 'Visual Studio Build Tools with the C++ workload are not installed: the Trailer Editor PR Test needs them.' }
+$msvcVersion = (Get-Content -LiteralPath (Join-Path $vsPath 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt')).Trim()
+$msvc = Join-Path $vsPath "VC\Tools\MSVC\$msvcVersion"
+$kits = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots' -ErrorAction Stop).KitsRoot10
+$sdkVersion = (Get-ChildItem -LiteralPath (Join-Path $kits 'Include') -Directory | Where-Object Name -match '^10\.' | Sort-Object Name | Select-Object -Last 1).Name
+if (!$sdkVersion) { throw 'The Windows SDK is not installed: the Trailer Editor PR Test needs it.' }
+
+# Archive: fetched once, checked, then unpacked fresh into its own folder.
+$store = Join-Path (Join-Path $omega 'kerosene-trailer-test') $version
+$null = New-Item -ItemType Directory -Force $store
+$zip = Join-Path $store "Kerosene-$version-source.zip"
+if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $archiveSha256) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $part = "$zip.part"
+    Invoke-WebRequest -UseBasicParsing -Uri $archiveUrl -OutFile $part -TimeoutSec 120
+    if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $archiveSha256) {
+        Remove-Item -LiteralPath $part -Force
+        throw "The downloaded Kerosene $version source does not match the pinned SHA-256: not built."
+    }
+    Move-Item -LiteralPath $part -Destination $zip -Force
+}
+if ((Get-FileHash -LiteralPath $patchFile -Algorithm SHA256).Hash -ne $patchSha256) {
+    throw 'The PR 254 patch file does not match its pinned SHA-256: not built.'
+}
+
+$tree = Join-Path $store 'source'
+if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force }
+Expand-Archive -LiteralPath $zip -DestinationPath $store
+Rename-Item -LiteralPath (Join-Path $store "Kerosene-$($version)") -NewName 'source'
+if (!(Test-Path -LiteralPath $tree)) { throw 'The Kerosene source archive has an unexpected layout: not built.' }
+
+& $git apply --check -- $patchFile
+if ($LASTEXITCODE -ne 0) { throw "PR 254 no longer applies to Kerosene $version. Nothing was built or changed; the official Kerosene stays." }
+Push-Location $tree
+try {
+    & $git apply -- $patchFile
+    if ($LASTEXITCODE -ne 0) { throw 'git apply failed: nothing built.' }
+
+    # Same toolset and SDK paths that vcvars64.bat would set, without running it.
+    $bin = Join-Path $msvc 'bin\Hostx64\x64'
+    $sdkBin = Join-Path $kits "bin\$sdkVersion\x64"
+    $env:PATH = "$bin;$sdkBin;$env:PATH"
+    $env:INCLUDE = @((Join-Path $msvc 'include'), (Join-Path $kits "Include\$sdkVersion\ucrt"), (Join-Path $kits "Include\$sdkVersion\um"), (Join-Path $kits "Include\$sdkVersion\shared"), (Join-Path $kits "Include\$sdkVersion\winrt")) -join ';'
+    $env:LIB = @((Join-Path $msvc 'lib\x64'), (Join-Path $kits "Lib\$sdkVersion\ucrt\x64"), (Join-Path $kits "Lib\$sdkVersion\um\x64")) -join ';'
+    # build.bat is run from a small .cmd so its output goes to a log and its final "press any key"
+    # gets no input (NUL), instead of waiting for one.
+    $log = Join-Path $store 'build.log'
+    $wrapper = Join-Path $store 'build-kerosene.cmd'
+    [IO.File]::WriteAllText($wrapper, "@echo off`r`ncd /d `"$tree`"`r`ncall build.bat < NUL`r`n", [Text.Encoding]::ASCII)
+    $build = Start-Process -FilePath cmd.exe -ArgumentList '/c', $wrapper -Wait -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $built = Join-Path $tree 'build\Kerosene.asi'
+    if (!(Test-Path -LiteralPath $built)) { throw "The Kerosene build failed (see $log): nothing installed." }
+}
+finally { Pop-Location }
+
+# Official files first (ViceHook, Kerosene's data and menu entries), then the test build's Kerosene.asi.
+& $installer -RequireClosed:$RequireClosed
+Copy-Item -LiteralPath (Join-Path $tree 'build\Kerosene.asi') -Destination (Join-Path $mods 'Kerosene.asi') -Force
+[IO.File]::WriteAllText($marker, "Kerosene $version + PR 254 (Trailer Management), EXPERIMENTAL, built locally")
+'Kerosene Trailer Editor PR Test installed (experimental, not verified in game). Press F4 in offline story mode; Vehicle > Trailer Management.'

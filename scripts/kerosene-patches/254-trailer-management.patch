@@ -1,0 +1,588 @@
+diff --git a/data/locales/en-US.ini b/data/locales/en-US.ini
+index eff04217..793d9962 100644
+--- a/data/locales/en-US.ini
++++ b/data/locales/en-US.ini
+@@ -23169,6 +23169,70 @@ text.6DBDFF1FD1F507B9=rail
+ text.45214EAD76DC0CF5=stock
+ text.BB822E85BFB9A746=Every part, finish, color and camo for your weapons, fitted the game's way. Stock, best-stat and random setups, saved weapons, No Spread and No Recoil.
+ 
++# Trailer Management
++text.85A5F9FDC3499291=Customize the trailer hitched to the vehicle you are driving.
++text.386AD965A172D0BE=Trailer query unavailable
++text.32D267FC506F7958=This build cannot identify the attached trailer.
++text.2FCCF8021842B8F6=No trailer selected
++text.00ADE899B1D16E3C=Drive a vehicle with a trailer attached, then reopen Trailer Management.
++text.0B9832E37CBB4A1E=Cannot change this trailer part
++text.566E7678E86850AB=The current part on the attached trailer.
++text.43E9AEF7AA01FCA9=Unavailable
++text.115996D1A36B59C2=Empty Cargo Slot
++text.985F41568E825788=Remove the trailer's fitted cargo part.
++text.0AE245B192547210=Fit this part to the trailer.
++text.F923E2CFB0C2084C=Fix Trailer Tires
++text.C14A121263717A29=Repair the tires on the trailer only.
++text.461EBEE768956837=Choose from this trailer's compatible parts.
++text.A3DEC28545F9C972=No compatible parts
++text.FF6851E8EAD50BC8=This trailer has no listed parts in this group.
++text.6DBBE2646B239CA5=Closed
++text.38BF628AE0F80D81=Ajar
++text.95AC1A6C57B150CC=Trailer door %d did not respond. Control released.
++text.7F998629A1487D72=Slot %d  [%s]
++text.26C54DC7FB5CEE0C=Force Open
++text.B856C2823A438E3C=Force Closed
++text.A1D0F1E9C182BF6A=Brackets show the actual position. Auto releases this door.
++text.F9F3F646A20E0323=No usable doors
++text.43C541C490B10493=No intact trailer door reported a valid position.
++text.1C05929B25BEEA41=Release All
++text.B49225129C3915E5=Return all trailer doors to normal game control.
++text.4CAD0076FFEA0336=Hay Bales
++text.25F636230296275F=Rubble
++text.435F485C41808FF0=Sandbags
++text.2F4A2D69D97A0D30=Cargo model unavailable
++text.E5ACF956C4878D30=Loading trailer
++text.4623CA10DE13A7BC=Could not attach visual cargo
++text.3C775293DD17F145=Cargo Parts
++text.12FD2E7027AE0332=Change or empty the game's Cargo slot.
++text.6F24A3A41512EBFB=Visual Load
++text.E41D38A2375DEE54=Decorative objects only. Adjust placement, then select Apply Load.
++text.0D5C4BB195A222F8=Quantity
++text.47370909E00EA19A=Number of objects along the bed.
++text.98B4534A773260FB=Height above the trailer origin.
++text.FF73A93FDF65B69B=Fore / Aft
++text.2AD7E413F4B54AB1=Shift the load along the bed.
++text.75C79520F1F8B830=Distance between objects.
++text.79C903965FCB625D=Apply Load
++text.1A88B032EE377EBE=Replace the visual load on this trailer.
++text.BD1D9605F143D5B9=Empty Bed
++text.0945AB53BFE68CBE=Remove only the objects added here. The game's Cargo slot stays as it is.
++text.AFA9BB74865E9B64=No cargo options
++text.2E63137213237FA9=No Cargo slot or supported visual load for this trailer.
++text.EEBCA16FBDF6F34E=Attached Trailer
++text.B30F8C0D56866A0D=Only this trailer receives changes.
++text.380426F46A6EBDA6=Browse parts for the attached trailer.
++text.C8A32117EECCCBBA=Control individual trailer doors by slot.
++text.8F9F56018EDCCBEF=Manage supported cargo parts or add a visual load.
++text.66B8F59FB5147457=Repair Trailer
++text.ED406594A3A3DF48=Repair the trailer without repairing the tow vehicle.
++text.CBFF1080B5A4CD9C=Log Trailer Details
++text.2C442FA07489C6CE=Write the trailer model, slot count and door states to ViceHook.log.
++text.C032CB51B244CE2D=Trailer details sent to ViceHook.log
++text.B69EAA2A98CF34DB=Trailer Management
++text.D665F44905AE6792=Trailer Parts
++text.8B98410D6479AFC9=Compatible Parts
++
+ # Vehicle Pictures (0.13.0): the menu's text
+ text.0D3F14669EDD9EDF=needs Kerosene 0.13.0's ViceHook.dll (it draws pictures from memory)
+ text.CB3FEC930E2A2F88=The game has no picture of this one
+diff --git a/src/kerosene.h b/src/kerosene.h
+index a5cd6a76..2f953cff 100644
+--- a/src/kerosene.h
++++ b/src/kerosene.h
+@@ -267,10 +267,18 @@ void tick(double now);
+ }  // namespace vcustom
+ // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
+ // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
++namespace trailers {
++int buildMenu();  // Vehicle > Trailer Management
++void selectHitch();
++void tick(double now);
++void reset();
++}  // namespace trailers
++
+ namespace vshop {
+ int buildMenu();   // Vehicle > Mod Shop
+ int wheelsMenu();  // Vehicle > Wheels & Tires
+ void tick(double now);
++std::string slotGroup(uint32_t slot);  // untranslated Mod Shop group
+ std::string slotName(uint32_t slot);
+ std::string partName(uint32_t item);
+ struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
+@@ -280,7 +288,8 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
+ // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
+ // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
+ // counted together ("Full Upgrade: 9 of 9 parts on").
+-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
++// A trailer can detach before the delayed check. Keep the readback, skip the second write.
++void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry = true);
+ void beginBatch(const std::string& what);
+ void endBatch();
+ void forgetCar();  // read the car's mod component again (after a preset changed its kit)
+diff --git a/src/reset.cpp b/src/reset.cpp
+index a3ac2f2e..a4161dcb 100644
+--- a/src/reset.cpp
++++ b/src/reset.cpp
+@@ -61,6 +61,7 @@ void effectsOff() {
+     freecam::ghost(false);
+     freecam::setActive(false);
+     noclip::off();
++    trailers::reset();
+     spooner::off();
+     firstperson::off();
+     player::reset();
+diff --git a/src/settings.cpp b/src/settings.cpp
+index 6d350800..d3ff2026 100644
+--- a/src/settings.cpp
++++ b/src/settings.cpp
+@@ -461,6 +461,7 @@ int buildMenu() {
+             freecam::ghost(false);
+             freecam::setActive(false);
+             noclip::off();
++            trailers::reset();
+             spooner::off();
+             firstperson::off();
+             player::reset();
+@@ -514,6 +515,7 @@ int buildMenu() {
+             freecam::ghost(false);
+             freecam::setActive(false);
+             noclip::off();
++            trailers::reset();
+             spooner::off();
+             firstperson::off();
+             player::reset();
+diff --git a/src/trailers.cpp b/src/trailers.cpp
+new file mode 100644
+index 00000000..aa38bfae
+--- /dev/null
++++ b/src/trailers.cpp
+@@ -0,0 +1,360 @@
++// Kerosene - Vehicle > Trailer Management. Only the first vehicle returned by the hitch query.
++// Never substitute the cab, a nearby vehicle or the last trailer when the query fails.
++#include "kerosene.h"
++
++#include <algorithm>
++
++namespace trailers {
++namespace {
++constexpr uint64_t kHitch = 0x613CF8BE307985DCull;
++constexpr uint32_t kCargo = 0xD450D996;  // data/vehicle_parts.txt
++int root, groups, parts, doors, cargo;
++std::string group;
++uint32_t slot;
++
++struct Hitch {
++    Ped driver;
++    Vehicle cab, trailer;
++};
++Hitch target;
++unsigned session = 0;
++double nextPoll = 0;
++
++Hitch current(bool report = false) {
++    if (!game::nativeOk(kHitch)) return {};
++    const Ped p = game::me();
++    if (!game::exists(p)) return {};
++    const Vehicle v = game::vehicle();
++    if (!game::exists(v) || VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) != p) return {};
++    if (game::nativeOk(0x9FEA8FB799F9C643ull) && AITRANSPORT::IS_PED_EXITING_TRANSPORT(p, v)) return {};
++    Vehicle t{};
++    const bool found = VEHICLE::GET_VEHICLE_TRAILER_VEHICLE(v, reinterpret_cast<Any>(&t)) != FALSE;
++    const bool valid = found && t != v && game::exists(t) && ENTITY::IS_ENTITY_A_VEHICLE(t);
++    if (report) util::log("trailer: cab=%016llX found=%d valid=%d trailer=%016llX",
++                          (unsigned long long)game::modelOf(v), int(found), int(valid),
++                          valid ? (unsigned long long)game::modelOf(t) : 0ull);
++    if (!valid) return {};
++    return {p, v, t};
++}
++
++bool matches(const Hitch& h) {
++    return h.trailer.valid() && h.trailer == target.trailer && h.driver == target.driver && h.cab == target.cab;
++}
++
++bool live(unsigned id) { return session == id && target.trailer.valid() && matches(current()); }
++
++bool ready(ui::Menu& m) {
++    m.remember = false;
++    if (live(session)) return true;
++    if (!game::nativeOk(kHitch)) m.info("Trailer query unavailable", "This build cannot identify the attached trailer.");
++    else m.info("No trailer selected", "Drive a vehicle with a trailer attached, then reopen Trailer Management.");
++    return false;
++}
++
++// Use the Mod Shop's labels and fit/readback. Never offer its unrestricted catalog or retry a fit after detachment.
++std::vector<uint32_t> slots() {
++    vmods::Info info;
++    std::vector<uint32_t> out;
++    if (!vmods::inspect(target.trailer, &info) || !info.ecs || !vmods::slotList(info, &out)) return {};
++    return out;
++}
++
++bool contains(const std::vector<uint32_t>& values, uint32_t key) {
++    return std::find(values.begin(), values.end(), key) != values.end();
++}
++
++std::vector<uint32_t> choices(uint32_t s) {
++    vmods::Info info;
++    std::vector<uint32_t> out;
++    if (!vmods::inspect(target.trailer, &info) || !info.ecs || !vmods::slotParts(info, s, &out)) return {};
++    return out;
++}
++
++void fit(unsigned id, uint32_t s, uint32_t item) {
++    if (!live(id) || !contains(slots(), s) || (item ? !contains(choices(s), item) : s != kCargo)) return;
++    if (!game::nativeOk(0xBAF45734DD937C4Eull) || (item && !game::nativeOk(0xF8D9720AB9633C40ull)) ||
++        vshop::readSlot(target.trailer, s) < 0) return util::notify("Cannot change this trailer part");
++    vshop::fit(target.trailer, s, item, false, false);
++}
++
++void buildParts(ui::Menu& m) {
++    if (!ready(m)) return;
++    const unsigned id = session;
++    const uint32_t s = slot;
++    m.title = vshop::slotName(s);
++    if (!contains(slots(), s)) return;
++    const auto items = choices(s);
++    m.info("Fitted", "The current part on the attached trailer.", [id, s] {
++        const auto cur = live(id) ? vshop::readSlot(target.trailer, s) : -1;
++        return cur > 0 ? vshop::partName(uint32_t(cur)) : i18n::tr(cur == 0 ? "Empty" : "Unavailable");
++    });
++    if (s == kCargo) m.action("Empty Cargo Slot", "Remove the trailer's fitted cargo part.", [=] { fit(id, s, 0); });
++    for (uint32_t item : items) {
++        if (!item) continue;
++        m.action(vshop::partName(item), "Fit this part to the trailer.", [=] { fit(id, s, item); })
++            .saveAs(util::fmt("trailer_%08X_%08X", s, item));
++    }
++}
++
++void buildGroup(ui::Menu& m) {
++    if (!ready(m)) return;
++    const unsigned id = session;
++    m.title = group;
++    if (group == "Wheels & Tires" && game::nativeOk(0xE96DF8FD94B93678ull)) {
++        m.action("Fix Trailer Tires", "Repair the tires on the trailer only.", [id] {
++            if (live(id)) for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(target.trailer, t);
++        });
++    }
++    for (uint32_t s : slots()) {
++        if (s == kCargo || vshop::slotGroup(s) != group || choices(s).empty()) continue;
++        m.link(vshop::slotName(s), parts, "Choose from this trailer's compatible parts.", [s] { slot = s; });
++    }
++    if (m.items.empty()) m.info("No compatible parts", "This trailer has no listed parts in this group.");
++}
++
++// Script slots 0..5, as in #243. Trailer layouts vary. Do not infer passenger-door names.
++enum Mode { Auto, ForceOpen, ForceClosed };
++struct Door {
++    int mode = Auto, attempts = 0;
++    double retryAt = 0;
++    std::string state;
++};
++Door panels[6];
++
++bool doorSupport() {
++    return game::nativeOk(0x668E1BDBC2DA5019ull) && game::nativeOk(0x1CCF9BB8A9653CFAull) &&
++           game::nativeOk(0x098A5D55219FEBD4ull) && game::nativeOk(0x5B98DBEDAAF31C6Dull) &&
++           game::nativeOk(0xE02F15F695C3DB46ull);
++}
++
++std::string position(int i) {
++    const Vehicle t = target.trailer;
++    if (!_UNNAMED::_0x668E1BDBC2DA5019(t, i) || VEHICLE::_0x1CCF9BB8A9653CFA(t, i)) return {};
++    const float a = VEHICLE::_0x098A5D55219FEBD4(t, i);
++    if (!(a >= 0.f && a <= 1.f)) return {};
++    return a <= 0.01f ? "Closed" : a >= 0.99f ? "Open" : "Ajar";
++}
++
++void control(int i, double now) {
++    Door& d = panels[i];
++    if (d.state.empty()) d.mode = Auto;
++    if (d.mode == Auto || now < d.retryAt) return;
++    if (d.state == (d.mode == ForceOpen ? "Open" : "Closed")) {
++        d.attempts = 0;
++        return;
++    }
++    if (d.attempts >= 3) {
++        d.mode = Auto;
++        return util::notify("Trailer door %d did not respond. Control released.", i);
++    }
++    ++d.attempts;
++    d.retryAt = now + 1.25;
++    if (d.mode == ForceOpen) VEHICLE::SET_VEHICLE_DOOR_OPEN(target.trailer, i, FALSE, FALSE);
++    else VEHICLE::SET_VEHICLE_DOOR_SHUT(target.trailer, i, FALSE);
++}
++
++void releaseDoors() {
++    for (auto& d : panels) d = Door{};
++}
++
++void buildDoors(ui::Menu& m) {
++    if (!ready(m)) return;
++    const unsigned id = session;
++    if (doorSupport()) for (int i = 0; i < 6; ++i) {
++        Door& d = panels[i];
++        d.state = position(i);
++        if (d.state.empty()) { d.mode = Auto; continue; }
++        m.list(util::fmt(i18n::tr("Slot %d  [%s]").c_str(), i, i18n::tr(d.state).c_str()), &d.mode,
++               {"Auto", "Force Open", "Force Closed"}, "Brackets show the actual position. Auto releases this door.", [id, i] {
++            Door& panel = panels[i];
++            if (!live(id)) { panel.mode = Auto; return; }
++            panel.state = position(i);
++            panel.retryAt = 0;
++            panel.attempts = 0;
++            control(i, util::now());
++        }).saveAs(util::fmt("trailer_door_%d", i));
++    }
++    if (m.items.empty()) m.info("No usable doors", "No intact trailer door reported a valid position.");
++    else m.action("Release All", "Return all trailer doors to normal game control.", [id] { if (live(id)) releaseDoors(); });
++}
++
++// Visual loads are separate from the real Cargo mod slot. Only objects created here can be removed here.
++struct Load { const char* label; const char* model; };
++constexpr Load loads[] = {{"Hay Bales", "prop_am_haybale_01a"}, {"Rubble", "prop_am_rub_rubble_01a"},
++                          {"Sandbags", "prop_am_sandbag_01b"}};
++struct Layout { int type = 0, count = 1; float height = 1.f, forward = 0.f, spacing = 1.5f; };
++Layout layout;
++struct Prop { Object handle; uint64_t key; };
++std::vector<Prop> props, pending;
++unsigned request = 0;
++
++bool visualBed() {
++    const auto* model = models::find(models::VEHICLES, game::modelOf(target.trailer));
++    if (!model) return false;
++    const auto& name = model->name;
++    return name == "baletrailer" || name == "graintrailer" || name == "trailertip" || name == "trailergooseneck";
++}
++
++void removeProp(Prop prop) {
++    if (game::exists(prop.handle) && game::modelOf(prop.handle) == prop.key && !game::deleteEntity(prop.handle))
++        util::log("trailer: failed to remove visual cargo %016llX", (unsigned long long)prop.key);
++}
++
++void removeAll(std::vector<Prop>& objects) {
++    for (auto p : objects) removeProp(p);
++    objects.clear();
++}
++
++void emptyBed() {
++    ++request;  // invalidate any in-flight spawn, including one for this same trailer
++    removeAll(pending);
++    removeAll(props);
++}
++
++void applyLoad(unsigned id) {
++    if (!live(id) || !visualBed()) return;
++    const Layout l = layout;
++    const uint64_t key = util::modelKey(loads[l.type].model);
++    if (!game::modelValid(key)) return util::notify("Cargo model unavailable");
++    const unsigned token = request + 1;
++    const Vehicle t = target.trailer;
++    if (jobs::post("Loading trailer", [=] {
++        if (token != request || !live(id)) return;
++        for (int i = 0; i < l.count; ++i) {
++            const float y = l.forward + (i - (l.count - 1) * 0.5f) * l.spacing;
++            Object obj{};
++            const bool created = game::createObject(key, game::offset(t, 0.f, y, l.height), &obj);
++            game::releaseModel(key);
++            // The worker may have yielded while the model was loading.
++            if (token != request || !live(id)) {
++                if (created) removeProp({obj, key});
++                if (token == request) removeAll(pending);
++                return;
++            }
++            if (created && game::exists(obj) && game::modelOf(obj) == key) {
++                pending.push_back({obj, key});
++                ENTITY::SET_ENTITY_AS_MISSION_ENTITY(obj, TRUE, TRUE);
++                ENTITY::SET_ENTITY_COLLISION(obj, FALSE, FALSE, FALSE);
++                ENTITY::ATTACH_ENTITY_TO_ENTITY(obj, t, 0, game::vec(0.f, y, l.height), game::vec(0, 0, 0),
++                                                FALSE, FALSE, FALSE, FALSE, 2);
++                if (ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(obj, t)) continue;
++            }
++            removeAll(pending);
++            return util::notify("Could not attach visual cargo");
++        }
++        // Keep the previous load until the entire replacement is attached.
++        removeAll(props);
++        props.swap(pending);
++    })) {
++        request = token;
++        removeAll(pending);
++    }
++}
++
++void buildCargo(ui::Menu& m) {
++    if (!ready(m)) return;
++    const unsigned id = session;
++    if (contains(slots(), kCargo))
++        m.link("Cargo Parts", parts, "Change or empty the game's Cargo slot.", [] { slot = kCargo; });
++    if (visualBed() && game::nativeOk(0x54F86920946442C7ull) && game::nativeOk(0x6B68FAC1EAB5C3ADull) &&
++        game::nativeOk(0xF6BAC47309907DF6ull) && game::nativeOk(0x42E65B68B32C7387ull)) {
++        m.list("Visual Load", &layout.type, {loads[0].label, loads[1].label, loads[2].label},
++               "Decorative objects only. Adjust placement, then select Apply Load.")
++            .integer("Quantity", &layout.count, 1, 4, 1, "%d", "Number of objects along the bed.")
++            .real("Height", &layout.height, -2.f, 4.f, 0.1f, "%.1f m", "Height above the trailer origin.")
++            .real("Fore / Aft", &layout.forward, -6.f, 6.f, 0.1f, "%.1f m", "Shift the load along the bed.")
++            .real("Spacing", &layout.spacing, 0.5f, 4.f, 0.1f, "%.1f m", "Distance between objects.")
++            .action("Apply Load", "Replace the visual load on this trailer.", [id] { applyLoad(id); })
++            .action("Empty Bed", "Remove only the objects added here. The game's Cargo slot stays as it is.",
++                    [id] { if (live(id)) emptyBed(); });
++    }
++    if (m.items.empty()) m.info("No cargo options", "No Cargo slot or supported visual load for this trailer.");
++}
++
++void buildRoot(ui::Menu& m) {
++    if (!ready(m)) return;
++    const unsigned id = session;
++    const uint64_t key = game::modelOf(target.trailer);
++    const std::string name = models::vehicleName(key);
++    m.info("Attached Trailer", "Only this trailer receives changes.", [=] {
++        return name.empty() ? util::fmt("%016llX", (unsigned long long)key) : name;
++    });
++    std::vector<std::string> labels{"Wheels & Tires", "Performance"};
++    const auto available = slots();
++    for (uint32_t s : available) {
++        const auto label = vshop::slotGroup(s);
++        if (s != kCargo && std::find(labels.begin(), labels.end(), label) == labels.end()) labels.push_back(label);
++    }
++    for (const auto& label : labels)
++        m.link(label, groups, "Browse parts for the attached trailer.", [label] { group = label; });
++    m.link("Doors", doors, "Control individual trailer doors by slot.")
++        .link("Cargo", cargo, "Manage supported cargo parts or add a visual load.").exp();
++    if (game::nativeOk(0x562E51A9867EED7Dull))
++        m.action("Repair Trailer", "Repair the trailer without repairing the tow vehicle.", [id] {
++            if (live(id)) VEHICLE::SET_VEHICLE_FIXED(target.trailer);
++        });
++    m.action("Log Trailer Details", "Write the trailer model, slot count and door states to ViceHook.log.", [id] {
++        if (!live(id)) return;
++        util::log("trailer: model=%016llX slots=%zu visual_objects=%zu", (unsigned long long)game::modelOf(target.trailer),
++                  slots().size(), props.size());
++        if (doorSupport()) for (int i = 0; i < 6; ++i) {
++            const auto state = position(i);
++            if (!state.empty()) util::log("trailer: door=%d position=%s", i, state.c_str());
++        }
++        util::notify("Trailer details sent to ViceHook.log");
++    });
++}
++}  // namespace
++
++void reset() {
++    ++session;
++    target = {};
++    nextPoll = 0;
++    emptyBed();
++    layout = {};
++    releaseDoors();
++}
++
++void selectHitch() {
++    const Hitch h = current(true);
++    if (matches(h)) return;
++    reset();
++    target = h;
++}
++
++int buildMenu() {
++    root = ui::create("Trailer Management", "vehicle_trailer");
++    groups = ui::create("Trailer Parts", "trailer_groups");
++    parts = ui::create("Compatible Parts", "trailer_parts");
++    doors = ui::create("Doors", "trailer_doors");
++    cargo = ui::create("Cargo", "trailer_cargo");
++    ui::get(root).rebuild = buildRoot;
++    ui::get(groups).rebuild = buildGroup;
++    ui::get(parts).rebuild = buildParts;
++    ui::get(doors).rebuild = buildDoors;
++    ui::get(cargo).rebuild = buildCargo;
++    return root;
++}
++
++void tick(double now) {
++    if (!target.trailer.valid() || now < nextPoll) return;
++    nextPoll = now + 0.10;
++    const int page = ui::currentMenu();
++    if (!live(session)) {
++        reset();
++        if (ui::isOpen() && (page == root || page == doors || page == groups || page == parts || page == cargo)) ui::refresh();
++        return;
++    }
++    const bool visible = ui::isOpen() && page == doors;
++    bool changed = false;
++    for (int i = 0; i < 6; ++i) {
++        Door& d = panels[i];
++        if (!visible && d.mode == Auto) continue;
++        const auto old = d.state;
++        d.state = doorSupport() ? position(i) : std::string();
++        changed |= d.state != old;
++        control(i, now);
++    }
++    if (visible && changed) ui::refresh();
++}
++}  // namespace trailers
+diff --git a/src/vehicles.cpp b/src/vehicles.cpp
+index d348c698..d52f36d3 100644
+--- a/src/vehicles.cpp
++++ b/src/vehicles.cpp
+@@ -1018,6 +1018,7 @@ int buildOptions() {
+     // drives (Performance), Vehicle Jump, keeping it in one piece, fuel and keys, the Speedometer. The pages split off
+     // keep their rows' remembered values under vehicle_options.
+     int id = ui::create("Vehicle", "vehicle_options");
++    const int trailerMenu = trailers::buildMenu();
+     const int speedo = speedometer::buildMenu();
+     const int shop = vshop::buildMenu();
+     const int wheels = vshop::wheelsMenu();
+@@ -1074,6 +1075,8 @@ int buildOptions() {
+         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
+               "Bulletproof Tires.")
+         .markNew("0.11.1")
++        .link("Trailer Management", trailerMenu, "Customize the trailer hitched to the vehicle you are driving.", trailers::selectHitch)
++        .exp()
+         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
+               "spawn it again any time. 10 slots, up to 200.")
+         .val([] { return vsaved::usedText(); })
+@@ -1192,6 +1195,7 @@ int buildOptions() {
+ }
+ 
+ void tick(double now) {
++    trailers::tick(now);
+     vtrackers::tick(now);
+     vnokey::tick(now);
+     vfuel::tick(now);
+diff --git a/src/vehshop.cpp b/src/vehshop.cpp
+index 2894a3c9..888cf38f 100644
+--- a/src/vehshop.cpp
++++ b/src/vehshop.cpp
+@@ -140,7 +140,7 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
+ }
+ 
+ // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
+-struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
++struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool mayRetry = false; int batch = 0; };
+ struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; };
+ std::vector<Pending> g_pending;
+ std::vector<Batch> g_batches;
+@@ -662,6 +662,8 @@ void buildRoot(ui::Menu& m) {
+ }  // namespace
+ 
+ // ---- shared ---------------------------------------------------------------------------------------------------------
++std::string slotGroup(uint32_t slot) { return kGroups[groupOf(slot)]; }
++
+ std::string slotName(uint32_t slot) {
+     load();
+     const auto it = g_slotIndex.find(slot);
+@@ -741,7 +743,7 @@ void endBatch() {
+     g_openBatch = 0;
+ }
+ 
+-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
++void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry) {
+     if (!game::exists(v)) return;
+     const int64_t cur = readSlot(v, slot);
+     if (cur == int64_t(item)) return;
+@@ -754,7 +756,7 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
+     }
+     util::log("mod shop: %s %s: %08llX -> %08X (%s)", slotName(slot).c_str(), item ? partName(item).c_str() : "off",
+               (unsigned long long)(cur < 0 ? 0 : cur), item, added ? "the game's add" : item ? "fit native" : "removed");
+-    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
++    g_pending.push_back({v, slot, item, util::now() + 0.4, allowRetry && !added && item != 0, g_openBatch});
+     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
+     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
+ }
+@@ -806,10 +808,10 @@ void tick(double now) {
+         }
+         const int64_t got = readSlot(p.v, p.slot);
+         const bool took = p.item ? got == int64_t(p.item) : got <= 0;
+-        if (!took && p.item && !p.added && gameAdd(p.v, p.item)) {  // the native refused it: the game's add, once
++        if (!took && p.mayRetry && gameAdd(p.v, p.item)) {  // the native refused it: the game's add, once
+             util::log("mod shop: %s: %08X wasn't taken by the fit native (the slot holds %08llX): the game's add instead",
+                       slotName(p.slot).c_str(), p.item, (unsigned long long)got);
+-            p.added = true;
++            p.mayRetry = false;
+             p.at = now + 0.4;
+             ++i;
+             continue;
