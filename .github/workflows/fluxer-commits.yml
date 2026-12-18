@@ -1,0 +1,99 @@
+name: Commit notice to Fluxer
+
+# Posts every commit pushed to Main to the #repo-commits channel on Fluxer.
+# Needs the repository secret FLUXER_COMMITS_WEBHOOK (the channel's webhook URL).
+
+on:
+  push:
+    branches: [Main]
+  workflow_dispatch:
+    inputs:
+      before:
+        description: "Base commit (empty = the last commit only)"
+        required: false
+        default: ""
+      after:
+        description: "Head commit (empty = Main's current tip)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fluxer-commits
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEBHOOK: ${{ secrets.FLUXER_COMMITS_WEBHOOK }}
+      REPO: ${{ github.repository }}
+      BEFORE: ${{ github.event.before || github.event.inputs.before }}
+      AFTER: ${{ github.event.after || github.event.inputs.after }}
+    steps:
+      - name: Check the webhook secret is set
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "FLUXER_COMMITS_WEBHOOK is not set; add it under Settings > Secrets and variables > Actions." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Post each commit to Fluxer
+        shell: bash
+        run: |
+          set -euo pipefail
+          after="${AFTER:-$(git rev-parse HEAD)}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            shas="$after"
+          else
+            shas="$(git rev-list --reverse "$BEFORE..$after" || true)"
+          fi
+          if [ -z "$shas" ]; then
+            echo "No commits in this push."
+            exit 0
+          fi
+
+          # Build one line block per commit: author, GitHub login, ids, message, link, SHA-256.
+          lines=()
+          while read -r sha; do
+            [ -z "$sha" ] && continue
+            full="$sha"; short="${sha:0:7}"
+            name="$(git show -s --format='%an' "$sha")"
+            login="$(gh api "repos/$REPO/commits/$sha" --jq '.author.login // "unknown"' 2>/dev/null || echo unknown)"
+            subject="$(git show -s --format='%s' "$sha")"
+            body="$(git show -s --format='%b' "$sha" | sed '/^[[:space:]]*$/d' | head -c 400)"
+            hash="$(git show --format= --patch "$sha" | sha256sum | cut -d' ' -f1)"
+            block="**${subject}**"
+            [ -n "$body" ] && block="${block}"$'\n'"${body}"
+            block="${block}"$'\n'"Author: ${name} (@${login})"
+            block="${block}"$'\n'"Commit: \`${full}\` (\`${short}\`)"
+            block="${block}"$'\n'"Link: https://github.com/${REPO}/commit/${full}"
+            block="${block}"$'\n'"SHA-256 of commit diff: \`${hash}\`"
+            lines+=("$block")
+          done <<< "$shas"
+
+          total=${#lines[@]}
+          # Discord-style messages are capped at 2000 characters, so send a few commits per message.
+          per=3
+          for ((i = 0; i < total; i += per)); do
+            chunk=""
+            for ((j = i; j < i + per && j < total; j++)); do
+              chunk="${chunk}${lines[$j]}"$'\n\n'
+            done
+            header="**${total} commit(s) pushed to Main** ($((i + 1))-$(( i + per > total ? total : i + per )) of ${total})"
+            content="${header}"$'\n\n'"${chunk}"
+            content="${content}_Footer: SHA-256 is of each commit's full patch (git show --patch), hex, lowercase._"
+            jq -n --arg c "$content" '{content: $c}' > payload.json
+            curl -sS -f -X POST -H 'Content-Type: application/json' \
+              --data-binary @payload.json "$WEBHOOK" > /dev/null
+            rm -f payload.json
+          done
+          echo "Posted $total commit(s)."
