@@ -13,6 +13,16 @@ Omega Runner NG is the only runner. Done: the reflection grain fix, the photo ex
 - Treat screenshots, captures and logs as evidence. Keep their raw files, game files and saves outside Git. Never assume a successful compile proves that gameplay is fixed.
 - Use existing logs and offline tests. The owner performs gameplay checks. Leave a running game alone, preserve saved settings and make visual changes easy to turn off for comparison.
 
+## Work vehicle arms return to rest
+
+The bucket truck's boom moves briefly, then returns to rest. Similar behavior
+was reported on other work vehicles. The keyboard path drops the driver's
+Shift/Ctrl lean whenever it recognizes scripted right-stick input. Patch 164
+keeps the explicit lean input through that transition. Set
+`OMEGA_SCRIPTED_VEHICLE_LEAN=0` to use the original routing. Verify by holding
+Shift, then Ctrl, through a full boom movement and checking a second work
+vehicle. A physical pad comparison is still needed if the boom resets.
+
 ## Update recovery · 18 December 2026
 
 The runner update stopped before compilation because patches 155 and 156
