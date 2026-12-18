@@ -60,6 +60,8 @@ internal sealed partial class Backend
             PushState();
             return;
         }
+        // An official install or update replaces the Trailer Editor PR Test build: when it was on, it is built again for the new release.
+        bool keepTrailerTest = !remove && (KeroseneTrailerInstalled || settings.TrailerTestOn);
         kerosenePending = true;
         keroseneMessage = null;
         PushState();
@@ -105,6 +107,12 @@ internal sealed partial class Backend
             TryApplyModSwitches();
             kerosenePending = false;
             PushState();
+        }
+        if (keepTrailerTest && !KeroseneTrailerInstalled && KeroseneInstalled)
+        {
+            settings = settings with { TrailerTestOn = true };
+            SaveSettings();
+            await ChangeKeroseneTrailerAsync(remove: false);
         }
     }
 }
