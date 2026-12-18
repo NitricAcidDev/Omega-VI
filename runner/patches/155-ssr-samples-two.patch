@@ -1,9 +1,10 @@
-﻿diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -69,6 +69,12 @@
+@@ -76,6 +76,13 @@
+     *ON.get_or_init(|| !std::env::var("OMEGA_FULL_RES_REFLECTIONS").is_ok_and(|v| v.trim() == "0"))
  }
- 
+
 +/// Two screen-space reflection samples reduce the resolve work. `OMEGA_SSR_SAMPLES=0`
 +/// restores the console profile's four samples.
 +fn fewer_ssr_samples() -> bool {
@@ -12,7 +13,14 @@
 +}
 +
  /// Omega: the console profile ships a 512x256 water reflection and 2 screen-space
-@@ -92,3 +98,3 @@
+ /// samples, which show as grainy, soft water at 4K. Used where the file and the
+ /// environment leave the option on the title's own value.
+@@ -90,7 +97,7 @@
+         "water_reflection_res_x" => Some(2048.0),
+         "water_reflection_res_y" => Some(1024.0),
+         "rt_directional_shadows" if medium_sun_shadows() => Some(1.0),
 -        "ssro_sample_count" => Some(4.0),
 +        "ssro_sample_count" => Some(if fewer_ssr_samples() { 2.0 } else { 4.0 }),
          "global_illumination_quality" if full_res_reflections() => Some(3.0),
+         _ => None,
+     }

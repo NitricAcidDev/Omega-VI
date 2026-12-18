@@ -171,6 +171,14 @@ The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Ome
 
 ## Runner NG update recovery
 
+On 18 December 2026, the stack `39fc1e5ead6558e9` failed at line 31969.
+Patches 155 and 156 had invalid hunk lengths and stale context. Regenerating
+both against the output of the preceding patches preserved their settings
+and off switches. On Windows x64, `scripts/Build-OmegaRunnerNG.ps1 -IfChanged`
+applied stack `989d043606fca60c` to `8ae22b0` with strict whitespace checks,
+built the release, validated the graphics catalog and activated the slot.
+Gameplay performance remains unmeasured.
+
 On 15 December 2026, `git apply --cached --whitespace=error-all` rejected
 line 22181 of `patches-271f2a3602f346fc.patch` before Cargo started. The last
 hunk of `runner/patches/091-single-player-ground-and-direct-start.patch` added

@@ -13,6 +13,17 @@ Omega Runner NG is the only runner. Done: the reflection grain fix, the photo ex
 - Treat screenshots, captures and logs as evidence. Keep their raw files, game files and saves outside Git. Never assume a successful compile proves that gameplay is fixed.
 - Use existing logs and offline tests. The owner performs gameplay checks. Leave a running game alone, preserve saved settings and make visual changes easy to turn off for comparison.
 
+## Update recovery · 18 December 2026
+
+The runner update stopped before compilation because patches 155 and 156
+had incorrect line counts and referenced lines that earlier patches had
+changed. The [build notes](runner.md#runner-ng-update-recovery) cover the repair.
+
+If a checkout reports “Not possible to fast-forward” after the December 18
+credit correction, check `git status -sb`. On a clean `Main` with no local
+commits, run `git pull --rebase origin Main` once, then choose **Rebuild**.
+Keep any local work separate before updating. Packaged installs are unaffected.
+
 ## Update recovery · 15 December 2026
 
 Two PCs stopped at Build the runner on `bd7e1aa0`. Git rejected a blank
