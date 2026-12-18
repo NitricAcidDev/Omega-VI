@@ -36,17 +36,22 @@ jobs:
       AFTER: ${{ github.event.after || github.event.inputs.after }}
     steps:
       - name: Check the webhook secret is set
+        id: secret
         run: |
           if [ -z "$WEBHOOK" ]; then
-            echo "FLUXER_COMMITS_WEBHOOK is not set; add it under Settings > Secrets and variables > Actions." >&2
-            exit 1
+            echo "::notice title=Fluxer notice skipped::FLUXER_COMMITS_WEBHOOK is not set; add it under Settings > Secrets and variables > Actions to post commits."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v5
+        if: steps.secret.outputs.ready == 'true'
         with:
           fetch-depth: 0
 
       - name: Post each commit to Fluxer
+        if: steps.secret.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail

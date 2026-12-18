@@ -28,6 +28,7 @@ const ALLOWED_NAMES: &[&str] = &[
     ".gitattributes",
     ".editorconfig",
     ".omega-root",
+    ".portwatch",
     "pre-commit",
     "LICENSE",
     "LICENSE-MIT",
