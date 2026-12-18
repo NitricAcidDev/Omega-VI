@@ -30,3 +30,7 @@ package within **Setup & Updates** to update only the runner. A checkout
 keeps its existing Git update, build and repair flow.
 
 Every push to Main is announced in the #repo-commits Fluxer channel by .github/workflows/fluxer-commits.yml (needs the FLUXER_COMMITS_WEBHOOK secret).
+The notice uses the GitHub profile display name followed by the login in
+parentheses. If the profile has no name or the lookup fails, it uses the Git
+author name. Set the Actions repository variable `OMEGA_FLUXER_DISPLAY_NAMES`
+to `0` to use the Git author name for all commits.

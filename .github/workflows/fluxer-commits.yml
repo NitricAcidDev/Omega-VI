@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
+      OMEGA_FLUXER_DISPLAY_NAMES: ${{ vars.OMEGA_FLUXER_DISPLAY_NAMES }}
       GH_TOKEN: ${{ github.token }}
       WEBHOOK: ${{ secrets.FLUXER_COMMITS_WEBHOOK }}
       REPO: ${{ github.repository }}
@@ -59,7 +60,18 @@ jobs:
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
             shas="$after"
           else
-            shas="$(git rev-list --reverse "$BEFORE..$after" || true)"
+            # A fresh checkout may lack the old tip after an attribution rewrite.
+            if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              git fetch --quiet --no-tags origin "$BEFORE" || echo "::warning::Previous tip unavailable"
+            fi
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              shas="$after"
+            elif git merge-base --is-ancestor "$BEFORE" "$after"; then
+              shas="$(git rev-list --reverse "$BEFORE..$after")"
+            else
+              # Do not announce identical changes again just because their IDs changed.
+              shas="$(git rev-list --reverse --right-only --cherry-pick "$BEFORE...$after")"
+            fi
           fi
           if [ -z "$shas" ]; then
             echo "No commits in this push."
@@ -73,6 +85,12 @@ jobs:
             full="$sha"; short="${sha:0:7}"
             name="$(git show -s --format='%an' "$sha")"
             login="$(gh api "repos/$REPO/commits/$sha" --jq '.author.login // "unknown"' 2>/dev/null || echo unknown)"
+            if [[ "$login" != unknown && "${OMEGA_FLUXER_DISPLAY_NAMES:-1}" != 0 ]]; then
+              display="$(gh api "users/$login" --jq '.name // empty' 2>/dev/null || true)"
+              if [[ "$display" =~ [^[:space:]] ]]; then
+                name="$display"
+              fi
+            fi
             subject="$(git show -s --format='%s' "$sha")"
             # Co-Authored-By trailers: keep the names (without e-mail addresses) and drop the lines from the message body.
             coauthors="$(git show -s --format='%B' "$sha" | sed -n 's/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:[[:space:]]*//p' | sed -E 's/[[:space:]]*<[^>]*>[[:space:]]*$//; s/[[:space:]]+$//' | paste -sd',' - | sed 's/,/, /g')"
