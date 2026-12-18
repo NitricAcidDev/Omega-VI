@@ -28,3 +28,5 @@ builds, **Get the latest release** opens the published downloads. Extract a
 new Windows bundle to update the launcher, or choose the separate runner
 package within **Setup & Updates** to update only the runner. A checkout
 keeps its existing Git update, build and repair flow.
+
+Every push to Main is announced in the #repo-commits Fluxer channel by .github/workflows/fluxer-commits.yml (needs the FLUXER_COMMITS_WEBHOOK secret).
