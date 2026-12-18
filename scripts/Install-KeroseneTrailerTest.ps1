@@ -1,4 +1,4 @@
-# Kerosene "Trailer Editor PR Test": EXPERIMENTAL. Kerosene 0.13.5-alpha built from source with
+# Kerosene "Trailer Editor PR Test": EXPERIMENTAL. The latest Kerosene release (or -Tag) built from source with
 # ACDevkit/Kerosene pull request 254 (Vehicle > Trailer Management) applied, as an optional mod on the
 # launcher's Mods page. Not verified in game: the PR's own test notes list in-game testing as pending.
 #
@@ -15,13 +15,13 @@
 # so the launcher shows this option as off after an update. Turn it on again to rebuild.
 param(
     [switch]$Remove,
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    # Empty: the latest Kerosene release (or 0.13.5-alpha when GitHub does not answer).
+    [string]$Tag
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '0.13.5-alpha'
-$archiveUrl = "https://codeload.github.com/ACDevkit/Kerosene/zip/refs/tags/v$version"
-$archiveSha256 = '3AE86B7DEFC43BFF3F477365F0B9700C27D4511C05C68052E68F649CD1B68977'
+$fallbackTag = 'v0.13.5-alpha'
 $patchFile = Join-Path $PSScriptRoot 'kerosene-patches\254-trailer-management.patch'
 $patchSha256 = 'B49E682FD24BE11F45D86016F487BFEB6C1580410E62BCA7986FE2E5E4D2871E'
 
@@ -59,32 +59,35 @@ $kits = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Ins
 $sdkVersion = (Get-ChildItem -LiteralPath (Join-Path $kits 'Include') -Directory | Where-Object Name -match '^10\.' | Sort-Object Name | Select-Object -Last 1).Name
 if (!$sdkVersion) { throw 'The Windows SDK is not installed: the Trailer Editor PR Test needs it.' }
 
-# Archive: fetched once, checked, then unpacked fresh into its own folder.
-$store = Join-Path (Join-Path $omega 'kerosene-trailer-test') $version
-$null = New-Item -ItemType Directory -Force $store
-$zip = Join-Path $store "Kerosene-$version-source.zip"
-if (!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $archiveSha256) {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $part = "$zip.part"
-    Invoke-WebRequest -UseBasicParsing -Uri $archiveUrl -OutFile $part -TimeoutSec 120
-    if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $archiveSha256) {
-        Remove-Item -LiteralPath $part -Force
-        throw "The downloaded Kerosene $version source does not match the pinned SHA-256: not built."
-    }
-    Move-Item -LiteralPath $part -Destination $zip -Force
+# Which Kerosene: the release asked for, else the latest release.
+if (!$Tag) {
+    try { $Tag = (Invoke-RestMethod -Uri 'https://api.github.com/repos/ACDevkit/Kerosene/releases/latest' -Headers @{ 'User-Agent' = 'OmegaLauncher/1.0' } -TimeoutSec 15).tag_name }
+    catch { $Tag = $fallbackTag }
 }
+if ($Tag -notmatch '^v?0\.[0-9]+\.[0-9]+(?:-alpha)?$') { throw "Not a Kerosene release: $Tag" }
+$Tag = 'v' + $Tag.TrimStart('v')
+$version = $Tag.Substring(1)
 if ((Get-FileHash -LiteralPath $patchFile -Algorithm SHA256).Hash -ne $patchSha256) {
     throw 'The PR 254 patch file does not match its pinned SHA-256: not built.'
 }
+
+# The tag's commit as GitHub lists it; the source is cloned from that tag and must be that commit.
+$store = Join-Path (Join-Path $omega 'kerosene-trailer-test') $version
+$null = New-Item -ItemType Directory -Force $store
+$refs = @(& $git ls-remote 'https://github.com/ACDevkit/Kerosene.git' "refs/tags/$Tag" "refs/tags/$Tag^{}")
+$peeled = $refs | Where-Object { $_ -match '\^\{\}$' } | Select-Object -First 1
+$direct = $refs | Where-Object { $_ -notmatch '\^\{\}$' } | Select-Object -First 1
+if (!$direct) { throw "Kerosene $Tag was not found on GitHub: not built." }
+$commit = (($(if ($peeled) { $peeled } else { $direct }) -split "`t")[0]).Trim()
 
 # The built Kerosene.asi is kept in the store, so turning the test back on does not rebuild it.
 $cache = Join-Path $store 'Kerosene.asi'
 $tree = Join-Path $store 'source'
 if (!(Test-Path -LiteralPath $cache -PathType Leaf)) {
 if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force }
-Expand-Archive -LiteralPath $zip -DestinationPath $store
-Rename-Item -LiteralPath (Join-Path $store "Kerosene-$($version)") -NewName 'source'
-if (!(Test-Path -LiteralPath $tree)) { throw 'The Kerosene source archive has an unexpected layout: not built.' }
+& $git clone -q --depth 1 --branch $Tag 'https://github.com/ACDevkit/Kerosene.git' $tree
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $tree)) { throw "Could not fetch Kerosene ${Tag}: not built." }
+if ((& $git -C $tree rev-parse HEAD).Trim() -ne $commit) { throw "Kerosene ${Tag} is not the commit GitHub lists for it: not built." }
 
 & $git apply --check -- $patchFile
 if ($LASTEXITCODE -ne 0) { throw "PR 254 no longer applies to Kerosene $version. Nothing was built or changed; the official Kerosene stays." }
@@ -113,7 +116,7 @@ finally { Pop-Location }
 }
 
 # Official files first (ViceHook, Kerosene's data and menu entries), then the test build's Kerosene.asi.
-& $installer -RequireClosed:$RequireClosed
+& $installer -RequireClosed:$RequireClosed -ReleaseVersion $Tag
 Copy-Item -LiteralPath $cache -Destination (Join-Path $mods 'Kerosene.asi') -Force
 [IO.File]::WriteAllText($marker, "Kerosene $version + PR 254 (Trailer Management), EXPERIMENTAL, built locally")
 'Kerosene Trailer Editor PR Test installed (experimental, not verified in game). Press F4 in offline story mode; Vehicle > Trailer Management.'

@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -57,17 +57,17 @@
     <div class="grid two">
       <button class="card status-card" id="statusCard" data-go="system">
         <span class="dot pending" id="homeDot"></span>
-        <span class="status-text"><strong id="homeSummary">Checking your PC…</strong><small class="muted" id="homeDetail">Drivers, runtimes, graphics card and game files</small></span>
-        <span class="chev">›</span>
+        <span class="status-text"><strong id="homeSummary">Checking your PCâ€¦</strong><small class="muted" id="homeDetail">Drivers, runtimes, graphics card and game files</small></span>
+        <span class="chev">â€º</span>
       </button>
       <div class="card folder-card">
         <div class="card-head"><h3>Game folder</h3><span class="chip" id="gameChip">Not set</span></div>
-        <div class="path-row"><span class="path" id="gamePath">Choose your own Xbox game folder with game_scarlett_master.exe</span><button class="btn" id="browseGame">Browse…</button></div>
+        <div class="path-row"><span class="path" id="gamePath">Choose your own Xbox game folder with game_scarlett_master.exe</span><button class="btn" id="browseGame">Browseâ€¦</button></div>
       </div>
     </div>
 
     <div class="card-head" id="previewLauncherLink" hidden>
-      <button class="btn" id="openPreviewLauncher">Open Omega Launcher ›</button>
+      <button class="btn" id="openPreviewLauncher">Open Omega Launcher â€º</button>
     </div>
     <div class="card game-card">
       <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile main-game-control" id="mainRenderBox"></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
@@ -87,14 +87,14 @@
       <div class="card-head"><h3>Play time</h3><span class="chip" id="playtimeChip">Not counted yet</span></div>
       <p class="muted small" id="playtimeModes" hidden></p>
       <details class="playtime-drop" id="playtimeDrop">
-        <summary><span id="playtimeSummary">Time per save</span><span class="chev">›</span></summary>
+        <summary><span id="playtimeSummary">Time per save</span><span class="chev">â€º</span></summary>
         <table class="runs" id="playtimeTable"><thead><tr><th>Save</th><th>Category</th><th>Saved</th><th class="num">Played</th></tr></thead><tbody id="playtimeSaves"></tbody></table>
         <p class="muted small" id="playtimeNote"></p>
       </details>
     </div>
 
     <div class="card">
-      <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
+      <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings â€º</button></div>
       <div class="quick" id="quick"></div>
       <div class="quick" id="previewQuick" hidden>
         <div id="previewQuickGraphics" style="display: contents"></div>
@@ -114,7 +114,7 @@
       </div>
     </div>
     <div class="launch-bar">
-      <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">…</span></div>
+      <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">â€¦</span></div>
       <button class="btn ghost" id="openLogs">Open logs</button>
       <button class="launch" id="launch"><span class="shine"></span><span class="label">Launch</span></button>
     </div>
@@ -150,7 +150,7 @@
   <section class="page" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
     <article class="card">
-      <div class="card-head" data-preview-mod><button class="link mod-updates-toggle" id="modUpdatesToggle" aria-expanded="false" aria-controls="modUpdatesContent"><span aria-hidden="true">▸</span><h3>Mod updates</h3></button>
+      <div class="card-head" data-preview-mod><button class="link mod-updates-toggle" id="modUpdatesToggle" aria-expanded="false" aria-controls="modUpdatesContent"><span aria-hidden="true">â–¸</span><h3>Mod updates</h3></button>
         <div class="row-actions"><button class="btn" id="checkModUpdates">Check for updates</button>
         <button class="btn" id="updateAllMods" disabled>Update all</button></div>
       </div>
@@ -175,7 +175,7 @@
     </div>
     <div class="card" id="keroseneTrailerCard">
       <div class="card-head"><h3>Trailer Editor PR Test <span class="chip warn">Experimental</span></h3><span class="chip" id="keroseneTrailerChip">Not installed</span></div>
-      <p class="muted">Kerosene 0.13.5 built on this PC with ACDevkit/Kerosene pull request 254: Vehicle &gt; Trailer Management for the trailer you are hitching (Mod Shop parts, doors, cargo, hay bales). Not verified in game. Needs the Visual Studio C++ tools. Off is the default; off puts the official Kerosene back.</p>
+      <p class="muted">The latest Kerosene release built on this PC with ACDevkit/Kerosene pull request 254: Vehicle &gt; Trailer Management for the trailer you are hitching (Mod Shop parts, doors, cargo, hay bales). Not verified in game. Needs the Visual Studio C++ tools. Off is the default; off puts the official Kerosene back.</p>
       <p class="muted small" id="keroseneTrailerText"></p>
       <div class="row-actions">
         <label class="setting inline"><input type="checkbox" id="keroseneTrailerOn"> Load Trailer Editor PR Test</label>
@@ -231,7 +231,7 @@
       </div>
       <p class="muted small" id="neuralText"></p>
       <div class="row-actions">
-        <button class="btn" id="neuralPick">Choose file…</button>
+        <button class="btn" id="neuralPick">Choose fileâ€¦</button>
         <button class="link" id="neuralClear">Remove</button>
       </div>
       <div class="row-actions">
@@ -267,7 +267,7 @@
           <div class="row-actions"><span id="warmPhase">Building pipelines</span><span class="spacer"></span><span class="muted" id="warmCount"></span><b class="accent" id="warmPct">0%</b></div>
           <span class="seg-bar" id="warmBar"><i></i></span>
         </div>
-        <div class="warm-stats" id="warmStats" hidden><span>Speed <b id="warmSpeed">–</b></span><span>Time left <b id="warmLeft">–</b></span><span>Free RAM <b id="warmRam">–</b></span><span class="spacer"></span><span class="muted small" id="shaderCounts"></span></div>
+        <div class="warm-stats" id="warmStats" hidden><span>Speed <b id="warmSpeed">â€“</b></span><span>Time left <b id="warmLeft">â€“</b></span><span>Free RAM <b id="warmRam">â€“</b></span><span class="spacer"></span><span class="muted small" id="shaderCounts"></span></div>
         <div class="warm-result" id="warmResult" role="status" hidden></div>
       </div>
       <div class="warm-foot"><span class="muted small">The runner works in the background with no console window. Its output goes to the launcher's logs folder.</span><span class="spacer"></span><button class="link" data-open="shaderLog">Show log</button></div>
@@ -323,7 +323,7 @@
       <div><h2>System check</h2><p class="muted">Your PC and your Omega install. Red must be fixed before Omega can run; amber is worth a look.</p></div>
       <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
     </header>
-    <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
+    <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PCâ€¦</strong></div>
     <p class="muted small" id="checkProgress" hidden></p>
     <div class="card checks" id="checkList"></div>
     <div class="card">
