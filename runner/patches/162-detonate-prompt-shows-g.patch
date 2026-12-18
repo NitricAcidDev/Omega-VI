@@ -1,0 +1,189 @@
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -291,7 +291,7 @@ const _: () = assert!(FOOT_SOURCES[FOOT_SOURCES.len() - 1] == DRIVE_SOURCES[0] &
+ /// Omega: key caps for the keys Omega's own routes press a pad button with
+ /// (sprint, focused dialogue, contextual X, weapon-wheel categories), which the
+ /// bindings' pad lines do not name. One look each, after the literal look.
+-pub const ROUTE_SLOTS: usize = 12;
++pub const ROUTE_SLOTS: usize = 13;
+ /// Omega: route slot of the Focus key (Caps Lock), shown on the left stick
+ /// click when a prompt names the left and right stick clicks together, and
+ /// the slot of a blank cap that the right stick click shows then.
+@@ -300,6 +300,8 @@ pub const ROUTE_BLANK: usize = 9;
+ /// Omega: route slots of the aircraft throttle keys (right and left trigger while flying).
+ pub const ROUTE_THROTTLE_UP: usize = 10;
+ pub const ROUTE_THROTTLE_DOWN: usize = 11;
++/// Omega: route slot of the detonate key (G), shown on the D-pad right while the title offers a detonate.
++pub const ROUTE_DETONATE: usize = 12;
+ /// The key code of the blank cap (no key has it).
+ pub const BLANK_KEY: u8 = 0xFF;
+ const ROUTE_LOOK: usize = LITERAL_LOOK + 1;
+@@ -1065,7 +1067,7 @@ pub(crate) const LOOK_MARKERS: [&[u8]; LOOK_COUNT] = [
+     b"larp_look.L14", b"larp_look.L15", b"larp_look.L16", b"larp_look.L17",
+     b"larp_look.L18", b"larp_look.L19", b"larp_look.L20", b"larp_look.L21",
+     b"larp_look.L22", b"larp_look.L23", b"larp_look.L24", b"larp_look.L25",
+-    b"larp_look.L26", b"larp_look.L27", b"larp_look.L28", b"larp_look.L29",
++    b"larp_look.L26", b"larp_look.L27", b"larp_look.L28", b"larp_look.L29", b"larp_look.L30",
+ ];
+ 
+ const CAP_PROBE: &[u8] = b"larp_look.Cap";
+@@ -2272,7 +2274,7 @@ mod tests {
+         let drawn = LiveKeys {
+             bound: vec![(PadControl::A, vec![0x0d]), (PadControl::X, vec![b' '])],
+             driving: vec![(PadControl::A, vec![b' '])],
+-            routes: [Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08), None, None, None, None],
++            routes: [Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08), None, None, None, None, None],
+         };
+         assert_eq!(stale_caps(&drawn, &drawn), [0; LOOK_COUNT], "nothing changed");
+         let mut live = drawn.clone();
+@@ -2321,7 +2323,7 @@ mod tests {
+ 
+         use_route_keys([
+             Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08),
+-            Some(0x14), Some(super::BLANK_KEY), Some(0x10), Some(0x11),
++            Some(0x14), Some(super::BLANK_KEY), Some(0x10), Some(0x11), Some(b'G'),
+         ]);
+         let own = title_like();
+         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1861,9 +1861,11 @@ const ROUTE_BACK: usize = 7;
+ const ROUTE_FOCUS: usize = larp_game::prompts::ROUTE_FOCUS;
+ const ROUTE_BLANK: usize = larp_game::prompts::ROUTE_BLANK;
+ /// Omega: flying with the throttle keys (Shift and Ctrl): the right and left triggers.
++const ROUTE_DETONATE: usize = larp_game::prompts::ROUTE_DETONATE;
+ const ROUTE_THROTTLE_UP: usize = larp_game::prompts::ROUTE_THROTTLE_UP;
+ const ROUTE_THROTTLE_DOWN: usize = larp_game::prompts::ROUTE_THROTTLE_DOWN;
+ // Physical pad sources (`0x3000 + n`).
++const SOURCE_DPAD_RIGHT: u8 = 1;
+ const SOURCE_Y: u8 = 4;
+ const SOURCE_B: u8 = 5;
+ const SOURCE_A: u8 = 6;
+@@ -1887,6 +1889,8 @@ fn route_keys_of(b: &Bindings) -> [Option<u8>; larp_game::prompts::ROUTE_SLOTS]
+         keys[ROUTE_THROTTLE_UP] = first(&b.flight.pitch[0]);
+         keys[ROUTE_THROTTLE_DOWN] = first(&b.flight.pitch[1]);
+     }
++    // Omega: the detonate prompt (the game's D-pad right) shows the native QuickThrow key, G.
++    keys[ROUTE_DETONATE] = Some(b.native_actions.quick_throw).filter(|&vk| vk != 0 && larp_game::prompts::key_has_label(vk));
+     keys[ROUTE_BACK] = b.buttons.iter().any(|&(vk, bit)| bit == B && vk == 0x08).then_some(0x08);
+     // Omega: a prompt naming both stick clicks (Focus) shows the Focus key
+     // alone. OMEGA_FOCUS_PAIR=0 leaves the two stick caps.
+@@ -1953,6 +1957,8 @@ struct RouteState {
+     map: bool,
+     /// Flying with the throttle keys: Shift and Ctrl are the right and left trigger.
+     flying_throttle: bool,
++    /// The title offers detonating a placed explosive (native `INPUT_DETONATE` is live).
++    detonate: bool,
+ }
+ 
+ /// Which pad sources show a route's key, from the routes `state` takes. Each
+@@ -1997,6 +2003,9 @@ fn route_caps(state: RouteState) -> larp_game::prompts::RouteCaps {
+     if state.drive_x {
+         caps = caps.with(SOURCE_X, ROUTE_X);
+     }
++    if state.detonate {
++        caps = caps.with(SOURCE_DPAD_RIGHT, ROUTE_DETONATE);
++    }
+     if state.flying_throttle {
+         caps = caps.with(SOURCE_RT, ROUTE_THROTTLE_UP).with(SOURCE_LT, ROUTE_THROTTLE_DOWN);
+     }
+@@ -3716,6 +3725,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
+             drive_x: route_driving && drive_x_enabled() && !b.buttons.iter().any(|&(vk, _)| vk == b'X'),
+             map: ui == UiMode::Map,
+             flying_throttle: in_world && seat == Seat::AircraftPilot && !quick_nav && !radial_wheel && b.flight.throttle(),
++            detonate: in_world && b.native_actions.enabled && b.native_actions.quick_throw != 0
++                && crate::native_actions::detonate_offered(),
+         })
+         .show();
+         // The stick-click pair (Focus) is a world prompt. On the map the two clicks are
+@@ -5722,6 +5733,27 @@ mod tests {
+         assert_eq!(pad.buttons & (LEFT_STICK | RIGHT_STICK), LEFT_STICK | RIGHT_STICK, "{:#x}", pad.buttons);
+     }
+ 
++    /// Omega: the DETONATE prompt (the game's D-pad right) shows G, the native detonate key, and
++    /// only while the title offers a detonate; G is not another default's key.
++    #[test]
++    fn detonate_prompt_shows_the_g_key() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let routes = route_keys_of(&b);
++        assert_eq!(routes[ROUTE_DETONATE], Some(b'G'));
++        let caps = route_caps(RouteState { detonate: true, ..Default::default() });
++        assert_eq!(caps.slot(SOURCE_DPAD_RIGHT), Some(ROUTE_DETONATE));
++        assert_eq!(route_caps(RouteState::default()).slot(SOURCE_DPAD_RIGHT), None);
++        // G is the quick throw / detonate key alone on foot; aircraft gear is G only while flying.
++        assert!(!b.buttons.iter().any(|&(k, _)| k == b'G'));
++        assert!(!b.axes.iter().any(|axis| axis.contains(&b'G')));
++        assert_eq!(b.native_actions.quick_throw, b'G');
++        // A rebound quick-throw key follows; none leaves the prompt's own icon.
++        let other = parse(&DEFAULT_BINDINGS_INI.replace("QuickThrow = G", "QuickThrow = P")).unwrap();
++        assert_eq!(route_keys_of(&other)[ROUTE_DETONATE], Some(b'P'));
++        let off = parse(&DEFAULT_BINDINGS_INI.replace("QuickThrow = G", "QuickThrow = none")).unwrap();
++        assert_eq!(route_keys_of(&off)[ROUTE_DETONATE], None);
++    }
++
+     /// Omega: flying, each button prompt's key (the flight caps' inverse of the bindings'
+     /// lines) presses that button, or its control natively (yaw, gear, pitch).
+     #[test]
+diff --git a/crates/larp-hle/src/native_actions.rs b/crates/larp-hle/src/native_actions.rs
+--- a/crates/larp-hle/src/native_actions.rs
++++ b/crates/larp-hle/src/native_actions.rs
+@@ -603,6 +603,8 @@ struct EngineState {
+     target_indices: Vec<usize>,
+     context_x_ctl: Option<u16>,
+     game_menu_accept_ctl: Option<u16>,
++    /// Omega: `INPUT_DETONATE`, whose live state says the detonate prompt is up.
++    detonate_ctl: Option<u16>,
+     /// Mapping address -> our patched `new_set` pointer, so each mapping is patched once
+     /// and a recycled heap address with a fresh game set is safely detected and re-patched.
+     patched: HashMap<u64, u64>,
+@@ -957,6 +959,10 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+                     active_pad_source(count, cptr, st.reload_ctl).is_some()
+                 });
+                 note_reload_active(reload);
++                DETONATE_ACTIVE.store(
++                    st.detonate_ctl.is_some_and(|control| active_patched_control(base as u64, control, &st.patched)),
++                    Ordering::Release,
++                );
+             }
+             drop(st);
+             unlock(base + SYSTEM_LOCK);
+@@ -978,6 +984,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
+             CONTEXT_X_ACTIVE.store(false, Ordering::Release);
+             CONTEXT_X_OFFERED.store(false, Ordering::Release);
+             GAME_MENU_ACCEPT_ACTIVE.store(false, Ordering::Release);
++            DETONATE_ACTIVE.store(false, Ordering::Release);
+         }
+     });
+ }
+@@ -1066,6 +1073,7 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
+     st.game_menu_accept_ctl = None;
+     st.sprint_ctl = None;
+     st.reload_ctl = None;
++    st.detonate_ctl = None;
+     for i in 0..count {
+         let h = unsafe { control_hash(cptr, i) };
+         if h == HASH_JUMP {
+@@ -1074,6 +1082,8 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
+             st.sprint_ctl = u16::try_from(i).ok();
+         } else if h == HASH_RELOAD {
+             st.reload_ctl = u16::try_from(i).ok();
++        } else if h == HASH_DETONATE {
++            st.detonate_ctl = u16::try_from(i).ok();
+         } else if h == HASH_CONTEXT_X {
+             st.context_x_ctl = u16::try_from(i).ok();
+         } else if h == HASH_GAME_MENU_ACCEPT {
+@@ -2236,6 +2246,12 @@ pub fn context_x_active() -> bool {
+ }
+ 
+ static CONTEXT_X_OFFERED: AtomicBool = AtomicBool::new(false);
++static DETONATE_ACTIVE: AtomicBool = AtomicBool::new(false);
++
++/// Omega: the title offers detonating a placed explosive now (its prompt is on screen).
++pub fn detonate_offered() -> bool {
++    DETONATE_ACTIVE.load(Ordering::Acquire)
++}
+ 
+ /// Omega: whether a contextual X prompt is on screen now, so prompts show the X key cap.
+ /// Unlike [`context_x_active`], a contextual X mapping active since the first scan does
