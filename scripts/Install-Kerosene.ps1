@@ -20,14 +20,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '0.11.1-alpha'
+$version = '0.13.5-alpha'
 # The package for the managed runner ships the same native mod files with an optional XInput loader.
 # The runner's built-in loader handles ViceHook, so only the mods are installed.
 $package = if ($PreviewRunner) { 'larp' } else { 'victory-darner' }
 $asset = "Kerosene-$version-$package.zip"
 $url = "https://github.com/ACDevkit/Kerosene/releases/download/v$version/$asset"
-$sha256 = if ($PreviewRunner) { '8E30717AECF466633BC9CA058170E75A6CB30553D0585643BA00C863B0623D9C' }
-          else { 'B6069C4090C636363D76500C0FE7E4861459A19B6C776D8B7C1866822F970611' }
+$sha256 = if ($PreviewRunner) { '4B45EC4AFCD5E666E7FAFE6F1897EC344801C5C8EBD1540F3AF5F7274AA3D30E' }
+          else { '5BC842421413BBB2D50A7872B497D8502EC036A26A52E21552FD6AC478DDC7A3' }
 
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing Kerosene.'
