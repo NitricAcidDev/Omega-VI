@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -26,10 +26,10 @@ internal sealed partial class Backend
             on,
             experimental = true,
             canChange = repo is not null && !keroseneTrailerPending && !kerosenePending && !keroseneMultiPending && !launchPending,
-            text = keroseneTrailerPending ? (settings.TrailerTestOn ? "Building Kerosene with PR 254 on this PC. This takes a few minutesâ€¦" : "Restoring the official Keroseneâ€¦")
+            text = keroseneTrailerPending ? (settings.TrailerTestOn ? "Building Kerosene with PR 254 on this PC. This takes a few minutes…" : "Restoring the official Kerosene…")
                 : keroseneTrailerMessage ?? (on
                     ? (installed
-                        ? "On: The latest Kerosene release built with PR 254 (Vehicle > Trailer Management). Not verified in game."
+                        ? "On: the latest Kerosene release built with PR 254 (Vehicle > Trailer Management). Not verified in game."
                         : "On, not built yet: the first turn-on builds it on this PC, which takes a few minutes and needs the Visual Studio C++ tools.")
                     : (installed
                         ? "Off: the official Kerosene is in use. Turn on to load the test build again."
