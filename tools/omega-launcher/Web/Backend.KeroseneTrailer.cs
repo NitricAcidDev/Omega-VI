@@ -18,7 +18,7 @@ internal sealed partial class Backend
     {
         bool installed = KeroseneTrailerInstalled;
         // The switch follows what is really loaded: a Kerosene update removes the test build, and the switch goes off with it.
-        bool on = settings.TrailerTestOn && (installed || keroseneTrailerPending);
+        bool on = installed || (keroseneTrailerPending && settings.TrailerTestOn);
         return new
         {
             pending = keroseneTrailerPending,
@@ -73,6 +73,7 @@ internal sealed partial class Backend
             foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", Path.Combine(repo, "scripts", "Install-KeroseneTrailerTest.ps1"), "-RequireClosed" })
                 start.ArgumentList.Add(argument);
+            if (PreviewMode) start.ArgumentList.Add("-PreviewRunner");
             if (remove) start.ArgumentList.Add("-Remove");
             using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
             var output = installer.StandardOutput.ReadToEndAsync();

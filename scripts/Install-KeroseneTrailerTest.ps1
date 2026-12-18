@@ -16,6 +16,9 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
+    # The Omega VI runner's mods folder (%LOCALAPPDATA%\Omega\mods), as for Install-Kerosene.ps1; without it the legacy runner's.
+    [Alias('VodkaPreview')]
+    [switch]$PreviewRunner,
     # Empty: the latest Kerosene release (or 0.13.5-alpha when GitHub does not answer).
     [string]$Tag
 )
@@ -32,13 +35,13 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
 . (Join-Path $PSScriptRoot 'Move-OmegaMods.ps1')
 Move-OmegaModFolders $omega
-$mods = Join-Path $omega 'darner\mods'
+$mods = Join-Path $omega $(if ($PreviewRunner) { 'mods' } else { 'darner\mods' })
 $marker = Join-Path $mods 'omega-kerosene-trailer-test.txt'
 $installer = Join-Path $PSScriptRoot 'Install-Kerosene.ps1'
 . (Join-Path $PSScriptRoot 'lib\Add-PatchByAnchors.ps1')
 
 if ($Remove) {
-    & $installer -RequireClosed:$RequireClosed
+    & $installer -RequireClosed:$RequireClosed -PreviewRunner:$PreviewRunner
     if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
     'Kerosene Trailer Editor PR Test removed: the official Kerosene is back.'
     return
@@ -129,7 +132,7 @@ finally { Pop-Location }
 }
 
 # Official files first (ViceHook, Kerosene's data and menu entries), then the test build's Kerosene.asi.
-& $installer -RequireClosed:$RequireClosed -ReleaseVersion $Tag
+& $installer -RequireClosed:$RequireClosed -PreviewRunner:$PreviewRunner -ReleaseVersion $Tag
 Copy-Item -LiteralPath $cache -Destination (Join-Path $mods 'Kerosene.asi') -Force
 [IO.File]::WriteAllText($marker, "Kerosene $version + PR 254 (Trailer Management), EXPERIMENTAL, built locally")
 'Kerosene Trailer Editor PR Test installed (experimental, not verified in game). Press F4 in offline story mode; Vehicle > Trailer Management.'
