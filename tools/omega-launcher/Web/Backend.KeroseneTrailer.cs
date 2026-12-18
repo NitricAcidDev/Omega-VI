@@ -79,6 +79,10 @@ internal sealed partial class Backend
             var errors = installer.StandardError.ReadToEndAsync();
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
+            string text = output.Result + errors.Result;
+            if (installer.ExitCode != 0 && !remove && text.Contains("no longer applies"))
+                keroseneTrailerMessage = "PR 254 does not apply to this Kerosene release, so nothing was built. The official Kerosene is unchanged.";
+            else
             keroseneTrailerMessage = installer.ExitCode == 0
                 ? (remove ? "Official Kerosene restored. The PR 254 test build is gone."
                     : "Experimental Kerosene build with PR 254 installed. Press F4 in offline story mode; Vehicle > Trailer Management.")
