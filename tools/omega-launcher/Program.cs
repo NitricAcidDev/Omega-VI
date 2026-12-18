@@ -311,5 +311,7 @@ internal sealed partial class Launcher : Form
         string? StreamlineFolder = null, bool WindowTitleStats = false, string CpuLimit = "", string RamLimit = "",
         // The Mods page's switches (Web/Backend.ModSwitches.cs): an installed mod loads only when on.
         bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true,
-        bool ViMpOn = false, bool RevivedMpOn = true);
+        bool ViMpOn = false, bool RevivedMpOn = true,
+        // The Kerosene Trailer Editor PR Test card's switch: off by default (experimental).
+        bool TrailerTestOn = false);
 }

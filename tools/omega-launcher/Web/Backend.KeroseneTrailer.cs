@@ -21,13 +21,30 @@ internal sealed partial class Backend
         {
             pending = keroseneTrailerPending,
             installed,
+            on = settings.TrailerTestOn,
             experimental = true,
             canChange = repo is not null && !keroseneTrailerPending && !kerosenePending && !keroseneMultiPending && !launchPending,
-            text = keroseneTrailerPending ? (installed ? "Restoring the official Kerosene…" : "Building Kerosene with PR 254 on this PC. This takes a few minutes…")
-                : keroseneTrailerMessage ?? (installed
-                    ? "Installed, experimental: Kerosene 0.13.5 built with PR 254 (Vehicle > Trailer Management). Not verified in game. Remove it to go back to the official Kerosene."
-                    : "Experimental, not installed: builds Kerosene 0.13.5 with PR 254 on this PC. Needs the Visual Studio C++ tools; the game starts as before if it fails."),
+            text = keroseneTrailerPending ? (settings.TrailerTestOn ? "Building Kerosene with PR 254 on this PC. This takes a few minutes…" : "Restoring the official Kerosene…")
+                : keroseneTrailerMessage ?? (settings.TrailerTestOn
+                    ? (installed
+                        ? "On: Kerosene 0.13.5 built with PR 254 (Vehicle > Trailer Management). Not verified in game."
+                        : "On, not built yet: the first turn-on builds it on this PC, which takes a few minutes and needs the Visual Studio C++ tools.")
+                    : (installed
+                        ? "Off: the official Kerosene is in use. Turn on to load the test build again."
+                        : "Off, not installed. Turn on to build Kerosene 0.13.5 with PR 254 on this PC; the game starts as before if that fails.")),
         };
+    }
+
+    /// The card's switch. On builds (or reuses the built file) and loads it; off puts the official Kerosene back.
+    /// Nothing is changed when turning off a test that was never installed.
+    internal async Task SetKeroseneTrailerAsync(bool enabled)
+    {
+        if (keroseneTrailerPending) return;
+        settings = settings with { TrailerTestOn = enabled };
+        SaveSettings();
+        if (enabled) await ChangeKeroseneTrailerAsync(remove: false);
+        else if (KeroseneTrailerInstalled) await ChangeKeroseneTrailerAsync(remove: true);
+        else PushState();
     }
 
     private async Task ChangeKeroseneTrailerAsync(bool remove)
