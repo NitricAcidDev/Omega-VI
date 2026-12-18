@@ -95,7 +95,6 @@ jobs:
             done
             header="**${total} commit(s) pushed to Main** ($((i + 1))-$(( i + per > total ? total : i + per )) of ${total})"
             content="${header}"$'\n\n'"${chunk}"
-            content="${content}_Footer: SHA-256 is of each commit's full patch (git show --patch), hex, lowercase._"
             jq -n --arg c "$content" '{content: $c}' > payload.json
             curl -sS -f -X POST -H 'Content-Type: application/json' \
               --data-binary @payload.json "$WEBHOOK" > /dev/null
