@@ -35,6 +35,7 @@ Move-OmegaModFolders $omega
 $mods = Join-Path $omega 'darner\mods'
 $marker = Join-Path $mods 'omega-kerosene-trailer-test.txt'
 $installer = Join-Path $PSScriptRoot 'Install-Kerosene.ps1'
+. (Join-Path $PSScriptRoot 'lib\Add-PatchByAnchors.ps1')
 
 if ($Remove) {
     & $installer -RequireClosed:$RequireClosed
@@ -85,16 +86,26 @@ $cache = Join-Path $store 'Kerosene.asi'
 $tree = Join-Path $store 'source'
 if (!(Test-Path -LiteralPath $cache -PathType Leaf)) {
 if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force }
-& $git clone -q --depth 1 --branch $Tag 'https://github.com/ACDevkit/Kerosene.git' $tree
+& $git -c core.autocrlf=false clone -q --depth 1 --branch $Tag 'https://github.com/ACDevkit/Kerosene.git' $tree
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $tree)) { throw "Could not fetch Kerosene ${Tag}: not built." }
 if ((& $git -C $tree rev-parse HEAD).Trim() -ne $commit) { throw "Kerosene ${Tag} is not the commit GitHub lists for it: not built." }
 
-& $git apply --check -- $patchFile
-if ($LASTEXITCODE -ne 0) { throw "PR 254 no longer applies to Kerosene $version. Nothing was built or changed; the official Kerosene stays." }
+# The patch as it is when it fits this release; otherwise each hunk is placed by the code around it
+# (scripts\lib\Add-PatchByAnchors.ps1). Either way the build below must succeed before anything is installed.
+& $git -C $tree apply --check -- $patchFile
+if ($LASTEXITCODE -eq 0) {
+    & $git -C $tree apply -- $patchFile
+    if ($LASTEXITCODE -ne 0) { throw 'git apply failed: nothing built.' }
+}
+else {
+    'PR 254 does not apply as it is to Kerosene ' + $version + ': placing each of its hunks by the code around it.'
+    $notPlaced = Add-PatchByAnchors $tree $patchFile
+    if ($notPlaced.Count -gt 0) {
+        throw "PR 254 could not be placed in Kerosene ${version}: " + ($notPlaced -join '; ') + '. Nothing was built or changed; the official Kerosene stays.'
+    }
+}
 Push-Location $tree
 try {
-    & $git apply -- $patchFile
-    if ($LASTEXITCODE -ne 0) { throw 'git apply failed: nothing built.' }
 
     # Same toolset and SDK paths that vcvars64.bat would set, without running it.
     $bin = Join-Path $msvc 'bin\Hostx64\x64'
@@ -106,8 +117,10 @@ try {
     # gets no input (NUL), instead of waiting for one.
     $log = Join-Path $store 'build.log'
     $wrapper = Join-Path $store 'build-kerosene.cmd'
-    [IO.File]::WriteAllText($wrapper, "@echo off`r`ncd /d `"$tree`"`r`ncall build.bat < NUL`r`n", [Text.Encoding]::ASCII)
-    $build = Start-Process -FilePath cmd.exe -ArgumentList '/c', $wrapper -Wait -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    [IO.File]::WriteAllText($wrapper, "@echo off`r`ncd /d `"$tree`"`r`ncall `"$tree\build.bat`" < NUL`r`n", [Text.Encoding]::ASCII)
+    # Not -Wait: that also waits for vctip.exe, a telemetry helper cl.exe leaves running, so it would never return.
+    $build = Start-Process -FilePath cmd.exe -ArgumentList '/c', $wrapper -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    if (!$build.WaitForExit(1800000)) { $build.Kill(); throw "The Kerosene build did not finish in 30 minutes (see $log): nothing installed." }
     $built = Join-Path $tree 'build\Kerosene.asi'
     if (!(Test-Path -LiteralPath $built)) { throw "The Kerosene build failed (see $log): nothing installed." }
     Copy-Item -LiteralPath $built -Destination $cache -Force
