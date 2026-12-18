@@ -77,7 +77,10 @@ if ((Get-FileHash -LiteralPath $patchFile -Algorithm SHA256).Hash -ne $patchSha2
     throw 'The PR 254 patch file does not match its pinned SHA-256: not built.'
 }
 
+# The built Kerosene.asi is kept in the store, so turning the test back on does not rebuild it.
+$cache = Join-Path $store 'Kerosene.asi'
 $tree = Join-Path $store 'source'
+if (!(Test-Path -LiteralPath $cache -PathType Leaf)) {
 if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force }
 Expand-Archive -LiteralPath $zip -DestinationPath $store
 Rename-Item -LiteralPath (Join-Path $store "Kerosene-$($version)") -NewName 'source'
@@ -104,11 +107,13 @@ try {
     $build = Start-Process -FilePath cmd.exe -ArgumentList '/c', $wrapper -Wait -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $built = Join-Path $tree 'build\Kerosene.asi'
     if (!(Test-Path -LiteralPath $built)) { throw "The Kerosene build failed (see $log): nothing installed." }
+    Copy-Item -LiteralPath $built -Destination $cache -Force
 }
 finally { Pop-Location }
+}
 
 # Official files first (ViceHook, Kerosene's data and menu entries), then the test build's Kerosene.asi.
 & $installer -RequireClosed:$RequireClosed
-Copy-Item -LiteralPath (Join-Path $tree 'build\Kerosene.asi') -Destination (Join-Path $mods 'Kerosene.asi') -Force
+Copy-Item -LiteralPath $cache -Destination (Join-Path $mods 'Kerosene.asi') -Force
 [IO.File]::WriteAllText($marker, "Kerosene $version + PR 254 (Trailer Management), EXPERIMENTAL, built locally")
 'Kerosene Trailer Editor PR Test installed (experimental, not verified in game). Press F4 in offline story mode; Vehicle > Trailer Management.'
