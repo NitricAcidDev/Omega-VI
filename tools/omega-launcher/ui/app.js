@@ -404,14 +404,174 @@ let gallery = [];
 let shownPhotos = 0;
 let galleryRequest = 0;
 
+const photoViewer = $("#photoViewer");
+const photoViewport = $("#photoViewport");
+const photoImage = $("#photoViewerImage");
+let photoIndex = -1;
+let photoScale = null; // null follows the viewport's fit scale
+let photoDrag = null;
+let photoMenu = null;
+
+function closePhotoMenu(restoreFocus = false) {
+  if (!photoMenu) return;
+  const { button, trigger } = photoMenu;
+  photoMenu = null;
+  button.remove();
+  if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+}
+
+function showPhotoMenu(event, id) {
+  event.preventDefault();
+  closePhotoMenu();
+  const trigger = photoViewer.open ? photoViewport : event.currentTarget;
+  const button = el("button", "btn photo-context", "Open externally");
+  button.type = "button";
+  (photoViewer.open ? photoViewer : document.body).append(button);
+  const anchor = trigger.getBoundingClientRect();
+  const x = event.clientX || anchor.left;
+  const y = event.clientY || anchor.bottom;
+  button.style.left = Math.max(4, Math.min(x, window.innerWidth - button.offsetWidth - 4)) + "px";
+  button.style.top = Math.max(4, Math.min(y, window.innerHeight - button.offsetHeight - 4)) + "px";
+  button.onclick = () => { closePhotoMenu(true); run("openPhoto", { id }); };
+  photoMenu = { button, trigger };
+  button.focus({ preventScroll: true });
+}
+
+document.addEventListener("pointerdown", event => {
+  if (photoMenu && event.target !== photoMenu.button) closePhotoMenu();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && photoMenu) {
+    event.preventDefault();
+    event.stopPropagation();
+    closePhotoMenu(true);
+  }
+}, true);
+
+function currentPhotoScale() {
+  return photoScale ?? Math.min(
+    1, photoViewport.clientWidth / photoImage.naturalWidth, photoViewport.clientHeight / photoImage.naturalHeight
+  );
+}
+
+function sizePhoto(anchor = null) {
+  if (!photoViewer.open || !photoImage.naturalWidth) return;
+  const scale = currentPhotoScale();
+  photoImage.style.width = photoImage.naturalWidth * scale + "px";
+  photoImage.style.height = photoImage.naturalHeight * scale + "px";
+  $("#photoZoomLevel").textContent = Math.round(scale * 100) + "%";
+  if (anchor) {
+    const rect = photoImage.getBoundingClientRect();
+    photoViewport.scrollLeft += rect.left + rect.width * anchor.u - anchor.x;
+    photoViewport.scrollTop += rect.top + rect.height * anchor.v - anchor.y;
+  }
+}
+
+function zoomPhoto(multiplier, event) {
+  if (!photoImage.naturalWidth) return;
+  const old = photoImage.getBoundingClientRect();
+  const view = photoViewport.getBoundingClientRect();
+  const x = event?.clientX ?? view.left + view.width / 2;
+  const y = event?.clientY ?? view.top + view.height / 2;
+  const u = Math.min(1, Math.max(0, (x - old.left) / old.width));
+  const v = Math.min(1, Math.max(0, (y - old.top) / old.height));
+  photoScale = Math.max(Math.min(currentPhotoScale(), 0.1), Math.min(8, currentPhotoScale() * multiplier));
+  sizePhoto({ u, v, x, y });
+}
+
+function fitPhoto() {
+  photoScale = null;
+  sizePhoto();
+  photoViewport.scrollTo(0, 0);
+}
+
+function viewPhoto(id) {
+  const index = gallery.findIndex(photo => photo.id === id);
+  if (index < 0) return;
+  closePhotoMenu();
+  photoIndex = index;
+  const photo = gallery[index];
+  $("#photoViewerTitle").textContent = photo.name;
+  $("#photoViewerInfo").textContent = photo.album;
+  $("#photoViewerError").hidden = true;
+  $("#photoZoomLevel").textContent = "";
+  $("#photoPrevious").disabled = index === 0;
+  $("#photoNext").disabled = index === gallery.length - 1;
+  photoScale = null;
+  photoImage.hidden = true;
+  photoImage.alt = photo.name;
+  if (!photoViewer.open) photoViewer.showModal();
+  photoImage.src = "photo-preview/" + encodeURIComponent(id);
+}
+
+function stepPhoto(offset) {
+  const photo = gallery[photoIndex + offset];
+  if (photo) viewPhoto(photo.id);
+}
+
+photoImage.onload = () => { photoImage.hidden = false; fitPhoto(); };
+photoImage.onerror = () => { photoImage.hidden = true; $("#photoViewerError").hidden = false; };
+photoViewer.onclose = () => {
+  closePhotoMenu();
+  photoIndex = -1;
+  photoDrag = null;
+  photoImage.hidden = true;
+  photoImage.removeAttribute("src");
+};
+photoViewer.onkeydown = event => {
+  if (photoMenu || event.altKey || event.ctrlKey || event.metaKey) return;
+  const actions = {
+    ArrowLeft: () => stepPhoto(-1), ArrowRight: () => stepPhoto(1),
+    "+": () => zoomPhoto(1.25), "=": () => zoomPhoto(1.25),
+    "-": () => zoomPhoto(0.8), "0": fitPhoto,
+  };
+  if (actions[event.key]) {
+    event.preventDefault();
+    actions[event.key]();
+  }
+};
+photoViewport.oncontextmenu = event => {
+  const photo = gallery[photoIndex];
+  if (photo) showPhotoMenu(event, photo.id);
+};
+photoViewport.addEventListener("wheel", event => {
+  if (event.deltaY === 0 || !photoImage.naturalWidth) return;
+  event.preventDefault();
+  zoomPhoto(event.deltaY < 0 ? 1.25 : 0.8, event);
+}, { passive: false });
+photoViewport.onpointerdown = event => {
+  if (event.button !== 0 || (!photoViewport.scrollLeft && !photoViewport.scrollTop
+    && photoViewport.scrollWidth <= photoViewport.clientWidth && photoViewport.scrollHeight <= photoViewport.clientHeight)) return;
+  photoDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: photoViewport.scrollLeft, top: photoViewport.scrollTop };
+  photoViewport.setPointerCapture(event.pointerId);
+  photoViewport.classList.add("dragging");
+};
+photoViewport.onpointermove = event => {
+  if (event.pointerId !== photoDrag?.id) return;
+  photoViewport.scrollTo(photoDrag.left + photoDrag.x - event.clientX, photoDrag.top + photoDrag.y - event.clientY);
+};
+photoViewport.onlostpointercapture = () => { photoDrag = null; photoViewport.classList.remove("dragging"); };
+new ResizeObserver(() => { if (photoScale === null) sizePhoto(); }).observe(photoViewport);
+$("#photoViewerClose").onclick = () => photoViewer.close();
+$("#photoPrevious").onclick = () => stepPhoto(-1);
+$("#photoNext").onclick = () => stepPhoto(1);
+$("#photoZoomIn").onclick = () => zoomPhoto(1.25);
+$("#photoZoomOut").onclick = () => zoomPhoto(0.8);
+$("#photoFit").onclick = fitPhoto;
+$("#photoExternal").onclick = () => {
+  const photo = gallery[photoIndex];
+  if (photo) run("openPhoto", { id: photo.id });
+};
+
 function appendPhotos() {
   const grid = $("#photosGrid");
   for (const photo of gallery.slice(shownPhotos, shownPhotos + 24)) {
     const tile = el("button", "photo-tile");
     tile.type = "button";
     tile.title = photo.name;
-    tile.setAttribute("aria-label", "Open " + photo.name);
-    tile.onclick = () => run("openPhoto", { id: photo.id });
+    tile.setAttribute("aria-label", "View " + photo.name);
+    tile.onclick = () => viewPhoto(photo.id);
+    tile.oncontextmenu = event => showPhotoMenu(event, photo.id);
     const img = el("img");
     img.loading = "lazy";
     img.decoding = "async";
