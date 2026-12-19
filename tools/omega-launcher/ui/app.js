@@ -1331,6 +1331,13 @@ function buildMods() {
   localStorage.removeItem("viMpServer");
   $("#viMpOpenPreview").onclick = () => run("openPreviewLauncher");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/VI-MP/VI-MP" });
+  const sixMToggle = row(byKey.OMEGA_ENV_OMEGA_SIX_M, true);
+  sixMToggle.classList.add("inline");
+  $("#sixMToggle").replaceWith(sixMToggle);
+  $("#sixMOpen").onclick = () => run("sixMOpen");
+  $("#sixMInstall").onclick = () => run("sixMInstall");
+  $("#sixMRemove").onclick = () => run("sixMRemove");
+  $("#sixMSource").onclick = () => run("url", { url: "https://github.com/traidy2222/FasterMP" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
   $("#revivedMpRemove").onclick = () => run("revivedMpRemove");
@@ -1698,6 +1705,17 @@ function renderState() {
     $("#viMpBrowse").disabled = !mp.canBrowse;
   }
 
+  const six = s.sixM || {};
+  $("#sixMCard").hidden = !s.sixM;
+  $("#sixMText").textContent = six.text || "";
+  $("#sixMChip").textContent = six.installed ? `Installed ${six.version}${six.on ? "" : " · off"}` : "Not installed";
+  $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
+  $("#sixMInstall").textContent = six.installed ? "Reinstall" : "Install SixM";
+  $("#sixMInstall").disabled = !six.canChange || !!six.pending;
+  $("#sixMRemove").hidden = !six.installed;
+  $("#sixMRemove").disabled = !six.canChange || !!six.pending;
+  $("#sixMOpen").hidden = !six.installed;
+  $("#sixMOpen").disabled = !six.canOpen;
   const revived = s.revivedMp || {};
   $("#revivedMpText").textContent = revived.text || "";
   $("#revivedMpChip").textContent = revived.installed ? [`Installed ${revived.version || ""}`.trim(), revived.on ? "" : "· off"].filter(Boolean).join(" ") : "Not installed";

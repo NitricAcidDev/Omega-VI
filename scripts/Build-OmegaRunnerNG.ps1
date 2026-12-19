@@ -206,6 +206,8 @@ END
     }
     & (Expand-RunnerTokens $manifest.package.runtimes.script $tokens) -Destination $slot -Components @($manifest.package.runtimes.components)
 
+    & (Join-Path $PSScriptRoot 'Get-OmegaSafeExit.ps1') -Cache $build -Destination (Join-Path $slot 'builtin-mods')
+
     # DLSS 5 Neural Rendering stays off until it is turned on in F1 or the launcher.
     $neuralTarget = Join-Path $slot $manifest.package.neuralRendering.target
     if (Test-Path -LiteralPath $NeuralRenderingDll -PathType Leaf) {

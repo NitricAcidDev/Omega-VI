@@ -69,6 +69,18 @@ cache, and custom-mod settings. ReVIvedMP launcher settings live under
 button verifies the official GitHub SHA-256. Current ReVIvedMP connections
 use a home network or VPN.
 
+Install **SixM / FasterMP** from **Mods**, then choose the **SixM** tile
+in the runner start menu. Press F8 in game to open its server browser.
+The session uses the active profile's graphics and controls, keeps separate
+saves, and loads the two SixM package DLLs. **Load SixM** in Settings is on
+by default. Turn it off to disable the tile while keeping the package installed.
+
+**SafeExit** and **Reduce low-FPS slow motion** are also on by default in
+Settings and apply to offline sessions. Their environment switches are
+`OMEGA_SAFE_EXIT=0` and `OMEGA_SIMULATION_STEP=0`. SafeExit's save
+support requires ViceHook. The simulation change checks the game build
+and original cap before changing it.
+
 The previous Kerosene MP runner tile and session commands are retired in
 Omega Runner NG. Its files and existing `kerosene-mp-saves` and sandbox data
 are retained; Omega does not migrate, overwrite, or delete them. Kerosene's

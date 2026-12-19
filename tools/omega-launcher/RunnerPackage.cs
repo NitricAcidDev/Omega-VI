@@ -12,6 +12,7 @@ internal static class RunnerPackage
     internal static string Root => Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
     private static readonly string[] CoreFiles = ["omega.exe", "graphics.tsv", "LICENSE",
         "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/CREDITS.txt"];
+    private static readonly string[] SafeExitFiles = ["builtin-mods/SafeExit.dll", "builtin-mods/SafeExit-LICENSE.txt"];
     private const long MaxCoreFile = 256L * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Package(string Build, Dictionary<string, string> Files);
@@ -65,7 +66,8 @@ internal static class RunnerPackage
         if (new FileInfo(path).Length > MaxCoreFile)
             throw new InvalidDataException("The runner package is too large.");
         using var archive = ZipFile.OpenRead(path);
-        if (archive.Entries.Count != CoreFiles.Length + 1)
+        if (archive.Entries.Count != CoreFiles.Length + 1 &&
+            archive.Entries.Count != CoreFiles.Length + SafeExitFiles.Length + 1)
             throw new InvalidDataException("Choose an Omega Runner NG package from the project releases.");
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
         foreach (var entry in archive.Entries)
@@ -75,12 +77,13 @@ internal static class RunnerPackage
             throw new InvalidDataException("The runner package has no valid manifest.");
         using var input = manifest.Open();
         var package = JsonSerializer.Deserialize<Package>(input, Json);
+        string[] requiredFiles = entries.Keys.Any(SafeExitFiles.Contains) ? [.. CoreFiles, .. SafeExitFiles] : CoreFiles;
         if (package?.Build is not { } build || !Regex.IsMatch(build, @"\A[a-f0-9]{16}\z") ||
-            package.Files is null || package.Files.Count != CoreFiles.Length)
+            package.Files is null || package.Files.Count != requiredFiles.Length || entries.Count != requiredFiles.Length + 1)
             throw new InvalidDataException("The runner package has an invalid version or file list.");
 
-        // Only the six known relative paths can be written, even if a ZIP declares other paths.
-        foreach (string name in CoreFiles)
+        // Only known relative paths can be written. Older releases had no bundled mod.
+        foreach (string name in requiredFiles)
         {
             if (!entries.TryGetValue(name, out var entry) || entry.Length <= 0 || entry.Length > MaxCoreFile ||
                 !package.Files.TryGetValue(name, out string? expected) || expected is null ||

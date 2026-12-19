@@ -32,7 +32,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
   and Grand Theft Auto V style key bindings. Button prompts follow what you use (keyboard, Xbox
   or PlayStation pictures) and show the key that really presses each button.
 - **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
-  rendering, plus the multiplayer options VI-MP and ReVIvedMP.
+  rendering, plus the multiplayer options VI-MP, ReVIvedMP and SixM / FasterMP.
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
   Sandbox or the multiplayer option, and for VI-MP and ReVIved the server and player count, with no
   paths, accounts or addresses.
@@ -245,6 +245,18 @@ own settings but loads nothing from the next start on.
 Frame generation for older RTX cards through someone else's **MFG unlocker** mod is a separate
 toggle under **Settings** (it downloads the mod at the next start).
 
+### Runner options
+
+**SafeExit** and **Reduce low-FPS slow motion** are on by default in the
+launcher's **Settings**. SafeExit is bundled with the runner for offline
+play. Its in-game prompt and save support require ViceHook.
+The offline simulation option raises the supported build's simulation step
+cap from about 67 ms to 150 ms. It can reduce slow-motion effects at low
+frame rates. It does not increase FPS.
+
+Credits go to [hamzahadu for SafeExit](https://github.com/hamzahadu/SafeExit/releases/tag/v1.0.1)
+and [luciadesanta for the simulation patch reference](https://github.com/luciadesanta/vodka-simulation-patch).
+
 ### Multiplayer
 
 These are separate multiplayer projects, not mods, but they are installed and switched from the same
@@ -255,6 +267,7 @@ a **Multiplayer** tile when one is installed.
 | --- | --- | --- |
 | [VI-MP](https://portwatch-vi.xyz/mods/#vi-mp) by bcortezf | Dedicated-server multiplayer with a server browser. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session | **Load VI-MP** |
 | [ReVIvedMP](https://github.com/ReVIvedMP/ReVIved-MP) | Community multiplayer. Omega installs and verifies the official Windows package, then opens its **Host or join** setup; current connections use a home network or VPN | **Load ReVivedMP** |
+| [SixM / FasterMP](https://github.com/traidy2222/FasterMP/releases/tag/p11.200) | Install from Mods, then launch the SixM tile and press **F8** in game for its server browser. Uses separate multiplayer saves | **Load SixM** (on by default) |
 
 ### Removed
 

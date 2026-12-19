@@ -32,7 +32,8 @@ if ($build -cne $plan.Hash) { throw 'The selected runner was built from differen
 
 $installed = Get-Content -LiteralPath (Join-Path $slot 'installed.json') -Raw | ConvertFrom-Json
 $coreFiles = @('omega.exe', 'graphics.tsv', 'LICENSE', 'licenses/D3D12MA-LICENSE.txt',
-    'licenses/D3D12MA-NOTICES.txt', 'licenses/CREDITS.txt')
+    'licenses/D3D12MA-NOTICES.txt', 'licenses/CREDITS.txt',
+    'builtin-mods/SafeExit.dll', 'builtin-mods/SafeExit-LICENSE.txt')
 $hashes = [ordered]@{}
 foreach ($name in $coreFiles) {
     $entry = @($installed.files | Where-Object { $_.name.Replace('\', '/') -ceq $name })

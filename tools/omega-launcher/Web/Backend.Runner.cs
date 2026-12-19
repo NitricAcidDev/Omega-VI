@@ -220,7 +220,7 @@ internal sealed partial class Backend
     }
 
     private bool LaunchIdle => !launchPending && !installingRunner && !kerosenePending && !viMpPending &&
-        !keroseneMultiPending && !meritlinePending && !revivedMpPending;
+        !keroseneMultiPending && !meritlinePending && !revivedMpPending && !sixMPending;
 
     private static object? SetPreviewGraphics(JsonObject args)
     {
@@ -285,7 +285,7 @@ internal sealed partial class Backend
 
     private object? LaunchPreview(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
-        bool soloSandbox = false, bool singleDirect = false)
+        bool soloSandbox = false, bool singleDirect = false, bool sixM = false)
     {
         string? exe = GamePath();
         string? runner = PreviewRunnerExe();
@@ -303,7 +303,10 @@ internal sealed partial class Backend
         if (keroseneSession || sandbox || openKeroseneLobby)
             return new { toast = "Kerosene Multiplayer is retired in Omega Runner NG. Use Mods → ReVIvedMP for multiplayer." };
         const bool coOpReady = false;
-        bool storyStart = !shadersOnly && !keroseneSession && !sandbox;
+        string? sixMSlot = SixMSlot();
+        if (sixM && (!SixMEnabled || sixMSlot is null))
+            return new { toast = "Install SixM in Mods and enable it in Settings first." };
+        bool storyStart = !shadersOnly && !keroseneSession && !sandbox && !sixM;
         bool viMp = storyStart && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
         if (viMpBrowser && !viMp) return new { toast = "Enable VI-MP and select game build 1.0.2.1." };
@@ -342,8 +345,11 @@ internal sealed partial class Backend
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";
-        // The start menu's ReVIvedMP tile: "1" opens Host or Join (the game closes and the
-        // launcher opens ReVIvedMP), "off" when switched off in Mods, "0" when not installed.
+        start.Environment["OMEGA_SIX_M_TILE"] = !SixMEnabled ? "off" : sixMSlot is null ? "missing" : "1";
+        start.Environment["OMEGA_EXCLUSIVE_MODS"] = sixM ? "1" : "0";
+        start.Environment["OMEGA_OFFLINE_SESSION"] = storyStart && !viMpBrowser ? "1" : "0";
+        start.Environment["OMEGA_SESSION_MULTIPLAYER"] = sixM || viMpBrowser ? "1" : "0";
+        // ReVIvedMP opens Host or Join after the runner closes.
         start.Environment["OMEGA_REVIVED_MP"] = !RevivedMpInstalled ? "0" : settings.RevivedMpOn ? "1" : "off";
         start.Environment["OMEGA_KEROSENE_OPEN_LOBBY"] = openKeroseneLobby ? "1" : "0";
         // The start menu's Single Player page: which mode this run plays, and whether Sandbox
@@ -534,6 +540,20 @@ internal sealed partial class Backend
         if (sandbox || soloSandbox) LockSandboxAchievements(start);
         // Settings changed in Sandbox come back to Story too.
         if (storyStart && !soloSandbox) SyncSoloSandboxProfile(SaveTitleDirectory(exe), storySaves);
+        if (sixM)
+        {
+            string data = SixMData;
+            Directory.CreateDirectory(data);
+            SeedMultiplayerDefaultSave(data, exe);
+            SyncGameSettingsTo(data, exe);
+            start.Environment["LARP_DATA_DIR"] = data;
+            start.Environment["LARP_MODS_DIR"] = sixMSlot!;
+            start.Environment["LARP_MODS"] = sixMSlot!;
+            start.Environment["LARP_NO_MODS"] = "0";
+            start.Environment["OMEGA_START_MENU"] = "1";
+            start.Environment["OMEGA_SINGLE_DIRECT"] = "1";
+            start.Environment["OMEGA_PRESENCE_MODE"] = "sixm";
+        }
         TrackRun(start, temporarySession, lobbyCode, keroseneSave);
         return null;
     }

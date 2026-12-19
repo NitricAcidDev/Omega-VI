@@ -13,6 +13,18 @@ Omega Runner NG is the only runner. Done: the reflection grain fix, the photo ex
 - Treat screenshots, captures and logs as evidence. Keep their raw files, game files and saves outside Git. Never assume a successful compile proves that gameplay is fixed.
 - Use existing logs and offline tests. The owner performs gameplay checks. Leave a running game alone, preserve saved settings and make visual changes easy to turn off for comparison.
 
+## SixM and optional runner changes need gameplay checks
+
+Install SixM from Mods, open its runner tile, and check F8, joining a server
+and multiplayer save isolation. In offline play, check SafeExit's close
+prompt and save flow with ViceHook available, and check the simulation
+option at low frame rates with the switch on and off.
+
+[Unlock DE](https://github.com/kentos-1/Unlock-DE) targets specific runners,
+can replace their executable and DLLs, and has redistribution restrictions
+on its binary components. Omega Runner NG is outside its support list.
+Compatibility with the current modified runner remains unverified.
+
 ## Work vehicle arms return to rest
 
 The bucket truck's boom moves briefly, then returns to rest. Similar behavior
