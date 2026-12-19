@@ -2,12 +2,17 @@
 
 ## Reflection and performance controls
 
-Settings → Reflections now includes the supported reflection defaults, ray-traced
-reflection tuning, history, probe, sun-shadow and Wave32 switches. It also shows
-the runner's actual reflection and GI quality rows. Existing rows remain available
-in Lighting or Game Quality. Explicit game-quality values take priority over the
-Omega default switches; Medium GI also takes priority over the full-resolution GI
-default. The Wave32 switch is experimental and remains on by default.
+Settings → Reflections shows ray-traced reflection tuning and history, reflection
+and mirror quality, screen-space samples, water reflection width and height, and
+water screen-space reflections. Each has one location in Settings. Lighting has
+global illumination, sun shadows and the probe option. Picture has Ray
+Reconstruction. Advanced has Wave32 shader exchange and the runner's graphics
+default switches. Explicit quality values take precedence over those defaults.
+Moving the controls preserves their saved keys and choices.
+
+The launcher build and an isolated WebView2 check passed. The Reflections tab
+showed eight controls, and each of the 18 checked Settings controls appeared
+once in its expected tab. No game was launched.
 
 Settings → Advanced includes the three CPU resource-setup switches. Launch-time
 switches apply to story, shader preparation and ReVIvedMP, and are forwarded to
