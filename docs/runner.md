@@ -69,11 +69,14 @@ cache, and custom-mod settings. ReVIvedMP launcher settings live under
 button verifies the official GitHub SHA-256. Current ReVIvedMP connections
 use a home network or VPN.
 
-The **SixM (sixm.win)** Mods card opens the latest official setup if SixM
-is missing. The card’s **Remove** action opens SixM’s own uninstaller.
+The **SixM (sixm.win)** Mods card downloads the current official Windows
+setup, verifies its release checksum and installs it in the background.
+**Reinstall** uses the same flow. **Remove** opens SixM’s own uninstaller.
 When installed and enabled, SixM has a separate start-menu
 tile alongside ReVIvedMP and any enabled VI-MP tile. Sign in,
-prepare a supported host and pick a server in SixM. SixM manages its own
+prepare a supported host and pick a server in SixM. The publisher lists
+[supported hosts](https://sixm.win/docs/player-alpha/). Preparing and joining
+with Omega Runner NG still needs an in-game check. SixM manages its own
 settings, saves and launcher updates. **Load SixM** is on by default and can be switched off in Mods or Settings.
 
 **SafeExit** and **Reduce low-FPS slow motion** are also on by default in

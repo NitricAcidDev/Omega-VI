@@ -220,7 +220,7 @@ internal sealed partial class Backend
     }
 
     private bool LaunchIdle => !launchPending && !installingRunner && !kerosenePending && !viMpPending &&
-        !keroseneMultiPending && !meritlinePending && !revivedMpPending;
+        !keroseneMultiPending && !meritlinePending && !revivedMpPending && !sixMPending;
 
     private static object? SetPreviewGraphics(JsonObject args)
     {

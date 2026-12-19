@@ -27,7 +27,7 @@ internal sealed partial class Backend
     private bool updatingMods;
 
     private bool ModInstallerBusy => kerosenePending || keroseneMultiPending ||
-        meritlinePending || viMpPending || revivedMpPending;
+        meritlinePending || viMpPending || revivedMpPending || sixMPending;
 
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;

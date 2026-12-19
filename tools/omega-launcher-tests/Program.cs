@@ -11,6 +11,24 @@ void Check(bool ok, string name)
 }
 
 // Ordering: numeric per part, not text; v-prefix ignored; pre-releases below the release.
+// SixM selects the setup for the release tag and rejects untrusted or unverified assets.
+const string sixMSetupUrl = "https://github.com/PlaySixM/launcher/releases/download/v9.2.7/SixM-Setup-v9.2.7.exe";
+string sixMHash = new('a', 64);
+string SetupRelease(string url, string digest) => $$"""
+    {"tag_name":"v9.2.7","draft":false,"assets":[
+      {"name":"SixM-Setup-v9.2.7.exe","browser_download_url":"{{url}}","size":275537867,"digest":"{{digest}}"}]}
+    """;
+using (var release = System.Text.Json.JsonDocument.Parse(SetupRelease(sixMSetupUrl, "sha256:" + sixMHash)))
+    Check(SixMSetup.ReadAsset(release.RootElement) == (sixMSetupUrl, 275537867L, sixMHash), "SixM accepts a verified setup larger than 256 MiB");
+foreach (var (url, digest) in new[] { (sixMSetupUrl, "sha256:invalid"), ("https://example.org/setup.exe", "sha256:" + sixMHash) })
+{
+    using var release = System.Text.Json.JsonDocument.Parse(SetupRelease(url, digest));
+    bool rejected = false;
+    try { SixMSetup.ReadAsset(release.RootElement); }
+    catch (InvalidDataException) { rejected = true; }
+    Check(rejected, "SixM rejects setup without official URL and checksum");
+}
+
 Check(ModReleases.Compare("0.3.2", "0.3.10") < 0, "0.3.2 < 0.3.10");
 Check(ModReleases.Compare("v0.3.2", "0.3.2") == 0, "v-prefix ignored");
 Check(ModReleases.Compare("V1.0.0", "v0.99.99") > 0, "major wins");

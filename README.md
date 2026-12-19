@@ -267,7 +267,7 @@ a **Multiplayer** tile when one is installed.
 | --- | --- | --- |
 | [VI-MP](https://portwatch-vi.xyz/mods/#vi-mp) by bcortezf | Dedicated-server multiplayer with a server browser. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session | **Load VI-MP** |
 | [ReVIvedMP](https://github.com/ReVIvedMP/ReVIved-MP) | Community multiplayer. Omega installs and verifies the official Windows package, then opens its **Host or join** setup; current connections use a home network or VPN | **Load ReVivedMP** |
-| [SixM (sixm.win)](https://github.com/PlaySixM/launcher/releases/latest) | Download from Mods. Once installed and enabled, SixM gets its own runner start-menu tile. Its official launcher manages sign-in, host setup, saves and servers | **Load SixM** |
+| [SixM (sixm.win)](https://github.com/PlaySixM/launcher/releases/latest) | Install from Mods. Omega downloads and verifies the official Windows setup. Once installed and enabled, SixM gets its own runner start-menu tile. Its official launcher manages sign-in, host setup, saves and servers | **Load SixM** |
 
 ### Removed
 
