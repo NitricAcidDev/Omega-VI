@@ -8,6 +8,12 @@ same marker as ReVIvedMP and VI-MP. Launcher captures taken under Runner
 NG reproduced the missing card in v849 and showed SixM between the
 other multiplayer cards after the fix, with Install and Load visible.
 
+In v851, Install SixM verifies the current official release download and
+runs setup from Mods. The checksum matched the full v0.2.43 download.
+The running launcher reported successful installation and showed Open
+SixM and Reinstall. Windows registered v0.2.43. Host preparation and
+joining a server with Omega Runner NG remain open in current issues.
+
 ## Current pickup — 14 December 2026
 
 [The v658 launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v658)
