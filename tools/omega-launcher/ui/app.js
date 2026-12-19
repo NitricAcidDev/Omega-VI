@@ -1017,7 +1017,7 @@ function buildPreviewGraphics() {
           def: "", emptyLabel: "Title default", get: () => result.quality ?? "mixed",
           disabled: result.playing,
           choices: Object.entries(qualityLabels),
-          help: "Sets the advanced options that support all four quality levels. Individual settings can still be changed below.",
+          help: "Sets the graphics options that support all four quality levels.",
           async onChange(value) {
             if (item.disabled || value === "mixed") return;
             item.disabled = true;
@@ -1056,11 +1056,6 @@ function buildPreviewGraphics() {
         const category = PREVIEW_SECTIONS[setting.key] || (setting.page === "untested" ? "game-quality" : "picture");
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
-        // Keep advanced game-quality rows in their existing page as well.
-        if (category === "reflections" && setting.page === "untested")
-          list.append(graphicsRow(setting, result, false));
-        if (category === "reflections" && ["ray_reconstruction", "reflection_quality", "water_reflection_ssr"].includes(setting.key))
-          $("#section-lighting .section-body").append(graphicsRow(setting, result, false));
       }
       renderState();
       filter();
@@ -1100,9 +1095,9 @@ const PREVIEW_SECTIONS = {
   lighting_quality: "lighting", directional_shadow_quality: "lighting",
   local_shadow_quality: "lighting", volumetrics_quality: "lighting", volumetrics_lighting_quality: "lighting",
   water_lighting_quality: "lighting", bvh_quality: "lighting",
-  ray_reconstruction: "reflections", global_illumination_quality: "reflections",
+  ray_reconstruction: "picture", global_illumination_quality: "lighting",
   reflection_quality: "reflections", mirror_quality: "reflections", ssro_sample_count: "reflections",
-  rt_directional_shadows: "reflections",
+  rt_directional_shadows: "lighting",
   water_reflection_res_x: "reflections", water_reflection_res_y: "reflections", water_reflection_ssr: "reflections",
   frame_generation: "framegen", frame_generator: "framegen", frame_warp: "framegen", reflex: "framegen",
   texture_detail: "memory", manual_mip_bias: "memory",

@@ -68,17 +68,6 @@ menu. The mod submits its menu from a ViceHook script loop. ViceHook source says
 alter saving or close the map automatically as a speculative fix. Inspect the
 ViceHook drawing/composition path, then check confirmation and Save & Exit from
 both gameplay and the pause map. No in-game validation has been performed.
-## Launcher reflection settings
-
-Settings → Reflections exposes the supported reflection, GI and sun-shadow
-switches and the corresponding game-quality settings; Settings → Advanced exposes
-the CPU resource-setup switches. Explicit game-quality values override the
-launcher defaults, and Medium GI takes precedence over the full-resolution GI
-default. The launcher forwards these environment settings when opening the SixM
-launcher with its Omega host selected. A real SixM launch still needs to verify
-that SixM passes them through to its runner. No reflection fix or FPS gain is
-verified by adding these controls.
-
 ## Maintain this file
 
 - Add newly discovered issues here with the affected build, profile, symptom, and best known way to reproduce them. Update the existing entry when new captures or logs change the diagnosis.
