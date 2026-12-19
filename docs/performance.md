@@ -15,17 +15,68 @@ preserve the render and/or output resolution; treat those values as
 
 ## Latest play-log observations · 19 December 2026
 
-The latest available ordinary gameplay log used DLSS frame generation at 4×,
-with brief pauses and resumptions. It is not a frame-generation-off benchmark.
-At the first DLSS evaluations, the log recorded 1920×1080 input → 1920×1080 output; it did not repeat the dimensions in the late samples. In late 5-second
-windows the host reported 21.6–26.3 base FPS at approximately 6,900–7,300
-draws per frame, with zero dropped draws and no pending pipelines in those
-windows. One separate 77.2 ms hitch at 9,870 draws logged 25.6 ms thin-list
-wait and 51.1 ms Reflex time; these are recorded fields, not necessarily
-additive causes. This observation does not compare patches or establish the
-cost of range hashing. Reproduce with a warm cache, fixed scene and camera,
-frame generation off, recorded render/output dimensions and GPU timing before
-attributing gains.
+The 17:30–18:45 ordinary play log from runner slot
+`v063-80f21666e1a66d49-38adfa5e` recorded 1920×1080 render → 1920×1080
+output at DLSS initialization, Ray Reconstruction preset F and a Neural
+Rendering evaluation. Frame generation was set to 4× and briefly paused in
+some stretches. The table uses the runner's base FPS counters after
+initialization and groups five-second windows by draw count. Windows below
+2,000 draws were excluded to reduce contamination from menus and transitions.
+Draw counts are a workload proxy and do not identify exact scenes.
+
+| Draws/frame | Windows | Median base FPS | Median frame ms | 95th-percentile window ms | Median preparation ms | Time to cut for 30 FPS at the median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2,000–3,999 | 77 | 24.3 | 41.1 | 48.0 | 4.6 | 7.8 ms |
+| 4,000–5,999 | 91 | 21.8 | 45.8 | 51.1 | 5.8 | 12.5 ms |
+| 6,000–7,999 | 129 | 20.5 | 48.8 | 54.5 | 6.6 | 15.5 ms |
+| 8,000–9,999 | 88 | 19.2 | 52.1 | 58.0 | 8.3 | 18.8 ms |
+| 10,000+ | 62 | 17.9 | 55.7 | 64.7 | 9.9 | 22.4 ms |
+
+The 95th percentile describes window averages. The log's per-frame GPU
+field had a median of zero in every group and cannot locate the bottleneck.
+There were no pipeline-related dropped draws in those windows and one
+sample with a pipeline being made. Late local memory was about 10.9 of
+14.3 GB (as reported in the log), with at least 2.9 GB of headroom and zero
+over-budget samples in the last three memory summaries. Median CPU copy
+time was 0.1–0.2 ms. At 8,000 or more draws the goal needs 36–40% less
+median frame time, and more to reach the 33.3 ms budget on slow frames.
+This ordinary session does not isolate frame generation or Neural Rendering.
+
+### Saved native 1080p GPU timing captures
+
+Both captures used 1920×1080 render → 1920×1080 output, DLAA, Ray
+Reconstruction preset F, and frame generation off. These are different
+workloads from each other and from the latest play session. GPU pass costs
+are weighted by the number of frames in the recorded graphics timing windows.
+
+| Capture | Base FPS | 1% low | Draws/frame | GPU busy | Ray Reconstruction | Graphics queue gaps | Waiting for CPU send |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 Dec, 12 timed windows | 29.1 | 18.5 | ~5,625 | 96.5% | 6.14 ms | 3.16 ms | 1.19 ms |
+| 17 Dec, 60 timed windows | 38.4 | 25.9 | ~2,261 | 99% | 5.81 ms | 2.41 ms | 0.97 ms |
+
+The CPU-send column is included in the graphics queue gaps. Waiting behind
+the copy queue accounted for 0.90 ms and 0.61 ms of those gaps, respectively.
+The older CPU sampling capture also spent most submit and command-list samples
+in waits (63% on the submit thread and at least 77% across list workers).
+It is useful for identifying functions such as descriptor table setup and
+write tracking, but its sampled percentages do not predict frame savings
+on the current runner.
+
+The measured queue gaps put a low ceiling on CPU submission changes in
+these captures. Keep resolution, RT, RR and the selected quality settings
+fixed. On the current build, profile a warm interior and a repeatable
+heavy city or foliage view and camera pan at native 1080p, with frame
+generation off. Preserve the selected NR setting in the temporary bench
+settings. The old harness explicitly turned NR off. Use `LARP_CARD_TIMES=1`
+for RR, queue gaps and title work. With NR active,
+`LARP_LOG=info,larp_gpu::dlss::nr=debug` enables its existing timer. Capture
+`gpu_eval_us` and `gpu_pass_us` from `DLSS neural rendering: GPU timing`.
+Keep this instrumentation separate from uninstrumented FPS runs. Follow the heavy
+capture to candidate changes that preserve output, such as redundant GPU
+copies or repeated work, and validate the frame-time tail and image
+stability on the same route. The saved captures do not establish a
+quality-preserving path to a stable 30 FPS in heavy scenes.
+
 ## GPU submission range storage · 18 December 2026
 
 Patch 157 reuses the allocated buffer when merging CPU-side ranges for GPU

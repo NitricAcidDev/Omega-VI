@@ -258,6 +258,18 @@ claiming a gain. Heaviest known scenes (city driving at 7,000–9,700 draws,
 the opening cinematic, the beach, dense foliage) are not covered by the
 unattended walk. Do not lower quality or add a cap to mask a bottleneck.
 
+The 19 December full session on the current runner had median base FPS of
+19.2 at 8,000–9,999 draws (52.1 ms) and 17.9 at 10,000+ draws (55.7 ms).
+DLSS initialized at 1920×1080 render → 1920×1080 output with Ray Reconstruction
+and Neural Rendering evaluated. Frame generation was set to 4×. The sampled
+pipeline backlog and VRAM counters do not explain the slowdown. Two saved
+native 1080p traces with frame generation off show 96.5–99% GPU utilization,
+about 6 ms for Ray Reconstruction, and only 2.4–3.2 ms of total graphics
+queue gaps. The next check is a current-build GPU timing capture of the heavy
+scene with frame generation off and matched quality settings. Use the
+[performance notes](performance.md#saved-native-1080p-gpu-timing-captures)
+for the frame-time breakdown and repeatable comparison conditions.
+
 **ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
 toggle like VI-MP and the other mods. Off leaves its installation and data in
 place and blocks Host or Join. Verify the toggle state and disabled launch
