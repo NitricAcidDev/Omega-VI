@@ -161,6 +161,8 @@ internal sealed partial class Backend
         start.Environment["VIMP_LOG_UPLOAD"] = "0";
         // Discord presence: VI-MP writes its log (server name, who is in) into the session mods folder.
         start.Environment["OMEGA_PRESENCE_MODE"] = "vimp";
+        start.Environment["OMEGA_OFFLINE_SESSION"] = "0";
+        start.Environment["OMEGA_SESSION_MULTIPLAYER"] = "1";
         start.Environment["OMEGA_PRESENCE_LOG_DIR"] = sessionMods;
         start.Environment["LARP_DATA_DIR"] = ViMpData;
         start.Environment["LARP_MODS_DIR"] = sessionMods;

@@ -71,6 +71,7 @@
     "scripts/lib/RunnerBuild.ps1",
     "scripts/New-OmegaMousePromptArt.ps1",
     "scripts/New-OmegaIcon.ps1",
+    "scripts/Get-OmegaSafeExit.ps1",
     "branding/omega.png"
   ],
 
@@ -93,6 +94,6 @@
       "target": "dlss/nvngx_dlssnr.dll",
       "signer": "NVIDIA Corporation"
     },
-    "requiredFiles": ["omega.exe", "graphics.tsv", "SDL3.dll"]
+    "requiredFiles": ["omega.exe", "graphics.tsv", "SDL3.dll", "builtin-mods\\SafeExit.dll", "builtin-mods\\SafeExit-LICENSE.txt"]
   }
 }
