@@ -1,0 +1,87 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2360,8 +2360,35 @@
+     (0x70..=0x7B).contains(&vk) && !matches!(vk, 0x73..=0x77 | 0x7A)
+ }
+
++fn six_m_shortcuts() -> bool {
++    static ACTIVE: OnceLock<bool> = OnceLock::new();
++    *ACTIVE.get_or_init(|| {
++        if std::env::var_os("OMEGA_SIXM_KEYS").is_some_and(|value| value == "0") {
++            return false;
++        }
++        std::env::current_exe().is_ok_and(|exe| {
++            exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case("vodka.exe"))
++                && exe.ancestors().nth(3).is_some_and(|root| root.join("sixm-host-profile.json").is_file())
++        })
++    })
++}
++
++fn six_m_overlay_hotkeys(mut keys: [u8; 2]) -> [u8; 2] {
++    let six_m_key = |key| matches!(key, 0x71..=0x75);
++    if six_m_key(keys[0]) { keys[0] = 0x70; } // F1
++    if six_m_key(keys[1]) { keys[1] = 0x78; } // F9
++    if keys[0] == keys[1] { [0x70, 0x78] } else { keys }
++}
++
++#[test]
++fn six_m_leaves_f2_through_f6_available() {
++    assert_eq!(six_m_overlay_hotkeys([0x71, 0x72]), [0x70, 0x78]);
++    assert_eq!(six_m_overlay_hotkeys([0x79, 0x7B]), [0x79, 0x7B]);
++    assert_eq!(six_m_overlay_hotkeys([0x78, 0x72]), [0x70, 0x78]);
++}
++
+ pub(super) fn overlay_hotkeys() -> [u8; 2] {
+-    load_bindings().map_or(DEFAULT_HOTKEYS, |b| {
++    let keys = load_bindings().map_or(DEFAULT_HOTKEYS, |b| {
+         let mut keys = b.hotkeys;
+         for (key, default) in keys.iter_mut().zip(DEFAULT_HOTKEYS) {
+             if !overlay_hotkey_allowed(*key) {
+@@ -2369,7 +2396,8 @@
+             }
+         }
+         if keys[0] == keys[1] { DEFAULT_HOTKEYS } else { keys }
+-    })
++    });
++    if six_m_shortcuts() { six_m_overlay_hotkeys(keys) } else { keys }
+ }
+
+ pub(super) fn capturing_rebind() -> bool {
+@@ -3839,7 +3867,7 @@
+     if crate::mouselook::ui_mode() != UiMode::None {
+         return;
+     }
+-    drop_first_person_key(keys, first_person_f5_kept() && crate::firstperson::available());
++    drop_first_person_key(keys, !six_m_shortcuts() && first_person_f5_kept() && crate::firstperson::available());
+     if let Some(b) = load_bindings() {
+         filter_bound_keys(keys, &b);
+         if dialogue_focused() {
+@@ -4374,18 +4402,24 @@
+             if !is_repeat && !MENU_OPEN.load(Relaxed) {
+                 // SAFETY: query modifiers without stealing the mod's function keys.
+                 let mod_chord = unsafe { GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x12) < 0 };
++                let six_m = six_m_shortcuts();
+                 match wparam {
+-                    0x74 /* VK_F5 */ if mod_chord => {
++                    0x76 /* VK_F7 */ if six_m && mod_chord && crate::firstperson::available()
++                        && crate::mouselook::playtime_in_world() && crate::mouselook::ui_mode() == UiMode::None =>
++                    {
++                        crate::firstperson::set(!crate::firstperson::on());
++                    }
++                    0x74 /* VK_F5 */ if !six_m && mod_chord => {
+                         let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
+                         tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (Ctrl+Alt+F5)");
+                     }
+                     0x74 /* VK_F5 */
+-                        if crate::firstperson::available() && crate::mouselook::playtime_in_world()
++                        if !six_m && crate::firstperson::available() && crate::mouselook::playtime_in_world()
+                             && crate::mouselook::ui_mode() == UiMode::None =>
+                     {
+                         crate::firstperson::set(!crate::firstperson::on());
+                     }
+-                    0x75 /* VK_F6 */ if mod_chord => {
++                    0x75 /* VK_F6 */ if !six_m && mod_chord => {
+                         let unlocked = !USER_UNLOCKED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
+                         if unlocked {
+                             crate::mouselook::set_captured(hwnd, false);

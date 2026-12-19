@@ -60,7 +60,7 @@ var sixMConfig = System.Text.Json.Nodes.JsonNode.Parse("""
     """)!.AsObject();
 Check(SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\Runner", true, out bool usesOmega) &&
       usesOmega && sixMConfig["active_install"]!.GetValue<string>() == "install-2" &&
-      sixMConfig["installs"]![1]!["host"]!.GetValue<string>() == "custom" &&
+      sixMConfig["installs"]![1]!["host"]!.GetValue<string>() == "vodka" &&
       sixMConfig["installs"]![1]!["game_dir"]!.GetValue<string>() == @"E:\Game" &&
       sixMConfig["installs"]![1]!["host_dir"]!.GetValue<string>() == @"E:\Runner" &&
       !sixMConfig["settings"]!["start_with_windows"]!.GetValue<bool>() &&
@@ -71,10 +71,12 @@ Check(!SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\Runner", false, out us
 sixMConfig["active_install"] = "install-1";
 sixMConfig["installs"]![0]!["host"] = "larp";
 sixMConfig["installs"]![0]!["host_dir"] = @"E:\Larp";
-Check(SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\NextRunner", false, out usesOmega) &&
+Check(SixMProfile.Configure(sixMConfig, @"E:\MovedGame", @"E:\NextRunner", false, out usesOmega) &&
       !usesOmega && sixMConfig["active_install"]!.GetValue<string>() == "install-1" &&
-      sixMConfig["installs"]![0]!["host_dir"]!.GetValue<string>() == @"E:\Larp",
-      "SixM preserves a configured host while updating Omega's folders");
+      sixMConfig["installs"]![0]!["host_dir"]!.GetValue<string>() == @"E:\Larp" &&
+      sixMConfig["installs"]![1]!["game_dir"]!.GetValue<string>() == @"E:\MovedGame" &&
+      sixMConfig["installs"]![1]!["host_dir"]!.GetValue<string>() == @"E:\NextRunner",
+      "SixM refreshes Omega's moved game and runner folders while preserving another host");
 
 Check(ModReleases.Compare("0.3.2", "0.3.10") < 0, "0.3.2 < 0.3.10");
 Check(ModReleases.Compare("v0.3.2", "0.3.2") == 0, "v-prefix ignored");

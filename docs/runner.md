@@ -75,17 +75,21 @@ setup, verifies its release checksum and installs it in the background.
 When installed and enabled, SixM has a separate start-menu
 tile alongside ReVIvedMP and any enabled VI-MP tile. Sign in,
 prepare a [supported host](https://sixm.win/docs/player-alpha/) and pick a
-server in SixM. Opening from Omega fills the game and host folders in an
-Omega Runner NG Custom host profile. An existing configured host stays
-selected. SixM currently marks Custom hosts unsupported for servers that
-require its reviewed runtime and spawn capabilities.
+server in SixM. Opening from Omega stages the installed runner in the
+VODKA fork layout and fills the folders in the Omega Runner NG profile.
+The staged runner keeps its actual Omega build identity. Omega refreshes
+the game and runner paths on each handoff. When either path changes, use
+Prepare again in SixM. ReVIvedMP and VI-MP also use the current game path
+each time they open. An existing configured SixM host stays selected.
+Prepare in SixM creates its private copy
+and saves. A live join still needs verification.
 
-SixM's Prepare operation uses per-installation multiplayer saves. For the
-Omega custom handoff, Omega passes a separate sixm-win data directory
-under the active player profile. It passes the normal Omega mod folders
-so the mod menu uses its existing settings. SixM controls which mods load
-in its prepared profiles for supported hosts. New installs from Omega have
-Start with Windows off. **Mod updates** includes SixM's installed version, individual
+SixM controls mods in its prepared host. For the Omega host, SixM uses
+F2–F6, a conflicting Omega stats shortcut moves to F9, a conflicting
+settings shortcut falls back to F1, and first person uses Ctrl+Alt+F7.
+Set OMEGA_SIXM_KEYS=0 in the host environment to restore the normal Omega
+shortcut routing. The Mods button and start tile share a warning with
+Do not show again. New installs from Omega have Start with Windows off. **Mod updates** includes SixM's installed version, individual
 updates and **Update all**. **Load SixM** is on by default and can be switched
 off in Mods or Settings.
 
