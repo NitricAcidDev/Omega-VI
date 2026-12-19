@@ -243,7 +243,7 @@ records `minigame pad fallback changed`. Not yet played. To check: Space and
 Enter select in the phone and pause menu, Space still jumps on foot without
 opening anything, and keys still work in a minigame such as lockpicking.
 
-**FPS is below the 30 base-FPS target and GPU-bound.** The owner wants a
+**Heavy scenes miss the 30 base-FPS target.** The owner wants a
 locked 30 base FPS everywhere at native 1080p (Series X, hardware RT, DLAA,
 frame generation off), heavy scenes included, with 1% lows near 30 as a
 pass/fail measure; second target 28–32 at 3840×2160 output with DLSS Quality
@@ -281,6 +281,18 @@ same heavy view without per-pass diagnostics, then investigate why the
 title's command-list submissions reach the GPU late. See the
 [heavy-save capture](performance.md#native-1080p-heavy-save-capture--19-december-2026)
 for methods and test results.
+
+The [heavy-scene code audit](fps-revamp-plan.md#heavy-scene-code-audit--19-december-2026)
+found that the title's submission call waits for all thin-list translations
+before either early native sends or the optional submission worker can start.
+The late trace also shows one texture readback blocking a candidate split per
+frame. The guard preserves exposure read timing. Next, measure first-ready
+and last-ready native lists with the same release-build workload, with and
+without detail timing. Prototype earlier sends only for a dependency-closed
+prefix once the trace confirms a useful overlap. Keep readback publication
+at the whole-call tail. Recheck matching frames, flicker and fences before
+shipping. This supersedes the earlier assumption that the GPU is the limit
+in every heavy scene.
 
 **ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
 toggle like VI-MP and the other mods. Off leaves its installation and data in

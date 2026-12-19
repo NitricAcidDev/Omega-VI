@@ -130,6 +130,21 @@ setup rejected redirected model search paths. For future diagnostics, place
 the signed DLSS and Streamline runtime directories on direct local paths.
 Verify that the log records an NR evaluation before using the sample.
 
+### Queue attribution and title draws
+
+Over 1,636 timed frames in the same analysis window, graphics queue work was
+45.16 ms. The 17.75 ms between marked lists was made up of 10.34 ms before
+the next submission had been sent, 6.66 ms after it had been sent, and
+0.75 ms between lists of one submission. Copy-queue waits accounted for
+2.45 ms of the after-send category. About 5.66 ms of the after-send gaps
+followed copy-back lists, whose marked copy work was 0.33 ms. These
+classifications overlap. The gaps can also contain unmarked work, and
+timestamp readbacks measured by this capture cost an estimated 0.73 ms
+per frame. The diagnostics build additionally ran readback verification
+that performs comparison copies. See the
+[code audit](fps-revamp-plan.md#heavy-scene-code-audit--19-december-2026)
+for the release-build comparison and candidate changes.
+
 ## GPU submission range storage · 18 December 2026
 
 Patch 157 reuses the allocated buffer when merging CPU-side ranges for GPU
