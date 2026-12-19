@@ -121,7 +121,7 @@ internal sealed partial class Backend
             case "openPreviewLauncher": return OpenPreviewLauncher();
             case "openLegacyLauncher" when PreviewMode: return OpenLegacyLauncher();
             case "previewCatalog" when PreviewMode: return PreviewState();
-            case "qualityPresets" when PreviewMode: return QualityPresetList();
+            case "qualityPresets" when PreviewMode: return QualityPresetState();
             case "qualityPresetApply" when PreviewMode: return ApplyQualityPreset(args);
             case "qualityPresetSave" when PreviewMode: return SaveQualityPreset(args);
             case "qualityPresetRemove" when PreviewMode: return RemoveQualityPreset(args);
@@ -837,7 +837,6 @@ internal sealed partial class Backend
             legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, LegacyExeName)),
             previewLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
             previewSelected = preview,
-            qualityProfile = preview ? CurrentQualityProfile() : null,
             gameValid = game is not null,
             gameDirectory,
             playerProfiles = preview ? new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),

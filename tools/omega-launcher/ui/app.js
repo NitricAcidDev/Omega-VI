@@ -99,7 +99,10 @@ function set(key, value) {
   recent.set(key, Date.now());
   values[key] = value;
   refreshAll();
-  return run("set", { key, value });
+  return run("set", { key, value }).then(result => {
+    if (key.startsWith("OMEGA_ENV_")) updateQualityPickers();
+    return result;
+  });
 }
 function applyF1Preset(key) {
   return setMany({ ...(F1_PRESETS[key] || {}), OMEGA_MENU_PRESET: key });
@@ -172,6 +175,7 @@ function select(item, onChange) {
       const o = el("button", value === v ? "on" : "", text);
       if (tip) o.dataset.tip = tip;
       o.setAttribute("role", "option");
+      o.setAttribute("aria-selected", String(value === v));
       o.onclick = () => { closeMenu(); if (value !== current(item)) onChange(value); b.focus(); };
       o.onpointerenter = () => mark(i);
       menu.append(o);
@@ -378,7 +382,10 @@ function show(name) {
   if (!$("#page-" + name)) return;
   closeMenu();
   page = name;
-  if (name === "settings" || name === "home") window.refreshPreviewGraphics?.();
+  if (name === "settings" || name === "home") {
+    window.refreshPreviewGraphics?.();
+    updateQualityPickers();
+  }
   $$(".page").forEach(p => p.classList.toggle("shown", p.id === "page-" + name));
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
@@ -861,46 +868,23 @@ document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
 const QUALITY_PRESETS = [
-  { id: "fps", name: "Omega FPS", help: "Turns off Omega's reflection tuning and uses the title's automatic reflection defaults." },
-  { id: "quality", name: "Omega Quality", help: "Uses Omega's current reflection tuning, longer history, and graphics defaults." },
+  ["fps", "Omega FPS", "Turns off Omega's reflection tuning and uses the title's automatic reflection defaults."],
+  ["quality", "Omega Quality", "Uses Omega's reflection tuning, longer history, and graphics defaults."],
 ];
-let savedQualityPresets = [];
-let selectedQualityPreset = "";
+let activeQualityPreset = "current";
 let qualityPresetBusy = false;
-const qualityPresetButtons = [];
+let qualityPresetRequest = 0;
+const qualityPresetItem = { label: "Quality preset", local: true, virtual: true,
+  get: () => activeQualityPreset, choices: [["current", "Current settings"], ...QUALITY_PRESETS] };
 const qualityPresetPickers = [];
 
 function buildQualityPresets() {
-  for (const preset of QUALITY_PRESETS) {
-    const homeButton = el("button", "btn", preset.name);
-    homeButton.dataset.tip = preset.help;
-    $("#homeQualityOptions").append(homeButton);
-    const option = el("button", "btn quality-option");
-    option.append(el("strong", null, preset.name), el("small", "muted", preset.help));
-    $("#qualityOptions").append(option);
-    for (const button of [homeButton, option]) {
-      button.dataset.qualityProfile = preset.id;
-      button.onclick = () => applyQualityPreset(preset.id);
-      qualityPresetButtons.push(button);
-    }
-  }
-  for (const host of [$("#homeSavedPresets"), $("#settingsSavedPresets")]) {
-    const item = { label: "Saved quality preset", local: true, virtual: true,
-      get: () => selectedQualityPreset, choices: [] };
-    const picker = select(item, id => { selectedQualityPreset = id; renderQualityPresets(); });
-    const apply = el("button", "btn", "Apply");
-    apply.onclick = () => applyQualityPreset(selectedQualityPreset);
-    host.append(picker, apply);
-    const remove = host.id === "settingsSavedPresets" ? el("button", "btn ghost", "Remove") : null;
-    if (remove) {
-      host.append(remove);
-      remove.onclick = () => {
-        const preset = savedQualityPresets.find(preset => preset.id === selectedQualityPreset);
-        if (preset) confirmBox({ title: "Remove quality preset?", text: preset.name,
-          yes: "Remove", danger: true, cmd: "qualityPresetRemove", args: { id: preset.id } });
-      };
-    }
-    qualityPresetPickers.push({ host, item, picker, apply, remove });
+  for (const host of [$("#homeQualityPicker"), $("#settingsQualityPicker")]) {
+    const picker = select(qualityPresetItem, id => {
+      if (id !== "current") changeQualityPreset("qualityPresetApply", { id });
+    });
+    host.append(picker);
+    qualityPresetPickers.push(picker);
   }
   $("#manageQualityPresets").onclick = () => {
     show("settings");
@@ -909,10 +893,7 @@ function buildQualityPresets() {
   $("#saveQualityPreset").onsubmit = event => {
     event.preventDefault();
     const name = $("#qualityPresetName");
-    changeQualityPreset("qualityPresetSave", { name: name.value }, result => {
-      name.value = "";
-      selectedQualityPreset = result.id;
-    });
+    changeQualityPreset("qualityPresetSave", { name: name.value }, () => { name.value = ""; });
   };
 }
 
@@ -920,26 +901,40 @@ function renderQualityPresets() {
   const enabled = state.previewSelected && state.previewAvailable;
   $("#homeQualityPresets").hidden = !enabled;
   const disabled = !enabled || state.running || qualityPresetBusy;
-  for (const button of qualityPresetButtons) {
-    button.disabled = disabled;
-    button.setAttribute("aria-pressed", String(state.qualityProfile === button.dataset.qualityProfile));
-  }
-  for (const button of $("#saveQualityPreset").elements) button.disabled = disabled;
-  for (const { host, item, picker, apply, remove } of qualityPresetPickers) {
-    host.hidden = savedQualityPresets.length === 0;
-    item.choices = [["", "Choose a saved preset"], ...savedQualityPresets.map(({ id, name }) => [id, name])];
+  for (const picker of qualityPresetPickers) {
     picker.refresh();
     picker.querySelector("button").disabled = disabled;
-    apply.disabled = disabled || !selectedQualityPreset;
-    if (remove) remove.disabled = disabled || !selectedQualityPreset;
   }
+  for (const button of $("#saveQualityPreset").elements) button.disabled = disabled;
 }
 
 async function refreshQualityPresets() {
   if (!state.previewSelected) return;
-  savedQualityPresets = await call("qualityPresets");
-  if (!savedQualityPresets.some(preset => preset.id === selectedQualityPreset)) selectedQualityPreset = "";
+  const request = ++qualityPresetRequest;
+  const { active, presets } = await call("qualityPresets");
+  if (request !== qualityPresetRequest) return;
+  activeQualityPreset = active;
+  qualityPresetItem.choices = [
+    ...(active === "current" ? [["current", "Current settings"]] : []),
+    ...QUALITY_PRESETS, ...presets.map(({ id, name }) => [id, name]),
+  ];
+
+  $("#savedQualityPresets").hidden = presets.length === 0;
+  const rows = $("#savedQualityPresetRows");
+  rows.replaceChildren(...presets.map(preset => {
+    const entry = el("li");
+    const remove = el("button", "btn ghost", "Remove");
+    remove.setAttribute("aria-label", "Remove " + preset.name);
+    remove.onclick = () => confirmBox({ title: "Remove quality preset?", text: preset.name,
+      yes: "Remove", danger: true, cmd: "qualityPresetRemove", args: { id: preset.id } });
+    entry.append(el("span", null, preset.name), remove);
+    return entry;
+  }));
   renderQualityPresets();
+}
+
+function updateQualityPickers() {
+  if (!qualityPresetBusy) refreshQualityPresets().catch(error => toast(error.message));
 }
 
 async function changeQualityPreset(command, args, done) {
@@ -949,18 +944,14 @@ async function changeQualityPreset(command, args, done) {
   try {
     const result = handle(await call(command, args));
     done?.(result);
+    await refreshQualityPresets();
     if (command === "qualityPresetApply") await window.refreshPreviewGraphics();
-    else await refreshQualityPresets();
   } catch (error) {
     toast(error.message);
   } finally {
     qualityPresetBusy = false;
     renderQualityPresets();
   }
-}
-
-function applyQualityPreset(id) {
-  if (id) changeQualityPreset("qualityPresetApply", { id });
 }
 
 const SETTINGS_GROUPS = [
@@ -1140,6 +1131,7 @@ function buildPreviewGraphics() {
         try {
           await call("previewSet", { key: setting.key, value });
           setting.value = value;
+          updateQualityPickers();
           if (setting.key === "resolution" || setting.key === "upscaler" ||
               menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
             await loadPreviewGraphics();
@@ -1175,6 +1167,7 @@ function buildPreviewGraphics() {
             item.disabled = true;
             qualityRow.refresh();
             await run("previewQuality", { value });
+            updateQualityPickers();
             await loadPreviewGraphics();
           },
         };

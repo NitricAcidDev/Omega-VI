@@ -520,11 +520,12 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .settings-tabs button.on { color: var(--accent); border-color: var(--line-hot); background: var(--input); }
 .quality-home { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .quality-home h4, .quality-custom h4 { margin: 0; }
-.quality-home-actions, .quality-saved, .quality-save { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.quality-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.quality-option { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px; text-align: left; }
-.quality-option strong { font-size: 15px; }
-[data-quality-profile][aria-pressed="true"] { border-color: var(--line-hot); color: var(--accent); }
+.quality-picker .select { width: min(300px, 100%); min-width: 0; max-width: none; }
+.quality-save { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quality-saved summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.quality-saved ul { max-width: 400px; padding: 0; margin: 6px 0 0; list-style: none; }
+.quality-saved li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }
+.quality-saved li span { overflow-wrap: anywhere; }
 .quality-custom { display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .quality-custom p { margin: 0; }
 .quality-save input {
@@ -532,9 +533,6 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
   border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; font: inherit;
 }
 .quality-save label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (max-width: 630px) {
-  .quality-options { grid-template-columns: 1fr; }
-}
 #page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
 #page-settings .section, #previewGraphics { width: 100%; }
 #previewGraphics .card-head { flex-wrap: wrap; }
