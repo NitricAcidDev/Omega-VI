@@ -19,10 +19,11 @@ With SixM and VI-MP enabled, the start menu could put SixM over ReVIvedMP
 because both adjacent multiplayer pairs were assigned to the same row.
 Patch 168 groups tiles into disjoint rows. Check all three tiles in game.
 The SixM tile appears only for an enabled, installed launcher.
-Check that Mods opens the latest release before install and SixM afterward.
-SixM owns the game setup and server
-connection. Omega Runner NG compatibility with SixM's host preparation
-still needs a gameplay check. In offline play, check SafeExit's close
+Mods installs the checksum-verified official SixM setup and exposes Open
+SixM afterward. Check the installer registration, then use SixM’s
+Installations page to prepare a host. An Omega Runner NG prepare-and-join
+check is still outstanding. SixM’s supported upstream hosts are documented
+in its player guide. In offline play, check SafeExit's close
 prompt and save flow with ViceHook available, and check the simulation
 option at low frame rates with the switch on and off.
 

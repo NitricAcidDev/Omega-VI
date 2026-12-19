@@ -1341,6 +1341,7 @@ function buildMods() {
   const sixMToggle = row(byKey.OMEGA_ENV_OMEGA_SIX_M, true);
   sixMToggle.classList.add("inline");
   $("#sixMToggle").replaceWith(sixMToggle);
+  $("#sixMInstall").onclick = () => run("sixMInstall");
   $("#sixMOpen").onclick = () => run("sixMOpen");
   $("#sixMRemove").onclick = () => run("sixMRemove");
   $("#sixMSource").onclick = () => run("url", { url: "https://github.com/PlaySixM/launcher" });
@@ -1716,7 +1717,10 @@ function renderState() {
   $("#sixMText").textContent = six.text || "";
   $("#sixMChip").textContent = six.installed ? `Installed${six.on ? "" : " · off"}` : "Not installed";
   $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
-  $("#sixMOpen").textContent = six.installed ? "Open SixM" : "Install SixM";
+  $("#sixMOpen").hidden = !six.installed;
+  $("#sixMInstall").textContent = six.pending ? "Installing…" : six.installed ? "Reinstall" : "Install SixM";
+  $("#sixMInstall").disabled = !six.canInstall;
+  $("#sixMInstall").classList.toggle("busy", !!six.pending);
   $("#sixMRemove").hidden = !six.installed;
   $("#sixMRemove").disabled = !six.canRemove;
   $("#sixMOpen").disabled = !six.canOpen;
