@@ -69,11 +69,12 @@ cache, and custom-mod settings. ReVIvedMP launcher settings live under
 button verifies the official GitHub SHA-256. Current ReVIvedMP connections
 use a home network or VPN.
 
-The **SixM** tile and the **Mods** card open the official SixM launcher from
-sixm.win. If it is missing, they open the v0.2.43 setup release. Sign in,
+The **SixM (sixm.win)** Mods card opens the latest official setup if SixM
+is missing. The card’s **Remove** action opens SixM’s own uninstaller.
+When installed and enabled, SixM has a separate start-menu
+tile alongside ReVIvedMP and any enabled VI-MP tile. Sign in,
 prepare a supported host and pick a server in SixM. SixM manages its own
-settings, saves and launcher updates. The **SixM (sixm.win)** switch in
-Omega Settings is on by default.
+settings, saves and launcher updates. **Load SixM** is on by default and can be switched off in Mods or Settings.
 
 **SafeExit** and **Reduce low-FPS slow motion** are also on by default in
 Settings and apply to offline sessions. Their environment switches are
