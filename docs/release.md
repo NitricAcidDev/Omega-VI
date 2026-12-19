@@ -4,6 +4,11 @@ Build Omega Runner NG from the release commit first. Run this from the
 same clean checkout and point it at the installed runner slot and the
 local upstream checkout used to build it.
 
+Follow the release bump rules in [AGENTS.md](../AGENTS.md) and set
+`VersionPrefix` in `tools/omega-launcher/OmegaLauncher.csproj` before cutting
+the release. Tag that commit `vMajor.Minor.Hotfix`. The commit count remains
+a separate build number for support and checkout updates.
+
 ```powershell
 .\scripts\Pack-OmegaRelease.ps1 -OutputDirectory 'C:\Release\Omega-VI' -RunnerDirectory '<runner slot>' -UpstreamCheckout '<upstream checkout>'
 ```

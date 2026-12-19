@@ -17,6 +17,10 @@ internal sealed partial class Launcher
             .FirstOrDefault(a => a.Key == key)?.Value is { Length: > 0 } value ? value : null;
 
     internal static readonly string? BuiltVersion = BuiltMetadata("OmegaVersion");
+    internal static readonly string? ReleaseVersion = BuiltMetadata("OmegaReleaseVersion");
+    internal static string VersionLabel(string? build) => ReleaseVersion is { } release
+        ? build is null ? $"v{release}" : $"v{release} (build {build})"
+        : build is null ? "" : $"v{build}";
     internal static readonly string? BuiltCommit = BuiltMetadata("OmegaCommit");
 
     /// Runs after the launcher closed: pull, build, install, record. With -Ui
@@ -276,12 +280,14 @@ internal sealed partial class Launcher
 
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
             $version = (git -C $Repo rev-list --count HEAD)
-            Log ('', ('Up to date: v{0} ({1})' -f $version, $after))
-            if ($Ui) { Mark ('ok|{0}|{1}|{2}|{3}' -f $version, $after, $before, $count) } else {
+            $release = ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -split '\+')[0]
+            $label = if ($release -match '^\d+\.\d+\.\d+$') { "v$release (build $version)" } else { "v$version" }
+            Log ('', ('Up to date: {0} ({1})' -f $label, $after))
+            if ($Ui) { Mark ('ok|{0}|{1}|{2}|{3}|{4}' -f $version, $after, $before, $count, $label) } else {
                 Write-Progress -Id 2 -Activity 'Done' -Completed
                 Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
                 Write-Host ''
-                Write-Host ('  Omega VI is up to date: v{0} ({1}).' -f $version, $after) -ForegroundColor Green
+                Write-Host ('  Omega VI is up to date: {0} ({1}).' -f $label, $after) -ForegroundColor Green
                 Write-Host '  If the shaders changed, the first start prepares them again.' -ForegroundColor DarkGray
             }
             $ok = $true

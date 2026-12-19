@@ -42,6 +42,18 @@ These rules are binding for every agent (Claude, Codex or another tool). [HANDOF
 
 **Documents.** Record every diagnosis or verification in `docs/current-issues.md` and every measurement in `docs/performance.md`. Keep all markdown files in the repository free of personal names and machine names: say "the owner" or "the user", and use `<repo>` or `<locks>` for paths, as above.
 
+## Release versions
+
+The launcher displays `Major.Minor.Hotfix` alongside the Git commit count,
+for example `v0.2.0 (build 868)`. Set the release version once in
+`tools/omega-launcher/OmegaLauncher.csproj` (`VersionPrefix`). At release
+cut, bump **Major** for breaking product changes, **Minor** for new features
+or backward-compatible improvements, or **Hotfix** for a fixes-only release.
+Reset the lower components to zero after a Major or Minor bump. Leave it
+alone for routine commits within a release. Git supplies the build number
+and SHA. Use `vMajor.Minor.Hotfix` for new GitHub release tags and keep
+existing tags intact. See [the release guide](docs/release.md).
+
 ## Build and run
 
 - Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Omega.ps1` to build and install the runner (`scripts\Build-OmegaRunner.ps1`: the runner's source in `third_party\runner` with the `scripts\runner-*.patch` files, see [the runner](docs/runner.md); never edit `third_party\runner` itself) and the launcher, and create `Omega VI Launcher.lnk`. The runner is installed as `%LOCALAPPDATA%\Omega\runner\omega.exe`; it is the only runner. Use `-ShortcutDirectory` for an existing install root.

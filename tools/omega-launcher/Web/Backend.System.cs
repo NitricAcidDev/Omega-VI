@@ -178,16 +178,20 @@ internal sealed partial class Backend
     private bool verifying;
     private string updateText = "";
 
-    /// `v<commits> · <commit> · <commit date> · updated <date>`.
+    /// Release and build numbers, followed by source and update details.
     private string VersionText()
     {
         string? head = Git("rev-parse", "--short=7", "HEAD");
         string? sha = BuiltCommit ?? head;
-        if (sha is null)
-            return "version unknown (not a git checkout)";
         string? count = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
-        string? date = Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha);
-        string text = $"v{count} · {sha}" + (date is null ? "" : $" · {date}");
+        string text = VersionLabel(count);
+        if (text.Length == 0) text = "Version unknown";
+        if (sha is not null)
+        {
+            text += $" · {sha}";
+            if (Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha) is { } date)
+                text += $" · {date}";
+        }
         if (BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
             text += $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update";
         try
