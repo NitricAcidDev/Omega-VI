@@ -32,6 +32,18 @@ are not Omega measurements. Next: port and validate one candidate at a time;
 use a warmed, matched native 1080p Series X RT gameplay comparison with frame
 generation off, and check visual parity, memory, frame times and dropped work.
 No new gameplay or benchmark has been run for this review.
+## CPU resource-setup candidates
+
+Patches 172 and 173 adapt two resource-setup changes for an isolated comparison.
+Patch 172 reserves the full submission-list estimate after clearing the vector;
+`OMEGA_SUBMIT_FULL_RESERVE=0` restores the previous reservation. Patch 173
+caches at most four texture layouts in each of 1,024 shards and preserves the
+existing mip calculation; `OMEGA_TEXTURE_LAYOUT_CACHE=0` restores the uncached
+path. The cache trades a bounded number of RAM entries for potentially less CPU
+work; it is not a VRAM reduction. The isolated release runner built and its graphics-catalog check passed; the cache eviction and layout-equivalence unit test passed. Both are unmeasured in gameplay. Compare each
+switch independently on the same warmed Series X native 1080p RT save and pan,
+with frame generation off, and report FPS, frame time, memory, drops and image
+parity. Do not claim a gain until the comparison is repeatable.
 ## Landing-gear glyph and Safe Exit on the map
 
 The owner reports the landing-gear prompt shows C although the configured
