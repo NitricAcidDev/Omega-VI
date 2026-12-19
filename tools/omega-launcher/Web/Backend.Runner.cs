@@ -473,7 +473,7 @@ internal sealed partial class Backend
         Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);
         if (shadersOnly)
         {
-            WarmupStarted(settings, preview: true);
+            WarmupStarted(settings, preview: true, shaderCacheRevision: ShaderCacheNotice(exe));
             _ = TrackShaders(start);
             return null;
         }

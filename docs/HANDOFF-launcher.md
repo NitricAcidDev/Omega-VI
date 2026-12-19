@@ -1,5 +1,17 @@
 # Omega VI Launcher handoff
 
+## Shader cache notice
+
+Home links to **Warm-up** when the installed Runner NG was updated to a
+higher `shaderCacheRevision`. Opening the page leaves the Start warm-up
+button in the player's control. **Do it later** dismisses this revision and
+keeps future revisions eligible. Completing a successful warm-up also clears
+the notice. Fresh installs and cache-compatible updates leave Home alone.
+The notice neither deletes caches nor changes their keys. Set
+`OMEGA_SHADER_WARMUP_NOTICE=0` to hide it. Use a scratch local app-data root
+and an `installed.json` with a newer revision to exercise the notice without
+a game launch.
+
 ## Settings categories and quality presets
 
 Settings uses two levels of navigation. Quality contains Presets and Game

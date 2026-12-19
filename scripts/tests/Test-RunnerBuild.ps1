@@ -111,6 +111,22 @@ try {
         Assert-Equal @($numbers | Select-Object -Unique).Count $numbers.Count 'a patch number is used twice;'
         Assert-True ($numbers[0] -lt $numbers[-1]) 'numbers are not rising'
     }
+    Test-Case 'shader cache notices follow incompatible updates and survive compatible rebuilds' {
+        $root = New-TestRoot
+        $slotName = 'v063-0123456789abcdef-01234567'
+        $slot = Join-Path $root $slotName
+        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 1) $false 'fresh install'
+        New-Item -ItemType Directory -Path $slot | Out-Null
+        [IO.File]::WriteAllText((Join-Path $root 'current.txt'), $slotName)
+        [IO.File]::WriteAllText((Join-Path $slot 'omega.exe'), '')
+        $installed = Join-Path $slot 'installed.json'
+        [IO.File]::WriteAllText($installed, '{}')
+        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 0) $false 'compatible update'
+        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 1) $true 'first incompatible update'
+        [IO.File]::WriteAllText($installed, '{"shaderCacheRevision":1,"shaderCacheUpdate":true}')
+        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 1) $true 'compatible rebuild preserves pending notice'
+        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 0) $false 'rollback'
+    }
     Test-Case 'numbers sort as numbers, not as text (100 after 99)' {
         $root = New-TestRoot
         foreach ($name in '99-b.patch', '100-c.patch', '007-a.patch') { Write-Patch (Join-Path $root 'runner\patches') $name "x`n" }

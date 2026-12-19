@@ -1564,6 +1564,7 @@ function buildMods() {
 // ---- System ----
 let lastChecks = "";
 function buildSystem() {
+  $("#deferShaderCacheNotice").onclick = () => run("deferShaderCacheNotice");
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
   $$(".u-check").forEach(b => b.onclick = () => {
@@ -1793,6 +1794,7 @@ function renderState() {
   $("#shaderText").textContent = sh.text || "Translates and builds every shader for the current settings.";
   $("#shaderCounts").textContent = sh.counts || "";
   renderWarmup(s.warmup || {}, sh);
+  $("#shaderCacheNotice").hidden = !s.shaderCacheNotice;
 
   const updates = s.modUpdates || {};
   const modRows = updates.entries || [];

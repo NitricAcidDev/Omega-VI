@@ -19,6 +19,10 @@ function Test-SafeRelativePath([string]$Path) {
 function Read-RunnerManifest([string]$Path) {
     $manifest = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
     $problems = New-Object System.Collections.Generic.List[string]
+    $revision = $manifest.shaderCacheRevision
+    if ($null -ne $revision -and (($revision -isnot [long] -and $revision -isnot [int]) -or $revision -lt 0 -or $revision -gt [int]::MaxValue)) {
+        $problems.Add('shaderCacheRevision must be a nonnegative integer')
+    }
     if ($manifest.schema -ne 1) { $problems.Add("schema must be 1, not '$($manifest.schema)'") }
     if ($manifest.slot.prefix -cnotmatch '^v\d+$') { $problems.Add('slot.prefix must look like v063') }
     if (!(Test-SafeRelativePath $manifest.slot.install)) { $problems.Add('slot.install must be a relative folder') }
@@ -63,6 +67,23 @@ function Read-RunnerManifest([string]$Path) {
     }
     if ($problems.Count) { throw ("runner/manifest.json is not valid:`n  " + ($problems -join "`n  ")) }
     return $manifest
+}
+
+function Get-ShaderCacheUpdate([string]$Root, [string]$Prefix, [int]$Revision) {
+    $selection = Join-Path $Root 'current.txt'
+    if (!(Test-Path -LiteralPath $selection -PathType Leaf)) { return $false }
+    $current = [IO.File]::ReadAllText($selection).Trim()
+    if ($current -cnotmatch ('^' + [regex]::Escape($Prefix) + '-[a-f0-9]{16}-[a-f0-9]{8}$')) { return $false }
+    $slot = Join-Path $Root $current
+    if (!(Test-Path -LiteralPath (Join-Path $slot 'omega.exe') -PathType Leaf)) { return $false }
+    $installed = Join-Path $slot 'installed.json'
+    $previous = if (Test-Path -LiteralPath $installed -PathType Leaf) {
+        Get-Content -LiteralPath $installed -Raw | ConvertFrom-Json -ErrorAction SilentlyContinue
+    }
+    $previousRevision = 0
+    if ($previous -and $null -ne $previous.shaderCacheRevision -and
+        ![int]::TryParse([string]$previous.shaderCacheRevision, [ref]$previousRevision)) { return $false }
+    return ($Revision -gt $previousRevision -or ($Revision -eq $previousRevision -and $previous.shaderCacheUpdate -eq $true))
 }
 
 # runner/local.json (git-ignored) turns sets and sources on or off on this machine only:

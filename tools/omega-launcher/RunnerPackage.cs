@@ -15,7 +15,20 @@ internal static class RunnerPackage
     private static readonly string[] SafeExitFiles = ["builtin-mods/SafeExit.dll", "builtin-mods/SafeExit-LICENSE.txt"];
     private const long MaxCoreFile = 256L * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private sealed record Package(string Build, Dictionary<string, string> Files);
+    private sealed record Package(string Build, Dictionary<string, string> Files, int ShaderCacheRevision = 0);
+    internal sealed record ShaderCacheBuild(int ShaderCacheRevision, bool ShaderCacheUpdate);
+
+    internal static ShaderCacheBuild? ReadShaderCacheBuild(string runner)
+    {
+        if (!File.Exists(runner)) return null;
+        var manifest = Path.Combine(Path.GetDirectoryName(runner)!, "installed.json");
+        if (!File.Exists(manifest)) return new(0, false);
+        try
+        {
+            return JsonSerializer.Deserialize<ShaderCacheBuild>(File.ReadAllText(manifest), Json);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
 
     internal static void Install(string packagePath, string logPath, Func<bool> gameRunning)
     {
@@ -32,7 +45,12 @@ internal static class RunnerPackage
         {
             if (gameRunning()) throw new InvalidOperationException("Close the game before installing the runner.");
             Directory.CreateDirectory(stage);
-            string build = Extract(packagePath, stage);
+            var (build, shaderCacheRevision) = Extract(packagePath, stage);
+            ShaderCacheBuild? oldCache = previous?.Trim() is { } oldSlot &&
+                Regex.IsMatch(oldSlot, @"\Av063-[a-f0-9]{16}-[a-f0-9]{8}\z")
+                ? ReadShaderCacheBuild(Path.Combine(Root, oldSlot, "omega.exe")) : null;
+            bool shaderCacheUpdate = oldCache is not null && (shaderCacheRevision > oldCache.ShaderCacheRevision ||
+                (shaderCacheRevision == oldCache.ShaderCacheRevision && oldCache.ShaderCacheUpdate));
             InstallRuntimes(stage, logPath);
 
             var files = Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories).Select(file => new
@@ -41,7 +59,7 @@ internal static class RunnerPackage
                 hash = Hash(file),
             }).ToArray();
             File.WriteAllText(Path.Combine(stage, "installed.json"),
-                JsonSerializer.Serialize(new { signature = build + "-release", files }, Json));
+                JsonSerializer.Serialize(new { signature = build + "-release", files, shaderCacheRevision, shaderCacheUpdate }, Json));
             if (gameRunning() || previous != (File.Exists(selection) ? File.ReadAllText(selection) : null))
                 throw new InvalidOperationException("The game started or another installer changed the runner. Close the game and try again.");
 
@@ -61,7 +79,7 @@ internal static class RunnerPackage
         }
     }
 
-    private static string Extract(string path, string stage)
+    private static (string Build, int ShaderCacheRevision) Extract(string path, string stage)
     {
         if (new FileInfo(path).Length > MaxCoreFile)
             throw new InvalidDataException("The runner package is too large.");
@@ -79,7 +97,7 @@ internal static class RunnerPackage
         var package = JsonSerializer.Deserialize<Package>(input, Json);
         string[] requiredFiles = entries.Keys.Any(SafeExitFiles.Contains) ? [.. CoreFiles, .. SafeExitFiles] : CoreFiles;
         if (package?.Build is not { } build || !Regex.IsMatch(build, @"\A[a-f0-9]{16}\z") ||
-            package.Files is null || package.Files.Count != requiredFiles.Length || entries.Count != requiredFiles.Length + 1)
+            package.ShaderCacheRevision < 0 || package.Files is null || package.Files.Count != requiredFiles.Length || entries.Count != requiredFiles.Length + 1)
             throw new InvalidDataException("The runner package has an invalid version or file list.");
 
         // Only known relative paths can be written. Older releases had no bundled mod.
@@ -108,7 +126,7 @@ internal static class RunnerPackage
             if (!Hash(output).Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"The checksum did not match for {name}. Download the package again.");
         }
-        return build;
+        return (build, package.ShaderCacheRevision);
     }
 
     internal static void Verify(string runner)

@@ -31,6 +31,8 @@ $revision = $plan.Base.commit
 if ($build -cne $plan.Hash) { throw 'The selected runner was built from different patches. Build this revision before packaging.' }
 
 $installed = Get-Content -LiteralPath (Join-Path $slot 'installed.json') -Raw | ConvertFrom-Json
+$cacheRevision = [int]$installed.shaderCacheRevision
+if ($cacheRevision -ne [int]$manifest.shaderCacheRevision) { throw 'Build the runner with the current shader cache revision before packaging.' }
 $coreFiles = @('omega.exe', 'graphics.tsv', 'LICENSE', 'licenses/D3D12MA-LICENSE.txt',
     'licenses/D3D12MA-NOTICES.txt', 'licenses/CREDITS.txt',
     'builtin-mods/SafeExit.dll', 'builtin-mods/SafeExit-LICENSE.txt')
@@ -77,7 +79,7 @@ try {
         }
         $writer = [IO.StreamWriter]::new($zip.CreateEntry('package.json').Open(), [Text.UTF8Encoding]::new($false))
         try {
-            $writer.Write((([ordered]@{ build = $build; files = $hashes }) | ConvertTo-Json -Depth 4))
+            $writer.Write((([ordered]@{ build = $build; files = $hashes; shaderCacheRevision = $cacheRevision }) | ConvertTo-Json -Depth 4))
         } finally { $writer.Dispose() }
     } finally { $zip.Dispose() }
 
