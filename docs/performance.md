@@ -77,6 +77,59 @@ copies or repeated work, and validate the frame-time tail and image
 stability on the same route. The saved captures do not establish a
 quality-preserving path to a stable 30 FPS in heavy scenes.
 
+## Native 1080p heavy-save capture · 19 December 2026
+
+Diagnostics runner from `61588ca1` on RTX 5060 Ti and Ryzen 5 9600X. Series X,
+1920×1080 render → 1920×1080 output, DLAA, hardware ray tracing, Ray
+Reconstruction F and Neural Rendering on, frame generation off. Used copied
+save and graphics settings, the existing shader cache, and mods off. The
+runner confirmed both DLSS resolution and the signed Neural Rendering
+evaluation. Loaded warm manifest with 105,161 entries. These timings include
+diagnostic instrumentation and measure one save. The title-screen frames
+are excluded.
+
+| Gameplay phase | Windows | Base FPS | Median frame ms | Approx. 1% low | Draws/frame | CPU prep ms | GPU busy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 4 | 15.75 | 63.55 | 10.66 | 10,110 | 19.30 | 89% |
+| Camera pans | 9 | 15.8 | 63.1 | 10.55 | 9,777 | 19.2 | 84% |
+| All sampled gameplay | 20 | 15.8 | 63.2 | 10.54 | 9,944 | 19.35 | 85% |
+
+The 1% low is derived from the median per-window 99th-percentile present
+interval. There were zero pipeline-related draw drops and zero pending
+pipelines in these windows. Median submission-copy CPU time was 0.1 ms for
+1.85 MB per frame. Median runner working set was 12.3 GB and GPU memory
+usage reported by nvidia-smi was 11.5 GB. The late runner budget summary
+reported 5.6 GB of minimum local headroom and zero over-budget samples.
+
+The weighted graphics queue time was 45.16 ms and queue gaps totaled
+17.75 ms, including 10.34 ms waiting for CPU submissions and 2.45 ms behind
+copy-queue waits. The marked Ray Reconstruction pass took 6.70 ms. In five
+Neural Rendering timer samples, its median evaluation was 4.75 ms and its
+median full pass was 4.85 ms. The timer samples occur independently of the
+queue aggregates, so do not add these measurements to infer total frame
+time. The distance to 30 base FPS was about 29.9 ms at the median. Recovering
+all CPU submission waits alone would still leave this capture above 33.3 ms.
+This workload had larger CPU-to-GPU gaps than the saved 15 and 17 December
+captures. Confirm the size without per-pass timing before treating it as an
+installed-runner regression.
+
+An exploratory run with `LARP_SUBMIT_AHEAD=1` used the same source, save,
+script, warm cache and graphics settings. Its stationary interval reached
+20.5 base FPS at about 7,107 draws per frame, versus 15.75 at about 10,110
+draws in the baseline. Near 6,600–7,300 draws, the early baseline yielded
+19.4–20.4 base FPS and the trial yielded 20.2–20.9. Frame build workloads
+diverged and the trial provided no data near 10,000 draws. Its stationary
+queue gaps still totaled 17.16 ms, including 9.87 ms waiting for CPU
+submissions. Leave the option off by default. A fixed high-draw view with
+the same drawing workload, frame-time tail and visual checks is required
+before adopting it.
+
+Two setup issues were corrected before the usable capture. The first run
+timed out at shader startup and its warm manifest was reused. A subsequent
+setup rejected redirected model search paths. For future diagnostics, place
+the signed DLSS and Streamline runtime directories on direct local paths.
+Verify that the log records an NR evaluation before using the sample.
+
 ## GPU submission range storage · 18 December 2026
 
 Patch 157 reuses the allocated buffer when merging CPU-side ranges for GPU
