@@ -1,0 +1,188 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1960,10 +1960,11 @@
+     map: bool,
+     /// Flying with the throttle keys: Shift and Ctrl are the right and left trigger.
+     flying_throttle: bool,
+     /// Aircraft gear is routed to the left-stick click in flight.
+     flying_gear: bool,
++    quick_nav_camera: bool,
+     /// The title offers detonating a placed explosive (native `INPUT_DETONATE` is live).
+     detonate: bool,
+ }
+-
++
+ /// Which pad sources show a route's key, from the routes `state` takes. Each
+@@ -1981,10 +1982,13 @@
+         }
+         return caps;
+     }
+     if state.back_menu {
+         caps = caps.with(SOURCE_B, ROUTE_BACK);
++    }
++    if state.quick_nav_camera {
++        return caps.with(SOURCE_X, ROUTE_R).with(SOURCE_B, ROUTE_BACK);
+     }
+     if state.dialogue {
+         return caps.with(SOURCE_A, ROUTE_R).with(SOURCE_Y, ROUTE_X).with(SOURCE_X, ROUTE_F).with(SOURCE_B, ROUTE_E);
+     }
+     if state.on_foot {
+@@ -3177,10 +3181,11 @@
+     let show_hud = in_world && !radial_wheel && b.show_hud != 0 && held(b.show_hud);
+     let quick_nav_held = show_hud || in_world
+         && b.buttons
+             .iter()
+             .any(|&(vk, bit)| bit == DOWN && other_held(vk));
++    let quick_nav_camera = quick_nav_held && !radial_wheel && quick_nav_camera_enabled(b);
+     let native_jump = in_world && seat == Seat::None && !focused && !radial_wheel
+         && !quick_nav_held && !menu_blocks_foot && !pad_fallback
+         && b.native_actions.enabled && native_bound(crate::native_actions::jump_bound);
+     let native_crouch = in_world && seat == Seat::None && !radial_wheel && !quick_nav_held && !pad_fallback
+         && b.native_actions.enabled && native_bound(crate::native_actions::crouch_bound);
+@@ -3245,10 +3250,11 @@
+                 || ((!in_world || focused) && matches!(vk, 0x10 | 0xa0 | 0xa1))))
+                 && !(menu_accept && !pad_fallback && bit == A && vk == 0x0d)
+                 && !(native_jump && bit == X && !foot_routed)
+                 && !(native_crouch && bit == LEFT_STICK && !foot_routed)
+                 && !(foot_routed && bit == B && (ls_key(vk) || vk == 0x08))
++                && !(quick_nav_camera && bit == B && vk == b'R')
+                 && !(map && bit == B && ls_key(vk))
+                 && !(driving_buttons && lean_key(vk))
+                 && !(horn_active && vk == b.horn)
+                 // Omega: the horn has its own key; a key shared with another line (C is also B) does not honk it.
+                 && !(horn_active && bit == LEFT_STICK && b.buttons.iter().any(|&(k, other)| k == vk && other != LEFT_STICK))
+@@ -3260,10 +3266,13 @@
+                 && button_held(vk, bit)
+         })
+         .fold(0, |v, &(_, bit)| v | bit);
+     if show_hud {
+         buttons |= DOWN;
++    }
++    if quick_nav_camera && other_held(b'R') {
++        buttons |= X;
+     }
+     if radial_wheel && held(b'R') {
+         buttons |= RIGHT_SHOULDER;
+     }
+     if radial_wheel && !menu_accept
+@@ -3461,10 +3470,23 @@
+     } else if locked && !radio {
+         3
+     } else {
+         0
+     }
++}
++
++// R is B in the shipped layout. Quick Navigation uses X to cycle cameras.
++// Respect custom bindings that gave R a different job.
++fn quick_nav_camera_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_QUICK_NAV_CAMERA").is_ok_and(|v| v.trim() == "0"))
++}
++
++fn quick_nav_camera_enabled(b: &Bindings) -> bool {
++    quick_nav_camera_on()
++        && b.buttons.iter().any(|&(vk, bit)| vk == b'R' && bit == B)
++        && !b.buttons.iter().any(|&(vk, bit)| vk == b'R' && bit != B)
+ }
+-
++
+ fn manual_stick_held(b: &Bindings, unlocked: bool, held: impl Fn(u8) -> bool) -> bool {
+     !unlocked && b.right_stick_mouse != 0 && held(b.right_stick_mouse) && !held(0x0D) && !held(0x09)
+ }
+@@ -3700,11 +3722,17 @@
+         && b.native_actions.enabled && crate::native_actions::sprint_bound();
+     let sprint_allowed = ui == UiMode::None && !driving && seat != Seat::AircraftPilot
+         && !radial_wheel && !native_sprint && !menu_blocks_foot && !interaction_focus(b, seat, &held);
+     let (sprint_buttons, sprint_tap_release) = lock_sprint().sample(b, held, sprint_allowed, now);
+-
++
+-    let quick_nav = b.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
++    let quick_nav_camera_bound = quick_nav_camera_enabled(b);
++    let show_hud = quick_nav_camera_on() && b.show_hud != 0 && held(b.show_hud);
++    let quick_nav = in_world && !radial_wheel && (show_hud || b.buttons.iter().any(|&(vk, bit)| {
++        let key = if seat == Seat::AircraftPilot { b.flight.remaining(vk) } else { vk };
++        bit == DOWN && key != 0 && held(key)
++    }));
++    let quick_nav_camera = quick_nav && quick_nav_camera_bound;
+     let gameplay = in_world && !radial_wheel && !quick_nav
+         && (actual_seat == Seat::None || rs_mouse_held) && crate::vehicle::in_world();
+     let foot_gameplay = gameplay && actual_seat == Seat::None;
+     let mode = TriggerMode::select(
+         gameplay && !unlocked && context != StickContext::Radio && !larp_gpu::pipeline::holding_input(),
+@@ -3748,11 +3776,11 @@
+         && !b.flight.throttle() && b.flight.pitch[0].first() == Some(&0x10) && b.flight.pitch[1].first() == Some(&0x11);
+     larp_game::prompts::show_seated_stick((route_driving && !cinematic) || flight_pitch_lean);
+     if gameplay && !analog {
+         gameplay_controls.blocked_triggers = m.triggers.held_over;
+     }
+-    let dialogue_context = !unlocked && ui == UiMode::None && !radial_wheel
++    let dialogue_context = !unlocked && ui == UiMode::None && !radial_wheel && !quick_nav_camera
+         && seat == Seat::None && actual_seat == Seat::None;
+     // Omega: aiming a gun is not talking to someone. With reload live, R
+     // reloads, F and E keep their own jobs.
+     let gun_aim = aim_r_reload_enabled() && crate::native_actions::reload_active();
+     let dialogue = dialogue_context && !gun_aim && interaction_focus(b, seat, held);
+@@ -3765,11 +3793,11 @@
+     DIALOGUE_PROMPTS_ACTIVE.store(
+         m.last_dialogue_focus.is_some_and(|seen| now.duration_since(seen) < Duration::from_millis(300)),
+         Relaxed,
+     );
+     let dialogue_buttons = m.dialogue.buttons(dialogue, now, held);
+-    let context_x = !dialogue && !unlocked && ui == UiMode::None && !radial_wheel
++    let context_x = !dialogue && !unlocked && ui == UiMode::None && !radial_wheel && !quick_nav
+         && actual_seat == Seat::None && crate::native_actions::context_x_active();
+-
++
+     let equipment_wheel = radial_wheel && context != StickContext::Radio;
+     // Omega: left click held unarmed on foot (the grab): F presses the jump button, the
+     // choke, instead of Y. Without the grab F stays Y (pick up, car in/out).
+@@ -3791,10 +3819,11 @@
+             choke: choke && on_foot,
+             back_menu: back_menu_caps(ui != UiMode::None || photo, menu_accept, on_foot && selected != PadLayout::default()),
+             drive_x: route_driving && drive_x_enabled() && !b.buttons.iter().any(|&(vk, _)| vk == b'X'),
+             map: ui == UiMode::Map,
+             flying_throttle: in_world && seat == Seat::AircraftPilot && !quick_nav && !radial_wheel && b.flight.throttle(),
++            quick_nav_camera,
+             flying_gear: in_world && seat == Seat::AircraftPilot && ui == UiMode::None && !photo
+                 && !quick_nav && !radial_wheel && b.flight.gear != 0,
+             detonate: in_world && b.native_actions.enabled && b.native_actions.quick_throw != 0
+                 && crate::native_actions::detonate_offered(),
+         })
+@@ -5020,10 +5049,34 @@
+         let rebound = parse("ShowHud = H\n").unwrap();
+         assert_eq!(buttons(&rebound, b'H', UiMode::None, false), DOWN);
+         assert_eq!(buttons(&rebound, 0xDC, UiMode::None, false), 0);
+         let disabled = parse("ShowHud = none\n").unwrap();
+         assert_eq!(buttons(&disabled, 0xDC, UiMode::None, false), 0);
++    }
++
++    #[test]
++    fn quick_nav_camera_prompt_and_input_agree_for_both_hud_keys() {
++        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
++        let buttons = |b: &Bindings, seat, keys: &[u8]| {
++            eval_pad(
++                b, |key| keys.contains(&key), &[], seat, false, false, UiMode::None,
++                PadState::default(), 0, [0.0; 2], GameplayControls::default(),
++            ).buttons
++        };
++        for seat in [Seat::None, Seat::Driver, Seat::AircraftPilot] {
++            for hud in [0xdc, 0x28] {
++                assert_eq!(buttons(&b, seat, &[hud, b'R']), DOWN | X);
++                assert_eq!(buttons(&b, seat, &[hud, 0x20]), DOWN | X);
++                assert_eq!(buttons(&b, seat, &[hud, 0x08]), DOWN | B);
++            }
++            assert_eq!(buttons(&b, seat, &[b'R']), B);
++        }
++        let custom = parse("B = R, Backspace\nY = R").unwrap();
++        assert_eq!(buttons(&custom, Seat::None, &[0xdc, b'R']), DOWN | B | Y);
++        let caps = route_caps(RouteState { quick_nav_camera: true, ..Default::default() });
++        assert_eq!(caps.slot(SOURCE_X), Some(ROUTE_R));
++        assert_eq!(caps.slot(SOURCE_B), Some(ROUTE_BACK));
+     }
+-
++
+     #[test]
+     fn radio_skips_automatic_stick_routes_but_keeps_manual_control() {
+         for wheel in [false, true] {
