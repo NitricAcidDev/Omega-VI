@@ -32,15 +32,37 @@ internal sealed partial class Backend
         !File.Exists(QualityPresetFile) ? [] :
         JsonSerializer.Deserialize<List<QualityPreset>>(File.ReadAllText(QualityPresetFile)) ?? [];
 
-    private string CurrentQualityProfile()
-    {
-        bool Disabled(string key) => fileValues.GetValueOrDefault(key)?.Trim() == "0";
-        if (ReflectionPresetKeys.All(Disabled)) return "fps";
-        return ReflectionPresetKeys.Any(Disabled) ? "custom" : "quality";
-    }
+    private const string QualitySelectionKey = "OMEGA_QUALITY_PRESET";
 
-    private static object QualityPresetList() =>
-        ReadQualityPresets().Select(preset => new { preset.Id, preset.Name }).ToArray();
+    private object QualityPresetState()
+    {
+        var rows = PreviewCatalog(PreviewRunnerExe()).Where(PresetGraphicsKey).ToArray();
+        var presets = ReadQualityPresets();
+        string rt = PreviewRt;
+        string? selected = fileValues.GetValueOrDefault(QualitySelectionKey);
+        bool Disabled(string key) => fileValues.GetValueOrDefault(key)?.Trim() == "0";
+        string builtIn = ReflectionPresetKeys.All(Disabled) ? "fps" :
+            ReflectionPresetKeys.Any(Disabled) ? "current" : "quality";
+        bool Matches(QualityPreset preset) =>
+            rows.Length != 0 &&
+            (!preset.Graphics.TryGetValue("preview_rt", out var savedRt) || savedRt == rt) &&
+            rows.All(row => !preset.Graphics.TryGetValue(row.Key, out var value) || value == row.Value) &&
+            QualityTuningKeys.All(key => !preset.Tuning.TryGetValue(key, out var value) ||
+                value == fileValues.GetValueOrDefault(key, ""));
+
+        string active;
+        if (selected is "fps" or "quality")
+            active = selected == builtIn ? selected : "current";
+        else if (!string.IsNullOrEmpty(selected))
+            active = presets.Any(preset => preset.Id == selected && Matches(preset)) ? selected : "current";
+        else
+        {
+            // Older launchers did not record which preset they applied.
+            var matches = presets.Where(Matches).Take(2).ToArray();
+            active = matches.Length == 1 ? matches[0].Id : matches.Length == 0 ? builtIn : "current";
+        }
+        return new { active, presets = presets.Select(preset => new { preset.Id, preset.Name }).ToArray() };
+    }
 
     private static bool PresetGraphicsKey(PreviewSetting row) =>
         row.Key is not ("discord_presence" or "stats_transparency" or "panel_scale" or "first_person_fov");
@@ -100,6 +122,7 @@ internal sealed partial class Backend
             bool fps = id == "fps";
             name = fps ? "Omega FPS" : "Omega Quality";
             tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => fps ? "0" : "", StringComparer.Ordinal);
+            tuning.Add(QualitySelectionKey, id);
             WriteFile(tuning);
         }
         else
@@ -112,6 +135,7 @@ internal sealed partial class Backend
             if (tuning.Values.Any(value => value.Length > 64 ||
                     !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')))
                 throw new ArgumentException("This preset contains an invalid graphics value.");
+            tuning.Add(QualitySelectionKey, id);
             ApplySavedGraphics(preset.Graphics, tuning);
         }
         window.Emit("values", Values());

@@ -7,8 +7,11 @@ quality. Graphics contains Picture, Lighting, Reflections, Screen effects and
 Frame generation. Controls & HUD, System and Advanced group the remaining
 sections. Existing graphics rows still have one location in Settings.
 
-Home and Settings → Quality → Presets expose the same two built-in presets
-and saved preset picker. Omega FPS disables Omega's reflection configuration
+Home and Settings → Quality → Presets each show one dropdown containing the
+built-in and saved presets. Selecting an entry applies it and synchronizes
+both dropdowns. The applied preset is restored on launcher restart while its
+settings match. A changed saved preset shows Current settings. Settings
+search sits below the tabs. Omega FPS disables Omega's reflection configuration
 and the additional history and probe tuning. Omega Quality restores the current
 runner defaults for those switches. Explicit graphics values still take
 precedence. Both presets use the current output, upscaler, ray tracing mode
@@ -24,7 +27,9 @@ An isolated WebView2 test applied both built-in presets, saved and restored a
 custom preset, confirmed that it survived reopening the launcher, applied it
 from Home and removed it through the confirmation dialog. The preset restored
 native scaling, output resolution, ray tracing and reflection tuning.
-The test did not launch the game or measure performance.
+A follow-up WebView2 check verified one active option across both dropdowns,
+that manually editing a saved preset clears the displayed selection, and
+that search sits below the subtabs. No game was launched.
 
 ## Reflection and performance controls
 
