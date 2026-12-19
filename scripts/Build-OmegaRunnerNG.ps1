@@ -239,7 +239,13 @@ END
     $files = foreach ($file in Get-ChildItem -LiteralPath $slot -File -Recurse) {
         @{ name = $file.FullName.Substring($slot.Length + 1); hash = (Get-FileHash -LiteralPath $file.FullName).Hash }
     }
-    @{ signature = $signature; files = $files } | ConvertTo-Json -Depth 4 |
+    $cacheRevision = [int]$manifest.shaderCacheRevision
+    @{
+        signature = $signature
+        files = $files
+        shaderCacheRevision = $cacheRevision
+        shaderCacheUpdate = Get-ShaderCacheUpdate $preview $prefix $cacheRevision
+    } | ConvertTo-Json -Depth 4 |
         Set-Content -LiteralPath (Join-Path $slot 'installed.json') -Encoding utf8
     $pending = Join-Path $preview "$version.txt"
     [IO.File]::WriteAllText($pending, $version)

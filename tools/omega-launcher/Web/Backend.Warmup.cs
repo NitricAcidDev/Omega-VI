@@ -11,6 +11,41 @@ internal sealed partial class Backend
 {
     private static readonly string WarmupRunsFile = Path.Combine(StateDir, "warmup-runs.json");
     private const int KeptRuns = 20;
+    private static string DeferredShaderCache => Path.Combine(StateDir, "shader-cache-notice.txt");
+    private int? warmingShaderRevision;
+
+    private static int? ShaderCacheNotice(string? runner)
+    {
+        if (runner is null || Environment.GetEnvironmentVariable("OMEGA_SHADER_WARMUP_NOTICE") == "0" ||
+            RunnerPackage.ReadShaderCacheBuild(runner) is not { ShaderCacheUpdate: true, ShaderCacheRevision: > 0 } cache)
+            return null;
+        try
+        {
+            if (File.Exists(DeferredShaderCache) && int.TryParse(File.ReadAllText(DeferredShaderCache), out int revision) &&
+                revision >= cache.ShaderCacheRevision) return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return cache.ShaderCacheRevision;
+    }
+
+    private object? DeferShaderCacheNotice()
+    {
+        if (ShaderCacheNotice(PreviewRunnerExe()) is not { } revision) return null;
+        if (!SaveShaderCacheChoice(revision)) return new { toast = "Could not save your warm-up choice." };
+        PushState();
+        return null;
+    }
+
+    private static bool SaveShaderCacheChoice(int revision)
+    {
+        try
+        {
+            Directory.CreateDirectory(StateDir);
+            File.WriteAllText(DeferredShaderCache, revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private int shaderDone, shaderTotal;
     private DateTime shaderStarted;
@@ -70,9 +105,10 @@ internal sealed partial class Backend
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private void WarmupStarted(Settings s, bool preview = false)
+    private void WarmupStarted(Settings s, bool preview = false, int? shaderCacheRevision = null)
     {
         shaderPreview = preview;
+        warmingShaderRevision = shaderCacheRevision;
         runnerSpeed = runnerLeft = null;
         runnerProgressState = null;
         // A cancel left from a run that ended first must not stop this one.
@@ -111,6 +147,10 @@ internal sealed partial class Backend
         var (cached, failed) = WarmupShaderTotals();
         if (shaderPreview && result == "Done" && cached is null)
             result = shaderTotal == 0 ? "No shaders" : "Summary unavailable";
+        if (result == "Done" && cached is > 0 && warmingShaderRevision is { } revision &&
+            ShaderCacheNotice(PreviewRunnerExe()) == revision)
+            SaveShaderCacheChoice(revision);
+        warmingShaderRevision = null;
         var runs = ReadWarmupRuns();
         runs.Insert(0, new WarmupRun(shaderStarted, shaderRunner, shaderDone, shaderTotal,
             (DateTime.Now - shaderStarted).TotalSeconds, result, cached, failed, shaderPreview));

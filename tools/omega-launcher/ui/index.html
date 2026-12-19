@@ -49,6 +49,14 @@
       </div>
     </header>
     <p id="homeUpdateNote" class="muted small" role="status" hidden></p>
+    <div class="card setup-card" id="shaderCacheNotice" hidden>
+      <div class="card-head"><h3>Shader cache needs a warm-up</h3></div>
+      <p class="muted">The runner update changed the shader cache. Prepare shaders now to reduce stutter on the first launch.</p>
+      <div class="buttons">
+        <button class="btn primary" data-go="warmup">Go to Warm-up</button>
+        <button class="btn" id="deferShaderCacheNotice">Do it later</button>
+      </div>
+    </div>
     <div class="card setup-card" id="homeSetup" hidden>
       <div class="card-head"><h3>Get started</h3></div>
       <p class="muted">Install the runner and select your game folder to play.</p>

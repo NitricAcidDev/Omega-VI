@@ -128,6 +128,7 @@ internal sealed partial class Backend
             case "previewQuality" when PreviewMode: return SetPreviewQuality(args);
             case "previewSet" when PreviewMode: return SetPreviewGraphics(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
+            case "deferShaderCacheNotice" when PreviewMode: return DeferShaderCacheNotice();
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "checkModUpdates": return await CheckModUpdates();
             case "updateAllMods": return await ApplyModUpdates(null);
@@ -866,6 +867,7 @@ internal sealed partial class Backend
                 bar = shaderBar,
             },
             warmup = WarmupState(),
+            shaderCacheNotice = preview && ShaderCacheNotice(previewRunner) is not null,
             playtime = PlaytimeState(),
             menuArt = MenuArtState(),
             neural = NeuralState(),

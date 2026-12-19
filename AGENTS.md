@@ -54,6 +54,13 @@ alone for routine commits within a release. Git supplies the build number
 and SHA. Use `vMajor.Minor.Hotfix` for new GitHub release tags and keep
 existing tags intact. See [the release guide](docs/release.md).
 
+Increase `shaderCacheRevision` in `runner/manifest.json` with any shipped
+runner change that invalidates existing shader caches at the default settings.
+Verify that the old cache misses under the new runner. Keep this revision
+for compatible changes, launcher-only changes, and optional shader switches
+that the update leaves off. The installer uses it to offer Warm-up after an
+incompatible update.
+
 ## Build and run
 
 - Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Omega.ps1` to build and install the runner (`scripts\Build-OmegaRunner.ps1`: the runner's source in `third_party\runner` with the `scripts\runner-*.patch` files, see [the runner](docs/runner.md); never edit `third_party\runner` itself) and the launcher, and create `Omega VI Launcher.lnk`. The runner is installed as `%LOCALAPPDATA%\Omega\runner\omega.exe`; it is the only runner. Use `-ShortcutDirectory` for an existing install root.
