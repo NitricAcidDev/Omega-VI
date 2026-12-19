@@ -14,20 +14,21 @@ a game launch.
 
 ## Settings categories and quality presets
 
-Settings uses two levels of navigation. Quality contains Presets and Game
-quality. Graphics contains Picture, Lighting, Reflections, Screen effects and
-Frame generation. Controls & HUD, System and Advanced group the remaining
-sections. Existing graphics rows still have one location in Settings.
+Settings uses two levels of navigation. Quality contains Picture, Lighting,
+Reflections, Screen effects, Frame generation and Game quality. Its preset
+picker and save controls are available throughout those tabs. Controls & HUD,
+System and Advanced group the remaining sections.
 
-Home and Settings → Quality → Presets each show one dropdown containing the
+Home and Settings → Quality each show one dropdown containing the
 built-in and saved presets. Selecting an entry applies it and synchronizes
 both dropdowns. The applied preset is restored on launcher restart while its
 settings match. A changed saved preset shows Current settings. Settings
-search sits below the tabs. Omega FPS disables Omega's reflection configuration
-and the additional history and probe tuning. Omega Quality restores the current
-runner defaults for those switches. Explicit graphics values still take
-precedence. Both presets use the current output, upscaler, ray tracing mode
-and frame generation. Applying a preset requires the game to be closed.
+search sits below the tabs. Omega FPS uses the title's automatic reflection
+settings and disables Omega's reflection overrides and tuning. Omega Quality
+uses Omega's current reflection defaults, denoising, and longer history.
+Both built-ins reset explicit reflection overrides and retain output resolution,
+upscaler, ray tracing mode, frame generation and other custom graphics choices.
+Applying a preset requires the game to be closed.
 
 Saving a named preset captures the available graphics catalog values, output
 resolution, hardware ray tracing selection and the launcher reflection

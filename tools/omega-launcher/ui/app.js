@@ -868,8 +868,8 @@ document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
 const QUALITY_PRESETS = [
-  ["fps", "Omega FPS", "Turns off Omega's reflection tuning and uses the title's automatic reflection defaults."],
-  ["quality", "Omega Quality", "Uses Omega's reflection tuning, longer history, and graphics defaults."],
+  ["fps", "Omega FPS", "Uses the title’s reflection defaults and turns off Omega’s reflection tuning."],
+  ["quality", "Omega Quality", "Uses Omega’s current reflection defaults, tuning and longer history."],
 ];
 let activeQualityPreset = "current";
 let qualityPresetBusy = false;
@@ -888,7 +888,8 @@ function buildQualityPresets() {
   }
   $("#manageQualityPresets").onclick = () => {
     show("settings");
-    window.selectSettingsPage("quality-presets", true);
+    window.selectSettingsPage("picture");
+    $("#settingsQualityPicker button")?.focus();
   };
   $("#saveQualityPreset").onsubmit = event => {
     event.preventDefault();
@@ -954,9 +955,9 @@ async function changeQualityPreset(command, args, done) {
   }
 }
 
+const QUALITY_PAGES = ["picture", "lighting", "reflections", "effects", "framegen", "game-quality"];
 const SETTINGS_GROUPS = [
-  ["Quality", ["quality-presets", "game-quality"]],
-  ["Graphics", ["picture", "lighting", "reflections", "effects", "framegen"]],
+  ["Quality", QUALITY_PAGES],
   ["Controls & HUD", ["controls", "display", "stats"]],
   ["System", ["memory", "runner", "folders"]],
   ["Advanced", ["advanced-ng", "advanced", "tools"]],
@@ -992,7 +993,7 @@ function buildPreviewGraphics() {
     available.clear();
     for (const tab of tabs) {
       const page = tab.dataset.settingsPane;
-      const offered = page === "quality-presets" || page === "game-quality"
+      const offered = page === "game-quality"
         ? state.previewSelected && state.previewAvailable
         : $$("#section-" + page + " .setting").some(row => state.previewSelected
           ? row.previewGraphic || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key)
@@ -1004,6 +1005,7 @@ function buildPreviewGraphics() {
       return;
     }
     const group = groups.find(group => group.pages.includes(settingsCategory));
+    presets.hidden = !state.previewSelected || !state.previewAvailable || !QUALITY_PAGES.includes(settingsCategory);
     for (const entry of groups) {
       entry.button.hidden = !entry.pages.some(page => available.has(page));
       entry.button.setAttribute("aria-pressed", String(entry === group));
@@ -1024,10 +1026,8 @@ function buildPreviewGraphics() {
     closeMenu();
     settingsCategory = page;
     const gameQuality = page === "game-quality";
-    presets.hidden = page !== "quality-presets";
     panel.hidden = !gameQuality;
-    omega.hidden = gameQuality || !presets.hidden;
-    $("#search").parentElement.hidden = !presets.hidden;
+    omega.hidden = gameQuality;
     updateNavigation();
     if (focus) tabs.find(tab => tab.dataset.settingsPane === settingsCategory)?.focus();
     $("#page-settings").scrollTop = 0;
@@ -1241,7 +1241,7 @@ const PREVIEW_SECTIONS = {
   rt_directional_shadows: "lighting",
   water_reflection_res_x: "reflections", water_reflection_res_y: "reflections", water_reflection_ssr: "reflections",
   frame_generation: "framegen", frame_generator: "framegen", frame_warp: "framegen", reflex: "framegen",
-  texture_detail: "memory", manual_mip_bias: "memory",
+  texture_detail: "picture", manual_mip_bias: "picture",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
   heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
 };
@@ -1342,7 +1342,7 @@ function filter() {
     card.hidden = !active || n === 0;
     if (active) shown += n;
   });
-  $("#noResults").hidden = shown > 0 || settingsCategory === "game-quality" || settingsCategory === "quality-presets";
+  $("#noResults").hidden = shown > 0 || settingsCategory === "game-quality";
 }
 
 // ---- Warm-up ----
@@ -2051,7 +2051,7 @@ window.addEventListener("resize", moveIndicator);
 // ---- Outside the launcher (a browser, for working on the look): sample data ----
 function mock(id, cmd, args) {
   const reply = result => setTimeout(() => receive({ id, ok: true, result }), 30);
-  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionLabel: "v0.2.0 (build 173)", versionText: "v0.2.0 (build 173) · abc1234 · 02 Dec 2026 22:10", runnerInstalled: true,
+  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionLabel: "v1.2.0 (build 173)", versionText: "v1.2.0 (build 173) · abc1234 · 02 Dec 2026 22:10", runnerInstalled: true,
     values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_DLSS: "quality", OMEGA_MENU_RES: "1440", OMEGA_MENU_FRAMEGEN: "2", OMEGA_MENU_FPS: "30", OMEGA_PANEL: "0" },
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { dlss: true, frameGeneration: true, runner: true, trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],

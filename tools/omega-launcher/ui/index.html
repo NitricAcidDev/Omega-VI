@@ -147,13 +147,12 @@
     <div class="settings-tools">
       <nav id="settingsGroups" class="seg settings-groups" aria-label="Settings categories"></nav>
       <nav id="settingsTabs" class="settings-tabs" role="tablist" aria-label="Settings subcategories">
-        <button id="settingsTab-quality-presets" role="tab" aria-selected="false" aria-controls="qualityPresets" data-settings-pane="quality-presets" tabindex="-1" hidden>Presets</button>
         <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="previewGraphics" data-settings-pane="game-quality" tabindex="-1" hidden>Game quality</button>
       </nav>
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search this section" autocomplete="off" spellcheck="false"></label>
     </div>
-    <section id="qualityPresets" class="card section" role="tabpanel" aria-labelledby="settingsTab-quality-presets" hidden>
-      <div class="card-head"><h3>Quality presets</h3></div>
+    <section id="qualityPresets" class="card section" aria-labelledby="qualityPresetHeading" hidden>
+      <div class="card-head"><h3 id="qualityPresetHeading">Quality presets</h3></div>
       <div id="settingsQualityPicker" class="quality-picker"></div>
       <div class="quality-custom">
         <h4>Custom presets</h4>
@@ -166,7 +165,7 @@
           <input id="qualityPresetName" type="text" placeholder="Preset name" maxlength="40" autocomplete="off" required>
           <button class="btn" type="submit">Save current settings</button>
         </form>
-        <p class="muted small">Saves the current graphics options for this player profile.</p>
+        <p class="muted small">Adjust graphics in the tabs above, then save them for this player profile.</p>
       </div>
     </section>
     <section id="previewGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabAdvanced" hidden>
