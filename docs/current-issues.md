@@ -32,6 +32,21 @@ are not Omega measurements. Next: port and validate one candidate at a time;
 use a warmed, matched native 1080p Series X RT gameplay comparison with frame
 generation off, and check visual parity, memory, frame times and dropped work.
 No new gameplay or benchmark has been run for this review.
+## Landing-gear glyph and Safe Exit on the map
+
+The owner reports the landing-gear prompt shows C although the configured
+gear key is G, and that Safe Exit can be heard but is hidden behind the pause
+map. The effective aircraft gear key sends left-stick click, while the generic
+click glyph uses the on-foot C binding. Patch `171-aircraft-gear-prompt.patch`
+routes the aircraft click glyph to the effective gear binding only while
+piloting; the isolated release build and a default/rebind route unit test passed, but it must be checked in game, including a rebind and the map,
+before it is considered fixed.
+
+Safe Exit v1.0.1 uses ViceHook's `drawImage` overlay API, not an Omega-drawn
+menu. The mod submits its menu from a ViceHook script loop. ViceHook source says the pause menu holds scripts, a likely explanation for the sound without a visible menu; this still needs in-game confirmation. Do not
+alter saving or close the map automatically as a speculative fix. Inspect the
+ViceHook drawing/composition path, then check confirmation and Save & Exit from
+both gameplay and the pause map. No in-game validation has been performed.
 ## Maintain this file
 
 - Add newly discovered issues here with the affected build, profile, symptom, and best known way to reproduce them. Update the existing entry when new captures or logs change the diagnosis.
