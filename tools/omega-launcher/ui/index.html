@@ -80,6 +80,16 @@
         <div class="field"><span class="field-label">Output resolution</span><div id="resBox"></div><div class="main-game-control" id="mainResBox"></div></div>
         <div class="field rt"><span class="field-label">Ray tracing</span><div id="rtBox"></div><div class="main-game-control" id="mainRtBox"></div></div>
       </div>
+      <div id="homeQualityPresets" class="quality-home" hidden>
+        <div class="card-head">
+          <h4>Quality presets</h4>
+          <button class="link" id="manageQualityPresets">Manage presets ›</button>
+        </div>
+        <div class="quality-home-actions">
+          <div class="buttons" id="homeQualityOptions"></div>
+          <div id="homeSavedPresets" class="quality-saved" hidden></div>
+        </div>
+      </div>
       <small class="sets" id="presetSets"></small>
       <small class="muted note" id="presetNote"></small>
     </div>
@@ -130,11 +140,27 @@
       </div>
     </header>
     <div class="settings-tools">
-      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search settings" autocomplete="off" spellcheck="false"></label>
-      <nav id="settingsTabs" class="seg settings-tabs" role="tablist" aria-label="Settings categories">
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search this section" autocomplete="off" spellcheck="false"></label>
+      <nav id="settingsGroups" class="seg settings-groups" aria-label="Settings categories"></nav>
+      <nav id="settingsTabs" class="settings-tabs" role="tablist" aria-label="Settings subcategories">
+        <button id="settingsTab-quality-presets" role="tab" aria-selected="false" aria-controls="qualityPresets" data-settings-pane="quality-presets" tabindex="-1" hidden>Presets</button>
         <button id="settingsTabAdvanced" role="tab" aria-selected="false" aria-controls="previewGraphics" data-settings-pane="game-quality" tabindex="-1" hidden>Game quality</button>
       </nav>
     </div>
+    <section id="qualityPresets" class="card section" role="tabpanel" aria-labelledby="settingsTab-quality-presets" hidden>
+      <div class="card-head"><h3>Quality presets</h3></div>
+      <div class="quality-options" id="qualityOptions"></div>
+      <div class="quality-custom">
+        <h4>Custom presets</h4>
+        <div id="settingsSavedPresets" class="quality-saved" hidden></div>
+        <form id="saveQualityPreset" class="quality-save">
+          <label for="qualityPresetName" class="sr-only">Preset name</label>
+          <input id="qualityPresetName" type="text" placeholder="Preset name" maxlength="40" autocomplete="off" required>
+          <button class="btn" type="submit">Save current settings</button>
+        </form>
+        <p class="muted small">Saves the current graphics options for this player profile.</p>
+      </div>
+    </section>
     <section id="previewGraphics" class="card section" role="tabpanel" aria-labelledby="settingsTabAdvanced" hidden>
       <div class="card-head">
         <h3 id="previewHeading"></h3>

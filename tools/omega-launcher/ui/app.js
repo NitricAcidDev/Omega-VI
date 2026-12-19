@@ -34,6 +34,7 @@ function handle(r) {
   if (r.message) toast(r.message);
   if (r.confirm) confirmBox(r.confirm);
   if (r.show) show(r.show);
+  if (r.qualityPresetsChanged) refreshQualityPresets().catch(error => toast(error.message));
   if (r.then) run(r.then);
   return r;
 }
@@ -859,6 +860,117 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
+const QUALITY_PRESETS = [
+  { id: "fps", name: "Omega FPS", help: "Turns off Omega's reflection tuning and uses the title's automatic reflection defaults." },
+  { id: "quality", name: "Omega Quality", help: "Uses Omega's current reflection tuning, longer history, and graphics defaults." },
+];
+let savedQualityPresets = [];
+let selectedQualityPreset = "";
+let qualityPresetBusy = false;
+const qualityPresetButtons = [];
+const qualityPresetPickers = [];
+
+function buildQualityPresets() {
+  for (const preset of QUALITY_PRESETS) {
+    const homeButton = el("button", "btn", preset.name);
+    homeButton.dataset.tip = preset.help;
+    $("#homeQualityOptions").append(homeButton);
+    const option = el("button", "btn quality-option");
+    option.append(el("strong", null, preset.name), el("small", "muted", preset.help));
+    $("#qualityOptions").append(option);
+    for (const button of [homeButton, option]) {
+      button.dataset.qualityProfile = preset.id;
+      button.onclick = () => applyQualityPreset(preset.id);
+      qualityPresetButtons.push(button);
+    }
+  }
+  for (const host of [$("#homeSavedPresets"), $("#settingsSavedPresets")]) {
+    const item = { label: "Saved quality preset", local: true, virtual: true,
+      get: () => selectedQualityPreset, choices: [] };
+    const picker = select(item, id => { selectedQualityPreset = id; renderQualityPresets(); });
+    const apply = el("button", "btn", "Apply");
+    apply.onclick = () => applyQualityPreset(selectedQualityPreset);
+    host.append(picker, apply);
+    const remove = host.id === "settingsSavedPresets" ? el("button", "btn ghost", "Remove") : null;
+    if (remove) {
+      host.append(remove);
+      remove.onclick = () => {
+        const preset = savedQualityPresets.find(preset => preset.id === selectedQualityPreset);
+        if (preset) confirmBox({ title: "Remove quality preset?", text: preset.name,
+          yes: "Remove", danger: true, cmd: "qualityPresetRemove", args: { id: preset.id } });
+      };
+    }
+    qualityPresetPickers.push({ host, item, picker, apply, remove });
+  }
+  $("#manageQualityPresets").onclick = () => {
+    show("settings");
+    window.selectSettingsPage("quality-presets", true);
+  };
+  $("#saveQualityPreset").onsubmit = event => {
+    event.preventDefault();
+    const name = $("#qualityPresetName");
+    changeQualityPreset("qualityPresetSave", { name: name.value }, result => {
+      name.value = "";
+      selectedQualityPreset = result.id;
+    });
+  };
+}
+
+function renderQualityPresets() {
+  const enabled = state.previewSelected && state.previewAvailable;
+  $("#homeQualityPresets").hidden = !enabled;
+  const disabled = !enabled || state.running || qualityPresetBusy;
+  for (const button of qualityPresetButtons) {
+    button.disabled = disabled;
+    button.setAttribute("aria-pressed", String(state.qualityProfile === button.dataset.qualityProfile));
+  }
+  for (const button of $("#saveQualityPreset").elements) button.disabled = disabled;
+  for (const { host, item, picker, apply, remove } of qualityPresetPickers) {
+    host.hidden = savedQualityPresets.length === 0;
+    item.choices = [["", "Choose a saved preset"], ...savedQualityPresets.map(({ id, name }) => [id, name])];
+    picker.refresh();
+    picker.querySelector("button").disabled = disabled;
+    apply.disabled = disabled || !selectedQualityPreset;
+    if (remove) remove.disabled = disabled || !selectedQualityPreset;
+  }
+}
+
+async function refreshQualityPresets() {
+  if (!state.previewSelected) return;
+  savedQualityPresets = await call("qualityPresets");
+  if (!savedQualityPresets.some(preset => preset.id === selectedQualityPreset)) selectedQualityPreset = "";
+  renderQualityPresets();
+}
+
+async function changeQualityPreset(command, args, done) {
+  if (qualityPresetBusy) return;
+  qualityPresetBusy = true;
+  renderQualityPresets();
+  try {
+    const result = handle(await call(command, args));
+    done?.(result);
+    if (command === "qualityPresetApply") await window.refreshPreviewGraphics();
+    else await refreshQualityPresets();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    qualityPresetBusy = false;
+    renderQualityPresets();
+  }
+}
+
+function applyQualityPreset(id) {
+  if (id) changeQualityPreset("qualityPresetApply", { id });
+}
+
+const SETTINGS_GROUPS = [
+  ["Quality", ["quality-presets", "game-quality"]],
+  ["Graphics", ["picture", "lighting", "reflections", "effects", "framegen"]],
+  ["Controls & HUD", ["controls", "display", "stats"]],
+  ["System", ["memory", "runner", "folders"]],
+  ["Advanced", ["advanced-ng", "advanced", "tools"]],
+];
+
 // ---- Preview graphics ----
 function buildPreviewGraphics() {
   const panel = $("#previewGraphics");
@@ -876,23 +988,60 @@ function buildPreviewGraphics() {
   $("#openLegacyLauncher").onclick = () => run("openLegacyLauncher");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
-  function selectPage(page, focus = false) {
-    closeMenu();
-    settingsCategory = page;
-    const isPreviewPage = page === "game-quality";
+  const presets = $("#qualityPresets");
+  const available = new Set();
+  const groups = SETTINGS_GROUPS.map(([label, pages]) => {
+    const button = el("button", null, label);
+    $("#settingsGroups").append(button);
+    button.onclick = () => selectPage(pages.find(page => available.has(page)), true);
+    return { button, pages };
+  });
+
+  function updateNavigation() {
+    available.clear();
     for (const tab of tabs) {
-      const selected = tab.dataset.settingsPane === page;
+      const page = tab.dataset.settingsPane;
+      const offered = page === "quality-presets" || page === "game-quality"
+        ? state.previewSelected && state.previewAvailable
+        : $$("#section-" + page + " .setting").some(row => state.previewSelected
+          ? row.previewGraphic || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key)
+          : !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
+      if (offered) available.add(page);
+    }
+    if (!available.has(settingsCategory) && available.size) {
+      selectPage(available.has("picture") ? "picture" : [...available][0]);
+      return;
+    }
+    const group = groups.find(group => group.pages.includes(settingsCategory));
+    for (const entry of groups) {
+      entry.button.hidden = !entry.pages.some(page => available.has(page));
+      entry.button.setAttribute("aria-pressed", String(entry === group));
+      entry.button.classList.toggle("on", entry === group);
+    }
+    for (const tab of tabs) {
+      const page = tab.dataset.settingsPane;
+      const selected = page === settingsCategory;
+      tab.hidden = !group?.pages.includes(page) || !available.has(page);
       tab.setAttribute("aria-selected", String(selected));
       tab.classList.toggle("on", selected);
       tab.tabIndex = selected ? 0 : -1;
-      if (selected && focus) tab.focus();
-      if (selected && isPreviewPage) panel.setAttribute("aria-labelledby", tab.id);
     }
-    panel.hidden = !isPreviewPage;
-    omega.hidden = isPreviewPage;
+  }
+
+  function selectPage(page, focus = false) {
+    if (!available.has(page) && available.size) return;
+    closeMenu();
+    settingsCategory = page;
+    const gameQuality = page === "game-quality";
+    presets.hidden = page !== "quality-presets";
+    panel.hidden = !gameQuality;
+    omega.hidden = gameQuality || !presets.hidden;
+    $("#search").parentElement.hidden = !presets.hidden;
+    updateNavigation();
+    if (focus) tabs.find(tab => tab.dataset.settingsPane === settingsCategory)?.focus();
     $("#page-settings").scrollTop = 0;
     filter();
-    if (isPreviewPage) {
+    if (gameQuality) {
       const heading = $("#previewHeading");
       heading.innerHTML = ICON.effects;
       heading.append("Game quality");
@@ -901,6 +1050,9 @@ function buildPreviewGraphics() {
       loadPreviewGraphics();
     }
   }
+
+  window.updateSettingsNavigation = updateNavigation;
+  window.selectSettingsPage = selectPage;
   for (const tab of tabs) {
     tab.onclick = () => selectPage(tab.dataset.settingsPane);
     tab.onkeydown = event => {
@@ -1064,11 +1216,7 @@ function buildPreviewGraphics() {
       toast(error.message);
     }
   }
-  window.refreshPreviewGraphics = () => {
-    if (state.previewSelected && state.previewAvailable && !tabs.some(t => !t.hidden && t.dataset.settingsPane === settingsCategory))
-      selectPage("picture");
-    else if (state.previewSelected && state.previewAvailable) return loadPreviewGraphics();
-  };
+  window.refreshPreviewGraphics = () => state.previewAvailable ? loadPreviewGraphics() : undefined;
   selectPage(SECTIONS[0].id);
 }
 
@@ -1201,7 +1349,7 @@ function filter() {
     card.hidden = !active || n === 0;
     if (active) shown += n;
   });
-  $("#noResults").hidden = shown > 0 || settingsCategory === "game-quality";
+  $("#noResults").hidden = shown > 0 || settingsCategory === "game-quality" || settingsCategory === "quality-presets";
 }
 
 // ---- Warm-up ----
@@ -1577,19 +1725,14 @@ function renderState() {
   $("#openLegacyLauncher").hidden = !s.legacyLauncherAvailable;
   $("#legacyRunner").hidden = !selected;
   $("#page-mods").classList.toggle("preview-mods", selected);
-  for (const tab of $$("#settingsTabs button:not(#settingsTabAdvanced)")) {
-    const category = tab.dataset.settingsPane;
-    const rows = $$("#section-" + category + " .setting");
-    tab.hidden = !rows.some(row => selected ? row.previewGraphic || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key)
-      : !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
-  }
+  window.updateSettingsNavigation?.();
+  renderQualityPresets();
   gameCard.classList.toggle("current", selected);
   $("#quick").hidden = selected;
   $("#previewQuick").hidden = !selected;
   $("#previewQuickUnavailable").hidden = !!s.previewAvailable;
   $("#previewQuickOmega").hidden = !s.previewAvailable;
   $("#previewQuickGraphics").hidden = !s.previewAvailable;
-  $("#settingsTabAdvanced").hidden = !selected || !s.previewAvailable;
   const graphicsStatus = String(!!s.running) + "/" + String(!!s.previewAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
   if (gameCard.dataset.graphicsStatus !== graphicsStatus) {
     gameCard.dataset.graphicsStatus = graphicsStatus;
@@ -1881,6 +2024,7 @@ Promise.resolve().then(() => {
   buildHome();
   buildSettings();
   buildPreviewGraphics();
+  buildQualityPresets();
   buildMods();
   buildSystem();
   show("home");
@@ -1890,6 +2034,7 @@ Promise.resolve().then(() => {
   values = r.values;
   state = r.state;
   const version = r.version ? `Version ${r.version}` + (r.commit ? ` · ${r.commit}` : "") : "Version unknown";
+  refreshQualityPresets().catch(error => toast(error.message));
   $("#heroVersion").textContent = version;
   $("#railVersion").textContent = r.version ? "v" + r.version : "";
   $("#aboutVersion").textContent = r.versionText;
