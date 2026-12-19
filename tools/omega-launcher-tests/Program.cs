@@ -37,6 +37,19 @@ using (var release = System.Text.Json.JsonDocument.Parse(SetupRelease(sixMSetupU
     catch (InvalidDataException) { mismatch = true; }
     Check(mismatch, "SixM rejects a release that differs from the selected update");
 }
+const string publisherSetup = "https://downloads.sixm.win/releases/9.2.7.1/SixM%20Setup.exe";
+string PublisherPage(string url) => $$"""
+    <a href="{{url}}">Download SixM Setup.exe</a>
+    <code class="installer-checksum hash">{{sixMHash}}</code>
+    """;
+Check(SixMSetup.ReadPublisherAsset(PublisherPage(publisherSetup)) == (publisherSetup, sixMHash),
+      "SixM accepts the publisher's hotfix version and its checksum");
+bool rejectedPublisher = false;
+try { SixMSetup.ReadPublisherAsset(PublisherPage("https://example.org/SixM%20Setup.exe")); }
+catch (InvalidDataException) { rejectedPublisher = true; }
+Check(rejectedPublisher, "SixM publisher fallback rejects an unrelated host");
+Check(SixMSetup.ReadPublishedChecksum(sixMHash + "  SixM-Setup-v9.2.7.exe\n", "SixM-Setup-v9.2.7.exe") == sixMHash,
+      "SixM can validate the release checksum file without the GitHub API");
 Check(ModReleases.Compare("v0.2.43", "0.2.42") is > 0 &&
       ModReleases.Compare("v0.2.43", "0.2.44") is < 0 &&
       ModReleases.Compare("v0.2.43", "0.2.43") == 0, "SixM updates only older installations");

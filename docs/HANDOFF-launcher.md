@@ -15,6 +15,8 @@ SixM and Reinstall. Windows registered v0.2.43. Host preparation and
 joining a server with Omega Runner NG remain open in current issues.
 The shared Mods updater compares SixM's Windows-registered version with
 official releases and verifies the exact setup selected for an update.
+When GitHub rate-limits the API, fresh installs use the publisher's
+download page and checksum. Exact updates use their release checksum file.
 The SixM handoff prefills Omega's folders in a Custom host entry, and
 preserves configured supported hosts and their prepared save folders.
 
