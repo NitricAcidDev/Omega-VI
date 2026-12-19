@@ -10,8 +10,8 @@ runs in [performance.md](performance.md).
 
 - The RTX 5060 Ti is the limit: 93–99 % busy in every run, at 2,800 and at
   10,700 draws a frame. CPU preparation is 4–8 ms a frame, far under the
-  33.3 ms budget. CPU-side work (submission, threads, PGO) cannot reach 30 FPS
-  on this card; only less GPU work can.
+  33.3 ms budget. The native-resolution captures show only 2.4–3.2 ms of total queue gaps,
+  which limits what CPU submission changes alone can recover.
 - 1080p native: 28.0 base FPS (1% low 26.3) in a light scene, about 22 in a
   busy one. The gap to a locked 30 is about 2 ms a frame in light scenes and
   about 12 ms in busy ones.
@@ -19,11 +19,15 @@ runs in [performance.md](performance.md).
 
 ## Step 0: find where the GPU time goes (one short run)
 
-No log yet says which passes cost the most. The runner already measures it:
-`LARP_CARD_TIMES=1` adds "the card's time by what ran" to the 5-second log
-lines, by shader. One 4-minute run at native 1080p ranks the passes. Every
-step below should be picked and sized from that list, not guessed. This is
-the one test the plan needs before code changes.
+The [native 1080p captures](performance.md#saved-native-1080p-gpu-timing-captures)
+show about 6 ms per frame for Ray Reconstruction and roughly 1 ms waiting
+for CPU submissions. At 8,000 or more draws per frame the 19 December play
+log needs 19–22 ms less frame time at the median. Frame generation was set
+to 4× in that session. Profile the current runner on the same heavy scene
+with frame generation off before choosing a change. Preserve the graphics
+settings and capture both a fixed view and a controlled pan.
+`LARP_CARD_TIMES=1` records title shader and queue costs. The performance
+notes also show how to enable the existing Neural Rendering timer.
 
 ## Revamps, largest first
 
@@ -71,9 +75,10 @@ the one test the plan needs before code changes.
 ## Testing
 
 Matched runs need the same scene. The 15 December 0.7.3 runs started from the
-same save but saw 3,800 to 10,700 draws a frame, so walk-based runs cannot
-compare builds. Compare with `LARP_CARD_TIMES` per-shader GPU time (it does
-not depend on the scene) or with a fixed camera that does not move.
+same save but saw 3,800 to 10,700 draws a frame, so those walks cannot establish
+a before-and-after. Timed shader work can still change with draw count,
+geometry and coverage. Match the fixed view first and use a repeatable pan
+to check visual stability and slow frames.
 
 ## Overnight code-only change, 16-17 December
 
