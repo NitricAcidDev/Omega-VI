@@ -1,5 +1,13 @@
 # Omega VI Launcher handoff
 
+## SixM Mods card
+
+The v849 launcher hid SixM because the Runner NG Mods stylesheet
+requires a visibility marker on each supported card. SixM now uses the
+same marker as ReVIvedMP and VI-MP. Launcher captures taken under Runner
+NG reproduced the missing card in v849 and showed SixM between the
+other multiplayer cards after the fix, with Install and Load visible.
+
 ## Current pickup — 14 December 2026
 
 [The v658 launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v658)
