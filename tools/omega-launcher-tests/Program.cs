@@ -33,13 +33,9 @@ Check(ModReleases.NeedsUpdate(null, "1.0.0"), "no marker installs the pin");
 Check(ModReleases.NeedsUpdate("abcdef", "1.0.0"), "unreadable marker takes the pin");
 Check(ModReleases.NeedsUpdate("0.3.3-beta.2", "0.3.3"), "beta -> release");
 Check(!ModReleases.NeedsUpdate("1.4.0", "1.3.0"), "downgrade is not an update");
-Check(ModReleases.NeedsUpdate("p11.199", "p11.200"), "SixM p11.199 -> p11.200");
-Check(!ModReleases.NeedsUpdate("p11.200", "p11.200"), "SixM current");
 
 // Tag patterns.
 bool Matches(string id, string tag) => System.Text.RegularExpressions.Regex.IsMatch(tag, ModReleases.TagPattern(id));
-Check(Matches("sixM", "p11.200"), "SixM accepts supported protocol releases");
-Check(!Matches("sixM", "p12.1"), "SixM ignores unsupported protocol releases");
 Check(Matches("viMp", "v0.3.2") && !Matches("viMp", "v0.3.3-beta.10"), "VI-MP stable only");
 Check(Matches("revivedMp", "v0.1.169") && !Matches("revivedMp", "v0.1.169-l4.1.15"), "ReVIvedMP plain tags only");
 Check(Matches("kerosene", "v0.12.1-alpha") && !Matches("kerosene", "v0.12.1-beta"), "Kerosene alpha tags");

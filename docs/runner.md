@@ -69,11 +69,11 @@ cache, and custom-mod settings. ReVIvedMP launcher settings live under
 button verifies the official GitHub SHA-256. Current ReVIvedMP connections
 use a home network or VPN.
 
-Install **SixM / FasterMP** from **Mods**, then choose the **SixM** tile
-in the runner start menu. Press F8 in game to open its server browser.
-The session uses the active profile's graphics and controls, keeps separate
-saves, and loads the two SixM package DLLs. **Load SixM** in Settings is on
-by default. Turn it off to disable the tile while keeping the package installed.
+The **SixM** tile and the **Mods** card open the official SixM launcher from
+sixm.win. If it is missing, they open the v0.2.43 setup release. Sign in,
+prepare a supported host and pick a server in SixM. SixM manages its own
+settings, saves and launcher updates. The **SixM (sixm.win)** switch in
+Omega Settings is on by default.
 
 **SafeExit** and **Reduce low-FPS slow motion** are also on by default in
 Settings and apply to offline sessions. Their environment switches are

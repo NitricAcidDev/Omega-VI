@@ -20,7 +20,6 @@ internal sealed partial class Backend
         ["meritline"] = "iamdopamine/Meritline",
         ["viMp"] = "VI-MP/VI-MP",
         ["revivedMp"] = "ReVIvedMP/ReVIved-MP",
-        ["sixM"] = "traidy2222/FasterMP",
     };
     private Dictionary<string, string?> upstreamModTags = new();
     private ModUpdate[]? modUpdates;
@@ -28,7 +27,7 @@ internal sealed partial class Backend
     private bool updatingMods;
 
     private bool ModInstallerBusy => kerosenePending || keroseneMultiPending ||
-        meritlinePending || viMpPending || revivedMpPending || sixMPending;
+        meritlinePending || viMpPending || revivedMpPending;
 
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
@@ -65,10 +64,8 @@ internal sealed partial class Backend
                 () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
             new("revivedMp", "ReVIvedMP", "ReVivedMP", "version", () => RevivedMpInstalled,
                 () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
-            new("sixM", "SixM / FasterMP", "SixM", "version", () => SixMSlot() is not null,
-                SixMVersion, version => ChangeSixMAsync(remove: false, releaseVersion: version)),
         ];
-        return PreviewMode ? pins : pins.Where(pin => pin.Id is not ("viMp" or "sixM")).ToArray();
+        return PreviewMode ? pins : pins.Where(pin => pin.Id != "viMp").ToArray();
     }
 
     private static string? ReadPinMarker(string path)

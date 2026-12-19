@@ -1335,9 +1335,7 @@ function buildMods() {
   sixMToggle.classList.add("inline");
   $("#sixMToggle").replaceWith(sixMToggle);
   $("#sixMOpen").onclick = () => run("sixMOpen");
-  $("#sixMInstall").onclick = () => run("sixMInstall");
-  $("#sixMRemove").onclick = () => run("sixMRemove");
-  $("#sixMSource").onclick = () => run("url", { url: "https://github.com/traidy2222/FasterMP" });
+  $("#sixMSource").onclick = () => run("url", { url: "https://github.com/PlaySixM/launcher" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
   $("#revivedMpRemove").onclick = () => run("revivedMpRemove");
@@ -1708,13 +1706,9 @@ function renderState() {
   const six = s.sixM || {};
   $("#sixMCard").hidden = !s.sixM;
   $("#sixMText").textContent = six.text || "";
-  $("#sixMChip").textContent = six.installed ? `Installed ${six.version}${six.on ? "" : " · off"}` : "Not installed";
+  $("#sixMChip").textContent = six.installed ? `Installed${six.on ? "" : " · off"}` : "Not installed";
   $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
-  $("#sixMInstall").textContent = six.installed ? "Reinstall" : "Install SixM";
-  $("#sixMInstall").disabled = !six.canChange || !!six.pending;
-  $("#sixMRemove").hidden = !six.installed;
-  $("#sixMRemove").disabled = !six.canChange || !!six.pending;
-  $("#sixMOpen").hidden = !six.installed;
+  $("#sixMOpen").textContent = six.installed ? "Open SixM" : "Download SixM";
   $("#sixMOpen").disabled = !six.canOpen;
   const revived = s.revivedMp || {};
   $("#revivedMpText").textContent = revived.text || "";

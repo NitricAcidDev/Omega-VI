@@ -15,7 +15,6 @@ internal static class ModReleases
         "kerosene" => @"^v[0-9]+\.[0-9]+\.[0-9]+(?:-alpha)?$",
         "meritline" => @"^v1\.[0-9]+\.[0-9]+$",
         "viMp" => @"^v[0-9]+\.[0-9]+\.[0-9]+$",
-        "sixM" => @"^p11\.[0-9]+$",
         "revivedMp" => @"^v[0-9]+\.[0-9]+\.[0-9]+$",
         _ => @"^v[0-9]+\.[0-9]+\.[0-9]+$",
     };
@@ -28,7 +27,7 @@ internal static class ModReleases
     private static Parsed? Parse(string? version)
     {
         if (string.IsNullOrWhiteSpace(version)) return null;
-        string text = version.Trim().TrimStart('v', 'V', 'p', 'P');
+        string text = version.Trim().TrimStart('v', 'V');
         int plus = text.IndexOf('+');
         if (plus >= 0) text = text[..plus];
         string[] halves = text.Split('-', 2);
