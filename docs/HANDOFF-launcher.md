@@ -1,5 +1,21 @@
 # Omega VI Launcher handoff
 
+## Reflection and performance controls
+
+Settings → Reflections now includes the supported reflection defaults, ray-traced
+reflection tuning, history, probe, sun-shadow and Wave32 switches. It also shows
+the runner's actual reflection and GI quality rows. Existing rows remain available
+in Lighting or Game Quality. Explicit game-quality values take priority over the
+Omega default switches; Medium GI also takes priority over the full-resolution GI
+default. The Wave32 switch is experimental and remains on by default.
+
+Settings → Advanced includes the three CPU resource-setup switches. Launch-time
+switches apply to story, shader preparation and ReVIvedMP, and are forwarded to
+the SixM launcher when its Omega host is selected. Whether SixM preserves those
+environment variables through a real join still needs an in-game check. Setting
+an explicit runner default clears an inherited override for that setting only.
+No reflection or FPS improvement is implied by exposing a switch.
+
 ## SixM Mods card
 
 The v849 launcher hid SixM because the Runner NG Mods stylesheet

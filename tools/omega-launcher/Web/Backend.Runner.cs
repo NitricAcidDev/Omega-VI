@@ -161,23 +161,8 @@ internal sealed partial class Backend
     private string PreviewCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
         ? LegacyNames.CacheDirectory(custom) : Path.Combine(PreviewRoot, "cache");
 
-    /// The Advanced page's switches: a row named OMEGA_ENV_NAME (a value in settings.ini) becomes the
-    /// environment variable NAME for the runner. Empty means not set, so the runner's own default
-    /// stays. Only OMEGA_, LARP_ names (and the older prefix) with short plain values are passed on.
-    private void ApplyAdvancedEnvironment(ProcessStartInfo start)
-    {
-        const string prefix = "OMEGA_ENV_";
-        foreach (var (key, value) in fileValues)
-        {
-            if (!key.StartsWith(prefix, StringComparison.Ordinal) || value.Length is 0 or > 64) continue;
-            string name = key[prefix.Length..];
-            bool allowed = name.StartsWith("OMEGA_", StringComparison.Ordinal) ||
-                name.StartsWith("LARP_", StringComparison.Ordinal) || name.StartsWith(LegacyNames.OldEnvironmentPrefix, StringComparison.Ordinal);
-            if (!allowed || !name.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_')) continue;
-            if (!value.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) continue;
-            start.Environment[name] = value;
-        }
-    }
+    /// Apply launcher-selected environment switches to the next runner launch.
+    private void ApplyAdvancedEnvironment(ProcessStartInfo start) => RunnerEnvironment.Apply(start, fileValues);
 
     private ProcessStartInfo WithPreviewLimits(ProcessStartInfo start)
     {
