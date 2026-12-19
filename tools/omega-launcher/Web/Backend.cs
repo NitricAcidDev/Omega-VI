@@ -137,9 +137,7 @@ internal sealed partial class Backend
                 return null;
             case "revivedMpRemove" when PreviewMode: await ChangeRevivedMpAsync(remove: true); return null;
             case "revivedMpOpen" when PreviewMode: return OpenRevivedMp();
-            case "sixMInstall" when PreviewMode: await ChangeSixMAsync(remove: false); return null;
-            case "sixMRemove" when PreviewMode: await ChangeSixMAsync(remove: true); return null;
-            case "sixMOpen" when PreviewMode: return LaunchPreview(shadersOnly: false, sixM: true);
+            case "sixMOpen" when PreviewMode: return OpenSixM();
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiStart" when PreviewMode:
@@ -1011,10 +1009,9 @@ internal sealed partial class Backend
         bool keroseneSession = start.Environment.ContainsKey("OMEGA_COOP_SAVE_DIR") && !soloSandbox;
         bool sandbox = start.Environment.TryGetValue("OMEGA_SANDBOX", out var sandboxMode) && sandboxMode == "1";
         bool multiplayer = keroseneSession || sandbox;
-        bool sixM = start.Environment.TryGetValue("OMEGA_PRESENCE_MODE", out var presenceMode) && presenceMode == "sixm";
         string mode = sandbox ? "Kerosene MP Sandbox" : keroseneSession ? "Kerosene MP Co-op" : "Omega VI";
         bool openKeroseneLobby = start.Environment.TryGetValue("OMEGA_KEROSENE_OPEN_LOBBY", out var openLobby) && openLobby == "1";
-        statusNote = sixM ? "Opening SixM…" : multiplayer ? $"Opening {mode}…" : soloSandbox ? "Starting Omega VI Sandbox…" : "Starting Omega VI…";
+        statusNote = multiplayer ? $"Opening {mode}…" : soloSandbox ? "Starting Omega VI Sandbox…" : "Starting Omega VI…";
         PushState();
         string done;
         string? nextAction = null;
@@ -1044,7 +1041,7 @@ internal sealed partial class Backend
                 Task windowHealth = PreviewMode ? WatchGameWindowAsync(run.Id) : Task.CompletedTask;
                 if (!multiplayer)
                 {
-                    statusNote = sixM ? "SixM is running." : soloSandbox ? "Omega VI Sandbox is running." : "Omega VI is running.";
+                    statusNote = soloSandbox ? "Omega VI Sandbox is running." : "Omega VI is running.";
                     PushState();
                 }
                 Task opening = multiplayer ? WatchKeroseneWindowAsync(run, mode) : Task.CompletedTask;
@@ -1102,12 +1099,12 @@ internal sealed partial class Backend
         {
             bool launchSandbox = startLobby ? sandboxLobby : sandbox;
             bool launchCoOp = startLobby ? !sandboxLobby : keroseneSession;
-            string nextMode = sixM ? "SixM" : launchSandbox ? "Kerosene MP Sandbox" : launchCoOp ? "Kerosene MP Co-op" : "Omega VI";
+            string nextMode = launchSandbox ? "Kerosene MP Sandbox" : launchCoOp ? "Kerosene MP Co-op" : "Omega VI";
             try
             {
                 if (LaunchPreview(shadersOnly: false, keroseneSession: launchCoOp, keroseneSave: keroseneSave,
                     lobbyCode: startLobby ? requestedCode : lobbyCode, sandbox: launchSandbox,
-                    openKeroseneLobby: !startLobby && openKeroseneLobby, sixM: sixM && !startLobby) is not null)
+                    openKeroseneLobby: !startLobby && openKeroseneLobby) is not null)
                     window.Emit("toast", $"Could not open {nextMode}. Start Omega again from the launcher.");
             }
             catch (Exception e)
@@ -1134,16 +1131,9 @@ internal sealed partial class Backend
         else if (nextAction == "six-m")
         {
             for (int wait = 0; wait < 50 && RunnerIsRunning(); wait++) await Task.Delay(100);
-            try
-            {
-                object? opened = LaunchPreview(shadersOnly: false, sixM: true);
-                string? toast = opened?.GetType().GetProperty("toast")?.GetValue(opened) as string;
-                if (toast is not null) window.Emit("toast", toast);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                window.Emit("toast", "Could not start SixM. " + e.Message);
-            }
+            object? result = OpenSixM();
+            if (result?.GetType().GetProperty("toast")?.GetValue(result) is string toast)
+                window.Emit("toast", toast);
         }
         else if (nextAction == "revived-mp")
         {

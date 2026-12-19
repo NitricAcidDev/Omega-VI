@@ -32,7 +32,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
   and Grand Theft Auto V style key bindings. Button prompts follow what you use (keyboard, Xbox
   or PlayStation pictures) and show the key that really presses each button.
 - **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
-  rendering, plus the multiplayer options VI-MP, ReVIvedMP and SixM / FasterMP.
+  rendering, plus the multiplayer options VI-MP, ReVIvedMP and SixM (sixm.win).
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
   Sandbox or the multiplayer option, and for VI-MP and ReVIved the server and player count, with no
   paths, accounts or addresses.
@@ -267,7 +267,7 @@ a **Multiplayer** tile when one is installed.
 | --- | --- | --- |
 | [VI-MP](https://portwatch-vi.xyz/mods/#vi-mp) by bcortezf | Dedicated-server multiplayer with a server browser. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session | **Load VI-MP** |
 | [ReVIvedMP](https://github.com/ReVIvedMP/ReVIved-MP) | Community multiplayer. Omega installs and verifies the official Windows package, then opens its **Host or join** setup; current connections use a home network or VPN | **Load ReVivedMP** |
-| [SixM / FasterMP](https://github.com/traidy2222/FasterMP/releases/tag/p11.200) | Install from Mods, then launch the SixM tile and press **F8** in game for its server browser. Uses separate multiplayer saves | **Load SixM** (on by default) |
+| [SixM (sixm.win)](https://github.com/PlaySixM/launcher/releases/tag/v0.2.43) | Open the official SixM launcher from Mods or the runner start menu. SixM manages sign-in, supported host setup, saves and servers | **SixM (sixm.win)** (on by default) |
 
 ### Removed
 

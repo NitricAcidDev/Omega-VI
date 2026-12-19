@@ -15,8 +15,10 @@ Omega Runner NG is the only runner. Done: the reflection grain fix, the photo ex
 
 ## SixM and optional runner changes need gameplay checks
 
-Install SixM from Mods, open its runner tile, and check F8, joining a server
-and multiplayer save isolation. In offline play, check SafeExit's close
+Open the **SixM** tile and verify it hands off to the installed PlaySixM
+launcher or the v0.2.43 release page. SixM owns the game setup and server
+connection. Omega Runner NG compatibility with SixM's host preparation
+still needs a gameplay check. In offline play, check SafeExit's close
 prompt and save flow with ViceHook available, and check the simulation
 option at low frame rates with the switch on and off.
 

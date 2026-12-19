@@ -113,7 +113,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
              Revived::Missing => "Install it in the launcher's Mods",
 +        }.to_owned()),
 +        Tile::SixM => ("SIXM".to_owned(), match six_m_tile() {
-+            Some("1") => "FasterMP servers",
++            Some("1") => "Open SixM launcher",
 +            Some("off") => "Switched off in Settings",
 +            _ => "Install it in the launcher's Mods",
          }.to_owned()),
