@@ -10,6 +10,28 @@ void Check(bool ok, string name)
     Console.Error.WriteLine("FAIL: " + name);
 }
 
+// Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
+var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
+runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";
+runnerStart.Environment["OMEGA_TEST_UNTOUCHED"] = "keep";
+runnerStart.Environment["PATH"] = "sentinel";
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>
+{
+    ["OMEGA_ENV_OMEGA_RT_DENOISE"] = "0",
+    ["OMEGA_ENV_OMEGA_SHADOW_FAST_HASH"] = "0",
+    ["OMEGA_ENV_LARP_PINGPONG_EXCHANGE"] = "",
+    ["OMEGA_ENV_LARP_bad"] = "1",
+    ["OMEGA_ENV_PATH"] = "bad",
+    ["OMEGA_ENV_OMEGA_BAD_VALUE"] = "one;two",
+});
+Check(runnerStart.Environment["OMEGA_RT_DENOISE"] == "0" && runnerStart.Environment["OMEGA_SHADOW_FAST_HASH"] == "0",
+      "Runner environment forwards reflection and performance switches");
+Check(!runnerStart.Environment.ContainsKey("LARP_PINGPONG_EXCHANGE"),
+      "Runner default clears an inherited override");
+Check(!runnerStart.Environment.ContainsKey("LARP_bad") && !runnerStart.Environment.ContainsKey("OMEGA_BAD_VALUE") &&
+      runnerStart.Environment["OMEGA_TEST_UNTOUCHED"] == "keep" && runnerStart.Environment["PATH"] == "sentinel",
+      "Runner environment rejects unsafe settings and preserves unrelated values");
+
 // Ordering: numeric per part, not text; v-prefix ignored; pre-releases below the release.
 // SixM selects the setup for the release tag and rejects untrusted or unverified assets.
 const string sixMSetupUrl = "https://github.com/PlaySixM/launcher/releases/download/v9.2.7/SixM-Setup-v9.2.7.exe";

@@ -78,6 +78,7 @@ internal sealed partial class Backend
                 StageSixMSettings(host);
                 if (SixMProfile.Prepare(SixMConfig, Path.GetDirectoryName(game), host, disableStartup: false))
                 {
+                    ApplyAdvancedEnvironment(start);
                     start.Environment["DARNER_HOME"] = Path.Combine(PlayerProfiles.Root, "sixm-win", "runner-home");
                     start.Environment["OMEGA_SESSION_MULTIPLAYER"] = "1";
                     start.Environment["OMEGA_OFFLINE_SESSION"] = "0";

@@ -1,0 +1,24 @@
+using System.Diagnostics;
+
+namespace OmegaLauncher.Web;
+
+/// Launch-time runner settings selected in the launcher.
+internal static class RunnerEnvironment
+{
+    internal static void Apply(ProcessStartInfo start, IReadOnlyDictionary<string, string> values)
+    {
+        const string prefix = "OMEGA_ENV_";
+        foreach (var (key, value) in values)
+        {
+            if (!key.StartsWith(prefix, StringComparison.Ordinal) || value.Length > 64) continue;
+            string name = key[prefix.Length..];
+            bool allowed = name.StartsWith("OMEGA_", StringComparison.Ordinal) ||
+                name.StartsWith("LARP_", StringComparison.Ordinal) || name.StartsWith(LegacyNames.OldEnvironmentPrefix, StringComparison.Ordinal);
+            if (!allowed || !name.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_')) continue;
+            if (!value.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) continue;
+            // An explicitly selected runner default must also clear an inherited override.
+            if (value.Length == 0) start.Environment.Remove(name);
+            else start.Environment[name] = value;
+        }
+    }
+}

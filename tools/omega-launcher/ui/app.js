@@ -1056,6 +1056,11 @@ function buildPreviewGraphics() {
         const category = PREVIEW_SECTIONS[setting.key] || (setting.page === "untested" ? "game-quality" : "picture");
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
+        // Keep advanced game-quality rows in their existing page as well.
+        if (category === "reflections" && setting.page === "untested")
+          list.append(graphicsRow(setting, result, false));
+        if (category === "reflections" && ["ray_reconstruction", "reflection_quality", "water_reflection_ssr"].includes(setting.key))
+          $("#section-lighting .section-body").append(graphicsRow(setting, result, false));
       }
       renderState();
       filter();
@@ -1091,10 +1096,14 @@ const PREVIEW_SECTIONS = {
   taa: "game-quality", scaling_mode: "game-quality",
   resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", vsync: "display", discord_presence: "display", sync_interval: "display",
   stats_transparency: "stats",
-  preview_rt: "lighting", ray_reconstruction: "lighting", gamma: "lighting",
-  lighting_quality: "lighting", reflection_quality: "lighting", directional_shadow_quality: "lighting",
+  preview_rt: "lighting", gamma: "lighting",
+  lighting_quality: "lighting", directional_shadow_quality: "lighting",
   local_shadow_quality: "lighting", volumetrics_quality: "lighting", volumetrics_lighting_quality: "lighting",
-  water_lighting_quality: "lighting", water_reflection_ssr: "lighting", bvh_quality: "lighting",
+  water_lighting_quality: "lighting", bvh_quality: "lighting",
+  ray_reconstruction: "reflections", global_illumination_quality: "reflections",
+  reflection_quality: "reflections", mirror_quality: "reflections", ssro_sample_count: "reflections",
+  rt_directional_shadows: "reflections",
+  water_reflection_res_x: "reflections", water_reflection_res_y: "reflections", water_reflection_ssr: "reflections",
   frame_generation: "framegen", frame_generator: "framegen", frame_warp: "framegen", reflex: "framegen",
   texture_detail: "memory", manual_mip_bias: "memory",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
