@@ -35,7 +35,7 @@ internal static class SixMProfile
         var profiles = installs.OfType<JsonObject>().ToArray();
         string? activeId = config["active_install"]?.GetValue<string>();
         var active = profiles.FirstOrDefault(profile => profile["id"]?.GetValue<string>() == activeId);
-        var omega = profiles.FirstOrDefault(profile => profile["host"]?.GetValue<string>() == "custom" &&
+        var omega = profiles.FirstOrDefault(profile => (profile["host"]?.GetValue<string>() is "custom" or "vodka") &&
             profile["custom_name"]?.GetValue<string>() == OmegaName && profile["name"]?.GetValue<string>() == OmegaName);
         bool chooseOmega = active is null || active == omega ||
             (string.IsNullOrEmpty(active["host_dir"]?.GetValue<string>()) &&
@@ -49,7 +49,7 @@ internal static class SixMProfile
             {
                 ["id"] = $"install-{next}",
                 ["name"] = OmegaName,
-                ["host"] = "custom",
+                ["host"] = "vodka",
                 ["custom_name"] = OmegaName,
                 ["source_dir"] = "",
                 ["graphics_preset"] = "",
@@ -65,8 +65,13 @@ internal static class SixMProfile
             config["next_install"] = next + 1;
             changed = true;
         }
-        if (omega["game_dir"]?.GetValue<string>() != gameDirectory || omega["host_dir"]?.GetValue<string>() != hostDirectory)
+        string? currentHost = omega["host_dir"]?.GetValue<string>();
+        if (omega["host"]?.GetValue<string>() != "vodka" ||
+            omega["game_dir"]?.GetValue<string>() != gameDirectory ||
+            (!string.Equals(currentHost, hostDirectory, StringComparison.OrdinalIgnoreCase) &&
+             !IsPreparedFrom(currentHost, hostDirectory)))
         {
+            omega["host"] = "vodka";
             omega["game_dir"] = gameDirectory;
             omega["host_dir"] = hostDirectory;
             changed = true;
@@ -78,6 +83,25 @@ internal static class SixMProfile
         }
         usesOmegaHost = chooseOmega;
         return changed;
+    }
+
+    private static bool IsPreparedFrom(string? host, string source)
+    {
+        if (string.IsNullOrEmpty(host) || !Path.IsPathFullyQualified(host) ||
+            Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(host)) is not { } root)
+            return false;
+        string marker = Path.Combine(root, "sixm-host-profile.json");
+        if (!File.Exists(marker)) return false;
+        try
+        {
+            var profile = JsonNode.Parse(File.ReadAllText(marker));
+            return profile?["host"]?.GetValue<string>() == "vodka" &&
+                string.Equals(profile["save_host"]?.GetValue<string>(), source, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     internal static bool Prepare(string configPath, string? gameDirectory, string? hostDirectory, bool disableStartup)

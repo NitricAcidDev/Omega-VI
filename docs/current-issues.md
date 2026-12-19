@@ -19,13 +19,15 @@ With SixM and VI-MP enabled, the start menu could put SixM over ReVIvedMP
 because both adjacent multiplayer pairs were assigned to the same row.
 Patch 168 groups tiles into disjoint rows. Check all three tiles in game.
 The SixM tile appears only for an enabled, installed launcher.
-SixM declined joining a server because the selected installation had no
-supported host, runtime readiness or spawn capability. Its packaged
-launcher tests mark Custom host as unsupported. Open SixM from Omega
-to prefill the Omega Runner NG Custom host and game folders. A configured
-supported installation stays selected. Before testing an Omega join,
-SixM needs a supported Omega host integration that provides the required
-capabilities. See the [SixM player guide](https://sixm.win/docs/player-alpha/).
+SixM refused the generic Custom host because it had no runtime readiness
+or spawn capability. SixM's official preparation succeeded with an isolated
+copy of Omega in its VODKA fork layout and created a separate saves folder.
+SixM classified the copy as an unreviewed custom build. Open SixM from
+Omega to select the staged fork and the game folder, then Prepare in SixM.
+A configured supported installation stays selected. The remaining check is
+a real join with the prepared Omega host, including runtime readiness,
+spawn, save isolation and F2–F6. No game was launched in the Prepare test.
+See the [SixM player guide](https://sixm.win/docs/player-alpha/).
 In offline play, check SafeExit's close
 prompt and save flow with ViceHook available, and check the simulation
 option at low frame rates with the switch on and off.

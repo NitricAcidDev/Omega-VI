@@ -17,8 +17,11 @@ The shared Mods updater compares SixM's Windows-registered version with
 official releases and verifies the exact setup selected for an update.
 When GitHub rate-limits the API, fresh installs use the publisher's
 download page and checksum. Exact updates use their release checksum file.
-The SixM handoff prefills Omega's folders in a Custom host entry, and
-preserves configured supported hosts and their prepared save folders.
+The SixM handoff stages Omega as an unreviewed VODKA-family fork and
+prefills the game and host folders. The official Prepare command returned
+success for an isolated copy of Omega and created separate saves. A live
+join still needs verification. The Mods button and start tile use the same
+shortcut warning, and prepared Omega hosts reserve F2–F6 for SixM.
 
 ## Current pickup — 14 December 2026
 
