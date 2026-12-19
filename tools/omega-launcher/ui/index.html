@@ -334,8 +334,15 @@
     </header>
     <div class="card setup-card" id="updatesCard">
       <div class="card-head"><h3>Updates</h3><span class="muted small u-version"></span></div>
-      <p class="muted u-text" role="status">Omega checks for new commits when it opens and every five minutes.</p>
-      <p id="releaseHelp" class="muted small" hidden>Packaged releases may follow new commits. Download the Windows bundle when it becomes available.</p>
+      <div class="field">
+        <span class="field-label">Update channel</span>
+        <div class="seg" id="updateChannel" role="group" aria-label="Update channel">
+          <button data-channel="stable" class="on" aria-pressed="true">Stable</button>
+          <button data-channel="nightly" aria-pressed="false">Nightly</button>
+        </div>
+      </div>
+      <p id="updateChannelHelp" class="muted small">Published releases only.</p>
+      <p class="muted u-text" role="status">Omega checks when it opens and every five minutes.</p>
       <div class="buttons">
         <button class="btn u-check">Check for updates</button>
         <button class="btn u-releases">View releases</button>

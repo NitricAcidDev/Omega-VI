@@ -11,6 +11,7 @@
     <Compile Include="../omega-launcher/Web/SixMProfile.cs" Link="SixMProfile.cs" />
     <Compile Include="../omega-launcher/Web/RunnerEnvironment.cs" Link="RunnerEnvironment.cs" />
     <Compile Include="../omega-launcher/Web/SixMSetup.cs" Link="SixMSetup.cs" />
+    <Compile Include="../omega-launcher/Web/UpdateVersions.cs" Link="UpdateVersions.cs" />
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />
     <Compile Include="../omega-launcher/Web/RevivedLauncherToml.cs" Link="RevivedLauncherToml.cs" />
     <Compile Include="../omega-launcher/ModFolders.cs" Link="ModFolders.cs" />

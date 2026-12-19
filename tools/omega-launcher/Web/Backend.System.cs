@@ -177,6 +177,32 @@ internal sealed partial class Backend
     private bool fetching;
     private bool verifying;
     private string updateText = "";
+    private string? stableRelease;
+    private bool nightlyUpdates = ReadBooleanSetting(UpdateChannelFile, false);
+    private int updateCheck;
+    private static string UpdateChannelFile => Path.Combine(
+        Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") ?? OmegaPaths.Launcher,
+        "nightly-updates.json");
+
+    private object? SetUpdateChannel(string channel)
+    {
+        bool nightly = channel switch
+        {
+            "stable" => false,
+            "nightly" => true,
+            _ => throw new ArgumentException("Choose Stable or Nightly."),
+        };
+        if (nightlyUpdates == nightly) return null;
+        WritePreviewFile(UpdateChannelFile, [nightly ? "true" : "false"]);
+        nightlyUpdates = nightly;
+        updateCheck++;
+        updatesWaiting = 0;
+        stableRelease = null;
+        upToDate = fetching = checkingUpdates = false;
+        updateText = "";
+        CheckForUpdates();
+        return null;
+    }
 
     /// Release and build numbers, followed by source and update details.
     private string VersionText()
@@ -216,41 +242,57 @@ internal sealed partial class Backend
         }
         if (fetching) return; // a background check is running; its result is shown
         fetching = true;
-        bool source = repo is not null;
+        int request = ++updateCheck;
+        bool nightly = nightlyUpdates;
         Task.Run(async () =>
             {
-                if (!source) return await ComparePublishedCommitsAsync();
-                string? count = Git(TimeSpan.FromSeconds(60), "fetch", "--quiet") is not null
-                    ? Git("rev-list", "--count", "HEAD..@{u}") : null;
-                return int.TryParse(count, out int number) ? number : (int?)null;
+                if (nightly)
+                {
+                    string? built = BuiltMetadata("OmegaSourceCommit") ?? BuiltCommit ?? Git("rev-parse", "HEAD");
+                    return (Count: await ComparePublishedCommitsAsync(built), Tag: (string?)null);
+                }
+                string? tag = await LatestStableReleaseAsync();
+                int? count = tag is null ? 0 : UpdateVersions.ReleaseIsNewer(tag, ReleaseVersion, BuiltVersion) switch
+                {
+                    true => 1,
+                    false => 0,
+                    null => null,
+                };
+                return (Count: count, Tag: tag);
             })
             .ContinueWith(task =>
             {
+                if (request != updateCheck) return;
                 bool shown = checkingUpdates;
                 checkingUpdates = fetching = false;
-                int? behind = task.IsCompletedSuccessfully ? task.Result : null;
-                if (behind is not int n)
+                if (!task.IsCompletedSuccessfully || task.Result.Count is not int count)
                 {
-                    if (!shown) return; // a failed background check leaves the last result
+                    if (!shown) return;
                     updatesWaiting = 0;
+                    stableRelease = null;
                     upToDate = false;
-                    updateText = source ? "Could not check for updates." : "GitHub could not compare this build with Main.";
+                    updateText = nightly ? "Could not check Main for new commits." : "Could not check for a stable release.";
                 }
                 else
                 {
-                    updatesWaiting = n;
-                    upToDate = n == 0;
-                    updateText = (n > 0 ? $"Update available: {n} new commit{(n == 1 ? "" : "s")}" : "Up to date") + $" · checked {DateTime.Now:HH:mm}";
+                    updatesWaiting = count;
+                    stableRelease = count > 0 ? task.Result.Tag : null;
+                    upToDate = count == 0;
+                    string result = !nightly && task.Result.Tag is null ? "No stable releases published" :
+                        count == 0 ? "Up to date" : nightly
+                        ? $"Update available: {count} new commit{(count == 1 ? "" : "s")}"
+                        : $"Stable release available: {stableRelease}";
+                    updateText = result + $" · checked {DateTime.Now:HH:mm}";
                 }
                 PushState();
             }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    /// Resets the checkout to GitHub (local changes go to a git stash) and rebuilds
+    /// Updates the checkout from Main (local changes go to a git stash) and rebuilds
     /// everything, whether or not there are new commits.
     private object? ForceUpdate()
     {
-        if (repo is null) return null;
+        if (repo is null || !nightlyUpdates) return null;
         if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };
         return new
@@ -266,17 +308,26 @@ internal sealed partial class Backend
 
     /// Pulls, rebuilds and reinstalls in the update window (UpdateWindow.cs), which waits
     /// for this window to close, then reopens the launcher.
-    private object? StartUpdate(bool overwrite, bool confirmed)
+    private object? StartUpdate(bool overwrite, bool confirmed, bool rebuild = false)
     {
         if (installingRunner) return new { toast = "Wait for runner setup to finish." };
-        if (repo is null)
+        if (!rebuild && !nightlyUpdates)
         {
-            WebLauncher.OpenExternal(ReleasesUrl);
+            if (stableRelease is { } tag)
+                WebLauncher.OpenExternal($"{ReleasesUrl}/tag/{Uri.EscapeDataString(tag)}");
+            else
+                CheckForUpdates();
             return null;
         }
+        if (repo is null)
+        {
+            if (!rebuild) WebLauncher.OpenExternal(NightlySourceUrl);
+            return null;
+        }
+        bool rebuildOnly = rebuild || !nightlyUpdates;
         if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };
-        if (updatesWaiting == 0 && !confirmed && !overwrite)
+        if (!rebuildOnly && updatesWaiting == 0 && !confirmed && !overwrite)
             return new
             {
                 confirm = new
@@ -295,19 +346,18 @@ internal sealed partial class Backend
                 {
                     title = "Local changes", text = "These files of the checkout have local changes. Overwrite them with the update? They are kept in a git stash first (git stash list), so nothing is lost.",
                     list = changes.Split('\n').Take(12).ToArray(), yes = "Overwrite and update", no = "Cancel", danger = true,
-                    cmd = "update", args = new { overwrite = true, confirmed = true },
+                    cmd = "update", args = new { overwrite = true, confirmed = true, rebuild = rebuildOnly },
                 },
             };
         string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
             .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
-        if (UpdateWindow.Start(repo, shortcuts, overwrite) is { } error)
+        if (UpdateWindow.Start(repo, shortcuts, overwrite, rebuildOnly) is { } error)
             return new { toast = "Could not start the update. " + error };
         window.OnUi(window.Close);
         return new { toast = "Updating: the launcher reopens when it is done." };
     }
 
-    /// Checks the checkout and the built files, then offers a repair (the update with
-    /// local changes stashed, which rebuilds everything).
+    /// Checks the checkout and built files, then offers to rebuild the current revision.
     private void VerifyFiles()
     {
         if (repo is null || verifying) return;
@@ -359,9 +409,6 @@ internal sealed partial class Backend
             string launcher = verifyPreview ? PrimaryExeName : LegacyExeName;
             if (!File.Exists(Path.Combine(repo, "target", "omega-launcher", launcher)))
                 problems.Add($"The launcher is missing ({launcher}).");
-            string? behind = Git("rev-list", "--count", "HEAD..@{u}");
-            if (behind is not null && behind != "0")
-                problems.Add($"{behind} newer commit{(behind == "1" ? " is" : "s are")} waiting on GitHub.");
             return problems;
         }).ContinueWith(task =>
         {
@@ -376,10 +423,10 @@ internal sealed partial class Backend
                 title,
                 text = problems.Count == 0
                     ? "Everything checks out: the checkout matches its commit and the runner and the launcher are built. Rebuild and reinstall everything anyway?"
-                    : "Repair? Local changes are kept in a git stash, then everything is downloaded, rebuilt and reinstalled.",
+                    : "Repair the current checkout? Local changes are kept in a git stash, then Omega is rebuilt and reinstalled.",
                 list = problems,
                 yes = problems.Count == 0 ? "Rebuild" : "Repair", no = "Close", danger = problems.Count > 0,
-                cmd = "update", args = new { overwrite = true, confirmed = true },
+                cmd = "update", args = new { overwrite = true, confirmed = true, rebuild = true },
             });
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }

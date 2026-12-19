@@ -26,13 +26,13 @@ input runtimes from the publishers and verifies them before it activates
 the new runner slot. Game files, mods, saved games, caches, and local
 shader replacements are excluded from the archives.
 
-The launcher checks the published Main branch on startup and every five
-minutes. Home shows **Update** when the installed launcher trails Main.
-A new commit can appear before its release is packaged. For release
-builds, **Get the latest release** opens the published downloads. Extract a
-new Windows bundle to update the launcher, or choose the separate runner
-package within **Setup & Updates** to update only the runner. A checkout
-keeps its existing Git update, build and repair flow.
+**Setup & Updates** defaults to **Stable**, which checks only the latest
+published, non-prerelease GitHub release when the launcher opens and every
+five minutes. **Get the latest release** opens that release to download.
+Opt into **Nightly** to check every new commit on Main. A source checkout can
+update and rebuild from Main. The standalone launcher shows Nightly status
+and links to the source setup instructions. **Repair** rebuilds the current
+checkout and keeps its revision. Switching channels never rolls back a build.
 
 Every push to Main is announced in the #repo-commits Fluxer channel by .github/workflows/fluxer-commits.yml (needs the FLUXER_COMMITS_WEBHOOK secret).
 The notice uses the GitHub profile display name followed by the login in

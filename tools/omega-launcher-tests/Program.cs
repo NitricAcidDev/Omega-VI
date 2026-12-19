@@ -10,6 +10,18 @@ void Check(bool ok, string name)
     Console.Error.WriteLine("FAIL: " + name);
 }
 
+Check(UpdateVersions.ReleaseIsNewer("v1.2.1", "1.2.0", "900") == true,
+    "Stable detects a newer release even when the installed commit count is higher");
+Check(UpdateVersions.ReleaseIsNewer("v1.2.0", "1.2.0", "900") == false &&
+      UpdateVersions.ReleaseIsNewer("v1.2.0", "1.3.0", "900") == false,
+    "Stable ignores equal and older releases");
+Check(UpdateVersions.ReleaseIsNewer("v1.2.0", null, "658") == true &&
+      UpdateVersions.ReleaseIsNewer("v658", null, "646") == true &&
+      UpdateVersions.ReleaseIsNewer("v646", null, "658") == false,
+    "Stable supports older build-number releases");
+Check(UpdateVersions.ReleaseIsNewer("v1.3.0-nightly", "1.2.0", "900") is null,
+    "Stable does not offer a nightly tag as a release");
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";

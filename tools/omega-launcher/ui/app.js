@@ -1571,13 +1571,14 @@ function buildSystem() {
     if (b.closest("#page-home")) $("#homeUpdateNote").hidden = false;
     run("checkUpdates");
   });
+  $$("#updateChannel button").forEach(b => b.onclick = () => run("setUpdateChannel", { channel: b.dataset.channel }));
   $$(".u-releases").forEach(b => b.onclick = () => run("openReleases"));
   $("#railFluxer").onclick = () => run("openFluxer");
   $("#railGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
   $("#railVersion").onclick = () => { show("setup"); run("checkUpdates"); };
   $$(".u-verify").forEach(b => b.onclick = () => run("verify"));
   $$(".u-force").forEach(b => b.onclick = () => run("forceUpdate"));
-  $$(".u-now").forEach(b => b.onclick = () => run("update"));
+  $$(".u-now").forEach(b => b.onclick = () => run("update", { rebuild: b.dataset.rebuild === "true" }));
 }
 function renderChecks() {
   const c = state.checks;
@@ -1942,15 +1943,26 @@ function renderState() {
   $("#setupGameDetail").textContent = s.gameValid ? s.gameDirectory
     : "Select your own Xbox game folder containing game_scarlett_master.exe.";
   $("#setupContinue").hidden = !s.canLaunch;
-  $("#releaseHelp").hidden = !portable || !(u.waiting > 0);
-  $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks for new commits when it opens and every five minutes.");
+  $$("#updateChannel button").forEach(b => {
+    const active = b.dataset.channel === (u.nightly ? "nightly" : "stable");
+    b.classList.toggle("on", active);
+    b.setAttribute("aria-pressed", String(active));
+    b.disabled = !!u.verifying || setup.busy;
+  });
+  $("#updateChannelHelp").textContent = !u.nightly ? "Published releases only."
+    : portable ? "Every new commit on Main. Installing a Nightly build requires a source checkout."
+    : "Every new commit on Main. Updates build from source.";
+  $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks when it opens and every five minutes.");
   $("#homeUpdateNote").textContent = u.text || "Checking for updates…";
   $$(".u-check").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.busy && !u.verifying); });
   $$(".u-verify").forEach(b => { b.hidden = portable; b.disabled = off; b.classList.toggle("busy", !!u.verifying); });
-  $$(".u-force").forEach(b => { b.hidden = portable; b.disabled = off; });
+  $$(".u-force").forEach(b => { b.hidden = portable || !u.nightly; b.disabled = off; });
   $$(".u-now").forEach(b => {
-    b.hidden = !(u.waiting > 0 || (!portable && (u.upToDate || !setup.installed)));
-    b.textContent = portable ? "Get the latest release" : u.waiting > 0 ? "Update now" : setup.installed ? "Rebuild" : "Build runner";
+    const buildCurrent = !portable && !(u.waiting > 0) && (!setup.installed || (u.nightly && u.upToDate));
+    b.hidden = !(u.waiting > 0 || buildCurrent);
+    b.dataset.rebuild = String(buildCurrent);
+    b.textContent = buildCurrent ? (setup.installed ? "Rebuild" : "Build runner")
+      : !u.nightly ? "Get the latest release" : portable ? "Build from source" : "Update now";
     b.disabled = off;
   });
   const pill = $("#updatePill");
