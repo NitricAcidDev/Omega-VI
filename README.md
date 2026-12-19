@@ -114,11 +114,12 @@ picture comes with the frame rate: flickering foliage and briefly wrong colours 
 **Requirements:** Windows x64, an AVX2 CPU, and a Direct3D 12 GPU with shader model 6.6 and mesh
 shader support. Omega VI targets NVIDIA GeForce RTX 50 Series.
 
-For a packaged install, extract the Windows x64 bundle and open **Omega Launcher.exe**. On
-**System**, install the runner and the DLSS files, then choose your own complete Xbox game folder
-on **Home**, pick a picture preset and select **Launch**. The first start prepares shaders;
-**Settings → Prepare shaders** does it ahead of time. See the [release guide](docs/release.md) to
-package a release from source.
+Download **Omega.Launcher.exe** from the [latest launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/latest).
+The standalone launcher includes the .NET runtime and uses your installed Omega Runner NG.
+On a fresh install, choose a runner package and your own complete Xbox game folder in
+**Setup & Updates**. If you have a Windows x64 bundle, extract it and use its included runner
+package. Select **Launch** on Home, or prepare shaders first on the **Warm-up** page.
+See the [release guide](docs/release.md) to package a release from source.
 
 To build from source, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop
 development with C++** and a Windows SDK, and the .NET 10 SDK, then run in PowerShell:
@@ -160,18 +161,20 @@ runner's settings file; launcher edits apply on the next launch.
 
 ### Updates and repair
 
-At start the launcher checks the checkout's branch on GitHub. When there are new commits, select
-**Update available** on **Home** (or **Update now** on **System**). With the game closed it pulls
-the commits, rebuilds and reinstalls the runner and the launcher, and opens the launcher again. If
-files of the checkout have local changes it asks first and keeps them in a git stash. **Verify
-files** checks git's objects, local changes, the installed runner and the launcher, and offers a
-repair. The update window shows each step, the time taken and the build log, and after a failure
-offers **Retry** or **Open the launcher**. If the shaders changed, the first start prepares them
-again.
+Choose the update channel in **Setup & Updates**. The launcher checks when it opens and
+every five minutes, and **Update** appears on Home when the selected channel has an update.
+
+- **Stable** is the default. It checks published releases and opens the release download.
+- **Nightly** is opt-in. It checks every commit on Main. A source checkout can download and
+  rebuild from Main with the game closed. A standalone install links to the source setup
+  instructions.
+
+**Repair** checks or rebuilds the current checkout. If an update requires a new shader cache,
+Home offers **Go to Warm-up** and **Do it later**.
 
 ### Shaders
 
-**Settings → Prepare shaders** translates shaders and warms known pipelines for the selected
+**Warm-up → Start warm-up** translates shaders and warms known pipelines for the selected
 profile. The button becomes **Cancel** while it runs, and the Shaders card shows live counts.
 `play.ps1 -PrepareShadersOnly` does the same from PowerShell. Two defaults help start-up: the
 **start gate** keeps A and Start from the game until start-up work is done and shows a progress
