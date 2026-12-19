@@ -13,6 +13,19 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## Latest play-log observations · 19 December 2026
+
+The latest available ordinary gameplay log used DLSS frame generation at 4×,
+with brief pauses and resumptions. It is not a frame-generation-off benchmark.
+At the first DLSS evaluations, the log recorded 1920×1080 input → 1920×1080 output; it did not repeat the dimensions in the late samples. In late 5-second
+windows the host reported 21.6–26.3 base FPS at approximately 6,900–7,300
+draws per frame, with zero dropped draws and no pending pipelines in those
+windows. One separate 77.2 ms hitch at 9,870 draws logged 25.6 ms thin-list
+wait and 51.1 ms Reflex time; these are recorded fields, not necessarily
+additive causes. This observation does not compare patches or establish the
+cost of range hashing. Reproduce with a warm cache, fixed scene and camera,
+frame generation off, recorded render/output dimensions and GPU timing before
+attributing gains.
 ## GPU submission range storage · 18 December 2026
 
 Patch 157 reuses the allocated buffer when merging CPU-side ranges for GPU
