@@ -270,6 +270,18 @@ scene with frame generation off and matched quality settings. Use the
 [performance notes](performance.md#saved-native-1080p-gpu-timing-captures)
 for the frame-time breakdown and repeatable comparison conditions.
 
+The 19 December diagnostics capture used a 9,944-draw median workload
+at 1920×1080 render → 1920×1080 output with DLAA, hardware RT, RR, NR and
+frame generation off. It measured 15.8 base FPS and a 10.5 FPS 1% low.
+The warmed pipeline queue was clear. Ray Reconstruction took 6.70 ms and
+Neural Rendering 4.85 ms. The graphics queue waited around 10.3 ms for
+CPU submissions, and the configured ordered submission worker could not
+be verified at the same draw load. Leave it off by default. Compare the
+same heavy view without per-pass diagnostics, then investigate why the
+title's command-list submissions reach the GPU late. See the
+[heavy-save capture](performance.md#native-1080p-heavy-save-capture--19-december-2026)
+for methods and test results.
+
 **ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
 toggle like VI-MP and the other mods. Off leaves its installation and data in
 place and blocks Host or Join. Verify the toggle state and disabled launch
