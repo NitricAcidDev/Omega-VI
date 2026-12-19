@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Globalization;
@@ -12,7 +12,7 @@ namespace OmegaLauncher.Web;
 internal sealed partial class Backend
 {
     private static readonly string PreviewRoot = OmegaPaths.Root;
-    private static string ProfileRunnerSettings => PlayerProfiles.Root;
+    private static string ProfileRunnerSettings => TestFolder() ?? PlayerProfiles.Root;
     private static readonly string PreviewGraphics = Path.Combine(ProfileRunnerSettings, "settings.ini");
     private static readonly string PreviewRayTracing = Path.Combine(ProfileRunnerSettings, "ray-tracing.txt");
     private static string PreviewRt => File.Exists(PreviewRayTracing) &&

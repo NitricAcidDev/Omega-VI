@@ -510,7 +510,31 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .game-card.current #renderBox, .game-card.current #profileBox,
 .game-card.current #resBox, .game-card.current #rtBox,
 .game-card.current .sets, .game-card.current .note { display: none; }
-.settings-tabs { width: 100%; flex-wrap: wrap; }
+.settings-groups, .settings-tabs { width: 100%; flex-wrap: wrap; }
+.settings-tabs { display: flex; gap: 4px 8px; padding: 4px 0 0; }
+.settings-tabs button {
+  padding: 6px 10px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.settings-tabs button:hover { color: var(--text); background: var(--panel-hover); }
+.settings-tabs button.on { color: var(--accent); border-color: var(--line-hot); background: var(--input); }
+.quality-home { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.quality-home h4, .quality-custom h4 { margin: 0; }
+.quality-home-actions, .quality-saved, .quality-save { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quality-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.quality-option { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 14px; text-align: left; }
+.quality-option strong { font-size: 15px; }
+[data-quality-profile][aria-pressed="true"] { border-color: var(--line-hot); color: var(--accent); }
+.quality-custom { display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.quality-custom p { margin: 0; }
+.quality-save input {
+  min-width: 0; width: min(240px, 100%); background: var(--input); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; font: inherit;
+}
+.quality-save label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 630px) {
+  .quality-options { grid-template-columns: 1fr; }
+}
 #page-settings .settings-tools { display: grid; align-items: start; padding-bottom: 14px; }
 #page-settings .section, #previewGraphics { width: 100%; }
 #previewGraphics .card-head { flex-wrap: wrap; }

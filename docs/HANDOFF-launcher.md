@@ -1,5 +1,31 @@
 # Omega VI Launcher handoff
 
+## Settings categories and quality presets
+
+Settings uses two levels of navigation. Quality contains Presets and Game
+quality. Graphics contains Picture, Lighting, Reflections, Screen effects and
+Frame generation. Controls & HUD, System and Advanced group the remaining
+sections. Existing graphics rows still have one location in Settings.
+
+Home and Settings → Quality → Presets expose the same two built-in presets
+and saved preset picker. Omega FPS disables Omega's reflection configuration
+and the additional history and probe tuning. Omega Quality restores the current
+runner defaults for those switches. Explicit graphics values still take
+precedence. Both presets use the current output, upscaler, ray tracing mode
+and frame generation. Applying a preset requires the game to be closed.
+
+Saving a named preset captures the available graphics catalog values, output
+resolution, hardware ray tracing selection and the launcher reflection
+switches for the active player. Presets live in `quality-presets.json` in
+that player's launcher state folder. The launcher restores supported graphics
+values and clears overrides when the saved choice was the title default.
+
+An isolated WebView2 test applied both built-in presets, saved and restored a
+custom preset, confirmed that it survived reopening the launcher, applied it
+from Home and removed it through the confirmation dialog. The preset restored
+native scaling, output resolution, ray tracing and reflection tuning.
+The test did not launch the game or measure performance.
+
 ## Reflection and performance controls
 
 Settings → Reflections shows ray-traced reflection tuning and history, reflection
