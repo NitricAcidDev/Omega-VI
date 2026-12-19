@@ -6,6 +6,32 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 Omega Runner NG is the only runner. Done: the reflection grain fix, the photo export fix and the glyph fixes. Still open: dusk sun glare on water, and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Upstream 0.8 performance and reflections review
+
+On 19 December, source review against Main `18e90e36` found two candidates
+from the 0.8.0 release. The submit-list vector in `host.rs` clears its
+length, then reserves the desired capacity minus the retained capacity. Rust
+reserves relative to length, so the estimate may not be fully reserved; the
+[upstream fix](https://github.com/skuza-oss/vodka/pull/4159) reserves the
+full estimate. This can prevent extra allocations; no FPS gain is established.
+
+The shader translator still defaults `LARP_PINGPONG_EXCHANGE` on. The
+[upstream reflection fix](https://github.com/skuza-oss/vodka/pull/2835)
+defaults it off after reports of NVIDIA Wave32 reflection trails and an
+irradiance-cache slowdown. Omega has not verified that this causes its moving
+reflection artifacts. Check shader cache invalidation and compare the same
+stationary and panning scenes with the switch on and off before changing the
+default. Preserve the original option.
+
+Other candidates from the [0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0)
+include bounded sharded texture-layout caching, recycled command-list resets,
+per-block descriptor locks and parallel subrender passes. Compare code and
+lifetime/synchronization assumptions before porting each one. The 0.8.1
+release is a launcher hotfix with no runner runtime changes. Upstream numbers
+are not Omega measurements. Next: port and validate one candidate at a time;
+use a warmed, matched native 1080p Series X RT gameplay comparison with frame
+generation off, and check visual parity, memory, frame times and dropped work.
+No new gameplay or benchmark has been run for this review.
 ## Maintain this file
 
 - Add newly discovered issues here with the affected build, profile, symptom, and best known way to reproduce them. Update the existing entry when new captures or logs change the diagnosis.
