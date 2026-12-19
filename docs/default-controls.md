@@ -43,7 +43,21 @@ Photo mode captures the mouse: it turns the camera through the right stick, its 
 
 The weapon wheel's B prompt shows Backspace (R is RB while the wheel is open), and C, which is also on the B line, no longer honks the horn in cars and boats: only the horn key (E) does (`patch 126`). Tests `every_wheel_menu_and_passenger_prompt_names_a_key_that_presses_its_button` and `every_aircraft_prompt_names_a_key_that_presses_its_button` check the wheel, menus, phone, passenger seat and flying. Not covered because the game's own state decides them: dialogue prompts (caps follow their pressed buttons by construction) and minigames.
 
-Helicopters and planes (`runner/patches/128`): Shift is the throttle (right trigger), Ctrl the brake (left trigger), W and S pitch (left stick up lowers the nose), A and D roll, Q and E the rudder. Their prompts show those keys. This applies while the aircraft pitch keys are the old default pair (Shift and Ctrl); other pitch keys keep the older layout (W/S throttle). `OMEGA_AIRCRAFT_THROTTLE_KEYS=0` restores it for the default pair too. In dialogue and shops, Y has its own key (X) so its prompt no longer shares R with A.
+Fixed-wing planes use Shift to accelerate, Ctrl to slow down, W to pitch down,
+and S to pitch up. In a plane, W and S feed only pitch even if an older
+bindings file assigns them to a trigger. `OMEGA_PLANE_THROTTLE_ONLY=0` restores
+the earlier aircraft layout (patch 176).
+
+Helicopters retain the existing flight layout (patch 128). With the default
+aircraft pitch configuration, Shift and Ctrl control the triggers, W and S
+pitch, A and D roll, and Q and E control the rudder. Custom aircraft pitch
+keys keep the older W/S throttle layout. `OMEGA_AIRCRAFT_THROTTLE_KEYS=0`
+restores that layout for the default pitch configuration too. In dialogue
+and shops, the controller Y action uses X.
+
+Hold Backslash or Down Arrow to open Quick Navigation, then press R for
+Camera 1/2/3. `OMEGA_QUICK_NAV_CAMERA=0` restores the earlier camera
+routing (patch 175).
 
 Photo Studio saves (Pictures\Omega VI\<game>) are the frame the game presented, at the output resolution, with the upscaler and every post effect in it and none of the runner's panels (FPS line, menus). `OMEGA_PHOTO_EXPORT_FRAME=0` goes back to copying the window. Runner patch 151; the read-back approach follows the upstream project's photo export (credit in the README).
 

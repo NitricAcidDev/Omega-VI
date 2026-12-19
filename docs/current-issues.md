@@ -520,6 +520,27 @@ gameplay. Check the HUD and minimap against the Down Arrow on foot and while
 driving. Build 9c310e7a5f4379f2 passed 21 offline input tests, including the
 HUD shortcut, rebinding, and its menu and wheel guards.
 
+The owner reports that Camera 1/2/3 shows R but does not respond when Quick
+Navigation is opened with Backslash. The Backslash binding sends D-pad Down,
+but the gameplay prompt path only recognized the ordinary D-pad Down binding
+and could remain in the on-foot layout. The overlay's camera action uses X
+while the normal R binding sends B. Patch 175 aligns the overlay context
+and routes R to X while the HUD shortcut is held. It keeps Space on X and
+leaves custom non-B uses of R alone. `OMEGA_QUICK_NAV_CAMERA=0` restores the
+previous behavior. The runner built, its graphics catalog ran, and all 111
+offline input tests passed. Verify R with both HUD shortcuts in gameplay.
+
+**Fixed-wing throttle.** The owner reports W/S interfering with flying a
+plane. The existing layout sends W/S to pitch when Shift/Ctrl control throttle,
+and a custom pitch pair puts the movement keys back on throttle. Patch
+176 checks for the fixed-wing vehicle type, reserves Shift/Ctrl for throttle,
+and reserves W/S for pitch. These four keys bypass the general mappings so a
+custom trigger binding cannot put W/S back on throttle. I/K still drive the
+right stick. Helicopters and blimps retain their existing paths.
+`OMEGA_PLANE_THROTTLE_ONLY=0` restores the older plane behavior. The runner built
+and the offline input tests covered both default and custom trigger bindings. In gameplay,
+verify takeoff, flight, and landing with the same plane and settings.
+
 **Repeated title setup in Kerosene MP.** The latest Sandbox session
 already had the title's settings files but wrote a new Player profile
 after entering the title. Its temporary save directory was discarded at
