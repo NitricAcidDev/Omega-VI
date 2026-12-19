@@ -323,6 +323,7 @@ pinned in [`runner/manifest.json`](runner/manifest.json); Omega's changes to the
 `runner/patches`. Many of those patches port fixes from other projects, credited in each patch's
 header: larp and LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
 [Runner build](docs/runner-build.md) explains how another upstream's features are added.
+The submission-list reservation fix is adapted from [upstream #4159](https://github.com/skuza-oss/vodka/pull/4159). The bounded texture-layout cache is adapted from the [v0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0), including work credited there to [PengVIn](https://git.gtahub.st/joshdude/PengVIn) (GPL-3.0-or-later).
 
 The legacy runner is built on [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors
 (GPL-3.0), vendored unchanged in `third_party/runner` with its own licence and credits; Omega's
