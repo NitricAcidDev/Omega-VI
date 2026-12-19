@@ -4,14 +4,13 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $obj = Join-Path $PSScriptRoot 'obj'
 $null = New-Item -ItemType Directory -Path $obj -Force
 & (Join-Path $repo 'scripts/New-OmegaIcon.ps1') -Folder $obj
-# The version is the number of commits on the checkout's branch (and the
-# commit), baked in so the launcher shows the version it was built from.
+# Keep the commit count and SHA alongside the release version in OmegaLauncher.csproj.
 $count = git -C $repo rev-list --count HEAD
 $sourceCommit = git -C $repo rev-parse HEAD
 $commit = if ($sourceCommit) { $sourceCommit.Substring(0, 7) }
 $version = @()
 if (!$LASTEXITCODE -and $count -and $commit) {
-    $version = @("-p:OmegaVersion=$count", "-p:OmegaCommit=$commit", "-p:OmegaSourceCommit=$sourceCommit", "-p:Version=0.1.$count")
+    $version = @("-p:OmegaVersion=$count", "-p:OmegaCommit=$commit", "-p:OmegaSourceCommit=$sourceCommit")
 }
 $output = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $repo 'target/omega-launcher' }
 $selfContainedArg = if ($SelfContained) { 'true' } else { 'false' }

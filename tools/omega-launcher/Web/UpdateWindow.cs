@@ -59,6 +59,7 @@ internal sealed class UpdateWindow : Form
     private readonly Stopwatch stepClock = new();
     private string message = "";
     private string version = "";
+    private string versionLabel = "";
     private string commit = "";
     private string fromCommit = "";
 
@@ -355,6 +356,7 @@ internal sealed class UpdateWindow : Form
                 case "ok":
                     status = "ok";
                     version = f.Length > 1 ? f[1] : "";
+                    versionLabel = f.Length > 5 ? f[5] : "";
                     commit = f.Length > 2 ? f[2] : "";
                     fromCommit = f.Length > 3 ? f[3] : "";
                     break;
@@ -417,7 +419,7 @@ internal sealed class UpdateWindow : Form
             dirty = false;
             state = new
             {
-                status, step, part, detail, message, version, commit, from = fromCommit,
+                status, step, part, detail, message, version, versionLabel, commit, from = fromCommit,
                 elapsedMs = clock.ElapsedMilliseconds,
                 stepElapsedMs = stepClock.ElapsedMilliseconds,
                 steps = Steps.Select((s, i) => new { name = s.Name, weight = s.Weight, note = notes[i], ms = stepMs[i] }).ToArray(),

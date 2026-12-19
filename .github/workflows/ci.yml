@@ -87,7 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # The launcher's version is the commit count.
+          # The launcher's build number uses the full commit history.
           fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:

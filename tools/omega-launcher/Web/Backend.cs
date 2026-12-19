@@ -189,6 +189,7 @@ internal sealed partial class Backend
     {
         version = BuiltVersion ?? Git("rev-list", "--count", "HEAD"),
         commit = BuiltCommit ?? Git("rev-parse", "--short=7", "HEAD"),
+        versionLabel = VersionLabel(BuiltVersion ?? Git("rev-list", "--count", "HEAD")),
         versionText = VersionText(),
         repo,
         runnerInstalled = RunnerInstalled,

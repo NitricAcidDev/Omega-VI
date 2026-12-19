@@ -48,7 +48,7 @@ internal sealed partial class WebLauncher : Form
     public WebLauncher(string[] args)
     {
         this.args = args;
-        Text = (Launcher.PreviewMode ? "Omega VI Launcher" : "Omega VI Legacy Launcher") + (Launcher.BuiltVersion is { } v ? $" v{v}" : "");
+        Text = (Launcher.PreviewMode ? "Omega VI Launcher" : "Omega VI Legacy Launcher") + $" {Launcher.VersionLabel(Launcher.BuiltVersion)}";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Background;
         ClientSize = new Size(1120, 780);
@@ -242,7 +242,7 @@ internal sealed partial class WebLauncher : Form
         try
         {
             File.WriteAllText(Path.Combine(Launcher.StateDir, "web-startup.log"),
-                $"Omega VI Launcher {Launcher.BuiltVersion ?? "(unknown version)"}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}"
+                $"Omega VI Launcher {Launcher.VersionLabel(Launcher.BuiltVersion)}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}"
                 + "The launcher page could not start, so the simple window opened instead." + Environment.NewLine
                 + (string.IsNullOrWhiteSpace(error) ? "(no reason given)" : error) + Environment.NewLine);
         }
