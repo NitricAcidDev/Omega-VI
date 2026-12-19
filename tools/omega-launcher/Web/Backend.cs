@@ -138,6 +138,7 @@ internal sealed partial class Backend
             case "revivedMpRemove" when PreviewMode: await ChangeRevivedMpAsync(remove: true); return null;
             case "revivedMpOpen" when PreviewMode: return OpenRevivedMp();
             case "sixMOpen" when PreviewMode: return OpenSixM();
+            case "sixMRemove" when PreviewMode: return OpenSixM(remove: true);
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiStart" when PreviewMode:

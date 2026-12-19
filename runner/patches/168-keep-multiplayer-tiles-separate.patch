@@ -1,0 +1,72 @@
+diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/start.rs
+--- a/crates/larp-gpu/src/overlay/start.rs
++++ b/crates/larp-gpu/src/overlay/start.rs
+@@ -234,7 +234,7 @@
+         tiles_for(
+             std::env::var_os("OMEGA_PREVIEW_VI_MP").is_some_and(|v| v == "1" || v == "active"),
+             modes.sandbox || modes.co_op,
+-            six_m_tile().is_some(),
++            six_m_tile() == Some("1"),
+         )
+     })
+ }
+@@ -386,6 +386,22 @@
+             if kinds.contains(&Tile::KeroseneMp) {
+                 assert_eq!(layout.tiles[3].1, layout.tiles[4].1);
+                 assert!(layout.tiles[3].2 < layout.tiles[4].0);
++            }
++        }
++    }
++
++    #[test]
++    fn home_tiles_never_overlap_with_optional_multiplayer_modes() {
++        for mask in 0..8 {
++            let kinds = tiles_for(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
++            let layout = layout((1920, 1080), &kinds);
++            assert_eq!(layout.tiles.len(), kinds.len());
++            assert!(kinds.contains(&Tile::RevivedMp));
++            for (i, &(left, top, right, bottom)) in layout.tiles.iter().enumerate() {
++                assert!(left < right && top < bottom && bottom <= 862.0 + f32::EPSILON * 1024.0);
++                for &(l, t, r, b) in &layout.tiles[..i] {
++                    assert!(right <= l || r <= left || bottom <= t || b <= top);
++                }
+             }
+         }
+     }
+@@ -829,19 +845,26 @@
+     }
+     let (top, bottom) = (262.0, 862.0);
+     let mut tiles = vec![(x(120.0), y(top), x(1040.0), y(bottom))];
+-    let rows = kinds.len() - 1 - kinds.windows(2).filter(|pair| paired(pair)).count();
++    let mut remaining = &kinds[1..];
++    let mut groups = Vec::new();
++    while !remaining.is_empty() {
++        let count = if remaining.get(..2).is_some_and(paired) { 2 } else { 1 };
++        let (group, rest) = remaining.split_at(count);
++        groups.push(group);
++        remaining = rest;
++    }
++
++    let rows = groups.len();
+     let gap = 20.0;
+     let each = (bottom - top - gap * (rows - 1) as f32) / rows as f32;
+-    let mut row = 0;
+-    for index in 1..kinds.len() {
++    for (row, group) in groups.into_iter().enumerate() {
+         let y0 = top + row as f32 * (each + gap);
+-        let left_half = kinds.get(index..index + 2).is_some_and(paired);
+-        let right_half = paired(&kinds[index - 1..=index]);
+-        let (left, right) = if left_half { (1080.0, 1430.0) }
+-            else if right_half { (1450.0, 1800.0) }
+-            else { (1080.0, 1800.0) };
+-        tiles.push((x(left), y(y0), x(right), y(y0 + each)));
+-        if !left_half { row += 1; }
++        if group.len() == 2 {
++            tiles.push((x(1080.0), y(y0), x(1430.0), y(y0 + each)));
++            tiles.push((x(1450.0), y(y0), x(1800.0), y(y0 + each)));
++        } else {
++            tiles.push((x(1080.0), y(y0), x(1800.0), y(y0 + each)));
++        }
+     }
+     Layout { size: (width, height), tiles, logo: (x(120.0), y(86.0)), hints: (x(120.0), y(930.0), x(1800.0), y(990.0)), k }
+ }

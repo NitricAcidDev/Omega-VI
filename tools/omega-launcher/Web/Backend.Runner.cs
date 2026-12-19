@@ -342,7 +342,7 @@ internal sealed partial class Backend
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";
-        start.Environment["OMEGA_SIX_M_TILE"] = SixMEnabled ? "1" : "off";
+        start.Environment["OMEGA_SIX_M_TILE"] = SixMEnabled && SixMExecutable() is not null ? "1" : "0";
         start.Environment["OMEGA_OFFLINE_SESSION"] = storyStart && !viMpBrowser ? "1" : "0";
         start.Environment["OMEGA_SESSION_MULTIPLAYER"] = viMpBrowser ? "1" : "0";
         // ReVIvedMP opens Host or Join after the runner closes.

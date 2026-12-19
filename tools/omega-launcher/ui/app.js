@@ -382,6 +382,7 @@ function show(name) {
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
   if (name === "photos") refreshPhotos();
+  if (name === "mods") refreshModState();
   if (name === "system" && !state.checks.list.length && !state.checks.checking) run("checks");
 }
 function moveIndicator() {
@@ -390,6 +391,12 @@ function moveIndicator() {
   i.style.height = t.offsetHeight + "px";
   i.style.transform = `translateY(${t.offsetTop}px)`;
 }
+function refreshModState() {
+  call("state").then(events.state, () => {});
+}
+window.addEventListener("focus", () => {
+  if (page === "mods") refreshModState();
+});
 window.omega = { show };
 $$("[data-page]").forEach(b => b.onclick = () => show(b.dataset.page));
 document.addEventListener("click", e => {
@@ -1335,6 +1342,7 @@ function buildMods() {
   sixMToggle.classList.add("inline");
   $("#sixMToggle").replaceWith(sixMToggle);
   $("#sixMOpen").onclick = () => run("sixMOpen");
+  $("#sixMRemove").onclick = () => run("sixMRemove");
   $("#sixMSource").onclick = () => run("url", { url: "https://github.com/PlaySixM/launcher" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
@@ -1708,7 +1716,9 @@ function renderState() {
   $("#sixMText").textContent = six.text || "";
   $("#sixMChip").textContent = six.installed ? `Installed${six.on ? "" : " · off"}` : "Not installed";
   $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
-  $("#sixMOpen").textContent = six.installed ? "Open SixM" : "Download SixM";
+  $("#sixMOpen").textContent = six.installed ? "Open SixM" : "Install SixM";
+  $("#sixMRemove").hidden = !six.installed;
+  $("#sixMRemove").disabled = !six.canRemove;
   $("#sixMOpen").disabled = !six.canOpen;
   const revived = s.revivedMp || {};
   $("#revivedMpText").textContent = revived.text || "";
