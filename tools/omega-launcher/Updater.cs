@@ -32,7 +32,7 @@ internal sealed partial class Launcher
     /// closes by itself. What git, cargo and dotnet print goes to `update.log`
     /// beside the settings either way.
     internal const string UpdateScript = """
-        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0', [switch]$Ui)
+        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0', [string]$RebuildOnly = '0', [switch]$Ui)
         $ErrorActionPreference = 'Stop'
         # UTF-8 for this window and the builds run in it: git and the builds print file
         # names and source lines, which the console's own code page (437) garbled.
@@ -201,10 +201,14 @@ internal sealed partial class Launcher
             if ($Overwrite -eq '1' -and (git -C $Repo status --porcelain --untracked-files=no)) {
                 Run 'git' @('-C', $Repo, 'stash', 'push', '-m', ('Omega update ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'))) $Repo { param($lines) @(0.2, 'Keeping the local changes in a git stash') }
             }
-            Run 'git' @('-C', $Repo, 'pull', '--ff-only') $Repo { param($lines) @(0.5, 'Downloading the new commits from GitHub') }
+            if ($RebuildOnly -ne '1') {
+                Run 'git' @('-C', $Repo, 'fetch', 'origin', 'refs/heads/Main:refs/remotes/origin/Main') $Repo { param($lines) @(0.5, 'Downloading Main from GitHub') }
+                Run 'git' @('-C', $Repo, 'merge', '--ff-only', 'refs/remotes/origin/Main') $Repo { param($lines) @(0.9, 'Updating the checkout') }
+            }
             $after = (git -C $Repo rev-parse --short=7 HEAD)
             $count = (git -C $Repo rev-list --count "$before..$after")
-            if ($count -eq '0') { Finish ('Already up to date ({0})' -f $after) }
+            if ($RebuildOnly -eq '1') { Finish ('Rebuilding the current checkout ({0})' -f $after) }
+            elseif ($count -eq '0') { Finish ('Already up to date ({0})' -f $after) }
             else { Finish ('{0} new commit{1}, {2} -> {3}' -f $count, $(if ($count -eq '1') { '' } else { 's' }), $before, $after) }
 
             Next

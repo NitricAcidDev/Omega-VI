@@ -1,5 +1,14 @@
 # Omega VI Launcher handoff
 
+## Update channels
+
+Stable is the default and uses the latest published GitHub release. Nightly
+compares the installed launcher commit to Main and uses a fast-forward source
+update in a checkout. Standalone installs link to the source setup instructions
+when Nightly commits are available. The channel is shared by launcher profiles
+and persists in `nightly-updates.json` under the launcher storage folder.
+Repair rebuilds the selected checkout without fetching commits.
+
 ## Shader cache notice
 
 Home links to **Warm-up** when the installed Runner NG was updated to a

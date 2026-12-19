@@ -10,7 +10,8 @@ internal sealed partial class Backend
 {
     private const string ReleasesUrl = "https://github.com/NitricAcidDev/Omega-VI/releases";
     private const string CommitsApi = "https://api.github.com/repos/NitricAcidDev/Omega-VI";
-    private static readonly HttpClient CommitClient = new() { Timeout = TimeSpan.FromSeconds(12) };
+    private static readonly HttpClient UpdateClient = new() { Timeout = TimeSpan.FromSeconds(12) };
+    private const string NightlySourceUrl = "https://github.com/NitricAcidDev/Omega-VI/tree/Main#quick-start";
     private static string BundledRunner => Path.Combine(AppContext.BaseDirectory, RunnerPackage.FileName);
     private static string RunnerSetupLog => Path.Combine(StateDir, "runner-setup.log");
     private bool installingRunner;
@@ -95,14 +96,29 @@ internal sealed partial class Backend
         }
     }
 
-    private static async Task<int?> ComparePublishedCommitsAsync()
+    private static HttpRequestMessage UpdateRequest(string path)
     {
-        string? built = BuiltMetadata("OmegaSourceCommit") ?? BuiltCommit;
-        if (built is null || !Regex.IsMatch(built, @"\A[0-9a-fA-F]{7,40}\z")) return null;
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{CommitsApi}/compare/{built}...Main?per_page=1");
+        var request = new HttpRequestMessage(HttpMethod.Get, CommitsApi + path);
         request.Headers.UserAgent.ParseAdd("Omega-VI-Launcher");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var response = await CommitClient.SendAsync(request);
+        return request;
+    }
+
+    private static async Task<string?> LatestStableReleaseAsync()
+    {
+        using var request = UpdateRequest("/releases/latest");
+        using var response = await UpdateClient.SendAsync(request);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
+        return result.RootElement.GetProperty("tag_name").GetString();
+    }
+
+    private static async Task<int?> ComparePublishedCommitsAsync(string? built)
+    {
+        if (built is null || !Regex.IsMatch(built, @"\A[0-9a-fA-F]{7,40}\z")) return null;
+        using var request = UpdateRequest($"/compare/{built}...Main?per_page=1");
+        using var response = await UpdateClient.SendAsync(request);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());

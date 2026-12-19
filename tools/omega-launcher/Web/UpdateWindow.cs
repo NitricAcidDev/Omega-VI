@@ -39,6 +39,7 @@ internal sealed class UpdateWindow : Form
     private readonly string repo;
     private readonly string shortcutDir;
     private readonly bool overwrite;
+    private readonly bool rebuildOnly;
     private readonly string? demo;
     private readonly string? screenshot;
     private int launcherPid;
@@ -69,13 +70,13 @@ internal sealed class UpdateWindow : Form
     /// Starts the update for the launcher that calls it, which closes next: the update
     /// window from a copy of this launcher, or (no WebView2) the script in a console.
     /// Returns why it could not start, or null.
-    internal static string? Start(string repo, string shortcutDir, bool overwrite)
+    internal static string? Start(string repo, string shortcutDir, bool overwrite, bool rebuildOnly)
     {
         try
         {
             CleanOldCopies();
             if (WebLauncher.RuntimeVersion() is null || Environment.ProcessPath is not { } self)
-                return StartConsole(repo, shortcutDir, overwrite, Environment.ProcessId);
+                return StartConsole(repo, shortcutDir, overwrite, rebuildOnly, Environment.ProcessId);
             string folder = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}");
             Directory.CreateDirectory(folder);
             string source = Path.GetDirectoryName(self)!;
@@ -97,6 +98,7 @@ internal sealed class UpdateWindow : Form
             {
                 "--update", "--launcher-pid", Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
                 "--repo", repo, "--shortcut-dir", shortcutDir, "--overwrite", overwrite ? "1" : "0",
+                "--rebuild-only", rebuildOnly ? "1" : "0",
             })
                 start.ArgumentList.Add(argument);
             Process.Start(start)?.Dispose();
@@ -109,7 +111,7 @@ internal sealed class UpdateWindow : Form
     }
 
     /// The script in its own console window, which reopens the launcher and closes by itself.
-    private static string? StartConsole(string repo, string shortcutDir, bool overwrite, int waitFor)
+    private static string? StartConsole(string repo, string shortcutDir, bool overwrite, bool rebuildOnly, int waitFor)
     {
         string file = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}.ps1");
         File.WriteAllText(file, Launcher.UpdateScript, new UTF8Encoding(true));
@@ -119,6 +121,7 @@ internal sealed class UpdateWindow : Form
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file,
             "-LauncherPid", waitFor.ToString(CultureInfo.InvariantCulture), "-Repo", repo,
             "-ShortcutDir", shortcutDir, "-StateDir", Launcher.StateDir, "-Overwrite", overwrite ? "1" : "0",
+            "-RebuildOnly", rebuildOnly ? "1" : "0",
         })
             start.ArgumentList.Add(argument);
         Process.Start(start)?.Dispose();
@@ -153,6 +156,7 @@ internal sealed class UpdateWindow : Form
         repo = Arg(args, "--repo") ?? Environment.CurrentDirectory;
         shortcutDir = Arg(args, "--shortcut-dir") ?? repo;
         overwrite = Arg(args, "--overwrite") == "1";
+        rebuildOnly = Arg(args, "--rebuild-only") == "1";
         launcherPid = int.TryParse(Arg(args, "--launcher-pid"), out int pid) ? pid : 0;
         // `--demo running|ok|failed`: made-up progress, nothing run (for checking the look).
         demo = Arg(args, "--demo");
@@ -190,7 +194,7 @@ internal sealed class UpdateWindow : Form
         {
             // No page: the update runs in its own console window instead.
             if (demo is null)
-                StartConsole(repo, shortcutDir, overwrite, launcherPid);
+                StartConsole(repo, shortcutDir, overwrite, rebuildOnly, launcherPid);
             handedBack = closingConfirmed = true;
             Close();
             return;
@@ -295,7 +299,8 @@ internal sealed class UpdateWindow : Form
             {
                 "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file,
                 "-LauncherPid", launcherPid.ToString(CultureInfo.InvariantCulture), "-Repo", repo,
-                "-ShortcutDir", shortcutDir, "-StateDir", Launcher.StateDir, "-Overwrite", overwrite ? "1" : "0", "-Ui",
+                "-ShortcutDir", shortcutDir, "-StateDir", Launcher.StateDir, "-Overwrite", overwrite ? "1" : "0",
+                "-RebuildOnly", rebuildOnly ? "1" : "0", "-Ui",
             })
                 start.ArgumentList.Add(argument);
             // A retry has no launcher to wait for.

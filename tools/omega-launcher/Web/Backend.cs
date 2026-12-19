@@ -166,6 +166,7 @@ internal sealed partial class Backend
             case "debugModeSet": return SetDebugMode(Bool(args, "enabled"));
             case "menuArtSet": return SetMenuArtEnabled(Bool(args, "enabled"));
             case "menuArtImport": return ImportMenuArtPack();
+            case "setUpdateChannel": return SetUpdateChannel(Str(args, "channel"));
             case "checkUpdates": CheckForUpdates(); return null;
             case "openReleases": WebLauncher.OpenExternal(ReleasesUrl); return null;
             case "installRunnerPackage" when PreviewMode: return await InstallRunnerPackage(Bool(args, "bundled"));
@@ -173,7 +174,7 @@ internal sealed partial class Backend
             case "openRunnerSetupLog" when PreviewMode:
                 if (File.Exists(RunnerSetupLog)) Process.Start(new ProcessStartInfo(RunnerSetupLog) { UseShellExecute = true })?.Dispose();
                 return null;
-            case "update": return StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"));
+            case "update": return StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"), Bool(args, "rebuild"));
             case "forceUpdate": return ForceUpdate();
             case "verify": VerifyFiles(); return null;
             case "recommend": return await Recommend(Bool(args, "apply"));
@@ -897,7 +898,7 @@ internal sealed partial class Backend
                     : required + warnings == 0 ? $"{checks.Count} checks passed: drivers, runtimes, graphics card and game files."
                     : string.Join(" · ", checks.Where(c => c.Level != Level.Ok).Select(c => c.Name).Take(4)),
             },
-            update = new { text = updateText, waiting = updatesWaiting, upToDate, busy = checkingUpdates || verifying, verifying, hasRepo = repo is not null },
+            update = new { text = updateText, waiting = updatesWaiting, upToDate, busy = checkingUpdates || verifying, verifying, nightly = nightlyUpdates, hasRepo = repo is not null },
         };
     }
 
