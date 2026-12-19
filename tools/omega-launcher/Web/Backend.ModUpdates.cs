@@ -7,11 +7,11 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
-    private sealed record ModPin(string Id, string Name, string Script, string Variable,
+    private sealed record ModPin(string Id, string Name, (string Script, string Variable)? Pin,
         Func<bool> Installed, Func<string?> InstalledVersion, Func<string, Task> Install);
 
     private sealed record ModUpdate(string Id, string Name, bool Installed, string? InstalledVersion,
-        string Target, string? Upstream, bool Available);
+        string? Target, string? Upstream, bool Available);
 
     private static readonly HttpClient ModReleaseClient = new() { Timeout = TimeSpan.FromSeconds(6) };
     private static readonly Dictionary<string, string> ModReleaseRepos = new()
@@ -20,6 +20,7 @@ internal sealed partial class Backend
         ["meritline"] = "iamdopamine/Meritline",
         ["viMp"] = "VI-MP/VI-MP",
         ["revivedMp"] = "ReVIvedMP/ReVIved-MP",
+        ["sixM"] = "PlaySixM/launcher",
     };
     private Dictionary<string, string?> upstreamModTags = new();
     private ModUpdate[]? modUpdates;
@@ -37,7 +38,7 @@ internal sealed partial class Backend
 
     private async Task RefreshAndApplyModUpdatesAsync()
     {
-        if (!PreviewMode || repo is null || checkingModUpdates || updatingMods ||
+        if (!PreviewMode || checkingModUpdates || updatingMods ||
             launchPending || ModInstallerBusy || RunnerIsRunning()) return;
         try
         {
@@ -53,19 +54,20 @@ internal sealed partial class Backend
 
     private ModPin[] ModPins()
     {
-        string? game = GamePath();
         ModPin[] pins =
         [
-            new("kerosene", "Kerosene", "Kerosene", "version", () => KeroseneInstalled,
+            new("kerosene", "Kerosene", ("Kerosene", "version"), () => KeroseneInstalled,
                 () => KeroseneVersion, version => ChangeKeroseneAsync(remove: false, releaseVersion: version)),
-            new("meritline", "Meritline", "Meritline", "version", () => MeritlineInstalled,
+            new("meritline", "Meritline", ("Meritline", "version"), () => MeritlineInstalled,
                 () => MeritlineVersion, version => ChangeMeritlineAsync(remove: false, releaseVersion: version)),
-            new("viMp", "VI-MP", "ViMp", "version", () => ViMpInstalled,
+            new("viMp", "VI-MP", ("ViMp", "version"), () => ViMpInstalled,
                 () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
-            new("revivedMp", "ReVIvedMP", "ReVivedMP", "version", () => RevivedMpInstalled,
+            new("revivedMp", "ReVIvedMP", ("ReVivedMP", "version"), () => RevivedMpInstalled,
                 () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
+            new("sixM", "SixM", null, () => SixMExecutable() is not null, SixMVersion, version => InstallSixMAsync(version)),
         ];
-        return PreviewMode ? pins : pins.Where(pin => pin.Id != "viMp").ToArray();
+        return pins.Where(pin => (repo is not null || pin.Pin is null) &&
+            (PreviewMode || pin.Id is not ("viMp" or "sixM"))).ToArray();
     }
 
     private static string? ReadPinMarker(string path)
@@ -76,30 +78,34 @@ internal sealed partial class Backend
 
     private ModUpdate[] ReadModUpdates(ModPin[] pins)
     {
-        if (repo is null) return [];
         var updates = new List<ModUpdate>();
-        string? game = GamePath();
         foreach (ModPin pin in pins)
         {
-            string? script = ReadPinMarker(Path.Combine(repo, "scripts", $"Install-{pin.Script}.ps1"));
-            string target = Regex.Match(script ?? "", $@"(?m)^\${pin.Variable}\s*=\s*'([0-9A-Za-z.+-]+)'").Groups[1].Value;
-            if (target.Length == 0) continue;
+            string? target = null;
+            if (pin.Pin is { } source && repo is not null)
+            {
+                string? script = ReadPinMarker(Path.Combine(repo, "scripts", $"Install-{source.Script}.ps1"));
+                target = Regex.Match(script ?? "", $@"(?m)^\${source.Variable}\s*=\s*'([0-9A-Za-z.+-]+)'").Groups[1].Value;
+                if (target.Length == 0) continue;
+            }
             bool installed = pin.Installed();
             string? version = installed ? pin.InstalledVersion() : null;
             string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
             string? supportedTag = ModReleases.TagPattern(pin.Id);
             if (PreviewMode && upstream is not null && supportedTag is not null &&
-                Regex.IsMatch(upstream, supportedTag) && NeedsModUpdate(target, upstream))
+                Regex.IsMatch(upstream, supportedTag) && (target is null || NeedsModUpdate(target, upstream)))
                 target = upstream;
             updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
-                installed && NeedsModUpdate(version, target)));
+                installed && target is not null && (pin.Pin is null
+                    ? ModReleases.Compare(target, version) is > 0
+                    : NeedsModUpdate(version, target))));
         }
         return [.. updates];
     }
 
     private async Task<object> CheckModUpdates()
     {
-        if (repo is null) return new { toast = "The Omega checkout is unavailable." };
+        if (!PreviewMode && repo is null) return new { toast = "The Omega checkout is unavailable." };
         if (checkingModUpdates || updatingMods) return new { toast = "A mod check or update is already running." };
         ModPin[] pins = ModPins();
         modUpdates = ReadModUpdates(pins);
@@ -179,8 +185,9 @@ internal sealed partial class Backend
             foreach (ModUpdate update in wanted)
             {
                 ModPin pin = pins.Single(pin => pin.Id == update.Id);
-                await pin.Install(update.Target);
-                if (NeedsModUpdate(pin.InstalledVersion(), update.Target))
+                string target = update.Target!; // Only rows with an update target can be applied.
+                await pin.Install(target);
+                if (NeedsModUpdate(pin.InstalledVersion(), target))
                     failed.Add(pin.Name);
             }
         }

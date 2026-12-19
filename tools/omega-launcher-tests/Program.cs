@@ -29,6 +29,40 @@ foreach (var (url, digest) in new[] { (sixMSetupUrl, "sha256:invalid"), ("https:
     Check(rejected, "SixM rejects setup without official URL and checksum");
 }
 
+Check(SixMSetup.ReleaseEndpoint("v9.2.7").EndsWith("/tags/v9.2.7", StringComparison.Ordinal), "SixM update requests the selected release");
+using (var release = System.Text.Json.JsonDocument.Parse(SetupRelease(sixMSetupUrl, "sha256:" + sixMHash)))
+{
+    bool mismatch = false;
+    try { SixMSetup.ReadAsset(release.RootElement, "v9.2.8"); }
+    catch (InvalidDataException) { mismatch = true; }
+    Check(mismatch, "SixM rejects a release that differs from the selected update");
+}
+Check(ModReleases.Compare("v0.2.43", "0.2.42") is > 0 &&
+      ModReleases.Compare("v0.2.43", "0.2.44") is < 0 &&
+      ModReleases.Compare("v0.2.43", "0.2.43") == 0, "SixM updates only older installations");
+
+var sixMConfig = System.Text.Json.Nodes.JsonNode.Parse("""
+    {"schema":1,"settings":{"start_with_windows":true,"unrelated":42},"next_install":2,
+      "active_install":"install-1","installs":[{"id":"install-1","name":"Installation 1","host":"custom","game_dir":"","host_dir":""}]}
+    """)!.AsObject();
+Check(SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\Runner", true, out bool usesOmega) &&
+      usesOmega && sixMConfig["active_install"]!.GetValue<string>() == "install-2" &&
+      sixMConfig["installs"]![1]!["host"]!.GetValue<string>() == "custom" &&
+      sixMConfig["installs"]![1]!["game_dir"]!.GetValue<string>() == @"E:\Game" &&
+      sixMConfig["installs"]![1]!["host_dir"]!.GetValue<string>() == @"E:\Runner" &&
+      !sixMConfig["settings"]!["start_with_windows"]!.GetValue<bool>() &&
+      sixMConfig["settings"]!["unrelated"]!.GetValue<int>() == 42,
+      "SixM creates and selects an Omega profile and disables startup without touching unrelated settings");
+Check(!SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\Runner", false, out usesOmega) && usesOmega,
+      "SixM reopening the same Omega profile changes nothing");
+sixMConfig["active_install"] = "install-1";
+sixMConfig["installs"]![0]!["host"] = "larp";
+sixMConfig["installs"]![0]!["host_dir"] = @"E:\Larp";
+Check(SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\NextRunner", false, out usesOmega) &&
+      !usesOmega && sixMConfig["active_install"]!.GetValue<string>() == "install-1" &&
+      sixMConfig["installs"]![0]!["host_dir"]!.GetValue<string>() == @"E:\Larp",
+      "SixM preserves a configured host while updating Omega's folders");
+
 Check(ModReleases.Compare("0.3.2", "0.3.10") < 0, "0.3.2 < 0.3.10");
 Check(ModReleases.Compare("v0.3.2", "0.3.2") == 0, "v-prefix ignored");
 Check(ModReleases.Compare("V1.0.0", "v0.99.99") > 0, "major wins");
