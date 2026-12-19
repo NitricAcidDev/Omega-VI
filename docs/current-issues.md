@@ -44,6 +44,15 @@ work; it is not a VRAM reduction. The isolated release runner built and its grap
 switch independently on the same warmed Series X native 1080p RT save and pan,
 with frame generation off, and report FPS, frame time, memory, drops and image
 parity. Do not claim a gain until the comparison is repeatable.
+## Shadow range bookkeeping candidate
+
+Patch 174 changes the CPU hash used for layer-owned pending and in-flight
+buffer ranges; it retains their existing order and synchronization and does
+not change render settings. `OMEGA_SHADOW_FAST_HASH=0` restores the original
+randomized hash. The latest ordinary-play log contains an occasional 25.6 ms
+thin-list wait, but used 4× frame generation and does not attribute that wait
+to shadow bookkeeping; see the performance notes. The isolated release build and graphics-catalog check passed, and a unit test matched pending order and in-flight counts across both hash modes. Compare matched gameplay with frame generation off.
+This candidate has no measured FPS gain or in-game visual verification.
 ## Landing-gear glyph and Safe Exit on the map
 
 The owner reports the landing-gear prompt shows C although the configured

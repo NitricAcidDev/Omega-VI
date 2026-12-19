@@ -1,0 +1,144 @@
+diff --git a/crates/larp-gpu/src/shadow.rs b/crates/larp-gpu/src/shadow.rs
+--- a/crates/larp-gpu/src/shadow.rs
++++ b/crates/larp-gpu/src/shadow.rs
+@@ -652,13 +652,71 @@
+ /// time.
+ ///
+ /// `closed` holds the ranges declared only by [`Shadow::closing`]: closed
+ /// to refreshes and with no snapshot (nothing of them is put back).
++// The keys are layer-owned address ranges. Keep their hash selectable so
++// changing the CPU bookkeeping never changes the rendering path itself.
++#[derive(Clone)]
++enum ShadowBuildHasher {
++    Fast,
++    Original(std::collections::hash_map::RandomState),
++}
++
++impl Default for ShadowBuildHasher {
++    fn default() -> Self {
++        static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        if *FAST.get_or_init(|| !std::env::var("OMEGA_SHADOW_FAST_HASH").is_ok_and(|v| v.trim() == "0")) {
++            Self::Fast
++        } else {
++            Self::Original(std::collections::hash_map::RandomState::new())
++        }
++    }
++}
++
++enum ShadowHasher {
++    Fast(crate::descriptor::stage::KeyHasher),
++    Original(std::collections::hash_map::DefaultHasher),
++}
++
++impl std::hash::BuildHasher for ShadowBuildHasher {
++    type Hasher = ShadowHasher;
++    fn build_hasher(&self) -> Self::Hasher {
++        match self {
++            Self::Fast => ShadowHasher::Fast(Default::default()),
++            Self::Original(state) => ShadowHasher::Original(std::hash::BuildHasher::build_hasher(state)),
++        }
++    }
++}
++
++impl std::hash::Hasher for ShadowHasher {
++    fn finish(&self) -> u64 {
++        match self {
++            Self::Fast(h) => std::hash::Hasher::finish(h),
++            Self::Original(h) => std::hash::Hasher::finish(h),
++        }
++    }
++    fn write(&mut self, bytes: &[u8]) {
++        match self {
++            Self::Fast(h) => std::hash::Hasher::write(h, bytes),
++            Self::Original(h) => std::hash::Hasher::write(h, bytes),
++        }
++    }
++    fn write_usize(&mut self, value: usize) {
++        match self {
++            Self::Fast(h) => std::hash::Hasher::write_usize(h, value),
++            Self::Original(h) => std::hash::Hasher::write_usize(h, value),
++        }
++    }
++}
++
++type ShadowSet = std::collections::HashSet<(usize, usize), ShadowBuildHasher>;
++type ShadowFlights = std::collections::HashMap<(usize, usize), (u32, u64), ShadowBuildHasher>;
++
+ #[derive(Default)]
+ struct Pending {
+     list: Vec<(usize, usize)>,
+-    set: std::collections::HashSet<(usize, usize)>,
+-    closed: std::collections::HashSet<(usize, usize)>,
++    set: ShadowSet,
++    closed: ShadowSet,
+ }
+-
++
+ impl Pending {
+     fn contains(&self, range: &(usize, usize)) -> bool {
+@@ -696,9 +754,9 @@
+     }
+ }
+-
++
+ #[derive(Default)]
+-struct Flights(std::collections::HashMap<(usize, usize), (u32, u64)>);
++struct Flights(ShadowFlights);
+-
++
+ impl Flights {
+     /// Submission `number` declares `range`: counted once for it, however
+     /// often it declares it.
+@@ -3084,9 +3142,9 @@
+         if !free.is_empty() {
+             if free.len() <= 4 {
+                 pending.retain(|r| !free.contains(r));
+             } else {
+-                let free: std::collections::HashSet<(usize, usize)> = free.into_iter().collect();
++                let free: ShadowSet = free.into_iter().collect();
+                 pending.retain(|r| !free.contains(r));
+             }
+         }
+         if !pending.is_empty() {
+@@ -7530,4 +7588,41 @@
+         handle2.join().expect("follow-up wrapper thread failed");
+         assert_eq!(after.load(Ordering::Relaxed), 16);
+     }
+ }
++
++#[cfg(test)]
++mod omega_shadow_hash_tests {
++    use super::*;
++
++    fn exercise(hash: ShadowBuildHasher) -> (Vec<(usize, usize)>, Vec<(usize, usize)>, Vec<(usize, usize)>) {
++        let mut pending = Pending {
++            list: Vec::new(),
++            set: ShadowSet::with_hasher(hash.clone()),
++            closed: ShadowSet::with_hasher(hash.clone()),
++        };
++        let mut flights = Flights(ShadowFlights::with_hasher(hash));
++        let ranges: Vec<_> = (0..1000usize).map(|i| (i * 4096, (i + 1) * 4096)).collect();
++        for &range in &ranges {
++            pending.push(range);
++            pending.push(range);
++            flights.declare(range, 1);
++            flights.declare(range, 1);
++            if range.0 % (3 * 4096) == 0 { flights.declare(range, 2); }
++        }
++        let first = flights.done(&ranges);
++        pending.retain(|r| !first.contains(r));
++        let kept = pending.list.clone();
++        let second = flights.done(&kept);
++        (first, kept, second)
++    }
++
++    #[test]
++    fn hash_modes_preserve_pending_order_and_flight_counts() {
++        let fast = exercise(ShadowBuildHasher::Fast);
++        let original = exercise(ShadowBuildHasher::Original(std::collections::hash_map::RandomState::new()));
++        assert_eq!(fast, original);
++        assert_eq!(fast.0.len(), 666);
++        assert_eq!(fast.1.len(), 334);
++        assert_eq!(fast.2.len(), 334);
++    }
++}
