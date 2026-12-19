@@ -19,12 +19,20 @@ internal sealed partial class Backend
         "OMEGA_ENV_OMEGA_FULL_RES_REFLECTIONS",
         "OMEGA_ENV_OMEGA_THIN_PROBES",
         "OMEGA_ENV_OMEGA_SUN_SHADOWS",
+        "OMEGA_ENV_OMEGA_GI_MEDIUM",
+        "OMEGA_ENV_OMEGA_SSR_SAMPLES",
     ];
+
+    private static Dictionary<string, string> AutomaticReflectionQuality() => new(StringComparer.Ordinal)
+    {
+        ["reflection_quality"] = "", ["mirror_quality"] = "", ["global_illumination_quality"] = "",
+        ["rt_directional_shadows"] = "", ["ssro_sample_count"] = "",
+        ["water_reflection_res_x"] = "", ["water_reflection_res_y"] = "", ["water_reflection_ssr"] = "",
+    };
 
     private static readonly string[] QualityTuningKeys =
     [
         .. ReflectionPresetKeys,
-        "OMEGA_ENV_OMEGA_GI_MEDIUM", "OMEGA_ENV_OMEGA_SSR_SAMPLES",
         "OMEGA_ENV_LARP_PINGPONG_EXCHANGE", "OMEGA_ENV_LARP_RR_PRESET",
     ];
 
@@ -41,7 +49,9 @@ internal sealed partial class Backend
         string rt = PreviewRt;
         string? selected = fileValues.GetValueOrDefault(QualitySelectionKey);
         bool Disabled(string key) => fileValues.GetValueOrDefault(key)?.Trim() == "0";
-        string builtIn = ReflectionPresetKeys.All(Disabled) ? "fps" :
+        var automatic = AutomaticReflectionQuality();
+        bool overrideActive = rows.Any(row => automatic.ContainsKey(row.Key) && row.Value.Length != 0);
+        string builtIn = overrideActive ? "current" : ReflectionPresetKeys.All(Disabled) ? "fps" :
             ReflectionPresetKeys.Any(Disabled) ? "current" : "quality";
         bool Matches(QualityPreset preset) =>
             rows.Length != 0 &&
@@ -123,7 +133,7 @@ internal sealed partial class Backend
             name = fps ? "Omega FPS" : "Omega Quality";
             tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => fps ? "0" : "", StringComparer.Ordinal);
             tuning.Add(QualitySelectionKey, id);
-            WriteFile(tuning);
+            ApplySavedGraphics(AutomaticReflectionQuality(), tuning);
         }
         else
         {
