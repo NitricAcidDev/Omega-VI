@@ -6,6 +6,37 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 Omega Runner NG is the only runner. Done: the reflection grain fix, the photo export fix and the glyph fixes. Still open: dusk sun glare on water, and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Upstream 0.7 experimental renderer review
+
+[Hotfix 2](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.7.0-hotfix2)
+is the newest published prerelease. The upstream report says both hotfixes
+reuse the experimental 0.7 shader cache. Omega's pinned runner and its cache
+have their own compatibility rules.
+
+- **Test Ray Reconstruction guide lifetime first.** Hotfix 1 reports repeated
+  RR-to-SR fallback on 16 GiB cards when guide surfaces share the alias pool.
+  Check for that fallback in Omega before porting the targeted lifetime fix.
+  Compare the same stationary and panning scenes with RR on, recording guide
+  allocations, local VRAM, fallback count and base frame time.
+  [Hotfix 1 notes](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.7.0-hotfix1)
+- **Compare CPU PGO separately.** The experimental release reports lower CPU
+  frame preparation using a warmed profile. Omega already builds a universal
+  x86-64-v3 binary with fat LTO. Use the existing PGO handoff for a matched
+  benchmark before considering a CPU-specific binary. Its RTX 5090 results
+  do not establish a gain for Omega's target profile.
+  [Experimental release measurements](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.7.0-experimental)
+- **Keep memory and renderer paths independent.** Omega's current generated
+  source has neither that fork's direct slab packing switch nor its lighting
+  split switch. Its fixes for disabling those paths cannot be applied as
+  settings alone. Review a local trim cooldown only if Omega logs confirm
+  repeated empty trim work. The older native ray-tile corrections are a
+  rendering candidate for RTX 20–40 after checking Omega's existing
+  translator output per affected shader. Leave the current runner in place
+  until that comparison and a warmed visual test.
+  [Stable v0.6.3 release notes](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.6.3)
+
+No renderer changes or gameplay measurements were made in this review.
+
 ## Upstream 0.8 performance and reflections review
 
 On 19 December, source review against Main `18e90e36` found two candidates
