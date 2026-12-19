@@ -865,7 +865,7 @@ internal sealed partial class Backend
             menuArt = MenuArtState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
-            modUpdates = new { checkedVersions = modUpdates is not null, entries = modUpdates, busy = updatingMods, checking = checkingModUpdates, canCheck = repo is not null },
+            modUpdates = new { checkedVersions = modUpdates is not null, entries = ReadModUpdates(ModPins()), busy = updatingMods, checking = checkingModUpdates, canCheck = PreviewMode || repo is not null },
             viMp = ViMpState(),
             revivedMp = RevivedMpState(),
             sixM = SixMState(),

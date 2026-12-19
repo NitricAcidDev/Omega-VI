@@ -15,12 +15,12 @@ internal static class SixMSetup
         DefaultRequestHeaders = { { "User-Agent", "OmegaLauncher/1.0" } },
     };
 
-    internal static async Task DownloadAsync(string destination, CancellationToken cancellation)
+    internal static async Task DownloadAsync(string destination, CancellationToken cancellation, string? releaseTag = null)
     {
-        using var response = await Client.GetAsync(ReleaseApi, cancellation);
+        using var response = await Client.GetAsync(ReleaseEndpoint(releaseTag), cancellation);
         response.EnsureSuccessStatusCode();
         using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellation));
-        var (url, size, digest) = ReadAsset(document.RootElement);
+        var (url, size, digest) = ReadAsset(document.RootElement, releaseTag);
 
         using var download = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellation);
         download.EnsureSuccessStatusCode();
@@ -42,10 +42,19 @@ internal static class SixMSetup
             throw new InvalidDataException("SixM setup did not match the published checksum.");
     }
 
-    internal static (string Url, long Size, string Digest) ReadAsset(JsonElement release)
+    internal static string ReleaseEndpoint(string? tag)
+    {
+        if (tag is null) return ReleaseApi;
+        if (!IsReleaseTag(tag)) throw new InvalidDataException("The SixM update has an invalid release tag.");
+        return ReleaseApi[..^"latest".Length] + "tags/" + tag;
+    }
+
+    private static bool IsReleaseTag(string tag) => Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z");
+
+    internal static (string Url, long Size, string Digest) ReadAsset(JsonElement release, string? expectedTag = null)
     {
         string? tag = release.GetProperty("tag_name").GetString();
-        if (tag is null || !Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z") ||
+        if (tag is null || !IsReleaseTag(tag) || (expectedTag is not null && tag != expectedTag) ||
             release.GetProperty("draft").GetBoolean())
             throw new InvalidDataException("The official SixM release has an unexpected version.");
 

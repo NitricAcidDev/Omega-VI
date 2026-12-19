@@ -1668,7 +1668,7 @@ function renderState() {
   $("#modUpdateList").replaceChildren(...modRows.map(update => {
     const line = el("div", "row-actions mod-update-row");
     const detail = [update.installed ? `Installed ${update.installedVersion ? displayVersion(update.installedVersion) : "version unknown"}` : "Not installed"];
-    if (!update.installed) detail.push(`Available ${displayVersion(update.target)}`);
+    if (!update.installed && update.target) detail.push(`Available ${displayVersion(update.target)}`);
     if (update.upstream && update.upstream !== update.target)
       detail.push(`Developer release ${displayVersion(update.upstream)}`);
     const description = el("div", "");
@@ -1715,7 +1715,7 @@ function renderState() {
   const six = s.sixM || {};
   $("#sixMCard").hidden = !s.sixM;
   $("#sixMText").textContent = six.text || "";
-  $("#sixMChip").textContent = six.installed ? `Installed${six.on ? "" : " · off"}` : "Not installed";
+  $("#sixMChip").textContent = six.installed ? `Installed${six.version ? " " + six.version : ""}${six.on ? "" : " · off"}` : "Not installed";
   $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
   $("#sixMOpen").hidden = !six.installed;
   $("#sixMInstall").textContent = six.pending ? "Installing…" : six.installed ? "Reinstall" : "Install SixM";

@@ -13,6 +13,10 @@ runs setup from Mods. The checksum matched the full v0.2.43 download.
 The running launcher reported successful installation and showed Open
 SixM and Reinstall. Windows registered v0.2.43. Host preparation and
 joining a server with Omega Runner NG remain open in current issues.
+The shared Mods updater compares SixM's Windows-registered version with
+official releases and verifies the exact setup selected for an update.
+The SixM handoff prefills Omega's folders in a Custom host entry, and
+preserves configured supported hosts and their prepared save folders.
 
 ## Current pickup — 14 December 2026
 

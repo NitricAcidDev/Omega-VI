@@ -74,10 +74,20 @@ setup, verifies its release checksum and installs it in the background.
 **Reinstall** uses the same flow. **Remove** opens SixM’s own uninstaller.
 When installed and enabled, SixM has a separate start-menu
 tile alongside ReVIvedMP and any enabled VI-MP tile. Sign in,
-prepare a supported host and pick a server in SixM. The publisher lists
-[supported hosts](https://sixm.win/docs/player-alpha/). Preparing and joining
-with Omega Runner NG still needs an in-game check. SixM manages its own
-settings, saves and launcher updates. **Load SixM** is on by default and can be switched off in Mods or Settings.
+prepare a [supported host](https://sixm.win/docs/player-alpha/) and pick a
+server in SixM. Opening from Omega fills the game and host folders in an
+Omega Runner NG Custom host profile. An existing configured host stays
+selected. SixM currently marks Custom hosts unsupported for servers that
+require its reviewed runtime and spawn capabilities.
+
+SixM's Prepare operation uses per-installation multiplayer saves. For the
+Omega custom handoff, Omega passes a separate sixm-win data directory
+under the active player profile. It passes the normal Omega mod folders
+so the mod menu uses its existing settings. SixM controls which mods load
+in its prepared profiles for supported hosts. New installs from Omega have
+Start with Windows off. **Mod updates** includes SixM's installed version, individual
+updates and **Update all**. **Load SixM** is on by default and can be switched
+off in Mods or Settings.
 
 **SafeExit** and **Reduce low-FPS slow motion** are also on by default in
 Settings and apply to offline sessions. Their environment switches are
