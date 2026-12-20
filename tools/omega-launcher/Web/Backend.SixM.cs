@@ -159,6 +159,7 @@ internal sealed partial class Backend
         // SixM imports a trainer only if its own review checks accept the DLL.
         string mods = Path.Combine(host, "mods");
         string source = Path.Combine(KeroseneMods, "Kerosene.asi");
+        if (!File.Exists(source)) source += OffSuffix;
         string target = Path.Combine(mods, "Kerosene.asi");
         if (!settings.KeroseneOn || !File.Exists(source))
         {

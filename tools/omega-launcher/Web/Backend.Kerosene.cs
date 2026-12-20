@@ -29,17 +29,18 @@ internal sealed partial class Backend
     private object KeroseneState()
     {
         bool installed = KeroseneInstalled;
+        bool enabled = settings.KeroseneOn || (PreviewMode && settings.KeroseneSandboxOn == true);
         return new
         {
             pending = kerosenePending,
             installed,
-            on = settings.KeroseneOn,
+            on = enabled,
             version = installed ? KeroseneVersion : null,
             canChange = repo is not null && !kerosenePending && !keroseneMultiPending && !launchPending,
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
-                : keroseneMessage ?? ModSwitchText(installed, settings.KeroseneOn, "Kerosene") ?? (installed
-                    ? "Press F4 in offline story mode (controller: RB + d-pad left); F5 toggles Omega's first person. Switch it off or remove it to start without it."
-                    : PreviewMode ? "Install Kerosene into this preview to load it at the next start."
+                : keroseneMessage ?? ModSwitchText(installed, enabled, "Kerosene") ?? (installed
+                    ? "Press F4 in a session with Kerosene enabled (controller: RB + d-pad left). Changes apply at the next launch."
+                    : PreviewMode ? "Install Kerosene to use it in Story or Sandbox."
                         : "Not installed: the game starts without it, at no cost."),
         };
     }

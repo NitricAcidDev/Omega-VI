@@ -102,7 +102,11 @@ and original cap before changing it.
 The previous Kerosene MP runner tile and session commands are retired in
 Omega Runner NG. Its files and existing `kerosene-mp-saves` and sandbox data
 are retained; Omega does not migrate, overwrite, or delete them. Kerosene's
-story-mode menu remains a separate optional mod.
+offline menu remains an optional mod. Its Mods card has independent **Load
+in Story** and **Load in Sandbox** switches. Existing installs start with
+both switches matching their previous choice. Either mode uses the same
+Kerosene install and menu settings. The launcher applies the mode's switch
+on entry and on a settings restart.
 
 The VI-MP tile opens its
 server browser directly and waits until its window appears before closing Omega.

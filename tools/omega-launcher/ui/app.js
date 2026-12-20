@@ -1465,13 +1465,14 @@ function buildMods() {
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
-  for (const [id, key, label, help] of [
-    ["kerosene", "KeroseneOn", "Load Kerosene", "Off: Kerosene stays installed but does not load."],
+  for (const [id, key, label, help, needs = id] of [
+    ["kerosene", "KeroseneOn", "Load in Story", "Load Kerosene when starting Story."],
+    ["keroseneSandbox", "KeroseneSandboxOn", "Load in Sandbox", "Load Kerosene in single-player Sandbox.", "kerosene"],
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
   ]) {
-    const item = { key, label, type: "toggle", needs: id, help, noDefault: true };
+    const item = { key, label, type: "toggle", needs, help, noDefault: true };
     byKey[key] = item;
     LAUNCHER_DEFAULTS[key] = key !== "ViMpOn";
     const t = row(item, true);
@@ -1887,6 +1888,7 @@ function renderState() {
   $("#revivedMpOpen").disabled = !revived.canOpen;
 
   const k = s.kerosene || {};
+  $("#keroseneSandboxControls").hidden = !selected;
   $("#keroseneText").textContent = k.text || "";
   $("#keroseneChip").textContent = k.installed ? "Installed" + (k.version ? " " + k.version : "") + (k.on === false ? " · off" : "") : "Not installed";
   $("#keroseneChip").className = "chip " + (k.installed && k.on !== false ? "good" : "");
