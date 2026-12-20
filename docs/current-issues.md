@@ -6,6 +6,35 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 Omega Runner NG is the only runner. Done: the reflection grain fix, the photo export fix and the glyph fixes. Still open: dusk sun glare on water, and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Unfocused launcher went blank during gameplay
+
+The host's background timer hid the WebView whenever a runner was active
+and the launcher was unfocused. That stopped continuous presents but left a
+visible WinForms frame with no content. The fix keeps the WebView visible
+and pauses only looping page animations. Recheck the visible launcher
+during Alt+Tab and with the game window beside it.
+
+## Repeated title breakpoint
+
+Two dumps from separate sessions show exception `0x80000003` at the same
+game-module offset, `0x22106e0`, with matching game-module addresses on the
+exception thread's stack. The newest Windows event confirms the same offset.
+The dump did not expose a readable assertion message. The launcher's output
+logs had already been opened by a subsequent run, so the scene and renderer
+state at the breakpoint are unconfirmed. This differs from the earlier
+`0xC0000409` runner abort found in a separate dump. Retain the failing
+session's output and identify the title operation before changing code.
+After the next normal exit, compare the same scene in Story with Kerosene
+off and on, using the same graphics and save, if it can be reproduced.
+
+## TV and elevator reflection noise
+
+The owner reported flicker on still TV glass and matte elevator panels,
+with visible noise around moving reflections. See the
+[reflection stability plan](reflection-stability-plan.md) for stationary,
+moving subject, camera-pan and shallow-angle checks. The screenshots
+identify test scenes. No temporal capture has verified the cause.
+
 ## Omega FPS preset and CPU recording threads
 
 The old Omega FPS preset correctly stored the reflection-tuning switches as
