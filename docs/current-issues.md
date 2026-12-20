@@ -6,6 +6,26 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 Omega Runner NG is the only runner. Done: the reflection grain fix, the photo export fix and the glyph fixes. Still open: dusk sun glare on water, and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Omega FPS preset and CPU recording threads
+
+The old Omega FPS preset correctly stored the reflection-tuning switches as
+off. It left Ray Reconstruction and Neural Rendering active, and the saved
+settings used the default-on RR model and explicitly enabled NR. Omega FPS
+now explicitly disables both models and restores title reflection settings.
+Switching back to Omega Quality restores the previous model choices. This
+preset changes the denoiser and post-processing. Resolution, ray tracing
+mode, and frame generation are kept. Launcher fixture verification is in
+[the launcher handoff](HANDOFF-launcher.md#settings-categories-and-quality-presets).
+The gameplay performance difference between the presets remains unmeasured.
+
+The installed play log also showed eight title recording threads. Both
+launcher paths forced that count even though the runner already sizes it
+to the effective CPU pool. The launcher now uses that automatic default
+(six on the 12-thread test CPU), with a manual override under Advanced.
+Compare Auto against 8 using the same scene, graphics options and frame
+generation off. Check median base frame time, deferred-list submission
+time, and 1% lows before attributing an FPS gain.
+
 ## Upstream 0.7 experimental renderer review
 
 [Hotfix 2](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.7.0-hotfix2)

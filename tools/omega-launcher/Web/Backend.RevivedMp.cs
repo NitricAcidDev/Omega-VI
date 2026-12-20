@@ -331,7 +331,6 @@ internal sealed partial class Backend
         start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_START_MENU"] = "0";
         start.Environment["OMEGA_PLAYTIME"] = "1";
-        start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = Path.Combine(RevivedMpData, "saves");
         start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
