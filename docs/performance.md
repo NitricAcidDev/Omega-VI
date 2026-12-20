@@ -77,6 +77,42 @@ copies or repeated work, and validate the frame-time tail and image
 stability on the same route. The saved captures do not establish a
 quality-preserving path to a stable 30 FPS in heavy scenes.
 
+## Short late gameplay log · 19 December 2026
+
+Runner slot `v063-241fa08021bb9147-12d3f732` reported 1920×1080 render
+→ 1920×1080 output, DLSS native with Ray Reconstruction F, Neural
+Rendering active, and Reflex Boost through Streamline. The dense part of
+the session ran 4× frame generation. These are base FPS counters. Omit
+windows under 2,000 draws. The prior menu period is excluded.
+
+| Minimum draws per frame | Five-second windows | Median base FPS | Median frame time | Median CPU preparation | Median copy time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2,000 | 8 | 19.6 | 51.0 ms | 8.0 ms | 0.1 ms |
+| 8,000 | 6 | 19.55 | 51.1 ms | 8.65 ms | 0.1 ms |
+| 10,000 | 3 | 19.2 | 52.1 ms | 10.2 ms | 0.1 ms |
+
+No qualifying window reported a pipeline-related drop or a pipeline being
+made. GPU time read zero at the median and cannot attribute the 17.8 ms
+between the 8,000+ draw median and the 33.3 ms target. This session provides
+neither a matched baseline nor a frame-generation-off result.
+
+At 8,000+ draws there were 36 logged hitches. Median hitch interval was
+71.7 ms, deferred-list submission time 16.75 ms, Reflex sleep 35.15 ms,
+and host present time 1.0 ms. The latter counters accumulate across
+threads between presents and can overlap. The deferred-list number
+includes inline translation and worker waits. The large Reflex number
+does not identify how much time can be recovered. The local Reflex-ahead
+helper bypasses itself while frame generation is requested or running.
+Streamline can promote Reflex Off to On while DLSS frame generation is
+enabled, so a valid Reflex comparison first disables frame generation.
+
+The log has two missing-guide warnings for Ray Reconstruction and reports
+one transition to SR, followed by a return to RR. It shows no repeated
+RR↔SR switching throughout the slow period. The finer send path already
+issued roughly 12–13 groups per frame in the final five windows. Readbacks
+vetoed about 0.6–1.0 split calls per frame, with no dependency-order errors.
+The early-send lead of roughly 5 ms does not measure FPS saved.
+
 ## Native 1080p heavy-save capture · 19 December 2026
 
 Diagnostics runner from `61588ca1` on RTX 5060 Ti and Ryzen 5 9600X. Series X,
