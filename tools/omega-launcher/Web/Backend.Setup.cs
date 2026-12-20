@@ -20,7 +20,6 @@ internal sealed partial class Backend
     private object SetupState(string? runner) => new
     {
         installed = runner is not null,
-        version = runner is null ? null : Path.GetFileName(Path.GetDirectoryName(runner)),
         bundled = File.Exists(BundledRunner),
         busy = installingRunner,
         canInstall = PreviewMode && LaunchIdle && !RunnerIsRunning(),

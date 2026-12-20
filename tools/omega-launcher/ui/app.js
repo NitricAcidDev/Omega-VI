@@ -1923,17 +1923,12 @@ function renderState() {
   const portable = !u.hasRepo;
   const off = !!u.busy || setup.busy;
   $("#homeSetup").hidden = !s.previewSelected || (setup.installed && s.gameValid);
-  $("#setupRunner").hidden = !s.previewSelected;
-  $("#setupRunnerChip").textContent = setup.installed ? "Installed" : "Not installed";
-  $("#setupRunnerChip").classList.toggle("good", !!setup.installed);
-  $("#setupRunnerDetail").textContent = setup.installed
-    ? `Runner build ${setup.version || "installed"}.`
-    : "Install the included runner or choose a runner package from Releases. Setup downloads and verifies the required runtimes.";
+  $("#setupRunner").hidden = !s.previewSelected || setup.installed;
   $("#installBundledRunner").hidden = !setup.bundled || setup.installed;
   $("#installBundledRunner").disabled = !setup.canInstall;
   $("#chooseRunnerPackage").hidden = !!setup.installed;
   $("#chooseRunnerPackage").disabled = !setup.canInstall;
-  $("#repairRunnerPackage").hidden = !setup.installed || !portable;
+  $("#repairRunnerPackage").hidden = !s.previewSelected || !setup.installed || !portable;
   $("#repairRunnerPackage").disabled = !setup.canInstall;
   $("#openRunnerSetupLog").hidden = !setup.hasLog;
   $("#runnerInstallNote").hidden = !setup.text;
@@ -2063,7 +2058,7 @@ window.addEventListener("resize", moveIndicator);
 // ---- Outside the launcher (a browser, for working on the look): sample data ----
 function mock(id, cmd, args) {
   const reply = result => setTimeout(() => receive({ id, ok: true, result }), 30);
-  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionLabel: "v1.3.0 (build 173)", versionText: "v1.3.0 (build 173) · abc1234 · 02 Dec 2026 22:10", runnerInstalled: true,
+  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionLabel: "v1.3.1 (build 173)", versionText: "v1.3.1 (build 173) · abc1234 · 02 Dec 2026 22:10", runnerInstalled: true,
     values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_DLSS: "quality", OMEGA_MENU_RES: "1440", OMEGA_MENU_FRAMEGEN: "2", OMEGA_MENU_FPS: "30", OMEGA_PANEL: "0" },
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { dlss: true, frameGeneration: true, runner: true, trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],

@@ -7,7 +7,9 @@ compares the installed launcher commit to Main and uses a fast-forward source
 update in a checkout. Standalone installs link to the source setup instructions
 when Nightly commits are available. The channel is shared by launcher profiles
 and persists in `nightly-updates.json` under the launcher storage folder.
-Repair rebuilds the selected checkout without fetching commits.
+Repair rebuilds the selected checkout without fetching commits. Setup shows
+the runner installation card only while a runner is missing. Standalone
+repair and setup logs are in the Updates card.
 
 ## Shader cache notice
 
