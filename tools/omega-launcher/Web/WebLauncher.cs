@@ -25,11 +25,6 @@ internal sealed partial class WebLauncher : Form
     private readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
     private readonly TableLayoutPanel loading = new() { Dock = DockStyle.Fill, BackColor = Background, ColumnCount = 1, RowCount = 4 };
     private readonly System.Windows.Forms.Timer loadTimeout = new() { Interval = 30000 };
-    // While the game runs and this window is not in front, the page is suspended: a page that keeps
-    // drawing presents about 60 frames a second next to the game, which PresentMon lists as
-    // msedgewebview2.exe and which costs the game GPU time.
-    private readonly System.Windows.Forms.Timer backgroundCheck = new() { Interval = 1500 };
-    private bool pageSuspended;
     private readonly string[] args;
     private bool pageReady;
     private bool reloadAttempted;
@@ -69,9 +64,6 @@ internal sealed partial class WebLauncher : Form
         }
         backend = new Backend(this);
         loadTimeout.Tick += (_, _) => OpenSimpleWindow();
-        backgroundCheck.Tick += (_, _) => CheckBackground();
-        backgroundCheck.Start();
-        Activated += (_, _) => ResumePage();
         Shown += async (_, _) =>
         {
             loadTimeout.Start();
@@ -180,37 +172,6 @@ internal sealed partial class WebLauncher : Form
         };
         core.Navigate(Origin + "index.html");
     }
-
-    private void CheckBackground()
-    {
-        if (IsDisposed || view.IsDisposed || view.CoreWebView2 is null || !pageReady) return;
-        bool inBackground = Launcher.RunnerIsRunning() && GetForegroundWindow() != Handle;
-        if (inBackground && !pageSuspended)
-        {
-            pageSuspended = true;
-            view.Visible = false;
-            _ = SuspendPage();
-        }
-        else if (!inBackground) ResumePage();
-    }
-
-    private async Task SuspendPage()
-    {
-        try { await view.CoreWebView2.TrySuspendAsync(); }
-        catch (Exception e) when (e is COMException or InvalidOperationException or ObjectDisposedException) { }
-    }
-
-    private void ResumePage()
-    {
-        if (!pageSuspended || IsDisposed || view.IsDisposed) return;
-        pageSuspended = false;
-        view.Visible = true;
-        try { view.CoreWebView2?.Resume(); }
-        catch (Exception e) when (e is COMException or InvalidOperationException or ObjectDisposedException) { }
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
 
     private void ReloadPage()
     {
