@@ -17,6 +17,7 @@ $runtimeHash = 'AB4BC6F80B43A7AE5D455F134F9271F3EE522858BE4AF313FFE02623A79FF879
 $gameHash = 'E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993'
 $loader = 'amd_fidelityfx_loader_xbox.dll'
 $originalLoader = 'amd_fidelityfx_loader_xbox_original.dll'
+$packageMetadata = @('.pri','.alignmentchunk','.png')
 
 function Assert-GameClosed {
     if (Get-Process omega,darner,larp,vodka,sixmoon -ErrorAction SilentlyContinue) {
@@ -27,6 +28,60 @@ function Assert-GameClosed {
 function Test-Hash([string]$Path, [string]$Expected) {
     (Test-Path -LiteralPath $Path -PathType Leaf) -and
         (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Expected
+}
+
+function Initialize-ContentTree([string]$Source, [string]$Destination, [string]$Root) {
+    if (!(Test-Path -LiteralPath $Source -PathType Container)) {
+        throw "The selected game is missing a required content folder: $Source."
+    }
+    $installed = Get-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+    if ($installed -and !($installed.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    if ($installed -and ($installed.LinkType -ne 'Junction' -or
+        !([IO.Path]::GetFullPath($installed.Target).TrimEnd('\')).Equals($Source, [StringComparison]::OrdinalIgnoreCase))) {
+        throw "The demo content link has an unexpected target: $Destination. Choose a fresh -DemoRoot."
+    }
+
+    # Keep the package directory tree real. Only the immutable archives share
+    # storage with the original install.
+    $pending = Join-Path $Root ('content-stage-' + [Guid]::NewGuid().ToString('N'))
+    $oldLink = $pending + '.junction'
+    $null = [IO.Directory]::CreateDirectory($pending)
+    $moved = $false
+    try {
+        foreach ($entry in Get-ChildItem -LiteralPath $Source -Recurse -Force) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "The source content folder contains a link: $($entry.Name)."
+            }
+            $target = Join-Path $pending ([IO.Path]::GetRelativePath($Source, $entry.FullName))
+            if ($entry.PSIsContainer) {
+                $null = [IO.Directory]::CreateDirectory($target)
+            } else {
+                $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+                if ($entry.Extension -in '.rpf','.xvd','.ttpf') {
+                    $null = New-Item -ItemType HardLink -Path $target -Target $entry.FullName
+                } else {
+                    Copy-Item -LiteralPath $entry.FullName -Destination $target
+                }
+            }
+        }
+        if ($installed) {
+            [IO.Directory]::Move($Destination, $oldLink)
+            $moved = $true
+        }
+        $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $Destination))
+        [IO.Directory]::Move($pending, $Destination)
+        if ($moved) { [IO.Directory]::Delete($oldLink) }
+    } catch {
+        if ($moved -and !(Test-Path -LiteralPath $Destination)) {
+            [IO.Directory]::Move($oldLink, $Destination)
+        }
+        throw
+    } finally {
+        if ((Split-Path -Parent ([IO.Path]::GetFullPath($pending))) -eq $Root -and
+            (Test-Path -LiteralPath $pending -PathType Container)) {
+            Remove-Item -LiteralPath $pending -Recurse -Force
+        }
+    }
 }
 
 Assert-GameClosed
@@ -100,9 +155,8 @@ try {
                 Copy-Item -LiteralPath $file.FullName -Destination $target
             }
         }
-        $pack = Join-Path $GameFolder 'pack'
-        if (Test-Path -LiteralPath $pack -PathType Container) {
-            $null = New-Item -ItemType Junction -Path (Join-Path $title 'pack') -Target $pack
+        foreach ($tree in 'pack','data/ttdb') {
+            Initialize-ContentTree (Join-Path $GameFolder $tree) (Join-Path $title $tree) $DemoRoot
         }
         $bindings = Join-Path $title 'bindings.ini'
         [IO.File]::WriteAllText($bindings, "Enabled = 0" + [Environment]::NewLine)
@@ -114,10 +168,21 @@ try {
 
         Assert-GameClosed
         $originalData = Join-Path $profile 'data'
+        $null = New-Item -ItemType Directory -Path $data
         if (Test-Path -LiteralPath $originalData -PathType Container) {
-            Copy-Item -LiteralPath $originalData -Destination $data -Recurse
-        } else {
-            $null = New-Item -ItemType Directory -Path $data
+            foreach ($sourceTitle in Get-ChildItem -LiteralPath $originalData -Directory | Where-Object Name -Match '^[0-9a-fA-F]{8}$') {
+                $targetTitle = Join-Path $data $sourceTitle.Name
+                $null = New-Item -ItemType Directory -Path $targetTitle
+                foreach ($name in 'saves','storage','settings.ini') {
+                    $source = Join-Path $sourceTitle.FullName $name
+                    if (Test-Path -LiteralPath $source) {
+                        Copy-Item -LiteralPath $source -Destination $targetTitle -Recurse
+                    }
+                }
+            }
+            if (Get-ChildItem -LiteralPath $data -Recurse -Force -Attributes ReparsePoint) {
+                throw 'The copied profile contains links. Choose a fresh demo folder and a profile with local saves.'
+            }
         }
         foreach ($name in 'settings.ini','output.txt','ray-tracing.txt') {
             $source = Join-Path $profile $name
@@ -133,6 +198,18 @@ try {
         !(Test-Path -LiteralPath (Join-Path $title 'input_icons_truekeys.gfx') -PathType Leaf) -or
         !(Test-Path -LiteralPath (Join-Path $title $originalLoader) -PathType Leaf)) {
         throw 'The demo files are incomplete or belong to a different game folder. Use a fresh -DemoRoot.'
+    }
+    foreach ($tree in 'pack','data/ttdb') {
+        Initialize-ContentTree (Join-Path $GameFolder $tree) (Join-Path $title $tree) $DemoRoot
+    }
+
+    # Existing demos can receive the package metadata without restaging saves,
+    # modifications to TrueKeys bindings, or the linked game archives.
+    foreach ($metadata in Get-ChildItem -LiteralPath $GameFolder -File | Where-Object Extension -In $packageMetadata) {
+        $destination = Join-Path $title $metadata.Name
+        if (!(Test-Path -LiteralPath $destination)) {
+            Copy-Item -LiteralPath $metadata.FullName -Destination $destination
+        }
     }
     if (!$Launch -and !$ShowLaunch) {
         Write-Output "TrueKeys demo installed at $DemoRoot"
@@ -161,10 +238,12 @@ try {
         LARP_DATA_DIR = $data
         LARP_CACHE_DIR = Join-Path $omega 'cache'
         LARP_MNK = '0'
+        LARP_MOUSE_RAW_THREAD = '0'
         LARP_MNK_BINDINGS = Join-Path $title 'bindings.ini'
         DARNER_MNK_BINDINGS = Join-Path $title 'bindings.ini'
         LARP_PROMPTS = 'xbox'
         LARP_NO_MODS = '1'
+        LARP_LAZY_PIPELINES = '0'
         LARP_LOG = 'info'
         LARP_LOG_FILE = $runLog
         LARP_MEM_LOG = '1'
@@ -198,6 +277,7 @@ try {
             Data = $start.Environment['LARP_DATA_DIR']
             Log = $start.Environment['LARP_LOG_FILE']
             OmegaKeyboard = $start.Environment['LARP_MNK']
+            OmegaRawMouseThread = $start.Environment['LARP_MOUSE_RAW_THREAD']
             OmegaPrompts = $start.Environment['LARP_PROMPTS']
             ExtraModsDisabled = $start.Environment['LARP_NO_MODS']
         }

@@ -49,12 +49,12 @@ Story. Check the bindings the player values first and record discrepancies
 between the map and the pinned release. Convert validated actions into the
 F1 editor’s action catalog without modifying existing profiles.
 
-The demo is staged and the runtime reads its configuration. Startup remains
-blocked on an allocator breakpoint shared with earlier Story runs. The demo
-wrapper now keeps a log per attempt. Start with the
-[crash diagnosis](current-issues.md#repeated-title-breakpoint) and a matched
-offline Story comparison before testing bindings. The F1 editor can be
-developed with synthetic action data in the meantime.
+The demo reaches the menu and dispatches native Continue. Its first startup
+failure was a missing resource lookup. The allocator failure came later in
+the crash reporter. The demo setup now stages the missing world-data archives.
+Check the Story load and use the [crash notes](current-issues.md#truekeys-demo-startup-and-title-crash-reports)
+if it fails. The F1 editor can be developed with synthetic action data in the
+meantime.
 
 ## Implementation order
 
