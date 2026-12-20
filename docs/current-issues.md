@@ -16,16 +16,19 @@ during Alt+Tab and with the game window beside it.
 
 ## Repeated title breakpoint
 
-Two dumps from separate sessions show exception `0x80000003` at the same
-game-module offset, `0x22106e0`, with matching game-module addresses on the
-exception thread's stack. The newest Windows event confirms the same offset.
-The dump did not expose a readable assertion message. The launcher's output
-logs had already been opened by a subsequent run, so the scene and renderer
-state at the breakpoint are unconfirmed. This differs from the earlier
-`0xC0000409` runner abort found in a separate dump. Retain the failing
-session's output and identify the title operation before changing code.
-After the next normal exit, compare the same scene in Story with Kerosene
-off and on, using the same graphics and save, if it can be reproduced.
+Four dumps from separate sessions show exception `0x80000003` at the same
+game-module offset, `0x22106e0`. Two are from the TrueKeys demo and two
+predate it. In the demo dumps the game allocator returned null for requests of
+about 289 MiB, reaching the game's fatal allocation path. Windows still had
+18.6–19.5 GiB of commit headroom at the two demo failures. The failing heap's
+size, free extents and allocation site still need to be identified.
+
+TrueKeys' status file reported its configuration loaded with zero problems.
+The [demo wrapper](truekeys-demo.md) now saves a separate runner and memory log
+for each launch. Compare a failing demo launch with an ordinary offline Story
+launch with other mods disabled, matching the save, graphics and runner slot.
+Capture the failing heap's identity and allocation pressure before changing
+a budget. Gameplay and the startup fix are still unverified.
 
 ## TV and elevator reflection noise
 
