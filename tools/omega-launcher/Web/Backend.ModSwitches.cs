@@ -2,8 +2,8 @@ using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
 
-/// The Mods page's on/off switch for each installed mod (settings.json KeroseneOn, KeroseneMultiOn,
-/// MeritlineOn, CoopOn; all on by default). Off renames the mod's loadable file to
+/// The Mods page's on/off switches for installed mods. Story and Sandbox select Kerosene independently.
+/// Off renames the mod's loadable file to
 /// "<name>.off": the runner loads only *.dll from its mods folder, ViceHook only *.asi there and
 /// ScriptHook VI only shvi\plugins\*.asi, so an off mod loads nothing, while its files and its own
 /// settings stay where they are. ViceHook.dll itself goes off when none of the mods it loads
@@ -15,7 +15,7 @@ internal sealed partial class Backend
     private const string OffSuffix = ".off";
     private string? modSwitchError;
 
-    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneMultiOn", "MeritlineOn", "RevivedMpOn"];
+    private static readonly string[] ModSwitchKeys = ["KeroseneOn", "KeroseneSandboxOn", "KeroseneMultiOn", "MeritlineOn", "RevivedMpOn"];
 
     private static bool ModSwitchKey(string key) => Array.IndexOf(ModSwitchKeys, key) >= 0;
 
@@ -25,10 +25,10 @@ internal sealed partial class Backend
     private static string CoopPlugin(string gameDirectory) => Path.Combine(gameDirectory, "shvi", "plugins", "story_probe.asi");
 
     /// Each switchable file and whether it should load with these settings.
-    private IEnumerable<(string Path, bool On)> ModFiles(Settings s, string? gameDirectory)
+    private IEnumerable<(string Path, bool On)> ModFiles(Settings s, string? gameDirectory, bool soloSandbox = false)
     {
         // The old Kerosene MP addon stays on disk for Legacy installs, but Runner NG retires it.
-        bool kerosene = s.KeroseneOn && KeroseneInstalled;
+        bool kerosene = (soloSandbox ? s.KeroseneSandboxOn ?? s.KeroseneOn : s.KeroseneOn) && KeroseneInstalled;
         yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), kerosene);
         yield return (Path.Combine(KeroseneMods, "Multi.asi"), !PreviewMode && kerosene && s.KeroseneMultiOn);
         yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
@@ -100,10 +100,10 @@ internal sealed partial class Backend
     }
 
     /// Puts every installed mod's files where its switch says. Only with the game closed.
-    private void ApplyModSwitches()
+    private void ApplyModSwitches(bool soloSandbox)
     {
         ApplyKeroseneKeyDefaults();
-        foreach (var (path, on) in ModFiles(settings, GameDirectory()).ToList())
+        foreach (var (path, on) in ModFiles(settings, GameDirectory(), soloSandbox).ToList())
             SetModFile(path, on);
     }
 
@@ -128,12 +128,12 @@ internal sealed partial class Backend
     }
 
     /// ApplyModSwitches when the game is closed; a failure is shown on the Mods page.
-    private bool TryApplyModSwitches()
+    private bool TryApplyModSwitches(bool soloSandbox = false)
     {
         if (RunnerIsRunning()) return true;
         try
         {
-            ApplyModSwitches();
+            ApplyModSwitches(soloSandbox);
             modSwitchError = null;
             return true;
         }

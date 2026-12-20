@@ -314,5 +314,5 @@ internal sealed partial class Launcher : Form
         bool KeroseneOn = true, bool KeroseneMultiOn = true, bool MeritlineOn = true, bool CoopOn = true,
         bool ViMpOn = false, bool RevivedMpOn = true,
         // The Kerosene Trailer Editor PR Test card's switch: off by default (experimental).
-        bool TrailerTestOn = false, bool SkipSixMKeysWarning = false);
+        bool TrailerTestOn = false, bool SkipSixMKeysWarning = false, bool? KeroseneSandboxOn = null);
 }

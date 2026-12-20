@@ -65,6 +65,7 @@ internal sealed partial class Backend
     /// Values a hand edit or an older launcher left that play.ps1 would refuse, made valid.
     private static Settings Normalize(Settings s) => s with
     {
+        KeroseneSandboxOn = s.KeroseneSandboxOn ?? s.KeroseneOn,
         FrameLimit = FrameLimits.Contains(s.FrameLimit) ? s.FrameLimit : null,
         CpuLimit = CpuLimits.Contains(s.CpuLimit) ? s.CpuLimit : "",
         RamLimit = RamLimits.Contains(s.RamLimit) ? s.RamLimit : "",
@@ -1114,7 +1115,8 @@ internal sealed partial class Backend
             {
                 if (LaunchPreview(shadersOnly: false, keroseneSession: launchCoOp, keroseneSave: keroseneSave,
                     lobbyCode: startLobby ? requestedCode : lobbyCode, sandbox: launchSandbox,
-                    openKeroseneLobby: !startLobby && openKeroseneLobby) is not null)
+                    openKeroseneLobby: !startLobby && openKeroseneLobby,
+                    soloSandbox: !startLobby && soloSandbox, singleDirect: !startLobby && soloSandbox) is not null)
                     window.Emit("toast", $"Could not open {nextMode}. Start Omega again from the launcher.");
             }
             catch (Exception e)

@@ -492,7 +492,7 @@ internal sealed partial class Backend
             return null;
         }
         if (storyStart) ImportMeritline();
-        if (!TryApplyModSwitches()) return new { toast = modSwitchError };
+        if (!TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
         string storySaves = PlayerProfiles.Data;
         if (PlayerProfiles.Active == 0)
             CopyPreviewSaves(exe, Path.Combine(OmegaPaths.Root, LegacyNames.OldStorageFolder, "data"), storySaves);
