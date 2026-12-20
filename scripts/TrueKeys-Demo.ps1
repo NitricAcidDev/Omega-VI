@@ -65,7 +65,7 @@ if (!(Test-Path -LiteralPath (Join-Path $GameFolder $loader) -PathType Leaf) -or
 $title = Join-Path $DemoRoot 'game'
 $data = Join-Path $DemoRoot 'data'
 $marker = Join-Path $DemoRoot 'ready.txt'
-$logs = Join-Path $repo 'victory/logs/truekeys-demo'
+$logs = Join-Path $DemoRoot 'logs'
 $null = New-Item -ItemType Directory -Force $DemoRoot,$logs
 $lease = [IO.File]::Open((Join-Path $DemoRoot 'prepare.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
@@ -146,6 +146,8 @@ try {
     $runner = Join-Path $slot 'omega.exe'
     if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'Install Omega Runner NG before starting the demo.' }
 
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
+    $runLog = Join-Path $logs "runner-$stamp-$PID.log"
     $start = [Diagnostics.ProcessStartInfo]::new($runner)
     $start.WorkingDirectory = $slot
     $start.UseShellExecute = $false
@@ -164,6 +166,8 @@ try {
         LARP_PROMPTS = 'xbox'
         LARP_NO_MODS = '1'
         LARP_LOG = 'info'
+        LARP_LOG_FILE = $runLog
+        LARP_MEM_LOG = '1'
         LARP_SHADER_REPLACE = Join-Path $slot 'shader-replace'
         LARP_DLSS_PATH = Join-Path $slot 'dlss'
         LARP_STREAMLINE_DIR = Join-Path $slot 'streamline'
@@ -192,6 +196,7 @@ try {
             Runner = $start.FileName
             Arguments = @($start.ArgumentList)
             Data = $start.Environment['LARP_DATA_DIR']
+            Log = $start.Environment['LARP_LOG_FILE']
             OmegaKeyboard = $start.Environment['LARP_MNK']
             OmegaPrompts = $start.Environment['LARP_PROMPTS']
             ExtraModsDisabled = $start.Environment['LARP_NO_MODS']
@@ -200,7 +205,7 @@ try {
     }
     $process = [Diagnostics.Process]::Start($start)
     if (!$process) { throw 'Omega Runner NG did not start.' }
-    try { Write-Output "Started the offline TrueKeys demo (PID $($process.Id))." }
+    try { Write-Output "Started the offline TrueKeys demo (PID $($process.Id)). Log: $runLog" }
     finally { $process.Dispose() }
 } finally {
     $lease.Dispose()

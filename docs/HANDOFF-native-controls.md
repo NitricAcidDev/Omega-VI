@@ -49,6 +49,13 @@ Story. Check the bindings the player values first and record discrepancies
 between the map and the pinned release. Convert validated actions into the
 F1 editor’s action catalog without modifying existing profiles.
 
+The demo is staged and the runtime reads its configuration. Startup remains
+blocked on an allocator breakpoint shared with earlier Story runs. The demo
+wrapper now keeps a log per attempt. Start with the
+[crash diagnosis](current-issues.md#repeated-title-breakpoint) and a matched
+offline Story comparison before testing bindings. The F1 editor can be
+developed with synthetic action data in the meantime.
+
 ## Implementation order
 
 1. **Audit and pin.** Fetch Main, choose the next free runner patch number
