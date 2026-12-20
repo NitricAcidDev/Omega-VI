@@ -67,3 +67,50 @@ Keep raw captures outside the repository. Build and test each correction
 independently with an `OMEGA_*=0` switch. The screenshots identify where
 to look. A frame sequence is needed to measure the flicker and attribute it
 to a rendering stage.
+
+## Reflection cost plan
+
+The reported 10 FPS gap is between presets. Omega FPS disables both
+reconstruction models and Omega's reflection tuning. Omega Quality
+(Experimental) enables the tuning and can restore the model choices.
+Ten FPS represents 16.7 ms going from 30 to 20 FPS and 26.7 ms going from
+25 to 15 FPS. Measure milliseconds against a fixed baseline.
+
+1. **Measure the presets and isolate the models.** Use the same Series X
+   save, native 1920×1080 render and output, hardware RT, DLAA, warm cache
+   and frame generation off. Record three runs per variant. Verify the
+   actual model states in the logs, then make a separate comparison with
+   the same RR preset and NR state in both configurations. Measure the TV
+   and elevator, a dense street, and the dock. Use a stationary capture
+   and the same camera pan at each location.
+2. **Separate trace distance from denoising.** The live RT tuning combines
+   a longer history, a roughness-floor change and a 3× trace range.
+   Add independent experimental switches for history/roughness and
+   range before an A/B. Hold the guides and model fixed. Count
+   reflection rays and misses, record traversal and resolve time, and
+   check missing geometry and sky fallback at shallow angles. If distant
+   traversal is expensive, try a conservative continuation pass for
+   unresolved rays. Preserve the full-range hits and reject it if the
+   pass adds work in the camera pan or changes the reflection.
+3. **Measure the effective GI and water settings.** Medium GI takes
+   precedence over the Ultra fallback. The thin-probe tweak only edits
+   Ultra and is gated by RT tuning. Compare matching GI rows first.
+   Measure full-resolution reflection bandwidth before touching the
+   probe spacing. Time the 2048×1024 water target by itself, and measure
+   sun-shadow overrides separately. Two SSR samples can already reduce
+   work, so record the actual sample count on both sides.
+4. **Reduce redundant work before changing image quality.** Check timings
+   for repeated guide copies, format conversions and shadow/texture
+   transitions around the resolve. Reuse matching views and same-frame
+   guides when their writer, resource lifetime and fence prove they're
+   valid. Preserve history invalidation on cuts and disocclusions. If
+   zero ray coverage can be proven from the same depth/roughness inputs,
+   skip empty tiles while keeping the same output and valid history.
+
+Use `LARP_CARD_TIMES=1` and the [existing NR timer](performance.md#saved-native-1080p-gpu-timing-captures)
+for pass attribution. Run the final frame-time comparisons with timing
+instrumentation off. Report median and 99th-percentile base frame times,
+draws and dispatches, GPU time, pipeline drops and VRAM. Keep a change
+only if the gain repeats and the TV glass, elevator, dock and moving
+reflections match or improve in the same views. The original options
+stay available while the improvements are evaluated.

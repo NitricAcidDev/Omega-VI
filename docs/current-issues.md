@@ -48,7 +48,12 @@ Switching back to Omega Quality restores the previous model choices. This
 preset changes the denoiser and post-processing. Resolution, ray tracing
 mode, and frame generation are kept. Launcher fixture verification is in
 [the launcher handoff](HANDOFF-launcher.md#settings-categories-and-quality-presets).
-The gameplay performance difference between the presets remains unmeasured.
+The reported difference between Omega FPS and Omega Quality is about
+10 FPS. The presets change the model settings and several reflection and
+lighting options together. See the
+[reflection cost plan](reflection-stability-plan.md#reflection-cost-plan)
+for the matched comparisons and the order of work. The per-option cost
+remains unmeasured.
 The active profile still had the earlier FPS selection with NR on and RR
 automatic. Upgrading an older FPS preset is now part of the launch path.
 

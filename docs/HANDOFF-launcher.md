@@ -43,10 +43,16 @@ Home and Settings → Quality each show one dropdown containing the
 built-in and saved presets. Selecting an entry applies it and synchronizes
 both dropdowns. The applied preset is restored on launcher restart while its
 settings match. A changed saved preset shows Current settings. Settings
-search sits below the tabs. Omega FPS uses the title's automatic reflection
+search sits below the tabs. Omega FPS is applied on first setup when a
+compatible runner is installed. Existing preset choices, saved presets,
+and explicit reflection and model overrides are kept. Omega FPS uses the
+title's automatic reflection
 settings and disables Omega's reflection overrides, Ray Reconstruction and
 Neural Rendering. The two model choices are saved before switching to Omega
-FPS. Omega Quality restores them and uses Omega's current reflection tuning.
+FPS. Omega Quality (Experimental) restores them and uses Omega's
+reflection tuning. Both dropdowns show the experimental label. Isolated WebView2 fixtures
+verified first-launch application, an existing Quality selection, and
+preservation of an explicit model edit.
 Custom presets keep their saved model values. Both built-ins retain output
 resolution, upscaler, ray tracing mode, frame generation and other custom
 graphics choices. Applying a preset requires the game to be closed.
