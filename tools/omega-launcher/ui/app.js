@@ -402,9 +402,16 @@ function moveIndicator() {
 function refreshModState() {
   call("state").then(events.state, () => {});
 }
+function updateBackgroundMotion() {
+  document.documentElement.classList.toggle("background-window", document.hidden || !document.hasFocus());
+}
 window.addEventListener("focus", () => {
+  updateBackgroundMotion();
   if (page === "mods") refreshModState();
 });
+window.addEventListener("blur", updateBackgroundMotion);
+document.addEventListener("visibilitychange", updateBackgroundMotion);
+updateBackgroundMotion();
 window.omega = { show };
 $$("[data-page]").forEach(b => b.onclick = () => show(b.dataset.page));
 document.addEventListener("click", e => {

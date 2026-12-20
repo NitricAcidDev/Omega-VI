@@ -1,5 +1,14 @@
 # Omega VI Launcher handoff
 
+## Background launcher rendering
+
+The host keeps the WebView visible when the launcher loses focus. The page
+pauses looping animations on blur or when hidden and resumes them on focus.
+This replaces hiding and suspending the whole control during gameplay.
+Verify that the page remains visible beside the game, with its current
+settings and update status intact. Check WebView2's present rate separately
+before attributing any gameplay FPS impact.
+
 ## Update channels
 
 Stable is the default and uses the latest published GitHub release. Nightly
