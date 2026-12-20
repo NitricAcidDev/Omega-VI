@@ -17,6 +17,8 @@ preset changes the denoiser and post-processing. Resolution, ray tracing
 mode, and frame generation are kept. Launcher fixture verification is in
 [the launcher handoff](HANDOFF-launcher.md#settings-categories-and-quality-presets).
 The gameplay performance difference between the presets remains unmeasured.
+The active profile still had the earlier FPS selection with NR on and RR
+automatic. Upgrading an older FPS preset is now part of the launch path.
 
 The installed play log also showed eight title recording threads. Both
 launcher paths forced that count even though the runner already sizes it
@@ -25,6 +27,16 @@ to the effective CPU pool. The launcher now uses that automatic default
 Compare Auto against 8 using the same scene, graphics options and frame
 generation off. Check median base frame time, deferred-list submission
 time, and 1% lows before attributing an FPS gain.
+
+Adding recording threads also forces the title's async-compute switch off
+because its second recording context would exceed the available track
+slots. The title startup enables async compute with the stock five threads,
+and the installed title's Series X defaults report it on. **Title default
+(5)** in the recording-thread selector leaves that path available. Compare
+5 with async compute on against Auto on the same warm route. Verify compute
+queue activity, matching draw and dispatch work, shadows and 1% lows.
+The two settings change the CPU/GPU workload split, so the stock mode stays
+optional until that comparison.
 
 ## Upstream 0.7 experimental renderer review
 

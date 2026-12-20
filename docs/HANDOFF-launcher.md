@@ -44,7 +44,14 @@ graphics choices. Applying a preset requires the game to be closed.
 
 The launcher follows the runner's CPU-based recording-thread default unless
 the player selects a fixed count in Advanced. Select 8 to reproduce the old
-launcher behavior. This applies to story, shader preparation and ReVIvedMP.
+launcher behavior or **Title default (5)** to keep the game's own asynchronous
+compute path available. This applies to story, shader preparation and ReVIvedMP.
+
+A saved FPS preset from an older launcher upgrades at the next runner launch
+when its old reflection settings still match. That upgrade captures the
+existing model values, so Quality can restore them. A launcher dry run
+verified this migration, the five-thread selection, and that a later manual
+model edit was kept on the next launch.
 
 A standalone WebView2 launcher fixture with the installed graphics catalog
 verified reapplying the older FPS preset, applying it twice, then restoring

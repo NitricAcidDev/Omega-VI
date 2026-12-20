@@ -126,6 +126,22 @@ internal sealed partial class Backend
         return new { toast = $"Removed {preset.Name}.", qualityPresetsChanged = true };
     }
 
+    private void UpgradeLegacyFpsPreset()
+    {
+        if (fileValues.GetValueOrDefault(QualitySelectionKey) != "fps" ||
+            ReflectionPresetKeys.Any(key => fileValues.GetValueOrDefault(key) != "0") ||
+            FpsModelKeys.Any(key => !string.IsNullOrEmpty(fileValues.GetValueOrDefault(FpsModelSnapshotPrefix + key.ToUpperInvariant()))) ||
+            launchPending || installingRunner || RunnerIsRunning()) return;
+
+        // Keep presets that a player has since customized as Current settings.
+        var reflectionOverrides = AutomaticReflectionQuality();
+        var catalog = PreviewCatalog(PreviewRunnerExe());
+        if (!catalog.Any(row => FpsModelKeys.Contains(row.Key)) ||
+            catalog.Any(row => reflectionOverrides.ContainsKey(row.Key) && row.Value.Length != 0)) return;
+
+        ApplyQualityPreset(new JsonObject { ["id"] = "fps" });
+    }
+
     private object ApplyQualityPreset(JsonObject args)
     {
         RequirePresetIdle();
