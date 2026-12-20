@@ -20,7 +20,7 @@ exactly this. Saved bindings.ini files are never rewritten.
 | Choke (hold LMB to grab, then F) | F: while left click is held with no gun out, F presses the jump button, which the game reads as the choke while you hold someone; the prompt shows F. Otherwise F is Y (pick up, car in or out). `OMEGA_CONTEXT_F=0` off |
 | Focus (LS+RS) | Caps Lock (toggle) |
 | Right stick click | Mouse3 |
-| D-pad | arrow keys, T also D-pad right |
+| D-pad | Arrow keys. T also sends D-pad Right. Hold Right Arrow and tap Q to switch characters when available. |
 | Menu / View | Esc / M |
 | Fire / Aim | Mouse1 / Mouse2 |
 | Button layout | follows the game's own layout setting (`AutoPadLayout = 1`): the target is gta6controls.com Xbox Default layout 1/3 (A jump, left stick click run, B crouch, X melee); Classic 2/3 also works |
@@ -65,6 +65,6 @@ More native keys (`runner/patches/153`, `NativeActions = 1`): V camera view (hol
 
 Patch 154 tried to give the phone camera's Grid and Selfie their own keys (C and Caps Lock) but keyed it on the game's menu accept, which is also live in ordinary play, so it broke Focus (Caps pressed only the right stick click). `runner/patches/161` undoes it: Caps Lock is always the Focus toggle (both stick clicks). The Selfie prompt on the phone camera has no separate key yet; it needs a real phone-camera signal first.
 
-Detonate (`runner/patches/162`): G (`QuickThrow`, the native quick throw and detonate key) is the only key that detonates a placed explosive, and while the title offers the detonate its prompt, which is the D-pad right icon, shows G instead of the arrow. The prompt follows a rebound QuickThrow key, and `QuickThrow = none` leaves the game's own icon. G is not another default's key (landing gear is G only while piloting, where quick throw is not offered).
+Detonate (`runner/patches/200`): G is the native shortcut for detonation and scoped detonation. It does not send D-pad Right or Quick Throw. The existing `QuickThrow` key in `bindings.ini` continues to configure the detonate shortcut. D-pad Right prompts use the regular D-pad binding because the same icon is used for the partner menu, vehicle indicator and detonation.
 
 Radio wheel rows (`runner/patches/163`): in the radio wheel the mouse wheel and W and S move up and down through its rows (Vehicle, Radio, On Demand) on the right stick's up and down, and A and D keep stepping the stations. `OMEGA_RADIO_WHEEL_ROWS=0` gives the mouse wheel back the station triggers.

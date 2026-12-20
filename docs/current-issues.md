@@ -746,13 +746,22 @@ per-second read now shares writing and deleting. To check: change several F1
 settings in a row with the launcher open, see no orange note, and find them
 still set after a restart.
 
-**T as D-Pad Right (character switch).** Runner patch 79 adds T as a second
-D-Pad Right key next to WASD, so T switches character like the Right arrow,
-which keeps working. T is added only while D-Pad Right has a key and no other
-bindings.ini line names T, so a player's own T bind wins; prompts still show
-the arrow first (`OMEGA_T_DPAD_RIGHT=0` leaves T unbound). To check: press T
-and Right on foot and both open the character switch; bind T to another
-action in F1 and T then does only that.
+**D-pad Right prompts advertised G for unrelated actions.** Patch 162 used
+an active input mapping as a signal to replace a shared button icon. That
+signal does not identify which action a prompt is displaying. Patch 200
+removes the global glyph override and keeps G on native detonation and
+scoped detonation only. Right Arrow and T still send D-pad Right. To switch
+characters with the default layout, hold Right Arrow and tap Q (RB) when
+the title offers switching. Verify the mission's Lucia prompt, character
+switching and detonation in gameplay after building the patch.
+The release build, runner catalog and two offline input checks passed.
+[Character-switch controls](https://thegameswiki.com/gta6/wiki/controls#switching-characters)
+
+**T as a second D-pad Right key.** Patch 79 adds T when D-pad Right has a
+binding and T is available. Holding either key opens the partner menu when
+the title offers it. Check that binding T to another action in F1 leaves
+that action on T and the partner menu on Right Arrow.
+OMEGA_T_DPAD_RIGHT=0 disables the alternate key.
 
 **Phone photo exports and Photo Studio.** Verify two consecutive phone
 captures appear as separate JPEGs in Pictures → Omega VI → the game's
