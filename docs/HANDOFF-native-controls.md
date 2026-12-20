@@ -8,10 +8,9 @@ planned. The current runner still uses Omega's existing controls.
 
 | Reference | Use in Omega |
 | --- | --- |
-| [JF PC Native Controls v1.3.0](https://git.gtahub.st/jfmmm/jf-pc-native-controls/releases/tag/v1.3.0), tag commit `ebfd753` | Primary donor for individual game actions, look and scope, context handling and phone touch. Compare `apps/native-mod` and its modified crates with Omega's pinned runner. Port only the relevant source into numbered runner patches. Use the screenshot as a reference for how the action list, keyboard, mouse and key details interact. Draw the panel in Omega's own F1 style. |
-| [TrueKeys v0.6.2](https://github.com/FiveNine/truekeys/releases/tag/v0.6.2) and [source](https://github.com/FiveNine/truekeys) | Compare action-specific prompts, context overlays, press versus hold, numeric weapon slots and preservation of edited bindings during upgrades. Use the source as a cross-check for individual mechanisms. Keep settings and loading inside Omega. |
-| [LarpCity control implementation guide](https://github.com/larpcity/larp/blob/main/docs/controls-and-input.md) | Compare raw mouse ownership, short taps across hitches, scroll queues, focus loss and handoff to a physical controller. JF credits LarpCity's prompt and minigame work. |
-| [JF source provenance](https://git.gtahub.st/jfmmm/jf-pc-native-controls#where-the-code-is-from) | JF identifies Night6767's NativeKeyboardandMouse build 22p as its input predecessor, along with portions of TrueKeys. The older repository could not be verified directly. Use the pinned JF source for that code and retain the documented credits. |
+| [TrueKeys interactive map](https://fivenine.github.io/truekeys/) and [TrueKeys v0.6.2](https://github.com/FiveNine/truekeys/releases/tag/v0.6.2) | Primary reference for bindings, action dispatch and the editor’s context navigation. Use the [tagged configuration](https://github.com/FiveNine/truekeys/blob/v0.6.2/config/truekeys.ini) as the binding source of truth for the demo. Follow the map’s context-first design, keyboard and mouse highlights, and per-context action descriptions. Add editing, conflict review and a test view in Omega’s F1 style. |
+| [JF PC Native Controls v1.3.0](https://git.gtahub.st/jfmmm/jf-pc-native-controls/releases/tag/v1.3.0) | Secondary reference for phone touch, minigames and an interactive binding editor. Check its behavior where the TrueKeys prototype has a gap. |
+| [LarpCity input guide](https://github.com/larpcity/larp/blob/main/docs/controls-and-input.md) | Compare short presses during hitches, scroll queues, raw mouse ownership, focus loss and switching between keyboard and controller. |
 
 Keep an inventory of the revision, source file and purpose for each port.
 Follow [the asset policy](asset-policy.md). Use original Omega keyboard and
@@ -23,7 +22,7 @@ game assets, screenshots and extracted action tables outside the repository.
 Use [Omega's current controls](default-controls.md) and the
 `shipped_default_controls_are_the_15_december_map` test as baseline evidence.
 Make a per-action mapping from the effective Omega defaults before adding any
-JF actions. Preserve existing profile bindings. For known one-to-one actions,
+TrueKeys actions. The temporary demo uses the stock TrueKeys preset. Preserve existing Omega profile bindings and use a separate preset in Native. For known one-to-one actions,
 offer to seed the native layout with the player's compatible custom bindings
 once. Where a saved pad mapping covers multiple actions, show that mapping
 during migration and let the player choose which native action gets the key.
@@ -42,12 +41,20 @@ Confirm each entry against the effective runner bindings and current patches.
 If an action has no native route in the target game build, retain the existing
 context fallback and label it accordingly in the editor.
 
+## Temporary demo
+
+Use the [TrueKeys demo setup](truekeys-demo.md) to try the stock preset inside
+Omega before building the editor. Compare the demo and Omega side by side in
+Story. Check the bindings the player values first and record discrepancies
+between the map and the pinned release. Convert validated actions into the
+F1 editor’s action catalog without modifying existing profiles.
+
 ## Implementation order
 
 1. **Audit and pin.** Fetch Main, choose the next free runner patch number
    and materialize the manifest's effective source in scratch. Start in
    `larp-hle/src/native_actions.rs` and `modules/gameinput/mnk.rs`. Compare
-   where JF registers actions, chooses contexts and decides which input
+   where TrueKeys registers actions, chooses contexts and decides which input
    provider owns the press. Record the known game-build match before enabling
    anything. Keep Omega mode as the default and `OMEGA_NATIVE_CONTROLS=0`
    available for recovery.

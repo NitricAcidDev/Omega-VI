@@ -12,13 +12,14 @@ player switches modes. Show the active mode and, when a restart is needed,
 the mode selected for the next launch. The player can edit either layout from
 the same Controls tab.
 
-Use [JF PC Native Controls v1.3.0](https://git.gtahub.st/jfmmm/jf-pc-native-controls/releases/tag/v1.3.0)
-as the source baseline for native action dispatch, 1:1 camera and scope input,
-phone interaction, and context-specific controls. Bring the relevant source into
-the managed runner patch stack and expose it through Omega's existing F1
-overlay. The JF F2 window and companion DLL are unnecessary for this design.
-Record the pinned revision and the applicable GPL notices and credits when
-porting. Follow [the asset policy](asset-policy.md).
+Base the native layout on the [TrueKeys interactive control map](https://fivenine.github.io/truekeys/)
+and its [v0.6.2 binding file](https://github.com/FiveNine/truekeys/blob/v0.6.2/config/truekeys.ini).
+The temporary demo uses the stock TrueKeys preset. For integration, use
+its per-context bindings and action routing as the reference. Keep Omega’s
+existing layout available alongside Native. Use JF as a secondary source for
+phone touch and other context gaps. Draw the editor inside Omega’s existing
+F1 overlay. Record the upstream revisions, licenses and credits for any
+source brought into the runner. Follow [the asset policy](asset-policy.md).
 
 ## F1 Controls screen
 
