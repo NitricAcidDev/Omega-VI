@@ -314,6 +314,20 @@ at the whole-call tail. Recheck matching frames, flicker and fences before
 shipping. This supersedes the earlier assumption that the GPU is the limit
 in every heavy scene.
 
+The [late gameplay log](performance.md#short-late-gameplay-log--19-december-2026)
+on the installed release shows about 19.6 base FPS in dense gameplay at
+native 1080p. In logged hitches, command-list translation/wait time and
+Reflex sleep were the largest CPU-side counters. These counters overlap.
+Frame generation was active, and pipeline drops remained zero. First
+isolate pacing in a matched, warm release-build run with frame generation
+off. Change only Reflex Boost versus Off and compare input latency too.
+If recovery is small or the GPU remains starved, run the submission
+trace with `LARP_THIN_TRACE_MS=2`. It already reports inline translation
+time, wait time and the last-to-finish recording. Add first-ready
+timestamps only if that trace cannot establish whether a ready prefix
+waited for the tail. Keep hardware RT, render and output resolution, DLAA,
+RR and NR fixed. No new benchmark or renderer change was made here.
+
 **ReVivedMP had no Mods-page load switch.** It now has a persistent `Load ReVivedMP`
 toggle like VI-MP and the other mods. Off leaves its installation and data in
 place and blocks Host or Join. Verify the toggle state and disabled launch
