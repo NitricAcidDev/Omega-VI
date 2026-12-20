@@ -1425,6 +1425,9 @@ function renderWarmup(w, sh) {
 
 // ---- Mods ----
 function buildMods() {
+  $("#trueKeysDemoLaunch").onclick = () => run("trueKeysDemoLaunch");
+  $("#trueKeysDemoBindings").onclick = () => run("trueKeysDemoBindings");
+  $("#trueKeysDemoSource").onclick = () => run("url", { url: "https://github.com/FiveNine/truekeys" });
   $("#customModsOpen").onclick = () => run("open", { what: "customMods" });
   $("#aboutFluxer").onclick = () => run("openFluxer");
   $("#aboutGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
@@ -1834,6 +1837,12 @@ function renderState() {
     }
     return line;
   }));
+
+  const trueKeys = s.trueKeysDemo;
+  $("#trueKeysDemoCard").hidden = !trueKeys;
+  $("#trueKeysDemoLaunch").textContent = trueKeys?.installed ? "Play TrueKeys demo" : "Install and play demo";
+  $("#trueKeysDemoLaunch").disabled = !trueKeys?.canLaunch;
+  $("#trueKeysDemoBindings").hidden = !trueKeys?.installed;
 
   const customMods = s.customMods;
   $("#customModsCard").hidden = !customMods;

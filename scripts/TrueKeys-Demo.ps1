@@ -1,9 +1,10 @@
-#Requires -Version 7.0
+#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [string]$GameFolder,
     [string]$DemoRoot,
     [switch]$ShowLaunch,
+    [switch]$LaunchPlan,
     [switch]$Launch
 )
 
@@ -52,7 +53,7 @@ function Initialize-ContentTree([string]$Source, [string]$Destination, [string]$
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw "The source content folder contains a link: $($entry.Name)."
             }
-            $target = Join-Path $pending ([IO.Path]::GetRelativePath($Source, $entry.FullName))
+            $target = Join-Path $pending ($entry.FullName.Substring($Source.Length + 1))
             if ($entry.PSIsContainer) {
                 $null = [IO.Directory]::CreateDirectory($target)
             } else {
@@ -211,7 +212,34 @@ try {
             Copy-Item -LiteralPath $metadata.FullName -Destination $destination
         }
     }
-    if (!$Launch -and !$ShowLaunch) {
+    $trueKeysIni = Join-Path $title 'truekeys.ini'
+    $refined = Join-Path $DemoRoot 'omega-input-v1'
+    if (!(Test-Path -LiteralPath $refined)) {
+        # TrueKeys owns gameplay look, but it must leave the cursor free for
+        # Omega's F1 overlay. Apply this once and keep later edits to the INI.
+        $originalIni = [IO.File]::ReadAllText($trueKeysIni)
+        $text = $originalIni
+        $text = [regex]::Replace($text, '(?m)^([ 	]*confine_cursor[ 	]*=[ 	]*)true(?![A-Za-z0-9_])', '${1}false')
+        # Refine the stock layout only. Keep a player's existing custom
+        # confirmation keys and keep Space as the on-foot jump key.
+        $stockConfirm = 'Space = FRONTEND_ACCEPT GAME_MENU_ACCEPT FRONTEND_RDOWN SKIP_CUTSCENE'
+        $stockMap = 'Space = MAP_MENU_ACCEPT FEED_MESSAGE_ACCEPT PHONE_NOTIFICATION_ACCEPT'
+        $stockAlias = 'Enter = key:Space       # accept (Space is the native accept key)'
+        if ($text.Contains($stockConfirm) -and $text.Contains($stockMap) -and $text.Contains($stockAlias)) {
+            $text = $text.Replace($stockConfirm, 'Enter = FRONTEND_ACCEPT GAME_MENU_ACCEPT FRONTEND_RDOWN SKIP_CUTSCENE')
+            $text = $text.Replace($stockMap, 'Enter = MAP_MENU_ACCEPT FEED_MESSAGE_ACCEPT PHONE_NOTIFICATION_ACCEPT')
+            $text = $text.Replace($stockAlias + [Environment]::NewLine, '').Replace($stockAlias + "`n", '')
+            $text = $text.Replace('Mouse1 = key:Space     # over an item (see menu_click_on_item)',
+                'Mouse1 = key:Enter     # over an item (see menu_click_on_item)')
+        }
+        if ($text -cne $originalIni) {
+            $nextIni = $trueKeysIni + '.omega-pending'
+            [IO.File]::WriteAllText($nextIni, $text)
+            [IO.File]::Replace($nextIni, $trueKeysIni, $trueKeysIni + '.before-omega-input-v1')
+        }
+        [IO.File]::WriteAllText($refined, '1')
+    }
+    if (!$Launch -and !$ShowLaunch -and !$LaunchPlan) {
         Write-Output "TrueKeys demo installed at $DemoRoot"
         return
     }
@@ -230,9 +258,9 @@ try {
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $console = if ($settings.SeriesX) { 'series-x' } else { 'series-s' }
-    foreach ($arg in 'run',(Join-Path $title $game.Name),'--execute','--console',$console) {
-        $start.ArgumentList.Add($arg)
-    }
+    $titleExe = Join-Path $title $game.Name
+    $runnerArgs = @('run', $titleExe, '--execute', '--console', $console)
+    $start.Arguments = 'run "' + $titleExe + '" --execute --console ' + $console
     $envs = @{
         LARP_GAME_DIR = $title
         LARP_DATA_DIR = $data
@@ -244,6 +272,8 @@ try {
         LARP_PROMPTS = 'xbox'
         LARP_NO_MODS = '1'
         LARP_LAZY_PIPELINES = '0'
+        LARP_FRAME_GENERATION = 'off'
+        OMEGA_F1_SOFTWARE_CURSOR = '1'
         LARP_LOG = 'info'
         LARP_LOG_FILE = $runLog
         LARP_MEM_LOG = '1'
@@ -261,25 +291,32 @@ try {
         OMEGA_OFFLINE_SESSION = '1'
         OMEGA_SINGLE_MODE = 'story'
     }
+    if ($env:OMEGA_TRUEKEYS_ALLOW_FRAME_GENERATION -eq '1') { $envs.Remove('LARP_FRAME_GENERATION') }
+    if ($env:OMEGA_F1_SOFTWARE_CURSOR -eq '0') { $envs.OMEGA_F1_SOFTWARE_CURSOR = '0' }
     if ($settings.CacheFolder) { $envs.LARP_CACHE_DIR = $settings.CacheFolder }
     if ($settings.StreamlineFolder) { $envs.LARP_STREAMLINE_DIR = $settings.StreamlineFolder }
     $rtFile = Join-Path $DemoRoot 'ray-tracing.txt'
     $output = Join-Path $DemoRoot 'output.txt'
     if (Test-Path -LiteralPath $rtFile -PathType Leaf) { $envs.LARP_RT = (Get-Content -LiteralPath $rtFile -Raw).Trim() }
     if (Test-Path -LiteralPath $output -PathType Leaf) { $envs.LARP_RESOLUTION = (Get-Content -LiteralPath $output -Raw).Trim() }
-    foreach ($pair in $envs.GetEnumerator()) { $start.Environment[$pair.Key] = $pair.Value }
+    foreach ($pair in $envs.GetEnumerator()) { $start.EnvironmentVariables[$pair.Key] = $pair.Value }
 
     Assert-GameClosed
+    if ($LaunchPlan) {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        [pscustomobject]@{ Runner=$runner; Arguments=$runnerArgs; Environment=$envs } | ConvertTo-Json -Compress -Depth 3
+        return
+    }
     if ($ShowLaunch) {
         [pscustomobject]@{
             Runner = $start.FileName
-            Arguments = @($start.ArgumentList)
-            Data = $start.Environment['LARP_DATA_DIR']
-            Log = $start.Environment['LARP_LOG_FILE']
-            OmegaKeyboard = $start.Environment['LARP_MNK']
-            OmegaRawMouseThread = $start.Environment['LARP_MOUSE_RAW_THREAD']
-            OmegaPrompts = $start.Environment['LARP_PROMPTS']
-            ExtraModsDisabled = $start.Environment['LARP_NO_MODS']
+            Arguments = $runnerArgs
+            Data = $start.EnvironmentVariables['LARP_DATA_DIR']
+            Log = $start.EnvironmentVariables['LARP_LOG_FILE']
+            OmegaKeyboard = $start.EnvironmentVariables['LARP_MNK']
+            OmegaRawMouseThread = $start.EnvironmentVariables['LARP_MOUSE_RAW_THREAD']
+            OmegaPrompts = $start.EnvironmentVariables['LARP_PROMPTS']
+            ExtraModsDisabled = $start.EnvironmentVariables['LARP_NO_MODS']
         }
         return
     }

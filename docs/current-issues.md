@@ -22,11 +22,23 @@ the crash reporter while it was assembling its upload. Older Story crashes
 also reached the reporter after different primary exceptions. Use the first
 exception in the title's `crashes.log` to diagnose the run.
 
-The smoke tests confirmed the TrueKeys configuration, raw mouse events,
-and native Space reaching the title's Continue action. The isolated game tree
-was missing `data/ttdb` in both tests. The demo setup now stages those
-streaming archives alongside `pack` and the package metadata. The repaired
-folders contain 46 streamed archives. The Story smoke test is pending.
+The original demo was missing `data/ttdb`. The repaired demo stages all 46
+streamed archives alongside `pack` and the package metadata. The owner reached
+Story with native controls after that change.
+
+Opening the map in the repaired demo triggered an NVIDIA driver access
+violation on the DLSS Frame Generation path. The shader heap setting was
+active. The launcher demo starts with Frame Generation off for this reason.
+The demo also releases TrueKeys cursor confinement so the runner can receive
+mouse movement in F1. Recheck the map, F1 hover and click, and keyboard
+navigation on an isolated Story launch.
+A WebView2 dry run verified the Mods action, embedded setup script, separate
+profile save path and launch environment. The dry run did not start the game.
+
+The F1 pointer and keyboard-focus patch built and passed the runner graphics
+catalog check locally. Before publishing the runner patch, open Story in the
+isolated demo and verify map open and close, first-key navigation, pointer
+hover and click. The interactive native binding editor remains planned.
 
 ## NVIDIA driver crash while binding an indirect-draw pipeline
 

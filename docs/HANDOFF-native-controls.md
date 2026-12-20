@@ -22,7 +22,9 @@ game assets, screenshots and extracted action tables outside the repository.
 Use [Omega's current controls](default-controls.md) and the
 `shipped_default_controls_are_the_15_december_map` test as baseline evidence.
 Make a per-action mapping from the effective Omega defaults before adding any
-TrueKeys actions. The temporary demo uses the stock TrueKeys preset. Preserve existing Omega profile bindings and use a separate preset in Native. For known one-to-one actions,
+TrueKeys actions. The temporary demo starts from stock TrueKeys with Enter
+for menu confirmation and Space for jump. Preserve existing Omega profile
+bindings and use a separate preset in Native. For known one-to-one actions,
 offer to seed the native layout with the player's compatible custom bindings
 once. Where a saved pad mapping covers multiple actions, show that mapping
 during migration and let the player choose which native action gets the key.
@@ -43,18 +45,17 @@ context fallback and label it accordingly in the editor.
 
 ## Temporary demo
 
-Use the [TrueKeys demo setup](truekeys-demo.md) to try the stock preset inside
-Omega before building the editor. Compare the demo and Omega side by side in
+Use the [TrueKeys demo setup](truekeys-demo.md) in the launcher's Mods page
+to try the native preset inside Omega before building the editor. Compare the demo and Omega side by side in
 Story. Check the bindings the player values first and record discrepancies
 between the map and the pinned release. Convert validated actions into the
 F1 editor’s action catalog without modifying existing profiles.
 
-The demo reaches the menu and dispatches native Continue. Its first startup
-failure was a missing resource lookup. The allocator failure came later in
-the crash reporter. The demo setup now stages the missing world-data archives.
-Check the Story load and use the [crash notes](current-issues.md#truekeys-demo-startup-and-title-crash-reports)
-if it fails. The F1 editor can be developed with synthetic action data in the
-meantime.
+The repaired demo reaches Story after staging the missing world-data
+archives. A map crash reached the NVIDIA driver through DLSS Frame Generation.
+The demo starts with Frame Generation off. Use the
+[crash notes](current-issues.md#truekeys-demo-startup-and-title-crash-reports)
+for a map and F1 retest. The interactive F1 binding editor is still planned.
 
 ## Implementation order
 

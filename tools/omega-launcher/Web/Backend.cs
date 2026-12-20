@@ -130,6 +130,8 @@ internal sealed partial class Backend
             case "previewQuality" when PreviewMode: return SetPreviewQuality(args);
             case "previewSet" when PreviewMode: return SetPreviewGraphics(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
+            case "trueKeysDemoLaunch" when PreviewMode: return await LaunchTrueKeysDemo();
+            case "trueKeysDemoBindings" when PreviewMode: return OpenTrueKeysBindings();
             case "deferShaderCacheNotice" when PreviewMode: return DeferShaderCacheNotice();
             case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
             case "checkModUpdates": return await CheckModUpdates();
@@ -875,6 +877,7 @@ internal sealed partial class Backend
             menuArt = MenuArtState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
+            trueKeysDemo = preview ? TrueKeysState(gameDirectory, ready && LaunchIdle) : null,
             modUpdates = new { checkedVersions = modUpdates is not null, entries = ReadModUpdates(ModPins()), busy = updatingMods, checking = checkingModUpdates, canCheck = PreviewMode || repo is not null },
             viMp = ViMpState(),
             revivedMp = RevivedMpState(),
