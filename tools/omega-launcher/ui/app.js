@@ -868,7 +868,7 @@ document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
 const QUALITY_PRESETS = [
-  ["fps", "Omega FPS", "Uses the title’s reflection defaults and turns off Omega’s reflection tuning."],
+  ["fps", "Omega FPS", "Uses the title’s reflection settings and turns off Omega reflection tuning, Ray Reconstruction, and Neural Rendering."],
   ["quality", "Omega Quality", "Uses Omega’s current reflection defaults, tuning and longer history."],
 ];
 let activeQualityPreset = "current";

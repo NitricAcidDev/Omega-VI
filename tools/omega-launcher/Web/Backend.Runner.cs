@@ -162,7 +162,16 @@ internal sealed partial class Backend
         ? LegacyNames.CacheDirectory(custom) : Path.Combine(PreviewRoot, "cache");
 
     /// Apply launcher-selected environment switches to the next runner launch.
-    private void ApplyAdvancedEnvironment(ProcessStartInfo start) => RunnerEnvironment.Apply(start, fileValues);
+    private void ApplyAdvancedEnvironment(ProcessStartInfo start)
+    {
+        RunnerEnvironment.Apply(start, fileValues);
+        // The runner gives LARP_RR precedence over its settings file. In FPS,
+        // let the preset's explicit Off reach the runner even with an inherited On.
+        if (fileValues.GetValueOrDefault(QualitySelectionKey) == "fps" &&
+            ReadLinesIfPresent(PreviewGraphics)?.Select(PreviewEntry)
+                .LastOrDefault(entry => entry?.Key == "ray_reconstruction")?.Value.Equals("off", StringComparison.OrdinalIgnoreCase) == true)
+            start.Environment.Remove("LARP_RR");
+    }
 
     private ProcessStartInfo WithPreviewLimits(ProcessStartInfo start)
     {
@@ -362,7 +371,6 @@ internal sealed partial class Backend
         }
         start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
-        start.Environment["LARP_SUBRENDER_WORKERS"] = "8";
         start.Environment["LARP_LAZY_PIPELINES"] = "0";
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
         start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();

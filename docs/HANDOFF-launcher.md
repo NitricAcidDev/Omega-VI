@@ -35,11 +35,21 @@ built-in and saved presets. Selecting an entry applies it and synchronizes
 both dropdowns. The applied preset is restored on launcher restart while its
 settings match. A changed saved preset shows Current settings. Settings
 search sits below the tabs. Omega FPS uses the title's automatic reflection
-settings and disables Omega's reflection overrides and tuning. Omega Quality
-uses Omega's current reflection defaults, denoising, and longer history.
-Both built-ins reset explicit reflection overrides and retain output resolution,
-upscaler, ray tracing mode, frame generation and other custom graphics choices.
-Applying a preset requires the game to be closed.
+settings and disables Omega's reflection overrides, Ray Reconstruction and
+Neural Rendering. The two model choices are saved before switching to Omega
+FPS. Omega Quality restores them and uses Omega's current reflection tuning.
+Custom presets keep their saved model values. Both built-ins retain output
+resolution, upscaler, ray tracing mode, frame generation and other custom
+graphics choices. Applying a preset requires the game to be closed.
+
+The launcher follows the runner's CPU-based recording-thread default unless
+the player selects a fixed count in Advanced. Select 8 to reproduce the old
+launcher behavior. This applies to story, shader preparation and ReVIvedMP.
+
+A standalone WebView2 launcher fixture with the installed graphics catalog
+verified reapplying the older FPS preset, applying it twice, then restoring
+RR and NR after restarting and selecting Quality. The test verified that
+native output, hardware RT and frame generation remained selected.
 
 Saving a named preset captures the available graphics catalog values, output
 resolution, hardware ray tracing selection and the launcher reflection
