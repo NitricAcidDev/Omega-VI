@@ -10,9 +10,10 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 ## Current pickup — 20 December 2026
 
 - **Native controls.** The [isolated TrueKeys demo](docs/truekeys-demo.md)
-  stages the stock native mapping. Two startup crashes hit the same title
-  allocation breakpoint as earlier Story runs. Use the per-launch logs from
-  the next attempt to identify the failing heap. The
+  stages the stock native mapping and the title's streamed world data.
+  The earlier demo crashed on a resource lookup before the crash reporter
+  hit an allocation failure. Use the demo's title crash log for the first
+  exception. The
   [native controls handoff](docs/HANDOFF-native-controls.md) has the editor
   design and implementation order.
 - **Quality and FPS.** First-launch defaults use Omega FPS. Omega Quality

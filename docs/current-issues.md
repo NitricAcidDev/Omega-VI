@@ -14,21 +14,33 @@ visible WinForms frame with no content. The fix keeps the WebView visible
 and pauses only looping page animations. Recheck the visible launcher
 during Alt+Tab and with the game window beside it.
 
-## Repeated title breakpoint
+## TrueKeys demo startup and title crash reports
 
-Four dumps from separate sessions show exception `0x80000003` at the same
-game-module offset, `0x22106e0`. Two are from the TrueKeys demo and two
-predate it. In the demo dumps the game allocator returned null for requests of
-about 289 MiB, reaching the game's fatal allocation path. Windows still had
-18.6–19.5 GiB of commit headroom at the two demo failures. The failing heap's
-size, free extents and allocation site still need to be identified.
+The demo recorded a missing resource lookup at title offset `0x3e42541` before
+the breakpoint at `0x22106e0`. The roughly 289 MiB allocation failure was in
+the crash reporter while it was assembling its upload. Older Story crashes
+also reached the reporter after different primary exceptions. Use the first
+exception in the title's `crashes.log` to diagnose the run.
 
-TrueKeys' status file reported its configuration loaded with zero problems.
-The [demo wrapper](truekeys-demo.md) now saves a separate runner and memory log
-for each launch. Compare a failing demo launch with an ordinary offline Story
-launch with other mods disabled, matching the save, graphics and runner slot.
-Capture the failing heap's identity and allocation pressure before changing
-a budget. Gameplay and the startup fix are still unverified.
+The smoke tests confirmed the TrueKeys configuration, raw mouse events,
+and native Space reaching the title's Continue action. The isolated game tree
+was missing `data/ttdb` in both tests. The demo setup now stages those
+streaming archives alongside `pack` and the package metadata. The repaired
+folders contain 46 streamed archives. The Story smoke test is pending.
+
+## NVIDIA driver crash while binding an indirect-draw pipeline
+
+A Story run with NVIDIA driver 621.47 logged exception `0xc0000409`,
+fail-fast parameter 7. The matching runner symbols put the failing worker
+under `State::bind` at the driver call to `SetPipelineState`, reached from
+`execute_indirect`. The startup log says the application's NVIDIA shader
+heap setting could not be written without administrator permission.
+
+The built-in `omega.exe nvprofile` command was applied with administrator
+permission. A subsequent non-elevated check confirmed the setting on the
+active runner. The separate Story crash still needs a long gameplay check.
+If it recurs, compare the same workload with `LARP_DEFER_LISTS=0` to isolate
+the deferred worker path, and preserve the new dump and corresponding log.
 
 ## TV and elevator reflection noise
 
