@@ -77,6 +77,17 @@ copies or repeated work, and validate the frame-time tail and image
 stability on the same route. The saved captures do not establish a
 quality-preserving path to a stable 30 FPS in heavy scenes.
 
+## Reflection preset comparison pending
+
+The player reported roughly 10 FPS between Omega FPS and Omega Quality.
+The runs did not record comparable render and output resolutions or model
+states. Earlier GPU timings put Ray Reconstruction at 5.8–6.7 ms across
+different scenes. Neural Rendering took a median of 4.85 ms in its
+separately timed heavy-scene samples. Those values do not measure the
+reflection patch cost. Record frame milliseconds, effective model and
+reflection settings, and the exact output and internal resolutions
+using the [reflection cost plan](reflection-stability-plan.md#reflection-cost-plan).
+
 ## Short late gameplay log · 19 December 2026
 
 Runner slot `v063-241fa08021bb9147-12d3f732` reported 1920×1080 render

@@ -149,6 +149,15 @@ visual trade-off comparisons rather than the fixed-quality pass.
    shipping performance claim. Keep all raw traces and images outside
    the repository.
 
+## Reflection preset cost
+
+Omega FPS and Omega Quality (Experimental) are different workloads. Compare
+their effective settings before changing any runner code. Follow the
+[reflection cost plan](reflection-stability-plan.md#reflection-cost-plan)
+to isolate model cost, traversal, probe/resolve work and water. The plan
+requires matching reflection stability and detail before shipping an
+optimization.
+
 ## Earlier test results
 
 - The RTX 5060 Ti was 93–99% busy in the older runs, at 2,800 and at

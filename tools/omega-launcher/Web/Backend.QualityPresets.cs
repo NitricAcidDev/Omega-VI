@@ -46,8 +46,24 @@ internal sealed partial class Backend
 
     private const string QualitySelectionKey = "OMEGA_QUALITY_PRESET";
 
+    private void InitializeDefaultQualityPreset()
+    {
+        if (!string.IsNullOrEmpty(fileValues.GetValueOrDefault(QualitySelectionKey)) ||
+            QualityTuningKeys.Any(key => !string.IsNullOrEmpty(fileValues.GetValueOrDefault(key))) ||
+            File.Exists(QualityPresetFile) || launchPending || installingRunner || RunnerIsRunning()) return;
+
+        var catalog = PreviewCatalog(PreviewRunnerExe());
+        var overrides = AutomaticReflectionQuality();
+        if (!FpsModelKeys.All(key => catalog.Any(row => row.Key == key && row.Choices.Contains("off"))) ||
+            catalog.Any(row => row.Value.Length != 0 &&
+                (overrides.ContainsKey(row.Key) || FpsModelKeys.Contains(row.Key)))) return;
+
+        ApplyQualityPreset("fps", catalog);
+    }
+
     private object QualityPresetState()
     {
+        InitializeDefaultQualityPreset();
         var rows = PreviewCatalog(PreviewRunnerExe()).Where(PresetGraphicsKey).ToArray();
         var presets = ReadQualityPresets();
         string rt = PreviewRt;
@@ -95,7 +111,8 @@ internal sealed partial class Backend
         if (name.Length is < 1 or > 40 || name.Any(char.IsControl))
             throw new ArgumentException("Enter a preset name of 1 to 40 characters.");
         if (name.Equals("Omega FPS", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("Omega Quality", StringComparison.OrdinalIgnoreCase))
+            name.Equals("Omega Quality", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("Omega Quality (Experimental)", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a different name from the built-in presets.");
         var presets = ReadQualityPresets();
         if (presets.Any(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
@@ -145,14 +162,21 @@ internal sealed partial class Backend
     private object ApplyQualityPreset(JsonObject args)
     {
         RequirePresetIdle();
-        string id = Str(args, "id");
+        string name = ApplyQualityPreset(Str(args, "id"), PreviewCatalog(PreviewRunnerExe()));
+        window.Emit("values", Values());
+        PushState();
+        return new { toast = $"Applied {name} for the next launch." };
+    }
+
+    private string ApplyQualityPreset(string id, PreviewSetting[] catalog)
+    {
         string name;
         Dictionary<string, string> tuning;
         Dictionary<string, string> graphics;
         bool fps = id == "fps";
         if (id is "fps" or "quality")
         {
-            name = fps ? "Omega FPS" : "Omega Quality";
+            name = fps ? "Omega FPS" : "Omega Quality (Experimental)";
             tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => fps ? "0" : "", StringComparer.Ordinal);
             graphics = AutomaticReflectionQuality();
         }
@@ -169,13 +193,10 @@ internal sealed partial class Backend
             graphics = new(preset.Graphics, StringComparer.Ordinal);
         }
 
-        var catalog = PreviewCatalog(PreviewRunnerExe());
         UpdateFpsModels(fps, catalog, graphics, tuning);
         tuning.Add(QualitySelectionKey, id);
         ApplySavedGraphics(catalog, graphics, tuning);
-        window.Emit("values", Values());
-        PushState();
-        return new { toast = $"Applied {name} for the next launch." };
+        return name;
     }
 
     private void UpdateFpsModels(bool fps, PreviewSetting[] catalog, Dictionary<string, string> graphics,

@@ -7,7 +7,21 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 
 ---
 
-## Current pickup — 14 December 2026
+## Current pickup — 20 December 2026
+
+- **Native controls.** The [isolated TrueKeys demo](docs/truekeys-demo.md)
+  stages the stock native mapping. Two startup crashes hit the same title
+  allocation breakpoint as earlier Story runs. Use the per-launch logs from
+  the next attempt to identify the failing heap. The
+  [native controls handoff](docs/HANDOFF-native-controls.md) has the editor
+  design and implementation order.
+- **Quality and FPS.** First-launch defaults use Omega FPS. Omega Quality
+  is experimental. Follow the
+  [reflection cost plan](docs/reflection-stability-plan.md#reflection-cost-plan)
+  to attribute the reported 10 FPS difference before changing any reflection
+  pass. Keep the model and graphics inputs fixed within each comparison.
+
+## Previous pickup — 14 December 2026
 
 - **The launcher release is v658, built from `670eaec7`.** It contains the
   self-contained launcher only; it does not contain a runner build. Later commits
