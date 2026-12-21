@@ -79,6 +79,17 @@ or the indoor glass from a matching save. Gate camera input on the
 actual playable state and verify the entire pan and its endpoint from
 the recorded sequence. [Trial results](performance.md#omega-quality-recording-threads-and-bias-mask--21-december-2026)
 
+A copied Sandbox session now has a Bison Chrome pickup and a Carbonizzare
+Red Gloss saved as Kerosene presets. The settled shots and pan show
+reflected detail spreading across the chrome while the truck's panel edges
+stay clearer. The gloss car supplies a second finish under the same
+lighting. Ray Reconstruction logged one brief fallback during setup and
+no further denoiser switches through the captured pan. Keep the issue
+open. Compare Ray Reconstruction with the title denoiser at the parked
+vehicles, using the same route and settled endpoints. Measure recording
+threads separately with capture disabled.
+[Sandbox baseline](performance.md#sandbox-reflection-baseline--21-december-2026)
+
 ## Omega FPS preset and CPU recording threads
 
 The old Omega FPS preset correctly stored the reflection-tuning switches as

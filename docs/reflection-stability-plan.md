@@ -85,6 +85,24 @@ motion and hit data Omega can verify.
 [AMD reflection reprojection](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/#reprojection-pass)
 [NVIDIA specular input guidance](https://github.com/NVIDIA-RTX/NRD/blob/master/README.md#non-noisy-inputs)
 
+## Sandbox material comparison
+
+Reload the Bison Chrome and Carbonizzare Red Gloss presets in a copied
+Sandbox profile with Kerosene. Park the cars together by the bicycle
+shop. Start broadside and end at the shallow front angle. Hold at both
+endpoints. The first set of captures shows finer mirror detail at rest
+on the chrome and broader reflected edges during the pan. Preserve the
+softer red clearcoat response as a control for excessive sharpening.
+Any frame with whole-scene motion blur is unsuitable for judging
+reflection-specific blur in isolation.
+
+Keep Omega Quality, native 1080p and frame generation off. With the
+same parked cars, do a Ray Reconstruction on/off comparison first to
+locate the problem relative to the title denoiser. Record more frequent
+frames for the visual check and keep capture disabled for FPS runs.
+Verify the active denoiser in the logs. A change to RR guide age or
+history is a separate test.
+
 ## Console motion reference
 
 The owner's 8.8-second console reference shows a black pickup beside fuel
