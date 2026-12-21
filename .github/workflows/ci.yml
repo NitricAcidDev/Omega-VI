@@ -94,7 +94,14 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build the launcher
         shell: powershell
-        run: ./tools/omega-launcher/build.ps1
+        run: ./tools/omega-launcher/build.ps1 -SelfContained
       # Mod releases, mod folders and the renamed-settings handling (tools/omega-launcher-tests).
       - name: Launcher checks
         run: dotnet run --project tools/omega-launcher-tests -c Release
+      - name: Upload the Nightly standalone launcher
+        if: github.event_name == 'push' && github.ref == 'refs/heads/Main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Omega-Launcher-Nightly
+          path: target/omega-launcher/Omega Launcher.exe
+          if-no-files-found: error

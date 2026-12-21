@@ -105,7 +105,7 @@ internal sealed partial class Launcher
         # Runs a program with its output kept in the log; $Watch turns what it
         # has printed so far into this step's progress (a fraction and a line).
         # The update window also gets each new line as it is printed.
-        function Run([string]$File, [string[]]$Arguments, [string]$Directory, [scriptblock]$Watch) {
+        function Run([string]$File, [string[]]$Arguments, [string]$Directory, [scriptblock]$Watch, [int[]]$SuccessCodes = @(0)) {
             $exe = Get-Command $File -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $exe) { throw "'$File' was not found." }
             Note ("---- " + $steps[$step - 1] + ": " + $exe.Source + ' ' + ($Arguments -join ' '))
@@ -142,7 +142,7 @@ internal sealed partial class Launcher
             $lines = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
             if ($lines.Count) { Log $lines }
             Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
-            if ($p.ExitCode -ne 0) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
+            if ($p.ExitCode -notin $SuccessCodes) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
             $state = & $Watch $lines
             Show $state[0] $state[1]
         }
@@ -213,7 +213,7 @@ internal sealed partial class Launcher
                 New-Item -ItemType Directory -Path $managedParent -Force | Out-Null
                 $managedLease = [IO.File]::Open((Join-Path $managedParent 'managed-update.lock'), 'OpenOrCreate', 'Write', 'None')
                 . $ManagedScript
-                Prepare-ManagedBuildTools
+                Prepare-ManagedBuildTools -RunnerOnly:$RunnerOnly
                 if (Test-Path -LiteralPath $runnerSelection) { $selectedBefore = [IO.File]::ReadAllText($runnerSelection) }
             }
             $before = if (Test-Path -LiteralPath (Join-Path $Repo '.git')) { (git -C $Repo rev-parse --short=7 HEAD) } else { '' }
