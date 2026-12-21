@@ -90,6 +90,16 @@ vehicles, using the same route and settled endpoints. Measure recording
 threads separately with capture disabled.
 [Sandbox baseline](performance.md#sandbox-reflection-baseline--21-december-2026)
 
+The Sandbox RR off/on/off run kept the chrome pickup parked and used a
+purple car and red van as the gloss references. Motion softness remained
+in both modes. The closest stationary off/on pair did not show a repeatable
+improvement in reflected structure. The installed runner keeps the
+title spatial filters and history enabled by default in both modes, and
+the reflection tuning wrote its values at startup. Test the existing
+longer-history switch next with RR held fixed. Interpret it as a combined
+history and roughness-floor experiment. Preserve the current defaults.
+[Live comparison results](performance.md#live-ray-reconstruction-comparison--21-december-2026)
+
 ## Omega FPS preset and CPU recording threads
 
 The old Omega FPS preset correctly stored the reflection-tuning switches as
