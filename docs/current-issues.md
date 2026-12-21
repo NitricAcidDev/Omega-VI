@@ -2,40 +2,25 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
-## Current state · 18 December 2026
+## Current state · 21 December 2026
 
-Omega Runner NG is the only runner. The photo export and glyph fixes landed.
+Omega Runner NG is the default. The photo export and glyph fixes landed.
 Reflection grain tuning landed, and noise during motion and at shallow angles
 is still open alongside dusk sun glare on water and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
-## Standalone launcher setup and updates
+## Launcher and Nightly verification still pending
 
-Standalone v1.4.0 pointed users to source instructions for Nightly and
-offered a local runner ZIP picker even when no ZIP was available. Setup
-now installs the verified Stable release package or builds the chosen source
-revision in Omega's managed checkout. Stable installs both update assets
-in the existing paths. Nightly uses the managed source build and reopens
-the same EXE. The runner card remains visible after installation, and Setup
-and System identify the runner by its version and short build ID. Recheck
-the first build on a PC that needs the build tools,
-especially Windows elevation and restart handling. The updater previously
-requested the full recommended Visual Studio C++ workload. Nightly requests
-the MSVC compiler and one Windows SDK as individual components, reusing
-either when present. Nightly downloads the package for the current Main
-commit when available. A missing package offers a local build with a free-space
-estimate. The first GitHub runner build and a clean Windows installation
-still need end-to-end verification. Windows PowerShell validation now finds
-the clone's hidden Git directory. Stable v1.5.0 rejected its own 27 KB
-package manifest under a 16 KiB limit. The v1.6.0 standalone raises the
-bounded limit and can install the published package. Players affected by
-either failure should open the v1.6.0 standalone directly. The public
-v1.6.0 Stable assets downloaded and verified successfully, and runner setup
-installed its runtimes under isolated storage. The recurrent runner-build
-failure came from stale naming exceptions in its test suite. Existing
-compatibility identifiers are covered by scoped exceptions. Stable checks
-could fail on pinned launcher copies under GitHub's shared API rate limit.
-Stable now falls back to the official release page and its published asset
-digests. Pinned and standalone Runner NG launchers use the same installer.
+- Verify source fallback on a clean Windows PC with missing tools. Confirm
+  elevation, restart handling, and the free-space message before any install.
+- Verify a Nightly cache hit for two commits with identical runner inputs.
+  Record whether receipt validation skips the Rust build and how long both
+  the cold and warm GitHub jobs take. [Launcher verification notes](HANDOFF-launcher.md#verification-and-open-checks)
+- Have the owner verify Chapter 1 Sandbox wording and Kerosene loading in
+  Sandbox versus Story. The runner compiled and its graphics catalog ran,
+  and launcher tests covered profile defaults. Gameplay remains unchecked.
+- Clarify whether unifying runners means the pinned and standalone update
+  paths, which now share the Stable installer, or removing the separate
+  Legacy runner. Keep Legacy changes outside scope pending that decision.
 
 ## Unfocused launcher went blank during gameplay
 

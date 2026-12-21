@@ -6,7 +6,8 @@ local upstream checkout used to build it.
 
 Follow the release bump rules in [AGENTS.md](../AGENTS.md) and set
 `VersionPrefix` in `tools/omega-launcher/OmegaLauncher.csproj` before cutting
-the release. Tag that commit `vMajor.Minor.Hotfix`. The commit count remains
+the release. The runner reads its version from the same file. Packaging checks
+that both executable versions match. Tag that commit `vMajor.Minor.Hotfix`. The commit count remains
 a separate build number for support and checkout updates.
 
 ```powershell

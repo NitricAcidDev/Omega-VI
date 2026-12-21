@@ -175,8 +175,10 @@ runner's settings file; launcher edits apply on the next launch.
 Choose the update channel in **Setup & Updates**. The launcher checks when it opens and
 every five minutes, and **Update** appears on Home when the selected channel has an update.
 
-- **Stable** is the default. **Update now** installs both the runner and standalone launcher
-  from the published release.
+- **Stable** is the default. **Update now** installs the runner and launcher
+  from the published release. Current pinned and standalone launchers use
+  the same installer. If v1.5.0 fails while reading the runner manifest,
+  open the new standalone EXE directly and select **Set up runner**.
 - **Nightly** is opt-in. Omega downloads a verified prerelease for the latest Main commit.
   When no download is available, you can wait or choose a local build.
 
@@ -259,9 +261,13 @@ own settings but loads nothing from the next start on.
 Frame generation for older RTX cards through someone else's **MFG unlocker** mod is a separate
 toggle under **Settings** (it downloads the mod at the next start).
 
+New profiles start with optional mods off. If Kerosene is installed, it
+loads only in Sandbox by default. Choose **Load custom mods** before launching
+with files from the custom folder. Existing saved mod choices take precedence.
+
 ### Runner options
 
-**SafeExit** and **Reduce low-FPS slow motion** are on by default in the
+**SafeExit** and **Reduce low-FPS slow motion** are off by default in the
 launcher's **Settings**. SafeExit is bundled with the runner for offline
 play. Its in-game prompt and save support require ViceHook.
 The offline simulation option raises the supported build's simulation step

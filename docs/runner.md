@@ -90,11 +90,11 @@ settings shortcut falls back to F1, and first person uses Ctrl+Alt+F7.
 Set OMEGA_SIXM_KEYS=0 in the host environment to restore the normal Omega
 shortcut routing. The Mods button and start tile share a warning with
 Do not show again. New installs from Omega have Start with Windows off. **Mod updates** includes SixM's installed version, individual
-updates and **Update all**. **Load SixM** is on by default and can be switched
-off in Mods or Settings.
+updates and **Update all**. **Load SixM** starts off on new installations
+and can be enabled in Mods or Settings.
 
-**SafeExit** and **Reduce low-FPS slow motion** are also on by default in
-Settings and apply to offline sessions. Their environment switches are
+**SafeExit** and **Reduce low-FPS slow motion** start off in launcher
+Settings and apply to offline sessions when enabled. Their off switches are
 `OMEGA_SAFE_EXIT=0` and `OMEGA_SIMULATION_STEP=0`. SafeExit's save
 support requires ViceHook. The simulation change checks the game build
 and original cap before changing it.
@@ -103,8 +103,8 @@ The previous Kerosene MP runner tile and session commands are retired in
 Omega Runner NG. Its files and existing `kerosene-mp-saves` and sandbox data
 are retained; Omega does not migrate, overwrite, or delete them. Kerosene's
 offline menu remains an optional mod. Its Mods card has independent **Load
-in Story** and **Load in Sandbox** switches. Existing installs start with
-both switches matching their previous choice. Either mode uses the same
+in Story** and **Load in Sandbox** switches. New profiles load Kerosene only
+in Sandbox after it is installed. Saved choices take precedence. Either mode uses the same
 Kerosene install and menu settings. The launcher applies the mode's switch
 on entry and on a settings restart.
 

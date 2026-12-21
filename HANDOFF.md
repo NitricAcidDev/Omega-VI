@@ -1,4 +1,4 @@
-# Omega VI: handoff for any agent (current pickup 14 December 2026)
+# Omega VI agent handoff
 
 Read this first, then `AGENTS.md` (binding), `docs/current-issues.md` (every open issue with its
 evidence and what to check), `docs/performance.md` (all bench results) and `docs/runner.md`.
@@ -7,7 +7,25 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 
 ---
 
-## Current pickup — 20 December 2026
+## Current pickup — 21 December 2026
+
+- **Start here.** The [Claude handoff prompt](docs/claude-handoff-prompt.md)
+  links the current notes and gives the next agent the operating constraints.
+- **Shipped builds.** [Stable v1.6.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.6.0)
+  is tagged at 9e1e77b0. The [verified Nightly at 8c34ecb8](https://github.com/NitricAcidDev/Omega-VI/releases/tag/nightly-8c34ecb871d865446205c2518317b6f2b0ee5fd9)
+  includes the pinned launcher fallback, matching runner and launcher
+  versions, Chapter 1 Sandbox wording, and the new mod defaults. The Nightly
+  was packaged locally from the tested runner and the exact Main commit.
+  See the [launcher handoff](docs/HANDOFF-launcher.md#verification-and-open-checks)
+  for what was tested and what still needs checking.
+- **Pinned and standalone.** Current Runner NG launchers share the Stable
+  installer. A request to merge the separate Legacy runner with Runner NG
+  has not been clarified. Confirm the scope before changing Legacy.
+- **Next checks.** Verify one ordinary Nightly publish and a warm runner
+  cache hit. Have the owner check the Sandbox tile and Story/Sandbox mod
+  switches in gameplay. Preserve existing profile choices and saves.
+
+## Previous pickup — 20 December 2026
 
 - **Native controls.** The [isolated TrueKeys demo](docs/truekeys-demo.md)
   stages the stock native mapping and the title's streamed world data.
@@ -24,7 +42,7 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 
 ## Previous pickup — 14 December 2026
 
-- **The launcher release is v658, built from `670eaec7`.** It contains the
+- **The launcher release was v658, built from `670eaec7`.** It contains the
   self-contained launcher only; it does not contain a runner build. Later commits
   on Main update the handoff and do not change that released binary. The launcher
   change adds the ReVivedMP Mods-page enable/disable control, forwards the active
@@ -53,8 +71,8 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 - **Next agent:** first read `AGENTS.md`, `docs/current-issues.md`,
   `docs/performance.md`, `docs/runner.md`, and `docs/flicker-handoff.md` for
   renderer/input work. Check game processes and `<locks>` before any build. Runner
-  work goes in the next numeric `scripts/runner-*.patch` after fetching `Main`;
-  never edit `third_party/runner`. Record the diagnosis and verification in the
+  work goes in the next numeric `runner/patches/*.patch` after fetching `Main`.
+  Keep the generated source out of Git. Record the diagnosis and verification in the
   docs in the same commit. The owner performs gameplay verification.
 
 ---
@@ -96,11 +114,12 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
   It has two parts: the **runner** (`omega.exe`, Rust) and the **Omega VI Launcher** (C#/.NET 10,
   WebView2 UI, `tools/omega-launcher`).
 - Repo `<repo>` (the shared checkout), GitHub `NitricAcidDev/Omega-VI`, branch **`Main`** (capital M).
-  The version is the commit count (`git rev-list --count HEAD`). The F1 menu footer shows
-  `V<count> (<commit>)`, the version of the last commit that changed the runner.
-- The runner is **Darner** upstream (GPL-3.0), vendored untouched in `third_party/runner` (never
-  edit it), plus Omega's changes as `scripts/runner-NN-*.patch`, applied in **numeric** order
-  (NN sorted as a number) by `scripts/Build-OmegaRunner.ps1`.
+  The launcher and runner share the three-part Omega release version.
+  The launcher also shows its build number and source commit. Setup shows
+  the installed runner's short build ID alongside its release version.
+- Runner NG builds from runner/manifest.json and runner/patches using
+  scripts/Build-OmegaRunnerNG.ps1. The vendored tree and scripts/runner-*.patch
+  belong to the optional Legacy runner.
 - Keep the GPL credits in README and the launcher's About: Darner, fxceless's victory-fork,
   larp (gamingwithhomie/larp), mandy, ReVIctory, VIctoryUnified, Whiplash, Foxhound.
 
