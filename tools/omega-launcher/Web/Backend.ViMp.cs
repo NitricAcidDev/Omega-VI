@@ -53,6 +53,7 @@ internal sealed partial class Backend
             PushState();
             return;
         }
+        bool wasInstalled = ViMpInstalled;
         viMpPending = true;
         viMpMessage = null;
         PushState();
@@ -83,9 +84,28 @@ internal sealed partial class Backend
             var errors = installer.StandardError.ReadToEndAsync();
             await Task.WhenAll(output, errors, installer.WaitForExitAsync());
             File.WriteAllText(Path.Combine(StateDir, "vi-mp.log"), output.Result + Environment.NewLine + errors.Result);
-            viMpMessage = installer.ExitCode == 0
-                ? (remove ? "VI-MP removed. Freeroam data was kept." : "VI-MP installed.")
-                : "Could not change VI-MP. See vi-mp.log in Open logs.";
+            bool installed = ViMpInstalled;
+            if (installer.ExitCode != 0 || (!remove && !installed))
+            {
+                viMpMessage = "Could not change VI-MP. See vi-mp.log in Open logs.";
+                return;
+            }
+
+            if (!remove && !wasInstalled && !settings.ViMpOn)
+            {
+                var before = settings;
+                settings = settings with { ViMpOn = true };
+                try { SaveSettings(); }
+                catch
+                {
+                    settings = before;
+                    throw;
+                }
+                window.Emit("values", Values());
+            }
+            viMpMessage = remove
+                ? "VI-MP removed. Freeroam data was kept."
+                : settings.ViMpOn ? "VI-MP installed and enabled." : "VI-MP installed. Load VI-MP is off.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

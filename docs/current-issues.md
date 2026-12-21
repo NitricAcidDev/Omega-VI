@@ -901,6 +901,13 @@ placement and submission waits with matched settings before changing the
 scheduler. VCRR's published results are from an RTX 4060 Laptop and do
 not establish an Omega FPS gain. [VCRR results](https://github.com/sh4rron/vcrr#where-it-stands)
 
+**VI-MP first installation.** The install completed with Load VI-MP off,
+so the runner omitted its tile even when the package and game build were
+supported. A successful first install now enables the mod for the active
+launcher profile. Reinstalling or updating an existing copy respects the
+saved switch. Verify the tile after a fresh install on the supported game
+build and recheck reinstalls with the switch off.
+
 **upstream runner migration.** The owner reports ~21 base FPS at native
 resolution and ~30 FPS at Balanced on the upstream runner. An upstream gameplay log
 shows Ray Reconstruction using the title's reflection hit-distance
