@@ -24,6 +24,15 @@ the published tag. Setup uses that path automatically for an older Stable
 release without a verified runner package. The channel is shared by
 launcher profiles and persists in `nightly-updates.json`.
 
+Source setup installs just the MSVC x64/x86 component and, when needed, a
+Windows SDK. It reuses existing tools, and a runner-only build skips the .NET
+SDK check. The standalone launcher from Main CI's **Omega-Launcher-Nightly**
+artifact embeds this setup, so an older standalone can be replaced before it
+downloads the full recommended C++ workload.
+The self-contained build and launcher checks passed. Windows PowerShell
+fixtures exercised fresh and partial toolchain setup without running
+installers. The real bootstrapper passed its publisher check.
+
 Developer checkout updates still fast-forward the selected checkout.
 Setup shows the installed runner's executable version and short build ID.
 The runner card holds first-time setup, standalone repair, and the setup

@@ -19,37 +19,85 @@ function Install-BuildTool([string]$Id, [string]$Label, [string[]]$Options = @()
     Run 'winget.exe' ($arguments + $Options) $StateDir $watch
 }
 
-function Find-CppBuildTools {
+function Find-VisualStudio([string[]]$Selection) {
     $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (!(Test-Path -LiteralPath $vswhere -PathType Leaf)) { return }
-    & $vswhere -latest -products '*' -requires 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' -property installationPath
+    & $vswhere -latest @Selection -property installationPath
+}
+
+function Find-CppBuildTools {
+    Find-VisualStudio @('-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
 }
 
 function Test-ManagedSdk {
-    $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
-    return [bool](Get-ChildItem -LiteralPath $kits -Directory -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'x64\dxc.exe') } | Select-Object -First 1)
+    $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10'
+    foreach ($sdk in Get-ChildItem -LiteralPath (Join-Path $kits 'bin') -Directory -Filter '10.*' -ErrorAction SilentlyContinue) {
+        $version = $sdk.Name
+        if ((Test-Path -LiteralPath (Join-Path $sdk.FullName 'x64\dxc.exe') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $sdk.FullName 'x64\rc.exe') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $kits "Include\$version\um\d3d12.h") -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $kits "Lib\$version\um\x64\kernel32.lib") -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $kits "Lib\$version\ucrt\x64\ucrt.lib") -PathType Leaf)) {
+            return $true
+        }
+    }
+    return $false
 }
 
-function Prepare-ManagedBuildTools {
+function Install-ManagedCppTools([bool]$IncludeSdk) {
+    $arguments = @('--wait', '--passive', '--norestart', '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
+    if ($IncludeSdk) { $arguments += @('--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100') }
+
+    $installed = Find-VisualStudio @('-products', 'Microsoft.VisualStudio.Product.BuildTools', '-version', '[17.0,18.0)')
+    if (!$installed) {
+        Install-BuildTool 'Microsoft.VisualStudio.2022.BuildTools' 'MSVC build tools' @('--override', ($arguments -join ' '))
+        return
+    }
+
+    # A partially installed Build Tools instance needs modify, which WinGet's install command may skip.
+    $bootstrapper = Join-Path $StateDir ('vs-buildtools-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri 'https://aka.ms/vs/17/release/vs_buildtools.exe' -OutFile $bootstrapper
+        $signature = Get-AuthenticodeSignature -FilePath $bootstrapper
+        if ($signature.Status -ne 'Valid' -or
+            $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Microsoft Corporation') {
+            throw 'The Microsoft Build Tools installer could not be verified.'
+        }
+        Run $bootstrapper (@('modify', '--installPath', $installed) + $arguments) $StateDir {
+            param($lines) @(0.35, 'Adding MSVC build tools')
+        } @(0, 3010)
+    } finally {
+        Remove-Item -LiteralPath $bootstrapper -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Prepare-ManagedBuildTools([switch]$RunnerOnly) {
     $gitLocations = @((Join-Path $env:ProgramFiles 'Git\cmd\git.exe'), (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe'))
     if (!(Find-BuildTool 'git.exe' $gitLocations)) {
         Install-BuildTool 'Git.Git' 'Git'
         if (!(Find-BuildTool 'git.exe' $gitLocations)) { throw 'Git could not be found after installation. Restart Omega and retry.' }
     }
 
-    $dotnetLocations = @((Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'))
-    $sdk = Find-BuildTool 'dotnet.exe' $dotnetLocations
-    if (!$sdk -or !((& $sdk --list-sdks) -match '^10\.')) {
-        Install-BuildTool 'Microsoft.DotNet.SDK.10' '.NET 10 SDK'
+    if (!$RunnerOnly) {
+        $dotnetLocations = @((Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'), (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'))
         $sdk = Find-BuildTool 'dotnet.exe' $dotnetLocations
-        if (!$sdk -or !((& $sdk --list-sdks) -match '^10\.')) { throw '.NET 10 SDK could not be found after installation.' }
+        if (!$sdk -or !((& $sdk --list-sdks) -match '^10\.')) {
+            Install-BuildTool 'Microsoft.DotNet.SDK.10' '.NET 10 SDK'
+            $sdk = Find-BuildTool 'dotnet.exe' $dotnetLocations
+            if (!$sdk -or !((& $sdk --list-sdks) -match '^10\.')) { throw '.NET 10 SDK could not be found after installation.' }
+        }
     }
 
-    if (!(Find-CppBuildTools) -or !(Test-ManagedSdk)) {
-        Install-BuildTool 'Microsoft.VisualStudio.2022.BuildTools' 'C++ Build Tools and Windows SDK' @(
-            '--override', '--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended')
-        if (!(Find-CppBuildTools) -or !(Test-ManagedSdk)) { throw 'The C++ compiler or Windows SDK was not found. If Windows requested a restart, restart and retry.' }
+    $compiler = Find-CppBuildTools
+    $hasWindowsSdk = Test-ManagedSdk
+    if (!$compiler) {
+        Install-ManagedCppTools (-not $hasWindowsSdk)
+        if (!(Find-CppBuildTools)) { throw 'MSVC build tools were not found. If Windows requested a restart, restart and retry.' }
+    } elseif (!$hasWindowsSdk) {
+        Install-BuildTool 'Microsoft.WindowsSDK.10.0.26100' 'Windows SDK'
+    }
+    if (!$hasWindowsSdk -and !(Test-ManagedSdk)) {
+        throw 'The Windows SDK headers, libraries, or shader and resource compilers were not found. If Windows requested a restart, restart and retry.'
     }
 
     $rustLocations = @((Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'))

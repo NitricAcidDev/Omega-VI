@@ -122,8 +122,13 @@ Choose **Build from source** to have Omega prepare the build tools and compile t
 locally. Select **Launch** on Home, or prepare shaders first on the **Warm-up** page.
 See the [release guide](docs/release.md) to package a release from source.
 
-To build from source, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop
-development with C++** and a Windows SDK, and the .NET 10 SDK, then run in PowerShell:
+For Nightly without an existing source setup, download **Omega-Launcher-Nightly**
+from the Artifacts section of the latest [Main CI run](https://github.com/NitricAcidDev/Omega-VI/actions/workflows/ci.yml?query=branch%3AMain)
+and choose Nightly in **Setup & Updates**. Source setup installs missing build tools.
+It requests only the MSVC x64/x86 tools and Windows SDK from Visual Studio's installer.
+
+To build both components manually, install Git, Rust via rustup, the MSVC x64/x86 tools,
+a Windows SDK with DXC and the resource compiler, and the .NET 10 SDK. Then run in PowerShell.
 
 ```powershell
 git clone --branch Main https://github.com/NitricAcidDev/Omega-VI.git Omega

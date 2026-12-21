@@ -18,7 +18,10 @@ in the existing paths. Nightly uses the managed source build and reopens
 the same EXE. The runner card remains visible after installation, and Setup
 and System identify the runner by its version and short build ID. Recheck
 the first build on a PC that needs the build tools,
-especially Windows elevation and restart handling.
+especially Windows elevation and restart handling. The updater previously
+requested the full recommended Visual Studio C++ workload. Nightly requests
+the MSVC compiler and one Windows SDK as individual components, reusing
+either when present. Test a fresh install using the Main CI launcher artifact.
 
 ## Unfocused launcher went blank during gameplay
 
