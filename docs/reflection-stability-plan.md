@@ -103,6 +103,16 @@ frames for the visual check and keep capture disabled for FPS runs.
 Verify the active denoiser in the logs. A change to RR guide age or
 history is a separate test.
 
+The live RR off/on/off check used the Bison Chrome, a purple car and a red
+van. It found similar stationary structure across the six-second reversal
+and motion softness in both pans. The title's spatial filters and history
+are active by default regardless of RR. Keep RR fixed for the next test.
+Compare `OMEGA_RT_DENOISE_HISTORY=0` against the current tuning. This
+switch also changes the roughness floor, so isolate history from roughness
+before attributing an improvement to either. Use a daytime scene with
+time held fixed and capture the same pan at the same speed.
+[Live comparison](performance.md#live-ray-reconstruction-comparison--21-december-2026)
+
 ## Console motion reference
 
 The owner's 8.8-second console reference shows a black pickup beside fuel

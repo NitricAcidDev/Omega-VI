@@ -112,6 +112,40 @@ runner recorded a PNG every 48 frames. The different camera workloads and
 capture overhead make this a visual baseline. Use an uncaptured run for
 the FPS comparison and a denser frame sequence for temporal grain.
 
+## Live Ray Reconstruction comparison · 21 December 2026
+
+A copied Sandbox reopened by the bicycle shop with Series X, Omega
+Quality, 1920×1080 render → 1920×1080 output, six recording threads and
+frame generation off. Neural Rendering was turned off before the measured
+phases. DLSS used preset K with RR off and preset F with RR on. The Bison
+Chrome stayed parked. The purple car and red van served as the painted
+references because spawning the red gloss preset would despawn the pickup.
+The logs confirm the live off/on/off switches. The closest stationary
+pair spans six seconds, with the two views on either side of the final
+switch. The title spatial filters and history remained enabled in both
+modes under the runner's default policy.
+
+| Gameplay phase | RR | Windows | Median base FPS | Median frame ms | Present p95 ms | Draws/frame |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Side hold | Off | 6 | 19.6 | 51.00 | 66.85 | 9,332 |
+| Side hold | On | 6 | 20.8 | 48.05 | 71.50 | 8,995 |
+| Moving pan | Off | 5 | 19.8 | 50.40 | 64.60 | 9,712 |
+| Moving pan | On | 5 | 20.0 | 50.10 | 71.30 | 8,744 |
+
+Present p95 is the median of the five-second windows' 95th-percentile
+intervals. CPU copies were 0.4 ms and 1.4–1.5 MB per frame at the medians.
+The sampled windows logged zero pending pipelines and no pipeline or
+indirect-execution drops. The camera paths, traffic and sunset changed
+between passes. Capture was active every 12 frames, so the table cannot
+establish a performance gain or a regression.
+
+The reversal showed similar stationary reflection structure with RR on
+and off. Moving chrome remained soft in both passes, and the gloss
+references did not establish a visual winner. Retain both presets as
+shipped. The next experiment is the existing longer-history switch with
+a fixed denoiser, fixed time of day and the same parked cars. Follow any
+visual gain with capture-disabled timing.
+
 ## Latest play-log observations · 19 December 2026
 
 The 17:30–18:45 ordinary play log from runner slot
