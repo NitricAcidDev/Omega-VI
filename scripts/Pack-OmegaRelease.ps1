@@ -73,6 +73,9 @@ $bundleStage = Join-Path $stage 'bundle'
 try {
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\omega-launcher\build.ps1') -OutputDirectory $launcherOutput -SelfContained
     if ($LASTEXITCODE) { throw 'The release launcher did not build.' }
+    $launcherVersion = ((Get-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe')).VersionInfo.ProductVersion -split '\+')[0]
+    $runnerVersion = (Get-Item -LiteralPath (Join-Path $slot 'omega.exe')).VersionInfo.ProductVersion
+    if ($launcherVersion -cne $runnerVersion) { throw 'Build the runner with the current Omega release version before packaging.' }
     Copy-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe') -Destination $bundleStage
     Copy-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe') -Destination (Join-Path $output 'Omega.Launcher.exe')
 

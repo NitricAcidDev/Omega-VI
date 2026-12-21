@@ -29,7 +29,9 @@ An installed build is a *slot*, `%LOCALAPPDATA%\Omega\Omega-RunnerNG\v063-<hash>
 `current.txt` names the selected one. The hash is the manifest's fingerprint: the base commit,
 any extra sources, and every patch file's hash, so the same inputs always give the same slot
 name and `-IfChanged` can tell nothing changed. The `v063` prefix stays because the launcher and
-the release packer match it.
+the release packer match it. The runner’s Windows version comes from
+VersionPrefix in the launcher project. Changing that version also changes the
+build receipt, so the next build refreshes the executable version before packaging.
 
 ## Adding a patch
 

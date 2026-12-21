@@ -68,7 +68,12 @@ $lease = [IO.File]::Open((Join-Path $build 'build.lock'), 'OpenOrCreate', 'ReadW
 try {
     $selection = Join-Path $preview 'current.txt'
     $inputs = @($PSCommandPath) + @($manifest.inputs | ForEach-Object { Join-Path $project $_ }) + @(Join-Path $project 'runner\manifest.json')
-    $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '')
+    $launcherProject = [xml](Get-Content -LiteralPath (Join-Path $project 'tools\omega-launcher\OmegaLauncher.csproj') -Raw)
+    $releaseVersion = $launcherProject.Project.PropertyGroup.VersionPrefix
+    if ($releaseVersion -cnotmatch '\A[0-9]{1,4}(\.[0-9]{1,4}){2}\z') {
+        throw 'Omega VersionPrefix must have three numeric parts.'
+    }
+    $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '') + ':' + $releaseVersion
     if ($IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
         $current = [IO.File]::ReadAllText($selection).Trim()
         if ($current -cmatch "^$prefix-$hash-[a-f0-9]{8}$" -and (Test-RunnerSlot (Join-Path $preview $current) $signature $manifest.package.requiredFiles)) {
@@ -90,7 +95,7 @@ try {
     $icon = Join-Path $build 'branding'
     & (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $icon -ImagePath (Join-Path $project 'branding\omega.png')
     $identity = $manifest.build.identity
-    $commaVersion = $identity.version.Replace('.', ',')
+    $commaVersion = ($releaseVersion + '.0').Replace('.', ',')
     $resourceScript = Join-Path $icon 'omega.rc'
     @"
 1 ICON "omega.ico"
@@ -105,11 +110,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "$($identity.fileDescription)\0"
-            VALUE "FileVersion", "$($identity.version)\0"
+            VALUE "FileVersion", "$releaseVersion\0"
             VALUE "InternalName", "$($identity.internalName)\0"
             VALUE "OriginalFilename", "$($identity.originalFilename)\0"
             VALUE "ProductName", "$($identity.productName)\0"
-            VALUE "ProductVersion", "$($identity.version)\0"
+            VALUE "ProductVersion", "$releaseVersion\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -171,7 +176,8 @@ END
     New-Item -ItemType Directory -Path $slot | Out-Null
     $tokens.slot = $slot
     $found = (Get-Item -LiteralPath $exe).VersionInfo
-    if ($found.FileDescription -cne $identity.fileDescription -or $found.OriginalFilename -cne $identity.originalFilename) {
+    if ($found.FileDescription -cne $identity.fileDescription -or $found.OriginalFilename -cne $identity.originalFilename -or
+        $found.ProductVersion -cne $releaseVersion) {
         throw 'The built runner does not have the Omega Windows file identity.'
     }
     Copy-Item -LiteralPath $exe -Destination $slot
