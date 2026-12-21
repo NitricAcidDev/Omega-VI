@@ -110,7 +110,10 @@ function Prepare-ManagedBuildTools([switch]$RunnerOnly) {
 
 function Update-ManagedCheckout([string]$Path, [string]$Ref) {
     $url = 'https://github.com/NitricAcidDev/Omega-VI.git'
-    if ($Ref -ne 'Main' -and $Ref -notmatch '^v[0-9]{1,8}(\.[0-9]{1,8}){0,2}$') { throw 'Invalid Omega source revision.' }
+    $commit = $Ref -cmatch '\A[0-9a-f]{40}\z'
+    if (!$commit -and $Ref -ne 'Main' -and $Ref -notmatch '^v[0-9]{1,8}(\.[0-9]{1,8}){0,2}$') {
+        throw 'Invalid Omega source revision.'
+    }
     $env:GIT_TERMINAL_PROMPT = '0'
     if (!(Test-Path -LiteralPath $Path)) {
         $parent = Split-Path -Parent $Path
@@ -125,8 +128,8 @@ function Update-ManagedCheckout([string]$Path, [string]$Ref) {
             if (Test-Path -LiteralPath $stage -PathType Container) { Remove-Item -LiteralPath $stage -Recurse -Force }
         }
     }
-    $folder = Get-Item -LiteralPath $Path
-    $gitFolder = Get-Item -LiteralPath (Join-Path $Path '.git') -ErrorAction SilentlyContinue
+    $folder = Get-Item -LiteralPath $Path -Force
+    $gitFolder = Get-Item -LiteralPath (Join-Path $Path '.git') -Force -ErrorAction SilentlyContinue
     if (!$gitFolder -or !$gitFolder.PSIsContainer -or
         ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         ($gitFolder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'The managed source folder is not an Omega checkout.' }
@@ -134,9 +137,12 @@ function Update-ManagedCheckout([string]$Path, [string]$Ref) {
     if ($LASTEXITCODE -ne 0 -or $remote -cne $url) { throw 'The managed checkout has a different source repository.' }
     if (& git.exe -C $Path status --porcelain --untracked-files=no) { throw 'The managed checkout contains tracked local edits.' }
     if ($LASTEXITCODE -ne 0) { throw 'The managed checkout could not be verified.' }
-    $target = if ($Ref -eq 'Main') { 'refs/heads/Main' } else { "refs/tags/$Ref" }
+    $target = if ($commit) { $Ref } elseif ($Ref -eq 'Main') { 'refs/heads/Main' } else { "refs/tags/$Ref" }
     Run 'git.exe' @('-C',$Path,'fetch','--no-tags','origin',$target) $Path {
         param($lines) @(0.7, 'Checking for the selected Omega revision')
+    }
+    if ($commit -and (& git.exe -C $Path rev-parse FETCH_HEAD) -cne $Ref) {
+        throw 'GitHub did not return the selected Nightly commit.'
     }
     Run 'git.exe' @('-C',$Path,'checkout','--detach','FETCH_HEAD') $Path {
         param($lines) @(0.9, 'Preparing the downloaded source')

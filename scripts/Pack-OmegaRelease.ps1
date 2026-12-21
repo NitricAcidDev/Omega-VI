@@ -99,7 +99,7 @@ OMEGA VI FOR WINDOWS x64
 4. Choose your own Xbox game folder containing game_scarlett_master.exe.
 5. Return to Home and select Launch. Press F1 in game for Omega settings.
 
-Use Setup & Updates to install Stable updates or build Nightly from Main.
+Use Setup & Updates to install Stable releases or download Nightly builds from Main.
 Game files are supplied separately by the player.
 '@ | Set-Content -LiteralPath (Join-Path $bundleStage 'Start Here.txt') -Encoding utf8
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $bundleStage

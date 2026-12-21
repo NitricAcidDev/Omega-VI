@@ -17,7 +17,8 @@ internal sealed partial class UpdateWindow
         try
         {
             Directory.CreateDirectory(staging);
-            File.WriteAllText(LogFile, $"Omega Stable setup, {DateTime.Now:g}{Environment.NewLine}");
+            bool nightly = StandaloneRelease.IsNightlyTag(releaseTag);
+            File.WriteAllText(LogFile, $"Omega {(nightly ? "Nightly" : "Stable")} setup, {DateTime.Now:g}{Environment.NewLine}");
             Line("@@step|1");
             ReportRelease("Waiting for the launcher to close", 0.3);
             if (launcherPid > 0)
@@ -46,6 +47,9 @@ internal sealed partial class UpdateWindow
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             var release = await StandaloneRelease.FindAsync(client, releaseTag, cancel.Token);
             bool useBundle = release.Runner is null || (!runnerOnly && release.Launcher is null);
+            if (nightly && useBundle)
+                throw new InvalidDataException("This Nightly release is incomplete. Check for updates to retry or build locally.");
+            string label = nightly ? $"Nightly {release.Tag[8..15]}" : release.Tag;
             string runner = Path.Combine(staging, StandaloneRelease.RunnerAsset);
             string launcher = Path.Combine(staging, StandaloneRelease.LauncherAsset);
             if (useBundle)
@@ -53,7 +57,7 @@ internal sealed partial class UpdateWindow
                 var asset = release.Bundle ?? throw new InvalidDataException(
                     $"{release.Tag} has no complete verified runner download. Use Build from source on Setup.");
                 string package = Path.Combine(staging, StandaloneRelease.BundleAsset);
-                ReportRelease($"Downloading the {release.Tag} bundle", 0.2);
+                ReportRelease($"Downloading the {label} bundle", 0.2);
                 await StandaloneRelease.DownloadAsync(client, asset, package, cancel.Token);
                 using var bundle = ZipFile.OpenRead(package);
                 StandaloneRelease.ExtractBundleFile(bundle, RunnerPackage.FileName, runner);
@@ -61,15 +65,15 @@ internal sealed partial class UpdateWindow
             }
             else
             {
-                ReportRelease($"Downloading the {release.Tag} runner", 0.2);
+                ReportRelease($"Downloading the {label} runner", 0.2);
                 await StandaloneRelease.DownloadAsync(client, release.Runner!, runner, cancel.Token);
                 if (!runnerOnly)
                 {
-                    ReportRelease($"Downloading the {release.Tag} launcher", 0.6);
+                    ReportRelease($"Downloading the {label} launcher", 0.6);
                     await StandaloneRelease.DownloadAsync(client, release.Launcher!, launcher, cancel.Token);
                 }
             }
-            Line($"@@finish|Verified {release.Tag}");
+            Line($"@@finish|Verified {label}");
 
             Line("@@step|3");
             ReportRelease("Installing the runner and its runtimes", 0.15);
@@ -97,7 +101,7 @@ internal sealed partial class UpdateWindow
             try { File.WriteAllText(Launcher.UpdatedFile, DateTime.UtcNow.ToString("o") + Environment.NewLine); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log(e.Message); }
             Line("@@finish|Complete");
-            Line("@@ok|||||" + release.Tag);
+            Line("@@ok|||||" + label);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or
             HttpRequestException or OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception or
