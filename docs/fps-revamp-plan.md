@@ -158,6 +158,49 @@ to isolate model cost, traversal, probe/resolve work and water. The plan
 requires matching reflection stability and detail before shipping an
 optimization.
 
+## Follow-up candidates · 21 December 2026
+
+The Omega FPS camera-pan baseline took 38.25 ms at native 1080p with frame
+generation off. That phase needs about 4.9 ms per frame to reach 30 FPS.
+The off/on snapshot runs differed in their view and manifest state.
+The overlapping draw band was promising and needs a retest before enabling
+it. [Snapshot measurements](performance.md#in-flight-write-snapshot-test--21-december-2026)
+
+1. **Compare title async compute and recording.** On the 12-thread host,
+   Auto chose six recording threads and disabled the title's async compute.
+   A host compute queue can still exist in that configuration. Compare the
+   existing Title default (5) selector against Auto on a warmed dense street
+   and foliage pan. Capture actual work on both queues, graphics wait gaps,
+   deferred-list time and GPU busy time. Use matching draws and dispatches
+   and check foliage, lighting and reflection edges for parity.
+2. **Time reflection guide conversion separately from the model.** The RR
+   wrapper marks the model after the guide conversion has recorded its
+   commands, so the old model row does not establish the guide pass cost.
+   The isolated candidate in the sibling `reflection-guide-audit-203`
+   directory adds the guide timing mark and uses a direct or shifted lookup
+   for exact full-size or half-size hit guides with
+   `OMEGA_RR_FAST_HIT_GUIDE=1`. FXC compiled both versions. The coordinate
+   test passed for native 1080p through 4K and odd/noninteger fallback
+   ratios. In the candidate bytecode only the general path queries the
+   texture size and divides its coordinates. The candidate has no GPU time
+   measurement. It helps only when RR and the relevant hit guide are active.
+3. **Skip guide work only when its consumer cannot use it.** `rr::gather`
+   receives color and can build a luminance-bias UAV even when
+   `for_dispatch` will select the title's mask or no mask. Move the policy
+   decision before guide creation for those cases and preserve the current
+   selection semantics. The recorded RR capture used the luminance fallback,
+   so this change would not save its mask work. Check the mask source during
+   TV motion and use the separate guide timestamp above.
+4. **Check live reflective coverage before increasing ray work.** At shallow
+   angles, distinguish stock traversal misses from unstable history using
+   an isolated range comparison. For any resolve or trace optimization,
+   reuse an existing list of reflective tiles when available and skip only
+   tiles with no consumers, maintaining the original empty output and
+   history invalidation. If tests show trace range dominates, retain the
+   current hit coverage in the first prototype and check traversal cost
+   before changing the range default.
+   [AMD reflection denoiser tile classification](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/#amd-fidelityfx-reflection-denoiser)
+
 ## Earlier test results
 
 - The RTX 5060 Ti was 93–99% busy in the older runs, at 2,800 and at

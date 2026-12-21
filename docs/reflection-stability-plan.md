@@ -55,6 +55,36 @@ reflected silhouette and the material's roughness.
   Avoid a blanket increase in history length, which can trade grain for
   longer trails.
 
+## Moving and shallow-angle reflections · 21 December 2026
+
+The report still applies during a pan and at shallow angles. The title's
+reflection resolve and Ray Reconstruction need separate checks. Omega FPS
+normally uses the title's resolve with DLSS SR, so an RR guide fix would
+affect only the RR comparison.
+
+| Lead | What the runner does today | Next experiment |
+| --- | --- | --- |
+| Reflected motion and guide age | The built-in map in `rr.rs` supplies no `specmv` slot. G-buffer, camera and hit distance can each be recent by up to four presents without coming from the same producer frame. Patch 158 is local and changes projection axes only. | Record producer and consumer frame IDs, resolution, jitter, selected motion guide and the reset reason. First verify the camera and hit data belong to the same frame and view before using them together. Try a verified reflected-motion texture if the title provides one. Keep a known-good surface-motion path for rough lobes and use the existing fallback when mandatory guides are invalid. |
+| Hit-distance edges | `rr/convert.rs` expands the reduced-resolution guide with nearest-neighbor lookup. A coarse sample can be shared by pixels on opposite sides of the elevator seam or a moving silhouette. | Verify depth, normal and hit-distance correspondence first. In the existing pass, try choosing the nearest valid sample from the same surface using depth and normal agreement. Avoid averaging foreground and background hits. Compare raw guidance at four edges before changing the default. |
+| Bright TV content | The historical RR capture used the luminance mask. The mask derives history bias from the composite's brightness, so bright content can trigger it even when the reflecting surface is stationary. | Compare `LARP_DLSS_BIAS_MASK=title` and `fallback` separately with RR and sharpening fixed. Verify the logged source. Inspect raw reflection, resolved output and the image before sharpening to find the stage that introduces grain. Keep the existing mask if switching increases trails or worsens the TV picture. |
+| History across movement | The current history switch also changes the roughness floor. Both history variants extend tracing to 3× the stock range. | Isolate the range, history ramp and roughness floor. Within the reflection resolve, reject history per pixel at newly visible edges or where motion, depth or reflected-hit data disagree. Preserve history on stable matte areas. With the same sample budget, spend more of the existing work on low-confidence reflective pixels if the shader provides their classification. |
+
+For a control, record an elevator panel with a fixed viewer and moving
+subject, then the same panel with a fixed subject and moving viewer. Use the
+same seam in a front-on and shallow view. Compare residual grain after
+aligning the panel, the width of trails at the seam and the time to settle
+after the pan. Keep material roughness and edge detail. Repeat on a clear
+mirror and on the TV with its picture moving. Once that isolates the first
+bad stage, change one thing in that stage before stacking another filter.
+
+Reflection reprojection can use the apparent motion of a reflected hit and
+fall back to motion on the reflective surface where appropriate. A
+surface-aware neighborhood can also recover valid samples at disocclusion
+edges. These are reference techniques. Their applicability depends on which
+motion and hit data Omega can verify.
+[AMD reflection reprojection](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/#reprojection-pass)
+[NVIDIA specular input guidance](https://github.com/NVIDIA-RTX/NRD/blob/master/README.md#non-noisy-inputs)
+
 ## Acceptance
 
 Compare temporal variance in the same stationary panel regions, reflection
