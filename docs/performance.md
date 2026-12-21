@@ -13,6 +13,47 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## Omega FPS play-log baseline · 20 December 2026
+
+The owner confirmed this session used **Omega FPS**. The log recorded
+1920×1080 render → 1920×1080 output, DLSS preset K, hardware RT and DLSS
+Frame Generation at 4×. Ray Reconstruction and Neural Rendering were off.
+The table uses the base FPS counter. It excludes title and low-draw windows.
+Draw count is a workload proxy.
+
+| Draws/frame | Five-second windows | Median base FPS | Median frame time | Median CPU preparation | Median CPU copy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2,000–3,999 | 1,148 | 28.0 | 35.7 ms | 4.8 ms | 0.1 ms, 0.8 MB/frame |
+
+The matching windows reported zero pipeline-related drops or pending
+pipelines. Median GPU time was not available from this run. At the median,
+the 33.3 ms target is 2.4 ms away. This is a starting point for this scene
+range. It cannot establish performance in heavier scenes or with frame
+generation off.
+
+## In-flight write snapshot test · 21 December 2026
+
+Series X at 1920×1080 render → 1920×1080 output, hardware RT, DLSS preset K,
+Omega FPS, frame generation off and mods off. Both runs used one diagnostics
+binary and copies of the same Story save. The first run took 171 seconds to
+reach gameplay and started without a warm pipeline manifest. The second took
+61 seconds and loaded 105,187 manifest entries. Screenshots showed different
+camera directions and traffic despite the same timed input. The table is
+exploratory, and 1% lows approximate the median window's 99th-percentile
+present interval.
+
+| Phase | Snapshot | Windows | Base FPS | Frame ms | CPU prep ms | Estimated 1% low | Draws/frame | VRAM MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | Off | 8 | 31.15 | 32.10 | 15.80 | 23.42 | 4,133 | 9,175 |
+| Stationary | On | 8 | 30.65 | 32.60 | 14.60 | 22.30 | 4,586 | 9,388 |
+| Camera pans | Off | 4 | 26.10 | 38.25 | 16.15 | 17.51 | 5,225 | 9,235 |
+| Camera pans | On | 4 | 27.25 | 36.75 | 15.10 | 19.53 | 5,875 | 9,451 |
+
+No sampled window reported dropped pipeline work or backlog. Submission
+ordering violations and sends with unsent dependencies were zero. The
+workload differences prevent attributing the CPU preparation or FPS changes
+to the candidate. It stays disabled in the isolated build.
+
 ## Latest play-log observations · 19 December 2026
 
 The 17:30–18:45 ordinary play log from runner slot

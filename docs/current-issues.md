@@ -99,6 +99,24 @@ queue activity, matching draw and dispatch work, shadows and 1% lows.
 The two settings change the CPU/GPU workload split, so the stock mode stays
 optional until that comparison.
 
+## GPU dependency snapshot candidate
+
+The GPU submission planner, late blocker check and card-copy planner make
+independent copies of the same two in-flight write-range vectors. The
+isolated snapshot patch in the sibling `verify-flight-snapshot-202` worktree
+shares an immutable view of both vectors per flight generation. Its release
+and diagnostics builds passed. `OMEGA_FLIGHT_WRITE_SNAPSHOTS=1` enables the
+experiment in that build. The switch defaults to off.
+
+[The two gameplay checks](performance.md#in-flight-write-snapshot-test--21-december-2026)
+recorded different camera directions, startup cache states and draw counts.
+They established zero ordering violations and zero dropped pipeline work.
+They could not establish an FPS gain, so the patch remains in the isolated
+worktree. Improve the harness by sending menu confirmation only until the
+first gameplay frame and starting the stationary and pan phases relative to
+that frame. Use the same warmed manifest for both runs, save a reference
+image for each phase and verify repeatability before enabling the option.
+
 ## Upstream 0.7 experimental renderer review
 
 [Hotfix 2](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.7.0-hotfix2)
