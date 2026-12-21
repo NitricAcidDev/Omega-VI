@@ -325,6 +325,8 @@ internal sealed partial class UpdateWindow : Form
                 StandardErrorEncoding = new UTF8Encoding(false),
                 WorkingDirectory = sourceRef is null ? repo : AppContext.BaseDirectory,
             };
+            // Windows PowerShell must load its own modules even if Omega was opened from PowerShell 7.
+            start.Environment.Remove("PSModulePath");
             foreach (string argument in new[]
             {
                 "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file,
