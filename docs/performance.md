@@ -93,6 +93,25 @@ median of each window's 99th-percentile present time. The GPU-time field
 does not represent complete workload time, so use the logged GPU busy
 samples or a separate instrumentation pass for attribution.
 
+## Sandbox reflection baseline · 21 December 2026
+
+The copied Sandbox save used Series X, Omega Quality, 1920×1080 render
+→ 1920×1080 output, six recording threads, RR preset F, Neural Rendering on
+and frame generation off. With Kerosene loaded, the owner parked a fully
+chromed Bison and a red gloss Carbonizzare together and captured a side
+hold, continuous camera movement and a shallow front-angle hold. Both
+vehicles were saved as presets in the scratch profile.
+
+| Gameplay phase | Five-second windows | Median base FPS | Median frame time | Median draws/frame |
+| --- | ---: | ---: | ---: | ---: |
+| Mostly stationary side view | 19 | 19.4 | 51.6 ms | 8,921 |
+| Moving side view | 13 | 18.5 | 54.1 ms | 9,351 |
+
+There were no pipeline or indirect-execution drops in those windows. The
+runner recorded a PNG every 48 frames. The different camera workloads and
+capture overhead make this a visual baseline. Use an uncaptured run for
+the FPS comparison and a denser frame sequence for temporal grain.
+
 ## Latest play-log observations · 19 December 2026
 
 The 17:30–18:45 ordinary play log from runner slot
