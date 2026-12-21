@@ -464,6 +464,7 @@ new file mode 100644
             'scripts/Install-*.ps1',                      # -VodkaPreview alias and old process names
             'scripts/Pack-OmegaRelease.ps1',              # old process names
             'scripts/Move-OmegaMods.ps1',                 # old process names
+            'scripts/TrueKeys-Demo.ps1',                  # old process names and the external installer flag
             'docs/runner-build.md',                       # the table of old names that still work
             'scripts/tests/Test-RunnerBuild.ps1',         # this list
             'scripts/lib/RunnerBuild.ps1',                # old process names
@@ -472,6 +473,8 @@ new file mode 100644
             'tools/omega-launcher/LegacyNames.cs',        # the old names themselves
             'tools/omega-launcher-tests/Program.cs',      # checks of the old names
             'tools/omega-launcher/Updater.cs',            # the old launcher copy's name, in the update script
+            'tools/omega-launcher/Web/Backend.SixM.cs',   # filename in the external host layout
+            'tools/omega-launcher/Web/SixMProfile.cs',    # value in the external profile format
             'tools/omega-launcher/build.ps1'              # the same name, for old shortcuts
         )
         $hits = foreach ($file in (& git -C $repo ls-files)) {
