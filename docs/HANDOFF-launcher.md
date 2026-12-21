@@ -25,7 +25,9 @@ files. The publisher accepts the repository's OMEGA_NIGHTLY_RELEASE_TOKEN
 for that case and verifies the tag's SHA before uploading. Nightly caches the verified
 runner slot and upstream source by build inputs. A launcher-only commit can
 reuse that slot, and the build verifies its receipt before packaging. Stable uses the
-latest full release. The channel is shared by profiles and persists in
+latest full release. Both pinned Runner NG and standalone launchers use
+that installer. If GitHub rate-limits the API, Stable uses the official
+release page to find the tag and each asset's SHA-256 digest. The channel is shared by profiles and persists in
 nightly-updates.json.
 
 If no current prerelease is available, Setup or Update offers a local build

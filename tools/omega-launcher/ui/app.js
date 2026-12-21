@@ -1985,7 +1985,7 @@ function renderState() {
     b.hidden = !(u.waiting > 0 || buildCurrent);
     b.dataset.rebuild = String(buildCurrent);
     b.textContent = buildCurrent ? (setup.installed ? "Rebuild" : "Build runner")
-      : !u.nightly && !portable ? "View release"
+      : !u.nightly && !s.previewSelected ? "View release"
       : u.nightly && !u.nightlyDownloadReady ? "Nightly options" : "Update now";
     b.disabled = off;
   });

@@ -162,6 +162,8 @@ internal sealed partial class Backend
         using var request = UpdateRequest("/releases/latest");
         using var response = await UpdateClient.SendAsync(request);
         if (response.StatusCode == HttpStatusCode.NotFound) return (null, null);
+        if (StandaloneRelease.ApiLimited(response.StatusCode))
+            return (await StandaloneRelease.LatestStableTagOnWebAsync(UpdateClient, CancellationToken.None), null);
         response.EnsureSuccessStatusCode();
         using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
         var release = result.RootElement;
