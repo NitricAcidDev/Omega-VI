@@ -360,21 +360,21 @@
         <button class="btn u-check">Check for updates</button>
         <button class="btn u-releases">View releases</button>
         <button class="btn u-verify" hidden>Repair</button>
-        <button class="btn" id="repairRunnerPackage" hidden>Repair</button>
-        <button class="btn" id="openRunnerSetupLog" hidden>Open setup log</button>
         <button class="btn u-force" hidden>Force update</button>
         <button class="btn primary u-now" hidden>Update now</button>
       </div>
-      <p class="muted small" id="runnerInstallNote" role="status" hidden></p>
     </div>
     <div class="card setup-card" id="setupRunner" hidden>
-      <div class="card-head"><h3>Install Omega Runner NG</h3></div>
+      <div class="card-head"><h3>Omega Runner NG</h3><span id="setupRunnerChip" class="chip">Not installed</span></div>
       <p class="muted" id="runnerSetupDetail">Setup installs Omega Runner NG and its required runtimes.</p>
-      <div class="buttons">
+      <div class="buttons" id="runnerSetupActions">
         <button class="btn primary" id="installBundledRunner">Set up runner</button>
         <button class="btn" id="buildRunnerFromSource">Build from source</button>
         <button class="btn" id="chooseRunnerPackage" hidden>Choose runner package</button>
+        <button class="btn" id="repairRunnerPackage" hidden>Repair</button>
+        <button class="btn" id="openRunnerSetupLog" hidden>Open setup log</button>
       </div>
+      <p class="muted small" id="runnerInstallNote" role="status" hidden></p>
     </div>
     <div class="card setup-card">
       <div class="card-head"><h3>Game folder</h3><span id="setupGameChip" class="chip">Not set</span></div>

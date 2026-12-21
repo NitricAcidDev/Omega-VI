@@ -15,7 +15,9 @@ offered a local runner ZIP picker even when no ZIP was available. Setup
 now installs the verified Stable release package or builds the chosen source
 revision in Omega's managed checkout. Stable installs both update assets
 in the existing paths. Nightly uses the managed source build and reopens
-the same EXE. Recheck the first build on a PC that needs the build tools,
+the same EXE. The runner card remains visible after installation, and Setup
+and System identify the runner by its version and short build ID. Recheck
+the first build on a PC that needs the build tools,
 especially Windows elevation and restart handling.
 
 ## Unfocused launcher went blank during gameplay

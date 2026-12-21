@@ -53,7 +53,7 @@ internal sealed partial class Backend
         var selection = Path.Combine(root, "current.txt");
         if (!File.Exists(selection)) return null;
         var slot = File.ReadAllText(selection).Trim();
-        if (!Regex.IsMatch(slot, @"\Av063-[a-f0-9]{16}-[a-f0-9]{8}\z")) return null;
+        if (!Regex.IsMatch(slot, RunnerPackage.SlotNamePattern)) return null;
         var exe = Path.Combine(root, slot, "omega.exe");
         return File.Exists(exe) ? exe : null;
     }

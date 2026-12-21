@@ -1942,14 +1942,19 @@ function renderState() {
   const portable = !u.hasRepo;
   const off = !!u.busy || setup.busy;
   $("#homeSetup").hidden = !s.previewSelected || (setup.installed && s.gameValid);
-  $("#setupRunner").hidden = !s.previewSelected || setup.installed;
+  $("#setupRunner").hidden = !s.previewSelected;
+  $("#setupRunnerChip").textContent = setup.busy ? "Setting up" : setup.installed ? "Installed" : "Not installed";
+  $("#setupRunnerChip").classList.toggle("good", !!setup.installed && !setup.busy);
+  $("#runnerSetupActions").hidden = !!setup.installed && !portable && !setup.hasLog;
   $("#installBundledRunner").hidden = !!setup.installed;
   $("#installBundledRunner").disabled = !setup.canInstall;
   $("#buildRunnerFromSource").hidden = !!setup.installed || !!u.nightly;
   $("#buildRunnerFromSource").disabled = !setup.canInstall;
-  $("#runnerSetupDetail").textContent = u.nightly
-    ? "Omega downloads the source and installs the build tools it needs, then builds the runner and launcher."
-    : "Install the published runner and its runtimes. Building from source also installs missing build tools.";
+  $("#runnerSetupDetail").textContent = setup.installed
+    ? setup.version || "Version unavailable"
+    : u.nightly
+      ? "Omega downloads the source and installs the build tools it needs, then builds the runner and launcher."
+      : "Install the published runner and its runtimes. Building from source also installs missing build tools.";
   $("#chooseRunnerPackage").hidden = !!setup.installed;
   $("#chooseRunnerPackage").disabled = !setup.canInstall;
   $("#repairRunnerPackage").hidden = !s.previewSelected || !setup.installed || !portable;
