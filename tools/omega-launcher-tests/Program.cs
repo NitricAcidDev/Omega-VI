@@ -22,6 +22,12 @@ Check(UpdateVersions.ReleaseIsNewer("v1.2.0", null, "658") == true &&
 Check(UpdateVersions.ReleaseIsNewer("v1.3.0-nightly", "1.2.0", "900") is null,
     "Stable does not offer a nightly tag as a release");
 
+Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40), new string('b', 40)) == true,
+    "Switching to Stable offers the published build when Nightly has the same version");
+Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40), new string('a', 40)) == false &&
+      UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", "Main", new string('a', 40)) == false,
+    "Stable keeps the installed build when the published commit matches or is unspecified");
+
 // Stable setup uses only named downloads verified by the project's release metadata.
 {
     const string runnerUrl = "https://github.com/NitricAcidDev/Omega-VI/releases/download/v1.5.0/Omega-Runner-NG.zip";

@@ -4,7 +4,8 @@ namespace OmegaLauncher.Web;
 
 internal static class UpdateVersions
 {
-    internal static bool? ReleaseIsNewer(string tag, string? installedVersion, string? installedBuild)
+    internal static bool? ReleaseIsNewer(string tag, string? installedVersion, string? installedBuild,
+        string? publishedCommit = null, string? installedCommit = null)
     {
         if (!tag.StartsWith('v')) return null;
         var number = tag.AsSpan(1);
@@ -15,7 +16,9 @@ internal static class UpdateVersions
         var release = ParseReleaseVersion(number);
         if (release is null) return null;
         var installed = ParseReleaseVersion(installedVersion.AsSpan());
-        return installed is null || release > installed;
+        return installed is null || release > installed ||
+            (release == installed && StandaloneRelease.ValidCommit(publishedCommit) &&
+             StandaloneRelease.ValidCommit(installedCommit) && publishedCommit != installedCommit);
     }
 
     private static Version? ParseReleaseVersion(ReadOnlySpan<char> value) =>
