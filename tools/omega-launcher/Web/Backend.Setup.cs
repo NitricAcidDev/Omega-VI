@@ -157,14 +157,17 @@ internal sealed partial class Backend
         return request;
     }
 
-    private static async Task<string?> LatestStableReleaseAsync()
+    private static async Task<(string? Tag, string? Commit)> LatestStableReleaseAsync()
     {
         using var request = UpdateRequest("/releases/latest");
         using var response = await UpdateClient.SendAsync(request);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (response.StatusCode == HttpStatusCode.NotFound) return (null, null);
         response.EnsureSuccessStatusCode();
         using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
-        return result.RootElement.GetProperty("tag_name").GetString();
+        var release = result.RootElement;
+        if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
+            return (null, null);
+        return (release.GetProperty("tag_name").GetString(), release.GetProperty("target_commitish").GetString());
     }
 
     private static async Task<string> LatestMainCommitAsync()

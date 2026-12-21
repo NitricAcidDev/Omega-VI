@@ -19,7 +19,12 @@ path. The adjacent bundle ZIP remains available for first setup.
 Nightly compares the installed launcher commit to Main and fetches the
 prerelease tagged for that exact commit. The Nightly workflow builds each
 commit pushed to Main, then publishes the standalone launcher, runner package,
-and source archives after packaging succeeds. Stable continues to use the
+and source archives after packaging succeeds. GitHub can require Contents
+and Workflows write access to create tags on commits with different workflow
+files. The publisher accepts the repository's OMEGA_NIGHTLY_RELEASE_TOKEN
+for that case and verifies the tag's SHA before uploading. Nightly caches the verified
+runner slot and upstream source by build inputs. A launcher-only commit can
+reuse that slot, and the build verifies its receipt before packaging. Stable uses the
 latest full release. The channel is shared by profiles and persists in
 nightly-updates.json.
 
@@ -37,6 +42,8 @@ limit derived from the maximum ZIP entry count and keeps validating each file.
 
 Developer checkout updates still fast-forward the selected checkout.
 Setup shows the installed runner's executable version and short build ID.
+New runner builds use the same release version as the launcher. A Stable
+check also offers the published build when a Nightly shares its version.
 The runner card holds first-time setup, standalone repair, and the setup
 log. System uses the same version label.
 The launcher and 89 offline checks passed. A packaged runner and missing
@@ -147,7 +154,7 @@ The shared Mods updater compares SixM's Windows-registered version with
 official releases and verifies the exact setup selected for an update.
 When GitHub rate-limits the API, fresh installs use the publisher's
 download page and checksum. Exact updates use their release checksum file.
-The SixM handoff stages Omega as an unreviewed VODKA-family fork and
+The SixM handoff stages Omega in SixM and
 prefills the game and host folders. The official Prepare command returned
 success for an isolated copy of Omega and created separate saves. A live
 join still needs verification. The Mods button and start tile use the same

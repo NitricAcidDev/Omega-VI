@@ -257,8 +257,9 @@ internal sealed partial class Backend
                     var release = await StandaloneRelease.FindNightlyAsync(UpdateClient, commit, CancellationToken.None);
                     return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit);
                 }
-                string? tag = await LatestStableReleaseAsync();
-                int? count = tag is null ? 0 : UpdateVersions.ReleaseIsNewer(tag, ReleaseVersion, BuiltVersion) switch
+                var (tag, publishedCommit) = await LatestStableReleaseAsync();
+                int? count = tag is null ? 0 : UpdateVersions.ReleaseIsNewer(tag, ReleaseVersion, BuiltVersion,
+                    publishedCommit, BuiltMetadata("OmegaSourceCommit")) switch
                 {
                     true => 1,
                     false => 0,
