@@ -48,8 +48,32 @@ New runner builds use the same release version as the launcher. A Stable
 check also offers the published build when a Nightly shares its version.
 The runner card holds first-time setup, standalone repair, and the setup
 log. System uses the same version label.
-The launcher and 89 offline checks passed. A packaged runner and missing
-metadata verified the version label and short build ID fallback.
+## Verification and open checks
+
+| Change | Evidence |
+| --- | --- |
+| Stable v1.6.0 standalone setup | Downloaded and verified both published assets. Installed the runner and its runtimes in isolated storage. v1.5.0 rejected the released ZIP's 27 KB manifest because its limit was 16 KiB. The fix verified every entry in that ZIP. |
+| Managed checkout | Reproduced the hidden Git directory error in Windows PowerShell. The fixed helper validated a hidden directory and fetched the exact requested commit in an isolated checkout. |
+| Pinned Stable rate-limit fallback | Repeated the query through GitHub's public release URL and verified the runner download against the digest on the asset page. |
+| Nightly publication and CI | GitHub produced and published the 777892b3 prerelease. The 8c34ecb8 prerelease used a locally verified runner and launcher packaged from the exact commit. The runner-build job passed both its 32 tests and patch application. |
+| Sandbox, version, and mods | The Nightly runner build returned 117 graphics catalog rows. Its Windows product version and the launcher's release version are both 1.6.0. The launcher passed 102 checks, including explicit settings and mod defaults. |
+
+New profiles load Kerosene only in Sandbox when it is installed. Other
+optional mods start off. Use Mods to turn on custom mods and multiplayer.
+Built-in SafeExit and the offline simulation adjustment are opt-in in
+launcher Settings. Explicit stored settings take precedence.
+
+The owner still needs to verify the menu caption and mode-specific loading
+in gameplay. The clean-machine source fallback needs an elevation and
+restart test. The runner cache needs a clean and warm GitHub comparison
+before reporting any time savings. GitHub rejected an early attempt to tag
+a commit whose workflow files differed from Main. Exact tags were created
+for the affected builds. For future restricted commits, check for an
+existing matching tag before asking for a scoped release credential.
+
+- [Stable v1.6.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.6.0)
+- [Verified Nightly at 8c34ecb8](https://github.com/NitricAcidDev/Omega-VI/releases/tag/nightly-8c34ecb871d865446205c2518317b6f2b0ee5fd9)
+- [Passing runner-build CI](https://github.com/NitricAcidDev/Omega-VI/actions/runs/50889033435/job/157080164935)
 
 ## Shader cache notice
 
