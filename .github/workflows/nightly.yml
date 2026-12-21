@@ -51,5 +51,7 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/nightly-package.yml
+    secrets:
+      release_token: ${{ secrets.OMEGA_NIGHTLY_RELEASE_TOKEN }}
     with:
       commit: ${{ matrix.commit }}

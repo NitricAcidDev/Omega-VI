@@ -6,6 +6,9 @@ on:
       commit:
         type: string
         required: true
+    secrets:
+      release_token:
+        required: false
 
 permissions:
   contents: read
@@ -28,7 +31,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Restore the runner build for these inputs
+        id: runner-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/Omega/Omega-RunnerNG
+            target/omega-runner/upstream-*
+          key: omega-nightly-runner-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tools/omega-launcher/OmegaLauncher.csproj', 'runner/manifest.json', 'runner/patches/**', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
       - name: Install the Rust toolchain
+        if: steps.runner-cache.outputs.cache-hit != 'true'
         run: rustup toolchain install
       - name: Build the runner and package the launcher
         shell: powershell
@@ -62,7 +74,7 @@ jobs:
       - name: Publish the commit's prerelease
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.release_token || github.token }}
           GH_REPO: ${{ github.repository }}
           NIGHTLY_COMMIT: ${{ inputs.commit }}
         run: |
@@ -71,11 +83,19 @@ jobs:
           files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip
                  packages/Omega-VI-Source.zip packages/Runner-Upstream-Source.zip)
           for file in "${files[@]}"; do test -s "$file"; done
-          if release=$(gh release view "$tag" --json isDraft,isPrerelease,targetCommitish); then
-            jq -e --arg sha "$NIGHTLY_COMMIT" '.isPrerelease and .targetCommitish == $sha' <<< "$release" > /dev/null
+          if ! tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
+            if ! tagged=$(gh api --method POST "repos/$GH_REPO/git/refs" \
+                -f ref="refs/tags/$tag" -f sha="$NIGHTLY_COMMIT" --jq '.object.sha'); then
+              echo "::error::GitHub rejected tag creation. For commits that change workflows, use OMEGA_NIGHTLY_RELEASE_TOKEN with Contents and Workflows write access."
+              exit 1
+            fi
+          fi
+          test "$tagged" = "$NIGHTLY_COMMIT"
+          if release=$(gh release view "$tag" --json isDraft,isPrerelease); then
+            jq -e '.isPrerelease' <<< "$release" > /dev/null
             if jq -e '.isDraft == false' <<< "$release" > /dev/null; then exit 0; fi
           else
-            gh release create "$tag" --target "$NIGHTLY_COMMIT" --draft --prerelease --latest=false \
+            gh release create "$tag" --verify-tag --target "$NIGHTLY_COMMIT" --draft --prerelease --latest=false \
               --title "Nightly ${NIGHTLY_COMMIT:0:7}" \
               --notes "Windows launcher and Runner NG built from Main commit $NIGHTLY_COMMIT."
           fi
