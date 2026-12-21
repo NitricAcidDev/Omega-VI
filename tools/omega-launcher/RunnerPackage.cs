@@ -9,6 +9,7 @@ namespace OmegaLauncher;
 internal static class RunnerPackage
 {
     internal const string FileName = "Omega Runner NG.zip";
+    internal const string SlotNamePattern = @"\Av063-([a-f0-9]{16})-[a-f0-9]{8}\z";
     internal static string Root => Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
     private static readonly string[] CoreFiles = ["omega.exe", "graphics.tsv", "LICENSE",
         "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/CREDITS.txt"];
@@ -17,6 +18,23 @@ internal static class RunnerPackage
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Package(string Build, Dictionary<string, string> Files, int ShaderCacheRevision = 0);
     internal sealed record ShaderCacheBuild(int ShaderCacheRevision, bool ShaderCacheUpdate);
+
+    internal static string DisplayVersion(string runner)
+    {
+        string slot = Path.GetFileName(Path.GetDirectoryName(runner)) ?? "";
+        var match = Regex.Match(slot, SlotNamePattern);
+        string build = match.Success ? "Build " + match.Groups[1].Value[..7] : "";
+        string? version = null;
+        try
+        {
+            if (Version.TryParse(FileVersionInfo.GetVersionInfo(runner).ProductVersion, out var product))
+                version = product is { Build: >= 0, Revision: 0 } ? product.ToString(3) : product.ToString();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
+
+        if (version is null) return build.Length == 0 ? "Version unavailable" : build;
+        return build.Length == 0 ? $"Version {version}" : $"Version {version} · {build}";
+    }
 
     internal static ShaderCacheBuild? ReadShaderCacheBuild(string runner)
     {
@@ -47,7 +65,7 @@ internal static class RunnerPackage
             Directory.CreateDirectory(stage);
             var (build, shaderCacheRevision) = Extract(packagePath, stage);
             ShaderCacheBuild? oldCache = previous?.Trim() is { } oldSlot &&
-                Regex.IsMatch(oldSlot, @"\Av063-[a-f0-9]{16}-[a-f0-9]{8}\z")
+                Regex.IsMatch(oldSlot, SlotNamePattern)
                 ? ReadShaderCacheBuild(Path.Combine(Root, oldSlot, "omega.exe")) : null;
             bool shaderCacheUpdate = oldCache is not null && (shaderCacheRevision > oldCache.ShaderCacheRevision ||
                 (shaderCacheRevision == oldCache.ShaderCacheRevision && oldCache.ShaderCacheUpdate));

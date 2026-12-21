@@ -93,7 +93,8 @@ internal sealed partial class Launcher
         {
             string? slot = inputs.PreviewRunner is { } previewRunner ? Path.GetDirectoryName(previewRunner) : null;
             checks.Add(new("Omega VI runner", runner ? Level.Ok : Level.Required,
-                slot ?? "Install Omega Runner NG in Setup & Updates."));
+                inputs.PreviewRunner is { } executable ? RunnerPackage.DisplayVersion(executable)
+                    : "Install Omega Runner NG in Setup & Updates."));
             if (slot is not null)
             {
                 bool custom = inputs.StreamlineFolder.Length > 0;

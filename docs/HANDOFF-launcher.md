@@ -24,9 +24,12 @@ the published tag. Setup uses that path automatically for an older Stable
 release without a verified runner package. The channel is shared by
 launcher profiles and persists in `nightly-updates.json`.
 
-Developer checkout updates still fast-forward the selected checkout. Repair
-verifies the installed runner or offers to download and reinstall it.
-The Updates card links to the setup log.
+Developer checkout updates still fast-forward the selected checkout.
+Setup shows the installed runner's executable version and short build ID.
+The runner card holds first-time setup, standalone repair, and the setup
+log. System uses the same version label.
+The launcher and 89 offline checks passed. A packaged runner and missing
+metadata verified the version label and short build ID fallback.
 
 ## Shader cache notice
 
