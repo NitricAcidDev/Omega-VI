@@ -18,7 +18,7 @@ diff --git a/crates/larp-gpu/src/overlay/start.rs b/crates/larp-gpu/src/overlay/
          Tile::Story => ("STORY".to_owned(), single_line(Single::Story, "Your story saves", gate)),
          Tile::SoloSandbox => ("SANDBOX".to_owned(), if tile.selectable() {
 -            single_line(Single::Sandbox, "From the chapter one save", gate)
-+            single_line(Single::Sandbox, "Your Building a Life save", gate)
++            single_line(Single::Sandbox, "Chapter 1 Sandbox", gate)
          } else {
 -            "Needs the chapter one save".to_owned()
 +            "Needs the Building a Life save".to_owned()
