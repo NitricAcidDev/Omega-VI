@@ -32,7 +32,10 @@ either failure should open the v1.6.0 standalone directly. The public
 v1.6.0 Stable assets downloaded and verified successfully, and runner setup
 installed its runtimes under isolated storage. The recurrent runner-build
 failure came from stale naming exceptions in its test suite. Existing
-compatibility identifiers are covered by scoped exceptions.
+compatibility identifiers are covered by scoped exceptions. Stable checks
+could fail on pinned launcher copies under GitHub's shared API rate limit.
+Stable now falls back to the official release page and its published asset
+digests. Pinned and standalone Runner NG launchers use the same installer.
 
 ## Unfocused launcher went blank during gameplay
 

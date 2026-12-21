@@ -91,6 +91,22 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
     }
 }
 
+{
+    const string tag = "v1.6.0";
+    string url = $"/{StandaloneRelease.Repository}/releases/download/{tag}/{StandaloneRelease.RunnerAsset}";
+    string digest = new('a', 64);
+    string row = $"""<li><a href="{url}">Runner</a><clipboard-copy value="sha256:{digest}"></clipboard-copy></li>""";
+    var release = StandaloneRelease.ReadStableWebAssets(tag, row);
+    Check(release.Runner?.Digest == digest && release.Runner.Url.AbsoluteUri == "https://github.com" + url,
+        "Stable web fallback selects the expected asset and its published digest");
+    Check(StandaloneRelease.ReadStableWebAssets(tag, row.Replace(url, "/other/project/download/runner.zip")).Runner is null,
+        "Stable web fallback ignores assets from other repositories");
+    bool repeated = false;
+    try { StandaloneRelease.ReadStableWebAssets(tag, row + row); }
+    catch (InvalidDataException) { repeated = true; }
+    Check(repeated, "Stable web fallback rejects duplicate assets");
+}
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";

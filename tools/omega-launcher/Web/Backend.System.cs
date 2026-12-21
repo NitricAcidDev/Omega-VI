@@ -322,7 +322,7 @@ internal sealed partial class Backend
         if (installingRunner) return new { toast = "Wait for runner setup to finish." };
         if (PreviewMode && nightlyUpdates && !overwrite && !rebuild)
             return await StartNightlySetup();
-        if (repo is null && PreviewMode)
+        if (PreviewMode && !nightlyUpdates && !rebuild)
         {
             if (stableRelease is { } published) return await StartStableSetup(published, runnerOnly: false);
             CheckForUpdates();

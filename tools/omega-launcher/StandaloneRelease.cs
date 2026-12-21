@@ -15,7 +15,7 @@ internal static class StandaloneRelease
     internal const string BundleAsset = "Omega-VI-Windows-x64.zip";
     private const long Limit = 256L * 1024 * 1024;
 
-    internal sealed record Asset(Uri Url, long Size, string Digest);
+    internal sealed record Asset(Uri Url, long? Size, string Digest);
     internal sealed record Release(string Tag, Asset? Runner, Asset? Launcher, Asset? Bundle);
 
     internal static bool ValidTag(string? tag) =>
@@ -75,11 +75,75 @@ internal static class StandaloneRelease
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await client.SendAsync(request, cancel);
         if (nightly && response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!nightly && ApiLimited(response.StatusCode))
+        {
+            string? expected = tag == "latest" ? await LatestStableTagOnWebAsync(client, cancel) : tag;
+            if (expected is null) return null;
+            return await FindStableOnWebAsync(client, expected, cancel);
+        }
         response.EnsureSuccessStatusCode();
         using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancel), cancellationToken: cancel);
         var release = Read(json.RootElement, nightly ? tag : null);
         if (tag != "latest" && tag != release.Tag) throw new InvalidDataException("The release returned the wrong tag.");
         return release;
+    }
+
+    internal static bool ApiLimited(HttpStatusCode status) =>
+        status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests;
+
+    internal static async Task<string?> LatestStableTagOnWebAsync(HttpClient client, CancellationToken cancel)
+    {
+        const string path = "/" + Repository + "/releases/tag/";
+        using var request = new HttpRequestMessage(HttpMethod.Head, $"https://github.com/{Repository}/releases/latest");
+        using var response = await client.SendAsync(request, cancel);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        var url = response.RequestMessage?.RequestUri;
+        if (url is not null && url.Scheme == Uri.UriSchemeHttps && url.Host == "github.com" && url.IsDefaultPort &&
+            url.AbsolutePath.StartsWith(path, StringComparison.Ordinal) && url.Query.Length == 0)
+        {
+            string tag = url.AbsolutePath[path.Length..];
+            if (ValidTag(tag)) return tag;
+        }
+        throw new InvalidDataException("GitHub did not redirect to a published Stable tag.");
+    }
+
+    private static async Task<Release> FindStableOnWebAsync(HttpClient client, string tag, CancellationToken cancel)
+    {
+        var url = new Uri($"https://github.com/{Repository}/releases/expanded_assets/{tag}");
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
+        response.EnsureSuccessStatusCode();
+        if (response.RequestMessage?.RequestUri != url)
+            throw new InvalidDataException("GitHub did not return the requested Stable assets.");
+        await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024, cancel);
+        return ReadStableWebAssets(tag, await response.Content.ReadAsStringAsync(cancel));
+    }
+
+    internal static Release ReadStableWebAssets(string tag, string html)
+    {
+        if (!ValidTag(tag)) throw new InvalidDataException("Invalid Stable release tag.");
+        string[] names = [RunnerAsset, LauncherAsset, BundleAsset, "Omega Launcher.exe", "Omega-VI-Launcher.exe"];
+        var assets = new Dictionary<string, Asset>(StringComparer.Ordinal);
+        var rows = Regex.Matches(html, @"<li\b[^>]*>(.*?)</li>", RegexOptions.Singleline, TimeSpan.FromSeconds(2));
+        foreach (Match row in rows)
+        {
+            string markup = row.Groups[1].Value;
+            foreach (string name in names)
+            {
+                string path = $"/{Repository}/releases/download/{tag}/{Uri.EscapeDataString(name)}";
+                if (!markup.Contains($"href=\"{path}\"", StringComparison.Ordinal)) continue;
+                if (Regex.Matches(markup, @"\bhref=", RegexOptions.None, TimeSpan.FromSeconds(1)).Count != 1)
+                    throw new InvalidDataException("A GitHub asset row included multiple links.");
+                var checksums = Regex.Matches(markup, @"\bvalue=""sha256:([a-fA-F0-9]{64})""",
+                    RegexOptions.None, TimeSpan.FromSeconds(1));
+                if (checksums.Count != 1 || !assets.TryAdd(name, new(new Uri("https://github.com" + path),
+                        null, checksums[0].Groups[1].Value)))
+                    throw new InvalidDataException($"GitHub did not return a unique checksum for {name}.");
+            }
+        }
+        return new(tag, assets.GetValueOrDefault(RunnerAsset), assets.GetValueOrDefault(LauncherAsset) ??
+            assets.GetValueOrDefault("Omega Launcher.exe") ?? assets.GetValueOrDefault("Omega-VI-Launcher.exe"),
+            assets.GetValueOrDefault(BundleAsset));
     }
 
     internal static async Task DownloadAsync(HttpClient client, Asset asset, string destination, CancellationToken cancel)
@@ -90,16 +154,18 @@ internal static class StandaloneRelease
         await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[65536];
+        long? expected = asset.Size ?? response.Content.Headers.ContentLength;
         long bytes = 0;
         int read;
         while ((read = await input.ReadAsync(buffer, cancel)) != 0)
         {
             bytes += read;
-            if (bytes > asset.Size) throw new InvalidDataException("The release download exceeded its published size.");
+            if (bytes > Limit || bytes > expected) throw new InvalidDataException("The release download exceeded its size limit.");
             digest.AppendData(buffer.AsSpan(0, read));
             await output.WriteAsync(buffer.AsMemory(0, read), cancel);
         }
-        if (bytes != asset.Size || !Convert.ToHexString(digest.GetHashAndReset()).Equals(asset.Digest, StringComparison.OrdinalIgnoreCase))
+        if (bytes == 0 || (expected is not null && bytes != expected) ||
+            !Convert.ToHexString(digest.GetHashAndReset()).Equals(asset.Digest, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The download did not match the published release asset.");
     }
 
