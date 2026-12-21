@@ -4,7 +4,9 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 ## Current state · 18 December 2026
 
-Omega Runner NG is the only runner. Done: the reflection grain fix, the photo export fix and the glyph fixes. Still open: dusk sun glare on water, and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
+Omega Runner NG is the only runner. The photo export and glyph fixes landed.
+Reflection grain tuning landed, and noise during motion and at shallow angles
+is still open alongside dusk sun glare on water and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
 ## Unfocused launcher went blank during gameplay
 
@@ -60,7 +62,13 @@ The owner reported flicker on still TV glass and matte elevator panels,
 with visible noise around moving reflections. See the
 [reflection stability plan](reflection-stability-plan.md) for stationary,
 moving subject, camera-pan and shallow-angle checks. The screenshots
-identify test scenes. No temporal capture has verified the cause.
+identify test scenes. The latest code audit found that the default RR map
+lacks a specular-motion slot, camera and hit guides can have different ages,
+and the reduced-resolution hit guide uses nearest-neighbor lookup. A
+previous RR run also selected the brightness-based bias mask. These are
+separate leads. Check them against the title-only resolve, which is the path
+Omega FPS uses with RR off. Run the stationary, motion and grazing-angle
+checks before changing either preset.
 
 ## Omega FPS preset and CPU recording threads
 
