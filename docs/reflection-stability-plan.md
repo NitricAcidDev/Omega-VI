@@ -85,6 +85,28 @@ motion and hit data Omega can verify.
 [AMD reflection reprojection](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/#reprojection-pass)
 [NVIDIA specular input guidance](https://github.com/NVIDIA-RTX/NRD/blob/master/README.md#non-noisy-inputs)
 
+## Console motion reference
+
+The owner's 8.8-second console reference shows a black pickup beside fuel
+pumps. Around 1–2 seconds, the highlight travels across the hood and
+windshield as the viewpoint shifts. The hood and windshield boundaries
+remain defined. Around 6–8 seconds, the roof and bed remain stable as the
+view rotates farther around the truck. The separate red-truck still
+identifies the narrow curved chrome strip as another test surface.
+Preserve the finish and the fine reflected detail while removing temporal
+blur, trails and grain.
+
+The latest runner checks used a roadside checkpoint and did not reproduce
+the fuel-pump composition. Title-only bias reported no usable mask in that
+checkpoint. It provided no evidence that removing the luminance fallback
+improves a matched moving reflection. Use a copied save beside a stationary
+reflective vehicle or the indoor glass and capture both a shallow pan and
+a stationary hold. Compare the reflected feature after aligning the
+vehicle outline, and independently measure edge contrast and residual
+grain. To approach the console output, compare the title's own resolve and
+upscaler as a separate reference while keeping the Omega Quality benchmark
+and its model settings fixed.
+
 ## Acceptance
 
 Compare temporal variance in the same stationary panel regions, reflection
