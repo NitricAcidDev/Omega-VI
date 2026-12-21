@@ -107,6 +107,13 @@ rays after the history decision. The diagnostics build, five targeted tests,
 and the 117-row graphics catalog smoke check passed. Before publishing the
 runner patch, verify it on the parked-car benchmark and at the TV or elevator.
 
+Ramp 5 reached the parked Bison. The approval service interrupted the
+transition, and the later ramp-3 run stayed at the copied player picker
+until it timed out. Both settings logged the intended values. Resume at
+the ramp-3 side hold and cinematic views, then time a matched pair with
+capture off if the reflection comparison shows an improvement.
+[Trial notes](performance.md#reflection-history-trial--21-december-2026)
+
 ## Omega FPS preset and CPU recording threads
 
 The old Omega FPS preset correctly stored the reflection-tuning switches as
@@ -900,6 +907,16 @@ lists and the same fat-LTO, one-codegen-unit x86-64-v3 build. Compare worker
 placement and submission waits with matched settings before changing the
 scheduler. VCRR's published results are from an RTX 4060 Laptop and do
 not establish an Omega FPS gain. [VCRR results](https://github.com/sh4rron/vcrr#where-it-stands)
+
+VCRR v0.4.0 adds gameplay-trained LLVM PGO and reports faster submission
+and lower frame-time tails. Omega already has opt-in submit-ahead and
+texture-layout caching. The existing submit-ahead trials diverged in draw
+workload. A focused source comparison should start with the streamed
+mip path's avoidable copies, then compare PGO separately against the same
+Omega build without profile data. Verify translated shader output before
+adopting upstream float optimizations. VCRR's 1440p DLSS Quality numbers
+do not establish an Omega native-1080p gain.
+[VCRR v0.4.0 notes](https://github.com/sh4rron/vcrr/releases/tag/v0.4.0)
 
 **VI-MP first installation.** The install completed with Load VI-MP off,
 so the runner omitted its tile even when the package and game build were

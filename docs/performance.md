@@ -146,6 +146,27 @@ shipped. The next experiment is the existing longer-history switch with
 a fixed denoiser, fixed time of day and the same parked cars. Follow any
 visual gain with capture-disabled timing.
 
+## Reflection history trial · 21 December 2026
+
+The scratch runner isolated ramp 5 from ramp 3. It used the copied
+Sandbox save, Series X, native 1920×1080 render and output, hardware RT,
+six recording threads and Frame Generation, Ray Reconstruction and
+Neural Rendering off. Logs verified the title roughness floor and
+extended trace range in both configurations. After startup drained
+its pipeline queue, ramp 5 captured the parked chrome Bison.
+
+| Ramp 5 gameplay phase | Five-second windows | Median base FPS | Median frame ms | Present p95 ms | Draws/frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Side hold | 15 | 22.4 | 44.7 | 60.7 | 8,862 |
+| Cinematic views | 17 | 23.6 | 42.3 | 59.8 | 6,688 |
+
+Present p95 is the median of each window's 95th-percentile interval.
+Both phases used internal frame captures. The sampled intervals
+reported zero pipeline drops, pending pipelines and indirect drops.
+The ramp-3 run passed shader preparation but timed out at the local
+player picker. Only ramp 5 reached the truck, so keep the shipped
+ramp and repeat with the same parked scene before selecting a winner.
+
 ## Latest play-log observations · 19 December 2026
 
 The 17:30–18:45 ordinary play log from runner slot
