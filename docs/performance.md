@@ -61,6 +61,38 @@ ordering violations and sends with unsent dependencies were zero. The
 workload differences prevent attributing the CPU preparation or FPS changes
 to the candidate. It stays disabled in the isolated build.
 
+## Omega Quality recording threads and bias mask · 21 December 2026
+
+Four diagnostics runs used the previous copied Story save, Series X,
+1920×1080 render → 1920×1080 output, hardware RT, Omega Quality, RR preset F,
+Neural Rendering on, and frame generation off. Each measured run loaded
+the same warm pipeline manifest with 105,187 entries. Internal frame
+capture was enabled. Samples below start 10 seconds after the first
+upscaler evaluation and exclude windows below 2,000 draws.
+
+| Title recording threads | RR bias policy and logged source | Windows | Avg. base FPS | Median frame ms | CPU prep ms | Estimated 1% low | Draws/frame | Avg. VRAM MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | Auto, luminance | 12 | 24.63 | 40.60 | 12.55 | 12.45 | 4,126 | 10,150 |
+| 5 | Auto, luminance | 12 | 22.77 | 43.85 | 12.90 | 11.32 | 3,355 | 9,969 |
+| 6 | Title only, none available | 11 | 20.10 | 51.40 | 13.10 | 10.03 | 3,428 | 10,305 |
+| 5 | Title only, none available | 20 | 24.02 | 40.70 | 13.70 | 11.96 | 4,168 | 10,186 |
+
+The first logged camera positions agreed to within 0.03 title-coordinate
+units and the forward vectors were nearly identical. The captures then
+diverged. Two runs stayed in the opening view while the others moved into
+roadside traffic. Two scheduled confirmation presses and time-based pan
+commands could land in different phases as startup took 50–96 seconds.
+Reject these runs as a matched comparison. Neither five threads nor
+changing the bias mask demonstrated a repeatable improvement.
+
+No counted window reported pipeline drops. Six threads with the title-only
+mask reached two pending pipelines. CPU copies were about 0.1 ms and
+0.8–0.9 MB per frame at the medians. Submission ordering violations and
+sends with unsent dependencies were zero. The FPS estimates use the
+median of each window's 99th-percentile present time. The GPU-time field
+does not represent complete workload time, so use the logged GPU busy
+samples or a separate instrumentation pass for attribution.
+
 ## Latest play-log observations · 19 December 2026
 
 The 17:30–18:45 ordinary play log from runner slot

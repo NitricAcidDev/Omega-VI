@@ -70,6 +70,15 @@ separate leads. Check them against the title-only resolve, which is the path
 Omega FPS uses with RR off. Run the stationary, motion and grazing-angle
 checks before changing either preset.
 
+The console reference establishes the moving highlight and sharp panel
+edges on a pickup at a fuel pump as the target. The four Omega Quality
+trials loaded the same initial save but did not keep the same angle and
+traffic through movement. Title-only bias found no usable title mask.
+Keep the current defaults and repeat on a stationary reflective vehicle
+or the indoor glass from a matching save. Gate camera input on the
+actual playable state and verify the entire pan and its endpoint from
+the recorded sequence. [Trial results](performance.md#omega-quality-recording-threads-and-bias-mask--21-december-2026)
+
 ## Omega FPS preset and CPU recording threads
 
 The old Omega FPS preset correctly stored the reflection-tuning switches as
