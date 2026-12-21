@@ -30,7 +30,7 @@ internal static class RunnerPackage
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    internal static void Install(string packagePath, string logPath, Func<bool> gameRunning)
+    internal static void Install(string packagePath, string logPath, Func<bool> gameRunning, Action? activateLauncher = null)
     {
         Directory.CreateDirectory(Root);
         using var lease = new FileStream(Path.Combine(Root, "package-install.lock"), FileMode.OpenOrCreate,
@@ -69,7 +69,20 @@ internal static class RunnerPackage
             slot = target;
             File.WriteAllText(pending, version);
             File.Move(pending, selection, overwrite: true);
+            // Keep a usable selected slot even if restoring the old pointer fails.
             slot = null;
+            try { activateLauncher?.Invoke(); }
+            catch
+            {
+                if (previous is null) File.Delete(selection);
+                else
+                {
+                    File.WriteAllText(pending, previous);
+                    File.Move(pending, selection, overwrite: true);
+                }
+                slot = target;
+                throw;
+            }
         }
         finally
         {
@@ -84,8 +97,9 @@ internal static class RunnerPackage
         if (new FileInfo(path).Length > MaxCoreFile)
             throw new InvalidDataException("The runner package is too large.");
         using var archive = ZipFile.OpenRead(path);
-        if (archive.Entries.Count != CoreFiles.Length + 1 &&
-            archive.Entries.Count != CoreFiles.Length + SafeExitFiles.Length + 1)
+        if (archive.Entries.Count <= CoreFiles.Length || archive.Entries.Count > 512 ||
+            archive.Entries.Any(e => e.Length < 0 || e.Length > MaxCoreFile) ||
+            archive.Entries.Sum(e => e.Length) > 512L * 1024 * 1024)
             throw new InvalidDataException("Choose an Omega Runner NG package from the project releases.");
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
         foreach (var entry in archive.Entries)
@@ -96,6 +110,8 @@ internal static class RunnerPackage
         using var input = manifest.Open();
         var package = JsonSerializer.Deserialize<Package>(input, Json);
         string[] requiredFiles = entries.Keys.Any(SafeExitFiles.Contains) ? [.. CoreFiles, .. SafeExitFiles] : CoreFiles;
+        requiredFiles = [.. requiredFiles, .. entries.Keys.Where(name => Regex.IsMatch(name,
+            @"\Ashader-replace/(?:nvidia-od/)?[a-f0-9]{16}\.(?:compute|pixel|vertex|mesh)\.(?:dxil|views|interface|cbvs|srvs|tsrvs|tuavs)\z"))];
         if (package?.Build is not { } build || !Regex.IsMatch(build, @"\A[a-f0-9]{16}\z") ||
             package.ShaderCacheRevision < 0 || package.Files is null || package.Files.Count != requiredFiles.Length || entries.Count != requiredFiles.Length + 1)
             throw new InvalidDataException("The runner package has an invalid version or file list.");

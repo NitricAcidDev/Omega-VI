@@ -17,7 +17,7 @@ namespace OmegaLauncher.Web;
 /// replaced while it is open; it runs the update script (Launcher.UpdateScript)
 /// hidden, with no console window, and reopens the launcher when it is done.
 /// Without WebView2 the script runs in its own console window as before.
-internal sealed class UpdateWindow : Form
+internal sealed partial class UpdateWindow : Form
 {
     private const string Origin = "https://omega.local/";
     private static readonly Color Background = Color.FromArgb(18, 13, 26);
@@ -40,6 +40,12 @@ internal sealed class UpdateWindow : Form
     private readonly string shortcutDir;
     private readonly bool overwrite;
     private readonly bool rebuildOnly;
+    private readonly string? portableTarget;
+    private readonly string? releaseTag;
+    private readonly string? sourceRef;
+    private readonly bool runnerOnly;
+    private bool installingRelease;
+    private CancellationTokenSource? releaseCancel;
     private readonly string? demo;
     private readonly string? screenshot;
     private int launcherPid;
@@ -70,13 +76,15 @@ internal sealed class UpdateWindow : Form
     /// Starts the update for the launcher that calls it, which closes next: the update
     /// window from a copy of this launcher, or (no WebView2) the script in a console.
     /// Returns why it could not start, or null.
-    internal static string? Start(string repo, string shortcutDir, bool overwrite, bool rebuildOnly)
+    internal static string? Start(string repo, string shortcutDir, bool overwrite, bool rebuildOnly,
+        string? portableTarget = null, string? releaseTag = null, string? sourceRef = null, bool runnerOnly = false)
     {
         try
         {
             CleanOldCopies();
             if (WebLauncher.RuntimeVersion() is null || Environment.ProcessPath is not { } self)
-                return StartConsole(repo, shortcutDir, overwrite, rebuildOnly, Environment.ProcessId);
+                return portableTarget is null ? StartConsole(repo, shortcutDir, overwrite, rebuildOnly, Environment.ProcessId)
+                    : "WebView2 is required to open standalone setup.";
             string folder = Path.Combine(Path.GetTempPath(), $"omega-update-{Guid.NewGuid():N}");
             Directory.CreateDirectory(folder);
             string source = Path.GetDirectoryName(self)!;
@@ -101,7 +109,14 @@ internal sealed class UpdateWindow : Form
                 "--rebuild-only", rebuildOnly ? "1" : "0",
             })
                 start.ArgumentList.Add(argument);
-            Process.Start(start)?.Dispose();
+            foreach (var (option, value) in new[] { ("--portable-target", portableTarget), ("--release-tag", releaseTag), ("--source-ref", sourceRef) })
+            {
+                if (value is null) continue;
+                start.ArgumentList.Add(option);
+                start.ArgumentList.Add(value);
+            }
+            if (runnerOnly) start.ArgumentList.Add("--runner-only");
+            using var launched = Process.Start(start) ?? throw new IOException("The updater could not start.");
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -157,6 +172,10 @@ internal sealed class UpdateWindow : Form
         shortcutDir = Arg(args, "--shortcut-dir") ?? repo;
         overwrite = Arg(args, "--overwrite") == "1";
         rebuildOnly = Arg(args, "--rebuild-only") == "1";
+        portableTarget = Arg(args, "--portable-target");
+        releaseTag = Arg(args, "--release-tag");
+        sourceRef = Arg(args, "--source-ref");
+        runnerOnly = args.Contains("--runner-only", StringComparer.OrdinalIgnoreCase);
         launcherPid = int.TryParse(Arg(args, "--launcher-pid"), out int pid) ? pid : 0;
         // `--demo running|ok|failed`: made-up progress, nothing run (for checking the look).
         demo = Arg(args, "--demo");
@@ -192,7 +211,13 @@ internal sealed class UpdateWindow : Form
         catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException
             or UnauthorizedAccessException or IOException or ArgumentException)
         {
-            // No page: the update runs in its own console window instead.
+            if (portableTarget is not null)
+            {
+                MessageBox.Show(this, "Could not open standalone setup. " + e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                HandBack();
+                return;
+            }
+            // No page: the checkout update runs in its own console window instead.
             if (demo is null)
                 StartConsole(repo, shortcutDir, overwrite, rebuildOnly, launcherPid);
             handedBack = closingConfirmed = true;
@@ -281,6 +306,11 @@ internal sealed class UpdateWindow : Form
             _ = Demo();
             return;
         }
+        if (releaseTag is not null)
+        {
+            _ = RunRelease();
+            return;
+        }
         string file = Path.Combine(AppContext.BaseDirectory, "update.ps1");
         try
         {
@@ -293,7 +323,7 @@ internal sealed class UpdateWindow : Form
                 RedirectStandardError = true,
                 StandardOutputEncoding = new UTF8Encoding(false),
                 StandardErrorEncoding = new UTF8Encoding(false),
-                WorkingDirectory = repo,
+                WorkingDirectory = sourceRef is null ? repo : AppContext.BaseDirectory,
             };
             foreach (string argument in new[]
             {
@@ -303,6 +333,17 @@ internal sealed class UpdateWindow : Form
                 "-RebuildOnly", rebuildOnly ? "1" : "0", "-Ui",
             })
                 start.ArgumentList.Add(argument);
+            if (sourceRef is not null && portableTarget is not null)
+            {
+                string helper = Path.Combine(AppContext.BaseDirectory, "managed-source.ps1");
+                using (var embedded = typeof(UpdateWindow).Assembly.GetManifestResourceStream("managed-source.ps1")
+                    ?? throw new IOException("Managed source setup is missing from the launcher."))
+                using (var output = File.Create(helper))
+                    embedded.CopyTo(output);
+                foreach (string argument in new[] { "-SourceRef", sourceRef, "-PortableTarget", portableTarget, "-ManagedScript", helper })
+                    start.ArgumentList.Add(argument);
+                if (runnerOnly) start.ArgumentList.Add("-RunnerOnly");
+            }
             // A retry has no launcher to wait for.
             launcherPid = 0;
             var process = new Process { StartInfo = start, EnableRaisingEvents = true };
@@ -407,7 +448,11 @@ internal sealed class UpdateWindow : Form
             dirty = true;
         }
         clock.Stop();
-        OnUi(() => { Activate(); if (status == "failed") FlashTaskbar(); });
+        OnUi(() =>
+        {
+            if (portableTarget is not null && status == "ok") HandBack();
+            else { Activate(); if (status == "failed") FlashTaskbar(); }
+        });
     }
 
     /// Sends the page what changed, at most ten times a second.
@@ -427,7 +472,12 @@ internal sealed class UpdateWindow : Form
                 status, step, part, detail, message, version, versionLabel, commit, from = fromCommit,
                 elapsedMs = clock.ElapsedMilliseconds,
                 stepElapsedMs = stepClock.ElapsedMilliseconds,
-                steps = Steps.Select((s, i) => new { name = s.Name, weight = s.Weight, note = notes[i], ms = stepMs[i] }).ToArray(),
+                steps = Steps.Select((s, i) => new
+                {
+                    name = releaseTag is not null && i == 2 ? "Install the runner" :
+                        portableTarget is not null && i == 3 ? (runnerOnly ? "Finish setup" : "Update the launcher") : s.Name,
+                    weight = s.Weight, note = notes[i], ms = stepMs[i],
+                }).ToArray(),
                 log = LogFile,
             };
         }
@@ -461,7 +511,7 @@ internal sealed class UpdateWindow : Form
     {
         if (handedBack || demo is not null) return;
         handedBack = true;
-        string exe = LauncherExe(repo);
+        string exe = portableTarget ?? LauncherExe(repo);
         if (!File.Exists(exe)) return;
         try
         {
@@ -473,6 +523,12 @@ internal sealed class UpdateWindow : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (installingRelease && e.CloseReason == CloseReason.UserClosing)
+        {
+            releaseCancel?.Cancel();
+            e.Cancel = true;
+            return;
+        }
         bool running = status == "running" && (script is { HasExited: false } || demo is not null);
         if (running && !closingConfirmed && e.CloseReason == CloseReason.UserClosing)
         {

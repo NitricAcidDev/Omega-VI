@@ -13,10 +13,11 @@ a separate build number for support and checkout updates.
 .\scripts\Pack-OmegaRelease.ps1 -OutputDirectory 'C:\Release\Omega-VI' -RunnerDirectory '<runner slot>' -UpstreamCheckout '<upstream checkout>'
 ```
 
-Attach **Omega-VI-Windows-x64.zip**, **Omega-Runner-NG.zip**, both source
-archives and **SHA256SUMS.txt** to the same GitHub release. Tag the commit
-that was used to build the launcher. The Windows bundle includes a
-self-contained .NET launcher, the runner package and a short guide.
+Attach **Omega.Launcher.exe** and **Omega-Runner-NG.zip** to every Stable
+release. Attach the Windows bundle and corresponding source archives with
+them. Tag the commit used for the build. The bundle includes the standalone
+launcher, the runner package and a short guide. GitHub supplies asset
+digests that the standalone updater verifies before installation.
 WebView2 is a separate Windows runtime, and the launcher offers its
 installer when missing.
 
@@ -28,11 +29,12 @@ shader replacements are excluded from the archives.
 
 **Setup & Updates** defaults to **Stable**, which checks only the latest
 published, non-prerelease GitHub release when the launcher opens and every
-five minutes. **Get the latest release** opens that release to download.
-Opt into **Nightly** to check every new commit on Main. A source checkout can
-update and rebuild from Main. The standalone launcher shows Nightly status
-and links to the source setup instructions. **Repair** rebuilds the current
-checkout and keeps its revision. Switching channels never rolls back a build.
+five minutes. **Update now** downloads the matching runner and standalone
+launcher and reopens the upgraded EXE. Opt into **Nightly** to build commits
+from Main. A standalone install manages a checkout and provisions missing
+build tools through Windows Package Manager. Source builds on Stable use the
+release tag. Windows may ask for administrator approval for build tools.
+**Repair** first verifies the installed runner and offers to reinstall when needed.
 
 Every push to Main is announced in the #repo-commits Fluxer channel by .github/workflows/fluxer-commits.yml (needs the FLUXER_COMMITS_WEBHOOK secret).
 The notice uses the GitHub profile display name followed by the login in

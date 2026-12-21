@@ -8,6 +8,16 @@ Omega Runner NG is the only runner. The photo export and glyph fixes landed.
 Reflection grain tuning landed, and noise during motion and at shallow angles
 is still open alongside dusk sun glare on water and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Standalone launcher setup and updates
+
+Standalone v1.4.0 pointed users to source instructions for Nightly and
+offered a local runner ZIP picker even when no ZIP was available. Setup
+now installs the verified Stable release package or builds the chosen source
+revision in Omega's managed checkout. Stable installs both update assets
+in the existing paths. Nightly uses the managed source build and reopens
+the same EXE. Recheck the first build on a PC that needs the build tools,
+especially Windows elevation and restart handling.
+
 ## Unfocused launcher went blank during gameplay
 
 The host's background timer hid the WebView whenever a runner was active

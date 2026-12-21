@@ -115,10 +115,11 @@ picture comes with the frame rate: flickering foliage and briefly wrong colours 
 shader support. Omega VI targets NVIDIA GeForce RTX 50 Series.
 
 Download **Omega.Launcher.exe** from the [latest launcher release](https://github.com/NitricAcidDev/Omega-VI/releases/latest).
-The standalone launcher includes the .NET runtime and uses your installed Omega Runner NG.
-On a fresh install, choose a runner package and your own complete Xbox game folder in
-**Setup & Updates**. If you have a Windows x64 bundle, extract it and use its included runner
-package. Select **Launch** on Home, or prepare shaders first on the **Warm-up** page.
+The standalone launcher includes the .NET runtime. On a fresh install, select **Set up
+runner** and choose your own complete Xbox game folder in **Setup & Updates**. Omega uses the
+included runner ZIP when available or downloads the published package and its runtimes.
+Choose **Build from source** to have Omega prepare the build tools and compile the runner
+locally. Select **Launch** on Home, or prepare shaders first on the **Warm-up** page.
 See the [release guide](docs/release.md) to package a release from source.
 
 To build from source, install Git, Rust via rustup, Visual Studio Build Tools with **Desktop
@@ -169,12 +170,13 @@ runner's settings file; launcher edits apply on the next launch.
 Choose the update channel in **Setup & Updates**. The launcher checks when it opens and
 every five minutes, and **Update** appears on Home when the selected channel has an update.
 
-- **Stable** is the default. It checks published releases and opens the release download.
-- **Nightly** is opt-in. It checks every commit on Main. A source checkout can download and
-  rebuild from Main with the game closed. A standalone install links to the source setup
-  instructions.
+- **Stable** is the default. **Update now** installs both the runner and standalone launcher
+  from the published release.
+- **Nightly** is opt-in. Omega downloads commits from Main and builds both components with
+  the game closed. Standalone installs manage their own checkout and install missing build
+  tools through Windows Package Manager.
 
-**Repair** checks or rebuilds the current checkout. If an update requires a new shader cache,
+**Repair** checks the installed runner and can reinstall it. If an update requires a new shader cache,
 Home offers **Go to Warm-up** and **Do it later**.
 
 ### Shaders

@@ -308,9 +308,16 @@ internal sealed partial class Backend
 
     /// Pulls, rebuilds and reinstalls in the update window (UpdateWindow.cs), which waits
     /// for this window to close, then reopens the launcher.
-    private object? StartUpdate(bool overwrite, bool confirmed, bool rebuild = false)
+    private async Task<object?> StartUpdate(bool overwrite, bool confirmed, bool rebuild = false)
     {
         if (installingRunner) return new { toast = "Wait for runner setup to finish." };
+        if (repo is null && PreviewMode)
+        {
+            if (nightlyUpdates) return StartPortableUpdate(null, "Main", runnerOnly: false);
+            if (stableRelease is { } published) return await StartStableSetup(published, runnerOnly: false);
+            CheckForUpdates();
+            return null;
+        }
         if (!rebuild && !nightlyUpdates)
         {
             if (stableRelease is { } tag)
@@ -319,11 +326,7 @@ internal sealed partial class Backend
                 CheckForUpdates();
             return null;
         }
-        if (repo is null)
-        {
-            if (!rebuild) WebLauncher.OpenExternal(NightlySourceUrl);
-            return null;
-        }
+        if (repo is null) return null;
         bool rebuildOnly = rebuild || !nightlyUpdates;
         if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };

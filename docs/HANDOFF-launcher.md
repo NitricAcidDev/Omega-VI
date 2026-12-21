@@ -11,14 +11,22 @@ before attributing any gameplay FPS impact.
 
 ## Update channels
 
-Stable is the default and uses the latest published GitHub release. Nightly
-compares the installed launcher commit to Main and uses a fast-forward source
-update in a checkout. Standalone installs link to the source setup instructions
-when Nightly commits are available. The channel is shared by launcher profiles
-and persists in `nightly-updates.json` under the launcher storage folder.
-Repair rebuilds the selected checkout without fetching commits. Setup shows
-the runner installation card only while a runner is missing. Standalone
-repair and setup logs are in the Updates card.
+Stable is the default. Standalone setup downloads the published runner ZIP
+and installs its runtimes. Stable updates download and verify the launcher
+and runner before activating either. The launcher reopens from its original
+path. The adjacent bundle ZIP remains available for first setup.
+
+Nightly compares the installed launcher commit to Main. A standalone EXE
+uses its own checkout under `%LOCALAPPDATA%\Omega\launcher-source`. It finds
+or installs the build tools through Windows Package Manager, then builds the
+runner and a self-contained launcher. **Build from source** on Stable builds
+the published tag. Setup uses that path automatically for an older Stable
+release without a verified runner package. The channel is shared by
+launcher profiles and persists in `nightly-updates.json`.
+
+Developer checkout updates still fast-forward the selected checkout. Repair
+verifies the installed runner or offers to download and reinstall it.
+The Updates card links to the setup log.
 
 ## Shader cache notice
 
