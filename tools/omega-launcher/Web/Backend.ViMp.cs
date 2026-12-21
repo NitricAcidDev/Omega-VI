@@ -53,7 +53,7 @@ internal sealed partial class Backend
             PushState();
             return;
         }
-        bool wasInstalled = ViMpInstalled;
+
         viMpPending = true;
         viMpMessage = null;
         PushState();
@@ -91,18 +91,7 @@ internal sealed partial class Backend
                 return;
             }
 
-            if (!remove && !wasInstalled && !settings.ViMpOn)
-            {
-                var before = settings;
-                settings = settings with { ViMpOn = true };
-                try { SaveSettings(); }
-                catch
-                {
-                    settings = before;
-                    throw;
-                }
-                window.Emit("values", Values());
-            }
+
             viMpMessage = remove
                 ? "VI-MP removed. Freeroam data was kept."
                 : settings.ViMpOn ? "VI-MP installed and enabled." : "VI-MP installed. Load VI-MP is off.";

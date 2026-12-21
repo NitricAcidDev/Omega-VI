@@ -13,8 +13,15 @@ internal sealed partial class Backend
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SixM", "Launcher", "launcher.json");
     private bool sixMPending;
     private string? sixMMessage;
-    private bool SixMEnabled => fileValues.GetValueOrDefault("OMEGA_ENV_OMEGA_SIX_M") != "0"
-        && Environment.GetEnvironmentVariable("OMEGA_SIX_M") != "0";
+    private bool SixMEnabled
+    {
+        get
+        {
+            string? inherited = Environment.GetEnvironmentVariable("OMEGA_SIX_M");
+            return inherited != "0" &&
+                (fileValues.GetValueOrDefault("OMEGA_ENV_OMEGA_SIX_M") ?? inherited) is "" or "1";
+        }
+    }
 
     private static string? SixMExecutable()
     {

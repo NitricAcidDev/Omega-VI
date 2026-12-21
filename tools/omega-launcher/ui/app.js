@@ -1475,10 +1475,11 @@ function buildMods() {
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
+    ["customMods", "CustomModsOn", "Load custom mods", "Load compatible mods from the custom folder.", null],
   ]) {
     const item = { key, label, type: "toggle", needs, help, noDefault: true };
     byKey[key] = item;
-    LAUNCHER_DEFAULTS[key] = key !== "ViMpOn";
+    LAUNCHER_DEFAULTS[key] = key === "KeroseneSandboxOn";
     const t = row(item, true);
     t.classList.add("inline");
     $("#" + id + "Toggle").replaceWith(t);

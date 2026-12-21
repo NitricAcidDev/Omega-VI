@@ -322,7 +322,8 @@ internal sealed partial class Backend
         start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
         start.Environment["LARP_MODS_DIR"] = Path.Combine(RevivedMpProgram, "mods");
-        start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
+        if (settings.CustomModsOn) start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
+        else start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
         start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
         start.Environment["OMEGA_PREVIEW_VI_MP"] = "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = "0";

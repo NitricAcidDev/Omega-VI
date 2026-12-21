@@ -368,7 +368,7 @@ internal sealed partial class Backend
         if (!shadersOnly)
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneMods;
-            start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
+            if (settings.CustomModsOn) start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
             start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
         }
         start.Environment["OMEGA_COOP_PADS"] = "0";

@@ -123,6 +123,10 @@ RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>
 });
 Check(runnerStart.Environment["OMEGA_RT_DENOISE"] == "0" && runnerStart.Environment["OMEGA_SHADOW_FAST_HASH"] == "0",
       "Runner environment forwards reflection and performance switches");
+Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "0" && runnerStart.Environment["OMEGA_SIMULATION_STEP"] == "0",
+    "Bundled optional mods default to disabled");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_ENV_OMEGA_SAFE_EXIT"] = "1" });
+Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "1", "An explicit SafeExit choice overrides its default");
 Check(!runnerStart.Environment.ContainsKey("LARP_PINGPONG_EXCHANGE"),
       "Runner default clears an inherited override");
 Check(!runnerStart.Environment.ContainsKey("LARP_bad") && !runnerStart.Environment.ContainsKey("OMEGA_BAD_VALUE") &&

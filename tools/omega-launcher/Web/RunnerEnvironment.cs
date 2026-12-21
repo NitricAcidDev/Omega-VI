@@ -8,6 +8,9 @@ internal static class RunnerEnvironment
     internal static void Apply(ProcessStartInfo start, IReadOnlyDictionary<string, string> values)
     {
         const string prefix = "OMEGA_ENV_";
+        foreach (string mod in new[] { "OMEGA_SAFE_EXIT", "OMEGA_SIMULATION_STEP" })
+            if (!values.ContainsKey(prefix + mod) && !start.Environment.ContainsKey(mod))
+                start.Environment[mod] = "0";
         foreach (var (key, value) in values)
         {
             if (!key.StartsWith(prefix, StringComparison.Ordinal) || value.Length > 64) continue;
