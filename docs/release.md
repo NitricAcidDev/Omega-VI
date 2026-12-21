@@ -30,8 +30,10 @@ shader replacements are excluded from the archives.
 **Setup & Updates** defaults to **Stable**, which checks only the latest
 published, non-prerelease GitHub release when the launcher opens and every
 five minutes. **Update now** downloads the matching runner and standalone
-launcher and reopens the upgraded EXE. Opt into **Nightly** to build commits
-from Main. A standalone install manages a checkout and provisions missing
+launcher and reopens the upgraded EXE. Opt into **Nightly** to install the
+prerelease matching the latest Main commit. If one is unavailable, Setup
+offers a local source build and shows the space to allow for build files and tools.
+A local build manages its own checkout and provisions missing
 build tools through Windows Package Manager. Source builds on Stable use the
 release tag. Windows may ask for administrator approval for build tools.
 **Repair** first verifies the installed runner and offers to reinstall when needed.

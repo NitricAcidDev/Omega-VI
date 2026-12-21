@@ -52,6 +52,39 @@ Check(UpdateVersions.ReleaseIsNewer("v1.3.0-nightly", "1.2.0", "900") is null,
     }
 }
 
+{
+    string commit = new('b', 40);
+    string tag = "nightly-" + commit;
+    string asset = StandaloneRelease.RunnerAsset;
+    string Payload(string revision, bool draft, bool prerelease) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tag_name = tag, target_commitish = revision, draft, prerelease,
+            assets = new[] { new { name = asset,
+                browser_download_url = $"https://github.com/NitricAcidDev/Omega-VI/releases/download/{tag}/{asset}",
+                digest = "sha256:" + new string('a', 64), size = 100 } },
+        });
+    using var ready = System.Text.Json.JsonDocument.Parse(Payload(commit, draft: false, prerelease: true));
+    Check(StandaloneRelease.Read(ready.RootElement, tag).Runner is not null,
+        "Nightly accepts a published package for its exact commit");
+    Check(StandaloneRelease.IsNightlyTag(tag) && !StandaloneRelease.IsNightlyTag(tag[..^1]),
+        "Nightly requires a complete commit identifier");
+    foreach (var (payload, requested) in new[]
+    {
+        (Payload(commit, draft: true, prerelease: true), tag),
+        (Payload(commit, draft: false, prerelease: false), tag),
+        (Payload(new string('c', 40), draft: false, prerelease: true), tag),
+        (Payload(commit, draft: false, prerelease: true), "nightly-" + new string('c', 40)),
+    })
+    {
+        using var invalid = System.Text.Json.JsonDocument.Parse(payload);
+        bool rejected = false;
+        try { StandaloneRelease.Read(invalid.RootElement, requested); }
+        catch (InvalidDataException) { rejected = true; }
+        Check(rejected, "Nightly rejects a draft, Stable release, wrong commit, or wrong tag");
+    }
+}
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";

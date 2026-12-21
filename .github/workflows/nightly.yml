@@ -1,0 +1,81 @@
+name: Nightly release
+
+on:
+  push:
+    branches: [Main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/Main'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      - name: Build the runner and package the launcher
+        shell: powershell
+        run: |
+          $env:CARGO_INCREMENTAL = '0'
+          $output = Join-Path $env:RUNNER_TEMP 'omega-nightly'
+          ./scripts/Build-OmegaRunnerNG.ps1 -IfChanged
+          ./scripts/Pack-OmegaRelease.ps1 -OutputDirectory $output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omega-nightly-packages
+          path: |
+            ${{ runner.temp }}/omega-nightly/Omega.Launcher.exe
+            ${{ runner.temp }}/omega-nightly/Omega-Runner-NG.zip
+            ${{ runner.temp }}/omega-nightly/Omega-VI-Source.zip
+            ${{ runner.temp }}/omega-nightly/Runner-Upstream-Source.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: omega-nightly-packages
+          path: packages
+      - name: Publish the commit's prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NIGHTLY_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="nightly-$NIGHTLY_COMMIT"
+          files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip
+                 packages/Omega-VI-Source.zip packages/Runner-Upstream-Source.zip)
+          for file in "${files[@]}"; do test -s "$file"; done
+          if release=$(gh release view "$tag" --json isDraft,isPrerelease,targetCommitish); then
+            jq -e --arg sha "$NIGHTLY_COMMIT" '.isPrerelease and .targetCommitish == $sha' <<< "$release" > /dev/null
+            if jq -e '.isDraft == false' <<< "$release" > /dev/null; then exit 0; fi
+          else
+            gh release create "$tag" --target "$NIGHTLY_COMMIT" --draft --prerelease --latest=false \
+              --title "Nightly ${NIGHTLY_COMMIT:0:7}" \
+              --notes "Windows launcher and Runner NG built from Main commit $NIGHTLY_COMMIT."
+          fi
+          gh release upload "$tag" "${files[@]}" --clobber
+          gh release edit "$tag" --draft=false --prerelease --latest=false

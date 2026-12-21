@@ -122,10 +122,10 @@ Choose **Build from source** to have Omega prepare the build tools and compile t
 locally. Select **Launch** on Home, or prepare shaders first on the **Warm-up** page.
 See the [release guide](docs/release.md) to package a release from source.
 
-For Nightly without an existing source setup, download **Omega-Launcher-Nightly**
-from the Artifacts section of the latest [Main CI run](https://github.com/NitricAcidDev/Omega-VI/actions/workflows/ci.yml?query=branch%3AMain)
-and choose Nightly in **Setup & Updates**. Source setup installs missing build tools.
-It requests only the MSVC x64/x86 tools and Windows SDK from Visual Studio's installer.
+Choose **Nightly** in **Setup & Updates** to download the prerelease for the
+latest Main commit. If GitHub has no build for that commit yet, wait or choose
+to build locally. Omega shows a free-space estimate before installing any
+missing build tools.
 
 To build both components manually, install Git, Rust via rustup, the MSVC x64/x86 tools,
 a Windows SDK with DXC and the resource compiler, and the .NET 10 SDK. Then run in PowerShell.
@@ -177,9 +177,8 @@ every five minutes, and **Update** appears on Home when the selected channel has
 
 - **Stable** is the default. **Update now** installs both the runner and standalone launcher
   from the published release.
-- **Nightly** is opt-in. Omega downloads commits from Main and builds both components with
-  the game closed. Standalone installs manage their own checkout and install missing build
-  tools through Windows Package Manager.
+- **Nightly** is opt-in. Omega downloads a verified prerelease for the latest Main commit.
+  When no download is available, you can wait or choose a local build.
 
 **Repair** checks the installed runner and can reinstall it. If an update requires a new shader cache,
 Home offers **Go to Warm-up** and **Do it later**.

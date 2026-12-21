@@ -15,6 +15,9 @@ internal static class RunnerPackage
         "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/CREDITS.txt"];
     private static readonly string[] SafeExitFiles = ["builtin-mods/SafeExit.dll", "builtin-mods/SafeExit-LICENSE.txt"];
     private const long MaxCoreFile = 256L * 1024 * 1024;
+    private const int MaxPackageEntries = 512;
+    // The manifest has a relative filename and a SHA-256 digest for every entry.
+    private const int MaxManifestBytes = MaxPackageEntries * 192;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Package(string Build, Dictionary<string, string> Files, int ShaderCacheRevision = 0);
     internal sealed record ShaderCacheBuild(int ShaderCacheRevision, bool ShaderCacheUpdate);
@@ -115,7 +118,7 @@ internal static class RunnerPackage
         if (new FileInfo(path).Length > MaxCoreFile)
             throw new InvalidDataException("The runner package is too large.");
         using var archive = ZipFile.OpenRead(path);
-        if (archive.Entries.Count <= CoreFiles.Length || archive.Entries.Count > 512 ||
+        if (archive.Entries.Count <= CoreFiles.Length || archive.Entries.Count > MaxPackageEntries ||
             archive.Entries.Any(e => e.Length < 0 || e.Length > MaxCoreFile) ||
             archive.Entries.Sum(e => e.Length) > 512L * 1024 * 1024)
             throw new InvalidDataException("Choose an Omega Runner NG package from the project releases.");
@@ -123,7 +126,7 @@ internal static class RunnerPackage
         foreach (var entry in archive.Entries)
             if (!entries.TryAdd(entry.FullName, entry))
                 throw new InvalidDataException("The runner package contains a duplicate entry.");
-        if (!entries.TryGetValue("package.json", out var manifest) || manifest.Length > 16 * 1024)
+        if (!entries.TryGetValue("package.json", out var manifest) || manifest.Length > MaxManifestBytes)
             throw new InvalidDataException("The runner package has no valid manifest.");
         using var input = manifest.Open();
         var package = JsonSerializer.Deserialize<Package>(input, Json);

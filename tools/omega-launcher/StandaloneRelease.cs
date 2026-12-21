@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -20,11 +21,20 @@ internal static class StandaloneRelease
     internal static bool ValidTag(string? tag) =>
         tag is not null && Regex.IsMatch(tag, @"\Av[0-9]{1,8}(?:\.[0-9]{1,8}){0,2}\z");
 
-    internal static Release Read(JsonElement release)
+    internal static bool ValidCommit(string? commit) =>
+        commit is not null && Regex.IsMatch(commit, @"\A[0-9a-f]{40}\z");
+
+    internal static bool IsNightlyTag(string tag) =>
+        tag.StartsWith("nightly-", StringComparison.Ordinal) && ValidCommit(tag[8..]);
+
+    internal static Release Read(JsonElement release, string? nightlyTag = null)
     {
         string tag = release.GetProperty("tag_name").GetString() ?? "";
-        if (!ValidTag(tag) || release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
-            throw new InvalidDataException("GitHub did not return a published Stable release.");
+        bool matches = nightlyTag is null ? ValidTag(tag)
+            : tag == nightlyTag && IsNightlyTag(tag) && release.GetProperty("target_commitish").GetString() == tag[8..];
+        if (!matches || release.GetProperty("draft").GetBoolean() ||
+            release.GetProperty("prerelease").GetBoolean() != (nightlyTag is not null))
+            throw new InvalidDataException("GitHub did not return the requested published release.");
 
         var assets = new Dictionary<string, Asset>(StringComparer.Ordinal);
         foreach (var entry in release.GetProperty("assets").EnumerateArray())
@@ -45,14 +55,29 @@ internal static class StandaloneRelease
             assets.GetValueOrDefault(BundleAsset));
     }
 
-    internal static async Task<Release> FindAsync(HttpClient client, string tag, CancellationToken cancel)
+    internal static async Task<Release> FindAsync(HttpClient client, string tag, CancellationToken cancel) =>
+        await FindPublishedAsync(client, tag, cancel) ?? throw new InvalidDataException("The requested release is unavailable.");
+
+    internal static async Task<Release?> FindNightlyAsync(HttpClient client, string commit, CancellationToken cancel)
     {
-        if (tag != "latest" && !ValidTag(tag)) throw new InvalidDataException("Invalid Stable release tag.");
+        if (!ValidCommit(commit)) throw new InvalidDataException("Invalid Main commit.");
+        var release = await FindPublishedAsync(client, "nightly-" + commit, cancel);
+        return release is { Runner: not null, Launcher: not null } ? release : null;
+    }
+
+    private static async Task<Release?> FindPublishedAsync(HttpClient client, string tag, CancellationToken cancel)
+    {
+        bool nightly = IsNightlyTag(tag);
+        if (tag != "latest" && !ValidTag(tag) && !nightly) throw new InvalidDataException("Invalid release tag.");
         string path = tag == "latest" ? "latest" : $"tags/{tag}";
-        using var response = await client.GetAsync($"https://api.github.com/repos/{Repository}/releases/{path}", cancel);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/{path}");
+        request.Headers.UserAgent.ParseAdd("Omega-VI-Launcher");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var response = await client.SendAsync(request, cancel);
+        if (nightly && response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancel), cancellationToken: cancel);
-        var release = Read(json.RootElement);
+        var release = Read(json.RootElement, nightly ? tag : null);
         if (tag != "latest" && tag != release.Tag) throw new InvalidDataException("The release returned the wrong tag.");
         return release;
     }

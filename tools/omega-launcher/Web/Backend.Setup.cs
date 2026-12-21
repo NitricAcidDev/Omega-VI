@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -75,9 +75,7 @@ internal sealed partial class Backend
     private async Task<object?> SetUpRunner(bool fromSource, bool repair)
     {
         if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
-        if (nightlyUpdates)
-            return repo is null ? StartPortableUpdate(null, "Main", runnerOnly: false)
-                : await StartUpdate(overwrite: false, confirmed: true, rebuild: true);
+        if (nightlyUpdates) return await StartNightlySetup();
         if (!fromSource && !repair && File.Exists(BundledRunner))
             return await InstallRunnerPackage(bundled: true);
         return await StartStableSetup("latest", runnerOnly: true, fromSource: fromSource);
@@ -169,20 +167,72 @@ internal sealed partial class Backend
         return result.RootElement.GetProperty("tag_name").GetString();
     }
 
-    private static async Task<int?> ComparePublishedCommitsAsync(string? built)
+    private static async Task<string> LatestMainCommitAsync()
     {
-        if (built is null || !Regex.IsMatch(built, @"\A[0-9a-fA-F]{7,40}\z")) return null;
-        using var request = UpdateRequest($"/compare/{built}...Main?per_page=1");
+        using var request = UpdateRequest("/git/ref/heads/Main");
         using var response = await UpdateClient.SendAsync(request);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
-        string? status = result.RootElement.GetProperty("status").GetString();
-        return status switch
+        string? commit = result.RootElement.GetProperty("object").GetProperty("sha").GetString();
+        return StandaloneRelease.ValidCommit(commit) ? commit! :
+            throw new InvalidDataException("GitHub did not return the current Main commit.");
+    }
+
+    private static string LocalBuildFreeSpace()
+    {
+        try
         {
-            "ahead" => result.RootElement.GetProperty("ahead_by").GetInt32(),
-            "identical" or "behind" => 0,
-            _ => null,
+            var storage = new DirectoryInfo(OmegaPaths.Root);
+            var target = storage.Exists ? storage.ResolveLinkTarget(returnFinalTarget: true) : null;
+            string? omegaDrive = Path.GetPathRoot(target?.FullName ?? storage.FullName);
+            string? systemDrive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+            string[] free = new[] { omegaDrive, systemDrive }.OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase).Select(path =>
+                    $"{new DriveInfo(path).AvailableFreeSpace / 1_000_000_000d:F0} GB on {Path.TrimEndingDirectorySeparator(path).TrimEnd('\\')}").ToArray();
+            return free.Length == 0 ? "" : "\n\nFree now: " + string.Join(" and ", free) + ".";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return ""; }
+    }
+
+    private async Task<object?> StartNightlySetup(bool allowLocalBuild = false)
+    {
+        if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
+        installingRunner = true;
+        runnerInstallText = "Checking for the latest Nightly package…";
+        PushState();
+        string commit;
+        StandaloneRelease.Release? release;
+        try
+        {
+            commit = await LatestMainCommitAsync();
+            release = await StandaloneRelease.FindNightlyAsync(UpdateClient, commit, CancellationToken.None);
+            runnerInstallText = null;
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or TaskCanceledException or
+            KeyNotFoundException or InvalidDataException or InvalidOperationException)
+        {
+            runnerInstallText = "Could not check the Nightly package. " + error.Message;
+            return new { toast = runnerInstallText };
+        }
+        finally
+        {
+            installingRunner = false;
+            PushState();
+        }
+        if (release is not null) return StartPortableUpdate(release.Tag, null, runnerOnly: false);
+        if (allowLocalBuild) return StartPortableUpdate(null, commit, runnerOnly: false);
+
+        return new
+        {
+            confirm = new
+            {
+                title = $"Nightly {commit[..7]} has no download yet",
+                text = "You can wait for GitHub to publish it or build this update on this PC. " +
+                    "Allow about 15 GB for checkout, dependencies, and temporary build files and another 15 GB on the Windows drive if the build tools are missing. " +
+                    "That is about 30 GB free if they share a drive. These are planning estimates." + LocalBuildFreeSpace() + "\n\n" +
+                    "Omega reuses existing tools and installs only missing components. Windows may ask for administrator approval.",
+                yes = "Build locally", no = "Wait for GitHub", cmd = "nightlyLocalBuild",
+            },
         };
     }
 }

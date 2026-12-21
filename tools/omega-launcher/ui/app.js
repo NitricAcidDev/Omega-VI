@@ -1953,7 +1953,7 @@ function renderState() {
   $("#runnerSetupDetail").textContent = setup.installed
     ? setup.version || "Version unavailable"
     : u.nightly
-      ? "Omega downloads the source and installs the build tools it needs, then builds the runner and launcher."
+      ? "Install the latest Nightly build from GitHub. You can choose to build it locally if a download is unavailable."
       : "Install the published runner and its runtimes. Building from source also installs missing build tools.";
   $("#chooseRunnerPackage").hidden = !!setup.installed;
   $("#chooseRunnerPackage").disabled = !setup.canInstall;
@@ -1974,8 +1974,7 @@ function renderState() {
     b.disabled = !!u.verifying || setup.busy;
   });
   $("#updateChannelHelp").textContent = !u.nightly ? "Published releases only."
-    : portable ? "Every new commit on Main. Omega downloads and builds updates in its own checkout."
-    : "Every new commit on Main. Updates build from source.";
+    : "Downloads the GitHub build for the latest Main commit. Local builds are optional.";
   $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks when it opens and every five minutes.");
   $("#homeUpdateNote").textContent = u.text || "Checking for updates…";
   $$(".u-check").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.busy && !u.verifying); });
@@ -1986,7 +1985,8 @@ function renderState() {
     b.hidden = !(u.waiting > 0 || buildCurrent);
     b.dataset.rebuild = String(buildCurrent);
     b.textContent = buildCurrent ? (setup.installed ? "Rebuild" : "Build runner")
-      : !u.nightly && !portable ? "View release" : "Update now";
+      : !u.nightly && !portable ? "View release"
+      : u.nightly && !u.nightlyDownloadReady ? "Nightly options" : "Update now";
     b.disabled = off;
   });
   const pill = $("#updatePill");

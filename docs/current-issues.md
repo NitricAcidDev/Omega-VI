@@ -21,7 +21,14 @@ the first build on a PC that needs the build tools,
 especially Windows elevation and restart handling. The updater previously
 requested the full recommended Visual Studio C++ workload. Nightly requests
 the MSVC compiler and one Windows SDK as individual components, reusing
-either when present. Test a fresh install using the Main CI launcher artifact.
+either when present. Nightly downloads the package for the current Main
+commit when available. A missing package offers a local build with a free-space
+estimate. The first GitHub runner build and a clean Windows installation
+still need end-to-end verification. Windows PowerShell validation now finds
+the clone's hidden Git directory. Stable v1.5.0 rejected its own 27 KB
+package manifest under a 16 KiB limit. The v1.6.0 standalone raises the
+bounded limit and can install the published package. Players affected by
+either failure should open the v1.6.0 standalone directly.
 
 ## Unfocused launcher went blank during gameplay
 

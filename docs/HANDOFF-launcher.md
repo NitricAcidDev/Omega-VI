@@ -16,22 +16,24 @@ and installs its runtimes. Stable updates download and verify the launcher
 and runner before activating either. The launcher reopens from its original
 path. The adjacent bundle ZIP remains available for first setup.
 
-Nightly compares the installed launcher commit to Main. A standalone EXE
-uses its own checkout under `%LOCALAPPDATA%\Omega\launcher-source`. It finds
-or installs the build tools through Windows Package Manager, then builds the
-runner and a self-contained launcher. **Build from source** on Stable builds
-the published tag. Setup uses that path automatically for an older Stable
-release without a verified runner package. The channel is shared by
-launcher profiles and persists in `nightly-updates.json`.
+Nightly compares the installed launcher commit to Main and fetches the
+prerelease tagged for that exact commit. The Nightly workflow builds each
+pushed Main tip, then publishes the standalone launcher, runner package,
+and source archives after packaging succeeds. Stable continues to use the
+latest full release. The channel is shared by profiles and persists in
+nightly-updates.json.
 
-Source setup installs just the MSVC x64/x86 component and, when needed, a
-Windows SDK. It reuses existing tools, and a runner-only build skips the .NET
-SDK check. The standalone launcher from Main CI's **Omega-Launcher-Nightly**
-artifact embeds this setup, so an older standalone can be replaced before it
-downloads the full recommended C++ workload.
-The self-contained build and launcher checks passed. Windows PowerShell
-fixtures exercised fresh and partial toolchain setup without running
-installers. The real bootstrapper passed its publisher check.
+If no current prerelease is available, Setup or Update offers a local build
+and an estimate for the space used by build files and missing toolchains.
+Source fallback uses the managed checkout under %LOCALAPPDATA%\Omega\launcher-source
+and pins the selected revision. It requests the MSVC x64/x86 component
+and a Windows SDK when needed. Runner-only setup skips the .NET SDK.
+Windows PowerShell must read hidden Git metadata when validating the checkout.
+
+The original v1.5.0 launcher caps package manifests at 16 KiB. The shipped
+runner manifests include the generated shaders and are larger. Install v1.6.0
+by opening its standalone EXE once, then run Setup. v1.6.0 uses a manifest
+limit derived from the maximum ZIP entry count and keeps validating each file.
 
 Developer checkout updates still fast-forward the selected checkout.
 Setup shows the installed runner's executable version and short build ID.

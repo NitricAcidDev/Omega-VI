@@ -178,6 +178,7 @@ internal sealed partial class Backend
     private bool verifying;
     private string updateText = "";
     private string? stableRelease;
+    private bool nightlyDownloadReady;
     private bool nightlyUpdates = ReadBooleanSetting(UpdateChannelFile, false);
     private int updateCheck;
     private static string UpdateChannelFile => Path.Combine(
@@ -198,6 +199,7 @@ internal sealed partial class Backend
         updateCheck++;
         updatesWaiting = 0;
         stableRelease = null;
+        nightlyDownloadReady = false;
         upToDate = fetching = checkingUpdates = false;
         updateText = "";
         CheckForUpdates();
@@ -249,7 +251,11 @@ internal sealed partial class Backend
                 if (nightly)
                 {
                     string? built = BuiltMetadata("OmegaSourceCommit") ?? BuiltCommit ?? Git("rev-parse", "HEAD");
-                    return (Count: await ComparePublishedCommitsAsync(built), Tag: (string?)null);
+                    string commit = await LatestMainCommitAsync();
+                    if (!string.IsNullOrEmpty(built) && commit.StartsWith(built, StringComparison.OrdinalIgnoreCase))
+                        return (Count: (int?)0, Tag: (string?)null, NightlyCommit: (string?)commit);
+                    var release = await StandaloneRelease.FindNightlyAsync(UpdateClient, commit, CancellationToken.None);
+                    return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit);
                 }
                 string? tag = await LatestStableReleaseAsync();
                 int? count = tag is null ? 0 : UpdateVersions.ReleaseIsNewer(tag, ReleaseVersion, BuiltVersion) switch
@@ -258,7 +264,7 @@ internal sealed partial class Backend
                     false => 0,
                     null => null,
                 };
-                return (Count: count, Tag: tag);
+                return (Count: count, Tag: tag, NightlyCommit: (string?)null);
             })
             .ContinueWith(task =>
             {
@@ -270,17 +276,19 @@ internal sealed partial class Backend
                     if (!shown) return;
                     updatesWaiting = 0;
                     stableRelease = null;
+                    nightlyDownloadReady = false;
                     upToDate = false;
                     updateText = nightly ? "Could not check Main for new commits." : "Could not check for a stable release.";
                 }
                 else
                 {
                     updatesWaiting = count;
-                    stableRelease = count > 0 ? task.Result.Tag : null;
+                    stableRelease = !nightly && count > 0 ? task.Result.Tag : null;
+                    nightlyDownloadReady = nightly && task.Result.Tag is not null;
                     upToDate = count == 0;
                     string result = !nightly && task.Result.Tag is null ? "No stable releases published" :
                         count == 0 ? "Up to date" : nightly
-                        ? $"Update available: {count} new commit{(count == 1 ? "" : "s")}"
+                        ? $"Nightly {task.Result.NightlyCommit![..7]} · {(nightlyDownloadReady ? "Download available" : "Package not published yet")}"
                         : $"Stable release available: {stableRelease}";
                     updateText = result + $" · checked {DateTime.Now:HH:mm}";
                 }
@@ -311,9 +319,10 @@ internal sealed partial class Backend
     private async Task<object?> StartUpdate(bool overwrite, bool confirmed, bool rebuild = false)
     {
         if (installingRunner) return new { toast = "Wait for runner setup to finish." };
+        if (PreviewMode && nightlyUpdates && !overwrite && !rebuild)
+            return await StartNightlySetup();
         if (repo is null && PreviewMode)
         {
-            if (nightlyUpdates) return StartPortableUpdate(null, "Main", runnerOnly: false);
             if (stableRelease is { } published) return await StartStableSetup(published, runnerOnly: false);
             CheckForUpdates();
             return null;
