@@ -76,7 +76,7 @@ When installed and enabled, SixM has a separate start-menu
 tile alongside ReVIvedMP and any enabled VI-MP tile. Sign in,
 prepare a [supported host](https://sixm.win/docs/player-alpha/) and pick a
 server in SixM. Opening from Omega stages the installed runner in the
-VODKA fork layout and fills the folders in the Omega Runner NG profile.
+external host layout and fills the folders in the Omega Runner NG profile.
 The staged runner keeps its actual Omega build identity. Omega refreshes
 the game and runner paths on each handoff. When either path changes, use
 Prepare again in SixM. ReVIvedMP and VI-MP also use the current game path

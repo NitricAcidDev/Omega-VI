@@ -28,7 +28,11 @@ still need end-to-end verification. Windows PowerShell validation now finds
 the clone's hidden Git directory. Stable v1.5.0 rejected its own 27 KB
 package manifest under a 16 KiB limit. The v1.6.0 standalone raises the
 bounded limit and can install the published package. Players affected by
-either failure should open the v1.6.0 standalone directly.
+either failure should open the v1.6.0 standalone directly. The public
+v1.6.0 Stable assets downloaded and verified successfully, and runner setup
+installed its runtimes under isolated storage. The recurrent runner-build
+failure came from stale naming exceptions in its test suite. Existing
+compatibility identifiers are covered by scoped exceptions.
 
 ## Unfocused launcher went blank during gameplay
 
@@ -299,7 +303,7 @@ Patch 168 groups tiles into disjoint rows. Check all three tiles in game.
 The SixM tile appears only for an enabled, installed launcher.
 SixM refused the generic Custom host because it had no runtime readiness
 or spawn capability. SixM's official preparation succeeded with an isolated
-copy of Omega in its VODKA fork layout and created a separate saves folder.
+copy of Omega in the external host layout and created a separate saves folder.
 SixM classified the copy as an unreviewed custom build. Open SixM from
 Omega to select the staged fork and the game folder, then Prepare in SixM.
 A configured supported installation stays selected. The remaining check is
