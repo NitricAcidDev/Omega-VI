@@ -100,6 +100,13 @@ longer-history switch next with RR held fixed. Interpret it as a combined
 history and roughness-floor experiment. Preserve the current defaults.
 [Live comparison results](performance.md#live-ray-reconstruction-comparison--21-december-2026)
 
+The history change is now isolated in a scratch runner patch. It can
+compare ramp 3 and ramp 5 without raising the roughness floor or changing
+ray distance. A separate range override can compare stock and extended
+rays after the history decision. The diagnostics build, five targeted tests,
+and the 117-row graphics catalog smoke check passed. Before publishing the
+runner patch, verify it on the parked-car benchmark and at the TV or elevator.
+
 ## Omega FPS preset and CPU recording threads
 
 The old Omega FPS preset correctly stored the reflection-tuning switches as

@@ -135,6 +135,36 @@ grain. To approach the console output, compare the title's own resolve and
 upscaler as a separate reference while keeping the Omega Quality benchmark
 and its model settings fixed.
 
+## History and traversal experiments
+
+The scratch patch separates three values that previously changed together.
+With overrides unset, Omega Quality still uses ramp 5, the title's
+roughness floor and 3× trace distance. The older short-history option
+still selects ramp 3 and raises the roughness floor.
+
+| Control | First test |
+| --- | --- |
+| `OMEGA_RT_DENOISE_RAMP` | Compare 5 and 3. Value 8 leaves the title's ramp in place. |
+| `OMEGA_RT_DENOISE_ROUGHNESS` | Set 0 on both sides to keep the title's floor. |
+| `OMEGA_RT_DENOISE_TRACE_RANGE` | Set 1 on both sides for the history test. In a separate run, value 0 keeps stock ray distance. |
+
+Hold the in-game time and traffic state, car placements, camera path,
+denoiser, and native 1080p output fixed. Keep Frame Generation and Neural
+Rendering off. Compare the edge of a reflected pole or sign on the chrome
+during the pan and during the following hold. Check settled grain in the
+painted surfaces and the elevator before choosing a history value. For the
+distance test, check large objects and the skyline in the same reflective
+surface to catch a change from a geometry hit to sky fallback. Use footage
+for the visual check and repeat timings with capture off.
+
+The opaque and alpha temporal resolves fill 192 cached texels per group
+after the full-resolution compatibility fix. The original half-resolution
+path needs 64 when it uses the 4 × 4 footprint with a two-texel border.
+Check that the live cache footprint is indeed 8 × 8 in both passes before
+specializing the fill. Keep the widened path for full-resolution
+reflections and verify that the smaller fill preserves every color and
+position lookup. Measure the GPU cost of those two dispatches separately.
+
 ## Acceptance
 
 Compare temporal variance in the same stationary panel regions, reflection
