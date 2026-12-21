@@ -18,7 +18,7 @@ path. The adjacent bundle ZIP remains available for first setup.
 
 Nightly compares the installed launcher commit to Main and fetches the
 prerelease tagged for that exact commit. The Nightly workflow builds each
-pushed Main tip, then publishes the standalone launcher, runner package,
+commit pushed to Main, then publishes the standalone launcher, runner package,
 and source archives after packaging succeeds. Stable continues to use the
 latest full release. The channel is shared by profiles and persists in
 nightly-updates.json.
