@@ -49,6 +49,13 @@ present interval.
 | Camera pans | Off | 4 | 26.10 | 38.25 | 16.15 | 17.51 | 5,225 | 9,235 |
 | Camera pans | On | 4 | 27.25 | 36.75 | 15.10 | 19.53 | 5,875 | 9,451 |
 
+Across all settled gameplay windows, the arithmetic average was 28.89 FPS
+with the snapshot off and 29.51 FPS with it on. The pan averages were 26.08
+and 27.25 FPS. Filtering to the overlapping workload band of 4,500–5,500
+draws per frame gave 27.22 FPS off (6 windows) and 29.61 FPS on (23 windows).
+This post-run filter suggests where to retest. Draw count does not control
+camera direction, traffic, scene age or cache history.
+
 No sampled window reported dropped pipeline work or backlog. Submission
 ordering violations and sends with unsent dependencies were zero. The
 workload differences prevent attributing the CPU preparation or FPS changes
