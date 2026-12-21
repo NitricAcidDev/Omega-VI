@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>Omega Launcher</AssemblyName>
     <Product>Omega VI</Product>
-    <VersionPrefix>1.4.0</VersionPrefix>
+    <VersionPrefix>1.5.0</VersionPrefix>
     <FileVersion Condition="'$(OmegaVersion)' != ''">$(VersionPrefix).$(OmegaVersion)</FileVersion>
     <AssemblyTitle>Omega VI Launcher</AssemblyTitle>
     <UseWindowsForms>true</UseWindowsForms>
@@ -29,6 +29,7 @@
     <AssemblyMetadata Include="OmegaCommit" Value="$(OmegaCommit)" Condition="'$(OmegaCommit)' != ''" />
     <AssemblyMetadata Include="OmegaSourceCommit" Value="$(OmegaSourceCommit)" Condition="'$(OmegaSourceCommit)' != ''" />
     <EmbeddedResource Include="../../scripts/Get-OmegaRunnerRuntimes.ps1" LogicalName="runner-runtimes.ps1" />
+    <EmbeddedResource Include="../../scripts/Prepare-OmegaManagedSource.ps1" LogicalName="managed-source.ps1" />
     <EmbeddedResource Include="../../scripts/TrueKeys-Demo.ps1" LogicalName="truekeys-demo.ps1" />
     <Compile Include="../../scripts/OmegaProcessLimits.cs" Link="OmegaProcessLimits.cs" />
     <EmbeddedResource Include="../../branding/omega.png" LogicalName="omega.png" />

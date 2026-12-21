@@ -85,9 +85,7 @@ internal sealed partial class Launcher : Form
     internal const string LegacyExeName = "Omega Legacy Launcher.exe";
     internal const string PreviousPreviewExeName = LegacyNames.OldExeName;
     internal static bool UsesCurrentRunner(string? exe) =>
-        string.Equals(exe, PrimaryExeName, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(exe, "Omega.Launcher.exe", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(exe, PreviousPreviewExeName, StringComparison.OrdinalIgnoreCase);
+        !string.Equals(exe, LegacyExeName, StringComparison.OrdinalIgnoreCase);
     internal static bool PreviewMode => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW") == "1";
     internal const string GameExe = "game_scarlett_master.exe";
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.

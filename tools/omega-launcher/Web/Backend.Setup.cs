@@ -11,7 +11,7 @@ internal sealed partial class Backend
     private const string ReleasesUrl = "https://github.com/NitricAcidDev/Omega-VI/releases";
     private const string CommitsApi = "https://api.github.com/repos/NitricAcidDev/Omega-VI";
     private static readonly HttpClient UpdateClient = new() { Timeout = TimeSpan.FromSeconds(12) };
-    private const string NightlySourceUrl = "https://github.com/NitricAcidDev/Omega-VI/tree/Main#quick-start";
+    private static string ManagedCheckout => Path.Combine(OmegaPaths.Root, "launcher-source");
     private static string BundledRunner => Path.Combine(AppContext.BaseDirectory, RunnerPackage.FileName);
     private static string RunnerSetupLog => Path.Combine(StateDir, "runner-setup.log");
     private bool installingRunner;
@@ -26,6 +26,61 @@ internal sealed partial class Backend
         text = runnerInstallText,
         hasLog = File.Exists(RunnerSetupLog),
     };
+
+    private object? StartPortableUpdate(string? releaseTag, string? sourceRef, bool runnerOnly)
+    {
+        if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
+        if (Environment.ProcessPath is not { } executable)
+            return new { toast = "Could not locate the standalone launcher." };
+        string folder = Path.GetDirectoryName(executable)!;
+        if (UpdateWindow.Start(ManagedCheckout, folder, overwrite: false, rebuildOnly: false,
+            portableTarget: executable, releaseTag: releaseTag, sourceRef: sourceRef, runnerOnly: runnerOnly) is { } error)
+            return new { toast = "Could not start standalone setup. " + error };
+        installingRunner = true;
+        window.OnUi(window.Close);
+        return null;
+    }
+
+    private async Task<object?> StartStableSetup(string requested, bool runnerOnly, bool fromSource = false)
+    {
+        if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
+        installingRunner = true;
+        runnerInstallText = "Finding the published Omega files…";
+        PushState();
+        StandaloneRelease.Release release;
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Omega-VI-Launcher");
+            release = await StandaloneRelease.FindAsync(client, requested, CancellationToken.None);
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or TaskCanceledException or
+            KeyNotFoundException or InvalidDataException or InvalidOperationException)
+        {
+            runnerInstallText = "Could not find the Stable download. " + error.Message;
+            return new { toast = runnerInstallText };
+        }
+        finally
+        {
+            installingRunner = false;
+            PushState();
+        }
+        bool hasFiles = (release.Runner is not null && (runnerOnly || release.Launcher is not null)) || release.Bundle is not null;
+        return fromSource || !hasFiles
+            ? StartPortableUpdate(null, release.Tag, runnerOnly)
+            : StartPortableUpdate(release.Tag, null, runnerOnly);
+    }
+
+    private async Task<object?> SetUpRunner(bool fromSource, bool repair)
+    {
+        if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
+        if (nightlyUpdates)
+            return repo is null ? StartPortableUpdate(null, "Main", runnerOnly: false)
+                : await StartUpdate(overwrite: false, confirmed: true, rebuild: true);
+        if (!fromSource && !repair && File.Exists(BundledRunner))
+            return await InstallRunnerPackage(bundled: true);
+        return await StartStableSetup("latest", runnerOnly: true, fromSource: fromSource);
+    }
 
     private async Task<object?> InstallRunnerPackage(bool bundled)
     {
@@ -69,7 +124,7 @@ internal sealed partial class Backend
     private async Task<object?> RepairRunnerPackage()
     {
         if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game before repairing the runner." };
-        if (PreviewRunnerExe() is not { } runner) return await InstallRunnerPackage(File.Exists(BundledRunner));
+        if (PreviewRunnerExe() is not { } runner) return await SetUpRunner(fromSource: false, repair: true);
 
         installingRunner = true;
         runnerInstallText = "Checking installed runner filesâ€¦";
@@ -85,8 +140,8 @@ internal sealed partial class Backend
         {
             runnerInstallText = "Repair needed. " + error.Message;
             return new { confirm = new { title = "Repair the runner", text = runnerInstallText +
-                "\nChoose a fresh runner package to reinstall.",
-                yes = "Choose package", no = "Cancel", cmd = "installRunnerPackage" } };
+                "\nDownload and reinstall the runner for this update channel?",
+                yes = "Repair", no = "Cancel", cmd = "setupRunner", args = new { repair = true } } };
         }
         finally
         {

@@ -173,12 +173,13 @@ internal sealed partial class Backend
             case "setUpdateChannel": return SetUpdateChannel(Str(args, "channel"));
             case "checkUpdates": CheckForUpdates(); return null;
             case "openReleases": WebLauncher.OpenExternal(ReleasesUrl); return null;
+            case "setupRunner" when PreviewMode: return await SetUpRunner(Bool(args, "source"), Bool(args, "repair"));
             case "installRunnerPackage" when PreviewMode: return await InstallRunnerPackage(Bool(args, "bundled"));
             case "repairRunnerPackage" when PreviewMode: return await RepairRunnerPackage();
             case "openRunnerSetupLog" when PreviewMode:
                 if (File.Exists(RunnerSetupLog)) Process.Start(new ProcessStartInfo(RunnerSetupLog) { UseShellExecute = true })?.Dispose();
                 return null;
-            case "update": return StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"), Bool(args, "rebuild"));
+            case "update": return await StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"), Bool(args, "rebuild"));
             case "forceUpdate": return ForceUpdate();
             case "verify": VerifyFiles(); return null;
             case "recommend": return await Recommend(Bool(args, "apply"));

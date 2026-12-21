@@ -22,6 +22,36 @@ Check(UpdateVersions.ReleaseIsNewer("v1.2.0", null, "658") == true &&
 Check(UpdateVersions.ReleaseIsNewer("v1.3.0-nightly", "1.2.0", "900") is null,
     "Stable does not offer a nightly tag as a release");
 
+// Stable setup uses only named downloads verified by the project's release metadata.
+{
+    const string runnerUrl = "https://github.com/NitricAcidDev/Omega-VI/releases/download/v1.5.0/Omega-Runner-NG.zip";
+    string hash = new('a', 64);
+    string Payload(string url, string digest, bool prerelease = false) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tag_name = "v1.5.0", draft = false, prerelease,
+            assets = new[] { new { name = StandaloneRelease.RunnerAsset, browser_download_url = url, digest, size = 100 } },
+        });
+    using var published = System.Text.Json.JsonDocument.Parse(Payload(runnerUrl, "sha256:" + hash));
+    var release = StandaloneRelease.Read(published.RootElement);
+    Check(release.Tag == "v1.5.0" && release.Runner?.Digest == hash, "Standalone setup selects the verified runner from the chosen Stable release");
+    using var old = System.Text.Json.JsonDocument.Parse(Payload(runnerUrl, ""));
+    Check(StandaloneRelease.Read(old.RootElement).Runner is null, "Standalone setup falls back to source when an old release has no verified package");
+    foreach (var fixture in new[]
+    {
+        Payload(runnerUrl.Replace("github.com", "example.org"), "sha256:" + hash),
+        Payload(runnerUrl.Replace("v1.5.0", "v1.5.1"), "sha256:" + hash),
+        Payload(runnerUrl, "sha256:" + hash, prerelease: true),
+    })
+    {
+        using var invalid = System.Text.Json.JsonDocument.Parse(fixture);
+        bool rejected = false;
+        try { StandaloneRelease.Read(invalid.RootElement); }
+        catch (InvalidDataException) { rejected = true; }
+        Check(rejected, "Standalone setup rejects foreign URLs, a mismatched release, or a prerelease");
+    }
+}
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";

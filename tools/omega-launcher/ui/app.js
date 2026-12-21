@@ -651,7 +651,8 @@ function buildHome() {
   $("#renamePlayerProfile").onclick = renameProfile;
   $("#playerProfileName").onkeydown = event => { if (event.key === "Enter") renameProfile(); };
   $("#setupBrowseGame").onclick = () => run("browseGame");
-  $("#installBundledRunner").onclick = () => run("installRunnerPackage", { bundled: true });
+  $("#installBundledRunner").onclick = () => run("setupRunner");
+  $("#buildRunnerFromSource").onclick = () => run("setupRunner", { source: true });
   $("#chooseRunnerPackage").onclick = () => run("installRunnerPackage");
   $("#repairRunnerPackage").onclick = () => run("repairRunnerPackage");
   $("#openRunnerSetupLog").onclick = () => run("openRunnerSetupLog");
@@ -1942,8 +1943,13 @@ function renderState() {
   const off = !!u.busy || setup.busy;
   $("#homeSetup").hidden = !s.previewSelected || (setup.installed && s.gameValid);
   $("#setupRunner").hidden = !s.previewSelected || setup.installed;
-  $("#installBundledRunner").hidden = !setup.bundled || setup.installed;
+  $("#installBundledRunner").hidden = !!setup.installed;
   $("#installBundledRunner").disabled = !setup.canInstall;
+  $("#buildRunnerFromSource").hidden = !!setup.installed || !!u.nightly;
+  $("#buildRunnerFromSource").disabled = !setup.canInstall;
+  $("#runnerSetupDetail").textContent = u.nightly
+    ? "Omega downloads the source and installs the build tools it needs, then builds the runner and launcher."
+    : "Install the published runner and its runtimes. Building from source also installs missing build tools.";
   $("#chooseRunnerPackage").hidden = !!setup.installed;
   $("#chooseRunnerPackage").disabled = !setup.canInstall;
   $("#repairRunnerPackage").hidden = !s.previewSelected || !setup.installed || !portable;
@@ -1963,7 +1969,7 @@ function renderState() {
     b.disabled = !!u.verifying || setup.busy;
   });
   $("#updateChannelHelp").textContent = !u.nightly ? "Published releases only."
-    : portable ? "Every new commit on Main. Installing a Nightly build requires a source checkout."
+    : portable ? "Every new commit on Main. Omega downloads and builds updates in its own checkout."
     : "Every new commit on Main. Updates build from source.";
   $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks when it opens and every five minutes.");
   $("#homeUpdateNote").textContent = u.text || "Checking for updates…";
@@ -1975,7 +1981,7 @@ function renderState() {
     b.hidden = !(u.waiting > 0 || buildCurrent);
     b.dataset.rebuild = String(buildCurrent);
     b.textContent = buildCurrent ? (setup.installed ? "Rebuild" : "Build runner")
-      : !u.nightly ? "Get the latest release" : portable ? "Build from source" : "Update now";
+      : !u.nightly && !portable ? "View release" : "Update now";
     b.disabled = off;
   });
   const pill = $("#updatePill");

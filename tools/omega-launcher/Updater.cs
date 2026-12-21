@@ -32,8 +32,14 @@ internal sealed partial class Launcher
     /// closes by itself. What git, cargo and dotnet print goes to `update.log`
     /// beside the settings either way.
     internal const string UpdateScript = """
-        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0', [string]$RebuildOnly = '0', [switch]$Ui)
+        param([int]$LauncherPid, [string]$Repo, [string]$ShortcutDir, [string]$StateDir, [string]$Overwrite = '0', [string]$RebuildOnly = '0',
+            [string]$SourceRef, [string]$PortableTarget, [string]$ManagedScript, [switch]$RunnerOnly, [switch]$Ui)
         $ErrorActionPreference = 'Stop'
+        $managed = [bool]$SourceRef
+        $managedLease = $null
+        $selectedBefore = $null
+        $selectedAfter = $null
+        $runnerSelection = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG\current.txt'
         # UTF-8 for this window and the builds run in it: git and the builds print file
         # names and source lines, which the console's own code page (437) garbled.
         try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
@@ -119,7 +125,12 @@ internal sealed partial class Launcher
                     if ($end -gt $seen[$f]) { $seen[$f] = $end }
                 }
             }
+            $deadline = [DateTime]::UtcNow.AddMinutes(45)
             while (-not $p.HasExited) {
+                if ([DateTime]::UtcNow -ge $deadline -or ($managed -and (Get-Process omega, darner, larp, vodka, sixmoon -ErrorAction SilentlyContinue))) {
+                    & taskkill.exe /PID $p.Id /T /F | Out-Null
+                    throw 'The update timed out or the game started. Close the game and retry.'
+                }
                 Start-Sleep -Milliseconds 250
                 $lines = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
                 $state = & $Watch $lines
@@ -180,7 +191,10 @@ internal sealed partial class Launcher
             Next
             if ($LauncherPid -gt 0) {
                 Show 0.2 'Waiting for the launcher to close'
-                try { Wait-Process -Id $LauncherPid -Timeout 60 } catch { }
+                Wait-Process -Id $LauncherPid -Timeout 60 -ErrorAction SilentlyContinue
+                if ($managed -and (Get-Process -Id $LauncherPid -ErrorAction SilentlyContinue)) {
+                    throw 'The standalone launcher is still open. Close it, then retry.'
+                }
             }
             # Any other launcher window of this checkout (a second one, or the one a failed
             # update reopened) keeps its executable locked and the launcher build failed
@@ -194,20 +208,31 @@ internal sealed partial class Launcher
             # omega.exe is the runner (darner.exe in an install from before the rename).
             Show 0.8 'Checking that the game is closed'
             if (Get-Process omega, darner -ErrorAction SilentlyContinue) { throw 'The game is running. Close it and update again.' }
-            $before = (git -C $Repo rev-parse --short=7 HEAD)
+            if ($managed) {
+                $managedParent = Split-Path -Parent $Repo
+                New-Item -ItemType Directory -Path $managedParent -Force | Out-Null
+                $managedLease = [IO.File]::Open((Join-Path $managedParent 'managed-update.lock'), 'OpenOrCreate', 'Write', 'None')
+                . $ManagedScript
+                Prepare-ManagedBuildTools
+                if (Test-Path -LiteralPath $runnerSelection) { $selectedBefore = [IO.File]::ReadAllText($runnerSelection) }
+            }
+            $before = if (Test-Path -LiteralPath (Join-Path $Repo '.git')) { (git -C $Repo rev-parse --short=7 HEAD) } else { '' }
             Finish ''
 
             Next
-            if ($Overwrite -eq '1' -and (git -C $Repo status --porcelain --untracked-files=no)) {
+            if ($managed) {
+                Update-ManagedCheckout $Repo $SourceRef
+            } elseif ($Overwrite -eq '1' -and (git -C $Repo status --porcelain --untracked-files=no)) {
                 Run 'git' @('-C', $Repo, 'stash', 'push', '-m', ('Omega update ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'))) $Repo { param($lines) @(0.2, 'Keeping the local changes in a git stash') }
             }
-            if ($RebuildOnly -ne '1') {
+            if (!$managed -and $RebuildOnly -ne '1') {
                 Run 'git' @('-C', $Repo, 'fetch', 'origin', 'refs/heads/Main:refs/remotes/origin/Main') $Repo { param($lines) @(0.5, 'Downloading Main from GitHub') }
                 Run 'git' @('-C', $Repo, 'merge', '--ff-only', 'refs/remotes/origin/Main') $Repo { param($lines) @(0.9, 'Updating the checkout') }
             }
             $after = (git -C $Repo rev-parse --short=7 HEAD)
-            $count = (git -C $Repo rev-list --count "$before..$after")
-            if ($RebuildOnly -eq '1') { Finish ('Rebuilding the current checkout ({0})' -f $after) }
+            $count = if ($before) { (git -C $Repo rev-list --count "$before..$after") } else { 0 }
+            if ($managed) { Finish ("Source ready ($after)") }
+            elseif ($RebuildOnly -eq '1') { Finish ('Rebuilding the current checkout ({0})' -f $after) }
             elseif ($count -eq '0') { Finish ('Already up to date ({0})' -f $after) }
             else { Finish ('{0} new commit{1}, {2} -> {3}' -f $count, $(if ($count -eq '1') { '' } else { 's' }), $before, $after) }
 
@@ -252,7 +277,7 @@ internal sealed partial class Launcher
                 $runnerScript = 'scripts\Build-OmegaRunnerNG.ps1'
                 Note 'Updating the Omega runner'
             }
-            $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo $runnerScript))
+            $runnerArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo $runnerScript))
             if ($Overwrite -ne '1') { $runnerArgs += '-IfChanged' }
             $runnerStep = @{ Current = $false }
             Run 'powershell.exe' $runnerArgs $Repo {
@@ -269,17 +294,37 @@ internal sealed partial class Launcher
             }.GetNewClosure()
             Finish $(if ($runnerStep.Current) { 'Installed runner is current' } else { '' })
 
+            if ($managed -and (Test-Path -LiteralPath $runnerSelection)) { $selectedAfter = [IO.File]::ReadAllText($runnerSelection) }
+
             Next
-            Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Omega.ps1'), '-LauncherOnly', '-ShortcutDirectory', $ShortcutDir) $Repo {
-                param($lines)
-                $text = $lines -join "`n"
-                if ($text -match 'Omega (VI )?Launcher\.lnk') { @(0.98, 'Updating the shortcut') }
-                elseif ($text -match 'target[\\/]omega-launcher') { @(0.9, 'Publishing the launcher') }
-                elseif ($text -match 'Omega Launcher\.dll') { @(0.75, 'Compiling the launcher') }
-                elseif ($text -match 'Restored') { @(0.5, 'Compiling the launcher') }
-                elseif ($text -match 'Determining projects') { @(0.3, 'Restoring the launcher''s packages') }
-                else { @(0.1, 'Building the launcher') }
+            if ($managed -and !$RunnerOnly) {
+                Show 0.1 'Publishing the standalone launcher'
+                Run 'powershell.exe' @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
+                    (Join-Path $Repo 'tools\omega-launcher\build.ps1'),'-SelfContained') $Repo {
+                    param($lines) @(0.6, 'Publishing the standalone launcher')
+                }
+                $pending = $PortableTarget + '.' + [guid]::NewGuid().ToString('N') + '.pending'
+                $backup = $pending + '.backup'
+                try {
+                    [IO.File]::Copy($launcher, $pending)
+                    [IO.File]::Replace($pending, $PortableTarget, $backup, $true)
+                } finally {
+                    Remove-Item -LiteralPath $pending,$backup -ErrorAction SilentlyContinue
+                }
+            } elseif (!$managed) {
+                Run 'powershell.exe' @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo 'Build-Omega.ps1'), '-LauncherOnly', '-ShortcutDirectory', $ShortcutDir) $Repo {
+                    param($lines)
+                    $text = $lines -join "`n"
+                    if ($text -match 'Omega (VI )?Launcher\.lnk') { @(0.98, 'Updating the shortcut') }
+                    elseif ($text -match 'target[\\/]omega-launcher') { @(0.9, 'Publishing the launcher') }
+                    elseif ($text -match 'Omega Launcher\.dll') { @(0.75, 'Compiling the launcher') }
+                    elseif ($text -match 'Restored') { @(0.5, 'Compiling the launcher') }
+                    elseif ($text -match 'Determining projects') { @(0.3, 'Restoring the launcher''s packages') }
+                    else { @(0.1, 'Building the launcher') }
+                }
             }
+            if ($managed) { $launcher = $PortableTarget }
+            $ok = $true
             Finish ''
 
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
@@ -297,6 +342,18 @@ internal sealed partial class Launcher
             $ok = $true
         } catch {
             $why = $_.Exception.Message
+            if (!$ok -and $managed -and $selectedAfter -and $selectedAfter -ne $selectedBefore -and
+                (Test-Path -LiteralPath $runnerSelection) -and [IO.File]::ReadAllText($runnerSelection) -ceq $selectedAfter) {
+                try {
+                    if ($null -eq $selectedBefore) { Remove-Item -LiteralPath $runnerSelection }
+                    else {
+                        $restore = $runnerSelection + '.' + [guid]::NewGuid().ToString('N')
+                        [IO.File]::WriteAllText($restore, $selectedBefore)
+                        [IO.File]::Replace($restore, $runnerSelection, $null)
+                    }
+                } catch { Log "Could not restore the previous runner selection: $_" }
+            }
+            $ok = $false
             if ($Ui) { Mark ('fail|' + $why) }
             Log ('', ('FAILED: ' + $why))
             if (-not $Ui) {
@@ -311,6 +368,8 @@ internal sealed partial class Launcher
                 }
                 Write-Host ('  Full log: ' + $log) -ForegroundColor DarkGray
             }
+        } finally {
+            if ($managedLease) { $managedLease.Dispose() }
         }
         # The update window reopens the launcher itself (and offers Retry after a failure).
         if ($Ui) { if ($ok) { exit 0 } else { exit 1 } }
