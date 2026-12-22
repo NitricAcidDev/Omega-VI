@@ -35,7 +35,7 @@ internal sealed partial class Backend
             installed,
             version,
             on = settings.RevivedMpOn,
-            canChange = repo is not null && LaunchIdle,
+            canChange = LaunchIdle,
             canOpen = installed && settings.RevivedMpOn && !revivedMpPending && LaunchIdle && !RunnerIsRunning() && !RevivedLauncherRunning(),
             text = revivedMpPending ? (installed ? "Reinstalling ReVIvedMP…" : "Installing ReVIvedMP…")
                 : revivedMpMessage ?? (installed
@@ -48,7 +48,7 @@ internal sealed partial class Backend
 
     private async Task ChangeRevivedMpAsync(bool remove, string? releaseVersion = null)
     {
-        if (repo is null || revivedMpPending || launchPending) return;
+        if (revivedMpPending || launchPending) return;
         if (RunnerIsRunning() || RevivedLauncherRunning())
         {
             revivedMpMessage = "Close the game and ReVIvedMP launcher before changing its files.";
@@ -61,37 +61,12 @@ internal sealed partial class Backend
         PushState();
         try
         {
-            Directory.CreateDirectory(StateDir);
-            var start = new ProcessStartInfo("powershell.exe")
-            {
-                WorkingDirectory = repo,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                "-File", Path.Combine(repo, "scripts", "Install-ReVivedMP.ps1") })
-                start.ArgumentList.Add(argument);
-            if (remove) start.ArgumentList.Add("-Remove");
-            else
-            {
-                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "revivedMp")?.Target ?? "0.1.134";
-                releaseVersion = releaseVersion.TrimStart('v', 'V');
-                if (Regex.IsMatch(releaseVersion, @"\A[0-9]+\.[0-9]+\.[0-9]+\z"))
-                {
-                    start.ArgumentList.Add("-ReleaseVersion");
-                    start.ArgumentList.Add(releaseVersion);
-                }
-            }
-            using var installer = Process.Start(start) ?? throw new IOException("Could not start the ReVIvedMP installer.");
-            Task output = installer.StandardOutput.ReadToEndAsync();
-            Task errors = installer.StandardError.ReadToEndAsync();
-            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
-            File.WriteAllText(Path.Combine(StateDir, "revived-mp.log"), ((Task<string>)output).Result + Environment.NewLine + ((Task<string>)errors).Result);
-            revivedMpMessage = installer.ExitCode == 0
-                ? (remove ? "ReVIvedMP launcher files removed. Its data and save backups were kept." : "ReVIvedMP installed and verified.")
-                : "Could not change ReVIvedMP. See revived-mp.log in Open logs.";
+            var result = await RunModInstallerAsync("Install-ReVivedMP.ps1", "revived-mp.log",
+                remove ? ["-Remove"] : [], remove ? null : releaseVersion ?? ReleaseToInstall("revivedMp", ReadPinMarker(RevivedMpVersionFile)));
+            revivedMpMessage = result.Ok
+                ? (remove ? "ReVIvedMP launcher files removed. Its data and save backups were kept." : settings.RevivedMpOn ? "ReVIvedMP installed and verified."
+                    : "ReVIvedMP installed and verified. Load ReVIvedMP is off: switch it on to host or join.")
+                : result.Failure(remove ? "Could not remove ReVIvedMP." : "ReVIvedMP install failed.", "revived-mp.log");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {

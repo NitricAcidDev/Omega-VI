@@ -66,7 +66,14 @@ if (!$sdkVersion) { throw 'The Windows SDK is not installed: the Trailer Editor 
 # Which Kerosene: the release asked for, else the latest release.
 if (!$Tag) {
     try { $Tag = (Invoke-RestMethod -Uri 'https://api.github.com/repos/ACDevkit/Kerosene/releases/latest' -Headers @{ 'User-Agent' = 'OmegaLauncher/1.0' } -TimeoutSec 15).tag_name }
-    catch { $Tag = $fallbackTag }
+    catch {
+        # Past GitHub's hourly API limit the public feed still lists the releases, newest first.
+        try {
+            $feed = (Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ACDevkit/Kerosene/releases.atom' -TimeoutSec 15).Content
+            $Tag = [regex]::Match([string]$feed, 'releases/tag/(v0\.[0-9]+\.[0-9]+(?:-alpha)?)"').Groups[1].Value
+        } catch { $Tag = '' }
+        if (!$Tag) { $Tag = $fallbackTag }
+    }
 }
 if ($Tag -notmatch '^v?0\.[0-9]+\.[0-9]+(?:-alpha)?$') { throw "Not a Kerosene release: $Tag" }
 $Tag = 'v' + $Tag.TrimStart('v')

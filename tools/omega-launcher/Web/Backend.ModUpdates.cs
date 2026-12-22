@@ -66,8 +66,18 @@ internal sealed partial class Backend
                 () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
             new("sixM", "SixM", null, () => SixMExecutable() is not null, SixMVersion, version => InstallSixMAsync(version)),
         ];
-        return pins.Where(pin => (repo is not null || pin.Pin is null) &&
-            (PreviewMode || pin.Id is not ("viMp" or "sixM"))).ToArray();
+        return pins.Where(pin => PreviewMode || pin.Id is not ("viMp" or "sixM")).ToArray();
+    }
+
+    /// The release each install script starts from, read once from the scripts inside the launcher.
+    private static readonly Dictionary<string, string> ScriptPins = new();
+
+    private static string ScriptPin((string Script, string Variable) source)
+    {
+        if (ScriptPins.TryGetValue(source.Script, out var known)) return known;
+        string script = ModScripts.Read(typeof(Backend).Assembly, $"Install-{source.Script}.ps1") ?? "";
+        return ScriptPins[source.Script] =
+            Regex.Match(script, $@"(?m)^\${source.Variable}\s*=\s*'([0-9A-Za-z.+-]+)'").Groups[1].Value;
     }
 
     private static string? ReadPinMarker(string path)
@@ -82,10 +92,9 @@ internal sealed partial class Backend
         foreach (ModPin pin in pins)
         {
             string? target = null;
-            if (pin.Pin is { } source && repo is not null)
+            if (pin.Pin is { } source)
             {
-                string? script = ReadPinMarker(Path.Combine(repo, "scripts", $"Install-{source.Script}.ps1"));
-                target = Regex.Match(script ?? "", $@"(?m)^\${source.Variable}\s*=\s*'([0-9A-Za-z.+-]+)'").Groups[1].Value;
+                target = ScriptPin(source);
                 if (target.Length == 0) continue;
             }
             bool installed = pin.Installed();

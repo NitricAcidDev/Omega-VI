@@ -28,6 +28,64 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
       UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", "Main", new string('a', 40)) == false,
     "Stable keeps the installed build when the published commit matches or is unspecified");
 
+// Mods install from the scripts inside the launcher, so they work without a checkout beside it.
+{
+    var assembly = System.Reflection.Assembly.GetExecutingAssembly();
+    string folder = Directory.CreateTempSubdirectory("omega-mod-scripts-test-").FullName;
+    try
+    {
+        ModScripts.Unpack(assembly, folder);
+        string[] installers = ["Kerosene", "KeroseneMulti", "KeroseneTrailerTest", "Meritline", "ReVivedMP", "ViMp"];
+        Check(installers.All(name => File.Exists(Path.Combine(folder, $"Install-{name}.ps1"))), "Every mod's install script is inside the launcher");
+        // Everything a script loads from its own folder has to travel with it.
+        var missing = Directory.EnumerateFiles(folder, "*.ps1", SearchOption.AllDirectories)
+            .SelectMany(file => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file),
+                @"Join-Path \$PSScriptRoot ['""]([^'""]+)['""]").Select(match => match.Groups[1].Value))
+            .Where(name => !File.Exists(Path.Combine(folder, name))).Distinct().ToArray();
+        Check(missing.Length == 0, "Install scripts find the files they use: " + string.Join(", ", missing));
+        string patch = Path.Combine(folder, "kerosene-patches", "254-trailer-management.patch");
+        Check(File.Exists(patch) && File.ReadAllText(Path.Combine(folder, "Install-KeroseneTrailerTest.ps1"))
+            .Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(patch)))),
+            "The Kerosene patch is unpacked byte for byte");
+        Check(ModScripts.Read(assembly, "Install-ViMp.ps1")?.Contains("$version = ") == true, "A script's starting release can be read");
+
+        if (OperatingSystem.IsWindows())
+        {
+            (int Code, string Output, string Errors) Run(string body, string? version = null)
+            {
+                string script = Path.Combine(folder, "it's a test.ps1");
+                File.WriteAllText(script, "param([switch]$RequireClosed, [string]$ReleaseVersion)\n" + body);
+                var start = new System.Diagnostics.ProcessStartInfo("powershell.exe")
+                    { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                start.Environment.Remove("PSModulePath");
+                start.Environment[ModScripts.ScriptVariable] = script;
+                foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-Command", ModScripts.Command(["-RequireClosed"], version) }) start.ArgumentList.Add(argument);
+                using var process = System.Diagnostics.Process.Start(start)!;
+                var errors = process.StandardError.ReadToEndAsync();
+                string output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                return (process.ExitCode, output, errors.Result);
+            }
+            var good = Run("\"closed=$RequireClosed version=$ReleaseVersion\"", "v1.2.3-alpha");
+            Check(good.Code == 0 && good.Output.Contains("closed=True version=v1.2.3-alpha") && ModScripts.Reason(good.Errors) is null,
+                "An installer gets its switches and version");
+            var bad = Run("$ErrorActionPreference = 'Stop'\nthrow 'Close the game before changing the mod, then select Install again; nothing was changed on this PC by this attempt.'");
+            Check(bad.Code == 1 && ModScripts.Reason(bad.Errors) ==
+                "Close the game before changing the mod, then select Install again; nothing was changed on this PC by this attempt.",
+                "A failed installer gives its reason in one line");
+        }
+    }
+    finally { Directory.Delete(folder, recursive: true); }
+
+    bool refused = false;
+    try { ModScripts.Command([], "1.0'; calc; '"); } catch (ArgumentException) { refused = true; }
+    Check(refused, "A version that is not one never reaches PowerShell");
+    Check(ModScripts.ReleaseToInstall(null, "v0.3.6") == "v0.3.6" && ModScripts.ReleaseToInstall("v0.3.6", "v0.2.8") == "v0.3.6" &&
+          ModScripts.ReleaseToInstall("v0.2.8", "v0.3.6") == "v0.3.6" && ModScripts.ReleaseToInstall("notes", null) is null &&
+          ModScripts.ReleaseToInstall(null, null) is null, "Install takes the newest known release and never goes back");
+}
+
 // Stable setup uses only named downloads verified by the project's release metadata.
 {
     const string runnerUrl = "https://github.com/NitricAcidDev/Omega-VI/releases/download/v1.5.0/Omega-Runner-NG.zip";

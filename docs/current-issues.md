@@ -25,6 +25,21 @@ RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
   paths, which now share the Stable installer, or removing the separate
   Legacy runner. Keep Legacy changes outside scope pending that decision.
 
+## Mod installs in the standalone launcher
+
+Installs and mod updates needed a source checkout, so a downloaded launcher
+greyed them out. The scripts now travel inside the launcher. A built EXE
+outside any checkout, with empty storage and no Rust or Git on its path,
+installed Kerosene 0.14.5-alpha, Meritline 1.7.0, VI-MP 0.3.6 and ReVIvedMP
+0.1.169, removed all but Meritline, and updated a VI-MP install marked v0.3.0.
+SixM's install did not change and was not rerun. No game was started.
+
+Still open: the Trailer Editor PR Test cannot be installed with Kerosene
+0.14.5-alpha, with or without a checkout. One hunk of PR 254 has no match in
+`src/vehshop.cpp` (line 806). The card says so and the official Kerosene
+stays. Refresh `scripts/kerosene-patches/254-trailer-management.patch` when
+the pull request is updated.
+
 ## Unfocused launcher went blank during gameplay
 
 The host's background timer hid the WebView whenever a runner was active
