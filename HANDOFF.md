@@ -7,43 +7,27 @@ Older handoffs, written for the patch-file layout, are in Git history: `git show
 
 `<repo>` is the shared checkout and `<locks>` the shared coordination folder (see AGENTS.md).
 
-## 1. State on 22 December 2026, 22:00 UTC
+## 1. State on 22 December 2026, 23:30 UTC
 
-Main was at `292a48b3` before this handoff. Fetch and read `git log` for anything newer.
+Fetch and read `git log` for anything newer.
 
 | What | State |
 | --- | --- |
-| Public Stable | [v2.1.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v2.1.0): newer launcher with the **v1.7.0 runner** (0.7.3 base). It has no source zip and links to v1.7.0's, so keep [v1.7.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.7.0) published. |
-| Nightly | Every push to Main ships the published runner pinned in `runner/published.json` (v1.7.0) with a launcher built from the commit. |
-| Runner source | [`runner/source`](runner/source): Vodka 0.9.0 with Omega's changes, edited directly. No patch files. |
-| Runner installed on the owner's PC | A local 0.9.0 build made before the source moved into the repo. **No build from `runner/source` has been verified yet.** |
-| 0.9.0 in game | The owner's game test is still owed. |
-| Version display | Stable shows only the release number, Nightly only build and commit. The launcher does this on Main; the runner side is on the unpushed branch below. |
+| Public Stable | [v3.0.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v3.0.0): runner built from `runner/source` (Vodka 0.9.0, build `3d4bc60f9dac22b3`) with the matching launcher. Tag at `794302da`. |
+| Nightly | Every push to Main ships the runner pinned in `runner/published.json` (v3.0.0) with a launcher built from the commit. |
+| Release notices | Publishing a Stable posts its notes to Fluxer (`fluxer-releases.yml`, secret `FLUXER_RELEASES_WEBHOOK`). |
+| AMD | Experimental, never tested on an AMD card. NVIDIA-only options are still shown there. |
+| 0.9.0 in game | No test result from the owner is recorded here. |
 
-### Work in progress (other agent threads, check before touching)
-
-- **In-game overlays and F1 menu** restyled to match the FPS card and the launcher.
-  Local branch `overlay-uncompiled` (worktree `worktrees/source-in-repo`, beside the
-  checkout), not on Main yet. It was being built and installed at the time of writing.
-  Do not build the runner while that runs. If the branch is still unpushed: build it with
-  `scripts\Build-OmegaRunnerNG.ps1`, fix errors under `runner/source`, then push to Main.
-  The owner then tests in game.
-- **Launcher restyle** (top tabs, bottom Play bar, themes, new tile icon) is pushed in
-  `5df70ac8` and `292a48b3`. The installed launcher was being rebuilt by the thread above;
-  check its version before assuming the owner sees the new one.
+Keep v1.7.0 published: v2.1.0 links to its source.
 
 ### Next
 
-1. Finish and verify the first build from `runner/source`, with the overlay commits.
-2. Have the owner test 0.9.0 in game (checklist in [the port notes](docs/upstream-090-port.md)).
-3. Release the 0.9.0 runner, only with the owner's OK. Build it on the owner's PC from the
-   release commit, offer its source (that commit's `runner/source`, plus a link to the
-   upstream at https://git.vodka.build/skuza/vodka), then point `runner/published.json` at
-   the new release. See [the release guide](docs/release.md). The runner's original base
-   repository was taken down after a DMCA notice; the owner knows this repo could be next.
-4. FPS: the goal is 30 base FPS at Series X 1080p with no visual loss. Real play was about
-   23 to 26. No figure for 0.9.0 has been measured here.
-5. Open picture issues (TV glass, elevator panels, dusk sun glare on water) and the rest in
+1. Collect in-game results for 0.9.0 (checklist in [the port notes](docs/upstream-090-port.md)) and logs from AMD testers.
+2. The runner package cannot gain `licenses/OVERLAY-FONTS-OFL.txt` until the launcher accepts it
+   (`RunnerPackage.CoreFiles` rejects extra files); the licence is in the source download.
+3. FPS: the goal is 30 base FPS at Series X 1080p with no visual loss. No figure for 0.9.0 has been measured here.
+4. Open picture issues (TV glass, elevator panels, dusk sun glare on water) and the rest in
    [current issues](docs/current-issues.md).
 
 The owner clarified that the removed Owned content section was removed because it did not
