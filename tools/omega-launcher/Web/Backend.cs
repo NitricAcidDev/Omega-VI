@@ -96,7 +96,8 @@ internal sealed partial class Backend
             "viMpInstall" or "viMpRemove" or "keroseneInstall" or "keroseneRemove" or
             "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or
             "keroseneTrailerSet" or
-            "revivedMpOpen" or "revivedMpInstall" or "revivedMpRemove" or "meritlineInstall" or "meritlineRemove"))
+            "revivedMpOpen" or "revivedMpInstall" or "revivedMpRemove" or "meritlineInstall" or "meritlineRemove" or
+            "viseInstall" or "viseRemove"))
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
         {
@@ -158,6 +159,8 @@ internal sealed partial class Backend
             case "keroseneTrailerSet": await SetKeroseneTrailerAsync(Bool(args, "enabled")); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
             case "meritlineRemove": await ChangeMeritlineAsync(remove: true); return null;
+            case "viseInstall": await ChangeViseAsync(remove: false); return null;
+            case "viseRemove": await ChangeViseAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
             case "neuralFile": return NeuralFile(Str(args, "path"));
             case "neuralClear": return NeuralClear();
@@ -370,6 +373,7 @@ internal sealed partial class Backend
                 SaveSettings();
                 // A mod's files follow its switch now with the game closed, else at the next start.
                 if (ModSwitchKey(key) || key == "Folder") TryApplyModSwitches();
+                if (key == "ViseOn") CleanUpVise();
             }
             if (!launchPending) statusNote = null;
         }
@@ -865,6 +869,7 @@ internal sealed partial class Backend
                 revivedMp = PreviewMode && RevivedMpInstalled && !revivedMpPending,
                 previewBindings = PreviewMode && File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
+                vise = PreviewMode && ViseInstalled && !visePending,
             },
             shaders = new
             {
@@ -890,6 +895,7 @@ internal sealed partial class Backend
             keroseneMulti = KeroseneMultiState(),
             keroseneTrailer = KeroseneTrailerState(),
             meritline = MeritlineState(),
+            vise = ViseState(),
             achievements = AchievementsState(),
             checks = new
             {
@@ -1111,6 +1117,8 @@ internal sealed partial class Backend
             }
             launchPending = false;
         }
+        // A restart below puts it back for its own start.
+        CleanUpVise();
         statusNote = done;
         PushState();
         bool startLobby = TryReadKeroseneLobbyAction(nextAction, out bool sandboxLobby, out string? requestedCode);
@@ -1493,6 +1501,7 @@ internal sealed partial class Backend
             "viMpSaves" => ViMpData,
             "sandboxSaves" => SoloSandboxRoot,
             "customMods" when PreviewMode => CustomModsFolder,
+            "vise" when PreviewMode => ViseUser,
             "cache" when PreviewMode => PreviewCacheDirectory(),
             "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
@@ -1501,7 +1510,7 @@ internal sealed partial class Backend
             "settingsFile" => Path.GetDirectoryName(SettingsPaths().File),
             _ => throw new ArgumentException("Unknown folder " + what),
         };
-        if (what is "logs" or "customMods" && path is not null) Directory.CreateDirectory(path);
+        if (what is "logs" or "customMods" or "vise" && path is not null) Directory.CreateDirectory(path);
         if (path is null || !Directory.Exists(path))
             return new { toast = "That folder does not exist yet." };
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();

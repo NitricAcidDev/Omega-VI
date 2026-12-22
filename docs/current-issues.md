@@ -10,6 +10,13 @@ fixed, the second needs Ray Reconstruction on. Still open are the TV glass
 and the elevator panels, dusk sun glare on water, and FPS. Real play on the
 RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## VISE on the Mods page (22 December 2026)
+
+The Mods page installs letilav0/VISE and puts it beside the runner only for a
+single player start (`tools/omega-launcher/ProxyLoader.cs`). Launcher tests and
+a page screenshot passed. Not yet checked: a real download and install, and a
+game start with VISE (Insert menu, its controller combo, running with Kerosene).
+
 ## Launcher and Nightly verification still pending
 
 - Verify source fallback once on a real clean Windows PC with missing tools.

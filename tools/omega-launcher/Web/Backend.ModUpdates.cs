@@ -21,6 +21,7 @@ internal sealed partial class Backend
         ["viMp"] = "VI-MP/VI-MP",
         ["revivedMp"] = "ReVIvedMP/ReVIved-MP",
         ["sixM"] = "PlaySixM/launcher",
+        ["vise"] = "letilav0/VISE",
     };
     private Dictionary<string, string?> upstreamModTags = new();
     private ModUpdate[]? modUpdates;
@@ -28,7 +29,7 @@ internal sealed partial class Backend
     private bool updatingMods;
 
     private bool ModInstallerBusy => kerosenePending || keroseneMultiPending ||
-        meritlinePending || viMpPending || revivedMpPending || sixMPending;
+        meritlinePending || visePending || viMpPending || revivedMpPending || sixMPending;
 
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
@@ -70,13 +71,15 @@ internal sealed partial class Backend
                 () => KeroseneVersion, version => ChangeKeroseneAsync(remove: false, releaseVersion: version)),
             new("meritline", "Meritline", ("Meritline", "version"), () => MeritlineInstalled,
                 () => MeritlineVersion, version => ChangeMeritlineAsync(remove: false, releaseVersion: version)),
+            new("vise", "VISE", ("VISE", "version"), () => ViseInstalled,
+                () => ReadPinMarker(ViseVersionFile), version => ChangeViseAsync(remove: false, releaseVersion: version)),
             new("viMp", "VI-MP", ("ViMp", "version"), () => ViMpInstalled,
                 () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
             new("revivedMp", "ReVIvedMP", ("ReVivedMP", "version"), () => RevivedMpInstalled,
                 () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
             new("sixM", "SixM", null, () => SixMExecutable() is not null, SixMVersion, version => InstallSixMAsync(version)),
         ];
-        return pins.Where(pin => PreviewMode || pin.Id is not ("viMp" or "sixM")).ToArray();
+        return pins.Where(pin => PreviewMode || pin.Id is not ("viMp" or "sixM" or "vise")).ToArray();
     }
 
     /// The release each install script starts from, read once from the scripts inside the launcher.
