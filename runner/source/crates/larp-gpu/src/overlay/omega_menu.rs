@@ -1,7 +1,7 @@
 //! Darner's two-column settings layout, with the preview's live settings and help.
 use super::omega_card::{Card, finish, theme};
 use super::{Band, Panel, Tone, omega_hud, tone};
-use larp_overlay::text::{Face, TextStyle, baseline, fit, measure};
+use larp_overlay::text::{Face, TextStyle, baseline, fit, measure, wrap};
 use larp_overlay::{Canvas, Point, Rect, Rgb, Size};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +22,46 @@ struct Pointer {
     hover_changed: bool,
     scroll: i32,
     queued: Option<Hit>,
+}
+
+/// The slider as last drawn, in fractions of the output, and its grid columns.
+#[derive(Clone, Copy)]
+struct Track {
+    track: [f32; 4],
+    reset: [f32; 4],
+    start: u16,
+    end: u16,
+}
+
+static TRACK: Mutex<Option<Track>> = Mutex::new(None);
+
+impl Track {
+    /// The pointer as the grid column the menu's slider reads.
+    fn column(&self, [x, y]: [f32; 2], dragging: bool) -> Option<f32> {
+        let inside = |[l, t, r, b]: [f32; 4]| x >= l && x < r && y >= t && y < b;
+        if !dragging && inside(self.reset) {
+            // The reset button stands three columns past the track's end.
+            return Some(f32::from(self.end) + 4.0);
+        }
+        (dragging || inside(self.track)).then(|| {
+            let along = (x - self.track[0]) / (self.track[2] - self.track[0]);
+            f32::from(self.start) + along.clamp(0.0, 1.0) * f32::from(self.end - self.start)
+        })
+    }
+}
+
+/// `None` for a panel that is not this menu's; else the column, if on the slider.
+pub(super) fn slider_column(panel: &Panel, cursor: [f32; 2], dragging: bool) -> Option<Option<f32>> {
+    is_menu(panel).then(|| {
+        let track = *TRACK.lock().unwrap_or_else(|e| e.into_inner());
+        track.and_then(|track| track.column(cursor, dragging))
+    })
+}
+
+fn is_menu(panel: &Panel) -> bool {
+    panel.rows.first().is_some_and(|row| {
+        row.band == Band::Title && row.spans.first().is_some_and(|span| span.text == "Omega Graphics")
+    })
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -165,180 +205,272 @@ fn value_label(value: &str) -> String {
     result
 }
 
+/// The launcher's settings groups, over the menu's pages by index.
+const GROUPS: [(&str, &[usize]); 3] =
+    [("Quality", &[0, 2, 1, 4, 7]), ("Controls & HUD", &[6, 5]), ("System", &[3])];
+/// Rows of the list, and of the panel before it.
+const LIST_AT: usize = 3;
+/// The description and effect rows after the list's rule.
+const ABOUT_ROWS: usize = 5;
+const EFFECT_ROWS: usize = 4;
+
+/// The menu, laid out as the launcher's settings are: the groups, their pages,
+/// and one list with each row's description under its name.
 pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     const WIDTH: f32 = 1180.0;
-    const HEIGHT: f32 = 700.0;
-    const CORNER: f32 = 12.0;
-    let title = panel.rows.first().filter(|r| r.band == Band::Title)?;
-    let heading = title.spans.first()?;
-    if heading.text != "Omega Graphics" {
+    const HEIGHT: f32 = 786.0;
+    const CORNER: f32 = 14.0;
+    const ROW: f32 = 50.0;
+    const FIRST: f32 = 200.0;
+    if !is_menu(panel) {
         return None;
     }
-    let list_end = 3 + panel
-        .rows
-        .get(3..)?
-        .iter()
-        .position(|r| r.band == Band::Rule)?;
+    let title = panel.rows.first()?;
+    let list_end = LIST_AT
+        + panel.rows.get(LIST_AT..)?.iter().position(|r| r.band == Band::Rule)?;
     let k = (height as f32 / 1080.0)
         .min(width as f32 * 0.96 / WIDTH)
         .min(height as f32 * 0.94 / HEIGHT);
     let px = |v: f32| (v * k).round() as u32;
     let t = theme();
     let size = Size::new(WIDTH, HEIGHT);
-    let mut canvas = Canvas::new(size, k, t.bg);
-    let mut bounds = Vec::new();
-    let ox = (width - px(WIDTH)) / 2;
-    let oy = (height - px(HEIGHT)) / 2;
-    let mut hit = |(l, t, r, b), action| {
-        bounds.push(([
+    let mut c = Canvas::new(size, k, t.bg);
+    let (ox, oy) = ((width - px(WIDTH)) / 2, (height - px(HEIGHT)) / 2);
+    let on_output = |[l, top, r, b]: [f32; 4]| {
+        [
             (ox + px(l)) as f32 / width as f32,
-            (oy + px(t)) as f32 / height as f32,
+            (oy + px(top)) as f32 / height as f32,
             (ox + px(r)) as f32 / width as f32,
             (oy + px(b)) as f32 / height as f32,
-        ], action));
+        ]
+    };
+    let mut bounds = Vec::new();
+    let mut hit = |l: f32, top: f32, r: f32, b: f32, action: Hit| bounds.push((on_output([l, top, r, b]), action));
+    let hover = hovered();
+
+    let regular = |size| TextStyle::new(Face::Regular, size);
+    let strong = |size| TextStyle::new(Face::SemiBold, size);
+    let bold = |size| TextStyle::new(Face::Bold, size);
+    // Text with its middle at `y`, cut to `room`, from `x` or ending there.
+    let write = |c: &mut Canvas, x: f32, y: f32, room: f32, label: &str, style: TextStyle, colour: Rgb, right: bool| {
+        let label = fit(label, style, room.max(0.0));
+        let wide = measure(&label, style);
+        c.text(Point::new(if right { x - wide } else { x }, baseline(y, style)), &label, style, colour);
+        wide
+    };
+    let centred = |c: &mut Canvas, area: Rect, label: &str, style: TextStyle, colour: Rgb| {
+        let label = fit(label, style, area.width - 8.0);
+        let x = area.x + (area.width - measure(&label, style)) / 2.0;
+        c.text(Point::new(x, baseline(area.y + area.height / 2.0, style)), &label, style, colour);
+    };
+
+    // The header.
+    let brand = TextStyle::new(Face::ItalicBlack, 26.0);
+    let after = 74.0 + write(&mut c, 74.0, 38.0, 300.0, "OMEGA", brand, t.fg, false);
+    write(&mut c, after + 12.0, 40.0, 300.0, "SETTINGS", TextStyle::new(Face::ItalicBold, 18.0), t.muted, false);
+    write(&mut c, WIDTH - 28.0, 38.0, 280.0, "Esc closes", regular(13.0), t.muted, true);
+
+    // The groups, as one segmented control, then the pages of the one shown.
+    let tabs = &title.spans[1..];
+    let page = tabs.iter().position(|tab| tab.text.starts_with('[')).unwrap_or(0);
+    let tabs_focused = tabs.get(page).is_some_and(|tab| tab.tone == Tone::Heading);
+    let shown = GROUPS.iter().position(|(_, pages)| pages.contains(&page)).unwrap_or(0);
+    let widths: Vec<f32> = GROUPS.iter().map(|(name, _)| measure(name, strong(13.0)) + 40.0).collect();
+    let seg = Rect::new(24.0, 70.0, widths.iter().sum::<f32>() + 8.0, 36.0);
+    c.rounded(seg, 11.0, t.panel);
+    c.outline(seg, 11.0, 1.0, t.line);
+    let mut x = seg.x + 4.0;
+    for (i, ((name, pages), &wide)) in GROUPS.iter().zip(&widths).enumerate() {
+        let area = Rect::new(x, seg.y + 4.0, wide, 28.0);
+        if i == shown {
+            c.rounded(area, 8.0, t.line);
+            c.outline(area, 8.0, 1.0, t.accent);
+        }
+        centred(&mut c, area, name, strong(13.0), if i == shown { t.fg } else { t.muted });
+        if i != shown {
+            hit(area.x, area.y, area.right(), area.bottom(), Hit::Tab(pages[0]));
+        }
+        x += wide;
+    }
+    let key = |c: &mut Canvas, x: f32, y: f32, label: &str| {
+        let area = Rect::new(x, y, 26.0, 24.0);
+        c.rounded(area, 5.0, t.line);
+        centred(c, area, label, bold(12.0), t.fg);
+    };
+    key(&mut c, 24.0, 119.0, "Q");
+    hit(24.0, 119.0, 50.0, 143.0, Hit::Page(false));
+    let mut x = 60.0;
+    for &index in GROUPS[shown].1 {
+        let Some(tab) = tabs.get(index) else { continue };
+        let name = tab.text.trim().trim_matches(['[', ']']);
+        let area = Rect::new(x, 116.0, measure(name, strong(13.5)) + 30.0, 30.0);
+        let active = index == page;
+        if active {
+            c.rounded(area, 8.0, t.surface);
+            c.outline(area, 8.0, if tabs_focused { 2.0 } else { 1.0 }, if tabs_focused { t.fg } else { t.line_strong });
+        } else if hover == Some(Hit::Tab(index)) {
+            c.rounded(area, 8.0, t.hover);
+        }
+        centred(&mut c, area, name, strong(13.5), if active { t.accent } else { t.muted });
+        hit(area.x, area.y, area.right(), area.bottom(), Hit::Tab(index));
+        x = area.right() + 8.0;
+    }
+    key(&mut c, x + 2.0, 119.0, "E");
+    hit(x + 2.0, 119.0, x + 28.0, 143.0, Hit::Page(true));
+
+    // The page's card.
+    let card = Rect::new(24.0, 156.0, WIDTH - 48.0, FIRST - 156.0 + 9.0 * ROW + 8.0);
+    c.rounded(card, 14.0, t.panel);
+    c.outline(card, 14.0, 1.0, t.line);
+    if let Some(head) = panel.rows.get(1) {
+        if let Some(span) = head.spans.first() {
+            write(&mut c, 44.0, 178.0, 700.0, &span.text, bold(17.0), t.fg, false);
+        }
+        if let Some(span) = head.spans.get(1) {
+            write(&mut c, card.right() - 20.0, 178.0, 100.0, &span.text, regular(12.5), t.muted, true);
+        }
+    }
+    let mut track = None;
+    for (i, row) in panel.rows[LIST_AT..list_end].iter().enumerate().take(9) {
+        let Some(label) = row.spans.first() else { continue };
+        let top = FIRST + ROW * i as f32;
+        let mid = top + ROW / 2.0;
+        let slider = match row.band {
+            Band::Slider { selected, start, end, mark } => Some((selected, start, end, mark)),
+            _ => None,
+        };
+        let active = row.band == Band::Selected || slider.is_some_and(|s| s.0);
+        c.fill(Rect::new(44.0, top, card.width - 40.0, 1.0), t.line);
+        if active {
+            c.rounded(Rect::new(32.0, top + 2.0, card.width - 16.0, ROW - 4.0), 8.0, t.surface);
+            c.rounded(Rect::new(32.0, top + 12.0, 3.0, ROW - 24.0), 1.5, t.accent);
+        }
+        let help = row.spans.iter().skip(1).find(|span| span.column >= panel.columns);
+        let lines = help.map_or_else(Vec::new, |span| wrap(&span.text, regular(11.5), 740.0, 2));
+        let name_at = match lines.len() {
+            0 => mid,
+            1 => mid - 8.0,
+            _ => mid - 14.0,
+        };
+        write(&mut c, 48.0, name_at, 560.0, &label.text, strong(14.5), t.fg, false);
+        for (n, line) in lines.iter().enumerate() {
+            write(&mut c, 48.0, name_at + 16.0 + 13.0 * n as f32, 740.0, line, regular(11.5), t.muted, false);
+        }
+        let value = row.spans.get(1);
+        let kind = row.spans.get(2).filter(|span| span.column < panel.columns);
+        let shown = value.map_or_else(String::new, |span| value_label(&span.text));
+        let kind_text = kind.map_or("", |span| span.text.as_str());
+        let top_control = mid - 15.0;
+        if let Some((_, start, end, mark)) = slider {
+            let bar = Rect::new(868.0, mid - 3.0, 120.0, 6.0);
+            c.rounded(bar, 3.0, t.line);
+            let filled = bar.width * f32::from(mark) / f32::from(u16::MAX);
+            c.rounded(Rect::new(bar.x, bar.y, filled.max(6.0), bar.height), 3.0, t.accent);
+            c.circle(Point::new(bar.x + filled, mid), 7.0, t.fg);
+            write(&mut c, 856.0, mid, 120.0, &shown, strong(13.0), t.fg, true);
+            let reset = Rect::new(1054.0, top_control, 80.0, 30.0);
+            c.rounded(reset, 8.0, t.line);
+            centred(&mut c, reset, "Reset", strong(12.5), t.fg);
+            track = Some(Track {
+                track: on_output([bar.x, mid - 14.0, bar.right(), mid + 14.0]),
+                reset: on_output([reset.x, reset.y, reset.right(), reset.bottom()]),
+                start,
+                end,
+            });
+            hit(32.0, top, 720.0, top + ROW, Hit::Row(i));
+            continue;
+        }
+        let fixed = kind.is_some_and(|span| span.tone == Tone::Fixed);
+        let adjustable = !fixed && !matches!(kind_text, "" | "rebind" | "action" | "listening");
+        let switch = adjustable && (shown.eq_ignore_ascii_case("on") || shown.eq_ignore_ascii_case("off"));
+        if kind_text == "next start" {
+            let tag_end = if switch { 1076.0 } else { 858.0 };
+            write(&mut c, tag_end, mid, 90.0, "next start", strong(11.0), t.warn, true);
+        }
+        if switch {
+            let on = shown.eq_ignore_ascii_case("on");
+            let area = Rect::new(1090.0, mid - 12.0, 44.0, 24.0);
+            c.rounded(area, 12.0, if on { t.accent } else { t.line });
+            let knob = if on { area.right() - 12.0 } else { area.x + 12.0 };
+            c.circle(Point::new(knob, mid), 8.0, if on { t.on_accent } else { t.muted });
+        } else if fixed {
+            write(&mut c, 1134.0, mid - 8.0, 260.0, &shown, strong(13.5), t.warn, true);
+            write(&mut c, 1134.0, mid + 9.0, 260.0, "set by the environment", regular(11.0), t.muted, true);
+        } else if value.is_some() {
+            let area = Rect::new(874.0, top_control, 260.0, 30.0);
+            c.rounded(area, 8.0, t.bg);
+            let edge = if kind_text == "listening" { t.warn } else { t.line_strong };
+            c.outline(area, 8.0, 1.0, edge);
+            let inside = Rect::new(area.x + 30.0, area.y, area.width - 60.0, area.height);
+            let colour = match kind_text {
+                "listening" => t.warn,
+                "action" => t.accent,
+                _ => t.fg,
+            };
+            centred(&mut c, inside, &shown, strong(13.5), colour);
+            if adjustable {
+                for (left, next) in [(area.x + 2.0, false), (area.right() - 30.0, true)] {
+                    if hover == Some(Hit::Choice(i, next)) {
+                        c.rounded(Rect::new(left, area.y + 2.0, 28.0, 26.0), 6.0, t.line);
+                    }
+                    // A chevron pointing the way the choice moves.
+                    let (back, tip) = if next { (left + 12.0, left + 17.0) } else { (left + 16.0, left + 11.0) };
+                    let points = [Point::new(back, mid - 5.0), Point::new(tip, mid), Point::new(back, mid + 5.0)];
+                    c.line(&points, 1.8, t.fg);
+                    hit(left, top, left + 28.0, top + ROW, Hit::Choice(i, next));
+                }
+            }
+        }
+        // A switch or a button answers a click anywhere on its row.
+        let end = if adjustable && !switch { 874.0 } else { 1148.0 };
+        hit(32.0, top, end, top + ROW, Hit::Row(i));
+    }
+    *TRACK.lock().unwrap_or_else(|e| e.into_inner()) = track;
+
+    // What a change does, then the buttons and the notes.
+    let after_list = list_end + 1;
+    let notes = (after_list + ABOUT_ROWS + EFFECT_ROWS).min(panel.rows.len());
+    let footer = panel.rows[notes..]
+        .iter()
+        .position(|r| r.band == Band::Rule)
+        .map_or(panel.rows.len(), |i| notes + i);
+    let joined = |rows: &[super::Row]| {
+        let spans: Vec<_> = rows.iter().flat_map(|row| &row.spans).filter(|s| !s.text.is_empty()).collect();
+        let tone_of = spans.first().map_or(Tone::Dim, |span| span.tone);
+        (spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>().join(" "), tone_of)
     };
     let ink = |tone_of: Tone| match tone_of {
         Tone::Heading | Tone::Text | Tone::Value => t.fg,
         Tone::Dim => t.muted,
         other => Rgb(tone(other)),
     };
-    // `size` in design units, the text's middle at `y`, cut to `room`.
-    let text = |c: &mut Canvas,
-                (x, y): (f32, f32),
-                room: f32,
-                label: &str,
-                style: TextStyle,
-                colour: Rgb,
-                right: bool| {
-        let label = fit(label, style, room);
-        let x = if right { x - measure(&label, style) } else { x };
-        c.text(Point::new(x, baseline(y, style)), &label, style, colour);
-    };
-    let regular = |size: f32| TextStyle::new(Face::Regular, size);
-    let strong = |size: f32| TextStyle::new(Face::SemiBold, size);
-    let bold = |size: f32| TextStyle::new(Face::Bold, size);
-    let font = |size: f32, heavy: bool| if heavy { strong(size) } else { regular(size) };
-    let brand = TextStyle::new(Face::ItalicBlack, 30.0);
-    text(&mut canvas, (82.0, 44.0), 300.0, "OMEGA", brand, t.fg, false);
-    let after = 82.0 + measure("OMEGA", brand) + 14.0;
-    let graphics = TextStyle::new(Face::ItalicBold, 21.0);
-    text(&mut canvas, (after, 46.0), 300.0, "GRAPHICS", graphics, t.muted, false);
-    text(&mut canvas, (1144.0, 44.0), 280.0, "Esc closes", regular(14.0), t.muted, true);
-    let hover = hovered();
-    let tabs = &title.spans[1..];
-    let tab_width = (WIDTH - 140.0) / tabs.len().max(1) as f32;
-    for (x, label, next) in [(30.0, "Q", false), (1120.0, "E", true)] {
-        canvas.rounded(Rect::new(x, 84.0, 30.0, 22.0), 5.0, t.line);
-        text(&mut canvas, (x + 10.0, 95.0), 25.0, label, bold(12.5), t.fg, false);
-        hit((x, 78.0, x + 30.0, 112.0), Hit::Page(next));
-    }
-    for (i, tab) in tabs.iter().enumerate() {
-        let left = 70.0 + tab_width * i as f32;
-        hit((left, 78.0, left + tab_width, 112.0), Hit::Tab(i));
-        let active = tab.text.starts_with('[');
-        let over = hover == Some(Hit::Tab(i));
-        if active || over {
-            let card = Rect::new(left + 4.0, 78.0, tab_width - 8.0, 34.0);
-            canvas.rounded(card, 7.0, if active { t.accent } else { t.hover });
-            if active && tab.tone == Tone::Heading {
-                canvas.outline(card, 7.0, 1.7, t.fg);
-            }
-        }
-        let label = tab.text.trim().trim_matches(['[', ']']).to_ascii_uppercase();
-        let face = bold(13.0);
-        let measured = measure(&label, face);
-        text(
-            &mut canvas,
-            (left + (tab_width - measured).max(8.0) / 2.0, 95.0),
-            tab_width - 8.0,
-            &label,
-            face,
-            if active { t.on_accent } else { t.muted },
-            false,
-        );
-    }
-    canvas.fill(Rect::new(24.0, 124.0, 1132.0, 1.0), t.line);
-    let mut selected = None;
-    for (i, row) in panel.rows[3..list_end].iter().enumerate() {
-        let top = 136.0 + 44.0 * i as f32;
-        let mid = top + 22.0;
-        let active = row.band == Band::Selected;
-        let adjustable = row.spans.get(2).is_some_and(|kind| {
-            kind.tone != Tone::Fixed && !matches!(kind.text.as_str(), "rebind" | "action" | "listening")
-        });
-        if !row.spans.is_empty() {
-            hit((24.0, top, if adjustable { 700.0 } else { 760.0 }, top + 43.0), Hit::Row(i));
-            if adjustable {
-                hit((700.0, top, 730.0, top + 43.0), Hit::Choice(i, false));
-                hit((730.0, top, 760.0, top + 43.0), Hit::Choice(i, true));
-            }
-        }
-        if active {
-            canvas.rounded(Rect::new(24.0, top, 736.0, 43.0), 6.0, t.surface);
-            canvas.rounded(Rect::new(24.0, top + 8.0, 3.0, 27.0), 1.5, t.accent);
-            selected = row.spans.first();
-        }
-        if let Some(label) = row.spans.first() {
-            let colour = if active { t.fg } else { t.muted };
-            text(&mut canvas, (40.0, mid), 336.0, &label.text, font(16.0, active), colour, false);
-        }
-        if let Some(value) = row.spans.get(1) {
-            let label = value_label(&value.text);
-            text(&mut canvas, (687.0, mid), 300.0, &label, strong(15.5), ink(value.tone), true);
-            if adjustable {
-                for (left, next) in [(700.0, false), (730.0, true)] {
-                    let fill = if hover == Some(Hit::Choice(i, next)) { t.line_strong } else { t.line };
-                    canvas.rounded(Rect::new(left + 2.0, top + 7.0, 26.0, 29.0), 5.0, fill);
-                    // A chevron pointing the way the choice moves.
-                    let (back, tip) = if next { (left + 13.0, left + 18.0) } else { (left + 17.0, left + 12.0) };
-                    let points = [Point::new(back, mid - 6.0), Point::new(tip, mid), Point::new(back, mid + 6.0)];
-                    canvas.line(&points, 1.8, t.fg);
-                }
-            }
-        }
-        canvas.fill(Rect::new(24.0, top + 43.0, 736.0, 1.0), t.line);
-    }
-    canvas.fill(Rect::new(767.0, 136.0, 1.0, 396.0), t.line);
-    if let Some(label) = selected {
-        text(&mut canvas, (800.0, 155.0), 344.0, &label.text, bold(20.0), t.fg, false);
-        canvas.fill(Rect::new(800.0, 176.0, 344.0, 1.0), t.accent);
-    }
-    let footer = panel.rows[list_end + 1..]
-        .iter()
-        .position(|r| r.band == Band::Rule)
-        .map_or(panel.rows.len(), |i| list_end + 1 + i);
-    let mut y = 201.0;
-    for span in panel.rows[list_end + 1..footer]
-        .iter()
-        .flat_map(|row| &row.spans)
-    {
-        if span.text.is_empty() {
+    let effects = (after_list + ABOUT_ROWS).min(notes);
+    let (effect, effect_tone) = joined(&panel.rows[effects..notes]);
+    let (note, note_tone) = joined(&panel.rows[notes..footer]);
+    let below = card.bottom() + 17.0;
+    let wide = write(&mut c, 28.0, below, 640.0, &effect, regular(12.5), ink(effect_tone), false);
+    write(&mut c, WIDTH - 28.0, below, WIDTH - 76.0 - wide, &note, regular(12.5), ink(note_tone), true);
+
+    let restart = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST").is_some();
+    let mut x = 24.0;
+    for (title, action, colour) in [
+        ("Close", Hit::Close, t.fg),
+        ("Save and close game", Hit::SaveAndClose, t.accent),
+        ("Save and restart now", Hit::Restart, t.accent),
+        ("Save for next start", Hit::Save, t.ok),
+    ] {
+        if action == Hit::Restart && !restart {
             continue;
         }
-        text(&mut canvas, (800.0, y), 344.0, &span.text, regular(14.5), ink(span.tone), false);
-        y += 24.0;
-    }
-    canvas.fill(Rect::new(24.0, 652.0, 1132.0, 1.0), t.line);
-    let restart = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST").is_some();
-    for (left, right, title, action, colour) in [
-        (32.0, 100.0, "Close", Hit::Close, t.fg),
-        (112.0, 290.0, "Save And Close Game", Hit::SaveAndClose, t.accent),
-        (302.0, 482.0, "Save And Restart Now", Hit::Restart, t.accent),
-        (494.0, 658.0, "Save For Next Start", Hit::Save, t.ok),
-    ] {
-        if action == Hit::Restart && !restart { continue; }
+        let button = Rect::new(x, below + 19.0, measure(title, strong(13.0)) + 32.0, 34.0);
         let hot = hover == Some(action);
-        let button = Rect::new(left, 549.0, right - left, 35.0);
-        canvas.rounded(button, 8.0, if hot { t.accent } else { t.panel });
+        c.rounded(button, 10.0, if hot { t.accent } else { t.panel });
         if !hot {
-            canvas.outline(button, 8.0, 1.0, t.line_strong);
+            c.outline(button, 10.0, 1.0, t.line_strong);
         }
-        let label = if hot { t.on_accent } else { colour };
-        text(&mut canvas, (left + 14.0, 567.0), right - left - 19.0, title, strong(13.0), label, false);
-        hit((left, 549.0, right, 584.0), action);
-    }
-    if let Some(hints) = panel.rows.last().and_then(|r| r.spans.first()) {
-        text(&mut canvas, (36.0, 611.0), 1110.0, &hints.text, regular(13.0), t.muted, false);
+        centred(&mut c, button, title, strong(13.0), if hot { t.on_accent } else { colour });
+        hit(button.x, button.y, button.right(), button.bottom(), action);
+        x = button.right() + 10.0;
     }
     if let Some(playtime) = panel
         .rows
@@ -346,15 +478,19 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
         .and_then(|r| r.spans.first())
         .filter(|span| span.text.starts_with("PLAY TIME"))
     {
-        text(&mut canvas, (36.0, 675.0), 650.0, &playtime.text, regular(13.0), t.warn, false);
+        write(&mut c, WIDTH - 28.0, below + 36.0, 360.0, &playtime.text, regular(12.5), t.muted, true);
+    }
+    if let Some(hints) = panel.rows.last().and_then(|r| r.spans.first()) {
+        write(&mut c, 28.0, HEIGHT - 17.0, 880.0, &hints.text, regular(12.0), t.muted, false);
     }
     if let Ok(version) = std::env::var("OMEGA_RUNNER_VERSION") {
-        text(&mut canvas, (1144.0, 675.0), 430.0, &format!("Omega v{version}"), strong(13.0), t.muted, true);
+        let version = format!("Omega v{version}");
+        write(&mut c, WIDTH - 28.0, HEIGHT - 17.0, 220.0, &version, strong(12.0), t.muted, true);
     }
     if ACTIVE.load(Ordering::Acquire) {
         POINTER.lock().unwrap_or_else(|e| e.into_inner()).bounds = bounds;
     }
-    let mut card = finish(canvas, size, k, CORNER, 0);
-    omega_hud::mark(&mut card.picture, px(32.0), px(22.0), px(42.0));
-    Some(card)
+    let mut drawn = finish(c, size, k, CORNER, 0);
+    omega_hud::mark(&mut drawn.picture, px(26.0), px(18.0), px(40.0));
+    Some(drawn)
 }

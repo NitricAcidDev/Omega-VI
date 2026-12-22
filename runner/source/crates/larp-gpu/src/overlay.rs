@@ -530,6 +530,10 @@ pub fn menu_slider_column(output: (u32, u32), cursor: [f32; 2], dragging: bool) 
         return None;
     }
     let guard = slot.panel.lock().unwrap_or_else(|e| e.into_inner());
+    // Omega's menu draws its own track.
+    if let Some(column) = omega_menu::slider_column(&guard.as_ref()?.1, cursor, dragging) {
+        return column;
+    }
     slider_column(&guard.as_ref()?.1, output, cursor, dragging)
 }
 
