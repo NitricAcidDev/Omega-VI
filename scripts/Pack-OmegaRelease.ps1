@@ -115,6 +115,14 @@ Game files are supplied separately by the player.
     ) -DestinationPath $bundle
     Copy-Item -LiteralPath $package -Destination (Join-Path $output 'Omega-Runner-NG.zip')
 
+    # The runner is GPL software built from the pinned upstream revision, so the source
+    # download carries that revision under upstream/ next to Omega's own source.
+    $omegaSource = Join-Path $output 'Omega-VI-Source.zip'
+    $runnerSource = Join-Path $stage "runner-upstream-$($plan.Base.ref).zip"
+    git -C $UpstreamCheckout archive --format=zip --prefix="runner-upstream-$($plan.Base.ref)/" --output=$runnerSource $revision
+    if ($LASTEXITCODE) { throw 'Could not archive the upstream runner source.' }
+    git -C $repo archive --format=zip --prefix=upstream/ --add-file=$runnerSource --prefix=omega-vi/ --output=$omegaSource HEAD
+    if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
 } finally {
     $resolved = (Resolve-Path -LiteralPath $stage).Path
     if ($resolved -eq $stage -and (Split-Path -Parent $resolved) -eq $tempBase) {
@@ -122,13 +130,7 @@ Game files are supplied separately by the player.
     }
 }
 
-$omegaSource = Join-Path $output 'Omega-VI-Source.zip'
-$runnerSource = Join-Path $output 'Runner-Upstream-Source.zip'
-git -C $repo archive --format=zip --prefix=omega-vi/ --output=$omegaSource HEAD
-if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
-git -C $UpstreamCheckout archive --format=zip --prefix="runner-upstream-$($plan.Base.ref)/" --output=$runnerSource $revision
-if ($LASTEXITCODE) { throw 'Could not archive the upstream runner source.' }
-$assets = @($bundle, (Join-Path $output 'Omega.Launcher.exe'), (Join-Path $output 'Omega-Runner-NG.zip'), $omegaSource, $runnerSource)
+$assets = @($bundle, (Join-Path $output 'Omega.Launcher.exe'), (Join-Path $output 'Omega-Runner-NG.zip'), $omegaSource)
 $checksums = foreach ($asset in $assets) {
     "$((Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant())  $(Split-Path -Leaf $asset)"
 }
