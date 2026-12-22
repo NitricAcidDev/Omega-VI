@@ -164,8 +164,7 @@ internal sealed partial class Backend
     /// Apply launcher-selected environment switches to the next runner launch.
     private void ApplyAdvancedEnvironment(ProcessStartInfo start)
     {
-        InitializeDefaultQualityPreset();
-        UpgradeLegacyFpsPreset();
+        InitializeGraphicsDefaults();
         RunnerEnvironment.Apply(start, fileValues);
         // The runner gives LARP_RR precedence over its settings file. In FPS,
         // let the preset's explicit Off reach the runner even with an inherited On.

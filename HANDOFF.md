@@ -36,8 +36,9 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
   exception. The
   [native controls handoff](docs/HANDOFF-native-controls.md) has the editor
   design and implementation order.
-- **Quality and FPS.** First-launch defaults use Omega FPS. Omega Quality
-  is experimental. Follow the
+- **Quality and FPS.** First launch leaves Omega's reflection tuning off. The
+  built-in presets were removed on 22 December 2026; "Omega FPS" and "Omega
+  Quality" in older notes mean the tuning off and on. Follow the
   [reflection cost plan](docs/reflection-stability-plan.md#reflection-cost-plan)
   to attribute the reported 10 FPS difference before changing any reflection
   pass. Keep the model and graphics inputs fixed within each comparison.

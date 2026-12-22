@@ -878,22 +878,11 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
-const QUALITY_PRESETS = [
-  ["fps", "Omega FPS", "Default. Uses the title’s reflection settings and turns off Omega reflection tuning, Ray Reconstruction, and Neural Rendering."],
-  ["quality", "Omega Quality (Experimental)", "Uses Omega’s experimental reflection tuning and can increase frame times."],
-];
-// Frame rate to sharpness, shown as a row of buttons (Backend.PicturePresets).
-const PICTURE_PRESETS = [
-  ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation."],
-  ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation."],
-  ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation."],
-  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality and 2x frame generation."],
-];
 let activeQualityPreset = "current";
 let qualityPresetBusy = false;
 let qualityPresetRequest = 0;
 const qualityPresetItem = { label: "Quality preset", local: true, virtual: true,
-  get: () => activeQualityPreset, choices: [["current", "Current settings"], ...QUALITY_PRESETS, ...PICTURE_PRESETS] };
+  get: () => activeQualityPreset, choices: [["current", "Current settings"]] };
 const qualityPresetPickers = [];
 
 function buildQualityPresets() {
@@ -901,18 +890,7 @@ function buildQualityPresets() {
     const picker = select(qualityPresetItem, id => {
       if (id !== "current") changeQualityPreset("qualityPresetApply", { id });
     });
-    const row = el("div", "seg preset-row");
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", "Picture presets");
-    row.append(...PICTURE_PRESETS.map(([id, name, help]) => {
-      const button = el("button", null, name);
-      button.type = "button";
-      button.dataset.v = id;
-      button.dataset.tip = help;
-      button.onclick = () => changeQualityPreset("qualityPresetApply", { id });
-      return button;
-    }));
-    host.append(picker, row);
+    host.append(picker);
     qualityPresetPickers.push(picker);
   }
   $("#manageQualityPresets").onclick = () => {
@@ -929,17 +907,14 @@ function buildQualityPresets() {
 
 function renderQualityPresets() {
   const enabled = state.previewSelected && state.previewAvailable;
-  $("#homeQualityPresets").hidden = !enabled;
+  // The pickers list saved presets only: without one there is nothing to pick.
+  const none = qualityPresetItem.choices.every(([id]) => id === "current");
+  $("#homeQualityPresets").hidden = !enabled || none;
+  $("#settingsQualityPicker").hidden = none;
   const disabled = !enabled || state.running || qualityPresetBusy;
   for (const picker of qualityPresetPickers) {
     picker.refresh();
     picker.querySelector("button").disabled = disabled;
-  }
-  for (const button of $$(".preset-row button")) {
-    const on = button.dataset.v === activeQualityPreset;
-    button.classList.toggle("on", on);
-    button.setAttribute("aria-pressed", String(on));
-    button.disabled = disabled;
   }
   for (const button of $("#saveQualityPreset").elements) button.disabled = disabled;
 }
@@ -952,7 +927,7 @@ async function refreshQualityPresets() {
   activeQualityPreset = active;
   qualityPresetItem.choices = [
     ...(active === "current" ? [["current", "Current settings"]] : []),
-    ...QUALITY_PRESETS, ...PICTURE_PRESETS, ...presets.map(({ id, name }) => [id, name]),
+    ...presets.map(({ id, name }) => [id, name]),
   ];
 
   $("#savedQualityPresets").hidden = presets.length === 0;

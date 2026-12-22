@@ -105,7 +105,7 @@ internal sealed partial class Backend
             case "openPhoto": return OpenPhoto(Str(args, "id"));
             case "openPhotosFolder": return OpenPhotosFolder();
             case "ready":
-                if (PreviewMode) InitializeDefaultQualityPreset();
+                if (PreviewMode) InitializeGraphicsDefaults();
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
