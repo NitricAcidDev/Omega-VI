@@ -2831,6 +2831,7 @@ static FUNCTIONS: Table<24> = {
     Table(f)
 };
 
+mod ahead;
 mod blobs;
 pub(crate) mod evidence;
 pub use evidence::{evidence_device, evidence_prepare, install_evidence};
@@ -2908,6 +2909,11 @@ pub fn render_phase_wait_installed() {
     PHASE_WAIT_INSTALLED.store(true, Ordering::Release);
 }
 
+/// Omega: whether the title's render phases have a wait of ours.
+fn render_phase_wait_is_installed() -> bool {
+    PHASE_WAIT_INSTALLED.load(Ordering::Acquire)
+}
+
 fn gate_menu_input(startup: bool, phase_wait_installed: bool) -> bool {
     startup && !phase_wait_installed
 }
@@ -2922,6 +2928,11 @@ pub(crate) fn startup_active() -> bool {
     make::startup_active()
 }
 
+/// Omega: whether the start menu still waits for pipelines.
+pub(crate) fn start_menu_held() -> bool {
+    make::start_menu_held()
+}
+
 /// Whether startup or loading holds the title for pipeline compiles.
 pub(crate) fn bulk_building() -> bool {
     make::bulk_building()
@@ -2931,6 +2942,7 @@ pub(crate) use make::{
     avail_memory_headroom, drawn_preload_floor, memory_freed, recovering_preloads, resample_drawn_preloads,
 };
 pub use make::with_render_phase_preloads;
+pub use ahead::{Prepared, prepare_compute, prepare_known};
 
 #[test]
 fn only_a_working_render_phase_barrier_allows_input_during_startup() {

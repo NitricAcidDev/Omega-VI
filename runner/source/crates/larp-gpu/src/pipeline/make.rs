@@ -40,6 +40,7 @@ use crate::list::{WorkerSlot, pack_owner, unpack_owner};
 use super::{Shader, headroom};
 use super::host::{GraphicsState, HostPipeline};
 
+mod early;
 mod prebind;
 
 /// Startup preload priority tiers for graphics pipelines kept resident in RAM.
@@ -411,6 +412,10 @@ pub(crate) struct Pending {
     /// ([`Pending::make`]): the title's creation of it queues it no more
     /// ([`queue`]), the first draw or dispatch with it does.
     warmed: AtomicBool,
+    /// Omega: the runner's list names it ([`early`]), so the start waits
+    /// for it, and whether it stands in that count now.
+    known: AtomicBool,
+    counted: AtomicBool,
     /// A world wait expired. Further requests share the frame budget and
     /// leave this compile with the workers.
     slow: AtomicBool,
@@ -466,6 +471,8 @@ impl Pending {
             key,
             asked: AtomicU64::new(u64::MAX),
             warmed: AtomicBool::new(false),
+            known: AtomicBool::new(false),
+            counted: AtomicBool::new(false),
             slow: AtomicBool::new(false),
             #[cfg(feature = "diagnostics")]
             dropped: Mutex::new(None),
@@ -490,6 +497,8 @@ impl Pending {
             key: quad_key(&base.key),
             asked: AtomicU64::new(u64::MAX),
             warmed: AtomicBool::new(false),
+            known: AtomicBool::new(false),
+            counted: AtomicBool::new(false),
             slow: AtomicBool::new(false),
             #[cfg(feature = "diagnostics")]
             dropped: Mutex::new(None),
@@ -507,6 +516,11 @@ impl Pending {
         if !self.computes() {
             self.preload_tier.store(TIER_DRAWN, Ordering::Relaxed);
         }
+    }
+
+    /// Omega: the start waits for it ([`early`]).
+    fn needed(&self) -> bool {
+        self.computes() || self.preload_tier() == TIER_DRAWN || self.known.load(Ordering::Relaxed)
     }
 
     fn should_preload_keep(&self) -> bool {
@@ -1475,7 +1489,7 @@ fn feeder() {
                 }
                 let at = HEARTBEAT.load(Ordering::Relaxed);
                 if at != 0
-                    && (WAITING.load(Ordering::Relaxed) != 0
+                    && ((WAITING.load(Ordering::Relaxed) != 0 && !early::only_the_rest())
                         || IN_WAIT.load(Ordering::Relaxed) != 0
                         || AT_PHASES.load(Ordering::Relaxed)
                         || cache_needs_watchdog(WARMING_CACHE.load(Ordering::Relaxed), drivercache::is_probing())
@@ -1611,7 +1625,7 @@ fn make_here(p: &Pending) {
     drop(active);
     HERE_NOW.fetch_sub(1, Ordering::Relaxed);
     MADE_HERE.fetch_add(1, Ordering::Relaxed);
-    finished();
+    finished(p);
 }
 
 /// Pipelines made by the title's threads that waited for them ([`claim`]).
@@ -1960,8 +1974,18 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
     } else if plan.cuts {
         mark_prediction(&p, lazy, true, false, &CUTS);
     }
+    if !p.computes() && early::known(p.key()) {
+        p.known.store(true, Ordering::Relaxed);
+    }
     if preload_on_creation(lazy, p.computes(), p.preload_tier()) {
         queue(&p);
+    }
+    // Omega: without a list of an earlier run ([`listed`]) nothing else
+    // makes the quad mask variants the game is known to draw with.
+    if !p.computes() && early::known(&quad_key(p.key())) {
+        let q = shared(Pending::quad_of(&p));
+        q.known.store(true, Ordering::Relaxed);
+        queue(&q);
     }
     if lazy && !p.computes() && prior_quads().contains(p.key()) {
         let q = shared(Pending::quad_of(&p));
@@ -1988,6 +2012,14 @@ fn listed_quad_key<'a>(recorded: &[(&str, String)], p: &'a Pending) -> Cow<'a, s
 fn drawn_history(key: &str, drawn: &HashSet<String>, quads: &HashSet<String>) -> (bool, bool) {
     let variant = quads.contains(key) || drawn.contains(&quad_key(key));
     (variant || drawn.contains(key), variant)
+}
+
+/// Omega: whether the start waits for the graphics pipeline with `key`
+/// ([`early`]), and for its quad mask variant.
+pub(super) fn needed_of(key: &str, drawn: &HashSet<String>, quads: &HashSet<String>) -> (bool, bool) {
+    let (base, variant) = drawn_history(key, drawn, quads);
+    let variant = variant || early::listed(&quad_key(key));
+    (base || variant || early::listed(key), variant)
 }
 
 /// Select by recorded stage names and original state before resolving any
@@ -2123,6 +2155,9 @@ fn listed(lazy: bool, replay_drawn: bool, plan: Predictions, baseline: ProgressC
                     related_preloads += 1;
                 }
             }
+            if !p.computes() && early::known(p.key()) {
+                p.known.store(true, Ordering::Relaxed);
+            }
             if !preload_on_creation(lazy, p.computes(), p.preload_tier()) {
                 return;
             }
@@ -2132,6 +2167,9 @@ fn listed(lazy: bool, replay_drawn: bool, plan: Predictions, baseline: ProgressC
                 if lazy || drawn_keys.contains(q.key()) {
                     q.mark_preload_drawn();
                     drawn_marked += 1;
+                }
+                if early::known(q.key()) {
+                    q.known.store(true, Ordering::Relaxed);
                 }
                 variants += u64::from(queue(&q));
             }
@@ -2206,6 +2244,12 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn startup_active() -> bool {
     HOLD.load(Ordering::Relaxed)
+}
+
+/// Omega: whether the start menu still waits for pipelines. It opens with
+/// the needed ones made ([`early`]), while the startup workers go on.
+pub(super) fn start_menu_held() -> bool {
+    startup_active() && !early::menu_open()
 }
 
 fn end_startup() {
@@ -2303,16 +2347,37 @@ pub(crate) fn recovering_preloads() -> bool {
 /// list named the batch ([`listed`]) the queue is empty by then, and this
 /// returns at once; in a first run the title stands on its loading screen
 /// until the batch is made, the count at the top ([`progress`]).
+///
+/// Omega: it stands only for the pipelines the game is known to use, and
+/// the rest is made behind the game ([`early`]).
 pub fn wait_until_all_made() {
     let began = Instant::now();
     let waiting = WAITING.load(Ordering::Relaxed);
     feeder();
     set_worker_phase(&AT_PHASES, true);
     sync_driver_compiler_priority(true);
+    let mut ready = early::Ready::default();
+    let mut left = 0;
     while phases_pending(&LISTING, &WAITING) {
+        if ready.check(early::sample(LISTING.load(Ordering::Acquire)), Instant::now(), early::grace()) {
+            early::go_on();
+            left = WAITING.load(Ordering::Relaxed);
+            if left == 0 {
+                // The last one was made meanwhile.
+                early::drained();
+            }
+            break;
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
     set_worker_phase(&AT_PHASES, false);
+    if left != 0 {
+        if startup_active() {
+            end_startup();
+            super::blobs::startup_drained();
+        }
+        tracing::info!(left, "pipelines: the known ones are made, the rest is made behind the game");
+    }
     sync_driver_compiler_priority(false);
     if let Some(h) = crate::host::host() {
         crate::host::apply_background_mode(h);
@@ -2363,10 +2428,14 @@ pub(super) fn evidence_counts() -> (bool, u64, u64) {
     (LISTING.load(Ordering::Acquire), IN_WAIT.load(Ordering::Relaxed), FINISHED.load(Ordering::Relaxed))
 }
 
-/// One left the queue made.
-fn finished() {
+/// `p` left the queue made.
+fn finished(p: &Pending) {
+    if p.counted.swap(false, Ordering::Relaxed) {
+        early::made();
+    }
     FINISHED.fetch_add(1, Ordering::Relaxed);
     if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
+        early::drained();
         say_drained();
     }
 }
@@ -2619,6 +2688,7 @@ fn progress(baseline: ProgressCounts) {
         let mut shown = None;
         let mut window = ProgressWindow::new(baseline);
         let mut stall = StallWatch::default();
+        let mut ready = early::Ready::default();
         let trace_activity = std::env::var_os("LARP_PSO_ACTIVITY").is_some_and(|v| v == "1");
         let mut last_activity = None;
         loop {
@@ -2675,7 +2745,15 @@ fn progress(baseline: ProgressCounts) {
                 empty_since = None;
             }
             let at_phases = AT_PHASES.load(Ordering::Relaxed);
-            let visible = pipeline_banner_visible(&banner, hide_banner, hold, at_phases, waiting, of);
+            let needed = early::sample(LISTING.load(Ordering::Acquire));
+            if hold && !at_phases && !early::menu_open() && ready.check(needed, Instant::now(), early::grace()) {
+                early::open_menu();
+                tracing::info!(waiting, "pipelines: the known ones are made, the start menu goes on beside the rest");
+            }
+            let behind = early::backlog() || (hold && early::menu_open());
+            let visible = pipeline_banner_visible(&banner, hide_banner, hold, at_phases, waiting, of)
+                && (at_phases || !behind);
+            let (made, of) = early::shown(needed).filter(|_| hold || at_phases).unwrap_or((made, of));
             // Read the actual admission decision, including its recovery
             // thresholds. Never poll Windows or hold QUEUE during rendering.
             let pressure = if visible && waiting != 0 && bulk_building() {
@@ -2794,6 +2872,8 @@ struct Queue {
     /// Previously drawn, bake, and cull graphics pipelines (highest graphics
     /// preload priority).
     preload_drawn: VecDeque<Arc<Pending>>,
+    /// Omega: those of the runner's own list ([`early`]).
+    known: VecDeque<Arc<Pending>>,
     /// Depth-only shadow casters (`graphics_no_depth`, `rts == 0`).
     preload_shadows: VecDeque<Arc<Pending>>,
     /// Remaining non-depth-tested graphics pipelines (`graphics_no_depth`).
@@ -2822,6 +2902,7 @@ impl Queue {
         Self {
             compute_queued: VecDeque::new(),
             preload_drawn: VecDeque::new(),
+            known: VecDeque::new(),
             preload_shadows: VecDeque::new(),
             preload_other: VecDeque::new(),
             queued: VecDeque::new(),
@@ -2842,8 +2923,15 @@ impl Queue {
 
     fn has_jobs(&self) -> bool {
         !(self.requested.is_empty() && self.compute_queued.is_empty()
-            && self.preload_drawn.is_empty() && self.preload_shadows.is_empty()
+            && self.preload_drawn.is_empty() && self.known.is_empty()
+            && self.preload_shadows.is_empty()
             && self.preload_other.is_empty() && self.queued.is_empty())
+    }
+
+    /// Omega: whether nothing the game needs or asked for is queued.
+    fn only_the_rest(&self) -> bool {
+        self.requested.is_empty() && self.compute_queued.is_empty()
+            && self.preload_drawn.is_empty() && self.known.is_empty()
     }
 
     /// `started` threads exist. `fit` is the memory they start with, or
@@ -3038,6 +3126,7 @@ impl Queue {
         } else {
             match p.preload_tier() {
                 TIER_DRAWN => self.preload_drawn.push_back(p.clone()),
+                _ if p.known.load(Ordering::Relaxed) => self.known.push_back(p.clone()),
                 TIER_NO_DEPTH_SHADOW => self.preload_shadows.push_back(p.clone()),
                 TIER_NO_DEPTH_OTHER | TIER_PREDICTED => self.preload_other.push_back(p.clone()),
                 _ => self.queued.push_back(p.clone()),
@@ -3088,6 +3177,7 @@ impl Queue {
                     .find(|p| p.queue_state.load(Ordering::Relaxed) == QUEUED)
             })
             .or_else(|| Self::pop_from_graphics(&mut self.preload_drawn, &self.compiling))
+            .or_else(|| Self::pop_from_graphics(&mut self.known, &self.compiling))
             .or_else(|| Self::pop_from_graphics(&mut self.preload_shadows, &self.compiling))
             .or_else(|| Self::pop_from_graphics(&mut self.preload_other, &self.compiling))
             .or_else(|| Self::pop_from_graphics(&mut self.queued, &self.compiling))?;
@@ -3210,6 +3300,9 @@ fn start(p: &Arc<Pending>, priority: u8) {
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(new) = queue.push(p, priority) {
         if new {
+            if p.needed() && p.asked.load(Ordering::Relaxed) == u64::MAX && !p.counted.swap(true, Ordering::Relaxed) {
+                early::queued(!p.computes());
+            }
             PEAK.fetch_max(WAITING.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
         }
         for work in Work::wake_targets(priority) {
@@ -3349,6 +3442,8 @@ fn next<'a>(
             return None;
         }
         let bulk = bulk_building();
+        // Omega: beside the game one worker makes what no draw asked for.
+        let cap = if early::backlog() { 1 } else { cap };
         let mut headroom = None;
         let mut sample = || *headroom.get_or_insert_with(|| headroom::sample(headroom::MAX_AGE));
         if bulk && queue.pause_for_memory(worker, &mut sample) {
@@ -3361,6 +3456,15 @@ fn next<'a>(
             continue;
         }
         let work = Work::for_worker(worker, cap, req_cap, bulk);
+        if !bulk && matches!(work, Work::Any) && early::backlog()
+            && queue.has_jobs() && queue.only_the_rest()
+            && !early::room_in_play(sample().map(|(commit, physical, _)| (commit, physical)))
+        {
+            queue.done(worker);
+            queue = work.signal().wait_timeout(queue, Duration::from_secs(1))
+                .unwrap_or_else(|e| e.into_inner()).0;
+            continue;
+        }
         // At phase creation HOLD may have cleared. Only workers eligible
         // to pop a preload can wait here or consume a compute notification.
         if matches!(work, Work::Any) && crate::drivercache::pressure_check_pending()
@@ -4216,7 +4320,7 @@ fn worker_makes(p: &Pending, asked: Instant, make: impl FnOnce(&Pending)) {
     let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
     WORKER_NS[0].fetch_add(ns(began - asked), Ordering::Relaxed);
     WORKER_NS[1].fetch_add(ns(began.elapsed()), Ordering::Relaxed);
-    finished();
+    finished(p);
 }
 
 /// The workers' time since the start, in ns: waiting for a pipeline to
@@ -5261,6 +5365,46 @@ mod tests {
         assert_eq!(drawn_history("masked", &drawn, &quads), (true, true));
         assert_eq!(drawn_history("legacy", &drawn, &quads), (true, true));
         assert_eq!(drawn_history("other", &drawn, &quads), (false, false));
+    }
+
+    #[test]
+    fn the_start_waits_for_what_was_drawn_and_what_the_list_names() {
+        let drawn = HashSet::from(["base".to_owned(), quad_key("masked")]);
+        let none = HashSet::new();
+        assert_eq!(needed_of("base", &drawn, &none), (true, false));
+        assert_eq!(needed_of("masked", &drawn, &none), (true, true));
+        let shipped = include_str!("make/known_pipelines.txt").lines().find(|l| !l.starts_with('#')).unwrap();
+        let key = format!("{}000000000000000000000000", &shipped[..8]);
+        assert!(needed_of(&key, &none, &none).0);
+
+        let compute = Pending::new(vec![test_shader("compute", "0123456789abcdef")], None);
+        assert!(compute.needed());
+        let p = Pending::new(Vec::new(), None);
+        assert!(!p.needed());
+        p.known.store(true, Ordering::Relaxed);
+        assert!(p.needed());
+        // Known is no reason to keep one in memory that no draw asked for.
+        assert_eq!(p.preload_tier(), Pending::new(Vec::new(), None).preload_tier());
+    }
+
+    #[test]
+    fn known_pipelines_are_made_after_the_drawn_ones_and_before_the_rest() {
+        let mut queue = Queue::new();
+        let new = || Arc::new(Pending::new(Vec::new(), None));
+        let (rest, known, drawn) = (new(), new(), new());
+        known.known.store(true, Ordering::Relaxed);
+        drawn.known.store(true, Ordering::Relaxed);
+        drawn.mark_preload_drawn();
+        queue.push(&rest, QUEUED);
+        assert!(queue.only_the_rest());
+        queue.push(&known, QUEUED);
+        queue.push(&drawn, QUEUED);
+        assert!(!queue.only_the_rest());
+        assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &drawn));
+        assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &known));
+        assert!(queue.only_the_rest() && queue.has_jobs());
+        assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &rest));
+        assert!(!queue.has_jobs());
     }
 
     #[test]
