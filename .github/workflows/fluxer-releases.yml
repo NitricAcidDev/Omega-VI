@@ -1,0 +1,69 @@
+name: Release notice to Fluxer
+
+
+# Posts a published Stable release and its changelog (the release notes) to Fluxer. Nightlies are
+# prereleases, so they are never posted. Needs the repository secret FLUXER_RELEASES_WEBHOOK
+# (the channel's webhook URL). Run by hand with a tag to post a release again.
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to post (empty = the latest Stable)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEBHOOK: ${{ secrets.FLUXER_RELEASES_WEBHOOK }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+    steps:
+      - name: Post the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning title=Release notice skipped::FLUXER_RELEASES_WEBHOOK is not set; add it under Settings > Secrets and variables > Actions, then run this workflow by hand."
+            exit 0
+          fi
+          if [ -n "$TAG" ]; then path="releases/tags/$TAG"; else path="releases/latest"; fi
+          gh api "repos/$REPO/$path" > release.json
+          if [ "$(jq '.draft or .prerelease' release.json)" != "false" ]; then
+            echo "Not a published Stable release; nothing to post."
+            exit 0
+          fi
+          # A message holds at most 2000 characters, so long notes are split between lines.
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          release = json.load(open("release.json", encoding="utf-8"))
+          notes = (release.get("body") or "").replace("\r", "").strip()
+          text = f"**{release.get('name') or release['tag_name']} is out**\n\n{notes}\n\nDownload: {release['html_url']}"
+          messages = [""]
+          for line in text.split("\n"):
+              line = line[:1900]
+              joined = f"{messages[-1]}\n{line}" if messages[-1] else line
+              if len(joined) > 1900:
+                  messages.append(line)
+              else:
+                  messages[-1] = joined
+          for message in filter(str.strip, messages):
+              data = json.dumps({"content": message, "allowed_mentions": {"parse": []}}).encode()
+              headers = {"Content-Type": "application/json", "User-Agent": "release-notice"}
+              try:
+                  urllib.request.urlopen(urllib.request.Request(os.environ["WEBHOOK"], data, headers), timeout=60).close()
+              except Exception as error:
+                  # The address is a secret, so only the kind of failure is printed.
+                  raise SystemExit(f"Posting failed: {type(error).__name__} {getattr(error, 'code', '')}")
+              time.sleep(1)
+          print(f"Posted {release['tag_name']}.")
+          PY

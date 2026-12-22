@@ -70,3 +70,7 @@ The notice uses the GitHub profile display name followed by the login in
 parentheses. If the profile has no name or the lookup fails, it uses the Git
 author name. Set the Actions repository variable `OMEGA_FLUXER_DISPLAY_NAMES`
 to `0` to use the Git author name for all commits.
+
+Publishing a Stable release posts its notes to Fluxer through
+.github/workflows/fluxer-releases.yml (needs the FLUXER_RELEASES_WEBHOOK secret). Nightlies are not
+posted. If a notice was missed, run that workflow by hand with the tag.
