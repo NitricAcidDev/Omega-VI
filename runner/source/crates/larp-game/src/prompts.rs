@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicU8, Ordering};
 
 use larp_core::pad::{
     PadControl, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
@@ -26,8 +26,11 @@ use larp_formats::gfx::{
 
 #[cfg(windows)]
 mod font;
+mod mouse;
 #[cfg(windows)]
 pub mod hook;
+#[cfg(windows)]
+pub mod menu;
 mod playstation;
 
 /// What the icon movie's button pictures become.
@@ -187,6 +190,8 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         0x04 => "MMB",
         0x05 => "M4",
         0x06 => "M5",
+        0x0E => "WheelUp",
+        0x0F => "WheelDown",
         VK_BACK => "\u{232B}",
         VK_TAB => "Tab",
         VK_RETURN => "\u{21B5}",
@@ -253,8 +258,8 @@ static BOUND_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
 /// Has the prompts show `keys` (each control's keys, first choice first)
 /// instead of the stand-in pad's. Called before the hook is placed; `false`
 /// when keys were given already. A control that none of its keys can name
-/// (bound to the mouse wheel, or not at all: the right stick is the mouse)
-/// keeps its gamepad picture.
+/// keeps its gamepad picture, except for unbound right-stick directions,
+/// which use mouse movement prompts.
 pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
     BOUND_KEYS.set(keys).is_ok()
 }
@@ -282,6 +287,292 @@ const FOOT_LOOK: usize = 3;
 const DRIVE_LOOK: usize = FOOT_LOOK + FOOT_SOURCES.len() - 1;
 const LITERAL_LOOK: usize = DRIVE_LOOK + DRIVE_SOURCES.len();
 const _: () = assert!(FOOT_SOURCES[FOOT_SOURCES.len() - 1] == DRIVE_SOURCES[0] && LITERAL_LOOK - 2 <= 15);
+
+/// Omega: key caps for the keys Omega's own routes press a pad button with
+/// (sprint, focused dialogue, contextual X, weapon-wheel categories), which the
+/// bindings' pad lines do not name. One look each, after the literal look.
+pub const ROUTE_SLOTS: usize = 13;
+/// Omega: route slot of the Focus key (Caps Lock), shown on the left stick
+/// click when a prompt names the left and right stick clicks together, and
+/// the slot of a blank cap that the right stick click shows then.
+pub const ROUTE_FOCUS: usize = 8;
+pub const ROUTE_BLANK: usize = 9;
+/// Omega: route slots of the aircraft throttle keys (right and left trigger while flying).
+pub const ROUTE_THROTTLE_UP: usize = 10;
+pub const ROUTE_THROTTLE_DOWN: usize = 11;
+/// Aircraft landing gear uses the pilot's configured stick-click key.
+pub const ROUTE_AIRCRAFT_GEAR: usize = 12;
+/// The key code of the blank cap (no key has it).
+pub const BLANK_KEY: u8 = 0xFF;
+const ROUTE_LOOK: usize = LITERAL_LOOK + 1;
+const ROUTE_PLATFORM: &[u8] = b"platform_route";
+static ROUTE_KEYS: OnceLock<[Option<u8>; ROUTE_SLOTS]> = OnceLock::new();
+static ROUTE_CAPS: AtomicU64 = AtomicU64::new(0);
+
+/// Omega: the key each route slot shows (see [`RouteCaps`]). Set once, before
+/// the hook is placed; no keys leave every prompt as upstream draws it.
+pub fn use_route_keys(keys: [Option<u8>; ROUTE_SLOTS]) {
+    let _ = ROUTE_KEYS.set(keys);
+}
+
+/// Omega: for each physical pad source, the route slot whose key presses it
+/// now (one nibble each, zero for none). The input path computes it each poll
+/// from the routes it actually takes, so a prompt names the key that does it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RouteCaps(u64);
+
+impl RouteCaps {
+    /// `source` (`0x3000 + source`) shows route slot `slot`'s key.
+    #[must_use]
+    pub fn with(self, source: u8, slot: usize) -> Self {
+        if source >= 16 || slot >= ROUTE_SLOTS {
+            return self;
+        }
+        let shift = u32::from(source) * 4;
+        Self((self.0 & !(15 << shift)) | (((slot + 1) as u64) << shift))
+    }
+
+    /// The route slot `source` shows, when a route claims it.
+    #[must_use]
+    pub fn slot(self, source: u8) -> Option<usize> {
+        self.marker(source).map(|look| look - ROUTE_LOOK)
+    }
+
+    pub fn show(self) {
+        if ROUTE_CAPS.load(Ordering::Relaxed) != self.0 {
+            ROUTE_CAPS.store(self.0, Ordering::Relaxed);
+        }
+    }
+
+    /// The look of `source` when a route claims it.
+    fn marker(self, source: u8) -> Option<usize> {
+        if source >= 16 {
+            return None;
+        }
+        let code = (self.0 >> (u32::from(source) * 4)) as usize & 15;
+        (code != 0).then(|| ROUTE_LOOK + code - 1)
+    }
+}
+
+/// The label of route slot `slot`, drawn on the icon of source `slot`.
+fn route_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+    let keys = ROUTE_KEYS.get()?;
+    let slot = PAD_ICONS.iter().position(|&icon| self::controls(icon) == Some(controls))?;
+    let key = (*keys.get(slot)?)?;
+    if key == BLANK_KEY {
+        return Some(vec![""]);
+    }
+    Some(vec![key_label(key)?])
+}
+
+/// `movie` with route slot `n`'s key cap drawn on the icon of source `n`.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(dead_code, reason = "only the Windows hook draws key caps")
+)]
+pub(crate) fn route_caps(
+    movie: &[u8],
+    glyph: &dyn Fn(char) -> Option<Glyph>,
+) -> Result<Vec<u8>, Refusal> {
+    ROUTE_KEYS.get().ok_or(Refusal::NothingDrawn)?;
+    draw_key_caps(movie, glyph, &route_labels)
+}
+
+/// Omega: the keys bound now. F1 rebinds and a saved `bindings.ini` change
+/// these while playing, but every cap was drawn once, from the keys given at
+/// start ([`use_bound_keys`], [`use_driving_keys`], [`use_route_keys`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiveKeys {
+    pub bound: Vec<(PadControl, Vec<u8>)>,
+    pub driving: Vec<(PadControl, Vec<u8>)>,
+    pub routes: [Option<u8>; ROUTE_SLOTS],
+}
+
+const LOOK_COUNT: usize = ROUTE_LOOK + ROUTE_SLOTS;
+/// Omega: per look, one bit per pad source whose drawn cap no longer names
+/// the key bound to it now. Such a cap shows the pad picture instead.
+static STALE: [AtomicU16; LOOK_COUNT] = [const { AtomicU16::new(0) }; LOOK_COUNT];
+
+/// The label drawn for `look` on the icon of `source`, from those key sets.
+/// The pad pictures (looks 0 and 2) have none.
+fn look_label(
+    look: usize,
+    source: u8,
+    bound: &[(PadControl, Vec<u8>)],
+    driving: &[(PadControl, Vec<u8>)],
+    routes: &[Option<u8>; ROUTE_SLOTS],
+) -> Option<Vec<&'static str>> {
+    let icon = *PAD_ICONS.get(usize::from(source))?;
+    let keyboard = |icon: u32| labels_for(Some(bound), controls(icon)?);
+    let drive = |icon: u32| labels_for(Some(driving), controls(icon)?);
+    match look {
+        1 => keyboard(icon),
+        FOOT_LOOK..DRIVE_LOOK => keyboard(PAD_ICONS[usize::from(FOOT_SOURCES[look - FOOT_LOOK])]),
+        // Exit (the first driving look) is the last on-foot look, Y.
+        DRIVE_LOOK => keyboard(PAD_ICONS[usize::from(DRIVE_SOURCES[0])]),
+        _ if look < LITERAL_LOOK => drive(PAD_ICONS[usize::from(DRIVE_SOURCES[look - DRIVE_LOOK])]),
+        LITERAL_LOOK => match icon {
+            A_ICON => drive(LITERAL_A_ICON),
+            LITERAL_A_ICON => keyboard(icon),
+            _ => drive(icon),
+        },
+        _ if look < LOOK_COUNT => Some(vec![key_label(routes[look - ROUTE_LOOK]?)?]),
+        _ => None,
+    }
+}
+
+/// Which drawn caps no longer name the key bound now, per look.
+fn stale_caps(drawn: &LiveKeys, live: &LiveKeys) -> [u16; LOOK_COUNT] {
+    let mut stale = [0u16; LOOK_COUNT];
+    for (look, bits) in stale.iter_mut().enumerate() {
+        if matches!(look, 0 | 2) {
+            continue;
+        }
+        for source in 0..16u8 {
+            let then = look_label(look, source, &drawn.bound, &drawn.driving, &drawn.routes);
+            let now = look_label(look, source, &live.bound, &live.driving, &live.routes);
+            if then != now {
+                *bits |= 1 << source;
+            }
+        }
+    }
+    stale
+}
+
+/// Omega: tells the prompts the keys bound now (call when the bindings
+/// change). A cap drawn for a key that no longer does its job falls back to
+/// the pad picture, so a prompt never names an old key. Nothing to compare
+/// against until the bound keys were given.
+pub fn use_live_keys(live: &LiveKeys) {
+    let Some(bound) = BOUND_KEYS.get() else {
+        return;
+    };
+    let drawn = LiveKeys {
+        bound: bound.clone(),
+        driving: DRIVING_KEYS.get().cloned().unwrap_or_default(),
+        routes: ROUTE_KEYS.get().copied().unwrap_or_default(),
+    };
+    for (cell, bits) in STALE.iter().zip(stale_caps(&drawn, live)) {
+        cell.store(bits, Ordering::Relaxed);
+    }
+}
+
+/// Omega: the pad sources of the left and right stick clicks.
+const LEFT_CLICK_SOURCE: u8 = 10;
+const RIGHT_CLICK_SOURCE: u8 = 13;
+/// The two clicks count as a pair when both were probed within this many ms.
+const PAIR_WINDOW_MS: u64 = 600;
+/// How long the pair look lasts after the clicks were last seen together.
+const PAIR_HOLD_MS: u64 = 1500;
+/// When each click was last probed, in ms since the first probe plus one (zero for never),
+/// and until when the pair look holds.
+static LEFT_SEEN_MS: AtomicU64 = AtomicU64::new(0);
+static RIGHT_SEEN_MS: AtomicU64 = AtomicU64::new(0);
+static PAIR_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Omega: whether a key has a cap label.
+#[must_use]
+pub fn key_has_label(virtual_key: u8) -> bool {
+    key_label(virtual_key).is_some()
+}
+
+static FOCUS_PAIR_ALLOWED: AtomicBool = AtomicBool::new(true);
+
+/// Milliseconds since the prompts first asked, never zero.
+pub fn clock_ms() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1
+}
+
+/// When each pad source's live key cap last asked for its look ([`clock_ms`], zero for
+/// never). Live icons ask every frame they are drawn, so this says which buttons the
+/// prompts on screen name now.
+static CAP_SEEN_MS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+
+pub(crate) fn note_cap_seen(source: u8) {
+    if let Some(seen) = CAP_SEEN_MS.get(usize::from(source)) {
+        seen.store(clock_ms(), Ordering::Relaxed);
+    }
+}
+
+/// Whether a prompt naming pad source `source` was drawn within the last `ms`.
+pub fn cap_shown_within(source: u8, ms: u64) -> bool {
+    CAP_SEEN_MS.get(usize::from(source)).is_some_and(|seen| {
+        let at = seen.load(Ordering::Relaxed);
+        at != 0 && clock_ms().saturating_sub(at) <= ms
+    })
+}
+
+/// Omega: whether stick-click prompts may pair up as Focus: in the world only. On the map
+/// Recenter (left click) and 2D view (right click) are two prompts shown together, and
+/// pairing them showed the Focus key on Recenter and nothing on 2D view.
+pub fn allow_focus_pair(allowed: bool) {
+    FOCUS_PAIR_ALLOWED.store(allowed, Ordering::Relaxed);
+}
+
+/// Omega: a prompt that names the left stick click and the right stick click together is
+/// the pad's Focus (both clicks at once). The keys have a single key for that, so the left
+/// click cap shows it and the right click cap shows nothing. Each live icon probes its source
+/// every frame; both clicks probed within [`PAIR_WINDOW_MS`] of each other, in either order,
+/// make a pair, and the pair look holds for [`PAIR_HOLD_MS`]. The look to show for `source`,
+/// when it is part of the pair. Off with `OMEGA_FOCUS_PAIR=0` (no Focus route key is given).
+pub(crate) fn focus_pair_look(source: u8) -> Option<usize> {
+    let look = focus_pair_look_now(source);
+    // Log only when a click prompt's answer changes, so the play log says why a Focus
+    // tooltip showed two caps (no pair seen, pair not allowed, no Focus key).
+    if source == LEFT_CLICK_SOURCE || source == RIGHT_CLICK_SOURCE {
+        static LAST: [AtomicU8; 2] = [AtomicU8::new(u8::MAX), AtomicU8::new(u8::MAX)];
+        let slot = &LAST[usize::from(source == RIGHT_CLICK_SOURCE)];
+        let now = u8::from(look.is_some());
+        if slot.swap(now, Ordering::Relaxed) != now {
+            tracing::info!(
+                source,
+                pair = look.is_some(),
+                allowed = FOCUS_PAIR_ALLOWED.load(Ordering::Relaxed),
+                has_focus_key = ROUTE_KEYS.get().is_some_and(|keys| keys[ROUTE_FOCUS].is_some()),
+                left_ms_ago = clock_ms().saturating_sub(LEFT_SEEN_MS.load(Ordering::Relaxed)),
+                right_ms_ago = clock_ms().saturating_sub(RIGHT_SEEN_MS.load(Ordering::Relaxed)),
+                "prompts: stick click prompt answer changed"
+            );
+        }
+    }
+    look
+}
+
+fn focus_pair_look_now(source: u8) -> Option<usize> {
+    if (source != LEFT_CLICK_SOURCE && source != RIGHT_CLICK_SOURCE) || !FOCUS_PAIR_ALLOWED.load(Ordering::Relaxed) {
+        return None;
+    }
+    let keys = ROUTE_KEYS.get()?;
+    let focus = (*keys.get(ROUTE_FOCUS)?)?;
+    if !key_has_label(focus) || *keys.get(ROUTE_BLANK)? != Some(BLANK_KEY) {
+        return None;
+    }
+    let now = clock_ms();
+    let (own, other) = if source == LEFT_CLICK_SOURCE {
+        (&LEFT_SEEN_MS, &RIGHT_SEEN_MS)
+    } else {
+        (&RIGHT_SEEN_MS, &LEFT_SEEN_MS)
+    };
+    own.store(now, Ordering::Relaxed);
+    let other = other.load(Ordering::Relaxed);
+    if other != 0 && now.abs_diff(other) <= PAIR_WINDOW_MS {
+        PAIR_UNTIL_MS.store(now + PAIR_HOLD_MS, Ordering::Relaxed);
+    }
+    if now >= PAIR_UNTIL_MS.load(Ordering::Relaxed) {
+        return None;
+    }
+    let show = ROUTE_LOOK + ROUTE_FOCUS;
+    if unless_stale(show, LEFT_CLICK_SOURCE) != show {
+        return None;
+    }
+    Some(if source == LEFT_CLICK_SOURCE { show } else { ROUTE_LOOK + ROUTE_BLANK })
+}
+
+fn unless_stale(look: usize, source: u8) -> usize {
+    let stale = STALE.get(look).is_some_and(|bits| source < 16 && bits.load(Ordering::Relaxed) & (1 << source) != 0);
+    if stale { 0 } else { look }
+}
 
 pub fn use_driving_keys(keys: Vec<(PadControl, Vec<u8>)>) {
     let _ = DRIVING_KEYS.set(keys);
@@ -348,6 +639,12 @@ impl KeyCapLayout {
         (self.0 >> (source * 4)) as usize & 15
     }
 
+    /// The look of `source`: an Omega route wins over the layout's own.
+    pub(crate) fn marker_with_routes(self, source: u8) -> usize {
+        let look = RouteCaps(ROUTE_CAPS.load(Ordering::Relaxed)).marker(source).unwrap_or_else(|| self.marker(source));
+        unless_stale(look, source)
+    }
+
     fn marker(self, source: u8) -> usize {
         let code = self.code(source);
         if code != 0 {
@@ -389,7 +686,7 @@ fn input_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
 /// [`input_labels`] with the bound keys given: with them, a control shows
 /// the first of its keys that has a label; without, the stand-in pad's key.
 /// When KBM bindings are active and the right stick axes have no keyboard key
-/// (the mouse drives the right stick), right-stick prompts show `Mouse` / `M↑`
+/// (the mouse drives the right stick), right-stick prompts show mouse movement glyphs
 /// instead of the controller `(R)` stick icon.
 fn labels_for(
     bound: Option<&[(PadControl, Vec<u8>)]>,
@@ -417,7 +714,7 @@ fn labels_for(
         .collect()
 }
 
-/// Mouse key-cap labels for unbound right-stick icons in KBM mode.
+/// Mouse movement labels for unbound right-stick icons in KBM mode.
 fn right_stick_mouse_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
     if controls.is_empty()
         || !controls.iter().all(|c| {
@@ -433,10 +730,12 @@ fn right_stick_mouse_labels(controls: &[PadControl]) -> Option<Vec<&'static str>
         return None;
     }
     match controls {
-        [PadControl::RightStickUp] => Some(vec!["M\u{2191}"]),
-        [PadControl::RightStickDown] => Some(vec!["M\u{2193}"]),
-        [PadControl::RightStickLeft] => Some(vec!["M\u{2190}"]),
-        [PadControl::RightStickRight] => Some(vec!["M\u{2192}"]),
+        [PadControl::RightStickUp] => Some(vec!["M-Up"]),
+        [PadControl::RightStickDown] => Some(vec!["M-Down"]),
+        [PadControl::RightStickLeft] => Some(vec!["M-Left"]),
+        [PadControl::RightStickRight] => Some(vec!["M-Right"]),
+        [PadControl::RightStickUp, PadControl::RightStickDown] => Some(vec!["M-Vertical"]),
+        [PadControl::RightStickLeft, PadControl::RightStickRight] => Some(vec!["M-Horizontal"]),
         _ => Some(vec!["Mouse"]),
     }
 }
@@ -698,22 +997,33 @@ fn draw_key_caps(
     }
     let mut bodies: Vec<ShapeBody> = Vec::new();
     for (number, shapes) in &icons {
-        // The back shape becomes the cap, the next one the label, and any
-        // further ones nothing.
+        // Use the existing back and front shapes for the white and black art.
         let [back, front, rest @ ..] = shapes.as_slice() else {
             continue;
         };
         let Some(keys) = controls(*number).and_then(labels) else {
             continue;
         };
-        let Some(label) = label(&keys, &glyphs).and_then(|label| gfx::shape(*front, BLACK, &label))
-        else {
+        if keys.iter().all(|key| key.is_empty()) {
+            // Omega: a blank cap, nothing drawn on the icon.
+            bodies.push(gfx::shape(*back, WHITE, &[]).ok_or(Refusal::Unreadable)?);
+            bodies.push(gfx::shape(*front, BLACK, &[]).ok_or(Refusal::Unreadable)?);
+            for &shape in rest {
+                bodies.push(gfx::shape(shape, BLACK, &[]).ok_or(Refusal::Unreadable)?);
+            }
+            continue;
+        }
+        let (white, foreground, color) = if let Some((white, red)) = mouse::picture(&keys) {
+            (white, red, mouse::HIGHLIGHT)
+        } else if let Some(letters) = label(&keys, &glyphs) {
+            (vec![cap()], letters, BLACK)
+        } else {
             continue;
         };
         // Fill style 0, as the title's own shapes have it: with the cap's
         // colour as style 1, the first screen stayed black in one run.
-        bodies.push(gfx::shape(*back, WHITE, &[cap()]).ok_or(Refusal::Unreadable)?);
-        bodies.push(label);
+        bodies.push(gfx::shape(*back, WHITE, &white).ok_or(Refusal::Unreadable)?);
+        bodies.push(gfx::shape(*front, color, &foreground).ok_or(Refusal::Unreadable)?);
         for &shape in rest {
             bodies.push(gfx::shape(shape, BLACK, &[]).ok_or(Refusal::Unreadable)?);
         }
@@ -750,14 +1060,34 @@ pub(crate) const LIVE_PLATFORM: &[u8] = b"platform_live";
 pub(crate) const LOOK_PROBE: &[u8] = b"larp_look.Current";
 
 /// Three standard looks plus the current on-foot and driving key caps.
-pub(crate) const LOOK_MARKERS: [&[u8]; LITERAL_LOOK + 1] = [
+pub(crate) const LOOK_MARKERS: [&[u8]; LOOK_COUNT] = [
     b"larp_look.L0", b"larp_look.L1", b"larp_look.L2", b"larp_look.L3", b"larp_look.L4",
     b"larp_look.L5", b"larp_look.L6", b"larp_look.L7", b"larp_look.L8", b"larp_look.L9",
     b"larp_look.L10", b"larp_look.L11", b"larp_look.L12", b"larp_look.L13",
     b"larp_look.L14", b"larp_look.L15", b"larp_look.L16", b"larp_look.L17",
+    b"larp_look.L18", b"larp_look.L19", b"larp_look.L20", b"larp_look.L21",
+    b"larp_look.L22", b"larp_look.L23", b"larp_look.L24", b"larp_look.L25",
+    b"larp_look.L26", b"larp_look.L27", b"larp_look.L28", b"larp_look.L29", b"larp_look.L30",
 ];
 
 const CAP_PROBE: &[u8] = b"larp_look.Cap";
+
+/// Omega: the left stick's up, down and up-and-down icons. Seated (driving or a boat),
+/// W and S are the pedals and the stick's up and down are the lean keys (a bulldozer's
+/// arm, a bike's lean), so these icons get a fourth look, the driving key caps.
+pub(crate) const SEAT_ICONS: [u32; 3] = [12, 13, 18];
+pub(crate) const SEAT_LOOKS: usize = 4;
+/// The class those icons look up each frame: the driving look's marker while seated
+/// with key caps shown ([`show_seated_stick`]), else [`LOOK_PROBE`]'s answer.
+pub(crate) const SEAT_PROBE: &[u8] = b"larp_look.Seat";
+pub(crate) static SEATED_STICK: AtomicBool = AtomicBool::new(false);
+
+/// Omega: whether the left stick's up and down are the lean keys now (seated).
+pub fn show_seated_stick(on: bool) {
+    if SEATED_STICK.load(Ordering::Relaxed) != on {
+        SEATED_STICK.store(on, Ordering::Relaxed);
+    }
+}
 const DRIVE_PLATFORM: &[u8] = b"platform_drive";
 
 // One ASCII suffix per input keeps the lookup on the UI thread constant time.
@@ -815,7 +1145,11 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, Vec<Vec<u8>>)]) -> Option<()> {
     }
     // Most icons retain their original three children. Only the small
     // group with alternate key caps needs the rest. No glyph work per frame.
-    for (count, base_name) in [(3, LIVE_BASE), (LOOK_MARKERS.len(), &b"larp_live.GameplayIcon"[..])] {
+    for (count, base_name) in [
+        (3, LIVE_BASE),
+        (SEAT_LOOKS, &b"larp_live.SeatIcon"[..]),
+        (LOOK_MARKERS.len(), &b"larp_live.GameplayIcon"[..]),
+    ] {
         if !numbers.iter().any(|(_, classes)| classes.len() == count) {
             continue;
         }
@@ -934,7 +1268,11 @@ fn live_base(
             let class = abc.class_name(class)?;
             code = code.getlex(class);
         }
-        let probe = if count == 3 { abc.string(LOOK_PROBE) } else { abc.string(&cap_probe(*number)?) };
+        let probe = match count {
+            3 => abc.string(LOOK_PROBE),
+            SEAT_LOOKS => abc.string(SEAT_PROBE),
+            _ => abc.string(&cap_probe(*number)?),
+        };
         code = code.pushstring(probe).constructsuper(count as u32 + 1).returnvoid();
         let constructor = Body {
             parameters: 0,
@@ -947,7 +1285,13 @@ fn live_base(
     Some(())
 }
 
-fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, driving_icons: u64) {
+fn add_gameplay_caps(
+    classes: &mut Vec<Vec<u8>>,
+    number: u32,
+    key_icons: u64,
+    driving_icons: u64,
+    route_icons: u64,
+) {
     let keyboard = alternate_platform(Some(Style::KeyCaps));
     for source in FOOT_SOURCES {
         let icon = PAD_ICONS[usize::from(source)];
@@ -975,6 +1319,15 @@ fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, dr
         LITERAL_A_ICON => icon_class(keyboard, number),
         _ => driving(number),
     });
+    // Omega route looks: slot n's cap was drawn on source n's icon. A slot
+    // without a cap shows this icon's own key cap.
+    for &icon in &PAD_ICONS[..ROUTE_SLOTS] {
+        classes.push(if route_icons & (1u64 << icon) != 0 {
+            icon_class(ROUTE_PLATFORM, icon)
+        } else {
+            icon_class(keyboard, number)
+        });
+    }
 }
 
 /// `base` (an icon movie, as the title's or redrawn) with a copy of each
@@ -987,10 +1340,25 @@ fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, dr
     not(any(windows, test)),
     expect(dead_code, reason = "only the Windows hook serves the icon movie")
 )]
+#[cfg(test)]
 pub(crate) fn with_alternates(
     base: &[u8],
     looks: &[(Option<Style>, &[u8])],
     driving: Option<&[u8]>,
+) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
+    with_alternates_and_routes(base, looks, driving, None)
+}
+
+/// [`with_alternates`] with Omega's route caps ([`route_caps`]) copied too.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(dead_code, reason = "only the Windows hook serves the icon movie")
+)]
+pub(crate) fn with_alternates_and_routes(
+    base: &[u8],
+    looks: &[(Option<Style>, &[u8])],
+    driving: Option<&[u8]>,
+    routes: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
     let movie = Movie::parse(base).ok_or(Refusal::NotIconMovie)?;
     let read: Vec<(Option<Style>, Icons)> = looks
@@ -1030,7 +1398,7 @@ pub(crate) fn with_alternates(
             let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) else {
                 continue;
             };
-            if !matches!(number, 16 | 30..=32 | LITERAL_A_ICON | 35..=37)
+            if !matches!(number, 12 | 13 | 16 | 18 | 30..=32 | LITERAL_A_ICON | 35..=37)
                 || driving_icons & (1 << number) != 0
             {
                 continue;
@@ -1051,6 +1419,24 @@ pub(crate) fn with_alternates(
             let class = icon_class(DRIVE_PLATFORM, number);
             copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class });
             driving_icons |= 1 << number;
+        }
+    }
+    let routes = routes.and_then(|bytes| read_icons(bytes).ok());
+    let mut route_icons = 0u64;
+    if let Some(icons) = &routes {
+        for (sprite, name) in icons.movie.classes().ok_or(Refusal::Unreadable)? {
+            let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) else {
+                continue;
+            };
+            let Some(slot) = PAD_ICONS.iter().position(|&icon| icon == number) else { continue };
+            if slot >= ROUTE_SLOTS || route_icons & (1 << number) != 0
+                || !icons.icons.iter().any(|&(n, _)| n == number)
+                || route_labels(controls(number).unwrap_or_default()).is_none()
+            {
+                continue;
+            }
+            copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class: icon_class(ROUTE_PLATFORM, number) });
+            route_icons |= 1 << number;
         }
     }
     let mut abc = Abc::new();
@@ -1077,7 +1463,10 @@ pub(crate) fn with_alternates(
             };
             let mut classes = LOOKS.map(class).to_vec();
             if key_icons & (1 << number) != 0 && PAD_ICONS.contains(&number) {
-                add_gameplay_caps(&mut classes, number, key_icons, driving_icons);
+                add_gameplay_caps(&mut classes, number, key_icons, driving_icons, route_icons);
+            } else if SEAT_ICONS.contains(&number) && key_icons & driving_icons & (1 << number) != 0 {
+                // Omega: the left stick's up and down while seated: the lean keys.
+                classes.push(icon_class(DRIVE_PLATFORM, number));
             }
             (number, classes)
         })
@@ -1262,7 +1651,7 @@ mod tests {
         assert_eq!(cap_number(b"larp_look.Capx0"), None);
         assert_eq!(cap_number(b"larp_look.Cap"), None);
         let car = KeyCapLayout::driving_with_literals(Some, &[7, 5]);
-        assert_eq!(car.marker(7), super::LOOK_MARKERS.len() - 1);
+        assert_eq!(car.marker(7), super::LITERAL_LOOK);
         assert_eq!(car.driving_label(7), Some(7));
         assert_eq!(car.driving_label(5), Some(5));
         for source in super::DRIVE_SOURCES {
@@ -1303,7 +1692,7 @@ mod tests {
         let selected = |layout: KeyCapLayout, button: u8, available| {
             let number = super::PAD_ICONS[usize::from(button)];
             let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-            add_gameplay_caps(&mut names, number, available, 0);
+            add_gameplay_caps(&mut names, number, available, 0, 0);
             names[layout.marker(button)].clone()
         };
 
@@ -1347,7 +1736,7 @@ mod tests {
             let labels = [30, 32, 31, 33].map(|number| {
                 let source = cap_number(&cap_probe(number).unwrap()).unwrap();
                 let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-                add_gameplay_caps(&mut names, number, u64::MAX, 0);
+                add_gameplay_caps(&mut names, number, u64::MAX, 0, 0);
                 let class = &names[layout.marker(source)];
                 assert!(class.starts_with(alternate_platform(Some(super::Style::KeyCaps))));
                 let icon = icon_number(class).unwrap();
@@ -1716,7 +2105,7 @@ mod tests {
     fn bound_keys_name_each_control_by_its_first_key_with_a_label() {
         use super::labels_for;
         let bound = vec![
-            (PadControl::A, vec![0x0E, 0x10, 0x0D]),
+            (PadControl::A, vec![0x07, 0x10, 0x0D]),
             (PadControl::RightTrigger, vec![0x01]),
             (PadControl::X, vec![0x20]),
             (PadControl::Y, vec![b'5']),
@@ -1724,9 +2113,19 @@ mod tests {
         assert_eq!(labels_for(Some(&bound), &[PadControl::A]), Some(vec!["Shift"]));
         assert_eq!(labels_for(Some(&bound), &[PadControl::RightTrigger]), Some(vec!["LMB"]));
         assert_eq!(labels_for(Some(&bound), &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
-        // Not bound to keyboard keys (the right stick is the mouse): show Mouse key caps
-        // instead of leaving the controller (R) stick icon.
-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightStickUp]), Some(vec!["M\u{2191}"]));
+        // Unbound right-stick directions use mouse movement pictures.
+        for (controls, expected) in [
+            (&[PadControl::RightStickUp][..], "M-Up"),
+            (&[PadControl::RightStickDown][..], "M-Down"),
+            (&[PadControl::RightStickLeft][..], "M-Left"),
+            (&[PadControl::RightStickRight][..], "M-Right"),
+            (&[PadControl::RightStickUp, PadControl::RightStickDown][..], "M-Vertical"),
+            (&[PadControl::RightStickLeft, PadControl::RightStickRight][..], "M-Horizontal"),
+        ] {
+            assert_eq!(labels_for(Some(&bound), controls), Some(vec![expected]));
+        }
+        let stick_key = [(PadControl::RightStickUp, vec![b'I'])];
+        assert_eq!(labels_for(Some(&stick_key), &[PadControl::RightStickUp]), Some(vec!["I"]));
         assert_eq!(
             labels_for(
                 Some(&bound),
@@ -1806,6 +2205,15 @@ mod tests {
     }
 
     #[test]
+    fn middle_click_uses_a_mouse_picture() {
+        let bound = [(PadControl::RightStick, vec![0x04])];
+        let keys = super::labels_for(Some(&bound), &[PadControl::RightStick]).unwrap();
+        assert_eq!(keys, ["MMB"]);
+        assert_ne!(super::mouse::picture(&keys), super::mouse::picture(&["Mouse"]));
+        assert!(super::mouse::picture(&keys).is_some());
+    }
+
+    #[test]
     fn a_label_with_a_character_without_a_glyph_is_not_drawn() {
         assert_eq!(label(&["A", "B"], &squares("A")), None);
         assert_eq!(label(&[], &squares("A")), None);
@@ -1820,6 +2228,37 @@ mod tests {
         assert_eq!(icon_number(b"icon_1a"), None);
         assert_eq!(icon_number(b""), None);
         assert_eq!(icon_number(b"icon_99999999999"), None);
+    }
+
+    #[test]
+    fn seated_the_left_stick_up_and_down_icons_show_the_lean_keys() {
+        use super::{Style, draw_key_caps, labels_for};
+        use larp_formats::gfx::Movie;
+
+        let own = super::playstation::tests::title_like();
+        let walking = [(PadControl::LeftStickUp, vec![b'W']), (PadControl::LeftStickDown, vec![b'S'])];
+        let seated = [(PadControl::LeftStickUp, vec![0x10]), (PadControl::LeftStickDown, vec![0x11])];
+        let keys = draw_key_caps(&own, &square, &|c| labels_for(Some(&walking), c)).unwrap();
+        let driving = draw_key_caps(&own, &square, &|c| labels_for(Some(&seated), c)).unwrap();
+        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
+        let combined = super::with_alternates(&keys, &looks, Some(&driving)).unwrap().0;
+        let movie = Movie::parse(&combined).unwrap();
+        let classes = movie.classes().unwrap();
+        let sprites = movie.sprites().unwrap();
+        let look = |class: Vec<u8>| {
+            let &(id, _) = classes.iter().find(|(_, name)| *name == class.as_slice())
+                .unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&class)));
+            let sprite = sprites.iter().find(|s| s.id == id).unwrap();
+            movie.shape_look(super::still_shapes(sprite).unwrap()[1]).unwrap()
+        };
+        for number in super::SEAT_ICONS {
+            if !super::ICONS.iter().any(|&(n, _)| n == number) {
+                continue;
+            }
+            let keyboard = look(super::icon_class(super::alternate_platform(Some(Style::KeyCaps)), number));
+            let lean = look(super::icon_class(super::DRIVE_PLATFORM, number));
+            assert_ne!(keyboard, lean, "icon {number}: Shift/Ctrl, not W/S");
+        }
     }
 
     #[test]
@@ -1855,7 +2294,7 @@ mod tests {
             let mut names = super::LOOKS
                 .map(|style| super::icon_class(super::alternate_platform(style), number))
                 .to_vec();
-            super::add_gameplay_caps(&mut names, number, u64::MAX, driving_icons);
+            super::add_gameplay_caps(&mut names, number, u64::MAX, driving_icons, 0);
             let name = &names[layout.marker(source)];
             let &(id, _) = classes.iter().find(|(_, class)| *class == name.as_slice()).unwrap();
             let sprite = sprites.iter().find(|s| s.id == id).unwrap();
@@ -1893,6 +2332,99 @@ mod tests {
         let missing = draw(&|ch| if ch == '\u{21B5}' { None } else { square(ch) });
         let missing = Movie::parse(&missing).unwrap();
         assert!(!missing.classes().unwrap().iter().any(|(_, name)| *name == literal.as_slice()));
+    }
+
+    /// Omega: route caps are drawn on their slot's icon, copied under their
+    /// own platform, and picked per source over the layout's own look.
+    /// A rebind while playing: caps drawn for the old key show the pad
+    /// picture; caps whose key did not change keep their key.
+    #[test]
+    fn omega_caps_of_a_rebound_key_fall_back_to_the_pad_picture() {
+        use crate::prompts::{FOOT_LOOK, KeyCapLayout, LITERAL_LOOK, LOOK_COUNT, LiveKeys, ROUTE_LOOK, STALE, stale_caps};
+        use std::sync::atomic::Ordering;
+        let drawn = LiveKeys {
+            bound: vec![(PadControl::A, vec![0x0d]), (PadControl::X, vec![b' '])],
+            driving: vec![(PadControl::A, vec![b' '])],
+            routes: [Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08), None, None, None, None, None],
+        };
+        assert_eq!(stale_caps(&drawn, &drawn), [0; LOOK_COUNT], "nothing changed");
+        let mut live = drawn.clone();
+        live.bound[0].1 = vec![b'G'];
+        live.routes[0] = Some(0x12);
+        let stale = stale_caps(&drawn, &live);
+        let (a, x) = (6u8, 7u8);
+        assert_ne!(stale[1] & 1 << a, 0, "A's own cap said Enter");
+        assert_eq!(stale[1] & 1 << x, 0, "X still Space");
+        assert_ne!(stale[FOOT_LOOK] & 1 << x, 0, "X showing A's on-foot cap");
+        assert_ne!(stale[ROUTE_LOOK] & 1 << a, 0, "sprint route now Alt");
+        assert_eq!(stale[ROUTE_LOOK + 1], 0, "R route unchanged");
+        assert_eq!(stale[0] | stale[2], 0, "pad pictures never stale");
+        assert_eq!(stale[LITERAL_LOOK] & 1 << a, 0, "driving keys unchanged");
+        for (cell, bits) in STALE.iter().zip(stale) {
+            cell.store(bits, Ordering::Relaxed);
+        }
+        assert_eq!(KeyCapLayout::default().marker_with_routes(a), 0);
+        assert_eq!(KeyCapLayout::default().marker_with_routes(x), 1);
+        for cell in &STALE {
+            cell.store(0, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn omega_route_caps_are_exported_and_picked_per_source() {
+        use larp_formats::gfx::Movie;
+
+        use super::playstation::tests::title_like;
+        use super::{
+            KeyCapLayout, PAD_ICONS, ROUTE_LOOK, ROUTE_PLATFORM, ROUTE_SLOTS, RouteCaps, Style,
+            icon_class, route_caps, use_route_keys, with_alternates_and_routes,
+        };
+
+        let none = RouteCaps::default();
+        assert_eq!(none.marker(6), None);
+        let a_sprints = none.with(6, 0);
+        assert_eq!(a_sprints.marker(6), Some(ROUTE_LOOK));
+        assert_eq!(a_sprints.marker(7), None);
+        assert_eq!(a_sprints.with(6, 2).marker(6), Some(ROUTE_LOOK + 2), "a later route replaces");
+        assert_eq!(a_sprints.with(16, 1), a_sprints, "no such source");
+        assert_eq!(a_sprints.with(7, ROUTE_SLOTS), a_sprints, "no such slot");
+        assert_eq!(super::LOOK_MARKERS.len(), ROUTE_LOOK + ROUTE_SLOTS);
+        // With no route shown, a source keeps the layout's look.
+        assert_eq!(KeyCapLayout::default().marker_with_routes(7), 1);
+
+        use_route_keys([
+            Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08),
+            Some(0x14), Some(super::BLANK_KEY), Some(0x10), Some(0x11), Some(b'G'),
+        ]);
+        let own = title_like();
+        let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
+        let routes = route_caps(&own, &square).unwrap();
+        assert_ne!(routes, keys, "the route caps carry their own labels");
+        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
+        let (combined, exported) = with_alternates_and_routes(&keys, &looks, Some(&keys), Some(&routes)).unwrap();
+        let classes = Movie::parse(&combined).unwrap().classes().unwrap();
+        let has = |name: &[u8]| classes.iter().any(|(_, class)| *class == name);
+        let key_icons = exported[1].numbers;
+        for &icon in &PAD_ICONS[..ROUTE_SLOTS] {
+            let available = key_icons & (1 << icon) != 0;
+            assert_eq!(has(&icon_class(ROUTE_PLATFORM, icon)), available, "route icon {icon}");
+        }
+        assert!(has(&icon_class(ROUTE_PLATFORM, PAD_ICONS[6])), "the A icon carries the sprint cap");
+
+        // Omega: the stick clicks side by side are the Focus key alone.
+        let (focus, blank) = (ROUTE_LOOK + super::ROUTE_FOCUS, ROUTE_LOOK + super::ROUTE_BLANK);
+        assert_eq!(super::focus_pair_look(13), None, "a right click on its own");
+        assert_eq!(super::focus_pair_look(10), Some(focus), "left click right after: a pair, either order");
+        assert_eq!(super::focus_pair_look(13), Some(blank), "right click of the pair");
+        assert_eq!(super::focus_pair_look(10), Some(focus), "and every frame after");
+        assert_eq!(super::focus_pair_look(6), None, "other sources keep their look");
+        // The map's Recenter (left click) and 2D view (right click) show together but are
+        // two prompts: no pair there, each keeps its own cap.
+        super::allow_focus_pair(false);
+        assert_eq!(super::focus_pair_look(10), None, "map: Recenter keeps its own key");
+        assert_eq!(super::focus_pair_look(13), None, "map: 2D view keeps its own key");
+        super::allow_focus_pair(true);
+        assert_eq!(super::focus_pair_look(10), Some(focus), "back in the world, the pair again");
     }
 
     #[test]

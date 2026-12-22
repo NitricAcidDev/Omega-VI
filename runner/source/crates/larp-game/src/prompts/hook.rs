@@ -24,7 +24,7 @@ use larp_loader::{LoadedImage, SlotError};
 
 use super::{
     Exported, HookOffsets, ICON_CLASS, LIVE_PLATFORM, LOOK_MARKERS, LOOK_PROBE, Refusal, Style,
-    font::Fonts, icon_class, icon_number, with_alternates,
+    font::Fonts, icon_class, icon_number, with_alternates_and_routes,
 };
 
 /// The size of the buffer a string's text is read into: text of 511 bytes
@@ -172,7 +172,7 @@ struct Drawn {
 
 /// Where the store keeps a movie we serve copies of: one per look its own
 /// icon classes show (`None`: the title's Xbox pictures), each exporting
-/// every look under its alternate classes ([`with_alternates`]).
+/// every look under its alternate classes ([`with_alternates_and_routes`]).
 struct Stored {
     tag: String,
     address: usize,
@@ -207,6 +207,13 @@ static KEPT: Mutex<Kept> = Mutex::new(Kept {
     combined: Vec::new(),
     stored: Vec::new(),
 });
+
+/// The original movie captured by the existing prompt hook.
+pub fn menu_icon_movie() -> Option<Box<[u8]>> {
+    let movies = kept();
+    movies.combined.first().map(|movie| movie.original.clone())
+        .or_else(|| movies.drawn.first().map(|movie| movie.original.clone()))
+}
 
 fn kept() -> MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
@@ -475,6 +482,7 @@ fn combined(
     base_movie: &'static [u8],
     looks: &[(Option<Style>, &[u8])],
     driving: &OnceCell<Option<Vec<u8>>>,
+    routes: &OnceCell<Option<Vec<u8>>>,
     fonts: &OnceCell<Fonts>,
 ) -> &'static [u8] {
     let made_before = |kept: &Kept| {
@@ -504,7 +512,17 @@ fn combined(
             super::labels_for(Some(bound), controls)
         }).ok()
     });
-    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref()) {
+    // Omega: the route caps, drawn once like the driving caps.
+    let routes = routes.get_or_init(|| {
+        if !looks.iter().any(|(style, _)| *style == Some(Style::KeyCaps)) {
+            return None;
+        }
+        let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
+        super::route_caps(original, &glyph).ok()
+    });
+    let (movie, exported) = match with_alternates_and_routes(
+        base_movie, looks, driving.as_deref(), routes.as_deref(),
+    ) {
         Ok(made) => made,
         Err(_) => {
             warn_once(Warning::NoAlternates);
@@ -557,8 +575,9 @@ unsafe fn keep(memory: &InMemory) {
             let mut looks: Vec<(Option<Style>, &'static [u8])> = vec![(None, own)];
             looks.extend(redrawn.iter().map(|&(style, movie)| (Some(style), movie)));
             let driving = OnceCell::new();
+            let routes = OnceCell::new();
             for &(base, base_movie) in &looks {
-                served.push((base, combined(original, base, base_movie, &looks, &driving, &fonts)));
+                served.push((base, combined(original, base, base_movie, &looks, &driving, &routes, &fonts)));
             }
         }
     }
@@ -704,9 +723,16 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
     if name == LOOK_PROBE {
         return Some(LOOK_MARKERS[look_index(pick())]);
     }
+    if name == super::SEAT_PROBE {
+        let style = pick();
+        let seated = style == Some(Style::KeyCaps) && super::SEATED_STICK.load(Ordering::Relaxed);
+        return Some(LOOK_MARKERS[if seated { super::SEAT_LOOKS - 1 } else { look_index(style) }]);
+    }
     if let Some(number) = super::cap_number(name) {
+        super::note_cap_seen(number);
         let marker = match pick() {
-            Some(Style::KeyCaps) => super::KeyCapLayout(super::KEY_CAPS.load(Ordering::Relaxed)).marker(number),
+            Some(Style::KeyCaps) => super::focus_pair_look(number)
+                .unwrap_or_else(|| super::KeyCapLayout(super::KEY_CAPS.load(Ordering::Relaxed)).marker_with_routes(number)),
             controller => look_index(controller),
         };
         return Some(LOOK_MARKERS[marker]);
@@ -1040,6 +1066,15 @@ mod tests {
         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[1]));
         want(None);
         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[0]));
+        // Omega: the left stick's up/down icons show the driving look while seated with key caps.
+        let seat = super::super::SEAT_PROBE;
+        super::super::show_seated_stick(true);
+        assert_eq!(redirected(seat), Some(LOOK_MARKERS[0]), "no key caps: the pad picture");
+        want(Some(Style::KeyCaps));
+        assert_eq!(redirected(seat), Some(LOOK_MARKERS[super::super::SEAT_LOOKS - 1]), "seated: Shift and Ctrl");
+        super::super::show_seated_stick(false);
+        assert_eq!(redirected(seat), Some(LOOK_MARKERS[1]), "on foot: W and S");
+        want(None);
         // Other classes, and icons no copy exports, are looked up as asked.
         assert_eq!(redirected(b"platform_xbsx.input_icons.Main"), None);
         assert_eq!(redirected(b"rockstar.input_icons.InputIconV2"), None);
