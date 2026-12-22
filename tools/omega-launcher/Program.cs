@@ -246,6 +246,8 @@ internal sealed partial class Launcher : Form
         "FACEIT", "faceitservice", "r5apex", "r5apex_dx12", "cod", "RainbowSix", "RainbowSix_BE",
     ];
 
+    internal static readonly bool IsDeveloper = DeveloperLauncher.RunsFrom(FindCheckout());
+
     internal static string? FindCheckout()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

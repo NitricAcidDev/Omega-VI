@@ -43,7 +43,7 @@ internal sealed partial class WebLauncher : Form
     public WebLauncher(string[] args)
     {
         this.args = args;
-        Text = (Launcher.PreviewMode ? "Omega VI Launcher" : "Omega VI Legacy Launcher") + $" {Launcher.VersionLabel(Launcher.BuiltVersion)}";
+        Text = (!Launcher.PreviewMode ? "Omega VI Legacy Launcher" : Launcher.IsDeveloper ? "Omega VI Developer Launcher" : "Omega VI Launcher") + $" {Launcher.VersionLabel(Launcher.BuiltVersion)}";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Background;
         ClientSize = new Size(1120, 780);
@@ -131,6 +131,9 @@ internal sealed partial class WebLauncher : Form
             OpenSimpleWindow();
         }
     }
+
+    /// The page's own inspector. The shortcuts and the context menu stay off without `--devtools`.
+    internal void OpenDevTools() => view.CoreWebView2?.OpenDevToolsWindow();
 
     private void ConfigurePage()
     {

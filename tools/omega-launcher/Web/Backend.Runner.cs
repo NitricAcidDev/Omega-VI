@@ -406,10 +406,8 @@ internal sealed partial class Backend
             start.Environment["OMEGA_STORY_MODS_DIR"] = KeroseneMods;
         }
         start.Environment["OMEGA_FLUXER_URL"] = FluxerInvite;
-        if (MenuArtEnabled)
-            start.Environment["OMEGA_MENU_ART_DIR"] = Path.Combine(OmegaPaths.Root, "menu-art");
-        else
-            start.Environment.Remove("OMEGA_MENU_ART_DIR");
+        // The start menu always draws its built-in tiles.
+        start.Environment.Remove("OMEGA_MENU_ART_DIR");
         start.Environment["OMEGA_UI_SOUNDS"] = fileValues.GetValueOrDefault("OMEGA_OMEGA_UI_SOUNDS", "") == "0" ? "0" : "1";
         if (fileValues.GetValueOrDefault("OMEGA_PROMPTS") is ("keys" or "playstation" or "xbox" or "auto") and var prompt)
             start.Environment["LARP_PROMPTS"] = prompt;

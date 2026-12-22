@@ -42,6 +42,22 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
         "A damaged or future record does not block updates");
 }
 
+// The launcher inside a Git checkout is the developer launcher, whichever build an update put there.
+{
+    string root = Directory.CreateTempSubdirectory("omega-developer-test-").FullName;
+    try
+    {
+        Check(!DeveloperLauncher.RunsFrom(null) && !DeveloperLauncher.RunsFrom(root),
+            "A downloaded launcher or an unpacked source ZIP is the normal launcher");
+        File.WriteAllText(Path.Combine(root, ".git"), "gitdir: elsewhere");
+        Check(DeveloperLauncher.RunsFrom(root), "A launcher in a linked worktree is the developer launcher");
+        File.Delete(Path.Combine(root, ".git"));
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        Check(DeveloperLauncher.RunsFrom(root), "A launcher in a checkout is the developer launcher");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 // Mods install from the scripts inside the launcher, so they work without a checkout beside it.
 {
     var assembly = System.Reflection.Assembly.GetExecutingAssembly();
