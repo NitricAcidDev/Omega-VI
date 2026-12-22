@@ -4,3 +4,5 @@
 *.ps1 text eol=crlf
 # The default Sandbox save (docs/asset-policy.md): bytes as they are.
 saves/sandbox-default/** binary
+# The runner's source keeps its bytes as they are (its own .gitattributes files still apply).
+runner/source/** -text
