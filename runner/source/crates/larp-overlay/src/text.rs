@@ -19,10 +19,6 @@ pub enum Face {
     Bold,
     /// 800, 108%: headings.
     Heading,
-    /// Italic 800, 112%: tabs and units.
-    ItalicBold,
-    /// Italic 900, 118%: the mark and the large figures.
-    ItalicBlack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,14 +40,12 @@ const CAP_HEIGHT: f32 = 686.0;
 
 impl Face {
     fn font(self) -> &'static FontRef<'static> {
-        static FONTS: LazyLock<[FontRef<'static>; 6]> = LazyLock::new(|| {
-            let files: [&[u8]; 6] = [
+        static FONTS: LazyLock<[FontRef<'static>; 4]> = LazyLock::new(|| {
+            let files: [&[u8]; 4] = [
                 include_bytes!("../assets/Regular.ttf"),
                 include_bytes!("../assets/SemiBold.ttf"),
                 include_bytes!("../assets/Bold.ttf"),
                 include_bytes!("../assets/Heading.ttf"),
-                include_bytes!("../assets/ItalicBold.ttf"),
-                include_bytes!("../assets/ItalicBlack.ttf"),
             ];
             files.map(|bytes| FontRef::try_from_slice(bytes).expect("embedded overlay font"))
         });
@@ -70,7 +64,6 @@ enum Mark {
 struct Pen {
     font: &'static FontRef<'static>,
     unit: f32,
-    tracking: f32,
     previous: Option<GlyphId>,
     advance: f32,
 }
@@ -80,7 +73,6 @@ impl Pen {
         Self {
             font: style.face.font(),
             unit: style.size.max(0.0) / EM,
-            tracking: if style.face == Face::ItalicBlack { -0.01 * EM } else { 0.0 },
             previous: None,
             advance: 0.0,
         }
@@ -102,7 +94,7 @@ impl Pen {
             id = self.font.glyph_id('?');
         }
         if let Some(previous) = self.previous.replace(id) {
-            self.advance += self.font.kern_unscaled(previous, id) + self.tracking;
+            self.advance += self.font.kern_unscaled(previous, id);
         }
         let x = self.width();
         self.advance += self.font.h_advance_unscaled(id);
@@ -323,7 +315,7 @@ mod tests {
     use crate::Size;
     use Face::*;
 
-    const FACES: [Face; 6] = [Regular, SemiBold, Bold, Heading, ItalicBold, ItalicBlack];
+    const FACES: [Face; 4] = [Regular, SemiBold, Bold, Heading];
     const BODY: TextStyle = TextStyle::new(Regular, 14.5);
     const WHITE: Rgb = Rgb([255; 3]);
 

@@ -15,8 +15,6 @@ FACES = [
     ("SemiBold", 600, 100),
     ("Bold", 700, 100),
     ("Heading", 800, 108),
-    ("ItalicBold", 800, 112),
-    ("ItalicBlack", 900, 118),
 ]
 CHARS = [*range(32, 127), *range(160, 256), *map(ord, "…‘’“”–↑↓−")]
 
@@ -66,8 +64,7 @@ def legacy_kern(font):
 
 
 def make_face(face, weight, width):
-    source = "archivo-italic-latin.woff2" if face.startswith("Italic") else "archivo-latin.woff2"
-    font = TTFont(SOURCE / source, recalcTimestamp=False)
+    font = TTFont(SOURCE / "archivo-latin.woff2", recalcTimestamp=False)
     font.flavor = None
     instantiateVariableFont(font, {"wght": weight, "wdth": width}, inplace=True)
     tabular_digits(font)

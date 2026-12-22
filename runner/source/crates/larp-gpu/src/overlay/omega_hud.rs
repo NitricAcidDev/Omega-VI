@@ -18,7 +18,7 @@ const GUTTER: f32 = 18.0;
 const LABEL: TextStyle = TextStyle::new(Face::Regular, 12.5);
 const VALUE: TextStyle = TextStyle::new(Face::SemiBold, 12.5);
 const SMALL: TextStyle = TextStyle::new(Face::Regular, 11.0);
-const SECTION: TextStyle = TextStyle::new(Face::ItalicBold, 12.0);
+const SECTION: TextStyle = TextStyle::new(Face::Bold, 12.0);
 
 type Paint<'a> = Box<dyn Fn(&mut Canvas, f32) + 'a>;
 
@@ -207,9 +207,9 @@ fn lay_out<'a>(panel: &'a Panel, t: &'a Theme, width: f32, full: bool) -> Stack<
                     let rate = spans.next().map_or("-", |span| span.text.as_str());
                     let rate = rate.split('.').next().unwrap_or(rate);
                     let shown = spans.find(|span| span.text.starts_with("FG "));
-                    let big = TextStyle::new(Face::ItalicBlack, 50.0);
+                    let big = TextStyle::new(Face::Heading, 50.0);
                     let x = left(c, PAD, y + 22.0, rate, big, t.fg) + 9.0;
-                    left(c, x, y + 32.0, "FPS", TextStyle::new(Face::ItalicBold, 17.0), t.muted);
+                    left(c, x, y + 32.0, "FPS", TextStyle::new(Face::Bold, 17.0), t.muted);
                     if let Some(shown) = shown {
                         let number = TextStyle::new(Face::Bold, 20.0);
                         let text = &shown.text[3..];
@@ -385,7 +385,7 @@ pub(super) fn draw(panel: &Panel, width: u32, height: u32) -> Option<Card> {
         .find(|row| label_of(row) == "Build")
         .and_then(|row| row.spans.get(1))
         .map_or("", |span| span.text.trim_start_matches("Omega").trim());
-    let brand = TextStyle::new(Face::ItalicBlack, 16.0);
+    let brand = TextStyle::new(Face::Heading, 16.0);
     left(&mut c, PAD + 29.0, 23.0, "OMEGA", brand, t.fg);
     right(&mut c, wide - PAD, 23.0, build, LABEL, t.muted);
     for (y, paint) in &stack.items {
