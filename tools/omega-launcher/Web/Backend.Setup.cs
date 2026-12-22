@@ -269,16 +269,8 @@ internal sealed partial class Backend
         return (release.GetProperty("tag_name").GetString(), release.GetProperty("target_commitish").GetString());
     }
 
-    private static async Task<string> LatestMainCommitAsync()
-    {
-        using var request = UpdateRequest("/git/ref/heads/Main");
-        using var response = await UpdateClient.SendAsync(request);
-        response.EnsureSuccessStatusCode();
-        using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
-        string? commit = result.RootElement.GetProperty("object").GetProperty("sha").GetString();
-        return StandaloneRelease.ValidCommit(commit) ? commit! :
-            throw new InvalidDataException("GitHub did not return the current Main commit.");
-    }
+    private static Task<string> LatestMainCommitAsync() =>
+        StandaloneRelease.LatestMainCommitAsync(UpdateClient, CancellationToken.None);
 
     private static string LocalBuildFreeSpace()
     {
