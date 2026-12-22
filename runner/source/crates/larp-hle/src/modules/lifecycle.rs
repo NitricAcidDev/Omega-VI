@@ -74,12 +74,22 @@ pub extern "system" fn CreateWindowExW(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
+    // The title names its window for its region ("Americas") until our
+    // caption is set at the first present; a top-level window gets ours
+    // and our icon from its creation, so the taskbar never shows the other.
+    let top_level = top_level(parent, style);
+    let branded = brands(parent, style, name.is_null() || unsafe { *name } == 0);
+    let omega = w!("Omega");
+    let name = if branded { omega } else { name };
     // SAFETY: the title's own arguments, forwarded (the size fitted).
     let hwnd = unsafe {
         wm::CreateWindowExW(
             ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
         )
     };
+    if top_level && icons_early() {
+        set_icon(hwnd);
+    }
     hook(hwnd);
     hwnd
 }
@@ -100,14 +110,110 @@ pub extern "system" fn CreateWindowExA(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
+    // See [`CreateWindowExW`].
+    let top_level = top_level(parent, style);
+    let branded = brands(parent, style, name.is_null() || unsafe { *name } == 0);
+    let omega = c"Omega".as_ptr().cast::<u8>();
+    let name = if branded { omega } else { name };
     // SAFETY: the title's own arguments, forwarded (the size fitted).
     let hwnd = unsafe {
         wm::CreateWindowExA(
             ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
         )
     };
+    if top_level && icons_early() {
+        set_icon(hwnd);
+    }
     hook(hwnd);
     hwnd
+}
+
+/// The title renames its window too; its names (the region's) never reach the
+/// taskbar, ours stays.
+pub extern "system" fn SetWindowTextW(hwnd: HWND, text: PCWSTR) -> i32 {
+    let text = if brands(std::ptr::null_mut(), 0, false) { w!("Omega") } else { text };
+    // SAFETY: the title's window and a NUL-terminated text.
+    unsafe { wm::SetWindowTextW(hwnd, text) }
+}
+
+/// See [`SetWindowTextW`].
+pub extern "system" fn SetWindowTextA(hwnd: HWND, text: PCSTR) -> i32 {
+    let text = if brands(std::ptr::null_mut(), 0, false) { c"Omega".as_ptr().cast() } else { text };
+    // SAFETY: the title's window and a NUL-terminated text.
+    unsafe { wm::SetWindowTextA(hwnd, text) }
+}
+
+/// Whether a window the title creates gets our caption and icon at creation:
+/// a named top-level window, unless `OMEGA_EARLY_WINDOW_BRAND=0`.
+fn brands(parent: HWND, style: u32, unnamed: bool) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| std::env::var_os("OMEGA_EARLY_WINDOW_BRAND").is_none_or(|v| v != "0"));
+    on && !unnamed && parent.is_null() && style & wm::WS_CHILD == 0
+}
+
+/// A top-level window: no parent (a message-only window has one) and not a
+/// child. Each gets the Omega icon, named or not, so none shows the system's
+/// blank one on the taskbar or in the task switcher.
+fn top_level(parent: HWND, style: u32) -> bool {
+    parent.is_null() && style & wm::WS_CHILD == 0
+}
+
+/// Whether the windows the title makes get the Omega icon the moment they
+/// exist: `OMEGA_EARLY_WINDOW_ICON=0` leaves them to the swap chain's window.
+fn icons_early() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OMEGA_EARLY_WINDOW_ICON").is_none_or(|v| v != "0"))
+}
+
+/// The executable's icon (resource 1, the one the swap chain's window gets
+/// later too) at the sizes the system draws it at, on the window and on its
+/// class, before the title gets the window back. The window's own icon is
+/// only found by a message the title answers once it pumps, which it does
+/// not while it loads; the shell then reads the class's, which needs no
+/// answer, so the class must hold it.
+fn set_icon(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
+    // SAFETY: a window this thread just created; resource 1 is the exe's icon,
+    // loaded shared (the system owns and keeps it).
+    unsafe {
+        let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+        let load = |cx: i32, cy: i32| {
+            wm::LoadImageW(module, 1usize as PCWSTR, wm::IMAGE_ICON, cx, cy, wm::LR_SHARED)
+        };
+        let big = load(wm::GetSystemMetrics(wm::SM_CXICON), wm::GetSystemMetrics(wm::SM_CYICON));
+        let small = load(wm::GetSystemMetrics(wm::SM_CXSMICON), wm::GetSystemMetrics(wm::SM_CYSMICON));
+        for (kind, icon, class) in [
+            (wm::ICON_BIG, big, wm::GCLP_HICON),
+            (wm::ICON_SMALL, small, wm::GCLP_HICONSM),
+        ] {
+            if icon.is_null() {
+                continue;
+            }
+            wm::SetClassLongPtrW(hwnd, class, icon as isize);
+            wm::SendMessageW(hwnd, wm::WM_SETICON, kind as usize, icon as isize);
+        }
+    }
+}
+
+/// The runner's own taskbar identity, claimed before any window exists: the
+/// process's windows then show as the Omega runner from the first one,
+/// instead of under an identity the shell works out from the path of a
+/// folder that changes at every update. `OMEGA_RUNNER_APPID=0` leaves it.
+pub fn claim_app_id() {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(app_id: PCWSTR) -> i32;
+    }
+    if std::env::var_os("OMEGA_RUNNER_APPID").is_some_and(|v| v == "0") {
+        return;
+    }
+    // SAFETY: a NUL-terminated id, before this process makes a window.
+    let result = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("OmegaVI.Runner")) };
+    if result < 0 {
+        tracing::debug!(result, "window: could not claim the runner's taskbar identity");
+    }
 }
 
 /// A console title sizes its window to its render target (
@@ -327,6 +433,22 @@ pub fn wait_for_previous() {
     }
 }
 
+/// A server can be chosen while the story window is closing.
+pub fn wait_for_multiplayer_story() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+    let Some(pid) = std::env::var("OMEGA_VI_MP_STORY_PID").ok().and_then(|pid| pid.parse::<u32>().ok())
+        else { return true };
+    // SAFETY: the handle is used only to wait for termination, without debugging or modifying the process.
+    unsafe {
+        let process = OpenProcess(0x0010_0000, 0, pid); // SYNCHRONIZE
+        if process.is_null() { return true; }
+        let exited = WaitForSingleObject(process, 30_000) == WAIT_OBJECT_0;
+        CloseHandle(process);
+        exited
+    }
+}
+
 fn end() {
     // Release stiff DualSense triggers and stop pad rumble before ending.
     super::gameinput::shutdown();
@@ -507,6 +629,8 @@ pub(crate) fn module() -> HleModule {
             hle_export!(UnregisterAppStateChangeNotification),
             hle_export!(CreateWindowExW),
             hle_export!(CreateWindowExA),
+            hle_export!(SetWindowTextW),
+            hle_export!(SetWindowTextA),
         ],
     }
 }

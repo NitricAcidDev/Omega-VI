@@ -120,7 +120,10 @@ impl Title {
     /// Where game saves live: next to persistent local storage, under the
     /// data directory, never the cache.
     pub fn saves(&self) -> PathBuf {
-        self.storage.with_file_name("saves")
+        std::env::var_os("OMEGA_COOP_SAVE_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| self.storage.with_file_name("saves"))
     }
 
     /// The layer's settings file for the title (`crate::settings`): beside
