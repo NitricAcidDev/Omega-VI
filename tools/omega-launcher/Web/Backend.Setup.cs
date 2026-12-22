@@ -28,7 +28,7 @@ internal sealed partial class Backend
             version = runner is null ? null : RunnerPackage.DisplayVersion(runner),
             bundled = File.Exists(BundledRunner),
             busy = installingRunner,
-            canInstall = PreviewMode && LaunchIdle && !RunnerIsRunning(),
+            canInstall = LaunchIdle && !RunnerIsRunning(),
             text = runnerInstallText,
             hasLog = File.Exists(RunnerSetupLog),
             folder = folder.Current,

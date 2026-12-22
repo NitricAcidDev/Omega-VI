@@ -14,8 +14,7 @@ internal sealed partial class WebLauncher
 }
 
 /// What the page asks for: the launcher settings (settings.json beside the launcher's
-/// logs), the runner's settings file that the F1 menu also writes, play.ps1's
-/// arguments, shader preparation, ScriptHook VI, the System check and its
+/// logs), the runner's settings that the F1 menu also writes, shader preparation, ScriptHook VI, the System check and its
 /// fixes, and updates. The page holds no state of its own: it shows `Values()`
 /// and `State()`, and sends changes back with `set`.
 internal sealed partial class Backend
@@ -37,21 +36,13 @@ internal sealed partial class Backend
             settings = settings with { Folder = found };
         fileValues = [];
         MigrateRenamedKeys();
-        if (!PreviewMode)
-        {
-            MigrateControls();
-            MigrateLeaveOut();
-        }
         if (TryReadFile(out var file)) Reconcile(file);
         sync.Tick += (_, _) =>
         {
             SyncFile();
             // Speed, time left and free memory move on the Warm-up page between lines.
             if (shaderProcess is not null)
-            {
-                ReadRunnerProgress();
                 PushState();
-            }
         };
         sync.Start();
         updateTimer.Tick += (sender, args) =>
@@ -62,7 +53,7 @@ internal sealed partial class Backend
         updateTimer.Start();
     }
 
-    /// Values a hand edit or an older launcher left that play.ps1 would refuse, made valid.
+    /// Values a hand edit or an older launcher left that the launch would refuse, made valid.
     private static Settings Normalize(Settings s) => s with
     {
         KeroseneSandboxOn = s.KeroseneSandboxOn ?? s.KeroseneOn,
@@ -106,55 +97,52 @@ internal sealed partial class Backend
             case "openPhoto": return OpenPhoto(Str(args, "id"));
             case "openPhotosFolder": return OpenPhotosFolder();
             case "ready":
-                if (PreviewMode) InitializeDefaultQualityPreset();
+                InitializeDefaultQualityPreset();
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
             case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
-            case "preset": return ApplyPreset(Str(args, "key"), args["rayTracing"]?.GetValue<bool>());
             case "browseGame": return BrowseGame();
-            case "renamePlayerProfile" when PreviewMode:
+            case "renamePlayerProfile":
                 PlayerProfiles.Rename(Str(args, "name")); PushState(); return null;
-            case "switchPlayerProfile" when PreviewMode:
+            case "switchPlayerProfile":
                 return SwitchPlayerProfile(args["id"]?.GetValue<int>() ?? -1);
             case "browseFolder": return BrowseFolder(Str(args, "key"), Str(args, "title"));
             case "storage": return AskStorage(Bool(args, "pick"), args["to"]?.GetValue<string>() ?? "");
             case "storageGo": return MoveStorage(Str(args, "to"));
-            case "openPreviewLauncher": return OpenPreviewLauncher();
-            case "openLegacyLauncher" when PreviewMode: return OpenLegacyLauncher();
-            case "previewCatalog" when PreviewMode: return PreviewState();
-            case "qualityPresets" when PreviewMode: return QualityPresetState();
-            case "qualityPresetApply" when PreviewMode: return ApplyQualityPreset(args);
-            case "qualityPresetSave" when PreviewMode: return SaveQualityPreset(args);
-            case "qualityPresetRemove" when PreviewMode: return RemoveQualityPreset(args);
-            case "previewQuality" when PreviewMode: return SetPreviewQuality(args);
-            case "previewSet" when PreviewMode: return SetPreviewGraphics(args);
-            case "proMode" when PreviewMode: return SetProMode(args);
-            case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
-            case "trueKeysDemoLaunch" when PreviewMode: return await LaunchTrueKeysDemo();
-            case "trueKeysDemoBindings" when PreviewMode: return OpenTrueKeysBindings();
-            case "deferShaderCacheNotice" when PreviewMode: return DeferShaderCacheNotice();
-            case "shaders": return shaderProcess is null ? Launch(shadersOnly: true, Bool(args, "confirmed")) : CancelShaders();
+            case "previewCatalog": return PreviewState();
+            case "qualityPresets": return QualityPresetState();
+            case "qualityPresetApply": return ApplyQualityPreset(args);
+            case "qualityPresetSave": return SaveQualityPreset(args);
+            case "qualityPresetRemove": return RemoveQualityPreset(args);
+            case "previewQuality": return SetPreviewQuality(args);
+            case "previewSet": return SetPreviewGraphics(args);
+            case "proMode": return SetProMode(args);
+            case "launch": return LaunchPreview(shadersOnly: false);
+            case "trueKeysDemoLaunch": return await LaunchTrueKeysDemo();
+            case "trueKeysDemoBindings": return OpenTrueKeysBindings();
+            case "deferShaderCacheNotice": return DeferShaderCacheNotice();
+            case "shaders": return shaderProcess is null ? LaunchPreview(shadersOnly: true) : CancelShaders();
             case "checkModUpdates": return await CheckModUpdates();
             case "updateAllMods": return await ApplyModUpdates(null);
             case "updateMod": return await ApplyModUpdates(Str(args, "id"));
-            case "viMpInstall" when PreviewMode: await ChangeViMpAsync(remove: false); return null;
-            case "viMpBrowse" when PreviewMode: return LaunchPreview(shadersOnly: false, viMpBrowser: true);
-            case "viMpRemove" when PreviewMode: await ChangeViMpAsync(remove: true); return null;
-            case "revivedMpInstall" when PreviewMode:
+            case "viMpInstall": await ChangeViMpAsync(remove: false); return null;
+            case "viMpBrowse": return LaunchPreview(shadersOnly: false, viMpBrowser: true);
+            case "viMpRemove": await ChangeViMpAsync(remove: true); return null;
+            case "revivedMpInstall":
                 // Reinstall keeps the installed version; moving to a newer one is the Updates card's job.
                 await ChangeRevivedMpAsync(remove: false, releaseVersion: RevivedMpInstalled ? ReadPinMarker(RevivedMpVersionFile) : null);
                 return null;
-            case "revivedMpRemove" when PreviewMode: await ChangeRevivedMpAsync(remove: true); return null;
-            case "revivedMpOpen" when PreviewMode: return OpenRevivedMp();
-            case "sixMInstall" when PreviewMode: return await InstallSixMAsync();
-            case "sixMOpen" when PreviewMode: return OpenSixM();
-            case "sixMRemove" when PreviewMode: return OpenSixM(remove: true);
+            case "revivedMpRemove": await ChangeRevivedMpAsync(remove: true); return null;
+            case "revivedMpOpen": return OpenRevivedMp();
+            case "sixMInstall": return await InstallSixMAsync();
+            case "sixMOpen": return OpenSixM();
+            case "sixMRemove": return OpenSixM(remove: true);
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
-            case "keroseneMultiStart" when PreviewMode:
+            case "keroseneMultiStart":
                 return LaunchPreview(shadersOnly: false, keroseneSave: Str(args, "save"), openKeroseneLobby: true);
             case "keroseneMultiInstall": await ChangeKeroseneMultiAsync(remove: false); return null;
             case "keroseneMultiRemove": await ChangeKeroseneMultiAsync(remove: true); return null;
@@ -174,19 +162,19 @@ internal sealed partial class Backend
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
             case "devTools": return OpenDevTools();
             case "setUpdateChannel": return SetUpdateChannel(Str(args, "channel"));
-            case "setAutoUpdates" when PreviewMode: return SetAutoUpdates(Bool(args, "enabled"));
+            case "setAutoUpdates": return SetAutoUpdates(Bool(args, "enabled"));
             case "checkUpdates": CheckForUpdates(); return null;
             case "openReleases": WebLauncher.OpenExternal(ReleasesUrl); return null;
-            case "setupRunner" when PreviewMode: return await SetUpRunner(Bool(args, "source"), Bool(args, "repair"));
-            case "installRunnerPackage" when PreviewMode: return await InstallRunnerPackage(Bool(args, "bundled"));
-            case "repairRunnerPackage" when PreviewMode: return await RepairRunnerPackage();
-            case "runnerFolder" when PreviewMode: return AskRunnerFolder(Bool(args, "pick"));
-            case "runnerFolderGo" when PreviewMode: return await MoveRunnerFolder(Str(args, "to"));
-            case "openRunnerSetupLog" when PreviewMode:
+            case "setupRunner": return await SetUpRunner(Bool(args, "source"), Bool(args, "repair"));
+            case "installRunnerPackage": return await InstallRunnerPackage(Bool(args, "bundled"));
+            case "repairRunnerPackage": return await RepairRunnerPackage();
+            case "runnerFolder": return AskRunnerFolder(Bool(args, "pick"));
+            case "runnerFolderGo": return await MoveRunnerFolder(Str(args, "to"));
+            case "openRunnerSetupLog":
                 if (File.Exists(RunnerSetupLog)) Process.Start(new ProcessStartInfo(RunnerSetupLog) { UseShellExecute = true })?.Dispose();
                 return null;
             case "update": return await StartUpdate(Bool(args, "overwrite"), Bool(args, "confirmed"), Bool(args, "rebuild"));
-            case "nightlyLocalBuild" when PreviewMode && nightlyUpdates: return await StartNightlySetup(allowLocalBuild: true);
+            case "nightlyLocalBuild" when nightlyUpdates: return await StartNightlySetup(allowLocalBuild: true);
             case "forceUpdate": return ForceUpdate();
             case "verify": VerifyFiles(); return null;
             case "recommend": return await Recommend(Bool(args, "apply"));
@@ -203,7 +191,6 @@ internal sealed partial class Backend
     {
         repo,
         developer = DeveloperInfo(),
-        runnerInstalled = RunnerInstalled,
         adapters = GraphicsCards(),
         values = Values(),
         state = State(),
@@ -276,7 +263,7 @@ internal sealed partial class Backend
 
     private static bool DirectRunnerKey(string key) => key is RayTracingKey or "DARNER_MOUSE_SENS" or "DARNER_MOUSE_INVERT_Y";
 
-    /// Keys the launcher keeps in settings.json (they become play.ps1 arguments)
+    /// Keys the launcher keeps in settings.json (they become launch arguments)
     /// and that the F1 menu also saves: one value shown for both.
     private void ApplyMirror(string key, string? value)
     {
@@ -284,7 +271,7 @@ internal sealed partial class Backend
         {
             "OMEGA_MENU_CONSOLE" => settings with { SeriesX = value == "series-x" },
             "OMEGA_PANEL" => settings with { Diagnostics = value == "1" },
-            // F1's Ultra performance: play.ps1 has no such mode; the saved menu value wins in the runner.
+            // F1's Ultra performance: the launcher has no such mode; the saved menu value wins in the runner.
             "OMEGA_MENU_DLSS" when value == "ultraperformance" => settings with { Dlss = "performance" },
             "OMEGA_MENU_DLSS" when value is null || DlssModes.Contains(value) => settings with { Dlss = value ?? "quality" },
             "OMEGA_MENU_FRAMEGEN" when value is null or "0" or "1" or "2" or "3" or "4" or "5" or "6"
@@ -354,12 +341,7 @@ internal sealed partial class Backend
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
                 if (key == RayTracingKey && text is not ("off" or "software" or "hardware"))
                     throw new ArgumentException("Unknown ray tracing mode.");
-                if (key == RayResolveKey)
-                {
-                    if (!TryReadFile(out var active)) throw new IOException("Could not read the current lighting settings.");
-                    WriteFile(RayResolveChanges(active, text));
-                }
-                else WriteFile(new() { [key] = text });
+                WriteFile(new() { [key] = text });
                 if (settings != before) SaveSettings();
             }
             else
@@ -400,51 +382,8 @@ internal sealed partial class Backend
         }
     }
 
-    private const string RayResolveKey = "OMEGA_RT_RESOLVE";
-    private const string SavedEstimatePrefix = "OMEGA_OMEGA_SAVED_ESTIMATE_";
-    private static readonly (string Key, string Default)[] LightingEstimates =
-        [("OMEGA_AMBIENT", "0.8"), ("OMEGA_AMBIENT_AIR", "1.5"), ("OMEGA_AMBIENT_SPECULAR", "")];
-
-    internal static Dictionary<string, string> RayResolveChanges(IReadOnlyDictionary<string, string> active, string value)
-    {
-        var changes = new Dictionary<string, string>(StringComparer.Ordinal) { [RayResolveKey] = value };
-        bool before = active.GetValueOrDefault(RayResolveKey) == "1";
-        bool after = value == "1";
-        if (before == after) return changes;
-
-        foreach (var (key, defaultValue) in LightingEstimates)
-        {
-            string snapshot = SavedEstimatePrefix + key["OMEGA_".Length..];
-            if (after)
-            {
-                // The prefix distinguishes a deliberately empty estimate from an absent snapshot.
-                changes[snapshot] = ":" + active.GetValueOrDefault(key, defaultValue);
-                changes[key] = "";
-            }
-            else
-            {
-                string saved = active.GetValueOrDefault(snapshot, "");
-                changes[key] = saved.StartsWith(':') ? saved[1..] : defaultValue;
-                changes[snapshot] = "";
-            }
-        }
-        return changes;
-    }
-
-    /// The runner keeps folders.txt in its default home even after F1 moves its settings.
-    private static (string File, string? Previous) SettingsPaths()
-    {
-        if (PreviewMode) return (Path.Combine(StateDir, "runner-preferences.txt"), null);
-        if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DARNER_FILE") is { Length: > 0 } test)
-            return (test, null);
-        const string name = "darner-settings.txt";
-        string home = OmegaPaths.RunnerHome;
-        var folders = ReadKeys(ReadLinesIfPresent(Path.Combine(home, "folders.txt")) ?? []);
-        if (folders.GetValueOrDefault("DARNER_HOME") is { Length: > 0 } picked) home = picked;
-        // Before the runner's first start after a move, it still has to copy the old settings.
-        string? previous = folders.GetValueOrDefault("MOVE_HOME_FROM") is { Length: > 0 } from ? Path.Combine(from, name) : null;
-        return (Path.Combine(home, name), previous);
-    }
+    /// The launcher's copy of the runner's choices.
+    private static string SettingsFile() => Path.Combine(StateDir, "runner-preferences.txt");
 
     private static string[]? ReadLinesIfPresent(string file)
     {
@@ -461,9 +400,6 @@ internal sealed partial class Backend
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
-
-    private static string[]? ReadSettingsLines(string file, string? previous) =>
-        ReadLinesIfPresent(file) ?? (previous is null ? null : ReadLinesIfPresent(previous));
 
     private static Dictionary<string, string> ReadKeys(IEnumerable<string> lines)
     {
@@ -490,8 +426,7 @@ internal sealed partial class Backend
     {
         try
         {
-            var (file, previous) = SettingsPaths();
-            values = ReadLauncherValues(ReadSettingsLines(file, previous) ?? []);
+            values = ReadLauncherValues(ReadLinesIfPresent(SettingsFile()) ?? []);
             AddF1Files(values);
             return true;
         }
@@ -506,10 +441,10 @@ internal sealed partial class Backend
     {
         try
         {
-            var (file, previous) = SettingsPaths();
+            string file = SettingsFile();
             var runner = changes.ToDictionary(pair => DirectRunnerKey(pair.Key) ? pair.Key : "DARNER_" + pair.Key["OMEGA_".Length..],
                 pair => pair.Value, StringComparer.Ordinal);
-            List<string> lines = [.. (ReadSettingsLines(file, previous) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
+            List<string> lines = [.. (ReadLinesIfPresent(file) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, runner);
             var now = ReadLauncherValues(lines);
             AddF1Files(now);
@@ -528,60 +463,11 @@ internal sealed partial class Backend
     {
         try
         {
-            var (file, previous) = SettingsPaths();
-            if (ReadSettingsLines(file, previous) is not { } read) return;
+            string file = SettingsFile();
+            if (ReadLinesIfPresent(file) is not { } read) return;
             List<string> lines = [.. read];
             if (!LegacyNames.RenameSettingLines(lines, "DARNER_")) return;
             WriteLines(file, lines, new(StringComparer.Ordinal));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
-
-    /// The runner's input switches before runner-63, now all in DARNER_CONTROLS.
-    private static readonly string[] OldInputKeys = ["DARNER_MNK", "DARNER_MOUSE_CAPTURE", "DARNER_GAME_KEYBOARD"];
-
-    /// Once, when the file still has the old input switches: Controls takes what they meant and
-    /// they are removed. Controller only or Keyboard stay; Controller only with Mouse and
-    /// keyboard on (a controller and the keys together) becomes Auto.
-    private static void MigrateControls()
-    {
-        try
-        {
-            var (file, previous) = SettingsPaths();
-            if (ReadSettingsLines(file, previous) is not { } read) return;
-            List<string> lines = [.. read];
-            var keys = ReadKeys(lines);
-            if (!OldInputKeys.Any(keys.ContainsKey)) return;
-            string controls = keys.GetValueOrDefault("DARNER_CONTROLS", "");
-            if (controls == "gamepad" && keys.GetValueOrDefault("DARNER_MNK") == "1") controls = "";
-            lines.RemoveAll(line => line.IndexOf('=') is int split and > 0 && OldInputKeys.Contains(line[..split].Trim()));
-            WriteLines(file, lines, new(StringComparer.Ordinal) { ["DARNER_CONTROLS"] = controls });
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
-
-    /// The decal heap's defrag (CS_DefragHeap_ComputeRelocations), left out by default since
-    /// runner-76; the heat haze runs, as on the console.
-    private const string DecalTidyUp = "02384a60fda6f2d0";
-
-    /// Once (6 December 2026, Tommy): a file that runs both passes (DARNER_LEAVE_OUT empty, the
-    /// old "Run") leaves out the decal tidy-up, the new default. A marker beside the file keeps
-    /// a later choice of "Run both" as it is.
-    private static void MigrateLeaveOut()
-    {
-        try
-        {
-            var (file, previous) = SettingsPaths();
-            string marker = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, "omega-leave-out-v2");
-            if (File.Exists(marker)) return;
-            if (ReadSettingsLines(file, previous) is { } read)
-            {
-                List<string> lines = [.. read];
-                if (ReadKeys(lines).TryGetValue("DARNER_LEAVE_OUT", out var value) && value.Trim().Length == 0)
-                    WriteLines(file, lines, new(StringComparer.Ordinal) { ["DARNER_LEAVE_OUT"] = DecalTidyUp });
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
-            File.WriteAllText(marker, "DARNER_LEAVE_OUT: an empty value became " + DecalTidyUp + Environment.NewLine);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -691,35 +577,6 @@ internal sealed partial class Backend
         return changes;
     }
 
-    /// The presets the page offers (ui/catalog.js names them): each sets the console,
-    /// the Series X picture and the DLSS mode.
-    private object? ApplyPreset(string key, bool? rayTracing)
-    {
-        if (PresetChanges(key) is not { } p) throw new ArgumentException("Unknown preset " + key);
-        var changes = PictureChanges(p);
-        Settings before = settings;
-        try
-        {
-            if (rayTracing is { } enabled)
-            {
-                if (!TryReadFile(out var active)) throw new IOException("Could not read the runner's ray tracing setting.");
-                string mode = RayTracingMode(active);
-                if (enabled && mode == "off") changes[RayTracingKey] = "hardware";
-                if (!enabled && mode == "software") changes[RayTracingKey] = "off";
-            }
-            WriteFile(changes);
-            SaveSettings();
-        }
-        catch
-        {
-            RefreshAfterFailure(before);
-            throw;
-        }
-        window.Emit("values", Values());
-        PushState();
-        return null;
-    }
-
     // ---- Game folder ----
 
     private string? GamePath()
@@ -797,7 +654,7 @@ internal sealed partial class Backend
 
     private object BrowseFolder(string key, string title)
     {
-        if (key is not ("CacheFolder" or "StreamlineFolder" or "F1_HOME" or "F1_CACHE") && !key.StartsWith("OMEGA_", StringComparison.Ordinal))
+        if (key is not ("CacheFolder" or "StreamlineFolder") && !key.StartsWith("OMEGA_", StringComparison.Ordinal))
             throw new ArgumentException("Not a folder setting: " + key);
         string current = Values().GetValueOrDefault(key)?.ToString() ?? "";
         using var dialog = new FolderBrowserDialog
@@ -813,9 +670,6 @@ internal sealed partial class Backend
 
     // ---- What can run now ----
 
-    /// Whether the runner can start: inside a checkout (play.ps1) with the runner installed.
-    private bool RunnerReady => repo is not null && RunnerInstalled;
-
     private bool launchPending;
     private string? statusNote;
 
@@ -827,13 +681,10 @@ internal sealed partial class Backend
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
         string? previewRunner = PreviewRunnerExe();
         bool hasPreview = previewRunner is not null;
-        bool preview = PreviewMode;
-        bool ready = (preview ? hasPreview : RunnerReady) && game is not null;
+        bool ready = hasPreview && game is not null;
         string status = launchPending && statusNote is not null ? statusNote
             : installingRunner ? runnerInstallText ?? "Installing runner…"
-            : preview && !hasPreview ? "Install the runner in Setup & Updates."
-            : !preview && repo is null ? "The Legacy launcher needs the Omega VI checkout."
-            : !preview && !RunnerInstalled ? "Build Legacy from Setup & Updates."
+            : !hasPreview ? "Install the runner in Setup & Updates."
             : game is null ? "Select the folder with the game executable."
             : statusNote ?? "Ready. Press F1 in game for settings.";
         int required = checks.Count(c => c.Level == Level.Required);
@@ -846,35 +697,31 @@ internal sealed partial class Backend
             launching = launchPending && shaderProcess is null,
             running = launchPending,
             canLaunch = ready && LaunchIdle,
-            previewAvailable = preview && hasPreview,
+            previewAvailable = hasPreview,
             setup = SetupState(previewRunner),
-            legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, LegacyExeName)),
-            previewLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
-            previewSelected = preview,
-            proMode = preview && ProActive,
-            videoMemoryGb = preview ? Math.Round(VideoCard().MemoryGb, 1) : 0,
+            proMode = ProActive,
+            videoMemoryGb = Math.Round(VideoCard().MemoryGb, 1),
             gameValid = game is not null,
             gameDirectory,
-            playerProfiles = preview ? new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
-                canSwitch = LaunchIdle && !updatingMods && !checkingModUpdates } : null,
+            playerProfiles = new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
+                canSwitch = LaunchIdle && !updatingMods && !checkingModUpdates },
             enabled = new
             {
                 dlss = !settings.OriginalGraphics,
                 frameGeneration = !settings.OriginalGraphics && (settings.Dlss ?? "quality") != "off",
-                runner = RunnerInstalled,
                 neural = NeuralReady(),
                 kerosene = KeroseneInstalled,
                 keroseneMulti = KeroseneMultiInstalled,
-                viMp = PreviewMode && ViMpInstalled && !viMpPending,
-                revivedMp = PreviewMode && RevivedMpInstalled && !revivedMpPending,
-                previewBindings = PreviewMode && File.Exists(BindingsFile()),
+                viMp = ViMpInstalled && !viMpPending,
+                revivedMp = RevivedMpInstalled && !revivedMpPending,
+                previewBindings = File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
-                vise = PreviewMode && ViseInstalled && !visePending,
+                vise = ViseInstalled && !visePending,
             },
             shaders = new
             {
                 running = shaderProcess is not null,
-                preview = shaderPreview,
+                preview = true,
                 canStart = shaderProcess is not null || (ready && LaunchIdle),
                 text = shaderText,
                 counts = shaderCounts,
@@ -882,12 +729,12 @@ internal sealed partial class Backend
                 bar = shaderBar,
             },
             warmup = WarmupState(),
-            shaderCacheNotice = preview && ShaderCacheNotice(previewRunner) is not null,
+            shaderCacheNotice = ShaderCacheNotice(previewRunner) is not null,
             playtime = PlaytimeState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
-            trueKeysDemo = preview ? TrueKeysState(gameDirectory, ready && LaunchIdle) : null,
-            modUpdates = new { checkedVersions = modUpdates is not null, entries = ReadModUpdates(ModPins()), busy = updatingMods, checking = checkingModUpdates, canCheck = PreviewMode || repo is not null },
+            trueKeysDemo = TrueKeysState(gameDirectory, ready && LaunchIdle),
+            modUpdates = new { checkedVersions = modUpdates is not null, entries = ReadModUpdates(ModPins()), busy = updatingMods, checking = checkingModUpdates, canCheck = true },
             viMp = ViMpState(),
             revivedMp = RevivedMpState(),
             sixM = SixMState(),
@@ -920,113 +767,6 @@ internal sealed partial class Backend
 
     // ---- Launch ----
 
-    private object? Launch(bool shadersOnly, bool confirmed)
-    {
-        if (PreviewMode) return LaunchPreview(shadersOnly);
-        var exe = GamePath();
-        if (exe is null || repo is null || launchPending)
-            return null;
-        if (RunnerIsRunning())
-            return Note(shadersOnly, "The game is already running.");
-        if (!confirmed)
-        {
-            string[] running = AntiCheatProcesses.Where(name => { var p = Process.GetProcessesByName(name); foreach (var x in p) x.Dispose(); return p.Length > 0; }).ToArray();
-            if (running.Length > 0)
-                return new
-                {
-                    confirm = new
-                    {
-                        title = "Anti-cheat game running",
-                        text = $"An anti-cheat protected game or service is running ({string.Join(", ", running)}).\n\n"
-                            + $"{(shadersOnly ? "Preparing shaders" : "Starting the game")} while it runs can get you removed from that game's matches "
-                            + "(\"Easy Anti-Cheat error: Forbidden Tool\"). Close that game first.",
-                        yes = "Start anyway", no = "Cancel", danger = true,
-                        cmd = shadersOnly ? "shaders" : "launch", args = new { confirmed = true },
-                    },
-                };
-        }
-
-        if (!RunnerInstalled)
-            return Note(shadersOnly, "Build the runner first from Setup & Updates.");
-        if (settings.StreamlineFolder is { Length: > 0 } sdk && !File.Exists(Path.Combine(sdk, "sl.interposer.dll")))
-            return Note(shadersOnly, "Choose the Streamline folder containing sl.interposer.dll, or clear the field to use the default.");
-        SyncFile();
-        if (!fileValues.ContainsKey(WaterLightKey))
-            WriteFile(new() { [WaterLightKey] = DefaultWaterLight });
-        var selection = settings = settings with { Folder = Path.GetDirectoryName(exe) };
-        SaveSettings();
-        // Mods switched off on the Mods page load nothing at this start.
-        if (!TryApplyModSwitches())
-        {
-            PushState();
-            return Note(shadersOnly, modSwitchError ?? "Could not switch a mod's files.");
-        }
-
-        bool showConsole = selection.ShowPowerShell && !shadersOnly;
-        var start = new ProcessStartInfo("powershell.exe")
-        {
-            WorkingDirectory = repo, UseShellExecute = showConsole, CreateNoWindow = !showConsole,
-            RedirectStandardOutput = !showConsole, RedirectStandardError = !showConsole,
-        };
-        foreach (string argument in PlayArguments(selection, exe, shadersOnly))
-            start.ArgumentList.Add(argument);
-        // OMEGA_LAUNCHER_DRY_RUN=1: writes what would run instead of running it (for tests).
-        if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
-        {
-            File.WriteAllLines(Path.Combine(StateDir, "dry-run.txt"), start.ArgumentList);
-            return new { toast = "Dry run: arguments written to dry-run.txt." };
-        }
-        if (shadersOnly)
-        {
-            WarmupStarted(selection);
-            _ = TrackShaders(start);
-            return null;
-        }
-        string? warmup = NewRunnerNotice();
-        TrackRun(start);
-        if (warmup is not null)
-        {
-            statusNote = warmup;
-            PushState();
-            return new { toast = warmup };
-        }
-        return null;
-    }
-
-    /// play.ps1's arguments for these settings.
-    internal List<string> PlayArguments(Settings s, string exe, bool shadersOnly)
-    {
-        string? gameDirectory = Path.GetDirectoryName(exe);
-        var list = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-            "-File", Path.Combine(repo!, "scripts", "play.ps1"), "-Exe", exe,
-            "-Console", s.SeriesX ? "series-x" : "series-s" };
-        if (s.CacheFolder is { Length: > 0 } cache) list.AddRange(["-CacheDirectory", cache]);
-        if (s.StreamlineFolder is { Length: > 0 } sdk) list.AddRange(["-StreamlineDirectory", sdk]);
-        if (s.WindowTitleStats) list.Add("-WindowTitleStats");
-        // The runner's start menu shows MULTIPLAYER only with a multiplayer mod installed and
-        // switched on (runner-220).
-        var multiplayer = new List<string>();
-        if (s.KeroseneMultiOn && s.KeroseneOn && KeroseneMultiInstalled && KeroseneInstalled) multiplayer.Add("kerosene");
-        if (!shadersOnly && multiplayer.Count > 0) list.AddRange(["-Multiplayer", string.Join(",", multiplayer)]);
-        list.AddRange(["-Dlss", DlssModes.Contains(s.Dlss) ? s.Dlss! : "quality"]);
-        list.AddRange(["-FrameGeneration", s.FrameGeneration.ToString(CultureInfo.InvariantCulture)]);
-        if (s.OriginalGraphics) list.Add("-OriginalGraphics");
-        if (s.Diagnostics) list.Add("-PerformanceLog");
-        if (s.AudioTrace) list.Add("-AudioTrace");
-        if (s.FrameLimit is not null) list.AddRange(["-FrameLimit", s.FrameLimit]);
-        if (LocalRoot() is { } root) list.AddRange(["-LegacyRoot", root]);
-        if (shadersOnly) list.Add("-PrepareShadersOnly");
-        else AddResourceLimits(list, s);
-        return list;
-    }
-
-    private object? Note(bool shaders, string text)
-    {
-        if (shaders) shaderText = text; else statusNote = text;
-        PushState();
-        return new { toast = text };
-    }
-
     private async void TrackRun(ProcessStartInfo start, TemporaryKeroseneSession? temporarySession = null, string? lobbyCode = null,
         string? keroseneSave = null)
     {
@@ -1041,7 +781,7 @@ internal sealed partial class Backend
         PushState();
         string done;
         string? nextAction = null;
-        string? restartRequest = PreviewMode && start.Environment.TryGetValue("OMEGA_PREVIEW_RESTART_REQUEST", out var request)
+        string? restartRequest = start.Environment.TryGetValue("OMEGA_PREVIEW_RESTART_REQUEST", out var request)
             ? request : null;
         try
         {
@@ -1064,7 +804,7 @@ internal sealed partial class Backend
                 Task handoff = restartRequest is not null &&
                     start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
                     ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
-                Task windowHealth = PreviewMode ? WatchGameWindowAsync(run.Id) : Task.CompletedTask;
+                Task windowHealth = WatchGameWindowAsync(run.Id);
                 if (!multiplayer)
                 {
                     statusNote = soloSandbox ? "Omega VI Sandbox is running." : "Omega VI is running.";
@@ -1218,12 +958,9 @@ internal sealed partial class Backend
             shaderProcess = run;
             PushState();
             await Task.WhenAll(ReadLines(run.StandardOutput, stdout, ShaderLine), ReadLines(run.StandardError, stderr, null), run.WaitForExitAsync());
-            // The last progress update may arrive after the last timer tick.
-            ReadRunnerProgress();
-            shaderCancelled |= runnerProgressState == "cancelled";
             WarmupFinished(shaderCancelled ? "Cancelled" : run.ExitCode == 0 ? "Done" : $"Failed ({run.ExitCode})");
             shaderText = shaderCancelled ? "Shader preparation cancelled. Completed cache entries are kept."
-                : run.ExitCode == 0 ? (shaderPreview && shaderTotal == 0 ? "No shader containers found." : "Shader preparation finished.")
+                : run.ExitCode == 0 ? (shaderTotal == 0 ? "No shader containers found." : "Shader preparation finished.")
                 : $"Shader preparation exited with code {run.ExitCode}. See shader-stderr.log.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -1256,14 +993,14 @@ internal sealed partial class Backend
     /// The preloader's lines as progress.
     private void ShaderLine(string line)
     {
-        if (shaderPreview && line.StartsWith("containers   scanning for shaders", StringComparison.Ordinal))
+        if (line.StartsWith("containers   scanning for shaders", StringComparison.Ordinal))
         {
             shaderText = "Scanning for shaders…";
             var scan = Regex.Match(line, @"files scanned: (\d+), unique shaders: (\d+)");
             if (scan.Success)
                 shaderCounts = $"{Number(scan.Groups[1].Value):N0} files scanned · {Number(scan.Groups[2].Value):N0} shaders found";
         }
-        else if (shaderPreview && Regex.Match(line, @"^PROGRESS (\d+)/(\d+)$") is { Success: true } preview)
+        else if (Regex.Match(line, @"^PROGRESS (\d+)/(\d+)$") is { Success: true } preview)
         {
             int done = Number(preview.Groups[1].Value);
             int total = Number(preview.Groups[2].Value);
@@ -1272,32 +1009,6 @@ internal sealed partial class Backend
             WarmupCounted(done, total);
             shaderCounts = "";
             shaderText = $"Preparing shaders · {done:N0} / {total:N0}";
-        }
-        else if (line.StartsWith("Preloading shaders:", StringComparison.Ordinal))
-            shaderText = "Translating shaders…";
-        else if (Regex.Match(line, @"^(\d+) shaders in the cache, (?:([0-9]+) do not translate, )?") is { Success: true } shaders)
-        {
-            int cached = Number(shaders.Groups[1].Value);
-            shaderCounts = shaders.Groups[2].Success
-                ? $"{cached:N0} shaders cached · {Number(shaders.Groups[2].Value):N0} could not translate"
-                : $"{cached:N0} shaders cached";
-        }
-        else if (Regex.Match(line, @"(?:; (\d+) to make, \d+ processes$|^into the pipeline library: (\d+) pipelines)") is { Success: true } queued)
-        {
-            bool library = queued.Groups[2].Success;
-            int total = Number(queued.Groups[library ? 2 : 1].Value);
-            SetShaderProgress(0, total);
-            WarmupCounted(0, total);
-            shaderText = library ? $"Building pipeline library · 0 / {total:N0}" : $"Warming pipelines · 0 / {total:N0}";
-        }
-        else if (Regex.Match(line, @"^(\d+) of (\d+)(,| in (?:the )?(?:pipeline )?library\b)") is { Success: true } progress)
-        {
-            int done = Number(progress.Groups[1].Value);
-            int total = Number(progress.Groups[2].Value);
-            string phase = progress.Groups[3].Value == "," ? "Warming pipelines" : "Building pipeline library";
-            SetShaderProgress(done, total);
-            WarmupCounted(done, total);
-            shaderText = $"{phase} · {done:N0} / {total:N0}";
         }
         else return;
         // At most ten updates a second reach the page.
@@ -1318,19 +1029,6 @@ internal sealed partial class Backend
     private object? CancelShaders()
     {
         if (shaderProcess is not { } run) return null;
-        if (!shaderPreview && RunnerCancel())
-        {
-            shaderCancelled = true;
-            shaderText = "Cancelling: the runner keeps what it has built…";
-            PushState();
-            // The runner stops within a moment; if it doesn't, it is ended.
-            _ = Task.Delay(TimeSpan.FromSeconds(6)).ContinueWith(_ =>
-            {
-                try { if (!run.HasExited) run.Kill(entireProcessTree: true); }
-                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            });
-            return null;
-        }
         try
         {
             run.Kill(entireProcessTree: true);
@@ -1478,18 +1176,9 @@ internal sealed partial class Backend
     {
         if (what == "shaderLog")
         {
-            string log = File.Exists(RunnerWarmupLog) ? RunnerWarmupLog : Path.Combine(StateDir, "shader-stdout.log");
-            if (shaderPreview || (shaderProcess is null && ReadWarmupRuns().FirstOrDefault()?.Preview == true))
-                log = PreviewWarmupLog;
+            string log = WarmupLog;
             if (!File.Exists(log)) return new { toast = "No warm-up has written a log yet." };
             Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
-            return null;
-        }
-        if (what == "profile")
-        {
-            string? report = NewestProfile();
-            if (report is null) return new { toast = "No profile yet. Turn on Profiling in Settings > Runner and launch, then play for 20 seconds." };
-            Process.Start(new ProcessStartInfo(report) { UseShellExecute = true })?.Dispose();
             return null;
         }
         string root = OmegaPaths.Root;
@@ -1501,14 +1190,13 @@ internal sealed partial class Backend
             "revivedSaves" => Path.Combine(RevivedMpData, "saves"),
             "viMpSaves" => ViMpData,
             "sandboxSaves" => SoloSandboxRoot,
-            "customMods" when PreviewMode => CustomModsFolder,
-            "vise" when PreviewMode => ViseUser,
-            "cache" when PreviewMode => PreviewCacheDirectory(),
-            "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
+            "customMods" => CustomModsFolder,
+            "vise" => ViseUser,
+            "cache" => PreviewCacheDirectory(),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,
             "runner" => RunnerPackage.Folder.Current,
-            "settingsFile" => Path.GetDirectoryName(SettingsPaths().File),
+            "settingsFile" => Path.GetDirectoryName(SettingsFile()),
             _ => throw new ArgumentException("Unknown folder " + what),
         };
         if (what is "logs" or "customMods" or "vise" && path is not null) Directory.CreateDirectory(path);
@@ -1518,24 +1206,6 @@ internal sealed partial class Backend
         return null;
     }
 
-    /// The newest profile-top.txt (DARNER_PROFILE=1, runner-147): written beside the play log, in the
-    /// logs folder of the runner's home (F1 can move it) or of its default home.
-    private static string? NewestProfile()
-    {
-        var dirs = new List<string> { Path.Combine(OmegaPaths.RunnerHome, "logs") };
-        try
-        {
-            if (Path.GetDirectoryName(SettingsPaths().File) is { } home) dirs.Add(Path.Combine(home, "logs"));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
-        return dirs.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists)
-            .SelectMany(dir =>
-            {
-                try { return Directory.EnumerateFiles(dir, "profile-top.txt", SearchOption.AllDirectories); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Enumerable.Empty<string>(); }
-            })
-            .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-    }
 
     /// Settings → Folders → Storage location: checks the folder and asks before moving.
     private object? AskStorage(bool pick, string to)

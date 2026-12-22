@@ -31,14 +31,12 @@ launcher and the runner's window. The policy permits this exact path as a
 
 ## BCPack format exception
 
-`third_party/runner/crates/darner-formats/src/bcpack-tables.bin` (about 78 KB): the constant
-tables of the BCPack format (entropy models, index rank tables, control
-codes, per-format dictionaries). A BCPack stream cannot be decoded without
-exactly these tables and they cannot be derived, so they ship with the runner's
-source by the project owner's decision (2026-11-23, 2026-12-05), entered as an exception in
-`xtask/src/policy.rs`. They are part of the format, not our work, and the
-repository's licence does not cover them. Nothing else of this kind is
-accepted.
+`runner/source/crates/larp-formats/src/bcpack/bcpack-tables.bin`: the constant tables of the
+BCPack format (entropy models, index rank tables, control codes, per-format dictionaries). A
+BCPack stream cannot be decoded without exactly these tables and they cannot be derived, so they
+ship with the runner's source by the project owner's decision (2026-11-23, 2026-12-05), listed in
+`SOURCE_BINARIES` in `xtask/src/policy.rs`. They are part of the format, not our work, and the
+repository's licence does not cover them. Nothing else of this kind is accepted.
 
 ## Default Sandbox save exception
 
@@ -74,9 +72,8 @@ A follow-up commit is not enough. Rewrite history
 (`git filter-repo --path <file> --invert-paths`), force-push, and have
 everyone re-clone.
 
-## Vendored runner
+## Runner source
 
-`third_party/runner` is the runner's published source (GPL-3.0), which follows
-the same rule. `xtask/src/policy.rs` allows its own file types, its larger source files,
-its generated offset table and the BCPack tables there; see
-[the runner](runner.md).
+`runner/source` is the upstream runner's source (GPL-3.0) with Omega's changes, which follows the
+same rule. `xtask/src/policy.rs` allows its own file types, a few larger files and the binary
+files listed there; see [runner build](runner-build.md).

@@ -38,10 +38,6 @@ const ALLOWED_NAMES: &[&str] = &[
 /// Paths explicitly exempted, with a reason. Keep this empty if at all possible.
 const EXCEPTIONS: &[(&str, &str)] = &[
     (
-        "third_party/runner/crates/darner-formats/src/bcpack-tables.bin",
-        "the BCPack format's constant tables in the vendored runner source: nothing decodes without them (owner's decisions, 2026-11-23 and 2026-12-05; docs/asset-policy.md)",
-    ),
-    (
         "saves/sandbox-default/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v69/0",
         "the default Sandbox save (a Building a Life autosave) that Sandbox starts from on a fresh install (owner's decisions, 2026-12-15 and 2026-12-16; docs/asset-policy.md)",
     ),
@@ -58,21 +54,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the default Sandbox save (a Building a Life autosave) that Sandbox starts from on a fresh install (owner's decisions, 2026-12-15 and 2026-12-16; docs/asset-policy.md)",
     ),
 ];
-
-/// The runner's upstream source, vendored as it was released (docs/runner.md): its own
-/// rule #1 is ours, so it holds no game files either, but its upstream layout keeps a few file
-/// types and sizes our own code does not use.
-const VENDORED_RUNNER: &str = "third_party/runner/";
-/// File types of the vendored runner source on top of [`ALLOWED_EXTENSIONS`]: its Python
-/// tools, one C++ bridge and its key bindings file.
-const VENDORED_EXTENSIONS: &[&str] = &["py", "cpp", "ini"];
-/// Names of the vendored runner source on top of [`ALLOWED_NAMES`].
-const VENDORED_NAMES: &[&str] = &[".darner-root"];
-/// The vendored runner source's largest file (`crates/darner-gpu/src/host.rs`) is 1.1 MB.
-const VENDORED_MAX_FILE_SIZE: usize = 2 * 1024 * 1024;
-/// Vendored runner files whose long hex runs are allowed: per-build offsets and BLAKE3 tags of
-/// the title's code, which docs/asset-policy.md allows (no bytes of the title).
-const VENDORED_HEX_TABLES: &[&str] = &["third_party/runner/crates/darner-loader/src/heap_sites/frame_users.rs"];
 
 /// Runner NG's source, edited in place (docs/runner-build.md): the upstream project as released
 /// plus Omega's changes. It has its own file types, a few large files and the binary files listed
@@ -231,24 +212,18 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
     let mut problems = Vec::new();
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    let vendored = path.starts_with(VENDORED_RUNNER);
     let source = path.strip_prefix(RUNNER_SOURCE);
     let binary = source.is_some_and(|p| SOURCE_BINARIES.contains(&p));
     let allowed = ALLOWED_NAMES.contains(&name)
         || binary
         || (source.is_some() && SOURCE_NAMES.contains(&name))
         || (source.is_some() && ext.as_deref().is_some_and(|e| SOURCE_EXTENSIONS.contains(&e)))
-        || (vendored && VENDORED_NAMES.contains(&name))
-        || ext.as_deref().is_some_and(|e| {
-            ALLOWED_EXTENSIONS.contains(&e) || (vendored && VENDORED_EXTENSIONS.contains(&e))
-        });
+        || ext.as_deref().is_some_and(|e| ALLOWED_EXTENSIONS.contains(&e));
     if !allowed {
         problems.push("file type not on the allowlist".to_owned());
     }
     let max = if source.is_some() {
         SOURCE_MAX_FILE_SIZE
-    } else if vendored {
-        VENDORED_MAX_FILE_SIZE
     } else {
         MAX_FILE_SIZE
     };
@@ -269,7 +244,7 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
         && run > MAX_ENCODED_RUN
     {
         problems.push(format!("{run}-character hex/base64 run (embedded data?)"));
-    } else if !VENDORED_HEX_TABLES.contains(&path) {
+    } else {
         let digits = longest_hex_literal_run(content);
         if digits > MAX_ENCODED_RUN {
             problems.push(format!(
@@ -334,16 +309,6 @@ mod tests {
         assert!(check(".gitignore", b"/target/\n").is_empty());
         assert!(check("docs/images/card.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n").is_empty());
         assert!(check(".githooks/pre-commit", b"#!/bin/sh\n").is_empty());
-    }
-
-    #[test]
-    fn vendored_runner_has_its_own_types_and_size_only_in_its_folder() {
-        assert!(check("third_party/runner/tools/gen.py", b"print(1)\n").is_empty());
-        assert!(!check("tools/gen.py", b"print(1)\n").is_empty());
-        let big: Vec<u8> = (0..700 * 1024).map(|i| if i % 64 == 63 { b'\n' } else { b'a' }).collect();
-        assert!(check("third_party/runner/crates/x/src/host.rs", &big).is_empty());
-        assert!(!check("crates/x/src/host.rs", &big).is_empty());
-        assert!(!check("third_party/runner/logo.png", b"\x89PNG\0").is_empty());
     }
 
     #[test]

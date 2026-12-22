@@ -1,15 +1,0 @@
-diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
-index b889699..6a024e1 100644
---- a/apps/darner/src/main.rs
-+++ b/apps/darner/src/main.rs
-@@ -624,7 +624,9 @@ fn main() -> Result<()> {
-     // Not for a look at the help or the version (codeberg #171): those moved the old folder.
-     let only_looking = command_line.iter().skip(1).filter_map(|arg| arg.to_str())
-         .any(|arg| matches!(arg, "-h" | "--help" | "-V" | "--version" | "help"));
--    darner_core::renamed::carry_over_with(!only_looking);
-+    // Omega: %LOCALAPPDATA%ictory stays where it is (Omega's classic runner and launcher use
-+    // it); Omega's play script copies the saves to %LOCALAPPDATA%\darner once instead.
-+    darner_core::renamed::carry_over_with(false);
-     // The folders picked in F1 (TOOLS), and the first start after a pick moves the old ones' files.
-     if !only_looking {
-         // SAFETY: no other thread is started yet.

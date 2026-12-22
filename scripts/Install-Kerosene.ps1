@@ -1,8 +1,8 @@
 # Kerosene, the story-mode mod menu (https://github.com/ACDevkit/Kerosene, MIT), as an optional
 # mod on the launcher's Mods page. Installs the pinned release into the runner's mods folder
-# (%LOCALAPPDATA%\Omega\darner\mods, the DARNER_HOME play.ps1 sets), or takes it out again.
+# (%LOCALAPPDATA%\Omega\mods), or takes it out again.
 #
-# The runner loads every *.dll in that folder at a start (darner play.rs, load_mods); ViceHook.dll
+# The runner loads every *.dll in that folder at a start; ViceHook.dll
 # then loads Kerosene.asi. Off means neither file is there, so nothing loads and a start costs
 # exactly what it did before: no FPS, RAM or startup cost.
 #
@@ -13,6 +13,7 @@
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
+    # Accepted from launchers that pass it; there is one runner.
     [Alias('VodkaPreview')]
     [switch]$PreviewRunner,
     [ValidatePattern('^v?0\.[0-9]+\.[0-9]+(?:-alpha)?$')]
@@ -23,21 +24,19 @@ $ErrorActionPreference = 'Stop'
 $version = '0.13.5-alpha'
 # The package for the managed runner ships the same native mod files with an optional XInput loader.
 # The runner's built-in loader handles ViceHook, so only the mods are installed.
-$package = if ($PreviewRunner) { 'larp' } else { 'victory-darner' }
+$package = 'larp'
 $asset = "Kerosene-$version-$package.zip"
 $url = "https://github.com/ACDevkit/Kerosene/releases/download/v$version/$asset"
-$sha256 = if ($PreviewRunner) { '4B45EC4AFCD5E666E7FAFE6F1897EC344801C5C8EBD1540F3AF5F7274AA3D30E' }
-          else { '5BC842421413BBB2D50A7872B497D8502EC036A26A52E21552FD6AC478DDC7A3' }
+$sha256 = '4B45EC4AFCD5E666E7FAFE6F1897EC344801C5C8EBD1540F3AF5F7274AA3D30E'
 
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing Kerosene.'
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$runnerHome = if ($PreviewRunner) { $omega } else { Join-Path $omega 'darner' }
 . (Join-Path $PSScriptRoot "Move-OmegaMods.ps1")
 Move-OmegaModFolders $omega
-$mods = Join-Path $runnerHome 'mods'
+$mods = Join-Path $omega 'mods'
 $marker = Join-Path $mods 'omega-kerosene.txt'
 $entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'
 

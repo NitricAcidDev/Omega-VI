@@ -17,10 +17,11 @@ $selfContainedArg = if ($SelfContained) { 'true' } else { 'false' }
 dotnet publish (Join-Path $PSScriptRoot 'OmegaLauncher.csproj') @version -c Release -r win-x64 --self-contained $selfContainedArg -p:PublishSingleFile=true -p:NuGetAudit=false --ignore-failed-sources -o $output
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $primary = Join-Path $output 'Omega Launcher.exe'
-Copy-Item -LiteralPath $primary -Destination (Join-Path $output 'Omega Legacy Launcher.exe') -Force
-# Existing shortcuts to the former preview can still start the current build.
-$previous = Join-Path $output 'Omega Vodka Preview.exe'
-if (Test-Path -LiteralPath $previous -PathType Leaf) {
-    Copy-Item -LiteralPath $primary -Destination $previous -Force
+# Existing shortcuts to the former preview and the second launcher can still start the current build.
+foreach ($name in 'Omega Vodka Preview.exe', 'Omega Legacy Launcher.exe') {
+    $previous = Join-Path $output $name
+    if (Test-Path -LiteralPath $previous -PathType Leaf) {
+        Copy-Item -LiteralPath $primary -Destination $previous -Force
+    }
 }
 exit 0

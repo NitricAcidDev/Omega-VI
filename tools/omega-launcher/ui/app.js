@@ -43,13 +43,13 @@ function handle(r) {
 let info = {}, values = {}, state = { enabled: {}, checks: { list: [] }, shaders: {}, trainer: {}, update: {} };
 const rows = new Map();          // key -> [refresh functions]
 const recent = new Map();        // keys this page set in the last second (no flash for those)
-const allItems = [...SECTIONS.flatMap(s => s.items).filter(i => i.type !== "heading"), ...HIDDEN_ITEMS];
+const allItems = SECTIONS.flatMap(s => s.items).filter(i => i.type !== "heading");
 const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
 function runnerSetting(key) { return key.startsWith("OMEGA_") || key.startsWith("DARNER_"); }
-// F1 rows kept in the runner's other files: folders.txt (F1_) and bindings.ini (BIND_), Backend.F1.cs.
-function fileSetting(key) { return key.startsWith("F1_") || key.startsWith("BIND_"); }
+// Key bindings, kept in the runner's bindings.ini (BIND_, Backend.F1.cs).
+function fileSetting(key) { return key.startsWith("BIND_"); }
 function current(item) {
   if (item.get) return item.get();
   const v = raw(item.key);
@@ -64,28 +64,9 @@ function isDefault(item) {
 }
 function enabled(item) {
   if (item.local) return !item.disabled && (!item.enabled || item.enabled());
-  if (state.previewSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
-  if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
-      ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
+  if ((PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
   return !item.needs || !!state.enabled[item.needs];
 }
-// The rows an F1 preset sets (the runner's menu.rs PRESETS), by the launcher's names.
-const F1_PRESETS = {
-  ultra: { OMEGA_MENU_CONSOLE: "series-s", OMEGA_MENU_S_RES: "540", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
-    OMEGA_AMBIENT: "", OMEGA_AMBIENT_SPECULAR: "", OMEGA_AMBIENT_AIR: "", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "low" },
-  low: { OMEGA_MENU_CONSOLE: "series-s", OMEGA_MENU_S_RES: "540", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_DLSS: "performance", DARNER_MENU_RT: "off",
-    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "half" },
-  medium: { OMEGA_MENU_CONSOLE: "series-s", OMEGA_MENU_S_RES: "720", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
-    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "half" },
-  high: { OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_RES: "1080to1440", OMEGA_MENU_S_RES: "720", OMEGA_MENU_DLSS: "quality", DARNER_MENU_RT: "off",
-    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "medium" },
-  veryhigh: { OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_RES: "1440", OMEGA_MENU_S_RES: "720", OMEGA_MENU_DLSS: "dlaa", DARNER_MENU_RT: "software",
-    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "", OMEGA_TEXTURE_QUALITY: "" },
-  max: { OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_RES: "4k", OMEGA_MENU_S_RES: "720", OMEGA_MENU_DLSS: "dlaa", DARNER_MENU_RT: "hardware",
-    OMEGA_AMBIENT: "0.8", OMEGA_AMBIENT_SPECULAR: "1", OMEGA_AMBIENT_AIR: "1", OMEGA_PAINTED_EVERY: "4", OMEGA_TEXTURE_QUALITY: "" },
-};
-const F1_PRESET_ROWS = new Set(Object.values(F1_PRESETS).flatMap(Object.keys));
-
 // Several runner settings in one write (Backend.SetMany).
 function setMany(changes) {
   for (const [k, v] of Object.entries(changes)) { recent.set(k, Date.now()); values[k] = v; }
@@ -93,9 +74,6 @@ function setMany(changes) {
   return run("setMany", { values: changes });
 }
 function set(key, value) {
-  // As in F1: a row of a preset changed by hand makes the preset Custom.
-  const preset = raw("OMEGA_MENU_PRESET");
-  if (F1_PRESET_ROWS.has(key) && preset && preset !== "custom") return setMany({ [key]: value, OMEGA_MENU_PRESET: "custom" });
   recent.set(key, Date.now());
   values[key] = value;
   refreshAll();
@@ -104,10 +82,6 @@ function set(key, value) {
     return result;
   });
 }
-function applyF1Preset(key) {
-  return setMany({ ...(F1_PRESETS[key] || {}), OMEGA_MENU_PRESET: key });
-}
-
 // ---- Controls ----
 const ICON = {
   chevron: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
@@ -422,7 +396,7 @@ function row(item, compact) {
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {
     control.refresh();
-    if (live) live.hidden = state.previewSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || !PREVIEW_OMEGA_SETTINGS.has(item.key));
+    if (live) live.hidden = PREVIEW_RESTART_SETTINGS.has(item.key);
     if (helpEl && helpEl.textContent !== item.help) helpEl.textContent = item.help;
     const off = !enabled(item);
     r.classList.toggle("off", off);
@@ -450,7 +424,7 @@ function hiddenItem(item) {
 
 function refreshAll() {
   rows.forEach(list => list.forEach(x => x.refresh()));
-  refreshPresets();
+  refreshGame();
 }
 
 // ---- Theme: the launcher's own colours, remembered on this PC. ----
@@ -815,9 +789,6 @@ $("#photosMore").onclick = appendPhotos;
 // ---- Home ----
 function buildHome() {
   buildGame();
-  const quick = $("#quick");
-  for (const key of ["__dlss", "OMEGA_MENU_FRAMEGEN", "OMEGA_MENU_FPS", "OMEGA_FULLSCREEN", "OMEGA_FPS_LINE", "OMEGA_CONTROLS", "OMEGA_PANEL", "__output", "OMEGA_DLSS_PRESET"])
-    quick.append(row(byKey[key], true));
   for (const key of ["OMEGA_FPS_LINE", "OMEGA_PANEL", "OMEGA_MOUSE_KEYBOARD", "OMEGA_DLSS_PRESET"])
     $("#previewQuickOmega").append(row(byKey[key], true));
   const game = pathInput("Xbox game folder", "Choose your own Xbox game folder with game_scarlett_master.exe", v => { if (v !== (raw("Folder") || "")) set("Folder", v); });
@@ -839,161 +810,20 @@ function buildHome() {
   $("#defaultRunnerFolder").onclick = () => run("runnerFolder");
   $("#openRunnerFolder").onclick = () => run("open", { what: "runner" });
 }
-// ---- Game settings card: profile, console, resolution, ray tracing ----
-const RT = "DARNER_MENU_RT";
-const presetUsable = p => p.dlss === "off" || !!state.enabled.dlss;
-// The Series S scene size each DLSS mode gives (Backend.PresetChanges).
-const S_RES_FOR = { balanced: "626", performance: "540", ultraperformance: "360" };
-function activePreset() {
-  const c = current(byKey.OMEGA_MENU_CONSOLE), d = current(byKey.OMEGA_MENU_DLSS), r = current(byKey.OMEGA_MENU_RES);
-  const p = PRESETS.find(p => presetUsable(p) && p.console === c && p.dlss === d && (p.console === "series-s" || !p.res || p.res === r));
-  // F1's Series S rows the presets don't set: another picture size or scene size is Custom.
-  if (p && c === "series-s" && (current(byKey.OMEGA_MENU_S_OUT) || current(byKey.OMEGA_MENU_S_RES) !== (S_RES_FOR[d] || "720"))) return "";
-  return p ? p.key : "";
-}
-function applyPreset(key, rayTracing) {
-  const p = PRESETS.find(x => x.key === key);
-  if (!p) return Promise.resolve();
-  const changes = [["OMEGA_MENU_CONSOLE", p.console], ["OMEGA_MENU_DLSS", p.dlss]];
-  if (p.res) changes.push(["OMEGA_MENU_RES", p.res]);
-  if (p.console === "series-s") changes.push(["OMEGA_MENU_S_RES", S_RES_FOR[p.dlss] || "720"], ["OMEGA_MENU_S_OUT", ""]);
-  // As in F1: a row of a profile changed by hand makes the profile Custom (Backend.PresetChanges).
-  changes.push(["OMEGA_MENU_PRESET", "custom"]);
-  for (const [k, v] of changes) { values[k] = v; recent.set(k, Date.now()); }
-  refreshAll();
-  return run("preset", { key, rayTracing });
-}
+// ---- Game settings card: console ----
 const gameRefresh = [];
-// The Resolution choice (Home and Settings): the presets of the selected console.
-Object.defineProperty(byKey.__resolution, "choices", {
-  get() {
-    const c = current(byKey.OMEGA_MENU_CONSOLE);
-    return PRESETS.filter(p => p.console === c).map(p => [p.key, p.label + (presetUsable(p) ? "" : " · needs DLSS"), p.note]);
-  },
-});
-Object.assign(byKey.__resolution, { emptyLabel: "Custom mix", get: activePreset, onChange: v => applyPreset(v) });
-// DLSS and Output resolution (Settings → Picture, Home, Quick settings). DLSS lists each mode
-// with the size the game really renders at for the selected console and output, by the
-// runner's own rules: run.rs (no DLAA on Series S; DLAA at Series X's 3840 × 2160 output runs
-// as Quality; Series S at a larger picture keeps a scene of 1280 × 720 at most), streamline
-// plan.rs (the scale of each mode, the title truncating as f32) and native_1440p.rs (the
-// Series X outputs, and DLSS off: 1440 is the full size, 1080to1440 a 1080-line scene).
-const DLSS_SCALE = { dlaa: 1, quality: 2 / 3, balanced: 0.58, performance: 0.5, ultraperformance: 1 / 3 };
-const DLSS_NAME = { dlaa: "DLAA", quality: "Quality", balanced: "Balanced", performance: "Performance", ultraperformance: "Ultra performance" };
-// F1's Series S resolution of each mode (menu.rs S_MODES; DLAA and Off keep the game's 720).
-const S_RES_OF = { quality: "720", balanced: "626", performance: "540", ultraperformance: "360", dlaa: "720", off: "720" };
-const ASPECT_1440 = { "": [2560, 1440], "16:10": [2304, 1440], "21:9": [3440, 1440], "32:9": [5120, 1440], "4:3": [1920, 1440] };
-const S_OUT_SIZE = { "": [1920, 1080], "1440": [2560, 1440], "4k": [3840, 2160] };
-const X_OUT = { "1080": "1080", "1080to1440": "1440", "1440": "1440", "4k": "2160" };
-const isSeriesS = () => current(byKey.OMEGA_MENU_CONSOLE) === "series-s";
-const px = ([w, h]) => `${w} × ${h}`;
-const scaled = (mode, size) => size.map(v => Math.trunc(Math.fround(Math.fround(v) * Math.fround(DLSS_SCALE[mode]))));
-function outputSize() {
-  if (isSeriesS()) return S_OUT_SIZE[current(byKey.OMEGA_MENU_S_OUT)] || S_OUT_SIZE[""];
-  const res = current(byKey.OMEGA_MENU_RES);
-  return res === "1080" ? [1920, 1080] : res === "4k" ? [3840, 2160] : ASPECT_1440[current(byKey.OMEGA_ASPECT)] || ASPECT_1440[""];
-}
-// The mode the runner takes for the one asked (Mode::on_console, for_scene, for_series_s_output).
-function takenMode(mode) {
-  const out = outputSize();
-  if (isSeriesS()) {
-    const m = mode === "dlaa" ? "quality" : mode;
-    if (out[1] <= 1080) return m;
-    const fits = x => scaled(x, out).every((v, i) => v <= [1280, 720][i]);
-    return fits(m) ? m : ["quality", "balanced", "performance"].find(fits) || "ultraperformance";
-  }
-  return mode === "dlaa" && current(byKey.OMEGA_MENU_RES) === "4k" ? "quality" : mode;
-}
-function dlssChoices() {
-  const out = outputSize(), list = [];
-  for (const mode of ["dlaa", "quality", "balanced", "performance", "ultraperformance"]) {
-    const taken = takenMode(mode);
-    list.push([mode, `${DLSS_NAME[mode]}${taken === mode ? "" : ` (runs as ${DLSS_NAME[taken]})`} · ${px(scaled(taken, out))}`]);
-  }
-  if (isSeriesS()) list.push(["off", "Off · 1280 × 720 (the game's)"]);
-  else if (current(byKey.OMEGA_MENU_RES) === "4k") list.push(["off", "Off · 2560 × 1440 (the game's upscale to 4K)"]);
-  else {
-    list.push(["off", `Off · ${px(out)}`]);
-    if (out[1] === 1440) list.push(["off-1080", `Off · ${Math.round(out[0] * 1080 / out[1])} × 1080 → ${out[1]}p (the game's upscale)`]);
-  }
-  return list;
-}
-// Several rows at once; as in F1, a row of a profile changed by hand makes it Custom.
-function setRows(changes) {
-  const rows = Object.fromEntries(Object.entries(changes).filter(([k, v]) => current(byKey[k]) !== v));
-  if (!Object.keys(rows).length) return Promise.resolve();
-  const preset = raw("OMEGA_MENU_PRESET");
-  if (Object.keys(rows).some(k => F1_PRESET_ROWS.has(k)) && preset && preset !== "custom") rows.OMEGA_MENU_PRESET = "custom";
-  return setMany(rows);
-}
-Object.defineProperty(byKey.__dlss, "choices", { get: dlssChoices });
-Object.assign(byKey.__dlss, {
-  get() {
-    const mode = current(byKey.OMEGA_MENU_DLSS);
-    return mode === "off" && !isSeriesS() && current(byKey.OMEGA_MENU_RES) === "1080to1440" ? "off-1080" : mode;
-  },
-  onChange(v) {
-    const mode = v === "off-1080" ? "off" : v;
-    // Series S: F1 keeps its Series S resolution with the mode (menu.rs S_MODES).
-    if (isSeriesS()) return setRows({ OMEGA_MENU_DLSS: mode, OMEGA_MENU_S_RES: S_RES_OF[mode] });
-    const res = current(byKey.OMEGA_MENU_RES);
-    // Series X at 1440p: the 1080-line scene is a choice of DLSS off; any other leaves it.
-    const nextRes = v === "off-1080" ? "1080to1440" : res === "1080to1440" ? "1440" : res;
-    return setRows({ OMEGA_MENU_DLSS: mode, OMEGA_MENU_RES: nextRes });
-  },
-});
-Object.defineProperty(byKey.__output, "choices", { get: () => isSeriesS() ? byKey.OMEGA_MENU_S_OUT.choices
-  : [["1080", "1920 × 1080"], ["1440", px(ASPECT_1440[current(byKey.OMEGA_ASPECT)] || ASPECT_1440[""])], ["2160", "3840 × 2160"]] });
-Object.defineProperty(byKey.__output, "help", { get: () => isSeriesS()
-  ? "Series S: the picture's size. Larger than 1920 × 1080 needs DLSS and forces a smaller DLSS mode; 3840 × 2160 may struggle or crash on cards under 10 GB."
-  : "Series X: the picture's size. DLSS shows what each mode renders at for it." });
-Object.assign(byKey.__output, {
-  get: () => isSeriesS() ? current(byKey.OMEGA_MENU_S_OUT) : X_OUT[current(byKey.OMEGA_MENU_RES)] || "1440",
-  onChange(v) {
-    if (isSeriesS()) return setRows({ OMEGA_MENU_S_OUT: v });
-    const res = current(byKey.OMEGA_MENU_RES);
-    return setRows({ OMEGA_MENU_RES: v === "1080" ? "1080" : v === "2160" ? "4k" : res === "1080to1440" ? "1080to1440" : "1440" });
-  },
-});
 // F1's precompile workers: Auto, then 1 to the PC's thread count (menu.rs preload_workers).
 Object.defineProperty(byKey.OMEGA_PRELOAD_JOBS, "choices", { get: () => [["0", "Auto"], ...Array.from({ length: navigator.hardwareConcurrency || 4 }, (_, i) => [String(i + 1), String(i + 1)])] });
-// F1's GPU row: Auto, then the PC's cards (Backend.GraphicsCards).
-Object.defineProperty(byKey.OMEGA_ADAPTER, "choices", { get: () => [["", "Auto"], ...(info.adapters || []).map(n => [n, n])] });
 function buildGame() {
-  // Profile: the same control as Settings → Picture → Profile (F1's presets, OMEGA_MENU_PRESET).
-  const profileItem = byKey.OMEGA_MENU_PRESET;
-  const profileSelect = select(profileItem, profileItem.onChange);
-  $("#profileBox").append(profileSelect);
-  gameRefresh.push(profileSelect.refresh);
-  // DLSS with the size each mode renders at: the same control as Settings → Picture's.
-  const dlssSelect = select(byKey.__dlss, byKey.__dlss.onChange);
-  $("#renderBox").append(dlssSelect);
-  gameRefresh.push(dlssSelect.refresh);
-
-  const res = byKey.__resolution;
-  const resSelect = select(res, res.onChange);
-  $("#resBox").append(resSelect);
-  gameRefresh.push(() => {
-    resSelect.refresh();
-    resSelect.dataset.tip = "";
-    resSelect.tip = () => tipNodes("Internal render size → output size. The rest of the picture settings are in Settings → Display and upscaling.");
-  });
-
   const seg = $("#consoleSeg");
   seg.querySelectorAll("button").forEach(b => b.onclick = () => chooseConsole(b.dataset.v));
   gameRefresh.push(() => {
     const pro = !!state.proMode;
-    seg.querySelector('[data-v="ps5-pro"]').hidden = !(state.previewSelected && state.previewAvailable);
+    seg.querySelector('[data-v="ps5-pro"]').hidden = !state.previewAvailable;
     const c = pro ? "ps5-pro" : current(byKey.OMEGA_MENU_CONSOLE);
     seg.querySelectorAll("button").forEach(b => { const on = b.dataset.v === c; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   });
 
-  const rt = row(byKey[RT], true);
-  rt.classList.add("bare");
-  $("#rtBox").append(rt);
-  const rtLabel = $(".field.rt .field-label");
-  rtLabel.dataset.tip = "";
-  rtLabel.tip = () => settingTip(byKey[RT]);
 }
 // PS5 Pro is Series X plus settings (Backend.ProMode.cs), so leaving it puts them back first.
 function chooseConsole(choice) {
@@ -1010,14 +840,8 @@ function chooseConsole(choice) {
     set("OMEGA_MENU_CONSOLE", choice);
   }
 }
-function refreshPresets() {
+function refreshGame() {
   gameRefresh.forEach(f => f());
-  const keys = ["OMEGA_MENU_CONSOLE", "OMEGA_MENU_RES", "OMEGA_MENU_DLSS"];
-  keys.push(RT);
-  $("#presetSets").textContent = "Sets " + keys.map(k => `${k}=${current(byKey[k]) || "(default)"}`).join(", ");
-  $("#presetNote").textContent = !state.enabled.dlss
-    ? "Original graphics is on: the DLSS resolutions apply once it is off."
-    : "";
 }
 
 // ---- Tooltips ----
@@ -1031,11 +855,11 @@ function tipNodes(text, when, need, key) {
 }
 function settingTip(item) {
   const runnerRow = runnerSetting(item.key) || !!item.virtual;
-  const text = state.previewSelected && item.key === "OMEGA_DLSS_PRESET"
+  const text = item.key === "OMEGA_DLSS_PRESET"
     ? "Default uses Omega’s K model. Auto chooses the model from the upscaler mode at launch."
     : TIPS[item.key] || item.detail || item.help || `${item.label}.`;
   const when = !runnerRow ? "Used when you press Launch."
-    : state.previewSelected && PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
+    : PREVIEW_RESTART_SETTINGS.has(item.key) ? "Applies the next time the game starts."
     : item.live ? "Live: changes at once, also while the game runs."
     : "Applies the next time the game starts. F1 in game changes it too.";
   let need = null;
@@ -1118,7 +942,7 @@ function buildQualityPresets() {
 }
 
 function renderQualityPresets() {
-  const enabled = state.previewSelected && state.previewAvailable;
+  const enabled = !!state.previewAvailable;
   $("#homeQualityPresets").hidden = !enabled;
   const disabled = !enabled || state.running || qualityPresetBusy;
   for (const picker of qualityPresetPickers) {
@@ -1129,7 +953,6 @@ function renderQualityPresets() {
 }
 
 async function refreshQualityPresets() {
-  if (!state.previewSelected) return;
   const request = ++qualityPresetRequest;
   const { active, presets } = await call("qualityPresets");
   if (request !== qualityPresetRequest) return;
@@ -1197,8 +1020,6 @@ function buildPreviewGraphics() {
   };
   const list = $("#previewSettings");
   const search = $("#search");
-  $("#openPreviewLauncher").onclick = () => run("openPreviewLauncher");
-  $("#openLegacyLauncher").onclick = () => run("openLegacyLauncher");
   const tabs = $$("#settingsTabs button");
   const omega = $("#omegaSettings");
   const presets = $("#qualityPresets");
@@ -1214,11 +1035,7 @@ function buildPreviewGraphics() {
     available.clear();
     for (const tab of tabs) {
       const page = tab.dataset.settingsPane;
-      const offered = page === "game-quality"
-        ? state.previewSelected && state.previewAvailable
-        : $$("#section-" + page + " .setting").some(row => state.previewSelected
-          ? row.previewGraphic || PREVIEW_OMEGA_SETTINGS.has(row.dataset.key)
-          : !row.previewGraphic && !byKey[row.dataset.key]?.previewOnly);
+      const offered = page === "game-quality" ? !!state.previewAvailable : !!$("#section-" + page + " .setting");
       if (offered) available.add(page);
     }
     if (!available.has(settingsCategory) && available.size) {
@@ -1226,7 +1043,7 @@ function buildPreviewGraphics() {
       return;
     }
     const group = groups.find(group => group.pages.includes(settingsCategory));
-    presets.hidden = !state.previewSelected || !state.previewAvailable || !QUALITY_PAGES.includes(settingsCategory);
+    presets.hidden = !state.previewAvailable || !QUALITY_PAGES.includes(settingsCategory);
     for (const entry of groups) {
       entry.button.hidden = !entry.pages.some(page => available.has(page));
       entry.button.setAttribute("aria-pressed", String(entry === group));
@@ -1590,16 +1407,6 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
 const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
-const PREVIEW_OMEGA_SETTINGS = new Set([
-  ...allItems.filter(i => i.env).map(i => i.key),
-  ...PREVIEW_STATS_SETTINGS, "LaunchArgs", "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP",
-  "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
-  "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_MOUSE_KEYBOARD", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_PHOTOS_DIR", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
-  "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",
-  "BIND_NativeActions", "BIND_WheelWeaponSwitch", "BIND_MenuMouse",
-  "BIND_SprintMode", "BIND_FocusMode", "BIND_AutoPadLayout", "BIND_Sensitivity",
-  ...BINDINGS.map(([name]) => "BIND_" + name),
-]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
   const sections = $("#sections"), tabs = $("#settingsTabs");
@@ -1648,13 +1455,12 @@ function filter() {
     let n = 0;
     $$(".setting", card).forEach(r => {
       if (r.previewGraphic) {
-        r.filtered = !state.previewSelected || (q && !r.search.includes(q));
+        r.filtered = q && !r.search.includes(q);
         r.refresh();
         if (!r.hidden) n++;
         return;
       }
-      r.filtered = (state.previewSelected ? !PREVIEW_OMEGA_SETTINGS.has(r.dataset.key) : !!byKey[r.dataset.key]?.previewOnly) ||
-        (q && !r.search.includes(q));
+      r.filtered = q && !r.search.includes(q);
       const item = byKey[r.dataset.key];
       r.hidden = r.filtered || hiddenItem(item);
       const label = $(".label", r);
@@ -1809,7 +1615,6 @@ function buildMods() {
   $("#viMpRemove").onclick = () => run("viMpRemove");
   $("#viMpBrowse").onclick = () => run("viMpBrowse");
   localStorage.removeItem("viMpServer");
-  $("#viMpOpenPreview").onclick = () => run("openPreviewLauncher");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/VI-MP/VI-MP" });
   const sixMToggle = row(byKey.OMEGA_ENV_OMEGA_SIX_M, true);
   sixMToggle.classList.add("inline");
@@ -1932,14 +1737,7 @@ function renderChecks() {
     if (check.fix) {
       const b = el("button", "btn" + (c.fixing === check.fix ? " busy" : ""), c.fixing === check.fix ? "Working" : check.fixLabel || "Fix");
       b.disabled = !!c.fixing;
-      b.onclick = () => check.fix === "nvheap"
-        ? confirmBox({
-            title: "Raise the NVIDIA shader heap to 2 GB?",
-            text: "The driver keeps compiled shaders in 512 MB by default. With ray tracing the game can fill it and stop with 0x887A0005 (device removed). 2 GB stopped that on the PCs it was tried on.",
-            list: ["Adds a driver profile for omega.exe and darner.exe only", "Windows asks for administrator permission", "Applies from the next start of the game"],
-            yes: "Raise to 2 GB", cmd: "fix", args: { fix: check.fix },
-          })
-        : run("fix", { fix: check.fix });
+      b.onclick = () => run("fix", { fix: check.fix });
       r.append(b);
     }
     list.append(r);
@@ -2043,17 +1841,8 @@ function renderState() {
   $("#photosTab").hidden = state.photosEnabled === false;
   const s = state;
   const gameCard = $(".game-card");
-  const selected = !!s.previewSelected;
-  $("#previewLauncherLink").hidden = !s.previewLauncherAvailable;
-  $("#heroTitle").textContent = selected ? "Omega VI" : "Omega VI Legacy";
-  $("#openLegacyLauncher").hidden = !s.legacyLauncherAvailable;
-  $("#legacyRunner").hidden = !selected;
-  $("#page-mods").classList.toggle("preview-mods", selected);
   window.updateSettingsNavigation?.();
   renderQualityPresets();
-  gameCard.classList.toggle("current", selected);
-  $("#quick").hidden = selected;
-  $("#previewQuick").hidden = !selected;
   $("#previewQuickUnavailable").hidden = !!s.previewAvailable;
   $("#previewQuickOmega").hidden = !s.previewAvailable;
   $("#previewQuickGraphics").hidden = !s.previewAvailable;
@@ -2176,8 +1965,6 @@ function renderState() {
     return item;
   }));
   const mp = s.viMp;
-  $("#viMpPreviewLink").hidden = !!mp;
-  $("#viMpOpenPreview").disabled = !s.previewLauncherAvailable;
   $("#viMpControls").hidden = $("#viMpChip").hidden = $("#viMpText").hidden = !mp;
   if (mp) {
     $("#viMpChip").textContent = mp.installed ? ["Installed", mp.version].filter(Boolean).join(" ") + (mp.on ? "" : " · off") : "Not installed";
@@ -2215,7 +2002,6 @@ function renderState() {
   $("#revivedMpOpen").disabled = !revived.canOpen;
 
   const k = s.kerosene || {};
-  $("#keroseneSandboxControls").hidden = !selected;
   $("#keroseneText").textContent = k.text || "";
   $("#keroseneChip").textContent = k.installed ? "Installed" + (k.version ? " " + k.version : "") + (k.on === false ? " · off" : "") : "Not installed";
   $("#keroseneChip").className = "chip " + (k.installed && k.on !== false ? "good" : "");
@@ -2269,8 +2055,7 @@ function renderState() {
   const setup = s.setup || { installed: s.previewAvailable, canInstall: true };
   const portable = !u.hasRepo;
   const off = !!u.busy || setup.busy;
-  $("#homeSetup").hidden = !s.previewSelected || (setup.installed && s.gameValid);
-  $("#setupRunner").hidden = !s.previewSelected;
+  $("#homeSetup").hidden = setup.installed && s.gameValid;
   $("#setupRunnerChip").textContent = setup.busy ? "Setting up" : setup.installed ? "Installed" : "Not installed";
   $("#setupRunnerChip").classList.toggle("good", !!setup.installed && !setup.busy);
   $("#runnerSetupActions").hidden = !!setup.installed && !portable && !setup.hasLog;
@@ -2285,7 +2070,7 @@ function renderState() {
       : "Install the published runner and its runtimes. Building from source also installs missing build tools.";
   $("#chooseRunnerPackage").hidden = !!setup.installed;
   $("#chooseRunnerPackage").disabled = !setup.canInstall;
-  $("#repairRunnerPackage").hidden = !s.previewSelected || !setup.installed || !portable;
+  $("#repairRunnerPackage").hidden = !setup.installed || !portable;
   $("#repairRunnerPackage").disabled = !setup.canInstall;
   $("#openRunnerSetupLog").hidden = !setup.hasLog;
   $("#runnerInstallNote").hidden = !setup.text;
@@ -2309,7 +2094,7 @@ function renderState() {
   $("#updateChannelHelp").textContent = u.rollBack ? "Stable is selected but not installed yet. Roll back to finish."
     : !u.nightly ? "Published releases only."
     : "Downloads the GitHub build for the latest Main commit. Local builds are optional.";
-  $("#autoUpdateRow").hidden = !!u.nightly || !s.previewSelected;
+  $("#autoUpdateRow").hidden = !!u.nightly;
   $("#autoUpdates").checked = !!u.automatic;
   $("#autoUpdates").disabled = setup.busy;
   $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks when it opens and every five minutes.");
@@ -2322,7 +2107,6 @@ function renderState() {
     b.hidden = !(u.waiting > 0 || buildCurrent);
     b.dataset.rebuild = String(buildCurrent);
     b.textContent = buildCurrent ? (setup.installed ? "Rebuild" : "Build runner")
-      : !u.nightly && !s.previewSelected ? "View release"
       : u.nightly && !u.nightlyDownloadReady ? "Nightly options" : u.rollBack ? "Roll back" : "Update now";
     b.disabled = off;
   });
@@ -2422,7 +2206,7 @@ Promise.resolve().then(() => {
   refreshAll();
   filter();
   renderState();
-  if (state.previewSelected && state.setup && (!state.setup.installed || !state.gameValid)) show("setup");
+  if (state.setup && (!state.setup.installed || !state.gameValid)) show("setup");
   requestAnimationFrame(() => {
     moveIndicator();
     host?.postMessage({ cmd: "rendered" });
@@ -2436,9 +2220,9 @@ window.addEventListener("resize", moveIndicator);
 // ---- Outside the launcher (a browser, for working on the look): sample data ----
 function mock(id, cmd, args) {
   const reply = result => setTimeout(() => receive({ id, ok: true, result }), 30);
-  if (cmd === "ready") return reply({ runnerInstalled: true,
-    values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_DLSS: "quality", OMEGA_MENU_RES: "1440", OMEGA_MENU_FRAMEGEN: "2", OMEGA_MENU_FPS: "30", OMEGA_PANEL: "0" },
-    state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { dlss: true, frameGeneration: true, runner: true, trainer: true },
+  if (cmd === "ready") return reply({
+    values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_PANEL: "0" },
+    state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
       build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });

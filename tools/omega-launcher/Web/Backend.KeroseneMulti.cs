@@ -158,7 +158,7 @@ internal sealed partial class Backend
 
     private CoOpSession? KeroseneSessionState()
     {
-        if (!PreviewMode || !KeroseneSessionAvailable || GamePath() is not { } game) return null;
+        if (!KeroseneSessionAvailable || GamePath() is not { } game) return null;
         try
         {
             string title = SaveTitleDirectory(game);
@@ -384,7 +384,7 @@ internal sealed partial class Backend
         try
         {
             var result = await RunModInstallerAsync("Install-KeroseneMulti.ps1", "kerosene-multi.log",
-                ["-RequireClosed", .. PreviewMode ? ["-PreviewRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()],
+                ["-RequireClosed", "-PreviewRunner", .. remove ? ["-Remove"] : Array.Empty<string>()],
                 remove ? null : releaseVersion ?? ReleaseToInstall("keroseneMulti", KeroseneMultiVersion));
             keroseneMultiMessage = result.Ok
                 ? (remove ? "Kerosene Multiplayer removed. The game starts without it."

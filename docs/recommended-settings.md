@@ -140,15 +140,6 @@ Leave or set as follows; none changes the picture:
   are `OMEGA_SCOPED_BARRIERS=0`, `OMEGA_BATCH_DETILE=0` and `OMEGA_SEND_FINE=0`.
   Do not add to this list; do not touch them until the A/B below.
 
-## Launcher rows that do not apply to NG
-
-The launcher catalog's **Lighting**, **Memory**, **Advanced (for tests)** pages and
-the legacy picture rows (Profile, Light estimate, World detail, Texture LOD bias,
-OMEGA_SHARPEN, OMEGA_THIN and so on) are read by the legacy Darner runner; none
-of their keys appears in the NG patches (`runner/patches/*.patch`). Leave them
-alone for NG. The NG picture lives in the F1 menu and `settings.ini`, which the
-launcher shares.
-
 ## How the estimates were made
 
 - 4K Quality at parity: measured, 18.0–18.8 FPS, card time 48–53 ms, DLSS pass

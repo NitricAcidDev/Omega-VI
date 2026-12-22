@@ -466,11 +466,11 @@ new file mode 100644
     Test-Case 'text files name the upstream only where listed (credits, old-name fallbacks)' {
         $allowed = @(
             'README.md',                                  # credits
+            'HANDOFF.md',                                 # credits the upstream and links to it
             'runner/manifest.json',                       # repository, credit, the upstream build variable, old folders
             'runner/patches/*',                           # diffs against the upstream's own code
             'runner/source/*',                            # the upstream's own code, edited in place
             '.gitattributes', 'xtask/src/policy.rs',      # name runner/source's files
-            'scripts/runner-*.patch',                     # the older runner's patches credit where fixes came from
             'scripts/Build-OmegaVodka.ps1',               # the path an older launcher runs
             'scripts/Get-OmegaRunnerRuntimes.ps1',        # GPL attribution header
             'scripts/Install-*.ps1',                      # -VodkaPreview alias and old process names
@@ -490,7 +490,7 @@ new file mode 100644
             'tools/omega-launcher/build.ps1'              # the same name, for old shortcuts
         )
         $hits = foreach ($file in (& git -C $repo ls-files)) {
-            if ($file -match '\.(png|ico|jpg|zip|lnk|bin|dll|exe)$' -or $file -like 'saves/*' -or $file -like 'third_party/*') { continue }
+            if ($file -match '\.(png|ico|jpg|zip|lnk|bin|dll|exe)$' -or $file -like 'saves/*') { continue }
             $path = Join-Path $repo $file
             if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
             # Links to the upstream's own pages are credits, not names.

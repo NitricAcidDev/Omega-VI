@@ -26,9 +26,6 @@ internal static class Program
             return;
         }
         // One taskbar button for the launcher and its update window (a copy of this exe elsewhere).
-        if (!args.Contains("--update", StringComparer.OrdinalIgnoreCase))
-            Environment.SetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW",
-                Launcher.UsesCurrentRunner(Path.GetFileName(Environment.ProcessPath)) ? "1" : null);
         Taskbar.ClaimAppId();
         ApplicationConfiguration.Initialize();
         // The update window, run from a copy of this launcher (Web/UpdateWindow.cs).
@@ -49,7 +46,7 @@ internal static class Program
         // A storage location chosen in Settings → Folders: the files move before anything opens them.
         if (!StorageLocation.RunPending(args))
             return;
-        if (Launcher.PreviewMode && NextGenStorage.Migrate() is { } nextGenError)
+        if (NextGenStorage.Migrate() is { } nextGenError)
         {
             MessageBox.Show(nextGenError, "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
@@ -58,12 +55,11 @@ internal static class Program
         // an old install keeps working from the old place until this has worked.
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is not { Length: > 0 } && !Launcher.RunnerIsRunning())
             ModFolders.Migrate();
-        // The runner's home is Omega\darner (its upstream name for it), for every runner this
-        // launcher starts (play.ps1 sets it too).
+        // Omega\darner (the name is from an older runner): settings, logs and the DLSS download.
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
             Environment.SetEnvironmentVariable("DARNER_HOME", OmegaPaths.RunnerHome);
         // The shortcuts that start this launcher (target\omega-launcher in the checkout) carry the same ID.
-        if (Launcher.PreviewMode && Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
+        if (Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
         {
             string current = Environment.CurrentDirectory;
             Task.Run(() => Taskbar.TagShortcuts(exe, [checkout, Directory.GetParent(checkout)?.FullName, current]));
@@ -82,27 +78,15 @@ internal static class Program
 internal sealed partial class Launcher : Form
 {
     internal const string PrimaryExeName = "Omega Launcher.exe";
-    internal const string LegacyExeName = "Omega Legacy Launcher.exe";
     internal const string PreviousPreviewExeName = LegacyNames.OldExeName;
-    internal static bool UsesCurrentRunner(string? exe) =>
-        !string.Equals(exe, LegacyExeName, StringComparison.OrdinalIgnoreCase);
-    internal static bool PreviewMode => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_PREVIEW") == "1";
     internal const string GameExe = "game_scarlett_master.exe";
     // OMEGA_LAUNCHER_STATE moves the launcher's own files (settings, logs) elsewhere, for tests.
     internal static string StateDir => Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is { Length: > 0 } state
-        ? state : PreviewMode ? Path.Combine(PlayerProfiles.Root, "launcher-ng") : OmegaPaths.Launcher;
+        ? state : Path.Combine(PlayerProfiles.Root, "launcher-ng");
     internal static string StateFile => Path.Combine(StateDir, "settings.json");
 
-    /// Omega's runner (Build-Omega.ps1 builds and installs it with scripts\Build-OmegaRunner.ps1),
-    /// with its build marker (two lines: upstream commit, build name) beside it.
-    private static readonly string NewRunnerDir = Path.Combine(OmegaPaths.Root, "runner");
-    /// The game is always omega.exe (Tommy, 6 December 2026): an older install's darner.exe
-    /// (darner-runner\omega-v1) is never run; without omega.exe the launcher offers the build.
-    internal static string RunnerDir => NewRunnerDir;
-    internal static string RunnerExe => Path.Combine(NewRunnerDir, "omega.exe");
-    internal static string RunnerMark => Path.Combine(NewRunnerDir, "omega-runner-v1");
-    internal static bool RunnerInstalled => File.Exists(RunnerExe) && File.Exists(RunnerMark);
-    /// Process names a game may still run under: omega.exe, and darner.exe of an older copy (only looked for, never started).
+    /// Process names a game may still run under: omega.exe, and the names older runners used
+    /// (only looked for, never started).
     internal static readonly string[] RunnerProcessNames = ["omega", "darner", LegacyNames.OldProcessName, "larp", "sixmoon"];
 
     /// Where the DLSS files are: the folder chosen, OMEGA_STREAMLINE_DIR, the runner's own
@@ -122,10 +106,6 @@ internal sealed partial class Launcher : Form
     internal static readonly string[] RamLimits = ["", "12", "16", "20", "24", "28", "32", "40", "48", "56", "64"];
     internal static readonly string[] DlssModes = ["off", "dlaa", "quality", "balanced", "performance"];
     internal static readonly int[] FrameMultipliers = [0, 2, 3, 4, 5, 6];
-
-    /// The settings file lines the launcher writes itself.
-    internal const string WaterLightKey = "OMEGA_WATER_LIGHT";
-    internal const string DefaultWaterLight = "1";
 
     private const string WebViewUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
@@ -251,7 +231,7 @@ internal sealed partial class Launcher : Form
     internal static string? FindCheckout()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "scripts", "play.ps1")))
+            if (File.Exists(Path.Combine(dir.FullName, "scripts", "Build-OmegaRunnerNG.ps1")))
                 return dir.FullName;
         return null;
     }
@@ -263,9 +243,9 @@ internal sealed partial class Launcher : Form
         {
             return File.Exists(StateFile)
                 ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(StateFile)) ?? defaults
-                : PreviewMode && PlayerProfiles.Active != 0
+                : PlayerProfiles.Active != 0
                     ? DefaultPlayerSettings(defaults)
-                    : PreviewMode && File.Exists(Path.Combine(OmegaPaths.Launcher, "settings.json"))
+                    : File.Exists(Path.Combine(OmegaPaths.Launcher, "settings.json"))
                         ? ImportPreviewSettings(Path.Combine(OmegaPaths.Launcher, "settings.json"))
                         : defaults;
         }
@@ -287,20 +267,6 @@ internal sealed partial class Launcher : Form
         var regular = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new();
         return new Settings(Folder: regular.Folder, SeriesX: regular.SeriesX,
             Diagnostics: regular.Diagnostics, WindowTitleStats: regular.WindowTitleStats);
-    }
-
-    internal static void AddResourceLimits(ICollection<string> arguments, Settings selection)
-    {
-        if (selection.CpuLimit is { Length: > 0 } cpu && CpuLimits.Contains(cpu))
-        {
-            arguments.Add("-CpuLimitPercent");
-            arguments.Add(cpu);
-        }
-        if (selection.RamLimit is { Length: > 0 } ram && RamLimits.Contains(ram))
-        {
-            arguments.Add("-RamLimitGiB");
-            arguments.Add(ram);
-        }
     }
 
     /// The launcher's own settings (settings.json). Fields of older launchers (the runner

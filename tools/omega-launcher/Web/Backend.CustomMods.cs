@@ -6,7 +6,6 @@ internal sealed partial class Backend
 
     private static object? CustomModsState()
     {
-        if (!Launcher.PreviewMode) return null;
 
         try
         {

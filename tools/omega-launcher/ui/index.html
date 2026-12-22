@@ -75,18 +75,15 @@
       </div>
     </div>
 
-    <div class="card-head" id="previewLauncherLink" hidden>
-      <button class="btn" id="openPreviewLauncher">Open Omega Launcher ›</button>
-    </div>
-    <div class="card game-card">
-      <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile" id="renderBox"><span class="muted">DLSS</span></div><div class="profile main-game-control" id="mainRenderBox"></div><div class="profile" id="profileBox"><span class="muted">Profile</span></div></div></div>
+    <div class="card game-card current">
+      <div class="card-head"><h3>Game settings</h3><div class="head-controls"><div class="profile main-game-control" id="mainRenderBox"></div></div></div>
       <div class="game-grid">
         <div class="field"><span class="field-label">Console</span>
           <div class="seg" id="consoleSeg" role="radiogroup" aria-label="Console">
             <button role="radio" data-v="ps5-pro" data-tip="Experimental. Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. Lower FPS. Your settings come back when you leave it." hidden>PS5 Pro</button><button role="radio" data-v="series-x" data-tip="Series X: 1440p or 4K output, sharper and heavier.">Series X</button><button role="radio" data-v="series-s" data-tip="Series S: a 1080p output, softer and faster.">Series S</button>
           </div></div>
-        <div class="field"><span class="field-label">Output resolution</span><div id="resBox"></div><div class="main-game-control" id="mainResBox"></div></div>
-        <div class="field rt"><span class="field-label">Ray tracing</span><div id="rtBox"></div><div class="main-game-control" id="mainRtBox"></div></div>
+        <div class="field"><span class="field-label">Output resolution</span><div class="main-game-control" id="mainResBox"></div></div>
+        <div class="field rt"><span class="field-label">Ray tracing</span><div class="main-game-control" id="mainRtBox"></div></div>
       </div>
       <div id="homeQualityPresets" class="quality-home" hidden>
         <div class="card-head">
@@ -95,8 +92,6 @@
         </div>
         <div id="homeQualityPicker" class="quality-picker"></div>
       </div>
-      <small class="sets" id="presetSets"></small>
-      <small class="muted note" id="presetNote"></small>
     </div>
 
     <div class="card runs-card" id="playtimeCard">
@@ -111,8 +106,7 @@
 
     <div class="card">
       <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
-      <div class="quick" id="quick"></div>
-      <div class="quick" id="previewQuick" hidden>
+      <div class="quick" id="previewQuick">
         <div id="previewQuickGraphics" style="display: contents"></div>
         <div id="previewQuickOmega" style="display: contents"></div>
         <p class="muted small" id="previewQuickUnavailable" hidden>Install the Omega runner to change graphics.</p>
@@ -201,7 +195,7 @@
   </section>
 
   <!-- Mods -->
-  <section class="page" id="page-mods">
+  <section class="page preview-mods" id="page-mods">
     <header class="page-head"><div><h2>Mods</h2><p class="muted">Optional additions that run with the game.</p></div></header>
     <article class="card">
       <div class="card-head" data-preview-mod><button class="link mod-updates-toggle" id="modUpdatesToggle" aria-expanded="false" aria-controls="modUpdatesContent"><span aria-hidden="true">▸</span><h3>Mod updates</h3></button>
@@ -269,9 +263,6 @@
       <div class="card-head" data-preview-mod><h3>VI-MP</h3><span class="chip" id="viMpChip" hidden></span></div>
       <p class="muted">Dedicated-server multiplayer by bcortezf. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session.</p>
       <p class="muted small" id="viMpText" hidden></p>
-      <div class="row-actions" id="viMpPreviewLink" hidden>
-        <button class="link" id="viMpOpenPreview">Manage in Omega Launcher</button>
-      </div>
       <div class="row-actions" id="viMpControls" hidden>
         <div class="setting inline" id="viMpToggle"></div>
         <button class="btn" id="viMpInstall">Install VI-MP</button>
@@ -444,7 +435,6 @@
       <div class="buttons">
         <button class="btn" data-open="logs">Launcher logs</button>
         <button class="btn" data-open="gameLogs">Game logs</button>
-        <button class="btn" data-open="profile" data-tip="The newest profile-top.txt, written with Profiling on (Settings > Runner and launch).">Profile report</button>
         <button class="btn" data-open="data">Omega data</button>
         <button class="btn" data-open="sandboxSaves" data-tip="Single Player Sandbox saves.">Sandbox saves</button>
         <button class="btn" data-open="revivedSaves" data-tip="The saves ReVIvedMP's game reads and writes, in revived-mp\data\saves.">ReVIvedMP saves</button>
@@ -487,11 +477,6 @@
     <div class="card prose">
       <h3>About</h3>
       <p>Omega VI runs your own copy of the game on a Windows PC. It does not include the game or any of its files. Omega VI is free software under the GNU General Public License, version 3 or later.</p>
-    </div>
-    <div class="card prose" id="legacyRunner">
-      <h3>Legacy runner</h3>
-      <p>The legacy runner uses its own settings and story saves.</p>
-      <div class="buttons"><button class="btn" id="openLegacyLauncher" hidden>Open Legacy Launcher</button></div>
     </div>
     <div class="card prose">
       <h3>Community and support</h3>

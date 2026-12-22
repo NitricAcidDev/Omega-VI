@@ -1,5 +1,11 @@
 # Omega VI Launcher handoff
 
+**December 2026: the second (Darner-based) runner and its launcher mode were removed.** There is
+one launcher and one runner (Runner NG). `scripts/play.ps1` only marks a checkout for older
+launchers, and `scripts/Build-OmegaRunner.ps1` only forwards to `Build-OmegaRunnerNG.ps1`. Parts
+below that describe the Legacy launcher, `play.ps1` arguments, the runner patches or a preview
+beside another runner are history.
+
 ## Background launcher rendering
 
 The host keeps the WebView visible when the launcher loses focus. The page
@@ -27,7 +33,7 @@ at b588207e.
 ## Developer launcher
 
 A launcher inside a Git checkout is the developer launcher
-(`DeveloperLauncher.cs`): a folder above the EXE holds `scripts/play.ps1` and
+(`DeveloperLauncher.cs`): a folder above the EXE holds `scripts/Build-OmegaRunnerNG.ps1` and
 `.git`. Its title says **Omega VI Developer Launcher** and About shows the
 Developer tools card without any unlock. The rule reads the EXE's place, not
 the build, because an update puts the published EXE there. Downloaded

@@ -16,7 +16,7 @@ internal sealed partial class Backend
     private bool openingCheck = true;
 
     /// OMEGA_AUTO_UPDATE=0 turns it off for scripts; 1 also allows it in a screenshot run.
-    private bool AutoUpdatesAllowed => PreviewMode && autoUpdates && Environment.GetEnvironmentVariable("OMEGA_AUTO_UPDATE") switch
+    private bool AutoUpdatesAllowed => autoUpdates && Environment.GetEnvironmentVariable("OMEGA_AUTO_UPDATE") switch
     {
         "0" => false,
         "1" => true,

@@ -4,7 +4,7 @@ namespace OmegaLauncher;
 
 /// Where Omega keeps its files: one folder, %LOCALAPPDATA%\Omega (since 5 December 2026).
 /// The runner, saves and caches are in it, the runner's home in Omega\darner (its upstream
-/// name; play.ps1 and the launcher set DARNER_HOME) and the launcher's own files in Omega\launcher.
+/// name; the launcher sets DARNER_HOME) and the launcher's own files in Omega\launcher.
 internal static class OmegaPaths
 {
     internal static readonly string Local = Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } path
@@ -15,8 +15,8 @@ internal static class OmegaPaths
 }
 
 /// Brings Omega's files over from the three folders they used to be in, on the first start of a
-/// launcher that uses %LOCALAPPDATA%\Omega. scripts/Move-OmegaStorage.ps1 does the same for
-/// play.ps1 and the runner build (all but the launcher's folder, which this moves itself).
+/// launcher that uses %LOCALAPPDATA%\Omega. scripts/Move-OmegaStorage.ps1 does the same from
+/// PowerShell (all but the launcher's folder, which this moves itself).
 /// Each entry is moved, not copied (one drive); one already in the new place stays, and the old
 /// folder is then renamed &lt;name&gt;.moved-to-Omega-&lt;time&gt; with the old copies in it.
 internal static class StorageMove

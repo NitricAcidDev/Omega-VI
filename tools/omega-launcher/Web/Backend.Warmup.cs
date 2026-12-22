@@ -50,75 +50,19 @@ internal sealed partial class Backend
     private int shaderDone, shaderTotal;
     private DateTime shaderStarted;
     private string shaderRunner = "";
-    private bool shaderPreview;
     /// (time, pipelines done) over the last few seconds, for the speed.
     private readonly Queue<(DateTime When, int Done)> shaderSamples = new();
 
     private sealed record WarmupRun(DateTime When, string Runner, int Pipelines, int Total, double Seconds,
         string Result, int? ShadersCached = null, int? ShadersFailed = null, bool Preview = false);
 
-    private static readonly string RunnerLogs = Path.Combine(OmegaPaths.RunnerHome, "logs");
-    private static readonly string RunnerProgressFile = Path.Combine(RunnerLogs, "warm-up.json");
-    private static readonly string RunnerWarmupLog = RunnerProgressFile + ".log";
-
-    /// The runner reports the warm-up through warm-up.json.
-    private double? runnerSpeed, runnerLeft;
-    private string? runnerProgressState;
-
-    /// The runner's warm-up.json (format 1): state, step of steps, stepName, done, total,
-    /// perSecond, secondsLeft, updatedAt. A file older than this run is ignored.
-    private void ReadRunnerProgress()
+    private void WarmupStarted(int? shaderCacheRevision)
     {
-        if (shaderPreview) return;
-        try
-        {
-            if (File.GetLastWriteTime(RunnerProgressFile) < shaderStarted) return;
-            if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(RunnerProgressFile)) is not System.Text.Json.Nodes.JsonObject p) return;
-            int Int(string key) => p[key] is { } v && v.GetValueKind() == JsonValueKind.Number ? (int)v.GetValue<double>() : 0;
-            double? Num(string key) => p[key] is { } v && v.GetValueKind() == JsonValueKind.Number ? v.GetValue<double>() : null;
-            int done = Int("done"), total = Int("total"), step = Int("step"), steps = Int("steps");
-            string name = p["stepName"]?.GetValue<string>() ?? "";
-            runnerProgressState = p["state"]?.GetValue<string>();
-            if (total != shaderTotal) shaderSamples.Clear();
-            shaderDone = done;
-            shaderTotal = total;
-            SetShaderProgress(done, total);
-            runnerSpeed = Num("perSecond");
-            runnerLeft = Num("secondsLeft");
-            if (name.Length > 0)
-                shaderText = steps > 0 && step > 0 ? $"{name} · step {step} of {steps}" : name;
-            if (total > 0)
-                shaderCounts = $"{done:N0} / {total:N0}";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException) { }
-    }
-
-    /// Asks the runner to stop (it keeps what it has built). False when the file could not be made.
-    private static bool RunnerCancel()
-    {
-        try
-        {
-            Directory.CreateDirectory(RunnerLogs);
-            File.Create(RunnerProgressFile + ".cancel").Dispose();
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    private void WarmupStarted(Settings s, bool preview = false, int? shaderCacheRevision = null)
-    {
-        shaderPreview = preview;
         warmingShaderRevision = shaderCacheRevision;
-        runnerSpeed = runnerLeft = null;
-        runnerProgressState = null;
-        // A cancel left from a run that ended first must not stop this one.
-        try { if (!preview) File.Delete(RunnerProgressFile + ".cancel"); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         shaderDone = shaderTotal = 0;
         shaderSamples.Clear();
         shaderStarted = DateTime.Now;
-        shaderRunner = preview ? "Omega Runner NG" :
-            VersionLabel(BuiltVersion) is { Length: > 0 } label ? $"Omega's runner · {label}" : "Omega's runner";
+        shaderRunner = "Omega Runner NG";
     }
 
     private void WarmupCounted(int done, int total)
@@ -145,7 +89,7 @@ internal sealed partial class Backend
     private void WarmupFinished(string result)
     {
         var (cached, failed) = WarmupShaderTotals();
-        if (shaderPreview && result == "Done" && cached is null)
+        if (result == "Done" && cached is null)
             result = shaderTotal == 0 ? "No shaders" : "Summary unavailable";
         if (result == "Done" && cached is > 0 && warmingShaderRevision is { } revision &&
             ShaderCacheNotice(PreviewRunnerExe()) == revision)
@@ -153,7 +97,7 @@ internal sealed partial class Backend
         warmingShaderRevision = null;
         var runs = ReadWarmupRuns();
         runs.Insert(0, new WarmupRun(shaderStarted, shaderRunner, shaderDone, shaderTotal,
-            (DateTime.Now - shaderStarted).TotalSeconds, result, cached, failed, shaderPreview));
+            (DateTime.Now - shaderStarted).TotalSeconds, result, cached, failed, Preview: true));
         try
         {
             Directory.CreateDirectory(StateDir);
@@ -162,11 +106,11 @@ internal sealed partial class Backend
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    private static string PreviewWarmupLog => Path.Combine(StateDir, "shader-stdout.log");
+    private static string WarmupLog => Path.Combine(StateDir, "shader-stdout.log");
 
     private (int? Cached, int? Failed) WarmupShaderTotals()
     {
-        string log = shaderPreview || !File.Exists(RunnerWarmupLog) ? PreviewWarmupLog : RunnerWarmupLog;
+        string log = WarmupLog;
         try
         {
             if (File.GetLastWriteTime(log) < shaderStarted) return (null, null);
@@ -176,17 +120,11 @@ internal sealed partial class Backend
             using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
             while (reader.ReadLine() is { } line)
             {
-                if (shaderPreview)
-                {
-                    var preview = Regex.Match(line, @"^prepared\s+(\d+)/(\d+) shaders \(\d+ cached, \d+ newly translated, (\d+) pipelines, (\d+) skipped\)");
-                    if (!preview.Success) continue;
-                    shaderTotal = Number(preview.Groups[2].Value);
-                    shaderDone = Number(preview.Groups[3].Value);
-                    return (Number(preview.Groups[1].Value), Number(preview.Groups[4].Value));
-                }
-                var match = Regex.Match(line, @"^(\d+) shaders in the cache(?:, (\d+) do not translate)?, \d+ s$");
-                if (match.Success)
-                    return (Number(match.Groups[1].Value), match.Groups[2].Success ? Number(match.Groups[2].Value) : 0);
+                var summary = Regex.Match(line, @"^prepared\s+(\d+)/(\d+) shaders \(\d+ cached, \d+ newly translated, (\d+) pipelines, (\d+) skipped\)");
+                if (!summary.Success) continue;
+                shaderTotal = Number(summary.Groups[2].Value);
+                shaderDone = Number(summary.Groups[3].Value);
+                return (Number(summary.Groups[1].Value), Number(summary.Groups[4].Value));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -202,9 +140,8 @@ internal sealed partial class Backend
     private object WarmupState()
     {
         bool running = shaderProcess is not null;
-        double speed = !running ? 0 : runnerSpeed ?? WarmupSpeed();
-        double? left = !running ? null : runnerLeft
-            ?? (speed > 0 && shaderTotal > shaderDone ? (shaderTotal - shaderDone) / speed : null);
+        double speed = !running ? 0 : WarmupSpeed();
+        double? left = running && speed > 0 && shaderTotal > shaderDone ? (shaderTotal - shaderDone) / speed : null;
         return new
         {
             running,
@@ -214,7 +151,7 @@ internal sealed partial class Backend
             left,
             elapsed = running ? (DateTime.Now - shaderStarted).TotalSeconds : 0,
             freeRam = FreeMemoryBytes(),
-            runner = running ? shaderRunner : PreviewMode ? "Omega Runner NG" : "Legacy runner",
+            runner = running ? shaderRunner : "Omega Runner NG",
             game = string.IsNullOrWhiteSpace(settings.Folder) ? "" : Path.GetFileName(settings.Folder.TrimEnd('\\', '/')),
             runs = ReadWarmupRuns().Select(r => new
             {

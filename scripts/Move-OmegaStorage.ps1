@@ -9,8 +9,7 @@ beside each other:
 Each entry is moved (the same drive, so nothing is copied); one already in the new place is kept
 there, and the old one stays in the old folder, which is then renamed <name>.moved-to-Omega-<time>
 as a backup. The launcher does the same on its first start (tools/omega-launcher/Storage.cs);
-play.ps1 and Build-OmegaRunner.ps1 call this first, so a build or a play from PowerShell before
-that start finds the files in the new place. Nothing is moved while the game runs. Running it
+this script is for doing it from PowerShell before that start. Nothing is moved while the game runs. Running it
 again with nothing left to move does nothing.
 
 -IncludeLauncher also moves the launcher's folder (the launcher passes nothing: it moves its own).

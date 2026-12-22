@@ -22,31 +22,6 @@ internal sealed partial class Backend
     private sealed record PreviewSetting(string Key, string Page, string Label, string Help,
         string When, string Reason, bool AtLaunch, string[] Choices, string Value, string? DefaultValue);
 
-    private object? OpenPreviewLauncher()
-    {
-        if (PreviewMode) return null;
-        string exe = Path.Combine(AppContext.BaseDirectory, PrimaryExeName);
-        if (!File.Exists(exe)) return new { toast = "Install Omega Launcher from Setup & Updates." };
-        Process.Start(new ProcessStartInfo(exe)
-        {
-            WorkingDirectory = repo ?? AppContext.BaseDirectory,
-            UseShellExecute = false
-        })?.Dispose();
-        return null;
-    }
-
-    private object? OpenLegacyLauncher()
-    {
-        string exe = Path.Combine(AppContext.BaseDirectory, LegacyExeName);
-        if (!File.Exists(exe)) return new { toast = "The legacy launcher is missing." };
-        Process.Start(new ProcessStartInfo(exe)
-        {
-            WorkingDirectory = repo ?? AppContext.BaseDirectory,
-            UseShellExecute = false
-        })?.Dispose();
-        return null;
-    }
-
     private static string? PreviewRunnerExe()
     {
         var root = RunnerPackage.Root;
@@ -200,8 +175,7 @@ internal sealed partial class Backend
     {
         try
         {
-            if (!UsesCurrentRunner(Path.GetFileName(Environment.ProcessPath)) ||
-                !CpuLimits.Contains(args[1]) || !RamLimits.Contains(args[2]) ||
+            if (!CpuLimits.Contains(args[1]) || !RamLimits.Contains(args[2]) ||
                 PreviewRunnerExe() is not { } runner || !string.Equals(runner, args[3], StringComparison.OrdinalIgnoreCase) ||
                 args.Length < 5 || args[4] != "run")
                 throw new ArgumentException("Invalid resource-limited launch.");
@@ -487,7 +461,7 @@ internal sealed partial class Backend
         Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);
         if (shadersOnly)
         {
-            WarmupStarted(settings, preview: true, shaderCacheRevision: ShaderCacheNotice(exe));
+            WarmupStarted(ShaderCacheNotice(exe));
             _ = TrackShaders(start);
             return null;
         }

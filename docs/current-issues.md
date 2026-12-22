@@ -2,6 +2,15 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Legacy runner removed (22 December 2026)
+
+The Darner-based runner, its patches, build and launch scripts, CI job and launcher rows are gone.
+`Omega Legacy Launcher.exe` gets a copy of the current launcher at the next launcher build, so old
+shortcuts start Runner NG. Saves and settings are kept. Files an install of the old runner left
+under `%LOCALAPPDATA%\Omega` (`runner`, `darner-source-*`, `darner-target`) are not deleted by
+anything; remove them by hand if wanted. Older sections of this file that name its patches are
+history. Not yet verified by a launcher update from an older install.
+
 ## Current state · 22 December 2026
 
 Omega Runner NG is the default. The photo export and glyph fixes landed.

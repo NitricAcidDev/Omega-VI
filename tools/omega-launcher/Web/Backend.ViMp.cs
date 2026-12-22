@@ -24,7 +24,6 @@ internal sealed partial class Backend
 
     private object? ViMpState()
     {
-        if (!PreviewMode) return null;
         bool installed = ViMpInstalled;
         string? version = null;
         try { if (installed) version = File.ReadAllText(ViMpVersionFile).Trim(); }

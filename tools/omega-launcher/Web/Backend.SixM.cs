@@ -40,7 +40,6 @@ internal sealed partial class Backend
 
     private object? SixMState()
     {
-        if (!PreviewMode) return null;
         bool installed = SixMExecutable() is not null;
         return new
         {

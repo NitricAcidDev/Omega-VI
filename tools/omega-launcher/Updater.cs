@@ -109,8 +109,7 @@ internal sealed partial class Launcher
             }
         }
         Log -New "Omega VI Launcher update, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-        $preview = $env:OMEGA_LAUNCHER_PREVIEW -eq '1'
-        $launcherName = if ($preview) { 'Omega Launcher.exe' } else { 'Omega Legacy Launcher.exe' }
+        $launcherName = 'Omega Launcher.exe'
         $launcherDir = Join-Path $Repo 'target\omega-launcher'
         $launcher = Join-Path $launcherDir $launcherName
         # The update window shows these names; keep them in step with UpdateWindow.Steps.
@@ -323,14 +322,9 @@ internal sealed partial class Launcher
             Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
             Note ("cargo: " + (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue).Source + "; RUSTUP_HOME: " + $env:RUSTUP_HOME)
             $lock = Join-Path $Repo 'Cargo.lock'
-            # The managed runner uses the vendored release and Omega's patches.
-            $vendoredLock = Join-Path $Repo 'third_party\runner\Cargo.lock'
-            $cargo = CargoProgress $(if (Test-Path $vendoredLock) { $vendoredLock } else { $lock })
-            $runnerScript = 'scripts\Build-OmegaRunner.ps1'
-            if ($preview) {
-                $runnerScript = 'scripts\Build-OmegaRunnerNG.ps1'
-                Note 'Updating the Omega runner'
-            }
+            $cargo = CargoProgress $lock
+            $runnerScript = 'scripts\Build-OmegaRunnerNG.ps1'
+            Note 'Updating the Omega runner'
             $runnerArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Repo $runnerScript))
             if ($Overwrite -ne '1') { $runnerArgs += '-IfChanged' }
             $runnerStep = @{ Current = $false }
@@ -343,7 +337,7 @@ internal sealed partial class Launcher
                 }
                 elseif ($lines | Where-Object { $_ -match '^Installed ' }) { @(0.99, 'Installed') }
                 elseif ($state[0] -ge 1) { @(0.97, 'Installing the runner') }
-                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.04, 'Applying Omega''s runner patches') }
+                elseif (-not ($lines | Where-Object { $_ -match '^\s*Compiling ' })) { @(0.04, 'Preparing the runner source') }
                 else { $state }
             }.GetNewClosure()
             Finish $(if ($runnerStep.Current) { 'Installed runner is current' } else { '' })

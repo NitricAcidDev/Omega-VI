@@ -35,7 +35,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
 . (Join-Path $PSScriptRoot 'Move-OmegaMods.ps1')
 Move-OmegaModFolders $omega
-$mods = Join-Path $omega $(if ($PreviewRunner) { 'mods' } else { 'darner\mods' })
+$mods = Join-Path $omega 'mods'
 $marker = Join-Path $mods 'omega-kerosene-trailer-test.txt'
 $installer = Join-Path $PSScriptRoot 'Install-Kerosene.ps1'
 . (Join-Path $PSScriptRoot 'lib\Add-PatchByAnchors.ps1')

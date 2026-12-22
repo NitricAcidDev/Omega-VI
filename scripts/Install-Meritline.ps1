@@ -1,35 +1,21 @@
 # Meritline (https://github.com/iamdopamine/Meritline, MIT code licence), console-style achievement
 # pop-ups and a list of the game's 54 achievements, as an optional mod on the launcher's Mods page.
-# Installs Achievements.dll into the runner's mods folder (%LOCALAPPDATA%\Omega\darner\mods), or
-# takes it out again. The runner loads every *.dll there; removed, nothing of it loads and a start
-# costs exactly what it did before.
-#
-# Omega Runner NG (-CurrentRunner, Omega\mods) maps the game under larp's image name, so it takes the
-# newest published Achievements.dll as it is, checked against GitHub's digest: no Rust, no build. The
+# Installs the newest published Achievements.dll, checked against GitHub's digest, into the runner's
+# mods folder (%LOCALAPPDATA%\Omega\mods), or takes it out again. The runner loads every *.dll there;
+# removed, nothing of it loads and a start costs exactly what it did before. No Rust, no build. The
 # names, Gamerscore and icons of the launcher's Achievements page come from the pinned v1.1.0 source.
-#
-# Why the legacy runner builds it instead: the published DLL only hooks the game when the game's
-# image has larp's name (larp-image-<hash>.dll). Darner maps the same game build under its own name
-# (darner-image-b99f876b74d4a77f.dll, same SizeOfImage, the game's libHttpClient at the very export
-# offsets the mod checks), so the release DLL would sit there showing nothing. This script takes the
-# pinned v1.1.0 source, checks every file against a pinned hash, changes three lines and builds it
-# with the PC's own Rust (the crate has no dependencies, no build script, nothing is fetched):
-#   1. darner's image name is added to the mod's list of known images, under the same size check
-#      the mod already makes for larp's AMD image (same game build, same offsets);
-#   2. its files go to %LOCALAPPDATA%\Omega\meritline instead of %LOCALAPPDATA%\victory\Achievements;
-#   3. its open key becomes Ctrl+Shift+F11, because its own Ctrl+Shift+F8 also presses F8, which the
-#      runner reads as a memory flush and 4 Players Co-op and Kerosene Multiplayer read as their keys.
 #
 # What it does in the game (from reading the source): it swaps two of the game's import slots for
 # libHttpClient's SetRequestBody calls and reads, without changing, request bodies that hold
-# "progressUpdate" (the game reporting achievement progress); darner keeps the game's own HTTP on
-# loopback, the body is still handed over. It draws in two topmost windows of its own, polls the keys
-# and XInput (Guide button included) 25 times a second on its own thread, plays a sound on unlock,
-# and keeps settings in HKCU\Software\Meritline. With auto-pause on it sends Escape. It has no
-# network code of its own: no Winsock, WinHTTP or WinINet, no process creation, no WriteProcessMemory.
+# "progressUpdate" (the game reporting achievement progress). It draws in two topmost windows of its
+# own, polls the keys and XInput (Guide button included) 25 times a second on its own thread, plays a
+# sound on unlock, and keeps settings in HKCU\Software\Meritline. With auto-pause on it sends Escape.
+# It has no network code of its own: no Winsock, WinHTTP or WinINet, no process creation, no
+# WriteProcessMemory.
 param(
     [switch]$Remove,
     [switch]$RequireClosed,
+    # Accepted from launchers that pass it; there is one runner.
     [switch]$CurrentRunner,
     [ValidatePattern('^v?1\.[0-9]+\.[0-9]+$')]
     [string]$ReleaseVersion
@@ -48,7 +34,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyC
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
 . (Join-Path $PSScriptRoot 'Move-OmegaMods.ps1')
-$mods = Join-Path $omega $(if ($CurrentRunner) { 'mods' } else { 'darner/mods' })
+$mods = Join-Path $omega 'mods'
 $dll = Join-Path $mods 'Achievements.dll'
 $marker = Join-Path $mods 'omega-meritline.txt'
 
@@ -112,93 +98,38 @@ function Save-LauncherCatalog([string]$crate) {
     Copy-Item -Path (Join-Path $crate 'icons/*.png') -Destination (Join-Path $shared 'icons') -Force
 }
 
-# Runner NG uses the upstream larp image layout, so the published DLL works there unchanged.
-if ($CurrentRunner) {
-    if ($ReleaseVersion) { $tag = 'v' + $ReleaseVersion.TrimStart('v') }
-    else {
-        # The public feed lists every release and does not count against GitHub's hourly API limit.
-        $feed = (Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/iamdopamine/Meritline/releases.atom' -TimeoutSec 30).Content
-        $tag = [regex]::Matches([string]$feed, 'releases/tag/(v1\.[0-9]+\.[0-9]+)"') | ForEach-Object { $_.Groups[1].Value } |
-            Sort-Object { [version]$_.Substring(1) } | Select-Object -Last 1
-        if (!$tag) { throw 'GitHub lists no Meritline release: not installed.' }
-    }
-    $null = New-Item -ItemType Directory -Force $mods
-    $asset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'iamdopamine/Meritline' -Tag $tag -Name 'Achievements.dll' -AllowPrerelease
-    if (!(Test-Path -LiteralPath $dll -PathType Leaf) -and (Test-Path -LiteralPath "$dll.off" -PathType Leaf)) { $dll += '.off' }
-    $temp = "$dll." + [guid]::NewGuid().ToString('N') + '.part'
-    try {
-        Invoke-WebRequest -UseBasicParsing -Uri $asset.Url -OutFile $temp -TimeoutSec 60
-        if ((Get-FileHash -LiteralPath $temp).Hash -ne $asset.Sha256) { throw 'Meritline release checksum did not match.' }
-        if (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue) {
-            throw 'Close the game before changing Meritline.'
-        }
-        if (Test-Path -LiteralPath $dll -PathType Leaf) { [IO.File]::Replace($temp, $dll, "$dll.previous") }
-        else { [IO.File]::Move($temp, $dll) }
-        [IO.File]::WriteAllText($marker, $tag.Substring(1))
-        "Meritline $tag installed. Achievement progress was kept. In game: Home or the Xbox Guide button opens it."
-    } finally { [IO.File]::Delete($temp) }
-
-    # The mod works without the launcher's Achievements page, so a failure here only leaves that out.
-    $shared = Join-Path $omega 'meritline'
-    if (!(Test-Path -LiteralPath (Join-Path $shared 'launcher-catalog.tsv') -PathType Leaf) -or
-        !(Test-Path -LiteralPath (Join-Path $shared 'icons') -PathType Container)) {
-        try {
-            $store = Join-Path (Get-OmegaModFolder 'meritline-build' $omega) $version
-            Save-LauncherCatalog (Get-PinnedSource $store)
-            Remove-Item -LiteralPath (Join-Path $store 'src') -Recurse -Force
-        } catch { "The launcher's Achievements page has no list yet: $($_.Exception.Message) Reinstall Meritline to try again." }
-    }
-    return
+# The runner maps the game under larp's image name, so the published DLL works unchanged.
+if ($ReleaseVersion) { $tag = 'v' + $ReleaseVersion.TrimStart('v') }
+else {
+    # The public feed lists every release and does not count against GitHub's hourly API limit.
+    $feed = (Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/iamdopamine/Meritline/releases.atom' -TimeoutSec 30).Content
+    $tag = [regex]::Matches([string]$feed, 'releases/tag/(v1\.[0-9]+\.[0-9]+)"') | ForEach-Object { $_.Groups[1].Value } |
+        Sort-Object { [version]$_.Substring(1) } | Select-Object -Last 1
+    if (!$tag) { throw 'GitHub lists no Meritline release: not installed.' }
 }
-
-function Edit-Once([string]$file, [string]$old, [string]$new) {
-    $text = [IO.File]::ReadAllText($file)
-    $at = $text.IndexOf($old, [StringComparison]::Ordinal)
-    if ($at -lt 0 -or $text.IndexOf($old, $at + 1, [StringComparison]::Ordinal) -ge 0) { throw "Meritline source is not the pinned text ($([IO.Path]::GetFileName($file))): not installed." }
-    [IO.File]::WriteAllText($file, $text.Remove($at, $old.Length).Insert($at, $new))
-}
-
-$cargo = Get-Command cargo -ErrorAction SilentlyContinue
-if (!$cargo) { throw 'Meritline is built from source on this PC and needs Rust (rustup.rs): cargo was not found.' }
-
-$store = Join-Path (Get-OmegaModFolder 'meritline-build' $omega) $version
-$crate = Get-PinnedSource $store
-$runtime = Join-Path $crate 'src/runtime.rs'
-Edit-Once $runtime @'
-    "larp-image-b99f876b74d4a77f.dll",
-];
-'@.Replace("`r`n", "`n") @'
-    "larp-image-b99f876b74d4a77f.dll",
-    // Omega: darner maps the same game build (same size, same import slots) under its own name.
-    "darner-image-b99f876b74d4a77f.dll",
-];
-'@.Replace("`r`n", "`n")
-Edit-Once $runtime 'if image.name == KNOWN_IMAGES[1] && image.size != 184995840' 'if (image.name == KNOWN_IMAGES[1] || image.name == KNOWN_IMAGES[2]) && image.size != 184995840'
-Edit-Once $runtime 'if image.name == KNOWN_IMAGES[1] && image.size == 184995840' 'if (image.name == KNOWN_IMAGES[1] || image.name == KNOWN_IMAGES[2]) && image.size == 184995840'
-Edit-Once (Join-Path $crate 'src/state.rs') 'PathBuf::from(base).join("victory").join("Achievements")' 'PathBuf::from(base).join("Omega").join("meritline")'
-Edit-Once (Join-Path $crate 'src/settings.rs') 'pub const DEFAULT_SHORTCUT:usize=CTRL|SHIFT|0x77;' 'pub const DEFAULT_SHORTCUT:usize=CTRL|SHIFT|0x7a; // Omega: Ctrl+Shift+F11 (F8 is the runner''s flush key)'
-
-# Built from the store folder, so no cargo config of the repository or the source applies.
-$env:CARGO_TARGET_DIR = Join-Path $store 'target'
-Push-Location $store
-try {
-    # cargo writes its progress ("Compiling ...") to stderr. Under Windows PowerShell with
-    # ErrorActionPreference Stop, a redirected stderr line is a terminating error, so the first
-    # progress line used to fail the install. Only cargo's exit code decides here.
-    $ErrorActionPreference = 'Continue'
-    & $cargo.Source build --locked --offline --release --lib --manifest-path (Join-Path $crate 'Cargo.toml') 2>&1 | ForEach-Object { "$_" }
-    $exit = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    if ($exit -ne 0) { throw "Building Meritline failed (cargo exit $exit): not installed." }
-} finally { $ErrorActionPreference = 'Stop'; Pop-Location }
-$built = Join-Path $env:CARGO_TARGET_DIR 'release/achievements.dll'
-if (!(Test-Path -LiteralPath $built)) { throw 'The Meritline build made no achievements.dll: not installed.' }
-
 $null = New-Item -ItemType Directory -Force $mods
-Copy-Item -LiteralPath $built -Destination $dll -Force
-Copy-Item -LiteralPath (Join-Path $crate 'LICENSE') -Destination $store -Force
+$asset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'iamdopamine/Meritline' -Tag $tag -Name 'Achievements.dll' -AllowPrerelease
+if (!(Test-Path -LiteralPath $dll -PathType Leaf) -and (Test-Path -LiteralPath "$dll.off" -PathType Leaf)) { $dll += '.off' }
+$temp = "$dll." + [guid]::NewGuid().ToString('N') + '.part'
+try {
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.Url -OutFile $temp -TimeoutSec 60
+    if ((Get-FileHash -LiteralPath $temp).Hash -ne $asset.Sha256) { throw 'Meritline release checksum did not match.' }
+    if (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue) {
+        throw 'Close the game before changing Meritline.'
+    }
+    if (Test-Path -LiteralPath $dll -PathType Leaf) { [IO.File]::Replace($temp, $dll, "$dll.previous") }
+    else { [IO.File]::Move($temp, $dll) }
+    [IO.File]::WriteAllText($marker, $tag.Substring(1))
+    "Meritline $tag installed. Achievement progress was kept. In game: Home or the Xbox Guide button opens it."
+} finally { [IO.File]::Delete($temp) }
 
-Save-LauncherCatalog $crate
-Remove-Item -LiteralPath (Join-Path $store 'src') -Recurse -Force
-[IO.File]::WriteAllText($marker, $version)
-"Meritline $version installed in $mods. In game: Ctrl+Shift+F11 or the Xbox Guide button opens it."
+# The mod works without the launcher's Achievements page, so a failure here only leaves that out.
+$shared = Join-Path $omega 'meritline'
+if (!(Test-Path -LiteralPath (Join-Path $shared 'launcher-catalog.tsv') -PathType Leaf) -or
+    !(Test-Path -LiteralPath (Join-Path $shared 'icons') -PathType Container)) {
+    try {
+        $store = Join-Path (Get-OmegaModFolder 'meritline-build' $omega) $version
+        Save-LauncherCatalog (Get-PinnedSource $store)
+        Remove-Item -LiteralPath (Join-Path $store 'src') -Recurse -Force
+    } catch { "The launcher's Achievements page has no list yet: $($_.Exception.Message) Reinstall Meritline to try again." }
+}
