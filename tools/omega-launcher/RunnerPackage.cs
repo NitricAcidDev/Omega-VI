@@ -38,7 +38,7 @@ internal static class RunnerPackage
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
 
         // Stable names the release only, Nightly the build only.
-        if (!Launcher.ShowsRelease && build.Length > 0) return build;
+        if (!Launcher.ShowsRelease && build.Length > 0) return "Nightly " + build.ToLowerInvariant();
         return Launcher.ShowsRelease && version is not null ? $"Version {version}" : "Version unavailable";
     }
 

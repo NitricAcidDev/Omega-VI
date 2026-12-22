@@ -54,12 +54,12 @@ internal sealed partial class Launcher
     /// Whether the installed build is named after its release (Stable, and really installed).
     internal static bool ShowsRelease => !OnNightly && !RollBackPending;
 
-    /// "v2.1.0" on Stable, "v941" on Nightly and on a build not yet rolled back to Stable.
+    /// "v2.1.0" on Stable, "Nightly v941" on Nightly and on a build not yet rolled back to Stable.
     internal static string VersionLabel(string? build) => ShowsRelease && ReleaseVersion is { } release
         ? $"v{release}"
-        : build is null ? "" : $"v{build}";
+        : build is null ? "" : ShowsRelease ? $"v{build}" : $"Nightly v{build}";
 
-    /// VersionLabel, with the commit on Nightly: "v941 (1c387cb)".
+    /// VersionLabel, with the commit on Nightly: "Nightly v941 (1c387cb)".
     internal static string FullVersionLabel(string? build, string? commit) =>
         !ShowsRelease && commit is not null ? $"{VersionLabel(build)} ({commit})".TrimStart() : VersionLabel(build);
 
