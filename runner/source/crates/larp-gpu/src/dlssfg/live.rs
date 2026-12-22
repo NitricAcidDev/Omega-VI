@@ -297,7 +297,7 @@ mod tests {
         for (most, settled, cap) in [
             (1, false, Cap { most: 2, known: false }), // RTX 50 before its first generated frame
             (1, true, Cap { most: 2, known: true }),   // RTX 40 without the unlocker
-            (3, false, Cap { most: 4, known: true }),
+            (MOST_GENERATED, false, Cap { most: MOST_GENERATED + 1, known: true }),
         ] {
             assert_eq!(assess(Ok((most, settled)), Ok(1), IDLE).of(Backend::Dlss), Ok(cap));
         }

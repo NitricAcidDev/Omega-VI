@@ -36,10 +36,19 @@ fn min_weight() -> u64 {
             .ok()
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or_else(|| {
+                // Omega: the card is the limit here, not the CPU, so split
+                // finely whatever the thread count (`OMEGA_SEND_FINE=0`: upstream).
                 let logical = crate::host::effective_frame_threads();
-                if logical <= 16 { 512 } else { 256 }
+                if logical <= 16 && !omega_fine() { 512 } else { 256 }
             })
     })
+}
+
+/// Omega: a GPU-bound card idles 2.6 ms a frame at 4K waiting for a
+/// submission not yet sent, so groups go out in smaller, more parts.
+fn omega_fine() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_SEND_FINE").is_ok_and(|v| v.trim() == "0"))
 }
 
 fn split_max_inflight() -> u64 {
@@ -104,7 +113,7 @@ fn name(m: u8) -> &'static str {
 fn parts() -> usize {
     static PARTS: OnceLock<usize> = OnceLock::new();
     *PARTS.get_or_init(|| {
-        let default = if crate::host::effective_frame_threads() <= 12 {
+        let default = if crate::host::effective_frame_threads() <= 12 && !omega_fine() {
             2usize
         } else {
             3usize

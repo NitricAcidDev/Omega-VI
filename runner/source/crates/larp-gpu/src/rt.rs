@@ -203,7 +203,7 @@ unsafe impl Sync for Ready {}
 static READY: OnceLock<Option<Ready>> = OnceLock::new();
 
 /// `LARP_RT=off` keeps the DXR bindings valid with an empty TLAS.
-fn off() -> bool {
+pub(crate) fn off() -> bool {
     static OFF: OnceLock<bool> = OnceLock::new();
     *OFF.get_or_init(|| {
         let value = std::env::var("LARP_RT").unwrap_or_default();
@@ -247,6 +247,11 @@ fn ready() -> Option<&'static Ready> {
 }
 
 /// [`Ready`] if it is made, without making it.
+/// Whether the hardware ray-tracing backend has been initialized.
+pub(crate) fn hardware_ready() -> bool {
+    made().is_some()
+}
+
 fn made() -> Option<&'static Ready> {
     READY.get().and_then(Option::as_ref)
 }

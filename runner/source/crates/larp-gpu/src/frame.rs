@@ -720,6 +720,29 @@ fn issues_token(kind: u32, hr: HRESULT, flags: u32) -> bool {
     kind == ORIGIN && (hr == S_OK || flags & TOKEN_ON_TIMEOUT != 0)
 }
 
+/// Pace the source frames only while a frame generator is presenting.
+fn pace_generated_output() {
+    static CAP: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
+    let cap = *CAP.get_or_init(|| std::env::var("OMEGA_FG_FPS_CAP")
+        .ok().and_then(|value| value.parse().ok()).filter(|fps| (30..=360).contains(fps)).unwrap_or(0));
+    if cap == 0 { return; }
+
+    let mut last = LAST_FRAME.lock().unwrap_or_else(|error| error.into_inner());
+    let generated = crate::dlssfg::generated_each();
+    if generated == 0 {
+        *last = None;
+        return;
+    }
+    let interval = Duration::from_secs_f64(f64::from(generated + 1) / f64::from(cap));
+    if let Some(previous) = *last {
+        let wait = interval.saturating_sub(previous.elapsed());
+        crate::framewaits::slept(wait.as_micros() as u64);
+        wait_for_deadline(Instant::now() + wait);
+    }
+    *last = Some(Instant::now());
+}
+
 /// Device method: blocks until the next tick (or the time-out); an origin
 /// wait then hands out the new frame's token. Other events keep the token
 /// the title passes. Each kind keeps its phase between missed blocking waits.
@@ -816,6 +839,7 @@ pub(crate) extern "system" fn wait(
     // A frame begun on a time-out takes no tick: its flip still does.
     if issues_token(kind, hr, flags) {
         // Tokens count frames (consecutive), not ticks.
+        pace_generated_output();
         let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
         // The title's frame as it begins one: the origin event's new token.
         larp_tracy::frame_mark_named!("title frame (origin event)");
