@@ -171,6 +171,7 @@ internal sealed partial class Backend
             case "menuArtSet": return SetMenuArtEnabled(Bool(args, "enabled"));
             case "menuArtImport": return ImportMenuArtPack();
             case "setUpdateChannel": return SetUpdateChannel(Str(args, "channel"));
+            case "setAutoUpdates" when PreviewMode: return SetAutoUpdates(Bool(args, "enabled"));
             case "checkUpdates": CheckForUpdates(); return null;
             case "openReleases": WebLauncher.OpenExternal(ReleasesUrl); return null;
             case "setupRunner" when PreviewMode: return await SetUpRunner(Bool(args, "source"), Bool(args, "repair"));
@@ -908,7 +909,7 @@ internal sealed partial class Backend
                     : required + warnings == 0 ? $"{checks.Count} checks passed: drivers, runtimes, graphics card and game files."
                     : string.Join(" · ", checks.Where(c => c.Level != Level.Ok).Select(c => c.Name).Take(4)),
             },
-            update = new { text = updateText, waiting = updatesWaiting, upToDate, busy = checkingUpdates || verifying, verifying, nightly = nightlyUpdates, nightlyDownloadReady, hasRepo = repo is not null },
+            update = new { text = updateText, waiting = updatesWaiting, upToDate, busy = checkingUpdates || verifying, verifying, nightly = nightlyUpdates, nightlyDownloadReady, automatic = autoUpdates, hasRepo = repo is not null },
         };
     }
 

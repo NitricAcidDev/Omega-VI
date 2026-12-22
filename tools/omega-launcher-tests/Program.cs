@@ -28,6 +28,20 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
       UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", "Main", new string('a', 40)) == false,
     "Stable keeps the installed build when the published commit matches or is unspecified");
 
+{
+    var now = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+    bool Installs(string tag, string? installed, string? last = null) => UpdateVersions.InstallsItself(tag, installed, last, now);
+    Check(Installs("v1.7.0", "1.6.0") && Installs("v1.10.0", "1.9.9"), "A newer Stable release installs by itself");
+    Check(!Installs("v1.7.0", "1.7.0") && !Installs("v1.7.0", "1.7.1"), "The same or an older version never installs by itself");
+    Check(!Installs("v1.7.0", null) && !Installs("v658", "0.1.646") && !Installs("nightly-" + new string('a', 40), "1.6.0"),
+        "Only numbered releases over a known version install by themselves");
+    Check(!Installs("v1.7.0", "1.6.0", UpdateVersions.Try("v1.7.0", now.AddHours(-23))) &&
+          Installs("v1.7.0", "1.6.0", UpdateVersions.Try("v1.7.0", now.AddHours(-25))), "A failed automatic update waits a day");
+    Check(Installs("v1.7.1", "1.6.0", UpdateVersions.Try("v1.7.0", now.AddHours(-1))), "A newer release does not wait for a failed one");
+    Check(Installs("v1.7.0", "1.6.0", UpdateVersions.Try("v1.7.0", now.AddHours(1))) && Installs("v1.7.0", "1.6.0", "damaged"),
+        "A damaged or future record does not block updates");
+}
+
 // Mods install from the scripts inside the launcher, so they work without a checkout beside it.
 {
     var assembly = System.Reflection.Assembly.GetExecutingAssembly();

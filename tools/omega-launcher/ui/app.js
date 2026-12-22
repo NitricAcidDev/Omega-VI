@@ -1588,6 +1588,7 @@ function buildSystem() {
     run("checkUpdates");
   });
   $$("#updateChannel button").forEach(b => b.onclick = () => run("setUpdateChannel", { channel: b.dataset.channel }));
+  $("#autoUpdates").onchange = e => run("setAutoUpdates", { enabled: e.target.checked });
   $$(".u-releases").forEach(b => b.onclick = () => run("openReleases"));
   $("#railFluxer").onclick = () => run("openFluxer");
   $("#railGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
@@ -1984,6 +1985,9 @@ function renderState() {
   });
   $("#updateChannelHelp").textContent = !u.nightly ? "Published releases only."
     : "Downloads the GitHub build for the latest Main commit. Local builds are optional.";
+  $("#autoUpdateRow").hidden = !!u.nightly || !s.previewSelected;
+  $("#autoUpdates").checked = !!u.automatic;
+  $("#autoUpdates").disabled = setup.busy;
   $$(".u-text").forEach(e => e.textContent = u.text || "Omega checks when it opens and every five minutes.");
   $("#homeUpdateNote").textContent = u.text || "Checking for updates…";
   $$(".u-check").forEach(b => { b.disabled = off; b.classList.toggle("busy", !!u.busy && !u.verifying); });

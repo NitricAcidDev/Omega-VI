@@ -21,6 +21,20 @@ internal static class UpdateVersions
              StandaloneRelease.ValidCommit(installedCommit) && publishedCommit != installedCommit);
     }
 
+    /// Whether a Stable release may install by itself: only a higher version (the published
+    /// build of the installed version stays a choice), and one try a day for each release,
+    /// so a failed or stopped update does not start again each time the launcher opens.
+    internal static bool InstallsItself(string tag, string? installedVersion, string? lastTry, DateTimeOffset now) =>
+        tag.StartsWith('v') && ParseReleaseVersion(tag.AsSpan(1)) is { } release &&
+        ParseReleaseVersion(installedVersion.AsSpan()) is { } installed && release > installed && !TriedLately(tag, lastTry, now);
+
+    internal static bool TriedLately(string tag, string? lastTry, DateTimeOffset now) =>
+        lastTry?.Split(' ') is [var tried, var at] && tried == tag &&
+        DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when) &&
+        when <= now && now - when < TimeSpan.FromDays(1);
+
+    internal static string Try(string tag, DateTimeOffset now) => $"{tag} {now.ToString("o", CultureInfo.InvariantCulture)}";
+
     private static Version? ParseReleaseVersion(ReadOnlySpan<char> value) =>
         Version.TryParse(value, out var version) && version.Build >= 0 && version.Revision == -1
             ? version : null;
