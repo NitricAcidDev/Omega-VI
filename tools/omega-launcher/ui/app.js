@@ -656,6 +656,9 @@ function buildHome() {
   $("#chooseRunnerPackage").onclick = () => run("installRunnerPackage");
   $("#repairRunnerPackage").onclick = () => run("repairRunnerPackage");
   $("#openRunnerSetupLog").onclick = () => run("openRunnerSetupLog");
+  $("#changeRunnerFolder").onclick = () => run("runnerFolder", { pick: true });
+  $("#defaultRunnerFolder").onclick = () => run("runnerFolder");
+  $("#openRunnerFolder").onclick = () => run("open", { what: "runner" });
 }
 // ---- Game settings card: profile, console, resolution, ray tracing ----
 const RT = "DARNER_MENU_RT";
@@ -1963,6 +1966,11 @@ function renderState() {
   $("#openRunnerSetupLog").hidden = !setup.hasLog;
   $("#runnerInstallNote").hidden = !setup.text;
   $("#runnerInstallNote").textContent = setup.text || "";
+  $("#runnerFolder").textContent = (setup.folderMissing ? "Folder not available: " : "Folder: ") + (setup.folder || "");
+  $("#changeRunnerFolder").disabled = !setup.canInstall;
+  $("#openRunnerFolder").hidden = !setup.installed;
+  $("#defaultRunnerFolder").hidden = !setup.folderCustom;
+  $("#defaultRunnerFolder").disabled = !setup.canInstall;
   $("#setupGameChip").textContent = s.gameValid ? "Found" : "Not set";
   $("#setupGameChip").classList.toggle("good", !!s.gameValid);
   $("#setupGameDetail").textContent = s.gameValid ? s.gameDirectory

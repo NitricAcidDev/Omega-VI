@@ -340,6 +340,8 @@ internal sealed partial class Backend
         bool rebuildOnly = rebuild || !nightlyUpdates;
         if (RunnerIsRunning())
             return new { toast = "Close the game before updating." };
+        try { RunnerPackage.Folder.Ensure(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new { toast = e.Message }; }
         if (!rebuildOnly && updatesWaiting == 0 && !confirmed && !overwrite)
             return new
             {

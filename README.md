@@ -182,6 +182,10 @@ every five minutes, and **Update** appears on Home when the selected channel has
 - **Nightly** is opt-in. Omega downloads a verified prerelease for the latest Main commit.
   When no download is available, you can wait or choose a local build.
 
+**Change folder** on the Omega Runner NG card moves the runner to a folder you choose, on any drive
+inside the PC; setup, updates, repair and launch then use it. Saves, settings and shader caches stay
+where they are. **Use default folder** moves it back.
+
 **Repair** checks the installed runner and can reinstall it. If an update requires a new shader cache,
 Home offers **Go to Warm-up** and **Do it later**.
 

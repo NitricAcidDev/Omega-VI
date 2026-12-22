@@ -412,6 +412,12 @@ internal sealed partial class WebLauncher : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (backend.MovingRunner && e.CloseReason == CloseReason.UserClosing && !ScreenshotMode)
+        {
+            e.Cancel = true;
+            Emit("toast", "The runner is being moved. Close the launcher when it is done.");
+            return;
+        }
         loadTimeout.Dispose();
         backend.Closing(FellBack);
         base.OnFormClosing(e);

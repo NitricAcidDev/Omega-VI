@@ -49,7 +49,7 @@ internal sealed partial class Backend
 
     private static string? PreviewRunnerExe()
     {
-        var root = Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
+        var root = RunnerPackage.Root;
         var selection = Path.Combine(root, "current.txt");
         if (!File.Exists(selection)) return null;
         var slot = File.ReadAllText(selection).Trim();

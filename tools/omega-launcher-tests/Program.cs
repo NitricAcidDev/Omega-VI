@@ -399,5 +399,78 @@ Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding
     finally { if (Directory.Exists(cacheChoice)) Directory.Delete(cacheChoice, true); }
 }
 
+// Setup & Updates → Change folder: the runner moves, and the usual path keeps leading to it.
+{
+    string root = Path.Combine(Path.GetTempPath(), "omega-runner-folder-" + Guid.NewGuid().ToString("N"));
+    string storage = Path.Combine(root, "Omega"), link = Path.Combine(storage, RunnerFolder.Name);
+    string slot = Path.Combine("v063-0123456789abcdef-01234567", "streamline", "sl.dll");
+    var folder = new RunnerFolder(link, storage);
+    string? Move(string to, Func<bool>? running = null) => folder.Move(to, running ?? (() => false), _ => { });
+    bool Works() => File.Exists(Path.Combine(link, "current.txt")) && File.ReadAllText(Path.Combine(link, slot)) == "runtime";
+    bool Throws(Action action)
+    {
+        try { action(); return false; }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { return true; }
+    }
+    try
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(link, slot))!);
+        File.WriteAllText(Path.Combine(link, "current.txt"), "v063-0123456789abcdef-01234567");
+        File.WriteAllText(Path.Combine(link, slot), "runtime");
+        File.SetAttributes(Path.Combine(link, slot), FileAttributes.ReadOnly);
+
+        string games = Path.Combine(root, "Games & 100% more");
+        Directory.CreateDirectory(games);
+        Check(folder.Destination(games) == games, "an empty folder is used as it is");
+        File.WriteAllText(Path.Combine(games, "mine.txt"), "keep");
+        string target = Path.Combine(games, RunnerFolder.Name);
+        Check(folder.Destination(games) == target, "a folder with files gets a runner folder inside it");
+        Check(folder.Destination(Path.GetPathRoot(root)!) == Path.Combine(Path.GetPathRoot(root)!, RunnerFolder.Name), "a drive gets a runner folder");
+        Check(folder.Destination("") is null && folder.Destination(link) is null, "the default folder is where the runner already is");
+        Check(Throws(() => folder.Destination(Path.Combine(link, "inner"))) && Throws(() => folder.Destination(Path.Combine(storage, "other"))) &&
+            Throws(() => folder.Destination(@"\\server\share")), "Omega's own folders and network folders are refused");
+
+        Check(Throws(() => Move(target, () => true)) && Works() && folder.Custom is null, "nothing moves while the game runs");
+        int asked = 0;
+        Check(Throws(() => Move(target, () => asked++ > 0)) && Works() && !Directory.Exists(target), "a game started during the copy cancels the move");
+
+        Check(Move(target) is null && folder.Custom == target && folder.Current == target && Works(), "the runner moves to the chosen folder");
+        Check(Directory.GetDirectories(storage).Length == 1, "no old or temporary runner folder is left");
+        File.WriteAllText(Path.Combine(link, "update.txt"), "new");
+        Check(File.Exists(Path.Combine(target, "update.txt")), "an update through the usual path lands in the chosen folder");
+        Check(folder.Destination(games) is null, "choosing the same folder again changes nothing");
+
+        string second = Path.Combine(root, "second");
+        Check(Move(second) is null && folder.Custom == second && Works() && !Directory.Exists(target), "a chosen folder can be changed again");
+        Check(File.ReadAllText(Path.Combine(games, "mine.txt")) == "keep", "other files in the old place are kept");
+        using (File.Open(Path.Combine(second, "current.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Check(Move(folder.Destination("")!) == second && folder.Custom is null && Works(), "going back to the default reports old files still in use");
+        File.Delete(Path.Combine(second, "current.txt"));
+
+        string used = Path.Combine(root, "used");
+        Directory.CreateDirectory(Path.Combine(used, "empty"));
+        Check(Throws(() => Move(used)) && Directory.Exists(Path.Combine(used, "empty")) && Works(), "a folder that is no longer empty is left alone");
+
+        Move(target);
+        File.SetAttributes(Path.Combine(target, slot), FileAttributes.Normal);
+        Directory.Delete(target, true);
+        Check(folder.Missing && !Works(), "a deleted runner folder is noticed");
+        folder.Ensure();
+        Check(!folder.Missing && Directory.Exists(target), "setup can use a deleted folder again");
+        Directory.Delete(target, true);
+        Check(Move(folder.Destination("")!) is null && folder.Custom is null && Directory.Exists(link), "a missing folder can be left for the default");
+        Check(Move(second) is null && folder.Custom == second, "a folder can be chosen before the runner is installed");
+    }
+    finally
+    {
+        if (folder.Custom is not null) Directory.Delete(link);
+        if (Directory.Exists(root))
+        {
+            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(root, true);
+        }
+    }
+}
+
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;
