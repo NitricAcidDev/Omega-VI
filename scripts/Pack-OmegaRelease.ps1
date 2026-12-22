@@ -2,7 +2,10 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$RunnerDirectory,
-    [string]$UpstreamCheckout
+    [string]$UpstreamCheckout,
+    # Ship the published runner that runner/published.json pins instead of one built here. Needs
+    # no runner build and no base source; the runner's source stays on the release it came from.
+    [switch]$PublishedRunner
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +20,10 @@ $output = [IO.Path]::GetFullPath($OutputDirectory)
 if ($output -eq $repo -or $output.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose a release output folder outside the source checkout.'
 }
+if ($PublishedRunner -and ($RunnerDirectory -or $UpstreamCheckout)) {
+    throw '-PublishedRunner takes no runner slot or upstream checkout.'
+}
+if (!$PublishedRunner) {
 if (!$RunnerDirectory) {
     $runners = Join-Path $env:LOCALAPPDATA $manifest.slot.install
     $selected = [IO.File]::ReadAllText((Join-Path $runners 'current.txt')).Trim()
@@ -60,6 +67,7 @@ if (!(Test-Path -LiteralPath $UpstreamCheckout -PathType Container)) {
 }
 git -C $UpstreamCheckout cat-file -e "$revision^{commit}"
 if ($LASTEXITCODE) { throw 'The upstream checkout does not contain the pinned revision.' }
+}
 $changes = @(git -C $repo status --porcelain)
 if ($LASTEXITCODE -or $changes.Count) { throw 'Commit the source changes before packaging so the binary and source archives match.' }
 
@@ -74,24 +82,30 @@ try {
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\omega-launcher\build.ps1') -OutputDirectory $launcherOutput -SelfContained
     if ($LASTEXITCODE) { throw 'The release launcher did not build.' }
     $launcherVersion = ((Get-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe')).VersionInfo.ProductVersion -split '\+')[0]
-    $runnerVersion = (Get-Item -LiteralPath (Join-Path $slot 'omega.exe')).VersionInfo.ProductVersion
-    if ($launcherVersion -cne $runnerVersion) { throw 'Build the runner with the current Omega release version before packaging.' }
+    if (!$PublishedRunner) {
+        $runnerVersion = (Get-Item -LiteralPath (Join-Path $slot 'omega.exe')).VersionInfo.ProductVersion
+        if ($launcherVersion -cne $runnerVersion) { throw 'Build the runner with the current Omega release version before packaging.' }
+    }
     Copy-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe') -Destination $bundleStage
     Copy-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe') -Destination (Join-Path $output 'Omega.Launcher.exe')
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $package = Join-Path $bundleStage 'Omega Runner NG.zip'
-    $zip = [IO.Compression.ZipFile]::Open($package, [IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($name in $coreFiles) {
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $slot $name), $name)
-        }
-        $writer = [IO.StreamWriter]::new($zip.CreateEntry('package.json').Open(), [Text.UTF8Encoding]::new($false))
+    if ($PublishedRunner) {
+        & (Join-Path $PSScriptRoot 'Get-OmegaPublishedRunner.ps1') -OutputFile $package
+    } else {
+        $zip = [IO.Compression.ZipFile]::Open($package, [IO.Compression.ZipArchiveMode]::Create)
         try {
-            $writer.Write((([ordered]@{ build = $build; files = $hashes; shaderCacheRevision = $cacheRevision }) | ConvertTo-Json -Depth 4))
-        } finally { $writer.Dispose() }
-    } finally { $zip.Dispose() }
+            foreach ($name in $coreFiles) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $slot $name), $name)
+            }
+            $writer = [IO.StreamWriter]::new($zip.CreateEntry('package.json').Open(), [Text.UTF8Encoding]::new($false))
+            try {
+                $writer.Write((([ordered]@{ build = $build; files = $hashes; shaderCacheRevision = $cacheRevision }) | ConvertTo-Json -Depth 4))
+            } finally { $writer.Dispose() }
+        } finally { $zip.Dispose() }
+    }
 
     @'
 OMEGA VI FOR WINDOWS x64
@@ -115,6 +129,7 @@ Game files are supplied separately by the player.
     ) -DestinationPath $bundle
     Copy-Item -LiteralPath $package -Destination (Join-Path $output 'Omega-Runner-NG.zip')
 
+    if (!$PublishedRunner) {
     # The runner is GPL software built from the pinned upstream revision, so the source
     # download carries that revision under upstream/ next to Omega's own source.
     $omegaSource = Join-Path $output 'Omega-VI-Source.zip'
@@ -123,6 +138,7 @@ Game files are supplied separately by the player.
     if ($LASTEXITCODE) { throw 'Could not archive the upstream runner source.' }
     git -C $repo archive --format=zip --prefix=upstream/ --add-file=$runnerSource --prefix=omega-vi/ --output=$omegaSource HEAD
     if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
+    }
 } finally {
     $resolved = (Resolve-Path -LiteralPath $stage).Path
     if ($resolved -eq $stage -and (Split-Path -Parent $resolved) -eq $tempBase) {
@@ -130,7 +146,8 @@ Game files are supplied separately by the player.
     }
 }
 
-$assets = @($bundle, (Join-Path $output 'Omega.Launcher.exe'), (Join-Path $output 'Omega-Runner-NG.zip'), $omegaSource)
+$assets = @($bundle, (Join-Path $output 'Omega.Launcher.exe'), (Join-Path $output 'Omega-Runner-NG.zip'))
+if (!$PublishedRunner) { $assets += $omegaSource }
 $checksums = foreach ($asset in $assets) {
     "$((Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant())  $(Split-Path -Leaf $asset)"
 }

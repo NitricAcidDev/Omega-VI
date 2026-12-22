@@ -65,21 +65,21 @@ jobs:
         run: cargo test -p darner-game --locked
         working-directory: runner-src
 
-  # The manifest-driven runner build (docs/runner-build.md): its offline tests, then the pinned
-  # upstream with every patch of runner/manifest.json applied (nothing compiled).
+  # The manifest-driven runner build (docs/runner-build.md): its offline tests, then the published
+  # runner that releases ship. The base source cannot be downloaded here, so the patches of
+  # runner/manifest.json are only applied and compiled on a PC that has it.
   runner-build:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      # The patches are LF; a CRLF checkout would stop them from applying.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - name: Tests of the build scripts
         shell: powershell
         run: ./scripts/tests/Test-RunnerBuild.ps1
-      - name: Apply the patches to the pinned upstream
+      - name: Check the published runner
         shell: powershell
-        run: ./scripts/Build-OmegaRunnerNG.ps1 -SourceOnly
+        run: ./scripts/Get-OmegaPublishedRunner.ps1
 
   launcher:
     runs-on: windows-latest
