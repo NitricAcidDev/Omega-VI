@@ -155,6 +155,10 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   defaults and turns off Ray Reconstruction and Neural Rendering.
   **Omega Quality (Experimental)** enables Omega's reflection tuning and
   can increase frame times. Existing preset selections are retained.
+  **Max FPS**, **Performance**, **Balanced** and **Quality** are buttons under the picker. They set
+  the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave
+  reflection tuning, Ray Reconstruction and Neural Rendering as they are. The four presets follow
+  those of the upstream runner's launcher (GPL-3.0).
 - **Settings** lists every setting with search, grouped as display and upscaling, keyboard and
   mouse, lighting and materials, performance, runner and launch, and folders. A dot marks a
   setting changed from its default and its arrow sets it back. Edits made in the in-game F1 menu

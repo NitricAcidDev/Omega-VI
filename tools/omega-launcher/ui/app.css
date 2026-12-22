@@ -524,6 +524,8 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .quality-home { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .quality-home h4, .quality-custom h4 { margin: 0; }
 .quality-picker .select { width: min(300px, 100%); min-width: 0; max-width: none; }
+.preset-row { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-top: 8px; }
+.preset-row button:disabled { opacity: .45; cursor: default; }
 .quality-save { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .quality-saved summary { width: fit-content; cursor: pointer; color: var(--muted); }
 .quality-saved ul { max-width: 400px; padding: 0; margin: 6px 0 0; list-style: none; }
