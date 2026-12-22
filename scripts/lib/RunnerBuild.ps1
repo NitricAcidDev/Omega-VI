@@ -259,10 +259,109 @@ function New-RunnerOverlayPatch($Plan, $Overlay, [string]$BuildDirectory, [strin
     }
 }
 
+# A local source tree: the base source with the patches already committed, edited directly and built
+# as it stands. runner/local.json names it ("source"); it lives outside the checkout.
+function Get-RunnerLocalSourcePath([string]$Root) {
+    $local = Join-Path $Root 'runner\local.json'
+    if (!(Test-Path -LiteralPath $local -PathType Leaf)) { return $null }
+    $path = (Get-Content -LiteralPath $local -Raw | ConvertFrom-Json).source
+    if (!$path) { return $null }
+    if (!(Test-Path -LiteralPath (Join-Path $path '.git'))) {
+        throw "runner/local.json names the source tree '$path', which is not there."
+    }
+    return [string]$path
+}
+
+# The patches a local tree takes: the ones git tracks in the checkout.
+function Get-RunnerCommittedPatches($Plan) {
+    foreach ($set in $Plan.Sets) {
+        $tracked = @(& git -C $Plan.Root ls-files -- $set.Directory | ForEach-Object { Split-Path -Leaf $_ })
+        foreach ($patch in $set.Patches) {
+            if ($tracked -ccontains $patch.Name) { $patch }
+            else { Write-Warning "$($patch.Name) is not committed; it is left out of the local source tree." }
+        }
+    }
+}
+
+# Make the tree once, from the cached base source (or -Upstream), and name it in runner/local.json.
+function New-RunnerLocalSource($Plan, [string]$BuildDirectory, [string]$BaseUpstream, [string]$Path) {
+    $Path = [IO.Path]::GetFullPath($Path)
+    $rootPrefix = [IO.Path]::GetFullPath($Plan.Root).TrimEnd('\') + '\'
+    if (($Path + '\').StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Keep the local source tree outside the checkout.'
+    }
+    if (Test-Path -LiteralPath $Path) { throw "$Path already exists." }
+    if ($Plan.Overlays.Count) { throw 'Turn overlay sources off before making a local source tree.' }
+    $patches = @(Get-RunnerCommittedPatches $Plan)
+    $base = Get-RunnerUpstream $Plan.Base $BuildDirectory $BaseUpstream
+    Invoke-Checked git @('clone', '--quiet', '--no-checkout', '--no-hardlinks', $base, $Path)
+    Invoke-Checked git @('-C', $Path, 'config', 'core.autocrlf', 'false')
+    Invoke-Checked git @('-C', $Path, 'checkout', '--quiet', '-b', 'omega', $Plan.Base.commit)
+    # Nothing is ever pushed or pulled from here.
+    Invoke-Checked git @('-C', $Path, 'remote', 'remove', 'origin')
+    if ($patches.Count) {
+        $stack = Join-Path $BuildDirectory 'local-source-stack.patch'
+        $set = [pscustomobject]@{ Patches = $patches }
+        [IO.File]::WriteAllText($stack, (Get-RunnerStackText ([pscustomobject]@{ Sets = @($set) }) @()))
+        Invoke-Checked git @('-C', $Path, 'apply', '--index', '--whitespace=error-all', $stack)
+        Invoke-Checked git @('-C', $Path, '-c', 'user.name=omega', '-c', 'user.email=omega@localhost',
+            'commit', '--quiet', '--no-verify', '-m', "Omega changes ($($patches.Count) patches)")
+    }
+    Set-Content -LiteralPath (Join-Path $Path '.git\omega-patches.txt') -Encoding ascii -Value @($patches | ForEach-Object { "$($_.Name) $($_.Hash)" })
+
+    $local = Join-Path $Plan.Root 'runner\local.json'
+    $settings = if (Test-Path -LiteralPath $local -PathType Leaf) { Get-Content -LiteralPath $local -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $settings | Add-Member -NotePropertyName source -NotePropertyValue $Path -Force
+    [IO.File]::WriteAllText($local, ($settings | ConvertTo-Json -Depth 4))
+    return $Path
+}
+
+# Point the plan at the local tree. A patch committed to the checkout after the tree was made is put
+# into it (unless -ReadOnly), so a pulled change is not silently lost. The fingerprint is the tree's
+# content, uncommitted edits included.
+function Use-RunnerLocalSource($Plan, [string]$Path, [switch]$ReadOnly) {
+    $record = Join-Path $Path '.git\omega-patches.txt'
+    $have = @{}
+    if (Test-Path -LiteralPath $record) {
+        foreach ($line in Get-Content -LiteralPath $record) { $name, $hash = $line -split ' ', 2; $have[$name] = $hash }
+    }
+    foreach ($patch in @(Get-RunnerCommittedPatches $Plan)) {
+        if (!$have.ContainsKey($patch.Name)) {
+            if ($ReadOnly) { Write-Warning "$($patch.Name) is new and not in the local source tree yet."; continue }
+            & git -C $Path apply --whitespace=nowarn $patch.Path
+            if ($LASTEXITCODE) { throw "$($patch.Name) does not apply to the local source tree. Make its change there by hand, then add the line '$($patch.Name) $($patch.Hash)' to $record." }
+            Add-Content -LiteralPath $record -Value "$($patch.Name) $($patch.Hash)" -Encoding ascii
+            Write-Host "Put $($patch.Name) into the local source tree."
+        } elseif ($have[$patch.Name] -cne $patch.Hash) {
+            Write-Warning "$($patch.Name) changed after the local source tree took it; the tree keeps its own version."
+        }
+    }
+    $oldIndex = $env:GIT_INDEX_FILE
+    $index = Join-Path $Path ('.git\omega-index-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $env:GIT_INDEX_FILE = $index
+        Invoke-Checked git @('-C', $Path, 'read-tree', 'HEAD')
+        Invoke-Checked git @('-C', $Path, 'add', '-A')
+        # Files the build writes itself are not part of the fingerprint.
+        foreach ($value in @($Plan.Manifest.generate | ForEach-Object { $_.arguments.PSObject.Properties.Value })) {
+            if ($value -like '{source}/*') { Invoke-Checked git @('-C', $Path, 'rm', '--cached', '--quiet', '--force', '--ignore-unmatch', '--', $value.Substring(9)) }
+        }
+        $tree = Invoke-Checked git @('-C', $Path, 'write-tree')
+    } finally {
+        $env:GIT_INDEX_FILE = $oldIndex
+        [IO.File]::Delete($index)
+    }
+    $Plan.Sets = @()
+    $Plan.Hash = ([string]$tree).Substring(0, 16)
+    $Plan | Add-Member -NotePropertyName LocalSource -NotePropertyValue $Path -Force
+    return $Plan
+}
+
 # Clone the base at its commit into source-<hash> and put every enabled source and patch set on
 # it, in manifest order. Run again with the same inputs it changes nothing, so Cargo's own
 # incremental state stays valid. Returns the source folder.
 function Initialize-RunnerSource($Plan, [string]$BuildDirectory, [string]$BaseUpstream) {
+    if ($Plan.LocalSource) { return $Plan.LocalSource }
     $source = Join-Path $BuildDirectory "source-$($Plan.Hash)"
     $baseClone = Get-RunnerUpstream $Plan.Base $BuildDirectory $BaseUpstream
     if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
