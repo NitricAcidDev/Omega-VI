@@ -4,7 +4,11 @@
 # takes it out again. The runner loads every *.dll there; removed, nothing of it loads and a start
 # costs exactly what it did before.
 #
-# Why it is built here and not downloaded: the published DLL only hooks the game when the game's
+# Omega Runner NG (-CurrentRunner, Omega\mods) maps the game under larp's image name, so it takes the
+# newest published Achievements.dll as it is, checked against GitHub's digest: no Rust, no build. The
+# names, Gamerscore and icons of the launcher's Achievements page come from the pinned v1.1.0 source.
+#
+# Why the legacy runner builds it instead: the published DLL only hooks the game when the game's
 # image has larp's name (larp-image-<hash>.dll). Darner maps the same game build under its own name
 # (darner-image-b99f876b74d4a77f.dll, same SizeOfImage, the game's libHttpClient at the very export
 # offsets the mod checks), so the release DLL would sit there showing nothing. This script takes the
@@ -43,6 +47,7 @@ if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyC
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
+. (Join-Path $PSScriptRoot 'Move-OmegaMods.ps1')
 $mods = Join-Path $omega $(if ($CurrentRunner) { 'mods' } else { 'darner/mods' })
 $dll = Join-Path $mods 'Achievements.dll'
 $marker = Join-Path $mods 'omega-meritline.txt'
@@ -57,11 +62,67 @@ if ($Remove) {
     return
 }
 
-# Runner NG uses the upstream larp image layout. Keep the source build
-# below for Darner and for older installations that need Omega's catalog.
-if ($CurrentRunner -and $ReleaseVersion -and ([version]($ReleaseVersion.TrimStart('v')) -gt [version]$version) -and
-    (Test-Path -LiteralPath $marker -PathType Leaf)) {
-    $tag = 'v' + $ReleaseVersion.TrimStart('v')
+function Get-TreeHash([string]$root) {
+    $root = (Resolve-Path -LiteralPath $root).Path.TrimEnd('\') + '\'
+    $lines = Get-ChildItem -LiteralPath $root -Recurse -File -Force |
+        ForEach-Object { '{0} {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash, $_.FullName.Substring($root.Length).Replace('\', '/') } |
+        Sort-Object { $_.Substring(65) } -CaseSensitive
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n") + "`n")
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '') } finally { $sha.Dispose() }
+}
+
+# The pinned source, in a folder of its own and checked file by file. Returns the unpacked crate.
+function Get-PinnedSource([string]$store) {
+    $zip = Join-Path $store "Meritline-$version.zip"
+    $null = New-Item -ItemType Directory -Force $store
+    if (!(Test-Path -LiteralPath $zip -PathType Leaf)) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$zip.part"
+        Move-Item -LiteralPath "$zip.part" -Destination $zip -Force
+    }
+    $unpacked = Join-Path $store 'src'
+    if (Test-Path -LiteralPath $unpacked) { Remove-Item -LiteralPath $unpacked -Recurse -Force }
+    Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+    $crate = Join-Path $unpacked "Meritline-$version"
+    if (!(Test-Path -LiteralPath (Join-Path $crate 'Cargo.toml'))) { throw "The Meritline $version archive has no Cargo.toml: not installed." }
+    $got = Get-TreeHash $crate
+    if ($got -ne $treeSha256) {
+        Remove-Item -LiteralPath $zip -Force
+        throw "The Meritline $version source does not match the pinned files ($got): not installed."
+    }
+    return $crate
+}
+
+# For the launcher's Achievements page: the English names and descriptions (src\catalog_en.tsv),
+# each one's Gamerscore (src\data.rs) and the 128 px icons, next to Meritline's own progress.txt.
+# They stay in the user's storage: the icons are the game's art, not Omega's to ship.
+function Save-LauncherCatalog([string]$crate) {
+    $shared = Join-Path $omega 'meritline'
+    $null = New-Item -ItemType Directory -Force (Join-Path $shared 'icons')
+    $scores = [Text.RegularExpressions.Regex]::Matches([IO.File]::ReadAllText((Join-Path $crate 'src/data.rs')), '\(\s*"(?:[^"\\]|\\.)*"\s*,\s*(\d+)\s*,') |
+        ForEach-Object { $_.Groups[1].Value }
+    $names = [IO.File]::ReadAllLines((Join-Path $crate 'src/catalog_en.tsv'), [Text.Encoding]::UTF8) | Where-Object { $_ -match '^\d+\t' }
+    if ($scores.Count -ne 54 -or $names.Count -ne 54) { throw "Meritline's achievement table is not 54 entries ($($scores.Count) scores, $($names.Count) names): not installed." }
+    $catalog = foreach ($line in $names) {
+        $id, $name, $how = $line.Split("`t", 3)
+        "$id`t$($scores[[int]$id - 1])`t$name`t$how"
+    }
+    [IO.File]::WriteAllLines((Join-Path $shared 'launcher-catalog.tsv'), [string[]]$catalog, (New-Object Text.UTF8Encoding $false))
+    Copy-Item -Path (Join-Path $crate 'icons/*.png') -Destination (Join-Path $shared 'icons') -Force
+}
+
+# Runner NG uses the upstream larp image layout, so the published DLL works there unchanged.
+if ($CurrentRunner) {
+    if ($ReleaseVersion) { $tag = 'v' + $ReleaseVersion.TrimStart('v') }
+    else {
+        # The public feed lists every release and does not count against GitHub's hourly API limit.
+        $feed = (Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/iamdopamine/Meritline/releases.atom' -TimeoutSec 30).Content
+        $tag = [regex]::Matches([string]$feed, 'releases/tag/(v1\.[0-9]+\.[0-9]+)"') | ForEach-Object { $_.Groups[1].Value } |
+            Sort-Object { [version]$_.Substring(1) } | Select-Object -Last 1
+        if (!$tag) { throw 'GitHub lists no Meritline release: not installed.' }
+    }
+    $null = New-Item -ItemType Directory -Force $mods
     $asset = & (Join-Path $PSScriptRoot 'Get-OmegaModReleaseAsset.ps1') -Repository 'iamdopamine/Meritline' -Tag $tag -Name 'Achievements.dll' -AllowPrerelease
     if (!(Test-Path -LiteralPath $dll -PathType Leaf) -and (Test-Path -LiteralPath "$dll.off" -PathType Leaf)) { $dll += '.off' }
     $temp = "$dll." + [guid]::NewGuid().ToString('N') + '.part'
@@ -73,20 +134,21 @@ if ($CurrentRunner -and $ReleaseVersion -and ([version]($ReleaseVersion.TrimStar
         }
         if (Test-Path -LiteralPath $dll -PathType Leaf) { [IO.File]::Replace($temp, $dll, "$dll.previous") }
         else { [IO.File]::Move($temp, $dll) }
-        [IO.File]::WriteAllText($marker, $ReleaseVersion.TrimStart('v'))
-        "Meritline $ReleaseVersion installed. Achievement progress was kept. In game: Home or the Xbox Guide button opens it."
+        [IO.File]::WriteAllText($marker, $tag.Substring(1))
+        "Meritline $tag installed. Achievement progress was kept. In game: Home or the Xbox Guide button opens it."
     } finally { [IO.File]::Delete($temp) }
-    return
-}
 
-function Get-TreeHash([string]$root) {
-    $root = (Resolve-Path -LiteralPath $root).Path.TrimEnd('\') + '\'
-    $lines = Get-ChildItem -LiteralPath $root -Recurse -File -Force |
-        ForEach-Object { '{0} {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash, $_.FullName.Substring($root.Length).Replace('\', '/') } |
-        Sort-Object { $_.Substring(65) } -CaseSensitive
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n") + "`n")
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '') } finally { $sha.Dispose() }
+    # The mod works without the launcher's Achievements page, so a failure here only leaves that out.
+    $shared = Join-Path $omega 'meritline'
+    if (!(Test-Path -LiteralPath (Join-Path $shared 'launcher-catalog.tsv') -PathType Leaf) -or
+        !(Test-Path -LiteralPath (Join-Path $shared 'icons') -PathType Container)) {
+        try {
+            $store = Join-Path (Get-OmegaModFolder 'meritline-build' $omega) $version
+            Save-LauncherCatalog (Get-PinnedSource $store)
+            Remove-Item -LiteralPath (Join-Path $store 'src') -Recurse -Force
+        } catch { "The launcher's Achievements page has no list yet: $($_.Exception.Message) Reinstall Meritline to try again." }
+    }
+    return
 }
 
 function Edit-Once([string]$file, [string]$old, [string]$new) {
@@ -99,26 +161,8 @@ function Edit-Once([string]$file, [string]$old, [string]$new) {
 $cargo = Get-Command cargo -ErrorAction SilentlyContinue
 if (!$cargo) { throw 'Meritline is built from source on this PC and needs Rust (rustup.rs): cargo was not found.' }
 
-# The source, in a folder of its own, checked before anything is built from it.
 $store = Join-Path (Get-OmegaModFolder 'meritline-build' $omega) $version
-$zip = Join-Path $store "Meritline-$version.zip"
-$null = New-Item -ItemType Directory -Force $store
-if (!(Test-Path -LiteralPath $zip -PathType Leaf)) {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$zip.part"
-    Move-Item -LiteralPath "$zip.part" -Destination $zip -Force
-}
-$unpacked = Join-Path $store 'src'
-if (Test-Path -LiteralPath $unpacked) { Remove-Item -LiteralPath $unpacked -Recurse -Force }
-Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
-$crate = Join-Path $unpacked "Meritline-$version"
-if (!(Test-Path -LiteralPath (Join-Path $crate 'Cargo.toml'))) { throw "The Meritline $version archive has no Cargo.toml: not installed." }
-$got = Get-TreeHash $crate
-if ($got -ne $treeSha256) {
-    Remove-Item -LiteralPath $zip -Force
-    throw "The Meritline $version source does not match the pinned files ($got): not installed."
-}
-
+$crate = Get-PinnedSource $store
 $runtime = Join-Path $crate 'src/runtime.rs'
 Edit-Once $runtime @'
     "larp-image-b99f876b74d4a77f.dll",
@@ -154,21 +198,7 @@ $null = New-Item -ItemType Directory -Force $mods
 Copy-Item -LiteralPath $built -Destination $dll -Force
 Copy-Item -LiteralPath (Join-Path $crate 'LICENSE') -Destination $store -Force
 
-# For the launcher's Achievements page: the English names and descriptions (src\catalog_en.tsv),
-# each one's Gamerscore (src\data.rs) and the 128 px icons, next to Meritline's own progress.txt.
-# They stay in the user's storage: the icons are the game's art, not Omega's to ship.
-$shared = Join-Path $omega 'meritline'
-$null = New-Item -ItemType Directory -Force (Join-Path $shared 'icons')
-$scores = [Text.RegularExpressions.Regex]::Matches([IO.File]::ReadAllText((Join-Path $crate 'src/data.rs')), '\(\s*"(?:[^"\\]|\\.)*"\s*,\s*(\d+)\s*,') |
-    ForEach-Object { $_.Groups[1].Value }
-$names = [IO.File]::ReadAllLines((Join-Path $crate 'src/catalog_en.tsv'), [Text.Encoding]::UTF8) | Where-Object { $_ -match '^\d+\t' }
-if ($scores.Count -ne 54 -or $names.Count -ne 54) { throw "Meritline's achievement table is not 54 entries ($($scores.Count) scores, $($names.Count) names): not installed." }
-$catalog = foreach ($line in $names) {
-    $id, $name, $how = $line.Split("`t", 3)
-    "$id`t$($scores[[int]$id - 1])`t$name`t$how"
-}
-[IO.File]::WriteAllLines((Join-Path $shared 'launcher-catalog.tsv'), [string[]]$catalog, (New-Object Text.UTF8Encoding $false))
-Copy-Item -Path (Join-Path $crate 'icons/*.png') -Destination (Join-Path $shared 'icons') -Force
-Remove-Item -LiteralPath $unpacked -Recurse -Force
+Save-LauncherCatalog $crate
+Remove-Item -LiteralPath (Join-Path $store 'src') -Recurse -Force
 [IO.File]::WriteAllText($marker, $version)
 "Meritline $version installed in $mods. In game: Ctrl+Shift+F11 or the Xbox Guide button opens it."

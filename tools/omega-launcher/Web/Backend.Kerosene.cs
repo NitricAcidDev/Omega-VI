@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -36,7 +35,7 @@ internal sealed partial class Backend
             installed,
             on = enabled,
             version = installed ? KeroseneVersion : null,
-            canChange = repo is not null && !kerosenePending && !keroseneMultiPending && !launchPending,
+            canChange = !kerosenePending && !keroseneMultiPending && !launchPending,
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
                 : keroseneMessage ?? ModSwitchText(installed, enabled, "Kerosene") ?? (installed
                     ? "Press F4 in a session with Kerosene enabled (controller: RB + d-pad left). Changes apply at the next launch."
@@ -47,7 +46,7 @@ internal sealed partial class Backend
 
     private async Task ChangeKeroseneAsync(bool remove, string? releaseVersion = null)
     {
-        if (repo is null || kerosenePending || keroseneMultiPending || launchPending) return;
+        if (kerosenePending || keroseneMultiPending || launchPending) return;
         if (RunnerIsRunning())
         {
             keroseneMessage = "Close the game before changing Kerosene.";
@@ -66,38 +65,14 @@ internal sealed partial class Backend
         kerosenePending = true;
         keroseneMessage = null;
         PushState();
-        string log = Path.Combine(StateDir, "kerosene.log");
         try
         {
-            Directory.CreateDirectory(StateDir);
-            var start = new ProcessStartInfo("powershell.exe")
-            {
-                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                "-File", Path.Combine(repo, "scripts", "Install-Kerosene.ps1"), "-RequireClosed" })
-                start.ArgumentList.Add(argument);
-            if (PreviewMode) start.ArgumentList.Add("-PreviewRunner");
-            if (remove) start.ArgumentList.Add("-Remove");
-            else
-            {
-                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "kerosene" && update.Available)?.Target
-                    ?? KeroseneVersion;
-                if (!string.IsNullOrWhiteSpace(releaseVersion))
-                {
-                    start.ArgumentList.Add("-ReleaseVersion");
-                    start.ArgumentList.Add(releaseVersion);
-                }
-            }
-            using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
-            var output = installer.StandardOutput.ReadToEndAsync();
-            var errors = installer.StandardError.ReadToEndAsync();
-            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
-            File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
-            keroseneMessage = installer.ExitCode == 0
+            var result = await RunModInstallerAsync("Install-Kerosene.ps1", "kerosene.log",
+                ["-RequireClosed", .. PreviewMode ? ["-PreviewRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()],
+                remove ? null : releaseVersion ?? ReleaseToInstall("kerosene", KeroseneVersion));
+            keroseneMessage = result.Ok
                 ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F4 in offline story mode; F5 toggles Omega's first person.")
-                : (remove ? "Could not remove Kerosene." : "Kerosene install failed.") + " See kerosene.log in Open logs.";
+                : result.Failure(remove ? "Could not remove Kerosene." : "Kerosene install failed.", "kerosene.log");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

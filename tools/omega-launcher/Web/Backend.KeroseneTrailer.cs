@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -25,7 +24,7 @@ internal sealed partial class Backend
             installed,
             on,
             experimental = true,
-            canChange = repo is not null && !keroseneTrailerPending && !kerosenePending && !keroseneMultiPending && !launchPending,
+            canChange = !keroseneTrailerPending && !kerosenePending && !keroseneMultiPending && !launchPending,
             text = keroseneTrailerPending ? (settings.TrailerTestOn ? "Building Kerosene with PR 254 on this PC. This takes a few minutes…" : "Restoring the official Kerosene…")
                 : keroseneTrailerMessage ?? (on
                     ? (installed
@@ -51,7 +50,7 @@ internal sealed partial class Backend
 
     private async Task ChangeKeroseneTrailerAsync(bool remove)
     {
-        if (repo is null || keroseneTrailerPending || kerosenePending || keroseneMultiPending || launchPending) return;
+        if (keroseneTrailerPending || kerosenePending || keroseneMultiPending || launchPending) return;
         if (RunnerIsRunning())
         {
             keroseneTrailerMessage = "Close the game before changing the Kerosene Trailer Editor PR Test.";
@@ -61,36 +60,14 @@ internal sealed partial class Backend
         keroseneTrailerPending = true;
         keroseneTrailerMessage = null;
         PushState();
-        string log = Path.Combine(StateDir, "kerosene-trailer-test.log");
         try
         {
-            Directory.CreateDirectory(StateDir);
-            var start = new ProcessStartInfo("powershell.exe")
-            {
-                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                "-File", Path.Combine(repo, "scripts", "Install-KeroseneTrailerTest.ps1"), "-RequireClosed" })
-                start.ArgumentList.Add(argument);
-            if (PreviewMode) start.ArgumentList.Add("-PreviewRunner");
-            if (remove) start.ArgumentList.Add("-Remove");
-            using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
-            var output = installer.StandardOutput.ReadToEndAsync();
-            var errors = installer.StandardError.ReadToEndAsync();
-            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
-            File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
-            string text = output.Result + errors.Result;
-            string? placed = text.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith("PR 254 could not be placed", StringComparison.Ordinal));
-            if (installer.ExitCode != 0 && !remove && placed is not null)
-                keroseneTrailerMessage = placed;
-            else if (installer.ExitCode != 0 && !remove && text.Contains("The Kerosene build failed"))
-                keroseneTrailerMessage = "PR 254 was placed in this Kerosene release, but it did not build, so nothing was installed. The official Kerosene is unchanged. See kerosene-trailer-test.log in Open logs.";
-            else
-            keroseneTrailerMessage = installer.ExitCode == 0
+            var result = await RunModInstallerAsync("Install-KeroseneTrailerTest.ps1", "kerosene-trailer-test.log",
+                ["-RequireClosed", .. PreviewMode ? ["-PreviewRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()]);
+            keroseneTrailerMessage = result.Ok
                 ? (remove ? "Official Kerosene restored. The PR 254 test build is gone."
                     : "Experimental Kerosene build with PR 254 installed. Press F4 in offline story mode; Vehicle > Trailer Management.")
-                : (remove ? "Could not restore the official Kerosene." : "The experimental build failed, so nothing was installed.") + " See kerosene-trailer-test.log in Open logs.";
+                : result.Failure(remove ? "Could not restore the official Kerosene." : "The experimental build was not installed.", "kerosene-trailer-test.log");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

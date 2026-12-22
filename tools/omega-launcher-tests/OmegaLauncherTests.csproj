@@ -14,10 +14,15 @@
     <Compile Include="../omega-launcher/Web/UpdateVersions.cs" Link="UpdateVersions.cs" />
     <Compile Include="../omega-launcher/StandaloneRelease.cs" Link="StandaloneRelease.cs" />
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />
+    <Compile Include="../omega-launcher/Web/ModScripts.cs" Link="ModScripts.cs" />
     <Compile Include="../omega-launcher/Web/RevivedLauncherToml.cs" Link="RevivedLauncherToml.cs" />
     <Compile Include="../omega-launcher/ModFolders.cs" Link="ModFolders.cs" />
     <Compile Include="../omega-launcher/LegacyNames.cs" Link="LegacyNames.cs" />
     <Compile Include="../omega-launcher/FolderLink.cs" Link="FolderLink.cs" />
     <Compile Include="../omega-launcher/RunnerFolder.cs" Link="RunnerFolder.cs" />
+    <!-- The mod install scripts and what they use (Web/ModScripts.cs), so mods install without a checkout. -->
+    <EmbeddedResource Include="../../scripts/Install-*.ps1;../../scripts/Move-OmegaMods.ps1;../../scripts/Get-OmegaModReleaseAsset.ps1;../../scripts/Set-KeroseneKeys.ps1" LogicalName="mod-scripts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../scripts/lib/Add-PatchByAnchors.ps1" LogicalName="mod-scripts/lib/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../scripts/kerosene-patches/*.patch" LogicalName="mod-scripts/kerosene-patches/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

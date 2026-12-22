@@ -26,6 +26,31 @@ the card says so; setup makes it again or asks for its drive. Storage location
 carries the junction to another drive and leaves the runner where it is.
 `tools/omega-launcher-tests` covers the moves.
 
+## Mod installs
+
+The Mods page runs `scripts/Install-*.ps1` from copies inside the launcher
+(`Web/ModScripts.cs`, `Web/Backend.ModInstaller.cs`). Each install unpacks
+them into a temporary folder and deletes it afterwards. Until 22 December
+2026 the launcher ran them from the checkout it sits in, so in a standalone
+launcher every Install button except SixM's was greyed out and installed mods
+were never updated.
+
+A new script, or a file a script loads from its own folder, must be embedded
+as `mod-scripts/...` in `OmegaLauncher.csproj` and in the test project.
+`tools/omega-launcher-tests` fails when one is missing. A failed install shows
+the script's own reason on the card and the full output in the mod's log.
+
+On Runner NG, Meritline is the newest published `Achievements.dll`, checked
+against GitHub's digest. It no longer needs Rust. The logs of an owner
+session on 20 December show that exact v1.7.0 file loaded by Runner NG, its
+hooks in place on `larp-image-b99f876b74d4a77f.dll` and 14 achievement
+reports read. The older note that it "only works under larp" was about the
+legacy runner, which names the image differently. A first install used to
+build v1.1.0 and stopped on a missing function. The list and icons of the
+Achievements page still come from the v1.1.0 source, checked file by file. The
+Trailer Editor test needs Git and the Visual Studio C++ tools and says so when
+they are missing.
+
 ## Update channels
 
 Stable is the default. Standalone setup downloads the published runner ZIP

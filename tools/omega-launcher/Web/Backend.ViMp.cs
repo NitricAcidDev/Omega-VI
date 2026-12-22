@@ -34,7 +34,7 @@ internal sealed partial class Backend
             pending = viMpPending,
             installed,
             version,
-            canChange = repo is not null && LaunchIdle,
+            canChange = LaunchIdle,
             on = settings.ViMpOn,
             canBrowse = installed && settings.ViMpOn && LaunchIdle && !RunnerIsRunning(),
             text = viMpPending ? "Changing the VI-MP installation…"
@@ -46,7 +46,7 @@ internal sealed partial class Backend
 
     private async Task ChangeViMpAsync(bool remove, string? releaseVersion = null)
     {
-        if (repo is null || !LaunchIdle) return;
+        if (!LaunchIdle) return;
         if (RunnerIsRunning())
         {
             viMpMessage = "Close the game before changing VI-MP.";
@@ -59,38 +59,13 @@ internal sealed partial class Backend
         PushState();
         try
         {
-            Directory.CreateDirectory(StateDir);
-            var start = new ProcessStartInfo("powershell.exe")
+            var result = await RunModInstallerAsync("Install-ViMp.ps1", "vi-mp.log",
+                remove ? ["-Remove"] : [], remove ? null : releaseVersion ?? ReleaseToInstall("viMp", ReadPinMarker(ViMpVersionFile)));
+            if (!result.Ok || (!remove && !ViMpInstalled))
             {
-                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                "RemoteSigned", "-File", Path.Combine(repo, "scripts", "Install-ViMp.ps1") })
-                start.ArgumentList.Add(argument);
-            if (remove) start.ArgumentList.Add("-Remove");
-            else
-            {
-                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "viMp" && update.Available)?.Target
-                    ?? ReadPinMarker(ViMpVersionFile);
-                if (!string.IsNullOrWhiteSpace(releaseVersion))
-                {
-                    start.ArgumentList.Add("-ReleaseVersion");
-                    start.ArgumentList.Add(releaseVersion);
-                }
-            }
-            using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
-            var output = installer.StandardOutput.ReadToEndAsync();
-            var errors = installer.StandardError.ReadToEndAsync();
-            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
-            File.WriteAllText(Path.Combine(StateDir, "vi-mp.log"), output.Result + Environment.NewLine + errors.Result);
-            bool installed = ViMpInstalled;
-            if (installer.ExitCode != 0 || (!remove && !installed))
-            {
-                viMpMessage = "Could not change VI-MP. See vi-mp.log in Open logs.";
+                viMpMessage = result.Failure(remove ? "Could not remove VI-MP." : "VI-MP install failed.", "vi-mp.log");
                 return;
             }
-
 
             viMpMessage = remove
                 ? "VI-MP removed. Freeroam data was kept."

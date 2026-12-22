@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
@@ -55,8 +54,8 @@ internal sealed partial class Backend
             installed,
             on = settings.MeritlineOn,
             version = installed ? MeritlineVersion : null,
-            canChange = repo is not null && !meritlinePending && !launchPending,
-            text = meritlinePending ? (installed ? "Removing Meritline…" : "Downloading Meritline's source and building it (about a minute)…")
+            canChange = !meritlinePending && !launchPending,
+            text = meritlinePending ? (installed ? "Removing Meritline…" : PreviewMode ? "Downloading and installing Meritline…" : "Downloading Meritline's source and building it (about a minute)…")
                 : meritlineMessage ?? ModSwitchText(installed, settings.MeritlineOn, "Meritline") ?? (installed
                     ? "Installed. In game: Home (Runner NG) or the Xbox Guide button opens the list. Switch it off or remove it to start without it."
                     : "Not installed: the game starts without it, at no cost."),
@@ -65,7 +64,7 @@ internal sealed partial class Backend
 
     private async Task ChangeMeritlineAsync(bool remove, string? releaseVersion = null)
     {
-        if (repo is null || meritlinePending || launchPending) return;
+        if (meritlinePending || launchPending) return;
         if (RunnerIsRunning())
         {
             meritlineMessage = "Close the game before changing Meritline.";
@@ -82,41 +81,19 @@ internal sealed partial class Backend
         meritlinePending = true;
         meritlineMessage = null;
         PushState();
-        string log = Path.Combine(StateDir, "meritline.log");
         try
         {
-            Directory.CreateDirectory(StateDir);
-            var start = new ProcessStartInfo("powershell.exe")
-            {
-                WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                "-File", Path.Combine(repo, "scripts", "Install-Meritline.ps1"), "-RequireClosed" })
-                start.ArgumentList.Add(argument);
-            if (PreviewMode) start.ArgumentList.Add("-CurrentRunner");
-            if (remove) start.ArgumentList.Add("-Remove");
-            else
-            {
-                releaseVersion ??= modUpdates?.FirstOrDefault(update => update.Id == "meritline" && update.Available)?.Target
-                    ?? MeritlineVersion;
-                if (!string.IsNullOrWhiteSpace(releaseVersion))
-                {
-                    start.ArgumentList.Add("-ReleaseVersion");
-                    start.ArgumentList.Add(releaseVersion);
-                }
-            }
-            using var installer = Process.Start(start) ?? throw new IOException("Could not start the installer.");
-            var output = installer.StandardOutput.ReadToEndAsync();
-            var errors = installer.StandardError.ReadToEndAsync();
-            await Task.WhenAll(output, errors, installer.WaitForExitAsync());
-            File.WriteAllText(log, output.Result + Environment.NewLine + errors.Result);
-            if (installer.ExitCode == 0 && PreviewMode)
+            // Without a known release the script asks GitHub for the newest one itself.
+            var result = await RunModInstallerAsync("Install-Meritline.ps1", "meritline.log",
+                ["-RequireClosed", .. PreviewMode ? ["-CurrentRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()],
+                remove ? null : releaseVersion ?? upstreamModTags.GetValueOrDefault("meritline"));
+            if (result.Ok && PreviewMode)
                 File.WriteAllText(Path.Combine(PreviewRoot, "meritline-imported.txt"), "1");
-            meritlineMessage = installer.ExitCode == 0
+            meritlineMessage = result.Ok
                 ? (remove ? "Meritline removed. The game starts without it."
-                    : "Meritline installed. In game: Home (Runner NG) or the Xbox Guide button.")
-                : (remove ? "Could not remove Meritline." : "Meritline install failed.") + " See meritline.log in Open logs.";
+                    : settings.MeritlineOn ? "Meritline installed. In game: Home (Runner NG) or the Xbox Guide button."
+                    : "Meritline installed. Load Meritline is off: switch it on to use it.")
+                : result.Failure(remove ? "Could not remove Meritline." : "Meritline install failed.", "meritline.log");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
