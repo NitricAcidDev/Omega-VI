@@ -40,6 +40,17 @@ Still open: the Trailer Editor PR Test cannot be installed with Kerosene
 stays. Refresh `scripts/kerosene-patches/254-trailer-management.patch` when
 the pull request is updated.
 
+## Antivirus blocked a mod update · 22 December 2026
+
+Microsoft Defender quarantined the download of Meritline 1.8.0 (a third-party
+mod) as `Trojan:Win32/Wacatac.C!ml`, a machine-learning detection. The
+installed 1.7.0 was untouched. The install log reported a checksum mismatch
+because the blocked file could not be read, and the automatic mod update
+fetched it again every five minutes. The automatic update now tries a failed
+release once (`mod-updates-failed.txt` in Omega's storage folder); **Update**
+still retries. Compiles; not yet seen against a blocked download. Whether the
+1.8.0 file is safe is not verified.
+
 ## Unfocused launcher went blank during gameplay
 
 The host's background timer hid the WebView whenever a runner was active
