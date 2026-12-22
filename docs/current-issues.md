@@ -315,6 +315,44 @@ menu. The mod submits its menu from a ViceHook script loop. ViceHook source says
 alter saving or close the map automatically as a speculative fix. Inspect the
 ViceHook drawing/composition path, then check confirmation and Save & Exit from
 both gameplay and the pause map. No in-game validation has been performed.
+## Pipelines compile for a long time after Warm-up · 22 December 2026
+
+Warm-up translated the shaders, but the game made its pipelines itself and
+held the loading screen until all of them were made: up to 94,000 listed by
+earlier runs, of which about 6,000 were ever drawn in play on one PC.
+
+- **Patch 211, start:** the start waits for the needed pipelines only: every
+  compute one (2,682), those drawn in earlier runs and those named by a list
+  in the runner (`pipeline/make/known_pipelines.txt`, 8-digit key prefixes).
+  One worker makes the rest behind the game and pauses below 4 GiB of free
+  RAM. `OMEGA_PIPELINE_EARLY_START=0` waits for everything again.
+- **Patch 211, Warm-up:** it also makes the game's own compute pipelines and,
+  once a run has written its list, the needed graphics ones.
+  `OMEGA_PREPARE_PIPELINES=0` turns that off.
+- **Patch 210, links:** Warm-up read the screen effects from the title's own
+  settings file, the game from the launcher's (`OMEGA_GRAPHICS_FILE`). With
+  one of them off, the game did not find those programs. The shader cache
+  names also followed the line endings of the runner's sources, so a local
+  build did not find a downloaded build's shaders. The output resolution no
+  longer discards the list of pipelines already on disk.
+
+The names of the shader cache change once with patch 210, so
+`shaderCacheRevision` went from 1 to 2: the installed runner found none of
+the new runner's shaders in a shared folder, the new one all of them.
+
+**Tested on 22 December** with an empty cache folder and a copied save
+([numbers](performance.md#pipelines-the-start-waits-for-patches-210-and-211--22-december-2026)):
+the game found every prewarmed shader and went into the world with 75,981
+pipelines still to make. A few draws were dropped for one in the first half
+minute.
+
+**Open:** on a PC that never ran the game, Warm-up cannot make the graphics
+pipelines yet, because their description comes from the first run. That first
+start still compiles about 6,000 of them, and with little free RAM only one or
+two threads do it. In the test that took over ten minutes. Running Warm-up a
+second time after that start finishes them. Hitches show in the first minute
+in the world when a pipeline is needed that was not known.
+
 ## Maintain this file
 
 - Add newly discovered issues here with the affected build, profile, symptom, and best known way to reproduce them. Update the existing entry when new captures or logs change the diagnosis.

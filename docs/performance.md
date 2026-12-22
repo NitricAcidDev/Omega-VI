@@ -2749,3 +2749,33 @@ DLSS Quality, 6x frame generation), standing, 240 s after 30 s of warm-up, one r
 Patch 200 makes no difference in a 4-minute run: the evicted BLAS set it keeps apart is small
 early on and grows with play time (135,000 after 2.5 h in the owner's 9 December session). The
 sampling profiler, which the owner's settings had on, costs about 6 % (21.8 against 20.6 FPS).
+
+## Pipelines the start waits for, patches 210 and 211 · 22 December 2026
+
+One PC (12 threads, RTX 5060 Ti, 30.9 GB RAM), an empty cache folder, a copied
+save, 1920x1080, no mods. Another game was open the whole time and left
+4 to 6 GB of RAM, so these are times for a PC short of memory.
+
+| Step | Result |
+| --- | --- |
+| Warm-up, everything empty | 24 min: 25,754 shaders translated, 2,589 compute pipelines kept |
+| First start | stopped at 10 min, still compiling with 2 workers; about 3,750 graphics pipelines made in 8 min, 77,020 left in the queue |
+| Second Warm-up | 89 s: 209 pipelines made, 4,651 already on disk |
+| Second start, 1 to 3 workers | known pipelines ready 51 s after the queue opened, world after 82 s, 75,981 left for later |
+
+In the second start 8,191 shaders came from the cache and none was translated.
+In two minutes of play, two of the 5 second reports counted draws dropped for
+a missing pipeline: 10 a frame right after the world appeared, 1 a frame half
+a minute later. 26 frames took over 66 ms, 12 of them while waiting for a
+pipeline; the longest, 1.5 s, came as the world appeared. The last minute had
+6, none for a pipeline.
+The frame rate of this run says nothing, as the other game used the GPU too.
+
+At the first start's speed the former wait for all 81,000 pipelines would have
+taken close to three hours (calculated, not run).
+
+Windows keeps a shader cache of its own for each program folder
+(`D3DSCache`), and only one thread at a time can write to it. In an offline
+run with an empty one it held the workers up for about 1 % of the time, so it
+was left alone. One start of an earlier test build stood still for 30 s with
+seven of eight workers waiting for it; the cause is not known.

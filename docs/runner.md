@@ -172,6 +172,12 @@ Set `OMEGA_WARM_REPLACEMENTS=0` to compare with the original preloader.
 Look for `shader skipped` and `pipeline refused` in the warm-up log to
 distinguish translation failures from host pipeline creation failures.
 
+The start waits for the pipelines the game is known to use and makes the rest
+behind the game (patch 211). `OMEGA_PIPELINE_EARLY_START=0` waits for all of
+them. Warm-up also makes the needed ones; `OMEGA_PREPARE_PIPELINES=0` leaves
+them to the game. Patch 210 changes the names in the shader cache once, so
+`shaderCacheRevision` is 2.
+
 Use the Legacy launcher for comparison while verifying the start screen,
 F1, F3 and multiplayer in the default runner.
 Compare the same scene and graphics settings with Frame
