@@ -69,7 +69,7 @@ const TABS: [&str; 8] = [
 const CONTROLS_PAGE: usize = 6;
 const PAGE_COUNT: usize = TABS.len();
 /// The pages as the menu shows them, grouped as the launcher's settings are.
-const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 2, 1, 4, 7, 6, 5, 3];
+pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 2, 1, 4, 7, 6, 5, 3];
 
 fn next_page(page: usize, forward: bool) -> usize {
     let at = PAGE_ORDER.iter().position(|&p| p == page).unwrap_or(0);

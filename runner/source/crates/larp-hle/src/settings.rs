@@ -2447,7 +2447,7 @@ mod tests {
             .position(|s| s.target == Target::PerfAlerts)
             .unwrap();
         press(TOGGLE);
-        for _ in 0..page {
+        for _ in 0..menu::PAGE_ORDER.iter().position(|&p| p == page).unwrap() {
             press(menu::NEXT_PAGE);
         }
         for _ in 0..=row {
@@ -2524,7 +2524,7 @@ mod tests {
             .position(|s| s.target == Target::PanelScale)
             .unwrap();
         press(TOGGLE);
-        for _ in 0..page {
+        for _ in 0..menu::PAGE_ORDER.iter().position(|&p| p == page).unwrap() {
             press(menu::NEXT_PAGE);
         }
         press(DOWN);
@@ -2775,7 +2775,7 @@ mod tests {
             input(0, false);
         };
         press(TOGGLE);
-        press(RIGHT);
+        // Lighting stands next to Picture, the first page.
         press(RIGHT);
         assert!(!larp_gpu::rr::asked());
         press(DOWN);
