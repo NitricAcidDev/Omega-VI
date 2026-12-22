@@ -286,6 +286,13 @@ Patch 31 (Series X 1920x1080 output) now uses upstream's output-sized UI pool; u
 refuses outputs under 1440 lines. Patches 53-57 were added with the move: 53 recovers the frame
 generation multiplier, 54-57 are Codex's opt-in write-watch, RAM, VRAM and TLAS-view changes.
 
+### Base 0.9.0 (22 December)
+
+Runner NG is now built on upstream 0.9.0 with seven patches by topic. Which
+earlier patch went where, and which the upstream replaced, is in
+[the port notes](upstream-090-port.md). The sections below describe the 0.7.3
+patches by their old numbers.
+
 ### GPU defaults (patch 92)
 
 Patch 92 turns on three GPU-side changes that upstream 0.7.3 ships off or never

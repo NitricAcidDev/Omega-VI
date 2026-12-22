@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "shaderCacheRevision": 2,
+  "shaderCacheRevision": 3,
   "name": "Omega Runner NG",
   "note": "Everything the runner build needs to know: where the code comes from (sources, pinned to commits), which patch sets go on top, and how the result is packaged. scripts/Build-OmegaRunnerNG.ps1 reads this file. docs/runner-build.md explains how to add a feature from another repository.",
 
@@ -38,10 +38,10 @@
       "id": "base",
       "kind": "base",
       "enabled": true,
-      "repository": "https://github.com/skuza-oss/vodka.git",
-      "ref": "v0.7.3",
-      "commit": "8ae22b02f19c15bf0da60a8f0d4fb076004e88f7",
-      "cache": "upstream-073",
+      "repository": "https://git.vodka.build/skuza/vodka.git",
+      "ref": "v0.9.0",
+      "commit": "e71f45ab581e2a6e4562e3dd4413ee72a29add5b",
+      "cache": "upstream-090",
       "credit": "Vodka by skuza-oss, GPL-3.0"
     }
   ],
@@ -81,7 +81,8 @@
       { "from": "{source}/LICENSE", "to": "{slot}", "required": true },
       { "from": "{source}/crates/larp-gpu/d3d12ma/LICENSE.txt", "to": "{slot}/licenses/D3D12MA-LICENSE.txt", "required": true },
       { "from": "{source}/crates/larp-gpu/d3d12ma/NOTICES.txt", "to": "{slot}/licenses/D3D12MA-NOTICES.txt", "required": true },
-      { "from": "{source}/crates/larp-ultrawide/CREDITS.txt", "to": "{slot}/licenses/CREDITS.txt", "required": true }
+      { "from": "{source}/crates/larp-ultrawide/CREDITS.txt", "to": "{slot}/licenses/CREDITS.txt", "required": true },
+      { "from": "{source}/crates/larp-overlay/assets/OFL.txt", "to": "{slot}/licenses/OVERLAY-FONTS-OFL.txt", "required": true }
     ],
     "runtimes": {
       "script": "{source}/scripts/get-runtimes.ps1",

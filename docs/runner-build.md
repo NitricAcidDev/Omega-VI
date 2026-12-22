@@ -90,7 +90,7 @@ and say what to take from it:
 
 ```json
 "sources": [
-  { "id": "base", "kind": "base", "enabled": true, "repository": "https://github.com/…", "ref": "v0.7.3", "commit": "<40 hex>", "cache": "upstream-073" },
+  { "id": "base", "kind": "base", "enabled": true, "repository": "https://github.com/…", "ref": "v0.9.0", "commit": "<40 hex>", "cache": "upstream-090" },
   {
     "id": "other-project",
     "kind": "overlay",
