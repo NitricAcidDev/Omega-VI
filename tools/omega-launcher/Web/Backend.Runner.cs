@@ -485,6 +485,8 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
+        // Single player only: a multiplayer session never has VISE beside the runner.
+        if (PrepareVise(slot, storyStart && !viMp) is { } viseError) return new { toast = viseError };
         if (viMpBrowser)
         {
             using var browser = OpenViMpBrowser(start);

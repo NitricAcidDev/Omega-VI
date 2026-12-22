@@ -58,6 +58,53 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
     finally { Directory.Delete(root, true); }
 }
 
+// A loader that lives beside the runner (VISE) is there for one start and keeps the player's files.
+if (OperatingSystem.IsWindows())
+{
+    string root = Directory.CreateTempSubdirectory("omega-loader-test-").FullName;
+    string bundle = Path.Combine(root, "bundle"), user = Path.Combine(root, "user"), runner = Path.Combine(root, "runner");
+    var spec = new ProxyLoaderSpec("Test", "proxy.dll", ["proxy.dll", "core.dll"], ["profiles"],
+        ["plugins"], ["test.ini"], ["plugins/extra.asi"]);
+    void Put(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); }
+    try
+    {
+        foreach (string name in new[] { "proxy.dll", "core.dll", "test.ini", "profiles/1.json", "plugins/menu.asi", "plugins/extra.asi", "plugins/menu.ini" })
+            Put(Path.Combine(bundle, name), "one");
+        Directory.CreateDirectory(runner);
+        Put(Path.Combine(runner, "runner.exe"), "exe");
+        ProxyLoader.Seed(spec, bundle, user);
+        Check(File.Exists(Path.Combine(user, "plugins", "menu.asi")) && File.Exists(Path.Combine(user, "plugins", ".disabled", "extra.asi"))
+            && !File.Exists(Path.Combine(user, "plugins", "extra.asi")), "A loader's plugins are copied out, the unwanted one switched off");
+        Put(Path.Combine(user, "plugins", "menu.ini"), "mine");
+        Put(Path.Combine(bundle, "plugins", "menu.asi"), "two");
+        ProxyLoader.Seed(spec, bundle, user);
+        Check(File.ReadAllText(Path.Combine(user, "plugins", "menu.ini")) == "mine"
+            && File.ReadAllText(Path.Combine(user, "plugins", "menu.asi")) == "two", "An update replaces plugins and keeps settings");
+
+        ProxyLoader.Attach(spec, bundle, user, runner);
+        Check(File.Exists(Path.Combine(runner, "proxy.dll")) && File.Exists(Path.Combine(runner, "profiles", "1.json"))
+            && File.Exists(Path.Combine(runner, "plugins", "menu.asi")), "The loader is beside the runner for a start");
+        Put(Path.Combine(runner, "test.ini"), "changed in game");
+        Put(Path.Combine(runner, "plugins", "new.ini"), "saved in game");
+        ProxyLoader.Detach(spec, user, runner);
+        Check(Directory.EnumerateFileSystemEntries(runner).Select(Path.GetFileName).SequenceEqual(["runner.exe"]),
+            "Afterwards the runner folder is as before");
+        Check(File.ReadAllText(Path.Combine(user, "test.ini")) == "changed in game"
+            && File.Exists(Path.Combine(user, "plugins", "new.ini")), "What the game changed is kept");
+
+        Put(Path.Combine(runner, "proxy.dll"), "by hand");
+        bool refused = false;
+        try { ProxyLoader.Attach(spec, bundle, user, runner); } catch (IOException) { refused = true; }
+        ProxyLoader.Detach(spec, user, runner);
+        Check(refused && File.ReadAllText(Path.Combine(runner, "proxy.dll")) == "by hand", "A hand-made install is left alone");
+    }
+    finally
+    {
+        ProxyLoader.Detach(spec, user, runner);
+        Directory.Delete(root, true);
+    }
+}
+
 // Mods install from the scripts inside the launcher, so they work without a checkout beside it.
 {
     var assembly = System.Reflection.Assembly.GetExecutingAssembly();
@@ -65,7 +112,7 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
     try
     {
         ModScripts.Unpack(assembly, folder);
-        string[] installers = ["Kerosene", "KeroseneMulti", "KeroseneTrailerTest", "Meritline", "ReVivedMP", "ViMp"];
+        string[] installers = ["Kerosene", "KeroseneMulti", "KeroseneTrailerTest", "Meritline", "ReVivedMP", "VISE", "ViMp"];
         Check(installers.All(name => File.Exists(Path.Combine(folder, $"Install-{name}.ps1"))), "Every mod's install script is inside the launcher");
         // Everything a script loads from its own folder has to travel with it.
         var missing = Directory.EnumerateFiles(folder, "*.ps1", SearchOption.AllDirectories)

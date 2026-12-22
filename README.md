@@ -264,6 +264,7 @@ own settings but loads nothing from the next start on.
 | Mod | What it does | Switch | In game |
 | --- | --- | --- | --- |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit | A story-mode mod menu: vehicles, weapons, wardrobe, teleports, noclip and more, offline only. Recommended: it fixes the game's weather bug. Leave its **Fix Game Weather** off for now (in Kerosene 0.13.0 it stalls the game under Omega) | **Load Kerosene** | **F4** (controller: RB + d-pad left); **F5** toggles Omega's first-person view |
+| [VISE](https://github.com/letilav0/VISE) by letilav0 | Useful for manually installed mods that need it: loads ASI plugins and Luau scripts, with a trainer menu. Single player only | **Load VISE** | **Insert** |
 | [Meritline](https://github.com/iamdopamine/Meritline) by iamdopamine | Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore. Unlocks are kept in Omega's folder. Sandbox never unlocks achievements | **Load Meritline** | **Home** or the Xbox Guide button; Ctrl+Shift+F11 |
 | DLSS neural rendering | NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card, and your own NVIDIA-signed `nvngx_dlssnr.dll`: Omega never downloads or ships it | **Neural rendering** (also live in F1) | F1 |
 | Custom mods | Your own compatible `.asi` or `.dll` files in the mods folder (the card appears when there are some), picked up on the next story launch | | |

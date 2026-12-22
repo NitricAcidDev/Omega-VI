@@ -1486,6 +1486,7 @@ function buildMods() {
     ["viMp", "ViMpOn", "Load VI-MP", "Uses the VI-MP freeroam profile on the next launch."],
     ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
+    ["vise", "ViseOn", "Load VISE", "Off: VISE stays installed but does not load. Single player only."],
     ["customMods", "CustomModsOn", "Load custom mods", "Load compatible mods from the custom folder.", null],
   ]) {
     const item = { key, label, type: "toggle", needs, help, noDefault: true };
@@ -1525,6 +1526,12 @@ function buildMods() {
   $("#meritlineInstall").onclick = () => run("meritlineInstall");
   $("#meritlineRemove").onclick = () => run("meritlineRemove");
   $("#meritlineSource").onclick = () => run("url", { url: "https://github.com/iamdopamine/Meritline" });
+
+  // VISE (someone else's script and plugin loader): scripts/Install-VISE.ps1 downloads or removes it.
+  $("#viseInstall").onclick = () => run("viseInstall");
+  $("#viseRemove").onclick = () => run("viseRemove");
+  $("#viseOpen").onclick = () => run("open", { what: "vise" });
+  $("#viseSource").onclick = () => run("url", { url: "https://github.com/letilav0/VISE" });
 
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
@@ -1925,6 +1932,16 @@ function renderState() {
 
   renderPlaytime(s.playtime || {});
   renderAchievements(s.achievements || {});
+
+  const vs = s.vise || {};
+  $("#viseText").textContent = vs.text || "";
+  $("#viseChip").textContent = vs.installed ? "Installed" + (vs.version ? " " + vs.version : "") + (vs.on === false ? " · off" : "") : "Not installed";
+  $("#viseChip").className = "chip " + (vs.installed && vs.on !== false ? "good" : "");
+  $("#viseInstall").textContent = vs.installed ? "Reinstall" : "Install VISE";
+  $("#viseInstall").disabled = !vs.canChange;
+  $("#viseRemove").hidden = !vs.installed;
+  $("#viseRemove").disabled = !vs.canChange;
+  $("#viseOpen").hidden = !vs.installed;
 
   const ml = s.meritline || {};
   $("#meritlineText").textContent = ml.text || "";
