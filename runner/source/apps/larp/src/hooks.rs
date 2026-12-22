@@ -2,6 +2,9 @@
 //! the build is `larp_game::hooks`, the detours are the loader's, and
 //! what a hook learns goes to the graphics side.
 
+#[path = "rt_denoise.rs"]
+mod rt_denoise;
+
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -21,9 +24,52 @@ fn opt_fence_wait_enabled() -> bool {
     }
 }
 
+// The supported image has a single float limiting the simulation time
+// advanced per render step. Raise it only in an explicitly offline session.
+fn allow_longer_simulation_step(blake3_hex: &str, base: usize) {
+    const TITLE: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
+    const CAP_OFFSET: usize = 0x0615_9ec0;
+    const STOCK: f32 = 1.0 / 15.0;
+    const LIMIT: f32 = 0.150;
+    if blake3_hex != TITLE
+        || !std::env::var("OMEGA_OFFLINE_SESSION").is_ok_and(|v| v == "1")
+        || std::env::var("OMEGA_SESSION_MULTIPLAYER").is_ok_and(|v| v == "1")
+        || std::env::var("OMEGA_SIMULATION_STEP").is_ok_and(|v| v.trim() == "0")
+    {
+        return;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualProtect(address: *const c_void, size: usize, protection: u32, old: *mut u32) -> i32;
+    }
+    // SAFETY: the prepared module's identity was checked above and the
+    // title threads have not started; the offset names one aligned float.
+    unsafe {
+        let cap = (base + CAP_OFFSET) as *mut f32;
+        if cap.read().to_bits() != STOCK.to_bits() {
+            tracing::warn!("Simulation timing: stock step cap was not found; leaving it alone");
+            return;
+        }
+        let mut protection = 0;
+        if VirtualProtect(cap.cast(), size_of::<f32>(), 0x04, &mut protection) == 0 {
+            tracing::warn!("Simulation timing: could not make the step cap writable");
+            return;
+        }
+        cap.write(LIMIT);
+        let mut ignored = 0;
+        if VirtualProtect(cap.cast(), size_of::<f32>(), protection, &mut ignored) == 0 {
+            tracing::warn!("Simulation timing: could not restore the original page protection");
+        }
+        tracing::info!("Simulation timing: offline step cap raised to 150 ms");
+    }
+}
+
 /// Installs the native WaitOnAddress fence wait on the supported retail build
 /// unless disabled via `LARP_OPT_FENCE_WAIT=0` (`larpcity/larp#4477`).
 pub fn fence_wait(blake3_hex: &str, base: usize) {
+    allow_longer_simulation_step(blake3_hex, base);
+    rt_denoise::start(blake3_hex, base);
     // The title's recursive locks also wait when GPU fence detours are off.
     watchdog_lock::install(blake3_hex, base);
     watchdog_table::install(blake3_hex, base);
@@ -3158,7 +3204,10 @@ static FIRST_PERSON_MODE_AT: AtomicUsize = AtomicUsize::new(0);
 /// At the entry of the title's camera selector, on its camera thread: the
 /// view mode is held at first person or given back
 /// (`larp_hle::firstperson`).
-extern "C" fn first_person_selecting() {
+extern "C" fn first_person_selecting(director: usize) {
+    // Omega: the selector's first argument (rcx, kept by the naked entry)
+    // is the title's camera director.
+    larp_hle::firstperson::watch(director);
     // SAFETY: the title's own accessor, which takes no arguments, called on the camera thread
     // as the title calls it.
     let state = unsafe { std::mem::transmute::<usize, extern "C" fn() -> usize>(FIRST_PERSON_STATE.load(Ordering::Acquire)) }();
@@ -3214,7 +3263,7 @@ extern "C" fn first_person_select() {
 
 /// Detours the title's camera selector in the image at `base`, if it is a
 /// build we have it for: the `first_person` option (the settings file, the
-/// menu's row, F7) then switches the title's first-person view. Call
+/// menu's row, or F5 in gameplay) then switches the title's first-person view. Call
 /// before the title runs.
 pub fn first_person(blake3_hex: &str, base: usize) {
     let Some(p) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.first_person.as_ref()) else {
@@ -3230,7 +3279,8 @@ pub fn first_person(blake3_hex: &str, base: usize) {
         larp_loader::detour(base + f.rva, f.entry, f.rip_relative, first_person_select as *const () as usize, &FIRST_PERSON_SELECT)
     } {
         Ok(()) => {
-            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F7 or the menu)", f.rva);
+            larp_hle::firstperson::mark_available();
+            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F5, F7 or the menu)", f.rva);
             // SAFETY: same idle, hash-identified image as the selector above.
             unsafe { crate::first_person_fov::install(blake3_hex, base) };
         }

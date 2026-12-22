@@ -66,6 +66,12 @@ fn start_pgo_flusher() {
     });
 }
 
+#[cfg(windows)]
+#[path = "omega_scripthook_host.rs"]
+mod omega_scripthook_host;
+#[path = "sandbox_achievements.rs"]
+mod sandbox_achievements;
+
 pub fn run(
     exe: &Path,
     unimplemented: Unimplemented,
@@ -82,8 +88,13 @@ pub fn run(
     use larp_hle::{HleResolver, HostPolicy};
     use larp_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
 
+    // The runner's taskbar identity, before any window of this process.
+    #[cfg(windows)]
+    larp_hle::modules::lifecycle::claim_app_id();
     // A title that relaunched itself: the old process must be gone first.
     larp_hle::modules::lifecycle::wait_for_previous();
+    anyhow::ensure!(larp_hle::modules::lifecycle::wait_for_multiplayer_story(),
+        "The story session did not close before the multiplayer launch.");
     let cfg = larp_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let mut prepared = larp_loader::prepare(&original)?;
@@ -145,7 +156,20 @@ pub fn run(
     if title.id != 0 {
         preserve_zero_title_data(&cfg.data_dir, title.id);
     }
-    let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
+    let manifest = find_title_manifest(title_dir)
+        .and_then(|path| fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    larp_hle::discord::start(larp_hle::discord::title_name(&manifest).unwrap_or_default(), title.store_id.clone());
+    let storage = match std::env::var_os("OMEGA_SHARED_TITLE_STORAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        Some(path) => {
+            std::fs::create_dir_all(&path)?;
+            path
+        }
+        None => cfg.data_subdir(&format!("{:08X}/storage", title.id))?,
+    };
     println!(
         "title          {:08X}, storage {} ({} MB)",
         title.id,
@@ -156,6 +180,7 @@ pub fn run(
     larp_hle::modules::files::mount_at('G', title_dir);
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
     larp_hle::modules::files::mount_at('T', &temp);
+    larp_hle::modules::display::configure_photo_exports(&storage, exe, title.id);
     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
     larp_hle::console::set(match console {
         Console::SeriesX => larp_hle::console::Console::SeriesX,
@@ -316,9 +341,24 @@ pub fn run(
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.
-    let settings = larp_hle::runtime::title().settings_file();
+    let settings = larp_hle::settings::settings_file(&larp_hle::runtime::title());
     let evidence = crate::evidence::begin(&settings, false)?;
     larp_hle::settings::load(settings);
+    #[cfg(windows)]
+    larp_gpu::overlay::start::native_prompts(|device, choose| {
+        use larp_game::prompts::{hook, menu};
+        use larp_gpu::overlay::start::Device;
+        match device {
+            Device::Keys => menu::key_picture(if choose { "↵" } else { "Esc" }),
+            Device::Xbox | Device::PlayStation => {
+                use larp_core::pad::PadControl;
+                let movie = hook::menu_icon_movie()?;
+                let control = if choose { PadControl::A } else { PadControl::B };
+                menu::pad_picture(&movie, device == Device::PlayStation, control)
+            }
+        }
+    });
+    larp_gpu::overlay::start::arm();
     larp_loader::report_crashes();
     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
         if larp_loader::enable_parachute_guard(&hash, image.base()) {
@@ -350,6 +390,7 @@ pub fn run(
     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::streamed_final(&hash, image.base());
+    crate::hooks::first_person(&hash, image.base());
     larp_hle::mouselook::install_for(&hash, image.base());
     larp_hle::vehicle::install_for(&hash, image.base());
     larp_hle::native_actions::install_for(&hash, image.base());
@@ -360,6 +401,8 @@ pub fn run(
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
     let rr_at_start = dlss(&hash, &image)?;
+    // Omega: in Sandbox, achievement progress goes past an achievements mod (its list stays).
+    sandbox_achievements::install(&image);
     // The upscaler is optional. The GPU is required for CPU-addressed
     // textures, including the first water readback. Stop before spawn_main
     // with the original initialization error instead of aborting there.
@@ -374,7 +417,6 @@ pub fn run(
     crate::hooks::reflection_tiles(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
-    crate::hooks::first_person(&hash, image.base());
     crate::hooks::turn_limit(&hash, image.base());
     // SAFETY: this image is mapped for the original hash, before any title thread starts.
     unsafe { crate::batch_contexts::install(&hash, image.base()) };
@@ -406,6 +448,8 @@ pub fn run(
         late.load(file, show).map_err(|e| format!("{e:#}"))
     }));
     // SAFETY: imports are bound; from here on we run title code.
+    #[cfg(windows)]
+    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);
     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_main_thread)? };
     let code = main
         .join()
@@ -413,6 +457,7 @@ pub fn run(
     // A direct entry-point return bypasses the CRT exit hook. Drain before
     // the loader's atexit handler ends the other threads.
     larp_hle::modules::lifecycle::drain_saves();
+    larp_hle::flush_playtime();
     larp_gpu::dlss::nr::clean_exit(code);
     if code == 0 {
         crate::evidence::end();

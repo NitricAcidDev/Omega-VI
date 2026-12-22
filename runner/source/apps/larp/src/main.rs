@@ -82,9 +82,9 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
 
 #[derive(Parser)]
 #[command(
-    name = "vodka",
+    name = "omega",
     version,
-    about = "VODKA - Run an Xbox Series title natively on Windows"
+    about = "Omega VI runner"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -123,6 +123,9 @@ enum Command {
         #[arg(long, default_value_t = 24)]
         blocks: u32,
     },
+    /// Print the supported graphics settings for the launcher.
+    GraphicsCatalog,
+
     /// Summarise one PE image: headers, sections, imports, TLS, build id.
     Inspect {
         file: PathBuf,
@@ -288,6 +291,50 @@ enum Console {
     SeriesS,
 }
 
+/// Emit one tab-separated row per setting. The launcher records these rows
+/// alongside the runner so it can open without starting another process.
+fn graphics_catalog() -> Result<()> {
+    use std::io::{self, Write};
+    use larp_game::settings::{Page, When, SETTINGS};
+
+    let mut output = io::stdout().lock();
+    for setting in SETTINGS.iter().filter(|setting| !setting.ini_only()) {
+        let page = match setting.page {
+            Page::Picture => "picture",
+            Page::Untested => "untested",
+        };
+        let (when, reason) = match setting.when {
+            When::Now => ("live", ""),
+            When::Reset => ("frame-reset", ""),
+            When::Start(reason) => ("restart", reason),
+        };
+        let choices: Vec<_> = setting.choices.iter().map(|choice| choice.text).collect();
+        let fields = [
+            setting.key,
+            page,
+            setting.label,
+            setting.about,
+            when,
+            reason,
+            if setting.at_launch() { setting.env.unwrap_or("") } else { "" },
+        ];
+        anyhow::ensure!(
+            fields.iter().chain(choices.iter()).all(|field| !field.contains(['\t', '\r', '\n'])),
+            "invalid catalog field for {}",
+            setting.key
+        );
+        write!(output, "{}", fields.join("\t"))?;
+        if let Some(default) = setting.target.layer_default() {
+            write!(output, "\t@default={default}")?;
+        }
+        for choice in choices {
+            write!(output, "\t{choice}")?;
+        }
+        writeln!(output)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     #[cfg(windows)]
     tune_allocator();
@@ -339,6 +386,7 @@ fn main() -> Result<()> {
             larp_gpu::sharpen::replay::run(&capture, &out, candidate.as_deref(), blocks)
                 .map_err(anyhow::Error::msg)
         }
+        Command::GraphicsCatalog => graphics_catalog(),
         Command::Inspect {
             file,
             imports,
