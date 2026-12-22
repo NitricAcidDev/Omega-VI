@@ -47,7 +47,7 @@ jobs:
           import json, os, time, urllib.request
           release = json.load(open("release.json", encoding="utf-8"))
           notes = (release.get("body") or "").replace("\r", "").strip()
-          text = f"**{release.get('name') or release['tag_name']} is out**\n\n{notes}\n\nDownload: {release['html_url']}"
+          text = f"**{release.get('name') or release['tag_name']} is out**\n\n{notes}"
           messages = [""]
           for line in text.split("\n"):
               line = line[:1900]
@@ -56,8 +56,12 @@ jobs:
                   messages.append(line)
               else:
                   messages[-1] = joined
-          for message in filter(str.strip, messages):
-              data = json.dumps({"content": message, "allowed_mentions": {"parse": []}}).encode()
+          # Flag 4 hides link previews, so the links in the notes (source code and credits) stay
+          # plain. The download link goes on its own, with its preview.
+          posts = [(message, 4) for message in messages if message.strip()]
+          posts.append((f"Download: {release['html_url']}", 0))
+          for message, flags in posts:
+              data = json.dumps({"content": message, "flags": flags, "allowed_mentions": {"parse": []}}).encode()
               headers = {"Content-Type": "application/json", "User-Agent": "release-notice"}
               try:
                   urllib.request.urlopen(urllib.request.Request(os.environ["WEBHOOK"], data, headers), timeout=60).close()
