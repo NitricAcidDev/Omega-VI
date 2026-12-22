@@ -142,6 +142,7 @@ internal sealed partial class Launcher
             $lines = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
             if ($lines.Count) { Log $lines }
             Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
+            $script:exitCode = $p.ExitCode
             if ($p.ExitCode -notin $SuccessCodes) { $script:failed = $lines; throw ('{0} failed (exit code {1}).' -f $steps[$step - 1], $p.ExitCode) }
             $state = & $Watch $lines
             Show $state[0] $state[1]

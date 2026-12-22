@@ -66,12 +66,44 @@ Built-in SafeExit and the offline simulation adjustment are opt-in in
 launcher Settings. Explicit stored settings take precedence.
 
 The owner still needs to verify the menu caption and mode-specific loading
-in gameplay. The clean-machine source fallback needs an elevation and
-restart test. The runner cache needs a clean and warm GitHub comparison
-before reporting any time savings. GitHub rejected an early attempt to tag
+in gameplay. The clean-machine source fallback still needs one run on a
+real clean PC. GitHub rejected an early attempt to tag
 a commit whose workflow files differed from Main. Exact tags were created
 for the affected builds. For future restricted commits, check for an
 existing matching tag before asking for a scoped release credential.
+
+### Nightly cache · 21 December 2026
+
+| Commit | Runner inputs | Whole Nightly run | Result |
+| --- | --- | ---: | --- |
+| `8c34ecb8` | built | 13 min | published |
+| `eb7e42e4` | same as an earlier build | 2 min | published |
+
+The `eb7e42e4` build job took 1:13 against 7:53 to 12:13 for jobs that
+built the runner, so the Rust build was skipped. That is read from the job
+times. The tag points at the exact commit, both downloads match GitHub's
+digests, and Stable's latest release stayed v1.6.0. The two failed
+publishes of the day (`9e1e77b0`, `10a0f3ea`) failed after a complete build.
+`10a0f3ea` was published afterwards. `9e1e77b0` has its tag and no release,
+and can stay that way because newer builds replaced it.
+
+### Source fallback with missing build tools
+
+`scripts/Prepare-OmegaManagedSource.ps1` installs Git, the .NET 10 SDK, the
+MSVC tools with a Windows SDK, and Rust. Two faults were found by reading it
+against Microsoft's documentation and fixed:
+
+- With Build Tools installed but without the C++ component, it started
+  Microsoft's installer with `--passive` and the launcher's own rights.
+  Microsoft does not offer that to standard users (exit code 740). The
+  installer now asks for administrator approval itself.
+- A declined prompt, a pending restart, a full drive or another running
+  installation ended as "Get ready failed (exit code ...)". Each now says what
+  to do. After a restart, Retry continues with the next missing tool.
+
+`scripts/tests/Test-ManagedSource.ps1` checks 12 cases with stand-in
+installers and changes nothing on the PC. The free-space estimate is shown
+before the local build is confirmed, so nothing is installed before it.
 
 - [Stable v1.6.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.6.0)
 - [Verified Nightly at 8c34ecb8](https://github.com/NitricAcidDev/Omega-VI/releases/tag/nightly-8c34ecb871d865446205c2518317b6f2b0ee5fd9)
