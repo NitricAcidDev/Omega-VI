@@ -102,6 +102,30 @@ log. System uses the same version label.
 | Nightly publication and CI | GitHub produced and published the 777892b3 prerelease. The 8c34ecb8 prerelease used a locally verified runner and launcher packaged from the exact commit. The runner-build job passed both its 32 tests and patch application. |
 | Sandbox, version, and mods | The Nightly runner build returned 117 graphics catalog rows. Its Windows product version and the launcher's release version are both 1.6.0. The launcher passed 102 checks, including explicit settings and mod defaults. |
 
+### Stable v1.7.0
+
+Released on 22 December 2026 from a596456f. The launcher, runner and source
+ZIP are the files GitHub built for that commit's Nightly, and
+`Launcher+Runner.zip` was put together from the same files. Checked in
+isolated storage with the shipped files:
+
+- Published digests, matching launcher and runner versions, shader cache
+  revision 2, and 168 patches plus the upstream source in the source ZIP.
+- A fresh setup from the bundle, a move of the runner folder followed by
+  Repair, and the update of a v1.6.0 launcher from the public release.
+- Installs of Kerosene 0.14.5-alpha, Meritline 1.7.0, VI-MP 0.3.6 and
+  ReVIvedMP 0.1.169.
+- Two starts on a copied Story save with a prepared shader cache: in the
+  world after 96 s without mods and 106 s with Kerosene and Meritline loaded,
+  no shader misses, no crash. With reflection tuning off the log has no
+  "RT denoise" line.
+
+Not checked: SixM's install, the multiplayer mods in a session, Omega
+Quality in the game, and the first start on another PC. An offline Warm-up
+stopped at its 7-minute limit while it was still making pipelines.
+Update checks on Nightly have no fallback when GitHub's request limit is
+reached; Stable has one from v1.7.0 on.
+
 New profiles load Kerosene only in Sandbox when it is installed. Other
 optional mods start off. Use Mods to turn on custom mods and multiplayer.
 Built-in SafeExit and the offline simulation adjustment are opt-in in
@@ -147,6 +171,7 @@ against Microsoft's documentation and fixed:
 installers and changes nothing on the PC. The free-space estimate is shown
 before the local build is confirmed, so nothing is installed before it.
 
+- [Stable v1.7.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.7.0)
 - [Stable v1.6.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.6.0)
 - [Verified Nightly at 8c34ecb8](https://github.com/NitricAcidDev/Omega-VI/releases/tag/nightly-8c34ecb871d865446205c2518317b6f2b0ee5fd9)
 - [Passing runner-build CI](https://github.com/NitricAcidDev/Omega-VI/actions/runs/50889033435/job/157080164935)
