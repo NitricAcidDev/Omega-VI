@@ -1,12 +1,24 @@
-//! F9 performance sampling. Hidden, a present only counts the frame for
-//! the advisor and reads the toggle. While visible, the present records
-//! frame times and stages a snapshot every 250 ms. The worker queries the
-//! system and passes the view to the overlay worker for drawing.
+//! The performance panel, in the output's top left corner
+//! ([`super::show_in_corner`]): the title's frame rate and frame time over
+//! the last second (with the rate frame generation presents at, while it
+//! runs, in brackets after the title's) and a graph of the last frames'
+//! times, the same pair
+//! for the slowest hundredth and thousandth of the last minute's frames and
+//! for its longest frame, how busy the card is and what a frame copies, how
+//! busy the processors are (this process and the whole PC), the
+//! process's and the card's memory (VRAM use, streaming target and DXGI
+//! budget), what of the card's memory each of the layer's
+//! pools holds (`crate::hostmem`), and the host pipelines made and being
+//! made. Toggled with F3 (`larp_hle`'s
+//! gameinput), shown from the start with `LARP_PERF_OVERLAY=1`. The
+//! settings menu, in the middle, shows beside it.
+//!
+//! Hidden, a present reads one atomic here. Shown, each of the title's
+//! frames at the host's present notes its time ([`frame`]), and four times a
+//! second a worker makes and draws the panel from the recorded times, the
+//! frame line's figures ([`second`]), and the system's memory queries.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::time::Instant;
-
-use larp_overlay::perf::{Cpu, Lows};
 
 /// The panel's size: off, simple (FPS, frame time, 1% low), or full.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,7 +38,7 @@ impl Size {
     }
 }
 
-/// Presses of F9 so far (`Size::of(TOGGLES)` cycles Off -> Simple -> Full -> Off);
+/// Presses of F3 so far (`Size::of(TOGGLES)` cycles Off -> Simple -> Full -> Off);
 /// [`UNREAD`] until the environment was read.
 static TOGGLES: AtomicU32 = AtomicU32::new(UNREAD);
 const UNREAD: u32 = u32::MAX;
@@ -90,104 +102,33 @@ pub(crate) fn presented_more(n: u64) {
 }
 
 /// The frame line's figures of its last second, as f32 bits (NaN before
-/// the first): the card's busy share in percent, and the megabytes of title
+/// the first): the card's busy time in milliseconds, and the megabytes of title
 /// memory a frame copied.
 static BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
 static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
+// Reuse the per-second meter. Never drain the renderer's counters from F3.
+static SUBMISSION: [AtomicU32; 5] = [const { AtomicU32::new(u32::MAX) }; 5];
 
-/// The frame line's figures of the second just counted (`host`'s meter).
-/// Starts the advisor's worker the first time.
-pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
-    BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
-    COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
+/// The card's busy share of that second, percent.
+static BUSY_PERCENT: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// The frame line's figures of the second just counted (`host`'s meter), its
+/// frames `frame_ms` long. Starts the advisor's worker the first time.
+pub(crate) fn second(busy_percent: f64, frame_ms: f64, copied_mb: f64, submission: [f64; 5]) {
+    let busy_ms = frame_ms * busy_percent / 100.0;
+    BUSY_PERCENT.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
     super::advisor::start();
+    for (counter, value) in SUBMISSION.iter().zip(submission) {
+        counter.store((value as f32).to_bits(), Ordering::Relaxed);
+    }
+    BUSY.store((busy_ms as f32).to_bits(), Ordering::Relaxed);
+    COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
 }
 
 /// The card's busy share of the last second, percent; `None` before the
 /// first.
 pub(super) fn gpu_busy() -> Option<f32> {
-    Some(f32::from_bits(BUSY.load(Ordering::Relaxed))).filter(|b| !b.is_nan())
-}
-
-/// F10 samples on demand, even with F9 off. Count the game's frame starts,
-/// so frames added by the swap chain never inflate this rate.
-pub fn settings_stats() -> (Option<f32>, Option<larp_overlay::Vram>) {
-    use std::sync::Mutex;
-
-    static LAST: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
-    let fps = {
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        settings_fps(&mut last, Instant::now(), crate::frame::current())
-    };
-    let groups = crate::host::host().and_then(|h| h.video_memory_groups());
-    (fps, groups.map(|[local, _]| vram(local)))
-}
-
-fn settings_fps(last: &mut Option<(Instant, u64)>, now: Instant, frames: u64) -> Option<f32> {
-    let (at, count) = last.replace((now, frames))?;
-    let seconds = now.duration_since(at).as_secs_f32();
-    // Discard a stale sample after the menu was closed.
-    (seconds > 0.0 && seconds <= 2.0).then(|| frames.saturating_sub(count) as f32 / seconds)
-}
-
-#[test]
-fn settings_samples_only_the_intervals_while_open() {
-    let mut last = None;
-    let start = Instant::now();
-    let mut sample = |ms, count| settings_fps(&mut last, start + std::time::Duration::from_millis(ms), count);
-    assert_eq!(sample(0, 200), None);
-    assert_eq!(sample(500, 230), Some(60.0));
-    assert_eq!(sample(8000, 560), None);
-    assert_eq!(sample(8500, 580), Some(40.0));
-}
-
-fn vram([budget, used, ..]: [u64; 4]) -> larp_overlay::Vram {
-    larp_overlay::Vram {
-        used,
-        target: crate::cardmem::figures().map(|f| f.target()),
-        budget,
-        pools: pools(&crate::hostmem::now(), used),
-    }
-}
-
-/// Keep up to six entries, including all omitted bytes in one share.
-/// DXGI and the allocator are sampled separately, so either total can lead.
-fn pools(account: &crate::hostmem::Account, used: u64) -> Vec<larp_overlay::Pool> {
-    use crate::hostmem::{Place, Pool};
-
-    const LIMIT: usize = 6;
-    const MIN_BYTES: u64 = (1u64 << 30).div_ceil(10);
-    let mut other = used.max(account.total(Place::Card));
-    let mut entries = Vec::with_capacity(LIMIT);
-    for (pool, bytes) in account.largest(Place::Card) {
-        if bytes < MIN_BYTES || entries.len() == LIMIT {
-            break;
-        }
-        let name = match pool {
-            Pool::Streamed => "Streamed",
-            Pool::Textures => "Textures",
-            Pool::Geometry => "Geometry",
-            Pool::RayTracing => "Ray tracing",
-            Pool::Copies => "Copies",
-            Pool::Bind => "Bindings",
-            Pool::FrameGen => "Frame generation",
-            Pool::Sharpen => "Sharpening",
-            Pool::RayReconstruction => "Ray Reconstruction",
-            Pool::Upload => "Upload",
-            Pool::ReadBack => "Readback",
-            Pool::FedHeap | Pool::Diagnostics | Pool::AliasPool => continue,
-        };
-        entries.push(larp_overlay::Pool { name: name.into(), bytes });
-        other -= bytes;
-    }
-    if other > 0 {
-        if entries.len() == LIMIT {
-            other += entries.pop().unwrap().bytes;
-        }
-        let at = entries.partition_point(|p| p.bytes >= other);
-        entries.insert(at, larp_overlay::Pool { name: "Other".into(), bytes: other });
-    }
-    entries
+    Some(f32::from_bits(BUSY_PERCENT.load(Ordering::Relaxed))).filter(|b| !b.is_nan())
 }
 
 /// Thread IDs and kernel + user times from a Windows x64 SystemProcessInformation snapshot.
@@ -239,13 +180,16 @@ fn thread_sample_matches_the_process_id_and_stays_within_its_record() {
     assert!(process_threads(&buf, 43).is_empty());
 }
 
+type CpuPercentages = (f32, f32, Option<f32>);
+
 /// CPU use over the last second or more: this process's and the whole PC's,
 /// in percent of all the PC's logical processors, and the busiest thread of
 /// this process, in percent of one processor (near 100% that thread is what
 /// holds the frame rate back). `None` until two readings a second apart.
 /// The thread percentage needs at least one thread common to both readings.
-fn cpu_percent() -> Option<Cpu> {
+fn cpu_percent() -> Option<CpuPercentages> {
     use std::sync::Mutex;
+    use std::time::Instant;
 
     /// One reading: when, this process's kernel + user time, and the PC's
     /// idle and kernel + user time (all in 100 ns units).
@@ -258,7 +202,7 @@ fn cpu_percent() -> Option<Cpu> {
     }
     /// The last reading, the figures of the last full second, and each
     /// thread's kernel + user time at the last reading.
-    static LAST: Mutex<(Option<Reading>, Option<Cpu>, Vec<(u32, u64)>)> = Mutex::new((None, None, Vec::new()));
+    static LAST: Mutex<(Option<Reading>, Option<CpuPercentages>, Vec<(u32, u64)>)> = Mutex::new((None, None, Vec::new()));
 
     /// Each thread of this process: its id and kernel + user time (100 ns units).
     /// Uses `NtQuerySystemInformation(SystemProcessInformation)` directly instead
@@ -359,7 +303,7 @@ fn cpu_percent() -> Option<Cpu> {
                     .filter_map(|&(id, t)| last.2.iter().find(|p| p.0 == id).map(|p| t.saturating_sub(p.1)))
                     .max();
                 let one_core = busiest.map(|t| (t as f64 * 100.0 / wall).clamp(0.0, 100.0) as f32);
-                last.1 = Some(Cpu { own: pct(process), pc: pct(busy), busiest_thread: one_core });
+                last.1 = Some((pct(process), pct(busy), one_core));
             }
             last.0 = Some(now);
             last.2 = threads;
@@ -374,10 +318,11 @@ fn cpu_percent() -> Option<Cpu> {
 }
 
 pub(crate) use sampler::frame;
+pub(super) use sampler::{drawn, off_present};
 
 /// Frame times (ms) for the 1% low, 0.1% low, and longest frame. Uses
 /// `select_nth_unstable_by` for the mean duration of the slowest fraction.
-fn frame_lows(times: impl ExactSizeIterator<Item = f32>) -> Option<Lows> {
+pub(super) fn frame_lows(times: impl ExactSizeIterator<Item = f32>) -> Option<[f32; 3]> {
     let count = times.len();
     if count < 100 {
         return None;
@@ -389,11 +334,11 @@ fn frame_lows(times: impl ExactSizeIterator<Item = f32>) -> Option<Lows> {
     samples.select_nth_unstable_by(one - 1, descending);
     let tail = &mut samples[..one];
     tail.sort_unstable_by(descending);
-    Some(Lows {
-        one_percent_ms: tail.iter().sum::<f32>() / one as f32,
-        tenth_percent_ms: tail[..tenth].iter().sum::<f32>() / tenth as f32,
-        longest_ms: tail[0],
-    })
+    Some([
+        tail.iter().sum::<f32>() / one as f32,
+        tail[..tenth].iter().sum::<f32>() / tenth as f32,
+        tail[0],
+    ])
 }
 
 #[cfg(test)]
@@ -408,11 +353,7 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
         }
         times.sort_by(|a, b| b.total_cmp(a));
         let mean = |k: usize| times[..k].iter().sum::<f32>() / k as f32;
-        assert_eq!(got, Some(Lows {
-            one_percent_ms: mean(n.div_ceil(100)),
-            tenth_percent_ms: mean(n.div_ceil(1000)),
-            longest_ms: times[0],
-        }));
+        assert_eq!(got, Some([mean(n.div_ceil(100)), mean(n.div_ceil(1000)), times[0]]));
     }
 }
 
@@ -421,20 +362,20 @@ mod sampler {
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
 
-    use larp_overlay::perf::{FrameGeneration, FrameWarp, Full, Pipelines};
-    use larp_overlay::PerfView;
+    use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, mark_shown, prepare_corner};
+    use crate::hostmem::{Place, Pool};
+    use super::{AtomicU64, BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
 
-    use crate::overlay::{self, advisor};
-    use super::{COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
-
-    const GRAPH_OVER_MS: f64 = 12_000.0;
-    const GRAPH_MAX: usize = 3072;
+    /// The panel's width in characters. The graph has a bar for each three
+    /// pixels of it before scaling ([`GRAPH`] frames).
+    const COLUMNS: u16 = 30;
+    const GRAPH: usize = COLUMNS as usize * 4;
     /// How often the panel is made anew.
     const REFRESH: Duration = Duration::from_millis(250);
     /// The frames the rate and the time are of: the last second's.
     const RATE_OVER_MS: f32 = 1000.0;
     /// The frames the lows and the longest frame are of: the last minute's.
-    const LOWS_OVER_MS: f64 = 60_000.0;
+    const LOWS_OVER_MS: f32 = 60_000.0;
     /// The samples of the presents' count the presented rate is over (the
     /// last second's, at [`REFRESH`]).
     const PRESENT_SAMPLES: usize = 5;
@@ -444,13 +385,12 @@ mod sampler {
         /// The [`TOGGLES`] it was started at: shown again, it starts anew.
         toggles: u32,
         last: Instant,
-        /// The last twelve seconds of frame times, capped for uncapped menus.
+        /// The last frames' times, milliseconds, oldest first.
         times: VecDeque<f32>,
-        times_ms: f64,
         /// The times of the last [`LOWS_OVER_MS`] of frames, oldest first,
         /// and their sum.
         minute: VecDeque<f32>,
-        minute_ms: f64,
+        minute_ms: f32,
         refreshed: Option<Instant>,
         /// The presents' count at the last refreshes, oldest first.
         presents: VecDeque<(Instant, u64)>,
@@ -461,28 +401,11 @@ mod sampler {
             Self {
                 toggles,
                 last: now,
-                times: VecDeque::with_capacity(GRAPH_MAX + 1),
-                times_ms: 0.0,
+                times: VecDeque::with_capacity(GRAPH + 1),
                 minute: VecDeque::new(),
                 minute_ms: 0.0,
                 refreshed: None,
                 presents: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
-            }
-        }
-
-        fn record(&mut self, ms: f32) {
-            self.times.push_back(ms);
-            self.times_ms += f64::from(ms);
-            // Keep the frame straddling the start of each window.
-            while self.times.len() > GRAPH_MAX
-                || (self.times.len() > 1 && self.times_ms - f64::from(self.times[0]) >= GRAPH_OVER_MS)
-            {
-                self.times_ms -= f64::from(self.times.pop_front().unwrap_or(0.0));
-            }
-            self.minute.push_back(ms);
-            self.minute_ms += f64::from(ms);
-            while self.minute.len() > 1 && self.minute_ms - f64::from(self.minute[0]) >= LOWS_OVER_MS {
-                self.minute_ms -= f64::from(self.minute.pop_front().unwrap_or(0.0));
             }
         }
 
@@ -496,7 +419,6 @@ mod sampler {
         fn copy_from(&mut self, from: &Self) {
             self.toggles = from.toggles;
             self.last = from.last;
-            self.times_ms = from.times_ms;
             self.minute_ms = from.minute_ms;
             self.refreshed = from.refreshed;
             self.times.clone_from(&from.times);
@@ -511,67 +433,137 @@ mod sampler {
         SAMPLER.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Coalesce pending snapshots and reuse the previous one's buffers.
+    /// The latest work and last prepared upload for the current show of F3.
+    /// Rasterization, memory queries, and D3D12 allocation all run outside
+    /// this lock.
     #[derive(Default)]
     struct Work {
+        session: u32,
+        output: Option<CornerOutput>,
         pending: Option<Sampler>,
         spare: Option<Sampler>,
+        drawn: Option<Prepared>,
+        changed: bool,
     }
 
-    static WORK: Mutex<Work> = Mutex::new(Work { pending: None, spare: None });
+    static WORK: Mutex<Work> = Mutex::new(Work {
+        session: 0,
+        output: None,
+        pending: None,
+        spare: None,
+        drawn: None,
+        changed: false,
+    });
     static WAKE: Condvar = Condvar::new();
+    static WORKER: OnceLock<bool> = OnceLock::new();
+
+    pub(in crate::overlay) fn off_present() -> bool {
+        WORKER.get().copied().unwrap_or(false)
+    }
 
     fn start_worker() -> bool {
-        static WORKER: OnceLock<bool> = OnceLock::new();
         *WORKER.get_or_init(|| {
-            match std::thread::Builder::new().name("larp-perf-overlay".into()).spawn(sample_panels) {
+            match std::thread::Builder::new().name("larp-perf-overlay".into()).spawn(draw_panels) {
                 Ok(_) => true,
                 Err(error) => {
-                    tracing::warn!(%error, "performance overlay: falling back to sampling on present");
+                    tracing::warn!(%error, "performance overlay: falling back to drawing on present");
                     false
                 }
             }
         })
     }
 
+    static PRESENT_SIZE: AtomicU64 = AtomicU64::new(0);
+
+    pub(in crate::overlay) fn drawn(output: CornerOutput) -> Option<Prepared> {
+        let (width, height) = output.size();
+        PRESENT_SIZE.store(u64::from(width) << 32 | u64::from(height), Ordering::Relaxed);
+        let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
+        if Size::of(work.session) == Size::Off {
+            return None;
+        }
+        if work.output == Some(output) {
+            return work.drawn.clone();
+        }
+        work.output = Some(output);
+        let previous = work.drawn.take();
+        work.changed = true;
+        WAKE.notify_one();
+        drop(work);
+        drop(previous);
+        None
+    }
+
     pub(super) fn clear() {
-        *WORK.lock().unwrap_or_else(|e| e.into_inner()) = Work::default();
+        let previous = {
+            let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *work)
+        };
+        drop(previous);
     }
 
     fn stage(sampler: &Sampler) {
         let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
+        let new_session = work.session != sampler.toggles;
+        work.session = sampler.toggles;
         let mut figures = work.pending.take().or_else(|| work.spare.take())
             .unwrap_or_else(|| Sampler::new(sampler.toggles, sampler.last));
         figures.copy_from(sampler);
         work.pending = Some(figures);
+        work.changed = true;
         WAKE.notify_one();
+        drop(work);
+        if new_session {
+            mark_shown(OverlayPlace::Corner);
+        }
     }
 
-    fn sample_panels() {
+    fn draw_panels() {
+        let mut panel = None;
         loop {
-            let figures = {
+            let (session, output, figures) = {
                 let work = WORK.lock().unwrap_or_else(|e| e.into_inner());
-                let mut work = WAKE.wait_while(work, |w| w.pending.is_none()).unwrap_or_else(|e| e.into_inner());
-                work.pending.take().expect("waited for a snapshot")
+                let mut work = WAKE.wait_while(work, |work| !work.changed).unwrap_or_else(|e| e.into_inner());
+                work.changed = false;
+                (work.session, work.output, work.pending.take())
             };
-            let result = std::panic::catch_unwind(|| figures.view());
-            // Serialize publication with clear() so a slow query cannot
-            // reopen the panel after F9 hid it or switched sessions.
-            let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
-            if figures.toggles == TOGGLES.load(Ordering::Acquire) {
-                match result {
-                    Ok(view) => overlay::show_perf(view),
-                    Err(_) => tracing::warn!("performance overlay: sampling panicked"),
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(figures) = &figures {
+                    panel = Some((session, figures.panel()));
                 }
-                work.spare = Some(figures);
-            }
+                let (made_for, panel) = panel.as_ref()?;
+                if *made_for != session {
+                    return None;
+                }
+                prepare_corner(panel, output?)
+            }));
+            let ready = result.unwrap_or_else(|_| {
+                tracing::warn!("performance overlay: drawing panicked");
+                None
+            });
+            let previous = {
+                let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(figures) = figures
+                    && work.spare.is_none()
+                {
+                    work.spare = Some(figures);
+                }
+                // A larger panel can fail to fit at the same output size.
+                // Clear the previous upload even when preparation returns None.
+                if work.session == session && work.output == output {
+                    std::mem::replace(&mut work.drawn, ready)
+                } else {
+                    ready
+                }
+            };
+            drop(previous);
         }
     }
 
     /// One of the title's frames reached the host's present (on either
-    /// path). Hidden, this is a counter add and one atomic read.
+    /// path).
     pub(crate) fn frame() {
-        advisor::frame();
+        super::super::advisor::frame();
         if Size::of(toggles()) == Size::Off {
             return;
         }
@@ -587,7 +579,15 @@ mod sampler {
         let s = held.as_mut().expect("made above");
         if s.refreshed.is_some() {
             let ms = now.duration_since(s.last).as_secs_f32() * 1000.0;
-            s.record(ms);
+            s.times.push_back(ms);
+            if s.times.len() > GRAPH {
+                s.times.pop_front();
+            }
+            s.minute.push_back(ms);
+            s.minute_ms += ms;
+            while s.minute.len() > 1 && s.minute_ms - s.minute[0] >= LOWS_OVER_MS {
+                s.minute_ms -= s.minute.pop_front().unwrap_or(0.0);
+            }
         }
         s.last = now;
         if s.refreshed.is_some_and(|at| now.duration_since(at) < REFRESH) {
@@ -601,385 +601,617 @@ mod sampler {
         if start_worker() {
             stage(s);
         } else {
-            overlay::show_perf(s.view());
+            super::super::show_in_corner(s.panel());
         }
     }
 
-    /// Frame generation as the panel sees it, from the counters the layer
-    /// already keeps (no SDK call): DLSS or FSR's frames generated to each
-    /// of the title's, XeSS's pictures shown for each, and the generator.
-    #[derive(Clone, Copy, Default)]
-    struct FrameGen {
-        each: u32,
-        xess: Option<u32>,
-        running: Option<crate::dlssfg::Generator>,
+    fn span(column: u16, text: impl Into<String>, tone: Tone) -> Span {
+        Span {
+            column,
+            text: text.into(),
+            tone,
+        }
     }
 
-    impl FrameGen {
-        fn now() -> Self {
-            Self {
-                each: crate::dlssfg::generated_each(),
-                xess: crate::xefg::status().map(|(_, shown_each)| shown_each),
-                running: crate::dlssfg::running(),
+    /// A span that ends at the panel's right edge.
+    fn right(text: impl Into<String>, tone: Tone) -> Span {
+        let text = text.into();
+        span(COLUMNS.saturating_sub(text.chars().count() as u16), text, tone)
+    }
+
+    /// A row of a label at the left and its value at the right.
+    fn line(label: &str, value: impl Into<String>, tone: Tone) -> Row {
+        Row {
+            band: Band::Plain,
+            spans: vec![span(0, label, Tone::Dim), right(value, tone)],
+        }
+    }
+
+    /// A frame time as the rate it makes and itself, in the columns every
+    /// such row shares: "<rate> fps  <time> ms", the time with a decimal
+    /// under 100 ms.
+    fn rate_and_time(ms: f32) -> String {
+        let time = if ms < 99.95 { format!("{ms:.1}") } else { format!("{ms:.0}") };
+        format!("{:>3.0} fps {time:>6} ms", 1000.0 / ms.max(0.001))
+    }
+
+    fn gb(bytes: u64) -> f64 {
+        bytes as f64 / f64::from(1u32 << 30)
+    }
+
+    fn vram_rows(used: u64, target: Option<u64>, budget: u64) -> [Row; 2] {
+        let tone = if used > budget { Tone::Fixed } else { Tone::Value };
+        let used = gb(used);
+        let usage = match target.map(gb) {
+            Some(target) => {
+                // Keep both figures within four columns, even on cards over 99 GB.
+                let precision = usize::from(used.max(target) < 99.95);
+                format!("used {used:.precision$}  target {target:.precision$} GB")
+            }
+            None => format!("used {used:.1} GB"),
+        };
+        [line("VRAM", usage, tone), line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value)]
+    }
+
+    /// The measured pools in Vodka's allocator, labeled using Omega's
+    /// colors and abbreviations where the groups match.
+    fn pool_look(pool: Pool) -> (&'static str, [u8; 3]) {
+        match pool {
+            Pool::Streamed => ("TEX", [93, 235, 255]),
+            Pool::Textures => ("TXO", [70, 160, 255]),
+            Pool::Copies => ("CPY", [255, 140, 70]),
+            Pool::FedHeap => ("HEP", [255, 230, 100]),
+            Pool::Geometry => ("GEO", [170, 155, 255]),
+            Pool::RayTracing => ("BVH", [90, 255, 186]),
+            Pool::Bind => ("BND", [200, 190, 160]),
+            Pool::FrameGen => ("FG", [235, 130, 180]),
+            Pool::Sharpen => ("SHP", [200, 120, 255]),
+            Pool::RayReconstruction => ("RR", [190, 140, 255]),
+            Pool::Upload => ("UPL", [255, 184, 94]),
+            Pool::ReadBack => ("RDB", [160, 240, 205]),
+            Pool::Diagnostics => ("DIA", [190, 176, 200]),
+            Pool::AliasPool => ("ALI", [255, 110, 170]),
+        }
+    }
+
+    fn meter(pieces: Vec<(&str, u16, [u8; 3])>, mark: Option<u16>) -> Row {
+        // Include each label only if the segment has enough space for it.
+        let mut spans = Vec::new();
+        let mut start = 0u32;
+        let mut parts = Vec::with_capacity(pieces.len());
+        let whole = u32::from(u16::MAX);
+        let columns = u32::from(COLUMNS);
+        for (label, length, color) in pieces {
+            let end = (start + u32::from(length)).min(whole);
+            let left = (start * columns).div_ceil(whole);
+            let right = end * columns / whole;
+            if right >= left + label.len() as u32 {
+                let luminance = 3 * u16::from(color[0]) + 6 * u16::from(color[1]) + u16::from(color[2]);
+                let ink = if luminance >= 1350 { [19, 14, 28] } else { [250, 248, 255] };
+                spans.push(span(left as u16, label, Tone::Rgb(ink)));
+            }
+            parts.push((length, color));
+            start = end;
+        }
+        Row { band: Band::Meter { parts, mark, thick: 18 }, spans }
+    }
+
+    /// The measured frame-average submit preparation and GPU wait. Copy
+    /// preparation can overlap them and is reported in its own text row.
+    fn submit_meter(prep: f32, wait: f32) -> Option<Row> {
+        const TARGET_MS: f32 = 1000.0 / 30.0;
+        if !prep.is_finite() || !wait.is_finite() { return None; }
+        let (prep, wait) = (prep.max(0.0), wait.max(0.0));
+        let scale = (prep + wait).max(TARGET_MS);
+        let share = |ms: f32| (ms / scale * f32::from(u16::MAX)).round() as u16;
+        let prep_share = share(prep);
+        let wait_share = share(wait).min(u16::MAX - prep_share);
+        Some(meter(vec![("PREP", prep_share, [93, 235, 255]), ("WAIT", wait_share, [255, 154, 94])],
+            Some(share(TARGET_MS))))
+    }
+
+    fn vram_meter(budget: u64, used: u64) -> Row {
+        let memory = crate::hostmem::now();
+        let named = memory.total(Place::Card);
+        let unnamed = used.saturating_sub(named);
+        let scale = budget.max(used).max(named).max(1);
+        let share = |bytes: u64| (u128::from(bytes) * u128::from(u16::MAX) / u128::from(scale)) as u16;
+        let mut parts: Vec<_> = memory.largest(Place::Card).into_iter()
+            .map(|(pool, bytes)| {
+                let (label, color) = pool_look(pool);
+                (label, share(bytes), color)
+            }).collect();
+        let free = memory.free[Place::Card as usize];
+        if free > 0 { parts.push(("FREE", share(free), super::super::free_rgb())); }
+        if unnamed > 0 { parts.push(("DRV", share(unnamed), super::super::unnamed_rgb())); }
+        meter(parts, Some(share(budget)))
+    }
+
+    /// Each pool of the VRAM bar by name and size, under it.
+    fn vram_legend(used: u64) -> Vec<Row> {
+        let memory = crate::hostmem::now();
+        let mut pools: Vec<_> = memory.largest(Place::Card).into_iter()
+            .map(|(pool, bytes)| {
+                let name = match pool {
+                    Pool::Streamed => "Streamed",
+                    Pool::Textures => "Textures",
+                    Pool::Copies => "Copies",
+                    Pool::FedHeap => "Heaps",
+                    Pool::Geometry => "Geometry",
+                    Pool::RayTracing => "Ray tracing",
+                    Pool::Bind => "Bindings",
+                    Pool::FrameGen => "Frame gen",
+                    Pool::Sharpen => "Sharpening",
+                    Pool::RayReconstruction => "Ray recon",
+                    Pool::Upload => "Uploads",
+                    Pool::ReadBack => "Readback",
+                    Pool::Diagnostics => "Diagnostics",
+                    Pool::AliasPool => "Alias pool",
+                };
+                (name, bytes, pool_look(pool).1)
+            }).collect();
+        let free = memory.free[Place::Card as usize];
+        if free > 0 { pools.push(("Free", free, super::super::free_rgb())); }
+        let unnamed = used.saturating_sub(memory.total(Place::Card));
+        if unnamed > 0 { pools.push(("Driver", unnamed, super::super::unnamed_rgb())); }
+        pools.into_iter()
+            .map(|(name, bytes, color)| legend(name, format!("{:.1} GB", gb(bytes)), color))
+            .collect()
+    }
+
+    /// A bar segment's name and value; the card marks it with its colour.
+    fn legend(name: &str, value: String, color: [u8; 3]) -> Row {
+        Row { band: Band::Plain, spans: vec![span(0, name, Tone::Rgb(color)), right(value, Tone::Value)] }
+    }
+
+    /// The last frames' times as a graph, a bar's full height 100 ms.
+    fn frame_history(times: &VecDeque<f32>) -> Row {
+        let from = times.len().saturating_sub(GRAPH * 2);
+        let bars = times.range(from..)
+            .map(|ms| ((ms.clamp(0.0, 100.0) * 2.55) as u8, Tone::Rgb([255, 79, 163])))
+            .collect();
+        Row { band: Band::History(bars), spans: vec![span(0, "Frame time", Tone::Text)] }
+    }
+
+    /// "Omega v431 (abc1234)", as far as each part is known.
+    fn build_name() -> String {
+        let id = option_env!("VODKA_BUILD_ID").and_then(|value| value.strip_prefix("omega-"));
+        static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        let version = VERSION.get_or_init(|| {
+            std::env::var("OMEGA_RUNNER_VERSION").ok().filter(|value| {
+                !value.is_empty() && value.len() <= 9 && value.bytes().all(|c| c.is_ascii_digit())
+            })
+        });
+        let mut build = version.as_ref().map_or_else(|| "Omega".to_owned(), |v| format!("Omega v{v}"));
+        if let Some(id) = id {
+            use std::fmt::Write;
+            let _ = write!(build, " ({})", id.chars().take(7).collect::<String>());
+        }
+        build
+    }
+
+    fn upscale_mode(render: u32, output: u32) -> &'static str {
+        let scale = render as f32 / output.max(1) as f32;
+        if scale >= 0.95 { "DLAA" }
+        else if scale >= 0.72 { "Ultra quality" }
+        else if scale >= 0.65 { "Quality" }
+        else if scale >= 0.57 { "Balanced" }
+        else if scale >= 0.49 { "Performance" }
+        else { "Ultra performance" }
+    }
+
+    fn graphics_mode(sizes: Option<[u32; 4]>) -> (&'static str, &'static str) {
+        match (crate::dlss::upscaler(), sizes) {
+            (crate::dlss::DLSS, Some([rw, _, ow, _])) => ("DLSS", upscale_mode(rw, ow)),
+            (crate::dlss::DLSS, None) => ("Upscaler", "DLSS selected"),
+            (crate::dlss::FSR, _) => ("Upscaler", "FSR"),
+            (crate::dlss::XESS, _) => ("Upscaler", "XeSS"),
+            _ => ("Upscaler", "Game"),
+        }
+    }
+
+    #[derive(Default)]
+    struct History {
+        session: u32,
+        at: Option<Instant>,
+        bars: VecDeque<[Option<f32>; 4]>,
+        specs_at: Option<Instant>,
+        specs: Vec<String>,
+    }
+
+    impl History {
+        fn append(&mut self, session: u32, at: Instant, samples: [Option<f32>; 4], rows: &mut Vec<Row>) {
+            if self.session != session {
+                self.session = session;
+                self.bars.clear();
+                self.at = None;
+            }
+            if self.at != Some(at) {
+                self.at = Some(at);
+                if self.bars.len() >= GRAPH { self.bars.pop_front(); }
+                self.bars.push_back(samples);
+            }
+            for (index, (label, color)) in [
+                ("FPS/60", [93, 235, 255]), ("CPU", [255, 79, 163]),
+                ("RAM/PC", [255, 184, 94]), ("VRAM", [90, 255, 186]),
+            ].into_iter().enumerate() {
+                if self.bars.iter().all(|sample| sample[index].is_none()) { continue; }
+                let bars = self.bars.iter().map(|sample| {
+                    ((sample[index].unwrap_or(0.0).clamp(0.0, 1.0) * 255.0) as u8, Tone::Rgb(color))
+                }).collect();
+                rows.push(Row { band: Band::History(bars), spans: vec![span(0, label, Tone::Text)] });
             }
         }
 
-        fn on(self) -> bool {
-            self.each > 0 || self.xess.is_some()
-        }
-
-        /// What presents the frames: XeSS's proxy swap chain, else the
-        /// generator that runs (a stopped one may still own frames in
-        /// flight: then it has no name).
-        fn backend(self) -> &'static str {
-            if self.xess.is_some() {
-                "XeSS"
-            } else {
-                self.running.map_or("", crate::dlssfg::Generator::name)
+        fn specs(&mut self, at: Instant, rows: &mut Vec<Row>) {
+            if self.specs_at.is_none_or(|last| at.saturating_duration_since(last) >= Duration::from_secs(1))
+                && let Some(host) = crate::host::host()
+            {
+                self.specs_at = Some(at);
+                self.specs = crate::host::specs::lines(host, COLUMNS as usize);
             }
+            rows.extend(self.specs.iter().map(|text| Row {
+                band: Band::Plain, spans: vec![span(0, text, Tone::Dim)],
+            }));
         }
     }
 
-    /// The estimated ratio under which frame generation counts as paused:
-    /// DLSS-G can stand aside frame by frame (no inputs, no camera, a plain
-    /// frame, no Reflex frame) while its count and generator stay set, and
-    /// then the swap chain shows only the title's own frames. Real ratios
-    /// are 2 or more; a window paused for part of the time still shows its
-    /// share.
-    const FG_PAUSED_BELOW: f64 = 1.1;
+    thread_local! {
+        static HISTORY: std::cell::RefCell<History> = std::cell::RefCell::new(History::default());
+    }
 
-    /// Adapted from recompdev/tequila v0.3.0 (49973e7, GPL-3.0).
-    fn frame_generation(backend: &str, presented: f64, title: f64) -> Option<FrameGeneration> {
-        if !(title.is_finite() && presented.is_finite() && title > 0.0 && presented > 0.0) {
-            return None;
+    #[test]
+    fn meter_labels_do_not_cross_segment_edges() {
+        let row = meter(vec![
+            ("TEX", u16::MAX / 2, [93, 235, 255]),
+            ("TINY", 100, [93, 235, 255]),
+            ("CPY", u16::MAX / 2 - 100, [93, 235, 255]),
+        ], None);
+        assert_eq!(row.spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>(), ["TEX", "CPY"]);
+        assert!(row.spans[1].column >= COLUMNS / 2);
+    }
+
+    #[test]
+    fn dlss_mode_uses_dispatched_sizes() {
+        assert_eq!(upscale_mode(1920, 1920), "DLAA");
+        assert_eq!(upscale_mode(1478, 1920), "Ultra quality");
+        assert_eq!(upscale_mode(1280, 1920), "Quality");
+        assert_eq!(upscale_mode(1114, 1920), "Balanced");
+        assert_eq!(upscale_mode(960, 1920), "Performance");
+    }
+
+    #[test]
+    fn submit_meter_scales_to_the_target_and_grows_when_over_budget() {
+        assert!(submit_meter(f32::NAN, 1.0).is_none());
+        let Row { band: Band::Meter { parts, mark, .. }, .. } = submit_meter(20.0, 30.0).unwrap()
+            else { panic!("expected a meter") };
+        assert_eq!(u32::from(parts[0].0) + u32::from(parts[1].0), u32::from(u16::MAX));
+        assert!(mark.unwrap() < u16::MAX);
+        let Row { band: Band::Meter { mark, .. }, .. } = submit_meter(10.0, 5.0).unwrap()
+            else { panic!("expected a meter") };
+        assert_eq!(mark, Some(u16::MAX));
+    }
+
+    fn shown_groups() -> &'static [bool; 8] {
+        static GROUPS: std::sync::OnceLock<[bool; 8]> = std::sync::OnceLock::new();
+        GROUPS.get_or_init(|| [
+            "FPS", "GAME", "PICTURE", "GPU", "MEMORY", "CPU", "SPECS", "GRAPHS",
+        ].map(|group| std::env::var_os(format!("OMEGA_PANEL_{group}")).is_none_or(|value| value != "0")))
+    }
+
+    /// Ends a group: drops it if not shown, else heads it with its title.
+    fn finish_group(rows: &mut Vec<Row>, start: &mut usize, shown: bool, title: &str) {
+        if !shown { rows.truncate(*start); }
+        if rows.len() > *start && !title.is_empty() {
+            rows.insert(*start, Row { band: Band::Rule, spans: vec![span(0, title, Tone::Dim)] });
         }
-        let ratio = presented / title;
-        (ratio >= FG_PAUSED_BELOW).then(|| FrameGeneration {
-            backend: backend.into(),
-            ratio: ratio.min(9.9) as f32,
-            fps: presented.min(9999.0) as f32,
-        })
+        *start = rows.len();
     }
 
     impl Sampler {
-        /// The headline's one-second rate is independent of the graph cap.
-        fn rate(&self) -> Option<(f64, f32)> {
+        fn panel(&self) -> Panel {
+            // The title's frames: the last second's rate, large, and its
+            // frame time; after the rate, in brackets, what the swap chain
+            // was given while frame generation runs.
+            let each = crate::dlssfg::generated_each();
+            let xess = crate::xefg::status().map(|(_, shown_each)| shown_each);
+            let shown = match (self.presents.front(), self.presents.back()) {
+                (Some(&(t0, c0)), Some(&(t1, c1))) if (each > 0 || xess.is_some()) && t1 > t0 => {
+                    let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
+                    Some(match xess {
+                        Some(shown_each) => rate * f64::from(shown_each),
+                        None => rate,
+                    })
+                }
+                _ => None,
+            };
             let (mut n, mut sum) = (0u32, 0.0f32);
+            // At high frame rates the graph covers less than one second.
             for &ms in self.minute.iter().rev() {
                 if sum >= RATE_OVER_MS {
                     break;
                 }
                 (n, sum) = (n + 1, sum + ms);
             }
-            (sum > 0.0).then(|| (f64::from(n) * 1000.0 / f64::from(sum), sum / n as f32))
-        }
-
-        fn generated(&self, fg: FrameGen, title: f64) -> Option<FrameGeneration> {
-            let &(t0, c0) = self.presents.front()?;
-            let &(t1, c1) = self.presents.back()?;
-            if !fg.on() || t1 <= t0 {
-                return None;
+            let longest = self.times.iter().copied().fold(0.0f32, f32::max);
+            let mut head = Vec::new();
+            if n > 0 {
+                let rate = format!("{:.1}", n as f32 * 1000.0 / sum);
+                let mut after = rate.chars().count() as u16 * 2 + 1;
+                head.push(span(0, rate, Tone::Heading));
+                if let Some(shown) = shown {
+                    let shown = format!("FG {shown:.0}");
+                    let width = shown.chars().count() as u16;
+                    head.push(span(after, shown, Tone::Rgb(super::super::ok_rgb())));
+                    after += width + 1;
+                }
+                if after + 4 <= COLUMNS - 10 {
+                    head.push(span(after, "fps", Tone::Dim));
+                }
+                head.push(right(format!("{:.1} ms", sum / n as f32), Tone::Value));
+            } else {
+                head.push(span(0, "-", Tone::Dim));
+                head.push(span(3, "fps", Tone::Dim));
             }
-            // XeSS's proxy presents once per game frame and reports how
-            // many pictures it shows. Other backends already count them.
-            let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
-            frame_generation(fg.backend(), rate * f64::from(fg.xess.unwrap_or(1)), title)
-        }
-
-        fn view(&self) -> PerfView {
-            self.view_with(FrameGen::now(), advisor::panel_diagnosis(Size::of(self.toggles)))
-        }
-
-        fn view_with(&self, fg: FrameGen, diagnosis: Option<advisor::Diagnosis>) -> PerfView {
-            let full = Size::of(self.toggles) == Size::Full;
-            let rate = self.rate();
-            PerfView {
-                version: overlay::version().into(),
-                fps: rate.map(|(fps, _)| fps as f32),
-                frame_ms: rate.map(|(_, ms)| ms),
-                frames_ms: self.times.iter().copied().collect(),
-                frame_generation: rate.and_then(|(fps, _)| self.generated(fg, fps)),
-                render: crate::dlss::dispatch_sizes().map(|[rw, rh, ow, oh]| ([rw, rh], [ow, oh])),
-                lows: super::frame_lows(self.minute.iter().copied()),
-                limiter: diagnosis.filter(|d| full || d.is_memory()).and_then(|d| d.limiter()),
-                full: full.then(|| Box::new(self.full())),
+            if Size::of(self.toggles) == Size::Simple {
+                let mut rows = vec![Row { band: Band::Head, spans: head }, frame_history(&self.minute)];
+                if let Some([rw, rh, ow, oh]) = crate::dlss::dispatch_sizes() {
+                    rows.push(line("Scene", format!("{rw}x{rh}"), Tone::Text));
+                    rows.push(line("Output", format!("{ow}x{oh}"), Tone::Text));
+                }
+                if let Some([one, _, _]) = super::frame_lows(self.minute.iter().copied()) {
+                    rows.push(line("1% low", rate_and_time(one), Tone::Value));
+                }
+                rows.push(line("Build", build_name(), Tone::Dim));
+                return Panel { columns: COLUMNS, rows };
             }
-        }
-
-        fn full(&self) -> Full {
-            let copied = f32::from_bits(COPIED.load(Ordering::Relaxed));
-            let groups = crate::host::host().and_then(|h| h.video_memory_groups());
-            Full {
-                gpu_percent: super::gpu_busy(),
-                copied_mb: copied.is_finite().then_some(copied),
-                cpu: super::cpu_percent(),
-                ram: crate::host::private_resident(),
-                ram_total: physical_ram(),
-                vram: groups.map(|[local, _]| super::vram(local)),
-                shared: groups.and_then(|[_, [budget, used, ..]]| (used >= 1 << 29).then_some((used, budget))),
-                frame_warp: crate::framewarp::overlay_stats().map(frame_warp),
-                pipelines: pipelines(crate::pipeline::host_counts()),
+            let groups = shown_groups();
+            let mut group_start = 0;
+            let frame_ms = if n > 0 { sum / n as f32 } else { 0.0 };
+            let mut rows = vec![Row { band: Band::Head, spans: head }, frame_history(&self.minute)];
+            if let Some([one, tenth, _]) = super::frame_lows(self.minute.iter().copied()) {
+                rows.push(line("1% low", rate_and_time(one), Tone::Value));
+                rows.push(line("0.1% low", rate_and_time(tenth), Tone::Dim));
             }
+            rows.push(line("Longest", format!("{longest:.0} ms"), Tone::Dim));
+            finish_group(&mut rows, &mut group_start, groups[0], "");
+            rows.push(line("Console", crate::console::current().name(), Tone::Text));
+            rows.push(line("Build", build_name(), Tone::Dim));
+            finish_group(&mut rows, &mut group_start, groups[1], "Game");
+
+            let sizes = crate::dlss::dispatch_sizes();
+            if let Some([rw, rh, _, _]) = sizes {
+                rows.push(line("Scene", format!("{rw}x{rh}"), Tone::Text));
+            }
+            let output = sizes.map(|[_, _, w, h]| (w, h)).or_else(|| {
+                let size = PRESENT_SIZE.load(Ordering::Relaxed);
+                (size != 0).then_some(((size >> 32) as u32, size as u32))
+            });
+            if let Some((ow, oh)) = output {
+                let hdr = if crate::hdr::hdr_active() { " HDR" } else { "" };
+                rows.push(line("Output", format!("{ow}x{oh}{hdr}"), Tone::Text));
+            }
+            let (label, mode) = graphics_mode(sizes);
+            rows.push(line(label, mode, Tone::Value));
+
+            let multiplier = xess.or_else(|| (each > 0).then_some(each + 1));
+            let framegen = match (multiplier, shown) {
+                (Some(count), Some(rate)) => format!("{count}x  {rate:.1} FPS"),
+                (Some(count), None) => format!("{count}x"),
+                _ => "Off".to_owned(),
+            };
+            rows.push(line("Frame gen", framegen, if multiplier.is_some() { Tone::Now } else { Tone::Dim }));
+
+            use crate::reflex::Mode;
+            let (reflex, tone) = match crate::reflex::applied_mode() {
+                Some(Mode::Off) => ("Off", Tone::Dim),
+                Some(Mode::On) => ("On", Tone::Now),
+                Some(Mode::Boost) => ("On + boost", Tone::Now),
+                None => ("-", Tone::Dim),
+            };
+            let reflex = if matches!(tone, Tone::Now) {
+                crate::streamline::reflex_latency_us().map_or_else(
+                    || reflex.to_owned(),
+                    |us| format!("{reflex} {:.1} ms", us as f64 / 1000.0),
+                )
+            } else {
+                reflex.to_owned()
+            };
+            rows.push(line("Reflex", reflex, tone));
+
+            let (rt, tone) = if crate::rt::off() { ("Off", Tone::Dim) }
+                else if crate::rt::hardware_ready() { ("Hardware (DXR)", Tone::Rgb([255, 79, 163])) }
+                else { ("Requested", Tone::Dim) };
+            rows.push(line("Ray tracing", rt, tone));
+            finish_group(&mut rows, &mut group_start, groups[2], "Picture");
+
+            let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+            let [draws, dropped, prep, wait, copies] =
+                super::SUBMISSION.each_ref().map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+            if busy.is_finite() {
+                rows.push(line("GPU busy", format!("{busy:.1} ms"), Tone::Value));
+            }
+            if draws.is_finite() {
+                rows.push(line("Waits for GPU", format!("{wait:.1} ms"), Tone::Text));
+                rows.push(line("Draws", format!("{draws:.0}"), Tone::Text));
+                let lost = if dropped > 0.0 && dropped < 0.1 {
+                    "<0.1".to_owned()
+                } else if dropped < 1.0 {
+                    format!("{dropped:.1}")
+                } else {
+                    format!("{dropped:.0}")
+                };
+                rows.push(line("Dropped/frame", lost, if dropped > 0.0 { Tone::Fixed } else { Tone::Now }));
+                if copied.is_finite() {
+                    rows.push(line("Copy prep", format!("{copies:.1} ms  {copied:.0} MB"), Tone::Dim));
+                }
+            }
+            if groups[7] && let Some(submit) = submit_meter(prep, wait) {
+                rows.push(submit);
+                rows.push(legend("Prep", format!("{prep:.1} ms"), [93, 235, 255]));
+                rows.push(legend("GPU wait", format!("{wait:.1} ms"), [255, 154, 94]));
+            }
+            finish_group(&mut rows, &mut group_start, groups[3], "GPU");
+
+            let game_ram = crate::host::private_resident();
+            rows.push(line("Game RAM", format!("{:.1} GB", gb(game_ram)), Tone::Value));
+            let mut memory = None;
+            if let Some([local, shared]) = crate::host::host().and_then(|h| h.video_memory_groups()) {
+                let [budget, used, ..] = local;
+                let target = crate::cardmem::figures().map(|f| f.target());
+                rows.extend(vram_rows(used, target, budget));
+                rows.push(line("Shared", format!("{:.1} GB", gb(shared[1])), Tone::Dim));
+                memory = Some((used, budget));
+            }
+            if groups[7] && let Some((used, budget)) = memory {
+                rows.push(vram_meter(budget, used));
+                rows.extend(vram_legend(used));
+            }
+            finish_group(&mut rows, &mut group_start, groups[4], "Memory");
+
+            let cpu = super::cpu_percent();
+            if let Some((own, pc, busiest)) = cpu {
+                let tone = if pc >= 90.0 { Tone::Fixed } else { Tone::Value };
+                rows.push(line("CPU game", format!("{own:.0}%"), Tone::Text));
+                rows.push(line("CPU PC", format!("{pc:.0}%"), tone));
+                if let Some(busiest) = busiest {
+                    let tone = if busiest >= 90.0 { Tone::Fixed } else { Tone::Dim };
+                    rows.push(line("Busiest thread", format!("{busiest:.0}%"), tone));
+                }
+            }
+            let memory_pc = crate::host::pc_memory();
+            if let Some((free, total, commit)) = memory_pc {
+                let tone = if free < (3 << 30) { Tone::Fixed } else { Tone::Text };
+                rows.push(line("Free RAM", format!("{:.1}/{:.0} GB", gb(free), gb(total)), tone));
+                rows.push(line("RAM + page file left", format!("{:.1} GB", gb(commit)), Tone::Dim));
+            }
+            let [made, loaded, making, waiting] = crate::pipeline::host_counts();
+            let (shaders, tone) = if waiting > 0 {
+                (format!("{making} + {} queued", waiting.saturating_sub(making)), Tone::Fixed)
+            } else { ("Ready".to_owned(), Tone::Dim) };
+            rows.push(line("Shaders", shaders, tone));
+            rows.push(line("Pipelines", format!("{}", made + loaded), Tone::Dim));
+
+            // Reflex 2 Frame Warp metrics (only shown in the expanded panel when enabled).
+            if let Some(fw) = crate::framewarp::overlay_stats() {
+                for (label, value, tone) in framewarp_rows(fw) {
+                    rows.push(line(label, value, tone));
+                }
+            }
+            finish_group(&mut rows, &mut group_start, groups[5], "CPU");
+            let ratio = |used, total| (total > 0).then_some(used as f32 / total as f32);
+            HISTORY.with_borrow_mut(|history| {
+                if groups[6] { history.specs(self.last, &mut rows); }
+                finish_group(&mut rows, &mut group_start, groups[6], "Specs");
+                if !groups[7] { return; }
+                let samples = [
+                    (frame_ms > 0.0).then_some(1000.0 / frame_ms / 60.0),
+                    cpu.map(|(game, _, _)| game / 100.0),
+                    memory_pc.and_then(|(_, total, _)| ratio(game_ram, total)),
+                    memory.and_then(|(used, total)| ratio(used, total)),
+                ];
+                history.append(self.toggles, self.last, samples, &mut rows);
+            });
+            finish_group(&mut rows, &mut group_start, groups[7], "Graphs");
+            if rows.is_empty() {
+                rows.push(Row { band: Band::Plain, spans: vec![span(0, "No stats selected", Tone::Dim)] });
+            }
+            Panel { columns: COLUMNS, rows }
         }
     }
 
-    fn physical_ram() -> u64 {
-        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        // SAFETY: status is writable and its length is set for this query.
-        if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 { status.ullTotalPhys } else { 0 }
-    }
-
-    fn pipelines([made, loaded, making, waiting]: [u64; 4]) -> Pipelines {
-        // Waiting includes the pipelines being made.
-        Pipelines { ready: made + loaded, making, queued: waiting.saturating_sub(making) }
-    }
-
-    fn frame_warp(fw: crate::framewarp::OverlayStats) -> FrameWarp {
+    /// Formats 1–2 compact Reflex 2 Frame Warp rows guaranteed to fit in [`COLUMNS`] (30).
+    fn framewarp_rows(fw: crate::framewarp::OverlayStats) -> Vec<(&'static str, String, Tone)> {
         use crate::framewarp::WarpState;
-        let (text, problem) = match fw.state {
-            WarpState::Ready => ("Ready", false),
-            WarpState::MissingDll => ("Missing Frame Warp library", true),
-            WarpState::NgxFailed => ("NVIDIA feature failed", true),
-            WarpState::BlockedByFg if !fw.with_fg => ("Off with frame generation", false),
-            WarpState::BlockedByFg => ("Incompatible frame generation", true),
-            WarpState::FieldRefused => ("Warp rejected", true),
-            WarpState::Stretched => ("Off while stretched", false),
-            WarpState::NoUiPlane => ("Off without UI plane", false),
-            WarpState::CalibratingMouse => ("Calibrating mouse", false),
-            WarpState::Active => return FrameWarp::Active {
-                input_age_ms: fw.age_ms,
-                gpu_ms: fw.gpu_us as f32 / 1000.0,
-                degrees: fw.warp_deg,
-            },
+        let mut out = Vec::with_capacity(3);
+        let (text, tone) = match fw.state {
+            WarpState::Ready => ("Reflex 2 ready", Tone::Dim),
+            WarpState::MissingDll => ("no latewarp DLL", Tone::Fixed),
+            WarpState::NgxFailed => ("NVIDIA failed", Tone::Fixed),
+            WarpState::BlockedByFg if !fw.with_fg => ("off with FG", Tone::Dim),
+            WarpState::BlockedByFg => ("other FG on", Tone::Fixed),
+            WarpState::FieldRefused => ("warp rejected", Tone::Fixed),
+            WarpState::Stretched => ("off: stretched", Tone::Dim),
+            WarpState::NoUiPlane => ("off: no UI plane", Tone::Dim),
+            WarpState::CalibratingMouse => ("calibrating", Tone::Dim),
+            WarpState::Active => ("Reflex 2", Tone::Rgb(super::super::ok_rgb())),
         };
-        FrameWarp::Note { text: text.into(), problem }
+        out.push(("frame warp", text.into(), tone));
+        if fw.state != WarpState::Active {
+            return out;
+        }
+        out.push(("input age", format!("{:.1} ms", fw.age_ms), Tone::Value));
+        let gpu_ms = fw.gpu_us as f64 / 1000.0;
+        out.push(("warp gpu", format!("{gpu_ms:.2} ms  {:.1} deg", fw.warp_deg), Tone::Value));
+        out
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::dlssfg::Generator;
-        use crate::framewarp::{OverlayStats, WarpState};
-        use crate::hostmem::{Account, POOLS, Pool};
-        use crate::overlay::advisor::{Diagnosis, VramFix};
-        use larp_overlay::perf::Lows;
+        use crate::framewarp::OverlayStats;
 
         #[test]
-        fn graph_retains_twelve_seconds_across_rates_and_snapshots() {
-            for fps in [60usize, 120] {
-                let mut s = Sampler::new(Size::Simple as u32, Instant::now());
-                s.record(41.7);
-                for _ in 0..14 * fps {
-                    s.record(1000.0 / fps as f32);
+        fn vram_rows_distinguish_target_from_dxgi_budget() {
+            let rows = vram_rows(10 << 30, Some(8 << 30), 9 << 30);
+            assert_eq!(rows[0], line("VRAM", "used 10.0  target 8.0 GB", Tone::Fixed));
+            assert_eq!(rows[1], line("DXGI budget", "9.0 GB", Tone::Value));
+            let rows = vram_rows(9 << 30, Some(8 << 30), 9 << 30);
+            assert_eq!(rows[0].spans[1].tone, Tone::Value);
+            let rows = vram_rows(8 << 30, None, 9 << 30);
+            assert_eq!(rows[0], line("VRAM", "used 8.0 GB", Tone::Value));
+        }
+
+        #[test]
+        fn vram_rows_fit_columns() {
+            for capacity in [96u64, 128, 192] {
+                for row in vram_rows(capacity << 30, Some((capacity - 6) << 30), (capacity - 1) << 30) {
+                    let value = &row.spans[1];
+                    assert!(row.spans[0].text.len() < value.column as usize);
+                    assert_eq!(value.column as usize + value.text.len(), COLUMNS as usize);
                 }
-                assert!(s.times.len().abs_diff(12 * fps) <= 1);
-                assert!(s.times_ms >= GRAPH_OVER_MS && s.times_ms - f64::from(s.times[0]) < GRAPH_OVER_MS);
-                assert!(!s.times.contains(&41.7));
-                assert_eq!(s.minute.front(), Some(&41.7));
-                let mut snapshot = Sampler::new(0, s.last);
-                snapshot.copy_from(&s);
-                assert_eq!(snapshot.times_ms, s.times_ms);
-                assert_eq!(s.times, snapshot.view().frames_ms);
             }
         }
 
         #[test]
-        fn graph_caps_fast_frames_and_keeps_a_single_long_stall() {
+        fn headline_uses_a_second_even_when_the_graph_holds_less() {
             let mut s = Sampler::new(Size::Simple as u32, Instant::now());
-            s.record(9.0);
-            for _ in 0..GRAPH_MAX {
-                s.record(1.0);
-            }
-            assert_eq!(s.times.len(), GRAPH_MAX);
-            assert_eq!(s.times_ms, GRAPH_MAX as f64);
-            s.record(13_000.0);
-            assert_eq!(s.times, [13_000.0]);
-            assert_eq!(s.times_ms, 13_000.0);
-            assert_eq!(s.minute.len(), GRAPH_MAX + 2);
-        }
-
-        #[test]
-        fn windows_recover_after_an_overnight_suspend() {
-            let mut s = Sampler::new(Size::Simple as u32, Instant::now());
-            s.record(16.5);
-            s.record(12.0 * 60.0 * 60.0 * 1000.0);
-            // At 12 hours, adding 12.5 ms to an f32 total loses 0.5 ms per frame.
-            for _ in 0..4_800 {
-                s.record(12.5);
-            }
-            assert_eq!(s.times.len(), 960);
-            assert_eq!(s.times_ms, GRAPH_OVER_MS);
-            assert_eq!(s.minute.len(), 4_800);
-            assert_eq!(s.minute_ms, LOWS_OVER_MS);
-        }
-
-        #[test]
-        fn headline_uses_a_second_independently_of_the_graph() {
-            let mut s = Sampler::new(Size::Simple as u32, Instant::now());
-            let view = s.view();
-            assert_eq!((view.fps, view.frame_ms, view.lows), (None, None, None));
-            s.minute.extend([20.0, 30.0]);
-            let view = s.view();
-            assert_eq!((view.fps, view.frame_ms), (Some(40.0), Some(25.0)));
-
-            // The outlier before this second affects the lows but not the rate.
-            s.minute = VecDeque::from([100.0]);
+            // A 100 ms outlier immediately before the window must stay out.
+            s.minute.push_back(100.0);
             s.minute.extend([10.0; 40]);
             s.minute.extend([5.0; 120]);
-            let view = s.view();
-            assert_eq!((view.fps, view.frame_ms), (Some(160.0), Some(6.25)));
-            assert_eq!(view.lows, Some(Lows { one_percent_ms: 55.0, tenth_percent_ms: 100.0, longest_ms: 100.0 }));
-            assert!(view.full.is_none());
+            s.times.extend([5.0; GRAPH]);
+            let panel = s.panel();
+            let head = &panel.rows[0].spans;
+            // Omega shows the headline rate with one decimal.
+            assert_eq!(head[0].text, "160.0");
+            assert_eq!(head.last().unwrap().text, "6.2 ms");
 
-            s.times.extend((1..=120).map(|n| n as f32));
-            let compact = s.view();
-            assert_eq!(compact.frames_ms, (1..=120).map(|n| n as f32).collect::<Vec<_>>());
-            s.switch_session(Size::Full as u32);
-            let expanded = s.view();
-            assert!(expanded.full.is_some());
-            assert_eq!(expanded.lows, view.lows);
-            assert_eq!(expanded.frames_ms, compact.frames_ms);
+            // At startup only the available intervals contribute.
+            s.minute = VecDeque::from([20.0, 30.0]);
+            s.times.clone_from(&s.minute);
+            let panel = s.panel();
+            assert_eq!(panel.rows[0].spans[0].text, "40.0");
         }
 
         #[test]
-        fn both_sizes_estimate_generation_from_presents_and_keep_game_lows() {
-            let at = Instant::now();
-            let off = FrameGen::default();
-            let dlss = FrameGen { each: 1, running: Some(Generator::Dlss), ..off };
-            let fsr = FrameGen { each: 1, running: Some(Generator::Fsr), ..off };
-            let xess = FrameGen { xess: Some(2), ..dlss };
-            for size in [Size::Simple, Size::Full] {
-                let mut s = Sampler::new(size as u32, at);
-                s.minute.extend([10.0; 100]);
-                s.presents.push_back((at, 1000));
-                assert!(s.view_with(dlss, None).frame_generation.is_none());
-                s.presents.push_back((at + Duration::from_secs(1), 1200));
-                let plain = s.view_with(off, None);
-                assert!(plain.frame_generation.is_none());
-                assert!(s.view_with(FrameGen { each: 0, ..dlss }, None).frame_generation.is_none());
-                for (fg, backend) in [(dlss, "DLSS"), (fsr, "FSR"), (FrameGen { each: 1, ..off }, "")] {
-                    let view = s.view_with(fg, None);
-                    assert_eq!(view.lows, plain.lows);
-                    assert_eq!(view.fps, Some(100.0));
-                    assert_eq!(view.frame_generation, Some(FrameGeneration {
-                        backend: backend.into(), fps: 200.0, ratio: 2.0,
-                    }));
+        fn framewarp_overlay_rows_fit_columns() {
+            use crate::framewarp::WarpState as W;
+            let states = [
+                W::Ready, W::MissingDll, W::NgxFailed, W::BlockedByFg, W::FieldRefused, W::Stretched,
+                W::NoUiPlane, W::CalibratingMouse, W::Active,
+            ];
+            let cases = states.into_iter().flat_map(|state| {
+                [false, true].map(|with_fg| OverlayStats { state, with_fg, gpu_us: 120, age_ms: 21.6, warp_deg: 1.4 })
+            });
+            for stats in cases {
+                for (label, value, _) in framewarp_rows(stats) {
+                    assert!(
+                        label.len() + 1 + value.len() <= COLUMNS as usize,
+                        "row too wide: '{label}' + '{value}' > {COLUMNS}"
+                    );
                 }
-                // With 100 presents only XeSS's proxy still shows 200 pictures.
-                s.presents[1].1 = 1100;
-                let paused = s.view_with(dlss, None);
-                assert_eq!(paused.lows, plain.lows);
-                assert!(paused.frame_generation.is_none());
-                assert_eq!(s.view_with(xess, None).frame_generation, Some(FrameGeneration {
-                    backend: "XeSS".into(), fps: 200.0, ratio: 2.0,
-                }));
             }
-        }
-
-        #[test]
-        fn generation_omits_paused_and_invalid_windows_and_bounds_outliers() {
-            let estimate = |shown, game| frame_generation("DLSS", shown, game).map(|fg| (fg.ratio, fg.fps));
-            for (shown, game) in [(109.0, 100.0), (1.0, 0.0), (0.0, 1.0), (f64::NAN, 1.0), (1.0, f64::INFINITY)] {
-                assert_eq!(estimate(shown, game), None);
-            }
-            assert_eq!(estimate(110.0, 100.0), Some((1.1, 110.0)));
-            assert_eq!(estimate(1e9, 1e-3), Some((9.9, 9999.0)));
-        }
-
-        #[test]
-        fn compact_only_shows_memory_problems() {
-            let mut s = Sampler::new(Size::Simple as u32, Instant::now());
-            let cap = Diagnosis::FrameCap { cap: 60 };
-            let fg = FrameGen::default();
-            assert!(s.view_with(fg, Some(cap)).limiter.is_none());
-            for memory in [
-                Diagnosis::VramFull { usage: None, fix: VramFix::TextureDetail },
-                Diagnosis::LowMemory { left: 1 << 30, shared: false },
-            ] {
-                assert!(s.view_with(fg, Some(memory)).limiter.unwrap().urgent);
-            }
-            s.switch_session(Size::Full as u32);
-            assert_eq!(s.view_with(fg, Some(cap)).limiter, cap.limiter());
-            assert!(s.view_with(fg, Some(Diagnosis::Measuring)).limiter.is_none());
-        }
-
-        #[test]
-        fn frame_warp_reports_missing_ui_plane_as_non_problem_note() {
-            let stats = crate::framewarp::OverlayStats {
-                state: crate::framewarp::WarpState::NoUiPlane,
-                with_fg: true,
-                gpu_us: 0,
-                age_ms: 0.0,
-                warp_deg: 0.0,
-            };
-            assert_eq!(
-                frame_warp(stats),
-                FrameWarp::Note { text: "Off without UI plane".into(), problem: false }
-            );
-        }
-
-        #[test]
-        fn pools_include_heap_slack_unnamed_and_small_allocations_once() {
-            let mb = 1 << 20;
-            let mut account = Account { pools: [[0; 2]; POOLS.len()], free: [50 * mb, 0], streamed_free: 20 * mb };
-            account.pools[Pool::Textures as usize] = [103 * mb, 0];
-            account.pools[Pool::Geometry as usize] = [102 * mb, 0];
-            account.pools[Pool::Streamed as usize] = [300 * mb, 0];
-            account.pools[Pool::Upload as usize] = [0, 900 * mb];
-            let parts = |used| super::super::pools(&account, used).into_iter()
-                .map(|p| (p.name, p.bytes / mb)).collect::<Vec<_>>();
-            assert_eq!(parts(600 * mb), [("Streamed".into(), 300), ("Other".into(), 197), ("Textures".into(), 103)]);
-            // DXGI can lag the live accounts.
-            assert_eq!(parts(0), [("Streamed".into(), 300), ("Other".into(), 152), ("Textures".into(), 103)]);
-        }
-
-        #[test]
-        fn overflow_goes_to_other_and_the_combined_share_is_sorted() {
-            let mut account = Account { pools: [[0; 2]; POOLS.len()], free: [0; 2], streamed_free: 0 };
-            for pool in [Pool::Streamed, Pool::Textures, Pool::Geometry, Pool::RayTracing, Pool::Copies, Pool::Bind] {
-                account.pools[pool as usize][0] = 1 << 30;
-            }
-            let six = super::super::pools(&account, 6 << 30);
-            assert_eq!(six.len(), 6);
-            assert!(six.iter().any(|p| p.name == "Bindings"));
-            account.pools[Pool::FedHeap as usize][0] = 1 << 30;
-            let grouped = super::super::pools(&account, 8 << 30);
-            assert_eq!(grouped.len(), 6);
-            assert_eq!(grouped[0], larp_overlay::Pool { name: "Other".into(), bytes: 3 << 30 });
-            assert_eq!(grouped.iter().map(|p| p.bytes).sum::<u64>(), 8 << 30);
-        }
-
-        #[test]
-        fn pipeline_queue_excludes_work_already_in_progress() {
-            assert_eq!(pipelines([4, 10, 2, 42]), Pipelines { ready: 14, making: 2, queued: 40 });
-            assert_eq!(pipelines([0, 0, 2, 1]).queued, 0);
-        }
-
-        #[test]
-        fn only_active_warp_has_metrics_and_only_an_uncalibrated_mouse_is_learning() {
-            let stats = OverlayStats {
-                state: WarpState::Active, with_fg: true, gpu_us: 120, age_ms: 21.6, warp_deg: 1.4,
-            };
-            assert_eq!(frame_warp(stats), FrameWarp::Active { input_age_ms: 21.6, gpu_ms: 0.12, degrees: 1.4 });
-            for (state, problem) in [
-                (WarpState::Ready, false),
-                (WarpState::MissingDll, true),
-                (WarpState::NgxFailed, true),
-                (WarpState::BlockedByFg, true),
-                (WarpState::FieldRefused, true),
-                (WarpState::Stretched, false),
-                (WarpState::CalibratingMouse, false),
-            ] {
-                let FrameWarp::Note { text, problem: flagged } = frame_warp(OverlayStats { state, ..stats }) else {
-                    panic!("unexpected metrics for {state:?}");
-                };
-                assert_eq!(flagged, problem);
-                assert_eq!(text.contains("Calibrating"), state == WarpState::CalibratingMouse);
-                assert_eq!(text == "Ready", state == WarpState::Ready);
-            }
-            let disabled = OverlayStats { state: WarpState::BlockedByFg, with_fg: false, ..stats };
-            assert!(matches!(frame_warp(disabled), FrameWarp::Note { problem: false, .. }));
         }
     }
 }
