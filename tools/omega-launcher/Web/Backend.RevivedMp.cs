@@ -311,7 +311,7 @@ internal sealed partial class Backend
         start.Environment["LARP_DATA_DIR"] = Path.Combine(RevivedMpData, "saves");
         start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
-        start.Environment["OMEGA_RUNNER_VERSION"] = BuiltVersion ?? "";
+        SetRunnerVersion(start);
         if (PreviewDefaultsPath(game, settings.SeriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         else

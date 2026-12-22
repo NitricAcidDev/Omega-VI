@@ -18,10 +18,40 @@ internal sealed partial class Launcher
 
     internal static readonly string? BuiltVersion = BuiltMetadata("OmegaVersion");
     internal static readonly string? ReleaseVersion = BuiltMetadata("OmegaReleaseVersion");
-    internal static string VersionLabel(string? build) => ReleaseVersion is { } release
-        ? build is null ? $"v{release}" : $"v{release} (build {build})"
-        : build is null ? "" : $"v{build}";
     internal static readonly string? BuiltCommit = BuiltMetadata("OmegaCommit");
+
+    /// The update channel chosen in the launcher (Stable until it is changed). It decides how every
+    /// version is shown: the release number on Stable, the commit count and commit on Nightly.
+    internal static bool OnNightly
+    {
+        get
+        {
+            try { return File.ReadAllText(Path.Combine(Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") ?? OmegaPaths.Launcher, "nightly-updates.json")).Trim() == "true"; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    /// "v2.1.0" on Stable, "v941" on Nightly.
+    internal static string VersionLabel(string? build) => !OnNightly && ReleaseVersion is { } release
+        ? $"v{release}"
+        : build is null ? "" : $"v{build}";
+
+    /// VersionLabel, with the commit on Nightly: "v941 (1c387cb)".
+    internal static string FullVersionLabel(string? build, string? commit) =>
+        OnNightly && commit is not null ? $"{VersionLabel(build)} ({commit})".TrimStart() : VersionLabel(build);
+
+    /// What the runner's overlay and F1 menu show: OMEGA_RELEASE_VERSION on Stable, the commit
+    /// count in OMEGA_RUNNER_VERSION on Nightly.
+    internal static void SetRunnerVersion(System.Diagnostics.ProcessStartInfo start)
+    {
+        start.Environment.Remove("OMEGA_RUNNER_VERSION");
+        start.Environment.Remove("OMEGA_RELEASE_VERSION");
+        if (OnNightly)
+        {
+            if (BuiltVersion is { } build) start.Environment["OMEGA_RUNNER_VERSION"] = build;
+        }
+        else if (ReleaseVersion is { } release) start.Environment["OMEGA_RELEASE_VERSION"] = release;
+    }
 
     /// Runs after the launcher closed: pull, build, install, record. With -Ui
     /// the update window (UpdateWindow, a copy of this launcher outside the
@@ -331,13 +361,18 @@ internal sealed partial class Launcher
             [IO.File]::WriteAllText((Join-Path $StateDir 'updated.txt'), (Get-Date).ToUniversalTime().ToString('o') + "`n" + $after + "`n")
             $version = (git -C $Repo rev-list --count HEAD)
             $release = ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -split '\+')[0]
-            $label = if ($release -match '^\d+\.\d+\.\d+$') { "v$release (build $version)" } else { "v$version" }
-            Log ('', ('Up to date: {0} ({1})' -f $label, $after))
+            $channel = Join-Path $(if ($env:OMEGA_LAUNCHER_STATE) { $env:OMEGA_LAUNCHER_STATE } else { Join-Path $env:LOCALAPPDATA 'Omega\launcher' }) 'nightly-updates.json'
+            $nightly = (Test-Path -LiteralPath $channel) -and ((Get-Content -LiteralPath $channel -Raw).Trim() -eq 'true')
+            $label = if (!$nightly -and $release -match '^\d+\.\d+\.\d+$') { "v$release" } else { "v$version" }
+            # Stable names the release only, without commits.
+            if (!$nightly) { $after = ''; $before = '' }
+            $shown = if ($after) { '{0} ({1})' -f $label, $after } else { $label }
+            Log ('', ('Up to date: {0}' -f $shown))
             if ($Ui) { Mark ('ok|{0}|{1}|{2}|{3}|{4}' -f $version, $after, $before, $count, $label) } else {
                 Write-Progress -Id 2 -Activity 'Done' -Completed
                 Write-Progress -Id 1 -Activity 'Updating Omega VI' -Completed
                 Write-Host ''
-                Write-Host ('  Omega VI is up to date: {0} ({1}).' -f $label, $after) -ForegroundColor Green
+                Write-Host ('  Omega VI is up to date: {0}.' -f $shown) -ForegroundColor Green
                 Write-Host '  If the shaders changed, the first start prepares them again.' -ForegroundColor DarkGray
             }
             $ok = $true

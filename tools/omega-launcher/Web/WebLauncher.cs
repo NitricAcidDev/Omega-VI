@@ -33,6 +33,10 @@ internal sealed partial class WebLauncher : Form
     /// True when WebView2 could not start, so Program opens the simple window.
     public bool FellBack { get; private set; }
 
+    internal void ShowVersionInTitle() =>
+        Text = (!Launcher.PreviewMode ? "Omega VI Legacy Launcher" : Launcher.IsDeveloper ? "Omega VI Developer Launcher" : "Omega VI Launcher")
+            + $" {Launcher.FullVersionLabel(Launcher.BuiltVersion, Launcher.BuiltCommit)}";
+
     /// The installed WebView2 runtime's version, or null when there is none.
     public static string? RuntimeVersion()
     {
@@ -43,7 +47,7 @@ internal sealed partial class WebLauncher : Form
     public WebLauncher(string[] args)
     {
         this.args = args;
-        Text = (!Launcher.PreviewMode ? "Omega VI Legacy Launcher" : Launcher.IsDeveloper ? "Omega VI Developer Launcher" : "Omega VI Launcher") + $" {Launcher.VersionLabel(Launcher.BuiltVersion)}";
+        ShowVersionInTitle();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Background;
         ClientSize = new Size(1120, 780);
@@ -206,7 +210,7 @@ internal sealed partial class WebLauncher : Form
         try
         {
             File.WriteAllText(Path.Combine(Launcher.StateDir, "web-startup.log"),
-                $"Omega VI Launcher {Launcher.VersionLabel(Launcher.BuiltVersion)}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}"
+                $"Omega VI Launcher {Launcher.FullVersionLabel(Launcher.BuiltVersion, Launcher.BuiltCommit)}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}"
                 + "The launcher page could not start, so the simple window opened instead." + Environment.NewLine
                 + (string.IsNullOrWhiteSpace(error) ? "(no reason given)" : error) + Environment.NewLine);
         }

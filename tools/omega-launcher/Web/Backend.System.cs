@@ -207,6 +207,7 @@ internal sealed partial class Backend
         if (nightlyUpdates == nightly) return null;
         WritePreviewFile(UpdateChannelFile, [nightly ? "true" : "false"]);
         nightlyUpdates = nightly;
+        window.ShowVersionInTitle();
         updateCheck++;
         updatesWaiting = 0;
         stableRelease = null;
@@ -217,7 +218,21 @@ internal sealed partial class Backend
         return null;
     }
 
-    /// Release and build numbers, followed by source and update details.
+    private (bool Nightly, object Shown)? versions;
+
+    /// The versions the page shows. Made again only when the channel changes: it runs git.
+    private object Versions()
+    {
+        bool nightly = OnNightly;
+        if (versions is { } made && made.Nightly == nightly) return made.Shown;
+        string? build = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
+        string label = FullVersionLabel(build, BuiltCommit ?? Git("rev-parse", "--short=7", "HEAD"));
+        var shown = new { label, rail = VersionLabel(build), text = VersionText() };
+        versions = (nightly, shown);
+        return shown;
+    }
+
+    /// The release number on Stable; the commit count, commit and its date on Nightly. Then update details.
     private string VersionText()
     {
         string? head = Git("rev-parse", "--short=7", "HEAD");
@@ -225,7 +240,7 @@ internal sealed partial class Backend
         string? count = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
         string text = VersionLabel(count);
         if (text.Length == 0) text = "Version unknown";
-        if (sha is not null)
+        if (OnNightly && sha is not null)
         {
             text += $" · {sha}";
             if (Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha) is { } date)
@@ -233,7 +248,8 @@ internal sealed partial class Backend
         }
         // The current launcher updates from published builds, whatever the checkout beside it holds.
         if (!PreviewMode && BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
-            text += $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update";
+            text += OnNightly ? $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update"
+                : " · checkout changed, rebuild to update";
         try
         {
             string[] lines = File.ReadAllLines(UpdatedFile);
