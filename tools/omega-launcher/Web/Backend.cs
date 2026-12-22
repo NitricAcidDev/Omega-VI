@@ -176,6 +176,8 @@ internal sealed partial class Backend
             case "setupRunner" when PreviewMode: return await SetUpRunner(Bool(args, "source"), Bool(args, "repair"));
             case "installRunnerPackage" when PreviewMode: return await InstallRunnerPackage(Bool(args, "bundled"));
             case "repairRunnerPackage" when PreviewMode: return await RepairRunnerPackage();
+            case "runnerFolder" when PreviewMode: return AskRunnerFolder(Bool(args, "pick"));
+            case "runnerFolderGo" when PreviewMode: return await MoveRunnerFolder(Str(args, "to"));
             case "openRunnerSetupLog" when PreviewMode:
                 if (File.Exists(RunnerSetupLog)) Process.Start(new ProcessStartInfo(RunnerSetupLog) { UseShellExecute = true })?.Dispose();
                 return null;
@@ -1495,6 +1497,7 @@ internal sealed partial class Backend
             "cache" => settings.CacheFolder is { Length: > 0 } cache ? Path.Combine(cache, "cache-runner") : Path.Combine(OmegaPaths.RunnerHome, "cache"),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,
+            "runner" => RunnerPackage.Folder.Current,
             "settingsFile" => Path.GetDirectoryName(SettingsPaths().File),
             _ => throw new ArgumentException("Unknown folder " + what),
         };

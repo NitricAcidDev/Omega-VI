@@ -10,7 +10,9 @@ internal static class RunnerPackage
 {
     internal const string FileName = "Omega Runner NG.zip";
     internal const string SlotNamePattern = @"\Av063-([a-f0-9]{16})-[a-f0-9]{8}\z";
-    internal static string Root => Path.Combine(OmegaPaths.Root, "Omega-RunnerNG");
+    internal static string Root => Path.Combine(OmegaPaths.Root, RunnerFolder.Name);
+    /// The folder the player chose for it, if any: Root is then a link to that folder.
+    internal static RunnerFolder Folder => new(Root, StorageLocation.Current);
     private static readonly string[] CoreFiles = ["omega.exe", "graphics.tsv", "LICENSE",
         "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/CREDITS.txt"];
     private static readonly string[] SafeExitFiles = ["builtin-mods/SafeExit.dll", "builtin-mods/SafeExit-LICENSE.txt"];
@@ -53,7 +55,7 @@ internal static class RunnerPackage
 
     internal static void Install(string packagePath, string logPath, Func<bool> gameRunning, Action? activateLauncher = null)
     {
-        Directory.CreateDirectory(Root);
+        Folder.Ensure();
         using var lease = new FileStream(Path.Combine(Root, "package-install.lock"), FileMode.OpenOrCreate,
             FileAccess.Write, FileShare.None);
         string selection = Path.Combine(Root, "current.txt");

@@ -16,23 +16,111 @@ internal sealed partial class Backend
     private static string RunnerSetupLog => Path.Combine(StateDir, "runner-setup.log");
     private bool installingRunner;
     private string? runnerInstallText;
+    /// The launcher stays open until the runner is in its new folder.
+    internal bool MovingRunner { get; private set; }
 
-    private object SetupState(string? runner) => new
+    private object SetupState(string? runner)
     {
-        installed = runner is not null,
-        version = runner is null ? null : RunnerPackage.DisplayVersion(runner),
-        bundled = File.Exists(BundledRunner),
-        busy = installingRunner,
-        canInstall = PreviewMode && LaunchIdle && !RunnerIsRunning(),
-        text = runnerInstallText,
-        hasLog = File.Exists(RunnerSetupLog),
-    };
+        var folder = RunnerPackage.Folder;
+        return new
+        {
+            installed = runner is not null,
+            version = runner is null ? null : RunnerPackage.DisplayVersion(runner),
+            bundled = File.Exists(BundledRunner),
+            busy = installingRunner,
+            canInstall = PreviewMode && LaunchIdle && !RunnerIsRunning(),
+            text = runnerInstallText,
+            hasLog = File.Exists(RunnerSetupLog),
+            folder = folder.Current,
+            folderCustom = folder.Custom is not null,
+            folderMissing = folder.Missing,
+        };
+    }
+
+    /// Change folder / Use default folder on the runner card: checks the folder and asks first.
+    private object? AskRunnerFolder(bool pick)
+    {
+        const string busy = "Close the game and wait for other installs to finish.";
+        if (!LaunchIdle || RunnerIsRunning()) return new { toast = busy };
+        var folder = RunnerPackage.Folder;
+        string to = "";
+        if (pick)
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Choose where Omega Runner NG is installed", UseDescriptionForTitle = true,
+                SelectedPath = folder.Missing ? "" : folder.Current,
+            };
+            if (dialog.ShowDialog(window) != DialogResult.OK) return null;
+            to = dialog.SelectedPath;
+        }
+        try
+        {
+            if (folder.Destination(to) is not { } destination) return new { toast = "The runner folder is already there." };
+            long size = folder.Size();
+            string text = folder.Missing
+                ? $"{folder.Current} is not available, so nothing is moved. The runner needs to be set up again in {destination}."
+                : size == 0 ? $"The runner will be installed in {destination}."
+                : $"The runner ({size >> 20} MB) moves from {folder.Current} to {destination}. Setup, updates and repair use the new folder. " +
+                    "Saves, settings and shader caches stay where they are.";
+            return new { confirm = new { title = "Change the runner folder?", text, yes = size == 0 ? "Use this folder" : "Move runner",
+                cmd = "runnerFolderGo", args = new { to = destination } } };
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new { toast = e.Message };
+        }
+    }
+
+    private async Task<object?> MoveRunnerFolder(string to)
+    {
+        if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
+        installingRunner = MovingRunner = true;
+        runnerInstallText = "Moving the runner…";
+        PushState();
+        try
+        {
+            var folder = RunnerPackage.Folder;
+            // Checked again: the folder can have changed since the question.
+            if (folder.Destination(to) is not { } destination) return new { toast = "The runner folder is already there." };
+            int shown = 0;
+            string? left = await Task.Run(() => folder.Move(destination, RunnerIsRunning, fraction =>
+            {
+                int percent = (int)(fraction * 100);
+                if (percent < shown + 5) return;
+                shown = percent;
+                window.OnUi(() =>
+                {
+                    if (!installingRunner) return;
+                    runnerInstallText = $"Moving the runner… {percent}%";
+                    PushState();
+                });
+            }));
+            runnerInstallText = left is null ? null
+                : $"The runner folder was changed. Some old files are in use and stayed in {left}; you can delete that folder.";
+            _ = RunChecksAsync();
+            return new { toast = "Runner folder changed." };
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            runnerInstallText = "The runner folder was not changed. " + e.Message;
+            return new { toast = runnerInstallText };
+        }
+        finally
+        {
+            installingRunner = MovingRunner = false;
+            PushState();
+        }
+    }
 
     private object? StartPortableUpdate(string? releaseTag, string? sourceRef, bool runnerOnly)
     {
         if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
         if (Environment.ProcessPath is not { } executable)
             return new { toast = "Could not locate the standalone launcher." };
+        try { RunnerPackage.Folder.Ensure(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new { toast = e.Message }; }
         string folder = Path.GetDirectoryName(executable)!;
         if (UpdateWindow.Start(ManagedCheckout, folder, overwrite: false, rebuildOnly: false,
             portableTarget: executable, releaseTag: releaseTag, sourceRef: sourceRef, runnerOnly: runnerOnly) is { } error)
@@ -96,7 +184,7 @@ internal sealed partial class Backend
         }
         if (!File.Exists(path)) return new { toast = "The runner package is missing. Download it from Releases." };
         installingRunner = true;
-        runnerInstallText = "Installing the runner and checking its runtimesâ€¦";
+        runnerInstallText = "Installing the runner and checking its runtimes…";
         PushState();
         try
         {
@@ -126,7 +214,7 @@ internal sealed partial class Backend
         if (PreviewRunnerExe() is not { } runner) return await SetUpRunner(fromSource: false, repair: true);
 
         installingRunner = true;
-        runnerInstallText = "Checking installed runner filesâ€¦";
+        runnerInstallText = "Checking installed runner files…";
         PushState();
         try
         {

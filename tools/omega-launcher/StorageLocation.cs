@@ -16,14 +16,7 @@ internal static class StorageLocation
     internal static readonly string RequestFile = Path.Combine(OmegaPaths.Local, "Omega-move.txt");
 
     /// The junction's target, or null when %LOCALAPPDATA%\Omega is a plain folder (the default).
-    internal static string? Custom
-    {
-        get
-        {
-            try { return new DirectoryInfo(OmegaPaths.Root).LinkTarget is { } target ? Path.GetFullPath(target) : null; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-        }
-    }
+    internal static string? Custom => FolderLink.Target(OmegaPaths.Root);
 
     /// Where the files are now.
     internal static string Current => Custom ?? OmegaPaths.Root;
@@ -56,7 +49,8 @@ internal static class StorageLocation
         if (Directory.Exists(to) && Directory.EnumerateFileSystemEntries(to).Any())
             to = Path.Combine(to, "Omega");
         if (Same(to, from)) return null;
-        if (Inside(to, from) || Inside(from, to) || Inside(to, OmegaPaths.Root))
+        if (Inside(to, from) || Inside(from, to) || Inside(to, OmegaPaths.Root) ||
+            RunnerPackage.Folder.Custom is { } runner && (Same(to, runner) || Inside(to, runner)))
             throw new InvalidOperationException("Choose a folder outside Omega's current folder.");
         var drive = new DriveInfo(Path.GetPathRoot(to)!);
         if (drive.DriveType != DriveType.Fixed)
@@ -70,11 +64,9 @@ internal static class StorageLocation
         return to;
     }
 
-    internal static bool Same(string a, string b) =>
-        string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    internal static bool Same(string a, string b) => FolderLink.Same(a, b);
 
-    private static bool Inside(string path, string folder) =>
-        path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    private static bool Inside(string path, string folder) => FolderLink.Inside(path, folder);
 
     /// Asks for a move at the next start, and starts that launcher once this one has closed.
     internal static void Request(string to)
@@ -159,6 +151,14 @@ internal static class StorageLocation
             }
             else
             {
+                // Robocopy leaves junctions out: a runner in its own folder stays there, and the
+                // link to it goes along.
+                string link = Path.Combine(from, RunnerFolder.Name), moved = Path.Combine(to, RunnerFolder.Name);
+                if (FolderLink.Target(link) is { } runner)
+                {
+                    if (!Directory.Exists(moved)) FolderLink.Create(moved, runner);
+                    Directory.Delete(link);
+                }
                 Robocopy(from, to, progress);
             }
         }
@@ -210,15 +210,7 @@ internal static class StorageLocation
         if (Directory.Exists(from)) Directory.Delete(from, recursive: true);
     }
 
-    private static void Junction(string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var a in new[] { "/d", "/c", "mklink", "/J", OmegaPaths.Root, target }) start.ArgumentList.Add(a);
-        using var mklink = Process.Start(start)!;
-        mklink.WaitForExit();
-        if (mklink.ExitCode != 0 || Custom is null)
-            throw new IOException($"Could not link {OmegaPaths.Root} to {target}.");
-    }
+    private static void Junction(string target) => FolderLink.Create(OmegaPaths.Root, target);
 
     /// The progress window of a move.
     private sealed class MoveForm : Form

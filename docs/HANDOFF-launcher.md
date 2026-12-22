@@ -9,6 +9,23 @@ Verify that the page remains visible beside the game, with its current
 settings and update status intact. Check WebView2's present rate separately
 before attributing any gameplay FPS impact.
 
+## Runner folder
+
+**Change folder** on Setup's Omega Runner NG card (`Backend.AskRunnerFolder`,
+`RunnerFolder.cs`) installs the runner in a folder the player chooses. The
+usual path, `%LOCALAPPDATA%\Omega\Omega-RunnerNG`, becomes a junction to it
+(`FolderLink.cs`, shared with Storage location), so setup, updates, repair,
+launch, the build scripts and older launchers keep using the usual path.
+Don't resolve or store the chosen folder anywhere else.
+
+A move copies the files, compares their hashes, switches the junction and
+then deletes only the files it copied. A failed switch is undone. It refuses
+to run beside the game, a warm-up or another install. A chosen folder that is
+not empty gets an `Omega-RunnerNG` folder inside it. If the folder is gone,
+the card says so; setup makes it again or asks for its drive. Storage location
+carries the junction to another drive and leaves the runner where it is.
+`tools/omega-launcher-tests` covers the moves.
+
 ## Update channels
 
 Stable is the default. Standalone setup downloads the published runner ZIP

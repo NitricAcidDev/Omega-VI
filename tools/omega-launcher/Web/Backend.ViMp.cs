@@ -37,7 +37,7 @@ internal sealed partial class Backend
             canChange = repo is not null && LaunchIdle,
             on = settings.ViMpOn,
             canBrowse = installed && settings.ViMpOn && LaunchIdle && !RunnerIsRunning(),
-            text = viMpPending ? "Changing the VI-MP installationâ€¦"
+            text = viMpPending ? "Changing the VI-MP installation…"
                 : viMpMessage ?? (installed
                     ? settings.ViMpOn ? "Open VI-MP from the game’s start screen. Multiplayer uses separate saves." : "Turn on Load VI-MP to use it on the next launch."
                     : "Install VI-MP to enable its freeroam profile."),
