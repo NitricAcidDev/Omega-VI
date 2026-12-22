@@ -1,8 +1,8 @@
 {
   "note": "The published runner that GitHub builds and releases ship, because they cannot download the runner's base source. After building and releasing a new runner from a PC, point this at that release.",
-  "release": "v1.7.0",
+  "release": "v3.0.0",
   "asset": "Omega-Runner-NG.zip",
-  "sha256": "22d43de1c05ea43252b6cc7041457da0a7cd0c53988240a5dfbee260dff4256a",
-  "build": "dc3091d62c970ffa",
+  "sha256": "6772142675aa4924d1b71f4da3a979e632c4a5420917160ad4b225424d51eddb",
+  "build": "3d4bc60f9dac22b3",
   "sourceAsset": "Omega-VI-Source.zip"
 }
