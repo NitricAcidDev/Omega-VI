@@ -150,10 +150,8 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
 - **Home** has the console, output resolution, ray tracing and quality preset choices, quick
   settings, the Meritline card and **Launch**.
 - **Quality preset** is available on Home and under Settings → Quality.
-  New installations start on **Omega FPS**, which uses the game's reflection
-  defaults and turns off Ray Reconstruction and Neural Rendering.
-  **Omega Quality (Experimental)** enables Omega's reflection tuning and
-  can increase frame times. Existing preset selections are retained.
+  New installations start with the game's own reflection defaults, with Ray Reconstruction
+  and Neural Rendering off.
   **Max FPS**, **Performance**, **Balanced** and **Quality** are in the same list, and
   **Add preset…** at its end saves your current settings as your own preset. The four set
   the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave

@@ -265,19 +265,16 @@ built-in and saved presets. Selecting an entry applies it and synchronizes
 both dropdowns. The last entry, Add preset…, opens the save form under
 Settings → Quality. Presets are list entries only, with no button rows. The applied preset is restored on launcher restart while its
 settings match. A changed saved preset shows Current settings. Settings
-search sits below the tabs. Omega FPS is applied on first setup when a
-compatible runner is installed. Existing preset choices, saved presets,
-and explicit reflection and model overrides are kept. Omega FPS uses the
-title's automatic reflection
-settings and disables Omega's reflection overrides, Ray Reconstruction and
-Neural Rendering. The two model choices are saved before switching to Omega
-FPS. Omega Quality (Experimental) restores them and uses Omega's
-reflection tuning. Both dropdowns show the experimental label. Isolated WebView2 fixtures
-verified first-launch application, an existing Quality selection, and
-preservation of an explicit model edit.
-Custom presets keep their saved model values. Both built-ins retain output
-resolution, upscaler, ray tracing mode, frame generation and other custom
-graphics choices. Applying a preset requires the game to be closed.
+search sits below the tabs.
+
+The built-in presets are Max FPS, Performance, Balanced and Quality. Omega FPS
+and Omega Quality (Experimental) were removed in 3.0.1; a player who had one
+selected keeps those settings and sees Current settings. A new installation
+with a compatible runner still gets what Omega FPS applied (the title's
+automatic reflection settings, and Omega's reflection tuning, Ray
+Reconstruction and Neural Rendering off), recorded as `default`. Existing
+choices and saved presets are kept. Applying a preset requires the game to be
+closed.
 
 The launcher follows the runner's CPU-based recording-thread default unless
 the player selects a fixed count in Advanced. Select 8 to reproduce the old

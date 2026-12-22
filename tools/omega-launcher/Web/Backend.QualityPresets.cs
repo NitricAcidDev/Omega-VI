@@ -42,8 +42,8 @@ internal sealed partial class Backend
         "OMEGA_ENV_OMEGA_SSR_SAMPLES",
     ];
 
-    private static readonly string[] FpsModelKeys = ["ray_reconstruction", "neural_rendering"];
-    private const string FpsModelSnapshotPrefix = "OMEGA_QUALITY_FPS_SAVED_";
+    private static readonly string[] DefaultOffModels = ["ray_reconstruction", "neural_rendering"];
+    private const string DefaultSelection = "default";
 
     private static Dictionary<string, string> AutomaticReflectionQuality() => new(StringComparer.Ordinal)
     {
@@ -65,34 +65,33 @@ internal sealed partial class Backend
 
     private const string QualitySelectionKey = "OMEGA_QUALITY_PRESET";
 
-    private void InitializeDefaultQualityPreset()
+    /// A new installation starts with the title's own reflection settings and with Omega's
+    /// reflection tuning, Ray Reconstruction and Neural Rendering off. It is not a listed preset.
+    private void InitializeDefaultSettings()
     {
         if (!string.IsNullOrEmpty(fileValues.GetValueOrDefault(QualitySelectionKey)) ||
             QualityTuningKeys.Any(key => !string.IsNullOrEmpty(fileValues.GetValueOrDefault(key))) ||
             File.Exists(QualityPresetFile) || launchPending || installingRunner || RunnerIsRunning()) return;
 
         var catalog = PreviewCatalog(PreviewRunnerExe());
-        var overrides = AutomaticReflectionQuality();
-        if (!FpsModelKeys.All(key => catalog.Any(row => row.Key == key && row.Choices.Contains("off"))) ||
+        var graphics = AutomaticReflectionQuality();
+        if (!DefaultOffModels.All(key => catalog.Any(row => row.Key == key && row.Choices.Contains("off"))) ||
             catalog.Any(row => row.Value.Length != 0 &&
-                (overrides.ContainsKey(row.Key) || FpsModelKeys.Contains(row.Key)))) return;
+                (graphics.ContainsKey(row.Key) || DefaultOffModels.Contains(row.Key)))) return;
 
-        ApplyQualityPreset("fps", catalog);
+        foreach (string key in DefaultOffModels) graphics[key] = "off";
+        var tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => "0", StringComparer.Ordinal);
+        tuning.Add(QualitySelectionKey, DefaultSelection);
+        ApplySavedGraphics(catalog, graphics, tuning);
     }
 
     private object QualityPresetState()
     {
-        InitializeDefaultQualityPreset();
+        InitializeDefaultSettings();
         var rows = PreviewCatalog(PreviewRunnerExe()).Where(PresetGraphicsKey).ToArray();
         var presets = ReadQualityPresets();
         string rt = PreviewRt;
         string? selected = fileValues.GetValueOrDefault(QualitySelectionKey);
-        bool Disabled(string key) => ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)).Trim() == "0";
-        var automatic = AutomaticReflectionQuality();
-        bool overrideActive = rows.Any(row => automatic.ContainsKey(row.Key) && row.Value.Length != 0);
-        bool fpsModelsOff = rows.Where(row => FpsModelKeys.Contains(row.Key)).All(row => row.Value == "off");
-        string builtIn = overrideActive ? "current" : ReflectionPresetKeys.All(Disabled) && fpsModelsOff ? "fps" :
-            ReflectionPresetKeys.Any(Disabled) ? "current" : "quality";
         bool Matches(QualityPreset preset) =>
             rows.Length != 0 &&
             (!preset.Graphics.TryGetValue("preview_rt", out var savedRt) || savedRt == rt) &&
@@ -101,9 +100,7 @@ internal sealed partial class Backend
                 ReflectionTuning.Saved(key, value) == ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)));
 
         string active;
-        if (selected is "fps" or "quality")
-            active = selected == builtIn ? selected : "current";
-        else if (PicturePresets.FirstOrDefault(preset => preset.Id == selected) is { Id: not null } picture)
+        if (PicturePresets.FirstOrDefault(preset => preset.Id == selected) is { Id: not null } picture)
         {
             // Frame generation can be changed on its own without leaving the preset.
             var wanted = PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density);
@@ -116,7 +113,7 @@ internal sealed partial class Backend
         {
             // Older launchers did not record which preset they applied.
             var matches = presets.Where(Matches).Take(2).ToArray();
-            active = matches.Length == 1 ? matches[0].Id : matches.Length == 0 ? builtIn : "current";
+            active = matches.Length == 1 ? matches[0].Id : "current";
         }
         return new { active, presets = presets.Select(preset => new { preset.Id, preset.Name }).ToArray() };
     }
@@ -136,10 +133,7 @@ internal sealed partial class Backend
         string name = Str(args, "name").Trim();
         if (name.Length is < 1 or > 40 || name.Any(char.IsControl))
             throw new ArgumentException("Enter a preset name of 1 to 40 characters.");
-        if (name.Equals("Omega FPS", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("Omega Quality", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("Omega Quality (Experimental)", StringComparison.OrdinalIgnoreCase) ||
-            PicturePresets.Any(preset => name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
+        if (PicturePresets.Any(preset => name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Choose a different name from the built-in presets.");
         var presets = ReadQualityPresets();
         if (presets.Any(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
@@ -171,22 +165,6 @@ internal sealed partial class Backend
         return new { toast = $"Removed {preset.Name}.", qualityPresetsChanged = true };
     }
 
-    private void UpgradeLegacyFpsPreset()
-    {
-        if (fileValues.GetValueOrDefault(QualitySelectionKey) != "fps" ||
-            ReflectionPresetKeys.Any(key => fileValues.GetValueOrDefault(key) != "0") ||
-            FpsModelKeys.Any(key => !string.IsNullOrEmpty(fileValues.GetValueOrDefault(FpsModelSnapshotPrefix + key.ToUpperInvariant()))) ||
-            launchPending || installingRunner || RunnerIsRunning()) return;
-
-        // Keep presets that a player has since customized as Current settings.
-        var reflectionOverrides = AutomaticReflectionQuality();
-        var catalog = PreviewCatalog(PreviewRunnerExe());
-        if (!catalog.Any(row => FpsModelKeys.Contains(row.Key)) ||
-            catalog.Any(row => reflectionOverrides.ContainsKey(row.Key) && row.Value.Length != 0)) return;
-
-        ApplyQualityPreset(new JsonObject { ["id"] = "fps" });
-    }
-
     private object ApplyQualityPreset(JsonObject args)
     {
         RequirePresetIdle();
@@ -201,14 +179,7 @@ internal sealed partial class Backend
         string name;
         Dictionary<string, string> tuning;
         Dictionary<string, string> graphics;
-        bool fps = id == "fps";
-        if (id is "fps" or "quality")
-        {
-            name = fps ? "Omega FPS" : "Omega Quality (Experimental)";
-            tuning = ReflectionPresetKeys.ToDictionary(key => key, key => ReflectionTuning.Preset(key, fps), StringComparer.Ordinal);
-            graphics = AutomaticReflectionQuality();
-        }
-        else if (PicturePresets.FirstOrDefault(item => item.Id == id) is { Id: not null } picture)
+        if (PicturePresets.FirstOrDefault(item => item.Id == id) is { Id: not null } picture)
         {
             name = picture.Name;
             tuning = new(StringComparer.Ordinal) { [QualitySelectionKey] = id };
@@ -229,34 +200,9 @@ internal sealed partial class Backend
             graphics = new(preset.Graphics, StringComparer.Ordinal);
         }
 
-        UpdateFpsModels(fps, catalog, graphics, tuning);
         tuning.Add(QualitySelectionKey, id);
         ApplySavedGraphics(catalog, graphics, tuning);
         return name;
-    }
-
-    private void UpdateFpsModels(bool fps, PreviewSetting[] catalog, Dictionary<string, string> graphics,
-        Dictionary<string, string> tuning)
-    {
-        foreach (var row in catalog.Where(row => FpsModelKeys.Contains(row.Key)))
-        {
-            string savedKey = FpsModelSnapshotPrefix + row.Key.ToUpperInvariant();
-            string? saved = fileValues.GetValueOrDefault(savedKey);
-            if (fps)
-            {
-                // Reapplying while the model is off must keep the choice made before entering FPS.
-                if (row.Value != "off" || string.IsNullOrEmpty(saved))
-                    tuning[savedKey] = row.Value.Length == 0 ? "default" : row.Value;
-                graphics[row.Key] = "off";
-            }
-            else if (saved is "default" or "on" or "off")
-            {
-                // A custom preset's own value or a later manual edit has priority.
-                if (row.Value == "off")
-                    graphics.TryAdd(row.Key, saved == "default" ? "" : saved);
-                tuning[savedKey] = "";
-            }
-        }
     }
 
     private void ApplySavedGraphics(PreviewSetting[] catalog, Dictionary<string, string> graphics,

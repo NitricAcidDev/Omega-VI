@@ -140,12 +140,11 @@ internal sealed partial class Backend
     /// Apply launcher-selected environment switches to the next runner launch.
     private void ApplyAdvancedEnvironment(ProcessStartInfo start)
     {
-        InitializeDefaultQualityPreset();
-        UpgradeLegacyFpsPreset();
+        InitializeDefaultSettings();
         RunnerEnvironment.Apply(start, fileValues);
-        // The runner gives LARP_RR precedence over its settings file. In FPS,
-        // let the preset's explicit Off reach the runner even with an inherited On.
-        if (fileValues.GetValueOrDefault(QualitySelectionKey) == "fps" &&
+        // The runner gives LARP_RR precedence over its settings file. On the first-run
+        // defaults, or a choice saved as Omega FPS, let the explicit Off reach the runner.
+        if (fileValues.GetValueOrDefault(QualitySelectionKey) is DefaultSelection or "fps" &&
             ReadLinesIfPresent(PreviewGraphics)?.Select(PreviewEntry)
                 .LastOrDefault(entry => entry?.Key == "ray_reconstruction")?.Value.Equals("off", StringComparison.OrdinalIgnoreCase) == true)
             start.Environment.Remove("LARP_RR");
