@@ -17,7 +17,8 @@ link to it for the runner's source.
 
 Runner changes can only be built on a PC that has the base source, or a local
 source tree ([Runner build](runner-build.md)). GitHub does not apply or compile
-them, and it warns when the patches are newer than the published runner. After
+them, and it warns when the patches or the shader cache revision are newer than
+the published runner, which is what ships until a new one is released. After
 releasing a new runner from the PC, point `runner/published.json` at that
 release (tag, sha256 and build of its `Omega-Runner-NG.zip`).
 

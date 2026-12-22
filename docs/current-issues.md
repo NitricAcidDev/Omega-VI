@@ -19,6 +19,11 @@ the Main commit from git's ref list, which has no such limit, and reads Nightly
 downloads from the release page when the API refuses. Verified against GitHub
 while the limit was used up.
 
+Nightly and CI `runner-build` failed after Main moved to a new runner base,
+because the published runner has an older shader cache revision. That is now a
+warning, so Nightlies ship the v1.7.0 runner with the launcher built from the
+commit until a newer runner is released.
+
 ## GitHub builds without the base source (22 December 2026)
 
 The runner's base repository refuses downloads, which failed the CI

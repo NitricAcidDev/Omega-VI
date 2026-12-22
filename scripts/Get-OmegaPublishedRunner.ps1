@@ -34,7 +34,8 @@ try {
 
     $manifest = Read-RunnerManifest (Join-Path $repo 'runner\manifest.json')
     if ([int]$package.shaderCacheRevision -ne [int]$manifest.shaderCacheRevision) {
-        throw 'runner/manifest.json has a different shader cache revision from the published runner.'
+        # Said, not failed: Main can move to a new base before a runner for it is released.
+        Write-Host "::warning::runner/manifest.json has shader cache revision $($manifest.shaderCacheRevision), the published runner ($($pin.release)) has $($package.shaderCacheRevision). This package contains the published runner."
     }
     $hash = (Get-RunnerPlan $repo $manifest).Hash
     if ($hash -cne $pin.build) {
