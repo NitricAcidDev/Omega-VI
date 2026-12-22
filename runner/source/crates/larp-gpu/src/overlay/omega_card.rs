@@ -21,9 +21,9 @@ pub(super) struct Card {
 }
 
 pub(super) fn theme() -> Theme {
-    // The background and the card colour are the ones the see-through draw
-    // knows as background (see `prepare_stats`).
-    Theme { bg: Rgb([17, 13, 28]), panel: Rgb([24, 18, 40]), ..Theme::parse("vice") }
+    // The see-through draw treats this theme's background and card colour
+    // as background (see `prepare_stats`).
+    super::omega_theme::current()
 }
 
 /// Outlines the canvas with `corner` rounded edges and hands it over as a

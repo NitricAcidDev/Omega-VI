@@ -871,6 +871,7 @@ mod ui_sounds;
 mod start_font;
 mod omega_card;
 mod omega_hud;
+mod omega_theme;
 pub mod omega_menu;
 mod see_through;
 pub use see_through::{default_stats_transparency, set_stats_transparency};
@@ -1044,9 +1045,10 @@ mod copy {
         // SAFETY: this upload is newly allocated and can be written while mapped.
         unsafe { prepared.buffer.Map(0, None, Some(&mut data)).ok()?; }
         let palette = super::palette();
+        let theme = super::omega_theme::current();
         for (y, row) in picture.pixels.chunks_exact(picture.width as usize).enumerate() {
             for (x, &rgb) in row.iter().enumerate() {
-                let is_background = rgb == palette.bg || rgb == [17, 13, 28] || rgb == [24, 18, 40];
+                let is_background = rgb == palette.bg || rgb == theme.bg.0 || rgb == theme.panel.0;
                 // 1 marks a rounded corner's pixel, which the shader leaves out.
                 let from_edge = y.min(picture.height as usize - 1 - y);
                 let cut = round.get(from_edge).map_or(0, |&n| n as usize);

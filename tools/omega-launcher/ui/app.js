@@ -468,6 +468,8 @@ function applyTheme(name) {
   theme = custom || THEMES.includes(name) ? name : THEMES[0];
   paintTheme(custom, theme);
   localStorage.setItem("theme", theme);
+  // The in-game menu and overlays follow the launcher's theme.
+  if (host) call("theme", { current: theme, custom: customThemes() }).catch(() => {});
   for (const b of $$("#themeSwatches button")) b.setAttribute("aria-checked", String(b.dataset.themeId === theme));
   $("#themeEdit").hidden = $("#themeRemove").hidden = !custom;
 }

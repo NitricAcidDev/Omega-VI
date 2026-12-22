@@ -455,6 +455,10 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
     use overlay::omega_menu::Hit;
     match hit {
         Hit::Close | Hit::Save => close(s),
+        Hit::Theme(index) => {
+            ui_audio::queue(Sound::Choose);
+            overlay::omega_menu::pick_theme(index);
+        }
         Hit::SaveAndClose => {
             close(s);
             overlay::close_start_window();
