@@ -263,6 +263,31 @@ A follow-up WebView2 check verified one active option across both dropdowns,
 that manually editing a saved preset clears the displayed selection, and
 that search sits below the subtabs. No game was launched.
 
+## PS5 Pro, Neural Rendering and the weather fix (22 December 2026)
+
+PS5 Pro is a third choice beside Series X and Series S on Home, not a quality
+preset. `Web/Backend.ProMode.cs` writes its list of graphics settings on top
+of Series X, plus Ray Reconstruction and Reflex Boost on NVIDIA cards. The
+player's earlier values are kept in `ps5-pro-restore.json` beside the profile's
+settings; leaving PS5 Pro puts back each row that still holds the PS5 Pro
+value. The confirmation names the extra video memory (about 1.1 GB, an upstream
+estimate) and warns below 12 GB. Its frame-rate cost has not been measured.
+
+Settings has a **Neural Rendering** tab. Rows come from the installed runner's
+`graphics.tsv`: the 0.7.3 base has the switch and the resolution, the 0.9.0
+base adds eight more. They are greyed out while the switch is off.
+
+**Weather fix** (Settings, Screen effects) sets `LARP_WEATHER_FIX=1`. It is off
+by default and has not been tried in game.
+
+Settings are one list with headings, a single control column and larger,
+brighter text. New runner rows are placed by `PREVIEW_SECTIONS` and grouped by
+`PREVIEW_GROUPS` in `ui/app.js`.
+
+Still open: a game test of these settings, measured costs, and a video memory
+estimate built on those measurements. Upstream's switches that declare paid
+editions as owned are deliberately not offered.
+
 ## Reflection and performance controls
 
 Settings → Reflections shows ray-traced reflection tuning and history, reflection

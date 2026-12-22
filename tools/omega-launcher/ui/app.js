@@ -801,9 +801,11 @@ function buildGame() {
   });
 
   const seg = $("#consoleSeg");
-  seg.querySelectorAll("button").forEach(b => b.onclick = () => { if (current(byKey.OMEGA_MENU_CONSOLE) !== b.dataset.v) set("OMEGA_MENU_CONSOLE", b.dataset.v); });
+  seg.querySelectorAll("button").forEach(b => b.onclick = () => chooseConsole(b.dataset.v));
   gameRefresh.push(() => {
-    const c = current(byKey.OMEGA_MENU_CONSOLE);
+    const pro = !!state.proMode;
+    seg.querySelector('[data-v="ps5-pro"]').hidden = !(state.previewSelected && state.previewAvailable);
+    const c = pro ? "ps5-pro" : current(byKey.OMEGA_MENU_CONSOLE);
     seg.querySelectorAll("button").forEach(b => { const on = b.dataset.v === c; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   });
 
@@ -813,6 +815,21 @@ function buildGame() {
   const rtLabel = $(".field.rt .field-label");
   rtLabel.dataset.tip = "";
   rtLabel.tip = () => settingTip(byKey[RT]);
+}
+// PS5 Pro is Series X plus settings (Backend.ProMode.cs), so leaving it puts them back first.
+function chooseConsole(choice) {
+  if (choice === "ps5-pro") {
+    if (state.proMode) return;
+    const gb = state.videoMemoryGb;
+    confirmBox({ title: "Use PS5 Pro settings?", yes: "Use PS5 Pro", cmd: "proMode", args: { on: true },
+      text: "Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
+        + (gb > 0 && gb < 11.5 ? `\n\nThis graphics card has ${gb} GB, so it may stutter or crash.` : "")
+        + "\n\nYour current settings are kept and come back when you choose Series X or Series S." });
+  } else if (state.proMode) {
+    run("proMode", { on: false, console: choice });
+  } else if (current(byKey.OMEGA_MENU_CONSOLE) !== choice) {
+    set("OMEGA_MENU_CONSOLE", choice);
+  }
 }
 function refreshPresets() {
   gameRefresh.forEach(f => f());
@@ -965,7 +982,7 @@ async function changeQualityPreset(command, args, done) {
   }
 }
 
-const QUALITY_PAGES = ["picture", "lighting", "reflections", "effects", "framegen", "game-quality"];
+const QUALITY_PAGES = ["picture", "neural", "lighting", "reflections", "effects", "framegen", "game-quality"];
 const SETTINGS_GROUPS = [
   ["Quality", QUALITY_PAGES],
   ["Controls & HUD", ["controls", "display", "stats"]],
@@ -1072,6 +1089,7 @@ function buildPreviewGraphics() {
       setting.filtered = !setting.search.includes(query);
       setting.refresh();
     }
+    tidyGroups();
     const shown = !!list.querySelector(".setting:not([hidden])");
     $("#previewNoResults").hidden = shown || !query;
   };
@@ -1106,7 +1124,9 @@ function buildPreviewGraphics() {
     const labelText = PREVIEW_CONTROL_NAMES[setting.key] || setting.label;
     const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
       : setting.when === "restart" ? "Applies at next launch" : "";
-    const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows) : choiceLabel(value);
+    const heavy = { "2x": "2× (heavy)", "3x": "3× (heaviest)" };
+    const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows)
+      : setting.key === "neural_rendering_passes" && heavy[value] ? heavy[value] : choiceLabel(value);
     const inherited = defaults[setting.key];
     const equivalentDefault = { display_mode: "borderless", reflex: "on", upscaler_sharpener: "rcas",
       frame_generation: "off", ray_reconstruction: "on" }[setting.key];
@@ -1141,7 +1161,11 @@ function buildPreviewGraphics() {
         try {
           await call("previewSet", { key: setting.key, value });
           setting.value = value;
+          if (setting.key === "neural_rendering")
+            for (const [key, others] of menuRows)
+              if (key.startsWith("neural_rendering_")) for (const other of others) other.control.refresh();
           updateQualityPickers();
+          if (setting.key.startsWith("neural_rendering_")) neuralReset(result);
           if (setting.key === "resolution" || setting.key === "upscaler" ||
               menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
             await loadPreviewGraphics();
@@ -1152,11 +1176,40 @@ function buildPreviewGraphics() {
         }
       },
     };
+    if (setting.key.startsWith("neural_rendering_")) {
+      // Greyed out while the switch above them is off.
+      let busy = false;
+      const model = result.rows.find(row => row.key === "neural_rendering");
+      Object.defineProperty(item, "disabled", {
+        get: () => busy || result.playing || (!!model && (model.value || model.defaultValue) !== "on"),
+        set: value => { busy = value && !state.running; },
+      });
+    }
     const control = row(item, compact);
     control.previewGraphic = true;
     if (!menuRows.has(setting.key)) menuRows.set(setting.key, []);
     menuRows.get(setting.key).push({ item, control });
     return control;
+  }
+  // "Restore defaults" for the model's settings; the switch itself stays as it is.
+  function neuralReset(result) {
+    const head = $("#section-neural .card-head");
+    head.querySelector(".neural-reset")?.remove();
+    const changed = result.rows.filter(row => row.key.startsWith("neural_rendering_") && row.value);
+    if (!result.rows.some(row => row.key === "neural_rendering_scale")) return;
+    const button = el("button", "btn neural-reset", "Restore defaults");
+    button.disabled = result.playing || !changed.length;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        for (const row of changed) await call("previewSet", { key: row.key, value: "" });
+        updateQualityPickers();
+      } catch (error) {
+        toast(error.message);
+      }
+      await loadPreviewGraphics();
+    };
+    head.append(button);
   }
   let catalogRequest = 0;
   async function loadPreviewGraphics() {
@@ -1212,6 +1265,9 @@ function buildPreviewGraphics() {
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
       }
+      for (const id of Object.keys(PREVIEW_GROUPS))
+        groupPreviewRows(id, id === "game-quality" ? list : $("#section-" + id + " .section-body"));
+      neuralReset(result);
       renderState();
       filter();
       filterRows();
@@ -1234,6 +1290,17 @@ const SHORT_GRAPHICS_HELP = {
   frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
   reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",
   vsync: "Waits for the screen's refresh so the picture never tears. Can add lag. Off by default.",
+  neural_rendering: "NVIDIA’s model on top of the upscaled picture. Costs FPS and video memory.",
+  neural_rendering_scale: "The size the model works at. Lower is faster and loses fine detail.",
+  neural_rendering_passes: "Each extra pass costs about one more model run and 0.4 GB of video memory at 1080p (0.9 GB at 4K). 8 GB cards stay at 1×.",
+  neural_rendering_style: "Natural keeps the game’s exposure. The others add contrast and darker shadows. No FPS cost.",
+  neural_rendering_strength: "Mixes the result with the game’s own picture. Does not save FPS.",
+  neural_rendering_detail: "Fine surface detail the model adds. Short pause when changed.",
+  neural_rendering_local_tone: "Local contrast the model applies.",
+  neural_rendering_skin_detail: "Detail on skin only. Auto follows the model.",
+  neural_rendering_auto_mask: "Lets the model pick out people and the foreground.",
+  neural_rendering_preset: "A is the main model. B is lighter and faster.",
+  full_reflections: "Traces reflections at full detail. Costs some FPS. Applies on the next launch.",
   discord_presence: "Shows on Discord that you are playing with Omega VI: the mode (Story, Sandbox or the multiplayer mod) and, online, the server name and how many players are in. No names, addresses or paths. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
 };
@@ -1254,7 +1321,51 @@ const PREVIEW_SECTIONS = {
   texture_detail: "picture", manual_mip_bias: "picture",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
   heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
+  color_filter: "effects", rain_fix: "effects", full_reflections: "reflections", frame_warp_reach: "framegen",
+  hdr_peak_brightness: "display", hdr_black_level: "display", hdr_brightness: "display", hdr_paper_white: "display",
+  perf_alerts: "stats", panel_scale: "stats", first_person_fov: "display", left_stick_sensitivity: "controls", left_stick_curve: "controls",
+  right_stick_sensitivity: "controls", right_stick_curve: "controls",
+  neural_rendering: "neural", neural_rendering_scale: "neural", neural_rendering_passes: "neural",
+  neural_rendering_style: "neural", neural_rendering_strength: "neural", neural_rendering_detail: "neural",
+  neural_rendering_local_tone: "neural", neural_rendering_skin_detail: "neural",
+  neural_rendering_auto_mask: "neural", neural_rendering_preset: "neural",
 };
+// Headings inside a section, in the order shown. A row in no group stays above the first one.
+const PREVIEW_GROUPS = {
+  picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
+    ["Upscaling", ["upscaler", "upscaler_mode", "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction"]],
+    ["Textures", ["texture_detail", "texture_sharpness", "anisotropic_filtering", "manual_mip_bias"]]],
+  display: [["Window", ["display_mode", "vsync", "sync_interval", "discord_presence"]],
+    ["HDR", ["hdr", "hdr_peak_brightness", "hdr_black_level", "hdr_brightness", "hdr_paper_white"]]],
+  "game-quality": [["World and crowds", ["draw_scale", "crowd_density", "traffic_density", "damage_models_enabled"]],
+    ["Picture", ["taa", "scaling_mode"]],
+    ["Shadows", /shadow/], ["Water", /^water_/],
+    ["Distance and detail", /lod|tex_|texture|grass|cull|decoration|imposter/],
+    ["People and vehicles", /^(ped|vehicle|weapon|hair|fur)/]],
+};
+function groupPreviewRows(id, host) {
+  for (const head of host.querySelectorAll(":scope > .preview-group")) head.remove();
+  const placed = new Set();
+  for (const [label, keys] of PREVIEW_GROUPS[id] || []) {
+    const match = key => Array.isArray(keys) ? keys.includes(key) : keys.test(key);
+    let members = [...host.querySelectorAll(":scope > .setting")].filter(r => !placed.has(r) && match(r.dataset.key));
+    if (Array.isArray(keys)) members.sort((a, b) => keys.indexOf(a.dataset.key) - keys.indexOf(b.dataset.key));
+    if (!members.length) continue;
+    const head = el("div", "group-head preview-group");
+    head.append(el("h4", null, label));
+    host.append(head);
+    for (const member of members) { host.append(member); placed.add(member); }
+  }
+}
+// A heading with every row under it filtered out is hidden with them.
+function tidyGroups() {
+  for (const head of $$(".preview-group")) {
+    let next = head.nextElementSibling, any = false;
+    for (; next && !next.classList.contains("group-head"); next = next.nextElementSibling)
+      if (!next.hidden) any = true;
+    head.hidden = !any;
+  }
+}
 const PREVIEW_CONTROL_NAMES = {
   resolution: "Output resolution", upscaler_sharpening: "Sharpen amount",
   upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
@@ -1352,6 +1463,7 @@ function filter() {
     card.hidden = !active || n === 0;
     if (active) shown += n;
   });
+  tidyGroups();
   $("#noResults").hidden = shown > 0 || settingsCategory === "game-quality";
 }
 
@@ -1729,7 +1841,7 @@ function renderState() {
   $("#previewQuickUnavailable").hidden = !!s.previewAvailable;
   $("#previewQuickOmega").hidden = !s.previewAvailable;
   $("#previewQuickGraphics").hidden = !s.previewAvailable;
-  const graphicsStatus = String(!!s.running) + "/" + String(!!s.previewAvailable) + "/" + String(raw("OMEGA_MENU_CONSOLE") || "");
+  const graphicsStatus = [!!s.running, !!s.previewAvailable, raw("OMEGA_MENU_CONSOLE") || "", !!s.proMode].join("/");
   if (gameCard.dataset.graphicsStatus !== graphicsStatus) {
     gameCard.dataset.graphicsStatus = graphicsStatus;
     filter();
