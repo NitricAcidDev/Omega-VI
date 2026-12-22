@@ -345,6 +345,7 @@ header: larp and LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Ker
 [Runner build](docs/runner-build.md) explains how another upstream's features are added.
 The submission-list reservation fix is adapted from [upstream #4159](https://github.com/skuza-oss/vodka/pull/4159). The bounded texture-layout cache is adapted from the [v0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0), including work credited there to [PengVIn](https://git.gtahub.st/joshdude/PengVIn) (GPL-3.0-or-later).
 Shadow-range hashing is adapted from [upstream #4270](https://github.com/skuza-oss/vodka/pull/4270), credited there to Finesse9x (GPL-3.0-or-later).
+The December 2026 shader and decode fixes are adapted from upstream (GPL-3.0): the shader exchange default from [#2835](https://github.com/skuza-oss/vodka/pull/2835), the material mask from [#4684](https://github.com/skuza-oss/vodka/pull/4684), the ray-hit reads from [#2060](https://github.com/skuza-oss/vodka/pull/2060) by slashkeyvalue and FrancescoGrazioso, the private-data lock from [#4696](https://github.com/skuza-oss/vodka/pull/4696) by Nik1313132, and the shadow compare from [#4683](https://github.com/skuza-oss/vodka/pull/4683) by akaydesu.
 
 The legacy runner is built on [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors
 (GPL-3.0), vendored unchanged in `third_party/runner` with its own licence and credits; Omega's

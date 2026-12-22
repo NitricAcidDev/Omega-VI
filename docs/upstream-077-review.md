@@ -9,7 +9,7 @@ Base is still upstream v0.7.3 plus our patch stack. 0.7.7 is 50 commits on 0.7.6
 
 | Patch | Upstream | What | Off switch |
 |---|---|---|---|
-| 149 | #1099 | add the console's secondary sampler LOD bias to the primary one (signs and some decals were sampled too blurry) | `OMEGA_SECONDARY_MIP_BIAS=0` |
+| 149 | #1099 | add the console's secondary sampler LOD bias to the primary one (sharper signs and some decals). Opt-in since 21 December, as upstream made it (#3849): it adds moire and grain to fine repeating textures | on only with `OMEGA_SECONDARY_MIP_BIAS=1` |
 | 150 | #1020 | XMA quantisation-step extension: read up to the last 5 bits, count the final group once (rare audio glitches) | `OMEGA_XMA_QUANT_FIX=0` |
 
 | 152 | #2830 | when Windows maps the game near the top of the address space, look for the HUD-scale and page-pool stub memory below the image as well as above it | `OMEGA_HIGH_ASLR_STUBS=0` |
