@@ -17,7 +17,7 @@ internal sealed partial class Backend
 
     private static IEnumerable<string> ProgressFiles()
     {
-        if (Launcher.PreviewMode && PlayerProfiles.Active != 0)
+        if (PlayerProfiles.Active != 0)
         {
             yield return Path.Combine(PlayerProfiles.Root, "meritline", "progress.txt");
             yield break;

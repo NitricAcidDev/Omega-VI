@@ -24,8 +24,7 @@ internal sealed partial class Backend
         try
         {
             var inputs = new CheckInputs(GamePath() is { } exe ? Path.GetDirectoryName(exe) : null, repo,
-                settings.CacheFolder?.Trim() ?? "", settings.StreamlineFolder?.Trim() ?? "", settings.Trainer,
-                PreviewMode, PreviewMode ? PreviewRunnerExe() : null);
+                settings.CacheFolder?.Trim() ?? "", settings.StreamlineFolder?.Trim() ?? "", PreviewRunnerExe());
             checks = await Task.Run(() => CollectChecks(inputs));
         }
         catch (Exception error) { checks = [new("System check", Level.Warning, "The check itself failed: " + error.Message)]; }
@@ -52,7 +51,7 @@ internal sealed partial class Backend
                     _ => "https://www.nvidia.com/en-us/drivers/",
                 });
                 return null;
-            case "vcredist" or "dlss" or "nvheap": break;
+            case "vcredist": break;
             default: throw new ArgumentException("Unknown fix " + fix);
         }
 
@@ -62,9 +61,7 @@ internal sealed partial class Backend
         object? result = null;
         try
         {
-            if (fix == "vcredist") await InstallVcRuntime();
-            else if (fix == "nvheap") await RaiseShaderHeap();
-            else await DownloadDlss();
+            await InstallVcRuntime();
             result = new { toast = "Done. Checking again…" };
         }
         catch (Exception error) when (error is IOException or HttpRequestException or UnauthorizedAccessException
@@ -118,55 +115,6 @@ internal sealed partial class Backend
         if (installer.ExitCode is not (0 or 1638 or 3010))
             throw new IOException($"The installer ended with code {installer.ExitCode}.");
         Progress(installer.ExitCode == 3010 ? "Installed. Restart Windows to finish." : "");
-    }
-
-    /// The runner's own `nv-profile --mb 2048`, as administrator (Windows asks first): a driver
-    /// profile "Darner (shader heap)" for darner.exe and omega.exe with the shader heap at 2 GiB.
-    /// `omega.exe nv-profile --remove` (as administrator) takes it away. Only on the button,
-    /// after the page's own question.
-    private async Task RaiseShaderHeap()
-    {
-        Progress("Raising the NVIDIA shader heap to 2 GB (Windows asks for permission)…");
-        var start = new ProcessStartInfo(RunnerExe, "nv-profile --mb 2048")
-        {
-            UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = RunnerDir,
-        };
-        Process? run;
-        try { run = Process.Start(start); }
-        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
-        {
-            throw new InvalidOperationException("Windows' permission was not given; nothing changed.");
-        }
-        using (run)
-        {
-            if (run is null) throw new IOException("Could not start the runner.");
-            await run.WaitForExitAsync();
-            if (run.ExitCode != 0)
-                throw new IOException($"nv-profile ended with code {run.ExitCode}.");
-        }
-        Progress("Set to 2 GB. It applies from the next start of the game.");
-    }
-
-    /// The runner's own `get-dlss`, which downloads Streamline from NVIDIA into the
-    /// runner's home, where it looks for them.
-    private async Task DownloadDlss()
-    {
-        Progress("Downloading the DLSS files from NVIDIA (about 120 MB)…");
-        var start = new ProcessStartInfo(RunnerExe)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = RunnerDir,
-        };
-        start.ArgumentList.Add("get-dlss");
-        using var run = Process.Start(start) ?? throw new IOException("Could not start the runner.");
-        Directory.CreateDirectory(StateDir);
-        var output = run.StandardOutput.ReadToEndAsync();
-        var errors = run.StandardError.ReadToEndAsync();
-        await Task.WhenAll(output, errors, run.WaitForExitAsync());
-        await File.WriteAllTextAsync(Path.Combine(StateDir, "get-dlss.log"), output.Result + Environment.NewLine + errors.Result);
-        if (run.ExitCode != 0)
-            throw new IOException($"get-dlss ended with code {run.ExitCode}. See get-dlss.log in Launcher logs.");
-        Progress("");
     }
 
     // ---- Version and updates ----
@@ -249,10 +197,6 @@ internal sealed partial class Backend
             if (Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha) is { } date)
                 text += $" · {date}";
         }
-        // The current launcher updates from published builds, whatever the checkout beside it holds.
-        if (!PreviewMode && BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
-            text += !ShowsRelease ? $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update"
-                : " · checkout changed, rebuild to update";
         try
         {
             string[] lines = File.ReadAllLines(UpdatedFile);
@@ -366,20 +310,12 @@ internal sealed partial class Backend
     private async Task<object?> StartUpdate(bool overwrite, bool confirmed, bool rebuild = false)
     {
         if (installingRunner) return new { toast = "Wait for runner setup to finish." };
-        if (PreviewMode && nightlyUpdates && !overwrite && !rebuild)
+        if (nightlyUpdates && !overwrite && !rebuild)
             return await StartNightlySetup();
-        if (PreviewMode && !nightlyUpdates && !rebuild)
+        if (!nightlyUpdates && !rebuild)
         {
             if (stableRelease is { } published) return await StartStableSetup(published, runnerOnly: false);
             CheckForUpdates();
-            return null;
-        }
-        if (!rebuild && !nightlyUpdates)
-        {
-            if (stableRelease is { } tag)
-                WebLauncher.OpenExternal($"{ReleasesUrl}/tag/{Uri.EscapeDataString(tag)}");
-            else
-                CheckForUpdates();
             return null;
         }
         if (repo is null) return null;
@@ -428,7 +364,6 @@ internal sealed partial class Backend
             return;
         }
         verifying = true;
-        bool verifyPreview = PreviewMode;
         string? customStreamline = settings.StreamlineFolder;
         PushState();
         Task.Run(() =>
@@ -447,27 +382,19 @@ internal sealed partial class Backend
                 problems.AddRange(lines.Take(8).Select(line => "    " + line));
                 if (lines.Length > 8) problems.Add($"    … and {lines.Length - 8} more");
             }
-            if (verifyPreview)
+            try
             {
-                try
-                {
-                    var exe = PreviewRunnerExe();
-                    if (exe is null) problems.Add("The Omega runner is missing.");
-                    else VerifyPreviewSlot(Path.GetDirectoryName(exe)!, problems);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    problems.Add("Could not read the preview installation. " + e.Message);
-                }
-                if (customStreamline?.Trim() is { Length: > 0 } folder && !PreviewStreamlinePresent(folder))
-                    problems.Add("The selected Streamline folder is missing required DLLs. Change it under Settings → Folders.");
+                var exe = PreviewRunnerExe();
+                if (exe is null) problems.Add("The Omega runner is missing.");
+                else VerifyPreviewSlot(Path.GetDirectoryName(exe)!, problems);
             }
-            else
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                if (!File.Exists(RunnerExe)) problems.Add("The runner (omega.exe) is missing.");
-                if (!File.Exists(RunnerMark)) problems.Add("The runner's install mark is missing.");
+                problems.Add("Could not read the runner installation. " + e.Message);
             }
-            string launcher = verifyPreview ? PrimaryExeName : LegacyExeName;
+            if (customStreamline?.Trim() is { Length: > 0 } folder && !PreviewStreamlinePresent(folder))
+                problems.Add("The selected Streamline folder is missing required DLLs. Change it under Settings → Folders.");
+            string launcher = PrimaryExeName;
             if (!File.Exists(Path.Combine(repo, "target", "omega-launcher", launcher)))
                 problems.Add($"The launcher is missing ({launcher}).");
             return problems;

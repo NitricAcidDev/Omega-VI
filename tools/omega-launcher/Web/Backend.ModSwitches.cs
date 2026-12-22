@@ -27,20 +27,16 @@ internal sealed partial class Backend
     /// Each switchable file and whether it should load with these settings.
     private IEnumerable<(string Path, bool On)> ModFiles(Settings s, string? gameDirectory, bool soloSandbox = false)
     {
-        // The old Kerosene MP addon stays on disk for Legacy installs, but Runner NG retires it.
+        // The old Kerosene MP addon is retired: a copy left on disk never loads.
         bool kerosene = (soloSandbox ? s.KeroseneSandboxOn ?? s.KeroseneOn : s.KeroseneOn) && KeroseneInstalled;
         yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), kerosene);
-        yield return (Path.Combine(KeroseneMods, "Multi.asi"), !PreviewMode && kerosene && s.KeroseneMultiOn);
+        yield return (Path.Combine(KeroseneMods, "Multi.asi"), false);
         yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
         yield return (Path.Combine(MeritlineMods, "Achievements.dll"), s.MeritlineOn);
         if (gameDirectory is not null)
         {
             yield return (CoopPlugin(gameDirectory), false);
         }
-        if (PreviewMode) yield break;
-        // The old separate First Person mod: Kerosene has first person itself now, so a copy an
-        // earlier launcher installed never loads.
-        yield return (Path.Combine(KeroseneMods, "first_person.asi"), false);
     }
 
     private string? GameDirectory() => GamePath() is { } game ? Path.GetDirectoryName(game) : null;

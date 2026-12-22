@@ -73,7 +73,7 @@ internal sealed partial class Backend
     /// After the game closed, and after the switch changed: nothing of VISE stays in the runner.
     private void CleanUpVise()
     {
-        if (!PreviewMode || RunnerIsRunning()) return;
+        if (RunnerIsRunning()) return;
         try { DetachVise(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -83,7 +83,7 @@ internal sealed partial class Backend
 
     private async Task ChangeViseAsync(bool remove, string? releaseVersion = null)
     {
-        if (visePending || launchPending || !PreviewMode) return;
+        if (visePending || launchPending) return;
         if (RunnerIsRunning())
         {
             viseMessage = "Close the game before changing VISE.";

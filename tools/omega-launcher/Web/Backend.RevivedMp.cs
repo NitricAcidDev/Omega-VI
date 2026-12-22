@@ -24,7 +24,6 @@ internal sealed partial class Backend
 
     private object? RevivedMpState()
     {
-        if (!PreviewMode) return null;
         bool installed = RevivedMpInstalled;
         string? version = null;
         try { if (installed) version = File.ReadAllText(RevivedMpVersionFile).Trim(); }

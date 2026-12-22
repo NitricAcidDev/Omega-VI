@@ -34,7 +34,7 @@ internal sealed partial class WebLauncher : Form
     public bool FellBack { get; private set; }
 
     internal void ShowVersionInTitle() =>
-        Text = (!Launcher.PreviewMode ? "Omega VI Legacy Launcher" : Launcher.IsDeveloper ? "Omega VI Developer Launcher" : "Omega VI Launcher")
+        Text = (Launcher.IsDeveloper ? "Omega VI Developer Launcher" : "Omega VI Launcher")
             + $" {Launcher.FullVersionLabel(Launcher.BuiltVersion, Launcher.BuiltCommit)}";
 
     /// The installed WebView2 runtime's version, or null when there is none.

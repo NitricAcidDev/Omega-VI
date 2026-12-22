@@ -11,7 +11,7 @@ internal sealed partial class Backend
     private bool meritlinePending;
     private string? meritlineMessage;
 
-    private static string MeritlineMods => Launcher.PreviewMode ? KeroseneMods : StandardMods;
+    private static string MeritlineMods => KeroseneMods;
 
     private static void ImportMeritline()
     {
@@ -55,7 +55,7 @@ internal sealed partial class Backend
             on = settings.MeritlineOn,
             version = installed ? MeritlineVersion : null,
             canChange = !meritlinePending && !launchPending,
-            text = meritlinePending ? (installed ? "Removing Meritline…" : PreviewMode ? "Downloading and installing Meritline…" : "Downloading Meritline's source and building it (about a minute)…")
+            text = meritlinePending ? (installed ? "Removing Meritline…" : "Downloading and installing Meritline…")
                 : meritlineMessage ?? ModSwitchText(installed, settings.MeritlineOn, "Meritline") ?? (installed
                     ? "Installed. In game: Home (Runner NG) or the Xbox Guide button opens the list. Switch it off or remove it to start without it."
                     : "Not installed: the game starts without it, at no cost."),
@@ -85,9 +85,9 @@ internal sealed partial class Backend
         {
             // Without a known release the script asks GitHub for the newest one itself.
             var result = await RunModInstallerAsync("Install-Meritline.ps1", "meritline.log",
-                ["-RequireClosed", .. PreviewMode ? ["-CurrentRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()],
+                ["-RequireClosed", "-CurrentRunner", .. remove ? ["-Remove"] : Array.Empty<string>()],
                 remove ? null : releaseVersion ?? upstreamModTags.GetValueOrDefault("meritline"));
-            if (result.Ok && PreviewMode)
+            if (result.Ok)
                 File.WriteAllText(Path.Combine(PreviewRoot, "meritline-imported.txt"), "1");
             meritlineMessage = result.Ok
                 ? (remove ? "Meritline removed. The game starts without it."

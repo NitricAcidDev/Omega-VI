@@ -6,7 +6,7 @@
 - For rendering work on NVIDIA, start with Series S at 1080p and ray tracing off unless the task asks for another profile. Test the same save, camera view, resolution, and cache state before attributing a change in performance to a patch.
 - Report gameplay separately from menu FPS. Record frame time, draw drops, pipeline backlog, memory and transfer costs when available. Compare a stationary interior view and a camera pan when checking lighting, reflections, or streaming.
 - Keep the original graphics option available when adding visual corrections. Prefer fixing shader translation, bindings, or resource lifetime when those explain the artifact.
-- Omega keeps its files in `%LOCALAPPDATA%\Omega`: the runner in `Omega\runner\omega.exe`, saves in `Omega\data`, the runner's settings, caches and logs in `Omega\darner` and the launcher's files in `Omega\launcher`. The launcher moves them from the folders older versions used on its first start, and `scripts\Move-OmegaStorage.ps1` (run by `play.ps1` and the runner build) does the same; the old folders are renamed `*.moved-to-Omega-<time>` when something was already in the new place. Settings → Folders → **Storage location** moves everything to another folder (the launcher restarts and moves it before anything opens a file); `%LOCALAPPDATA%\Omega` then is a junction to it, so paths stay the same.
+- Omega keeps its files in `%LOCALAPPDATA%\Omega`: the runner in `Omega\Omega-RunnerNG`, saves in `Omega\data`, the runner's settings and logs in `Omega\darner` (the name is from an older runner) and the launcher's files under `Omega`. The launcher moves them from the folders older versions used on its first start, and `scripts\Move-OmegaStorage.ps1` does the same from PowerShell; the old folders are renamed `*.moved-to-Omega-<time>` when something was already in the new place. Settings → Folders → **Storage location** moves everything to another folder (the launcher restarts and moves it before anything opens a file); `%LOCALAPPDATA%\Omega` then is a junction to it, so paths stay the same.
 - If an old install still keeps a `data` folder under its install root, tell the user that it needs to migrate. Close the game normally before copying saves, then run `.\scripts\Migrate-OldStorage.ps1 -LegacyRoot '<old install root>'`. The script copies data and cache into `%LOCALAPPDATA%\Omega` and preserves existing files. Verify the new location before launching again and keep the old folder as a backup.
 - Follow [the asset policy](docs/asset-policy.md). Keep game files, extracted shaders, saves, captures, and raw logs outside the repository. Summary metrics and synthetic tests belong in the repository.
 
@@ -29,16 +29,15 @@ These rules are binding for every agent (Claude, Codex or another tool). [HANDOF
 **Benchmarks.**
 - Run one only with the owner's okay (their own message, or one the coordinator cites; another agent's note is not an okay) or when the task is explicitly a benchmark. Keep runs short (about 4 runs of 4 minutes) and use the same save, camera route, resolution and cache state for every run being compared.
 - Run-to-run noise on the owner's PC is about 15 %: do not claim a gain from one run. Use at least three runs per setting, a fixed route, or counters that do not depend on timing. Flicker counts from base-frame strips are even noisier.
-- A bench needs a diagnostics build of the managed runner source (`cargo build --profile diag -p darner --features diagnostics`) and `scripts\bench.ps1` in it; see HANDOFF.md section 4 and 5 and the flicker handoff for switches, the process guard and where results land. Set `DARNER_OMEGA_START_MENU=0` and `DARNER_CONTROLS=auto` so a scripted run does not stick on a menu.
-- The sampling profiler (`DARNER_PROFILE=1`) costs about 6 % of the frame rate in the city: leave it off unless profiling.
+- See HANDOFF.md section 4 and 5 and the [performance results](docs/performance.md) for building, switches and where results land. Set `OMEGA_START_MENU=0` so a scripted run does not stick on a menu.
 - Every script you run must exit by itself: hidden, non-interactive, with a timeout; no `-NoExit`, `Read-Host` or `pause`. Delete your own temporary files and dumps. Deleting anything else needs the owner's OK.
 
 **Commits.**
 - Commit directly to `Main` with no pull requests. Fetch before you start and before you push; if the remote moved, integrate it and retry. Never rewrite pushed commits. Stage explicit paths only (several agents share one checkout; never `git commit -a` or a bare `git stash`). Use the checkout's configured git identity.
 - Run `cargo run -q --offline -p xtask -- policy --staged` before each commit; CI runs it too and its allowlist rejects new file types.
 - End each commit message with your own co-author line. Do not put game files, captures or raw logs in the repository.
-- Do not push a runner change that has not been built and at least run in a short test, and give every experimental behaviour an off switch. The `scripts/runner-NN-*.patch` files belong to the optional Legacy runner only.
-- Runner NG (the default runner) source is `runner/source/`: edit those files and commit them; there are no patch files. Run `scripts/tests/Test-RunnerBuild.ps1` after changing the manifest, the builder or the launcher's renamed settings. Do not put the upstream project's name in new file, script, setting or UI names; credits go in the README. A ported change names its origin in the commit message. See [Runner build](docs/runner-build.md).
+- Do not push a runner change that has not been built and at least run in a short test, and give every experimental behaviour an off switch.
+- The runner (Runner NG) source is `runner/source/`: edit those files and commit them; there are no patch files. Run `scripts/tests/Test-RunnerBuild.ps1` after changing the manifest, the builder or the launcher's renamed settings. Do not put the upstream project's name in new file, script, setting or UI names; credits go in the README. A ported change names its origin in the commit message. See [Runner build](docs/runner-build.md).
 
 **Documents.** Record every diagnosis or verification in `docs/current-issues.md` and every measurement in `docs/performance.md`. Keep all markdown files in the repository free of personal names and machine names: say "the owner" or "the user", and use `<repo>` or `<locks>` for paths, as above.
 
@@ -63,10 +62,8 @@ incompatible update.
 
 ## Build and run
 
-- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Omega.ps1` to build and install Runner NG from `runner/source` (see [Runner build](docs/runner-build.md)) and the launcher, and create `Omega VI Launcher.lnk`. `-Legacy` builds the older runner instead. Use `-ShortcutDirectory` for an existing install root.
-- From PowerShell, run `.\scripts\play.ps1 -Exe '<game executable>' -Console series-s -PerformanceLog` for diagnostics. It starts `omega.exe`.
-- The runner downloads the DLSS files (Streamline) once with `& "$env:LOCALAPPDATA\Omega\runner\omega.exe" get-dlss`, or **System → Download** in the launcher. Verify the console and effective settings in the runner play log (`%LOCALAPPDATA%\Omega\darner\logs`) before comparing runs.
-- Use `play.ps1 -PrepareShadersOnly` with the selected game executable and launch options to compile shaders into the runner's cache before launch (the launcher's **Prepare shaders**).
+- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Omega.ps1` to build and install the runner from `runner/source` (see [Runner build](docs/runner-build.md)) and the launcher, and create `Omega VI Launcher.lnk`. Use `-ShortcutDirectory` for an existing install root.
+- The launcher's **Warm-up** page compiles shaders into the runner's cache before launch. Verify the console and effective settings in the runner's play log before comparing runs.
 
 ## Series S renderer checklist
 

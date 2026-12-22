@@ -63,7 +63,7 @@ internal sealed partial class Backend
         try
         {
             var result = await RunModInstallerAsync("Install-KeroseneTrailerTest.ps1", "kerosene-trailer-test.log",
-                ["-RequireClosed", .. PreviewMode ? ["-PreviewRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()]);
+                ["-RequireClosed", "-PreviewRunner", .. remove ? ["-Remove"] : Array.Empty<string>()]);
             keroseneTrailerMessage = result.Ok
                 ? (remove ? "Official Kerosene restored. The PR 254 test build is gone."
                     : "Experimental Kerosene build with PR 254 installed. Press F4 in offline story mode; Vehicle > Trailer Management.")

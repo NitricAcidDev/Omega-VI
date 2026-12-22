@@ -279,7 +279,7 @@ internal sealed partial class Backend
         if (graphics.TryGetValue("preview_rt", out var rt) && rt is ("off" or "hardware") && rt != PreviewRt)
             updates.Add((PreviewRayTracing, [rt]));
 
-        var (preferences, _) = SettingsPaths();
+        string preferences = SettingsFile();
         var originals = updates.ToDictionary(update => update.Path, update => ReadLinesIfPresent(update.Path));
         if (tuning.Count != 0) originals.Add(preferences, ReadLinesIfPresent(preferences));
         var written = new List<string>();

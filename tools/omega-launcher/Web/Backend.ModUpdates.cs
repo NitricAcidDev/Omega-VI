@@ -39,7 +39,7 @@ internal sealed partial class Backend
 
     private async Task RefreshAndApplyModUpdatesAsync()
     {
-        if (!PreviewMode || checkingModUpdates || updatingMods ||
+        if (checkingModUpdates || updatingMods ||
             launchPending || ModInstallerBusy || RunnerIsRunning()) return;
         try
         {
@@ -79,7 +79,7 @@ internal sealed partial class Backend
                 () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
             new("sixM", "SixM", null, () => SixMExecutable() is not null, SixMVersion, version => InstallSixMAsync(version)),
         ];
-        return pins.Where(pin => PreviewMode || pin.Id is not ("viMp" or "sixM" or "vise")).ToArray();
+        return pins;
     }
 
     /// The release each install script starts from, read once from the scripts inside the launcher.
@@ -114,7 +114,7 @@ internal sealed partial class Backend
             string? version = installed ? pin.InstalledVersion() : null;
             string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
             string? supportedTag = ModReleases.TagPattern(pin.Id);
-            if (PreviewMode && upstream is not null && supportedTag is not null &&
+            if (upstream is not null && supportedTag is not null &&
                 Regex.IsMatch(upstream, supportedTag) && (target is null || NeedsModUpdate(target, upstream)))
                 target = upstream;
             updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
@@ -127,7 +127,6 @@ internal sealed partial class Backend
 
     private async Task<object> CheckModUpdates()
     {
-        if (!PreviewMode && repo is null) return new { toast = "The Omega checkout is unavailable." };
         if (checkingModUpdates || updatingMods) return new { toast = "A mod check or update is already running." };
         ModPin[] pins = ModPins();
         modUpdates = ReadModUpdates(pins);

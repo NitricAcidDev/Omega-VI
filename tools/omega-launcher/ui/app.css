@@ -257,9 +257,6 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .head-controls { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: flex-end; }
 .profile { display: flex; align-items: center; gap: 10px; }
 .profile .select { min-width: 170px; }
-#renderBox .select { min-width: 330px; }
-#quick [data-key="__dlss"] .select { min-width: 300px; }
-.game-card .sets { display: block; margin-top: 12px; color: var(--faint); font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
 .game-card .note { display: block; margin-top: 4px; }
 .game-card .note:empty { display: none; }
 
@@ -548,9 +545,6 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
   .game-card.current .card-head { flex-wrap: wrap; }
   .game-card.current .head-controls { flex-basis: 100%; justify-content: flex-start; }
 }
-.game-card.current #renderBox, .game-card.current #profileBox,
-.game-card.current #resBox, .game-card.current #rtBox,
-.game-card.current .sets, .game-card.current .note { display: none; }
 .settings-groups, .settings-tabs { width: 100%; flex-wrap: wrap; }
 .settings-tabs { display: flex; gap: 4px 8px; padding: 4px 0 0; }
 .settings-tabs button {

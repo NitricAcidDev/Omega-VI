@@ -1,7 +1,7 @@
 # Kerosene Multiplayer (https://github.com/Satanas1275/Kerosene-multiplayer, CC BY-NC-SA 4.0), an
 # online free-roam co-op addon for the Kerosene mod menu, as an optional mod on the launcher's
 # Mods page. Installs the pinned release into the runner's mods folder
-# (%LOCALAPPDATA%\Omega\darner\mods), or takes it out again.
+# (%LOCALAPPDATA%\Omega\mods), or takes it out again.
 #
 # Multi.asi is a Kerosene addon loaded by ViceHook.dll, which Install-Kerosene.ps1 puts there, so
 # it needs Kerosene 0.10 or newer. The runner itself loads only *.dll from that folder: without
@@ -35,10 +35,9 @@ if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp -ErrorActio
 }
 
 $omega = Join-Path $env:LOCALAPPDATA 'Omega'
-$runnerHome = if ($PreviewRunner) { $omega } else { Join-Path $omega 'darner' }
 . (Join-Path $PSScriptRoot "Move-OmegaMods.ps1")
 Move-OmegaModFolders $omega
-$mods = Join-Path $runnerHome 'mods'
+$mods = Join-Path $omega 'mods'
 $marker = Join-Path $mods 'omega-kerosene-multi.txt'
 $off = Get-OmegaModFolder 'off' $omega
 
@@ -116,8 +115,7 @@ if ($text -notmatch '(?im)^enabled=0') { $text = "enabled=0`r`n" + $text }
 [IO.File]::WriteAllText($settings, $text)
 
 $plugin = Join-Path $mods 'Multi.asi'
-if (!(Test-Path -LiteralPath $plugin -PathType Leaf) -and
-    ($PreviewRunner -or (Test-Path -LiteralPath "$plugin.off" -PathType Leaf))) {
+if (!(Test-Path -LiteralPath $plugin -PathType Leaf)) {
     $plugin += '.off'
 }
 if ($RequireClosed -and (Get-Process omega,victory,darner,vodka,larp,sixmoon -ErrorAction SilentlyContinue)) {

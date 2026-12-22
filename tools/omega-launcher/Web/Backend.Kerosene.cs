@@ -11,7 +11,7 @@ internal sealed partial class Backend
     private string? keroseneMessage;
 
     private static string StandardMods => Path.Combine(OmegaPaths.RunnerHome, "mods");
-    private static string KeroseneMods => PreviewMode ? Path.Combine(PreviewRoot, "mods") : StandardMods;
+    private static string KeroseneMods => Path.Combine(PreviewRoot, "mods");
 
     private static bool KeroseneInstalled =>
         ModFilePresent(Path.Combine(KeroseneMods, "ViceHook.dll")) && ModFilePresent(Path.Combine(KeroseneMods, "Kerosene.asi"));
@@ -28,7 +28,7 @@ internal sealed partial class Backend
     private object KeroseneState()
     {
         bool installed = KeroseneInstalled;
-        bool enabled = settings.KeroseneOn || (PreviewMode && settings.KeroseneSandboxOn == true);
+        bool enabled = settings.KeroseneOn || settings.KeroseneSandboxOn == true;
         return new
         {
             pending = kerosenePending,
@@ -39,8 +39,7 @@ internal sealed partial class Backend
             text = kerosenePending ? (installed ? "Removing Kerosene…" : "Downloading and installing Kerosene…")
                 : keroseneMessage ?? ModSwitchText(installed, enabled, "Kerosene") ?? (installed
                     ? "Press F4 in a session with Kerosene enabled (controller: RB + d-pad left). Changes apply at the next launch."
-                    : PreviewMode ? "Install Kerosene to use it in Story or Sandbox."
-                        : "Not installed: the game starts without it, at no cost."),
+                    : "Install Kerosene to use it in Story or Sandbox."),
         };
     }
 
@@ -68,7 +67,7 @@ internal sealed partial class Backend
         try
         {
             var result = await RunModInstallerAsync("Install-Kerosene.ps1", "kerosene.log",
-                ["-RequireClosed", .. PreviewMode ? ["-PreviewRunner"] : Array.Empty<string>(), .. remove ? ["-Remove"] : Array.Empty<string>()],
+                ["-RequireClosed", "-PreviewRunner", .. remove ? ["-Remove"] : Array.Empty<string>()],
                 remove ? null : releaseVersion ?? ReleaseToInstall("kerosene", KeroseneVersion));
             keroseneMessage = result.Ok
                 ? (remove ? "Kerosene removed. The game starts without it." : "Kerosene installed. Press F4 in offline story mode; F5 toggles Omega's first person.")

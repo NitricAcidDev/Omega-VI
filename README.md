@@ -147,9 +147,8 @@ Windows 11; Windows 10 gets it with Edge). If WebView2 is missing or does not st
 window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says why);
 `"Omega Launcher.exe" --classic` and **About → Open the classic launcher** open it on purpose.
 
-- **Home** has the picture presets (1440p → 4K, 960p → 1440p, 1080p → 1440p, 720p → 1080p,
-  540p → 1080p, and 1080p, 1440p and 4K native; each sets the console, the Series X picture and
-  the DLSS mode), quick settings, the Meritline card and **Launch**.
+- **Home** has the console, output resolution, ray tracing and quality preset choices, quick
+  settings, the Meritline card and **Launch**.
 - **Quality preset** is available on Home and under Settings → Quality.
   New installations start on **Omega FPS**, which uses the game's reflection
   defaults and turns off Ray Reconstruction and Neural Rendering.
@@ -203,17 +202,13 @@ Home offers **Go to Warm-up** and **Do it later**.
 
 **Warm-up → Start warm-up** translates shaders and warms known pipelines for the selected
 profile. The button becomes **Cancel** while it runs, and the Shaders card shows live counts.
-`play.ps1 -PrepareShadersOnly` does the same from PowerShell. Two defaults help start-up: the
+Two defaults help start-up: the
 **start gate** keeps A and Start from the game until start-up work is done and shows a progress
 bar (`OMEGA_START_GATE=0` turns it off), and the **shader pack** keeps a shader's cache entries in
 one file after the first start (`OMEGA_SHADER_PACK=0` turns it off).
 
 ### Settings worth knowing
 
-- **Restart once after a new runner build** (Home, on by default): the first start of a new build
-  restarts itself shortly after the world loads, because that first run otherwise stays slow.
-- **Original graphics** bypasses the lighting and reflection corrections. **Water Light** is under
-  **Settings → Lighting and materials**; switch it to **Off** if you see dark or green water tiles.
 - **Ray Reconstruction** and **Neural rendering** are toggles in F1 (Ray Reconstruction is off by
   default; neural rendering needs your own NVIDIA-signed `nvngx_dlssnr.dll`).
 - **Discord Rich Presence** can be switched off in the launcher or with `OMEGA_DISCORD=0`.
@@ -230,16 +225,11 @@ can take for a cheat tool. Close that game first.
 Omega Runner NG is built by `scripts\Build-OmegaRunnerNG.ps1` from `runner/manifest.json` (the
 source in `runner/source`); see
 [Runner build](docs/runner-build.md). `Build-Omega.ps1` runs it as part of the base package and
-installs the runner under `%LOCALAPPDATA%\Omega\runner`. The runner keeps its settings, shader
-cache and logs in `%LOCALAPPDATA%\Omega\darner` and the saves in `%LOCALAPPDATA%\Omega\data`; the
-launcher's **Storage location** setting moves all of it to another folder.
+installs the runner under `%LOCALAPPDATA%\Omega\Omega-RunnerNG`. Settings, mods and the shader
+cache are under `%LOCALAPPDATA%\Omega`, and the launcher's **Storage location** setting moves all
+of it to another folder.
 
-```powershell
-.\scripts\play.ps1 -Exe 'D:\Games\MyDump\game_scarlett_master.exe' -Console series-x -Dlss dlaa -PerformanceLog
-```
-
-NVIDIA's DLSS files (Streamline) are downloaded once with **System → Download** in the launcher or
-`& "$env:LOCALAPPDATA\Omega\runner\omega.exe" get-dlss`. Every runner setting is described in a comment where it is read, and the F1 menu lists the ones
+Every runner setting is described in a comment where it is read, and the F1 menu lists the ones
 players change.
 
 ## Controls
@@ -272,9 +262,6 @@ own settings but loads nothing from the next start on.
 | [Meritline](https://github.com/iamdopamine/Meritline) by iamdopamine | Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore. Unlocks are kept in Omega's folder. Sandbox never unlocks achievements | **Load Meritline** | **Home** or the Xbox Guide button; Ctrl+Shift+F11 |
 | DLSS neural rendering | NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card, and your own NVIDIA-signed `nvngx_dlssnr.dll`: Omega never downloads or ships it | **Neural rendering** (also live in F1) | F1 |
 | Custom mods | Your own compatible `.asi` or `.dll` files in the mods folder (the card appears when there are some), picked up on the next story launch | | |
-
-Frame generation for older RTX cards through someone else's **MFG unlocker** mod is a separate
-toggle under **Settings** (it downloads the mod at the next start).
 
 New profiles start with optional mods off. If Kerosene is installed, it
 loads only in Sandbox by default. Choose **Load custom mods** before launching
@@ -328,20 +315,6 @@ run the migrator from this checkout:
 It copies missing files into `%LOCALAPPDATA%\Omega\data` and `%LOCALAPPDATA%\Omega\cache`, merges
 the early pipeline list, and keeps the old folders as a backup.
 
-## How the runner gets its speed
-
-The measurements are in the [performance report](docs/performance.md).
-
-- **List calls are written down, not carried out, on the title's threads**: up to eight threads of
-  ours translate them.
-- **Submissions are prepared by a thread of ours and joined**, with what can be spread over
-  threads spread: refreshes, compares (AVX2), descriptor records, landings.
-- **What shaders wrote comes back beside the write guards**, by the dwords that changed, on a
-  thread of its own.
-- **Buffer fills that need bytes still on the card are done on the card** instead of waiting.
-- **Textures go up on a copy queue of their own** and a slot shows one only after its upload ran.
-- **Boats float**: textures that shaders write and the title's CPU reads go back to title memory.
-
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md), [current issues](docs/current-issues.md) and the
@@ -362,12 +335,11 @@ The submission-list reservation fix is adapted from [upstream #4159](https://git
 Shadow-range hashing is adapted from [upstream #4270](https://github.com/skuza-oss/vodka/pull/4270), credited there to Finesse9x (GPL-3.0-or-later).
 The December 2026 shader and decode fixes are adapted from upstream (GPL-3.0): the shader exchange default from [#2835](https://github.com/skuza-oss/vodka/pull/2835), the material mask from [#4684](https://github.com/skuza-oss/vodka/pull/4684), the ray-hit reads from [#2060](https://github.com/skuza-oss/vodka/pull/2060) by slashkeyvalue and FrancescoGrazioso, the private-data lock from [#4696](https://github.com/skuza-oss/vodka/pull/4696) by Nik1313132, and the shadow compare from [#4683](https://github.com/skuza-oss/vodka/pull/4683) by akaydesu.
 
-The legacy runner is built on [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors
-(GPL-3.0), vendored unchanged in `third_party/runner` with its own licence and credits; Omega's
-changes to it are the `scripts/runner-*.patch` files. Omega VI began as a fork of fxceless's
-victory-fork. Ports from other projects are credited where they are used: larp by gamingwithhomie
+Omega's earlier runner, removed in December 2026 and kept in Git history, was built on
+[Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors (GPL-3.0). Omega VI began as a
+fork of fxceless's victory-fork. Ports from other projects are credited where they are used: larp by gamingwithhomie
 and CNF (raw mouse look, keyboard bindings, the graphics heap feed), mandy (Leonida) for the
-keyboard layout, larp-more-better (the crisp ray-traced reflection tuning), ReVIctory, VIctoryUnified, Whiplash and Foxhound (see the patch headers and the
+keyboard layout, larp-more-better (the crisp ray-traced reflection tuning), ReVIctory, VIctoryUnified, Whiplash and Foxhound (see the
 [performance report](docs/performance.md)).
 
 **Codex** and **Claude Code** assisted with Omega development, testing and documentation. [Codex](https://openai.com/codex/) · [Claude Code](https://claude.com/claude-code)
