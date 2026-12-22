@@ -133,6 +133,15 @@ log. System uses the same version label.
 | Nightly publication and CI | GitHub produced and published the 777892b3 prerelease. The 8c34ecb8 prerelease used a locally verified runner and launcher packaged from the exact commit. The runner-build job passed both its 32 tests and patch application. |
 | Sandbox, version, and mods | The Nightly runner build returned 117 graphics catalog rows. Its Windows product version and the launcher's release version are both 1.6.0. The launcher passed 102 checks, including explicit settings and mod defaults. |
 
+### Stable v2.1.0
+
+Released 22 December 2026 from 88234b17: the launcher built on the owner's PC
+and the runner file of v1.7.0, unchanged. The release has no source zip; its
+notes link the runner source on the v1.7.0 release, which therefore has to
+stay up. GitHub cannot build the runner because the upstream repository returns
+403. Checked: 153 launcher tests, off-screen screenshots, and a v1.7.0
+launcher updating to v2.1.0 in a scratch profile. v1.7.1 was never published.
+
 ### Stable v1.7.0
 
 Released on 22 December 2026 from a596456f. The launcher, runner and source
