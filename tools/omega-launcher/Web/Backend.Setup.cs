@@ -269,6 +269,16 @@ internal sealed partial class Backend
         return (release.GetProperty("tag_name").GetString(), release.GetProperty("target_commitish").GetString());
     }
 
+    /// The commit a release tag points at, for a release that names a branch instead.
+    private static async Task<string?> ReleaseCommitAsync(string tag)
+    {
+        using var request = UpdateRequest("/commits/" + Uri.EscapeDataString(tag));
+        using var response = await UpdateClient.SendAsync(request);
+        if (!response.IsSuccessStatusCode) return null;
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
+        return result.RootElement.GetProperty("sha").GetString();
+    }
+
     private static Task<string> LatestMainCommitAsync() =>
         StandaloneRelease.LatestMainCommitAsync(UpdateClient, CancellationToken.None);
 

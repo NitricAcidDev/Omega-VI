@@ -672,5 +672,19 @@ Check(GameArguments.Split(["-one", "-width 1920", "-name \"two words\""]).Sequen
 Check(GameArguments.Clean(["  -a ", "", "  "])!.SequenceEqual(["-a"]) && GameArguments.Clean([" "]) is null &&
       GameArguments.Split(null).Count == 0, "empty launch argument rows are dropped");
 
+{
+    string release = new('a', 40), other = new('b', 40);
+    Check(UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", release, other, true) &&
+          UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", release, other, false) &&
+          UpdateVersions.RollBackNeeded("v2.2.0", "2.1.0", release, other, true),
+        "a build that is not the Stable release still has to be rolled back");
+    Check(!UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", release, release, true) &&
+          !UpdateVersions.RollBackNeeded("v2.2.0", "2.1.0", release, other, false),
+        "the installed release needs no roll back, and a newer release is an ordinary update");
+    Check(UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", null, other, true) &&
+          !UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", "Main", other, false),
+        "an unknown release commit leaves the roll back as it was");
+}
+
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;

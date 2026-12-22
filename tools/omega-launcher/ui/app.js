@@ -2306,7 +2306,8 @@ function renderState() {
     b.setAttribute("aria-pressed", String(active));
     b.disabled = !!u.verifying || setup.busy;
   });
-  $("#updateChannelHelp").textContent = !u.nightly ? "Published releases only."
+  $("#updateChannelHelp").textContent = u.rollBack ? "Stable is selected but not installed yet. Roll back to finish."
+    : !u.nightly ? "Published releases only."
     : "Downloads the GitHub build for the latest Main commit. Local builds are optional.";
   $("#autoUpdateRow").hidden = !!u.nightly || !s.previewSelected;
   $("#autoUpdates").checked = !!u.automatic;
@@ -2322,11 +2323,12 @@ function renderState() {
     b.dataset.rebuild = String(buildCurrent);
     b.textContent = buildCurrent ? (setup.installed ? "Rebuild" : "Build runner")
       : !u.nightly && !s.previewSelected ? "View release"
-      : u.nightly && !u.nightlyDownloadReady ? "Nightly options" : "Update now";
+      : u.nightly && !u.nightlyDownloadReady ? "Nightly options" : u.rollBack ? "Roll back" : "Update now";
     b.disabled = off;
   });
   const pill = $("#updatePill");
   pill.hidden = !(u.waiting > 0);
+  pill.textContent = u.rollBack ? "Roll back" : "Update";
   pill.disabled = off;
   $("#railVersion").classList.toggle("has-update", u.waiting > 0);
   refreshAll();
