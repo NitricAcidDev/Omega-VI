@@ -10,6 +10,15 @@ fixed, the second needs Ray Reconstruction on. Still open are the TV glass
 and the elevator panels, dusk sun glare on water, and FPS. Real play on the
 RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Launcher could not check Main (22 December 2026)
+
+GitHub allows 60 anonymous API requests an hour from one address. Once they
+were used up, the Nightly update check showed "Could not check Main for new
+commits." Stable already fell back to the release pages. The launcher now reads
+the Main commit from git's ref list, which has no such limit, and reads Nightly
+downloads from the release page when the API refuses. Verified against GitHub
+while the limit was used up.
+
 ## GitHub builds without the base source (22 December 2026)
 
 The runner's base repository refuses downloads, which failed the CI

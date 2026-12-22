@@ -231,13 +231,13 @@ if (OperatingSystem.IsWindows())
     string url = $"/{StandaloneRelease.Repository}/releases/download/{tag}/{StandaloneRelease.RunnerAsset}";
     string digest = new('a', 64);
     string row = $"""<li><a href="{url}">Runner</a><clipboard-copy value="sha256:{digest}"></clipboard-copy></li>""";
-    var release = StandaloneRelease.ReadStableWebAssets(tag, row);
+    var release = StandaloneRelease.ReadWebAssets(tag, row);
     Check(release.Runner?.Digest == digest && release.Runner.Url.AbsoluteUri == "https://github.com" + url,
         "Stable web fallback selects the expected asset and its published digest");
-    Check(StandaloneRelease.ReadStableWebAssets(tag, row.Replace(url, "/other/project/download/runner.zip")).Runner is null,
+    Check(StandaloneRelease.ReadWebAssets(tag, row.Replace(url, "/other/project/download/runner.zip")).Runner is null,
         "Stable web fallback ignores assets from other repositories");
     bool repeated = false;
-    try { StandaloneRelease.ReadStableWebAssets(tag, row + row); }
+    try { StandaloneRelease.ReadWebAssets(tag, row + row); }
     catch (InvalidDataException) { repeated = true; }
     Check(repeated, "Stable web fallback rejects duplicate assets");
 
@@ -255,9 +255,25 @@ if (OperatingSystem.IsWindows())
             assets = new[] { new { name, browser_download_url = "https://github.com" + downloads + api, digest = "sha256:" + digest, size = 100 } },
         }));
         Check(StandaloneRelease.Read(listed.RootElement).Bundle?.Digest == digest, $"Setup finds the {name} bundle through the API");
-        Check(StandaloneRelease.ReadStableWebAssets(tag, row.Replace(url, downloads + page)).Bundle?.Digest == digest,
+        Check(StandaloneRelease.ReadWebAssets(tag, row.Replace(url, downloads + page)).Bundle?.Digest == digest,
             $"Setup finds the {name} bundle on the release page");
     }
+}
+
+{
+    // The start of git's ref list, as GitHub sends it.
+    string sha = new('a', 40), other = new('b', 40);
+    Check(StandaloneRelease.ReadMainCommit($"001e# service=git-upload-pack\n00000159{other} HEAD\0symref=HEAD:refs/heads/Main\n003d{sha} refs/heads/Main\n0041{other} refs/heads/Main-old\n0000") == sha,
+        "Main commit is read from git's ref list");
+    bool missing = false;
+    try { StandaloneRelease.ReadMainCommit("<html></html>"); }
+    catch (InvalidDataException) { missing = true; }
+    Check(missing, "A reply without a Main ref is rejected");
+
+    string tag = "nightly-" + sha;
+    string url = $"/{StandaloneRelease.Repository}/releases/download/{tag}/{StandaloneRelease.RunnerAsset}";
+    string row = $"""<li><a href="{url}">Runner</a><clipboard-copy value="sha256:{new string('c', 64)}"></clipboard-copy></li>""";
+    Check(StandaloneRelease.ReadWebAssets(tag, row).Runner is not null, "Nightly assets are read from the release page");
 }
 
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.

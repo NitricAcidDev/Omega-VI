@@ -77,11 +77,13 @@ internal static class StandaloneRelease
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await client.SendAsync(request, cancel);
         if (nightly && response.StatusCode == HttpStatusCode.NotFound) return null;
-        if (!nightly && ApiLimited(response.StatusCode))
+        if (ApiLimited(response.StatusCode))
         {
+            if (nightly) return await FindOnWebAsync(client, tag, cancel);
             string? expected = tag == "latest" ? await LatestStableTagOnWebAsync(client, cancel) : tag;
             if (expected is null) return null;
-            return await FindStableOnWebAsync(client, expected, cancel);
+            return await FindOnWebAsync(client, expected, cancel) ??
+                throw new InvalidDataException("The requested release is unavailable.");
         }
         response.EnsureSuccessStatusCode();
         using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancel), cancellationToken: cancel);
@@ -92,6 +94,24 @@ internal static class StandaloneRelease
 
     internal static bool ApiLimited(HttpStatusCode status) =>
         status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests;
+
+    /// The Main commit as git reads it. Unlike the API, this has no hourly limit per address.
+    internal static async Task<string> LatestMainCommitAsync(HttpClient client, CancellationToken cancel)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{Repository}.git/info/refs?service=git-upload-pack");
+        request.Headers.UserAgent.ParseAdd("Omega-VI-Launcher");
+        using var response = await client.SendAsync(request, cancel);
+        response.EnsureSuccessStatusCode();
+        return ReadMainCommit(await response.Content.ReadAsStringAsync(cancel));
+    }
+
+    internal static string ReadMainCommit(string refs)
+    {
+        // Each line starts with its own four-digit length.
+        var match = Regex.Match(refs, @"^[0-9a-f]{4}([0-9a-f]{40}) refs/heads/Main$", RegexOptions.Multiline);
+        return match.Success ? match.Groups[1].Value
+            : throw new InvalidDataException("GitHub did not return the current Main commit.");
+    }
 
     internal static async Task<string?> LatestStableTagOnWebAsync(HttpClient client, CancellationToken cancel)
     {
@@ -110,20 +130,22 @@ internal static class StandaloneRelease
         throw new InvalidDataException("GitHub did not redirect to a published Stable tag.");
     }
 
-    private static async Task<Release> FindStableOnWebAsync(HttpClient client, string tag, CancellationToken cancel)
+    /// Null when a commit has no Nightly release yet.
+    private static async Task<Release?> FindOnWebAsync(HttpClient client, string tag, CancellationToken cancel)
     {
         var url = new Uri($"https://github.com/{Repository}/releases/expanded_assets/{tag}");
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
+        if (IsNightlyTag(tag) && response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri != url)
-            throw new InvalidDataException("GitHub did not return the requested Stable assets.");
+            throw new InvalidDataException("GitHub did not return the requested release assets.");
         await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024, cancel);
-        return ReadStableWebAssets(tag, await response.Content.ReadAsStringAsync(cancel));
+        return ReadWebAssets(tag, await response.Content.ReadAsStringAsync(cancel));
     }
 
-    internal static Release ReadStableWebAssets(string tag, string html)
+    internal static Release ReadWebAssets(string tag, string html)
     {
-        if (!ValidTag(tag)) throw new InvalidDataException("Invalid Stable release tag.");
+        if (!ValidTag(tag) && !IsNightlyTag(tag)) throw new InvalidDataException("Invalid release tag.");
         string[] names = [RunnerAsset, LauncherAsset, BundleAsset, OldBundleAsset, "Omega Launcher.exe", "Omega-VI-Launcher.exe"];
         var assets = new Dictionary<string, Asset>(StringComparer.Ordinal);
         var rows = Regex.Matches(html, @"<li\b[^>]*>(.*?)</li>", RegexOptions.Singleline, TimeSpan.FromSeconds(2));
