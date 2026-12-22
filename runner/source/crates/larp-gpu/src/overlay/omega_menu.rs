@@ -483,7 +483,7 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     if let Some(hints) = panel.rows.last().and_then(|r| r.spans.first()) {
         write(&mut c, 28.0, HEIGHT - 17.0, 880.0, &hints.text, regular(12.0), t.muted, false);
     }
-    if let Ok(version) = std::env::var("OMEGA_RUNNER_VERSION") {
+    if let Some(version) = super::perf::release_name().or_else(|| std::env::var("OMEGA_RUNNER_VERSION").ok()) {
         let version = format!("Omega v{version}");
         write(&mut c, WIDTH - 28.0, HEIGHT - 17.0, 220.0, &version, strong(12.0), t.muted, true);
     }

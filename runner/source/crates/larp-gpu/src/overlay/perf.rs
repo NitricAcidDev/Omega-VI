@@ -357,6 +357,13 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
     }
 }
 
+/// The launcher's release number, which it passes on the Stable channel only.
+pub(super) fn release_name() -> Option<String> {
+    std::env::var("OMEGA_RELEASE_VERSION").ok().filter(|value| {
+        !value.is_empty() && value.len() <= 14 && value.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+    })
+}
+
 mod sampler {
     use std::collections::VecDeque;
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -773,8 +780,11 @@ mod sampler {
         Row { band: Band::History(bars), spans: vec![span(0, "Frame time", Tone::Text)] }
     }
 
-    /// "Omega v431 (abc1234)", as far as each part is known.
+    /// "Omega v2.1.0" on Stable; otherwise "Omega v431 (abc1234)", as far as each part is known.
     fn build_name() -> String {
+        if let Some(release) = super::release_name() {
+            return format!("Omega v{release}");
+        }
         let id = option_env!("VODKA_BUILD_ID").and_then(|value| value.strip_prefix("omega-"));
         static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
         let version = VERSION.get_or_init(|| {
