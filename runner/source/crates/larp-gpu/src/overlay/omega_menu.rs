@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub enum Hit {
     Tab(usize), Page(bool), Row(usize), Choice(usize, bool),
     Close, SaveAndClose, Restart, Save,
+    /// A theme swatch in the header.
+    Theme(usize),
 }
 
 #[derive(Default)]
@@ -71,11 +73,19 @@ pub fn set_interactive(active: bool, anchor: Option<(f32, f32, bool)>) {
     let mut pointer = POINTER.lock().unwrap_or_else(|e| e.into_inner());
     if ACTIVE.swap(active, Ordering::AcqRel) != active {
         *pointer = Pointer::default();
+        if active {
+            super::omega_theme::reload();
+        }
         if active && let Some((x, y, down)) = anchor {
             pointer.position = Some((x, y));
             pointer.pressed = down;
         }
     }
+}
+
+/// Picks the theme of a clicked header swatch.
+pub fn pick_theme(index: usize) {
+    super::omega_theme::pick(index);
 }
 
 pub fn interactive() -> bool {
@@ -214,6 +224,8 @@ fn value_label(value: &str) -> String {
 /// The launcher's settings groups, over the menu's pages by index.
 const GROUPS: [(&str, &[usize]); 3] =
     [("Quality", &[0, 2, 1, 4, 7]), ("Controls & HUD", &[6, 5]), ("System", &[3])];
+/// The most theme swatches the header has room for.
+const SWATCHES: usize = 14;
 /// Rows of the list, and of the panel before it.
 const LIST_AT: usize = 3;
 /// The description and effect rows after the list's rule.
@@ -274,7 +286,36 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     let brand = TextStyle::new(Face::Heading, 26.0);
     let after = 74.0 + write(&mut c, 74.0, 38.0, 300.0, "OMEGA", brand, t.fg, false);
     write(&mut c, after + 12.0, 40.0, 300.0, "SETTINGS", TextStyle::new(Face::Bold, 18.0), t.muted, false);
-    write(&mut c, WIDTH - 28.0, 38.0, 280.0, "Esc closes", regular(13.0), t.muted, true);
+    let closes = write(&mut c, WIDTH - 28.0, 38.0, 280.0, "Esc closes", regular(13.0), t.muted, true);
+
+    // The launcher's themes, as its own swatches: the accent over the background.
+    let (themes, chosen) = super::omega_theme::choices();
+    let shown_themes = themes.len().min(SWATCHES);
+    let first = WIDTH - 28.0 - closes - 24.0 - 30.0 * shown_themes as f32;
+    for (i, theme) in themes.iter().take(shown_themes).enumerate() {
+        let centre = Point::new(first + 30.0 * i as f32 + 15.0, 38.0);
+        if i == chosen {
+            c.circle(centre, 13.0, t.fg);
+            c.circle(centre, 11.5, t.bg);
+        } else if hover == Some(Hit::Theme(i)) {
+            c.circle(centre, 11.5, t.line_strong);
+        }
+        c.circle(centre, 9.5, theme.accent);
+        // The lower right half, under a line from corner to corner.
+        let half: Vec<Point> = (0..=16)
+            .map(|step| {
+                let angle = (-45.0 + 180.0 * step as f32 / 16.0).to_radians();
+                Point::new(centre.x + 9.5 * angle.cos(), centre.y + 9.5 * angle.sin())
+            })
+            .collect();
+        c.polygon(&half, theme.bg);
+        hit(centre.x - 15.0, 23.0, centre.x + 15.0, 53.0, Hit::Theme(i));
+    }
+    let label = match hover {
+        Some(Hit::Theme(i)) => themes.get(i).map_or("Theme", |theme| theme.name.as_str()),
+        _ => "Theme",
+    };
+    write(&mut c, first - 10.0, 38.0, 200.0, label, regular(13.0), t.muted, true);
 
     // The groups, as one segmented control, then the pages of the one shown.
     let tabs = &title.spans[1..];

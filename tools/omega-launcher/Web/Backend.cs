@@ -96,6 +96,7 @@ internal sealed partial class Backend
             case "listPhotos": return await ListPhotos();
             case "openPhoto": return OpenPhoto(Str(args, "id"));
             case "openPhotosFolder": return OpenPhotosFolder();
+            case "theme": SaveGameTheme(Str(args, "current"), args["custom"] as JsonArray); return null;
             case "ready":
                 InitializeDefaultQualityPreset();
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
