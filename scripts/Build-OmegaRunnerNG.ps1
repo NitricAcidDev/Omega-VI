@@ -47,6 +47,7 @@ if ($ShowPlan) {
     Write-Host "  base     $($plan.Base.id) $($plan.Base.repository) @ $($plan.Base.commit.Substring(0, 12))"
     foreach ($overlay in $plan.Overlays) { Write-Host "  overlay  $($overlay.id) $($overlay.repository) @ $($overlay.commit.Substring(0, 12))" }
     if ($localSource) { Write-Host "  local    $localSource (built as it stands, no patching)" }
+    if (!$localSource -and $plan.Base.directory) { Write-Host "  source   $($plan.Base.directory) (built as it stands)" }
     foreach ($set in $plan.Sets) { Write-Host "  patches  $($set.Id): $($set.Patches.Count) from $($set.Directory)" }
     return
 }
@@ -249,7 +250,10 @@ END
     # What this build is made of, kept beside the files for anyone asking later.
     [ordered]@{
         hash = $hash
-        localSource = [bool]$localSource
+        # True also for the checkout's own source when the published runner is not built from it,
+        # so that a launcher update does not replace this build with an older one.
+        localSource = [bool]$localSource -or ($plan.Base.directory -and
+            $hash -cne (Get-Content -LiteralPath (Join-Path $project 'runner\published.json') -Raw | ConvertFrom-Json).build)
         sources = @(@($plan.Base) + @($plan.Overlays) | ForEach-Object { [ordered]@{ id = $_.id; repository = $_.repository; ref = $_.ref; commit = $_.commit } })
         patchSets = @($plan.Sets | ForEach-Object { [ordered]@{ id = $_.Id; patches = $_.Patches.Count } })
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $slot 'build-info.json') -Encoding utf8

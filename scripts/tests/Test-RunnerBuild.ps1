@@ -100,16 +100,13 @@ try {
         Assert-Equal $manifest.slot.prefix 'v063' 'slot prefix'
         Assert-Equal $manifest.slot.install 'Omega\Omega-RunnerNG' 'install folder'
     }
-    Test-Case 'the real plan has one base source and patches in number order' {
+    Test-Case 'the real plan builds the runner source kept in the checkout, with no patches' {
         $manifest = Read-RunnerManifest $manifestPath
         $plan = Get-RunnerPlan $repo $manifest
-        Assert-Equal $plan.Base.id 'base'
-        Assert-True ($plan.Sets.Count -ge 1) 'no patch set is on'
-        $numbers = @($plan.Sets[0].Patches | ForEach-Object { $_.Number })
-        Assert-True ($numbers.Count -ge 7) "only $($numbers.Count) patches"
-        Assert-True ((($numbers | Sort-Object) -join ',') -ceq ($numbers -join ',')) 'patches are not in number order'
-        Assert-Equal @($numbers | Select-Object -Unique).Count $numbers.Count 'a patch number is used twice;'
-        Assert-True ($numbers[0] -lt $numbers[-1]) 'numbers are not rising'
+        Assert-Equal $plan.Base.directory 'runner/source'
+        Assert-Equal $plan.Sets.Count 0 'patch sets;'
+        Assert-True (Test-Path -LiteralPath (Join-Path $repo 'runner\source\Cargo.toml')) 'runner/source is missing'
+        Assert-True ($plan.Hash -cmatch '^[0-9a-f]{16}$') 'no fingerprint'
     }
     Test-Case 'shader cache notices follow incompatible updates and survive compatible rebuilds' {
         $root = New-TestRoot
@@ -133,14 +130,17 @@ try {
         $files = Get-RunnerPatchFiles (Join-Path $root 'runner\patches')
         Assert-Equal (($files | ForEach-Object { $_.Number }) -join ',') '7,99,100'
     }
-    Test-Case 'the fingerprint is the earlier builder''s (commit, then each patch hash)' {
-        $manifest = Read-RunnerManifest $manifestPath
-        $plan = Get-RunnerPlan $repo $manifest
-        $hashes = foreach ($file in (Get-ChildItem (Join-Path $repo 'runner\patches') -Filter '*.patch' |
-                Sort-Object { [int]($_.Name -replace '^(\d+)-.*$', '$1') })) { (Get-FileHash -LiteralPath $file.FullName).Hash }
-        $text = $manifest.sources[0].commit + ($hashes -join '')
-        $expected = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($text)))).Hash.Substring(0, 16).ToLowerInvariant()
-        Assert-Equal $plan.Hash $expected 'fingerprint'
+    Test-Case 'source kept in the checkout is fingerprinted by its content, uncommitted edits included' {
+        $dir = New-GitRepository ('kept-' + [guid]::NewGuid().ToString('N')) @{ 'runner/source/a.txt' = "one`n" }
+        $m = New-TestManifest @{ patchSets = @() }
+        $m.sources[0].directory = 'runner/source'
+        $manifest = Read-RunnerManifest (Write-TestManifest $dir $m)
+        $before = (Get-RunnerPlan $dir $manifest).Hash
+        [IO.File]::WriteAllText((Join-Path $dir 'runner\source\a.txt'), "two`n")
+        $plan = Get-RunnerPlan $dir $manifest
+        Assert-True ($plan.Hash -cne $before) 'the edit did not change the fingerprint'
+        Assert-Equal (Initialize-RunnerSource $plan $dir $null) (Join-Path $dir 'runner/source')
+        Assert-Equal @(Invoke-Git $dir @('diff', '--cached', '--name-only')).Count 0 'something was staged;'
     }
     Test-Case 'the packer and the updater find the same slot names as the builder' {
         $pack = Get-Content -LiteralPath (Join-Path $repo 'scripts\Pack-OmegaRelease.ps1') -Raw
@@ -460,7 +460,7 @@ new file mode 100644
     Write-Host 'No upstream name where it does not belong'
     Test-Case 'file names, script names and patch names carry no upstream name' {
         $names = @(& git -C $repo ls-files) + @(& git -C $repo ls-files --others --exclude-standard)
-        $bad = @($names | Where-Object { $_ -match '(?i)vodka' -and $_ -ne 'scripts/Build-OmegaVodka.ps1' })
+        $bad = @($names | Where-Object { $_ -match '(?i)vodka' -and $_ -ne 'scripts/Build-OmegaVodka.ps1' -and $_ -notlike 'runner/source/*' })
         Assert-True ($bad.Count -eq 0) ("names: " + ($bad -join ', '))
     }
     Test-Case 'text files name the upstream only where listed (credits, old-name fallbacks)' {
@@ -468,6 +468,8 @@ new file mode 100644
             'README.md',                                  # credits
             'runner/manifest.json',                       # repository, credit, the upstream build variable, old folders
             'runner/patches/*',                           # diffs against the upstream's own code
+            'runner/source/*',                            # the upstream's own code, edited in place
+            '.gitattributes', 'xtask/src/policy.rs',      # name runner/source's files
             'scripts/runner-*.patch',                     # the older runner's patches credit where fixes came from
             'scripts/Build-OmegaVodka.ps1',               # the path an older launcher runs
             'scripts/Get-OmegaRunnerRuntimes.ps1',        # GPL attribution header

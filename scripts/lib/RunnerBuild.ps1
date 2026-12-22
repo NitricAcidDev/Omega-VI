@@ -46,6 +46,9 @@ function Read-RunnerManifest([string]$Path) {
             if ($source.commit -cnotmatch '^[0-9a-f]{40}$') { $problems.Add("source '$($source.id)' needs a 40-character commit") }
             if (!$source.ref) { $problems.Add("source '$($source.id)' needs a ref (a tag or branch that contains the commit)") }
         }
+        if ($source.directory -and ($source.kind -cne 'base' -or !(Test-SafeRelativePath $source.directory))) {
+            $problems.Add("source '$($source.id)': directory is a relative folder of the checkout, for the base only")
+        }
         if ($source.cache -and !(Test-SafeRelativePath $source.cache)) { $problems.Add("source '$($source.id)' cache folder must be relative") }
         foreach ($copy in @($source.copy)) {
             if ($copy -and (!(Test-SafeRelativePath $copy.from) -or !(Test-SafeRelativePath $copy.to))) {
@@ -157,6 +160,12 @@ function Get-RunnerPlan([string]$Root, $Manifest, [string[]]$Enable, [string[]]$
     $patchHashes = foreach ($set in $sets) { foreach ($patch in $set.Patches) { $patch.Hash } }
     $text = $bases[0].commit + $overlayText + (@($patchHashes) -join '')
     $hash = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($text)))).Hash.Substring(0, 16).ToLowerInvariant()
+    # A base with a directory is source kept in the checkout: it is built as it stands, and the
+    # fingerprint is its content, uncommitted edits included.
+    if ($bases[0].directory) {
+        if ($overlayText -or @($patchHashes).Count) { throw 'A base kept in the checkout takes no overlays or patch sets: edit its files.' }
+        $hash = (Get-RunnerTreeHash $Root $bases[0].directory $Manifest).Substring(0, 16)
+    }
     return [pscustomobject]@{
         Root = $Root; Manifest = $Manifest; Base = $bases[0]
         Overlays = @($sources | Where-Object { $_.kind -ceq 'overlay' })
@@ -330,6 +339,29 @@ function New-RunnerLocalSource($Plan, [string]$BuildDirectory, [string]$BaseUpst
     return $Path
 }
 
+# The git tree id of a repository's files (or of one folder in it) as they are on disk. A private
+# index is used, so nothing is staged.
+function Get-RunnerTreeHash([string]$Repository, [string]$Directory, $Manifest) {
+    $oldIndex = $env:GIT_INDEX_FILE
+    $index = Join-Path ([IO.Path]::GetTempPath()) ('omega-index-' + [guid]::NewGuid().ToString('N'))
+    $prefix = if ($Directory) { $Directory.Replace('\', '/').TrimEnd('/') + '/' } else { '' }
+    try {
+        $env:GIT_INDEX_FILE = $index
+        Invoke-Checked git @('-C', $Repository, 'read-tree', 'HEAD')
+        Invoke-Checked git @('-C', $Repository, 'add', '-A', '--', $(if ($Directory) { $Directory } else { '.' }))
+        # Files the build writes itself are not part of the fingerprint.
+        foreach ($value in @($Manifest.generate | ForEach-Object { $_.arguments.PSObject.Properties.Value })) {
+            if ($value -like '{source}/*') { Invoke-Checked git @('-C', $Repository, 'rm', '-r', '--cached', '--quiet', '--force', '--ignore-unmatch', '--', ($prefix + $value.Substring(9))) }
+        }
+        $arguments = @('-C', $Repository, 'write-tree')
+        if ($prefix) { $arguments += "--prefix=$prefix" }
+        return [string](Invoke-Checked git $arguments)
+    } finally {
+        $env:GIT_INDEX_FILE = $oldIndex
+        [IO.File]::Delete($index)
+    }
+}
+
 # Point the plan at the local tree. A patch committed to the checkout after the tree was made is put
 # into it (unless -ReadOnly), so a pulled change is not silently lost. The fingerprint is the tree's
 # content, uncommitted edits included.
@@ -350,21 +382,7 @@ function Use-RunnerLocalSource($Plan, [string]$Path, [switch]$ReadOnly) {
             Write-Warning "$($patch.Name) changed after the local source tree took it; the tree keeps its own version."
         }
     }
-    $oldIndex = $env:GIT_INDEX_FILE
-    $index = Join-Path $Path ('.git\omega-index-' + [guid]::NewGuid().ToString('N'))
-    try {
-        $env:GIT_INDEX_FILE = $index
-        Invoke-Checked git @('-C', $Path, 'read-tree', 'HEAD')
-        Invoke-Checked git @('-C', $Path, 'add', '-A')
-        # Files the build writes itself are not part of the fingerprint.
-        foreach ($value in @($Plan.Manifest.generate | ForEach-Object { $_.arguments.PSObject.Properties.Value })) {
-            if ($value -like '{source}/*') { Invoke-Checked git @('-C', $Path, 'rm', '--cached', '--quiet', '--force', '--ignore-unmatch', '--', $value.Substring(9)) }
-        }
-        $tree = Invoke-Checked git @('-C', $Path, 'write-tree')
-    } finally {
-        $env:GIT_INDEX_FILE = $oldIndex
-        [IO.File]::Delete($index)
-    }
+    $tree = Get-RunnerTreeHash $Path '' $Plan.Manifest
     $Plan.Sets = @()
     $Plan.Hash = ([string]$tree).Substring(0, 16)
     $Plan | Add-Member -NotePropertyName LocalSource -NotePropertyValue $Path -Force
@@ -376,6 +394,7 @@ function Use-RunnerLocalSource($Plan, [string]$Path, [switch]$ReadOnly) {
 # incremental state stays valid. Returns the source folder.
 function Initialize-RunnerSource($Plan, [string]$BuildDirectory, [string]$BaseUpstream) {
     if ($Plan.LocalSource) { return $Plan.LocalSource }
+    if ($Plan.Base.directory) { return Join-Path $Plan.Root $Plan.Base.directory }
     $source = Join-Path $BuildDirectory "source-$($Plan.Hash)"
     $baseClone = Get-RunnerUpstream $Plan.Base $BuildDirectory $BaseUpstream
     if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {

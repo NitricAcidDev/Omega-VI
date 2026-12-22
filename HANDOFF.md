@@ -73,7 +73,7 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 - **Next agent:** first read `AGENTS.md`, `docs/current-issues.md`,
   `docs/performance.md`, `docs/runner.md`, and `docs/flicker-handoff.md` for
   renderer/input work. Check game processes and `<locks>` before any build. Runner
-  work goes in the next numeric `runner/patches/*.patch` after fetching `Main`.
+  work is edited directly in `runner/source` after fetching `Main`.
   Keep the generated source out of Git. Record the diagnosis and verification in the
   docs in the same commit. The owner performs gameplay verification.
 
@@ -119,7 +119,7 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
   The launcher and runner share the three-part Omega release version.
   The launcher also shows its build number and source commit. Setup shows
   the installed runner's short build ID alongside its release version.
-- Runner NG builds from runner/manifest.json and runner/patches using
+- Runner NG builds from runner/source using
   scripts/Build-OmegaRunnerNG.ps1. The vendored tree and scripts/runner-*.patch
   belong to the optional Legacy runner.
 - Keep the GPL credits in README and the launcher's About: Darner, fxceless's victory-fork,

@@ -225,7 +225,7 @@ can take for a cheat tool. Close that game first.
 ## The runner
 
 Omega Runner NG is built by `scripts\Build-OmegaRunnerNG.ps1` from `runner/manifest.json` (the
-pinned source, optional extra sources and the patches in `runner/patches`); see
+source in `runner/source`); see
 [Runner build](docs/runner-build.md). `Build-Omega.ps1` runs it as part of the base package and
 installs the runner under `%LOCALAPPDATA%\Omega\runner`. The runner keeps its settings, shader
 cache and logs in `%LOCALAPPDATA%\Omega\darner` and the saves in `%LOCALAPPDATA%\Omega\data`; the
@@ -342,19 +342,18 @@ The measurements are in the [performance report](docs/performance.md).
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md), [current issues](docs/current-issues.md) and the
-[performance report](docs/performance.md) first. Runner changes are patch files in
-`runner/patches`; commit to `Main` after the policy check
+[performance report](docs/performance.md) first. Runner changes are edits in
+`runner/source`; commit to `Main` after the policy check
 (`cargo run -q --offline -p xtask -- policy --staged`). Keep game files, saves, captures and raw
 logs out of the repository.
 
 ## Credits
 
 Omega Runner NG, the default runner, is built from [Vodka](https://git.vodka.build/skuza/vodka) by
-skuza-oss and its contributors (GPL-3.0). The exact upstream commit and every other source are
-pinned in [`runner/manifest.json`](runner/manifest.json); Omega's changes to them are the patches in
-`runner/patches`. Many of those patches port fixes from other projects, credited in each patch's
-header: larp and LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
-[Runner build](docs/runner-build.md) explains how another upstream's features are added.
+skuza-oss and its contributors (GPL-3.0). Its source, with Omega's changes, is in
+[`runner/source`](runner/source). Many of those changes port fixes from other projects: larp and
+LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
+[Runner build](docs/runner-build.md) explains how the runner is built.
 The launcher's PS5 Pro setting values are adapted from [recompdev/tequila v0.3.0](https://github.com/recompdev/tequila) and LMB v0.6.3 (GPL-3.0), by way of Vodka's launcher.
 The submission-list reservation fix is adapted from [upstream #4159](https://github.com/skuza-oss/vodka/pull/4159). The bounded texture-layout cache is adapted from the [v0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0), including work credited there to [PengVIn](https://git.gtahub.st/joshdude/PengVIn) (GPL-3.0-or-later).
 Shadow-range hashing is adapted from [upstream #4270](https://github.com/skuza-oss/vodka/pull/4270), credited there to Finesse9x (GPL-3.0-or-later).

@@ -66,8 +66,7 @@ jobs:
         working-directory: runner-src
 
   # The manifest-driven runner build (docs/runner-build.md): its offline tests, then the published
-  # runner that releases ship. The base source cannot be downloaded here, so the patches of
-  # runner/manifest.json are only applied and compiled on a PC that has it.
+  # runner that releases ship. The runner itself (runner/source) is compiled on a PC, not here.
   runner-build:
     runs-on: windows-latest
     timeout-minutes: 30
