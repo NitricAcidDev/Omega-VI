@@ -1,7 +1,7 @@
 //! What shows at the top of the picture: a warning, the limiter bar and the
 //! shaders' progress.
 
-use crate::canvas::{Canvas, Picture, SLANT};
+use crate::canvas::{Canvas, Picture};
 use crate::geometry::{Point, Rect, Size};
 use crate::text::{self, Face, TextStyle};
 use crate::theme::Theme;
@@ -99,12 +99,7 @@ const BODY: TextStyle = TextStyle::new(Face::Regular, 14.5);
 
 fn warning_icon(canvas: &mut Canvas, theme: &Theme, height: f32) {
     let middle = height / 2.0;
-    // On taller, wrapped notices keep the tip clear of the headline.
-    let lean = (middle * SLANT).min(10.0);
-    canvas.polygon(&[
-        Point::new(0.0, 0.0), Point::new(ICON_WIDTH + lean, 0.0),
-        Point::new(ICON_WIDTH - lean, height), Point::new(0.0, height),
-    ], theme.warn);
+    canvas.fill(Rect::new(0.0, 0.0, ICON_WIDTH, height), theme.warn);
 
     let unit = 28.0 / 24.0;
     let point = |x: f32, y: f32| Point::new(ICON_WIDTH / 2.0 + (x - 12.0) * unit, middle + (y - 12.0) * unit);

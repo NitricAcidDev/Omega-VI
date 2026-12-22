@@ -139,12 +139,12 @@ pub fn key_hint_width(hint: &KeyHint) -> f32 {
     caps + text::measure(&text::fit(&hint.action, HINT_STYLE, ACTION_MAX), HINT_STYLE)
 }
 
-const SLAB_RADIUS: f32 = 5.0;
-const SLAB_HIGHLIGHT: f32 = 0.24;
+const CHOSEN_RADIUS: f32 = 5.0;
+const CHOSEN_HIGHLIGHT: f32 = 0.24;
 
-/// A leaning accent slab, the mark of what is chosen.
-pub fn accent_slab(canvas: &mut Canvas, theme: &Theme, rect: Rect) {
-    canvas.slab(rect, SLAB_RADIUS, theme.accent.mix(WHITE, SLAB_HIGHLIGHT), theme.accent);
+/// An accent fill, the mark of what is chosen.
+pub fn accent_fill(canvas: &mut Canvas, theme: &Theme, rect: Rect) {
+    canvas.shaded(rect, CHOSEN_RADIUS, theme.accent.mix(WHITE, CHOSEN_HIGHLIGHT), theme.accent);
 }
 
 const STEP_ARROW: f32 = 34.0;
@@ -288,17 +288,17 @@ pub enum ButtonLook {
 const BUTTON_STYLE: TextStyle = TextStyle::new(Face::SemiBold, 15.5);
 const BUTTON_PADDING: f32 = 14.0;
 const KEY_PADDING: f32 = 12.0;
-const SLAB_STOP: f32 = 0.6;
+const SHADE_STOP: f32 = 0.6;
 
 fn listening(canvas: &mut Canvas, theme: &Theme, rect: Rect) {
     // The listening key has the same highlight as a tab, without the lean.
     let scale = canvas.scale();
-    let top = theme.accent.mix(WHITE, SLAB_HIGHLIGHT);
+    let top = theme.accent.mix(WHITE, CHOSEN_HIGHLIGHT);
     let first = (rect.y * scale).floor() as i32;
     let last = (rect.bottom() * scale).ceil() as i32;
     for row in first..last {
         let y = row as f32 / scale;
-        let t = (y + 0.5 / scale - rect.y) / (rect.height * SLAB_STOP);
+        let t = (y + 0.5 / scale - rect.y) / (rect.height * SHADE_STOP);
         let strip = Rect::new(rect.x, y, rect.width, 1.0 / scale);
         canvas.clipped(strip, |canvas| canvas.rounded(rect, CONTROL_RADIUS, top.mix(theme.accent, unit(t))));
     }

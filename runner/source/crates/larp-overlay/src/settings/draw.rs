@@ -33,7 +33,7 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     widgets::logo(c, t, Point::new(LOGO.x, LOGO.y), LOGO.width);
     for (i, rect) in tabs(view) {
         let colour = if i == view.tab {
-            widgets::accent_slab(c, t, slab(rect));
+            widgets::accent_fill(c, t, chosen(rect));
             t.on_accent
         } else if view.hover == Some(Target::Tab(i)) {
             t.fg
@@ -60,8 +60,8 @@ fn lead(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let middle = LEAD.center().y;
     let mut width = LEAD.width;
     if let Some(fps) = view.fps.filter(|v| v.is_finite() && *v >= 0.0) {
-        let unit = TextStyle::new(Face::ItalicBold, 14.0);
-        let number = TextStyle::new(Face::ItalicBlack, 32.0);
+        let unit = TextStyle::new(Face::Bold, 14.0);
+        let number = TextStyle::new(Face::Heading, 32.0);
         let y = baseline(middle, number);
         let unit_x = LEAD.right() - measure("FPS", unit);
         let digits = format!("{fps:.0}");

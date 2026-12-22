@@ -11,7 +11,7 @@ impl Layout<'_> {
             match block {
                 Block::Header(version) => {
                     widgets::logo(&mut canvas, t, Point::new(r.x, r.y), ROW);
-                    let brand = TextStyle::new(Face::ItalicBlack, 15.0);
+                    let brand = TextStyle::new(Face::Heading, 15.0);
                     let end = left(&mut canvas, r.x + ROW + 7.0, y, "VODKA", brand, t.fg);
                     let version = fit(version, VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
@@ -67,7 +67,7 @@ pub(super) fn right(c: &mut Canvas, x: f32, y: f32, text: &str, style: TextStyle
 }
 
 fn rate(c: &mut Canvas, t: &Theme, r: Rect, displayed: f32, real: Option<f32>) {
-    let units = TextStyle::new(Face::ItalicBold, 16.0);
+    let units = TextStyle::new(Face::Bold, 16.0);
     let number = TextStyle::new(Face::Bold, 22.0);
     let label = TextStyle::new(Face::Bold, 13.5);
     let digits = |fps: f32| format!("{:.0}", fps.clamp(0.0, 9999.0));
@@ -77,7 +77,7 @@ fn rate(c: &mut Canvas, t: &Theme, r: Rect, displayed: f32, real: Option<f32>) {
     });
     let available = r.width - 8.0 - side.max(measure("FPS", units));
     let displayed = digits(displayed);
-    let mut style = TextStyle::new(Face::ItalicBlack, 50.0);
+    let mut style = TextStyle::new(Face::Heading, 50.0);
     style.size *= (available / measure(&displayed, style)).min(1.0);
     let x = left(c, r.x, r.center().y - 0.5, &displayed, style, t.fg) + 8.0;
     if let Some(value) = real {

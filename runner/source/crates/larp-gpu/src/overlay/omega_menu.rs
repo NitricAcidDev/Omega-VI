@@ -271,9 +271,9 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     };
 
     // The header.
-    let brand = TextStyle::new(Face::ItalicBlack, 26.0);
+    let brand = TextStyle::new(Face::Heading, 26.0);
     let after = 74.0 + write(&mut c, 74.0, 38.0, 300.0, "OMEGA", brand, t.fg, false);
-    write(&mut c, after + 12.0, 40.0, 300.0, "SETTINGS", TextStyle::new(Face::ItalicBold, 18.0), t.muted, false);
+    write(&mut c, after + 12.0, 40.0, 300.0, "SETTINGS", TextStyle::new(Face::Bold, 18.0), t.muted, false);
     write(&mut c, WIDTH - 28.0, 38.0, 280.0, "Esc closes", regular(13.0), t.muted, true);
 
     // The groups, as one segmented control, then the pages of the one shown.
