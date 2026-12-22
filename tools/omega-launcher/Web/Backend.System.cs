@@ -205,6 +205,9 @@ internal sealed partial class Backend
             _ => throw new ArgumentException("Choose Stable or Nightly."),
         };
         if (nightlyUpdates == nightly) return null;
+        // Picking Stable does not make this build the Stable one: the check below, or the
+        // roll back itself, clears this. Written first, so Stable is never shown early.
+        Launcher.SetRollBackPending(!nightly);
         WritePreviewFile(UpdateChannelFile, [nightly ? "true" : "false"]);
         nightlyUpdates = nightly;
         window.ShowVersionInTitle();
@@ -218,17 +221,17 @@ internal sealed partial class Backend
         return null;
     }
 
-    private (bool Nightly, object Shown)? versions;
+    private ((bool, bool) Channel, object Shown)? versions;
 
     /// The versions the page shows. Made again only when the channel changes: it runs git.
     private object Versions()
     {
-        bool nightly = OnNightly;
-        if (versions is { } made && made.Nightly == nightly) return made.Shown;
+        var channel = (OnNightly, RollBackPending);
+        if (versions is { } made && made.Channel == channel) return made.Shown;
         string? build = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
         string label = FullVersionLabel(build, BuiltCommit ?? Git("rev-parse", "--short=7", "HEAD"));
         var shown = new { label, rail = VersionLabel(build), text = VersionText() };
-        versions = (nightly, shown);
+        versions = (channel, shown);
         return shown;
     }
 
@@ -240,7 +243,7 @@ internal sealed partial class Backend
         string? count = BuiltVersion ?? Git("rev-list", "--count", "HEAD");
         string text = VersionLabel(count);
         if (text.Length == 0) text = "Version unknown";
-        if (OnNightly && sha is not null)
+        if (!ShowsRelease && sha is not null)
         {
             text += $" · {sha}";
             if (Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha) is { } date)
@@ -248,7 +251,7 @@ internal sealed partial class Backend
         }
         // The current launcher updates from published builds, whatever the checkout beside it holds.
         if (!PreviewMode && BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
-            text += OnNightly ? $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update"
+            text += !ShowsRelease ? $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update"
                 : " · checkout changed, rebuild to update";
         try
         {
@@ -283,11 +286,15 @@ internal sealed partial class Backend
                     string? built = BuiltMetadata("OmegaSourceCommit") ?? BuiltCommit ?? Git("rev-parse", "HEAD");
                     string commit = await LatestMainCommitAsync();
                     if (!string.IsNullOrEmpty(built) && commit.StartsWith(built, StringComparison.OrdinalIgnoreCase))
-                        return (Count: (int?)0, Tag: (string?)null, NightlyCommit: (string?)commit);
+                        return (Count: (int?)0, Tag: (string?)null, NightlyCommit: (string?)commit, RollBack: (bool?)null);
                     var release = await StandaloneRelease.FindNightlyAsync(UpdateClient, commit, CancellationToken.None);
-                    return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit);
+                    return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit, RollBack: (bool?)null);
                 }
                 var (tag, publishedCommit) = await LatestStableReleaseAsync();
+                if (tag is not null && !StandaloneRelease.ValidCommit(publishedCommit))
+                    publishedCommit = await ReleaseCommitAsync(tag) ?? publishedCommit;
+                bool? rollBack = tag is null ? null : UpdateVersions.RollBackNeeded(tag, ReleaseVersion,
+                    publishedCommit, BuiltMetadata("OmegaSourceCommit"), File.Exists(RollBackFile));
                 int? count = tag is null ? 0 : UpdateVersions.ReleaseIsNewer(tag, ReleaseVersion, BuiltVersion,
                     publishedCommit, BuiltMetadata("OmegaSourceCommit")) switch
                 {
@@ -295,7 +302,7 @@ internal sealed partial class Backend
                     false => 0,
                     null => null,
                 };
-                return (Count: count, Tag: tag, NightlyCommit: (string?)null);
+                return (Count: count, Tag: tag, NightlyCommit: (string?)null, RollBack: rollBack);
             })
             .ContinueWith(task =>
             {
@@ -313,6 +320,12 @@ internal sealed partial class Backend
                 }
                 else
                 {
+                    if (!nightly && task.Result.RollBack is { } needed)
+                    {
+                        SetRollBackPending(needed);
+                        if (needed) count = 1;
+                        window.ShowVersionInTitle();
+                    }
                     updatesWaiting = count;
                     stableRelease = !nightly && count > 0 ? task.Result.Tag : null;
                     nightlyDownloadReady = nightly && task.Result.Tag is not null;
@@ -320,6 +333,8 @@ internal sealed partial class Backend
                     string result = !nightly && task.Result.Tag is null ? "No stable releases published" :
                         count == 0 ? "Up to date" : nightly
                         ? $"Nightly {task.Result.NightlyCommit![..7]} · {(nightlyDownloadReady ? "Download available" : "Package not published yet")}"
+                        : RollBackPending && stableRelease is not null
+                            ? $"Stable is selected, but this is still build {VersionLabel(BuiltVersion)}. Roll back to {stableRelease} to finish."
                         : $"Stable release available: {stableRelease}" + AutoUpdateNote(stableRelease!);
                     updateText = result + $" · checked {DateTime.Now:HH:mm}";
                 }

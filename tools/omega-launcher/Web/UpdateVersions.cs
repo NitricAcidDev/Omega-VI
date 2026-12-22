@@ -21,6 +21,20 @@ internal static class UpdateVersions
              StandaloneRelease.ValidCommit(installedCommit) && publishedCommit != installedCommit);
     }
 
+    /// Whether the installed build still has to be replaced by the Stable release `tag`.
+    /// `pending`: Stable was picked and nothing has shown the release to be installed since.
+    /// A commit that cannot be compared leaves the answer as it was.
+    internal static bool RollBackNeeded(string tag, string? installedVersion, string? publishedCommit,
+        string? installedCommit, bool pending)
+    {
+        if (!StandaloneRelease.ValidCommit(publishedCommit) || !StandaloneRelease.ValidCommit(installedCommit))
+            return pending;
+        if (publishedCommit == installedCommit) return false;
+        // A release with a higher number is an ordinary update, unless the channel was switched.
+        return pending || !(tag.StartsWith('v') && ParseReleaseVersion(tag.AsSpan(1)) is { } release &&
+            ParseReleaseVersion(installedVersion.AsSpan()) is { } installed && release > installed);
+    }
+
     /// Whether a Stable release may install by itself: only a higher version (the published
     /// build of the installed version stays a choice), and one try a day for each release,
     /// so a failed or stopped update does not start again each time the launcher opens.

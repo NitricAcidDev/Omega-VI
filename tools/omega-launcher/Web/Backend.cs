@@ -914,7 +914,7 @@ internal sealed partial class Backend
                     : required + warnings == 0 ? $"{checks.Count} checks passed: drivers, runtimes, graphics card and game files."
                     : string.Join(" · ", checks.Where(c => c.Level != Level.Ok).Select(c => c.Name).Take(4)),
             },
-            update = new { text = updateText, waiting = updatesWaiting, upToDate, busy = checkingUpdates || verifying, verifying, nightly = nightlyUpdates, nightlyDownloadReady, automatic = autoUpdates, hasRepo = repo is not null },
+            update = new { text = updateText, waiting = updatesWaiting, upToDate, busy = checkingUpdates || verifying, verifying, nightly = nightlyUpdates, rollBack = Launcher.RollBackPending, nightlyDownloadReady, automatic = autoUpdates, hasRepo = repo is not null },
         };
     }
 
