@@ -33,7 +33,9 @@ shader replacements are excluded from the archives.
 **Setup & Updates** defaults to **Stable**, which checks only the latest
 published, non-prerelease GitHub release when the launcher opens and every
 five minutes. **Update now** downloads the matching runner and standalone
-launcher and reopens the upgraded EXE. Opt into **Nightly** to install the
+launcher and reopens the upgraded EXE. Launchers after v1.7.0 do this by
+themselves when they open and find a higher version, so a published Stable
+reaches players at their next start. Opt into **Nightly** to install the
 prerelease matching the latest Main commit. If one is unavailable, Setup
 offers a local source build and shows the space to allow for build files and tools.
 A local build manages its own checkout and provisions missing

@@ -220,7 +220,8 @@ internal sealed partial class Backend
             if (Git("log", "-1", "--format=%cd", "--date=format:%d %b %Y %H:%M", sha) is { } date)
                 text += $" · {date}";
         }
-        if (BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
+        // The current launcher updates from published builds, whatever the checkout beside it holds.
+        if (!PreviewMode && BuiltCommit is not null && head is not null && !head.Equals(BuiltCommit, StringComparison.OrdinalIgnoreCase))
             text += $" · checkout at v{Git("rev-list", "--count", "HEAD")}, rebuild to update";
         try
         {
@@ -245,6 +246,8 @@ internal sealed partial class Backend
         if (fetching) return; // a background check is running; its result is shown
         fetching = true;
         int request = ++updateCheck;
+        bool opening = openingCheck;
+        openingCheck = false;
         bool nightly = nightlyUpdates;
         Task.Run(async () =>
             {
@@ -290,10 +293,11 @@ internal sealed partial class Backend
                     string result = !nightly && task.Result.Tag is null ? "No stable releases published" :
                         count == 0 ? "Up to date" : nightly
                         ? $"Nightly {task.Result.NightlyCommit![..7]} · {(nightlyDownloadReady ? "Download available" : "Package not published yet")}"
-                        : $"Stable release available: {stableRelease}";
+                        : $"Stable release available: {stableRelease}" + AutoUpdateNote(stableRelease!);
                     updateText = result + $" · checked {DateTime.Now:HH:mm}";
                 }
                 PushState();
+                if (opening && stableRelease is { } found) _ = InstallOnOpening(found);
             }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 

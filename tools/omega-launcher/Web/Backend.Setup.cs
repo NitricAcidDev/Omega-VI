@@ -130,7 +130,7 @@ internal sealed partial class Backend
         return null;
     }
 
-    private async Task<object?> StartStableSetup(string requested, bool runnerOnly, bool fromSource = false)
+    private async Task<object?> StartStableSetup(string requested, bool runnerOnly, bool fromSource = false, bool automatic = false)
     {
         if (!LaunchIdle || RunnerIsRunning()) return new { toast = "Close the game and wait for other installs to finish." };
         installingRunner = true;
@@ -155,6 +155,15 @@ internal sealed partial class Backend
             PushState();
         }
         bool hasFiles = (release.Runner is not null && (runnerOnly || release.Launcher is not null)) || release.Bundle is not null;
+        if (automatic)
+        {
+            runnerInstallText = null;
+            PushState();
+            // Building from source installs tools and takes long, so that stays a choice.
+            if (!hasFiles) return null;
+            // Written first: without it a failing update could start again at every opening.
+            WritePreviewFile(AutoUpdateTryFile, [UpdateVersions.Try(release.Tag, DateTimeOffset.UtcNow)]);
+        }
         return fromSource || !hasFiles
             ? StartPortableUpdate(null, release.Tag, runnerOnly)
             : StartPortableUpdate(release.Tag, null, runnerOnly);

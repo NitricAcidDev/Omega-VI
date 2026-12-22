@@ -175,8 +175,10 @@ runner's settings file; launcher edits apply on the next launch.
 Choose the update channel in **Setup & Updates**. The launcher checks when it opens and
 every five minutes, and **Update** appears on Home when the selected channel has an update.
 
-- **Stable** is the default. **Update now** installs the runner and launcher
-  from the published release. Current pinned and standalone launchers use
+- **Stable** is the default. A new release installs by itself when the launcher
+  opens and no game is running: the launcher closes, updates the runner and
+  itself, and reopens. Turn off **Install new releases automatically** to
+  choose the time with **Update now**. Current pinned and standalone launchers use
   the same installer. If v1.5.0 fails while reading the runner manifest,
   open the new standalone EXE directly and select **Set up runner**.
 - **Nightly** is opt-in. Omega downloads a verified prerelease for the latest Main commit.

@@ -370,7 +370,7 @@ internal sealed partial class WebLauncher : Form
         if (pageReady) Post(new { @event = name, data });
     }
 
-    private bool ScreenshotMode => args.Contains("--screenshot", StringComparer.OrdinalIgnoreCase);
+    internal bool ScreenshotMode => args.Contains("--screenshot", StringComparer.OrdinalIgnoreCase);
     protected override bool ShowWithoutActivation => ScreenshotMode;
 
     /// `--screenshot <folder>`: saves each page as a PNG, then closes (for checking the look).

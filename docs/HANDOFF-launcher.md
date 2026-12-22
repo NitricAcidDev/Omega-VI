@@ -58,6 +58,22 @@ and installs its runtimes. Stable updates download and verify the launcher
 and runner before activating either. The launcher reopens from its original
 path. The adjacent bundle ZIP remains available for first setup.
 
+Stable releases install by themselves (`Web/Backend.AutoUpdate.cs`), with the
+same installer as **Update now**. Only the check made as the launcher opens
+starts one, after any mod updates and only while no game, warm-up or install
+runs. A release found later waits for the next start. Only a higher version
+counts: the published build of the same version stays a choice, and a release
+without its files never starts a source build. Each release is tried once a
+day (`auto-update-try.txt`), so a failed or stopped update cannot repeat at
+every start. A failure leaves the old launcher and runner selected. The
+switch is stored in `auto-updates.json` beside the channel. The Legacy
+launcher, screenshot runs and dry runs never update by themselves.
+`OMEGA_AUTO_UPDATE=0` turns it off for a script, and `1` allows it in a
+screenshot run.
+
+Up to 777892b3 a launcher inside a checkout only offered **View release** on
+Stable. b9275d6f fixed that for v1.7.0.
+
 Nightly compares the installed launcher commit to Main and fetches the
 prerelease tagged for that exact commit. The Nightly workflow builds each
 commit pushed to Main, then publishes the standalone launcher, runner package,
@@ -99,6 +115,7 @@ log. System uses the same version label.
 | Stable v1.6.0 standalone setup | Downloaded and verified both published assets. Installed the runner and its runtimes in isolated storage. v1.5.0 rejected the released ZIP's 27 KB manifest because its limit was 16 KiB. The fix verified every entry in that ZIP. |
 | Managed checkout | Reproduced the hidden Git directory error in Windows PowerShell. The fixed helper validated a hidden directory and fetched the exact requested commit in an isolated checkout. |
 | Pinned Stable rate-limit fallback | Repeated the query through GitHub's public release URL and verified the runner download against the digest on the asset page. |
+| Automatic Stable updates | A launcher marked 1.6.0 inside a stand-in checkout updated itself and its runner to the public v1.7.0 in 33 seconds with no click, and reopened. With the launcher file locked, the update failed at its last step, the old launcher and runner slot stayed selected, and the next start did not try again. Nothing was installed with the switch off or when the version already matched Stable. |
 | Nightly publication and CI | GitHub produced and published the 777892b3 prerelease. The 8c34ecb8 prerelease used a locally verified runner and launcher packaged from the exact commit. The runner-build job passed both its 32 tests and patch application. |
 | Sandbox, version, and mods | The Nightly runner build returned 117 graphics catalog rows. Its Windows product version and the launcher's release version are both 1.6.0. The launcher passed 102 checks, including explicit settings and mod defaults. |
 
