@@ -58,6 +58,7 @@ foreach ($name in $coreFiles) {
     $hashes[$name] = $hash
 }
 
+if (!$plan.Base.directory) {
 if (!$UpstreamCheckout) {
     $cache = if ($plan.Base.cache) { $plan.Base.cache } else { 'upstream-' + $plan.Base.id }
     $UpstreamCheckout = Join-Path (Resolve-RunnerBuildDirectory $repo $manifest) $cache
@@ -67,6 +68,7 @@ if (!(Test-Path -LiteralPath $UpstreamCheckout -PathType Container)) {
 }
 git -C $UpstreamCheckout cat-file -e "$revision^{commit}"
 if ($LASTEXITCODE) { throw 'The upstream checkout does not contain the pinned revision.' }
+}
 }
 $changes = @(git -C $repo status --porcelain)
 if ($LASTEXITCODE -or $changes.Count) { throw 'Commit the source changes before packaging so the binary and source archives match.' }
@@ -133,11 +135,17 @@ Game files are supplied separately by the player.
     # The runner is GPL software built from the pinned upstream revision, so the source
     # download carries that revision under upstream/ next to Omega's own source.
     $omegaSource = Join-Path $output 'Omega-VI-Source.zip'
+    if ($plan.Base.directory) {
+        # The runner's source is part of this repository (runner/source).
+        git -C $repo archive --format=zip --prefix=omega-vi/ --output=$omegaSource HEAD
+        if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
+    } else {
     $runnerSource = Join-Path $stage "runner-upstream-$($plan.Base.ref).zip"
     git -C $UpstreamCheckout archive --format=zip --prefix="runner-upstream-$($plan.Base.ref)/" --output=$runnerSource $revision
     if ($LASTEXITCODE) { throw 'Could not archive the upstream runner source.' }
     git -C $repo archive --format=zip --prefix=upstream/ --add-file=$runnerSource --prefix=omega-vi/ --output=$omegaSource HEAD
     if ($LASTEXITCODE) { throw 'Could not archive the Omega source.' }
+    }
     }
 } finally {
     $resolved = (Resolve-Path -LiteralPath $stage).Path

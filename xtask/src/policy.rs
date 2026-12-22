@@ -74,6 +74,41 @@ const VENDORED_MAX_FILE_SIZE: usize = 2 * 1024 * 1024;
 /// the title's code, which docs/asset-policy.md allows (no bytes of the title).
 const VENDORED_HEX_TABLES: &[&str] = &["third_party/runner/crates/darner-loader/src/heap_sites/frame_users.rs"];
 
+/// Runner NG's source, edited in place (docs/runner-build.md): the upstream project as released
+/// plus Omega's changes. It has its own file types, a few large files and the binary files listed
+/// below; the signatures in [`FORBIDDEN_MAGIC`] still apply.
+const RUNNER_SOURCE: &str = "runner/source/";
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "c", "h", "cpp", "mk", "py", "ts", "mjs", "cjs", "psm1", "nsi", "views", "interface", "cbvs", "srvs", "tsrvs",
+    "tuavs", "digests",
+];
+const SOURCE_NAMES: &[&str] = &[".larp-root", "AUTHORS", "COPYING"];
+const SOURCE_MAX_FILE_SIZE: usize = 4 * 1024 * 1024;
+/// The runner's own fonts, icons, logo and format tables.
+const SOURCE_BINARIES: &[&str] = &[
+    "crates/larp-formats/src/bcpack/bcpack-tables.bin",
+    "crates/larp-gpu/src/overlay/omega_logo.rgba",
+    "crates/larp-overlay/assets/Bold.ttf",
+    "crates/larp-overlay/assets/Heading.ttf",
+    "crates/larp-overlay/assets/ItalicBlack.ttf",
+    "crates/larp-overlay/assets/ItalicBold.ttf",
+    "crates/larp-overlay/assets/Regular.ttf",
+    "crates/larp-overlay/assets/SemiBold.ttf",
+    "launcher/src-tauri/icons/icon.ico",
+    "launcher/src-tauri/icons/icon.png",
+    "launcher/src/assets/virage-icon.png",
+    "launcher/src/fonts/archivo-italic-latin.woff2",
+    "launcher/src/fonts/archivo-latin.woff2",
+];
+/// Runner source files whose long hex or base64 runs are tables of their own (checksums, codec
+/// constants, synthesised sounds, translator digests).
+const SOURCE_DATA_TABLES: &[&str] = &[
+    "crates/larp-gpu/src/overlay/ui_sounds.rs",
+    "crates/larp-shader/translation/manifest.txt",
+    "third-party/libdeflate-1.27/lib/crc32_tables.h",
+    "third-party/opus-1.5.2/celt/entcode.c",
+];
+
 /// Signatures of formats that must never be committed.
 const FORBIDDEN_MAGIC: &[(&[u8], &str)] = &[
     (b"MZ", "PE executable"),
@@ -197,7 +232,12 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     let vendored = path.starts_with(VENDORED_RUNNER);
+    let source = path.strip_prefix(RUNNER_SOURCE);
+    let binary = source.is_some_and(|p| SOURCE_BINARIES.contains(&p));
     let allowed = ALLOWED_NAMES.contains(&name)
+        || binary
+        || (source.is_some() && SOURCE_NAMES.contains(&name))
+        || (source.is_some() && ext.as_deref().is_some_and(|e| SOURCE_EXTENSIONS.contains(&e)))
         || (vendored && VENDORED_NAMES.contains(&name))
         || ext.as_deref().is_some_and(|e| {
             ALLOWED_EXTENSIONS.contains(&e) || (vendored && VENDORED_EXTENSIONS.contains(&e))
@@ -205,7 +245,13 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
     if !allowed {
         problems.push("file type not on the allowlist".to_owned());
     }
-    let max = if vendored { VENDORED_MAX_FILE_SIZE } else { MAX_FILE_SIZE };
+    let max = if source.is_some() {
+        SOURCE_MAX_FILE_SIZE
+    } else if vendored {
+        VENDORED_MAX_FILE_SIZE
+    } else {
+        MAX_FILE_SIZE
+    };
     if content.len() > max {
         problems.push(format!("{} bytes exceeds the {max}-byte limit", content.len()));
     }
@@ -213,6 +259,9 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
         if content.starts_with(magic) {
             problems.push(format!("looks like a {what}"));
         }
+    }
+    if binary || source.is_some_and(|p| SOURCE_DATA_TABLES.contains(&p)) {
+        return problems;
     }
     if content.contains(&0) {
         problems.push("binary content (NUL bytes)".to_owned());

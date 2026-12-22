@@ -1,9 +1,9 @@
 # Runner build
 
-Omega Runner NG is not a fork of one repository. It is a pinned upstream source plus
-Omega's patches, put together by one script from one file: [`runner/manifest.json`](../runner/manifest.json).
-Anything in it can be turned on or off, and a feature from another repository is added with
-a few lines there.
+Omega Runner NG's source is in [`runner/source`](../runner/source): Vodka 0.9.0 with Omega's
+changes, edited directly. There are no patch files; `git log runner/source` shows each change.
+[`runner/manifest.json`](../runner/manifest.json) says where the source is, which upstream commit
+it started from, and how the result is packaged.
 
 ```powershell
 .\scripts\Build-OmegaRunnerNG.ps1 -ShowPlan   # what would be built, nothing touched
@@ -13,37 +13,26 @@ a few lines there.
 `Build-Omega.ps1` runs the second one. Close the game first: nothing builds or installs while
 `omega.exe` runs. Scripts exit by themselves.
 
-## Building from a local source tree
+## Changing the runner
 
-If the base repository cannot be fetched, or you would rather edit code than write patches, make a
-local tree once from the copy the build already cached (or pass `-Upstream <clone>`):
+Edit the files under `runner/source`, build with `.\scripts\Build-OmegaRunnerNG.ps1 -IfChanged`,
+and commit them like any other code. The build's fingerprint is the folder's content, uncommitted
+edits included. A published release's source is its tag: `runner/source` and the build scripts are
+in the same commit.
 
-```powershell
-.\scripts\Build-OmegaRunnerNG.ps1 -MakeLocalSource <folder outside the checkout>
-```
+To build from a tree elsewhere on this PC, name it in `runner/local.json` as
+`{ "source": "<folder>" }`. Such a tree is not published, so bring its changes into
+`runner/source` before releasing.
 
-It commits the base source plus the committed patches there and records the folder in
-`runner/local.json` (git-ignored). Later builds on this machine compile that tree as it stands,
-uncommitted edits included. A patch that arrives in `runner/patches` afterwards is put into the tree
-by the next build. The tree exists only on this machine: back it up, do not add it to this
-repository, and note that GitHub builds and release packaging do not see edits made in it.
-Remove `source` from `runner/local.json` to go back to patching.
-
-A launcher update keeps a selected runner that was built from a local tree and updates only the
-launcher. **Setup → Install** still puts the release's runner back.
-
-A tree on another base than `runner/manifest.json` pins has its own `omega-manifest.json` at its
-top, which is then used instead. To change between two trees, change `source` in
-`runner/local.json` and build. Patches committed to `runner/patches` are not put into a tree whose
-manifest lists no patch sets: make such a change in each tree. Release packaging refuses a build
-with another shader cache revision than the repository's manifest.
+A change from upstream Vodka is brought in as a commit too: apply its diff under `runner/source`
+(`git apply --3way --directory=runner/source`) and name the upstream commit in the message.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `runner/manifest.json` | Sources (repository, tag, pinned commit), patch sets, packaging, build settings |
-| `runner/patches/NNN-name.patch` | Omega's own patch set, applied in number order |
+| `runner/manifest.json` | Where the source is, the upstream commit it started from, packaging, build settings |
+| `runner/source/` | The runner's source, edited directly |
 | `runner/local.json` | Optional, git-ignored: turns sources and sets on or off on this PC |
 | `scripts/Build-OmegaRunnerNG.ps1` | The builder (reads the manifest, compiles, installs a slot) |
 | `scripts/lib/RunnerBuild.ps1` | The manifest, plan and source-tree functions the builder, the packer and the tests share |
@@ -58,68 +47,11 @@ the release packer match it. The runner’s Windows version comes from
 VersionPrefix in the launcher project. Changing that version also changes the
 build receipt, so the next build refreshes the executable version before packaging.
 
-## Adding a patch
+## Patch sets and overlays
 
-1. Find the next free number: `ls runner/patches | select -Last 3`.
-2. Save the diff as `runner/patches/NNN-lower-case-words.patch` (three digits, no `index` lines,
-   no header text: the build joins all patches into one stack, so a later patch may edit what an
-   earlier one added).
-3. Numbers are unique within a set and sort as numbers (`099` before `100`). The tests refuse a
-   duplicate number or a badly formed name.
-
-## Adding a feature from another repository
-
-There are two ways, and both end as ordinary patches in the same stack, so the fingerprint, the
-checks and the idempotence rules do not change.
-
-**A patch set.** The feature already exists as patches (yours or someone's): put them in a folder
-and declare the set.
-
-```json
-"patchSets": [
-  { "id": "omega", "source": "base", "enabled": true, "directory": "runner/patches" },
-  { "id": "my-feature", "source": "base", "enabled": true, "directory": "runner/features/my-feature" }
-]
-```
-
-Sets apply in the order listed, each by its patch numbers. A set can be switched off without
-deleting anything (`"enabled": false`).
-
-**An overlay source.** The feature lives in another repository. Declare it, pinned to a commit,
-and say what to take from it:
-
-```json
-"sources": [
-  { "id": "base", "kind": "base", "enabled": true, "repository": "https://github.com/…", "ref": "v0.9.0", "commit": "<40 hex>", "cache": "upstream-090" },
-  {
-    "id": "other-project",
-    "kind": "overlay",
-    "enabled": true,
-    "repository": "https://github.com/…/other-project.git",
-    "ref": "v1.2.3",
-    "commit": "<40 hex>",
-    "copy": [ { "from": "crates/new-crate", "to": "crates/new-crate" } ],
-    "cherryPick": [ "<40 hex commit of that repository>" ]
-  }
-]
-```
-
-The builder clones it, copies the listed files and cherry-picks the listed commits onto a scratch
-copy of the base, and keeps the difference as a generated patch that goes in the stack before the
-patch sets. Then wire it in with a patch (a set of yours) that edits the base to call it. Text files
-only. Every source needs a pinned 40-character commit and a tag or branch that contains it; a build
-never follows a moving branch.
-
-Turn things on or off without editing the manifest:
-
-```powershell
-.\scripts\Build-OmegaRunnerNG.ps1 -Enable my-feature -Disable other-project
-```
-
-or keep the choice in `runner/local.json`: `{ "enable": ["my-feature"], "disable": ["other-project"] }`.
-
-For a release, the source of every enabled source must be published with the binary (GPL), and
-each patch header should say where a ported change came from.
+The builder can still put patch sets or another repository's files onto a base that is downloaded
+(a base without `directory`). The runner does not use that now: a feature from another project is
+ported into `runner/source`, with its origin and licence credited in the commit message.
 
 ## Other build steps
 
