@@ -22,7 +22,7 @@ camera and rain settings as they are.
 On runners that advertise rain support, the launcher supplies the default
 for the rain fix. A saved in-game override appears below it, with an option
 to follow the launcher. This follows the upstream game-settings arrangement
-at b588207e. **Owned content** links to official Xbox purchase history.
+at b588207e.
 
 ## Developer launcher
 

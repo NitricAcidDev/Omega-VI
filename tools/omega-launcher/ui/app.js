@@ -1430,8 +1430,6 @@ function groupPreviewRows(id, host) {
     host.append(head);
     for (const member of members) { host.append(member); placed.add(member); }
   }
-  const content = id === "game" && host.querySelector(".game-owned-content");
-  if (content) host.append(content);
 }
 // A heading with every row under it filtered out is hidden with them.
 function tidyGroups() {
@@ -1484,15 +1482,7 @@ function buildSettings() {
       if (item.help) group.append(el("small", "help", item.help));
       body.append(group);
     });
-    if (s.id === "game") {
-      const content = el("div", "group-head game-owned-content");
-      const purchases = el("button", "btn", "View Xbox purchases");
-      purchases.type = "button";
-      purchases.onclick = () => run("url", { url: "https://account.microsoft.com/billing/orders" });
-      content.append(el("h4", null, "Owned content"), purchases);
-      body.append(content);
-      groupPreviewRows(s.id, body);
-    }
+    if (s.id === "game") groupPreviewRows(s.id, body);
     card.append(head, body);
     sections.append(card);
     const tab = el("button", null, s.title);
@@ -1545,11 +1535,6 @@ function filter() {
         if (n.classList.contains("setting") && !n.hidden) any = true;
       head.hidden = !any;
     });
-    const content = card.querySelector(".game-owned-content");
-    if (content) {
-      content.hidden = !state.previewSelected || !"owned content xbox purchases add-ons".includes(q);
-      if (!content.hidden) n++;
-    }
     const active = card.dataset.settingsCategory === settingsCategory;
     card.hidden = !active || n === 0;
     if (active) shown += n;

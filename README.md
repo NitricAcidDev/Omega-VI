@@ -166,7 +166,7 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   appear in the open launcher within a second.
 - **Settings → Game** groups game language, intro videos, camera, and weather.
   On compatible runners, **Rain fix** follows the launcher setting unless an
-  in-game override is active. **Owned content** opens Xbox purchase history.
+  in-game override is active.
 - **Mods** installs, removes and switches mods (see below).
 - **System** checks Windows, AVX2, memory and the page file, the graphics card and driver, the
   Visual C++ runtime, the .NET 10 SDK, Rust and Git, the game files, the runner, the DLSS files,

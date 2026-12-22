@@ -320,7 +320,6 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
    the control in one column on the right. */
 .section-body { display: grid; grid-template-columns: minmax(0, 1fr); }
 .section-body > .group-head { grid-column: 1 / -1; }
-.game-owned-content .btn { margin-top: 6px; }
 .range-setting { display: flex; align-items: center; gap: 12px; width: min(260px, 100%); }
 .range-setting input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .range-value { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
