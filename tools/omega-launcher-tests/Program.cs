@@ -105,6 +105,24 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
     try { StandaloneRelease.ReadStableWebAssets(tag, row + row); }
     catch (InvalidDataException) { repeated = true; }
     Check(repeated, "Stable web fallback rejects duplicate assets");
+
+    // GitHub escapes the plus sign in the API's download address and leaves it as it is on the release page.
+    const string downloads = "/" + StandaloneRelease.Repository + "/releases/download/" + tag + "/";
+    foreach (var (name, api, page) in new[]
+    {
+        ("Launcher+Runner.zip", "Launcher%2BRunner.zip", "Launcher+Runner.zip"),
+        ("Omega-VI-Windows-x64.zip", "Omega-VI-Windows-x64.zip", "Omega-VI-Windows-x64.zip"),
+    })
+    {
+        using var listed = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tag_name = tag, draft = false, prerelease = false,
+            assets = new[] { new { name, browser_download_url = "https://github.com" + downloads + api, digest = "sha256:" + digest, size = 100 } },
+        }));
+        Check(StandaloneRelease.Read(listed.RootElement).Bundle?.Digest == digest, $"Setup finds the {name} bundle through the API");
+        Check(StandaloneRelease.ReadStableWebAssets(tag, row.Replace(url, downloads + page)).Bundle?.Digest == digest,
+            $"Setup finds the {name} bundle on the release page");
+    }
 }
 
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.

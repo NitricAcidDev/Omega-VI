@@ -15,7 +15,7 @@ a separate build number for support and checkout updates.
 ```
 
 Attach **Omega.Launcher.exe** and **Omega-Runner-NG.zip** to every Stable
-release. Attach **Omega-VI-Windows-x64.zip** (the Windows bundle) and
+release. Attach **Launcher+Runner.zip** (the Windows bundle) and
 **Omega-VI-Source.zip** with them. The runner's licence (GPL-3.0) requires its
 source to be offered with the binary, so the source ZIP also holds the pinned
 upstream runner source under `upstream/`. Tag the commit used for the build. The bundle includes the standalone
