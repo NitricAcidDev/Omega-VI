@@ -918,10 +918,6 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
-const QUALITY_PRESETS = [
-  ["fps", "Omega FPS", "Default. Uses the title’s reflection settings and turns off Omega reflection tuning, Ray Reconstruction, and Neural Rendering."],
-  ["quality", "Omega Quality (Experimental)", "Uses Omega’s experimental reflection tuning and can increase frame times."],
-];
 // Frame rate to sharpness (Backend.PicturePresets).
 const PICTURE_PRESETS = [
   ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation."],
@@ -933,7 +929,7 @@ let activeQualityPreset = "current";
 let qualityPresetBusy = false;
 let qualityPresetRequest = 0;
 const qualityPresetItem = { label: "Quality preset", local: true, virtual: true,
-  get: () => activeQualityPreset, choices: [["current", "Current settings"], ...QUALITY_PRESETS, ...PICTURE_PRESETS] };
+  get: () => activeQualityPreset, choices: [["current", "Current settings"], ...PICTURE_PRESETS] };
 // The last entry of the list: opens the form that saves the current settings as a preset.
 const ADD_QUALITY_PRESET = ["add", "Add preset…", "Save the current graphics settings as your own preset."];
 const qualityPresetPickers = [];
@@ -979,7 +975,7 @@ async function refreshQualityPresets() {
   activeQualityPreset = active;
   qualityPresetItem.choices = [
     ...(active === "current" ? [["current", "Current settings"]] : []),
-    ...QUALITY_PRESETS, ...PICTURE_PRESETS, ...presets.map(({ id, name }) => [id, name]),
+    ...PICTURE_PRESETS, ...presets.map(({ id, name }) => [id, name]),
     ADD_QUALITY_PRESET,
   ];
 

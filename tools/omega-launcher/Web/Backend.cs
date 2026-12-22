@@ -99,7 +99,7 @@ internal sealed partial class Backend
             case "theme": SaveGameTheme(Str(args, "current"), args["custom"] as JsonArray); return null;
             case "themeCurrent": return ReadGameTheme();
             case "ready":
-                InitializeDefaultQualityPreset();
+                InitializeDefaultSettings();
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
