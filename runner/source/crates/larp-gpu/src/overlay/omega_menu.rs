@@ -198,6 +198,12 @@ fn value_label(value: &str) -> String {
         result.push(ch);
     }
     append(&mut result, &word);
+    if let Some(times) = value.strip_suffix('x')
+        && !times.is_empty()
+        && times.bytes().all(|c| c.is_ascii_digit())
+    {
+        return format!("{times}×");
+    }
     if value.contains('x') && value.split_once('x').is_some_and(|(a,b)|
         !a.is_empty() && !b.is_empty() && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit())) {
         return value.replace('x', " × ");
@@ -367,7 +373,8 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
             let filled = bar.width * f32::from(mark) / f32::from(u16::MAX);
             c.rounded(Rect::new(bar.x, bar.y, filled.max(6.0), bar.height), 3.0, t.accent);
             c.circle(Point::new(bar.x + filled, mid), 7.0, t.fg);
-            write(&mut c, 856.0, mid, 120.0, &shown, strong(13.0), t.fg, true);
+            let degrees = value.map_or("", |span| span.text.as_str());
+            write(&mut c, 856.0, mid, 120.0, degrees, strong(13.0), t.fg, true);
             let reset = Rect::new(1054.0, top_control, 80.0, 30.0);
             c.rounded(reset, 8.0, t.line);
             centred(&mut c, reset, "Reset", strong(12.5), t.fg);
@@ -493,4 +500,83 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     let mut drawn = finish(c, size, k, CORNER, 0);
     omega_hud::mark(&mut drawn.picture, px(26.0), px(18.0), px(40.0));
     Some(drawn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::{Row, Span};
+
+    /// With `OMEGA_HUD_PREVIEW=<folder>` set, the menu is also written there
+    /// as a PPM picture.
+    #[test]
+    fn the_menu_fits_a_1080p_output_and_answers_the_pointer() {
+        let span = |column, text: &str, tone| Span { column, text: text.into(), tone };
+        let row = |band, spans| Row { band, spans };
+        let rule = || row(Band::Rule, Vec::new());
+        let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
+        for (i, name) in ["Picture", "Effects", "Lighting", "Memory", "Frame gen", "Display", "Controls", "Game quality"]
+            .iter()
+            .enumerate()
+        {
+            title.push(if i == 0 {
+                span(0, "[Picture]", Tone::Value)
+            } else {
+                span(0, name, Tone::Dim)
+            });
+        }
+        let option = |band, name: &str, value: &str, when: &str, help: &str| {
+            row(
+                band,
+                vec![
+                    span(2, name, Tone::Text),
+                    span(34, value, Tone::Value),
+                    span(60, when, Tone::Now),
+                    span(76, help, Tone::Dim),
+                ],
+            )
+        };
+        let mut rows = vec![row(Band::Title, title), row(Band::Plain, vec![span(1, "Picture", Tone::Dim), span(66, "2/14", Tone::Dim)]), rule()];
+        rows.push(option(Band::Plain, "Upscaler", "dlss", "now", "What rebuilds the picture at your screen's size."));
+        rows.push(option(Band::Selected, "Upscaling mode", "quality", "now, resets", "How large the picture is drawn before it is upscaled. Quality is the sharpest of the modes; Performance is the fastest and softest, and suits a 4K screen better than a 1080p one."));
+        rows.push(option(Band::Plain, "Ray Reconstruction", "off", "now", "Cleans up ray-traced reflections. Needs DLSS and an RTX card."));
+        rows.push(option(Band::Plain, "Anisotropic filtering", "16x", "next start", "Keeps roads and walls sharp when seen at a slant."));
+        rows.push(row(
+            Band::Slider { selected: false, start: 34, end: 57, mark: 30_000 },
+            vec![span(2, "First-person view", Tone::Text), span(21, "75 deg", Tone::Value), span(60, "[Reset]", Tone::Text), span(70, "now", Tone::Now), span(76, "Field of view on foot.", Tone::Dim)],
+        ));
+        for n in 0..4 {
+            rows.push(option(Band::Plain, &format!("Setting {n}"), "on", "now", "A switch."));
+        }
+        rows.push(rule());
+        rows.push(row(Band::Plain, vec![span(1, "How large the picture is drawn", Tone::Text)]));
+        rows.extend((0..4).map(|_| row(Band::Plain, vec![span(1, "", Tone::Text)])));
+        rows.push(row(Band::Plain, vec![span(1, "Takes effect at once.", Tone::Now)]));
+        rows.extend((0..3).map(|_| row(Band::Plain, vec![span(1, "", Tone::Now)])));
+        rows.push(row(Band::Plain, vec![span(1, "written to settings.ini", Tone::Later)]));
+        rows.push(rule());
+        rows.push(row(Band::Plain, vec![span(1, "PLAY TIME 12 h 40 min", Tone::Dim)]));
+        rows.push(row(Band::Plain, vec![span(1, "Up/Down select   Left/Right change   Tab focus tabs   Esc close", Tone::Dim)]));
+        let panel = Panel { columns: 76, rows };
+
+        set_interactive(true, None);
+        let card = draw(&panel, (1920, 1080)).expect("the menu");
+        assert!(card.picture.width <= 1920 && card.picture.height <= 1080);
+        let bounds = POINTER.lock().unwrap().bounds.clone();
+        for action in [Hit::Row(0), Hit::Choice(0, true), Hit::Tab(6), Hit::Page(true), Hit::Close] {
+            assert!(bounds.iter().any(|&(_, hit)| hit == action));
+        }
+        // The slider's track maps back to its grid columns.
+        let track = TRACK.lock().unwrap().expect("a slider");
+        let [l, t, r, b] = track.track;
+        let at = |x| slider_column(&panel, [x, (t + b) / 2.0], false).unwrap().unwrap();
+        assert_eq!(at(l), 34.0);
+        assert!((at((l + r) / 2.0) - 45.5).abs() < 0.5);
+        set_interactive(false, None);
+        if let Some(folder) = std::env::var_os("OMEGA_HUD_PREVIEW") {
+            let mut out = format!("P6 {} {} 255\n", card.picture.width, card.picture.height).into_bytes();
+            out.extend(card.picture.pixels.iter().flatten());
+            std::fs::write(std::path::Path::new(&folder).join("menu.ppm"), out).unwrap();
+        }
+    }
 }
