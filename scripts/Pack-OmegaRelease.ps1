@@ -106,7 +106,7 @@ Use Setup & Updates to install Stable releases or download Nightly builds from M
 Game files are supplied separately by the player.
 '@ | Set-Content -LiteralPath (Join-Path $bundleStage 'Start Here.txt') -Encoding utf8
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $bundleStage
-    $bundle = Join-Path $output 'Omega-VI-Windows-x64.zip'
+    $bundle = Join-Path $output 'Launcher+Runner.zip'
     Compress-Archive -LiteralPath @(
         (Join-Path $bundleStage 'Omega Launcher.exe'),
         $package,
