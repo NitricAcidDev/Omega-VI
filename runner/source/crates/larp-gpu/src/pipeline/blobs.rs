@@ -1307,21 +1307,23 @@ fn request_save() {
     send(Job::Created);
 }
 
+/// Waits up to `patience` for the writers' queue to be written; how many
+/// blobs are left in it.
+pub(crate) fn flush(patience: Duration) -> u64 {
+    let (lock, done) = &FLUSH;
+    let held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    drop(
+        done.wait_timeout_while(held, patience, |_| COUNTS.queue.load(Acquire) > 0)
+            .unwrap_or_else(|e| e.into_inner()),
+    );
+    COUNTS.queue.load(Acquire)
+}
+
 /// At the end (`end_title`): waits up to 2 s for the
 /// writer's queue to be written, then says the counts.
 pub(crate) fn end() {
     flush(Duration::from_secs(2));
     say("the end");
-}
-
-/// Waits up to `limit` for the writers' queue to be empty.
-fn flush(limit: Duration) {
-    let (lock, done) = &FLUSH;
-    let held = lock.lock().unwrap_or_else(|e| e.into_inner());
-    drop(
-        done.wait_timeout_while(held, limit, |_| COUNTS.queue.load(Acquire) > 0)
-            .unwrap_or_else(|e| e.into_inner()),
-    );
 }
 
 /// The counts' line, said `at` a save of the list, the end, or the

@@ -697,7 +697,7 @@ fn settings_path(cfg: &larp_core::Config, paths: &[PathBuf]) -> PathBuf {
         })
         .unwrap_or_default();
     title.storage = cfg.data_dir.join(format!("{:08X}/storage", title.id));
-    title.settings_file()
+    larp_hle::settings::settings_file(&title)
 }
 
 fn preparation_device<H>(
@@ -839,6 +839,13 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
                             check = mode.check_resolved(s.stage, used, mesh_support, || {
                                 let validate = || {
                                     let start = Instant::now();
+                                    // Omega: a compute shader is all of its pipeline, so
+                                    // make the game's own and keep it for the launch.
+                                    if s.stage == HwStage::Cs
+                                        && larp_gpu::pipeline::prepare_compute(&bytes) == Some(true)
+                                    {
+                                        return (PipelineCheck::Attempted(true), start.elapsed());
+                                    }
                                     let result = check_pipeline(device, name, s, &mut stubs);
                                     let elapsed = start.elapsed();
                                     #[cfg(feature = "diagnostics")]
@@ -900,6 +907,19 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
             launch.finish_full(0, 0, failures)?;
         }
         return Ok(());
+    }
+    // Omega: then the graphics pipelines the game's start waits for. The
+    // launcher shows a line of this form as "Warming pipelines".
+    let ahead = Instant::now();
+    if device.is_some()
+        && let Some(p) = larp_gpu::pipeline::prepare_known(threads, |done, total| {
+            print_status(format!("{done} of {total}, pipelines the game starts with"));
+        })
+    {
+        println!(
+            "pipelines    {} made, {} on disk, {} failed, {} not written, ms={}",
+            p.made, p.on_disk, p.failed, p.unwritten, ahead.elapsed().as_millis(),
+        );
     }
     let s = stats.into_inner().unwrap();
     if s.deferred_after_crash != 0 {

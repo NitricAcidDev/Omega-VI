@@ -127,11 +127,25 @@ pub fn pipeline_host() -> Result<larp_shader::emit::host::Host, String> {
 /// cache key as `larp run`.
 pub fn warm_container(container: &[u8]) -> Result<HostShader, String> {
     let hex = blake3::hash(container).to_hex();
-    if replacement_abi(container, &hex[..16], None) {
-        host_shader_unpromoted(container)
-    } else {
-        host_shader(container)
+    let hash = &hex[..16];
+    if !replacement_abi(container, hash, None) {
+        return host_shader(container);
     }
+    let result = host_shader_unpromoted(container);
+    // Omega: also make the pipeline of the replaced program, as gameplay
+    // uses it (OMEGA_WARM_REPLACEMENTS=0 turns this off). The disk cache
+    // still holds the raw translation.
+    static REPLACEMENTS: OnceLock<bool> = OnceLock::new();
+    if !*REPLACEMENTS.get_or_init(|| {
+        std::env::var_os("OMEGA_WARM_REPLACEMENTS").is_none_or(|v| v != "0")
+    }) {
+        return result;
+    }
+    let mut host = result?;
+    if let Some(stage) = crate::shader_replace::stage_name(host.stage) {
+        crate::shader_replace::apply(hash, stage, &mut host);
+    }
+    Ok(host)
 }
 
 /// Replacement code expects the original unpromoted bindings. A stripped
@@ -176,6 +190,10 @@ pub fn stats() -> (u64, u64) {
 /// inconsequential whitespace stripped. The separate complete source stamp
 /// also covers the rule tables and conservatively detects local edits.
 fn hash_source_normalized(hash: &mut blake3::Hasher, source: &str) {
+    // Omega: a checkout with Windows line endings is the same translator. In
+    // a string over several lines they would otherwise give a build made on
+    // the user's PC other cache names than the downloaded one.
+    let source = source.replace("\r\n", "\n");
     let bytes = source.as_bytes();
     let mut norm = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -1433,6 +1451,18 @@ mod tests {
         fn test_probe(&self, key: impl FnOnce() -> CacheKey) -> Option<Vec<u8>> {
             self.cached_dxil(|| source_lookup(key()))
         }
+    }
+
+    #[test]
+    fn line_endings_do_not_change_the_translators_identity() {
+        let of = |source: &str| {
+            let mut hash = blake3::Hasher::new();
+            hash_source_normalized(&mut hash, source);
+            hash.finalize()
+        };
+        let unix = "fn a() { // why\n    let s = \"one \\\n        two\nthree\";\n}\n";
+        assert_eq!(of(unix), of(&unix.replace('\n', "\r\n")));
+        assert_ne!(of(unix), of(&unix.replace("two", "2")));
     }
 
     #[test]

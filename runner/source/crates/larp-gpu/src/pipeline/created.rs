@@ -919,6 +919,11 @@ impl Listed {
         Some(state)
     }
 
+    /// Whether it is a compute pipeline (or names no shader at all).
+    pub(crate) fn computes(&self) -> bool {
+        self.shaders.iter().all(|(stage, _)| *stage == "compute")
+    }
+
     /// The key the title pipeline has across runs (`make::key_of`).
     pub(crate) fn key(&self) -> String {
         // Decode by value so key-only scans leave no Arc allocations behind.
