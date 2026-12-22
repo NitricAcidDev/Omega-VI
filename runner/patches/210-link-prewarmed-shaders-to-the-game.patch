@@ -1,0 +1,121 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -282,11 +282,7 @@ pub fn run(
+     // Which processors title threads run on, before anything starts one.
+     larp_hle::modules::placement::start();
+     // The settings file before the hooks that read it.
+-    let settings = std::env::var_os("OMEGA_GRAPHICS_FILE")
+-        .filter(|path| !path.is_empty())
+-        .map(std::path::PathBuf::from)
+-        .unwrap_or_else(|| larp_hle::runtime::title().settings_file());
+-    larp_hle::settings::load(settings);
++    larp_hle::settings::load(larp_hle::settings::settings_file(&larp_hle::runtime::title()));
+     #[cfg(windows)]
+     larp_gpu::overlay::start::native_prompts(|device, choose| {
+         use larp_game::prompts::{hook, menu};
+diff --git a/apps/larp/src/translate/prepare.rs b/apps/larp/src/translate/prepare.rs
+--- a/apps/larp/src/translate/prepare.rs
++++ b/apps/larp/src/translate/prepare.rs
+@@ -409,7 +409,7 @@ fn settings_path(cfg: &larp_core::Config, paths: &[PathBuf]) -> PathBuf {
+         .unwrap_or_default();
+     let mut title = larp_hle::runtime::Title::from_manifest(&manifest);
+     title.storage = cfg.data_dir.join(format!("{:08X}/storage", title.id));
+-    title.settings_file()
++    larp_hle::settings::settings_file(&title)
+ }
+ 
+ fn preparation_device<H>(
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -144,6 +144,9 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_SUBMIT_AHEAD",
+     "LARP_HIDE_PIPELINE_BANNER",
+     "LARP_GAME_LANGUAGE",
++    // Omega: the output size the launcher gives; a title pipeline's key
++    // already names everything of it that a description takes.
++    "LARP_RESOLUTION",
+     "LARP_WEATHER_FIX",
+     "LARP_VSYNC",
+     "LARP_NO_TEARING",
+@@ -896,7 +899,7 @@ mod tests {
+             "LARP_REPLAY_CAPTURE", "LARP_REPLAY_AFTER", "LARP_REPLAY_LIVE", "LARP_REPLAY_UNPACED",
+             "LARP_TABLE_REPLAY_CAPTURE", "LARP_TABLE_REPLAY_AFTER",
+             "LARP_RR_FRESH_FRAMES", "LARP_PSO_BIND_TRACE_US", "LARP_PSO_PREBIND",
+-            "LARP_FRAME_RATE", "LARP_MEM_LOG", "LARP_LOG_FILE",
++            "LARP_FRAME_RATE", "LARP_MEM_LOG", "LARP_LOG_FILE", "LARP_RESOLUTION",
+             "LARP_TRANSITION_RUNS", "LARP_COALESCE_LIST_BARRIERS",
+             "LARP_STRIPED_SWEEP", "LARP_UPLOAD_TAILS",
+         ] {
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -198,6 +198,10 @@ pub fn stats() -> (u64, u64) {
+ /// inconsequential whitespace stripped so comment-only edits never invalidate
+ /// the translated shader cache.
+ fn hash_source_normalized(hash: &mut blake3::Hasher, source: &str) {
++    // Omega: a checkout with Windows line endings is the same translator. In
++    // a string over several lines they would otherwise give a build made on
++    // the user's PC other cache names than the downloaded one.
++    let source = source.replace("\r\n", "\n");
+     let bytes = source.as_bytes();
+     let mut norm = Vec::with_capacity(bytes.len());
+     let mut i = 0;
+@@ -1010,6 +1014,18 @@ fn decode(key: &CacheKey, bytes: &[u8]) -> Option<HostShader> {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn line_endings_do_not_change_the_translators_identity() {
++        let of = |source: &str| {
++            let mut hash = blake3::Hasher::new();
++            hash_source_normalized(&mut hash, source);
++            hash.finalize()
++        };
++        let unix = "fn a() { // why\n    let s = \"one \\\n        two\nthree\";\n}\n";
++        assert_eq!(of(unix), of(&unix.replace('\n', "\r\n")));
++        assert_ne!(of(unix), of(&unix.replace("two", "2")));
++    }
++
+     #[test]
+     fn preparation_and_live_translation_choose_the_same_binding_abi() {
+         for actual in ["vertex", "pixel", "compute", "mesh"] {
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -567,6 +567,18 @@ pub fn poll_external(key: &str, seen: &mut Option<std::time::SystemTime>) {
+     }
+ }
+ 
++/// The settings file a run reads: the launcher's (`OMEGA_GRAPHICS_FILE`),
++/// or else the title's own. The game and the shader preparation both ask
++/// here: a screen effect left out changes the names of its programs in the
++/// shader cache, so with another file the game would not find them.
++pub fn settings_file(title: &crate::runtime::Title) -> PathBuf {
++    chosen_file(std::env::var_os("OMEGA_GRAPHICS_FILE"), title)
++}
++
++fn chosen_file(given: Option<std::ffi::OsString>, title: &crate::runtime::Title) -> PathBuf {
++    given.filter(|path| !path.is_empty()).map_or_else(|| title.settings_file(), PathBuf::from)
++}
++
+ /// Offline translation needs the same screen effects as gameplay before
+ /// the first cache lookup. Do not create settings, initialize the F10 menu,
+ /// or apply unrelated options when preparing shaders.
+@@ -1430,6 +1442,15 @@ fn thread() -> String {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn the_launchers_settings_file_wins_over_the_titles_own() {
++        let title = crate::runtime::Title { storage: PathBuf::from("d/00000001/storage"), ..Default::default() };
++        let own = title.settings_file();
++        assert_eq!(chosen_file(None, &title), own);
++        assert_eq!(chosen_file(Some("".into()), &title), own);
++        assert_eq!(chosen_file(Some("p/settings.ini".into()), &title), PathBuf::from("p/settings.ini"));
++    }
++
+     #[cfg(windows)]
+     fn busy_dir(name: &str) -> std::path::PathBuf {
+         let dir = std::env::temp_dir().join(format!("omega-settings-{name}-{}", std::process::id()));

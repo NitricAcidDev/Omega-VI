@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "shaderCacheRevision": 1,
+  "shaderCacheRevision": 2,
   "name": "Omega Runner NG",
   "note": "Everything the runner build needs to know: where the code comes from (sources, pinned to commits), which patch sets go on top, and how the result is packaged. scripts/Build-OmegaRunnerNG.ps1 reads this file. docs/runner-build.md explains how to add a feature from another repository.",
 

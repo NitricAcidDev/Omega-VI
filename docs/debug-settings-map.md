@@ -46,6 +46,7 @@ One page for the switches that are tests, measurements or off switches. Each row
 `OMEGA_FOOT_KEYS_UNGATED`, `OMEGA_DRIVE_X`, `OMEGA_SPACE_CONFIRM`, `OMEGA_WHEEL_KEYS`, `OMEGA_PROMPT_ROUTES`, `OMEGA_CONTEXT_X_ALL`, `OMEGA_PAD_A_ALL`, `OMEGA_CROUCH_KEY`, `OMEGA_BLOCK_KEY`, `OMEGA_AIM_R_RELOAD`, `OMEGA_RADIO_SCROLL_TRIGGERS`, `OMEGA_T_DPAD_RIGHT`, `OMEGA_MINIGAME_PAD_FALLBACK`. The log lines `native actions: menu accept context changed`, `first key press sent` and `mouse wheel notch` show what each key did.
 
 **Start and other**
+- `OMEGA_PIPELINE_EARLY_START=0` holds the start until every pipeline is made; `OMEGA_PREPARE_PIPELINES=0` keeps Warm-up from making the game's own pipelines.
 - `OMEGA_OMEGA_START_MENU` start menu, `OMEGA_SKIP_BINK` skip intro videos, `OMEGA_DISCORD=0` no Rich Presence, `OMEGA_PLAYTIME=0` no play-time counting, `OMEGA_WARM_REPLACEMENTS=0` original shader preloader, `OMEGA_PRELOAD_JOBS` precompile workers, `OMEGA_REVIVED_LAYER=0` no ReVIvedMP layer.
 - `CpuLimit`, `RamLimit`, `ShowPowerShell`, `AudioTrace` (Runner and launch page).
 - Folders: `F1_HOME` runner folder, `F1_CACHE` shader cache folder. A `DARNER_HOME` / `LARP_CACHE_DIR` set in Windows wins.
