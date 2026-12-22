@@ -215,7 +215,7 @@
       <p class="muted">The latest Kerosene release built on this PC with ACDevkit/Kerosene pull request 254: Vehicle &gt; Trailer Management for the trailer you are hitching (Mod Shop parts, doors, cargo, hay bales). Not verified in game. Needs the Visual Studio C++ tools. Off is the default; off puts the official Kerosene back.</p>
       <p class="muted small" id="keroseneTrailerText"></p>
       <div class="row-actions">
-        <label class="setting inline"><input type="checkbox" id="keroseneTrailerOn"> Load Trailer Editor PR Test</label>
+        <label class="setting inline"><span class="text">Load Trailer Editor PR Test</span><input type="checkbox" class="switch" role="switch" id="keroseneTrailerOn"></label>
       </div>
     </div>
     <div class="card" id="revivedMpCard">
@@ -370,7 +370,7 @@
       </div>
       <p id="updateChannelHelp" class="muted small">Published releases only.</p>
       <div id="autoUpdateRow" hidden>
-        <label class="setting inline"><input type="checkbox" id="autoUpdates"> Install new releases automatically</label>
+        <label class="setting inline"><span class="text">Install new releases automatically</span><input type="checkbox" class="switch" role="switch" id="autoUpdates"></label>
         <p class="muted small">Runs when the launcher opens and no game is running. Omega downloads the release, updates the runner and the launcher, then reopens.</p>
       </div>
       <p class="muted u-text" role="status">Omega checks when it opens and every five minutes.</p>
