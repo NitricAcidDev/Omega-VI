@@ -327,3 +327,27 @@ Each change has an off switch (`NAME=0`). Untimed; the owner tests in play.
 - **103 Sharpen scope and thin boost**: `OMEGA_4K_SHARPEN_SYNC=0` restores
   the wider sync scope around the RCAS dispatch; `OMEGA_THIN_EARLY_BOOST=0`
   stops boosting a thin-list owner's priority before its list closes.
+
+### Shader and decode fixes (patches 149 and 202-206, 21 December)
+
+- **202 Shader exchange off**: `LARP_PINGPONG_EXCHANGE` is now off unless set
+  to `1`. Upstream turned it off after reports of doubled and smeared
+  reflections on Wave32 NVIDIA cards. Omega's parked-car runs showed no
+  visible difference. The same patch stops a read-only load from moving above the
+  barrier it depends on, so the option is also safer when turned on.
+- **203 Material mask**: the replacement for `CS_GenerateMaterialMasks`
+  squares the specular color before the curve, `x² (2 - x²)`, as the title's
+  own shader does.
+- **204 Ray hits**: triangle and instance values are read from a finished ray
+  query only when it hit something. Reading them after a miss is not allowed
+  by DirectX and could return anything.
+- **149 Secondary mip bias**: now opt-in with `OMEGA_SECONDARY_MIP_BIAS=1`,
+  because it makes dot patterns on fine grilles and cloth
+  ([measurement](performance.md#parked-car-before-and-after--21-december-2026)).
+- **205 Private data lock** and **206 Shadow compare** cut processor work:
+  a lock that most calls no longer need, and a faster search for changed
+  bytes in shadowed buffers. No separate timing exists.
+
+202 and 204 change what the translator writes, so `shaderCacheRevision` in
+`runner/manifest.json` went up. The first start after this update prepares
+the shaders again.

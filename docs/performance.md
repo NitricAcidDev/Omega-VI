@@ -146,6 +146,151 @@ shipped. The next experiment is the existing longer-history switch with
 a fixed denoiser, fixed time of day and the same parked cars. Follow any
 visual gain with capture-disabled timing.
 
+## Parked car before and after · 21 December 2026
+
+Two builds from the same source, differing only by patches 149 and 202 to
+207, on the RTX 5060 Ti and Ryzen 5 9600X. Series X, Omega Quality, 1920×1080
+render → 1920×1080 output, DLAA, hardware ray tracing, Ray Reconstruction and
+Neural Rendering on, frame generation off, driver 621.47. A copied Sandbox
+save, the same scripted walk to a parked purple car, order before, after,
+after, before. A speck is a pixel whose brightness differs by more than 10 of
+255 from the median of its 3×3 neighbourhood, counted inside the car's
+grille in one still frame.
+
+| Run | Specks in the grille | Mean difference |
+| --- | ---: | ---: |
+| Before 1 | 26.2 % | 8.5 |
+| Before 2 | 26.8 % | 8.0 |
+| After 1 | 12.1 % | 4.4 |
+| After 2 | 9.3 % | 3.9 |
+
+Two more runs of the after build with only `LARP_PINGPONG_EXCHANGE=1` kept the
+clean grille, so the exchange shortcut is not its cause. The hood and fender
+reflections look the same in all six runs.
+
+The walk ends at a slightly different spot each time, and the speck share
+also depends on the viewing angle (3 to 16 % in clean runs). The opening
+camera after loading is identical between runs until the first button press.
+Specks in the grille in that view:
+
+| Extra texture sharpness (patch 149) | Specks | Notes |
+| --- | --- | --- |
+| On | 24.7 %, 22.6 %, 24.8 % | After build |
+| Off | 12.4 % | Before build |
+| Off | 14.9 % | After build |
+| Off | 9.8 % | After build, `LARP_DLSS_BIAS_MASK=off` |
+| Off | 5.1 % | After build, Neural Rendering off |
+
+The sharpness makes the dot pattern, on both builds.
+
+The grille's own bars and badge count as specks too, so zero is not the
+target. The parked traffic and the walk's end point vary between runs, so
+frame rates from this scene are not compared.
+
+Frame rate was measured in the opening view of a copied Story save, capture
+off, same hardware, resolution and tuning as above, frame generation off. The
+median covers the last 30 seconds of each run. A slow start misses the last
+scripted presses and stays on a closer camera that costs more, so compare
+only within one camera.
+
+| Preset | Camera | Before, base FPS | After, base FPS | Draws/frame, before and after |
+| --- | --- | ---: | ---: | ---: |
+| Omega Quality | Close | 23.5 | 23.4 | 3,324 and 3,296 |
+| Omega Quality | Normal | 26.8 | 26.7 | 3,092 and 3,067 |
+| Omega FPS | Close | 32.0 | 31.8 | 3,312 and 3,288 |
+| Omega FPS | Normal | 37.3 | 38.0 | 3,123 and 3,070 |
+
+One run per cell. GPU 92 to 98 % busy, CPU preparation 4.5 to 5.4 ms, no
+pipeline drops. The patches cost no measurable frame rate, and the
+two CPU patches (205 and 206) gain none in this GPU-limited view.
+
+## Bathroom mirror and Ray Reconstruction · 22 December 2026
+
+One build (the after build above) on the same hardware, Series X, 1920×1080
+render → 1920×1080 output, DLAA, hardware ray tracing, frame generation off,
+Neural Rendering off unless stated. A copied Story save that starts next to a
+bathroom mirror, the same scripted stick input, one capture every second to
+fourth frame.
+
+With the camera still, the mirror is as steady as the wall beside it in both
+presets. The fault shows while a reflection moves across the hazy part of the
+glass:
+
+| Settings | Moving reflection in the haze |
+| --- | --- |
+| Omega FPS | Breaks into sand, seen in two runs |
+| Omega FPS, `reflection_quality = ultra` | Same sand |
+| Omega FPS with Omega's reflection tuning on | Same sand, one run (two more missed the mirror) |
+| Omega FPS with only Ray Reconstruction on | Clean, same camera and moment |
+| Omega Quality, half-size and full-size reflections | Clean, two runs each |
+
+Ray Reconstruction is what removes it. Its cost in the normal opening view of
+the copied Story save, capture off, median of the last 30 seconds:
+
+| Omega FPS | Base FPS, each run | Draws/frame | GPU busy |
+| --- | --- | --- | --- |
+| As it is | 38.0, 38.0 | 3,042 and 3,081 | 97 to 98 % |
+| Ray Reconstruction on | 32.3, 32.4, 32.2 | 2,998 to 3,030 | 98 % |
+
+That is 4.6 ms per frame, or 15 % of the frame rate.
+
+The runner's two other Ray Reconstruction models cost the same or slightly
+more: D 32.1 and 31.7, E 31.8 and 31.8 base FPS. The default, F, stays.
+
+## Half-size and full-size reflections · 22 December 2026
+
+Patch 156 (18 December) makes Medium global illumination the default of the
+Omega tuning, and Medium traces reflections at half the render size, 960×540
+here. `OMEGA_GI_MEDIUM=0` goes back to Ultra, which traces them at full size.
+Same build, hardware and Omega Quality settings as in the section above.
+
+| Reflections | Specks in the parked car's grille | Base FPS, parked car, last 20 s, capture on | Base FPS, Story opening view, capture off |
+| --- | --- | --- | --- |
+| Half size (default) | 13.5 to 20.0 %, mean 16.7 % | 26.4, 25.5 | 26.6, 27.5, 27.8 |
+| Full size | 11.2 to 16.8 %, mean 13.8 % | 26.0, 24.7, 24.5 | 26.8, 27.0, 26.9 |
+
+Three still frames from each parked-car run, two runs at half and three at
+full size. With full size the headlight surround, the grille bars and the chrome bumper
+look smoother, but the ranges overlap and the passing traffic differs between
+runs. A patch of dots on the hood beside the scoop stays at both sizes when a
+bright vehicle is behind the car. Full size costs about 0.4 to 0.9 FPS in
+these views. The default stays at half size.
+
+## Reflex wait without generated frames · 21 December 2026
+
+Six runs of one build in the close opening view of the copied Story save,
+Omega FPS, 1920×1080 render → 1920×1080 output, `frame_generation = 4x`, Reflex
+On + boost, order keep, skip, skip, keep, keep, skip. The runner logged one
+presented frame per base frame throughout: Windows holds DLSS frame
+generation while the game window is not in front. The runs therefore compare
+the Reflex wait alone and say nothing about generated frames or input delay.
+
+| Reflex wait (test patch, not shipped) | Base FPS | Draws/frame | GPU busy |
+| --- | --- | --- | --- |
+| Kept | 30.7, 30.6, 30.9 | 3,366, 3,330, 3,326 | 96 to 98 % |
+| Skipped | 31.3, 31.2, 31.2 | 3,288, 3,301, 3,288 | 98 % |
+
+A valid test needs a person at the PC with the game in front, watching the
+Reflex row of the stats panel for latency. Until then the wait stays, and
+the patch that can skip it, adapted from upstream 0.7.8, is not in the runner.
+
+## Submit ahead and five recording threads · 21 December 2026
+
+Nine runs of one build in the normal opening view of the copied Story save,
+Omega FPS, 1920×1080 render → 1920×1080 output, hardware ray tracing, frame
+generation off, capture off. Button presses go on until 130 seconds, so slow
+and fast starts end on the same camera. Median of the last 30 seconds.
+
+| Setting | Base FPS, runs 1 to 3 | Draws/frame | CPU preparation |
+| --- | --- | --- | ---: |
+| Default (six threads, async compute off) | 38.2, 38.5, 38.2 | 3,009 to 3,042 | 4.8 to 5.1 ms |
+| `LARP_SUBMIT_AHEAD=1` | 38.5, 38.3, 38.5 | 3,012 to 3,056 | 4.9 to 5.3 ms |
+| `LARP_SUBRENDER_WORKERS=5` | 38.5, 38.8, 38.4 | 3,080 to 3,102 | 5.5 to 5.8 ms |
+
+GPU 96 to 98 % busy, no pipeline drops. Neither setting gains more than the
+spread between runs, so both defaults stay. The view is light and
+GPU-limited. A heavy scene with long waits for the CPU could still differ.
+
 ## Reflection history trial · 21 December 2026
 
 The scratch runner isolated ramp 5 from ramp 3. It used the copied

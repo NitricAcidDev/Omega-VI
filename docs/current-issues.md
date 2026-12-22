@@ -2,19 +2,22 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
-## Current state · 21 December 2026
+## Current state · 22 December 2026
 
 Omega Runner NG is the default. The photo export and glyph fixes landed.
-Reflection grain tuning landed, and noise during motion and at shallow angles
-is still open alongside dusk sun glare on water and FPS. Real play on the RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
+The grille dots and the sandy mirror reflections are explained: the first is
+fixed, the second needs Ray Reconstruction on. Still open are the TV glass
+and the elevator panels, dusk sun glare on water, and FPS. Real play on the
+RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
 ## Launcher and Nightly verification still pending
 
-- Verify source fallback on a clean Windows PC with missing tools. Confirm
-  elevation, restart handling, and the free-space message before any install.
-- Verify a Nightly cache hit for two commits with identical runner inputs.
-  Record whether receipt validation skips the Rust build and how long both
-  the cold and warm GitHub jobs take. [Launcher verification notes](HANDOFF-launcher.md#verification-and-open-checks)
+- Verify source fallback once on a real clean Windows PC with missing tools.
+  The order of the installs, a declined permission prompt, a pending restart,
+  a full drive and a retry pass in `scripts/tests/Test-ManagedSource.ps1`
+  with stand-in installers. Microsoft's real installers and the Windows
+  permission prompt have not run there yet.
+  [Launcher verification notes](HANDOFF-launcher.md#verification-and-open-checks)
 - Have the owner verify Chapter 1 Sandbox wording and Kerosene loading in
   Sandbox versus Story. The runner compiled and its graphics catalog ran,
   and launcher tests covered profile defaults. Gameplay remains unchecked.
@@ -71,6 +74,24 @@ If it recurs, compare the same workload with `LARP_DEFER_LISTS=0` to isolate
 the deferred worker path, and preserve the new dump and corresponding log.
 
 ## TV and elevator reflection noise
+
+**Reproduced at a bathroom mirror in Omega FPS, and Ray Reconstruction removes
+it (22 December).** While a reflection moves across the hazy part of the
+glass, that part breaks into sand. Omega Quality shows the same moment clean,
+and so does Omega FPS with only Ray Reconstruction turned on. Higher
+`reflection_quality` and Omega's reflection tuning do not help, and neither do
+the upstream reflection fixes (patches 202 to 204). Ray Reconstruction costs
+about 15 % of the frame rate in Omega FPS, so its default there is the owner's
+choice. The TV glass and the elevator panels themselves are not tested yet.
+[Measurement](performance.md#bathroom-mirror-and-ray-reconstruction--22-december-2026)
+
+A parked car outdoors does not show the fault: while the camera is still, it
+changes no more from frame to frame than the open sky does. Patch 158's
+camera match is not judged, because the character hid the fender in that run.
+
+The dot pattern in the same car's grille was a separate fault, made by the
+extra texture sharpness of patch 149, which is now opt-in.
+[Measurement](performance.md#parked-car-before-and-after--21-december-2026)
 
 The owner reported flicker on still TV glass and matte elevator panels,
 with visible noise around moving reflections. See the
@@ -163,7 +184,10 @@ and the installed title's Series X defaults report it on. **Title default
 5 with async compute on against Auto on the same warm route. Verify compute
 queue activity, matching draw and dispatch work, shadows and 1% lows.
 The two settings change the CPU/GPU workload split, so the stock mode stays
-optional until that comparison.
+optional. Three runs each in a fixed, light Story view on 21 December showed
+no gain (38.4 to 38.8 against 38.2 to 38.5 base FPS). A heavy scene is still
+to be compared.
+[Results](performance.md#submit-ahead-and-five-recording-threads--21-december-2026)
 
 ## GPU dependency snapshot candidate
 
@@ -223,13 +247,13 @@ reserves relative to length, so the estimate may not be fully reserved; the
 [upstream fix](https://github.com/skuza-oss/vodka/pull/4159) reserves the
 full estimate. This can prevent extra allocations; no FPS gain is established.
 
-The shader translator still defaults `LARP_PINGPONG_EXCHANGE` on. The
+The shader translator defaulted `LARP_PINGPONG_EXCHANGE` on. The
 [upstream reflection fix](https://github.com/skuza-oss/vodka/pull/2835)
 defaults it off after reports of NVIDIA Wave32 reflection trails and an
-irradiance-cache slowdown. Omega has not verified that this causes its moving
-reflection artifacts. Check shader cache invalidation and compare the same
-stationary and panning scenes with the switch on and off before changing the
-default. Preserve the original option.
+irradiance-cache slowdown. Omega now defaults it off too (patch 202).
+Omega's own runs at a parked car on a Wave32 NVIDIA card showed no visible
+difference between on and off. `LARP_PINGPONG_EXCHANGE=1` brings the
+shortcut back.
 
 Other candidates from the [0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0)
 include bounded sharded texture-layout caching, recycled command-list resets,

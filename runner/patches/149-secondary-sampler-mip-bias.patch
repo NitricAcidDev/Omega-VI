@@ -1,21 +1,22 @@
 diff --git a/crates/larp-gpu/src/sampler.rs b/crates/larp-gpu/src/sampler.rs
 --- a/crates/larp-gpu/src/sampler.rs
 +++ b/crates/larp-gpu/src/sampler.rs
-@@ -72,6 +72,29 @@ impl Fields {
+@@ -72,6 +72,30 @@ impl Fields {
      }
  }
  
-+/// Omega: the console's secondary sampler LOD bias (word 12) is added to the
-+/// primary one when the host samplers are built, as upstream does since its
-+/// 0.7.7 (#1099): the title gives the sharper signs and some decals a
-+/// negative secondary bias that was being dropped. On unless
-+/// `OMEGA_SECONDARY_MIP_BIAS=0` (or `off`).
++/// Omega: the console's secondary sampler LOD bias (word 12) added to the
++/// primary one when the host samplers are built (upstream #1099): sharper
++/// signs and some decals, but moire and grain on fine repeating textures, so
++/// upstream made it opt-in (#3849). Only with `OMEGA_SECONDARY_MIP_BIAS=1`
++/// (or `on`).
 +fn secondary_bias_enabled() -> bool {
 +    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-+    *ON.get_or_init(|| {
-+        !std::env::var("OMEGA_SECONDARY_MIP_BIAS")
-+            .is_ok_and(|v| v.trim() == "0" || v.trim().eq_ignore_ascii_case("off"))
-+    })
++    *ON.get_or_init(|| secondary_bias_from_env(std::env::var("OMEGA_SECONDARY_MIP_BIAS").ok().as_deref()))
++}
++
++fn secondary_bias_from_env(raw: Option<&str>) -> bool {
++    raw.map(str::trim).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("on"))
 +}
 +
 +/// The secondary bias is signed 1.4. Combine both title fields before the
@@ -31,7 +32,7 @@ diff --git a/crates/larp-gpu/src/sampler.rs b/crates/larp-gpu/src/sampler.rs
  /// The console's sampler description (27 words): flags, magnification,
  /// minification, mip and depth filters, filter mode, three address modes,
  /// minimum and maximum LOD, LOD bias, secondary bias, anisotropy, its bias
-@@ -86,7 +109,7 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
+@@ -86,7 +110,7 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
          address: [words[6], words[7], words[8]],
          min_lod: f(9),
          max_lod: f(10),
@@ -40,3 +41,24 @@ diff --git a/crates/larp-gpu/src/sampler.rs b/crates/larp-gpu/src/sampler.rs
          anisotropy: words[13],
          compare: words[16],
          border: [f(17), f(18), f(19), f(20)],
+@@ -96,7 +120,19 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::console;
++    use super::{console, level_bias, secondary_bias_from_env};
++
++    #[test]
++    fn secondary_bias_is_opt_in() {
++        for off in [None, Some(""), Some("0"), Some("off"), Some("2")] {
++            assert!(!secondary_bias_from_env(off), "{off:?}");
++        }
++        for on in ["1", " 1 ", "on", "ON"] {
++            assert!(secondary_bias_from_env(Some(on)), "{on}");
++        }
++        assert_eq!(level_bias(-0.5, -1.0, false), -0.5);
++        assert_eq!(level_bias(-0.5, -1.0, true), -1.5);
++    }
+ 
+     #[test]
+     fn console_passes_title_bias_to_the_shared_policy_unchanged() {
