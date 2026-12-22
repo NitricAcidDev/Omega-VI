@@ -44,12 +44,22 @@ internal sealed partial class Backend
         {
             await CheckModUpdates();
             if (modUpdates?.Any(mod => mod.Available) == true && !launchPending && !RunnerIsRunning())
-                await ApplyModUpdates(null);
+                await ApplyModUpdates(null, automatic: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             System.Diagnostics.Debug.WriteLine("Automatic mod update: " + error.Message);
         }
+    }
+
+    // Releases that did not install, one "id version" per line. The automatic update tries each only
+    // once, so a download antivirus blocks is not fetched again every few minutes. Update still does.
+    private static string FailedModUpdatesFile => Path.Combine(PreviewRoot, "mod-updates-failed.txt");
+
+    private static HashSet<string> ReadFailedModUpdates()
+    {
+        try { return File.Exists(FailedModUpdatesFile) ? [.. File.ReadAllLines(FailedModUpdatesFile)] : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
     private ModPin[] ModPins()
@@ -179,12 +189,14 @@ internal sealed partial class Backend
         return cached.Tag;
     }
 
-    private async Task<object?> ApplyModUpdates(string? id)
+    private async Task<object?> ApplyModUpdates(string? id, bool automatic = false)
     {
         if (updatingMods || checkingModUpdates || launchPending || RunnerIsRunning() || ModInstallerBusy)
             return new { toast = "Close the game and wait for any mod installer to finish." };
         ModPin[] pins = ModPins();
-        ModUpdate[] wanted = ReadModUpdates(pins).Where(update => update.Available && (id is null || id == update.Id)).ToArray();
+        HashSet<string> failedBefore = ReadFailedModUpdates();
+        ModUpdate[] wanted = ReadModUpdates(pins).Where(update => update.Available && (id is null || id == update.Id) &&
+            !(automatic && failedBefore.Contains($"{update.Id} {update.Target}"))).ToArray();
         if (wanted.Length == 0) return new { toast = "No mod updates are ready to install." };
         updatingMods = true;
         PushState();
@@ -197,7 +209,12 @@ internal sealed partial class Backend
                 string target = update.Target!; // Only rows with an update target can be applied.
                 await pin.Install(target);
                 if (NeedsModUpdate(pin.InstalledVersion(), target))
+                {
                     failed.Add(pin.Name);
+                    if (failedBefore.Add($"{update.Id} {target}"))
+                        try { File.WriteAllLines(FailedModUpdatesFile, failedBefore); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                }
             }
         }
         finally
