@@ -13,33 +13,44 @@ if ($ImagePath) {
     $bitmap = [Drawing.Bitmap]::new(256, 256)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    # A rounded tile.
+    $tile = [Drawing.Drawing2D.GraphicsPath]::new()
+    $tile.AddArc(6, 6, 116, 116, 180, 90)
+    $tile.AddArc(134, 6, 116, 116, 270, 90)
+    $tile.AddArc(134, 134, 116, 116, 0, 90)
+    $tile.AddArc(6, 134, 116, 116, 90, 90)
+    $tile.CloseFigure()
     $background = [Drawing.Drawing2D.LinearGradientBrush]::new(
         [Drawing.Rectangle]::new(0, 0, 256, 256),
-        [Drawing.Color]::FromArgb(86, 48, 153), [Drawing.Color]::FromArgb(32, 20, 55), 52)
-    $outline = [Drawing.Pen]::new([Drawing.Color]::FromArgb(210, 128, 247), 7)
+        [Drawing.Color]::FromArgb(255, 82, 140), [Drawing.Color]::FromArgb(82, 34, 190), 60)
+    $blend = [Drawing.Drawing2D.ColorBlend]::new(3)
+    $blend.Colors = [Drawing.Color[]]@(
+        [Drawing.Color]::FromArgb(255, 92, 134), [Drawing.Color]::FromArgb(178, 52, 224), [Drawing.Color]::FromArgb(78, 34, 180))
+    $blend.Positions = [single[]]@(0, 0.5, 1)
+    $background.InterpolationColors = $blend
     $glyph = [Drawing.Drawing2D.GraphicsPath]::new()
+    $slant = [Drawing.Drawing2D.Matrix]::new()
     $center = [Drawing.Drawing2D.Matrix]::new()
     $face = [Drawing.FontFamily]::new('Segoe UI')
-    $glow = [Drawing.Drawing2D.LinearGradientBrush]::new(
-        [Drawing.Rectangle]::new(0, 42, 256, 173),
-        [Drawing.Color]::FromArgb(182, 255, 245), [Drawing.Color]::FromArgb(86, 206, 244), 90)
     try {
-        $graphics.FillEllipse($background, 9, 9, 238, 238)
-        $graphics.DrawEllipse($outline, 9, 9, 238, 238)
+        $graphics.FillPath($background, $tile)
         $glyph.AddString([string][char]0x03A9, $face, [int][Drawing.FontStyle]::Bold,
-            192, [Drawing.PointF]::Empty, [Drawing.StringFormat]::GenericTypographic)
+            196, [Drawing.PointF]::Empty, [Drawing.StringFormat]::GenericTypographic)
+        # Lean it like the launcher's italic headings.
+        $slant.Shear(-0.18, 0)
+        $glyph.Transform($slant)
         $bounds = $glyph.GetBounds()
         $center.Translate(128 - $bounds.X - $bounds.Width / 2, 128 - $bounds.Y - $bounds.Height / 2)
         $glyph.Transform($center)
-        $graphics.FillPath($glow, $glyph)
+        $graphics.FillPath([Drawing.Brushes]::White, $glyph)
         $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
     } finally {
-        $glow.Dispose()
         $face.Dispose()
         $center.Dispose()
+        $slant.Dispose()
         $glyph.Dispose()
-        $outline.Dispose()
         $background.Dispose()
+        $tile.Dispose()
         $graphics.Dispose()
         $bitmap.Dispose()
     }
