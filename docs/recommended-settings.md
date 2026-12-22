@@ -135,10 +135,9 @@ Leave or set as follows; none changes the picture:
 - Shader cache on a fast drive (the cache folder); a warm cache matters more
   than any setting: a cold cache stalls the start for hours (see the larp
   shader cache note).
-- Patches 92 and 93 (scoped barriers, batched detile, standby SR squeeze, finer
-  early submission) are already on by default. **Unproven**: no matched run has
-  shown a gain. Their off switches are `OMEGA_SCOPED_BARRIERS=0`,
-  `OMEGA_BATCH_DETILE=0`, `OMEGA_SR_STANDBY_SQUEEZE=0` and `OMEGA_SEND_FINE=0`.
+- Scoped barriers, batched detile and finer early submission are already on by
+  default. **Unproven**: no matched run has shown a gain. Their off switches
+  are `OMEGA_SCOPED_BARRIERS=0`, `OMEGA_BATCH_DETILE=0` and `OMEGA_SEND_FINE=0`.
   Do not add to this list; do not touch them until the A/B below.
 
 ## Launcher rows that do not apply to NG

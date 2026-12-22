@@ -1,6 +1,6 @@
 # Default keyboard and mouse controls (Runner NG)
 
-These ship from the repository: `runner/patches/098-default-controls-map.patch` (runner and F1),
+These ship from the repository: `runner/patches/310-controls-and-prompts.patch` (runner and F1),
 `tools/omega-launcher/ui/catalog.js` (launcher Controls page) and `Web/Backend.F1.cs`
 (the file the launcher writes when none exists). A fresh install and "reset to defaults" give
 exactly this. Saved bindings.ini files are never rewritten.

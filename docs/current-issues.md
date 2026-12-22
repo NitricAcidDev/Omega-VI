@@ -26,6 +26,13 @@ The Mods page installs letilav0/VISE and puts it beside the runner only for a
 single player start (`tools/omega-launcher/ProxyLoader.cs`). Launcher tests and
 a page screenshot passed. Not yet checked: a real download and install, and a
 game start with VISE (Insert menu, its controller combo, running with Kerosene).
+## Runner NG on upstream 0.9.0, not played yet
+
+The base moved from upstream 0.7.3 to 0.9.0. Every test suite passes, but it
+has not been checked in the game. [The port notes](upstream-090-port.md) list what
+changed, what was dropped and what to check in the game. In notes below, patch
+numbers under 300 mean the earlier patch set.
+
 
 ## Launcher and Nightly verification still pending
 

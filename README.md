@@ -342,7 +342,7 @@ logs out of the repository.
 
 ## Credits
 
-Omega Runner NG, the default runner, is built from [Vodka](https://github.com/skuza-oss/vodka) by
+Omega Runner NG, the default runner, is built from [Vodka](https://git.vodka.build/skuza/vodka) by
 skuza-oss and its contributors (GPL-3.0). The exact upstream commit and every other source are
 pinned in [`runner/manifest.json`](runner/manifest.json); Omega's changes to them are the patches in
 `runner/patches`. Many of those patches port fixes from other projects, credited in each patch's

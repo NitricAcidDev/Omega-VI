@@ -1,0 +1,911 @@
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -311,6 +311,7 @@ dependencies = [
+  "larp-pipeline",
+  "larp-shader",
+  "larp-tracy",
++ "opus-pure",
+  "serde",
+  "serde_json",
+  "smallvec",
+diff --git a/apps/larp/Cargo.toml b/apps/larp/Cargo.toml
+--- a/apps/larp/Cargo.toml
++++ b/apps/larp/Cargo.toml
+@@ -8,7 +8,7 @@ license.workspace = true
+ publish.workspace = true
+ 
+ [[bin]]
+-name = "vodka"
++name = "omega"
+ path = "src/main.rs"
+ 
+ [dependencies]
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -36,6 +36,11 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
+         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
++        println!("cargo:rerun-if-env-changed=OMEGA_WIN_RESOURCE");
++        if let Ok(resource) = std::env::var("OMEGA_WIN_RESOURCE") {
++            println!("cargo:rerun-if-changed={resource}");
++            println!("cargo:rustc-link-arg-bins={resource}");
++        }
+     }
+     replacements();
+     build_id();
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -2,6 +2,9 @@
+ //! the build is `larp_game::hooks`, the detours are the loader's, and
+ //! what a hook learns goes to the graphics side.
+ 
++#[path = "rt_denoise.rs"]
++mod rt_denoise;
++
+ use std::ffi::c_void;
+ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+ 
+@@ -21,9 +24,52 @@ fn opt_fence_wait_enabled() -> bool {
+     }
+ }
+ 
++// The supported image has a single float limiting the simulation time
++// advanced per render step. Raise it only in an explicitly offline session.
++fn allow_longer_simulation_step(blake3_hex: &str, base: usize) {
++    const TITLE: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
++    const CAP_OFFSET: usize = 0x0615_9ec0;
++    const STOCK: f32 = 1.0 / 15.0;
++    const LIMIT: f32 = 0.150;
++    if blake3_hex != TITLE
++        || !std::env::var("OMEGA_OFFLINE_SESSION").is_ok_and(|v| v == "1")
++        || std::env::var("OMEGA_SESSION_MULTIPLAYER").is_ok_and(|v| v == "1")
++        || std::env::var("OMEGA_SIMULATION_STEP").is_ok_and(|v| v.trim() == "0")
++    {
++        return;
++    }
++
++    #[link(name = "kernel32")]
++    unsafe extern "system" {
++        fn VirtualProtect(address: *const c_void, size: usize, protection: u32, old: *mut u32) -> i32;
++    }
++    // SAFETY: the prepared module's identity was checked above and the
++    // title threads have not started; the offset names one aligned float.
++    unsafe {
++        let cap = (base + CAP_OFFSET) as *mut f32;
++        if cap.read().to_bits() != STOCK.to_bits() {
++            tracing::warn!("Simulation timing: stock step cap was not found; leaving it alone");
++            return;
++        }
++        let mut protection = 0;
++        if VirtualProtect(cap.cast(), size_of::<f32>(), 0x04, &mut protection) == 0 {
++            tracing::warn!("Simulation timing: could not make the step cap writable");
++            return;
++        }
++        cap.write(LIMIT);
++        let mut ignored = 0;
++        if VirtualProtect(cap.cast(), size_of::<f32>(), protection, &mut ignored) == 0 {
++            tracing::warn!("Simulation timing: could not restore the original page protection");
++        }
++        tracing::info!("Simulation timing: offline step cap raised to 150 ms");
++    }
++}
++
+ /// Installs the native WaitOnAddress fence wait on the supported retail build
+ /// unless disabled via `LARP_OPT_FENCE_WAIT=0` (`larpcity/larp#4477`).
+ pub fn fence_wait(blake3_hex: &str, base: usize) {
++    allow_longer_simulation_step(blake3_hex, base);
++    rt_denoise::start(blake3_hex, base);
+     // The title's recursive locks also wait when GPU fence detours are off.
+     watchdog_lock::install(blake3_hex, base);
+     watchdog_table::install(blake3_hex, base);
+@@ -3158,7 +3204,10 @@ static FIRST_PERSON_MODE_AT: AtomicUsize = AtomicUsize::new(0);
+ /// At the entry of the title's camera selector, on its camera thread: the
+ /// view mode is held at first person or given back
+ /// (`larp_hle::firstperson`).
+-extern "C" fn first_person_selecting() {
++extern "C" fn first_person_selecting(director: usize) {
++    // Omega: the selector's first argument (rcx, kept by the naked entry)
++    // is the title's camera director.
++    larp_hle::firstperson::watch(director);
+     // SAFETY: the title's own accessor, which takes no arguments, called on the camera thread
+     // as the title calls it.
+     let state = unsafe { std::mem::transmute::<usize, extern "C" fn() -> usize>(FIRST_PERSON_STATE.load(Ordering::Acquire)) }();
+@@ -3214,7 +3263,7 @@ extern "C" fn first_person_select() {
+ 
+ /// Detours the title's camera selector in the image at `base`, if it is a
+ /// build we have it for: the `first_person` option (the settings file, the
+-/// menu's row, F7) then switches the title's first-person view. Call
++/// menu's row, or F5 in gameplay) then switches the title's first-person view. Call
+ /// before the title runs.
+ pub fn first_person(blake3_hex: &str, base: usize) {
+     let Some(p) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.first_person.as_ref()) else {
+@@ -3230,7 +3279,8 @@ pub fn first_person(blake3_hex: &str, base: usize) {
+         larp_loader::detour(base + f.rva, f.entry, f.rip_relative, first_person_select as *const () as usize, &FIRST_PERSON_SELECT)
+     } {
+         Ok(()) => {
+-            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F7 or the menu)", f.rva);
++            larp_hle::firstperson::mark_available();
++            tracing::debug!("hook: the camera selector at title+{:#x} (first-person view, F5, F7 or the menu)", f.rva);
+             // SAFETY: same idle, hash-identified image as the selector above.
+             unsafe { crate::first_person_fov::install(blake3_hex, base) };
+         }
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -82,9 +82,9 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
+ 
+ #[derive(Parser)]
+ #[command(
+-    name = "vodka",
++    name = "omega",
+     version,
+-    about = "VODKA - Run an Xbox Series title natively on Windows"
++    about = "Omega VI runner"
+ )]
+ struct Cli {
+     #[command(subcommand)]
+@@ -123,6 +123,9 @@ enum Command {
+         #[arg(long, default_value_t = 24)]
+         blocks: u32,
+     },
++    /// Print the supported graphics settings for the launcher.
++    GraphicsCatalog,
++
+     /// Summarise one PE image: headers, sections, imports, TLS, build id.
+     Inspect {
+         file: PathBuf,
+@@ -288,6 +291,50 @@ enum Console {
+     SeriesS,
+ }
+ 
++/// Emit one tab-separated row per setting. The launcher records these rows
++/// alongside the runner so it can open without starting another process.
++fn graphics_catalog() -> Result<()> {
++    use std::io::{self, Write};
++    use larp_game::settings::{Page, When, SETTINGS};
++
++    let mut output = io::stdout().lock();
++    for setting in SETTINGS.iter().filter(|setting| !setting.ini_only()) {
++        let page = match setting.page {
++            Page::Picture => "picture",
++            Page::Untested => "untested",
++        };
++        let (when, reason) = match setting.when {
++            When::Now => ("live", ""),
++            When::Reset => ("frame-reset", ""),
++            When::Start(reason) => ("restart", reason),
++        };
++        let choices: Vec<_> = setting.choices.iter().map(|choice| choice.text).collect();
++        let fields = [
++            setting.key,
++            page,
++            setting.label,
++            setting.about,
++            when,
++            reason,
++            if setting.at_launch() { setting.env.unwrap_or("") } else { "" },
++        ];
++        anyhow::ensure!(
++            fields.iter().chain(choices.iter()).all(|field| !field.contains(['\t', '\r', '\n'])),
++            "invalid catalog field for {}",
++            setting.key
++        );
++        write!(output, "{}", fields.join("\t"))?;
++        if let Some(default) = setting.target.layer_default() {
++            write!(output, "\t@default={default}")?;
++        }
++        for choice in choices {
++            write!(output, "\t{choice}")?;
++        }
++        writeln!(output)?;
++    }
++    Ok(())
++}
++
+ fn main() -> Result<()> {
+     #[cfg(windows)]
+     tune_allocator();
+@@ -339,6 +386,7 @@ fn main() -> Result<()> {
+             larp_gpu::sharpen::replay::run(&capture, &out, candidate.as_deref(), blocks)
+                 .map_err(anyhow::Error::msg)
+         }
++        Command::GraphicsCatalog => graphics_catalog(),
+         Command::Inspect {
+             file,
+             imports,
+diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
+--- a/apps/larp/src/mods.rs
++++ b/apps/larp/src/mods.rs
+@@ -118,6 +118,8 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
+     }
+ }
+ 
++/// The folders mods are read from, in order: `LARP_MODS_DIR` when set, then
++/// `mods` beside the executable, then the optional custom mods folder.
+ fn mod_dirs() -> Vec<PathBuf> {
+     mod_dirs_from(
+         std::env::var_os("LARP_MODS_DIR").map(PathBuf::from),
+@@ -136,11 +138,27 @@ fn mod_dirs_from(env_dir: Option<PathBuf>, only: bool, exe_mods: Option<PathBuf>
+             return dirs;
+         }
+     }
++    if std::env::var_os("OMEGA_EXCLUSIVE_MODS").is_some_and(|value| value == "1")
++        || std::env::var_os("OMEGA_SANDBOX").is_some_and(|value| value == "1")
++    {
++        return dirs;
++    }
++    if let Some(dir) = std::env::var_os("OMEGA_STORY_MODS_DIR").map(PathBuf::from) {
++        if dir.is_absolute() && !dirs.contains(&dir) {
++            dirs.push(dir);
++        }
++    }
+     if let Some(dir) = exe_mods {
+         if !dirs.contains(&dir) {
+             dirs.push(dir);
+         }
+     }
++    if let Some(dir) = std::env::var_os("OMEGA_CUSTOM_MODS_DIR").filter(|dir| !dir.is_empty()) {
++        let dir = PathBuf::from(dir);
++        if dir.is_absolute() && !dirs.contains(&dir) {
++            dirs.push(dir);
++        }
++    }
+     dirs
+ }
+ 
+@@ -227,7 +245,7 @@ pub fn load_mods() {
+         tracing::info!("mods: off (LARP_NO_MODS=1)");
+         return;
+     }
+-    let folders: Vec<Vec<PathBuf>> = mod_dirs()
++    let mut folders: Vec<Vec<PathBuf>> = mod_dirs()
+         .iter()
+         .filter_map(|dir| std::fs::read_dir(dir).ok())
+         .map(|entries| {
+@@ -238,6 +256,18 @@ pub fn load_mods() {
+                 .collect()
+         })
+         .collect();
++    // Append SafeExit after user mods so ViceHook can initialize first.
++    // A manually installed copy takes priority through normal deduplication.
++    if !std::env::var("OMEGA_SAFE_EXIT").is_ok_and(|v| v.trim() == "0")
++        && !std::env::var("OMEGA_EXCLUSIVE_MODS").is_ok_and(|v| v == "1")
++        && !std::env::var("OMEGA_SESSION_MULTIPLAYER").is_ok_and(|v| v == "1")
++        && let Some(plugin) = std::env::current_exe().ok().and_then(|exe| {
++            exe.parent().map(|dir| dir.join("builtin-mods").join("SafeExit.dll"))
++        })
++        && plugin.is_file()
++    {
++        folders.push(vec![plugin]);
++    }
+     load_folders(folders, load_library, |event| match event {
+         ModEvent::Loaded(dll) => {
+             let name = file_stem(&dll);
+diff --git a/apps/larp/src/omega_scripthook_host.rs b/apps/larp/src/omega_scripthook_host.rs
+new file mode 100644
+--- /dev/null
++++ b/apps/larp/src/omega_scripthook_host.rs
+@@ -0,0 +1,65 @@
++use std::ffi::c_void;
++use std::os::windows::ffi::OsStrExt;
++use std::path::Path;
++
++#[repr(C)]
++struct TitleInfo {
++    struct_size: u32,
++    version: u32,
++    image_base: *mut c_void,
++    image_size: u64,
++    exe_path: *const u16,
++}
++
++#[link(name = "kernel32")]
++unsafe extern "system" {
++    fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
++    fn GetProcAddress(module: *mut c_void, name: *const u8) -> *const c_void;
++}
++
++/// Start the locally installed ScriptHook VI (`<game folder>\shvi\shvi_core.dll`) through its
++/// VIctory host ABI, with `OMEGA_PREVIEW_TRAINER=1` (Omega's play.ps1 -Trainer; the classic
++/// runner's `VICTORY_OMEGA_TRAINER` is carried over to it).
++pub(super) fn start(base: usize, size: u64, exe: &Path) {
++    if std::env::var_os("OMEGA_PREVIEW_TRAINER").is_none_or(|value| value != "1") {
++        return;
++    }
++    let Ok(exe) = std::fs::canonicalize(exe) else { return };
++    let Some(dir) = exe.parent() else { return };
++    let dll = dir.join("shvi/shvi_core.dll");
++    if !dll.is_file() {
++        return;
++    }
++    let wide = |path: &Path| path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
++    let library = wide(&dll);
++    let title_path = wide(&exe);
++    const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
++    const SEARCH_DEFAULT_DIRS: u32 = 0x1000;
++    // SAFETY: the library path is absolute and NUL-terminated. Keep the module
++    // loaded because it can register hooks that remain active for this run.
++    let module = unsafe {
++        LoadLibraryExW(library.as_ptr(), std::ptr::null_mut(), SEARCH_DLL_LOAD_DIR | SEARCH_DEFAULT_DIRS)
++    };
++    if module.is_null() {
++        eprintln!("ScriptHook VI: {}", std::io::Error::last_os_error());
++        return;
++    }
++    // SAFETY: the module is loaded and the export name is NUL-terminated.
++    let entry = unsafe { GetProcAddress(module, c"victory_on_title_mapped".as_ptr().cast()) };
++    if entry.is_null() {
++        eprintln!("ScriptHook VI: hosted entry point is missing");
++        return;
++    }
++    let title = TitleInfo {
++        struct_size: size_of::<TitleInfo>() as u32,
++        version: 1,
++        image_base: base as *mut c_void,
++        image_size: size,
++        exe_path: title_path.as_ptr(),
++    };
++    // SAFETY: the export uses the published C ABI. The title stays mapped and
++    // ScriptHook VI copies its path during the call.
++    let start: unsafe extern "C" fn(*const TitleInfo) -> i32 = unsafe { std::mem::transmute(entry) };
++    let status = unsafe { start(&title) };
++    eprintln!("ScriptHook VI: hosted start returned {status}");
++}
+diff --git a/apps/larp/src/rt_denoise.rs b/apps/larp/src/rt_denoise.rs
+new file mode 100644
+--- /dev/null
++++ b/apps/larp/src/rt_denoise.rs
+@@ -0,0 +1,157 @@
++//! Omega: crisper ray-traced reflections. The title's stochastic-reflection
++//! denoiser keeps its history long (ramp 8, blend 0.05) and clamps roughness low,
++//! which shows as boiling, grainy reflections once Ray Reconstruction follows it.
++//! The "Crisp" values here are a live reflection tuning from another project
++//! (credited in the README, GPL-3.0-or-later, checked there against
++//! this retail build): a shorter history ramp (the blend floor stays, so moonlit glitter does not pulse), a higher
++//! roughness floor and 3x trace distance (fewer misses to the sky fallback).
++//! Each global is written only while it holds the shipped value, so anything else
++//! that changed it wins. Off unless `OMEGA_RT_DENOISE=1`: without it the title keeps its values.
++
++use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++
++const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
++const SR_MIN_ALPHA2: usize = 0x06B4_DF00;
++const SR_RAMP: usize = 0x06B4_DF48;
++const SR_TRACE4: usize = 0x06B4_E010;
++// Ultra global illumination row (stride 0x100 from the table at 0x06B4_D760, row 3).
++const Q3: usize = 0x06B4_DA60;
++const Q3_PROBE_SPACING: usize = Q3;
++const Q3_PROBE_MULT: usize = Q3 + 0x04;
++const Q3_PROBE_SCALE: usize = Q3 + 0x0C;
++
++const STOCK_MIN_ALPHA2: [f32; 2] = [0.025, 0.05];
++const STOCK_TRACE4: [f32; 4] = [75.0, 150.0, 75.0, 75.0];
++const CRISP_MIN_ALPHA2: [f32; 2] = [0.05, 0.1];
++const CRISP_TRACE4: [f32; 4] = [225.0, 450.0, 225.0, 225.0];
++
++/// Ultra's screen-probe row as the title ships it (spacing, multiplier, scale)
++/// and the thinner one larp-more-better runs with it. Reflections stay at full size.
++const Q3_STOCK: (i32, i32, f32) = (8, 1, 4.0);
++const Q3_THIN: (i32, i32, f32) = (32, 4, 2.0);
++
++static WRITES: AtomicU32 = AtomicU32::new(0);
++
++fn near(a: f32, b: f32) -> bool {
++    (a - b).abs() < 1e-4
++}
++
++/// Writes `ours` over `stock` at `base + rva`, only while the title holds `stock`.
++///
++/// # Safety
++/// `base` is the mapped title image and `rva` is `N` writable `f32`s.
++unsafe fn swap<const N: usize>(base: usize, rva: usize, stock: [f32; N], ours: [f32; N]) {
++    let at = (base + rva) as *mut f32;
++    // SAFETY: the caller's contract.
++    unsafe {
++        let now: [f32; N] = std::array::from_fn(|i| at.add(i).read_volatile());
++        if now.iter().zip(stock).all(|(a, b)| near(*a, b)) {
++            for (i, v) in ours.iter().enumerate() {
++                at.add(i).write_volatile(*v);
++            }
++            if WRITES.fetch_add(1, Relaxed) < 4 {
++                tracing::info!(rva = format_args!("{rva:#x}"), "RT denoise: crisp reflection value written");
++            }
++        }
++    }
++}
++
++/// Thins the Ultra probe row, only while the whole row is as shipped.
++///
++/// # Safety
++/// As [`swap`], for the three words of the row.
++unsafe fn thin_probes(base: usize) {
++    // SAFETY: the caller's contract.
++    unsafe {
++        let ints = |rva: usize| ((base + rva) as *const i32).read_volatile();
++        let scale = ((base + Q3_PROBE_SCALE) as *const f32).read_volatile();
++        if ints(Q3_PROBE_SPACING) == Q3_STOCK.0 && ints(Q3_PROBE_MULT) == Q3_STOCK.1 && near(scale, Q3_STOCK.2) {
++            ((base + Q3_PROBE_SPACING) as *mut i32).write_volatile(Q3_THIN.0);
++            ((base + Q3_PROBE_MULT) as *mut i32).write_volatile(Q3_THIN.1);
++            ((base + Q3_PROBE_SCALE) as *mut f32).write_volatile(Q3_THIN.2);
++            tracing::info!("RT denoise: Ultra probe row thinned (full-size reflections kept)");
++        }
++    }
++}
++
++/// Whether a switch that is off by default was turned on.
++fn chosen(raw: Option<&str>) -> bool {
++    raw.map(str::trim).is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("off"))
++}
++
++/// Keeps more history against grain with `OMEGA_RT_DENOISE_HISTORY=1`. Without it the tuning is shorter and sharper.
++fn long_history() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| chosen(std::env::var("OMEGA_RT_DENOISE_HISTORY").ok().as_deref()))
++}
++
++fn thin_probes_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| !std::env::var("OMEGA_THIN_PROBES").is_ok_and(|v| v.trim() == "0"))
++}
++
++fn tick(base: usize) {
++    // SAFETY: the retail image (the hash was checked), whose globals these are.
++    unsafe {
++        if long_history() {
++            // Less grain: a medium ramp and the title's own blend floor.
++            swap(base, SR_RAMP, [8.0], [5.0]);
++        } else {
++            swap(base, SR_RAMP, [8.0], [3.0]);
++            swap(base, SR_MIN_ALPHA2, STOCK_MIN_ALPHA2, CRISP_MIN_ALPHA2);
++        }
++        swap(base, SR_TRACE4, STOCK_TRACE4, CRISP_TRACE4);
++        if thin_probes_on() {
++            thin_probes(base);
++        }
++    }
++}
++
++/// Starts the tuning thread on the retail build with `OMEGA_RT_DENOISE=1`.
++pub fn start(blake3_hex: &str, base: usize) {
++    if !blake3_hex.eq_ignore_ascii_case(BUILD) || !chosen(std::env::var("OMEGA_RT_DENOISE").ok().as_deref()) {
++        return;
++    }
++    let started = std::thread::Builder::new().name("omega-rt-denoise".to_owned()).spawn(move || {
++        loop {
++            tick(base);
++            std::thread::sleep(std::time::Duration::from_millis(50));
++        }
++    });
++    if let Err(error) = started {
++        tracing::warn!("RT denoise: thread did not start: {error}");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_tuning_is_off_unless_chosen() {
++        for off in [None, Some(""), Some(" "), Some("0"), Some(" 0 "), Some("off")] {
++            assert!(!chosen(off), "{off:?}");
++        }
++        for on in ["1", " 1 ", "on"] {
++            assert!(chosen(Some(on)), "{on:?}");
++        }
++    }
++
++    #[test]
++    fn writes_only_over_the_shipped_values() {
++        let mut mem = vec![0f32; 8];
++        let base = mem.as_mut_ptr() as usize;
++        mem[0] = 8.0;
++        unsafe { swap(base, 0, [8.0], [3.0]) };
++        assert_eq!(mem[0], 3.0);
++        mem[1] = 5.0;
++        unsafe { swap(base, 4, [8.0], [3.0]) };
++        assert_eq!(mem[1], 5.0);
++    }
++
++    #[test]
++    fn crisp_values_stay_in_range() {
++        assert!(CRISP_MIN_ALPHA2.iter().all(|a| (0.005..=0.5).contains(a)));
++        assert!(CRISP_TRACE4.iter().zip(STOCK_TRACE4).all(|(c, s)| (c / s - 3.0).abs() < 1e-4));
++    }
++}
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -66,6 +66,12 @@ fn start_pgo_flusher() {
+     });
+ }
+ 
++#[cfg(windows)]
++#[path = "omega_scripthook_host.rs"]
++mod omega_scripthook_host;
++#[path = "sandbox_achievements.rs"]
++mod sandbox_achievements;
++
+ pub fn run(
+     exe: &Path,
+     unimplemented: Unimplemented,
+@@ -82,8 +88,13 @@ pub fn run(
+     use larp_hle::{HleResolver, HostPolicy};
+     use larp_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
+ 
++    // The runner's taskbar identity, before any window of this process.
++    #[cfg(windows)]
++    larp_hle::modules::lifecycle::claim_app_id();
+     // A title that relaunched itself: the old process must be gone first.
+     larp_hle::modules::lifecycle::wait_for_previous();
++    anyhow::ensure!(larp_hle::modules::lifecycle::wait_for_multiplayer_story(),
++        "The story session did not close before the multiplayer launch.");
+     let cfg = larp_core::Config::load()?;
+     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+     let mut prepared = larp_loader::prepare(&original)?;
+@@ -145,7 +156,20 @@ pub fn run(
+     if title.id != 0 {
+         preserve_zero_title_data(&cfg.data_dir, title.id);
+     }
+-    let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
++    let manifest = find_title_manifest(title_dir)
++        .and_then(|path| fs::read_to_string(path).ok())
++        .unwrap_or_default();
++    larp_hle::discord::start(larp_hle::discord::title_name(&manifest).unwrap_or_default(), title.store_id.clone());
++    let storage = match std::env::var_os("OMEGA_SHARED_TITLE_STORAGE")
++        .map(std::path::PathBuf::from)
++        .filter(|path| path.is_absolute())
++    {
++        Some(path) => {
++            std::fs::create_dir_all(&path)?;
++            path
++        }
++        None => cfg.data_subdir(&format!("{:08X}/storage", title.id))?,
++    };
+     println!(
+         "title          {:08X}, storage {} ({} MB)",
+         title.id,
+@@ -156,6 +180,7 @@ pub fn run(
+     larp_hle::modules::files::mount_at('G', title_dir);
+     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
+     larp_hle::modules::files::mount_at('T', &temp);
++    larp_hle::modules::display::configure_photo_exports(&storage, exe, title.id);
+     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
+     larp_hle::console::set(match console {
+         Console::SeriesX => larp_hle::console::Console::SeriesX,
+@@ -316,9 +341,24 @@ pub fn run(
+     // Which processors title threads run on, before anything starts one.
+     larp_hle::modules::placement::start();
+     // The settings file before the hooks that read it.
+-    let settings = larp_hle::runtime::title().settings_file();
++    let settings = larp_hle::settings::settings_file(&larp_hle::runtime::title());
+     let evidence = crate::evidence::begin(&settings, false)?;
+     larp_hle::settings::load(settings);
++    #[cfg(windows)]
++    larp_gpu::overlay::start::native_prompts(|device, choose| {
++        use larp_game::prompts::{hook, menu};
++        use larp_gpu::overlay::start::Device;
++        match device {
++            Device::Keys => menu::key_picture(if choose { "↵" } else { "Esc" }),
++            Device::Xbox | Device::PlayStation => {
++                use larp_core::pad::PadControl;
++                let movie = hook::menu_icon_movie()?;
++                let control = if choose { PadControl::A } else { PadControl::B };
++                menu::pad_picture(&movie, device == Device::PlayStation, control)
++            }
++        }
++    });
++    larp_gpu::overlay::start::arm();
+     larp_loader::report_crashes();
+     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
+         if larp_loader::enable_parachute_guard(&hash, image.base()) {
+@@ -350,6 +390,7 @@ pub fn run(
+     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
+     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
+     crate::hooks::streamed_final(&hash, image.base());
++    crate::hooks::first_person(&hash, image.base());
+     larp_hle::mouselook::install_for(&hash, image.base());
+     larp_hle::vehicle::install_for(&hash, image.base());
+     larp_hle::native_actions::install_for(&hash, image.base());
+@@ -360,6 +401,8 @@ pub fn run(
+     crate::hooks::descriptor_tables(&hash, image.base());
+     crate::hooks::wcheap_final(&hash, image.base());
+     let rr_at_start = dlss(&hash, &image)?;
++    // Omega: in Sandbox, achievement progress goes past an achievements mod (its list stays).
++    sandbox_achievements::install(&image);
+     // The upscaler is optional. The GPU is required for CPU-addressed
+     // textures, including the first water readback. Stop before spawn_main
+     // with the original initialization error instead of aborting there.
+@@ -374,7 +417,6 @@ pub fn run(
+     crate::hooks::reflection_tiles(&hash, image.base());
+     crate::hooks::stream_band_choice(&hash, image.base());
+     crate::hooks::settings(&hash, image.base());
+-    crate::hooks::first_person(&hash, image.base());
+     crate::hooks::turn_limit(&hash, image.base());
+     // SAFETY: this image is mapped for the original hash, before any title thread starts.
+     unsafe { crate::batch_contexts::install(&hash, image.base()) };
+@@ -406,6 +448,8 @@ pub fn run(
+         late.load(file, show).map_err(|e| format!("{e:#}"))
+     }));
+     // SAFETY: imports are bound; from here on we run title code.
++    #[cfg(windows)]
++    omega_scripthook_host::start(image.base(), image.info().size_of_image as u64, exe);
+     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_main_thread)? };
+     let code = main
+         .join()
+@@ -413,6 +457,7 @@ pub fn run(
+     // A direct entry-point return bypasses the CRT exit hook. Drain before
+     // the loader's atexit handler ends the other threads.
+     larp_hle::modules::lifecycle::drain_saves();
++    larp_hle::flush_playtime();
+     larp_gpu::dlss::nr::clean_exit(code);
+     if code == 0 {
+         crate::evidence::end();
+diff --git a/apps/larp/src/sandbox_achievements.rs b/apps/larp/src/sandbox_achievements.rs
+new file mode 100644
+--- /dev/null
++++ b/apps/larp/src/sandbox_achievements.rs
+@@ -0,0 +1,238 @@
++//! Omega: no achievements in Sandbox. The title reports achievement progress as
++//! `"action":"progressUpdate"` request bodies handed to libHttpClient's
++//! `HCHttpCallRequestSetRequestBodyBytes` / `...String`; an achievements mod
++//! (Meritline) puts its own function in the title's import slots for those two
++//! and unlocks from what it reads. Meritline only hooks a slot that still holds
++//! libHttpClient's own function, so the runner cannot go first. Instead, in a
++//! Sandbox run, a watcher waits until something else has taken a slot and then
++//! puts this module's function in front of it: progress bodies go straight to
++//! libHttpClient (the game still sends them, nothing reads them), every other
++//! body goes on to the mod as before. The mod's list still opens and shows the
++//! story's progress; nothing unlocks and no unlock pop-up shows.
++//!
++//! Sandbox is the Single Player page's Sandbox (`OMEGA_SINGLE_MODE=sandbox`) and
++//! Kerosene MP's Sandbox (`OMEGA_SANDBOX=1`). `OMEGA_SANDBOX_ACHIEVEMENTS_LOCK=0`
++//! turns it off.
++
++use std::ffi::{CStr, c_char, c_void};
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
++use std::time::Duration;
++
++const DLL: &str = "libhttpclient";
++const BYTES: &str = "HCHttpCallRequestSetRequestBodyBytes";
++const STRING: &str = "HCHttpCallRequestSetRequestBodyString";
++
++/// libHttpClient's own functions, as the title's imports were bound.
++static REAL_BYTES: AtomicUsize = AtomicUsize::new(0);
++static REAL_STRING: AtomicUsize = AtomicUsize::new(0);
++/// What the slot held when this module went in front of it (the mod's hook).
++static NEXT_BYTES: AtomicUsize = AtomicUsize::new(0);
++static NEXT_STRING: AtomicUsize = AtomicUsize::new(0);
++static HELD: AtomicU64 = AtomicU64::new(0);
++
++/// Whether this run holds achievement progress back, from the three variables.
++fn wanted(single_mode: Option<&str>, kerosene_sandbox: Option<&str>, switch: Option<&str>) -> bool {
++    switch != Some("0") && (single_mode == Some("sandbox") || kerosene_sandbox == Some("1"))
++}
++
++pub fn active() -> bool {
++    let var = |name| std::env::var(name).ok();
++    wanted(
++        var("OMEGA_SINGLE_MODE").as_deref(),
++        var("OMEGA_SANDBOX").as_deref(),
++        var("OMEGA_SANDBOX_ACHIEVEMENTS_LOCK").as_deref(),
++    )
++}
++
++/// An achievement progress body (the same test Meritline makes).
++fn progress_body(body: &[u8]) -> bool {
++    memchr::memmem::find(body, b"progressUpdate").is_some()
++}
++
++fn held(kind: &str) {
++    if HELD.fetch_add(1, Ordering::Relaxed) == 0 {
++        tracing::info!("sandbox achievements: held back the first progress report ({kind}); nothing unlocks in Sandbox");
++        println!("sandbox achievements: progress held back (Sandbox run)");
++    }
++}
++
++unsafe extern "system" fn body_bytes(call: *mut c_void, body: *const u8, size: u32) -> i32 {
++    // SAFETY: the title passes a buffer of `size` bytes, as libHttpClient's contract says.
++    let progress = !body.is_null() && progress_body(unsafe { std::slice::from_raw_parts(body, size as usize) });
++    let to = if progress {
++        held("bytes");
++        REAL_BYTES.load(Ordering::Acquire)
++    } else {
++        NEXT_BYTES.load(Ordering::Acquire)
++    };
++    // SAFETY: both are functions with libHttpClient's signature (its own, or the mod's hook of it).
++    let f: unsafe extern "system" fn(*mut c_void, *const u8, u32) -> i32 = unsafe { std::mem::transmute(to) };
++    unsafe { f(call, body, size) }
++}
++
++unsafe extern "system" fn body_string(call: *mut c_void, body: *const c_char) -> i32 {
++    // SAFETY: the title passes a NUL-terminated string.
++    let progress = !body.is_null() && progress_body(unsafe { CStr::from_ptr(body) }.to_bytes());
++    let to = if progress {
++        held("string");
++        REAL_STRING.load(Ordering::Acquire)
++    } else {
++        NEXT_STRING.load(Ordering::Acquire)
++    };
++    // SAFETY: as in `body_bytes`.
++    let f: unsafe extern "system" fn(*mut c_void, *const c_char) -> i32 = unsafe { std::mem::transmute(to) };
++    unsafe { f(call, body) }
++}
++
++#[cfg(windows)]
++#[link(name = "kernel32")]
++unsafe extern "system" {
++    fn VirtualProtect(address: *const c_void, size: usize, protect: u32, old: *mut u32) -> i32;
++}
++
++/// Puts `ours` in the slot if it still holds `expected`.
++#[cfg(windows)]
++unsafe fn swap_slot(slot: usize, expected: usize, ours: usize) -> bool {
++    const PAGE_READWRITE: u32 = 0x04;
++    let mut old = 0;
++    // SAFETY: an IAT slot of the mapped title image, 8-byte aligned.
++    if unsafe { VirtualProtect(slot as *const c_void, 8, PAGE_READWRITE, &mut old) } == 0 {
++        return false;
++    }
++    // SAFETY: as above, now writable.
++    let swapped = unsafe { AtomicUsize::from_ptr(slot as *mut usize) }
++        .compare_exchange(expected, ours, Ordering::AcqRel, Ordering::Acquire)
++        .is_ok();
++    let mut ignored = 0;
++    // SAFETY: restoring the protection just changed.
++    unsafe { VirtualProtect(slot as *const c_void, 8, old, &mut ignored) };
++    swapped
++}
++
++/// libHttpClient's own two body functions, from the one loaded module that exports both.
++/// Not from the title's import slots: Meritline can hook those before the runner gets here
++/// (it watches for the title image on its own thread), and then the slots hold its hooks.
++#[cfg(windows)]
++fn library_exports() -> Option<(usize, usize)> {
++    #[link(name = "kernel32")]
++    unsafe extern "system" {
++        fn GetCurrentProcess() -> *mut c_void;
++        fn K32EnumProcessModules(process: *mut c_void, modules: *mut *mut c_void, size: u32, needed: *mut u32) -> i32;
++        fn GetProcAddress(module: *mut c_void, name: *const u8) -> usize;
++    }
++    let mut modules = vec![std::ptr::null_mut::<c_void>(); 2048];
++    let mut needed = 0u32;
++    // SAFETY: a buffer of the size given; the pseudo handle needs no closing.
++    let ok = unsafe {
++        K32EnumProcessModules(GetCurrentProcess(), modules.as_mut_ptr(), (modules.len() * 8) as u32, &mut needed)
++    };
++    if ok == 0 {
++        return None;
++    }
++    let count = (needed as usize / 8).min(modules.len());
++    let mut found = modules[..count].iter().filter_map(|&module| {
++        // SAFETY: loaded module handles and NUL-terminated names.
++        let bytes = unsafe { GetProcAddress(module, b"HCHttpCallRequestSetRequestBodyBytes\0".as_ptr()) };
++        let string = unsafe { GetProcAddress(module, b"HCHttpCallRequestSetRequestBodyString\0".as_ptr()) };
++        (bytes != 0 && string != 0).then_some((bytes, string))
++    });
++    let first = found.next()?;
++    // Two libraries with these exports: no telling which is the title's.
++    found.next().is_none().then_some(first)
++}
++
++#[cfg(not(windows))]
++fn library_exports() -> Option<(usize, usize)> {
++    None
++}
++
++/// In a Sandbox run, starts the watcher for the title's two body imports. Call once
++/// imports are bound.
++pub fn install(image: &larp_loader::LoadedImage) {
++    if !active() {
++        println!("sandbox achievements: not a Sandbox run (or OMEGA_SANDBOX_ACHIEVEMENTS_LOCK=0)");
++        return;
++    }
++    let (Some((bytes_rva, bound_bytes)), Some((string_rva, bound_string))) =
++        (image.bound_import(DLL, BYTES), image.bound_import(DLL, STRING))
++    else {
++        println!("sandbox achievements: the title imports no libHttpClient body calls; nothing to hold back");
++        return;
++    };
++    let Some((real_bytes, real_string)) = library_exports() else {
++        println!("sandbox achievements: NOT locked, libHttpClient's exports were not found");
++        return;
++    };
++    REAL_BYTES.store(real_bytes, Ordering::Release);
++    REAL_STRING.store(real_string, Ordering::Release);
++    println!(
++        "sandbox achievements: watching (slots hold {}, {})",
++        if bound_bytes == real_bytes { "libHttpClient" } else { "a hook" },
++        if bound_string == real_string { "libHttpClient" } else { "a hook" },
++    );
++    let base = image.base();
++    watch([
++        (base + bytes_rva as usize, real_bytes, body_bytes as *const () as usize, &NEXT_BYTES),
++        (base + string_rva as usize, real_string, body_string as *const () as usize, &NEXT_STRING),
++    ]);
++}
++
++#[cfg(windows)]
++fn watch(slots: [(usize, usize, usize, &'static AtomicUsize); 2]) {
++    let spawned = std::thread::Builder::new().name("omega-sandbox-achievements".into()).spawn(move || {
++        let mut done = [false; 2];
++        loop {
++            for (i, &(slot, real, ours, next)) in slots.iter().enumerate() {
++                if done[i] {
++                    continue;
++                }
++                // SAFETY: an aligned IAT slot inside the mapped image.
++                let now = unsafe { AtomicUsize::from_ptr(slot as *mut usize) }.load(Ordering::Acquire);
++                if now == real || now == ours || now == 0 {
++                    continue;
++                }
++                // Something hooked the call: the mod's function goes behind ours.
++                next.store(now, Ordering::Release);
++                // SAFETY: as above.
++                if unsafe { swap_slot(slot, now, ours) } {
++                    done[i] = true;
++                    println!("sandbox achievements: in front of the hook at {now:#x} (slot {i})");
++                }
++            }
++            if done.iter().all(|&d| d) {
++                println!("sandbox achievements: locked (the achievements list still opens)");
++                return;
++            }
++            std::thread::sleep(Duration::from_millis(250));
++        }
++    });
++    if let Err(error) = spawned {
++        tracing::warn!("sandbox achievements: watcher not started: {error}");
++    }
++}
++
++#[cfg(not(windows))]
++fn watch(_: [(usize, usize, usize, &'static AtomicUsize); 2]) {}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_sandbox_runs_and_the_switch_turns_it_off() {
++        assert!(wanted(Some("sandbox"), None, None));
++        assert!(wanted(Some("story"), Some("1"), None));
++        assert!(!wanted(Some("story"), Some("0"), None));
++        assert!(!wanted(None, None, None));
++        assert!(!wanted(Some("sandbox"), None, Some("0")));
++        assert!(!wanted(Some("story"), Some("1"), Some("0")));
++        assert!(wanted(Some("sandbox"), None, Some("1")));
++    }
++
++    #[test]
++    fn progress_bodies_only() {
++        assert!(progress_body(br#"{"action":"progressUpdate","achievements":[{"id":"37","percentComplete":100}]}"#));
++        assert!(!progress_body(br#"{"action":"titleStorage"}"#));
++        assert!(!progress_body(b""));
++    }
++}
+diff --git a/apps/larp/tests/shader_output.rs b/apps/larp/tests/shader_output.rs
+--- a/apps/larp/tests/shader_output.rs
++++ b/apps/larp/tests/shader_output.rs
+@@ -30,7 +30,7 @@ fn staging_refreshes_its_own_files_but_preserves_custom_packs() {
+ 
+ #[test]
+ fn cargo_binary_finds_compiled_replacements_without_an_override() {
+-    let exe = Path::new(env!("CARGO_BIN_EXE_vodka"));
++    let exe = Path::new(env!("CARGO_BIN_EXE_omega"));
+     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+     let result = Command::new(exe)
+         .env_remove("LARP_SHADER_REPLACE")
+@@ -78,7 +78,7 @@ fn incomplete_promoted_replacement_falls_back_to_translation() {
+     // The loader reads its folder once per process. Exercise the same compiled
+     // shader with an old updater's file set, then each partial and complete set.
+     let check = |complete: bool| {
+-        let result = Command::new(env!("CARGO_BIN_EXE_vodka"))
++        let result = Command::new(env!("CARGO_BIN_EXE_omega"))
+             .env("LARP_SHADER_REPLACE", &dir)
+             .env("LARP_LOG", "info")
+             .env("NO_COLOR", "1")

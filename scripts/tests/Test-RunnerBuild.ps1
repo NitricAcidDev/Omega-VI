@@ -106,7 +106,7 @@ try {
         Assert-Equal $plan.Base.id 'base'
         Assert-True ($plan.Sets.Count -ge 1) 'no patch set is on'
         $numbers = @($plan.Sets[0].Patches | ForEach-Object { $_.Number })
-        Assert-True ($numbers.Count -gt 100) "only $($numbers.Count) patches"
+        Assert-True ($numbers.Count -ge 7) "only $($numbers.Count) patches"
         Assert-True ((($numbers | Sort-Object) -join ',') -ceq ($numbers -join ',')) 'patches are not in number order'
         Assert-Equal @($numbers | Select-Object -Unique).Count $numbers.Count 'a patch number is used twice;'
         Assert-True ($numbers[0] -lt $numbers[-1]) 'numbers are not rising'

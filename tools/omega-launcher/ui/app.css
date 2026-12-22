@@ -282,7 +282,7 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
 .section .card-head { margin-bottom: 4px; }
 .section .card-head h3 { display: flex; align-items: center; gap: 10px; }
 .section .card-head svg { color: var(--accent); }
-/* Settings read as one list, as in Vodka's launcher: the name and what it does on the left,
+/* Settings read as one list, as in another launcher: the name and what it does on the left,
    the control in one column on the right. */
 .section-body { display: grid; grid-template-columns: minmax(0, 1fr); }
 .section-body > .group-head { grid-column: 1 / -1; }
