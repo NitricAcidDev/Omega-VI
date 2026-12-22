@@ -9,6 +9,25 @@ internal sealed partial class Backend
     private sealed record QualityPreset(string Id, string Name, Dictionary<string, string> Graphics,
         Dictionary<string, string> Tuning);
 
+    // Picture presets by frame rate and sharpness. They set the upscaler, textures, draw distance,
+    // crowds, traffic and 2x frame generation, and leave the reflection tuning and models alone.
+    private static readonly (string Id, string Name, string Mode, string Textures, string Draw, string Density)[] PicturePresets =
+    [
+        ("max-fps", "Max FPS", "performance", "1 level down", "50%", "40%"),
+        ("performance", "Performance", "balanced", "full", "70%", "50%"),
+        ("balanced", "Balanced", "quality", "full", "80%", "75%"),
+        ("high-quality", "Quality", "quality", "full", "100%", "100%"),
+    ];
+
+    private static Dictionary<string, string> PicturePresetGraphics(string mode, string textures, string draw, string density) =>
+        new(StringComparer.Ordinal)
+        {
+            // An empty upscaler is the runner's own choice: DLSS where the card has it, else FSR.
+            ["upscaler"] = "", ["upscaler_mode"] = mode, ["texture_detail"] = textures,
+            ["draw_scale"] = draw, ["lod_scale"] = "", ["crowd_density"] = density, ["traffic_density"] = density,
+            ["frame_generation"] = "2x",
+        };
+
     private static string QualityPresetFile => Path.Combine(StateDir, "quality-presets.json");
 
     private static readonly string[] ReflectionPresetKeys =
@@ -84,6 +103,13 @@ internal sealed partial class Backend
         string active;
         if (selected is "fps" or "quality")
             active = selected == builtIn ? selected : "current";
+        else if (PicturePresets.FirstOrDefault(preset => preset.Id == selected) is { Id: not null } picture)
+        {
+            // Frame generation can be changed on its own without leaving the preset.
+            var wanted = PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density);
+            active = rows.All(row => row.Key == "frame_generation" ||
+                !wanted.TryGetValue(row.Key, out var value) || value == row.Value) ? picture.Id : "current";
+        }
         else if (!string.IsNullOrEmpty(selected))
             active = presets.Any(preset => preset.Id == selected && Matches(preset)) ? selected : "current";
         else
@@ -112,7 +138,8 @@ internal sealed partial class Backend
             throw new ArgumentException("Enter a preset name of 1 to 40 characters.");
         if (name.Equals("Omega FPS", StringComparison.OrdinalIgnoreCase) ||
             name.Equals("Omega Quality", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("Omega Quality (Experimental)", StringComparison.OrdinalIgnoreCase))
+            name.Equals("Omega Quality (Experimental)", StringComparison.OrdinalIgnoreCase) ||
+            PicturePresets.Any(preset => name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Choose a different name from the built-in presets.");
         var presets = ReadQualityPresets();
         if (presets.Any(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
@@ -180,6 +207,14 @@ internal sealed partial class Backend
             name = fps ? "Omega FPS" : "Omega Quality (Experimental)";
             tuning = ReflectionPresetKeys.ToDictionary(key => key, key => ReflectionTuning.Preset(key, fps), StringComparer.Ordinal);
             graphics = AutomaticReflectionQuality();
+        }
+        else if (PicturePresets.FirstOrDefault(item => item.Id == id) is { Id: not null } picture)
+        {
+            name = picture.Name;
+            tuning = new(StringComparer.Ordinal) { [QualitySelectionKey] = id };
+            ApplySavedGraphics(catalog,
+                PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density), tuning);
+            return name;
         }
         else
         {
