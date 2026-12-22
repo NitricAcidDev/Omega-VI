@@ -20,7 +20,9 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
+    outputs:
+      runner: ${{ steps.package.outputs.runner }}
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
@@ -31,31 +33,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Restore the runner build for these inputs
-        id: runner-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/AppData/Local/Omega/Omega-RunnerNG
-            target/omega-runner/upstream-*
-          key: omega-nightly-runner-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tools/omega-launcher/OmegaLauncher.csproj', 'runner/manifest.json', 'runner/patches/**', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
-      - name: Install the Rust toolchain
-        if: steps.runner-cache.outputs.cache-hit != 'true'
-        run: rustup toolchain install
-      - name: Build the runner and package the launcher
+      # The runner is the published one that runner/published.json pins: its base source cannot
+      # be downloaded here, so nothing is compiled but the launcher.
+      - name: Package the launcher with the published runner
+        id: package
         shell: powershell
         run: |
-          $env:CARGO_INCREMENTAL = '0'
-          $output = Join-Path $env:RUNNER_TEMP 'omega-nightly'
-          ./scripts/Build-OmegaRunnerNG.ps1 -IfChanged
-          ./scripts/Pack-OmegaRelease.ps1 -OutputDirectory $output
+          ./scripts/Pack-OmegaRelease.ps1 -PublishedRunner -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-nightly')
+          $pin = Get-Content runner/published.json -Raw | ConvertFrom-Json
+          "runner=$($pin.release)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: omega-nightly-${{ inputs.commit }}
           path: |
             ${{ runner.temp }}/omega-nightly/Omega.Launcher.exe
             ${{ runner.temp }}/omega-nightly/Omega-Runner-NG.zip
-            ${{ runner.temp }}/omega-nightly/Omega-VI-Source.zip
           if-no-files-found: error
           retention-days: 3
 
@@ -76,11 +68,11 @@ jobs:
           GH_TOKEN: ${{ secrets.release_token || github.token }}
           GH_REPO: ${{ github.repository }}
           NIGHTLY_COMMIT: ${{ inputs.commit }}
+          RUNNER_RELEASE: ${{ needs.build.outputs.runner }}
         run: |
           set -euo pipefail
           tag="nightly-$NIGHTLY_COMMIT"
-          files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip
-                 packages/Omega-VI-Source.zip)
+          files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip)
           for file in "${files[@]}"; do test -s "$file"; done
           if ! tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
             if ! tagged=$(gh api --method POST "repos/$GH_REPO/git/refs" \
@@ -96,7 +88,7 @@ jobs:
           else
             gh release create "$tag" --verify-tag --target "$NIGHTLY_COMMIT" --draft --prerelease --latest=false \
               --title "Nightly ${NIGHTLY_COMMIT:0:7}" \
-              --notes "Windows launcher and Runner NG built from Main commit $NIGHTLY_COMMIT."
+              --notes "Windows launcher built from Main commit $NIGHTLY_COMMIT. The runner is the one from $RUNNER_RELEASE; its source is on that release: https://github.com/$GH_REPO/releases/tag/$RUNNER_RELEASE"
           fi
           gh release upload "$tag" "${files[@]}" --clobber
           # Date the title at publication, so a resumed draft does not keep an old time.

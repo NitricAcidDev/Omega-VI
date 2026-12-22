@@ -1,5 +1,26 @@
 # Package a Windows release
 
+## From GitHub (the usual way)
+
+The runner's base source cannot be downloaded any more, so GitHub builds and
+releases ship the published runner that `runner/published.json` pins, with a
+launcher built from the commit. Nightlies do this on every push to Main.
+
+1. Set `VersionPrefix` (see [AGENTS.md](../AGENTS.md)) and push to Main.
+2. On GitHub, open **Actions → Draft release → Run workflow**.
+3. Check the draft's files and notes, then publish it.
+
+Keep the release named in `runner/published.json` published: later releases
+link to it for the runner's source.
+
+## A new runner
+
+Runner changes can only be built on a PC that has the base source, or a local
+source tree ([Runner build](runner-build.md)). GitHub does not apply or compile
+them, and it warns when the patches are newer than the published runner. After
+releasing a new runner from the PC, point `runner/published.json` at that
+release (tag, sha256 and build of its `Omega-Runner-NG.zip`).
+
 Build Omega Runner NG from the release commit first. Run this from the
 same clean checkout and point it at the installed runner slot and the
 local upstream checkout used to build it.

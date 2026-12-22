@@ -203,7 +203,11 @@ function Get-RunnerUpstream($Source, [string]$BuildDirectory, [string]$Override)
         $dir = Join-Path $BuildDirectory $cache
     }
     if (!(Test-Path -LiteralPath (Join-Path $dir '.git'))) {
-        Invoke-Checked git @('clone', '--quiet', '--depth', '1', '--branch', $Source.ref, $Source.repository, $dir)
+        try { Invoke-Checked git @('clone', '--quiet', '--depth', '1', '--branch', $Source.ref, $Source.repository, $dir) }
+        catch {
+            throw ("The source of '$($Source.id)' could not be downloaded. Build on a PC that already has it " +
+                "(a local source tree, docs/runner-build.md), or install the released runner from Setup & Updates.")
+        }
     }
     & git -C $dir cat-file -e "$($Source.commit)^{commit}"
     if ($LASTEXITCODE) {

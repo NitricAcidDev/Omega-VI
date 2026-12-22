@@ -10,6 +10,16 @@ fixed, the second needs Ray Reconstruction on. Still open are the TV glass
 and the elevator panels, dusk sun glare on water, and FPS. Real play on the
 RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## GitHub builds without the base source (22 December 2026)
+
+The runner's base repository refuses downloads, which failed the CI
+`runner-build` job and every Nightly. GitHub now ships the published runner
+pinned in `runner/published.json` (v1.7.0, the same patches as Main) with a
+launcher built from the commit, and **Draft release** makes a Stable draft the
+same way. Runner patches can only be applied and compiled on a PC that has the
+base source. See [the release guide](release.md). Open: a source build from the
+launcher on a PC without that source stops with a message.
+
 ## VISE on the Mods page (22 December 2026)
 
 The Mods page installs letilav0/VISE and puts it beside the runner only for a

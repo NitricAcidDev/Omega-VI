@@ -1,0 +1,47 @@
+name: Draft release
+
+# Run by hand. It makes a draft of the Stable release for the launcher's VersionPrefix; players see
+# nothing until the draft is published on GitHub.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/Main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Package the launcher with the published runner
+        shell: powershell
+        run: ./scripts/Pack-OmegaRelease.ps1 -PublishedRunner -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-release')
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $version = ([xml](Get-Content tools/omega-launcher/OmegaLauncher.csproj -Raw)).Project.PropertyGroup.VersionPrefix
+          $tag = "v$version"
+          $existing = gh release list --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { throw 'Could not list the releases.' }
+          if ($existing -ccontains $tag) { throw "$tag already exists. Set a higher VersionPrefix first." }
+          $pin = Get-Content runner/published.json -Raw | ConvertFrom-Json
+          $notes = "The runner is the same file as in $($pin.release). Its source is in $($pin.sourceAsset) on that release:`n" +
+            "https://github.com/$($env:GH_REPO)/releases/tag/$($pin.release)`n`nThe launcher's source is in "Source code" below."
+          $out = Join-Path $env:RUNNER_TEMP 'omega-release'
+          gh release create $tag (Join-Path $out 'Omega.Launcher.exe') (Join-Path $out 'Omega-Runner-NG.zip') (Join-Path $out 'Launcher+Runner.zip') `
+            --draft --target $env:GITHUB_SHA --title "Omega VI $tag" --notes $notes
+          if ($LASTEXITCODE) { throw 'Could not create the draft release.' }
