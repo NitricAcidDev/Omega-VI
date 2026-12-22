@@ -466,10 +466,15 @@ internal sealed partial class Backend
 
         }
         Directory.CreateDirectory(PreviewRoot);
-        if (!shadersOnly && fileValues.GetValueOrDefault("OMEGA_SKIP_BINK") == "1")
+        if (!shadersOnly)
         {
-            start.ArgumentList.Add("--");
-            start.ArgumentList.Add("-skipToIIS");
+            var titleArguments = GameArguments.Split(settings.LaunchArgs);
+            if (fileValues.GetValueOrDefault("OMEGA_SKIP_BINK") == "1") titleArguments.Insert(0, "-skipToIIS");
+            if (titleArguments.Count > 0)
+            {
+                start.ArgumentList.Add("--");
+                foreach (string argument in titleArguments) start.ArgumentList.Add(argument);
+            }
         }
         ApplyAdvancedEnvironment(start);
         if (!shadersOnly && !viMpBrowser) start = WithPreviewLimits(start);

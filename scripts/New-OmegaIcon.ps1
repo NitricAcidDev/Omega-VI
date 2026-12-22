@@ -29,16 +29,12 @@ if ($ImagePath) {
     $blend.Positions = [single[]]@(0, 0.5, 1)
     $background.InterpolationColors = $blend
     $glyph = [Drawing.Drawing2D.GraphicsPath]::new()
-    $slant = [Drawing.Drawing2D.Matrix]::new()
     $center = [Drawing.Drawing2D.Matrix]::new()
     $face = [Drawing.FontFamily]::new('Segoe UI')
     try {
         $graphics.FillPath($background, $tile)
         $glyph.AddString([string][char]0x03A9, $face, [int][Drawing.FontStyle]::Bold,
             196, [Drawing.PointF]::Empty, [Drawing.StringFormat]::GenericTypographic)
-        # Lean it like the launcher's italic headings.
-        $slant.Shear(-0.18, 0)
-        $glyph.Transform($slant)
         $bounds = $glyph.GetBounds()
         $center.Translate(128 - $bounds.X - $bounds.Width / 2, 128 - $bounds.Y - $bounds.Height / 2)
         $glyph.Transform($center)
@@ -47,7 +43,6 @@ if ($ImagePath) {
     } finally {
         $face.Dispose()
         $center.Dispose()
-        $slant.Dispose()
         $glyph.Dispose()
         $background.Dispose()
         $tile.Dispose()

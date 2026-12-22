@@ -667,5 +667,10 @@ Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding
     finally { Directory.Delete(root, true); }
 }
 
+Check(GameArguments.Split(["-one", "-width 1920", "-name \"two words\""]).SequenceEqual(["-one", "-width", "1920", "-name", "two words"]),
+    "launch argument rows split at spaces and keep quoted spaces");
+Check(GameArguments.Clean(["  -a ", "", "  "])!.SequenceEqual(["-a"]) && GameArguments.Clean([" "]) is null &&
+      GameArguments.Split(null).Count == 0, "empty launch argument rows are dropped");
+
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;

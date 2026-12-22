@@ -288,6 +288,54 @@ function folder(item, onChange) {
   return wrap;
 }
 
+// The game's launch arguments: one row each, added and removed one at a time.
+function argumentList(item, onChange) {
+  const wrap = el("div", "args control");
+  const rows = el("div", "args");
+  const form = el("div", "args-row");
+  const input = el("input");
+  input.type = "text";
+  input.placeholder = "Type an argument, such as -example";
+  input.maxLength = 500;
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "New launch argument");
+  const add = el("button", "btn", "Add");
+  add.type = "button";
+  form.append(input, add);
+  wrap.append(rows, form);
+  rows.style.display = "contents";
+  const list = () => current(item) || [];
+  const commit = () => {
+    const value = input.value.trim();
+    if (!value) return;
+    input.value = "";
+    onChange([...list(), value]);
+  };
+  add.onclick = commit;
+  input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commit(); } };
+  let shown = "";
+  wrap.refresh = () => {
+    const next = JSON.stringify(list());
+    if (next === shown) return;
+    shown = next;
+    rows.replaceChildren(...list().map((value, at) => {
+      const line = el("div", "args-row");
+      const text = el("input");
+      text.type = "text";
+      text.readOnly = true;
+      text.value = value;
+      text.setAttribute("aria-label", "Launch argument " + (at + 1));
+      const remove = el("button", "btn ghost", "Remove");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Remove " + value);
+      remove.onclick = () => onChange(list().filter((_, i) => i !== at));
+      line.append(text, remove);
+      return line;
+    }));
+  };
+  return wrap;
+}
+
 // A key binding (F1's KEY BINDINGS): click, then the key or mouse button pressed is the
 // line's key, named as bindings.ini names it (menu.rs binds::name). Esc cancels; F1 is left out.
 const KEY_NAMES = { 8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 17: "Ctrl", 18: "Alt", 32: "Space", 37: "Left", 38: "Up", 39: "Right", 40: "Down" };
@@ -364,6 +412,7 @@ function row(item, compact) {
     : item.type === "range" ? rangeSetting(item, change)
     : item.type === "folder" ? folder(item, change)
     : item.type === "storage" ? storage(item, change)
+    : item.type === "args" ? argumentList(item, change)
     : item.type === "key" ? keyCapture(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
@@ -406,14 +455,105 @@ function refreshAll() {
 
 // ---- Theme: the launcher's own colours, remembered on this PC. ----
 const THEMES = ["omega", "classic", "sunset", "ocean", "black"];
-function applyTheme(name) {
-  const theme = THEMES.includes(name) ? name : THEMES[0];
-  document.documentElement.dataset.theme = theme;
-  localStorage.setItem("theme", theme);
-  for (const b of $$("#themePicker button")) b.setAttribute("aria-checked", String(b.dataset.themeId === theme));
+const THEME_PROPS = ["--bg", "--bg2", "--bar", "--panel", "--panel-solid", "--panel-hover", "--input",
+  "--accent-rgb", "--violet-rgb", "--line-rgb", "--accent-soft", "--accent-ink", "--glow1", "--glow2", "--glow3"];
+const HEX = /^#[0-9a-f]{6}$/i;
+const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const rgb = (c, alpha) => `rgb(${c.join(" ")}${alpha == null ? "" : " / " + alpha})`;
+const light = c => (c[0] * 299 + c[1] * 587 + c[2] * 114) / 255000;
+function themeColours({ bg, accent, accent2 }) {
+  let base = channels(bg);
+  if (light(base) > .16) base = mix([0, 0, 0], base, .16 / light(base));
+  const a = channels(accent), b = channels(accent2), white = [255, 255, 255];
+  const panel = mix(base, white, .08);
+  return {
+    "--bg": rgb(base), "--bg2": rgb(mix(base, a, .08)), "--bar": rgb(mix(base, [0, 0, 0], .25)),
+    "--panel": rgb(panel, .82), "--panel-solid": rgb(panel), "--panel-hover": rgb(mix(base, white, .14), .9),
+    "--input": rgb(mix(base, white, .03)), "--accent-rgb": a.join(" "), "--violet-rgb": b.join(" "),
+    "--line-rgb": mix(a, [150, 150, 150], .6).join(" "), "--accent-soft": rgb(mix(a, white, .45)),
+    "--accent-ink": light(a) > .5 ? "#14101c" : "#ffffff",
+    "--glow1": rgb(mix(base, a, .5)), "--glow2": rgb(mix(base, b, .4)), "--glow3": rgb(mix(base, a, .35)),
+  };
 }
-for (const b of $$("#themePicker button")) b.onclick = () => applyTheme(b.dataset.themeId);
-applyTheme(localStorage.getItem("theme"));
+function customThemes() {
+  try {
+    const list = JSON.parse(localStorage.getItem("customThemes") || "[]");
+    return list.filter(t => t && typeof t.id === "string" && [t.bg, t.accent, t.accent2].every(c => HEX.test(c)));
+  } catch { return []; }
+}
+function paintTheme(custom, name) {
+  const root = document.documentElement;
+  for (const prop of THEME_PROPS) root.style.removeProperty(prop);
+  root.dataset.theme = custom ? "custom" : name;
+  if (custom) for (const [prop, value] of Object.entries(themeColours(custom))) root.style.setProperty(prop, value);
+}
+let theme = THEMES[0];
+function applyTheme(name) {
+  const custom = customThemes().find(t => t.id === name);
+  theme = custom || THEMES.includes(name) ? name : THEMES[0];
+  paintTheme(custom, theme);
+  localStorage.setItem("theme", theme);
+  for (const b of $$("#themeSwatches button")) b.setAttribute("aria-checked", String(b.dataset.themeId === theme));
+  $("#themeEdit").hidden = $("#themeRemove").hidden = !custom;
+}
+function buildThemes() {
+  const swatches = $("#themeSwatches"), editor = $("#themeEditor");
+  const fields = ["#themeBg", "#themeAccent", "#themeSecond"].map(id => $(id));
+  let editing = null;
+  const draft = () => ({ bg: fields[0].value, accent: fields[1].value, accent2: fields[2].value });
+  function list() {
+    $$("[data-custom]", swatches).forEach(b => b.remove());
+    for (const t of customThemes()) {
+      const b = el("button", "swatch");
+      b.type = "button";
+      b.dataset.themeId = t.id;
+      b.dataset.custom = "";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", t.name);
+      b.title = t.name;
+      b.style.backgroundImage = `linear-gradient(135deg, ${t.accent} 50%, ${t.bg} 50%)`;
+      swatches.append(b);
+    }
+  }
+  function close(apply) {
+    editor.hidden = true;
+    applyTheme(apply);
+  }
+  function open(t) {
+    editing = t?.id || null;
+    $("#themeName").value = t?.name || "My theme";
+    [t?.bg || "#101018", t?.accent || "#4cc9f0", t?.accent2 || "#7b61ff"].forEach((v, i) => { fields[i].value = v; });
+    editor.hidden = false;
+    paintTheme(draft());
+  }
+  swatches.onclick = e => {
+    const b = e.target.closest("button");
+    if (b) close(b.dataset.themeId);
+  };
+  $("#themeNew").onclick = () => open();
+  $("#themeEdit").onclick = () => open(customThemes().find(t => t.id === theme));
+  $("#themeRemove").onclick = () => {
+    localStorage.setItem("customThemes", JSON.stringify(customThemes().filter(t => t.id !== theme)));
+    list();
+    close(THEMES[0]);
+  };
+  $("#themeCancel").onclick = () => close(theme);
+  fields.forEach(f => { f.oninput = () => paintTheme(draft()); });
+  editor.onsubmit = e => {
+    e.preventDefault();
+    const all = customThemes();
+    const saved = { id: editing || "custom-" + Date.now(), name: $("#themeName").value.trim() || "My theme", ...draft() };
+    const at = all.findIndex(t => t.id === saved.id);
+    if (at < 0) all.push(saved); else all[at] = saved;
+    localStorage.setItem("customThemes", JSON.stringify(all));
+    list();
+    close(saved.id);
+  };
+  list();
+  applyTheme(localStorage.getItem("theme"));
+}
+buildThemes();
 
 // ---- Pages ----
 let page = "home";
@@ -1449,10 +1589,10 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
 const PREVIEW_OMEGA_SETTINGS = new Set([
   ...allItems.filter(i => i.env).map(i => i.key),
-  ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP",
+  ...PREVIEW_STATS_SETTINGS, "LaunchArgs", "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP",
   "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_VRAM_BUDGET_MB", "OMEGA_OMEGA_START_MENU", "OMEGA_OMEGA_UI_SOUNDS", "WindowTitleStats",
   "OMEGA_PROMPTS", "OMEGA_DS_TRIGGERS", "OMEGA_DS_LIGHTBAR", "OMEGA_MOUSE_KEYBOARD", "CacheFolder", "CpuLimit", "RamLimit", "StreamlineFolder", "StorageRoot", "OMEGA_PHOTOS_DIR", "OMEGA_MENU_CONSOLE", "OMEGA_PRELOAD_JOBS",
   "BIND_AimSensitivity", "BIND_VehicleAutoCenter", "BIND_InvertY", "BIND_KeyboardDriving",

@@ -74,6 +74,7 @@ internal sealed partial class Backend
         CacheFolder = s.CacheFolder?.Trim(),
         StreamlineFolder = s.StreamlineFolder?.Trim(),
         Folder = s.Folder?.Trim(),
+        LaunchArgs = GameArguments.Clean(s.LaunchArgs),
     };
 
     /// On close: settings.json only when something changed (another launcher window may

@@ -354,6 +354,7 @@ const SECTIONS = [
   {
     id: "runner", title: "Runner and launch", icon: "rocket",
     items: [
+      { key: "LaunchArgs", label: "Launch arguments", type: "args", noDefault: true, previewOnly: true, help: "Passed to the game each time you press Launch, in this order. A space separates two arguments; put quotes around one that contains spaces. A wrong argument can stop the game from starting: remove it here." },
       { key: "OMEGA_ENV_OMEGA_SIMULATION_STEP", label: "Reduce low-FPS slow motion", type: "toggle", choices: ["0", "1"], def: "0", env: "OMEGA_SIMULATION_STEP", previewOnly: true, help: "Lets the supported build advance more simulation time per frame below 15 FPS in single player. Does not raise FPS. Disable if physics feels unstable." },
       { key: "OMEGA_ENV_OMEGA_SAFE_EXIT", label: "SafeExit protection", type: "toggle", choices: ["0", "1"], def: "0", env: "OMEGA_SAFE_EXIT", previewOnly: true, help: "Shows a confirmation before Alt+F4 or a window close in single player. Save & Exit uses ViceHook when available." },
       { key: "OMEGA_ENV_OMEGA_SIX_M", label: "Load SixM", type: "toggle", choices: ["0", "1"], def: "0", env: "OMEGA_SIX_M", previewOnly: true, help: "Shows the SixM tile when the official launcher is installed." },

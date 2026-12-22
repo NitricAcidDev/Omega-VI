@@ -449,8 +449,8 @@ and console. An unseen title default is labeled “read in game.”
   terminals left open and does not want that again.
 - Don't launch the game while the owner plays. Don't run the runner build or any
   third-party release exe without the owner's OK.
-- The look (the owner asked for it on 22 December 2026): a top bar with large
-  italic section names, a launch bar along the bottom of every page, and
+- The look (the owner asked for it on 22 December 2026): a top bar with upright
+  section names (no italics or all-capital headings: the owner had them removed), a launch bar along the bottom of every page, and
   themes picked by the swatches in Settings (`data-theme` in `ui/app.css`,
   remembered in the page's local storage; `classic` is the earlier purple and
   teal). Colours come from the theme variables. Don't restyle again unasked.
