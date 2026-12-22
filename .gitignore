@@ -75,8 +75,13 @@ Thumbs.db
 .DS_Store
 /tools/omega-launcher/bin/
 /tools/omega-launcher/obj/
+/tools/omega-launcher-tests/bin/
+/tools/omega-launcher-tests/obj/
 Omega Launcher.lnk
 Omega VI Launcher.lnk
 
 # Per-machine runner build choices (docs/runner-build.md).
 /runner/local.json
+
+# Local build, test and agent logs.
+/victory/
