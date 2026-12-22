@@ -296,7 +296,7 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .setting .name .label { font-weight: 600; }
 .setting.off { opacity: .45; }
 .setting.off .control { pointer-events: none; }
-.setting.changed .name::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--violet); margin: 0 8px 0 -14px; box-shadow: 0 0 8px var(--violet); }
+.setting.changed .name::before { content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none; order: 1; background: var(--violet); margin-left: 9px; box-shadow: 0 0 8px var(--violet); }
 .setting.flash { animation: flash 900ms var(--ease); }
 @keyframes flash { 0% { background: rgb(var(--accent-rgb) / .16); } 100% { background: transparent; } }
 .reset { border: 0; background: none; color: var(--faint); cursor: pointer; padding: 4px; border-radius: 6px; opacity: 0; transition: opacity var(--med), color var(--med); }
@@ -304,7 +304,7 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .reset:hover { color: var(--ink); }
 .reset svg { width: 15px; height: 15px; }
 
-.section { padding-bottom: 6px; scroll-margin-top: 12px; }
+.section { padding-bottom: 18px; scroll-margin-top: 12px; }
 .section .card-head { margin-bottom: 4px; }
 .section .card-head h3 { display: flex; align-items: center; gap: 10px; }
 .section .card-head svg { color: var(--accent); }
@@ -317,9 +317,8 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .range-value { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 #page-settings > :not(.settings-tools) { width: 100%; max-width: 980px; align-self: center; }
 /* The sticky tool bar keeps the page's width for its background and centres what is in it. */
-#page-settings .settings-tools { padding-inline: max(34px, calc((100% - 980px) / 2)); }
+#page-settings .settings-tools { padding-inline: calc(34px + max(0px, (100% - 980px) / 2)); }
 .section-body .setting .select, #previewQuality .select { width: 260px; }
-.section-body .setting { padding-left: 14px; }
 .settings-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; position: sticky; top: -26px; z-index: 5; padding: 10px 34px; margin: -10px -34px -4px;
   border-bottom: 1px solid transparent; transition: background var(--med) var(--ease), border-color var(--med) var(--ease); }
 .settings-tools.stuck { background: var(--bar); backdrop-filter: blur(16px); border-bottom-color: var(--line); }
@@ -628,8 +627,23 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .settings-tabs button { border-radius: 999px; padding: 5px 14px; }
 .settings-tabs button.on { color: var(--accent-ink); background: var(--accent); border-color: transparent; font-weight: 600; }
 /* A setting is a row: its name on the left, its control on the right. */
-.section-body .setting { padding: 11px 14px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: rgb(var(--line-rgb) / .05); }
-.section-body .setting:hover { border-color: rgb(var(--accent-rgb) / .35); }
+.section-body .setting, #previewQuality .setting { padding: 11px 14px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: rgb(var(--line-rgb) / .05); }
+.section-body .setting:hover, #previewQuality .setting:hover { border-color: rgb(var(--accent-rgb) / .35); }
+
+/* Even spacing inside cards. */
+.section-body > .group-head { border-top: 0; padding: 16px 4px 2px; }
+.section-body > .group-head:first-child { padding-top: 6px; }
+.card > p + p { margin-top: 8px; }
+.card > p + .row-actions, .card > .row-actions + .row-actions { margin-top: 12px; }
+.card > .card-head:has(+ [hidden]:last-child) { margin-bottom: 0; }
+#customModsToggle { margin-top: 8px; }
+.photo-path { margin-top: 12px; }
+.photos-grid { margin-top: 12px; }
+.runs-card { padding-bottom: 14px; }
+.runs th:first-child, .runs td:first-child { padding-left: 0; }
+.runs th:last-child, .runs td:last-child { padding-right: 0; }
+.playtime-drop > summary { margin: 0 -8px; padding-inline: 8px; }
+.game-grid .seg button { padding-block: 5px; }
 
 /* Theme swatches in Settings. */
 .themes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
