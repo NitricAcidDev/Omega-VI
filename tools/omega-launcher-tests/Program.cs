@@ -614,5 +614,26 @@ Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding
     }
 }
 
+{
+    string root = Path.Combine(Path.GetTempPath(), "omega-local-build-" + Guid.NewGuid().ToString("N"));
+    string slot = Path.Combine(root, "v063-0123456789abcdef-01234567");
+    try
+    {
+        Directory.CreateDirectory(slot);
+        Check(!RunnerFolder.LocalBuildSelected(root), "no selected runner is not a local build");
+        File.WriteAllText(Path.Combine(root, "current.txt"), Path.GetFileName(slot));
+        File.WriteAllText(Path.Combine(slot, "omega.exe"), "");
+        Check(!RunnerFolder.LocalBuildSelected(root), "a released runner is replaced by an update");
+        File.WriteAllText(Path.Combine(slot, "build-info.json"), "{ \"localSource\": false }");
+        Check(!RunnerFolder.LocalBuildSelected(root), "a runner built from the patches is replaced by an update");
+        // Windows PowerShell writes the file with a byte order mark.
+        File.WriteAllText(Path.Combine(slot, "build-info.json"), "{ \"localSource\": true }", new System.Text.UTF8Encoding(true));
+        Check(RunnerFolder.LocalBuildSelected(root), "a runner built from local source is kept by a launcher update");
+        File.Delete(Path.Combine(slot, "omega.exe"));
+        Check(!RunnerFolder.LocalBuildSelected(root), "a local build that is gone is replaced");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 Console.WriteLine($"{count - failures}/{count} checks passed.");
 return failures == 0 ? 0 : 1;

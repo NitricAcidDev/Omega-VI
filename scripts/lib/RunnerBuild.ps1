@@ -276,6 +276,16 @@ function Get-RunnerLocalSourcePath([string]$Root) {
     return [string]$path
 }
 
+# A local tree on another base brings its own manifest (omega-manifest.json at its top): the base
+# commit, the shader cache revision and the files to package go with the code, not with the checkout.
+function Get-RunnerManifestPath([string]$Root, [string]$LocalSource) {
+    if ($LocalSource) {
+        $own = Join-Path $LocalSource 'omega-manifest.json'
+        if (Test-Path -LiteralPath $own -PathType Leaf) { return $own }
+    }
+    return Join-Path $Root 'runner\manifest.json'
+}
+
 # The patches a local tree takes: the ones git tracks in the checkout.
 function Get-RunnerCommittedPatches($Plan) {
     foreach ($set in $Plan.Sets) {

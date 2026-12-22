@@ -213,6 +213,16 @@ try {
         Assert-Equal (($plan.Sets | ForEach-Object { $_.Id }) -join ',') 'extra'
         Assert-Throws { Get-RunnerPlan $root (Read-RunnerManifest $path) @('missing') } 'is not a source or patch set'
     }
+    Test-Case 'a local source tree may bring its own manifest' {
+        $root = New-TestRoot
+        $tree = Join-Path $root 'tree'
+        New-Item -ItemType Directory -Force -Path $tree | Out-Null
+        $shared = Join-Path $root 'runner\manifest.json'
+        Assert-Equal (Get-RunnerManifestPath $root '') $shared
+        Assert-Equal (Get-RunnerManifestPath $root $tree) $shared
+        [IO.File]::WriteAllText((Join-Path $tree 'omega-manifest.json'), '{}')
+        Assert-Equal (Get-RunnerManifestPath $root $tree) (Join-Path $tree 'omega-manifest.json')
+    }
     Test-Case 'a patch set whose source is off is refused' {
         $root = New-TestRoot
         Write-Patch (Join-Path $root 'runner\patches') '001-a.patch' "x`n"

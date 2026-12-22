@@ -29,6 +29,15 @@ by the next build. The tree exists only on this machine: back it up, do not add 
 repository, and note that GitHub builds and release packaging do not see edits made in it.
 Remove `source` from `runner/local.json` to go back to patching.
 
+A launcher update keeps a selected runner that was built from a local tree and updates only the
+launcher. **Setup → Install** still puts the release's runner back.
+
+A tree on another base than `runner/manifest.json` pins has its own `omega-manifest.json` at its
+top, which is then used instead. To change between two trees, change `source` in
+`runner/local.json` and build. Patches committed to `runner/patches` are not put into a tree whose
+manifest lists no patch sets: make such a change in each tree. Release packaging refuses a build
+with another shader cache revision than the repository's manifest.
+
 ## Layout
 
 | Path | What it is |
