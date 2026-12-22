@@ -19,7 +19,9 @@ path. The adjacent bundle ZIP remains available for first setup.
 Nightly compares the installed launcher commit to Main and fetches the
 prerelease tagged for that exact commit. The Nightly workflow builds each
 commit pushed to Main, then publishes the standalone launcher, runner package,
-and source archives after packaging succeeds. GitHub can require Contents
+and source archives after packaging succeeds. The release title carries the
+short commit and the UTC date and time it was published. The launcher matches
+the tag and commit and does not read the title. GitHub can require Contents
 and Workflows write access to create tags on commits with different workflow
 files. The publisher accepts the repository's OMEGA_NIGHTLY_RELEASE_TOKEN
 for that case and verifies the tag's SHA before uploading. Nightly caches the verified

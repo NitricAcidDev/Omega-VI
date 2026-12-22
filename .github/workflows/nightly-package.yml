@@ -100,4 +100,7 @@ jobs:
               --notes "Windows launcher and Runner NG built from Main commit $NIGHTLY_COMMIT."
           fi
           gh release upload "$tag" "${files[@]}" --clobber
-          gh release edit "$tag" --draft=false --prerelease --latest=false
+          # Date the title at publication, so a resumed draft does not keep an old time.
+          published=$(LC_ALL=C date -u '+%-d %b %Y, %H:%M UTC')
+          gh release edit "$tag" --draft=false --prerelease --latest=false \
+            --title "Nightly ${NIGHTLY_COMMIT:0:7} · $published"
