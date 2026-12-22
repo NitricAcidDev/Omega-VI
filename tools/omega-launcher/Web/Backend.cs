@@ -130,6 +130,7 @@ internal sealed partial class Backend
             case "qualityPresetRemove" when PreviewMode: return RemoveQualityPreset(args);
             case "previewQuality" when PreviewMode: return SetPreviewQuality(args);
             case "previewSet" when PreviewMode: return SetPreviewGraphics(args);
+            case "proMode" when PreviewMode: return SetProMode(args);
             case "launch": return Launch(shadersOnly: false, Bool(args, "confirmed"));
             case "trueKeysDemoLaunch" when PreviewMode: return await LaunchTrueKeysDemo();
             case "trueKeysDemoBindings" when PreviewMode: return OpenTrueKeysBindings();
@@ -853,6 +854,8 @@ internal sealed partial class Backend
             legacyLauncherAvailable = preview && File.Exists(Path.Combine(AppContext.BaseDirectory, LegacyExeName)),
             previewLauncherAvailable = !preview && File.Exists(Path.Combine(AppContext.BaseDirectory, PrimaryExeName)),
             previewSelected = preview,
+            proMode = preview && ProActive,
+            videoMemoryGb = preview ? Math.Round(VideoCard().MemoryGb, 1) : 0,
             gameValid = game is not null,
             gameDirectory,
             playerProfiles = preview ? new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),

@@ -147,6 +147,8 @@ const SECTIONS = [
       { key: "OMEGA_MENU_FPS", label: "Frame rate cap", type: "choice", choices: FPS, def: "1000", unsetAs: "1000", help: "None: no cap (the runner's default). 30 is the game's own; above 30 is experimental." },
     ],
   },
+  // Filled from the runner's own rows (app.js PREVIEW_SECTIONS).
+  { id: "neural", title: "Neural Rendering", icon: "effects", items: [] },
   {
     id: "effects", title: "Screen effects", icon: "effects",
     items: [
@@ -156,6 +158,7 @@ const SECTIONS = [
       { key: "OMEGA_NO_SCREEN_OVERLAY", label: "Screen overlay", type: "toggle", choices: ["1", ""], def: "", help: "Off: No full-screen texture over the picture. Experiment against a dark band at the top." },
       { key: "OMEGA_NO_LENS_FLARE", label: "Lens flare", type: "toggle", choices: ["1", ""], def: "", help: "Off: No lens flare. Needs the 1.0.2.1 game executable." },
       { key: "OMEGA_NO_DOF", label: "Depth of field", type: "toggle", choices: ["1", ""], def: "", help: "Off: No blur of what is nearer or farther than the focus." },
+      { key: "OMEGA_ENV_LARP_WEATHER_FIX", label: "Weather fix", type: "toggle", choices: ["", "1"], def: "", env: "LARP_WEATHER_FIX", previewOnly: true, status: "experimental", help: "Keeps story-mode weather changing with the seasons, on the supported game build. Leave Kerosene’s Fix Game Weather off with it. Applies at the next start." },
     ],
   },
   {
