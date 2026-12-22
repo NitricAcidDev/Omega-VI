@@ -180,6 +180,17 @@ internal sealed partial class Backend
     private string? stableRelease;
     private bool nightlyDownloadReady;
     private bool nightlyUpdates = ReadBooleanSetting(UpdateChannelFile, false);
+
+    private static bool ReadBooleanSetting(string path, bool fallback)
+    {
+        try
+        {
+            if (!File.Exists(path)) return fallback;
+            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            return document.RootElement.GetBoolean();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return fallback; }
+    }
     private int updateCheck;
     private static string UpdateChannelFile => Path.Combine(
         Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") ?? OmegaPaths.Launcher,

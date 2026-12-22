@@ -139,21 +139,10 @@ plugins directly inside. The launcher lists files it finds, and Omega
 checks the folder on the next story launch after checking its normal mod
 folders. VI-MP sessions skip the custom folder.
 
-The preview runner's start screen can use local tile artwork. In About, click
-**Omega VI Launcher** five times quickly to reveal **Debug settings**. Turn on
-**Enable debug mode** before using custom art; when it is off, custom art is
-disabled and the runner uses built-in artwork. Import a ZIP made from the
-`menu-art` folder, or containing its BMP files at the archive root.
-The launcher accepts only recognized 24-bit BMP filenames and stores them in
-`%LOCALAPPDATA%\Omega\menu-art`; matching names replace existing files and
-unmatched files stay. With Debug mode enabled, toggle **Use local menu art** off
-to use the runner's built-in artwork. Supported names are `continue.bmp`, `vi-mp.bmp`,
-`kerosene.bmp`, `settings.bmp`, `sandbox.bmp`, `co-op.bmp`, `fluxer.bmp`, and
-`continue-01.bmp` through `continue-09.bmp` for the fading carousel. Packs
-remain on that PC; the launcher neither fetches nor ships them. Keep game
-screenshots and other user artwork outside the repository. The preview launch
-passes the artwork directory only while the toggle is enabled. With it off or
-an image missing, the runner uses its built-in fallback. The start-screen
+The start screen always draws its built-in tiles. Local menu art and its ZIP
+import were removed from the launcher on 22 December 2026; the launcher no
+longer passes a picture folder, and it leaves an existing
+`%LOCALAPPDATA%\Omega\menu-art` folder alone. The start-screen
 tile and launcher sidebar both use the [Omega VI Fluxer invite](https://fluxer.gg/q8FDrM1F).
 The sidebar also links to GitHub.
 

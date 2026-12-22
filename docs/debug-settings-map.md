@@ -8,7 +8,7 @@ A short map, written 15 December 2026 from the launcher catalog (`tools/omega-la
 | --- | --- | --- |
 | **F1 menu** (in game) | F1 | Picture, frame generation, controls, display. Most rows write `settings.ini` and take effect live or on a frame reset; rows that need a restart say so. |
 | **Launcher settings** | Launcher → the settings pages (Picture, Screen effects, Lighting, Memory, Frame generation, Display and info, Stats panel, Controls, Tools, **Advanced**, Runner and launch, Folders) | The same options as `OMEGA_*` values the launcher passes to the runner at start. A row marked *live* also changes while the game runs. |
-| **Launcher debug card** | Launcher → About, click the title five times (it toggles) | Debug mode: **Use local menu art** and **Import image pack (.zip)**. The card's visibility is debug mode itself and is saved. |
+| **Developer tools card** | Launcher → About, only in the developer launcher (the one inside a Git checkout) | The checkout's branch and commit, **Omega checkout**, **Runner folder** and **Inspect launcher** (the inspector for the launcher's page). |
 | **Environment switches** | Set before launch (PowerShell `$env:NAME = 'value'`), or via the launcher row that writes them | `OMEGA_*` (Omega's patches), `LARP_*` (upstream runner and larp). Omega's patches name their off switch in the patch file and in `docs/current-issues.md`. |
 
 `settings.ini` and `bindings.ini` sit in the runner folder under `%LOCALAPPDATA%\Omega` (Storage location in the launcher moves it). The runner reads settings.ini again every half second for live options such as `discord_presence`.

@@ -626,8 +626,9 @@ settings file. The rewrite was unit-tested on a copy of a real `launcher.toml`
 and the launcher compiled; verify in ReVIvedMP's Settings > Game that the
 Layer folder shows the CNF-Larp adapter and that Host or Join starts Runner NG.
 
-**Start-menu pictures differ between PCs.** Tile artwork remains local in
-`%LOCALAPPDATA%\Omega\menu-art`. The default start menu (patch 69) now draws
+**Start-menu tiles.** Local tile artwork was removed from the launcher on
+22 December 2026, so every PC draws the built-in tiles. The default
+start menu (patch 69) now draws
 every home tile like the GitHub tile: purple Continue with a play mark, the
 Fluxer symbol, an orange multiplayer tile with two people, and a blue Settings
 tile with a wrench (`OMEGA_START_ICONS=0` brings back the sun and skyline).
@@ -635,15 +636,11 @@ Patch 75 adds a green REVIVED tile (two people) beside VI-MP. The launcher
 passes `OMEGA_REVIVED_MP` as `1` (installed and on), `off` or `0`; when ready,
 choosing the tile closes the game with a `revived-mp` request and the
 launcher then opens ReVIvedMP's Host or Join. Off or missing, the tile says
-so and cannot be chosen. It replaces the "no multiplayer mods" tile. Rendered and unit-tested offline, not yet seen in game. In the
-preview launcher, five quick clicks on the About title show Debug settings;
-there is no Debug mode checkbox any more. The card's visibility is Debug mode
-and is saved, so it stays open after a restart until five more clicks hide
-it. When it is hidden, the runner never receives the artwork path. The
-local-art toggle and ZIP import use the existing BMP filenames.
+so and cannot be chosen. It replaces the "no multiplayer mods" tile. Rendered and unit-tested
+offline. Verify the built-in tiles in game after the removal.
 
 **Single Player page (patch 82, not yet seen in game).** The big home tile is
-now SINGLE PLAYER (one-person mark; it keeps Continue's carousel pictures) and
+now SINGLE PLAYER (one-person mark) and
 opens a page with STORY (book mark) and SANDBOX (cube mark). The launcher
 passes `OMEGA_SINGLE_MODE` (`story` or `sandbox`) and `OMEGA_SOLO_SANDBOX=1`
 when Sandbox can start. Choosing the mode the run already plays continues it
@@ -655,12 +652,6 @@ story's). The first Sandbox start copies the chapter one save from
 `kerosene-mp-chapter1` (or the story's matching checkpoint) there. Delete that
 folder to start Sandbox over. The launcher's Play always starts Story.
 Rendered and unit-tested offline.
-Import validates an allowlist, 24-bit BMP headers, dimensions and compressed
-and expanded size limits. It does not download images or add them to Git.
-Verify the card and the local-art switch survive restart, hiding the card suppresses custom
-art, ZIP layouts with and without a top-level `menu-art` directory, bad
-archives, and fallback art when files are missing. User-supplied screenshots
-stay outside the repository under the asset policy.
 
 **DLSS Neural Rendering compatibility return — port plan.** Omega's current
 runner and launcher accept a user-supplied NVIDIA-signed `nvngx_dlssnr.dll`.

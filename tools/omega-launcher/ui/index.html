@@ -419,7 +419,6 @@
         <button class="btn" data-open="cache">Shader cache</button>
         <button class="btn" data-open="settingsFile">Settings file</button>
         <button class="btn" data-open="game">Game folder</button>
-        <button class="btn" data-open="repo">Omega checkout</button>
       </div>
     </div>
   </section>
@@ -450,7 +449,7 @@
   <section class="page" id="page-about">
     <header class="hero">
       <div class="hero-logos"><img class="hero-logo" src="launcher.png" alt="" data-tip="The launcher"><img class="hero-logo" src="omega.png" alt="" data-tip="The game runner"></div>
-      <div><h1><button class="about-debug-trigger" id="aboutDebugTrigger" type="button" title="About Omega VI">Omega VI Launcher</button></h1><p class="muted" id="aboutVersion"></p></div>
+      <div><h1><span id="aboutTitle">Omega VI Launcher</span></h1><p class="muted" id="aboutVersion"></p></div>
     </header>
     <div class="card prose">
       <h3>About</h3>
@@ -471,14 +470,15 @@
         <button class="btn" data-go="system">Open System check</button>
       </div>
     </div>
-    <div class="card prose" id="aboutDebugTools" hidden>
-      <h3>Debug settings</h3>
-      <p>Local start-menu artwork stays on this PC. ZIP imports accept the same BMP filenames as the menu-art folder. Press the launcher's name five times again to hide this card; while it is hidden, the start menu uses the built-in tiles.</p>
-      <div class="row-actions">
-        <label class="debug-art-toggle"><input type="checkbox" id="menuArtEnabled"> Use local menu art</label>
-        <button class="btn" id="menuArtImport">Import image pack (.zip)</button>
+    <div class="card prose" id="developerTools" hidden>
+      <h3>Developer tools</h3>
+      <p>This launcher runs from an Omega checkout. It stays the developer launcher after an update.</p>
+      <p class="muted small" id="developerSource"></p>
+      <div class="buttons">
+        <button class="btn" data-open="repo">Omega checkout</button>
+        <button class="btn" data-open="runner">Runner folder</button>
+        <button class="btn" id="openDevTools" data-tip="Opens the browser inspector for the launcher's own page.">Inspect launcher</button>
       </div>
-      <p class="muted small" id="menuArtStatus" role="status"></p>
     </div>
   </section>
 </main>

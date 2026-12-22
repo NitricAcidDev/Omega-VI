@@ -1452,23 +1452,7 @@ function buildMods() {
     run("updateAllMods");
   };
 
-  const debugCard = $("#aboutDebugTools");
-  const debugTrigger = $("#aboutDebugTrigger");
-  let debugClicks = 0, debugTimer;
-  debugTrigger.onclick = () => {
-    debugClicks++;
-    clearTimeout(debugTimer);
-    if (debugClicks >= 5) {
-      debugClicks = 0;
-      // The card's visibility is debug mode itself: the launcher saves it, so the card stays
-      // open (and local art stays allowed) after a restart until it is hidden the same way.
-      debugCard.hidden = !debugCard.hidden;
-      if (!debugCard.hidden) show("about");
-      run("debugModeSet", { enabled: !debugCard.hidden });
-    } else debugTimer = setTimeout(() => { debugClicks = 0; }, 1600);
-  };
-  $("#menuArtEnabled").onchange = e => run("menuArtSet", { enabled: e.target.checked });
-  $("#menuArtImport").onclick = () => run("menuArtImport");
+  $("#openDevTools").onclick = () => run("devTools");
 
   // An on/off switch for each installed mod (Web/Backend.ModSwitches.cs): off, it stays installed
   // but loads nothing from the next start on.
@@ -1724,12 +1708,6 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 function renderState() {
   $("#photosTab").hidden = state.photosEnabled === false;
   const s = state;
-  if (s.menuArt) {
-    $("#aboutDebugTools").hidden = !s.menuArt.debugMode;
-    $("#menuArtEnabled").checked = !!s.menuArt.enabled;
-    $("#menuArtEnabled").disabled = !s.menuArt.debugMode;
-    $("#menuArtStatus").textContent = `${s.menuArt.count || 0} local image files in menu-art. ${!s.menuArt.debugMode ? "Debug mode is off, so custom art is disabled." : s.menuArt.enabled ? "Using custom art when available." : "Built-in artwork is active."}`;
-  }
   const gameCard = $(".game-card");
   const selected = !!s.previewSelected;
   $("#previewLauncherLink").hidden = !s.previewLauncherAvailable;
@@ -2082,6 +2060,13 @@ Promise.resolve().then(() => {
   $("#heroVersion").textContent = version + (r.commit ? ` · ${r.commit}` : "");
   $("#railVersion").textContent = r.version ? "v" + r.version : "";
   $("#aboutVersion").textContent = r.versionText;
+  // The launcher inside a checkout is the developer launcher (DeveloperLauncher.cs).
+  $("#developerTools").hidden = !r.developer;
+  if (r.developer) {
+    document.title = $("#aboutTitle").textContent = "Omega VI Developer Launcher";
+    $("#heroVersion").textContent += " · Developer";
+    $("#developerSource").textContent = [r.developer.checkout, r.developer.source].filter(Boolean).join(" · ");
+  }
   $$(".u-version").forEach(e => e.textContent = r.versionText);
   refreshAll();
   filter();

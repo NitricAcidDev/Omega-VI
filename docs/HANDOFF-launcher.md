@@ -9,6 +9,20 @@ Verify that the page remains visible beside the game, with its current
 settings and update status intact. Check WebView2's present rate separately
 before attributing any gameplay FPS impact.
 
+## Developer launcher
+
+A launcher inside a Git checkout is the developer launcher
+(`DeveloperLauncher.cs`): a folder above the EXE holds `scripts/play.ps1` and
+`.git`. Its title says **Omega VI Developer Launcher** and About shows the
+Developer tools card without any unlock. The rule reads the EXE's place, not
+the build, because an update puts the published EXE there. Downloaded
+launchers and an unpacked source ZIP stay the normal launcher.
+
+Local menu art, its ZIP import and the five-click Debug settings card were
+removed on 22 December 2026. The runner's `OMEGA_MENU_ART_DIR` stays unset, so
+the start menu draws its built-in tiles. Files already in
+`%LOCALAPPDATA%\Omega\menu-art` are left alone.
+
 ## Runner folder
 
 **Change folder** on Setup's Omega Runner NG card (`Backend.AskRunnerFolder`,
@@ -328,8 +342,7 @@ for the live verification requests. The launcher-side binding handoff changed
 in `Web/Backend.RevivedMp.cs`; the unresolved key routing is in the runner's
 numeric patch stack and must be diagnosed there.
 
-Do not overwrite the existing unrelated local change in
-`Web/Backend.MenuArt.cs`. For FPS work, the launcher has no new measurements in
+For FPS work, the launcher has no new measurements in
 v658; use `docs/performance.md` and `AGENTS.md`'s Series X target and benchmark
 rules. Read `HANDOFF.md` for the full continuation plan.
 

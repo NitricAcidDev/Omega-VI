@@ -167,9 +167,7 @@ internal sealed partial class Backend
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
-            case "debugModeSet": return SetDebugMode(Bool(args, "enabled"));
-            case "menuArtSet": return SetMenuArtEnabled(Bool(args, "enabled"));
-            case "menuArtImport": return ImportMenuArtPack();
+            case "devTools": return OpenDevTools();
             case "setUpdateChannel": return SetUpdateChannel(Str(args, "channel"));
             case "setAutoUpdates" when PreviewMode: return SetAutoUpdates(Bool(args, "enabled"));
             case "checkUpdates": CheckForUpdates(); return null;
@@ -203,6 +201,7 @@ internal sealed partial class Backend
         versionLabel = VersionLabel(BuiltVersion ?? Git("rev-list", "--count", "HEAD")),
         versionText = VersionText(),
         repo,
+        developer = DeveloperInfo(),
         runnerInstalled = RunnerInstalled,
         adapters = GraphicsCards(),
         values = Values(),
@@ -880,7 +879,6 @@ internal sealed partial class Backend
             warmup = WarmupState(),
             shaderCacheNotice = preview && ShaderCacheNotice(previewRunner) is not null,
             playtime = PlaytimeState(),
-            menuArt = MenuArtState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
             trueKeysDemo = preview ? TrueKeysState(gameDirectory, ready && LaunchIdle) : null,

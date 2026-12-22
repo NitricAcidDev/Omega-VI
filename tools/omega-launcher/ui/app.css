@@ -187,14 +187,10 @@ input.path:focus { border-color: rgba(182, 133, 247, .6); box-shadow: 0 0 0 3px 
 @keyframes spin { to { transform: rotate(360deg); } }
 .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 .link:hover { text-decoration: underline; }
-.about-debug-trigger { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
-.about-debug-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; border-radius: 3px; }
 .brand-mark { display: inline-flex; width: 18px; height: 18px; margin-right: 7px; vertical-align: -4px; }
 .brand-mark svg { width: 100%; height: 100%; }
 .fluxer-mark svg { fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; }
 .github-mark svg { fill: currentColor; }
-.debug-art-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
-.debug-art-toggle input { accent-color: var(--accent); width: 17px; height: 17px; }
 .mod-updates-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-align: left; }
 .mod-updates-toggle h3 { margin: 0; }
 .mod-updates-toggle > span { transition: transform var(--med) var(--ease); }
