@@ -118,7 +118,7 @@ internal sealed partial class Backend
         shaderSamples.Clear();
         shaderStarted = DateTime.Now;
         shaderRunner = preview ? "Omega Runner NG" :
-            BuiltVersion is null ? "Omega's runner" : $"Omega's runner · v{BuiltVersion}";
+            VersionLabel(BuiltVersion) is { Length: > 0 } label ? $"Omega's runner · {label}" : "Omega's runner";
     }
 
     private void WarmupCounted(int done, int total)

@@ -86,7 +86,7 @@ function render(s) {
   const banner = $("banner");
   if (s.status === "ok") {
     $("title").textContent = "Omega VI is up to date";
-    $("subtitle").textContent = s.version ? `${s.versionLabel || `v${s.version}`} · ${s.commit}` + (s.from && s.from !== s.commit ? `, updated from ${s.from}` : ", rebuilt") : "Rebuilt and installed.";
+    $("subtitle").textContent = s.version ? [s.versionLabel || `v${s.version}`, s.commit].filter(Boolean).join(" · ") + (s.from && s.from !== s.commit ? `, updated from ${s.from}` : ", rebuilt") : "Rebuilt and installed.";
     banner.hidden = false;
     banner.querySelector("svg").innerHTML = CHECK;
     $("bannerTitle").textContent = "Update complete";

@@ -37,8 +37,9 @@ internal static class RunnerPackage
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
 
-        if (version is null) return build.Length == 0 ? "Version unavailable" : build;
-        return build.Length == 0 ? $"Version {version}" : $"Version {version} · {build}";
+        // Stable names the release only, Nightly the build only.
+        if (Launcher.OnNightly && build.Length > 0) return build;
+        return !Launcher.OnNightly && version is not null ? $"Version {version}" : "Version unavailable";
     }
 
     internal static ShaderCacheBuild? ReadShaderCacheBuild(string runner)

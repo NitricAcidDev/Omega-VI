@@ -200,10 +200,6 @@ internal sealed partial class Backend
 
     private object Init() => new
     {
-        version = BuiltVersion ?? Git("rev-list", "--count", "HEAD"),
-        commit = BuiltCommit ?? Git("rev-parse", "--short=7", "HEAD"),
-        versionLabel = VersionLabel(BuiltVersion ?? Git("rev-list", "--count", "HEAD")),
-        versionText = VersionText(),
         repo,
         developer = DeveloperInfo(),
         runnerInstalled = RunnerInstalled,
@@ -898,6 +894,7 @@ internal sealed partial class Backend
             keroseneMulti = KeroseneMultiState(),
             keroseneTrailer = KeroseneTrailerState(),
             meritline = MeritlineState(),
+            build = Versions(),
             vise = ViseState(),
             achievements = AchievementsState(),
             checks = new

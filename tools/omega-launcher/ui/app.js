@@ -2063,6 +2063,7 @@ function renderState() {
   $("#neuralText").textContent = n.text || "";
   $("#neuralClear").hidden = !n.set;
 
+  showVersions(s.build);
   const u = s.update || {};
   const setup = s.setup || { installed: s.previewAvailable, canInstall: true };
   const portable = !u.hasRepo;
@@ -2182,6 +2183,15 @@ $("#modalNo").onclick = () => closeModal(false);
 $("#modal").addEventListener("cancel", e => { e.preventDefault(); closeModal(false); });
 $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) closeModal(false); });
 
+// The release number on Stable, the commit count and commit on Nightly.
+function showVersions(build) {
+  if (!build) return;
+  $("#heroVersion").textContent = (build.label || "Version unknown") + (info?.developer ? " · Developer" : "");
+  $("#railVersion").textContent = build.rail;
+  $("#aboutVersion").textContent = build.text;
+  $$(".u-version").forEach(e => e.textContent = build.text);
+}
+
 // ---- Start ----
 // A mistake while building the page goes to the window as startupFailed too, with
 // its reason (logged in web-startup.log), instead of a 30-second wait for the simple window.
@@ -2198,19 +2208,14 @@ Promise.resolve().then(() => {
   info = r;
   values = r.values;
   state = r.state;
-  const version = r.versionLabel || "Version unknown";
+  showVersions(state.build);
   refreshQualityPresets().catch(error => toast(error.message));
-  $("#heroVersion").textContent = version + (r.commit ? ` · ${r.commit}` : "");
-  $("#railVersion").textContent = r.version ? "v" + r.version : "";
-  $("#aboutVersion").textContent = r.versionText;
   // The launcher inside a checkout is the developer launcher (DeveloperLauncher.cs).
   $("#developerTools").hidden = !r.developer;
   if (r.developer) {
     document.title = $("#aboutTitle").textContent = "Omega VI Developer Launcher";
-    $("#heroVersion").textContent += " · Developer";
     $("#developerSource").textContent = [r.developer.checkout, r.developer.source].filter(Boolean).join(" · ");
   }
-  $$(".u-version").forEach(e => e.textContent = r.versionText);
   refreshAll();
   filter();
   renderState();
@@ -2228,12 +2233,12 @@ window.addEventListener("resize", moveIndicator);
 // ---- Outside the launcher (a browser, for working on the look): sample data ----
 function mock(id, cmd, args) {
   const reply = result => setTimeout(() => receive({ id, ok: true, result }), 30);
-  if (cmd === "ready") return reply({ version: "173", commit: "abc1234", versionLabel: "v1.3.1 (build 173)", versionText: "v1.3.1 (build 173) · abc1234 · 02 Dec 2026 22:10", runnerInstalled: true,
+  if (cmd === "ready") return reply({ runnerInstalled: true,
     values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_MENU_DLSS: "quality", OMEGA_MENU_RES: "1440", OMEGA_MENU_FRAMEGEN: "2", OMEGA_MENU_FPS: "30", OMEGA_PANEL: "0" },
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { dlss: true, frameGeneration: true, runner: true, trainer: true },
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
-      shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
+      build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
   if (cmd === "set") values[args.key] = args.value;
   reply(null);
 }
