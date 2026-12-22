@@ -111,10 +111,17 @@ pub enum Target {
     /// [`size`]'s.
     OutputSize { width_at: usize, height_at: usize },
     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
-    /// 0 windowed, 1 borderless fullscreen (default; Alt+Enter toggles).
+    /// 0 windowed, 1 borderless fullscreen (default; F11 toggles).
     DisplayMode,
+    /// Transparency of the performance panel background, 0 to 100 percent.
+    StatsTransparency,
     /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
     Hdr,
+    /// VSync on the swap chain's presents (`larp_gpu::ask_vsync`): 0 off
+    /// (default), 1 on (each present waits for the screen's refresh).
+    Vsync,
+    /// Discord Rich Presence (`larp_hle::discord`): 0 off, 1 on (default).
+    DiscordPresence,
     /// Nits the title's interface planes and the layer's overlays are
     /// shown at on an HDR10 output (`larp_gpu::hdr::ask_paper_white`).
     HdrPaperWhite,
@@ -158,9 +165,9 @@ impl Target {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
-            Target::UpscalerScale => None,
-            Target::Sharpening => Some("0.2"),
-            Target::RayReconstruction => Some("off"),
+            Target::UpscalerScale => Some("quality"),
+            Target::Sharpening => Some("0.4"),
+            Target::RayReconstruction => Some("on"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
             Target::NeuralRenderingPasses => Some("1x"),
@@ -179,18 +186,21 @@ impl Target {
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
-            Target::TextureSharpness => Some("sharp"),
+            Target::TextureSharpness => Some("soft"),
             Target::AnisotropicFiltering => Some("on"),
-            Target::FullReflections => Some("off"),
+            Target::FullReflections => Some("on"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
             Target::ScreenEffect(_) => Some("on"),
             Target::DisplayMode => Some("borderless"),
+            Target::StatsTransparency => Some("0%"),
             Target::Hdr => Some("off"),
+            Target::Vsync => Some("off"),
+            Target::DiscordPresence => Some("on"),
             Target::HdrPaperWhite => Some("150"),
-            Target::RainFix => Some("launcher"),
+            Target::RainFix => Some("on"),
             Target::PanelKey => Some("f9"),
-            Target::PerfAlerts => Some("auto"),
+            Target::PerfAlerts => Some("off"),
             Target::ColorFilter => Some("0%"),
             Target::StickCurve(_) => Some("linear"),
             Target::DrawScale
@@ -235,7 +245,10 @@ impl Target {
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
             | Target::DisplayMode
+            | Target::StatsTransparency
             | Target::Hdr
+            | Target::Vsync
+            | Target::DiscordPresence
             | Target::HdrPaperWhite
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -468,11 +481,11 @@ impl Setting {
     }
 
     /// Omitted from F10 and its generated settings.ini template. The launcher can opt in.
-    /// None is now: Reflex 2 Frame Warp is listed in F10 with its reach.
+    /// Omega: the performance overlay's key is the `StatsOverlay` line of
+    /// bindings.ini, which the Controls page edits.
     pub const fn ini_only(&self) -> bool {
-        false
+        matches!(self.target, Target::PanelKey)
     }
-
 
     /// Whether the option is given at the launch alone, by its environment
     /// variable: the output size, which the launcher passes through
@@ -678,11 +691,21 @@ pub const SETTINGS: &[Setting] = &[
         key: "display_mode",
         page: Page::Picture,
         label: "Window mode",
-        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. F11 toggles while playing.",
         target: Target::DisplayMode,
         choices: &[c("borderless", 1.0), c("windowed", 0.0)],
         when: When::Now,
         env: Some("LARP_DISPLAY_MODE"),
+    },
+    Setting {
+        key: "stats_transparency",
+        page: Page::Picture,
+        label: "F3 overlay transparency",
+        about: "How much of the game shows through the stats and FPS backgrounds. Text stays solid.",
+        target: Target::StatsTransparency,
+        choices: &[c("0%", 0.0), c("25%", 25.0), c("50%", 50.0), c("75%", 75.0), c("100%", 100.0)],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "hdr",
@@ -752,15 +775,36 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_HDR_PAPER_WHITE"),
     },
     Setting {
+        key: "vsync",
+        page: Page::Picture,
+        label: "VSync",
+        about: "Each finished picture waits for the screen's next refresh, so the picture never tears. Off (default) shows each picture as soon as it is made, which a G-SYNC/FreeSync screen follows. On can add a frame of lag and holds the frame rate to a part of the refresh rate.",
+        target: Target::Vsync,
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        // Not given here, `LARP_VSYNC` still decides (`larp_gpu` host).
+        env: None,
+    },
+    Setting {
+        key: "discord_presence",
+        page: Page::Picture,
+        label: "Discord presence",
+        about: "Shows on Discord that you are playing this title with Omega VI, with a Download Omega VI button. Takes effect at once. Needs the Discord app open and an application id (see docs/runner.md).",
+        target: Target::DiscordPresence,
+        choices: &[c("on", 1.0), c("off", 0.0)],
+        when: When::Now,
+        env: Some("OMEGA_DISCORD"),
+    },
+    Setting {
         key: "frame_rate",
         page: Page::Picture,
         label: "Frame-rate cap",
-        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock. Uncapped sets no limit, so the card or the CPU decides the frame rate.",
         // video.frameRateLimit: frame_settings_apply_display_q makes the
         // target interval and the game timer's least step from it at
         // every apply.
         target: field(0x660, Kind::U32),
-        choices: &[c("20", 20.0), c("30", 30.0), c("40", 40.0), c("60", 60.0), c("120", 120.0)],
+        choices: &[c("20", 20.0), c("30", 30.0), c("40", 40.0), c("60", 60.0), c("120", 120.0), c("uncapped", 1000.0)],
         when: When::Now,
         env: Some("LARP_FRAME_RATE"),
     },
@@ -788,7 +832,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_mode",
         page: Page::Picture,
         label: "Upscaler mode",
-        about: "Series S defaults to Quality (1280x720 at 1920x1080), Series X to Performance. Native DLAA on Series S is experimental up to 2560x1440.",
+        about: "Quality by default (1280x720 at 1920x1080). Native uses DLAA with DLSS. On Series S it is experimental up to 2560x1440.",
         target: Target::UpscalerScale,
         choices: &[
             c("native", 1.0),
@@ -837,7 +881,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "ray_reconstruction",
         page: Page::Picture,
         label: "Ray Reconstruction",
-        about: "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
+        about: "On by default. Use DLSS to denoise ray-traced reflections and shadows. Needs nvngx_dlssd.dll, else DLSS Super Resolution runs. The title's spatial filters are configured at startup.",
         target: Target::RayReconstruction,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
@@ -847,7 +891,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "neural_rendering",
         page: Page::Picture,
         label: "Neural Rendering (DLSS 5)",
-        about: "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
+        about: "Off by default. Needs DLSS, FSR or XeSS upscaling. RTX 50 cards use the NVIDIA-signed model Omega installs. Costs FPS and VRAM.",
         target: Target::NeuralRendering,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
@@ -947,9 +991,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
+        about: "Adds frames between rendered frames. 5x and 6x require supported DLSS hardware and runtime. FSR is 2x and XeSS is up to 4x on Intel Arc.",
         target: Target::FrameGeneration,
-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
+        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
         when: When::Now,
         env: Some("LARP_FRAME_GENERATION"),
     },
@@ -957,7 +1001,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
+        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside omega.exe; takes effect on restart).",
         target: Target::FrameGenerator,
         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
         when: When::Now,
@@ -1007,7 +1051,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "texture_sharpness",
         page: Page::Picture,
         label: "Texture sharpness",
-        about: "Sharp keeps fine texture detail when upscaling, as the title asks. Soft is one level softer, for grating or fabric that shimmers. Off looks blurry.",
+        about: "Soft (default) matches textures to the output size. Sharp is one level sharper, but car grilles and fabric can shimmer. Off looks blurry.",
         target: Target::TextureSharpness,
         choices: &[c("sharp", 0.0), c("soft", 1.0), c("off", 2.0)],
         when: When::Start("the title's samplers are made with it once, at start"),
@@ -1027,7 +1071,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "full_reflections",
         page: Page::Picture,
         label: "Full-detail reflections",
-        about: "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time.",
+        about: "On by default. Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Off traces them at half detail and saves some GPU time.",
         target: Target::FullReflections,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Start("the title's quality table is changed at the start"),
@@ -1249,8 +1293,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "rain_fix",
         page: Page::Picture,
-        label: "Rain Fix override (F10)",
-        about: "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
+        label: "Rain fix",
+        about: "Corrects rain and rainy skies in free roam. Takes effect at once. Missions and cutscenes keep their own rain.",
         target: Target::RainFix,
         choices: SWITCH,
         when: When::Now,
@@ -1280,7 +1324,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "perf_alerts",
         page: Page::Picture,
         label: "Perf Alerts",
-        about: "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
+        about: "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it while shown). Always shows what limits FPS at the top. Off: none.",
         target: Target::PerfAlerts,
         choices: PERF_ALERTS,
         when: When::Now,
@@ -1440,8 +1484,11 @@ mod tests {
         assert_eq!(def.target, Target::Field { at: 0x660, kind: Kind::U32 });
         assert_eq!(def.env, Some("LARP_FRAME_RATE"));
         let caps: Vec<_> = def.choices.iter().map(|c| (c.text, c.value)).collect();
+        // Omega: the last one sets no limit.
+        let (last, caps) = caps.split_last().unwrap();
+        assert_eq!(*last, ("uncapped", 1000.0));
         assert_eq!(caps, [("20", 20.0), ("30", 30.0), ("40", 40.0), ("60", 60.0), ("120", 120.0)]);
-        for c in def.choices {
+        for c in &def.choices[..caps.len()] {
             assert_eq!(c.text.parse::<f64>().unwrap(), c.value);
             assert_eq!(c.value.fract(), 0.0);
         }
@@ -1512,9 +1559,8 @@ mod tests {
     fn native_mode_and_series_s_help_fit_the_menu() {
         let mode = SETTINGS.iter().find(|s| s.key == "upscaler_mode").unwrap();
         assert!(lines(mode.about, 74) <= 2);
-        assert_eq!(mode.target.layer_default(), None);
-        assert!(mode.about.contains("Series S defaults to Quality"));
-        assert!(mode.about.contains("Series X to Performance"));
+        assert_eq!(mode.target.layer_default(), Some("quality"));
+        assert!(mode.about.contains("Quality by default"));
         assert!(mode.is_default_value("Auto") && mode.is_default_value("default"));
         assert!(!mode.is_default_value("performance"));
         assert!(!SETTINGS.iter().find(|s| s.key == "perf_alerts").unwrap().is_default_value("auto"));
@@ -1564,7 +1610,7 @@ mod tests {
         assert_eq!(def.when, When::Now);
         assert_eq!(def.choices, SWITCH);
         assert_eq!(def.env, None, "the launcher must not lock the F10 switch");
-        assert_eq!(def.target.layer_default(), Some("launcher"));
+        assert_eq!(def.target.layer_default(), Some("on"));
         assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
         assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
     }
@@ -1629,11 +1675,11 @@ mod tests {
     }
 
     #[test]
-    fn perf_alerts_is_a_live_settings_only_option_defaulting_to_auto() {
+    fn perf_alerts_is_a_live_settings_only_option_defaulting_to_off() {
         let def = SETTINGS.iter().find(|s| s.key == "perf_alerts").unwrap();
         assert_eq!(def.page, Page::Picture);
         assert_eq!(def.target, Target::PerfAlerts);
-        assert_eq!(def.target.layer_default(), Some("auto"));
+        assert_eq!(def.target.layer_default(), Some("off"));
         assert_eq!(def.when, When::Now);
         assert_eq!(def.env, None, "settings.ini only: no launch variable, no cache key");
         assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
@@ -1706,7 +1752,7 @@ mod tests {
         for choice in reach.choices {
             assert_eq!(choice.text.parse::<f64>().unwrap(), choice.value);
         }
-        assert!(SETTINGS.iter().all(|s| !s.ini_only()));
+        assert!(SETTINGS.iter().all(|s| s.ini_only() == (s.key == "panel_key")));
     }
 
     #[test]

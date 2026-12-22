@@ -10,6 +10,7 @@ macro_rules! percentages {
     };
 }
 
+#[allow(dead_code)]
 pub(super) const EXTRA: &[Setting] = &[
     Setting {
         key: "panel_position",
@@ -54,7 +55,8 @@ pub(super) fn apply(def: &Setting, value: Option<f64>) {
     });
     let percent = (value * 100.0).round() as u32;
     match def.key {
-        "panel_key" => crate::modules::gameinput::set_perf_key(value as u8),
+        // Omega: the key is bindings.ini's `StatsOverlay`.
+        "panel_key" => {}
         "panel_position" => overlay::ask_panel_position(PanelPosition::from_index(value as u32)),
         "overlay_opacity" => overlay::ask_overlay_opacity(percent),
         "menu_scale" => overlay::ask_menu_scale(percent),
