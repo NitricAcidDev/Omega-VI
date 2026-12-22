@@ -10,6 +10,13 @@ fixed, the second needs Ray Reconstruction on. Still open are the TV glass
 and the elevator panels, dusk sun glare on water, and FPS. Real play on the
 RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
 
+## Game settings gameplay checks
+
+The Game tab uses the runner's locale, camera, and weather settings. Verify
+one non-default subtitle language and System default in game. Check first
+person, the FOV slider, and the rain override reset on a runner that exposes
+the rain catalog entry. No game was launched during the launcher tests.
+
 ## Launcher could not check Main (22 December 2026)
 
 GitHub allows 60 anonymous API requests an hour from one address. Once they

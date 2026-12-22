@@ -99,7 +99,7 @@ internal sealed partial class Backend
             if (fields.Length < 8 || !Regex.IsMatch(fields[0], @"\A[a-z][a-z0-9_]*\z") ||
                 fields[1] is not ("picture" or "untested") ||
                 fields[6] is not ("" or "LARP_RESOLUTION")) continue;
-            if (fields[0] is "first_person" or "desired_fps") continue;
+            if (fields[0] == "desired_fps") continue;
             bool atLaunch = fields[6] == "LARP_RESOLUTION";
             const string prefix = "@default=";
             bool hasDefault = fields[7].StartsWith(prefix, StringComparison.Ordinal);
@@ -154,6 +154,7 @@ internal sealed partial class Backend
         if (transparency >= 0 && byte.TryParse(fileValues.GetValueOrDefault("OMEGA_PANEL_SEE"), out byte previous))
             rows[transparency] = rows[transparency] with { DefaultValue = $"{Math.Min((int)previous, 100)}%" };
         var quality = rows.Where(CanApplyQuality).Select(row => row.Value).Distinct(StringComparer.Ordinal).ToArray();
+
         return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows,
             qualityAvailable = quality.Length != 0, quality = quality.Length == 1 ? quality[0] : null };
     }

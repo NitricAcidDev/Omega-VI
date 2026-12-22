@@ -9,6 +9,21 @@ Verify that the page remains visible beside the game, with its current
 settings and update status intact. Check WebView2's present rate separately
 before attributing any gameplay FPS impact.
 
+## Game settings
+
+**Settings → Game** uses the active profile. The language dropdown forwards
+the selected game locale through the runner’s launch environment. System
+default clears the override. Skip intro and dynamic weather use the same
+saved settings as their previous rows. First person and field of view use
+the runner’s existing settings catalog and configuration file. The slider
+is available when first person is enabled. Graphics presets keep the
+camera and rain settings as they are.
+
+On runners that advertise rain support, the launcher supplies the default
+for the rain fix. A saved in-game override appears below it, with an option
+to follow the launcher. This follows the upstream game-settings arrangement
+at b588207e. **Owned content** links to official Xbox purchase history.
+
 ## Developer launcher
 
 A launcher inside a Git checkout is the developer launcher
