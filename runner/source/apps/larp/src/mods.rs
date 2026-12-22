@@ -118,6 +118,8 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
     }
 }
 
+/// The folders mods are read from, in order: `LARP_MODS_DIR` when set, then
+/// `mods` beside the executable, then the optional custom mods folder.
 fn mod_dirs() -> Vec<PathBuf> {
     mod_dirs_from(
         std::env::var_os("LARP_MODS_DIR").map(PathBuf::from),
@@ -136,8 +138,24 @@ fn mod_dirs_from(env_dir: Option<PathBuf>, only: bool, exe_mods: Option<PathBuf>
             return dirs;
         }
     }
+    if std::env::var_os("OMEGA_EXCLUSIVE_MODS").is_some_and(|value| value == "1")
+        || std::env::var_os("OMEGA_SANDBOX").is_some_and(|value| value == "1")
+    {
+        return dirs;
+    }
+    if let Some(dir) = std::env::var_os("OMEGA_STORY_MODS_DIR").map(PathBuf::from) {
+        if dir.is_absolute() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
     if let Some(dir) = exe_mods {
         if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if let Some(dir) = std::env::var_os("OMEGA_CUSTOM_MODS_DIR").filter(|dir| !dir.is_empty()) {
+        let dir = PathBuf::from(dir);
+        if dir.is_absolute() && !dirs.contains(&dir) {
             dirs.push(dir);
         }
     }
@@ -227,7 +245,7 @@ pub fn load_mods() {
         tracing::info!("mods: off (LARP_NO_MODS=1)");
         return;
     }
-    let folders: Vec<Vec<PathBuf>> = mod_dirs()
+    let mut folders: Vec<Vec<PathBuf>> = mod_dirs()
         .iter()
         .filter_map(|dir| std::fs::read_dir(dir).ok())
         .map(|entries| {
@@ -238,6 +256,18 @@ pub fn load_mods() {
                 .collect()
         })
         .collect();
+    // Append SafeExit after user mods so ViceHook can initialize first.
+    // A manually installed copy takes priority through normal deduplication.
+    if !std::env::var("OMEGA_SAFE_EXIT").is_ok_and(|v| v.trim() == "0")
+        && !std::env::var("OMEGA_EXCLUSIVE_MODS").is_ok_and(|v| v == "1")
+        && !std::env::var("OMEGA_SESSION_MULTIPLAYER").is_ok_and(|v| v == "1")
+        && let Some(plugin) = std::env::current_exe().ok().and_then(|exe| {
+            exe.parent().map(|dir| dir.join("builtin-mods").join("SafeExit.dll"))
+        })
+        && plugin.is_file()
+    {
+        folders.push(vec![plugin]);
+    }
     load_folders(folders, load_library, |event| match event {
         ModEvent::Loaded(dll) => {
             let name = file_stem(&dll);

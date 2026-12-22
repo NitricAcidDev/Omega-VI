@@ -311,6 +311,7 @@ dependencies = [
  "larp-pipeline",
  "larp-shader",
  "larp-tracy",
+ "opus-pure",
  "serde",
  "serde_json",
  "smallvec",
