@@ -11,8 +11,10 @@ repo, beside the checkout), `docs/HANDOFF-launcher.md`, `docs/HANDOFF-v425-perfo
 
 - **Start here.** The [Claude handoff prompt](docs/claude-handoff-prompt.md)
   links the current notes and gives the next agent the operating constraints.
-- **Shipped builds.** [Stable v1.6.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.6.0)
-  is tagged at 9e1e77b0. The [verified Nightly at 8c34ecb8](https://github.com/NitricAcidDev/Omega-VI/releases/tag/nightly-8c34ecb871d865446205c2518317b6f2b0ee5fd9)
+- **Shipped builds.** [Stable v1.7.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v1.7.0)
+  is tagged at a596456f since 22 December 2026 and holds GitHub's own build of
+  that commit. [What was tested](docs/HANDOFF-launcher.md#stable-v170). The
+  earlier [verified Nightly at 8c34ecb8](https://github.com/NitricAcidDev/Omega-VI/releases/tag/nightly-8c34ecb871d865446205c2518317b6f2b0ee5fd9)
   includes the pinned launcher fallback, matching runner and launcher
   versions, Chapter 1 Sandbox wording, and the new mod defaults. The Nightly
   was packaged locally from the tested runner and the exact Main commit.

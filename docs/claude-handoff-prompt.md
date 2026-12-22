@@ -16,9 +16,9 @@ Do not launch the game or a benchmark without the owner's approval.
 Use isolated storage for install checks and leave the owner's saves and
 settings in place.
 
-Stable v1.6.0 was released at 9e1e77b0. Its fresh runner install passed
-in isolated storage. If a v1.5.0 launcher rejects the runner manifest,
-have the user open the v1.6.0 standalone EXE directly and select Set up
+Stable v1.7.0 was released at a596456f on 22 December 2026. The launcher
+handoff lists what was tested. If a v1.5.0 launcher rejects the runner manifest,
+have the user open the v1.7.0 standalone EXE directly and select Set up
 runner. The verified Nightly at 8c34ecb8 adds the API-rate-limit fallback
 for Stable, the shared version label, the Chapter 1 Sandbox caption, and
 new profiles with optional mods off except installed Kerosene in Sandbox.
@@ -27,7 +27,7 @@ Pinned and standalone Runner NG launchers share the Stable installer.
 Use docs/HANDOFF-launcher.md as the verification record. Next, check a
 GitHub Nightly cold build and then a cache hit on unchanged runner inputs.
 Verify the exact commit tag, both asset digests, and that Stable's latest
-release stayed v1.6.0. If publication reports a permission error, inspect
+release stayed v1.7.0. If publication reports a permission error, inspect
 whether the exact tag exists and see the documented credential scope.
 Never use personal credentials as a workflow secret without approval.
 
