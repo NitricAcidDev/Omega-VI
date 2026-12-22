@@ -13,6 +13,22 @@ a few lines there.
 `Build-Omega.ps1` runs the second one. Close the game first: nothing builds or installs while
 `omega.exe` runs. Scripts exit by themselves.
 
+## Building from a local source tree
+
+If the base repository cannot be fetched, or you would rather edit code than write patches, make a
+local tree once from the copy the build already cached (or pass `-Upstream <clone>`):
+
+```powershell
+.\scripts\Build-OmegaRunnerNG.ps1 -MakeLocalSource <folder outside the checkout>
+```
+
+It commits the base source plus the committed patches there and records the folder in
+`runner/local.json` (git-ignored). Later builds on this machine compile that tree as it stands,
+uncommitted edits included. A patch that arrives in `runner/patches` afterwards is put into the tree
+by the next build. The tree exists only on this machine: back it up, do not add it to this
+repository, and note that GitHub builds and release packaging do not see edits made in it.
+Remove `source` from `runner/local.json` to go back to patching.
+
 ## Layout
 
 | Path | What it is |
