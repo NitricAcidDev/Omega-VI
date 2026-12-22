@@ -150,9 +150,16 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
 - **Home** has the picture presets (1440p → 4K, 960p → 1440p, 1080p → 1440p, 720p → 1080p,
   540p → 1080p, and 1080p, 1440p and 4K native; each sets the console, the Series X picture and
   the DLSS mode), quick settings, the Meritline card and **Launch**.
-- **Quality presets** under Settings → Quality save your own graphics settings by name. Home lists
-  them once you have one. New installations start with the game's own reflection settings and with
-  Ray Reconstruction and Neural Rendering off.
+- **Quality preset** is available on Home and under Settings → Quality.
+  New installations start on **Omega FPS**, which uses the game's reflection
+  defaults and turns off Ray Reconstruction and Neural Rendering.
+  **Omega Quality (Experimental)** enables Omega's reflection tuning and
+  can increase frame times. Existing preset selections are retained.
+  **Max FPS**, **Performance**, **Balanced** and **Quality** are in the same list, and
+  **Add preset…** at its end saves your current settings as your own preset. The four set
+  the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave
+  reflection tuning, Ray Reconstruction and Neural Rendering as they are. The four presets follow
+  those of the upstream runner's launcher (GPL-3.0).
 - **Settings** lists every setting with search, grouped as display and upscaling, keyboard and
   mouse, lighting and materials, performance, runner and launch, and folders. A dot marks a
   setting changed from its default and its arrow sets it back. Edits made in the in-game F1 menu

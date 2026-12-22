@@ -43,7 +43,7 @@ internal sealed partial class Backend
     private object SetProMode(JsonObject args)
     {
         RequirePresetIdle();
-        InitializeGraphicsDefaults();
+        InitializeDefaultQualityPreset();
         var catalog = PreviewCatalog(PreviewRunnerExe());
         if (catalog.Length == 0)
             throw new InvalidOperationException("Install the runner before choosing PS5 Pro.");
