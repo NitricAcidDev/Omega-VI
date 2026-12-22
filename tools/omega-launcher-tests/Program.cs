@@ -312,6 +312,19 @@ Check(!runnerStart.Environment.ContainsKey("LARP_bad") && !runnerStart.Environme
       runnerStart.Environment["OMEGA_TEST_UNTOUCHED"] == "keep" && runnerStart.Environment["PATH"] == "sentinel",
       "Runner environment rejects unsafe settings and preserves unrelated values");
 
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>
+{
+    ["OMEGA_ENV_LARP_GAME_LANGUAGE"] = "es-MX",
+    ["OMEGA_ENV_LARP_WEATHER_FIX"] = "1",
+    ["OMEGA_ENV_LARP_RAIN_FIX"] = "0",
+});
+Check(runnerStart.Environment["LARP_GAME_LANGUAGE"] == "es-MX" &&
+    runnerStart.Environment["LARP_WEATHER_FIX"] == "1" && runnerStart.Environment["LARP_RAIN_FIX"] == "0",
+    "Game settings forward the selected locale and both weather switches");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_ENV_LARP_GAME_LANGUAGE"] = "" });
+Check(!runnerStart.Environment.ContainsKey("LARP_GAME_LANGUAGE") && runnerStart.Environment["LARP_RAIN_FIX"] == "0",
+    "System default clears the game locale and keeps independent weather settings");
+
 // Ordering: numeric per part, not text; v-prefix ignored; pre-releases below the release.
 // SixM selects the setup for the release tag and rejects untrusted or unverified assets.
 const string sixMSetupUrl = "https://github.com/PlaySixM/launcher/releases/download/v9.2.7/SixM-Setup-v9.2.7.exe";

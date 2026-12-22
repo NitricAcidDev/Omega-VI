@@ -158,7 +158,6 @@ const SECTIONS = [
       { key: "OMEGA_NO_SCREEN_OVERLAY", label: "Screen overlay", type: "toggle", choices: ["1", ""], def: "", help: "Off: No full-screen texture over the picture. Experiment against a dark band at the top." },
       { key: "OMEGA_NO_LENS_FLARE", label: "Lens flare", type: "toggle", choices: ["1", ""], def: "", help: "Off: No lens flare. Needs the 1.0.2.1 game executable." },
       { key: "OMEGA_NO_DOF", label: "Depth of field", type: "toggle", choices: ["1", ""], def: "", help: "Off: No blur of what is nearer or farther than the focus." },
-      { key: "OMEGA_ENV_LARP_WEATHER_FIX", label: "Weather fix", type: "toggle", choices: ["", "1"], def: "", env: "LARP_WEATHER_FIX", previewOnly: true, status: "experimental", help: "Keeps story-mode weather changing with the seasons, on the supported game build. Leave Kerosene’s Fix Game Weather off with it. Applies at the next start." },
     ],
   },
   {
@@ -218,6 +217,21 @@ const SECTIONS = [
     ],
   },
   {
+    id: "game", title: "Game", icon: "effects",
+    items: [
+      { key: "OMEGA_ENV_LARP_GAME_LANGUAGE", label: "Game language", type: "choice", choices: [
+        ["", "System default"], ["en-US", "English"], ["fr-FR", "Français"], ["de-DE", "Deutsch"],
+        ["it-IT", "Italiano"], ["es-ES", "Español (España)"], ["es-MX", "Español (Latinoamérica)"],
+        ["pt-BR", "Português (Brasil)"], ["pt-PT", "Português (Portugal)"], ["ru-RU", "Русский"],
+        ["pl-PL", "Polski"], ["ko-KR", "한국어"], ["zh-CN", "简体中文"], ["zh-TW", "繁體中文"]],
+        def: "", env: "LARP_GAME_LANGUAGE", previewOnly: true, help: "Changes game text and subtitles at the next launch." },
+      { key: "OMEGA_SKIP_BINK", label: "Skip intro videos", type: "toggle", choices: ["", "1"], def: "", help: "Skips the logos and intro videos at the start. Videos during play still play." },
+      { key: "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH", label: "First person uses the game's own view switch", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FIRST_PERSON_GAME_SWITCH", previewOnly: true, help: "On: first person asks the game to change view, as Kerosene does, instead of making a second camera. Off: the old camera. Applies at the next start." },
+      { key: "OMEGA_ENV_LARP_WEATHER_FIX", label: "Dynamic weather fix", type: "toggle", choices: ["", "1"], def: "", env: "LARP_WEATHER_FIX", previewOnly: true, status: "experimental", help: "Keeps story-mode weather changing with the seasons, on the supported game build. Leave Kerosene’s Fix Game Weather off with it. Applies at the next start." },
+      { key: "OMEGA_ENV_LARP_RAIN_FIX", label: "Rain fix", type: "toggle", choices: ["0", "1"], def: "1", env: "LARP_RAIN_FIX", when: "gameRainFix", previewOnly: true, status: "experimental", help: "Restores missing rain in free roam on supported game builds. Applies at the next launch unless an in-game override is active." },
+    ],
+  },
+  {
     id: "display", title: "Display and info", icon: "display",
     items: [
       { key: "OMEGA_ADVISOR", label: "What limits FPS (F2)", type: "toggle", choices: ["0", "1"], def: "0", live: true, help: "A line at the top says what holds the frame rate back (the card, the CPU, shaders still being made) and what may help. F2 turns it on or off while you play." },
@@ -226,7 +240,6 @@ const SECTIONS = [
       { key: "OMEGA_FULLSCREEN", label: "Borderless fullscreen", type: "toggle", choices: ON, def: "", live: true, help: "F11 in game." },
       { key: "OMEGA_HDR", label: "HDR (turn on Windows HDR)", type: "toggle", choices: ["", "1"], def: "", help: "On: The game renders HDR for your screen's brightness. Turn on HDR in Windows first. Off: SDR, as before." },
       { key: "OMEGA_MENU_LANGUAGE", label: "Interface language", type: "choice", choices: [["auto", "System language"], ["en", "English"], ["zh-CN", "简体中文 (Chinese)"]], def: "auto", help: "The language of the runner's menus and startup messages. Restart to apply." },
-      { key: "OMEGA_SKIP_BINK", label: "Skip intro videos", type: "toggle", choices: ["", "1"], def: "", help: "Skips the logos and intro videos at the start. Videos during play still play." },
     ],
   },
   {
@@ -278,8 +291,7 @@ const SECTIONS = [
       { key: "OMEGA_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
       { key: "DARNER_MOUSE_SENS", label: "Mouse look speed", type: "choice", choices: [["0.00075", "0.5×"], ["0.001125", "0.75×"], ["0.0015", "1×"], ["0.00225", "1.5×"], ["0.003", "2×"], ["0.0045", "3×"]], def: "0.0015" },
       { key: "DARNER_MOUSE_INVERT_Y", label: "Invert mouse Y", type: "toggle", choices: ON, def: "" },
-      { type: "heading", label: "Camera", help: "On by default, each with an off switch that restores the older behaviour. Apply at the next start." },
-      { key: "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH", label: "First person uses the game's own view switch", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FIRST_PERSON_GAME_SWITCH", previewOnly: true, help: "Patch 89. On: first person asks the game to change view, as Kerosene does, instead of making a second camera. Off: the old camera. Applies at the next start." },
+
       { type: "heading", label: "Keyboard and mouse actions", help: "On by default, each with an off switch that restores the older behaviour. Apply at the next start." },
       { key: "OMEGA_ENV_OMEGA_PAD_A_ALL", label: "Controller A on every action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PAD_A_ALL", previewOnly: true, help: "Gives the keys the same actions as pad A in every place the foot layout uses it. Applies at the next start." },
       { key: "OMEGA_ENV_OMEGA_MELEE_A", label: "Melee on A", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_MELEE_A", previewOnly: true, help: "Pad A also does the melee actions, with the prompt showing the sprint key. Applies at the next start." },

@@ -122,7 +122,7 @@ internal sealed partial class Backend
     }
 
     private static bool PresetGraphicsKey(PreviewSetting row) =>
-        row.Key is not ("discord_presence" or "stats_transparency" or "panel_scale" or "first_person_fov");
+        row.Key is not ("discord_presence" or "stats_transparency" or "panel_scale" or "first_person" or "first_person_fov" or "rain_fix");
 
     private void RequirePresetIdle()
     {

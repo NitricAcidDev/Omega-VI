@@ -63,7 +63,7 @@ function isDefault(item) {
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
-  if (item.local) return !item.disabled;
+  if (item.local) return !item.disabled && (!item.enabled || item.enabled());
   if (state.previewSelected && (PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
   if (current(byKey.OMEGA_RT_RESOLVE) === "1" &&
       ["OMEGA_AMBIENT", "OMEGA_AMBIENT_AIR", "OMEGA_AMBIENT_SPECULAR"].includes(item.key)) return false;
@@ -137,6 +137,30 @@ function toggle(item, onChange) {
     b.setAttribute("aria-checked", String(launcher ? !!v : v !== off));
   };
   return b;
+}
+
+function rangeSetting(item, onChange) {
+  const wrap = el("div", "range-setting control");
+  const input = el("input");
+  input.type = "range";
+  input.min = "0";
+  input.max = String(item.choices.length);
+  input.step = "1";
+  input.setAttribute("aria-label", item.label);
+  const value = el("span", "range-value");
+  const choices = [["", item.emptyLabel], ...item.choices];
+  const show = () => {
+    value.textContent = choices[Number(input.value)][1];
+    input.setAttribute("aria-valuetext", value.textContent);
+  };
+  input.oninput = show;
+  input.onchange = () => { if (enabled(item)) onChange(choices[Number(input.value)][0]); };
+  wrap.refresh = () => {
+    input.value = String(Math.max(0, choices.findIndex(([key]) => key === current(item))));
+    show();
+  };
+  wrap.append(input, value);
+  return wrap;
 }
 
 let openMenu = null;
@@ -336,7 +360,11 @@ function row(item, compact) {
   text.dataset.tip = "";
   text.tip = () => settingTip(item);
   const change = item.onChange || (v => set(item.key, v));
-  const control = item.type === "toggle" ? toggle(item, change) : item.type === "folder" ? folder(item, change) : item.type === "storage" ? storage(item, change) : item.type === "key" ? keyCapture(item, change) : select(item, change);
+  const control = item.type === "toggle" ? toggle(item, change)
+    : item.type === "range" ? rangeSetting(item, change)
+    : item.type === "folder" ? folder(item, change)
+    : item.type === "storage" ? storage(item, change)
+    : item.type === "key" ? keyCapture(item, change) : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
   reset.title = "Back to the default";
@@ -1010,6 +1038,7 @@ async function changeQualityPreset(command, args, done) {
 const QUALITY_PAGES = ["picture", "neural", "lighting", "reflections", "effects", "framegen", "game-quality"];
 const SETTINGS_GROUPS = [
   ["Quality", QUALITY_PAGES],
+  ["Game", ["game"]],
   ["Controls & HUD", ["controls", "display", "stats"]],
   ["System", ["memory", "runner", "folders"]],
   ["Advanced", ["advanced-ng", "advanced", "tools"]],
@@ -1158,24 +1187,32 @@ function buildPreviewGraphics() {
     const fixedDefault = equivalentDefault === setting.defaultValue && setting.choices.includes(equivalentDefault)
       ? equivalentDefault : "";
     const stockMode = setting.key === "upscaler_mode";
+    const fov = setting.key === "first_person_fov";
+    const rainOverride = setting.key === "rain_fix";
+    const camera = fov ? result.rows.find(row => row.key === "first_person") : null;
     const label = inherited || (setting.defaultValue
       ? (stockMode || setting.page === "untested" ? "Title default" : "Default") + " (" + display(setting.defaultValue) + ")"
       : setting.page === "untested" || stockMode ? "Title default" : "Default");
     const detail = [setting.help, timing, setting.reason].filter(Boolean).join(" ");
     const help = SHORT_GRAPHICS_HELP[setting.key] ||
       (setting.help?.match(/^.{0,115}?(?:[.!?](?=\s|$)|$)/)?.[0] ?? "See details for how this setting applies.");
-    const switchable = setting.choices.length === 2 &&
+    const switchable = !rainOverride && setting.choices.length === 2 &&
       setting.choices.includes("off") && setting.choices.includes("on") &&
       ["off", "on"].includes(setting.defaultValue);
-    const inheritedChoice = !isRt && !fixedDefault && setting.choices.includes(setting.defaultValue)
+    const inheritedChoice = !isRt && !rainOverride && !fixedDefault && setting.choices.includes(setting.defaultValue)
       ? setting.defaultValue : null;
     const options = setting.choices.filter(value => value !== inheritedChoice);
     const item = {
       local: true, key: setting.key, label: labelText,
       get: () => isRt ? setting.value || "hardware" : setting.value === inheritedChoice ? "" : setting.value || fixedDefault,
-      def: isRt ? "hardware" : fixedDefault, type: switchable ? "toggle" : "choice", disabled: result.playing && setting.key !== "discord_presence",
-      defaultValue: setting.defaultValue, emptyLabel: label,
-      choices: switchable ? ["off", "on"] : options.map(value => [value, isRt ? (value === "hardware" ? "Hardware (RTX)" : "Off") : display(value)]),
+      def: isRt ? "hardware" : fixedDefault, type: fov ? "range" : switchable ? "toggle" : "choice",
+      disabled: result.playing && setting.key !== "discord_presence",
+      enabled: camera ? () => (camera.value || camera.defaultValue) === "on" : null,
+      defaultValue: setting.defaultValue,
+      emptyLabel: fov ? "Default" : rainOverride ? "Follow launcher" : label,
+      choices: switchable ? ["off", "on"] : options.map(value =>
+        [value, fov ? (value === "default" || value === "game" ? "Default" : value + "°")
+          : isRt ? (value === "hardware" ? "Hardware (RTX)" : "Off") : display(value)]),
       help, detail,
       test: setting.page === "untested",
       async onChange(value) {
@@ -1186,12 +1223,14 @@ function buildPreviewGraphics() {
         try {
           await call("previewSet", { key: setting.key, value });
           setting.value = value;
+          if (setting.key === "first_person")
+            for (const peer of menuRows.get("first_person_fov") || []) peer.control.refresh();
           if (setting.key === "neural_rendering")
             for (const [key, others] of menuRows)
               if (key.startsWith("neural_rendering_")) for (const other of others) other.control.refresh();
           updateQualityPickers();
           if (setting.key.startsWith("neural_rendering_")) neuralReset(result);
-          if (setting.key === "resolution" || setting.key === "upscaler" ||
+          if (setting.key === "resolution" || setting.key === "upscaler" || rainOverride ||
               menuRows.get(setting.key) !== peers || (setting.page === "untested" && !quality.hidden))
             await loadPreviewGraphics();
         } catch (error) {
@@ -1285,7 +1324,9 @@ function buildPreviewGraphics() {
         if (setting) quickGraphics.append(graphicsRow(setting, result, true));
       }
       $$("#sections .setting").filter(row => row.previewGraphic).forEach(row => row.remove());
+      info.gameRainFix = result.rows.some(setting => setting.key === "rain_fix");
       for (const setting of result.rows) {
+        if (setting.key === "rain_fix" && (!setting.value || setting.value === "default")) continue;
         const category = PREVIEW_SECTIONS[setting.key] || (setting.page === "untested" ? "game-quality" : "picture");
         const host = category === "game-quality" ? list : $("#section-" + category + " .section-body");
         host.append(graphicsRow(setting, result, false));
@@ -1328,6 +1369,7 @@ const SHORT_GRAPHICS_HELP = {
   full_reflections: "Traces reflections at full detail. Costs some FPS. Applies on the next launch.",
   discord_presence: "Shows on Discord that you are playing with Omega VI: the mode (Story, Sandbox or the multiplayer mod) and, online, the server name and how many players are in. No names, addresses or paths. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
+  rain_fix: "An in-game override is active. Choose Follow launcher to use the switch above.",
 };
 const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
@@ -1347,9 +1389,10 @@ const PREVIEW_SECTIONS = {
   texture_sharpness: "picture", anisotropic_filtering: "picture", frame_pacing: "display",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
   heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
-  color_filter: "effects", rain_fix: "effects", full_reflections: "reflections", frame_warp_reach: "framegen",
+  color_filter: "effects", full_reflections: "reflections", frame_warp_reach: "framegen",
+  first_person: "game", first_person_fov: "game", rain_fix: "game",
   hdr_peak_brightness: "display", hdr_black_level: "display", hdr_brightness: "display", hdr_paper_white: "display",
-  perf_alerts: "stats", panel_scale: "stats", first_person_fov: "display", left_stick_sensitivity: "controls", left_stick_curve: "controls",
+  perf_alerts: "stats", panel_scale: "stats", left_stick_sensitivity: "controls", left_stick_curve: "controls",
   right_stick_sensitivity: "controls", right_stick_curve: "controls",
   neural_rendering: "neural", neural_rendering_scale: "neural", neural_rendering_passes: "neural",
   neural_rendering_style: "neural", neural_rendering_strength: "neural", neural_rendering_detail: "neural",
@@ -1358,6 +1401,11 @@ const PREVIEW_SECTIONS = {
 };
 // Headings inside a section, in the order shown. A row in no group stays above the first one.
 const PREVIEW_GROUPS = {
+  game: [
+    ["General", ["OMEGA_ENV_LARP_GAME_LANGUAGE", "OMEGA_SKIP_BINK"]],
+    ["Camera", ["first_person", "first_person_fov", "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH"]],
+    ["Fixes", ["OMEGA_ENV_LARP_WEATHER_FIX", "OMEGA_ENV_LARP_RAIN_FIX", "rain_fix"]],
+  ],
   picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
     ["Upscaling", ["upscaler", "upscaler_mode", "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction"]],
     ["Textures", ["texture_detail", "texture_sharpness", "anisotropic_filtering", "manual_mip_bias"]]],
@@ -1382,6 +1430,8 @@ function groupPreviewRows(id, host) {
     host.append(head);
     for (const member of members) { host.append(member); placed.add(member); }
   }
+  const content = id === "game" && host.querySelector(".game-owned-content");
+  if (content) host.append(content);
 }
 // A heading with every row under it filtered out is hidden with them.
 function tidyGroups() {
@@ -1393,6 +1443,7 @@ function tidyGroups() {
   }
 }
 const PREVIEW_CONTROL_NAMES = {
+  first_person_fov: "First-person field of view", rain_fix: "Rain fix override",
   resolution: "Output resolution", upscaler_sharpening: "Sharpen amount",
   upscaler_sharpener: "Sharpener", frame_rate: "Frame rate cap", manual_mip_bias: "Texture LOD bias",
 };
@@ -1433,6 +1484,15 @@ function buildSettings() {
       if (item.help) group.append(el("small", "help", item.help));
       body.append(group);
     });
+    if (s.id === "game") {
+      const content = el("div", "group-head game-owned-content");
+      const purchases = el("button", "btn", "View Xbox purchases");
+      purchases.type = "button";
+      purchases.onclick = () => run("url", { url: "https://account.microsoft.com/billing/orders" });
+      content.append(el("h4", null, "Owned content"), purchases);
+      body.append(content);
+      groupPreviewRows(s.id, body);
+    }
     card.append(head, body);
     sections.append(card);
     const tab = el("button", null, s.title);
@@ -1485,6 +1545,11 @@ function filter() {
         if (n.classList.contains("setting") && !n.hidden) any = true;
       head.hidden = !any;
     });
+    const content = card.querySelector(".game-owned-content");
+    if (content) {
+      content.hidden = !state.previewSelected || !"owned content xbox purchases add-ons".includes(q);
+      if (!content.hidden) n++;
+    }
     const active = card.dataset.settingsCategory === settingsCategory;
     card.hidden = !active || n === 0;
     if (active) shown += n;
