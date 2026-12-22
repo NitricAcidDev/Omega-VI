@@ -865,6 +865,7 @@ mod start_art;
 pub mod ui_audio;
 mod ui_sounds;
 mod start_font;
+mod omega_card;
 mod omega_hud;
 pub mod omega_menu;
 mod see_through;
@@ -1259,23 +1260,26 @@ mod copy {
             // An unrenderable replacement must not freeze the old panel.
             // Keep retrying transient upload failures on the next present.
             d.panel = None;
-            let omega = if place == Place::Middle {
-                super::omega_menu::draw(&panel, (width, height)).map(|picture| (picture, Look::menu(1)))
-            } else {
-                None
-            };
-            let (picture, look) = match omega {
-                Some(drawn) => drawn,
-                None => {
-                    let look = look_of(&panel)?;
-                    (raster(&panel, look), look)
-                }
-            };
-            let inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
-            d.panel = Some(if place == Place::Corner {
-                prepare_stats(host, &picture, format, texel, inset, Vec::new())?
-            } else {
-                prepare(host, &picture, format, texel, inset)?
+            d.panel = Some(match place {
+                Place::Corner => prepare_corner(&panel, output)?,
+                Place::Middle => match super::omega_menu::draw(&panel, (width, height)) {
+                    Some(card) => {
+                        let mut prepared = prepare(host, &card.picture, format, texel, card.inset)?;
+                        prepared.round = card.round;
+                        prepared
+                    }
+                    None => {
+                        let look = look_of(&panel)?;
+                        prepare(host, &raster(&panel, look), format, texel, 0)?
+                    }
+                },
+                Place::Top | Place::Alert => match super::omega_card::notice(&panel, width, height) {
+                    Some(card) => prepare_stats(host, &card.picture, format, texel, card.inset, card.round)?,
+                    None => {
+                        let look = look_of(&panel)?;
+                        prepare(host, &raster(&panel, look), format, texel, look.px(CORNER_INSET))?
+                    }
+                },
             });
             d.number = number;
         }

@@ -4,6 +4,7 @@ use larp_overlay::text::{Face, TextStyle, baseline, fit, measure};
 use larp_overlay::{Canvas, Point, Rect, Rgb, Size, Theme};
 
 use super::start_font::ui_scale;
+use super::omega_card::{CORNER, Card, INSET, finish, theme};
 use super::{Band, Panel, Picture, Row, Tone, tone};
 
 /// The mark, 64 x 64 straight-alpha RGBA.
@@ -13,28 +14,11 @@ const LOGO_SIDE: usize = 64;
 const PAD: f32 = 16.0;
 const LINE: f32 = 17.0;
 const GUTTER: f32 = 18.0;
-const CORNER: f32 = 10.0;
-const INSET: f32 = 10.0;
 
 const LABEL: TextStyle = TextStyle::new(Face::Regular, 12.5);
 const VALUE: TextStyle = TextStyle::new(Face::SemiBold, 12.5);
 const SMALL: TextStyle = TextStyle::new(Face::Regular, 11.0);
 const SECTION: TextStyle = TextStyle::new(Face::ItalicBold, 12.0);
-
-/// The card, drawn: its picture, its inset from the output's corner, and how
-/// many pixels each of its top rows leaves out at either side (the bottom
-/// rows mirror them).
-pub(super) struct Card {
-    pub picture: Picture,
-    pub inset: u32,
-    pub round: Vec<u32>,
-}
-
-fn theme() -> Theme {
-    // The background and the card colour are the ones the see-through draw
-    // knows as background (see `prepare_stats`).
-    Theme { bg: Rgb([17, 13, 28]), panel: Rgb([24, 18, 40]), ..Theme::parse("vice") }
-}
 
 type Paint<'a> = Box<dyn Fn(&mut Canvas, f32) + 'a>;
 
@@ -346,7 +330,7 @@ fn lay_out<'a>(panel: &'a Panel, t: &'a Theme, width: f32, full: bool) -> Stack<
 
 /// Lays the mark over `picture` in the `side` pixel square at (`x`, `y`),
 /// each pixel the mean of the mark's pixels under it.
-fn mark(picture: &mut Picture, x: u32, y: u32, side: u32) {
+pub(super) fn mark(picture: &mut Picture, x: u32, y: u32, side: u32) {
     let (width, side) = (picture.width as usize, side as usize);
     for dy in 0..side {
         for dx in 0..side {
@@ -407,20 +391,10 @@ pub(super) fn draw(panel: &Panel, width: u32, height: u32) -> Option<Card> {
     for (y, paint) in &stack.items {
         paint(&mut c, *y);
     }
-    c.outline(Rect::new(0.0, 0.0, size.width, size.height), CORNER, 1.0, t.line);
-    let drawn = c.finish(CORNER);
-
-    let rows = (CORNER * scale).ceil() as u32;
-    let round = (0..rows.min(drawn.height / 2))
-        .map(|y| {
-            let row = &drawn.alpha[(y * drawn.width) as usize..][..drawn.width as usize];
-            row.iter().take_while(|&&alpha| alpha < 128).count() as u32
-        })
-        .collect();
-    let mut picture = Picture { width: drawn.width, height: drawn.height, pixels: drawn.pixels };
     let px = |v: f32| (v * scale).round() as u32;
-    mark(&mut picture, px(PAD - 2.0), px(11.0), px(25.0));
-    Some(Card { picture, inset: px(INSET), round })
+    let mut card = finish(c, size, scale, CORNER, px(INSET));
+    mark(&mut card.picture, px(PAD - 2.0), px(11.0), px(25.0));
+    Some(card)
 }
 
 #[cfg(test)]

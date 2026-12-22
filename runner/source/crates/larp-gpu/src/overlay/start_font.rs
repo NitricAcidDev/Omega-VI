@@ -69,11 +69,6 @@ pub(super) const fn layout_scale(pct: u32) -> u32 {
 
 const LEAST_LAYOUT: u32 = 73;
 
-/// How thick a border or a dividing line is at `pct` percent.
-pub(super) const fn border(pct: u32) -> u32 {
-    if pct < 200 { 1 } else { pct / 100 }
-}
-
 /// How far a text's shadow lies from it at `pct` percent.
 pub(super) const fn shadow(pct: u32) -> i32 {
     if pct < 220 { 1 } else { (pct / 110) as i32 }
@@ -468,16 +463,6 @@ impl Canvas {
                 chunk.copy_from_slice(&px);
             }
         }
-    }
-
-    /// A border `thickness` wide round the picture's first `height` rows.
-    pub(super) fn stroke_border(&mut self, thickness: u32, height: u32, col: Rgb) {
-        let t = thickness.max(1);
-        let (w, h) = (self.width, height.min(self.height));
-        self.fill_rect(0, 0, w, t, col);
-        self.fill_rect(0, h.saturating_sub(t), w, h, col);
-        self.fill_rect(0, 0, t, h, col);
-        self.fill_rect(w.saturating_sub(t), 0, w, h, col);
     }
 
     /// A bar `bar_h` high along the top of the first `width` columns, `left`'s colour
