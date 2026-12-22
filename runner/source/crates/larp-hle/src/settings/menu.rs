@@ -68,6 +68,18 @@ const TABS: [&str; 8] = [
 ];
 const CONTROLS_PAGE: usize = 6;
 const PAGE_COUNT: usize = TABS.len();
+/// The pages as the menu shows them, grouped as the launcher's settings are.
+const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 2, 1, 4, 7, 6, 5, 3];
+
+fn next_page(page: usize, forward: bool) -> usize {
+    let at = PAGE_ORDER.iter().position(|&p| p == page).unwrap_or(0);
+    PAGE_ORDER[(at + if forward { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT]
+}
+
+/// A row's description, past the grid's edge: only Omega's menu draws it.
+fn help(text: &str) -> Span {
+    span(COLUMNS, text, Tone::Dim)
+}
 
 pub(super) fn option_page(setting: &larp_game::settings::Setting) -> usize {
     match setting.key {
@@ -459,7 +471,7 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
         Hit::Page(next) => {
             ui_audio::queue(Sound::Choose);
             s.menu.tabs_focused = true;
-            s.menu.page = (s.menu.page + if next { 1 } else { PAGE_COUNT - 1 }) % PAGE_COUNT;
+            s.menu.page = next_page(s.menu.page, next);
         }
         Hit::Tab(page) if page < PAGE_COUNT => {
             ui_audio::queue(Sound::Choose);
@@ -697,9 +709,9 @@ fn act_on_controls(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[CONTROLS_PAGE] = (at + 1) % list.len();
     } else if act & PREV_PAGE != 0 {
-        s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
+        s.menu.page = next_page(s.menu.page, false);
     } else if act & NEXT_PAGE != 0 {
-        s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
+        s.menu.page = next_page(s.menu.page, true);
     } else if act & (LEFT | RIGHT) != 0 {
         let count = control_choice_count(row);
         if count != 0 && mnk::enabled() {
@@ -751,9 +763,9 @@ fn act_on(s: &mut State, act: u32) {
     }
     if s.menu.tabs_focused {
         if act & (LEFT | PREV_PAGE) != 0 {
-            s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
+            s.menu.page = next_page(s.menu.page, false);
         } else if act & (RIGHT | NEXT_PAGE) != 0 {
-            s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
+            s.menu.page = next_page(s.menu.page, true);
         } else if act & (DOWN | CONFIRM) != 0 {
             if act & DOWN != 0 {
                 let page = s.menu.page;
@@ -806,9 +818,9 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[page] = (at + 1) % list.len();
     } else if act & PREV_PAGE != 0 {
-        s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
+        s.menu.page = next_page(page, false);
     } else if act & NEXT_PAGE != 0 {
-        s.menu.page = (page + 1) % PAGE_COUNT;
+        s.menu.page = next_page(page, true);
     } else if act & (LEFT | RIGHT) != 0 {
         let opt = &s.opts[o];
         if opt.menu_env().is_none() {
@@ -1066,7 +1078,7 @@ fn show_controls(s: &State) {
             continue;
         };
         let selected = !s.menu.tabs_focused && top + slot == at;
-        let (label, value, when, _) = control_row_view(item);
+        let (label, value, when, about) = control_row_view(item);
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
         let when_tone = match when {
             "next start" => Tone::Later,
@@ -1081,6 +1093,7 @@ fn show_controls(s: &State) {
             spans.push(span(VALUE_AT, value, Tone::Value));
             spans.push(span(WHEN_AT, when, when_tone));
         }
+        spans.push(help(about));
         rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
     }
 
@@ -1173,7 +1186,9 @@ fn show(s: &mut State) {
         let selected = !s.menu.tabs_focused && top + slot == at;
         if opt.def.target == Target::FirstPersonFov {
             let edit = s.menu.edit.filter(|_| selected);
-            rows.push(fov::row(opt, selected, edit));
+            let mut slider = fov::row(opt, selected, edit);
+            slider.spans.push(help(opt.def.about));
+            rows.push(slider);
             if selected || s.menu.edit.is_none() {
                 s.menu.slider = Some(previous.take().unwrap_or_else(|| fov::Slider::new(top + slot, o)));
             }
@@ -1192,6 +1207,7 @@ fn show(s: &mut State) {
                 spans.push(span(WHEN_AT, w, t));
             }
         }
+        spans.push(help(opt.def.about));
         rows.push(row(
             if selected {
                 Band::Selected
