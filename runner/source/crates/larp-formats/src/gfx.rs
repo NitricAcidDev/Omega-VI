@@ -8,6 +8,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+mod art;
+pub use art::{Layer, Paint};
+
 /// Tag codes of the SWF tag stream.
 const END: u16 = 0;
 const SHOW_FRAME: u16 = 1;
@@ -343,6 +346,20 @@ impl<'a> Movie<'a> {
             .find(|body| u16_at(body, 0) == Some(id))?;
         look(body.get(2..)?)
     }
+
+    /// Omega (runner-231): what the shape `id` paints ([`Layer`]), when one `DefineShape3`
+    /// defines it and its fields can be read.
+    #[must_use]
+    pub fn shape_art(&self, id: u16) -> Option<Vec<Layer>> {
+        if self.shape_counts.get(&id) != Some(&1) {
+            return None;
+        }
+        let body = self
+            .bodies(DEFINE_SHAPE_3)
+            .find(|body| u16_at(body, 0) == Some(id))?;
+        art::read(body.get(2..)?)
+    }
+
 
     /// Whether the movie defines buttons, whose records place characters
     /// this module does not read.

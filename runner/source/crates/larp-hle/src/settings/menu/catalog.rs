@@ -222,7 +222,7 @@ options! {
             "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game's own, lower levels. Applies \
              after a restart, which prepares some shaders again."),
         "full_reflections" => row("Full-detail reflections",
-            "Reflections in water and glass look sharper. Costs some FPS. Applies after a restart."),
+            "On by default. Reflections in water and glass look sharper. Off saves some FPS. Applies after a restart."),
         "draw_scale" => row("Draw distance",
             "How far away objects and grass keep their detail. Below 100%, the game also hides more small objects.")
             .slider(),
