@@ -357,3 +357,11 @@ Each change has an off switch (`NAME=0`). Untimed; the owner tests in play.
 202 and 204 change what the translator writes, so `shaderCacheRevision` in
 `runner/manifest.json` went up. The first start after this update prepares
 the shaders again.
+
+### Reflection tuning off by default (patch 208, 22 December)
+
+`OMEGA_RT_DENOISE` and `OMEGA_RT_DENOISE_HISTORY` are off unless set to `1`,
+so the title keeps its own reflection denoising, history and trace distance.
+Before, both were on unless set to `0`. `OMEGA_THIN_PROBES` still needs
+`OMEGA_RT_DENOISE=1`: Ultra global illumination on its own runs with all its
+probes.

@@ -201,6 +201,16 @@ Check(runnerStart.Environment["OMEGA_RT_DENOISE"] == "0" && runnerStart.Environm
       "Runner environment forwards reflection and performance switches");
 Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "0" && runnerStart.Environment["OMEGA_SIMULATION_STEP"] == "0",
     "Bundled optional mods default to disabled");
+foreach (string key in ReflectionTuning.Keys)
+{
+    Check(ReflectionTuning.Current(key, null) == "0" && ReflectionTuning.Preset(key, fps: true) == "0",
+        "Reflection tuning is off for a new profile and in Omega FPS: " + key);
+    Check(ReflectionTuning.Saved(key, "") == "1" && ReflectionTuning.Saved(key, "0") == "0" &&
+        ReflectionTuning.Saved(key, "1") == "1" && ReflectionTuning.Preset(key, fps: false) == "1",
+        "Reflection tuning keeps saved choices and stays on in Omega Quality: " + key);
+}
+Check(ReflectionTuning.Saved("OMEGA_ENV_OMEGA_GI_MEDIUM", "") == "" && ReflectionTuning.Current("OMEGA_ENV_OMEGA_GI_MEDIUM", null) == "" &&
+    ReflectionTuning.Preset("OMEGA_ENV_OMEGA_GI_MEDIUM", fps: false) == "", "Other graphics switches keep their meaning of empty");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_ENV_OMEGA_SAFE_EXIT"] = "1" });
 Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "1", "An explicit SafeExit choice overrides its default");
 Check(!runnerStart.Environment.ContainsKey("LARP_PINGPONG_EXCHANGE"),

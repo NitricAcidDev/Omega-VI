@@ -187,8 +187,8 @@ const SECTIONS = [
   {
     id: "reflections", title: "Reflections", icon: "sun",
     items: [
-      { key: "OMEGA_ENV_OMEGA_RT_DENOISE", label: "Ray-traced reflection tuning", type: "toggle", choices: ["0", ""], def: "", env: "OMEGA_RT_DENOISE", previewOnly: true, help: "Applies Omega's reflection denoising and trace-distance tuning on the supported game build. Off leaves the game's values. Applies when the game starts." },
-      { key: "OMEGA_ENV_OMEGA_RT_DENOISE_HISTORY", label: "Longer reflection history", type: "toggle", choices: ["0", ""], def: "", env: "OMEGA_RT_DENOISE_HISTORY", previewOnly: true, help: "Reduces grain when Ray-traced reflection tuning is enabled. Applies at the next game launch." },
+      { key: "OMEGA_ENV_OMEGA_RT_DENOISE", label: "Ray-traced reflection tuning", type: "toggle", choices: ["0", "1"], def: "0", env: "OMEGA_RT_DENOISE", previewOnly: true, help: "Applies Omega's reflection denoising and trace-distance tuning on the supported game build. Off leaves the game's values. Applies when the game starts." },
+      { key: "OMEGA_ENV_OMEGA_RT_DENOISE_HISTORY", label: "Longer reflection history", type: "toggle", choices: ["0", "1"], def: "0", env: "OMEGA_RT_DENOISE_HISTORY", previewOnly: true, help: "Reduces grain when Ray-traced reflection tuning is enabled. Applies at the next game launch." },
     ],
   },
   {

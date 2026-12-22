@@ -107,7 +107,8 @@ The live RR off/on/off check used the Bison Chrome, a purple car and a red
 van. It found similar stationary structure across the six-second reversal
 and motion softness in both pans. The title's spatial filters and history
 are active by default regardless of RR. Keep RR fixed for the next test.
-Compare `OMEGA_RT_DENOISE_HISTORY=0` against the current tuning. This
+Compare `OMEGA_RT_DENOISE_HISTORY=0` and `=1` with `OMEGA_RT_DENOISE=1` on
+both sides (both are off by default since 22 December). This
 switch also changes the roughness floor, so isolate history from roughness
 before attributing an improvement to either. Use a daytime scene with
 time held fixed and capture the same pan at the same speed.
