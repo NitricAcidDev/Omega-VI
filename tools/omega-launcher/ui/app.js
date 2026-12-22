@@ -463,13 +463,15 @@ function paintTheme(custom, name) {
   if (custom) for (const [prop, value] of Object.entries(themeColours(custom))) root.style.setProperty(prop, value);
 }
 let theme = THEMES[0];
-function applyTheme(name) {
+let themePicks = 0;
+function applyTheme(name, save = true) {
   const custom = customThemes().find(t => t.id === name);
   theme = custom || THEMES.includes(name) ? name : THEMES[0];
   paintTheme(custom, theme);
   localStorage.setItem("theme", theme);
-  // The in-game menu and overlays follow the launcher's theme.
-  if (host) call("theme", { current: theme, custom: customThemes() }).catch(() => {});
+  themePicks++;
+  // theme.txt is shared with the game's F1 menu (see syncTheme).
+  if (host && save) call("theme", { current: theme, custom: customThemes() }).catch(() => {});
   for (const b of $$("#themeSwatches button")) b.setAttribute("aria-checked", String(b.dataset.themeId === theme));
   $("#themeEdit").hidden = $("#themeRemove").hidden = !custom;
 }
@@ -527,7 +529,23 @@ function buildThemes() {
     close(saved.id);
   };
   list();
-  applyTheme(localStorage.getItem("theme"));
+  applyTheme(localStorage.getItem("theme"), false);
+  if (!host) return;
+  // A theme picked in the game's F1 menu shows here too: on start, on
+  // coming back to the window, and while both are open.
+  async function syncTheme(first) {
+    if (!editor.hidden) return;
+    const picks = themePicks;
+    const shared = await call("themeCurrent").catch(() => "");
+    // "" is a file that could not be read; a pick made here meanwhile wins.
+    if (picks !== themePicks || shared === "") return;
+    const known = shared != null && (THEMES.includes(shared) || customThemes().some(t => t.id === shared));
+    if (first) applyTheme(known ? shared : theme);
+    else if (known && shared !== theme) applyTheme(shared);
+  }
+  syncTheme(true);
+  addEventListener("focus", () => syncTheme());
+  setInterval(syncTheme, 1500);
 }
 buildThemes();
 

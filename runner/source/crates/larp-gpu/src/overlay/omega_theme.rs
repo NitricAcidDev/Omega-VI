@@ -1,9 +1,10 @@
-//! The launcher's themes for the F1 menu and the overlays. The launcher writes
-//! its theme and the custom ones to `%LOCALAPPDATA%\Omega\theme.txt`; a theme
-//! picked in the F1 menu is kept beside it in `theme-game.txt`, and picking the
-//! launcher's own again removes it, so the game follows the launcher.
+//! The launcher's themes for the F1 menu and the overlays, kept in step
+//! through `%LOCALAPPDATA%\Omega\theme.txt`: the launcher writes its theme and
+//! the custom ones there, and a theme picked in the F1 menu rewrites the
+//! file's `current=` line, which the launcher reads back.
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use larp_overlay::{Rgb, Theme};
 
@@ -23,14 +24,13 @@ pub(super) struct Choice {
 
 struct State {
     choices: Vec<Choice>,
-    launcher: String,
-    picked: Option<String>,
+    picked: String,
+    read: Instant,
 }
 
 impl State {
     fn current(&self) -> usize {
-        let wanted = self.picked.as_deref().unwrap_or(&self.launcher);
-        self.choices.iter().position(|c| c.id == wanted).unwrap_or(0)
+        self.choices.iter().position(|c| c.id == self.picked).unwrap_or(0)
     }
 }
 
@@ -96,39 +96,49 @@ fn custom(line: &str) -> Option<Choice> {
     })
 }
 
-fn parse(launcher: &str, picked: &str) -> State {
-    let mut state = State { choices: built_in(), launcher: "omega".into(), picked: None };
-    for line in launcher.lines() {
+fn parse(text: &str) -> State {
+    let mut state = State { choices: built_in(), picked: "omega".into(), read: Instant::now() };
+    for line in text.lines() {
         if let Some(id) = line.strip_prefix("current=") {
-            state.launcher = id.trim().into();
+            state.picked = id.trim().into();
         } else {
             state.choices.extend(custom(line.trim()));
         }
     }
-    let picked = picked.trim();
-    state.picked = state.choices.iter().any(|c| c.id == picked).then(|| picked.into());
     state
 }
 
-fn file(name: &str) -> Option<PathBuf> {
+/// `text` with `id` as its current theme, its other lines as they were.
+fn with_current(text: &str, id: &str) -> String {
+    let others = text.lines().filter(|line| !line.starts_with("current="));
+    std::iter::once(format!("current={id}").as_str()).chain(others).map(|line| format!("{line}\n")).collect()
+}
+
+fn file() -> Option<PathBuf> {
     // Tests draw with the default theme, whatever this PC has picked.
     if cfg!(test) {
         return None;
     }
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Omega").join(name))
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Omega").join("theme.txt"))
 }
 
 fn load() -> State {
-    let read = |name| file(name).and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default();
-    parse(&read("theme.txt"), &read("theme-game.txt"))
+    parse(&file().and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default())
 }
+
+/// How old the reading may get: the launcher may change the theme while the
+/// game runs.
+const STALE: Duration = Duration::from_secs(1);
 
 fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if state.as_ref().is_some_and(|s| s.read.elapsed() >= STALE) {
+        *state = None;
+    }
     f(state.get_or_insert_with(load))
 }
 
-/// Reads the files again: the launcher may have changed them.
+/// Reads the file again.
 pub(super) fn reload() {
     let fresh = load();
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(fresh);
@@ -143,13 +153,17 @@ pub(super) fn choices() -> (Vec<Choice>, usize) {
 pub(super) fn pick(index: usize) {
     with(|s| {
         let Some(id) = s.choices.get(index).map(|c| c.id.clone()) else { return };
-        s.picked = (id != s.launcher).then_some(id);
-        let Some(path) = file("theme-game.txt") else { return };
-        // A theme that cannot be saved still shows until the game closes.
-        let _ = match &s.picked {
-            Some(id) => std::fs::write(path, id),
-            None => std::fs::remove_file(path),
+        s.picked = id;
+        let Some(path) = file() else { return };
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Writing now could drop the custom themes.
+            Err(_) => return,
         };
+        // A theme that cannot be saved still shows for a moment.
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(path, with_current(&text, &s.picked));
     });
 }
 
@@ -184,15 +198,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn omega_theme_follows_the_launcher_and_a_pick_in_the_game() {
+    fn omega_theme_is_shared_with_the_launcher() {
         let file = "current=custom-1\ncustom-1|Mine|#101018|#4cc9f0|#7b61ff\nbroken|x|red|blue|green\n";
-        let state = parse(file, "");
+        let state = parse(file);
         assert_eq!(state.choices.len(), 6);
         assert_eq!(state.choices[state.current()].name, "Mine");
         assert_eq!(colours(&state.choices[state.current()]).accent, Rgb::hex(0x4cc9f0));
-        let state = parse(file, "ocean\n");
-        assert_eq!(state.choices[state.current()].id, "ocean");
-        let state = parse("", "gone");
+        // A pick in the game keeps the custom themes and is read back.
+        let picked = with_current(file, "ocean");
+        assert!(picked.starts_with("current=ocean\ncustom-1|Mine|"));
+        let state = parse(&picked);
+        assert_eq!((state.choices.len(), state.choices[state.current()].id.as_str()), (6, "ocean"));
+        assert_eq!(with_current("", "black"), "current=black\n");
+        let state = parse("current=gone");
         assert_eq!(state.choices[state.current()].id, "omega");
     }
 
