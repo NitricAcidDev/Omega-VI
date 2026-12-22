@@ -1,7 +1,7 @@
 //! The layer's settings for the title (`larp_game::settings`): the
 //! settings file beside the saves, the values it gives put into the
 //! title's settings blocks at the title's own points, and the menu over
-//! the game that changes them (F10, [`input`]).
+//! the game that changes them (F1, [`input`]).
 //!
 //! How a value reaches the title: at the entry of every
 //! `frame_settings_mgr_apply` ([`applying`]), the block the title is about
@@ -37,11 +37,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use larp_game::hooks::SettingsManager;
 use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
-#[cfg(test)]
-pub(crate) use menu::first_binding_row;
-pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, RESET, SCRIPT_BACK, input_with_pad_ids, pointer, suspend};
+pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids};
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
+    BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TAB_FOCUS, TOGGLE, UP, input,
     input_with_keys,
 };
 
@@ -68,8 +66,60 @@ struct Opt {
     env: Option<(String, f64)>,
 }
 
+/// Omega: the console's ray-traced sun shadows are Low, which leaves leaf gaps and
+/// moving shadows pulsing; Medium traces more rays. `OMEGA_SUN_SHADOWS=0` keeps Low.
+fn medium_sun_shadows() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_SUN_SHADOWS").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Medium GI traces at half render resolution. `OMEGA_GI_MEDIUM=0` restores
+/// the previous Ultra/Medium selection.
+fn medium_gi_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_GI_MEDIUM").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Omega: the console profile traces reflections at half the render size (global
+/// illumination Medium); Ultra traces them at full size and also makes the probes denser.
+/// `OMEGA_FULL_RES_REFLECTIONS=0` keeps the console value.
+fn full_res_reflections() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_FULL_RES_REFLECTIONS").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Two screen-space reflection samples reduce the resolve work. `OMEGA_SSR_SAMPLES=0`
+/// restores the console profile's four samples.
+fn fewer_ssr_samples() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_SSR_SAMPLES").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Omega: the console profile ships a 512x256 water reflection and 2 screen-space
+/// samples, which show as grainy, soft water at 4K. Used where the file and the
+/// environment leave the option on the title's own value.
+/// `OMEGA_REFLECTION_DEFAULTS=0` keeps the console's values.
+fn omega_reflection_default(key: &str) -> Option<f64> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| !std::env::var("OMEGA_REFLECTION_DEFAULTS").is_ok_and(|v| v.trim() == "0"));
+    if !on {
+        return None;
+    }
+    match key {
+        "water_reflection_res_x" => Some(2048.0),
+        "water_reflection_res_y" => Some(1024.0),
+        "rt_directional_shadows" if medium_sun_shadows() => Some(1.0),
+        "ssro_sample_count" => Some(if fewer_ssr_samples() { 2.0 } else { 4.0 }),
+        "global_illumination_quality" if medium_gi_on() => Some(2.0),
+        "global_illumination_quality" if full_res_reflections() => Some(3.0),
+        _ => None,
+    }
+}
+
 fn definitions() -> impl Iterator<Item = &'static Setting> {
-    SETTINGS.iter().chain(panels::EXTRA)
+    // Omega's panels have their own place, size and transparency, so the
+    // options for those ([`panels::EXTRA`]) are left out.
+    SETTINGS.iter()
 }
 
 fn layer_default(def: &Setting) -> Option<&'static str> {
@@ -102,12 +152,19 @@ fn queue_taa_for_switch(opts: &mut [Opt]) -> bool {
 }
 
 impl Opt {
+    // Omega owns the launch-time resolution file. Keep the current output
+    // in env for the title, while the menu edits the next launch's value.
+    fn menu_env(&self) -> Option<&(String, f64)> {
+        if self.def.at_launch() { None } else { self.env.as_ref() }
+    }
+
     /// The number this run writes, if any.
     fn written(&self) -> Option<f64> {
         self.env
             .as_ref()
             .map(|e| e.1)
             .or_else(|| self.running.map(|i| self.def.choices[i].value))
+            .or_else(|| omega_reflection_default(self.def.key))
     }
 
     // A live block may already contain our zero from native TAAU. Use
@@ -159,9 +216,8 @@ impl Opt {
                 "Game Default (TAAU)".to_owned()
             }
             Some(i) => self.def.choices[i].text.to_owned(),
-            None if self.def.target == Target::UpscalerScale => {
-                let scale = larp_gpu::dlss::default_scale(crate::console::current());
-                format!("default ({})", self.number(f64::from(scale)))
+            None if self.def.target == Target::StatsTransparency => {
+                format!("default ({}%)", larp_gpu::overlay::default_stats_transparency())
             }
             None if let Some(ours) = layer_default(self.def) => format!("default ({ours})"),
             None => match self.title {
@@ -214,7 +270,8 @@ pub fn first_person_fov() -> Option<f32> {
 }
 
 /// Read once by `apps/larp`, before the title starts.
-static FULL_REFLECTIONS: AtomicBool = AtomicBool::new(false);
+// Omega: on by default.
+static FULL_REFLECTIONS: AtomicBool = AtomicBool::new(true);
 
 /// Whether reflections are asked for at full detail at every quality level.
 pub fn full_reflections() -> bool {
@@ -368,6 +425,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::RayReconstruction
         | Target::ScreenEffect(_)
         | Target::Hdr
+        | Target::Vsync
+        | Target::DiscordPresence
         | Target::FramePacing
         | Target::AnisotropicFiltering
         | Target::FullReflections => {
@@ -400,6 +459,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::RainFix
         | Target::StickSensitivity(_)
         | Target::StickCurve(_)
+        | Target::StatsTransparency
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
@@ -470,8 +530,13 @@ fn ours(def: &Setting, value: Option<f64>) {
             larp_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
         }
         Target::Upscaler => larp_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
-        Target::UpscalerScale => larp_gpu::dlss::ask_scale(value),
-        Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.2)),
+        Target::UpscalerScale => larp_gpu::dlss::ask_scale(Some(value.unwrap_or_else(|| {
+            // Omega: Quality (the console's picture) on both consoles; Vodka's own
+            // Series X default was Performance. `OMEGA_FULL_RENDER_SCALE=0` gives that back.
+            let full = !std::env::var("OMEGA_FULL_RENDER_SCALE").is_ok_and(|v| v.trim() == "0");
+            if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS || full { 2.0 / 3.0 } else { 0.5 }
+        }))),
+        Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.4)),
         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
         Target::NeuralRendering => larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
@@ -489,9 +554,9 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         // Read once, with the first sampler and with the device.
-        Target::TextureSharpness => larp_gpu::ask_texture_sharpness(value.unwrap_or(0.0) as u32),
+        Target::TextureSharpness => larp_gpu::ask_texture_sharpness(value.unwrap_or(1.0) as u32),
         Target::AnisotropicFiltering => larp_gpu::ask_aniso16(value != Some(0.0)),
-        Target::FullReflections => FULL_REFLECTIONS.store(value == Some(1.0), Ordering::Relaxed),
+        Target::FullReflections => FULL_REFLECTIONS.store(value.is_none_or(|v| v >= 0.5), Ordering::Relaxed),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
         // Read once, at the first translation; the aim vignette by `apps/larp` through
@@ -508,7 +573,10 @@ fn ours(def: &Setting, value: Option<f64>) {
         }
         // Borderless fullscreen by default unless windowed is chosen.
         Target::DisplayMode => larp_gpu::ask_display_mode(value.is_none_or(|v| v >= 0.5)),
+        Target::StatsTransparency => larp_gpu::overlay::set_stats_transparency(value.map(|percent| percent as u8)),
         Target::Hdr => larp_gpu::hdr::ask_hdr(value.is_some_and(|v| v >= 0.5)),
+        Target::Vsync => larp_gpu::ask_vsync(value.map(|v| v >= 0.5)),
+        Target::DiscordPresence => crate::discord::ask(value.map(|v| v >= 0.5)),
         Target::HdrPaperWhite => larp_gpu::hdr::ask_paper_white(value.map(|v| v as f32)),
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
@@ -519,7 +587,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::StickCurve(stick) => sticks::set_quadratic(stick, value == Some(1.0)),
         Target::PerfAlerts => {
             use larp_gpu::overlay::advisor;
-            advisor::set_mode(advisor::Mode::from_setting(value));
+            advisor::set_mode(advisor::Mode::from_setting(Some(value.unwrap_or(0.0))));
         }
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
@@ -563,8 +631,11 @@ fn ours_status(def: &Setting) -> String {
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::DisplayMode => larp_gpu::display_mode_status(),
         Target::Hdr | Target::HdrPaperWhite => larp_gpu::hdr::status(),
+        Target::Vsync => larp_gpu::vsync_status(),
+        Target::DiscordPresence => crate::discord::status(),
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
+        Target::FirstPerson if !crate::firstperson::available() => "Unavailable for this game build.".into(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
         Target::ColorFilter => larp_gpu::color_filter::status(),
         Target::StickSensitivity(_) | Target::StickCurve(_) => {
@@ -583,6 +654,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::ScreenEffect(_)
         | Target::DrawScale
         | Target::PanelScale
+        | Target::StatsTransparency
         | Target::PanelKey
         | Target::Field { .. }
         | Target::OutputSize { .. } => String::new(),
@@ -601,6 +673,65 @@ fn read_settings(path: &Path) -> std::io::Result<Option<String>> {
     }
 }
 
+/// Omega: replaces a small side file (output.txt, the title's defaults) whole.
+pub(crate) fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{}.new", std::process::id()));
+    let new = std::path::PathBuf::from(name);
+    std::fs::write(&new, text)?;
+    replace_with(&new, path, text).inspect_err(|_| {
+        let _ = std::fs::remove_file(&new);
+    })
+}
+
+/// Omega: F1 choices failed with "being used by another process" (os error 32):
+/// the launcher reads settings.ini every second and a scanner can hold the
+/// fresh sibling for a moment, and a single rename gave up at once. Retry the
+/// rename briefly, then write the file in place, which a reader that shares
+/// writing allows. `OMEGA_SETTINGS_SAVE_RETRY=0` keeps the single rename.
+fn save_retry() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_SETTINGS_SAVE_RETRY").is_ok_and(|v| v.trim() == "0"))
+}
+
+fn busy(e: &std::io::Error) -> bool {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+pub(crate) fn replace_with(new: &Path, path: &Path, text: &str) -> std::io::Result<()> {
+    replace_with_tries(new, path, text, if save_retry() { 10 } else { 1 })
+}
+
+fn replace_with_tries(new: &Path, path: &Path, text: &str, tries: u32) -> std::io::Result<()> {
+    let mut last = None;
+    for attempt in 0..tries {
+        match std::fs::rename(new, path) {
+            Ok(()) => return Ok(()),
+            Err(e) if busy(&e) => {
+                last = Some(e);
+                if attempt + 1 < tries {
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let e = last.unwrap_or_else(|| std::io::Error::other("settings.ini could not be replaced"));
+    if tries <= 1 {
+        return Err(e);
+    }
+    // In place: open the existing file for writing and replace its text.
+    use std::io::Write as _;
+    let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(path).map_err(|_| e)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    let _ = std::fs::remove_file(new);
+    tracing::info!(path = %path.display(), "settings: saved in place after the file stayed busy");
+    Ok(())
+}
+
 /// Flush a private sibling file, then check that the source has not changed
 /// while writing. Never truncate a different writer's pending .ini.new file.
 fn save(path: &Path, previous: Option<&str>, text: &str) -> std::io::Result<()> {
@@ -616,7 +747,7 @@ fn save(path: &Path, previous: Option<&str>, text: &str) -> std::io::Result<()> 
         if read_settings(path)?.as_deref() != previous {
             return Err(std::io::Error::other("settings.ini changed while saving"));
         }
-        std::fs::rename(&new, path)
+        replace_with(&new, path, text)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(new);
@@ -641,6 +772,48 @@ fn save_choice(
     save(path, previous.as_deref(), &pending.text())?;
     *file = pending;
     Ok(())
+}
+
+/// Omega: the launcher edits settings.ini while the game runs. Takes the
+/// file's value of the option `key` (one that takes effect at once, by the
+/// layer) when the file changed since `seen`, so the menu shows it and the
+/// layer applies it.
+pub fn poll_external(key: &str, seen: &mut Option<std::time::SystemTime>) {
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = guard.as_mut() else { return };
+    let modified = std::fs::metadata(&s.path).and_then(|m| m.modified()).ok();
+    if modified == *seen {
+        return;
+    }
+    let Ok(Some(text)) = read_settings(&s.path) else { return };
+    *seen = modified;
+    let Some(i) = s.opts.iter().position(|o| o.def.key == key) else { return };
+    let file = file::File::parse(&text);
+    let to = file
+        .entries()
+        .filter(|e| e.key == key)
+        .last()
+        .and_then(|e| parse(s.opts[i].def, e.value))
+        .unwrap_or(None);
+    s.file = file;
+    let o = &mut s.opts[i];
+    if o.wanted != to {
+        o.wanted = to;
+        o.running = to;
+        ours(o.def, o.written());
+    }
+}
+
+/// The settings file a run reads: the launcher's (`OMEGA_GRAPHICS_FILE`),
+/// or else the title's own. The game and the shader preparation both ask
+/// here: a screen effect left out changes the names of its programs in the
+/// shader cache, so with another file the game would not find them.
+pub fn settings_file(title: &crate::runtime::Title) -> PathBuf {
+    chosen_file(std::env::var_os("OMEGA_GRAPHICS_FILE"), title)
+}
+
+fn chosen_file(given: Option<std::ffi::OsString>, title: &crate::runtime::Title) -> PathBuf {
+    given.filter(|path| !path.is_empty()).map_or_else(|| title.settings_file(), PathBuf::from)
 }
 
 /// Offline preparation needs the options that change shaders or pipelines as
@@ -767,6 +940,11 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
         }
     }
     for o in &mut opts {
+        if o.def.at_launch() {
+            o.wanted = o.env.as_ref().and_then(|(_, v)| {
+                o.def.choices.iter().position(|choice| choice.value == *v)
+            });
+        }
         o.running = o.wanted;
     }
     opts
@@ -775,7 +953,7 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
 fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
     let set: Vec<String> = opts
         .iter()
-        .filter(|o| o.wanted.is_some())
+        .filter(|o| !o.def.at_launch() && o.wanted.is_some())
         .map(|o| format!("{}={}", o.def.key, o.text(o.wanted)))
         .collect();
     let fixed: Vec<String> = opts
@@ -1019,7 +1197,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
             | Target::DisplayMode
+            | Target::StatsTransparency
             | Target::Hdr
+            | Target::Vsync
+            | Target::DiscordPresence
             | Target::HdrPaperWhite
             | Target::DrawScale
             | Target::CrowdDensity
@@ -1079,7 +1260,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
             | Target::DisplayMode
+            | Target::StatsTransparency
             | Target::Hdr
+            | Target::Vsync
+            | Target::DiscordPresence
             | Target::HdrPaperWhite
             | Target::DrawScale
             | Target::CrowdDensity
@@ -1235,6 +1419,7 @@ pub unsafe fn applying(block: *mut u8) {
         }
     }
     if first {
+        snapshot_title_defaults(&s.opts);
         println!(
             "settings       the title's first settings apply: {}",
             if ours.is_empty() {
@@ -1243,6 +1428,30 @@ pub unsafe fn applying(block: *mut u8) {
                 format!("ours put in: {}", ours.join(", "))
             }
         );
+    }
+}
+
+/// Record the same unmodified title values the F1 menu displays.
+fn snapshot_title_defaults(options: &[Opt]) {
+    let Some(path) = std::env::var_os("OMEGA_GRAPHICS_DEFAULTS").map(PathBuf::from) else {
+        return;
+    };
+    let mut rows = String::new();
+    for option in options.iter().filter(|option| option.def.target.layer_default().is_none()) {
+        if let Some(value) = option.title.filter(|v| v.is_finite()) {
+            rows.push_str(option.def.key);
+            rows.push('\t');
+            rows.push_str(&option.number(value));
+            rows.push('\n');
+        }
+    }
+    if !rows.is_empty() {
+        let _ = std::thread::Builder::new().name("omega-title-defaults".into()).spawn(move || {
+            // The launcher's settings directory is created before starting the runner.
+            if let Err(error) = save_file(&path, &rows) {
+                tracing::debug!(%error, "could not record graphics defaults");
+            }
+        });
     }
 }
 
@@ -1750,6 +1959,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_launchers_settings_file_wins_over_the_titles_own() {
+        let title = crate::runtime::Title { storage: PathBuf::from("d/00000001/storage"), ..Default::default() };
+        let own = title.settings_file();
+        assert_eq!(chosen_file(None, &title), own);
+        assert_eq!(chosen_file(Some("".into()), &title), own);
+        assert_eq!(chosen_file(Some("p/settings.ini".into()), &title), PathBuf::from("p/settings.ini"));
+    }
+
+    #[cfg(windows)]
+    fn busy_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("omega-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn save_waits_out_a_reader_that_blocks_replacing() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = busy_dir("wait");
+        let path = dir.join("settings.ini");
+        std::fs::write(&path, "a=1\n").unwrap();
+        let new = dir.join("settings.ini.new");
+        std::fs::write(&new, "a=2\n").unwrap();
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, no FILE_SHARE_DELETE: as a .NET reader with sharing.
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(reader);
+        });
+        replace_with_tries(&new, &path, "a=2\n", 10).unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a=2\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn save_writes_in_place_while_a_sharing_reader_stays() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = busy_dir("inplace");
+        let path = dir.join("settings.ini");
+        std::fs::write(&path, "a=1\n").unwrap();
+        let new = dir.join("settings.ini.new");
+        std::fs::write(&new, "a=22\n").unwrap();
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
+        replace_with_tries(&new, &path, "a=22\n", 3).unwrap();
+        assert!(!new.exists(), "the sibling is removed after an in-place save");
+        drop(reader);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a=22\n");
+        // With one try (OMEGA_SETTINGS_SAVE_RETRY=0) the busy file is an error.
+        std::fs::write(&new, "a=3\n").unwrap();
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
+        assert!(replace_with_tries(&new, &path, "a=3\n", 1).is_err());
+        drop(reader);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn taa_off_survives_boot_and_live_upscaler_switches() {
         let file = file::File::parse("taa = 0\n");
         let mut opts = options(Path::new("settings.ini"), &file);
@@ -1991,7 +2260,7 @@ mod tests {
     #[test]
     fn sampler_options_have_the_defaults_and_words_of_the_layer() {
         for (target, default, value) in
-            [(Target::TextureSharpness, "sharp", 0.0), (Target::AnisotropicFiltering, "on", 1.0)]
+            [(Target::TextureSharpness, "soft", 1.0), (Target::AnisotropicFiltering, "on", 1.0)]
         {
             let def = SETTINGS.iter().find(|d| d.target == target).unwrap();
             assert_eq!(parse(def, "default"), Some(None));
@@ -2015,7 +2284,7 @@ mod tests {
         const CHILD: &str = "LARP_TEST_SAMPLER_OPTIONS";
         const NAMES: [&str; 2] = ["LARP_SECONDARY_MIP_BIAS", "LARP_ANISO_16"];
         let cases: [([Option<&str>; 2], &str, (u32, bool)); 6] = [
-            ([None, None], "", (0, true)),
+            ([None, None], "", (1, true)),
             ([None, None], "texture_sharpness = soft\nanisotropic_filtering = off\n", (1, false)),
             ([None, None], "texture_sharpness = sharp\nanisotropic_filtering = on\n", (0, true)),
             // The variables win, by the words of earlier versions too.
@@ -2127,7 +2396,8 @@ mod tests {
     #[test]
     fn the_advisor_knows_the_highest_frame_rate_cap_f10_offers() {
         let def = SETTINGS.iter().find(|d| d.key == "frame_rate").unwrap();
-        let highest = def.choices.iter().map(|c| c.value).fold(f64::MIN, f64::max);
+        // Omega's last choice sets no cap at all.
+        let highest = def.choices.iter().filter(|c| c.text != "uncapped").map(|c| c.value).fold(f64::MIN, f64::max);
         assert_eq!(highest, f64::from(larp_gpu::overlay::advisor::HIGHEST_CAP));
     }
 
@@ -2170,30 +2440,37 @@ mod tests {
             assert!(input(action, true));
             input(0, false);
         };
+        // Omega's menu opens on its tabs; Down enters the page's list.
+        let page = menu::option_page(def);
+        let row = SETTINGS.iter()
+            .filter(|s| menu::option_page(s) == page && !s.ini_only() && s.key != "desired_fps")
+            .position(|s| s.target == Target::PerfAlerts)
+            .unwrap();
         press(TOGGLE);
-        press(NEXT_PAGE);
-        press(UP); // Wrap to performance alerts at the bottom of Display.
-        for (action, label, mode) in [
-            (LEFT, "auto", Mode::Auto),
-            (LEFT, "off", Mode::Off),
-            (RESET, "default", Mode::Auto),
-            (RIGHT, "always", Mode::Always),
-        ] {
-            press(action);
-            press(UP); // Leaving the row commits any pending step.
+        for _ in 0..page {
+            press(menu::NEXT_PAGE);
+        }
+        for _ in 0..=row {
             press(DOWN);
+        }
+        for (label, mode) in
+            [("off", Mode::Off), ("default", Mode::Off), ("auto", Mode::Auto), ("always", Mode::Always)]
+        {
+            press(CONFIRM);
+            press(RIGHT);
+            press(CONFIRM);
             assert_eq!(advisor::mode(), mode, "{label}");
             assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("always", label));
             assert!(!QUEUED.load(Ordering::Acquire));
         }
         press(TOGGLE);
-        // A file left at its default is auto.
+        // A file left at its default is off (Omega).
         fs::write(&path, "[picture]\nperf_alerts = off\n").unwrap();
         load(path.clone());
         assert_eq!(advisor::mode(), Mode::Off);
         fs::write(&path, "[picture]\n").unwrap();
         load(path.clone());
-        assert_eq!(advisor::mode(), Mode::Auto);
+        assert_eq!(advisor::mode(), Mode::Off);
         fs::remove_file(path).unwrap();
     }
 
@@ -2240,34 +2517,38 @@ mod tests {
             assert!(input(action, true));
             input(0, false);
         };
+        // Omega's menu opens on its tabs; Down enters the first page's list.
+        let page = menu::option_page(SETTINGS.iter().find(|s| s.target == Target::PanelScale).unwrap());
+        let row = SETTINGS.iter()
+            .filter(|s| menu::option_page(s) == page && !s.ini_only() && s.key != "desired_fps")
+            .position(|s| s.target == Target::PanelScale)
+            .unwrap();
         press(TOGGLE);
-        press(NEXT_PAGE);
-        press(UP);
-        press(UP); // Overlay opacity
-        press(UP); // Settings menu size
-        press(UP); // Performance overlay position
-        press(UP); // Performance overlay key
-        press(UP); // Performance overlay size
+        for _ in 0..page {
+            press(menu::NEXT_PAGE);
+        }
+        press(DOWN);
+        for _ in 0..row {
+            press(DOWN);
+        }
         if case == "50" {
             // An invalid override leaves the saved choice editable.
             assert_eq!(panel_scale(), 75);
-            for (action, label, percent) in [
-                (RIGHT, "100%", 100), (RIGHT, "125%", 125), (RIGHT, "150%", 150),
-                (RIGHT, "200%", 200), (RESET, "default", 100), (LEFT, "75%", 75),
+            for (label, percent) in [
+                ("100%", 100), ("125%", 125), ("150%", 150), ("200%", 200), ("default", 100), ("75%", 75),
             ] {
-                press(action);
-                press(DOWN);
-                press(UP);
+                press(CONFIRM);
+                press(RIGHT);
+                press(CONFIRM);
                 assert_eq!(panel_scale(), percent);
                 assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("75%", label));
                 assert!(!QUEUED.load(Ordering::Acquire));
             }
         } else {
             assert_eq!(panel_scale(), 124);
+            press(CONFIRM);
             press(RIGHT);
-            press(DOWN);
-            press(UP);
-            press(RESET);
+            press(CONFIRM);
             assert_eq!(panel_scale(), 124);
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
@@ -2494,15 +2775,16 @@ mod tests {
             input(0, false);
         };
         press(TOGGLE);
-        press(CONFIRM);
-        press(NEXT_PAGE); // Leaving the tab commits the pending step.
+        press(RIGHT);
+        press(RIGHT);
+        assert!(!larp_gpu::rr::asked());
+        press(DOWN);
+        press(RIGHT);
         assert!(larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
 
-        press(PREV_PAGE);
-        press(CONFIRM);
-        press(NEXT_PAGE);
+        press(LEFT);
         assert!(!larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
