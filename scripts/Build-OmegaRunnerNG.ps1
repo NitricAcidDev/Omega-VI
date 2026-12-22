@@ -30,7 +30,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\RunnerBuild.ps1')
 $project = Split-Path -Parent $PSScriptRoot
-$manifest = Read-RunnerManifest (Join-Path $project 'runner\manifest.json')
+$localSource = if (!$MakeLocalSource) { Get-RunnerLocalSourcePath $project }
+$manifest = Read-RunnerManifest (Get-RunnerManifestPath $project $localSource)
 $plan = Get-RunnerPlan $project $manifest $Enable $Disable
 if ($MakeLocalSource) {
     $build = Resolve-RunnerBuildDirectory $project $manifest
@@ -38,7 +39,6 @@ if ($MakeLocalSource) {
     Write-Host "Local source tree: $(New-RunnerLocalSource $plan $build $Upstream $MakeLocalSource)"
     return
 }
-$localSource = Get-RunnerLocalSourcePath $project
 if ($localSource) { $plan = Use-RunnerLocalSource $plan $localSource -ReadOnly:$ShowPlan }
 $hash = $plan.Hash
 

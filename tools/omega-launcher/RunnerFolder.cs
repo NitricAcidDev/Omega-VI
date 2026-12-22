@@ -199,4 +199,19 @@ internal sealed class RunnerFolder(string link, string storage)
         using var file = File.OpenRead(path);
         return SHA256.HashData(file);
     }
+
+    /// Whether the selected runner was built on this PC from a local source tree
+    /// (runner/local.json). A launcher update must not swap it for the release's runner.
+    internal static bool LocalBuildSelected(string root)
+    {
+        try
+        {
+            string slot = File.ReadAllText(Path.Combine(root, "current.txt")).Trim();
+            if (slot.Length == 0 || slot != Path.GetFileName(slot) || !File.Exists(Path.Combine(root, slot, "omega.exe"))) return false;
+            using var info = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, slot, "build-info.json")));
+            return info.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                info.RootElement.TryGetProperty("localSource", out var local) && local.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException) { return false; }
+    }
 }

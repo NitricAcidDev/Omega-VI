@@ -83,12 +83,21 @@ internal sealed partial class UpdateWindow
             try
             {
                 if (!runnerOnly) File.Copy(launcher, newLauncher);
-                await Task.Run(() => RunnerPackage.Install(runner, setupLog,
-                    () => Launcher.RunnerIsRunning() || cancel.IsCancellationRequested,
-                    runnerOnly ? null : () =>
-                    {
-                        File.Replace(newLauncher, portableTarget, backup);
-                    }));
+                if (!runnerOnly && RunnerFolder.LocalBuildSelected(RunnerPackage.Root))
+                {
+                    // Setup → Install still replaces it when the player asks for that.
+                    Log("Kept the runner built on this PC; only the launcher was updated.");
+                    File.Replace(newLauncher, portableTarget, backup);
+                }
+                else
+                {
+                    await Task.Run(() => RunnerPackage.Install(runner, setupLog,
+                        () => Launcher.RunnerIsRunning() || cancel.IsCancellationRequested,
+                        runnerOnly ? null : () =>
+                        {
+                            File.Replace(newLauncher, portableTarget, backup);
+                        }));
+                }
             }
             finally
             {
