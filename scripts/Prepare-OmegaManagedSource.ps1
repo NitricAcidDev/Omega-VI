@@ -16,7 +16,52 @@ function Install-BuildTool([string]$Id, [string]$Label, [string[]]$Options = @()
     }
     $arguments = @('install','--id',$Id,'--exact','--source','winget','--accept-source-agreements','--accept-package-agreements','--disable-interactivity')
     $watch = { param($lines) @(0.35, "Installing $Label") }.GetNewClosure()
-    Run 'winget.exe' ($arguments + $Options) $StateDir $watch
+    $script:exitCode = $null
+    try {
+        # Already installed or no newer version: the caller checks for the tool itself.
+        Run 'winget.exe' ($arguments + $Options) $StateDir $watch @(0, -1978335189, -1978335135, -1978334963)
+    } catch {
+        $reason = Get-InstallFailure $script:exitCode $Label
+        if ($reason) { throw $reason }
+        throw
+    }
+}
+
+# What the player can do about the exit codes Windows Package Manager and Microsoft's installers document.
+function Get-InstallFailure($Code, [string]$Label) {
+    switch ($Code) {
+        { $_ -in 1602, 1223, -1978334964 } { return "Installing $Label was cancelled. Retry and choose Yes when Windows asks for permission." }
+        { $_ -in 740, -1978335207 } { return "Installing $Label needs an administrator. Retry from a Windows account that can approve the prompt." }
+        { $_ -in 3010, 1641, -1978334967, -1978334966, -1978334965 } { return "Windows must restart to finish installing $Label. Restart the PC, open Omega and retry." }
+        { $_ -in 1618, -1978334974 } { return "Another installation is running. Let it finish, then retry." }
+        { $_ -in 112, -1978334971 } { return "There is not enough free space to install $Label. Free some space on the Windows drive, then retry." }
+    }
+}
+
+# Microsoft's installer refuses --passive without administrator rights, and Run cannot ask for them:
+# a program with redirected output starts with the launcher's own rights.
+function Invoke-ElevatedInstaller([string]$Path, [string[]]$Arguments, [string]$Label) {
+    $start = New-Object Diagnostics.ProcessStartInfo $Path
+    $start.Arguments = ($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $start.UseShellExecute = $true
+    $start.Verb = 'runas'
+    Show 0.35 "Installing $Label"
+    try { $installer = [Diagnostics.Process]::Start($start) }
+    catch {
+        $cause = $_.Exception.GetBaseException()
+        $reason = if ($cause -is [ComponentModel.Win32Exception]) { Get-InstallFailure $cause.NativeErrorCode $Label }
+        if ($reason) { throw $reason }
+        throw
+    }
+    if (!$installer.WaitForExit(45 * 60 * 1000)) {
+        throw "Installing $Label is taking longer than 45 minutes. Let Microsoft's installer finish, then retry."
+    }
+    # 3010 is success with a restart pending. The caller checks whether the tools can be used already.
+    if ($installer.ExitCode -notin 0, 3010) {
+        $reason = Get-InstallFailure $installer.ExitCode $Label
+        if ($reason) { throw $reason }
+        throw "Installing $Label failed (exit code $($installer.ExitCode))."
+    }
 }
 
 function Find-VisualStudio([string[]]$Selection) {
@@ -63,9 +108,7 @@ function Install-ManagedCppTools([bool]$IncludeSdk) {
             $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -ne 'Microsoft Corporation') {
             throw 'The Microsoft Build Tools installer could not be verified.'
         }
-        Run $bootstrapper (@('modify', '--installPath', $installed) + $arguments) $StateDir {
-            param($lines) @(0.35, 'Adding MSVC build tools')
-        } @(0, 3010)
+        Invoke-ElevatedInstaller $bootstrapper (@('modify', '--installPath', $installed) + $arguments) 'MSVC build tools'
     } finally {
         Remove-Item -LiteralPath $bootstrapper -Force -ErrorAction SilentlyContinue
     }
