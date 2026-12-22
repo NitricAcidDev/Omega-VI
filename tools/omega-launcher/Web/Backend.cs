@@ -479,7 +479,8 @@ internal sealed partial class Backend
     private static Dictionary<string, string> ReadLauncherValues(IEnumerable<string> lines) => ReadKeys(lines)
         .Where(pair => pair.Key.StartsWith("DARNER_", StringComparison.Ordinal))
         .ToDictionary(pair => DirectRunnerKey(pair.Key) ? pair.Key : "OMEGA_" + pair.Key["DARNER_".Length..],
-            pair => pair.Key == "DARNER_MOUSE_INVERT_Y" && pair.Value != "1" ? "" : pair.Value,
+            pair => pair.Key == "DARNER_MOUSE_INVERT_Y" && pair.Value != "1" ? "" :
+                ReflectionTuning.Saved("OMEGA_" + pair.Key["DARNER_".Length..], pair.Value),
             StringComparer.Ordinal);
 
     /// A missing file is empty. A failed read leaves the last known values on screen.

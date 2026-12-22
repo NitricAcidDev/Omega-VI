@@ -1,0 +1,59 @@
+diff --git a/apps/larp/src/rt_denoise.rs b/apps/larp/src/rt_denoise.rs
+--- a/apps/larp/src/rt_denoise.rs
++++ b/apps/larp/src/rt_denoise.rs
+@@ -6,7 +6,7 @@
+ //! this retail build): a shorter history ramp (the blend floor stays, so moonlit glitter does not pulse), a higher
+ //! roughness floor and 3x trace distance (fewer misses to the sky fallback).
+ //! Each global is written only while it holds the shipped value, so anything else
+-//! that changed it wins. `OMEGA_RT_DENOISE=0` leaves the title's values.
++//! that changed it wins. Off unless `OMEGA_RT_DENOISE=1`: without it the title keeps its values.
+ 
+ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+ 
+@@ -74,10 +74,15 @@ unsafe fn thin_probes(base: usize) {
+     }
+ }
+ 
+-/// Keeps more history against grain. `OMEGA_RT_DENOISE_HISTORY=0` goes back to the shorter, sharper tuning.
++/// Whether a switch that is off by default was turned on.
++fn chosen(raw: Option<&str>) -> bool {
++    raw.map(str::trim).is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("off"))
++}
++
++/// Keeps more history against grain with `OMEGA_RT_DENOISE_HISTORY=1`. Without it the tuning is shorter and sharper.
+ fn long_history() -> bool {
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| !std::env::var("OMEGA_RT_DENOISE_HISTORY").is_ok_and(|v| v.trim() == "0"))
++    *ON.get_or_init(|| chosen(std::env::var("OMEGA_RT_DENOISE_HISTORY").ok().as_deref()))
+ }
+ 
+ fn thin_probes_on() -> bool {
+@@ -102,9 +107,9 @@ fn tick(base: usize) {
+     }
+ }
+ 
+-/// Starts the tuning thread on the retail build unless `OMEGA_RT_DENOISE=0`.
++/// Starts the tuning thread on the retail build with `OMEGA_RT_DENOISE=1`.
+ pub fn start(blake3_hex: &str, base: usize) {
+-    if !blake3_hex.eq_ignore_ascii_case(BUILD) || std::env::var("OMEGA_RT_DENOISE").is_ok_and(|v| v.trim() == "0") {
++    if !blake3_hex.eq_ignore_ascii_case(BUILD) || !chosen(std::env::var("OMEGA_RT_DENOISE").ok().as_deref()) {
+         return;
+     }
+     let started = std::thread::Builder::new().name("omega-rt-denoise".to_owned()).spawn(move || {
+@@ -122,6 +127,16 @@ pub fn start(blake3_hex: &str, base: usize) {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn the_tuning_is_off_unless_chosen() {
++        for off in [None, Some(""), Some(" "), Some("0"), Some(" 0 "), Some("off")] {
++            assert!(!chosen(off), "{off:?}");
++        }
++        for on in ["1", " 1 ", "on"] {
++            assert!(chosen(Some(on)), "{on:?}");
++        }
++    }
++
+     #[test]
+     fn writes_only_over_the_shipped_values() {
+         let mut mem = vec![0f32; 8];

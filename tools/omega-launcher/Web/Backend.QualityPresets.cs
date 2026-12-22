@@ -68,7 +68,7 @@ internal sealed partial class Backend
         var presets = ReadQualityPresets();
         string rt = PreviewRt;
         string? selected = fileValues.GetValueOrDefault(QualitySelectionKey);
-        bool Disabled(string key) => fileValues.GetValueOrDefault(key)?.Trim() == "0";
+        bool Disabled(string key) => ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)).Trim() == "0";
         var automatic = AutomaticReflectionQuality();
         bool overrideActive = rows.Any(row => automatic.ContainsKey(row.Key) && row.Value.Length != 0);
         bool fpsModelsOff = rows.Where(row => FpsModelKeys.Contains(row.Key)).All(row => row.Value == "off");
@@ -79,7 +79,7 @@ internal sealed partial class Backend
             (!preset.Graphics.TryGetValue("preview_rt", out var savedRt) || savedRt == rt) &&
             rows.All(row => !preset.Graphics.TryGetValue(row.Key, out var value) || value == row.Value) &&
             QualityTuningKeys.All(key => !preset.Tuning.TryGetValue(key, out var value) ||
-                value == fileValues.GetValueOrDefault(key, ""));
+                ReflectionTuning.Saved(key, value) == ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)));
 
         string active;
         if (selected is "fps" or "quality")
@@ -125,7 +125,8 @@ internal sealed partial class Backend
             throw new InvalidOperationException("Install the runner before saving a graphics preset.");
         var graphics = catalog.Where(PresetGraphicsKey).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
         graphics["preview_rt"] = PreviewRt;
-        var tuning = QualityTuningKeys.ToDictionary(key => key, key => fileValues.GetValueOrDefault(key, ""), StringComparer.Ordinal);
+        var tuning = QualityTuningKeys.ToDictionary(key => key,
+            key => ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)), StringComparer.Ordinal);
         var preset = new QualityPreset(Guid.NewGuid().ToString("N"), name, graphics, tuning);
         presets.Add(preset);
         WritePreviewFile(QualityPresetFile, [JsonSerializer.Serialize(presets)]);
@@ -177,7 +178,7 @@ internal sealed partial class Backend
         if (id is "fps" or "quality")
         {
             name = fps ? "Omega FPS" : "Omega Quality (Experimental)";
-            tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => fps ? "0" : "", StringComparer.Ordinal);
+            tuning = ReflectionPresetKeys.ToDictionary(key => key, key => ReflectionTuning.Preset(key, fps), StringComparer.Ordinal);
             graphics = AutomaticReflectionQuality();
         }
         else
@@ -186,7 +187,7 @@ internal sealed partial class Backend
                 throw new ArgumentException("That saved preset is unavailable.");
             name = preset.Name;
             tuning = QualityTuningKeys.Where(preset.Tuning.ContainsKey).ToDictionary(
-                key => key, key => preset.Tuning[key], StringComparer.Ordinal);
+                key => key, key => ReflectionTuning.Saved(key, preset.Tuning[key]), StringComparer.Ordinal);
             if (tuning.Values.Any(value => value.Length > 64 ||
                     !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')))
                 throw new ArgumentException("This preset contains an invalid graphics value.");

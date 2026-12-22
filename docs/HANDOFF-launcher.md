@@ -228,6 +228,13 @@ Reconstruction. Advanced has Wave32 shader exchange and the runner's graphics
 default switches. Explicit quality values take precedence over those defaults.
 Moving the controls preserves their saved keys and choices.
 
+Ray-traced reflection tuning and Longer reflection history are off by default
+since 22 December 2026, in the launcher and in the runner (patch 208). Omega
+Quality (Experimental) still turns both on. The launcher now saves each choice
+as `0` or `1`. An empty saved value comes from an older launcher, where it
+meant on, and `Web/ReflectionTuning.cs` keeps it on. This also covers saved
+custom presets.
+
 The launcher build and an isolated WebView2 check passed. The Reflections tab
 showed eight controls, and each of the 18 checked Settings controls appeared
 once in its expected tab. No game was launched.
