@@ -159,6 +159,7 @@ static STICK_DELTA: AtomicPair = AtomicPair::new();
 /// and counts it took: a second camera blending in during the same engine tick
 /// (or within 1.5 ms) gets the same counts.
 static LAST_LOOK_US: AtomicU64 = AtomicU64::new(0);
+static CAPTURED_SINCE_US: AtomicU64 = AtomicU64::new(0);
 static LATCH: std::sync::Mutex<(usize, u64, u32, i32, i32)> = std::sync::Mutex::new((0, 0, 0, 0, 0));
 /// Most recent title window seen by [`window_message`] (the hooked game `WndProc`)
 /// or a captured [`set_captured`] (`on == true`) call, so uncaptured `set_captured`
@@ -462,6 +463,8 @@ pub(crate) fn camera_locked_for_minigame() -> bool {
         return true;
     }
     let last = LAST_LOOK_US.load(Ordering::Relaxed);
+    let captured = CAPTURED_SINCE_US.load(Ordering::Relaxed);
+    let last = last.max(captured);
     last != 0 && now_us().saturating_sub(last) >= MINIGAME_LOCK_US
 }
 
@@ -510,6 +513,7 @@ pub fn set_captured(hwnd: *mut std::ffi::c_void, on: bool) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{ClipCursor, GetClientRect};
     let on = on && !crate::modules::gameinput::mnk::menu_open();
     let was = CAPTURED.swap(on, Ordering::Relaxed);
+    if on && !was { CAPTURED_SINCE_US.store(now_us(), Ordering::Relaxed); }
     if !on {
         discard_raw();
         STICK_DELTA.clear();
@@ -1181,6 +1185,10 @@ pub fn radial_wheel_active() -> bool {
     }
 }
 
+pub(crate) fn playtime_in_world() -> bool {
+    BASE.load(Ordering::Acquire) != 0 && menu_or_paused().is_none()
+}
+
 /// Why the mouse is not the look's now, of the title's screens: frontend,
 /// pause, no player yet, the pause or shop menu, a modal; `None` in the
 /// world (the weapon wheel included).
@@ -1345,7 +1353,43 @@ pub fn ui_mode() -> UiMode {
     if map_active() {
         return UiMode::Map;
     }
-    if menu_or_paused().is_some() { UiMode::Menu } else { UiMode::None }
+    if menu_or_paused().is_some() && !photo_mode() { UiMode::Menu } else { UiMode::None }
+}
+
+/// Omega: photo mode is on: paused, not the map, with its zoom prompts (LT and RT) on
+/// screen, or the interface hidden since (no prompt drawn at all). Its camera turns with
+/// the right stick, so the mouse is captured and drives that stick there, and its
+/// buttons (zoom) are the bindings', not a menu cursor's. Another menu's prompts without
+/// the zoom pair end it. `OMEGA_PHOTO_LOOK=0` leaves photo mode a menu.
+pub fn photo_mode() -> bool {
+    static ON: AtomicBool = AtomicBool::new(false);
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFF.get_or_init(|| std::env::var("OMEGA_PHOTO_LOOK").is_ok_and(|v| v.trim() == "0"))
+        || !MENUS_ON.load(Ordering::Relaxed)
+        || map_active()
+        || menu_or_paused().is_none()
+    {
+        ON.store(false, Ordering::Relaxed);
+        return false;
+    }
+    use larp_game::prompts::cap_shown_within;
+    const RECENT_MS: u64 = 300;
+    let zoom = cap_shown_within(PHOTO_ZOOM[0], RECENT_MS) && cap_shown_within(PHOTO_ZOOM[1], RECENT_MS);
+    let any = (0..16).any(|source| cap_shown_within(source, RECENT_MS));
+    let on = photo_step(ON.load(Ordering::Relaxed), zoom, any);
+    if ON.swap(on, Ordering::Relaxed) != on {
+        tracing::info!(on, "mouse and keyboard: photo mode camera look");
+    }
+    on
+}
+
+/// The pad sources of photo mode's zoom prompts: LT and RT.
+const PHOTO_ZOOM: [u8; 2] = [9, 12];
+
+/// One step of [`photo_mode`]: on with the zoom prompts, kept while no prompt is drawn
+/// (Hide UI), off once other prompts show without them.
+fn photo_step(was: bool, zoom: bool, any: bool) -> bool {
+    zoom || (was && !any)
 }
 
 /// The wheel zooms the map about the cursor (else the triggers zoom it).
@@ -2091,6 +2135,17 @@ unsafe fn install_menus(base: usize) {
 #[cfg(test)]
 mod tests {
     use super::{AtomicPair, MouseOwner, mouse_owner, rect_inside, registered_raw_devices, share_latched, window_class};
+
+    #[test]
+    fn photo_mode_follows_its_zoom_prompts_and_survives_hide_ui() {
+        use super::photo_step;
+        assert!(!photo_step(false, false, true), "a pause menu's prompts: a menu");
+        assert!(!photo_step(false, false, false), "nothing drawn yet: still a menu");
+        assert!(photo_step(false, true, true), "zoom (LT and RT) on screen: photo mode");
+        assert!(photo_step(true, false, false), "Hide UI draws no prompt: still photo mode");
+        assert!(photo_step(true, true, true), "the interface back");
+        assert!(!photo_step(true, false, true), "Back to the pause menu: its prompts, no zoom");
+    }
 
     #[test]
     fn pad_needs_clear_screens_even_without_mouse_hooks() {

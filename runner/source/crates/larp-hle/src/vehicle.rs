@@ -54,6 +54,7 @@ const INVALID_HANDLE_IDX: u32 = 0x0001_ffff;
 const MODEL_TYPE_MASK: u8 = 0x07;
 const MODEL_TYPE_VEHICLE: u8 = 5;
 const VEH_MODEL_TYPE_OFF: u64 = 0x1dc;
+pub(crate) const VEH_TYPE_PLANE: u32 = 1;
 const VEH_TYPE_AIRCRAFT_MASK: u32 = 0x62;
 const VEH_TYPE_BOAT_MASK: u32 = 0x0e00;
 
@@ -404,6 +405,11 @@ pub(crate) fn in_world() -> bool {
 
 /// Where the local player sits (`None` on foot, out of play, or unhooked).
 pub fn seat() -> Seat {
+    seat_and_model().0
+}
+
+/// Where the local player sits and the model's vehicle type, when known.
+pub(crate) fn seat_and_model() -> (Seat, Option<u32>) {
     static LAST: AtomicU8 = AtomicU8::new(0);
     static LAST_WHEELCHAIR: AtomicBool = AtomicBool::new(false);
     let base = BASE.load(Ordering::Acquire);
@@ -448,7 +454,7 @@ pub fn seat() -> Seat {
             "vehicle controls: wheelchair detected, keeping on-foot LT/RT aim and shoot"
         );
     }
-    seat
+    (seat, veh_type)
 }
 
 unsafe fn director_rendering(dir: u64, dominant: u64) -> bool {

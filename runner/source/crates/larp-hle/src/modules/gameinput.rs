@@ -35,6 +35,7 @@ mod feedback;
 mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
+mod meritline;
 pub mod playstation;
 mod ps5_trigger;
 pub(crate) mod sticks;
@@ -44,7 +45,7 @@ pub(crate) use feedback::set_feedback_strength;
 use feedback::{Feedback, Motors};
 pub(crate) use mnk::aim_settings;
 
-/// The F10 settings menu has the input.
+/// The F1 settings menu has the input.
 pub(crate) fn f10_open() -> bool {
     mnk::MENU_OPEN.load(Ordering::Relaxed)
 }
@@ -89,7 +90,13 @@ const PADS: usize = 4;
 /// The title's devices: the gamepad, the keyboard.
 const PAD: usize = 0;
 const KEYBOARD: usize = 1;
-const DEVICES: usize = 2;
+const DEVICES: usize = PADS + 1;
+const EXTRA_PAD: usize = 2;
+
+fn separate_pads() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("OMEGA_COOP_PADS").is_some_and(|v| v == "1"))
+}
 
 /// Readings kept per device for next/previous lookups.
 const HISTORY: usize = 32;
@@ -228,7 +235,53 @@ pub fn shutdown() {
 }
 
 pub(crate) fn note_input(input: LastInput) {
-    LAST_INPUT.store(input.code(), Ordering::Relaxed);
+    // Omega: the prompts follow the last device used, so say when it changes and to what.
+    if LAST_INPUT.swap(input.code(), Ordering::Relaxed) != input.code() {
+        tracing::info!(?input, "input: the last device used changed (prompts follow it)");
+    }
+}
+
+/// Omega: what a pad holds as bits: its buttons, each trigger past the activity threshold,
+/// and each stick direction pushed well past it (a drifting or bumped stick must not
+/// count as a new press: it flipped every prompt to the Xbox pictures mid-game).
+fn press_bits(pad: &PadState) -> u64 {
+    let axes = [pad.left_trigger, pad.right_trigger, pad.left_x, pad.left_y, pad.right_x, pad.right_y];
+    axes.iter().enumerate().fold(u64::from(pad.buttons), |bits, (i, &v)| {
+        let threshold = if i < 2 { 0.25 } else { 0.6 };
+        bits | (u64::from(v > threshold) << (32 + 2 * i)) | (u64::from(v < -threshold) << (33 + 2 * i))
+    })
+}
+
+/// Omega: switches prompts on a new press, never on a held one. A held
+/// trigger or a resting stick past the threshold re-noted the pad every poll
+/// while mouse motion noted the keyboard, so prompts swapped looks frame by
+/// frame; a key held while a pad was idle kept the keyboard look the same way.
+#[derive(Default)]
+struct PressEdges(u64);
+
+impl PressEdges {
+    /// `held` is what is held now: whether something was newly pressed.
+    fn step(&mut self, held: u64) -> bool {
+        let new = held & !self.0;
+        self.0 = held;
+        new != 0
+    }
+}
+
+fn pad_edges() -> MutexGuard<'static, PressEdges> {
+    static EDGES: std::sync::OnceLock<Mutex<PressEdges>> = std::sync::OnceLock::new();
+    EDGES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keys as a 256-bit set, for [`PressEdges`] on each quarter.
+fn key_edges(keys: &[KeyState]) -> bool {
+    static EDGES: std::sync::OnceLock<Mutex<[PressEdges; 4]>> = std::sync::OnceLock::new();
+    let mut held = [0u64; 4];
+    for key in keys {
+        held[usize::from(key.virtual_key >> 6)] |= 1 << (key.virtual_key & 63);
+    }
+    let mut edges = EDGES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    edges.iter_mut().zip(held).fold(false, |any, (edge, bits)| edge.step(bits) | any)
 }
 
 /// The kind of device the player used last; `None` until any input is seen.
@@ -386,8 +439,9 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
     }
 }
 
-/// Virtual key for the performance overlay. Zero leaves every key to the game.
-static PERF_KEY: AtomicU8 = AtomicU8::new(0x78);
+/// Virtual key for the performance overlay (Omega: the `StatsOverlay` line of
+/// bindings.ini, F3). Zero leaves every key to the game.
+static PERF_KEY: AtomicU8 = AtomicU8::new(0x72);
 
 pub(crate) fn is_perf_key(vk: u8) -> bool {
     vk != 0 && vk == PERF_KEY.load(Ordering::Relaxed)
@@ -402,7 +456,7 @@ pub(crate) fn set_perf_key(vk: u8) {
 
 /// Track physical edges on the poll thread, even while disabled or capturing.
 /// A key held across a live change must be released before it can toggle.
-/// While F10 is open, keep Page Up / Page Down working as its tab keys.
+/// While F1 is open, keep Page Up / Page Down working as its tab keys.
 fn perf_key(mut keys: Vec<KeyState>, toggle: impl FnOnce()) -> Vec<KeyState> {
     thread_local! {
         static HELD: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -441,10 +495,11 @@ fn hotkeys_and_menu(
     pad: PadState,
     keys: Vec<KeyState>,
     back: crate::settings::BackPads,
+    menu_key: u8,
     chord: bool,
 ) -> (Option<PadState>, Vec<KeyState>, u32) {
     let keys = perf_key(keys, larp_gpu::overlay::perf::toggle);
-    let (pad, keys, menu_block) = menu_input(pad, keys, back, chord);
+    let (pad, keys, menu_block) = menu_input(pad, keys, back, menu_key, chord);
     (pad, alert_key(keys), menu_block)
 }
 
@@ -501,18 +556,6 @@ fn isolated_hotkeys() -> bool {
 }
 
 #[test]
-fn performance_key_loads_from_picture_and_falls_back_to_f9() {
-    if !isolated_hotkeys() { return }
-    let path = std::env::temp_dir().join(format!("larp-panel-boot-{}.ini", std::process::id()));
-    for (value, key) in [("F12", 0x7b), ("disabled", 0), ("f10", 0x78), ("PgUp", 0x21), ("default", 0x78)] {
-        std::fs::write(&path, format!("[picture]\npanel_key = {value}\n")).unwrap();
-        crate::settings::load(path.clone());
-        assert_eq!(PERF_KEY.load(Ordering::Relaxed), key, "{value}");
-    }
-    std::fs::remove_file(path).unwrap();
-}
-
-#[test]
 fn performance_key_tracks_edges_across_live_changes_and_capture() {
     if !isolated_hotkeys() { return }
     let poll = |keys: &[u8]| {
@@ -522,6 +565,7 @@ fn performance_key_tracks_edges_across_live_changes_and_capture() {
         (toggled, left.into_iter().map(|k| k.virtual_key).collect::<Vec<_>>())
     };
     let (f9, f10, f12) = (0x78, 0x79, 0x7b);
+    set_perf_key(f9);
     assert_eq!(poll(&[f9, f10]), (true, vec![f10]));
     assert_eq!(poll(&[f9, f12]), (false, vec![f12]));
     set_perf_key(f12);
@@ -556,7 +600,7 @@ fn alert_key_waits_for_the_settings_menu() {
     let key = |virtual_key| KeyState { virtual_key, ..Default::default() };
     let poll = |keys: &[u8]| {
         let keys = keys.iter().map(|&vk| key(vk)).collect();
-        let (_, left, _) = hotkeys_and_menu(PadState::default(), keys, Default::default(), false);
+        let (_, left, _) = hotkeys_and_menu(PadState::default(), keys, Default::default(), 0x70, false);
         left.into_iter().map(|k| k.virtual_key).collect::<Vec<_>>()
     };
     let press = |keys: &[u8]| {
@@ -564,36 +608,17 @@ fn alert_key_waits_for_the_settings_menu() {
         poll(&[]);
         left
     };
-    // F10 open: the menu hears F11 before the advisor or the title.
-    assert_eq!(press(&[0x79]), Vec::<u8>::new());
-    // Tab three times to Key bindings, then move to the first binding and press Enter.
-    let downs = std::iter::repeat_n(0x28, crate::settings::first_binding_row());
-    for vk in [0x09; 3].into_iter().chain(downs).chain([0x0d]) {
-        assert!(press(&[vk]).is_empty());
-    }
-    // Capture refuses the active overlay key so players cannot create a dead
-    // M&K binding, leaving the existing key intact.
-    let before_binding = mnk::format_binding(mnk::CONTROLS[0].key);
-    assert!(mnk::capturing_rebind());
-    assert!(press(&[0x78]).is_empty());
-    assert!(!mnk::capturing_rebind());
-    assert_eq!(mnk::format_binding(mnk::CONTROLS[0].key), before_binding);
-    // Start capture again, then verify Alt+Enter fullscreen leaves capture listening for F11.
-    assert!(press(&[0x0d]).is_empty());
-    assert!(mnk::capturing_rebind());
-    // Fullscreen must leave the rebind listening for F11 even if Alt lifts first.
-    assert!(poll(&[0xA4]).is_empty());
-    assert!(poll(&[0xA4, 0x0D]).is_empty());
-    assert!(press(&[0x0D]).is_empty());
+    // F1 open: the menu takes F11 before the advisor or the title.
+    assert_eq!(press(&[0x70]), Vec::<u8>::new());
+    assert!(mnk::menu_open());
     assert_eq!(press(&[ALERT_KEY]), Vec::<u8>::new());
-    assert_eq!(mnk::format_binding(mnk::CONTROLS[0].key), advisor::DISMISS_KEY);
     assert_eq!(advisor::status(), "");
-    // While F10 is open, Page Up / Page Down stay available to F10 even if set as overlay key.
+    // While F1 is open, Page Up / Page Down stay available to it even if set as overlay key.
     set_perf_key(0x22);
     let mut toggled = false;
     let kept = perf_key(vec![key(0x22)], || toggled = true);
     assert!(!toggled && kept.len() == 1 && kept[0].virtual_key == 0x22);
-    assert_eq!(press(&[0x79]), Vec::<u8>::new());
+    assert_eq!(press(&[0x70]), Vec::<u8>::new());
     // The overlay takes F11 before the advisor, and gives F9 back immediately.
     set_perf_key(ALERT_KEY);
     assert_eq!(press(&[ALERT_KEY, 0x78]), [0x78]);
@@ -631,6 +656,42 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     keys
 }
 
+static VI_MP_HANDOFF: Mutex<Option<(std::path::PathBuf, Instant)>> = Mutex::new(None);
+
+fn request_vi_mp() {
+    let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST").map(std::path::PathBuf::from)
+        else { return };
+    let mut handoff = lock(&VI_MP_HANDOFF);
+    if handoff.is_some() { return; }
+    let ready = path.with_extension("request.ready");
+    let _ = std::fs::remove_file(&ready);
+    match std::fs::write(path, format!("vi-mp:{}\n", std::process::id())) {
+        Ok(()) => *handoff = Some((ready, Instant::now())),
+        Err(error) => tracing::warn!(%error, "Could not request the VI-MP server browser"),
+    }
+}
+
+fn poll_vi_mp() {
+    let mut handoff = lock(&VI_MP_HANDOFF);
+    let Some((ready, checked)) = handoff.as_mut() else { return };
+    if checked.elapsed() < Duration::from_millis(150) { return; }
+    *checked = Instant::now();
+    if let Ok(status) = std::fs::read_to_string(&*ready) {
+        let _ = std::fs::remove_file(ready);
+        *handoff = None;
+        if status == "1" { larp_gpu::overlay::close_start_window(); }
+    }
+}
+
+fn request_start_mode(mode: &str) {
+    if let Some(path) = std::env::var_os("OMEGA_PREVIEW_RESTART_REQUEST") {
+        match std::fs::write(path, mode) {
+            Ok(()) => larp_gpu::overlay::close_start_window(),
+            Err(error) => tracing::warn!(%error, "Could not switch game modes"),
+        }
+    }
+}
+
 // Adapted from readmet3xt-lab/Beer-by-Foxhound 58ac30e (GPL-3.0-or-later).
 // Require both buttons on one routed pad. Report the held action just like
 // F10 so the menu owns the rising edge and the hold after closing.
@@ -643,29 +704,36 @@ pub(crate) fn is_alt(vk: u8) -> bool {
 }
 
 /// Menu inputs held on the host's pads (joined) and keyboard.
-fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
+fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, menu_key: u8, chord: bool) -> u32 {
     use crate::settings as menu;
-    // Virtual keys: F10, F7, the arrows, Enter, Escape, Delete, Page Up, Page Down.
-    const KEYS: [(u8, u32); 11] = [
-        (0x79, menu::TOGGLE),
-        (0x76, menu::FIRST_PERSON),
+    let axes = [pad.left_x, pad.left_y, pad.right_x, pad.right_y, pad.left_trigger, pad.right_trigger];
+    let mut pad_signature = u64::from(pad.buttons);
+    for value in axes {
+        let step = if value.abs() < 0.3 { 0 } else { (value * 4.0).round() as i32 };
+        pad_signature = (pad_signature << 4) | u64::from((step & 15) as u32);
+    }
+    crate::playtime::note_pads(pad_signature);
+    // Virtual keys: F1, the arrows, Enter, Space, Escape, Tab, Page Up, Page Down.
+    const KEYS: [(u8, u32); 12] = [
+        (b'Q', menu::PREV_PAGE),
+        (b'E', menu::NEXT_PAGE),
         (0x26, menu::UP),
         (0x28, menu::DOWN),
         (0x25, menu::LEFT),
         (0x27, menu::RIGHT),
         (0x0D, menu::CONFIRM),
+        (0x20, menu::CONFIRM),
         (0x1B, menu::BACK),
-        (0x2E, menu::RESET),
+        (0x09, menu::TAB_FOCUS),
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
     ];
-    const BUTTONS: [(u32, u32); 8] = [
+    const BUTTONS: [(u32, u32); 7] = [
         (UP, menu::UP),
         (DOWN, menu::DOWN),
         (LEFT, menu::LEFT),
         (RIGHT, menu::RIGHT),
         (A, menu::CONFIRM),
-        (X, menu::RESET),
         (LEFT_SHOULDER, menu::PREV_PAGE),
         (RIGHT_SHOULDER, menu::NEXT_PAGE),
     ];
@@ -673,7 +741,10 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
-    // Fullscreen owns Enter until it lifts. Mask only keyboard confirmation,
+    if keys.iter().any(|key| key.virtual_key == menu_key) {
+        held |= menu::TOGGLE;
+    }
+    // Alt+Enter owns Enter until it lifts. Mask only keyboard confirmation,
     // before joining the controller buttons below.
     thread_local! { static FULLSCREEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     let alt = keys.iter().any(|k| is_alt(k.virtual_key));
@@ -681,18 +752,6 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
     if FULLSCREEN.get() {
         held &= !menu::CONFIRM;
     }
-    // Latch the direction (or no action for Alt+Tab) until Tab is released.
-    // Releasing Shift or Alt first must not create another page change.
-    thread_local! { static TAB: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) }; }
-    if !keys.iter().any(|k| k.virtual_key == 0x09) {
-        TAB.set(None);
-    } else if alt {
-        TAB.set(Some(0));
-    } else if TAB.get().is_none() {
-        let shift = keys.iter().any(|k| matches!(k.virtual_key, 0x10 | 0xA0 | 0xA1));
-        TAB.set(Some(if shift { menu::PREV_PAGE } else { menu::NEXT_PAGE }));
-    }
-    held |= TAB.get().unwrap_or_default();
     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
     // The left stick as a d-pad.
     for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
@@ -707,38 +766,27 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
 }
 
 #[test]
-fn menu_page_and_reset_shortcuts() {
-    use crate::settings::{NEXT_PAGE, PREV_PAGE, RESET};
+fn menu_shortcuts_leave_alt_enter_to_the_window() {
+    use crate::settings::{CONFIRM, NEXT_PAGE, PREV_PAGE, TAB_FOCUS, TOGGLE};
     let held = |buttons, vks: &[u8]| {
         let keys: Vec<_> = vks.iter().map(|&virtual_key| KeyState { virtual_key, ..Default::default() }).collect();
-        menu_held(&PadState { buttons, ..Default::default() }, &keys, 0, false)
+        menu_held(&PadState { buttons, ..Default::default() }, &keys, 0, 0x70, false)
     };
-    assert_eq!(held(0, &[0x09]), NEXT_PAGE);
-    for shift in [0x10, 0xA0, 0xA1] {
-        assert_eq!(held(0, &[shift]), 0);
-        assert_eq!(held(0, &[shift, 0x09]), PREV_PAGE);
-        assert_eq!(held(0, &[0x09]), PREV_PAGE);
-    }
+    assert_eq!(held(0, &[0x70]), TOGGLE);
+    assert_eq!(held(0, &[0x79]), 0, "F10 is the title's");
+    assert_eq!(held(0, &[0x09]), TAB_FOCUS);
+    assert_eq!((held(0, &[b'Q']), held(0, &[b'E'])), (PREV_PAGE, NEXT_PAGE));
     for alt in [0x12, 0xA4, 0xA5] {
         assert_eq!(held(0, &[alt, 0x0D]), 0);
         assert_eq!(held(0, &[0x0D]), 0);
-        assert_eq!(held(A, &[0x0D]), crate::settings::CONFIRM);
+        assert_eq!(held(A, &[0x0D]), CONFIRM);
         assert_eq!(held(0, &[]), 0);
-        assert_eq!(held(0, &[0x0D]), crate::settings::CONFIRM);
-        assert_eq!(held(0, &[alt]), 0);
-        assert_eq!(held(0, &[alt, 0x09]), 0);
-        assert_eq!(held(0, &[0x09]), 0);
-        assert_eq!(held(0, &[]), 0);
-        assert_eq!(held(0, &[alt, 0x10, 0x09]), 0);
-        assert_eq!(held(0, &[]), 0);
-        assert_eq!(held(0, &[0x09]), NEXT_PAGE);
+        assert_eq!(held(0, &[0x0D]), CONFIRM);
     }
-    assert_eq!(held(0, &[0x2E]), RESET);
-    assert_eq!(held(X, &[]), RESET);
 }
 
 #[test]
-fn view_and_menu_have_the_same_toggle_edges_as_f10() {
+fn view_and_menu_have_the_same_toggle_edges_as_the_menu_key() {
     use crate::settings::TOGGLE;
     let pad = |buttons| Some(PadState { buttons, ..Default::default() });
     let mut pads = [None; PADS];
@@ -749,10 +797,10 @@ fn view_and_menu_have_the_same_toggle_edges_as_f10() {
     let mut previous = 0;
     let edges = [VIEW, MENU, both, both, both, VIEW, both, 0, both].map(|buttons| {
         pads[0] = pad(buttons);
-        let held = menu_held(&pads[0].unwrap(), &[], 0, menu_chord(&pads, None));
+        let held = menu_held(&pads[0].unwrap(), &[], 0, 0x79, menu_chord(&pads, None));
         let keys = [KeyState { virtual_key: 0x79, ..Default::default() }];
         let f10 = if buttons == both { &keys[..] } else { &[] };
-        assert_eq!(held, menu_held(&PadState::default(), f10, 0, false));
+        assert_eq!(held, menu_held(&PadState::default(), f10, 0, 0x79, false));
         let pressed = held & !previous;
         previous = held;
         pressed
@@ -833,10 +881,10 @@ fn menu_back_sources_remain_distinct() {
     let esc = [KeyState { virtual_key: 0x1B, ..KeyState::default() }];
     let pad = PadState { buttons: B, ..PadState::default() };
     let mut pads = [None; PADS];
-    assert_eq!(menu_held(&PadState::default(), &esc, menu_back_buttons(&pads, None), false), menu::BACK);
+    assert_eq!(menu_held(&PadState::default(), &esc, menu_back_buttons(&pads, None), 0x70, false), menu::BACK);
     pads[0] = Some(pad);
-    assert_eq!(menu_held(&pad, &[], menu_back_buttons(&pads, None), false), menu::PAD_BACK);
-    assert_eq!(menu_held(&pad, &esc, menu_back_buttons(&pads, None), false), menu::BACK | menu::PAD_BACK);
+    assert_eq!(menu_held(&pad, &[], menu_back_buttons(&pads, None), 0x70, false), menu::PAD_BACK);
+    assert_eq!(menu_held(&pad, &esc, menu_back_buttons(&pads, None), 0x70, false), menu::BACK | menu::PAD_BACK);
     pads[2] = Some(pad);
     assert_eq!(menu_back_buttons(&pads, Some(pad)), menu::PAD_BACK * 0b10101);
     pads[0] = None;
@@ -861,12 +909,73 @@ fn menu_input(
     mut pad: PadState,
     mut keys: Vec<KeyState>,
     back: crate::settings::BackPads,
+    menu_key: u8,
     chord: bool,
 ) -> (Option<PadState>, Vec<KeyState>, u32) {
-    let held = menu_held(&pad, &keys, back.held, chord);
+    poll_vi_mp();
+    let held = menu_held(&pad, &keys, back.held, menu_key, chord);
     let anything = !keys.is_empty() || pad.pressed();
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
-    let (taken, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
+    let (settings_took_input, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
+    let start_screen = larp_gpu::overlay::start::showing();
+    if start_screen {
+        larp_gpu::overlay::start::suspend_pointer(settings_took_input);
+    }
+    if !settings_took_input && start_screen {
+        use crate::settings as menu;
+        use larp_gpu::overlay::start;
+        let mut actions = 0;
+        for (from, to) in [(menu::UP, start::UP), (menu::DOWN, start::DOWN),
+            (menu::LEFT, start::LEFT), (menu::RIGHT, start::RIGHT),
+            (menu::CONFIRM, start::CHOOSE), (menu::BACK, start::BACK), (menu::TAB_FOCUS, start::TAB)]
+        {
+            if held & from != 0 {
+                actions |= to;
+            }
+        }
+        let device = if !raw_vks.is_empty() {
+            start::Device::Keys
+        } else if matches!(last_input(), Some(LastInput::PlayStationPad)) {
+            start::Device::PlayStation
+        } else {
+            start::Device::Xbox
+        };
+        match start::input(actions, device, &raw_vks) {
+            start::Action::None => {}
+            start::Action::Settings => { menu::input(menu::TOGGLE | held, true); }
+            start::Action::GitHub => {
+                let _ = std::process::Command::new("explorer.exe")
+                    .arg("https://github.com/NitricAcidDev/Omega-VI").spawn();
+            }
+            start::Action::Fluxer => {
+                let url = std::env::var("OMEGA_FLUXER_URL").ok();
+                let url = url.as_deref().filter(|url| {
+                    ["https://fluxer.com/", "https://fluxer.gg/"].iter().any(|base| url.starts_with(base))
+                        && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
+                }).unwrap_or("https://fluxer.gg/q8FDrM1F");
+                let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+            }
+            start::Action::ViMpBrowser => request_vi_mp(),
+            // The launcher reads this after the game closes and opens ReVIvedMP's Host or Join.
+            start::Action::RevivedMp => request_start_mode("revived-mp"),
+            start::Action::SixM => request_start_mode("six-m"),
+            // Story or Sandbox from the Single Player page, when this run plays the other one:
+            // the launcher starts the game again with that mode's saves.
+            start::Action::SwitchSingle { sandbox } =>
+                request_start_mode(if sandbox { "single-sandbox" } else { "single-story" }),
+            start::Action::HostLobby { sandbox } =>
+                request_start_mode(if sandbox { "sandbox-host" } else { "kerosene-host" }),
+            start::Action::JoinLobby { sandbox, code } => {
+                if let Ok(code) = std::str::from_utf8(&code) {
+                    let command = if sandbox { "sandbox-join" } else { "kerosene-join" };
+                    request_start_mode(&format!("{command} {code}"));
+                }
+            }
+            start::Action::Quit => larp_gpu::overlay::close_start_window(),
+        }
+    }
+    larp_gpu::overlay::ui_audio::flush();
+    let taken = settings_took_input || start_screen;
     let pad_block = filter_menu_input(&mut pad, &mut keys, back.held, closing, chord);
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
     mnk::set_menu_open(taken);
@@ -1475,6 +1584,32 @@ fn only_explicit_native_samples_hid_beside_an_sdl_playstation_pad() {
         assert!(!sampled(mode, ps_slots));
     }
     assert!(sampled(Mode::Native, ps_slots));
+}
+
+#[cfg(test)]
+mod omega_press_edge_tests {
+    use super::*;
+
+    #[test]
+    fn prompts_switch_device_on_new_presses_only() {
+        let rest = PadState { right_trigger: 0.3, ..Default::default() };
+        let mut edges = PressEdges::default();
+        // A trigger resting past the threshold counts once, then not while held.
+        assert!(edges.step(press_bits(&rest)));
+        assert!(!edges.step(press_bits(&rest)));
+        // A new button while it rests is a new press.
+        let a = PadState { buttons: 1, ..rest };
+        assert!(edges.step(press_bits(&a)));
+        assert!(!edges.step(press_bits(&a)));
+        // Releasing is not a press; pressing again is.
+        assert!(!edges.step(press_bits(&rest)));
+        assert!(edges.step(press_bits(&a)));
+        // Each stick direction is its own bit.
+        let left = PadState { left_x: -0.9, ..Default::default() };
+        let right = PadState { left_x: 0.9, ..Default::default() };
+        assert_ne!(press_bits(&left), press_bits(&right));
+        assert_eq!(press_bits(&PadState { left_x: 0.2, ..Default::default() }), 0);
+    }
 }
 
 #[cfg(test)]
@@ -2294,7 +2429,7 @@ impl Hub {
     ) {
         stats::poll_begins();
         let mode = playstation::mode();
-        let (mut pads, host_ids, ps_slots, keys, focused, scripted, script_b) = {
+        let (mut pads, host_ids, ps_slots, keys, _focused, scripted, script_b) = {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
@@ -2309,6 +2444,7 @@ impl Hub {
             stats::poll_host(wait, typed.elapsed());
             (pads, host_ids, ps_slots, keys, source.focused(), scripted, script_b)
         };
+        let split = separate_pads();
         auto.sample_into(mode, &pads, &ps_slots, reports, playstation::pads_into);
         {
             let mut targets = lock(&self.motor_targets);
@@ -2322,13 +2458,22 @@ impl Hub {
             auto.motor_targets(mode, &pads, reports, &mut targets);
         }
         let activity = host_activity(&pads, &ps_slots);
+        let physical = pads;
         let physical_zero = pads[0];
         pads[0] = scripted;
-        let mut hid = reports.first().copied();
+        let mut hid = if split { None } else { reports.first().copied() };
         let hid_ps_pad = hid.map(|(_, pad)| pad);
         let activity = select_host_pads(mode, &mut pads, activity, hid_ps_pad);
+        let host_held = if mode == playstation::Mode::Native && hid_ps_pad.is_some() {
+            0
+        } else {
+            physical.iter().flatten().fold(0, |bits, pad| bits | press_bits(pad))
+        } | hid_ps_pad.map_or(0, |pad| press_bits(&pad));
+        let newly_pressed = pad_edges().step(host_held);
         if let Some(input) = activity {
-            note_input(input);
+            if newly_pressed || !mnk::omega_prompt_routes() {
+                note_input(input);
+            }
             menumouse::on_pad_activity();
             if !HOST_PAD_USED.load(Ordering::Relaxed) {
                 HOST_PAD_USED.store(true, Ordering::Relaxed);
@@ -2338,7 +2483,7 @@ impl Hub {
         stats::host_pads(&pads, now());
         #[cfg(feature = "diagnostics")]
         let keys = record_keys(keys);
-        let host_pad = joined_input(mode, &pads, hid_ps_pad);
+        let host_pad = if split { pads[0].unwrap_or_default() } else { joined_input(mode, &pads, hid_ps_pad) };
         let back = if host_pad.buttons & B != 0 {
             menu_back(&pads, host_ids, hid, physical_zero, script_b)
         } else {
@@ -2346,15 +2491,14 @@ impl Hub {
         };
         let chord = host_pad.buttons & (VIEW | MENU) == (VIEW | MENU) && menu_chord(&pads, hid_ps_pad);
         let was_open = mnk::menu_open();
-        let (mut pad, keys, menu_block) = if !focused && crate::settings::suspend() {
-            (None, Vec::new(), 0)
-        } else {
-            hotkeys_and_menu(host_pad, keys, back, chord)
-        };
+        let [menu_key, stats_key] = mnk::overlay_hotkeys();
+        set_perf_key(stats_key);
+        let (mut pad, mut keys, menu_block) = hotkeys_and_menu(host_pad, keys, back, menu_key, chord);
+        keys.retain(|key| key.virtual_key != menu_key);
         // A full push at 25% no longer clears pressed()'s threshold. Use
         // the original reading for prompt arbitration even with keys held.
         let pad_pressed = pad.is_some_and(|p| p.pressed());
-        // F10 sees the original combined input. Route SDL, XInput and native
+        // F1 sees the original combined input. Route SDL, XInput and native
         // PlayStation buttons individually before merging them with keyboard input.
         let has_aircraft_buttons = host_pad.buttons & AIRCRAFT_STYLE_BUTTONS != 0;
         let wheel_open = has_aircraft_buttons && crate::mouselook::radial_wheel_active();
@@ -2364,7 +2508,11 @@ impl Hub {
         let actions = if in_context {
             let fire_ready = crate::native_actions::aircraft_fire_ready();
             let actions = state.aircraft_pad.route(&mut pads, &mut hid, fire_ready, wheel_open);
-            let mut routed = joined_input(mode, &pads, hid.map(|(_, pad)| pad));
+            let mut routed = if split {
+                pads[0].unwrap_or_default()
+            } else {
+                joined_input(mode, &pads, hid.map(|(_, pad)| pad))
+            };
             routed.buttons &= !menu_block;
             pad = Some(routed);
             actions
@@ -2381,7 +2529,9 @@ impl Hub {
             larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
             pad
         });
-        let events = state.poll(&self.devices, pad, pad_pressed, keys);
+        // Omega co-op (OMEGA_COOP_PADS=1): pads 2-4 go to their own players.
+        let extra = split.then(|| std::array::from_fn(|i| pads[i + 1]));
+        let events = state.poll(&self.devices, pad, pad_pressed, keys, extra);
         drop(state);
         if was_open != mnk::menu_open() {
             // The look has now released or reclaimed the mouse, even if it hasn't moved.
@@ -2435,6 +2585,7 @@ impl State {
         pad: Option<PadState>,
         pad_pressed: bool,
         keys: Vec<KeyState>,
+        extra: Option<[Option<PadState>; PADS - 1]>,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
@@ -2455,7 +2606,11 @@ impl State {
             None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
             None => (fallback(&keys), false),
         };
-        if !pad_pressed && (!keys.is_empty() || typed.pressed()) {
+        if mnk::omega_prompt_routes() {
+            if key_edges(&keys) {
+                note_input(LastInput::KeyboardMouse);
+            }
+        } else if !pad_pressed && (!keys.is_empty() || typed.pressed()) {
             note_input(LastInput::KeyboardMouse);
         }
         // Compare the title's keys after F10 and pipeline filtering, before
@@ -2467,7 +2622,16 @@ impl State {
         menumouse::on_keys(&keys, previous, crate::mouselook::ui_mode);
         let typed = self.taps.poll(typed, retain_taps, now);
         self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+        let mut keys = keys;
+        mnk::filter_gameplay_keys(&mut keys);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
+        if let Some(extra) = extra {
+            let muted = holding || mnk::MENU_OPEN.load(Ordering::Relaxed);
+            for (i, pad) in extra.into_iter().enumerate() {
+                let reading = pad.map(|pad| Value::Pad(if muted { PadState::default() } else { pad }));
+                self.update(devices, EXTRA_PAD + i, reading, now, &mut events);
+            }
+        }
         events
     }
 

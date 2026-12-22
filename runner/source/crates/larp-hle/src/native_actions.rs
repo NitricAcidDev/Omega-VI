@@ -125,10 +125,17 @@ const SCAN_CADENCE: u64 = 30;
 const HASH_NEXT_WEAPON: u32 = 0xfd0f_0c2c;
 const HASH_PREV_WEAPON: u32 = 0xcc10_75a7;
 const HASH_JUMP: u32 = 0xd9d0_e1c0;
+const HASH_SPRINT: u32 = joaat("INPUT_SPRINT");
+const HASH_RELOAD: u32 = joaat("INPUT_RELOAD");
+const HASH_CONTEXT_X: u32 = joaat("INPUT_CONTEXT_X");
+/// Omega: the fist-fight block and counter, on the pad's A button with sprint
+/// (seen in the 15 December play log on `0x3006`).
+const HASH_MELEE_BLOCK: u32 = joaat("INPUT_MELEE_BLOCK");
+const HASH_MELEE_COUNTER: u32 = joaat("INPUT_MELEE_COUNTER");
+const HASH_GAME_MENU_ACCEPT: u32 = joaat("INPUT_GAME_MENU_ACCEPT");
 const HASH_HUD_QUICK_SELECT_NEXT_ITEM: u32 = 0x1dfc_62af;
 const HASH_HUD_QUICK_SELECT_PREV_ITEM: u32 = 0x038a_c8cf;
 const HASH_VEH_HEADLIGHT_NEXT: u32 = 0xde54_e22b;
-const HASH_QUICK_THROW_AIM: u32 = 0x2bec_bdec;
 const HASH_DETONATE: u32 = 0x7384_6677;
 const HASH_SCOPED_DETONATE: u32 = 0xf2b5_002a;
 const HASH_SWITCH_SHOULDER: u32 = 0x827e_9ee8;
@@ -289,23 +296,49 @@ const SLOT_WHEEL_PREV_FOOT: usize = 1;
 const SLOT_WHEEL_NEXT_HUD: usize = 2;
 const SLOT_WHEEL_PREV_HUD: usize = 3;
 const SLOT_HEADLIGHTS: usize = 4;
-const SLOT_QUICK_THROW: usize = 5;
+const SLOT_DETONATE: usize = 5;
 const SLOT_SWITCH_SHOULDER: usize = 6;
 const SLOT_DIVE: usize = 7;
 const SLOT_VEHICLE_AIM: usize = 8;
-const SLOT_AIRCRAFT_YAW_LEFT: usize = 9;
-const SLOT_AIRCRAFT_YAW_RIGHT: usize = 10;
-const SLOT_AIRCRAFT_FIRE: usize = 11;
-const SLOT_COUNT: usize = 12;
+const SLOT_JUMP: usize = 9;
+const SLOT_SPRINT: usize = 10;
+const SLOT_CROUCH: usize = 11;
+const SLOT_CONTEXT_X: usize = 12;
+const SLOT_GAME_MENU_ACCEPT: usize = 13;
+const SLOT_MELEE_A: usize = 14;
+/// Omega: fist-fight block and counter on their own key (`Block`, default E).
+const SLOT_BLOCK: usize = 15;
+const SLOT_CAMERA: usize = 16;
+const SLOT_LOOK_BEHIND: usize = 17;
+const SLOT_RADIO_NEXT: usize = 18;
+const SLOT_RADIO_PREV: usize = 19;
+const SLOT_HOLSTER: usize = 20;
+const SLOT_AIRCRAFT_YAW_LEFT: usize = 21;
+const SLOT_AIRCRAFT_YAW_RIGHT: usize = 22;
+const SLOT_AIRCRAFT_FIRE: usize = 23;
+const SLOT_COUNT: usize = 24;
 
 /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
-const PATCH_TARGETS: [(u32, usize, &str); 15] = [
+const PATCH_TARGETS: [(u32, usize, &str); 28] = [
+    (joaat("INPUT_NEXT_CAMERA"), SLOT_CAMERA, "INPUT_NEXT_CAMERA"),
+    (joaat("INPUT_VEH_CIN_CAM"), SLOT_CAMERA, "INPUT_VEH_CIN_CAM"),
+    (joaat("INPUT_VEH_LOOK_BEHIND"), SLOT_LOOK_BEHIND, "INPUT_VEH_LOOK_BEHIND"),
+    (joaat("INPUT_VEH_NEXT_RADIO"), SLOT_RADIO_NEXT, "INPUT_VEH_NEXT_RADIO"),
+    (joaat("INPUT_VEH_PREV_RADIO"), SLOT_RADIO_PREV, "INPUT_VEH_PREV_RADIO"),
+    (joaat("INPUT_SELECT_WEAPON_UNARMED"), SLOT_HOLSTER, "INPUT_SELECT_WEAPON_UNARMED"),
+    (HASH_MELEE_BLOCK, SLOT_MELEE_A, "INPUT_MELEE_BLOCK"),
+    (HASH_MELEE_COUNTER, SLOT_MELEE_A, "INPUT_MELEE_COUNTER"),
+    (HASH_GAME_MENU_ACCEPT, SLOT_GAME_MENU_ACCEPT, "INPUT_GAME_MENU_ACCEPT"),
+    (HASH_CONTEXT_X, SLOT_CONTEXT_X, "INPUT_CONTEXT_X"),
+    (joaat("INPUT_DUCK"), SLOT_CROUCH, "INPUT_DUCK"),
+    (joaat("INPUT_CROUCH"), SLOT_CROUCH, "INPUT_CROUCH"),
+    (HASH_JUMP, SLOT_JUMP, "INPUT_JUMP"),
+    (HASH_SPRINT, SLOT_SPRINT, "INPUT_SPRINT"),
     (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
     (HASH_HUD_QUICK_SELECT_PREV_ITEM, SLOT_WHEEL_PREV_HUD, "INPUT_HUD_QUICK_SELECT_PREV_ITEM"),
     (HASH_VEH_HEADLIGHT_NEXT, SLOT_HEADLIGHTS, "INPUT_VEH_HEADLIGHT_NEXT"),
-    (HASH_QUICK_THROW_AIM, SLOT_QUICK_THROW, "INPUT_QUICK_THROW_AIM"),
-    (HASH_DETONATE, SLOT_QUICK_THROW, "INPUT_DETONATE"),
-    (HASH_SCOPED_DETONATE, SLOT_QUICK_THROW, "INPUT_SCOPED_DETONATE"),
+    (HASH_DETONATE, SLOT_DETONATE, "INPUT_DETONATE"),
+    (HASH_SCOPED_DETONATE, SLOT_DETONATE, "INPUT_SCOPED_DETONATE"),
     (HASH_SWITCH_SHOULDER, SLOT_SWITCH_SHOULDER, "INPUT_SWITCH_SHOULDER"),
     (HASH_DIVE, SLOT_DIVE, "INPUT_DIVE"),
     (HASH_VEH_CAR_AIM, SLOT_VEHICLE_AIM, "INPUT_VEH_CAR_AIM"),
@@ -363,9 +396,42 @@ fn ptr_ok(at: u64) -> bool {
     at >= 0x1_0000 && (at >> 47) == 0 && (at & 3) == 0
 }
 
+/// Omega: whether A's keys (Enter) press the fist-fight block and counter,
+/// which share the pad's A button with sprint. Native sprint left them with no
+/// key on foot (Enter is held back there). Never Shift: it is sprint only.
+/// `OMEGA_MELEE_A=0` turns this off.
+/// Omega: block and counter take the `Block` keys (default E) directly, not
+/// Enter with the other A actions. `OMEGA_BLOCK_KEY=0` puts them back on Enter.
+fn block_key_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_BLOCK_KEY").is_ok_and(|v| v.trim() == "0"))
+}
+
+fn melee_a_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_MELEE_A").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Omega: whether A's own keys (Enter) press every on-foot control on the pad's A
+/// button (contextual A prompts, block, counter): on foot Enter is held back
+/// from the emulated pad for the title's own confirm, so no key reached them.
+/// Shift stays sprint only. `OMEGA_PAD_A_ALL=0` leaves only block and counter.
+fn pad_a_all() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| melee_a_enabled() && !std::env::var("OMEGA_PAD_A_ALL").is_ok_and(|v| v.trim() == "0"))
+}
+
 fn slot_for_hash(hash: u32) -> Option<usize> {
     if hash == EXTRA_VEHICLE_AIM_HASH {
         return Some(SLOT_VEHICLE_AIM);
+    }
+    if matches!(hash, HASH_MELEE_BLOCK | HASH_MELEE_COUNTER) {
+        if !melee_a_enabled() {
+            return None;
+        }
+        if block_key_enabled() {
+            return Some(SLOT_BLOCK);
+        }
     }
     PATCH_TARGETS
         .iter()
@@ -488,10 +554,13 @@ fn now_ms() -> u64 {
 }
 
 /// Records an in-world `WM_MOUSEWHEEL` delta for native weapon / Weapon Wheel cycling.
+static WHEEL_NOTCHES: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 pub(crate) fn note_wheel(delta: i32) {
     if BASE.load(Ordering::Acquire) == 0 || delta == 0 {
         return;
     }
+    WHEEL_NOTCHES.store(delta.signum(), Ordering::Relaxed);
     if mnk::native_action_settings().is_some_and(|cfg| cfg.enabled && cfg.wheel_weapon_switch) {
         wheel_pulse().scroll(delta);
     }
@@ -550,6 +619,8 @@ struct EngineState {
     layout_targets: Vec<Option<LayoutTarget>>,
     wanted: Vec<bool>,
     target_indices: Vec<usize>,
+    context_x_ctl: Option<u16>,
+    game_menu_accept_ctl: Option<u16>,
     /// Mapping address -> our patched `new_set` pointer, so each mapping is patched once
     /// and a recycled heap address with a fresh game set is safely detected and re-patched.
     patched: HashMap<u64, u64>,
@@ -561,6 +632,65 @@ struct EngineState {
     created: Vec<CreatedMap>,
     /// Whether all KBM source records (`0x1020..`, `0x2200..`) have been pre-registered.
     sources_registered: bool,
+    /// Omega: the pad source `INPUT_JUMP` reads (the pad's X button), found from its mappings.
+    pad_x_src: Option<u32>,
+    /// Omega: other controls on that pad button, bound to the X key with `INPUT_CONTEXT_X`.
+    context_x_extra: Vec<u16>,
+    /// Omega: patched contextual X mapping -> whether it was ever seen inactive (or was
+    /// bound after the first scan). Only such mappings mark a prompt on screen; a mapping
+    /// active the whole time says nothing about the prompt shown.
+    context_x_transient: HashMap<u64, bool>,
+    /// Omega: completed `bind_actions` passes.
+    bind_passes: u32,
+    /// Omega: `INPUT_SPRINT`'s control index.
+    sprint_ctl: Option<u16>,
+    /// Omega: `INPUT_RELOAD`, whose live pad mapping says a gun can reload.
+    reload_ctl: Option<u16>,
+    /// Omega: the pad's A button on foot (the layout's sprint button), once a foot layout was read.
+    pad_a_src: Option<u32>,
+    /// Omega: other controls on that pad button, bound to the sprint keys ([`pad_a_all`]).
+    pad_a_extra: Vec<u16>,
+    /// Omega: fight controls already reported with their pad button.
+    fight_reported: Vec<(u32, u32)>,
+}
+
+/// Omega: fight controls whose pad button goes to the play log once seen active,
+/// so the key map can name them (`joaat` names that may exist in this title).
+const FIGHT_CONTROLS: &[&str] = &[
+    "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY", "INPUT_MELEE_ATTACK_ALTERNATE",
+    "INPUT_MELEE_ATTACK1", "INPUT_MELEE_ATTACK2", "INPUT_MELEE_BLOCK", "INPUT_MELEE_COUNTER",
+    "INPUT_MELEE_DODGE", "INPUT_MELEE_GRAPPLE", "INPUT_MELEE_TAKEDOWN", "INPUT_MELEE_LOCK_ON",
+    "INPUT_MELEE_STANCE", "INPUT_MELEE_ENGAGE", "INPUT_MELEE_MODE", "INPUT_MELEE_KICK",
+    "INPUT_MELEE_PUNCH", "INPUT_MELEE_STRIKE", "INPUT_MELEE_FINISHER", "INPUT_MELEE_SHOVE",
+    "INPUT_MELEE_TAUNT", "INPUT_ATTACK", "INPUT_ATTACK2", "INPUT_TAKEDOWN", "INPUT_COMBAT_MODE",
+    "INPUT_FIGHT", "INPUT_UNARMED", "INPUT_HOLSTER",
+];
+
+/// Omega: logs each fight control's active pad button the first time it is seen.
+unsafe fn report_fight_controls(count: usize, cptr: u64, st: &mut EngineState) {
+    if st.fight_reported.len() >= 64 {
+        return;
+    }
+    static HASHES: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
+    let hashes = HASHES.get_or_init(|| FIGHT_CONTROLS.iter().map(|&n| (joaat(n), n)).collect());
+    for i in 0..count {
+        let hash = unsafe { control_hash(cptr, i) };
+        let Some(&(_, name)) = hashes.iter().find(|&&(h, _)| h == hash) else { continue };
+        let Some(src) = (unsafe { active_pad_source(count, cptr, u16::try_from(i).ok()) }) else { continue };
+        if st.fight_reported.contains(&(hash, src)) {
+            continue;
+        }
+        st.fight_reported.push((hash, src));
+        tracing::info!(control = name, source = format_args!("{src:#x}"), "native actions: fight control on pad button");
+    }
+}
+
+/// Omega: X sends every contextual action on the pad's X button (the button Space jumps
+/// with), not only `INPUT_CONTEXT_X`, and the X key cap shows only while one is offered.
+/// `OMEGA_CONTEXT_X_ALL=0` goes back to `INPUT_CONTEXT_X` alone.
+fn context_x_all() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_CONTEXT_X_ALL").is_ok_and(|v| v.trim() == "0"))
 }
 
 fn engine_state() -> std::sync::MutexGuard<'static, EngineState> {
@@ -757,6 +887,9 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
 
         let subscribed = KBM_SUBSCRIBED.load(Ordering::Acquire);
         let due_scan = FORCE_RESCAN.swap(false, Ordering::AcqRel) || frame % SCAN_CADENCE == 0;
+        let mut context_x = false;
+        let mut context_x_offered = false;
+        let mut game_menu_accept = false;
 
         // SAFETY: acquires the control system's own lock around control/source-map reads & patches.
         unsafe {
@@ -795,6 +928,34 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             }
             if (due_scan || changed) && (layout_seat.is_some() || patch_native) {
                 if let Some((count, cptr)) = controls_header(base as u64) {
+                    if patch_native && context_x_all() && st.pad_x_src.is_none() {
+                        st.pad_x_src = if context_x_source_fix() {
+                            context_x_pad_source(count, cptr, st.context_x_ctl, st.jump_ctl)
+                        } else {
+                            jump_pad_source(count, cptr, st.jump_ctl)
+                        };
+                        if let Some(src) = st.pad_x_src {
+                            tracing::info!(
+                                source = format_args!("{src:#x}"),
+                                "native actions: contextual X follows the pad button INPUT_JUMP reads"
+                            );
+                        }
+                    }
+                    if patch_native && pad_a_all() && st.pad_a_src.is_none() {
+                        // The on-foot layout's A (sprint's button). `INPUT_SPRINT`'s own first
+                        // active mapping read L3 (0x300a) in play, which put the L3 controls,
+                        // focus among them, on the sprint keys.
+                        st.pad_a_src = st.logged_layouts[0]
+                            .map(|layout| 0x3000 + u32::from(layout.source(6)))
+                            .filter(|&src| Some(src) != st.pad_x_src);
+                        if let Some(src) = st.pad_a_src {
+                            tracing::info!(
+                                source = format_args!("{src:#x}"),
+                                "native actions: sprint keys follow the pad A button on foot"
+                            );
+                        }
+                    }
+                    report_fight_controls(count, cptr, &mut st);
                     let candidates = collect_target_mappings(base as u64, count, cptr, &st);
                     if let Some(seat) = layout_seat {
                         let layout = read_layout(base as u64, count, cptr, &st, &candidates);
@@ -823,6 +984,22 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             }
             if patch_native {
                 sync_created_mappings(base, &st);
+                if context_x_all() {
+                    (context_x, context_x_offered) = contextual_x_state(base as u64, &mut st);
+                } else {
+                    context_x = st.context_x_ctl.is_some_and(|control| {
+                        active_patched_control(base as u64, control, &st.patched)
+                    });
+                    context_x_offered = context_x;
+                }
+                game_menu_accept = st.game_menu_accept_ctl.is_some_and(|control| {
+                    active_patched_control(base as u64, control, &st.patched)
+                });
+                // Omega: reload is live (a gun in hand), so R stays reload while aiming.
+                let reload = controls_header(base as u64).is_some_and(|(count, cptr)| {
+                    active_pad_source(count, cptr, st.reload_ctl).is_some()
+                });
+                note_reload_active(reload);
             }
             // Validate both yaw directions under the control lock every update.
             // A patched source may have lost its active listing since the last scan.
@@ -849,7 +1026,15 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                 cfg
             };
             // SAFETY: verified `KBM_SET_SOURCE` & `KBM_DEVICE` on input-update thread.
-            unsafe { feed_slots(base, cfg, in_world, seat, vehicle_aim_seat.is_some()) };
+            unsafe {
+                feed_slots(
+                    base, cfg, in_world, seat, vehicle_aim_seat.is_some(), context_x, context_x_offered, game_menu_accept,
+                )
+            };
+        } else {
+            CONTEXT_X_ACTIVE.store(false, Ordering::Release);
+            CONTEXT_X_OFFERED.store(false, Ordering::Release);
+            GAME_MENU_ACCEPT_ACTIVE.store(false, Ordering::Release);
         }
     });
 }
@@ -935,10 +1120,22 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
     st.camera_look_ctls.clear();
     st.aircraft_ctls.clear();
     st.jump_ctl = None;
+    st.context_x_ctl = None;
+    st.game_menu_accept_ctl = None;
+    st.sprint_ctl = None;
+    st.reload_ctl = None;
     for i in 0..count {
         let h = unsafe { control_hash(cptr, i) };
         if h == HASH_JUMP {
             st.jump_ctl = u16::try_from(i).ok();
+        } else if h == HASH_SPRINT {
+            st.sprint_ctl = u16::try_from(i).ok();
+        } else if h == HASH_RELOAD {
+            st.reload_ctl = u16::try_from(i).ok();
+        } else if h == HASH_CONTEXT_X {
+            st.context_x_ctl = u16::try_from(i).ok();
+        } else if h == HASH_GAME_MENU_ACCEPT {
+            st.game_menu_accept_ctl = u16::try_from(i).ok();
         }
         let target = layout_target(seat, h);
         let slot = slot_for_hash(h);
@@ -1062,7 +1259,51 @@ impl LayoutMasks {
         masks[usize::from(target.source)] |= mask;
     }
 
+    /// Omega: say once per distinct reading why the on-foot layout fell back to the
+    /// stock keys, so a wrong key cap (the A key on the jump tip) can be traced.
+    fn log_fallback(&self, why: &str, from: usize) {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let mut h = 0xcbf2_9ce4_8422_2325u64 ^ from as u64;
+        for m in self.common.iter().chain(&self.specific) {
+            h = (h ^ u64::from(*m)).wrapping_mul(0x100_0000_01b3);
+        }
+        if LAST.swap(h | 1, Ordering::Relaxed) != h | 1 {
+            tracing::warn!(
+                why, from,
+                common = ?self.common.map(|m| format!("{m:#06x}")),
+                specific = ?self.specific.map(|m| format!("{m:#06x}")),
+                "keyboard controls: on-foot pad layout unreadable, using the stock keys"
+            );
+        }
+    }
+
+    /// Omega: the game's Default layout (1/3): sprint on the left stick, crouch on B,
+    /// jump on A, reload on X. When the on-foot layout cannot be read from the
+    /// game, assume it instead of the stock keys, so the on-screen key caps still
+    /// match the keymap (jump tip shows Space, crouch tip shows C). A readable
+    /// Classic layout is untouched. `OMEGA_ASSUME_DEFAULT_LAYOUT=0` turns it off.
+    fn assumed_default() -> PadLayout {
+        if std::env::var("OMEGA_ASSUME_DEFAULT_LAYOUT").is_ok_and(|v| v == "0") {
+            return PadLayout::default();
+        }
+        let mut layout = PadLayout::default();
+        for (from, to) in [(6, 10), (10, 5), (7, 6), (5, 7)] {
+            layout.set(from, to);
+        }
+        layout
+    }
+
     fn resolve(&self, seat: Option<Seat>) -> PadLayout {
+        let foot = seat == Some(Seat::None);
+        let unread = self.common.iter().chain(&self.specific).all(|&m| m == 0);
+        let layout = self.resolve_read(seat);
+        if foot && (unread || layout.1) {
+            return Self::assumed_default();
+        }
+        layout.0
+    }
+
+    fn resolve_read(&self, seat: Option<Seat>) -> (PadLayout, bool) {
         let foot = seat == Some(Seat::None);
         // Standard moves sprint A -> LS, crouch LS -> B and jump X -> A.
         // X is the only remaining destination for reload, even if the scene
@@ -1078,7 +1319,8 @@ impl LayoutMasks {
             } else if let Some(to) = choose_pad_source(mask, from as u8) {
                 layout.set(from as u8, to);
             } else if foot && mask != 0 {
-                return PadLayout::default();
+                self.log_fallback("no single pad source for a moved action", from);
+                return (PadLayout::default(), true);
             }
         }
         // Include literal sources too. A permutation of all 16 inputs is
@@ -1086,10 +1328,11 @@ impl LayoutMasks {
         if foot {
             let destinations = (0..16).fold(0u16, |bits, from| bits | (1 << layout.source(from)));
             if destinations != u16::MAX {
-                return PadLayout::default();
+                self.log_fallback("moved sources are not a full permutation", 16);
+                return (PadLayout::default(), true);
             }
         }
-        layout
+        (layout, false)
     }
 }
 
@@ -1132,6 +1375,86 @@ impl MinigameScan {
             TriggerContext::Digital
         }
     }
+}
+
+/// Omega: whether any contextual X control (`INPUT_CONTEXT_X` and the other controls on
+/// the pad's X button) is active through a mapping we patched, and whether one of those
+/// mappings marks an offered prompt (see `EngineState::context_x_transient`).
+unsafe fn contextual_x_state(base: u64, st: &mut EngineState) -> (bool, bool) {
+    let Some((count, controls)) = (unsafe { controls_header(base) }) else { return (false, false); };
+    unsafe { contextual_x_state_in(count, controls, st) }
+}
+
+unsafe fn contextual_x_state_in(count: usize, controls: u64, st: &mut EngineState) -> (bool, bool) {
+    let fresh_default = st.bind_passes > 1;
+    let (mut any, mut offered) = (false, false);
+    let mut offered_hash = 0u32;
+    for control in st.context_x_ctl.into_iter().chain(st.context_x_extra.iter().copied()) {
+        let index = usize::from(control);
+        if index >= count || !unsafe { control_enabled(controls, count, control) } {
+            continue;
+        }
+        let entry = controls + (index * CONTROL_SIZE) as u64;
+        let length = unsafe { ((entry + 4) as *const u32).read_unaligned() } as usize;
+        let mappings = unsafe { ((entry + 8) as *const u64).read_unaligned() };
+        if !(1..=16).contains(&length) || !ptr_ok(mappings) {
+            continue;
+        }
+        for k in 0..length {
+            let mapping = unsafe { ((mappings + (k * 8) as u64) as *const u64).read_unaligned() };
+            let patched = st.patched.get(&mapping).is_some_and(|&set| unsafe {
+                ptr_ok(mapping) && ((mapping + 0x10) as *const u64).read_unaligned() == set
+            });
+            if !patched {
+                continue;
+            }
+            let active = unsafe { ((mapping + 0x41) as *const u8).read() } == 1;
+            let transient = st.context_x_transient.entry(mapping).or_insert(fresh_default);
+            if !active {
+                *transient = true;
+            }
+            any |= active;
+            if active && *transient && !offered {
+                offered = true;
+                offered_hash = unsafe { control_hash(controls, index) };
+            }
+        }
+    }
+    static WAS_OFFERED: AtomicBool = AtomicBool::new(false);
+    static OFFER_REPORTS: AtomicU32 = AtomicU32::new(0);
+    if WAS_OFFERED.swap(offered, Ordering::Relaxed) != offered
+        && OFFER_REPORTS.fetch_add(1, Ordering::Relaxed) < 40
+    {
+        tracing::info!(
+            offered,
+            control_hash = format_args!("{offered_hash:#010x}"),
+            "native actions: contextual X prompt changed"
+        );
+    }
+    (any, offered)
+}
+
+/// Check the current control's own mappings under the title's input lock.
+unsafe fn active_patched_control(base: u64, control: u16, patched: &HashMap<u64, u64>) -> bool {
+    let Some((count, controls)) = (unsafe { controls_header(base) }) else { return false; };
+    let index = usize::from(control);
+    if index >= count || !unsafe { control_enabled(controls, count, control) } {
+        return false;
+    }
+    let entry = controls + (index * CONTROL_SIZE) as u64;
+    let length = unsafe { ((entry + 4) as *const u32).read_unaligned() } as usize;
+    let mappings = unsafe { ((entry + 8) as *const u64).read_unaligned() };
+    if !(1..=16).contains(&length) || !ptr_ok(mappings) {
+        return false;
+    }
+    (0..length).any(|index| {
+        let mapping = unsafe { ((mappings + (index * 8) as u64) as *const u64).read_unaligned() };
+        // Only use the native source after this active mapping has been patched.
+        patched.get(&mapping).is_some_and(|&source_set| unsafe {
+            ((mapping + 0x41) as *const u8).read() == 1
+                && ((mapping + 0x10) as *const u64).read_unaligned() == source_set
+        })
+    })
 }
 
 /// Return the active right-stick context, control index and scripted trigger pair. A known
@@ -1438,7 +1761,10 @@ unsafe fn collect_target_mappings(base: u64, count: usize, cptr: u64, st: &Engin
                         if idx >= count {
                             continue;
                         }
-                        if st.wanted.get(idx) == Some(&true) {
+                        if st.wanted.get(idx) == Some(&true)
+                            || (context_x_all() && st.pad_x_src == Some(key))
+                            || (pad_a_all() && st.pad_a_src == Some(key))
+                        {
                             push_unique(m);
                         }
                     }
@@ -1531,6 +1857,8 @@ unsafe fn bind_actions(
         }
         st.sources_registered = true;
     }
+    let pad_x_src = if context_x_all() { st.pad_x_src } else { None };
+    let pad_a_src = if pad_a_all() { st.pad_a_src } else { None };
 
     // 1. Patch existing mappings for our dedicated PC actions.
     let mut newly_patched = 0u32;
@@ -1540,10 +1868,23 @@ unsafe fn bind_actions(
             continue;
         }
         let hash = unsafe { control_hash(cptr, ctl) };
-        let Some(slot) = slot_for_hash(hash) else {
+        let target = slot_for_hash(hash);
+        // Omega: another control on the pad's X button joins INPUT_CONTEXT_X on the X key.
+        let maybe_context_x = target.is_none()
+            && pad_x_src.is_some()
+            && st.jump_ctl != u16::try_from(ctl).ok()
+            && hash != HASH_JUMP
+            && !CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash);
+        // Omega: another on-foot control on the pad's A button joins A's keys.
+        let maybe_pad_a = target.is_none()
+            && pad_a_src.is_some()
+            && st.sprint_ctl != u16::try_from(ctl).ok()
+            && !matches!(hash, HASH_SPRINT | HASH_JUMP | HASH_GAME_MENU_ACCEPT)
+            && !CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash);
+        if target.is_none() && !maybe_context_x && !maybe_pad_a {
             continue;
-        };
-        if !aircraft_weapons && slot == SLOT_AIRCRAFT_FIRE {
+        }
+        if !aircraft_weapons && target == Some(SLOT_AIRCRAFT_FIRE) {
             continue;
         }
         let cur_set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
@@ -1568,6 +1909,44 @@ unsafe fn bind_actions(
             let c = unsafe { ((at + 8) as *const u32).read_unaligned() };
             entries.push((a, b, c));
         }
+        let slot = match target {
+            Some(slot) => slot,
+            None if maybe_context_x && entries.iter().any(|e| Some(e.0) == pad_x_src) => {
+                if let Ok(control) = u16::try_from(ctl)
+                    && !st.context_x_extra.contains(&control)
+                    && st.context_x_extra.len() < 32
+                {
+                    st.context_x_extra.push(control);
+                    let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
+                    tracing::info!(
+                        control_hash = format_args!("{hash:#010x}"),
+                        ctl,
+                        class = format_args!("{vt:#x}"),
+                        active = unsafe { ((m + 0x41) as *const u8).read() } == 1,
+                        "native actions: contextual X control found on the pad's X button"
+                    );
+                }
+                SLOT_CONTEXT_X
+            }
+            None if maybe_pad_a && entries.iter().any(|e| Some(e.0) == pad_a_src) => {
+                if let Ok(control) = u16::try_from(ctl)
+                    && !st.pad_a_extra.contains(&control)
+                    && st.pad_a_extra.len() < 48
+                {
+                    st.pad_a_extra.push(control);
+                    let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
+                    tracing::info!(
+                        control_hash = format_args!("{hash:#010x}"),
+                        ctl,
+                        class = format_args!("{vt:#x}"),
+                        active = unsafe { ((m + 0x41) as *const u8).read() } == 1,
+                        "native actions: pad A control found, on the A keys"
+                    );
+                }
+                SLOT_MELEE_A
+            }
+            None => continue,
+        };
 
         let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
         let active = unsafe { ((m + 0x41) as *const u8).read() } == 1;
@@ -1776,6 +2155,98 @@ unsafe fn bind_actions(
     if newly_patched > 0 {
         tracing::debug!(newly_patched, total = st.patched.len(), "native actions: mapping scan updated");
     }
+    st.bind_passes = st.bind_passes.saturating_add(1);
+}
+
+/// Omega: whether the pad's X button is read from the active mappings of
+/// `INPUT_CONTEXT_X` (then `INPUT_JUMP`). Patch 68 took the first mapping of
+/// `INPUT_JUMP`, which in play was an inactive one on A (0x3006): the X key then
+/// pressed 28 A-button controls (`INPUT_CONTEXT_A` among them) and none on X, so
+/// X could not fight back in a carjack. `OMEGA_CONTEXT_X_SOURCE=0` restores that pick.
+fn context_x_source_fix() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_CONTEXT_X_SOURCE").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// Omega: the pad button source of `control`'s first *active* mapping
+/// (`+0x41 == 1`), sticks excluded.
+unsafe fn active_pad_source(count: usize, cptr: u64, control: Option<u16>) -> Option<u32> {
+    let index = usize::from(control?);
+    if index >= count {
+        return None;
+    }
+    let obj = cptr + (index * CONTROL_SIZE) as u64;
+    let n = unsafe { ((obj + 4) as *const u32).read_unaligned() } as usize;
+    let list = unsafe { ((obj + 8) as *const u64).read_unaligned() };
+    if n == 0 || n > 16 || !ptr_ok(list) {
+        return None;
+    }
+    (0..n).find_map(|k| {
+        let m = unsafe { ((list + (k * 8) as u64) as *const u64).read_unaligned() };
+        if !ptr_ok(m) || unsafe { ((m + 0x41) as *const u8).read() } != 1 {
+            return None;
+        }
+        let set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
+        if !ptr_ok(set) {
+            return None;
+        }
+        let cnt = unsafe { ((set + 4) as *const u32).read_unaligned() } as usize;
+        let eptr = unsafe { ((set + 8) as *const u64).read_unaligned() };
+        if cnt == 0 || cnt > 32 || !ptr_ok(eptr) {
+            return None;
+        }
+        (0..cnt)
+            .map(|j| unsafe { ((eptr + (j * 12) as u64) as *const u32).read_unaligned() })
+            .find(|src| (0x3000..=0x300f).contains(src))
+    })
+}
+
+/// Omega: the pad's X button: what `INPUT_CONTEXT_X` reads, else `INPUT_JUMP`,
+/// from active mappings only. `None` until one is active, so the next scan tries again.
+unsafe fn context_x_pad_source(
+    count: usize,
+    cptr: u64,
+    context_x_ctl: Option<u16>,
+    jump_ctl: Option<u16>,
+) -> Option<u32> {
+    unsafe { active_pad_source(count, cptr, context_x_ctl).or_else(|| active_pad_source(count, cptr, jump_ctl)) }
+}
+
+/// Omega: the pad button source (`0x3000..=0x300f`, sticks excluded) of `INPUT_JUMP`'s
+/// own mappings: the pad's X button, which the title's contextual X prompts share.
+unsafe fn jump_pad_source(count: usize, cptr: u64, jump_ctl: Option<u16>) -> Option<u32> {
+    let index = usize::from(jump_ctl?);
+    if index >= count {
+        return None;
+    }
+    let obj = cptr + (index * CONTROL_SIZE) as u64;
+    let n = unsafe { ((obj + 4) as *const u32).read_unaligned() } as usize;
+    let list = unsafe { ((obj + 8) as *const u64).read_unaligned() };
+    if n == 0 || n > 16 || !ptr_ok(list) {
+        return None;
+    }
+    for k in 0..n {
+        let m = unsafe { ((list + (k * 8) as u64) as *const u64).read_unaligned() };
+        if !ptr_ok(m) {
+            continue;
+        }
+        let set = unsafe { ((m + 0x10) as *const u64).read_unaligned() };
+        if !ptr_ok(set) {
+            continue;
+        }
+        let cnt = unsafe { ((set + 4) as *const u32).read_unaligned() } as usize;
+        let eptr = unsafe { ((set + 8) as *const u64).read_unaligned() };
+        if cnt == 0 || cnt > 32 || !ptr_ok(eptr) {
+            continue;
+        }
+        for j in 0..cnt {
+            let src = unsafe { ((eptr + (j * 12) as u64) as *const u32).read_unaligned() };
+            if (0x3000..=0x300f).contains(&src) {
+                return Some(src);
+            }
+        }
+    }
+    None
 }
 
 /// Keeps created PC-only mappings (`INPUT_NEXT_WEAPON` / `INPUT_PREV_WEAPON`) active
@@ -1890,6 +2361,17 @@ pub(crate) fn our_window_in_front() -> bool {
     }
 }
 
+pub(crate) fn jump_bound() -> bool { movement_bound(SLOT_JUMP) }
+
+pub(crate) fn crouch_bound() -> bool { movement_bound(SLOT_CROUCH) }
+
+pub(crate) fn sprint_bound() -> bool { movement_bound(SLOT_SPRINT) }
+
+fn movement_bound(slot: usize) -> bool {
+    KBM_SUBSCRIBED.load(Ordering::Acquire)
+        && (SLOT_USES_BUTTON[slot].load(Ordering::Acquire) || SLOT_USES_COMBO[slot].load(Ordering::Acquire))
+}
+
 fn vk_down(vk: u8) -> bool {
     match vk {
         0 => false,
@@ -1904,8 +2386,53 @@ fn vk_down(vk: u8) -> bool {
     }
 }
 
+static CONTEXT_X_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the X key is currently reserved for the title's separate contextual X action.
+pub fn context_x_active() -> bool {
+    CONTEXT_X_ACTIVE.load(Ordering::Acquire)
+}
+
+static CONTEXT_X_OFFERED: AtomicBool = AtomicBool::new(false);
+
+/// Omega: whether a contextual X prompt is on screen now, so prompts show the X key cap.
+/// Unlike [`context_x_active`], a contextual X mapping active since the first scan does
+/// not count: it is always on and would turn the Jump prompt's Space into X.
+pub fn context_x_offered() -> bool {
+    CONTEXT_X_OFFERED.load(Ordering::Acquire)
+}
+
+static GAME_MENU_ACCEPT_ACTIVE: AtomicBool = AtomicBool::new(false);
+static RELOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn note_reload_active(active: bool) {
+    static REPORTS: AtomicU32 = AtomicU32::new(0);
+    if RELOAD_ACTIVE.swap(active, Ordering::Release) != active
+        && REPORTS.fetch_add(1, Ordering::Relaxed) < 40
+    {
+        tracing::info!(active, "native actions: reload control live changed");
+    }
+}
+
+/// Omega: the title's reload has a live pad mapping (a gun in hand).
+pub fn reload_active() -> bool {
+    RELOAD_ACTIVE.load(Ordering::Acquire)
+}
+
+/// Whether Enter is routed to the native in-world menu action.
+pub(crate) fn game_menu_accept_active() -> bool {
+    GAME_MENU_ACCEPT_ACTIVE.load(Ordering::Acquire)
+}
+
 unsafe fn feed_slots(
-    base: usize, cfg: mnk::NativeActionSettings, in_world: bool, seat: Seat, vehicle_seated: bool,
+    base: usize,
+    cfg: mnk::NativeActionSettings,
+    in_world: bool,
+    seat: Seat,
+    vehicle_seated: bool,
+    context_x: bool,
+    context_x_offered: bool,
+    game_menu_accept: bool,
 ) {
     let in_world = in_world
         && cfg.enabled
@@ -1915,6 +2442,22 @@ unsafe fn feed_slots(
     let unlocked = mnk::user_unlocked();
     let radial = in_world && crate::mouselook::radial_wheel_active();
     let cinematic = in_world && crate::vehicle::is_cinematic_camera_active();
+    let equipment_wheel = radial
+        && right_stick_context(crate::vehicle::seat) != StickContext::Radio;
+    let radio_triggers = radial && !equipment_wheel && mnk::radio_scroll_triggers();
+    let game_menu_accept = game_menu_accept && in_world && !unlocked
+        && (!mnk::dialogue_focused() || equipment_wheel)
+        && movement_bound(SLOT_GAME_MENU_ACCEPT);
+    let was_accept = GAME_MENU_ACCEPT_ACTIVE.swap(game_menu_accept, Ordering::Release);
+    static ACCEPT_REPORTS: AtomicU32 = AtomicU32::new(0);
+    if was_accept != game_menu_accept && ACCEPT_REPORTS.fetch_add(1, Ordering::Relaxed) < 40 {
+        tracing::info!(
+            active = game_menu_accept,
+            on_foot = crate::vehicle::seat() == crate::vehicle::Seat::None,
+            gates_foot_keys = mnk::menu_accept_gates_foot_keys(),
+            "native actions: menu accept context changed"
+        );
+    }
 
     let wheel_dir = if in_world && cfg.wheel_weapon_switch && !unlocked {
         wheel_pulse().poll_for(now_ms(), cfg)
@@ -1922,6 +2465,24 @@ unsafe fn feed_slots(
         wheel_pulse().clear();
         None
     };
+    // Omega: the radio wheel does not change station on scroll. Report what the
+    // first notches meet so a short play log shows where they stop.
+    static WHEEL_REPORTS: AtomicU32 = AtomicU32::new(0);
+    let notch = WHEEL_NOTCHES.swap(0, Ordering::Relaxed);
+    if notch != 0 && WHEEL_REPORTS.fetch_add(1, Ordering::Relaxed) < 30 {
+        tracing::info!(
+            notch,
+            window_in_front = our_window_in_front(),
+            settings_open = mnk::menu_open(),
+            ui_mode = ?crate::mouselook::ui_mode(),
+            radial = crate::mouselook::radial_wheel_active(),
+            context = ?right_stick_context(crate::vehicle::seat),
+            unlocked,
+            wheel_switch = cfg.wheel_weapon_switch,
+            sent = ?wheel_dir,
+            "native actions: mouse wheel notch"
+        );
+    }
 
     let vehicle_aim_allowed = in_world
         && vehicle_seated
@@ -1938,6 +2499,45 @@ unsafe fn feed_slots(
         } else {
             vk_down(cfg.vehicle_aim)
         };
+
+    let on_foot = in_world && !unlocked && !radial
+        && crate::vehicle::seat() == crate::vehicle::Seat::None;
+    let context_x = context_x && on_foot && !mnk::dialogue_focused()
+        && movement_bound(SLOT_CONTEXT_X);
+    CONTEXT_X_ACTIVE.store(context_x, Ordering::Release);
+    CONTEXT_X_OFFERED.store(context_x && context_x_offered, Ordering::Release);
+    // Omega: F no longer sends the contextual X actions (the punches on the melee
+    // button in Default 1/3): while grabbing it presses the jump button (mnk::choke_buttons).
+    let context_key_down = context_x && vk_down(b'X');
+    static REPORTED_CONTEXT_KEY: AtomicBool = AtomicBool::new(false);
+    if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
+        tracing::info!("native actions: X sent to INPUT_CONTEXT_X");
+    }
+    // Omega: in the weapon and item wheels Space and X use the item (pad X);
+    // Enter and a left click confirm.
+    let wheel_keys = equipment_wheel && mnk::wheel_keys_enabled();
+    let wheel_space_confirm = if equipment_wheel { !wheel_keys } else { mnk::space_confirm_enabled() };
+    let wheel_click = wheel_keys && mnk::mouse_button_held(0x01, 0);
+    let switch_shoulder = in_world && !(context_x && cfg.switch_shoulder == b'X')
+        && !(wheel_keys && cfg.switch_shoulder == b'X')
+        && vk_down(cfg.switch_shoulder);
+    let menu_blocks_foot = game_menu_accept && mnk::menu_accept_gates_foot_keys();
+    let foot_keys = on_foot && !menu_blocks_foot && !mnk::pad_fallback_active();
+    let (jump, sprint, crouch) = if foot_keys {
+        mnk::native_foot_input(vk_down)
+    } else { (false, false, false) };
+    // Omega: the pad's A also blocks and counters in a fist fight.
+    // Omega: the pad's A actions on foot take A's own keys (Enter), never Shift.
+    let melee_a = foot_keys && !mnk::dialogue_focused() && mnk::melee_a_keys_held(vk_down);
+    // Omega: block and counter on the Block keys (E); E is B while focused on someone.
+    let block = foot_keys && !mnk::dialogue_focused() && mnk::block_keys_held(vk_down);
+    static REPORTED_FOOT: AtomicU8 = AtomicU8::new(0);
+    for (bit, down, name) in [(1u8, jump, "INPUT_JUMP"), (2, sprint, "INPUT_SPRINT"), (4, crouch, "INPUT_DUCK")] {
+        if down && REPORTED_FOOT.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+            tracing::info!(action = name, menu_accept = game_menu_accept, "native actions: first key press sent");
+        }
+    }
+
     let aircraft_pad = if cfg.aircraft_bumper_yaw && in_world && seat == Seat::AircraftPilot
         && !radial && !cinematic && right_stick_context(|| seat) != StickContext::Minigame
     {
@@ -1948,14 +2548,27 @@ unsafe fn feed_slots(
     let yaw_enabled = in_world && aircraft_yaw_bound();
     let desired: [bool; SLOT_COUNT] = [
         wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
-        wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT
-        wheel_dir == Some(WheelDir::Down) && radial,  // SLOT_WHEEL_NEXT_HUD
-        wheel_dir == Some(WheelDir::Up) && radial,    // SLOT_WHEEL_PREV_HUD
+        (wheel_dir == Some(WheelDir::Up) && !radial) || (in_world && !radial && vk_down(cfg.prev_weapon)), // SLOT_WHEEL_PREV_FOOT
+        wheel_dir == Some(WheelDir::Down) && radial && !radio_triggers, // SLOT_WHEEL_NEXT_HUD
+        wheel_dir == Some(WheelDir::Up) && radial && !radio_triggers,   // SLOT_WHEEL_PREV_HUD
         in_world && vk_down(cfg.headlights),          // SLOT_HEADLIGHTS
-        in_world && vk_down(cfg.quick_throw),         // SLOT_QUICK_THROW
-        in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
+        in_world && vk_down(cfg.quick_throw),         // SLOT_DETONATE
+        switch_shoulder,                             // SLOT_SWITCH_SHOULDER
         in_world && vk_down(cfg.dive),                // SLOT_DIVE
         vehicle_aim,                                 // SLOT_VEHICLE_AIM
+        jump,                                        // SLOT_JUMP
+        sprint,                                      // SLOT_SPRINT
+        crouch,                                      // SLOT_CROUCH
+        context_key_down,                            // SLOT_CONTEXT_X
+        game_menu_accept
+            && (vk_down(0x0d) || (wheel_space_confirm && vk_down(0x20)) || wheel_click), // SLOT_GAME_MENU_ACCEPT
+        melee_a,                                     // SLOT_MELEE_A
+        block,                                       // SLOT_BLOCK
+        in_world && vk_down(cfg.camera_view),        // SLOT_CAMERA
+        in_world && vk_down(cfg.look_behind),        // SLOT_LOOK_BEHIND
+        in_world && vk_down(cfg.radio_next),         // SLOT_RADIO_NEXT
+        in_world && vk_down(cfg.radio_prev),         // SLOT_RADIO_PREV
+        in_world && vk_down(cfg.holster),            // SLOT_HOLSTER
         yaw_enabled && (aircraft_pad.yaw_left || vk_down(cfg.aircraft_yaw_left)), // SLOT_AIRCRAFT_YAW_LEFT
         yaw_enabled && (aircraft_pad.yaw_right || vk_down(cfg.aircraft_yaw_right)), // SLOT_AIRCRAFT_YAW_RIGHT
         aircraft_pad.fire && aircraft_fire_ready(), // SLOT_AIRCRAFT_FIRE
@@ -2088,7 +2701,7 @@ mod tests {
     fn standard_interaction_respects_other_assignments_and_contexts() {
         let foot = Some(Seat::None);
         for seat in [None, Some(Seat::Driver), Some(Seat::BoatDriver)] {
-            assert_eq!(standard_without_reload().resolve(seat).source(5), 5);
+            assert_eq!(standard_without_reload().resolve_read(seat).0.source(5), 5);
         }
         let classic = PadLayout::default();
         let standard = PadLayout::with_routes(&[(6, 10), (10, 5), (7, 6), (5, 7)]);
@@ -2096,7 +2709,7 @@ mod tests {
         for &(_, source) in FOOT {
             masks.common[source as usize] = 1 << source;
         }
-        assert_eq!(masks.resolve(foot), classic);
+        assert_eq!(masks.resolve_read(foot).0, classic);
         for (source, mask, expected) in [
             (5, 0, standard),
             (5, 1 << 7, standard),
@@ -2111,13 +2724,43 @@ mod tests {
         ] {
             let mut masks = standard_without_reload();
             masks.include(LayoutTarget { source, specific: false }, mask);
-            assert_eq!(masks.resolve(foot), expected, "source {source}, mask {mask:#x}");
+            assert_eq!(masks.resolve_read(foot).0, expected, "source {source}, mask {mask:#x}");
         }
         for missing in [6, 7, 10] {
             let mut masks = standard_without_reload();
             masks.common[missing] = 0;
-            assert_eq!(masks.resolve(foot), classic);
+            assert_eq!(masks.resolve_read(foot).0, classic);
         }
+    }
+
+    #[test]
+    fn an_unreadable_foot_layout_assumes_default_one_of_three() {
+        let foot = Some(Seat::None);
+        let assumed = LayoutMasks::assumed_default();
+        // Default 1/3: the game's jump button (A) is fed by the X role (Space),
+        // crouch (B) by the left stick role (C), sprint (left stick) by A.
+        assert_eq!(assumed.source(6), 10);
+        assert_eq!(assumed.source(7), 6);
+        assert_eq!(assumed.source(10), 5);
+        assert_eq!(LayoutMasks::default().resolve(foot), assumed, "nothing readable on foot");
+        assert_eq!(LayoutMasks::default().resolve(Some(Seat::Driver)), PadLayout::default());
+        let mut classic = LayoutMasks::default();
+        for from in [5usize, 6, 7, 10] {
+            classic.common[from] = 1 << from;
+        }
+        assert_eq!(classic.resolve(foot), PadLayout::default(), "a readable Classic layout stays");
+    }
+
+    #[test]
+    fn the_assumed_layout_shows_the_keys_that_really_do_each_action() {
+        use larp_game::prompts::KeyCapLayout;
+        let assumed = LayoutMasks::assumed_default();
+        let caps = KeyCapLayout::foot(|source| assumed.source(source));
+        // Game's A (jump) shows the X role (Space), game's B (crouch) the LS role (C),
+        // game's X (melee) the B role (R): never Enter for jump, never R for crouch.
+        assert_eq!(caps.foot_label(6), Some(7), "jump tip: Space");
+        assert_eq!(caps.foot_label(5), Some(10), "crouch tip: C");
+        assert_eq!(caps.foot_label(7), Some(5), "melee tip: R");
     }
 
     #[test]
@@ -2128,7 +2771,7 @@ mod tests {
                 masks.common[from] = [0, 1 << 5, 1 << 6, 1 << 7, 1 << 10][combination % 5];
                 combination /= 5;
             }
-            let layout = masks.resolve(Some(Seat::None));
+            let layout = masks.resolve_read(Some(Seat::None)).0;
             let mut actual = std::array::from_fn::<_, 16, _>(|from| layout.source(from as u8));
             actual.sort_unstable();
             assert_eq!(actual, std::array::from_fn(|i| i as u8));
@@ -2234,10 +2877,15 @@ mod tests {
         assert_eq!(joaat("INPUT_NEXT_WEAPON"), HASH_NEXT_WEAPON);
         assert_eq!(joaat("INPUT_PREV_WEAPON"), HASH_PREV_WEAPON);
         assert_eq!(joaat("INPUT_JUMP"), HASH_JUMP);
+        assert_eq!(HASH_CONTEXT_X, 0xe3bf_959b);
+        assert_eq!(slot_for_hash(HASH_CONTEXT_X), Some(SLOT_CONTEXT_X));
+        assert_ne!(slot_for_hash(HASH_CONTEXT_X), slot_for_hash(HASH_JUMP));
         assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_NEXT_ITEM"), HASH_HUD_QUICK_SELECT_NEXT_ITEM);
         assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_PREV_ITEM"), HASH_HUD_QUICK_SELECT_PREV_ITEM);
         assert_eq!(joaat("INPUT_VEH_HEADLIGHT_NEXT"), HASH_VEH_HEADLIGHT_NEXT);
-        assert_eq!(joaat("INPUT_QUICK_THROW_AIM"), HASH_QUICK_THROW_AIM);
+        assert_eq!(slot_for_hash(joaat("INPUT_QUICK_THROW_AIM")), None);
+        assert_eq!(slot_for_hash(HASH_DETONATE), Some(SLOT_DETONATE));
+        assert_eq!(slot_for_hash(HASH_SCOPED_DETONATE), Some(SLOT_DETONATE));
         assert_eq!(joaat("INPUT_DETONATE"), HASH_DETONATE);
         assert_eq!(joaat("INPUT_SCOPED_DETONATE"), HASH_SCOPED_DETONATE);
         assert_eq!(joaat("INPUT_SWITCH_SHOULDER"), HASH_SWITCH_SHOULDER);
@@ -2254,6 +2902,86 @@ mod tests {
         assert!(MINIGAME_RIGHT_STICK_HASHES.contains(&0xbba2_a415)); // van slim jim break-in, Y
         // Case-insensitive parity.
         assert_eq!(joaat("input_next_weapon"), joaat("INPUT_NEXT_WEAPON"));
+    }
+
+    /// Block and counter (on the pad's A with sprint) get their own Block keys.
+    #[test]
+    fn fist_fight_block_and_counter_take_the_block_keys() {
+        assert_eq!(HASH_MELEE_BLOCK, 0xb5ee_efb7, "seen on 0x3006 in play");
+        assert_eq!(HASH_MELEE_COUNTER, 0xef3a_81b7, "seen on 0x3006 in play");
+        assert_eq!(slot_for_hash(HASH_MELEE_BLOCK), Some(SLOT_BLOCK));
+        assert_eq!(slot_for_hash(HASH_MELEE_COUNTER), Some(SLOT_BLOCK));
+        assert_eq!(label_for_hash(HASH_MELEE_BLOCK), "INPUT_MELEE_BLOCK");
+        assert_eq!(button_src(SLOT_MELEE_A), 0x102e);
+        assert_eq!(button_src(SLOT_BLOCK), 0x102f);
+        assert!(PATCH_TARGETS.iter().all(|&(h, slot, _)| slot < SLOT_COUNT && slot_for_hash(h).is_some()));
+        // Patch 152: the five extra native keys each have a slot of their own.
+        assert_eq!(slot_for_hash(joaat("INPUT_NEXT_CAMERA")), Some(SLOT_CAMERA));
+        assert_eq!(slot_for_hash(joaat("INPUT_VEH_CIN_CAM")), Some(SLOT_CAMERA));
+        assert_eq!(slot_for_hash(joaat("INPUT_VEH_LOOK_BEHIND")), Some(SLOT_LOOK_BEHIND));
+        assert_eq!(slot_for_hash(joaat("INPUT_VEH_NEXT_RADIO")), Some(SLOT_RADIO_NEXT));
+        assert_eq!(slot_for_hash(joaat("INPUT_VEH_PREV_RADIO")), Some(SLOT_RADIO_PREV));
+        assert_eq!(slot_for_hash(joaat("INPUT_SELECT_WEAPON_UNARMED")), Some(SLOT_HOLSTER));
+    }
+
+    /// The carjack fight-back prompt is on pad X, but `INPUT_JUMP`'s first mapping
+    /// (inactive) read A: the pad's X must come from the active mappings.
+    #[test]
+    fn contextual_x_reads_the_active_x_button_not_jumps_first_mapping() {
+        #[repr(C, align(8))]
+        struct Block<const N: usize>([u8; N]);
+        fn put<const N: usize>(b: &mut Block<N>, at: usize, v: &[u8]) {
+            b.0[at..at + v.len()].copy_from_slice(v);
+        }
+        fn entries(src: u32) -> Block<12> {
+            let mut e = Block::<12>([0; 12]);
+            put(&mut e, 0, &src.to_le_bytes());
+            put(&mut e, 4, &NO_SOURCE.to_le_bytes());
+            e
+        }
+        fn set_of(e: &Block<12>) -> Block<16> {
+            let mut s = Block::<16>([0; 16]);
+            put(&mut s, 0, &1u32.to_le_bytes());
+            put(&mut s, 4, &1u32.to_le_bytes());
+            put(&mut s, 8, &(e.0.as_ptr() as u64).to_le_bytes());
+            s
+        }
+        fn mapping(set: &Block<16>, active: bool) -> Block<0x60> {
+            let mut m = Block::<0x60>([0; 0x60]);
+            put(&mut m, 0x10, &(set.0.as_ptr() as u64).to_le_bytes());
+            m.0[0x41] = u8::from(active);
+            m
+        }
+        let (on_a, on_x) = (entries(0x3006), entries(0x3007));
+        let (set_a, set_x) = (set_of(&on_a), set_of(&on_x));
+        let jump_a = mapping(&set_a, false);
+        let jump_x = mapping(&set_x, true);
+        let context_x = mapping(&set_x, true);
+        let context_idle = mapping(&set_x, false);
+        let jump_list = [jump_a.0.as_ptr() as u64, jump_x.0.as_ptr() as u64];
+        let context_list = [context_x.0.as_ptr() as u64];
+        let idle_list = [context_idle.0.as_ptr() as u64];
+
+        let mut controls = Block::<{ 3 * CONTROL_SIZE }>([0; 3 * CONTROL_SIZE]);
+        for (index, n, list) in [
+            (0usize, 2u32, jump_list.as_ptr() as u64),
+            (1, 1, context_list.as_ptr() as u64),
+            (2, 1, idle_list.as_ptr() as u64),
+        ] {
+            put(&mut controls, index * CONTROL_SIZE + 4, &n.to_le_bytes());
+            put(&mut controls, index * CONTROL_SIZE + 8, &list.to_le_bytes());
+        }
+        let cptr = controls.0.as_ptr() as u64;
+
+        // The old pick: the first mapping, inactive, on A.
+        assert_eq!(unsafe { jump_pad_source(3, cptr, Some(0)) }, Some(0x3006));
+        // INPUT_CONTEXT_X's active mapping names X.
+        assert_eq!(unsafe { context_x_pad_source(3, cptr, Some(1), Some(0)) }, Some(0x3007));
+        // With INPUT_CONTEXT_X idle, INPUT_JUMP's active mapping does.
+        assert_eq!(unsafe { context_x_pad_source(3, cptr, Some(2), Some(0)) }, Some(0x3007));
+        // Nothing active: no answer yet, the next scan asks again.
+        assert_eq!(unsafe { context_x_pad_source(3, cptr, Some(2), None) }, None);
+        assert_eq!(unsafe { context_x_pad_source(3, cptr, None, None) }, None);
     }
 
     #[test]
@@ -2296,6 +3024,82 @@ mod tests {
         p.scroll(120);
         assert_eq!(p.poll(1400), Some(WheelDir::Up));
         assert_eq!(p.poll(1600), None);
+    }
+
+    /// Omega: the pad source INPUT_JUMP reads, and which contextual X mappings mark a prompt.
+    #[test]
+    fn contextual_x_follows_jump_button_and_ignores_always_on_mappings() {
+        #[repr(C, align(8))]
+        struct Block<const N: usize>([u8; N]);
+        fn put<const N: usize>(b: &mut Block<N>, at: usize, v: &[u8]) {
+            b.0[at..at + v.len()].copy_from_slice(v);
+        }
+        // A mapping's entry set: pad X, then our source (as after a patch).
+        let mut entries = Block::<24>([0; 24]);
+        put(&mut entries, 0, &0x3002u32.to_le_bytes());
+        put(&mut entries, 4, &NO_SOURCE.to_le_bytes());
+        put(&mut entries, 12, &0x1029u32.to_le_bytes());
+        put(&mut entries, 16, &NO_SOURCE.to_le_bytes());
+        let mut set = Block::<16>([0; 16]);
+        put(&mut set, 0, &2u32.to_le_bytes());
+        put(&mut set, 4, &2u32.to_le_bytes());
+        put(&mut set, 8, &(entries.0.as_ptr() as u64).to_le_bytes());
+        let set_ptr = set.0.as_ptr() as u64;
+
+        let mut jump_map = Block::<0x60>([0; 0x60]);
+        put(&mut jump_map, 0x10, &set_ptr.to_le_bytes());
+        let mut always = Block::<0x60>([0; 0x60]);
+        put(&mut always, 0x10, &set_ptr.to_le_bytes());
+        always.0[0x41] = 1;
+        let mut prompt = Block::<0x60>([0; 0x60]);
+        put(&mut prompt, 0x10, &set_ptr.to_le_bytes());
+        prompt.0[0x41] = 1;
+        let always_p = always.0.as_mut_ptr();
+        let prompt_p = prompt.0.as_mut_ptr();
+        let set_active = |p: *mut u8, on: u8| unsafe { p.add(0x41).write_volatile(on) };
+        let jump_list = [jump_map.0.as_ptr() as u64];
+        let always_list = [always_p as u64];
+        let prompt_list = [prompt_p as u64];
+
+        let mut controls = Block::<{ 3 * CONTROL_SIZE }>([0; 3 * CONTROL_SIZE]);
+        for (index, hash, list) in [
+            (0usize, HASH_JUMP, jump_list.as_ptr() as u64),
+            (1, HASH_CONTEXT_X, always_list.as_ptr() as u64),
+            (2, 0x1234_5678, prompt_list.as_ptr() as u64),
+        ] {
+            let at = index * CONTROL_SIZE;
+            put(&mut controls, at + 4, &1u32.to_le_bytes());
+            put(&mut controls, at + 8, &list.to_le_bytes());
+            put(&mut controls, at + 0x128, &hash.to_le_bytes());
+            controls.0[at + CONTROL_FLAGS_OFFSET as usize] = CONTROL_ENABLED_BIT;
+        }
+        let cptr = controls.0.as_ptr() as u64;
+
+        assert_eq!(unsafe { jump_pad_source(3, cptr, Some(0)) }, Some(0x3002));
+        assert_eq!(unsafe { jump_pad_source(3, cptr, None) }, None);
+
+        let mut st = EngineState { context_x_ctl: Some(1), bind_passes: 1, ..Default::default() };
+        st.patched.insert(always_list[0], set_ptr);
+        // Active from the first scan: X is reserved, but no prompt is marked.
+        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, false));
+
+        // A mapping found on a later scan marks a prompt while active.
+        st.context_x_extra.push(2);
+        st.patched.insert(prompt_list[0], set_ptr);
+        st.bind_passes = 2;
+        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, true));
+        set_active(prompt_p, 0);
+        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, false));
+
+        // The first-scan mapping counts once it was seen off and comes back.
+        set_active(always_p, 0);
+        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (false, false));
+        set_active(always_p, 1);
+        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (true, true));
+
+        // An unpatched mapping is ignored.
+        st.patched.clear();
+        assert_eq!(unsafe { contextual_x_state_in(3, cptr, &mut st) }, (false, false));
     }
 
     #[test]
