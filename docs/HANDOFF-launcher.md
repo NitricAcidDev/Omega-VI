@@ -434,9 +434,11 @@ and console. An unseen title default is labeled “read in game.”
   terminals left open and does not want that again.
 - Don't launch the game while the owner plays. Don't run the runner build or any
   third-party release exe without the owner's OK.
-- Keep the launcher's look: a purple background with teal accents and an
-  icon rail on the left. A restyle was reverted (c4ec46af). Add pages and
-  features without restyling.
+- The look (the owner asked for it on 22 December 2026): a top bar with large
+  italic section names, a launch bar along the bottom of every page, and
+  themes picked by the swatches in Settings (`data-theme` in `ui/app.css`,
+  remembered in the page's local storage; `classic` is the earlier purple and
+  teal). Colours come from the theme variables. Don't restyle again unasked.
 
 ## What the launcher is
 
@@ -519,7 +521,7 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
   - Start/Cancel button, a segmented progress bar showing done/total and
     percent, speed, time left, free RAM, Show log, and the last 20 runs.
   - While a run is going, its percent shows under the tab and in a small
-    card at the bottom of the rail.
+    card in the top bar.
   - The launcher runs `play.ps1 -PrepareShadersOnly` hidden and polls
     `%LOCALAPPDATA%\Omega\darner\logs\warm-up.json` each second (format 1:
     state, step/steps, stepName, done, total, perSecond, secondsLeft). It
@@ -533,7 +535,7 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
   that Omega VI began as a fork of fxceless's victory-fork. Leila and
   Whiplash supplied ideas only; no code from either.
 
-The rail's version number (bottom left) is a button. It opens System and
+The version number (top right) is a button. It opens System and
 checks for updates, and it shows a dot when an update is waiting.
 
 ## Launching

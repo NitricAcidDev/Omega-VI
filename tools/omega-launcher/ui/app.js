@@ -376,6 +376,17 @@ function refreshAll() {
   refreshPresets();
 }
 
+// ---- Theme: the launcher's own colours, remembered on this PC. ----
+const THEMES = ["omega", "classic", "sunset", "ocean", "black"];
+function applyTheme(name) {
+  const theme = THEMES.includes(name) ? name : THEMES[0];
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("theme", theme);
+  for (const b of $$("#themePicker button")) b.setAttribute("aria-checked", String(b.dataset.themeId === theme));
+}
+for (const b of $$("#themePicker button")) b.onclick = () => applyTheme(b.dataset.themeId);
+applyTheme(localStorage.getItem("theme"));
+
 // ---- Pages ----
 let page = "home";
 function show(name) {
@@ -396,8 +407,8 @@ function show(name) {
 function moveIndicator() {
   const t = $(".tab.active"), i = $(".indicator");
   if (!t) return;
-  i.style.height = t.offsetHeight + "px";
-  i.style.transform = `translateY(${t.offsetTop}px)`;
+  i.style.width = t.offsetWidth + "px";
+  i.style.transform = `translate(${t.offsetLeft}px, ${t.offsetTop + t.offsetHeight - 3}px)`;
 }
 function refreshModState() {
   call("state").then(events.state, () => {});

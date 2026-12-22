@@ -9,7 +9,7 @@
 <div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 
 <nav class="rail" aria-label="Pages">
-  <button class="mark" data-page="about" title="About Omega VI"><img src="launcher.png" alt="Omega VI Launcher"></button>
+  <button class="mark" data-page="about" title="About Omega VI"><img src="launcher.png" alt="Omega VI Launcher"><span class="wordmark">Omega <b>VI</b></span></button>
   <div class="tabs">
     <span class="indicator" aria-hidden="true"></span>
     <button class="tab" data-page="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
@@ -129,11 +129,6 @@
         <button id="renamePlayerProfile" class="btn">Rename</button>
       </div>
     </div>
-    <div class="launch-bar">
-      <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">…</span></div>
-      <button class="btn ghost" id="openLogs">Open logs</button>
-      <button class="launch" id="launch"><span class="shine"></span><span class="label">Launch</span></button>
-    </div>
   </section>
 
   <!-- Settings -->
@@ -141,6 +136,14 @@
     <header class="page-head">
       <div><h2>Settings</h2><p class="muted">Saved as you change them. F1 in game changes the same settings, and they show here while you play.</p></div>
       <div class="head-actions">
+        <div class="themes" id="themePicker" role="radiogroup" aria-label="Theme">
+          <span class="muted small">Theme</span>
+          <button type="button" role="radio" data-theme-id="omega" title="Omega purple" aria-label="Omega purple"></button>
+          <button type="button" role="radio" data-theme-id="classic" title="Classic teal" aria-label="Classic teal"></button>
+          <button type="button" role="radio" data-theme-id="sunset" title="Sunset" aria-label="Sunset"></button>
+          <button type="button" role="radio" data-theme-id="ocean" title="Ocean" aria-label="Ocean"></button>
+          <button type="button" role="radio" data-theme-id="black" title="Black" aria-label="Black"></button>
+        </div>
         <button class="btn" id="recommend">Recommended settings</button>
       </div>
     </header>
@@ -495,6 +498,12 @@
     </div>
   </section>
 </main>
+
+<footer class="launch-bar">
+  <div class="launch-status"><span class="pulse" id="launchPulse"></span><span id="status">…</span></div>
+  <button class="btn ghost" id="openLogs">Open logs</button>
+  <button class="launch" id="launch"><span class="shine"></span><span class="label">Launch</span></button>
+</footer>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog id="photoViewer" class="photo-viewer" aria-labelledby="photoViewerTitle">
