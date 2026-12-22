@@ -560,6 +560,11 @@ impl Update {
         if let Some(old) = &current {
             let _ = std::fs::remove_dir_all(&old.dir);
         }
+        if self.changes.iter().any(|(_, data)| {
+            data.as_ref().is_some_and(|data| data.len() >= crate::playtime::DATA_BLOB)
+        }) {
+            crate::playtime::saved(&self.name);
+        }
         S_OK
     }
 }
@@ -1067,6 +1072,7 @@ fn delete(root: &Path, name: &str) -> HRESULT {
         return io_error!("delete_container", e);
     }
     let _ = std::fs::remove_dir_all(&gone);
+    crate::playtime::deleted(name);
     S_OK
 }
 
@@ -1102,6 +1108,14 @@ fn read_payload(path: &Path, expected: u64) -> Result<Vec<u8>, HRESULT> {
 /// Reads the named blobs (all of them for `None`) of a container.
 fn read(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
     let _saves = saves_lock();
+    let blobs = read_locked(c, names)?;
+    if blobs.iter().any(|(_, data)| data.len() >= crate::playtime::DATA_BLOB) {
+        crate::playtime::loaded(&c.name);
+    }
+    Ok(blobs)
+}
+
+fn read_locked(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8>)>, HRESULT> {
     let version = current_named(&c.dir, &c.name)
         .map_err(|e| io_error!("load_read_base", e))?
         .ok_or(BLOB_NOT_FOUND)?;
@@ -1254,7 +1268,12 @@ extern "system" fn initialize_async(
         save_warning!("open_provider", "missing_save_root", NO_ACCESS);
         Err(NO_ACCESS)
     } else {
-        Provider::open(&saves, text(config).as_deref()).map(|p| xasync::bytes(give(p)))
+        Provider::open(&saves, text(config).as_deref()).map(|p| {
+            let meter = std::env::var_os("OMEGA_MODE_PLAYTIME_DIR").map(PathBuf::from)
+                .filter(|path| path.is_absolute());
+            crate::playtime::attach(meter.as_deref().unwrap_or_else(|| saves.parent().unwrap_or(&saves)));
+            xasync::bytes(give(p))
+        })
     };
     xasync::finished_with(block, (&raw const INIT).cast(), result)
 }
@@ -1266,6 +1285,7 @@ extern "system" fn initialize_result(
     xasync::result(block, (&raw const INIT).cast(), out)
 }
 extern "system" fn close_provider(_: This, provider: *mut Provider) {
+    crate::playtime::flush();
     take(provider);
 }
 
