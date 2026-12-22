@@ -285,6 +285,16 @@ fn status_of(wanted: u8, given: u8, active: bool, missing: Option<&str>) -> Stri
     }
 }
 
+/// The driver-acknowledged mode, if initialization has finished.
+pub(crate) fn applied_mode() -> Option<Mode> {
+    match GIVEN.load(Relaxed) {
+        x if x == Mode::Off as u8 => Some(Mode::Off),
+        x if x == Mode::On as u8 && ACTIVE.load(Relaxed) => Some(Mode::On),
+        x if x == Mode::Boost as u8 && ACTIVE.load(Relaxed) => Some(Mode::Boost),
+        _ => None,
+    }
+}
+
 /// `LARP_REFLEX_WITH_XEFG=1` overrides the automatic pause of NVAPI Reflex while
 /// Intel XeSS Frame Generation (which runs its own XeLL pacer and doubles DXGI
 /// presents) is active.

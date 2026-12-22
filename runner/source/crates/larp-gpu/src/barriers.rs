@@ -409,9 +409,16 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
 
 /// Adapted from @frizzynero's Whiskey v0.1.2. Runtime recording only.
 /// Keep the experiment outside the pipeline manifest's LARP_/VKD3D_ inputs.
+/// Omega: on unless `OMEGA_SCOPED_BARRIERS=0` (narrower barrier waits keep the
+/// card from idling behind syncs it does not need). The switch's older name,
+/// `VODKA_SCOPED_BARRIERS`, still works.
 pub(crate) fn scoped_barriers() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VODKA_SCOPED_BARRIERS").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| {
+        !["OMEGA_SCOPED_BARRIERS", "VODKA_SCOPED_BARRIERS"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|v| v == "0"))
+    })
 }
 
 /// Append only the required layout transitions. In particular, layouts()

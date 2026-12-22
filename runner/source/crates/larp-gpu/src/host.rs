@@ -27,6 +27,7 @@ use crate::hostmem::Pool;
 mod cardwait;
 mod hitch_detail;
 mod sweepfree;
+pub(crate) mod specs;
 mod vblanks;
 pub(crate) mod sendprep;
 
@@ -2225,6 +2226,16 @@ mod host_ram_tests {
     }
 }
 
+/// Available and total physical RAM plus remaining commit, in bytes.
+pub(crate) fn pc_memory() -> Option<(u64, u64, u64)> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: a sized plain data structure, filled in by Windows.
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0)
+        .then_some((m.ullAvailPhys, m.ullTotalPhys, m.ullAvailPageFile))
+}
+
 /// Effective idle timeout (in milliseconds) for system-RAM caches (loose
 /// shadows), scaled down
 /// when free physical RAM is low. Never returns less than 2,000 ms.
@@ -3921,8 +3932,8 @@ impl DeviceFailure {
         match self.error.code().0 as u32 {
             0x887e_0003 => "The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)".into(),
             0x887a_0004 if self.missing_barriers =>
-                "VODKA requires Direct3D 12 enhanced barriers (0x887A0004).".into(),
-            code => format!("VODKA could not initialize Direct3D 12 (0x{code:08X})."),
+                "Omega requires Direct3D 12 enhanced barriers (0x887A0004).".into(),
+            code => format!("Omega could not initialize Direct3D 12 (0x{code:08X})."),
         }
     }
 }
@@ -3965,15 +3976,15 @@ mod device_startup_tests {
         let slot = OnceLock::<Result<(), String>>::new();
         assert!(initialize_once(&slot, || Err(failure(0x8000_4005))).ok().is_none());
         let required = initialize_once(&slot, || panic!("retried failed device creation"));
-        assert_eq!(required, Err("VODKA could not initialize Direct3D 12 (0x80004005)."));
+        assert_eq!(required, Err("Omega could not initialize Direct3D 12 (0x80004005)."));
     }
 
     #[test]
     fn only_the_feature_check_diagnoses_missing_barriers() {
         let mut unsupported = failure(0x887a_0004);
-        assert_eq!(unsupported.startup_message(), "VODKA could not initialize Direct3D 12 (0x887A0004).");
+        assert_eq!(unsupported.startup_message(), "Omega could not initialize Direct3D 12 (0x887A0004).");
         unsupported.missing_barriers = true;
-        assert_eq!(unsupported.startup_message(), "VODKA requires Direct3D 12 enhanced barriers (0x887A0004).");
+        assert_eq!(unsupported.startup_message(), "Omega requires Direct3D 12 enhanced barriers (0x887A0004).");
         assert_eq!(
             failure(0x887e_0003).startup_message(),
             "The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)"
@@ -21495,13 +21506,62 @@ pub(crate) fn present_flags() -> DXGI_PRESENT {
 }
 
 /// Whether explicit VSync (`LARP_VSYNC=1`) was requested.
-pub(crate) fn vsync_requested() -> bool {
+fn vsync_from_env() -> bool {
     static VSYNC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *VSYNC.get_or_init(|| {
         std::env::var("LARP_VSYNC")
             .ok()
             .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
     })
+}
+
+/// Omega: the VSync option of the menu and the launcher (`vsync` in
+/// settings.ini), read at every present: 0 not given (the variable's
+/// answer), 1 off, 2 on. `OMEGA_VSYNC_OPTION=0` leaves the option out, so
+/// only `LARP_VSYNC` decides, at start, as upstream.
+static VSYNC_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn vsync_option_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("OMEGA_VSYNC_OPTION").map_or(true, |v| v.trim() != "0"))
+}
+
+/// Sets the VSync option (`None`: not given). Takes effect at the next
+/// present; the swap chain need not be made again.
+pub fn ask_vsync(on: Option<bool>) {
+    if !vsync_option_on() {
+        return;
+    }
+    let v = match on {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    if VSYNC_ASKED.swap(v, Ordering::Relaxed) != v {
+        tracing::info!(vsync = vsync_requested(), "VSync option changed");
+    }
+}
+
+/// The VSync option's line for the menu.
+pub fn vsync_status() -> String {
+    if !vsync_option_on() {
+        return "Option off (OMEGA_VSYNC_OPTION=0); LARP_VSYNC decides.".into();
+    }
+    let (interval, _) = present_params();
+    match (vsync_requested(), interval) {
+        (false, _) => "Off: pictures show as soon as they are made.".into(),
+        (true, 0) => "On, but DLSS frame generation reports VSync unavailable here; presenting without it.".into(),
+        (true, _) => "On: each picture waits for the screen's refresh.".into(),
+    }
+}
+
+/// Whether VSync is wanted: the option where given, else `LARP_VSYNC`.
+pub(crate) fn vsync_requested() -> bool {
+    match VSYNC_ASKED.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => vsync_from_env(),
+    }
 }
 
 /// Resolved `(sync_interval, flags)` for `IDXGISwapChain::Present`.
@@ -21859,8 +21919,7 @@ struct Meter {
     adaptive_wait_us: u64,
     prep_copies: HitchCopies,
     back_copies: HitchCopies,
-    /// The caption the window had, once read.
-    caption: Option<Vec<u16>>,
+    caption_set: bool,
     plots: Plots,
 }
 
@@ -21888,7 +21947,7 @@ impl Meter {
             adaptive_wait_us: 0,
             prep_copies: HitchCopies::default(),
             back_copies: HitchCopies::default(),
-            caption: None,
+            caption_set: false,
             plots: Plots::new(),
         }
     }
@@ -22177,7 +22236,7 @@ impl Meter {
         crate::nullviews::line(frames);
         let gpu_percent = card_clock_line(frames, ms);
         evidence_sample(interval_frames, interval_draws, dropped_count, indirect_count, gpu_percent);
-        crate::overlay::perf::second(gpu_percent, copy_mb);
+        crate::overlay::perf::second(gpu_percent, ms, copy_mb, [draws, dropped, cpu, gpu, copy_ms]);
         crate::hostmem::second();
         crate::heaps::second();
         crate::heapfeed::line(frames);
@@ -22381,17 +22440,20 @@ impl Meter {
                 }
             }
         }
-        if self.caption.is_none() {
-            // The window's own text, read without a message.
-            let mut buffer = vec![0u16; 512];
-            // SAFETY: a window handle and a buffer of that length.
-            let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
-            buffer.truncate(n.max(0) as usize);
-            self.caption = Some(buffer);
+        static SHOW_STATS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let stats = *SHOW_STATS.get_or_init(|| {
+            std::env::var_os("OMEGA_WINDOW_STATS").is_some_and(|value| value == "1")
+        });
+        if !stats && self.caption_set {
+            return;
         }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | VODKA {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        self.caption_set = true;
+        let title = if stats {
+            format!("Omega | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame")
+        } else {
+            "Omega".to_owned()
+        };
+        let mut text: Vec<u16> = title.encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and
@@ -22891,6 +22953,14 @@ impl Host {
                 Ordering::Release,
             );
             SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
+            // The title can provide the window instead of using our registered class.
+            if let Ok(module) = windows::Win32::System::LibraryLoader::GetModuleHandleW(None)
+                && let Ok(icon) = LoadIconW(Some(module.into()), PCWSTR(1usize as *const u16))
+            {
+                for size in [ICON_SMALL, ICON_BIG] {
+                    let _ = PostMessageW(Some(hwnd), WM_SETICON, WPARAM(size as usize), LPARAM(icon.0 as isize));
+                }
+            }
             // Apply startup window mode asynchronously via PostMessageW to the
             // window thread so we never deadlock the Win32 message loop from
             // the render thread. Defaults to borderless fullscreen unless
@@ -24462,10 +24532,58 @@ fn startup_borderless(asked: u8, env_mode: Option<&str>) -> bool {
     }
 }
 
+/// The DPI of the monitor the picture's window is on, and the height of the
+/// window's client area in that monitor's pixels: for the size of what the
+/// layer draws over the picture (`crate::overlay`). Asked as a thread that
+/// knows each monitor's DPI, whatever the process declared of itself (one
+/// that declared nothing is told 96 and a client area scaled to match).
+pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetThreadDpiAwarenessContext(context: isize) -> isize;
+    }
+    #[link(name = "shcore")]
+    unsafe extern "system" {
+        fn GetDpiForMonitor(monitor: *mut std::ffi::c_void, kind: u32, x: *mut u32, y: *mut u32) -> i32;
+    }
+    /// `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`.
+    const PER_MONITOR: isize = -4;
+    /// `MDT_EFFECTIVE_DPI`.
+    const EFFECTIVE: u32 = 0;
+    let hwnd = HWND(SHOWN_IN.load(Ordering::Acquire) as *mut _);
+    if hwnd.0.is_null() {
+        return None;
+    }
+    // SAFETY: plain queries of a window of this process; the thread's
+    // context is put back as it was.
+    unsafe {
+        let was = SetThreadDpiAwarenessContext(PER_MONITOR);
+        let (mut x, mut y) = (0u32, 0u32);
+        let asked = GetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0, EFFECTIVE, &mut x, &mut y);
+        let mut client = RECT::default();
+        let sized = GetClientRect(hwnd, &mut client);
+        if was != 0 {
+            SetThreadDpiAwarenessContext(was);
+        }
+        (asked >= 0 && y > 0 && sized.is_ok() && client.bottom > client.top).then(|| (y, (client.bottom - client.top) as u32))
+    }
+}
+
 /// Applies the requested display mode (`true` for borderless fullscreen over
 /// the monitor, `false` for a framed window). Before the presentation window
 /// exists it is remembered for startup; after, it switches live on the
 /// window's own thread.
+pub(crate) fn close_start_window() {
+    let hwnd = SHOWN_IN.load(Ordering::Acquire);
+    if hwnd != 0 {
+        // SAFETY: posts a normal close request to the runner's window.
+        let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+}
+
 pub fn ask_display_mode(borderless: bool) {
     let asked = if borderless { ASKED_BORDERLESS } else { ASKED_WINDOWED };
     DISPLAY_ASKED.store(asked, Ordering::Release);
@@ -24633,25 +24751,22 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         }
         return false;
     }
-    // Alt held: bit 29 of the key's flags.
-    const ALT: isize = 1 << 29;
-    // The key was already down: a repeat.
-    const REPEAT: isize = 1 << 30;
-    const VK_RETURN: usize = 0x0D;
-    let enter = match message {
-        WM_SYSKEYDOWN => wparam == VK_RETURN,
-        // The character the key makes, which the default procedure would
-        // turn into the window menu's key.
-        WM_SYSCHAR => wparam == usize::from(b'\r'),
-        _ => false,
-    };
-    if !enter || lparam & ALT == 0 || hwnd as usize != shown {
+    if hwnd as usize != shown {
         return false;
     }
-    if message == WM_SYSKEYDOWN && lparam & REPEAT == 0 {
-        switch_borderless(HWND(hwnd));
+    const ALT: isize = 1 << 29;
+    const REPEAT: isize = 1 << 30;
+    const VK_F11: usize = 0x7A;
+    if message == WM_KEYDOWN && wparam == VK_F11 {
+        if lparam & REPEAT == 0 {
+            switch_borderless(HWND(hwnd));
+        }
+        return true;
     }
-    true
+    // Consume Alt+Enter so the title and the default window menu ignore it.
+    lparam & ALT != 0
+        && ((message == WM_SYSKEYDOWN && wparam == 0x0D)
+            || (message == WM_SYSCHAR && wparam == usize::from(b'\r')))
 }
 
 /// How a window was before [`switch_borderless`] made it cover its monitor.
@@ -25041,12 +25156,29 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     // SAFETY: registers our class once and creates a window of it.
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        // The Omega icon (the executable's resource 1) at the sizes the
+        // system draws it at, on the class, so the taskbar button and the
+        // task switcher have it from the window's first moment; the window
+        // is made hidden, gets the same on itself and its title, and is
+        // shown after that. Black behind the picture until the first frame.
+        let icon = |cx: i32, cy: i32| {
+            LoadImageW(Some(instance.into()), PCWSTR(1usize as *const u16), IMAGE_ICON, cx, cy, LR_SHARED)
+                .map(|h| HICON(h.0))
+                .unwrap_or_default()
+        };
+        let big = icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
+        let small = icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
             hInstance: instance.into(),
             lpszClassName: CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: big,
+            hIconSm: small,
+            hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH(
+                windows::Win32::Graphics::Gdi::GetStockObject(windows::Win32::Graphics::Gdi::BLACK_BRUSH).0,
+            ),
             ..Default::default()
         };
         RegisterClassExW(&class);
@@ -25057,11 +25189,11 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             bottom: height as i32,
         };
         AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, false)?;
-        CreateWindowExW(
+        let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("VODKA"),
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            w!("Omega"),
+            WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             rect.right - rect.left,
@@ -25070,7 +25202,14 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             None,
             Some(instance.into()),
             None,
-        )
+        )?;
+        for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
+            if !icon.is_invalid() {
+                SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+            }
+        }
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        Ok(hwnd)
     }
 }
 

@@ -402,7 +402,11 @@ fn batch_setting(value: Option<&str>) -> bool {
 
 fn batch_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| batch_setting(std::env::var("VODKA_BATCH_DETILE").ok().as_deref()))
+    // `OMEGA_BATCH_DETILE` goes before the older name.
+    *ON.get_or_init(|| {
+        let asked = std::env::var("OMEGA_BATCH_DETILE").or_else(|_| std::env::var("VODKA_BATCH_DETILE"));
+        batch_setting(asked.ok().as_deref())
+    })
 }
 
 enum Command<'a, O, D> {

@@ -153,6 +153,13 @@ fn uses_rcas_tile(mode: Mode, hdr: bool, tile_opt_in: bool) -> bool {
 /// SRV, the title output's UAV), which last until its list has run.
 const VIEWS: u32 = 64;
 
+/// OMEGA_4K_SHARPEN_SYNC=0 restores all-shading sync around the scratch SRV read.
+/// Only the sharpening compute dispatch reads it between these two barriers.
+fn compute_sharpen_sync() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| crate::enabled_by_default("OMEGA_4K_SHARPEN_SYNC"))
+}
+
 /// The first subresource, as a barrier's range.
 const FIRST: [u32; 6] = [0; 6];
 
@@ -976,7 +983,13 @@ pub(crate) fn record_from(
     } else {
         None
     };
-    let [src_to_srv, src_to_uav] = crate::barriers::around(src, FIRST, LAYOUT_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE);
+    let [mut src_to_srv, mut src_to_uav] =
+        crate::barriers::around(src, FIRST, LAYOUT_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE);
+    if compute_sharpen_sync() {
+        // Keep both NGX-facing scopes intact, including the unknown preceding SyncAfter.
+        src_to_srv.sync[1] = crate::barriers::SYNC_COMPUTE_SHADING;
+        src_to_uav.sync[0] = crate::barriers::SYNC_COMPUTE_SHADING;
+    }
     let zone_name = match mode {
         Mode::Rcas => "layer: AMD RCAS sharpening of DLSS's picture",
         Mode::Cas => "layer: AMD CAS sharpening of DLSS's picture",
