@@ -23,5 +23,11 @@ internal static class RunnerEnvironment
             if (value.Length == 0) start.Environment.Remove(name);
             else start.Environment[name] = value;
         }
+        // Match the runner's store IDs; never inherit a stale ownership selection.
+        var owned = new List<string>();
+        if (values.GetValueOrDefault("OMEGA_OWN_ULTIMATE_EDITION") == "1") owned.Add("9PN4LLBR8RCH");
+        if (values.GetValueOrDefault("OMEGA_OWN_VICE_CITY_PACK") == "1") owned.Add("9PLVSSH8849X");
+        if (owned.Count == 0) start.Environment.Remove("LARP_OWNED");
+        else start.Environment["LARP_OWNED"] = string.Join(',', owned);
     }
 }

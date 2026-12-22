@@ -324,6 +324,13 @@ Check(runnerStart.Environment["LARP_GAME_LANGUAGE"] == "es-MX" &&
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_ENV_LARP_GAME_LANGUAGE"] = "" });
 Check(!runnerStart.Environment.ContainsKey("LARP_GAME_LANGUAGE") && runnerStart.Environment["LARP_RAIN_FIX"] == "0",
     "System default clears the game locale and keeps independent weather settings");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
+    ["OMEGA_OWN_ULTIMATE_EDITION"] = "1", ["OMEGA_OWN_VICE_CITY_PACK"] = "1" });
+Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X", "Owned content forwards both store IDs");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_OWN_VICE_CITY_PACK"] = "1" });
+Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content forwards only the selected pack");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
+Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
 
 // Ordering: numeric per part, not text; v-prefix ignored; pre-releases below the release.
 // SixM selects the setup for the release tag and rejects untrusted or unverified assets.

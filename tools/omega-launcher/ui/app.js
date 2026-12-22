@@ -1364,6 +1364,7 @@ const PREVIEW_GROUPS = {
     ["General", ["OMEGA_ENV_LARP_GAME_LANGUAGE", "OMEGA_SKIP_BINK"]],
     ["Camera", ["first_person", "first_person_fov", "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH"]],
     ["Fixes", ["OMEGA_ENV_LARP_WEATHER_FIX", "OMEGA_ENV_LARP_RAIN_FIX", "rain_fix"]],
+    ["Owned content", ["OMEGA_OWN_ULTIMATE_EDITION", "OMEGA_OWN_VICE_CITY_PACK"]],
   ],
   picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
     ["Upscaling", ["upscaler", "upscaler_mode", "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction"]],
