@@ -45,7 +45,7 @@
       </div>
       <div class="home-update-actions">
         <button class="btn u-check">Check for updates</button>
-        <button class="update-pill" id="updatePill" data-go="setup" hidden>Update</button>
+        <button class="btn primary" id="updatePill" data-go="setup" hidden>Update</button>
       </div>
     </header>
     <p id="homeUpdateNote" class="muted small" role="status" hidden></p>
@@ -136,17 +136,34 @@
     <header class="page-head">
       <div><h2>Settings</h2><p class="muted">Saved as you change them. F1 in game changes the same settings, and they show here while you play.</p></div>
       <div class="head-actions">
-        <div class="themes" id="themePicker" role="radiogroup" aria-label="Theme">
-          <span class="muted small">Theme</span>
-          <button type="button" role="radio" data-theme-id="omega" title="Omega purple" aria-label="Omega purple"></button>
-          <button type="button" role="radio" data-theme-id="classic" title="Classic teal" aria-label="Classic teal"></button>
-          <button type="button" role="radio" data-theme-id="sunset" title="Sunset" aria-label="Sunset"></button>
-          <button type="button" role="radio" data-theme-id="ocean" title="Ocean" aria-label="Ocean"></button>
-          <button type="button" role="radio" data-theme-id="black" title="Black" aria-label="Black"></button>
-        </div>
         <button class="btn" id="recommend">Recommended settings</button>
       </div>
     </header>
+    <div class="card">
+      <div class="themes" id="themePicker">
+        <span class="muted small">Theme</span>
+        <div class="swatches" id="themeSwatches" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" class="swatch" data-theme-id="omega" title="Omega purple" aria-label="Omega purple"></button>
+          <button type="button" role="radio" class="swatch" data-theme-id="classic" title="Classic teal" aria-label="Classic teal"></button>
+          <button type="button" role="radio" class="swatch" data-theme-id="sunset" title="Sunset" aria-label="Sunset"></button>
+          <button type="button" role="radio" class="swatch" data-theme-id="ocean" title="Ocean" aria-label="Ocean"></button>
+          <button type="button" role="radio" class="swatch" data-theme-id="black" title="Black" aria-label="Black"></button>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="themeEdit" hidden>Edit</button>
+        <button type="button" class="btn" id="themeRemove" hidden>Remove</button>
+        <button type="button" class="btn" id="themeNew">New theme</button>
+      </div>
+      <form class="theme-editor" id="themeEditor" hidden style="margin-top: 12px">
+        <label>Name <input type="text" id="themeName" maxlength="24" autocomplete="off" required></label>
+        <label>Background <input type="color" id="themeBg"></label>
+        <label>Accent <input type="color" id="themeAccent"></label>
+        <label>Second colour <input type="color" id="themeSecond"></label>
+        <button type="submit" class="btn primary">Save</button>
+        <button type="button" class="btn ghost" id="themeCancel">Cancel</button>
+        <span class="muted small">A light background is darkened so the text stays readable.</span>
+      </form>
+    </div>
     <div class="settings-tools">
       <nav id="settingsGroups" class="seg settings-groups" aria-label="Settings categories"></nav>
       <nav id="settingsTabs" class="settings-tabs" role="tablist" aria-label="Settings subcategories">

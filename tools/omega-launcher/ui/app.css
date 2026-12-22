@@ -108,7 +108,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   animation-play-state: paused;
 }
 
-/* Top bar: the name, the sections in large italic, then links and the version. */
+/* Top bar: the name, the sections, then links and the version. */
 body { flex-direction: column; }
 .rail { position: relative; z-index: 2; flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: 22px; padding: 10px 24px 0;
   background: var(--bar); border-bottom: 1px solid var(--line); }
@@ -116,11 +116,11 @@ body { flex-direction: column; }
 .mark img { width: 38px; height: 38px; object-fit: contain; transition: transform var(--med) var(--spring); }
 .mark:hover img { transform: scale(1.07); }
 .mark:active img { transform: scale(.94); }
-.wordmark { font-family: var(--title); font-size: 21px; font-weight: 800; font-style: italic; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
-.wordmark b { color: var(--accent); font-weight: 800; }
+.wordmark { font-family: var(--title); font-size: 19px; font-weight: 700; white-space: nowrap; }
+.wordmark b { color: var(--accent); font-weight: 700; }
 .tabs { position: relative; order: 3; width: 100%; display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
 .tab { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; flex: none; padding: 7px 12px 12px; border: 0; background: transparent; color: var(--faint); cursor: pointer;
-  font-family: var(--title); font-size: 17px; font-weight: 800; font-style: italic; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap;
+  font-family: var(--title); font-size: 15px; font-weight: 600; white-space: nowrap;
   transition: color var(--med) var(--ease); }
 .tab > svg { display: none; }
 .tab:hover { color: var(--ink); }
@@ -234,12 +234,7 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .spacer { flex: 1; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.update-pill { margin-left: auto; padding: 8px 14px; border-radius: 999px; border: 1px solid rgb(var(--accent-rgb) / .4); background: rgb(var(--accent-rgb) / .1); color: var(--accent); cursor: pointer;
-  animation: pop var(--slow) var(--spring); transition: background var(--med); }
-.update-pill:hover { background: rgba(81, 186, 255, .19); }
 .home-update-actions { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.home-update-actions .update-pill { margin: 0; border: 1px solid #61caff; background: transparent; color: #94dcff; }
-.home-update-actions .update-pill:hover, .home-update-actions .update-pill:focus-visible { background: rgba(81, 186, 255, .18); color: #d4f1ff; }
 .setup-card p { margin: 9px 0; }
 .setup-card .buttons { margin-top: 12px; }
 .setup-card p:last-child { margin-bottom: 0; }
@@ -398,14 +393,16 @@ input.switch:disabled { opacity: .45; cursor: default; }
 }
 .launch-bar { position: relative; z-index: 4; flex: none; padding: 11px 24px; display: flex; align-items: center; gap: 12px;
   background: var(--bar); border-top: 1px solid var(--line); }
+/* Buttons beside Launch are as tall as it is. */
+.launch-bar .btn { height: 46px; }
 .launch-status { flex: 1; display: flex; align-items: center; gap: 10px; color: var(--muted); min-width: 0; }
 .launch-status span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; transition: background var(--med); }
 .pulse.ready { background: var(--accent); box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / .6); animation: ring 2.2s ease-out infinite; }
 .pulse.busy { background: var(--violet); animation: ring 1.1s ease-out infinite; }
 @keyframes ring { 0% { box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / .55); } 80%, 100% { box-shadow: 0 0 0 10px rgb(var(--accent-rgb) / 0); } }
-.launch { position: relative; overflow: hidden; min-width: 210px; height: 46px; padding: 0 30px; border: 0; border-radius: 9px; cursor: pointer;
-  background: linear-gradient(120deg, var(--accent), var(--violet) 130%); color: var(--accent-ink); font-family: var(--title); font-size: 19px; font-weight: 800; font-style: italic; letter-spacing: .08em; text-transform: uppercase;
+.launch { position: relative; overflow: hidden; min-width: 210px; height: 46px; padding: 0 30px; border: 0; border-radius: 10px; cursor: pointer;
+  background: linear-gradient(120deg, var(--accent), var(--violet) 130%); color: var(--accent-ink); font-family: var(--title); font-size: 17px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
   box-shadow: 0 10px 30px -10px rgb(var(--accent-rgb) / .8), inset 0 1px 0 rgba(255, 255, 255, .45);
   transition: transform var(--med) var(--spring), box-shadow var(--med), filter var(--med); }
 .launch:hover { transform: translateY(-2px); box-shadow: 0 16px 38px -10px rgb(var(--accent-rgb) / .9), inset 0 1px 0 rgba(255, 255, 255, .5); filter: saturate(1.15); }
@@ -630,12 +627,9 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .photo-context { position: fixed; z-index: 20; background: var(--panel-solid); box-shadow: 0 6px 24px #0008; }
 #photoZoomLevel { min-width: 4ch; text-align: right; }
 
-/* Section headings and sub-tabs, in the top bar's style. */
-.page-head h2, .hero h1 { font-style: italic; font-weight: 800; text-transform: uppercase; letter-spacing: .01em; }
-.card-head h3, .prose h3, .player-profiles h3 { font-style: italic; font-weight: 800; text-transform: uppercase; font-size: 15px; letter-spacing: .03em; }
-.card-head h3 .chip { font-style: normal; text-transform: none; font-weight: 400; }
+/* Settings sections and their sub-tabs. */
 .settings-groups { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; gap: 4px; }
-.settings-groups button { border-radius: 0; font-family: var(--title); font-size: 15px; font-weight: 800; font-style: italic; text-transform: uppercase; padding: 6px 14px 9px; }
+.settings-groups button { border-radius: 0; font-family: var(--title); font-size: 14px; font-weight: 600; padding: 6px 14px 9px; }
 .settings-groups button.on { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
 .settings-tabs button { border-radius: 999px; padding: 5px 14px; }
 .settings-tabs button.on { color: var(--accent-ink); background: var(--accent); border-color: transparent; font-weight: 600; }
@@ -643,13 +637,21 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .section-body .setting { padding: 11px 14px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: rgb(var(--line-rgb) / .05); }
 .section-body .setting:hover { border-color: rgb(var(--accent-rgb) / .35); }
 
-/* Italic letters lean past their box, which would clip the gradient's last one. */
-.hero h1 { padding-right: 6px; }
-
 /* Theme swatches in Settings. */
-.themes { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
-.themes button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid rgb(255 255 255 / .18); cursor: pointer; }
-.themes button[aria-checked="true"] { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.themes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.themes .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+/* The gradient is measured over the border box, or it repeats into the ring. */
+.themes .swatch { width: 26px; height: 26px; padding: 0; flex: none; border-radius: 50%; border: 0; cursor: pointer; background-origin: border-box;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
+.themes .swatch[aria-checked="true"] { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28), 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+.theme-editor { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+.theme-editor label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.theme-editor input[type="color"] { width: 40px; height: 30px; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); cursor: pointer; }
+.theme-editor input[type="text"], .args input { min-width: 0; background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; font: inherit; user-select: text; }
+.section-body .setting[data-key="LaunchArgs"] { flex-wrap: wrap; }
+.setting[data-key="LaunchArgs"] .args { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
+.args-row { display: flex; align-items: center; gap: 8px; }
+.args-row input { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .themes [data-theme-id="omega"] { background: linear-gradient(135deg, #be78ff 50%, #1e172e 50%); }
 .themes [data-theme-id="classic"] { background: linear-gradient(135deg, #8ce8e1 50%, #b685f7 50%); }
 .themes [data-theme-id="sunset"] { background: linear-gradient(135deg, #ff6896 50%, #ff965a 50%); }
@@ -662,4 +664,4 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
   .tabs { order: 0; width: auto; min-width: 0; margin-top: 0; align-self: flex-end; }
   .rail-foot { flex: none; }
 }
-@media (max-width: 1000px) { .tab { font-size: 15px; padding-inline: 9px; } }
+@media (max-width: 1000px) { .tab { font-size: 14px; padding-inline: 9px; } }
