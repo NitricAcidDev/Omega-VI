@@ -120,7 +120,7 @@ Players update in place. These keep working:
 | `<cache folder>\omega-vodka-cache` | `omega-runner-cache` | Renamed on first use (hours of shader work are kept); used where it is if it cannot be renamed. |
 | `vodka\data`, `Omega Vodka Preview.exe`, `Omega\vodka-runner`, old process names | unchanged | Still looked for by the launcher and the builder (`LegacyNames.cs`, `runner.slot.legacyRuntimeRoots`). |
 | Installed folder `%LOCALAPPDATA%\Omega\Omega-RunnerNG`, saves, `OMEGA_*` environment names, `launcher.toml` | unchanged | Nothing was renamed. |
-| Release asset `Vodka-v0.6.3-Source.zip` | `Runner-Upstream-Source.zip` | Not read by the launcher. |
+| Release asset `Vodka-v0.6.3-Source.zip`, later `Runner-Upstream-Source.zip` | `upstream/` inside `Omega-VI-Source.zip` | Not read by the launcher. |
 
 ## Tests
 

@@ -15,8 +15,10 @@ a separate build number for support and checkout updates.
 ```
 
 Attach **Omega.Launcher.exe** and **Omega-Runner-NG.zip** to every Stable
-release. Attach the Windows bundle and corresponding source archives with
-them. Tag the commit used for the build. The bundle includes the standalone
+release. Attach **Omega-VI-Windows-x64.zip** (the Windows bundle) and
+**Omega-VI-Source.zip** with them. The runner's licence (GPL-3.0) requires its
+source to be offered with the binary, so the source ZIP also holds the pinned
+upstream runner source under `upstream/`. Tag the commit used for the build. The bundle includes the standalone
 launcher, the runner package and a short guide. GitHub supplies asset
 digests that the standalone updater verifies before installation.
 WebView2 is a separate Windows runtime, and the launcher offers its

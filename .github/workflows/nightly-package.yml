@@ -56,7 +56,6 @@ jobs:
             ${{ runner.temp }}/omega-nightly/Omega.Launcher.exe
             ${{ runner.temp }}/omega-nightly/Omega-Runner-NG.zip
             ${{ runner.temp }}/omega-nightly/Omega-VI-Source.zip
-            ${{ runner.temp }}/omega-nightly/Runner-Upstream-Source.zip
           if-no-files-found: error
           retention-days: 3
 
@@ -81,7 +80,7 @@ jobs:
           set -euo pipefail
           tag="nightly-$NIGHTLY_COMMIT"
           files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip
-                 packages/Omega-VI-Source.zip packages/Runner-Upstream-Source.zip)
+                 packages/Omega-VI-Source.zip)
           for file in "${files[@]}"; do test -s "$file"; done
           if ! tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
             if ! tagged=$(gh api --method POST "repos/$GH_REPO/git/refs" \
