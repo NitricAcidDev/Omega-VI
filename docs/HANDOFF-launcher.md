@@ -17,6 +17,10 @@ before attributing any gameplay FPS impact.
 
 ## Game settings
 
+Owned content follows the upstream launcher: the two opt-in switches pass their
+specific store IDs to the runner. Players should enable them only for content
+they own; the launcher does not verify purchases. Gameplay verification remains open.
+
 **Settings → Game** uses the active profile. The language dropdown forwards
 the selected game locale through the runner’s launch environment. System
 default clears the override. Skip intro and dynamic weather use the same

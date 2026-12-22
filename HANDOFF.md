@@ -46,8 +46,9 @@ Main was at `292a48b3` before this handoff. Fetch and read `git log` for anythin
 5. Open picture issues (TV glass, elevator panels, dusk sun glare on water) and the rest in
    [current issues](docs/current-issues.md).
 
-Declined, do not add: switches that mark add-on content or paid editions as owned without
-a check.
+The owner clarified that the removed Owned content section was removed because it did not
+work, and requested the upstream implementation. The launcher lets players declare the
+editions they own; this does not verify purchases.
 
 ## 2. The owner's rules
 

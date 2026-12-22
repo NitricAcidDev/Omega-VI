@@ -103,6 +103,8 @@ const SECTIONS = [
       { key: "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH", label: "First person uses the game's own view switch", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_FIRST_PERSON_GAME_SWITCH", help: "On: first person asks the game to change view, as Kerosene does, instead of making a second camera. Off: the old camera. Applies at the next start." },
       { key: "OMEGA_ENV_LARP_WEATHER_FIX", label: "Dynamic weather fix", type: "toggle", choices: ["", "1"], def: "", env: "LARP_WEATHER_FIX", status: "experimental", help: "Keeps story-mode weather changing with the seasons, on the supported game build. Leave Kerosene’s Fix Game Weather off with it. Applies at the next start." },
       { key: "OMEGA_ENV_LARP_RAIN_FIX", label: "Rain fix", type: "toggle", choices: ["0", "1"], def: "1", env: "LARP_RAIN_FIX", when: "gameRainFix", status: "experimental", help: "Restores missing rain in free roam on supported game builds. Applies at the next launch unless an in-game override is active." },
+      { key: "OMEGA_OWN_ULTIMATE_EDITION", label: "Ultimate Edition", type: "toggle", choices: ["", "1"], def: "", help: "Turn on if you own this edition. Applies at the next launch." },
+      { key: "OMEGA_OWN_VICE_CITY_PACK", label: "Vice City Pack", type: "toggle", choices: ["", "1"], def: "", help: "Turn on if you own this pack. Applies at the next launch." },
     ],
   },
   {

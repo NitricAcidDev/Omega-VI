@@ -25,6 +25,8 @@ The Game tab uses the runner's locale, camera, and weather settings. Verify
 one non-default subtitle language and System default in game. Check first
 person, the FOV slider, and the rain override reset on a runner that exposes
 the rain catalog entry. No game was launched during the launcher tests.
+Also verify each owned-content choice in game with the corresponding purchased
+edition or pack; the launcher forwards the upstream store IDs but does not check ownership.
 
 ## Launcher could not check Main (22 December 2026)
 
