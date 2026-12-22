@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>Omega Launcher</AssemblyName>
     <Product>Omega VI</Product>
-    <VersionPrefix>1.6.0</VersionPrefix>
+    <VersionPrefix>1.7.0</VersionPrefix>
     <FileVersion Condition="'$(OmegaVersion)' != ''">$(VersionPrefix).$(OmegaVersion)</FileVersion>
     <AssemblyTitle>Omega VI Launcher</AssemblyTitle>
     <UseWindowsForms>true</UseWindowsForms>
