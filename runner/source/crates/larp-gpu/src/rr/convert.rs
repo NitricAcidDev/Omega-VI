@@ -951,7 +951,7 @@ pub(super) fn run(
     unsafe {
         list.list.SetDescriptorHeaps(&[Some(table.heap.clone())]);
         list.list.SetComputeRootSignature(root);
-        list.list.SetPipelineState(pso);
+        crate::pipeline::host::set_pipeline(&list.list, pso);
         list.list.SetComputeRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
         list.list.SetComputeRootDescriptorTable(1, table.gpu);
         list.list.Dispatch(words[0].div_ceil(GROUP), words[1].div_ceil(GROUP), 1);

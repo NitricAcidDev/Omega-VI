@@ -285,7 +285,7 @@ impl Field {
             list.SetComputeRootSignature(&self.root);
             list.SetComputeRoot32BitConstants(0, WORDS, (&raw const cb).cast(), 0);
             list.SetComputeRootDescriptorTable(1, self.heap.GetGPUDescriptorHandleForHeapStart());
-            list.SetPipelineState(&self.pipeline);
+            crate::pipeline::host::set_pipeline(&list, &self.pipeline);
             list.Dispatch(self.size[0].div_ceil(8), self.size[1].div_ceil(8), 1);
             list.ResourceBarrier(&[transition(&self.texture, uav, REST)]);
         }

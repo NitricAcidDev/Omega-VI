@@ -1043,6 +1043,26 @@ fn parse_bind_lock(raw: Option<&str>) -> BindLock {
     }
 }
 
+/// `SetPipelineState` for the layer's own passes (indirect-draw checks, ray
+/// tracing, copies, filters). They run beside title-list binds, so they take
+/// the same lock ([`BindLock::Every`]). Title binds go through
+/// [`FirstBind::run`].
+///
+/// # Safety
+/// As `ID3D12GraphicsCommandList::SetPipelineState`: an open list and a live
+/// pipeline of its device.
+pub(crate) unsafe fn set_pipeline(list: &ID3D12GraphicsCommandList, pso: &ID3D12PipelineState) {
+    under_bind_lock(bind_lock(), || unsafe { list.SetPipelineState(pso) });
+}
+
+/// Runs `bind` under the one bind lock if `mode` locks every bind.
+fn under_bind_lock<R>(mode: BindLock, bind: impl FnOnce() -> R) -> R {
+    // As in `run_locked`: a poisoned lock guards nothing broken.
+    let _held = (mode == BindLock::Every)
+        .then(|| EVERY_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner()));
+    bind()
+}
+
 /// The stripe for the object at `key`: its low bits are alignment, so mix
 /// the address before taking the stripe.
 fn first_bind_stripe(key: usize) -> usize {
@@ -1061,11 +1081,7 @@ impl FirstBind {
     #[inline]
     fn run_in<R>(&self, mode: BindLock, key: usize, bind: impl FnOnce() -> R) -> R {
         match mode {
-            BindLock::Every => {
-                // As in `run_locked`: a poisoned lock guards nothing broken.
-                let _held = EVERY_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-                bind()
-            }
+            BindLock::Every => under_bind_lock(mode, bind),
             // Acquire: whatever the finished first bind did happens before ours.
             BindLock::First if !self.0.load(std::sync::atomic::Ordering::Acquire) => {
                 self.run_locked(key, bind)
@@ -3406,12 +3422,18 @@ pub(super) mod tests {
             for key in 0..8usize {
                 scope.spawn(move || {
                     let pso = FirstBind::default();
+                    let bind = || {
+                        assert_eq!(inside.fetch_add(1, SeqCst), 0, "two binds at once");
+                        std::thread::yield_now();
+                        inside.fetch_sub(1, SeqCst);
+                    };
+                    // Title binds beside the layer's own (`set_pipeline`).
                     for _ in 0..200 {
-                        pso.run_in(BindLock::Every, key * 0x100, || {
-                            assert_eq!(inside.fetch_add(1, SeqCst), 0, "two binds at once");
-                            std::thread::yield_now();
-                            inside.fetch_sub(1, SeqCst);
-                        });
+                        if key % 2 == 0 {
+                            pso.run_in(BindLock::Every, key * 0x100, bind);
+                        } else {
+                            under_bind_lock(BindLock::Every, bind);
+                        }
                     }
                 });
             }
