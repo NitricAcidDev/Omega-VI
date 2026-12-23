@@ -65,14 +65,16 @@ const ABOUT_ROWS: usize = 5;
 const EFFECT_ROWS: usize = 4;
 
 /// The launcher's settings pages, under its names and in its order.
-const TABS: [&str; 14] = [
+const TABS: [&str; 15] = [
     "Picture", "Neural Rendering", "Screen effects", "Lighting", "Reflections", "Frame generation", "Game quality",
-    "Game", "Controls", "Display and info", "Stats panel", "Memory", "Runner and launch", "Advanced",
+    "Game", "Controls", "Display and info", "Stats panel", "Memory", "Runner and launch", "Advanced", "DualSense",
 ];
 const CONTROLS_PAGE: usize = 8;
+/// The controller's options and what each of its buttons presses.
+const DUALSENSE_PAGE: usize = 14;
 const PAGE_COUNT: usize = TABS.len();
 /// The pages as the menu shows them: as they are numbered.
-pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
 fn next_page(page: usize, forward: bool) -> usize {
     let at = PAGE_ORDER.iter().position(|&p| p == page).unwrap_or(0);
@@ -103,6 +105,7 @@ pub(super) fn option_page(setting: &larp_game::settings::Setting) -> usize {
         | "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white" => 9,
         "stats_transparency" | "perf_alerts" | "panel_scale" | "panel_key" => 10,
         "manual_mip_bias" => 0,
+        _ if setting.page == Page::Controller => DUALSENSE_PAGE,
         _ if setting.page == Page::Untested => 6,
         _ => 0,
     }
