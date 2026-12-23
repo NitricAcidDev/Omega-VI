@@ -997,10 +997,17 @@ mod tests {
     #[test]
     fn optional_guides_are_written_only_when_their_input_is_there() {
         // A frame without the input binds a null view for the optional target:
-        // the shader writes it only under its flag.
-        for (flag, write) in [("if ((flags & 1u) != 0u) {", "hit_out[id.xy] ="), ("if ((flags & 2u) != 0u) {", "reactive_out[id.xy] =")] {
-            assert_eq!(SOURCE.matches(write).count(), 1, "`{write}` once in the shader");
-            assert!(block_after(flag).contains(write), "`{write}` sits under `{flag}`");
+        // the shader writes it only under its flag. The polished-metal bias is
+        // a second write of the reactive mask, under the same flag.
+        let mirror = "if (MIRROR_BIAS > 0.0 && (flags & 2u) != 0u && roughness < 0.15 && max(specular.r, max(specular.g, specular.b)) > 0.5) {";
+        for (write, guards) in [
+            ("hit_out[id.xy] =", &["if ((flags & 1u) != 0u) {"][..]),
+            ("reactive_out[id.xy] =", &["if ((flags & 2u) != 0u) {", mirror][..]),
+        ] {
+            assert_eq!(SOURCE.matches(write).count(), guards.len(), "`{write}` only where guarded");
+            for guard in guards {
+                assert!(block_after(guard).contains(write), "`{write}` sits under `{guard}`");
+            }
         }
     }
 
