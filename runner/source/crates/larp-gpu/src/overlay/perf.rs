@@ -582,7 +582,7 @@ mod sampler {
 
     /// One of the title's frames reached the host's present (on either
     /// path).
-    pub(crate) fn frame() {
+    pub(crate) fn frame(now: Instant) {
         super::super::advisor::frame();
         if Size::of(toggles()) == Size::Off {
             return;
@@ -592,7 +592,6 @@ mod sampler {
         if Size::of(t) == Size::Off {
             return;
         }
-        let now = Instant::now();
         if held.as_ref().is_none_or(|s| s.toggles != t) {
             *held = Some(Sampler::new(t, now));
         }
