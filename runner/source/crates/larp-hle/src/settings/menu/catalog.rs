@@ -67,7 +67,9 @@ const PLAYSTATION: &[Group] = &[
         Item::Option("controller_trigger_gas"), Item::Option("controller_trigger_stiffness"),
     ]),
     group("Sound and light", &[
-        Item::Option("controller_light_bar"),
+        Item::Option("controller_speaker"), Item::Option("controller_speaker_volume"),
+        Item::Option("controller_mute_button"), Item::Option("controller_speaker_phone"),
+        Item::Option("controller_cop_scanner"), Item::Option("controller_light_bar"),
         Item::Option("controller_light_bar_color"), Item::Option("controller_light_bar_jason"),
         Item::Option("controller_light_bar_lucia"), Item::Option("controller_wanted_stars"),
     ]),
@@ -580,6 +582,8 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
             "4" => "1/16",
             _ => shift,
         },
+        ("controller_speaker", "on") => "Controller only",
+        ("controller_speaker", "both") => "Controller and main output",
         ("resolution", _) => return text.replace('x', "×").into(),
         ("hdr_peak_brightness" | "hdr_paper_white", _) => return format!("{text} nits").into(),
         ("first_person_fov" | "frame_warp_reach", _) => return format!("{text}°").into(),
@@ -724,8 +728,8 @@ mod tests {
     }
 
     /// What a PS4 controller has too says so, and nothing else does: read from
-    /// the code that uses each. It has no adaptive triggers or haptics
-    /// here.
+    /// the code that uses each. It has no adaptive triggers, speaker route or
+    /// haptics here.
     #[test]
     fn the_settings_a_ps4_controller_can_use_say_so() {
         for def in definitions().filter(|d| d.page == Page::Controller) {
