@@ -380,7 +380,7 @@ internal sealed partial class Launcher
             $release = ((Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion -split '\+')[0]
             $channel = Join-Path $(if ($env:OMEGA_LAUNCHER_STATE) { $env:OMEGA_LAUNCHER_STATE } else { Join-Path $env:LOCALAPPDATA 'Omega\launcher' }) 'nightly-updates.json'
             $nightly = (Test-Path -LiteralPath $channel) -and ((Get-Content -LiteralPath $channel -Raw).Trim() -eq 'true')
-            $label = if (!$nightly -and $release -match '^\d+\.\d+\.\d+$') { "v$release" } else { "v$version" }
+            $label = if (!$nightly -and $release -match '^\d+\.\d+\.\d+$') { "v$release" } elseif ($nightly) { "Nightly v$version" } else { "v$version" }
             # Stable names the release only, without commits.
             if (!$nightly) { $after = ''; $before = '' }
             $shown = if ($after) { '{0} ({1})' -f $label, $after } else { $label }
