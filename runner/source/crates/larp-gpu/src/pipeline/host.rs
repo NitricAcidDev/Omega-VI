@@ -992,22 +992,33 @@ impl BindTrace {
     }
 }
 
-/// Serializes the first `SetPipelineState` of each host PSO across threads
-/// (#2624, #911).
+/// Serializes title-list `SetPipelineState` calls across threads (#2624, #911).
 ///
-/// With deferred lists several translation threads can bind the same new PSO
-/// at the same moment. On NVIDIA drivers (seen on 621.24 and 621.47, RTX 3080
-/// to RTX 5050) two such first binds have faulted together on one driver
-/// object: `nvwgf2umx.dll` reads `0x444` from a null pointer, or the driver
-/// fast-fails (0xC0000409) a moment later. D3D12 allows the overlap; the
-/// driver presumably finishes per-PSO work on its first bind and does not
-/// guard that against a second thread. One thread now binds first while the
-/// others for that PSO wait; every later bind skips the lock after a single
-/// acquire load. The locks are striped by PSO address so first
-/// binds of different PSOs mostly still run in parallel.
-/// `LARP_PSO_FIRST_BIND_LOCK=0` turns this off.
+/// With deferred lists several translation threads bind pipelines at the same
+/// moment. On NVIDIA drivers (seen on 621.24 and 621.47, RTX 3080 to RTX 5050)
+/// two overlapping binds have faulted: `nvwgf2umx.dll` reads `0x444` from a
+/// null pointer, or the driver fast-fails (0xC0000409). D3D12 allows the
+/// overlap; the driver does work of its own inside the call and does not guard
+/// all of it. Holding only the first bind of each PSO ([`BindLock::First`])
+/// was not enough: a fast-fail was seen with two list threads in later binds.
+/// Every bind now takes one lock ([`BindLock::Every`]), so no two of these
+/// calls are in the driver at once, whether or not the two PSOs share a driver
+/// object. `LARP_PSO_FIRST_BIND_LOCK=first` restores the per-PSO first-bind
+/// lock and `0` turns locking off.
 #[derive(Default)]
 pub(crate) struct FirstBind(AtomicBool);
+
+/// Which `SetPipelineState` calls are locked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BindLock {
+    Off,
+    /// Each PSO's binds until a first one has returned, striped by address.
+    First,
+    /// Every bind, under one lock.
+    Every,
+}
+
+static EVERY_BIND_LOCK: Mutex<()> = Mutex::new(());
 
 /// Lock stripes for [`FirstBind`]: a power of two.
 const FIRST_BIND_STRIPES: usize = 64;
@@ -1015,16 +1026,21 @@ const FIRST_BIND_STRIPES: usize = 64;
 static FIRST_BIND_LOCKS: [Mutex<()>; FIRST_BIND_STRIPES] =
     [const { Mutex::new(()) }; FIRST_BIND_STRIPES];
 
-fn first_bind_lock_enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| parse_first_bind_lock(std::env::var("LARP_PSO_FIRST_BIND_LOCK").ok().as_deref()))
+fn bind_lock() -> BindLock {
+    static MODE: OnceLock<BindLock> = OnceLock::new();
+    *MODE.get_or_init(|| parse_bind_lock(std::env::var("LARP_PSO_FIRST_BIND_LOCK").ok().as_deref()))
 }
 
-/// On unless the variable is `0`, `off`, `false` or `no`.
-fn parse_first_bind_lock(raw: Option<&str>) -> bool {
-    !raw.map(str::trim).is_some_and(|v| {
-        ["0", "off", "false", "no"].iter().any(|off| v.eq_ignore_ascii_case(off))
-    })
+/// Every bind unless the variable is `first`, or `0`, `off`, `false` or `no`.
+fn parse_bind_lock(raw: Option<&str>) -> BindLock {
+    let Some(raw) = raw.map(str::trim) else { return BindLock::Every };
+    if raw.eq_ignore_ascii_case("first") {
+        BindLock::First
+    } else if ["0", "off", "false", "no"].iter().any(|off| raw.eq_ignore_ascii_case(off)) {
+        BindLock::Off
+    } else {
+        BindLock::Every
+    }
 }
 
 /// The stripe for the object at `key`: its low bits are alignment, so mix
@@ -1035,21 +1051,27 @@ fn first_bind_stripe(key: usize) -> usize {
 }
 
 impl FirstBind {
-    /// Runs `bind` for the object at `key`: under its stripe's lock until a
-    /// first bind of it has returned, then without any lock.
+    /// Runs `bind` for the object at `key` under the lock [`bind_lock`] asks
+    /// for.
     pub(crate) fn run<R>(&self, key: usize, bind: impl FnOnce() -> R) -> R {
-        self.run_if(first_bind_lock_enabled, key, bind)
+        self.run_in(bind_lock(), key, bind)
     }
 
-    /// [`FirstBind::run`], with the lock only if `enabled`, which is asked
-    /// only while no first bind has returned.
+    /// [`FirstBind::run`] in the given mode.
     #[inline]
-    fn run_if<R>(&self, enabled: impl FnOnce() -> bool, key: usize, bind: impl FnOnce() -> R) -> R {
-        // Acquire: whatever the finished first bind did happens before ours.
-        if self.0.load(std::sync::atomic::Ordering::Acquire) || !enabled() {
-            return bind();
+    fn run_in<R>(&self, mode: BindLock, key: usize, bind: impl FnOnce() -> R) -> R {
+        match mode {
+            BindLock::Every => {
+                // As in `run_locked`: a poisoned lock guards nothing broken.
+                let _held = EVERY_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                bind()
+            }
+            // Acquire: whatever the finished first bind did happens before ours.
+            BindLock::First if !self.0.load(std::sync::atomic::Ordering::Acquire) => {
+                self.run_locked(key, bind)
+            }
+            BindLock::First | BindLock::Off => bind(),
         }
-        self.run_locked(key, bind)
     }
 
     #[cold]
@@ -3326,13 +3348,34 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn first_bind_lock_is_on_unless_turned_off() {
+    fn every_bind_is_locked_unless_told_otherwise() {
         for raw in [None, Some(""), Some("1"), Some("on"), Some(" yes ")] {
-            assert!(parse_first_bind_lock(raw), "{raw:?}");
+            assert_eq!(parse_bind_lock(raw), BindLock::Every, "{raw:?}");
         }
+        assert_eq!(parse_bind_lock(Some(" First\r")), BindLock::First);
         for raw in [Some("0"), Some(" off\r"), Some("FALSE"), Some("No")] {
-            assert!(!parse_first_bind_lock(raw), "{raw:?}");
+            assert_eq!(parse_bind_lock(raw), BindLock::Off, "{raw:?}");
         }
+    }
+
+    #[test]
+    fn binds_of_different_psos_never_overlap_by_default() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let inside = &AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for key in 0..8usize {
+                scope.spawn(move || {
+                    let pso = FirstBind::default();
+                    for _ in 0..200 {
+                        pso.run_in(BindLock::Every, key * 0x100, || {
+                            assert_eq!(inside.fetch_add(1, SeqCst), 0, "two binds at once");
+                            std::thread::yield_now();
+                            inside.fetch_sub(1, SeqCst);
+                        });
+                    }
+                });
+            }
+        });
     }
 
     #[test]
@@ -3354,7 +3397,7 @@ pub(super) mod tests {
             let (entered, is_in) = channel();
             let (let_go, go) = channel::<()>();
             scope.spawn(move || {
-                first.run_if(|| true, key, || {
+                first.run_in(BindLock::First, key, || {
                     entered.send(()).unwrap();
                     go.recv().unwrap();
                     finished.store(true, SeqCst);
@@ -3365,24 +3408,12 @@ pub(super) mod tests {
             // none has returned, so the others below have to take that too.
             assert!(stripe.try_lock().is_err(), "the first bind runs without its lock");
             assert!(!first.done(), "done before it returned");
-            let (asked, asking) = channel();
             let others: Vec<_> = (0..7)
-                .map(|_| {
-                    let asked = asked.clone();
-                    scope.spawn(move || {
-                        // `enabled` is asked on the way to the lock alone.
-                        let enabled = || {
-                            asked.send(()).unwrap();
-                            true
-                        };
-                        first.run_if(enabled, key, || finished.load(SeqCst))
-                    })
-                })
+                .map(|_| scope.spawn(move || first.run_in(BindLock::First, key, || finished.load(SeqCst))))
                 .collect();
-            for _ in &others {
-                asking.recv().unwrap();
-            }
-            // All seven saw no bind done and are on the locked path.
+            // Time for them to reach the stripe; one that skipped it would
+            // return before the first is let go.
+            std::thread::sleep(std::time::Duration::from_millis(50));
             let_go.send(()).unwrap();
             for other in others {
                 assert!(other.join().unwrap(), "a bind ran beside the first");
@@ -3390,9 +3421,9 @@ pub(super) mod tests {
         });
         assert!(first.done());
         // Once a bind has finished, others run side by side, even while the
-        // stripe is held (here by this thread), and do not ask for the policy.
+        // stripe is held (here by this thread).
         let _held = stripe.lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(first.run_if(|| unreachable!(), key, || 7), 7);
+        assert_eq!(first.run_in(BindLock::First, key, || 7), 7);
     }
 
     #[test]
@@ -3400,7 +3431,7 @@ pub(super) mod tests {
         let key = 0x7ff0_1234_5670;
         let first = FirstBind::default();
         let _held = FIRST_BIND_LOCKS[first_bind_stripe(key)].lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(first.run_if(|| false, key, || 7), 7);
+        assert_eq!(first.run_in(BindLock::Off, key, || 7), 7);
         assert!(!first.done(), "nothing is noted of it");
     }
 
