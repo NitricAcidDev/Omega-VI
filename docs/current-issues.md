@@ -2,6 +2,21 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Chrome reflections streak while driving (23 December 2026)
+
+Reflections of static scenery in a chrome car door smear into streaks while the
+car moves and are sharp when it stands. The stage that smears is not identified:
+the game's reflection history or Ray Reconstruction. Two switches were added for
+the comparison, both off by default and **not yet compiled or seen in game**:
+
+- `OMEGA_RT_DENOISE_RAMP` (1 to 8): the game's history ramp while the reflection
+  tuning is on. Launcher: Reflection history length.
+- `LARP_RR_MIRROR_BIAS` (0 to 1): adds a current-color bias on smooth, highly
+  reflective pixels for Ray Reconstruction. Launcher: Sharper moving chrome.
+  Whether model F follows the bias on these pixels is unknown.
+
+Compare a side-on drive past the same scenery, one switch at a time.
+
 ## Legacy runner removed (22 December 2026)
 
 The Darner-based runner, its patches, build and launch scripts, CI job and launcher rows are gone.

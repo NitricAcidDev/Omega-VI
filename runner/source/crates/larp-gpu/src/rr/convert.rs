@@ -48,14 +48,27 @@ impl Kinds {
 
     fn defines(&self) -> String {
         format!(
-            "#define OCT24 {}\n#define ROUGH_CHANNEL {}\n#define GLOSS {}\n#define SPECULAR {}\n#define UNWRITTEN {:?}\n",
+            "#define OCT24 {}\n#define ROUGH_CHANNEL {}\n#define GLOSS {}\n#define SPECULAR {}\n#define UNWRITTEN {:?}\n#define MIRROR_BIAS {:?}\n",
             u32::from(self.oct24),
             self.rough_channel,
             u32::from(self.gloss),
             self.specular,
-            UNWRITTEN
+            UNWRITTEN,
+            mirror_bias()
         )
     }
+}
+
+/// How far Ray Reconstruction is told to trust the current frame on polished
+/// metal (chrome), whose reflections trail behind when things move:
+/// `LARP_RR_MIRROR_BIAS` from 0 (the default, off) to 1.
+fn mirror_bias() -> f32 {
+    static BIAS: OnceLock<f32> = OnceLock::new();
+    *BIAS.get_or_init(|| mirror_bias_of(&std::env::var("LARP_RR_MIRROR_BIAS").unwrap_or_default()))
+}
+
+fn mirror_bias_of(raw: &str) -> f32 {
+    raw.trim().parse::<f32>().ok().filter(|v| v.is_finite()).map_or(0.0, |v| v.clamp(0.0, 1.0))
 }
 
 // The root signature is made in code ([`root_signature`]), not embedded with
@@ -182,6 +195,20 @@ void scene(uint3 id) {
     float n_dot_v = nov;
     if (camera != 0) {
         n_dot_v = dot(n, -view_ray(id.xy));
+    }
+    // Polished metal: a smooth surface that reflects most of the light it gets
+    // and has no colour of its own.
+    if (MIRROR_BIAS > 0.0 && (flags & 2u) != 0u && roughness < 0.15 && max(specular.r, max(specular.g, specular.b)) > 0.5) {
+        float base = (flags & 4u) != 0u ? saturate(reactive_in[id.xy]) : 0.0;
+        if ((flags & 8u) != 0u) {
+            base = max(base, saturate(transparency_in[id.xy]));
+        }
+        if ((flags & 4u) == 0u) {
+            float3 c = color_in[id.xy].rgb;
+            float3 safe = all(isfinite(c)) ? max(c, 0.0) : float3(0.0, 0.0, 0.0);
+            base = max(base, saturate((dot(safe, float3(0.2126, 0.7152, 0.0722)) - 4.0) / 12.0) * 0.85);
+        }
+        reactive_out[id.xy] = max(base, MIRROR_BIAS);
     }
 #if SPECULAR != 0
     specular = EnvBRDFApprox2(specular, roughness * roughness, n_dot_v);
@@ -863,6 +890,15 @@ pub(super) fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mirror_bias_is_off_unless_given() {
+        for off in ["", "0", "off", "nan", "-1"] {
+            assert_eq!(mirror_bias_of(off), 0.0, "{off}");
+        }
+        assert_eq!(mirror_bias_of(" 0.5 "), 0.5);
+        assert_eq!(mirror_bias_of("7"), 1.0);
+    }
 
     #[test]
     fn a_slow_conversion_pass_is_made_behind_and_never_waited_for() {

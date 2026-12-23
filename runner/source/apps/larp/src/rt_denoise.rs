@@ -85,6 +85,22 @@ fn long_history() -> bool {
     *ON.get_or_init(|| chosen(std::env::var("OMEGA_RT_DENOISE_HISTORY").ok().as_deref()))
 }
 
+/// A history ramp asked for with `OMEGA_RT_DENOISE_RAMP` (1 to 8, 8 being the
+/// title's own), to compare how much reflections trail behind moving things.
+fn ramp_of(raw: Option<&str>) -> Option<f32> {
+    raw?.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n)).map(f32::from)
+}
+
+/// The asked-for ramp, else 5 with the longer history and 3 without it.
+fn ramp(long: bool, asked: Option<f32>) -> f32 {
+    asked.unwrap_or(if long { 5.0 } else { 3.0 })
+}
+
+fn asked_ramp() -> Option<f32> {
+    static ASKED: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| ramp_of(std::env::var("OMEGA_RT_DENOISE_RAMP").ok().as_deref()))
+}
+
 fn thin_probes_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| !std::env::var("OMEGA_THIN_PROBES").is_ok_and(|v| v.trim() == "0"))
@@ -93,11 +109,10 @@ fn thin_probes_on() -> bool {
 fn tick(base: usize) {
     // SAFETY: the retail image (the hash was checked), whose globals these are.
     unsafe {
-        if long_history() {
-            // Less grain: a medium ramp and the title's own blend floor.
-            swap(base, SR_RAMP, [8.0], [5.0]);
-        } else {
-            swap(base, SR_RAMP, [8.0], [3.0]);
+        let long = long_history();
+        swap(base, SR_RAMP, [8.0], [ramp(long, asked_ramp())]);
+        // The longer history keeps the title's own blend floor, against grain.
+        if !long {
             swap(base, SR_MIN_ALPHA2, STOCK_MIN_ALPHA2, CRISP_MIN_ALPHA2);
         }
         swap(base, SR_TRACE4, STOCK_TRACE4, CRISP_TRACE4);
@@ -147,6 +162,16 @@ mod tests {
         mem[1] = 5.0;
         unsafe { swap(base, 4, [8.0], [3.0]) };
         assert_eq!(mem[1], 5.0);
+    }
+
+    #[test]
+    fn an_asked_ramp_wins_and_junk_does_not() {
+        assert_eq!(ramp(false, None), 3.0);
+        assert_eq!(ramp(true, None), 5.0);
+        assert_eq!(ramp(true, ramp_of(Some(" 1 "))), 1.0);
+        for junk in [None, Some(""), Some("0"), Some("9"), Some("2.5"), Some("off")] {
+            assert_eq!(ramp_of(junk), None, "{junk:?}");
+        }
     }
 
     #[test]
