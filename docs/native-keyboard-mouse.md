@@ -9,8 +9,11 @@ are saved in `native-controls.ini` beside the profile's `bindings.ini`.
 
 References: [TrueKeys v0.6.2](https://github.com/FiveNine/truekeys/releases/tag/v0.6.2) (`config/truekeys.ini`)
 and [JF PC Native Controls v1.3.0](https://git.gtahub.st/jfmmm/jf-pc-native-controls/releases/tag/v1.3.0)
-(`docs/native-input-defaults.md`; 1.3.3 is newer and was not compared). No code was taken from either;
-JF is GPL-3.0-or-later.
+(`docs/native-input-defaults.md`). No code was taken from either; JF is GPL-3.0-or-later.
+
+JF 1.3.3 changes no 1.3.0 default in that file. It adds Space for the next camera in the camera menu,
+a left-click gym tap, W/S for shop styles, Shift for nitrous, A/D for drone yaw and a held middle
+button for a phone camera app. The table below was not extended with these; none is verified here.
 
 ## What is and is not verified
 
@@ -33,7 +36,8 @@ keys and the editor drawing. Contexts come from what the runner can detect:
 - Phone touch, mouse steering, fishing, pool and the other per-minigame layouts are not mapped. A
   minigame with no right-stick mapping is treated as on foot.
 - A rebound key shows the pad picture in prompts until the next start; the key caps are built at start.
-- Aircraft bumper yaw and the tenkeyless flight layout are classic-only.
+- The classic aircraft bumper yaw and tenkeyless flight options do not apply in native mode; rebind
+  the aircraft actions in the editor instead.
 - W/S in the weapon wheel send D-pad up and down for wear style; not checked in game.
 
 ## Actions
