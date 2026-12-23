@@ -2,7 +2,7 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
-## Vodka 0.9.1 base and the native preview on Main (23 December 2026)
+## Upstream 0.9.1 base and the native preview on Main (23 December 2026)
 
 Runner NG is on upstream 0.9.1 ([port notes](upstream-091-port.md)), with the native keyboard
 and mouse preview merged (off by default). All test suites pass and the runner builds; **not yet
@@ -83,15 +83,17 @@ because the published runner has an older shader cache revision. That is now a
 warning, so Nightlies ship the v1.7.0 runner with the launcher built from the
 commit until a newer runner is released.
 
-## GitHub builds without the base source (22 December 2026)
+## GitHub builds and the single Nightly (23 December 2026)
 
-The runner's base repository refuses downloads, which failed the CI
-`runner-build` job and every Nightly. GitHub now ships the published runner
-pinned in `runner/published.json` (v1.7.0, the same patches as Main) with a
-launcher built from the commit, and **Draft release** makes a Stable draft the
-same way. Runner patches can only be applied and compiled on a PC that has the
-base source. See [the release guide](release.md). Open: a source build from the
-launcher on a PC without that source stops with a message.
+The runner's base repository refuses downloads. With the runner's source now in
+`runner/source`, the Nightly and **Draft release** workflows compile it
+themselves, so neither needs the upstream. Before this change Nightlies shipped
+the runner pinned in `runner/published.json` and missed newer runner fixes.
+There is one Nightly release that moves to each build ([release](release.md)).
+The older per-commit Nightly releases are still there until the owner decides.
+
+CI `runner-build` failed from bd69f416 because a heading here named the
+upstream; the heading is reworded.
 
 ## VISE on the Mods page (22 December 2026)
 

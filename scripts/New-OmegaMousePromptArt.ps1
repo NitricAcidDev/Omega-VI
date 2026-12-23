@@ -124,6 +124,9 @@ $art = @(
     '    })'
     '}'
 ) -join [Environment]::NewLine
+# The committed file has LF endings; this script's own are CRLF. A difference would change the
+# runner's fingerprint and leave the checkout modified, which the release packer refuses.
+$art = $art.Replace("`r`n", "`n")
 if (!(Test-Path -LiteralPath $OutputPath) -or [IO.File]::ReadAllText($OutputPath) -cne $art) {
     [IO.File]::WriteAllText($OutputPath, $art)
 }

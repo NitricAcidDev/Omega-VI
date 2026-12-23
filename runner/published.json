@@ -1,5 +1,5 @@
 {
-  "note": "The published runner that GitHub builds and releases ship, because they cannot download the runner's base source. After building and releasing a new runner from a PC, point this at that release.",
+  "note": "The last published runner. The builder marks a PC build that differs from it as local, so a launcher update keeps it. After publishing a new runner, point this at that release.",
   "release": "v3.0.0",
   "asset": "Omega-Runner-NG.zip",
   "sha256": "6772142675aa4924d1b71f4da3a979e632c4a5420917160ad4b225424d51eddb",

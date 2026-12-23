@@ -33,7 +33,8 @@ jobs:
         run: cargo test --workspace --locked
 
   # The manifest-driven runner build (docs/runner-build.md): its offline tests, then the published
-  # runner that releases ship. The runner itself (runner/source) is compiled on a PC, not here.
+  # pinned published runner. The runner itself (runner/source) is compiled by the Nightly and
+  # Draft release workflows.
   runner-build:
     runs-on: windows-latest
     timeout-minutes: 30

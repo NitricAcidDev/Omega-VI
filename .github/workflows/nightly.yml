@@ -8,50 +8,18 @@ on:
 permissions:
   contents: read
 
-jobs:
-  revisions:
-    if: github.ref == 'refs/heads/Main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      commits: ${{ steps.list.outputs.commits }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: List every commit in the push
-        id: list
-        shell: bash
-        env:
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$BEFORE" ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            revisions=$(git rev-list --reverse "$BEFORE..$AFTER")
-          else
-            revisions=$AFTER
-          fi
-          commits=$(jq -nRc '[inputs | select(length > 0)]' <<< "$revisions")
-          if [[ $(jq length <<< "$commits") -gt 256 ]]; then
-            echo "::error::GitHub allows 256 matrix jobs. Push smaller batches for per-commit Nightlies."
-            exit 1
-          fi
-          printf 'commits=%s\n' "$commits" >> "$GITHUB_OUTPUT"
+# One Nightly at a time. GitHub keeps the newest waiting run and drops the ones it replaces.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
 
+jobs:
   package:
-    needs: revisions
-    if: needs.revisions.outputs.commits != '[]'
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        commit: ${{ fromJSON(needs.revisions.outputs.commits) }}
+    if: github.ref == 'refs/heads/Main'
     permissions:
       contents: write
     uses: ./.github/workflows/nightly-package.yml
     secrets:
       release_token: ${{ secrets.OMEGA_NIGHTLY_RELEASE_TOKEN }}
     with:
-      commit: ${{ matrix.commit }}
+      commit: ${{ github.sha }}

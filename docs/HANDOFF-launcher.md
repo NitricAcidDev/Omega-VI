@@ -114,16 +114,16 @@ Up to 777892b3 a launcher inside a checkout only offered **View release** on
 Stable. b9275d6f fixed that for v1.7.0.
 
 Nightly compares the installed launcher commit to Main and fetches the
-prerelease tagged for that exact commit. The Nightly workflow builds each
-commit pushed to Main, then publishes the standalone launcher, runner package,
-and source archives after packaging succeeds. The release title carries the
-short commit and the UTC date and time it was published. The launcher matches
-the tag and commit and does not read the title. GitHub can require Contents
-and Workflows write access to create tags on commits with different workflow
-files. The publisher accepts the repository's OMEGA_NIGHTLY_RELEASE_TOKEN
-for that case and verifies the tag's SHA before uploading. Nightly caches the verified
-runner slot and upstream source by build inputs. A launcher-only commit can
-reuse that slot, and the build verifies its receipt before packaging. Stable uses the
+prerelease tagged for that exact commit. There is one Nightly release, which
+the workflow moves to each new build (see [release](release.md)); only the
+newest commit of a push is built. The release title carries the short commit
+and the UTC date and time it was published. The launcher matches the tag and
+commit and does not read the title. GitHub can require Contents and Workflows
+write access to create tags on commits with different workflow files. The
+publisher accepts the repository's OMEGA_NIGHTLY_RELEASE_TOKEN for that case
+and verifies the tag's SHA after publishing. Nightly caches the built runner
+slot by its inputs. A launcher-only commit can reuse that slot, and the build
+verifies its receipt before packaging. Stable uses the
 latest full release. Both pinned Runner NG and standalone launchers use
 that installer. If GitHub rate-limits the API, Stable uses the official
 release page to find the tag and each asset's SHA-256 digest. The channel is shared by profiles and persists in
