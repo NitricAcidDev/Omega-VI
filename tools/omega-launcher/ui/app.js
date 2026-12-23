@@ -1341,6 +1341,7 @@ const SHORT_GRAPHICS_HELP = {
   neural_rendering_auto_mask: "Lets the model pick out people and the foreground.",
   neural_rendering_preset: "A is the main model. B is lighter and faster.",
   full_reflections: "Traces reflections at full detail. Costs some FPS. Applies on the next launch.",
+  raw_reflections: "Sharper, fuller reflections, mostly on water. Costs some FPS and video memory. Needs DLSS with Ray Reconstruction on, and keeps both on. Applies on the next launch.",
   discord_presence: "Shows on Discord that you are playing with Omega VI: the mode (Story, Sandbox or the multiplayer mod) and, online, the server name and how many players are in. No names, addresses or paths. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
   rain_fix: "An in-game override is active. Choose Follow launcher to use the switch above.",
@@ -1363,7 +1364,7 @@ const PREVIEW_SECTIONS = {
   texture_sharpness: "picture", anisotropic_filtering: "picture", frame_pacing: "display",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
   heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
-  color_filter: "effects", full_reflections: "reflections", frame_warp_reach: "framegen",
+  color_filter: "effects", full_reflections: "reflections", raw_reflections: "reflections", frame_warp_reach: "framegen",
   first_person: "game", first_person_fov: "game", rain_fix: "game",
   hdr_peak_brightness: "display", hdr_black_level: "display", hdr_brightness: "display", hdr_paper_white: "display",
   perf_alerts: "stats", panel_scale: "stats", left_stick_sensitivity: "controls", left_stick_curve: "controls",
@@ -1378,7 +1379,7 @@ const PREVIEW_GROUPS = {
   game: [
     ["General", ["OMEGA_ENV_LARP_GAME_LANGUAGE", "OMEGA_SKIP_BINK"]],
     ["Camera", ["first_person", "first_person_fov", "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH"]],
-    ["Fixes", ["OMEGA_ENV_LARP_WEATHER_FIX", "OMEGA_ENV_LARP_RAIN_FIX", "rain_fix"]],
+    ["Fixes", ["OMEGA_STEADIER_SOUND", "OMEGA_ENV_LARP_WEATHER_FIX", "OMEGA_ENV_LARP_RAIN_FIX", "rain_fix"]],
     ["Owned content", ["OMEGA_OWN_ULTIMATE_EDITION", "OMEGA_OWN_VICE_CITY_PACK"]],
   ],
   picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
@@ -1424,7 +1425,7 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_GAME", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU", "OMEGA_PANEL_SPECS", "OMEGA_PANEL_GRAPHS",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_STEADIER_SOUND", "OMEGA_GPU_CRASH_AUTO", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
   const sections = $("#sections"), tabs = $("#settingsTabs");

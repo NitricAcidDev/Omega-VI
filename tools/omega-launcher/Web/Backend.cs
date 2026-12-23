@@ -789,6 +789,7 @@ internal sealed partial class Backend
         bool openKeroseneLobby = start.Environment.TryGetValue("OMEGA_KEROSENE_OPEN_LOBBY", out var openLobby) && openLobby == "1";
         statusNote = multiplayer ? $"Opening {mode}…" : soloSandbox ? "Starting Omega VI Sandbox…" : "Starting Omega VI…";
         PushState();
+        bool noteGpuCrash = GpuCrashDetails.Apply(start, fileValues, StateDir);
         string done;
         string? nextAction = null;
         string? restartRequest = start.Environment.TryGetValue("OMEGA_PREVIEW_RESTART_REQUEST", out var request)
@@ -828,6 +829,9 @@ internal sealed partial class Backend
                     await run.WaitForExitAsync();
                 await Task.WhenAll(handoff, windowHealth, opening);
                 int exitCode = detached?.ExitCode ?? run.ExitCode;
+                stderr?.Flush();
+                if (noteGpuCrash)
+                    GpuCrashDetails.After(StateDir, exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
                 if (restartRequest is not null) File.Delete(restartRequest + ".ready");
                 if (restartRequest is not null && File.Exists(restartRequest))
                 {
