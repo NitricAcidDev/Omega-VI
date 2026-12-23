@@ -800,6 +800,99 @@ pub(crate) fn redirect_menu_mouse(
     true
 }
 
+/// The mouse registration (window, flags) set aside while the settings menu
+/// is open over a controls mod.
+static MOD_MOUSE: std::sync::Mutex<Option<(usize, u32)>> = std::sync::Mutex::new(None);
+
+/// A controls mod (`mods\\native_input.dll`) carries its own copy of this
+/// module, which reads the raw mouse and turns the camera without knowing
+/// that our menu is open. Called every poll: while `open`, the raw mouse goes
+/// to a window that drops it; afterwards it goes back where it was.
+pub(crate) fn hold_mod_mouse(open: bool) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let mut held = MOD_MOUSE.lock().unwrap_or_else(|e| e.into_inner());
+    if !open && held.is_none() {
+        return;
+    }
+    // SAFETY: a plain query with a static, NUL-terminated name.
+    if open && unsafe { GetModuleHandleW(windows_sys::w!("native_input.dll")) }.is_null() {
+        return;
+    }
+    let sink = mouse_sink();
+    if sink != 0 {
+        hold_mouse(open, sink as *mut std::ffi::c_void, &mut held);
+    }
+}
+
+/// Repeated while `open`: the mod takes the mouse back once, on the game
+/// window, when it sees that its own window lost it.
+fn hold_mouse(open: bool, sink: *mut std::ffi::c_void, held: &mut Option<(usize, u32)>) {
+    use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
+    let Some(devices) = registered_raw_devices() else { return };
+    let mouse = devices.iter().find(|d| d.usUsagePage == 0x01 && d.usUsage == 0x02);
+    let register = |hwnd: *mut std::ffi::c_void, flags: u32| {
+        let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: flags, hwndTarget: hwnd };
+        // SAFETY: one mouse registration, targeting a window of this process.
+        if unsafe { RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32) } == 0 {
+            tracing::warn!(error = %std::io::Error::last_os_error(), "settings: raw mouse not moved");
+        }
+    };
+    if open {
+        let Some(mouse) = mouse else { return };
+        if mouse.hwndTarget == sink {
+            return;
+        }
+        // The first owner is the one to give it back to.
+        held.get_or_insert((mouse.hwndTarget as usize, mouse.dwFlags));
+        register(sink, 0);
+    } else if let Some((hwnd, flags)) = held.take()
+        && mouse.is_some_and(|d| d.hwndTarget == sink)
+        && window_alive(hwnd)
+    {
+        register(hwnd as *mut std::ffi::c_void, flags);
+    }
+}
+
+/// A message-only window on a thread of its own, so that what is sent to it
+/// is read and dropped. 0 when it could not be made.
+fn mouse_sink() -> usize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
+    };
+    static SINK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *SINK.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<usize>(1);
+        let spawned = std::thread::Builder::new().name("omega-menu-mouse".into()).spawn(move || {
+            // SAFETY: a message-only window of a system class, pumped on this thread.
+            unsafe {
+                let hwnd = CreateWindowExW(
+                    0,
+                    windows_sys::w!("STATIC"),
+                    std::ptr::null(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                );
+                let _ = tx.send(hwnd as usize);
+                let mut msg: MSG = std::mem::zeroed();
+                while !hwnd.is_null() && GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    DispatchMessageW(&msg);
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => rx.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or(0),
+            Err(_) => 0,
+        }
+    })
+}
+
 fn window_alive(hwnd: usize) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
     // SAFETY: a plain handle validity query; invalid/stale handles return 0.
@@ -2629,6 +2722,35 @@ mod tests {
             DestroyWindow(menu);
             DestroyWindow(plugin);
             DestroyWindow(other);
+        }
+    }
+
+    #[test]
+    fn menu_holds_a_mods_raw_mouse_and_gives_it_back() {
+        use windows_sys::Win32::UI::Input::{RIDEV_INPUTSINK, RIDEV_REMOVE};
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        let _serial = RAW_INPUT_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let (thread, game) = (message_window(), message_window());
+        let sink = super::mouse_sink() as *mut std::ffi::c_void;
+        assert!(!sink.is_null());
+        let owner = |hwnd| mouse_owner(&registered_raw_devices().unwrap(), hwnd);
+        let mut held = None;
+        assert!(register_mouse(thread, RIDEV_INPUTSINK));
+        super::hold_mouse(true, sink, &mut held);
+        assert_eq!(owner(sink), MouseOwner::Ours);
+        // The mod falls back to the game window while the menu is open.
+        assert!(register_mouse(game, 0));
+        super::hold_mouse(true, sink, &mut held);
+        assert_eq!(owner(sink), MouseOwner::Ours);
+        super::hold_mouse(false, sink, &mut held);
+        assert!(registered_raw_devices().unwrap().iter()
+            .any(|d| d.hwndTarget == thread && d.dwFlags == RIDEV_INPUTSINK));
+        assert!(held.is_none());
+        assert!(register_mouse(std::ptr::null_mut(), RIDEV_REMOVE));
+        // SAFETY: the windows made above, on this thread.
+        unsafe {
+            DestroyWindow(thread);
+            DestroyWindow(game);
         }
     }
 
