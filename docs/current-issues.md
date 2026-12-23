@@ -9,6 +9,14 @@ and mouse preview merged (off by default). All test suites pass and the runner b
 run in game**. Check the list in the port notes first. Going back: build the commit before
 the merge.
 
+## Mouse reaches the game behind F1 with JF controls on (23 December 2026)
+
+Reported in play. The mod carries its own copy of the runner's mouse code, reads raw mouse input on
+its own thread and never learns that F1 is open. The runner now holds the mouse's raw input on a
+window that drops it while F1 is open and `native_input.dll` is loaded, and gives it back after.
+Unit tests pass; **not yet tried in game**. Only movement is covered: the mod polls mouse buttons
+and keys itself, so those may still reach the game behind the menu.
+
 ## JF Native Controls mod card (23 December 2026)
 
 The Mods page installs JF PC Native Controls 1.3.3 (pinned SHA-256) and puts it beside the runner
