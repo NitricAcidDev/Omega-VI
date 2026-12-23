@@ -574,8 +574,9 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     if let Some(hints) = panel.rows.last().and_then(|r| r.spans.first()) {
         write(&mut c, 28.0, HEIGHT - 19.0, 880.0, &hints.text, regular(12.0), t.muted, false);
     }
-    if let Some(version) = super::perf::release_name().or_else(|| std::env::var("OMEGA_RUNNER_VERSION").ok()) {
-        let version = format!("Omega v{version}");
+    let version = super::perf::release_name().map(|release| format!("Omega v{release}"))
+        .or_else(|| std::env::var("OMEGA_RUNNER_VERSION").ok().map(|build| format!("Omega Nightly v{build}")));
+    if let Some(version) = version {
         write(&mut c, WIDTH - 24.0, HEIGHT - 19.0, 220.0, &version, strong(12.0), t.muted, true);
     }
     if ACTIVE.load(Ordering::Acquire) {

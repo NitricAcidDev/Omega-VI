@@ -793,7 +793,7 @@ mod sampler {
         Row { band: Band::History(bars), spans: vec![span(0, "Frame time", Tone::Text)] }
     }
 
-    /// "Omega v2.1.0" on Stable; otherwise "Omega v431 (abc1234)", as far as each part is known.
+    /// "Omega v2.1.0" on Stable; otherwise "Omega Nightly v431 (abc1234)", as far as each part is known.
     fn build_name() -> String {
         if let Some(release) = super::release_name() {
             return format!("Omega v{release}");
@@ -805,7 +805,7 @@ mod sampler {
                 !value.is_empty() && value.len() <= 9 && value.bytes().all(|c| c.is_ascii_digit())
             })
         });
-        let mut build = version.as_ref().map_or_else(|| "Omega".to_owned(), |v| format!("Omega v{v}"));
+        let mut build = version.as_ref().map_or_else(|| "Omega".to_owned(), |v| format!("Omega Nightly v{v}"));
         if let Some(id) = id {
             use std::fmt::Write;
             let _ = write!(build, " ({})", id.chars().take(7).collect::<String>());
