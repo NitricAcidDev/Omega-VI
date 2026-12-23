@@ -1,5 +1,7 @@
 # Native controls implementation handoff
 
+For a fresh implementation, start with the [Claude handoff prompt](claude-native-controls-prompt.md).
+
 Product spec and proposed layout are in [the native controls plan](native-controls-plan.md).
 Start with the F1 editor and one working native input group. The feature is
 planned. The current runner still uses Omega's existing controls.
