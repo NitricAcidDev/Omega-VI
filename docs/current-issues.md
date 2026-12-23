@@ -2,6 +2,14 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Native keyboard and mouse preview (23 December 2026)
+
+An optional second input mode with its own actions and keys per situation. It is off by
+default; turn it on in F1, Controls, Keyboard and mouse mode. Built and covered by synthetic
+tests, **not yet tried in game**: no context is verified by play. Detail, the action
+comparison, known gaps and rollback are in [native-keyboard-mouse.md](native-keyboard-mouse.md).
+Next: the owner tries movement, camera and menus, then on foot, phone, wheel and driving.
+
 ## Chrome reflections streak while driving (23 December 2026)
 
 Reflections of static scenery in a chrome car door smear into streaks while the
