@@ -2,6 +2,13 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Parts of upstream 0.9.2 (23 December 2026)
+
+The new frame limiter, the DualSense features with calls on its speaker, keyboard and mouse
+fixes, a keyboard gas ramp and several graphics fixes are in ([port notes](upstream-092-port.md),
+with the plan for the rest). All runner test suites pass; **not yet run in game**, and nothing
+tried on a DualSense.
+
 ## Neural Rendering off for a whole run (23 December 2026)
 
 `nr-session.lock` is written when the model starts and was removed only on a
