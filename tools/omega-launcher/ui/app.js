@@ -2155,6 +2155,8 @@ const events = {
 
 // ---- Toasts and the dialog ----
 function toast(text) {
+  // A message with no words would show as an empty pill: note where it came from instead.
+  if (!String(text ?? "").trim()) { host?.postMessage({ cmd: "blankToast", args: { from: new Error().stack } }); return; }
   const t = el("div", "toast", text);
   $("#toasts").append(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, 3800);
