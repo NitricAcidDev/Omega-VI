@@ -242,6 +242,25 @@ fn hidden(def: &larp_game::settings::Setting, index: usize) -> bool {
 
 /// The next choice from `from` by `step` (1 or `n - 1`) of `n`, past those
 /// the menu leaves out.
+/// An on/off setting as a switch: whether it is on, the file's value or what
+/// stands in for it, and the choice that turns it over. None for other settings,
+/// and while the title's own value is not known.
+fn switch(opt: &super::Opt) -> Option<(bool, usize)> {
+    let choices = opt.def.choices;
+    let find = |text| choices.iter().position(|c| c.text == text);
+    let (off, on) = (find("off")?, find("on")?);
+    if choices.len() != 2 {
+        return None;
+    }
+    let text = opt.text(opt.wanted);
+    let shown = text.split_once('(').map_or(text.as_str(), |(_, inside)| inside.trim_end_matches(')'));
+    match shown {
+        "on" => Some((true, off)),
+        "off" => Some((false, on)),
+        _ => None,
+    }
+}
+
 fn step_choice(def: &larp_game::settings::Setting, from: usize, step: usize, n: usize) -> usize {
     let mut at = from;
     for _ in 0..n {
@@ -869,7 +888,10 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.page = next_page(page, true);
     } else if act & (LEFT | RIGHT) != 0 {
         let opt = &s.opts[o];
-        if opt.menu_env().is_none() {
+        if opt.menu_env().is_some() {
+        } else if let Some((_, over)) = switch(opt) {
+            change(s, o, Some(over));
+        } else {
             let count = opt.def.choices.len() + 1;
             let next = step_choice(opt.def, index(opt.wanted), if act & LEFT != 0 { count - 1 } else { 1 }, count);
             change(s, o, pick(next));
@@ -1289,7 +1311,8 @@ fn show(s: &mut State) {
                 spans.push(span(WHEN_AT, "environment", Tone::Fixed));
             }
             None => {
-                spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
+                let value = switch(opt).map_or_else(|| opt.text(opt.wanted), |(on, _)| if on { "on" } else { "off" }.to_owned());
+                spans.push(span(VALUE_AT, value, Tone::Value));
                 let (w, t) = when_text(opt.when(s.live));
                 spans.push(span(WHEN_AT, w, t));
             }
@@ -1805,6 +1828,17 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().contains("DARNER_ENV_LARP_WEATHER_FIX=1"));
         launcher_rows::TEST_PATH.with(|p| *p.borrow_mut() = None);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn omega_an_on_off_setting_left_at_its_default_is_a_switch() {
+        let def = larp_game::settings::SETTINGS.iter().find(|s| s.target == Target::RayReconstruction).unwrap();
+        let text = |i: usize| def.choices[i].text;
+        let mut opt = super::super::Opt { def, wanted: None, running: None, queued: None, title: Some(0.0), env: None };
+        let (on, over) = switch(&opt).expect("a switch at its default");
+        assert_eq!(text(over), if on { "off" } else { "on" });
+        opt.wanted = Some(over);
+        assert_eq!(switch(&opt).unwrap().0, !on);
     }
 
     #[test]
