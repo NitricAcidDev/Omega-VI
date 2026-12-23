@@ -12,6 +12,15 @@ pub enum Hit {
     Close, SaveAndClose, Restart, Save,
     /// A theme swatch in the header.
     Theme(usize),
+    /// The native keys editor's own targets.
+    Keys(super::kbm_editor::Click),
+}
+
+/// The keys editor's targets, while the menu takes the pointer.
+pub(super) fn publish(bounds: Vec<([f32; 4], Hit)>) {
+    if ACTIVE.load(Ordering::Acquire) {
+        POINTER.lock().unwrap_or_else(|e| e.into_inner()).bounds = bounds;
+    }
 }
 
 #[derive(Default)]
@@ -62,7 +71,8 @@ pub(super) fn slider_column(panel: &Panel, cursor: [f32; 2], dragging: bool) -> 
 
 fn is_menu(panel: &Panel) -> bool {
     panel.rows.first().is_some_and(|row| {
-        row.band == Band::Title && row.spans.first().is_some_and(|span| span.text == "Omega Graphics")
+        row.band == Band::Title
+            && row.spans.first().is_some_and(|span| span.text == "Omega Graphics" || span.text == super::kbm_editor::TITLE)
     })
 }
 
@@ -248,6 +258,9 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
     const FOOT: f32 = 738.0;
     if !is_menu(panel) {
         return None;
+    }
+    if panel.rows.first()?.spans.first()?.text == super::kbm_editor::TITLE {
+        return super::kbm_editor::draw((width, height));
     }
     let title = panel.rows.first()?;
     let list_end = LIST_AT

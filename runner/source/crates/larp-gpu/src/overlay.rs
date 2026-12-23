@@ -872,6 +872,7 @@ mod start_font;
 mod omega_card;
 mod omega_hud;
 mod omega_theme;
+pub mod kbm_editor;
 pub mod omega_menu;
 mod see_through;
 pub use see_through::{default_stats_transparency, set_stats_transparency};
