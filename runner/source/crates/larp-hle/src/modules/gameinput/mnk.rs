@@ -503,8 +503,9 @@ fn prompt_overrides_preserve_aliases_and_unknown_values_fall_through() {
 
 /// Vehicle controls settings (`crate::vehicle`), from `bindings.ini`:
 /// `KeyboardDriving` (default 1) and `VehicleAutoCenter` (`auto` / `off` / `on`, default `auto`).
-/// `GasRiseMs` (default 0, off) eases the keyboard gas from 0 to full over that many
-/// milliseconds while the key is held. `GasFallMs` (default 250, 0 snaps) eases it back down.
+/// The keyboard gas eases from 0 to full over [`GAS_RISE_MS`] while the key is held.
+/// Omega: that is not a setting; the live bindings replace any `GasRiseMs` line.
+/// `GasFallMs` (default 250, 0 snaps) eases it back down.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct VehicleSettings {
     pub keyboard_driving: bool,
@@ -515,6 +516,8 @@ pub(crate) struct VehicleSettings {
 
 /// Longest gas ramp `bindings.ini` may ask for.
 const GAS_RAMP_MAX_MS: u16 = 5000;
+/// Omega: how long held keyboard gas takes to reach full throttle in the game.
+const GAS_RISE_MS: u16 = 500;
 
 impl Default for VehicleSettings {
     fn default() -> Self {
@@ -728,9 +731,6 @@ Prompts = auto
 AutoPadLayout = 1
 KeyboardDriving = 1
 VehicleAutoCenter = auto
-# Keyboard gas ramp: milliseconds for W to reach full throttle (0 = off, full gas at once).
-# 700 is a good starting point.
-GasRiseMs = 0
 # Milliseconds for the gas to ease back to zero after release (0 = at once).
 GasFallMs = 250
 NativeActions = 1
@@ -2066,7 +2066,8 @@ fn store() -> Option<&'static LiveStore> {
                     tracing::info!(file = %path.display(), "mouse and keyboard: off (Enabled = 0 in bindings.ini)");
                     None
                 }
-                Ok(b) => {
+                Ok(mut b) => {
+                    b.vehicle.gas_rise_ms = GAS_RISE_MS;
                     tracing::info!(
                         file = %path.display(),
                         buttons = b.buttons.len(),
@@ -2118,7 +2119,8 @@ fn load_bindings() -> Option<Arc<Bindings>> {
 impl LiveStore {
     // Called with the writer lock held. Release the new revision only after the
     // snapshot and the settings read directly by native hooks are ready.
-    fn publish(&self, raw: &mut String, text: String, b: Bindings) {
+    fn publish(&self, raw: &mut String, text: String, mut b: Bindings) {
+        b.vehicle.gas_rise_ms = GAS_RISE_MS;
         *raw = text;
         let mut snapshot = self.bindings.lock().unwrap_or_else(|e| e.into_inner());
         if b.aim.sensitivity != snapshot.aim.sensitivity {
@@ -2675,15 +2677,6 @@ pub(crate) fn sprint_mode() -> SprintMode {
 
 pub(crate) fn set_sprint_mode(mode: SprintMode) -> Result<PathBuf, String> {
     mutate_key("SprintMode", &[], mode.as_str())
-}
-
-/// Milliseconds the held keyboard gas takes to reach full throttle (`GasRiseMs`, 0 = off).
-pub(crate) fn gas_rise_ms() -> u16 {
-    load_bindings().map_or(0, |b| b.vehicle.gas_rise_ms)
-}
-
-pub(crate) fn set_gas_rise_ms(ms: u16) -> Result<PathBuf, String> {
-    mutate_key("GasRiseMs", &["gas_rise_ms"], &ms.min(GAS_RAMP_MAX_MS).to_string())
 }
 
 pub(crate) fn keyboard_driving_setting() -> bool {
