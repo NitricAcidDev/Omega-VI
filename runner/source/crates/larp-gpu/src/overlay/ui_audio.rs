@@ -86,6 +86,10 @@ pub(crate) fn pitched(samples: &[f32], factor: f32) -> Vec<f32> {
         .collect()
 }
 
+/// What [`wav`] writes before the samples.
+#[cfg(windows)]
+const WAV_HEADER: usize = 44;
+
 /// `samples` at `volume` as a 16-bit mono WAV file in memory, played at `rate`.
 fn wav(samples: &[f32], rate: u32, volume: f32) -> Vec<u8> {
     let data = u32::try_from(samples.len() * 2).unwrap_or(0);
@@ -168,37 +172,167 @@ pub fn flush() {
     }
 }
 
-/// Plays `sound` now, cutting off the one playing. The first call decodes them all.
+/// Plays `sound` now, over any still playing. The first call decodes them all.
 #[cfg(windows)]
 pub(crate) fn play(sound: Sound) {
-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-    type PlaySoundW = unsafe extern "system" fn(*const u8, *mut core::ffi::c_void, u32) -> i32;
-    const SND_ASYNC: u32 = 0x1;
-    const SND_NODEFAULT: u32 = 0x2;
-    const SND_MEMORY: u32 = 0x4;
-    static PLAY: OnceLock<Option<PlaySoundW>> = OnceLock::new();
     if !on() {
         return;
     }
-    let play = *PLAY.get_or_init(|| {
-        let name: Vec<u16> = "winmm.dll".encode_utf16().chain([0]).collect();
-        // SAFETY: a NUL-terminated name; the library stays loaded for the run, and the
-        // export has `PlaySoundW`'s signature.
-        unsafe {
-            let module = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if module.is_null() {
-                return None;
-            }
-            GetProcAddress(module, c"PlaySoundW".as_ptr().cast()).map(|f| std::mem::transmute::<_, PlaySoundW>(f))
-        }
-    });
-    let Some(play) = play else { return };
     let bytes = &sounds()[sound as usize];
-    if bytes.is_empty() {
-        return;
+    if bytes.len() > WAV_HEADER {
+        voices::play(&bytes[WAV_HEADER..]);
     }
-    // SAFETY: the WAV file is static, so it outlives the asynchronous play.
-    unsafe { play(bytes.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_NODEFAULT | SND_MEMORY) };
+}
+
+/// Several outputs of the system's mixer, taken in turn: `PlaySoundW` has only one, and
+/// each sound cut off the one before it.
+#[cfg(windows)]
+mod voices {
+    use super::RATE;
+    use std::sync::{Mutex, OnceLock};
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+
+    /// How many sounds are heard at once; one more takes the oldest's place.
+    const VOICES: usize = 8;
+
+    /// `WAVEFORMATEX`.
+    #[repr(C, packed)]
+    struct Format {
+        tag: u16,
+        channels: u16,
+        rate: u32,
+        bytes_per_second: u32,
+        align: u16,
+        bits: u16,
+        extra: u16,
+    }
+
+    /// `WAVEHDR`.
+    #[repr(C)]
+    struct Header {
+        data: *const u8,
+        length: u32,
+        recorded: u32,
+        user: usize,
+        flags: u32,
+        loops: u32,
+        next: *mut Header,
+        reserved: usize,
+    }
+
+    type Device = *mut core::ffi::c_void;
+    type Open = unsafe extern "system" fn(*mut Device, u32, *const Format, usize, usize, u32) -> u32;
+    type WithHeader = unsafe extern "system" fn(Device, *mut Header, u32) -> u32;
+    type Reset = unsafe extern "system" fn(Device) -> u32;
+
+    struct Calls {
+        open: Open,
+        prepare: WithHeader,
+        write: WithHeader,
+        unprepare: WithHeader,
+        reset: Reset,
+    }
+
+    struct Voice {
+        device: Device,
+        header: Box<Header>,
+    }
+
+    // SAFETY: the device handle and the header are used only under `OUTPUT`'s lock.
+    unsafe impl Send for Voice {}
+
+    struct Output {
+        voices: Vec<Voice>,
+        next: usize,
+    }
+
+    static OUTPUT: Mutex<Output> = Mutex::new(Output { voices: Vec::new(), next: 0 });
+
+    fn calls() -> Option<&'static Calls> {
+        static CALLS: OnceLock<Option<Calls>> = OnceLock::new();
+        CALLS
+            .get_or_init(|| {
+                let name: Vec<u16> = "winmm.dll".encode_utf16().chain([0]).collect();
+                // SAFETY: a NUL-terminated name; the library stays loaded for the run, and
+                // each export has the signature of its type.
+                unsafe {
+                    let module = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+                    if module.is_null() {
+                        return None;
+                    }
+                    let find = |name: &core::ffi::CStr| GetProcAddress(module, name.as_ptr().cast());
+                    Some(Calls {
+                        open: std::mem::transmute::<_, Open>(find(c"waveOutOpen")?),
+                        prepare: std::mem::transmute::<_, WithHeader>(find(c"waveOutPrepareHeader")?),
+                        write: std::mem::transmute::<_, WithHeader>(find(c"waveOutWrite")?),
+                        unprepare: std::mem::transmute::<_, WithHeader>(find(c"waveOutUnprepareHeader")?),
+                        reset: std::mem::transmute::<_, Reset>(find(c"waveOutReset")?),
+                    })
+                }
+            })
+            .as_ref()
+    }
+
+    fn open(calls: &Calls) -> Option<Voice> {
+        let format = Format { tag: 1, channels: 1, rate: RATE, bytes_per_second: RATE * 2, align: 2, bits: 16, extra: 0 };
+        let mut device: Device = std::ptr::null_mut();
+        // SAFETY: a PCM format that lives through the call; no callback is asked for.
+        // `u32::MAX` is the system's own choice of output.
+        if unsafe { (calls.open)(&mut device, u32::MAX, &format, 0, 0, 0) } != 0 {
+            return None;
+        }
+        let header = Header {
+            data: std::ptr::null(),
+            length: 0,
+            recorded: 0,
+            user: 0,
+            flags: 0,
+            loops: 0,
+            next: std::ptr::null_mut(),
+            reserved: 0,
+        };
+        Some(Voice { device, header: Box::new(header) })
+    }
+
+    /// Plays 16-bit mono samples at [`RATE`]; false where no output took them.
+    pub(super) fn play(samples: &'static [u8]) -> bool {
+        const SIZE: u32 = std::mem::size_of::<Header>() as u32;
+        let Some(calls) = calls() else { return false };
+        let mut output = OUTPUT.lock().unwrap_or_else(|e| e.into_inner());
+        if output.voices.len() < VOICES {
+            let Some(voice) = open(calls) else { return false };
+            output.voices.push(voice);
+            output.next = output.voices.len() - 1;
+        }
+        let at = output.next % output.voices.len();
+        output.next = at + 1;
+        let voice = &mut output.voices[at];
+        let header: *mut Header = &mut *voice.header;
+        // SAFETY: the voice's own device and header. The reset gives the header back
+        // before it is changed, the header stays boxed while the device has it, and the
+        // samples are static.
+        unsafe {
+            (calls.reset)(voice.device);
+            if !voice.header.data.is_null() {
+                (calls.unprepare)(voice.device, header, SIZE);
+            }
+            voice.header.data = samples.as_ptr();
+            voice.header.length = samples.len() as u32;
+            voice.header.flags = 0;
+            (calls.prepare)(voice.device, header, SIZE) == 0 && (calls.write)(voice.device, header, SIZE) == 0
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// Silence, so nothing is heard; needs a sound output.
+        #[test]
+        #[ignore = "opens the PC's sound output"]
+        fn omega_sounds_play_over_each_other() {
+            static SILENCE: [u8; 9600] = [0; 9600];
+            assert!((0..20).all(|_| super::play(&SILENCE)));
+        }
+    }
 }
 
 #[cfg(not(windows))]
