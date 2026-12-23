@@ -2,6 +2,14 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## JF Native Controls mod card (23 December 2026)
+
+The Mods page installs JF PC Native Controls 1.3.3 (pinned SHA-256) and puts it beside the runner
+for Story starts. The mod switches the runner's own keyboard and mouse path off itself, so
+Omega's bindings and the native preview do not apply while it is loaded. The launcher builds and
+the installer ran; **not yet started in game**: watch for a refused hook in
+`mods/native-input`, and for F1 still opening Omega's menu.
+
 ## Chrome reflections streak while driving (23 December 2026)
 
 Reflections of static scenery in a chrome car door smear into streaks while the

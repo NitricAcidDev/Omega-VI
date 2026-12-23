@@ -467,6 +467,7 @@ internal sealed partial class Backend
         }
         // Single player only: a multiplayer session never has VISE beside the runner.
         if (PrepareVise(slot, storyStart && !viMp) is { } viseError) return new { toast = viseError };
+        if (PrepareJf(slot, storyStart && !viMp) is { } jfError) return new { toast = jfError };
         if (viMpBrowser)
         {
             using var browser = OpenViMpBrowser(start);

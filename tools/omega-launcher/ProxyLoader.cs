@@ -81,6 +81,8 @@ internal static class ProxyLoader
             .Concat(spec.UserFiles));
         try
         {
+            foreach (string name in own.Concat(spec.UserFolders))
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(runner, name))!);
             foreach (string name in own) File.Copy(Path.Combine(bundle, name), Path.Combine(runner, name));
             foreach (string name in folders) Copy(Path.Combine(bundle, name), Path.Combine(runner, name));
             foreach (string name in spec.UserFiles)
