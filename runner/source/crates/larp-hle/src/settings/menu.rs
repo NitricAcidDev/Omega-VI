@@ -221,6 +221,8 @@ pub(super) struct Menu {
     swallow: Option<CloseHold>,
     /// A line for the next panel (status / feedback note).
     note: Option<String>,
+    /// Whether a PlayStation controller is connected (the DualSense tab).
+    playstation: bool,
 }
 
 /// All launcher choices except the private INI options. A number past the
