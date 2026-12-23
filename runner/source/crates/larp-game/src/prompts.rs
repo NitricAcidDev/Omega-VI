@@ -1016,6 +1016,8 @@ fn draw_key_caps(
             continue;
         };
         let Some(keys) = controls(*number).and_then(labels) else {
+            // Omega diagnostic: an icon with no key label is drawn with no cap at all.
+            tracing::info!(icon = *number, controls = ?controls(*number), "prompts: icon has no key label");
             continue;
         };
         if keys.iter().all(|key| key.is_empty()) {
@@ -1032,6 +1034,8 @@ fn draw_key_caps(
         } else if let Some(letters) = label(&keys, &glyphs) {
             (vec![cap()], letters, BLACK)
         } else {
+            // Omega diagnostic: a label the font cannot draw leaves the icon with no cap.
+            tracing::info!(icon = *number, keys = ?keys, "prompts: key label cannot be drawn");
             continue;
         };
         // Fill style 0, as the title's own shapes have it: with the cap's
