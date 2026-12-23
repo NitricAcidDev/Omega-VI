@@ -996,6 +996,7 @@ fn menu_input(
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
     mnk::set_menu_open(taken);
     crate::mouselook::hold_mod_mouse(taken);
+    crate::mod_input::update(taken || larp_gpu::pipeline::holding_input());
     if !taken {
         mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
     }
