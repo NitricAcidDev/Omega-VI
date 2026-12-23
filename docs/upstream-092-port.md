@@ -13,7 +13,7 @@ game**, and nothing was tried on a DualSense.
   haptics over USB and Bluetooth, and phone calls and police radio on the controller speaker.
   The speaker is on by default when a DualSense is connected (`LARP_DS_SPEAKER=0` leaves it out).
 - **Keyboard and mouse:** menu clicks wait for the item under the pointer, map marks land under
-  the pointer, controller prompts show at startup, and an keyboard gas ramp (classic
+  the pointer, controller prompts show at startup, and a keyboard gas ramp (classic
   keyboard mode only).
 - **Performance and graphics:** readback copies wait for their shader writes, Neural Rendering
   backs off longer under memory pressure, the warm pipeline list survives an SDK folder change,
