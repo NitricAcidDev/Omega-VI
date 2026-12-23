@@ -622,7 +622,11 @@ fn line(profile: &Profile, i: usize) -> (String, String) {
 pub fn set_mode(native: bool) -> Result<(), String> {
     store(|p| p.native = native, |_| {
         vec![("Mode".to_owned(), if native { "native" } else { "classic" }.to_owned())]
-    })
+    })?;
+    // Classic sends its prompt keys again when the bindings revision moves,
+    // so the caps do not go on naming the other mode's keys.
+    super::CONFIG_REV.fetch_add(1, std::sync::atomic::Ordering::Release);
+    Ok(())
 }
 
 pub fn set_key(i: usize, slot: usize, vk: u8) -> Result<(), String> {
