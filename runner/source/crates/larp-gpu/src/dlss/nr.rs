@@ -136,6 +136,12 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 static RUN: OnceLock<Mutex<Run>> = OnceLock::new();
 static DIRECT_LEGACY: AtomicBool = AtomicBool::new(false);
 static CLOSED: AtomicBool = AtomicBool::new(false);
+static UNSETTLED: AtomicBool = AtomicBool::new(false);
+
+// The marker blames the model for a run that did not end cleanly. Once it
+// has evaluated this long after starting, a later crash or a killed process
+// is not held against it. OMEGA_NR_KEEP_GUARD=1 keeps the marker to the end.
+const SETTLE: Duration = Duration::from_secs(120);
 
 struct Run {
     _owner: File,
@@ -143,6 +149,7 @@ struct Run {
     build: &'static str,
     admitted: bool,
     armed: bool,
+    armed_at: Option<Instant>,
 }
 
 fn ordinary(metadata: &fs::Metadata) -> io::Result<()> {
@@ -171,6 +178,7 @@ impl Run {
             build,
             admitted: false,
             armed: false,
+            armed_at: None,
         })
     }
 
@@ -208,6 +216,7 @@ impl Run {
         write(&mut file)?;
         file.sync_all()?;
         self.armed = true;
+        self.armed_at = Some(Instant::now());
         Ok(())
     }
 
@@ -218,6 +227,18 @@ impl Run {
             self.armed = false;
         }
         Ok(())
+    }
+
+    /// True once there is nothing left to wait for.
+    fn settle(&mut self, now: Instant) -> io::Result<bool> {
+        if self
+            .armed_at
+            .is_some_and(|at| now.saturating_duration_since(at) < SETTLE)
+        {
+            return Ok(false);
+        }
+        self.disarm()?;
+        Ok(true)
     }
 
     fn exit(&mut self, code: u32) -> io::Result<()> {
@@ -1829,6 +1850,25 @@ fn set_evaluation(map: &Map, frame: &Frame, tuning: &Tuning) {
     tuning.set(map);
 }
 
+/// Called after an evaluation; one atomic read once the marker has settled.
+fn settle_session() {
+    if !UNSETTLED.load(Relaxed) {
+        return;
+    }
+    let Some(run) = RUN.get() else { return };
+    match held(run).settle(Instant::now()) {
+        Ok(false) => {}
+        Ok(true) => {
+            UNSETTLED.store(false, Relaxed);
+            tracing::info!("DLSS neural rendering: stable; a later crash will not turn it off");
+        }
+        Err(e) => {
+            UNSETTLED.store(false, Relaxed);
+            tracing::warn!(%e, "DLSS neural rendering: cannot clear the session marker");
+        }
+    }
+}
+
 /// Lets go of everything once no list of ours is still to run; until then
 /// it is kept, and asked again at the next present.
 fn release(state: &mut Option<State>) {
@@ -2137,6 +2177,8 @@ fn evaluate(
             if let Err(e) = held(run).arm(&evidence.describe()) {
                 return session_error("Cannot persist the NR session marker", e);
             }
+            let keep = std::env::var_os("OMEGA_NR_KEEP_GUARD").is_some_and(|v| v == "1");
+            UNSETTLED.store(!keep, Relaxed);
             match runtime::Backend::open(host) {
                 Ok(Some(session)) => s.session = Some(Arc::new(session)),
                 Ok(None) => return pause(DIRECT),
@@ -2452,6 +2494,7 @@ fn evaluate(
         Some(code) if ran && succeeded(code) => {
             *enhanced = Some(textures.resolved.clone());
             EVALUATED.fetch_add(1, Relaxed);
+            settle_session();
             s.failures = 0;
             s.gap = false;
             for feature in &mut s.features {
@@ -2581,6 +2624,23 @@ mod tests {
             next.exit(0).unwrap();
             assert!(!path.exists());
             assert!(next.arm("late").is_err());
+        });
+    }
+
+    #[test]
+    fn a_stable_session_is_not_blamed_for_a_later_crash() {
+        with_marker(|path| {
+            let mut run = Run::acquire(path.clone(), "build").unwrap();
+            assert!(run.start().unwrap());
+            run.arm("route=signed").unwrap();
+            assert!(!run.settle(Instant::now()).unwrap());
+            assert!(path.exists());
+            assert!(run.settle(Instant::now() + SETTLE).unwrap());
+            assert!(!path.exists());
+            run.exit(1).unwrap();
+            drop(run);
+            let mut next = Run::acquire(path.clone(), "build").unwrap();
+            assert!(next.start().unwrap());
         });
     }
 
