@@ -9,7 +9,8 @@ param(
     # when it matches the hash the manifest pins.
     [string]$NeuralRenderingDll,
     [switch]$IfChanged,
-    [ValidateRange(1, 32)][int]$Jobs = 4,
+    # Parallel rustc jobs. Two logical processors are left free for the rest of the PC.
+    [ValidateRange(1, 32)][int]$Jobs = [Math]::Min(32, [Math]::Max(4, [Environment]::ProcessorCount - 2)),
     # Source or patch set ids to turn on or off for this run (runner/local.json keeps a choice).
     [string[]]$Enable,
     [string[]]$Disable,
