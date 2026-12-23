@@ -2,6 +2,20 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Neural Rendering off for a whole run (23 December 2026)
+
+`nr-session.lock` is written when the model starts and was removed only on a
+clean exit or when Neural Rendering was turned off. Any crash or killed
+process left it behind, and the next launch ran without the model ("Previous
+NR session was interrupted" in the play log) while the menu still showed it
+on. Restarting the game brought it back.
+
+The runner now removes the marker once the model has been running for two
+minutes, so only an early death blocks the next launch.
+`OMEGA_NR_KEEP_GUARD=1` restores the old behaviour. Unit tested; not yet
+verified in game: play past two minutes, end the process, and check that the
+next launch still has Neural Rendering.
+
 ## Upstream 0.9.1 base and the native preview on Main (23 December 2026)
 
 Runner NG is on upstream 0.9.1 ([port notes](upstream-091-port.md)), with the native keyboard
