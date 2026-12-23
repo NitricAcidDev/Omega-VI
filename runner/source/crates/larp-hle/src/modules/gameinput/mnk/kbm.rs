@@ -389,16 +389,6 @@ pub struct Frame {
     pub focus: bool,
 }
 
-impl Frame {
-    pub fn has(&self, out: Out) -> bool {
-        self.actions.iter().any(|&i| ACTIONS[i].out == out)
-    }
-
-    pub fn id(&self, id: &str) -> bool {
-        self.actions.iter().any(|&i| ACTIONS[i].id == id)
-    }
-}
-
 impl Router {
     /// The window lost the focus or our own menu took the keys: everything
     /// let go, and keys still down on return wait for a new press.
@@ -470,7 +460,7 @@ pub const SEND_CONFIRM: u8 = 16;
 
 /// The pad and the native sends for a frame. `route` moves Classic buttons to
 /// the game's layout; `mouse` is the mouse's right stick.
-pub fn compose(
+pub(super) fn compose(
     frame: &Frame, ctx: Ctx, env: Env, route: impl Fn(u32) -> u32, mouse: [f32; 2], mut pad: PadState,
 ) -> (PadState, u8) {
     let routes_triggers = matches!(ctx, Ctx::Foot | Ctx::Talk | Ctx::Drive | Ctx::Boat);
@@ -759,6 +749,15 @@ mod tests {
         assert_eq!(run(&mut r, &p, Ctx::Foot, b"G"), ["foot.detonate"]);
         r = Router::default();
         assert_eq!(run(&mut r, &p, Ctx::Foot, &[CTRL]), ["foot.crouch", "foot.dive"]);
+    }
+
+    #[test]
+    fn two_keys_of_one_action_press_it_once() {
+        let p = Profile::default();
+        let mut r = Router::default();
+        for _ in 0..2 {
+            assert_eq!(run(&mut r, &p, Ctx::Foot, &[CTRL, b'C']), ["foot.crouch", "foot.dive"]);
+        }
     }
 
     #[test]
