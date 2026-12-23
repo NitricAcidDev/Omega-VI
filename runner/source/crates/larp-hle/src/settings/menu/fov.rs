@@ -1,4 +1,4 @@
-//! The Picture page's first-person slider. Preview changes through the
+//! The Game page's first-person slider. Preview changes through the
 //! camera's live value, saving only on confirmation or mouse release.
 
 use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -215,6 +215,7 @@ mod tests {
             }],
             menu: Menu {
                 open: true,
+                page: crate::settings::menu::option_page(def),
                 ..Menu::default()
             },
             manager: None,

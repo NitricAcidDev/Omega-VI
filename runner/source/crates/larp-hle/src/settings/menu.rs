@@ -63,13 +63,15 @@ const ABOUT_ROWS: usize = 5;
 /// Rows of when its change takes effect.
 const EFFECT_ROWS: usize = 4;
 
-const TABS: [&str; 8] = [
-    "Picture", "Effects", "Lighting", "Memory", "Frame gen", "Display", "Controls", "Game quality",
+/// The launcher's settings pages, under its names and in its order.
+const TABS: [&str; 11] = [
+    "Picture", "Neural Rendering", "Screen effects", "Lighting", "Reflections", "Frame generation", "Game quality",
+    "Game", "Controls", "Display and info", "Stats panel",
 ];
-const CONTROLS_PAGE: usize = 6;
+const CONTROLS_PAGE: usize = 8;
 const PAGE_COUNT: usize = TABS.len();
-/// The pages as the menu shows them, grouped as the launcher's settings are.
-pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 2, 1, 4, 7, 6, 5, 3];
+/// The pages as the menu shows them: as they are numbered.
+pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 fn next_page(page: usize, forward: bool) -> usize {
     let at = PAGE_ORDER.iter().position(|&p| p == page).unwrap_or(0);
@@ -81,24 +83,26 @@ fn help(text: &str) -> Span {
     span(COLUMNS, text, Tone::Dim)
 }
 
+/// The page a setting is on: the launcher's (`PREVIEW_SECTIONS` in its app.js).
 pub(super) fn option_page(setting: &larp_game::settings::Setting) -> usize {
     match setting.key {
-        "rain_fix" | "color_filter" => 1,
-        "full_reflections" => 2,
-        "frame_warp_reach" => 4,
-        "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white" | "frame_pacing"
-        | "perf_alerts" | "left_stick_sensitivity" | "left_stick_curve" | "right_stick_sensitivity"
-        | "right_stick_curve" => 5,
-        // Neural Rendering's own switch stays on the first page.
-        key if key.starts_with("neural_rendering_") && key != "neural_rendering_scale" => 1,
-        "draw_scale" | "crowd_density" | "traffic_density" | "taa" | "scaling_mode" => 7,
-        "depth_of_field" | "vignette" | "aim_vignette" | "dark_edges" | "heat_haze"
-        | "motion_blur" | "motion_blur_limit" | "motion_blur_scale" => 1,
-        "ray_reconstruction" | "gamma" => 2,
-        "texture_detail" => 3,
-        "frame_generation" | "frame_generator" | "frame_warp" | "reflex" => 4,
-        "display_mode" | "hdr" | "vsync" | "discord_presence" | "sync_interval" | "stats_transparency" => 5,
-        _ if setting.page == Page::Untested => 7,
+        key if key.starts_with("neural_rendering") => 1,
+        "depth_of_field" | "vignette" | "aim_vignette" | "dark_edges" | "heat_haze" | "motion_blur"
+        | "motion_blur_limit" | "motion_blur_scale" | "color_filter" => 2,
+        "gamma" | "lighting_quality" | "directional_shadow_quality" | "local_shadow_quality"
+        | "volumetrics_quality" | "volumetrics_lighting_quality" | "water_lighting_quality" | "bvh_quality"
+        | "global_illumination_quality" | "rt_directional_shadows" => 3,
+        "reflection_quality" | "mirror_quality" | "ssro_sample_count" | "water_reflection_res_x"
+        | "water_reflection_res_y" | "water_reflection_ssr" | "full_reflections" => 4,
+        "frame_generation" | "frame_generator" | "frame_warp" | "frame_warp_reach" | "reflex" => 5,
+        "draw_scale" | "crowd_density" | "traffic_density" | "taa" | "scaling_mode" => 6,
+        "first_person" | "first_person_fov" | "rain_fix" => 7,
+        "left_stick_sensitivity" | "left_stick_curve" | "right_stick_sensitivity" | "right_stick_curve" => CONTROLS_PAGE,
+        "display_mode" | "hdr" | "vsync" | "discord_presence" | "sync_interval" | "frame_pacing"
+        | "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white" => 9,
+        "stats_transparency" | "perf_alerts" | "panel_scale" | "panel_key" => 10,
+        "manual_mip_bias" => 0,
+        _ if setting.page == Page::Untested => 6,
         _ => 0,
     }
 }
@@ -1703,6 +1707,16 @@ mod tests {
     }
 
     #[test]
+    fn omega_every_page_has_a_row() {
+        for (page, name) in TABS.iter().enumerate().filter(|&(page, _)| page != CONTROLS_PAGE) {
+            assert!(
+                larp_game::settings::SETTINGS.iter().any(|s| option_page(s) == page && !s.ini_only() && s.key != "desired_fps"),
+                "{name} is empty"
+            );
+        }
+    }
+
+    #[test]
     fn neural_rendering_round_trips_launcher_and_f10_choices() {
         use crate::settings::options;
         use larp_gpu::dlss::nr;
@@ -1718,7 +1732,7 @@ mod tests {
         let scale = find(Target::NeuralRenderingScale);
         for index in [on, scale] {
             let opt = &s.opts[index];
-            assert!(on_page(&s, 0).contains(&index));
+            assert!(on_page(&s, 1).contains(&index));
             assert!(wrap(opt.def.about, (COLUMNS - 2) as usize).len() <= ABOUT_ROWS);
             assert!(opt.def.label.chars().count() < usize::from(VALUE_AT - LABEL_AT));
             assert_eq!(opt.when(false), When::Now);
