@@ -100,7 +100,7 @@ internal sealed partial class Backend
             jfMessage = result.Ok
                 ? (remove ? "JF Native Controls removed. Your keys and settings are kept."
                     : settings.JfOn ? "JF Native Controls installed. In game: F2 opens its menu."
-                    : "JF Native Controls installed. Load it is off: switch it on to use it.")
+                    : "JF Native Controls installed. Switch on Load JF controls to use it.")
                 : result.Failure(remove ? "Could not remove JF Native Controls." : "JF Native Controls install failed.", "jf-controls.log");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

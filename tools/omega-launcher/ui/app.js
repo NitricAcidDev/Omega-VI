@@ -1664,6 +1664,7 @@ function buildMods() {
   $("#jfRemove").onclick = () => run("jfRemove");
   $("#jfOpen").onclick = () => run("open", { what: "jf" });
   $("#jfSource").onclick = () => run("url", { url: "https://git.gtahub.st/jfmmm/jf-pc-native-controls" });
+  $("#jfSource").onclick = () => run("url", { url: "https://git.gtahub.st/jfmmm/jf-pc-native-controls" });
 
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row

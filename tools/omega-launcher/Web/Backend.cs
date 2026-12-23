@@ -726,6 +726,7 @@ internal sealed partial class Backend
                 previewBindings = File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
                 vise = ViseInstalled && !visePending,
+                jf = JfInstalled && !jfPending,
             },
             shaders = new
             {
