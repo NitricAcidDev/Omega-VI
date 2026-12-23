@@ -2,6 +2,13 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Vodka 0.9.1 base and the native preview on Main (23 December 2026)
+
+Runner NG is on upstream 0.9.1 ([port notes](upstream-091-port.md)), with the native keyboard
+and mouse preview merged (off by default). All test suites pass and the runner builds; **not yet
+run in game**. Check the list in the port notes first. Going back: build the commit before
+the merge.
+
 ## JF Native Controls mod card (23 December 2026)
 
 The Mods page installs JF PC Native Controls 1.3.3 (pinned SHA-256) and puts it beside the runner
@@ -9,6 +16,14 @@ for Story starts. The mod switches the runner's own keyboard and mouse path off 
 Omega's bindings and the native preview do not apply while it is loaded. The launcher builds and
 the installer ran; **not yet started in game**: watch for a refused hook in
 `mods/native-input`, and for F1 still opening Omega's menu.
+
+## Native keyboard and mouse preview (23 December 2026)
+
+An optional second input mode with its own actions and keys per situation. It is off by
+default; turn it on in F1, Controls, Keyboard and mouse mode. Built and covered by synthetic
+tests, **not yet tried in game**: no context is verified by play. Detail, the action
+comparison, known gaps and rollback are in [native-keyboard-mouse.md](native-keyboard-mouse.md).
+Next: the owner tries movement, camera and menus, then on foot, phone, wheel and driving.
 
 ## Chrome reflections streak while driving (23 December 2026)
 
