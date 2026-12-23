@@ -137,8 +137,6 @@ pub(super) const ROWS: &[Row] = &[
         &[("0", "off"), ("1", "on")]),
     row("OMEGA_OMEGA_START_MENU", 12, "Start menu", "On: the game opens on Omega's start menu (Continue, GitHub, Multiplayer when a multiplayer mod is installed, Settings). Off: straight to the game's own start screen. Costs nothing once you are in the game.", "",
         &[("0", "off"), ("", "on")]),
-    row("OMEGA_OMEGA_UI_SOUNDS", 12, "Menu sounds", "On: the start menu and the F1 menu click as you move, choose, change a value, go back or reset, at about half volume. Off: silent menus.", "",
-        &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_OMEGA_START_ICONS", 12, "Start menu icons", "The tile icons on the start menu.", "",
         &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_OMEGA_START_GROUND", 12, "Start menu skyline", "The shore, lamps and horizon line behind the start menu.", "",

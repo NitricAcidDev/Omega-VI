@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use super::Picture;
 use super::start_art::{Image, rasterize};
-use super::ui_audio::{self, Sound};
 use std::sync::{Arc, OnceLock};
 
 type Prompts = fn(Device, bool) -> Option<Vec<larp_formats::gfx::Layer>>;
@@ -425,7 +424,6 @@ mod tests {
 
 pub fn arm() {
     if std::env::var_os("OMEGA_START_MENU").is_none_or(|value| value != "0") {
-        ui_audio::warm();
         if std::env::var_os("OMEGA_KEROSENE_OPEN_LOBBY").is_some_and(|v| v == "1")
             && kerosene_modes().co_op
             && let Some(index) = tiles(Page::Home).iter().position(|tile| *tile == Tile::KeroseneMp) {
@@ -538,7 +536,6 @@ pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
     let mut device = device;
     if pressed == 0 && let Some(tile) = click.or(hover)
         && tiles.get(tile).is_some_and(|tile| tile.selectable()) {
-        if input.selected != tile { ui_audio::queue(Sound::Move); }
         input.selected = tile;
         input.device = Device::Keys;
         if click.is_some() {
@@ -552,7 +549,6 @@ pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
     input.device = device;
     let now = Instant::now();
     if pressed & BACK != 0 {
-        ui_audio::queue(Sound::Back);
         if page != Page::Home {
             back(&mut input);
             return Action::None;
@@ -574,7 +570,6 @@ pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
             || (tile == Tile::JoinLobby && !input.lobby.is_some_and(LobbyCode::ready)) {
             return Action::None;
         }
-        ui_audio::queue(if tile == Tile::Back { Sound::Back } else { Sound::Choose });
         return match tile {
             Tile::Continue => {
                 enter_single(&mut input);
@@ -652,7 +647,6 @@ pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
     } else if pressed & UP != 0 {
         input.selected = (1..tiles.len()).map(|n| (input.selected + tiles.len() - n) % tiles.len()).find(|&i| tiles[i].selectable()).unwrap_or(input.selected);
     }
-    if input.selected != previous { ui_audio::queue(Sound::Move); }
     Action::None
 }
 

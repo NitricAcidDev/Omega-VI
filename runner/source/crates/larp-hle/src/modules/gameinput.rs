@@ -974,7 +974,6 @@ fn menu_input(
             start::Action::Quit => larp_gpu::overlay::close_start_window(),
         }
     }
-    larp_gpu::overlay::ui_audio::flush();
     let taken = settings_took_input || start_screen;
     let pad_block = filter_menu_input(&mut pad, &mut keys, back.held, closing, chord);
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
