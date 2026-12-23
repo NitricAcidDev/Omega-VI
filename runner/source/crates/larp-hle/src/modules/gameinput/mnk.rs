@@ -4053,12 +4053,43 @@ fn native_route_keys(profile: &kbm::Profile) -> [Option<u8>; larp_game::prompts:
     let key = |id| kbm::find(id).map(|i| profile.keys[i][0])
         .filter(|&vk| vk != 0 && larp_game::prompts::key_has_label(vk));
     let mut keys = [None; larp_game::prompts::ROUTE_SLOTS];
-    keys[ROUTE_BACK] = key("phone.back");
+    // A route cap can sit on any button, so these are the keys the contexts
+    // disagree about; `native_caps` picks one per button for the context.
+    for (slot, id) in [
+        (0, "foot.sprint"), (1, "foot.reload"), (2, "foot.enter"), (3, "talk.rob"),
+        (4, "menu.x"), (5, "foot.jump"), (6, "menu.accept"), (7, "phone.back"),
+        (10, "foot.crouch"), (11, "foot.cover"), (ROUTE_AIRCRAFT_GEAR, "air.gear"),
+    ] {
+        keys[slot] = key(id);
+    }
     keys[ROUTE_FOCUS] = key("game.focus");
     if keys[ROUTE_FOCUS].is_some() {
         keys[ROUTE_BLANK] = Some(larp_game::prompts::BLANK_KEY);
     }
     keys
+}
+
+/// Each button's cap names the key that presses it in this context. The caps
+/// are drawn once, so without this a button whose key differs between
+/// contexts fell back to the controller picture.
+fn native_caps(profile: &kbm::Profile, ctx: kbm::Ctx, layout: PadLayout) -> larp_game::prompts::RouteCaps {
+    let routes = native_route_keys(profile);
+    let mut caps = larp_game::prompts::RouteCaps::default();
+    let mut taken = 0u16;
+    for (bit, routed, vk) in kbm::cap_keys(profile, ctx) {
+        let Some(mut source) = PAD_SOURCES.iter().position(|&b| b == bit) else { continue };
+        if routed {
+            source = usize::from(layout.source(source as u8));
+        }
+        if taken & (1 << source) != 0 {
+            continue;
+        }
+        taken |= 1 << source;
+        if let Some(slot) = routes.iter().position(|&k| k == Some(vk)) {
+            caps = caps.with(source as u8, slot);
+        }
+    }
+    caps
 }
 
 /// The keys a mode switch or a rebind changes, for the title's own thread.
@@ -4351,7 +4382,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
             _ => larp_game::prompts::KeyCapLayout::default().show(),
         }
         larp_game::prompts::show_seated_stick(matches!(ctx, Ctx::Drive | Ctx::Boat | Ctx::Heli));
-        larp_game::prompts::RouteCaps::default().show();
+        native_caps(&profile, ctx, layout).show();
         larp_game::prompts::allow_focus_pair(ui == UiMode::None && !photo);
         follow_native_keys(&profile, ctx);
         return Some(Sample { pad, retain_taps: false });
