@@ -32,14 +32,16 @@ the merge.
 
 ## Mouse reaches the game behind F1 with JF controls on (23 December 2026)
 
-Reported in play. The mod carries its own copy of the runner's mouse code, reads raw mouse input on
-its own thread and never learns that F1 is open. The runner now holds the mouse's raw input on a
-window that drops it while F1 is open and `native_input.dll` is loaded, and gives it back after.
-The mod also polls keys and mouse buttons itself, so clicks on the start menu reached the game
-behind it. While the start menu, F1 or the loading gate has the input, and until everything is
-released, its `GetForegroundWindow` and `GetAsyncKeyState` imports now answer as for a background
-window with nothing held (`larp-hle/src/mod_input.rs`). Unit tests pass, and both imports are found
-in the 1.3.3 DLL; **not yet tried in game**.
+The mod reads the keyboard and mouse itself, so the camera, clicks and keys reached the game
+behind the start menu and F1. While a menu or the loading gate has the input, its
+`GetForegroundWindow` and `GetAsyncKeyState` imports answer as for a background window with nothing
+held (`larp-hle/src/mod_input.rs`). A key still down as the menu closes is unread until released.
+
+Slow capture reported (about 5 seconds at start, long after alt-tab), 23 December: **cause not
+confirmed**. Two delays of the first version of this block are removed (all input held up to 3
+seconds while any key stayed down; the mod's raw mouse thread left parked after the first menu).
+The log now says `controls mod: mouse capture` with each change, to compare with
+`window focus regained`. JF 1.4.0 is out; its notes name no capture fix. **Not yet tried in game.**
 
 ## JF Native Controls mod card (23 December 2026)
 
