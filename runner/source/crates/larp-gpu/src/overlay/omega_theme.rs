@@ -184,14 +184,14 @@ pub(super) fn current() -> Theme {
 }
 
 fn colours(c: &Choice) -> Theme {
-    let white = Rgb([255; 3]);
+    // Tinted with the accent, as the launcher's are: white would turn them grey.
     Theme {
         bg: c.bg,
         panel: c.panel,
-        surface: c.panel.mix(white, 0.05),
-        hover: c.panel.mix(white, 0.10),
-        line: c.panel.mix(c.line, 0.18),
-        line_strong: c.panel.mix(c.line, 0.42),
+        surface: c.panel.mix(c.accent, 0.05),
+        hover: c.panel.mix(c.accent, 0.12),
+        line: c.panel.mix(c.accent, 0.16),
+        line_strong: c.panel.mix(c.accent, 0.34),
         fg: Rgb::hex(0xf1eaf6),
         muted: c.muted,
         subtle: c.subtle,

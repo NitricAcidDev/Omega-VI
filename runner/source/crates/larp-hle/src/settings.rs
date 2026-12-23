@@ -2775,8 +2775,6 @@ mod tests {
             input(0, false);
         };
         press(TOGGLE);
-        // Lighting stands next to Picture, the first page.
-        press(RIGHT);
         assert!(!larp_gpu::rr::asked());
         press(DOWN);
         press(RIGHT);
