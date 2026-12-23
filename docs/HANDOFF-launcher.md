@@ -276,6 +276,11 @@ Reconstruction and Neural Rendering off), recorded as `default`. Existing
 choices and saved presets are kept. Applying a preset requires the game to be
 closed.
 
+Quality also sets the reflection tuning with its longer history, a history
+length of 2, the chrome bias at 0.6 and Ray Reconstruction on (23 December, not
+yet judged in game; Ray Reconstruction costs frame rate). Choosing another
+built-in preset after Quality puts those back to off.
+
 The launcher follows the runner's CPU-based recording-thread default unless
 the player selects a fixed count in Advanced. Select 8 to reproduce the old
 launcher behavior or **Title default (5)** to keep the game's own asynchronous

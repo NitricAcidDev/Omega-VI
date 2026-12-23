@@ -10,13 +10,27 @@ internal sealed partial class Backend
         Dictionary<string, string> Tuning);
 
     // Picture presets by frame rate and sharpness. They set the upscaler, textures, draw distance,
-    // crowds, traffic and 2x frame generation, and leave the reflection tuning and models alone.
+    // crowds, traffic and 2x frame generation. Quality also turns on the reflection tweaks
+    // (QualityReflections) and Ray Reconstruction; the others leave reflections and models alone.
     private static readonly (string Id, string Name, string Mode, string Textures, string Draw, string Density)[] PicturePresets =
     [
         ("max-fps", "Max FPS", "performance", "1 level down", "50%", "40%"),
         ("performance", "Performance", "balanced", "full", "70%", "50%"),
         ("balanced", "Balanced", "quality", "full", "80%", "75%"),
         ("high-quality", "Quality", "quality", "full", "100%", "100%"),
+    ];
+
+    private const string QualityPresetId = "high-quality";
+
+    /// What Quality sets for reflections, and what leaving it for another built-in preset
+    /// puts back: a short history and a current-color bias on chrome against streaks.
+    private static readonly (string Key, string Quality, string Off)[] QualityReflections =
+    [
+        ("OMEGA_ENV_OMEGA_RT_DENOISE", "1", "0"),
+        // Keeps the title's roughness floor; the length itself is the next row's.
+        ("OMEGA_ENV_OMEGA_RT_DENOISE_HISTORY", "1", "0"),
+        ("OMEGA_ENV_OMEGA_RT_DENOISE_RAMP", "2", ""),
+        ("OMEGA_ENV_LARP_RR_MIRROR_BIAS", "0.6", ""),
     ];
 
     private static Dictionary<string, string> PicturePresetGraphics(string mode, string textures, string draw, string density) =>
@@ -185,8 +199,14 @@ internal sealed partial class Backend
         {
             name = picture.Name;
             tuning = new(StringComparer.Ordinal) { [QualitySelectionKey] = id };
-            ApplySavedGraphics(catalog,
-                PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density), tuning);
+            var wanted = PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density);
+            bool quality = id == QualityPresetId;
+            if (quality || fileValues.GetValueOrDefault(QualitySelectionKey) == QualityPresetId)
+            {
+                foreach (var row in QualityReflections) tuning[row.Key] = quality ? row.Quality : row.Off;
+                wanted["ray_reconstruction"] = quality ? "on" : "off";
+            }
+            ApplySavedGraphics(catalog, wanted, tuning);
             return name;
         }
         else

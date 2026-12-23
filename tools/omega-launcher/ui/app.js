@@ -924,7 +924,7 @@ const PICTURE_PRESETS = [
   ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation."],
   ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation."],
   ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation."],
-  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality and 2x frame generation."],
+  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation, Ray Reconstruction and sharper moving reflections."],
 ];
 let activeQualityPreset = "current";
 let qualityPresetBusy = false;
