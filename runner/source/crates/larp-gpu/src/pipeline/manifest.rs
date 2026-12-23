@@ -330,7 +330,10 @@ const RUNTIME_ONLY: &[&str] = &[
     // The controller's sound, haptics and connection, and which prompt icons
     // follow it: none of them reaches a pipeline.
     "LARP_PROMPTS_LIVE_SYMBOLS",
+    "LARP_DS_BT_HAPTICS",
+    "LARP_DS_BT_BUFFER",
     "LARP_DS_LINK",
+    "LARP_DS_GAME_AUDIO",
     "LARP_MNK_BINDINGS",
     "LARP_DS_TRIGGERS",
     "LARP_DS_TRIGGER_STRENGTH",
@@ -1684,7 +1687,9 @@ mod tests {
         let base = parts();
         let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
         for key in [
-            "LARP_PROMPTS_LIVE_SYMBOLS",             "LARP_DS_LINK",         ] {
+            "LARP_PROMPTS_LIVE_SYMBOLS", "LARP_DS_BT_HAPTICS",
+            "LARP_DS_BT_BUFFER", "LARP_DS_LINK", "LARP_DS_GAME_AUDIO",
+        ] {
             assert!(RUNTIME_ONLY.contains(&key), "{key}");
             assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))), "{key}_EXTRA");
             for value in ["0", "1", "both", "bluetooth", "-6"] {
