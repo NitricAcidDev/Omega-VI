@@ -193,7 +193,7 @@ mod voices {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 
     /// How many sounds are heard at once; one more takes the oldest's place.
-    const VOICES: usize = 8;
+    const VOICES: usize = 3;
 
     /// `WAVEFORMATEX`.
     #[repr(C, packed)]
