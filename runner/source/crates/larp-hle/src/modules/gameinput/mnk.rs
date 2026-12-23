@@ -21,6 +21,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
 use super::menumouse::UiMode;
+pub(crate) mod kbm;
 use super::taps::Taps;
 use super::{
     A, B, DOWN, KeyState, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP,
@@ -777,12 +778,19 @@ pub(crate) fn vehicle_settings() -> Option<VehicleSettings> {
 
 /// Surgical native-action bridge settings; `None` while mouse and keyboard is off.
 pub(crate) fn native_action_settings() -> Option<NativeActionSettings> {
-    load_bindings().map(|b| b.native_actions)
+    let cfg = load_bindings().map(|b| b.native_actions)?;
+    Some(match kbm::active() {
+        Some(profile) => native_own_keys(&profile, cfg),
+        None => cfg,
+    })
 }
 
 /// The native slots poll independently from the virtual pad. Apply the
 /// same pilot overrides there so G cannot toggle gear and QuickThrow together.
 pub(crate) fn pilot_native_actions(cfg: NativeActionSettings, seat: Seat, held: impl Fn(u8) -> bool) -> NativeActionSettings {
+    if kbm::active().is_some() {
+        return cfg;
+    }
     let Some(b) = load_bindings() else { return cfg };
     let manual = manual_stick_held(&b, user_unlocked(), &held);
     let seat = control_seat(
@@ -2216,6 +2224,13 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     let Some(b) = load_bindings() else {
         return Vec::new();
     };
+    if let Some(profile) = kbm::active() {
+        larp_game::prompts::use_driving_keys(kbm::prompt_keys(&profile, kbm::Ctx::Drive));
+        if omega_prompt_routes() {
+            larp_game::prompts::use_route_keys(native_route_keys(&profile));
+        }
+        return kbm::prompt_keys(&profile, kbm::Ctx::Foot);
+    }
     larp_game::prompts::use_driving_keys(driving_keys_of(&b));
     if omega_prompt_routes() {
         larp_game::prompts::use_route_keys(route_keys_of(&b));
@@ -2807,7 +2822,7 @@ fn six_m_leaves_f2_through_f6_available() {
     assert_eq!(six_m_overlay_hotkeys([0x78, 0x72]), [0x70, 0x78]);
 }
 
-pub(super) fn overlay_hotkeys() -> [u8; 2] {
+pub(crate) fn overlay_hotkeys() -> [u8; 2] {
     let keys = load_bindings().map_or(DEFAULT_HOTKEYS, |b| {
         let mut keys = b.hotkeys;
         for (key, default) in keys.iter_mut().zip(DEFAULT_HOTKEYS) {
@@ -3507,12 +3522,18 @@ fn split_crouch_keys(b: &mut Bindings, explicit: Option<Vec<u8>>, enabled: bool)
 /// the pad's A actions (`native_actions::SLOT_MELEE_A`). A Down key held for
 /// camera views wins.
 pub(crate) fn block_keys_held(held: impl Fn(u8) -> bool) -> bool {
+    if kbm::active().is_some() {
+        return NATIVE_SENDS.load(Relaxed) & kbm::SEND_BLOCK != 0;
+    }
     let Some(b) = load_bindings() else { return false; };
     !b.buttons.iter().any(|&(vk, bit)| bit == DOWN && held(vk))
         && b.block.iter().copied().filter(|&vk| vk != 0).any(&held)
 }
 
 pub(crate) fn melee_a_keys_held(held: impl Fn(u8) -> bool) -> bool {
+    if kbm::active().is_some() {
+        return NATIVE_SENDS.load(Relaxed) & kbm::SEND_CONFIRM != 0;
+    }
     let Some(b) = load_bindings() else { return false; };
     melee_a_keys_held_with(&b, held)
 }
@@ -3527,6 +3548,10 @@ fn melee_a_keys_held_with(b: &Bindings, held: impl Fn(u8) -> bool) -> bool {
 }
 
 pub(crate) fn native_foot_input(held: impl Fn(u8) -> bool) -> (bool, bool, bool) {
+    if kbm::active().is_some() {
+        let send = NATIVE_SENDS.load(Relaxed);
+        return (send & kbm::SEND_JUMP != 0, send & kbm::SEND_SPRINT != 0, send & kbm::SEND_CROUCH != 0);
+    }
     let Some(b) = load_bindings() else { return (false, false, false); };
     if b.buttons.iter().any(|&(vk, bit)| bit == DOWN && held(vk)) {
         return (false, false, false);
@@ -4002,6 +4027,85 @@ fn control_seat(actual: Seat, keyboard_driving: bool, force_foot: bool, context:
     }
 }
 
+/// The native mode's router and what it sends the title's own actions.
+fn native_router() -> MutexGuard<'static, kbm::Router> {
+    static ROUTER: OnceLock<Mutex<kbm::Router>> = OnceLock::new();
+    ROUTER.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+static NATIVE_SENDS: AtomicU8 = AtomicU8::new(0);
+
+/// The native mode's prompt keys, sent once per context or binding change.
+fn follow_native_keys(profile: &kbm::Profile, ctx: kbm::Ctx) {
+    static SEEN: AtomicU64 = AtomicU64::new(0);
+    let now = (kbm::REVISION.load(Acquire) << 8) | (ctx as u64 + 1);
+    if SEEN.swap(now, Relaxed) == now {
+        return;
+    }
+    larp_game::prompts::use_live_keys(&larp_game::prompts::LiveKeys {
+        bound: kbm::prompt_keys(profile, ctx),
+        driving: kbm::prompt_keys(profile, kbm::Ctx::Drive),
+        routes: native_route_keys(profile),
+    });
+}
+
+fn native_route_keys(profile: &kbm::Profile) -> [Option<u8>; larp_game::prompts::ROUTE_SLOTS] {
+    let key = |id| kbm::find(id).map(|i| profile.keys[i][0])
+        .filter(|&vk| vk != 0 && larp_game::prompts::key_has_label(vk));
+    let mut keys = [None; larp_game::prompts::ROUTE_SLOTS];
+    keys[ROUTE_BACK] = key("phone.back");
+    keys[ROUTE_FOCUS] = key("game.focus");
+    if keys[ROUTE_FOCUS].is_some() {
+        keys[ROUTE_BLANK] = Some(larp_game::prompts::BLANK_KEY);
+    }
+    keys
+}
+
+/// The keys a mode switch or a rebind changes, for the title's own thread.
+pub(crate) fn native_context_key() -> u8 {
+    kbm::active().and_then(|p| kbm::find("foot.context").map(|i| native_pick(p.keys[i]))).unwrap_or(b'X')
+}
+
+/// The secondary key while it is down, else the primary.
+fn native_pick([a, b]: [u8; 2]) -> u8 {
+    if b != 0 && (is_mouse_button(b) && os_button_down(b) || !is_mouse_button(b) && key_down_now(b)) { b } else { a }
+}
+
+fn key_down_now(vk: u8) -> bool {
+    // SAFETY: plain Win32 query.
+    (unsafe { GetAsyncKeyState(i32::from(vk)) }) < 0
+}
+
+/// Native mode: the title's own actions take the keys the editor shows.
+fn native_own_keys(profile: &kbm::Profile, mut cfg: NativeActionSettings) -> NativeActionSettings {
+    use kbm::Native as N;
+    let ctx = kbm::context();
+    let own = |wanted: N| {
+        kbm::ACTIONS.iter().enumerate()
+            .find(|(_, a)| a.out == kbm::Out::Own(wanted) && a.ctx & (1 << ctx as u8) != 0)
+            .map_or(0, |(i, _)| native_pick(profile.keys[i]))
+    };
+    cfg.aircraft_bumper_yaw = false;
+    cfg.reserve_wheel_up = false;
+    cfg.reserve_wheel_down = false;
+    cfg.headlights = own(N::Headlights);
+    cfg.quick_throw = own(N::Detonate);
+    cfg.switch_shoulder = own(N::Shoulder);
+    cfg.dive = own(N::Dive);
+    cfg.vehicle_aim = own(N::VehicleAim);
+    cfg.camera_view = own(N::Camera);
+    cfg.look_behind = own(N::LookBehind);
+    cfg.radio_next = own(N::RadioNext);
+    cfg.radio_prev = own(N::RadioPrev);
+    cfg.holster = own(N::Holster);
+    cfg.prev_weapon = own(N::PrevWeapon);
+    let yaw = |id| kbm::find(id).filter(|_| matches!(ctx, kbm::Ctx::Plane | kbm::Ctx::Heli))
+        .map_or(0, |i| native_pick(profile.keys[i]));
+    cfg.aircraft_yaw_left = yaw("air.yaw_left");
+    cfg.aircraft_yaw_right = yaw("air.yaw_right");
+    cfg
+}
+
 pub(super) struct Sample {
     pub pad: PadState,
     pub retain_taps: bool,
@@ -4032,6 +4136,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         DIALOGUE_PROMPTS_ACTIVE.store(false, Relaxed);
         blur_focus_latch();
         forget_buttons();
+        native_router().release();
+        NATIVE_SENDS.store(0, Relaxed);
         return Some(Sample { pad: PadState::default(), retain_taps: false });
     }
     m.sync_window(hwnd as usize, &LATCHED, taps);
@@ -4187,6 +4293,69 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     }
     let menu_accept = menu_accept_live();
     let menu_blocks_foot = menu_accept && menu_accept_gates_foot_keys();
+    if let Some(profile) = kbm::active() {
+        use kbm::Ctx;
+        let ctx = match ui {
+            UiMode::Menu => Ctx::Menu,
+            UiMode::Map => Ctx::Map,
+            _ if photo => Ctx::Photo,
+            _ if !in_world => Ctx::Menu,
+            _ if radial_wheel && context == StickContext::Radio => Ctx::Radio,
+            _ if radial_wheel => Ctx::Wheel,
+            _ if menu_blocks_foot => Ctx::Phone,
+            _ if context == StickContext::Minigame => Ctx::Activity,
+            _ => match seat {
+                Seat::Driver => Ctx::Drive,
+                Seat::BoatDriver => Ctx::Boat,
+                Seat::Passenger => Ctx::Passenger,
+                Seat::AircraftPilot if model_type == Some(crate::vehicle::VEH_TYPE_PLANE) => Ctx::Plane,
+                Seat::AircraftPilot | Seat::DronePilot => Ctx::Heli,
+                Seat::None => {
+                    let aim = kbm::find("foot.aim").is_some_and(|i| profile.keys[i].iter().any(|&vk| vk != 0 && held(vk)));
+                    if aim && !crate::native_actions::reload_active() { Ctx::Talk } else { Ctx::Foot }
+                }
+            },
+        };
+        kbm::note_context(ctx);
+        let layout_seat = match ctx {
+            Ctx::Foot | Ctx::Talk => Some(Seat::None),
+            Ctx::Drive | Ctx::Boat => Some(seat),
+            _ => None,
+        };
+        let layout = layout_seat.filter(|_| b.auto_pad_layout)
+            .map_or_else(PadLayout::default, crate::native_actions::pad_layout);
+        let frame = native_router().resolve(&profile, ctx, &held);
+        let env = kbm::Env {
+            routed: layout != PadLayout::default(),
+            jump_bound: b.native_actions.enabled && crate::native_actions::jump_bound(),
+            sprint_bound: b.native_actions.enabled && crate::native_actions::sprint_bound(),
+            crouch_bound: b.native_actions.enabled && crate::native_actions::crouch_bound(),
+            context_x: crate::native_actions::context_x_active(),
+            choke: ctx == Ctx::Foot && choke_f_enabled() && choke_grab_held(),
+            native_yaw: b.native_actions.enabled && crate::native_actions::aircraft_yaw_bound(),
+        };
+        let mut base = ui_pad;
+        if ctx == Ctx::Radio {
+            base.left_y = 0.0;
+        }
+        let mouse_stick = if ui == UiMode::None { m.stick } else { [0.0; 2] };
+        let (pad, send) = kbm::compose(&frame, ctx, env, |bits| route_bits(layout, bits), mouse_stick, base);
+        NATIVE_SENDS.store(send, Relaxed);
+        DIALOGUE_FOCUS.store(false, Relaxed);
+        DIALOGUE_PROMPTS_ACTIVE.store(ctx == Ctx::Talk, Relaxed);
+        UI_SPACE_CONSUMED.store(false, Relaxed);
+        set_console_level(ConsoleLevel::Off);
+        match ctx {
+            Ctx::Foot | Ctx::Talk => foot_caps(layout).show(),
+            Ctx::Drive | Ctx::Boat => driving_caps(b, seat, layout).show(),
+            _ => larp_game::prompts::KeyCapLayout::default().show(),
+        }
+        larp_game::prompts::show_seated_stick(matches!(ctx, Ctx::Drive | Ctx::Boat | Ctx::Heli));
+        larp_game::prompts::RouteCaps::default().show();
+        larp_game::prompts::allow_focus_pair(ui == UiMode::None && !photo);
+        follow_native_keys(&profile, ctx);
+        return Some(Sample { pad, retain_taps: false });
+    }
     let console_ok = seat == Seat::None && ui == UiMode::None && !radial_wheel && !pad_fallback
         && !menu_blocks_foot && !interaction_focus(b, seat, &held);
     if b.sprint_mode == SprintMode::Console {
@@ -4393,7 +4562,10 @@ pub(super) fn filter_gameplay_keys(keys: &mut Vec<KeyState>) {
         return;
     }
     drop_first_person_key(keys, !six_m_shortcuts() && first_person_f5_kept() && crate::firstperson::available());
-    if let Some(b) = load_bindings() {
+    if let Some(profile) = kbm::active() {
+        let bound = profile.bound_vks();
+        keys.retain(|key| !bound.iter().any(|&vk| key_held(std::slice::from_ref(key), vk)));
+    } else if let Some(b) = load_bindings() {
         filter_bound_keys(keys, &b);
         if dialogue_focused() {
             keys.retain(|key| !matches!(key.virtual_key, b'R' | b'F' | b'E' | b'X'));
