@@ -42,6 +42,27 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
         "A damaged or future record does not block updates");
 }
 
+// The RAM warning: only one socketed DDR module counts as single channel.
+{
+    static byte[] Table(params (int Size, byte Form, byte Type)[] modules)
+    {
+        var bytes = new List<byte>(new byte[8]);
+        foreach (var (size, form, type) in modules)
+        {
+            var entry = new byte[0x15];
+            (entry[0], entry[1], entry[0x0C], entry[0x0D], entry[0x0E], entry[0x12]) = (17, 0x15, (byte)size, (byte)(size >> 8), form, type);
+            bytes.AddRange(entry);
+            bytes.AddRange("DIMM 0\0\0"u8.ToArray());
+        }
+        return [.. bytes];
+    }
+    Check(MemoryModules.Single(Table((16384, 0x09, 0x22))) && MemoryModules.Single(Table((8192, 0x0D, 0x1A), (0, 0x02, 0x02))),
+        "One DIMM or SODIMM module is reported, with empty slots ignored");
+    Check(!MemoryModules.Single(Table((16384, 0x09, 0x22), (16384, 0x09, 0x22))) && !MemoryModules.Single(Table((16384, 0x0B, 0x23))) &&
+          !MemoryModules.Single([]) && !MemoryModules.Single(new byte[12]),
+        "Two modules, soldered memory and unreadable tables are not reported");
+}
+
 // After a graphics failure the next runs collect light GPU details, until three clean exits.
 {
     string folder = Directory.CreateTempSubdirectory("omega-gpu-details-test-").FullName;

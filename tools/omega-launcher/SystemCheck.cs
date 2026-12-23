@@ -44,6 +44,9 @@ internal sealed partial class Launcher
         long ramMb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024);
         checks.Add(new("16 GB of RAM", ramMb >= 15000 ? Level.Ok : Level.Warning,
             $"{(ramMb + 512) / 1024} GB" + (ramMb >= 15000 ? "" : " · less than 16 GB: expect stutter and low-memory mode helps")));
+        if (MemoryModules.Single(MemoryModules.SmbiosTable()))
+            checks.Add(new("RAM in two channels", Level.Warning,
+                "One memory module, so it runs in one channel. A matching second module makes it dual-channel, which helps frame rate."));
         var (pageOk, pageDetail) = PageFile();
         checks.Add(new("Page file", pageOk ? Level.Ok : Level.Warning, pageDetail, pageOk ? null : "pagefile", "Open settings"));
 

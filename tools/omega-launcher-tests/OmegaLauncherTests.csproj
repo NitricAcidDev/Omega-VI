@@ -19,6 +19,7 @@
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />
     <Compile Include="../omega-launcher/Web/ModScripts.cs" Link="ModScripts.cs" />
     <Compile Include="../omega-launcher/Web/RevivedLauncherToml.cs" Link="RevivedLauncherToml.cs" />
+    <Compile Include="../omega-launcher/MemoryModules.cs" Link="MemoryModules.cs" />
     <Compile Include="../omega-launcher/ModFolders.cs" Link="ModFolders.cs" />
     <Compile Include="../omega-launcher/LegacyNames.cs" Link="LegacyNames.cs" />
     <Compile Include="../omega-launcher/FolderLink.cs" Link="FolderLink.cs" />

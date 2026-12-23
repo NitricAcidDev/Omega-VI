@@ -13,8 +13,8 @@ game**, and nothing was tried on a DualSense.
   haptics over USB and Bluetooth, and phone calls and police radio on the controller speaker.
   The speaker is on by default when a DualSense is connected (`LARP_DS_SPEAKER=0` leaves it out).
 - **Keyboard and mouse:** menu clicks wait for the item under the pointer, map marks land under
-  the pointer, controller prompts show at startup, and an optional keyboard gas ramp (off;
-  classic keyboard mode only).
+  the pointer, controller prompts show at startup, and an keyboard gas ramp (classic
+  keyboard mode only).
 - **Performance and graphics:** readback copies wait for their shader writes, Neural Rendering
   backs off longer under memory pressure, the warm pipeline list survives an SDK folder change,
   one ultrawide tile fix instead of two, better device-removed and frame generation hitch
@@ -28,22 +28,22 @@ The upstream reports no translation changes, so `shaderCacheRevision` stays 3.
 - Left and right click as triggers in the vehicle radial wheel: in Omega a left click there
   confirms.
 
-## Plan for the rest (not started)
+## Added afterwards
 
-In suggested order.
+- The game's low memory is reserved first (`090fd416`, runner part).
+- The keyboard gas ramp is always on (500 ms) and is not a setting.
+- The DualSense options have their own F1 tab; before this they were on the Picture tab.
+- The launcher's System check warns when one memory module means single-channel RAM.
 
-1. **Game test of what is in.** Frame pacing at his cap with frame generation off and on, menu
-   and map clicks, classic and native keyboard modes, and a DualSense if there is one.
-2. **Controller button remapping** (`8cb94504`): F1 rows plus a launcher page. Medium; it
-   touches the same input code as Omega's separate pads.
-3. **Startup stability:** reserve the game's low memory first (`090fd416`). Small to medium.
-4. **Launcher items**, rewritten for Omega's launcher: choose the monitor and remember the window
-   (`2c9af7d8`, also a runner part), single-channel RAM warning (`86c293bc`), mod profiles
-   (`5f518e85`), mod update checks (`7fe3a21e`), restore Custom after a preset (`8934808a`),
-   keyboard and mouse off switch (`91e3fde5`), name an NVIDIA compiler crash (`dc9edc06`) and
-   keep the device-removed code in crash reports (`fad58950`).
-5. **Looks:** picture prompts for mouse and keyboard (`d9a853d5`, `e9b69409`), only if wanted
-   over Omega's own glyphs.
-6. **Low value here:** ray tracing diagnostics (`947d674f`, `a84cd8eb`), numeric XeSS frame
-   generation setting (`c3945f6a`), the Raw reflections fix for Linux and Proton (`5cc07556`),
-   Vietnamese. The upstream's GTA Hub updater does not apply: Omega has its own updates.
+## Left out by the owner
+
+- Controller button remapping (`8cb94504`).
+- Mod profiles (`5f518e85`).
+
+## Not done
+
+- Monitor choice and window placement (`2c9af7d8`), mod update checks (`7fe3a21e`), crash
+  report naming (`dc9edc06`, `fad58950`), restore Custom after a preset (`8934808a`).
+- Picture prompts (`d9a853d5`, `e9b69409`), ray tracing diagnostics, XeSS frame generation
+  number, the Linux Raw reflections fix, Vietnamese.
+- Keyboard and mouse off switch: Omega already has one.
