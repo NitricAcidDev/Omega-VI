@@ -15,6 +15,9 @@ internal static class FolderLink
 
     internal static void Create(string link, string target)
     {
+        // mklink reads a "/" inside a path ("mods/native-input") as the start of a switch.
+        link = Path.GetFullPath(link);
+        target = Path.GetFullPath(target);
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
         // Both paths are quoted: cmd would otherwise read an & in a folder name as a new command.
         using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /s /c \"mklink /J \"{link}\" \"{target}\"\"")

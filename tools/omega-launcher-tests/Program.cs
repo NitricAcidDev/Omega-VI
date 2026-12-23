@@ -140,6 +140,16 @@ if (OperatingSystem.IsWindows())
         try { ProxyLoader.Attach(spec, bundle, user, runner); } catch (IOException) { refused = true; }
         ProxyLoader.Detach(spec, user, runner);
         Check(refused && File.ReadAllText(Path.Combine(runner, "proxy.dll")) == "by hand", "A hand-made install is left alone");
+
+        // JF Native Controls: the player's folder is one level down, and the names use "/".
+        var nested = new ProxyLoaderSpec("Nested", "mods/mod.dll", ["mods/mod.dll"], [], ["mods/settings"], [], []);
+        Put(Path.Combine(bundle, "mods", "mod.dll"), "dll");
+        ProxyLoader.Attach(nested, bundle, user, runner);
+        Put(Path.Combine(runner, "mods", "settings", "keys.ini"), "rebound");
+        ProxyLoader.Detach(nested, user, runner);
+        Check(File.ReadAllText(Path.Combine(user, "mods", "settings", "keys.ini")) == "rebound"
+            && !File.Exists(Path.Combine(runner, "mods", "mod.dll")) && !Directory.Exists(Path.Combine(runner, "mods", "settings")),
+            "A player's folder below another is linked and taken out again");
     }
     finally
     {

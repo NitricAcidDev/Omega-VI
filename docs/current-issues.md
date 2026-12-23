@@ -13,7 +13,10 @@ the merge.
 
 The Mods page installs JF PC Native Controls 1.3.3 (pinned SHA-256) and puts it beside the runner
 for Story starts. The mod switches the runner's own keyboard and mouse path off itself, so
-Omega's bindings and the native preview do not apply while it is loaded. The launcher builds and
+Omega's bindings and the native preview do not apply while it is loaded. The switch is off by
+default. Fixed the same day: preparing it failed with `Could not link ...mods/native-input` (mklink
+took the `/` for a switch), and the switch was greyed out (no `jf` entry in the page's enabled
+map). The loader test now covers a nested player folder. The launcher builds and
 the installer ran; **not yet started in game**: watch for a refused hook in
 `mods/native-input`, and for F1 still opening Omega's menu.
 
