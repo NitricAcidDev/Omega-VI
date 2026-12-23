@@ -330,7 +330,7 @@ fn draw(
         crate::shows::wrote(cpu, Some(plane), "as a pass's view of a plane");
         list.SetDescriptorHeaps(&[Some(pass.views.clone())]);
         list.SetGraphicsRootSignature(&pass.root);
-        list.SetPipelineState(pipeline);
+        crate::pipeline::host::set_pipeline(&list, pipeline);
         list.SetGraphicsRootDescriptorTable(0, gpu);
         let blend = matches!(layer, Layer::Overlay);
         let mut flags: u32 = if hdr && blend {

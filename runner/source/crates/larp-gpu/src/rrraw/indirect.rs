@@ -280,7 +280,7 @@ pub(crate) fn prepare(list: &HostList, asked: &Asked<'_>, predicated: bool) -> R
     unsafe {
         let l = &list.list;
         l.SetComputeRootSignature(&pass.root);
-        l.SetPipelineState(&pass.pso);
+        crate::pipeline::host::set_pipeline(&l, &pass.pso);
         l.SetComputeRoot32BitConstants(0, constants.len() as u32, constants.as_ptr().cast(), 0);
         l.SetComputeRootShaderResourceView(1, asked.args.0.GetGPUVirtualAddress() + asked.args.1);
         l.SetComputeRootShaderResourceView(2, count.0.GetGPUVirtualAddress() + count.1);

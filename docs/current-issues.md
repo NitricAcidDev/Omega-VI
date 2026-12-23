@@ -241,6 +241,13 @@ the dump. The crash is too rare to reproduce on demand, so this is **not
 verified in game**; if it recurs, keep the dump and compare with
 `LARP_DEFER_LISTS=0`. The frame-time cost of the wider lock is not measured.
 
+The layer's own passes (indirect-draw checks, ray tracing, copies, filters)
+still bound their pipelines without that lock. They now take it too.
+The owner also reports a driver crash on the map with Frame Generation on. No
+dump or game crash log of one was on the PC on 23 December, so its cause is
+**not confirmed**. Binds made inside NVIDIA's own Frame Generation code cannot
+be covered by this lock.
+
 ## TV and elevator reflection noise
 
 **Reproduced at a bathroom mirror in Omega FPS, and Ray Reconstruction removes

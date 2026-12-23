@@ -297,7 +297,7 @@ impl Pass {
             }
             list.SetDescriptorHeaps(&[Some(self.heap.clone())]);
             list.SetComputeRootSignature(&self.root);
-            list.SetPipelineState(&self.pipeline);
+            crate::pipeline::host::set_pipeline(&list, &self.pipeline);
             list.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
             list.SetComputeRootDescriptorTable(1, gpu);
             let barriers = |from, to| {

@@ -1240,7 +1240,7 @@ impl Pass {
             );
             list.SetDescriptorHeaps(&[Some(self.views.clone())]);
             list.SetComputeRootSignature(&self.root);
-            list.SetPipelineState(&self.pipeline);
+            crate::pipeline::host::set_pipeline(&list, &self.pipeline);
             list.SetComputeRoot32BitConstants(0, CONSTANT_WORDS, (&raw const *constants).cast(), 0);
             list.SetComputeRootDescriptorTable(
                 1,

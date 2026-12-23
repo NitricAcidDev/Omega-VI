@@ -203,7 +203,7 @@ impl Table {
         // prelude_card_snapshot checked every range of the last two.
         unsafe {
             list.SetComputeRootSignature(&self.shader.root);
-            list.SetPipelineState(&self.shader.pso);
+            crate::pipeline::host::set_pipeline(&list, &self.shader.pso);
             list.SetComputeRootShaderResourceView(1, self.gpu);
             for run in &self.runs {
                 // A run of zeros reads no source. The table stands in for it.

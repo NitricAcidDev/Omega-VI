@@ -533,7 +533,7 @@ unsafe fn record_wave_with<'a, O>(
                 // SAFETY: prepare initialized this pass for the open list's device.
                 unsafe {
                     list.SetComputeRootSignature(&pass.root);
-                    list.SetPipelineState(&pass.pipeline);
+                    crate::pipeline::host::set_pipeline(&list, &pass.pipeline);
                 }
             }
             Command::Dispatch(d) => {

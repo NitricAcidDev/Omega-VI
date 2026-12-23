@@ -571,7 +571,7 @@ impl ComputePass {
             list.ResourceBarrier(&barriers);
             list.SetDescriptorHeaps(&[Some(heap.clone())]);
             list.SetComputeRootSignature(&self.root);
-            list.SetPipelineState(&self.pso);
+            crate::pipeline::host::set_pipeline(&list, &self.pso);
             list.SetComputeRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
             list.SetComputeRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu });
             list.Dispatch(groups[0], groups[1], 1);

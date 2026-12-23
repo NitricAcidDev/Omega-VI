@@ -213,7 +213,7 @@ pub(super) fn draw(
     unsafe {
         l.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
         l.SetGraphicsRootSignature(&pass.root);
-        l.SetPipelineState(&pipeline);
+        crate::pipeline::host::set_pipeline(&l, &pipeline);
         l.SetGraphicsRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
         l.SetGraphicsRootShaderResourceView(1, picture.GetGPUVirtualAddress());
         l.OMSetRenderTargets(1, Some(&rtv), false, None);
