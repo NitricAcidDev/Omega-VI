@@ -685,6 +685,32 @@ pub fn prompt_keys(profile: &Profile, ctx: Ctx) -> Vec<(larp_core::pad::PadContr
     ]
 }
 
+/// What the on-screen prompts should name in `ctx`: each pad button or trigger
+/// with the key that presses it there, first choice first. The flag says the
+/// button is named by the Classic layout and moves with the game's layout.
+pub fn cap_keys(profile: &Profile, ctx: Ctx) -> Vec<(u32, bool, u8)> {
+    let rank = |out: Out| match out {
+        Out::Pad(b) => Some((0, b, false)),
+        Out::Act(b) => Some((1, b, true)),
+        Out::Jump => Some((2, X, true)),
+        Out::Confirm => Some((3, A, false)),
+        Out::Sprint => Some((4, A, true)),
+        Out::Context => Some((5, X, false)),
+        Out::Crouch => Some((6, B, true)),
+        Out::Lt => Some((7, super::LT, false)),
+        Out::Rt => Some((8, super::RT, false)),
+        _ => None,
+    };
+    let mut found: Vec<_> = ACTIONS
+        .iter()
+        .enumerate()
+        .filter(|(i, a)| a.ctx & bit(ctx) != 0 && profile.keys[*i][0] != 0)
+        .filter_map(|(i, a)| rank(a.out).map(|(order, b, routed)| (order, b, routed, profile.keys[i][0])))
+        .collect();
+    found.sort_by_key(|f| f.0);
+    found.into_iter().map(|(_, b, routed, vk)| (b, routed, vk)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,6 +779,18 @@ mod tests {
         assert_eq!(run(&mut r, &p, Ctx::Foot, b"G"), ["foot.detonate"]);
         r = Router::default();
         assert_eq!(run(&mut r, &p, Ctx::Foot, &[CTRL]), ["foot.crouch", "foot.dive"]);
+    }
+
+    #[test]
+    fn prompt_caps_follow_the_context() {
+        let p = Profile::default();
+        let first = |ctx, b| cap_keys(&p, ctx).into_iter().find(|c| c.0 == b).map(|c| c.2);
+        assert_eq!(first(Ctx::Activity, A), Some(ENTER));
+        assert_eq!(first(Ctx::Activity, B), Some(b'R'));
+        assert_eq!(first(Ctx::Phone, A), Some(ENTER));
+        assert_eq!(first(Ctx::Phone, B), Some(BACKSPACE));
+        assert_eq!(first(Ctx::Phone, X), Some(SPACE));
+        assert_eq!(first(Ctx::Drive, A), Some(SPACE));
     }
 
     #[test]
