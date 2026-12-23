@@ -13,8 +13,8 @@ Fetch and read `git log` for anything newer.
 
 | What | State |
 | --- | --- |
-| Public Stable | [v3.0.1](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v3.0.1): launcher hotfix that removes the Omega FPS and Omega Quality presets. Its runner is the v3.0.0 file (Vodka 0.9.0, build `3d4bc60f9dac22b3`). Tag at `3ab170c8`. |
-| Nightly | Every push to Main ships the runner pinned in `runner/published.json` (v3.0.0) with a launcher built from the commit. |
+| Public Stable | [v3.1.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v3.1.0) (23 December): Runner NG on Vodka 0.9.1 with parts of 0.9.2, built by the Draft release workflow (build `095b9aff18cfbd97`). Tag at `8b58e702`. |
+| Nightly | One release, moved to the newest commit on Main; GitHub builds the runner from `runner/source`. |
 | Release notices | Publishing a Stable posts its notes to Fluxer (`fluxer-releases.yml`, secret `FLUXER_RELEASES_WEBHOOK`). |
 | AMD | Experimental, never tested on an AMD card. NVIDIA-only options are still shown there. |
 | 0.9.0 in game | No test result from the owner is recorded here. |
