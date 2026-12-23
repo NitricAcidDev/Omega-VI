@@ -3,21 +3,39 @@
 //! the game directly, past the input the menus hold back. While blocked, its
 //! imports of `GetForegroundWindow` and `GetAsyncKeyState` answer as for a
 //! window in the background with nothing held, which is its own path for
-//! letting everything go.
+//! letting everything go. A key still down from using the menu stays unread
+//! until it is let go; every other key counts at once. Its `ClipCursor` is
+//! watched so the log shows when it captures the mouse.
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{ClipCursor, GetForegroundWindow};
 
 static BLOCKED: AtomicBool = AtomicBool::new(false);
-/// When the menu closed, while something is still held from using it.
-static CLOSED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-/// A key that never reads as released must not leave the mod dead.
-const HELD_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+/// The keys (a bit per virtual key) that were down when the menu closed.
+static SWALLOWED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static CAPTURED: AtomicBool = AtomicBool::new(false);
+
+fn swallow(key: i32) {
+    SWALLOWED[(key >> 6) as usize & 3].fetch_or(1 << (key & 63), Ordering::Relaxed);
+}
+
+/// What the mod reads for a key that is really `state`.
+fn mods_view(key: i32, state: i16) -> i16 {
+    let (word, bit) = (&SWALLOWED[(key >> 6) as usize & 3], 1u64 << (key & 63));
+    if word.load(Ordering::Relaxed) & bit == 0 {
+        return state;
+    }
+    if state < 0 {
+        return 0;
+    }
+    word.fetch_and(!bit, Ordering::Relaxed);
+    state
+}
 
 unsafe extern "system" fn foreground_window() -> HWND {
     if BLOCKED.load(Ordering::Relaxed) {
@@ -32,7 +50,16 @@ unsafe extern "system" fn async_key_state(key: i32) -> i16 {
         return 0;
     }
     // SAFETY: a plain query.
-    unsafe { GetAsyncKeyState(key) }
+    mods_view(key, unsafe { GetAsyncKeyState(key) })
+}
+
+unsafe extern "system" fn clip_cursor(rect: *const RECT) -> i32 {
+    let captured = !rect.is_null();
+    if CAPTURED.swap(captured, Ordering::Relaxed) != captured {
+        tracing::info!(captured, "controls mod: mouse capture");
+    }
+    // SAFETY: the caller's own argument.
+    unsafe { ClipCursor(rect) }
 }
 
 /// Called every poll. `menu` is whether a menu of ours has the input.
@@ -50,29 +77,23 @@ pub(crate) fn update(menu: bool) {
     if HOOKED.get() != Some(&true) {
         return;
     }
-    let mut closed = CLOSED.lock().unwrap_or_else(|e| e.into_inner());
-    let blocked = if menu {
-        *closed = None;
-        true
-    } else if BLOCKED.load(Ordering::Relaxed) {
+    if !menu && BLOCKED.load(Ordering::Relaxed) {
         // The key or button that closed the menu is not the game's.
-        let since = *closed.get_or_insert_with(std::time::Instant::now);
         // SAFETY: plain queries.
-        since.elapsed() < HELD_LIMIT && (1..=0xfe).any(|key| unsafe { GetAsyncKeyState(key) } < 0)
-    } else {
-        false
-    };
-    BLOCKED.store(blocked, Ordering::Relaxed);
+        (1..=0xfe).filter(|&key| unsafe { GetAsyncKeyState(key) } < 0).for_each(swallow);
+    }
+    BLOCKED.store(menu, Ordering::Relaxed);
 }
 
-/// Points both imports of `module` at the functions above.
+/// Points the imports of `module` at the functions above.
 ///
 /// # Safety
 /// `module` is the base of a loaded 64-bit PE image.
 unsafe fn hook(module: *mut u8) -> bool {
-    let swaps: [(&CStr, usize); 2] = [
+    let swaps: [(&CStr, usize); 3] = [
         (c"GetForegroundWindow", foreground_window as *const () as usize),
         (c"GetAsyncKeyState", async_key_state as *const () as usize),
+        (c"ClipCursor", clip_cursor as *const () as usize),
     ];
     let mut done = true;
     for (name, to) in swaps {
@@ -150,6 +171,15 @@ unsafe fn write_slot(slot: *mut usize, value: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_held_as_the_menu_closed_waits_for_its_release_and_others_do_not() {
+        swallow(0x0d);
+        assert_eq!(mods_view(0x0d, i16::MIN), 0);
+        assert_eq!(mods_view(0x57, i16::MIN), i16::MIN);
+        assert_eq!(mods_view(0x0d, 0), 0);
+        assert_eq!(mods_view(0x0d, i16::MIN), i16::MIN);
+    }
 
     /// This test binary imports the function itself, so it stands in for the mod.
     #[test]
