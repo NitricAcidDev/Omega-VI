@@ -866,8 +866,6 @@ use copy::{Output as CornerOutput, Prepared, prepare_corner};
 /// The copy of the drawn panel into the back buffer (D3D12).
 pub mod start;
 mod start_art;
-pub mod ui_audio;
-mod ui_sounds;
 mod start_font;
 mod omega_card;
 mod omega_hud;
