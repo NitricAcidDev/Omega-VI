@@ -13,16 +13,10 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: nightly-release-${{ inputs.commit }}
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
-    outputs:
-      runner: ${{ steps.package.outputs.runner }}
+    timeout-minutes: 90
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
@@ -33,24 +27,35 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      # The runner is the published one that runner/published.json pins: its base source cannot
-      # be downloaded here, so nothing is compiled but the launcher.
-      - name: Package the launcher with the published runner
-        id: package
+      # The runner is compiled from runner/source, so nothing is downloaded from its upstream.
+      - name: Restore the runner build for these inputs
+        id: runner-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/Omega/Omega-RunnerNG
+          key: omega-runner-v2-${{ runner.os }}-${{ hashFiles('runner/source/**', 'runner/manifest.json', 'tools/omega-launcher/OmegaLauncher.csproj', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/Get-OmegaRunnerRuntimes.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
+      - name: Install the Rust toolchain
+        if: steps.runner-cache.outputs.cache-hit != 'true'
+        working-directory: runner/source
+        run: rustup toolchain install
+      - name: Build the runner and package the launcher
         shell: powershell
         run: |
-          ./scripts/Pack-OmegaRelease.ps1 -PublishedRunner -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-nightly')
-          $pin = Get-Content runner/published.json -Raw | ConvertFrom-Json
-          "runner=$($pin.release)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          $env:CARGO_INCREMENTAL = '0'
+          ./scripts/Build-OmegaRunnerNG.ps1 -IfChanged
+          ./scripts/Pack-OmegaRelease.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-nightly')
       - uses: actions/upload-artifact@v4
         with:
           name: omega-nightly-${{ inputs.commit }}
           path: |
             ${{ runner.temp }}/omega-nightly/Omega.Launcher.exe
             ${{ runner.temp }}/omega-nightly/Omega-Runner-NG.zip
+            ${{ runner.temp }}/omega-nightly/Omega-VI-Source.zip
           if-no-files-found: error
           retention-days: 3
 
+  # There is one Nightly release. Each build moves it to the new commit: tag, title and files. The
+  # tag stays nightly-<commit>, which is what launchers look for.
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -62,36 +67,50 @@ jobs:
         with:
           name: omega-nightly-${{ inputs.commit }}
           path: packages
-      - name: Publish the commit's prerelease
+      - name: Move the Nightly release to this commit
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.release_token || github.token }}
           GH_REPO: ${{ github.repository }}
           NIGHTLY_COMMIT: ${{ inputs.commit }}
-          RUNNER_RELEASE: ${{ needs.build.outputs.runner }}
         run: |
           set -euo pipefail
           tag="nightly-$NIGHTLY_COMMIT"
-          files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip)
+          marker='<!-- omega-nightly -->'
+          files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip packages/Omega-VI-Source.zip)
           for file in "${files[@]}"; do test -s "$file"; done
-          if ! tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
-            if ! tagged=$(gh api --method POST "repos/$GH_REPO/git/refs" \
-                -f ref="refs/tags/$tag" -f sha="$NIGHTLY_COMMIT" --jq '.object.sha'); then
-              echo "::error::GitHub rejected tag creation. For commits that change workflows, use OMEGA_NIGHTLY_RELEASE_TOKEN with Contents and Workflows write access."
-              exit 1
-            fi
+          # The reused release is the one whose notes carry the marker. Older per-commit
+          # Nightlies do not, and are left as they are.
+          found=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate \
+            --jq ".[] | select(.prerelease and ((.body // \"\") | contains(\"$marker\"))) | [.id, .tag_name, .target_commitish] | @tsv")
+          IFS=$'\t' read -r id previous current <<< "${found%%$'\n'*}" || true
+          # A rerun of an older run must not replace a newer Nightly.
+          if [[ -n "$id" ]] && state=$(gh api "repos/$GH_REPO/compare/$NIGHTLY_COMMIT...$current" --jq .status) && [[ "$state" == ahead ]]; then
+            echo "The Nightly is already at a newer commit, $current."
+            exit 0
           fi
-          test "$tagged" = "$NIGHTLY_COMMIT"
-          if release=$(gh release view "$tag" --json isDraft,isPrerelease); then
-            jq -e '.isPrerelease' <<< "$release" > /dev/null
-            if jq -e '.isDraft == false' <<< "$release" > /dev/null; then exit 0; fi
+          notes="$marker
+          Windows launcher and Runner NG built from Main commit $NIGHTLY_COMMIT. This release moves to each new build.
+          The source of both is in Omega-VI-Source.zip."
+          # A draft while the files change, so no launcher sees a half-replaced Nightly.
+          if [[ -z "$id" ]]; then
+            id=$(gh api --method POST "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$NIGHTLY_COMMIT" \
+              -f name="Nightly ${NIGHTLY_COMMIT:0:7}" -f body="$notes" -F draft=true -F prerelease=true --jq .id)
           else
-            gh release create "$tag" --verify-tag --target "$NIGHTLY_COMMIT" --draft --prerelease --latest=false \
-              --title "Nightly ${NIGHTLY_COMMIT:0:7}" \
-              --notes "Windows launcher built from Main commit $NIGHTLY_COMMIT. The runner is the one from $RUNNER_RELEASE; its source is on that release: https://github.com/$GH_REPO/releases/tag/$RUNNER_RELEASE"
+            gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$tag" -f target_commitish="$NIGHTLY_COMMIT" \
+              -f body="$notes" -F draft=true -F prerelease=true > /dev/null
           fi
           gh release upload "$tag" "${files[@]}" --clobber
-          # Date the title at publication, so a resumed draft does not keep an old time.
           published=$(LC_ALL=C date -u '+%-d %b %Y, %H:%M UTC')
-          gh release edit "$tag" --draft=false --prerelease --latest=false \
-            --title "Nightly ${NIGHTLY_COMMIT:0:7} · $published"
+          if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="Nightly ${NIGHTLY_COMMIT:0:7} · $published" \
+              -F draft=false -F prerelease=true -f make_latest=false > /dev/null; then
+            echo "::error::GitHub rejected publishing. For commits that change workflows, use OMEGA_NIGHTLY_RELEASE_TOKEN with Contents and Workflows write access."
+            exit 1
+          fi
+          # Launchers check both of these before they install.
+          test "$(gh api "repos/$GH_REPO/releases/$id" --jq .target_commitish)" = "$NIGHTLY_COMMIT"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$NIGHTLY_COMMIT"
+          # The tag this release has just left.
+          if [[ "${previous:-}" == nightly-* && "$previous" != "$tag" ]]; then
+            gh api --method DELETE "repos/$GH_REPO/git/refs/tags/$previous" || echo "::warning::Could not delete the old tag $previous."
+          fi
