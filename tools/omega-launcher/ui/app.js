@@ -2125,7 +2125,8 @@ function renderState() {
     b.setAttribute("aria-pressed", String(active));
     b.disabled = !!u.verifying || setup.busy;
   });
-  $("#updateChannelHelp").textContent = u.rollBack ? "Stable is selected but not installed yet. Roll back to finish."
+  $("#updateChannelHelp").textContent = u.switchPending
+    ? `Stable is selected but not installed yet. ${u.rollBack ? "Roll back" : "Update"} to finish.`
     : !u.nightly ? "Published releases only."
     : "Downloads the GitHub build for the latest Main commit. Local builds are optional.";
   $("#autoUpdateRow").hidden = !!u.nightly;

@@ -49,7 +49,7 @@ internal sealed partial class UpdateWindow
             bool useBundle = release.Runner is null || (!runnerOnly && release.Launcher is null);
             if (nightly && useBundle)
                 throw new InvalidDataException("This Nightly release is incomplete. Check for updates to retry or build locally.");
-            string label = nightly ? $"Nightly {release.Tag[8..15]}" : release.Tag;
+            string label = nightly ? StandaloneRelease.NightlyLabel(release.Tag[8..], release.Build) : release.Tag;
             string runner = Path.Combine(staging, StandaloneRelease.RunnerAsset);
             string launcher = Path.Combine(staging, StandaloneRelease.LauncherAsset);
             if (useBundle)

@@ -282,6 +282,11 @@ if (OperatingSystem.IsWindows())
     using var ready = System.Text.Json.JsonDocument.Parse(Payload(commit, draft: false, prerelease: true));
     Check(StandaloneRelease.Read(ready.RootElement, tag).Runner is not null,
         "Nightly accepts a published package for its exact commit");
+    using var named = System.Text.Json.JsonDocument.Parse(
+        Payload(commit, draft: false, prerelease: true).Insert(1, "\"name\":\"Nightly v1035 (bbbbbbb) · 23 Dec 2026\","));
+    Check(StandaloneRelease.Read(named.RootElement, tag).Build == 1035 &&
+          StandaloneRelease.Read(ready.RootElement, tag).Build is null,
+        "the Nightly number is read from the release title");
     Check(StandaloneRelease.IsNightlyTag(tag) && !StandaloneRelease.IsNightlyTag(tag[..^1]),
         "Nightly requires a complete commit identifier");
     foreach (var (payload, requested) in new[]
@@ -762,6 +767,12 @@ Check(GameArguments.Clean(["  -a ", "", "  "])!.SequenceEqual(["-a"]) && GameArg
     Check(UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", null, other, true) &&
           !UpdateVersions.RollBackNeeded("v2.1.0", "2.1.0", "Main", other, false),
         "an unknown release commit leaves the roll back as it was");
+    Check(!UpdateVersions.GoesBack("v3.1.0", "3.0.1") && UpdateVersions.GoesBack("v3.1.0", "3.1.0") &&
+          UpdateVersions.GoesBack("v3.0.1", "3.1.0"),
+        "only a higher release number is offered as an update rather than a roll back");
+    Check(StandaloneRelease.NightlyLabel(other, 1035) == "Nightly v1035 (bbbbbbb)" &&
+          StandaloneRelease.NightlyLabel(other, null) == "Nightly bbbbbbb",
+        "a Nightly is named by its number and commit");
 }
 
 Console.WriteLine($"{count - failures}/{count} checks passed.");

@@ -230,9 +230,9 @@ internal sealed partial class Backend
                     string? built = BuiltMetadata("OmegaSourceCommit") ?? BuiltCommit ?? Git("rev-parse", "HEAD");
                     string commit = await LatestMainCommitAsync();
                     if (!string.IsNullOrEmpty(built) && commit.StartsWith(built, StringComparison.OrdinalIgnoreCase))
-                        return (Count: (int?)0, Tag: (string?)null, NightlyCommit: (string?)commit, RollBack: (bool?)null);
+                        return (Count: (int?)0, Tag: (string?)null, NightlyCommit: (string?)commit, NightlyBuild: (int?)null, RollBack: (bool?)null);
                     var release = await StandaloneRelease.FindNightlyAsync(UpdateClient, commit, CancellationToken.None);
-                    return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit, RollBack: (bool?)null);
+                    return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit, NightlyBuild: release?.Build, RollBack: (bool?)null);
                 }
                 var (tag, publishedCommit) = await LatestStableReleaseAsync();
                 if (tag is not null && !StandaloneRelease.ValidCommit(publishedCommit))
@@ -246,7 +246,7 @@ internal sealed partial class Backend
                     false => 0,
                     null => null,
                 };
-                return (Count: count, Tag: tag, NightlyCommit: (string?)null, RollBack: rollBack);
+                return (Count: count, Tag: tag, NightlyCommit: (string?)null, NightlyBuild: (int?)null, RollBack: rollBack);
             })
             .ContinueWith(task =>
             {
@@ -276,9 +276,10 @@ internal sealed partial class Backend
                     upToDate = count == 0;
                     string result = !nightly && task.Result.Tag is null ? "No stable releases published" :
                         count == 0 ? "Up to date" : nightly
-                        ? $"Nightly {task.Result.NightlyCommit![..7]} · {(nightlyDownloadReady ? "Download available" : "Package not published yet")}"
+                        ? $"{StandaloneRelease.NightlyLabel(task.Result.NightlyCommit!, task.Result.NightlyBuild)} · {(nightlyDownloadReady ? "Download available" : "Package not published yet")}"
                         : RollBackPending && stableRelease is not null
-                            ? $"Stable is selected, but this is still build {VersionLabel(BuiltVersion)}. Roll back to {stableRelease} to finish."
+                            ? $"Stable is selected, but this is still build {VersionLabel(BuiltVersion)}. " +
+                                $"{(UpdateVersions.GoesBack(stableRelease, ReleaseVersion) ? "Roll back" : "Update")} to {stableRelease} to finish."
                         : $"Stable release available: {stableRelease}" + AutoUpdateNote(stableRelease!);
                     updateText = result + $" · checked {DateTime.Now:HH:mm}";
                 }

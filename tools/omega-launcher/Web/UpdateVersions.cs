@@ -31,9 +31,14 @@ internal static class UpdateVersions
             return pending;
         if (publishedCommit == installedCommit) return false;
         // A release with a higher number is an ordinary update, unless the channel was switched.
-        return pending || !(tag.StartsWith('v') && ParseReleaseVersion(tag.AsSpan(1)) is { } release &&
-            ParseReleaseVersion(installedVersion.AsSpan()) is { } installed && release > installed);
+        return pending || GoesBack(tag, installedVersion);
     }
+
+    /// Whether installing the Stable release `tag` goes back to an older build. A higher release
+    /// number is newer than any build made before it; at the same number a Nightly is newer.
+    internal static bool GoesBack(string tag, string? installedVersion) =>
+        !(tag.StartsWith('v') && ParseReleaseVersion(tag.AsSpan(1)) is { } release &&
+          ParseReleaseVersion(installedVersion.AsSpan()) is { } installed && release > installed);
 
     /// Whether a Stable release may install by itself: only a higher version (the published
     /// build of the installed version stays a choice), and one try a day for each release,
