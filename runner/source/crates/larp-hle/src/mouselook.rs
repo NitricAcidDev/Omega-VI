@@ -1654,6 +1654,11 @@ unsafe fn map_active_at(base: usize, handler: u64, cam: u64, recent: bool) -> bo
     }
 }
 
+/// The open map's camera, 0 for none: read on the map's thread.
+pub(crate) fn live_map_camera() -> usize {
+    if map_active() { LIVE_MAP_CAM.load(Ordering::Acquire) } else { 0 }
+}
+
 /// The title's map is open and updating.
 pub fn map_active() -> bool {
     let base = BASE.load(Ordering::Acquire);
