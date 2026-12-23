@@ -7,7 +7,8 @@ namespace OmegaLauncher.Web;
 /// "<name>.off": the runner loads only *.dll from its mods folder, ViceHook only *.asi there and
 /// ScriptHook VI only shvi\plugins\*.asi, so an off mod loads nothing, while its files and its own
 /// settings stay where they are. ViceHook.dll itself goes off when none of the mods it loads
-/// (Kerosene, Kerosene Multiplayer) is on. The files follow the switches as soon as a
+/// (Kerosene, Kerosene Multiplayer) is on and SafeExit is off: SafeExit draws its prompt and
+/// saves through ViceHook. The files follow the switches as soon as a
 /// switch changes with the game closed, and again before every start, so a switch changed while
 /// the game runs counts from the next start. The installers see every file under its own name.
 internal sealed partial class Backend
@@ -31,7 +32,8 @@ internal sealed partial class Backend
         bool kerosene = (soloSandbox ? s.KeroseneSandboxOn ?? s.KeroseneOn : s.KeroseneOn) && KeroseneInstalled;
         yield return (Path.Combine(KeroseneMods, "Kerosene.asi"), kerosene);
         yield return (Path.Combine(KeroseneMods, "Multi.asi"), false);
-        yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene);
+        bool safeExit = fileValues.GetValueOrDefault("OMEGA_ENV_OMEGA_SAFE_EXIT") == "1";
+        yield return (Path.Combine(KeroseneMods, "ViceHook.dll"), kerosene || safeExit);
         yield return (Path.Combine(MeritlineMods, "Achievements.dll"), s.MeritlineOn);
         if (gameDirectory is not null)
         {

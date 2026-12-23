@@ -95,7 +95,9 @@ and can be enabled in Mods or Settings.
 **SafeExit** and **Reduce low-FPS slow motion** start off in launcher
 Settings and apply to offline sessions when enabled. Their off switches are
 `OMEGA_SAFE_EXIT=0` and `OMEGA_SIMULATION_STEP=0`. SafeExit's save
-support requires ViceHook. The simulation change checks the game build
+support requires ViceHook, so while SafeExit is on the launcher keeps an
+installed ViceHook loaded even with Kerosene off (the `.asi` files beside it
+then load too). The simulation change checks the game build
 and original cap before changing it.
 
 The previous Kerosene MP runner tile and session commands are retired in
