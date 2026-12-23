@@ -644,6 +644,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .runs th:last-child, .runs td:last-child { padding-right: 0; }
 .playtime-drop > summary { margin: 0 -8px; padding-inline: 8px; }
 .game-grid .seg button { padding-block: 5px; }
+#proNote { margin-top: 8px; }
 
 /* Theme swatches in Settings. */
 .themes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }

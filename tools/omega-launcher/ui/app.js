@@ -840,6 +840,7 @@ function buildGame() {
   gameRefresh.push(() => {
     const pro = !!state.proMode;
     seg.querySelector('[data-v="ps5-pro"]').hidden = !state.previewAvailable;
+    $("#proNote").hidden = !state.previewAvailable;
     const c = pro ? "ps5-pro" : current(byKey.OMEGA_MENU_CONSOLE);
     seg.querySelectorAll("button").forEach(b => { const on = b.dataset.v === c; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   });
