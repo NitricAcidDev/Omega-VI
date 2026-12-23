@@ -2760,6 +2760,14 @@ pub(crate) fn set_auto_pad_layout(on: bool) -> Result<PathBuf, String> {
     mutate_key("AutoPadLayout", &["auto_pad_layout"], if on { "1" } else { "0" })
 }
 
+pub(crate) fn menu_mouse_enabled() -> bool {
+    load_bindings().is_some_and(|b| b.aim.menus)
+}
+
+pub(crate) fn set_menu_mouse(on: bool) -> Result<PathBuf, String> {
+    mutate_key("MenuMouse", &["menu_mouse"], if on { "1" } else { "0" })
+}
+
 const HOTKEY_NAMES: [&str; 2] = ["SettingsMenu", "StatsOverlay"];
 const DEFAULT_HOTKEYS: [u8; 2] = [0x70, 0x72];
 

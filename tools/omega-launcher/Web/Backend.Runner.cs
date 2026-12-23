@@ -309,6 +309,8 @@ internal sealed partial class Backend
         start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
         start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
+        // F1 saves the launcher's own settings there, for the next start.
+        start.Environment["OMEGA_LAUNCHER_PREFS"] = SettingsFile();
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";

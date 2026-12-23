@@ -6,6 +6,7 @@
 //! can delay handoff only briefly. Drawn by `larp_gpu::overlay`.
 
 mod fov;
+mod launcher_rows;
 
 use std::time::{Duration, Instant};
 
@@ -64,14 +65,14 @@ const ABOUT_ROWS: usize = 5;
 const EFFECT_ROWS: usize = 4;
 
 /// The launcher's settings pages, under its names and in its order.
-const TABS: [&str; 11] = [
+const TABS: [&str; 14] = [
     "Picture", "Neural Rendering", "Screen effects", "Lighting", "Reflections", "Frame generation", "Game quality",
-    "Game", "Controls", "Display and info", "Stats panel",
+    "Game", "Controls", "Display and info", "Stats panel", "Memory", "Runner and launch", "Advanced",
 ];
 const CONTROLS_PAGE: usize = 8;
 const PAGE_COUNT: usize = TABS.len();
 /// The pages as the menu shows them: as they are numbered.
-pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
 fn next_page(page: usize, forward: bool) -> usize {
     let at = PAGE_ORDER.iter().position(|&p| p == page).unwrap_or(0);
@@ -127,6 +128,9 @@ enum ControlRow {
     WheelWeaponSwitch,
     AutoPadLayout,
     PromptStyle,
+    MenuMouse,
+    /// One of `launcher_rows::ROWS`.
+    Launcher(usize),
     Bind(usize),
     ResetDefaults,
 }
@@ -146,7 +150,9 @@ fn control_rows() -> Vec<ControlRow> {
         ControlRow::WheelWeaponSwitch,
         ControlRow::AutoPadLayout,
         ControlRow::PromptStyle,
+        ControlRow::MenuMouse,
     ];
+    rows.extend(launcher_rows::on(CONTROLS_PAGE).map(ControlRow::Launcher));
     for i in 2..mnk::CONTROLS.len() {
         rows.push(ControlRow::Bind(i));
     }
@@ -210,10 +216,12 @@ pub(super) struct Menu {
     note: Option<String>,
 }
 
-/// All launcher choices except the private INI options.
+/// All launcher choices except the private INI options. A number past the
+/// options is one of `launcher_rows::ROWS`.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     (0..s.opts.len())
         .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only() && s.opts[i].def.key != "desired_fps")
+        .chain(launcher_rows::on(page).map(|i| s.opts.len() + i))
         .collect()
 }
 
@@ -547,8 +555,10 @@ fn control_choice_count(row: ControlRow) -> usize {
         | ControlRow::KeyboardDriving
         | ControlRow::NativeActions
         | ControlRow::AutoPadLayout
+        | ControlRow::MenuMouse
         | ControlRow::FocusMode
         | ControlRow::WheelWeaponSwitch => 2,
+        ControlRow::Launcher(i) => launcher_rows::ROWS[i].choices.len(),
         ControlRow::SprintMode => mnk::SprintMode::ALL.len(),
         ControlRow::VehicleAutoCenter => 3,
         ControlRow::PromptStyle => mnk::PromptMode::ALL.len(),
@@ -579,6 +589,8 @@ fn control_current_idx(row: ControlRow) -> usize {
             .iter()
             .position(|&m| m == mnk::prompt_mode())
             .unwrap_or(0),
+        ControlRow::MenuMouse => usize::from(mnk::menu_mouse_enabled()),
+        ControlRow::Launcher(i) => launcher_rows::ROWS[i].current(),
         ControlRow::Bind(_) | ControlRow::ResetDefaults => 0,
     }
 }
@@ -596,6 +608,7 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
         | ControlRow::KeyboardDriving
         | ControlRow::NativeActions
         | ControlRow::AutoPadLayout
+        | ControlRow::MenuMouse
         | ControlRow::WheelWeaponSwitch => {
             if idx != 0 { "on" } else { "off" }.to_owned()
         }
@@ -618,6 +631,7 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
             .unwrap_or_default()
             .as_str()
             .to_owned(),
+        ControlRow::Launcher(i) => launcher_rows::ROWS[i].choices[idx].1.to_owned(),
         ControlRow::Bind(_) | ControlRow::ResetDefaults => String::new(),
     }
 }
@@ -698,7 +712,13 @@ fn apply_control_choice(s: &mut State, row: ControlRow, idx: usize) {
                 format!("Prompts -> {} (next start, {})", mode.as_str(), file_label(&p))
             })
         }
-        ControlRow::Bind(_) | ControlRow::ResetDefaults => return,
+        ControlRow::MenuMouse => {
+            let on = idx != 0;
+            mnk::set_menu_mouse(on).map(|p| {
+                format!("MenuMouse -> {} (next start, {})", if on { "on" } else { "off" }, file_label(&p))
+            })
+        }
+        ControlRow::Bind(_) | ControlRow::Launcher(_) | ControlRow::ResetDefaults => return,
     };
     s.menu.note = Some(match res {
         Ok(msg) => msg,
@@ -722,7 +742,9 @@ fn act_on_controls(s: &mut State, act: u32) {
         s.menu.page = next_page(s.menu.page, true);
     } else if act & (LEFT | RIGHT) != 0 {
         let count = control_choice_count(row);
-        if count != 0 && mnk::enabled() {
+        if let ControlRow::Launcher(i) = row {
+            change_launcher(s, i, act & RIGHT != 0);
+        } else if count != 0 && mnk::enabled() {
             let step = if act & LEFT != 0 { count - 1 } else { 1 };
             let next = (control_current_idx(row) + step) % count;
             apply_control_choice(s, row, next);
@@ -800,6 +822,22 @@ fn act_on(s: &mut State, act: u32) {
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let Some(&o) = list.get(at) else { return };
     s.menu.note = None;
+    if o >= s.opts.len() {
+        if act & UP != 0 {
+            s.menu.cursor[page] = (at + list.len() - 1) % list.len();
+        } else if act & DOWN != 0 {
+            s.menu.cursor[page] = (at + 1) % list.len();
+        } else if act & (PREV_PAGE | NEXT_PAGE) != 0 {
+            s.menu.page = next_page(page, act & NEXT_PAGE != 0);
+        } else if act & (LEFT | RIGHT) != 0 {
+            change_launcher(s, o - s.opts.len(), act & RIGHT != 0);
+        } else if act & BACK != 0 {
+            close(s);
+            return;
+        }
+        keep_in_view(s);
+        return;
+    }
     if let Some(e) = s.menu.edit {
         let def = s.opts[o].def;
         if def.target == Target::FirstPersonFov {
@@ -845,6 +883,11 @@ fn act_on(s: &mut State, act: u32) {
         close(s);
         return;
     }
+    keep_in_view(s);
+}
+
+/// Scrolls the page to its cursor.
+fn keep_in_view(s: &mut State) {
     let page = s.menu.page;
     let at = s.menu.cursor[page];
     let top = &mut s.menu.top[page];
@@ -853,6 +896,17 @@ fn act_on(s: &mut State, act: u32) {
     } else if at >= *top + VISIBLE {
         *top = at + 1 - VISIBLE;
     }
+}
+
+fn change_launcher(s: &mut State, i: usize, forward: bool) {
+    let row = &launcher_rows::ROWS[i];
+    s.menu.note = Some(match row.step(forward) {
+        Ok(()) => {
+            ui_audio::queue(Sound::Change);
+            "Saved in the launcher's settings for the next start.".to_owned()
+        }
+        Err(error) => format!("Could not save the launcher's settings ({error})."),
+    });
 }
 
 /// The file's value of option `o` becomes `to`: written to the file at
@@ -1052,6 +1106,16 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             "next start",
             "On-screen icon style: auto (PC key caps with bindings.ini), keys, xbox, or playstation.",
         ),
+        ControlRow::MenuMouse => (
+            "Mouse in menus",
+            if mnk::menu_mouse_enabled() { "on" } else { "off" }.to_owned(),
+            "next start",
+            "The mouse points and clicks in the game's own menus.",
+        ),
+        ControlRow::Launcher(i) => {
+            let r = &launcher_rows::ROWS[i];
+            (r.label, r.text().to_owned(), "next start", r.about)
+        }
         ControlRow::Bind(i) => {
             let m = mnk::CONTROLS[i];
             (m.label, mnk::format_binding(m.key), "rebind", m.about)
@@ -1118,6 +1182,8 @@ fn show_controls(s: &State) {
         "Press any keyboard key or Mouse1..Mouse5 to bind. Esc cancels; Delete clears.".to_owned()
     } else if let Some(ControlRow::Bind(i)) = item {
         format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
+    } else if let Some(ControlRow::Launcher(_)) = item {
+        "Saved in the launcher's settings. Applies at the next start.".to_owned()
     } else if item.is_some() {
         "Applies immediately and saves to bindings.ini.".to_owned()
     } else {
@@ -1190,8 +1256,21 @@ fn show(s: &mut State) {
             rows.push(row(Band::Plain, Vec::new()));
             continue;
         };
-        let opt = &s.opts[o];
         let selected = !s.menu.tabs_focused && top + slot == at;
+        if o >= s.opts.len() {
+            let item = &launcher_rows::ROWS[o - s.opts.len()];
+            rows.push(row(
+                if selected { Band::Selected } else { Band::Plain },
+                vec![
+                    span(LABEL_AT, item.label, if selected { Tone::Heading } else { Tone::Text }),
+                    span(VALUE_AT, item.text(), Tone::Value),
+                    span(WHEN_AT, "next start", Tone::Later),
+                    help(item.about),
+                ],
+            ));
+            continue;
+        }
+        let opt = &s.opts[o];
         if opt.def.target == Target::FirstPersonFov {
             let edit = s.menu.edit.filter(|_| selected);
             let mut slider = fov::row(opt, selected, edit);
@@ -1226,8 +1305,10 @@ fn show(s: &mut State) {
         ));
     }
     rows.push(rule());
-    let selected = if s.menu.tabs_focused { None } else { list.get(at).map(|&o| &s.opts[o]) };
-    let mut about = selected.map_or_else(Vec::new, |o| wrap(o.def.about, 35));
+    let under = if s.menu.tabs_focused { None } else { list.get(at).copied() };
+    let launcher = under.and_then(|o| o.checked_sub(s.opts.len())).map(|i| &launcher_rows::ROWS[i]);
+    let selected = under.and_then(|o| s.opts.get(o));
+    let mut about = selected.map(|o| o.def.about).or(launcher.map(|r| r.about)).map_or_else(Vec::new, |a| wrap(a, 35));
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
@@ -1258,6 +1339,7 @@ fn show(s: &mut State) {
                 (file::when(when), tone, running)
             }
         },
+        None if launcher.is_some() => ("Applies at the next start.".to_owned(), Tone::Later, String::new()),
         None => (String::new(), Tone::Dim, String::new()),
     };
     let mut effect = wrap(&effect, 35);
@@ -1707,10 +1789,30 @@ mod tests {
     }
 
     #[test]
+    fn omega_launcher_rows_change_from_their_page() {
+        let path = std::env::temp_dir().join(format!("omega-prefs-menu-{}.txt", std::process::id()));
+        launcher_rows::TEST_PATH.with(|p| *p.borrow_mut() = Some(path.clone()));
+        let weather = launcher_rows::ROWS.iter().position(|r| r.key == "OMEGA_ENV_LARP_WEATHER_FIX").unwrap();
+        let page = launcher_rows::ROWS[weather].page;
+        let mut s = open_menu();
+        s.menu.page = page;
+        s.menu.cursor[page] = on_page(&s, page).iter().position(|&o| o == weather).unwrap();
+        act_on(&mut s, RIGHT);
+        show(&mut s);
+        s.menu.page = CONTROLS_PAGE;
+        show(&mut s);
+        assert!(control_rows().iter().any(|r| matches!(r, ControlRow::Launcher(_))));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("DARNER_ENV_LARP_WEATHER_FIX=1"));
+        launcher_rows::TEST_PATH.with(|p| *p.borrow_mut() = None);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
     fn omega_every_page_has_a_row() {
         for (page, name) in TABS.iter().enumerate().filter(|&(page, _)| page != CONTROLS_PAGE) {
             assert!(
-                larp_game::settings::SETTINGS.iter().any(|s| option_page(s) == page && !s.ini_only() && s.key != "desired_fps"),
+                larp_game::settings::SETTINGS.iter().any(|s| option_page(s) == page && !s.ini_only() && s.key != "desired_fps")
+                    || launcher_rows::ROWS.iter().any(|r| r.page == page),
                 "{name} is empty"
             );
         }

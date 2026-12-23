@@ -222,8 +222,10 @@ fn value_label(value: &str) -> String {
 }
 
 /// The launcher's settings groups, over the menu's pages by index.
-const GROUPS: [(&str, &[usize]); 3] =
-    [("Quality", &[0, 1, 2, 3, 4, 5, 6]), ("Game", &[7]), ("Controls & HUD", &[8, 9, 10])];
+const GROUPS: [(&str, &[usize]); 5] = [
+    ("Quality", &[0, 1, 2, 3, 4, 5, 6]), ("Game", &[7]), ("Controls & HUD", &[8, 9, 10]),
+    ("System", &[11, 12]), ("Advanced", &[13]),
+];
 /// The most theme swatches the header has room for.
 const SWATCHES: usize = 14;
 /// Rows of the list, and of the panel before it.
@@ -584,7 +586,7 @@ mod tests {
         let row = |band, spans| Row { band, spans };
         let rule = || row(Band::Rule, Vec::new());
         let mut title = vec![span(1, "Omega Graphics", Tone::Heading)];
-        for (i, name) in ["Picture", "Neural Rendering", "Screen effects", "Lighting", "Reflections", "Frame generation", "Game quality", "Game", "Controls", "Display and info", "Stats panel"]
+        for (i, name) in ["Picture", "Neural Rendering", "Screen effects", "Lighting", "Reflections", "Frame generation", "Game quality", "Game", "Controls", "Display and info", "Stats panel", "Memory", "Runner and launch", "Advanced"]
             .iter()
             .enumerate()
         {

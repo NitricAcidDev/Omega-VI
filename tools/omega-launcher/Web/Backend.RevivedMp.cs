@@ -295,6 +295,8 @@ internal sealed partial class Backend
         start.Environment["LARP_MNK_BINDINGS"] = BindingsFile();
         start.Environment["DARNER_MNK_BINDINGS"] = BindingsFile();
         start.Environment["LARP_RT"] = PreviewRt;
+        // F1 saves the launcher's own settings there, for the next start.
+        start.Environment["OMEGA_LAUNCHER_PREFS"] = SettingsFile();
         start.Environment["LARP_MODS_DIR"] = Path.Combine(RevivedMpProgram, "mods");
         if (settings.CustomModsOn) start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
         else start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
