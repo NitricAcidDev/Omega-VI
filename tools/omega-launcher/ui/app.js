@@ -1122,11 +1122,11 @@ function buildPreviewGraphics() {
     $("#previewNoResults").hidden = shown || !query;
   };
   search.addEventListener("input", filterRows);
-  const homeKeys = { upscaler_mode: "#mainRenderBox", resolution: "#mainResBox", preview_rt: "#mainRtBox" };
+  const homeKeys = { upscaler_mode: "#mainRenderBox", resolution: "#mainResBox" };
   const defaults = { display_mode: "Borderless", upscaler: "Auto", frame_generator: "Auto", reflex: "On",
     upscaler_sharpening: "0.2", upscaler_sharpener: "RCAS", frame_generation: "Off" };
   const quickKeys = ["upscaler_mode", "frame_generation", "frame_rate", "display_mode",
-    "upscaler", "resolution", "preview_rt"];
+    "upscaler", "resolution"];
   const menuRows = new Map();
   // The runner rounds scaled targets to full 16-pixel tiles. Native DLAA keeps the output size.
   const modeScales = { native: 1, "ultra quality": 0.77, quality: 2 / 3,

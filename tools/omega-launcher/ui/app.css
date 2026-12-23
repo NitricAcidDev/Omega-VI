@@ -245,7 +245,10 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .field-label { font-size: 13px; color: var(--muted); letter-spacing: .02em; }
 .field .select { max-width: none; width: 100%; }
-.field.rt { width: 206px; }
+.field.quality { width: 240px; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; }
+.field-head .link { font-size: 12px; }
+.field.quality .select { min-width: 0; max-width: none; width: 100%; }
 .field .setting.bare { display: block; padding: 0; border: 0; min-height: 0; }
 .field .setting.bare .text, .field .setting.bare .reset { display: none; }
 .field .setting.bare .select { min-width: 0; max-width: none; width: 100%; }
@@ -537,8 +540,8 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 #mainRenderBox .setting { min-height: 0; border: 0; padding: 0; }
 #mainRenderBox .text { flex: 0 0 auto; }
 #mainRenderBox .select { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; }
-.game-card.current .game-grid { grid-template-columns: auto minmax(0, 1fr) minmax(0, 206px); }
-.game-card.current .field.rt { width: auto; }
+.game-card.current .game-grid { grid-template-columns: auto minmax(0, 1fr) minmax(0, 240px); }
+.game-card.current .field.quality { width: auto; }
 @media (max-width: 760px) {
   .game-card.current .game-grid { grid-template-columns: minmax(0, 1fr); }
   .game-card.current .card-head { flex-wrap: wrap; }
@@ -552,8 +555,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 }
 .settings-tabs button:hover { color: var(--text); background: var(--panel-hover); }
 .settings-tabs button.on { color: var(--accent); border-color: var(--line-hot); background: var(--input); }
-.quality-home { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
-.quality-home h4, .quality-custom h4 { margin: 0; }
+.quality-custom h4 { margin: 0; }
 .quality-picker .select { width: min(300px, 100%); min-width: 0; max-width: none; }
 .quality-save { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .quality-saved summary { width: fit-content; cursor: pointer; color: var(--muted); }

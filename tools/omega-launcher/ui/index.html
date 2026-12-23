@@ -83,16 +83,12 @@
             <button role="radio" data-v="ps5-pro" data-tip="Experimental, and not Sony's preset: Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. Lower FPS. Your settings come back when you leave it." hidden>PS5 Pro*</button><button role="radio" data-v="series-x" data-tip="Series X: 1440p or 4K output, sharper and heavier.">Series X</button><button role="radio" data-v="series-s" data-tip="Series S: a 1080p output, softer and faster.">Series S</button>
           </div></div>
         <div class="field"><span class="field-label">Output resolution</span><div class="main-game-control" id="mainResBox"></div></div>
-        <div class="field rt"><span class="field-label">Ray tracing</span><div class="main-game-control" id="mainRtBox"></div></div>
+        <div class="field quality" id="homeQualityPresets" hidden>
+          <div class="field-head"><span class="field-label">Quality presets</span><button class="link" id="manageQualityPresets">Manage presets ›</button></div>
+          <div id="homeQualityPicker" class="quality-picker"></div>
+        </div>
       </div>
       <p class="muted small" id="proNote" hidden>* PS5 Pro is not Sony's preset: it is Series X with higher settings.</p>
-      <div id="homeQualityPresets" class="quality-home" hidden>
-        <div class="card-head">
-          <h4>Quality presets</h4>
-          <button class="link" id="manageQualityPresets">Manage presets ›</button>
-        </div>
-        <div id="homeQualityPicker" class="quality-picker"></div>
-      </div>
     </div>
 
     <div class="card runs-card" id="playtimeCard">
