@@ -2546,7 +2546,7 @@ unsafe fn feed_slots(
     CONTEXT_X_OFFERED.store(context_x && context_x_offered, Ordering::Release);
     // Omega: F no longer sends the contextual X actions (the punches on the melee
     // button in Default 1/3): while grabbing it presses the jump button (mnk::choke_buttons).
-    let context_key_down = context_x && vk_down(b'X');
+    let context_key_down = context_x && vk_down(mnk::native_context_key());
     static REPORTED_CONTEXT_KEY: AtomicBool = AtomicBool::new(false);
     if context_key_down && !REPORTED_CONTEXT_KEY.swap(true, Ordering::Relaxed) {
         tracing::info!("native actions: X sent to INPUT_CONTEXT_X");

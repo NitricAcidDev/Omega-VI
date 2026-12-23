@@ -482,7 +482,7 @@ fn combined(
     base_movie: &'static [u8],
     looks: &[(Option<Style>, &[u8])],
     driving: &OnceCell<Option<Vec<u8>>>,
-    routes: &OnceCell<Option<Vec<u8>>>,
+    routes: &OnceCell<Vec<Option<Vec<u8>>>>,
     fonts: &OnceCell<Fonts>,
 ) -> &'static [u8] {
     let made_before = |kept: &Kept| {
@@ -515,13 +515,13 @@ fn combined(
     // Omega: the route caps, drawn once like the driving caps.
     let routes = routes.get_or_init(|| {
         if !looks.iter().any(|(style, _)| *style == Some(Style::KeyCaps)) {
-            return None;
+            return Vec::new();
         }
         let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
-        super::route_caps(original, &glyph).ok()
+        (0..super::ROUTE_PAGES).map(|page| super::route_caps(original, &glyph, page).ok()).collect::<Vec<_>>()
     });
     let (movie, exported) = match with_alternates_and_routes(
-        base_movie, looks, driving.as_deref(), routes.as_deref(),
+        base_movie, looks, driving.as_deref(), routes,
     ) {
         Ok(made) => made,
         Err(_) => {

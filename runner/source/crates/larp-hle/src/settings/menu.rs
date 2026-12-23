@@ -6,6 +6,7 @@
 //! can delay handoff only briefly. Drawn by `larp_gpu::overlay`.
 
 mod fov;
+mod kbm;
 mod launcher_rows;
 
 use std::time::{Duration, Instant};
@@ -130,6 +131,9 @@ enum ControlRow {
     MenuMouse,
     /// One of `launcher_rows::ROWS`.
     Launcher(usize),
+    /// Classic (bindings.ini) or the native preview.
+    NativeMode,
+    NativeEditor,
     Bind(usize),
     ResetDefaults,
 }
@@ -138,6 +142,8 @@ fn control_rows() -> Vec<ControlRow> {
     let mut rows = vec![
         ControlRow::Bind(0),
         ControlRow::Bind(1),
+        ControlRow::NativeMode,
+        ControlRow::NativeEditor,
         ControlRow::AimSensitivity,
         ControlRow::StickSensitivity,
         ControlRow::InvertY,
@@ -205,6 +211,8 @@ pub(super) struct Menu {
     slider: Option<fov::Slider>,
     /// While listening for a key or Mouse1..Mouse5 click to rebind.
     rebind: Option<Rebind>,
+    /// The native keys editor, when it is up.
+    editor: Option<kbm::Editor>,
     /// What was held at the last poll.
     held: u32,
     back_ids: [u64; BACK_PADS],
@@ -331,6 +339,28 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             s.menu.swallow = None;
             let direction = pressed & DIRECTIONS;
             if direction != 0 { act_on(s, direction); }
+            show(s);
+        }
+        return true;
+    }
+
+    if s.menu.open
+        && let Some(mut editor) = s.menu.editor.take()
+    {
+        mnk::poll_overlay_pointer();
+        let click = match overlay::omega_menu::take_click() {
+            Some(overlay::omega_menu::Hit::Keys(click)) => Some(click),
+            _ => None,
+        };
+        // Hover changes redraw with the rest of the poll.
+        let _ = overlay::omega_menu::take_hover_changed();
+        let wheel = overlay::omega_menu::take_scroll();
+        if editor.poll(pressed, held, escape_pressed, raw_vks, click, wheel) {
+            editor.show();
+            s.menu.editor = Some(editor);
+            show(s);
+        } else {
+            larp_gpu::overlay::kbm_editor::set(None);
             show(s);
         }
         return true;
@@ -533,6 +563,8 @@ fn close_with(s: &mut State, sources: u32) {
     fov::cancel(s);
     s.menu.slider = None;
     mnk::set_capturing_rebind(false);
+    s.menu.editor = None;
+    larp_gpu::overlay::kbm_editor::set(None);
     s.menu.open = false;
     s.menu.tabs_focused = false;
     s.menu.edit = None;
@@ -556,12 +588,13 @@ fn control_choice_count(row: ControlRow) -> usize {
         | ControlRow::AutoPadLayout
         | ControlRow::MenuMouse
         | ControlRow::FocusMode
+        | ControlRow::NativeMode
         | ControlRow::WheelWeaponSwitch => 2,
         ControlRow::Launcher(i) => launcher_rows::ROWS[i].choices.len(),
         ControlRow::SprintMode => mnk::SprintMode::ALL.len(),
         ControlRow::VehicleAutoCenter => 3,
         ControlRow::PromptStyle => mnk::PromptMode::ALL.len(),
-        ControlRow::Bind(_) | ControlRow::ResetDefaults => 0,
+        ControlRow::Bind(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => 0,
     }
 }
 
@@ -571,6 +604,7 @@ fn control_current_idx(row: ControlRow) -> usize {
         ControlRow::StickSensitivity => nearest_idx(STICK_SENS_STEPS, mnk::stick_sensitivity()),
         ControlRow::InvertY => usize::from(mnk::invert_y()),
         ControlRow::FocusMode => usize::from(mnk::focus_toggle()),
+        ControlRow::NativeMode => usize::from(mnk::kbm::profile().native),
         ControlRow::SprintMode => mnk::SprintMode::ALL
             .iter()
             .position(|&m| m == mnk::sprint_mode())
@@ -590,7 +624,7 @@ fn control_current_idx(row: ControlRow) -> usize {
             .unwrap_or(0),
         ControlRow::MenuMouse => usize::from(mnk::menu_mouse_enabled()),
         ControlRow::Launcher(i) => launcher_rows::ROWS[i].current(),
-        ControlRow::Bind(_) | ControlRow::ResetDefaults => 0,
+        ControlRow::Bind(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => 0,
     }
 }
 
@@ -618,6 +652,7 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
             .as_str()
             .to_owned(),
         ControlRow::FocusMode => if idx != 0 { "toggle" } else { "hold" }.to_owned(),
+        ControlRow::NativeMode => if idx != 0 { "native (preview)" } else { "classic" }.to_owned(),
         ControlRow::VehicleAutoCenter => match idx {
             0 => "off",
             1 => "auto (1.5s)",
@@ -631,7 +666,7 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
             .as_str()
             .to_owned(),
         ControlRow::Launcher(i) => launcher_rows::ROWS[i].choices[idx].1.to_owned(),
-        ControlRow::Bind(_) | ControlRow::ResetDefaults => String::new(),
+        ControlRow::Bind(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => String::new(),
     }
 }
 
@@ -667,6 +702,13 @@ fn apply_control_choice(s: &mut State, row: ControlRow, idx: usize) {
             mnk::set_focus_toggle(on).map(|p| {
                 format!("FocusMode -> {} ({})", if on { "toggle" } else { "hold" }, file_label(&p))
             })
+        }
+        ControlRow::NativeMode => {
+            let on = idx != 0;
+            s.menu.note = Some(mnk::kbm::set_mode(on).map_or_else(|e| e, |()| {
+                if on { "Keyboard and mouse: native (preview)." } else { "Keyboard and mouse: classic." }.to_owned()
+            }));
+            return;
         }
         ControlRow::KeyboardDriving => {
             let on = idx != 0;
@@ -717,7 +759,7 @@ fn apply_control_choice(s: &mut State, row: ControlRow, idx: usize) {
                 format!("MenuMouse -> {} (next start, {})", if on { "on" } else { "off" }, file_label(&p))
             })
         }
-        ControlRow::Bind(_) | ControlRow::Launcher(_) | ControlRow::ResetDefaults => return,
+        ControlRow::Bind(_) | ControlRow::Launcher(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => return,
     };
     s.menu.note = Some(match res {
         Ok(msg) => msg,
@@ -756,6 +798,12 @@ fn act_on_controls(s: &mut State, act: u32) {
         match row {
             ControlRow::Bind(i) => {
                 s.menu.rebind = Some(Rebind { control_idx: i, wait_release: true, ignored: Vec::new() });
+                return;
+            }
+            ControlRow::NativeEditor => {
+                let mut editor = kbm::Editor::new();
+                editor.show();
+                s.menu.editor = Some(editor);
                 return;
             }
             ControlRow::ResetDefaults => {
@@ -1137,6 +1185,18 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             let r = &launcher_rows::ROWS[i];
             (r.label, r.text().to_owned(), "next start", r.about)
         }
+        ControlRow::NativeMode => (
+            "Keyboard and mouse mode",
+            if mnk::kbm::profile().native { "native (preview)" } else { "classic" }.to_owned(),
+            "now",
+            "Classic uses bindings.ini. Native (preview) has its own actions and keys per situation, set in the editor below.",
+        ),
+        ControlRow::NativeEditor => (
+            "Native keys editor",
+            "Open".to_owned(),
+            "action",
+            "A keyboard and mouse picture, keys for each situation, search and an input test.",
+        ),
         ControlRow::Bind(i) => {
             let m = mnk::CONTROLS[i];
             (m.label, mnk::format_binding(m.key), "rebind", m.about)
@@ -1252,6 +1312,11 @@ fn show_controls(s: &State) {
 
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
+    if s.menu.editor.is_some() {
+        let title = row(Band::Title, vec![span(1, larp_gpu::overlay::kbm_editor::TITLE, Tone::Heading)]);
+        overlay::show(Panel { columns: COLUMNS, rows: vec![title] });
+        return;
+    }
     let page = s.menu.page;
     let mut previous = s.menu.slider.take();
     if page == CONTROLS_PAGE {
