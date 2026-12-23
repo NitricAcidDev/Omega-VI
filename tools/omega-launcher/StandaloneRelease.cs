@@ -18,7 +18,7 @@ internal static class StandaloneRelease
     private const long Limit = 256L * 1024 * 1024;
 
     internal sealed record Asset(Uri Url, long? Size, string Digest);
-    internal sealed record Release(string Tag, Asset? Runner, Asset? Launcher, Asset? Bundle);
+    internal sealed record Release(string Tag, Asset? Runner, Asset? Launcher, Asset? Bundle, int? Build = null);
 
     internal static bool ValidTag(string? tag) =>
         tag is not null && Regex.IsMatch(tag, @"\Av[0-9]{1,8}(?:\.[0-9]{1,8}){0,2}\z");
@@ -54,8 +54,19 @@ internal static class StandaloneRelease
         }
         return new(tag, assets.GetValueOrDefault(RunnerAsset), assets.GetValueOrDefault(LauncherAsset) ??
             assets.GetValueOrDefault("Omega Launcher.exe") ?? assets.GetValueOrDefault("Omega-VI-Launcher.exe"),
-            assets.GetValueOrDefault(BundleAsset) ?? assets.GetValueOrDefault(OldBundleAsset));
+            assets.GetValueOrDefault(BundleAsset) ?? assets.GetValueOrDefault(OldBundleAsset),
+            nightlyTag is null ? null : NightlyBuild(release));
     }
+
+    // The workflow titles a Nightly "Nightly v1035 (63a1419) · date".
+    private static int? NightlyBuild(JsonElement release) =>
+        release.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+        Regex.Match(name.GetString()!, @"\ANightly v([0-9]{1,8}) ") is { Success: true } match
+            ? int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    /// "Nightly v1035 (63a1419)", or the commit alone where the release does not say its number.
+    internal static string NightlyLabel(string commit, int? build) =>
+        build is { } number ? $"Nightly v{number} ({commit[..7]})" : $"Nightly {commit[..7]}";
 
     internal static async Task<Release> FindAsync(HttpClient client, string tag, CancellationToken cancel) =>
         await FindPublishedAsync(client, tag, cancel) ?? throw new InvalidDataException("The requested release is unavailable.");

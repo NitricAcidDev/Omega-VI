@@ -17,6 +17,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 90
+    outputs:
+      number: ${{ steps.number.outputs.number }}
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
@@ -24,6 +26,10 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+      # The commit count the launcher and runner call this build.
+      - id: number
+        shell: bash
+        run: echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -73,9 +79,12 @@ jobs:
           GH_TOKEN: ${{ secrets.release_token || github.token }}
           GH_REPO: ${{ github.repository }}
           NIGHTLY_COMMIT: ${{ inputs.commit }}
+          NIGHTLY_NUMBER: ${{ needs.build.outputs.number }}
         run: |
           set -euo pipefail
           tag="nightly-$NIGHTLY_COMMIT"
+          # Launchers read the number from this title.
+          title="Nightly v$NIGHTLY_NUMBER (${NIGHTLY_COMMIT:0:7})"
           marker='<!-- omega-nightly -->'
           files=(packages/Omega.Launcher.exe packages/Omega-Runner-NG.zip packages/Omega-VI-Source.zip)
           for file in "${files[@]}"; do test -s "$file"; done
@@ -95,14 +104,14 @@ jobs:
           # A draft while the files change, so no launcher sees a half-replaced Nightly.
           if [[ -z "$id" ]]; then
             id=$(gh api --method POST "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$NIGHTLY_COMMIT" \
-              -f name="Nightly ${NIGHTLY_COMMIT:0:7}" -f body="$notes" -F draft=true -F prerelease=true --jq .id)
+              -f name="$title" -f body="$notes" -F draft=true -F prerelease=true --jq .id)
           else
             gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$tag" -f target_commitish="$NIGHTLY_COMMIT" \
               -f body="$notes" -F draft=true -F prerelease=true > /dev/null
           fi
           gh release upload "$tag" "${files[@]}" --clobber
           published=$(LC_ALL=C date -u '+%-d %b %Y, %H:%M UTC')
-          if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="Nightly ${NIGHTLY_COMMIT:0:7} · $published" \
+          if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$title · $published" \
               -F draft=false -F prerelease=true -f make_latest=false > /dev/null; then
             echo "::error::GitHub rejected publishing. For commits that change workflows, use OMEGA_NIGHTLY_RELEASE_TOKEN with Contents and Workflows write access."
             exit 1
