@@ -89,7 +89,7 @@ internal sealed partial class Backend
             "keroseneMultiStart" or "keroseneMultiInstall" or "keroseneMultiRemove" or
             "keroseneTrailerSet" or
             "revivedMpOpen" or "revivedMpInstall" or "revivedMpRemove" or "meritlineInstall" or "meritlineRemove" or
-            "viseInstall" or "viseRemove"))
+            "viseInstall" or "viseRemove" or "jfInstall" or "jfRemove"))
             return new { toast = "Wait for the mod updates to finish." };
         switch (cmd)
         {
@@ -157,6 +157,8 @@ internal sealed partial class Backend
             case "meritlineRemove": await ChangeMeritlineAsync(remove: true); return null;
             case "viseInstall": await ChangeViseAsync(remove: false); return null;
             case "viseRemove": await ChangeViseAsync(remove: true); return null;
+            case "jfInstall": await ChangeJfAsync(remove: false); return null;
+            case "jfRemove": await ChangeJfAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
             case "neuralFile": return NeuralFile(Str(args, "path"));
             case "neuralClear": return NeuralClear();
@@ -360,6 +362,7 @@ internal sealed partial class Backend
                 // A mod's files follow its switch now with the game closed, else at the next start.
                 if (ModSwitchKey(key) || key == "Folder") TryApplyModSwitches();
                 if (key == "ViseOn") CleanUpVise();
+                if (key == "JfOn") CleanUpJf();
             }
             if (!launchPending) statusNote = null;
         }
@@ -750,6 +753,7 @@ internal sealed partial class Backend
             meritline = MeritlineState(),
             build = Versions(),
             vise = ViseState(),
+            jf = JfState(),
             achievements = AchievementsState(),
             checks = new
             {
@@ -866,6 +870,7 @@ internal sealed partial class Backend
         }
         // A restart below puts it back for its own start.
         CleanUpVise();
+        CleanUpJf();
         statusNote = done;
         PushState();
         bool startLobby = TryReadKeroseneLobbyAction(nextAction, out bool sandboxLobby, out string? requestedCode);
@@ -1198,6 +1203,7 @@ internal sealed partial class Backend
             "sandboxSaves" => SoloSandboxRoot,
             "customMods" => CustomModsFolder,
             "vise" => ViseUser,
+            "jf" => Path.Combine(JfUser, "mods", "native-input"),
             "cache" => PreviewCacheDirectory(),
             "game" => GamePath() is { } exe ? Path.GetDirectoryName(exe) : null,
             "repo" => repo,
@@ -1205,7 +1211,7 @@ internal sealed partial class Backend
             "settingsFile" => Path.GetDirectoryName(SettingsFile()),
             _ => throw new ArgumentException("Unknown folder " + what),
         };
-        if (what is "logs" or "customMods" or "vise" && path is not null) Directory.CreateDirectory(path);
+        if (what is "logs" or "customMods" or "vise" or "jf" && path is not null) Directory.CreateDirectory(path);
         if (path is null || !Directory.Exists(path))
             return new { toast = "That folder does not exist yet." };
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
