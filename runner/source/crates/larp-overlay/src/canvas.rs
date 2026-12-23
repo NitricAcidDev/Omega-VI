@@ -190,6 +190,29 @@ impl Canvas {
         self.draw_rect(rect, radius, 0.0, colour, colour, self.opacity);
     }
 
+    /// A soft light: `colour` mixed over what is there, `strength` of it at
+    /// `centre`, none from `radius` away.
+    pub fn glow(&mut self, centre: Point, radius: f32, colour: Rgb, strength: f32) {
+        let (cx, cy, r) = (centre.x * self.scale, centre.y * self.scale, radius * self.scale);
+        if !(r > 0.0 && cx.is_finite() && cy.is_finite()) {
+            return;
+        }
+        let top = self.rows.start.max((cy - r).floor() as i32);
+        let bottom = self.rows.end.min((cy + r).ceil() as i32);
+        let left = self.columns.start.max((cx - r).floor() as i32);
+        let right = self.columns.end.min((cx + r).ceil() as i32);
+        for y in top..bottom {
+            for x in left..right {
+                let away = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt() / r;
+                if away < 1.0 {
+                    let amount = strength.clamp(0.0, 1.0) * (1.0 - away) * (1.0 - away);
+                    let at = y as usize * self.width as usize + x as usize;
+                    self.pixels[at] = Rgb(self.pixels[at]).mix(colour, amount).0;
+                }
+            }
+        }
+    }
+
     pub fn rounded(&mut self, rect: Rect, radius: f32, colour: Rgb) {
         self.draw_rect(rect, radius, 0.0, colour, colour, 255);
     }

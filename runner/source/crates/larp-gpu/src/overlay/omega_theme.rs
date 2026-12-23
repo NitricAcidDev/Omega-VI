@@ -15,6 +15,10 @@ pub(super) struct Choice {
     pub name: String,
     pub bg: Rgb,
     pub accent: Rgb,
+    /// The launcher's two-colour swatch, upper left and lower right.
+    pub swatch: [Rgb; 2],
+    /// The background's soft lights, top right and bottom left.
+    pub glows: [Rgb; 2],
     panel: Rgb,
     on_accent: Rgb,
     line: Rgb,
@@ -37,24 +41,27 @@ impl State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// The launcher's `app.css`: id, name, background, card, accent, text on the
-/// accent, line, muted and faint text.
-const BUILT_IN: [(&str, &str, [u32; 7]); 5] = [
-    ("omega", "Omega", [0x100c18, 0x211930, 0xbe78ff, 0x1b0a2e, 0xa082c8, 0xc9bdd8, 0xa294b4]),
-    ("classic", "Classic", [0x120d1a, 0x251d36, 0x8ce8e1, 0x0c272b, 0xa082c8, 0xc9bdd8, 0xa294b4]),
-    ("sunset", "Sunset", [0x160b14, 0x2f1829, 0xff6896, 0x2e0514, 0xc882a5, 0xc9bdd8, 0xa294b4]),
-    ("ocean", "Ocean", [0x09111c, 0x14263d, 0x56b4ff, 0x04192e, 0x78a0c8, 0xc9bdd8, 0xa294b4]),
-    ("black", "Black", [0x000000, 0x141417, 0xbe78ff, 0x1b0a2e, 0x9696a5, 0xc3c3cc, 0x92929e]),
+/// accent, line, muted and faint text; then the swatch's two colours and the
+/// two glows.
+const BUILT_IN: [(&str, &str, [u32; 7], [u32; 4]); 5] = [
+    ("omega", "Omega", [0x100c18, 0x211930, 0xbe78ff, 0x1b0a2e, 0xa082c8, 0xc9bdd8, 0xa294b4], [0xbe78ff, 0x1e172e, 0x5b2fa0, 0x3b2a8f]),
+    ("classic", "Classic", [0x120d1a, 0x251d36, 0x8ce8e1, 0x0c272b, 0xa082c8, 0xc9bdd8, 0xa294b4], [0x8ce8e1, 0xb685f7, 0x5b2fa0, 0x1f7f86]),
+    ("sunset", "Sunset", [0x160b14, 0x2f1829, 0xff6896, 0x2e0514, 0xc882a5, 0xc9bdd8, 0xa294b4], [0xff6896, 0xff965a, 0xa0285f, 0xb4542a]),
+    ("ocean", "Ocean", [0x09111c, 0x14263d, 0x56b4ff, 0x04192e, 0x78a0c8, 0xc9bdd8, 0xa294b4], [0x56b4ff, 0x14263d, 0x1c4f94, 0x13706c]),
+    ("black", "Black", [0x000000, 0x141417, 0xbe78ff, 0x1b0a2e, 0x9696a5, 0xc3c3cc, 0x92929e], [0x000000, 0xbe78ff, 0x000000, 0x000000]),
 ];
 
 fn built_in() -> Vec<Choice> {
     BUILT_IN
         .iter()
-        .map(|&(id, name, [bg, panel, accent, on_accent, line, muted, subtle])| Choice {
+        .map(|&(id, name, [bg, panel, accent, on_accent, line, muted, subtle], [a, b, top, bottom])| Choice {
             id: id.into(),
             name: name.into(),
             bg: Rgb::hex(bg),
             panel: Rgb::hex(panel),
             accent: Rgb::hex(accent),
+            swatch: [Rgb::hex(a), Rgb::hex(b)],
+            glows: [Rgb::hex(top), Rgb::hex(bottom)],
             on_accent: Rgb::hex(on_accent),
             line: Rgb::hex(line),
             muted: Rgb::hex(muted),
@@ -80,6 +87,8 @@ fn custom(line: &str) -> Option<Choice> {
     let mut parts = line.split('|');
     let (id, name) = (parts.next()?, parts.next()?);
     let (mut bg, accent) = (colour(parts.next()?)?, colour(parts.next()?)?);
+    let second = parts.next().and_then(colour).unwrap_or(accent);
+    let chosen = bg;
     if light(bg) > 0.16 {
         bg = Rgb([0; 3]).mix(bg, 0.16 / light(bg));
     }
@@ -89,6 +98,8 @@ fn custom(line: &str) -> Option<Choice> {
         bg,
         panel: bg.mix(Rgb([255; 3]), 0.08),
         accent,
+        swatch: [accent, chosen],
+        glows: [bg.mix(accent, 0.5), bg.mix(second, 0.4)],
         on_accent: if light(accent) > 0.5 { Rgb::hex(0x14101c) } else { Rgb([255; 3]) },
         line: accent.mix(Rgb([150; 3]), 0.6),
         muted: Rgb::hex(0xc9bdd8),

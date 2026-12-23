@@ -180,9 +180,10 @@ impl Job {
             Scene::Notice(view) => fit::notice(size, self.room, view),
         };
         let Some(fit) = fit else { return Ok(None) };
-        static THEME: OnceLock<Theme> = OnceLock::new();
-        let theme = THEME.get_or_init(|| Theme::parse(&std::env::var("LARP_OVERLAY_THEME").unwrap_or_default()));
-        let theme = &theme.for_opacity(self.output.opacity);
+        // The launcher's theme, unless a runner theme is asked for by name.
+        static ASKED: OnceLock<Option<Theme>> = OnceLock::new();
+        let asked = ASKED.get_or_init(|| std::env::var("LARP_OVERLAY_THEME").ok().filter(|s| !s.trim().is_empty()).map(|s| Theme::parse(&s)));
+        let theme = &asked.unwrap_or_else(super::omega_theme::current).for_opacity(self.output.opacity);
         let picture = match &*self.scene {
             Scene::Settings(view) => view.draw_with_opacity(theme, fit.scale, self.output.opacity),
             Scene::Perf(view) => view.draw_with_opacity(theme, fit.scale, self.output.opacity),
