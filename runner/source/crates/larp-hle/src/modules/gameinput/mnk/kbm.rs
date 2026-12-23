@@ -175,6 +175,7 @@ pub const ACTIONS: &[Action] = &[
     act("foot.aim", "Aim", WALK, Out::Lt, M2, 0),
     act("foot.fire", "Fire", WALK, Out::Rt, M1, 0),
     act("foot.stick_click", "Look behind / melee camera", WALK, Out::Pad(RIGHT_STICK), M3, 0),
+    act("foot.left_click", "Left stick click (camera grid)", FOOT, Out::Pad(LEFT_STICK), b'H', 0),
     act("foot.shoulder", "Switch shoulder", FOOT, Out::Own(Native::Shoulder), b'X', 0),
     act("foot.dive", "Dive (swimming)", FOOT, Out::Own(Native::Dive), CTRL, 0),
     act("foot.holster", "Holster", FOOT, Out::Own(Native::Holster), b'Z', 0),
@@ -711,6 +712,16 @@ pub fn cap_keys(profile: &Profile, ctx: Ctx) -> Vec<(u32, bool, u8)> {
     found.into_iter().map(|(_, b, routed, vk)| (b, routed, vk)).collect()
 }
 
+/// Every key a prompt cap is drawn for in native mode, so a prompt can name
+/// whichever key is bound, also after a rebind.
+pub const CAP_KEYS: [u8; larp_game::prompts::ROUTE_SLOTS] = [
+    M1, M2, M3, M4, 6, SHIFT, CTRL, 0x12, SPACE, ENTER, BACKSPACE, TAB, CAPS, ESC,
+    AR_LEFT, AR_UP, AR_RIGHT, AR_DOWN,
+    b'A', b'B', b'C', b'D', b'E', b'F', b'G', b'H', b'I', b'J', b'K', b'L', b'M',
+    b'N', b'O', b'P', b'Q', b'R', b'S', b'T', b'U', b'V', b'W', b'X', b'Y', b'Z',
+    b'1', b'2', b'3', b'4',
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -779,6 +790,21 @@ mod tests {
         assert_eq!(run(&mut r, &p, Ctx::Foot, b"G"), ["foot.detonate"]);
         r = Router::default();
         assert_eq!(run(&mut r, &p, Ctx::Foot, &[CTRL]), ["foot.crouch", "foot.dive"]);
+    }
+
+    #[test]
+    fn every_default_prompt_key_has_a_drawn_cap() {
+        let p = Profile::default();
+        for ctx in [Ctx::Menu, Ctx::Map, Ctx::Photo, Ctx::Phone, Ctx::Wheel, Ctx::Radio, Ctx::Activity,
+            Ctx::Talk, Ctx::Foot, Ctx::Drive, Ctx::Boat, Ctx::Passenger, Ctx::Plane, Ctx::Heli] {
+            for (_, _, vk) in cap_keys(&p, ctx) {
+                assert!(CAP_KEYS.contains(&vk) || matches!(vk, super::super::WHEEL_UP | super::super::WHEEL_DOWN),
+                    "{} in {ctx:?}", key_name(vk));
+            }
+        }
+        // The camera's grid and selfie buttons each name a key of their own.
+        let first = |b| cap_keys(&p, Ctx::Foot).into_iter().find(|c| c.0 == b).map(|c| c.2);
+        assert_eq!((first(LEFT_STICK), first(RIGHT_STICK)), (Some(b'H'), Some(M3)));
     }
 
     #[test]

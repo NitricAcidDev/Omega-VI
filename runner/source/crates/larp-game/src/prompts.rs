@@ -291,7 +291,10 @@ const _: () = assert!(FOOT_SOURCES[FOOT_SOURCES.len() - 1] == DRIVE_SOURCES[0] &
 /// Omega: key caps for the keys Omega's own routes press a pad button with
 /// (sprint, focused dialogue, contextual X, weapon-wheel categories), which the
 /// bindings' pad lines do not name. One look each, after the literal look.
-pub const ROUTE_SLOTS: usize = 13;
+/// The first 13 are Classic's routes; the native keyboard mode fills them all with
+/// a cap for each key it may name, drawn on the icons of [`ROUTE_PAGES`] movies.
+pub const ROUTE_SLOTS: usize = 48;
+pub(crate) const ROUTE_PAGES: usize = ROUTE_SLOTS.div_ceil(16);
 /// Omega: route slot of the Focus key (Caps Lock), shown on the left stick
 /// click when a prompt names the left and right stick clicks together, and
 /// the slot of a blank cap that the right stick click shows then.
@@ -305,9 +308,9 @@ pub const ROUTE_AIRCRAFT_GEAR: usize = 12;
 /// The key code of the blank cap (no key has it).
 pub const BLANK_KEY: u8 = 0xFF;
 const ROUTE_LOOK: usize = LITERAL_LOOK + 1;
-const ROUTE_PLATFORM: &[u8] = b"platform_route";
+const ROUTE_PLATFORMS: [&[u8]; ROUTE_PAGES] = [b"platform_route", b"platform_route1", b"platform_route2"];
 static ROUTE_KEYS: OnceLock<[Option<u8>; ROUTE_SLOTS]> = OnceLock::new();
-static ROUTE_CAPS: AtomicU64 = AtomicU64::new(0);
+static ROUTE_CAPS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 
 /// Omega: the key each route slot shows (see [`RouteCaps`]). Set once, before
 /// the hook is placed; no keys leave every prompt as upstream draws it.
@@ -319,7 +322,7 @@ pub fn use_route_keys(keys: [Option<u8>; ROUTE_SLOTS]) {
 /// now (one nibble each, zero for none). The input path computes it each poll
 /// from the routes it actually takes, so a prompt names the key that does it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RouteCaps(u64);
+pub struct RouteCaps([u64; 2]);
 
 impl RouteCaps {
     /// `source` (`0x3000 + source`) shows route slot `slot`'s key.
@@ -328,8 +331,10 @@ impl RouteCaps {
         if source >= 16 || slot >= ROUTE_SLOTS {
             return self;
         }
-        let shift = u32::from(source) * 4;
-        Self((self.0 & !(15 << shift)) | (((slot + 1) as u64) << shift))
+        let (half, shift) = (usize::from(source / 8), u32::from(source % 8) * 8);
+        let mut codes = self.0;
+        codes[half] = (codes[half] & !(255 << shift)) | (((slot + 1) as u64) << shift);
+        Self(codes)
     }
 
     /// The route slot `source` shows, when a route claims it.
@@ -339,8 +344,10 @@ impl RouteCaps {
     }
 
     pub fn show(self) {
-        if ROUTE_CAPS.load(Ordering::Relaxed) != self.0 {
-            ROUTE_CAPS.store(self.0, Ordering::Relaxed);
+        for (cell, codes) in ROUTE_CAPS.iter().zip(self.0) {
+            if cell.load(Ordering::Relaxed) != codes {
+                cell.store(codes, Ordering::Relaxed);
+            }
         }
     }
 
@@ -349,16 +356,16 @@ impl RouteCaps {
         if source >= 16 {
             return None;
         }
-        let code = (self.0 >> (u32::from(source) * 4)) as usize & 15;
+        let code = (self.0[usize::from(source / 8)] >> (u32::from(source % 8) * 8)) as usize & 255;
         (code != 0).then(|| ROUTE_LOOK + code - 1)
     }
 }
 
 /// The label of route slot `slot`, drawn on the icon of source `slot`.
-fn route_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+fn route_labels(page: usize, controls: &[PadControl]) -> Option<Vec<&'static str>> {
     let keys = ROUTE_KEYS.get()?;
     let slot = PAD_ICONS.iter().position(|&icon| self::controls(icon) == Some(controls))?;
-    let key = (*keys.get(slot)?)?;
+    let key = (*keys.get(page * 16 + slot)?)?;
     if key == BLANK_KEY {
         return Some(vec![""]);
     }
@@ -373,19 +380,26 @@ fn route_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
 pub(crate) fn route_caps(
     movie: &[u8],
     glyph: &dyn Fn(char) -> Option<Glyph>,
+    page: usize,
 ) -> Result<Vec<u8>, Refusal> {
     ROUTE_KEYS.get().ok_or(Refusal::NothingDrawn)?;
-    draw_key_caps(movie, glyph, &route_labels)
+    draw_key_caps(movie, glyph, &|controls| route_labels(page, controls))
 }
 
 /// Omega: the keys bound now. F1 rebinds and a saved `bindings.ini` change
 /// these while playing, but every cap was drawn once, from the keys given at
 /// start ([`use_bound_keys`], [`use_driving_keys`], [`use_route_keys`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveKeys {
     pub bound: Vec<(PadControl, Vec<u8>)>,
     pub driving: Vec<(PadControl, Vec<u8>)>,
     pub routes: [Option<u8>; ROUTE_SLOTS],
+}
+
+impl Default for LiveKeys {
+    fn default() -> Self {
+        Self { bound: Vec::new(), driving: Vec::new(), routes: [None; ROUTE_SLOTS] }
+    }
 }
 
 const LOOK_COUNT: usize = ROUTE_LOOK + ROUTE_SLOTS;
@@ -450,7 +464,7 @@ pub fn use_live_keys(live: &LiveKeys) {
     let drawn = LiveKeys {
         bound: bound.clone(),
         driving: DRIVING_KEYS.get().cloned().unwrap_or_default(),
-        routes: ROUTE_KEYS.get().copied().unwrap_or_default(),
+        routes: ROUTE_KEYS.get().copied().unwrap_or([None; ROUTE_SLOTS]),
     };
     for (cell, bits) in STALE.iter().zip(stale_caps(&drawn, live)) {
         cell.store(bits, Ordering::Relaxed);
@@ -641,7 +655,7 @@ impl KeyCapLayout {
 
     /// The look of `source`: an Omega route wins over the layout's own.
     pub(crate) fn marker_with_routes(self, source: u8) -> usize {
-        let look = RouteCaps(ROUTE_CAPS.load(Ordering::Relaxed)).marker(source).unwrap_or_else(|| self.marker(source));
+        let look = RouteCaps([ROUTE_CAPS[0].load(Ordering::Relaxed), ROUTE_CAPS[1].load(Ordering::Relaxed)]).marker(source).unwrap_or_else(|| self.marker(source));
         unless_stale(look, source)
     }
 
@@ -1063,11 +1077,18 @@ pub(crate) const LOOK_PROBE: &[u8] = b"larp_look.Current";
 pub(crate) const LOOK_MARKERS: [&[u8]; LOOK_COUNT] = [
     b"larp_look.L0", b"larp_look.L1", b"larp_look.L2", b"larp_look.L3", b"larp_look.L4",
     b"larp_look.L5", b"larp_look.L6", b"larp_look.L7", b"larp_look.L8", b"larp_look.L9",
-    b"larp_look.L10", b"larp_look.L11", b"larp_look.L12", b"larp_look.L13",
-    b"larp_look.L14", b"larp_look.L15", b"larp_look.L16", b"larp_look.L17",
-    b"larp_look.L18", b"larp_look.L19", b"larp_look.L20", b"larp_look.L21",
-    b"larp_look.L22", b"larp_look.L23", b"larp_look.L24", b"larp_look.L25",
-    b"larp_look.L26", b"larp_look.L27", b"larp_look.L28", b"larp_look.L29", b"larp_look.L30",
+    b"larp_look.L10", b"larp_look.L11", b"larp_look.L12", b"larp_look.L13", b"larp_look.L14",
+    b"larp_look.L15", b"larp_look.L16", b"larp_look.L17", b"larp_look.L18", b"larp_look.L19",
+    b"larp_look.L20", b"larp_look.L21", b"larp_look.L22", b"larp_look.L23", b"larp_look.L24",
+    b"larp_look.L25", b"larp_look.L26", b"larp_look.L27", b"larp_look.L28", b"larp_look.L29",
+    b"larp_look.L30", b"larp_look.L31", b"larp_look.L32", b"larp_look.L33", b"larp_look.L34",
+    b"larp_look.L35", b"larp_look.L36", b"larp_look.L37", b"larp_look.L38", b"larp_look.L39",
+    b"larp_look.L40", b"larp_look.L41", b"larp_look.L42", b"larp_look.L43", b"larp_look.L44",
+    b"larp_look.L45", b"larp_look.L46", b"larp_look.L47", b"larp_look.L48", b"larp_look.L49",
+    b"larp_look.L50", b"larp_look.L51", b"larp_look.L52", b"larp_look.L53", b"larp_look.L54",
+    b"larp_look.L55", b"larp_look.L56", b"larp_look.L57", b"larp_look.L58", b"larp_look.L59",
+    b"larp_look.L60", b"larp_look.L61", b"larp_look.L62", b"larp_look.L63", b"larp_look.L64",
+    b"larp_look.L65",
 ];
 
 const CAP_PROBE: &[u8] = b"larp_look.Cap";
@@ -1290,7 +1311,7 @@ fn add_gameplay_caps(
     number: u32,
     key_icons: u64,
     driving_icons: u64,
-    route_icons: u64,
+    route_icons: [u64; ROUTE_PAGES],
 ) {
     let keyboard = alternate_platform(Some(Style::KeyCaps));
     for source in FOOT_SOURCES {
@@ -1321,9 +1342,10 @@ fn add_gameplay_caps(
     });
     // Omega route looks: slot n's cap was drawn on source n's icon. A slot
     // without a cap shows this icon's own key cap.
-    for &icon in &PAD_ICONS[..ROUTE_SLOTS] {
-        classes.push(if route_icons & (1u64 << icon) != 0 {
-            icon_class(ROUTE_PLATFORM, icon)
+    for slot in 0..ROUTE_SLOTS {
+        let (page, icon) = (slot / 16, PAD_ICONS[slot % 16]);
+        classes.push(if route_icons[page] & (1u64 << icon) != 0 {
+            icon_class(ROUTE_PLATFORMS[page], icon)
         } else {
             icon_class(keyboard, number)
         });
@@ -1346,7 +1368,7 @@ pub(crate) fn with_alternates(
     looks: &[(Option<Style>, &[u8])],
     driving: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
-    with_alternates_and_routes(base, looks, driving, None)
+    with_alternates_and_routes(base, looks, driving, &[])
 }
 
 /// [`with_alternates`] with Omega's route caps ([`route_caps`]) copied too.
@@ -1358,7 +1380,7 @@ pub(crate) fn with_alternates_and_routes(
     base: &[u8],
     looks: &[(Option<Style>, &[u8])],
     driving: Option<&[u8]>,
-    routes: Option<&[u8]>,
+    routes: &[Option<Vec<u8>>],
 ) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
     let movie = Movie::parse(base).ok_or(Refusal::NotIconMovie)?;
     let read: Vec<(Option<Style>, Icons)> = looks
@@ -1421,22 +1443,25 @@ pub(crate) fn with_alternates_and_routes(
             driving_icons |= 1 << number;
         }
     }
-    let routes = routes.and_then(|bytes| read_icons(bytes).ok());
-    let mut route_icons = 0u64;
-    if let Some(icons) = &routes {
+    let routes: Vec<Option<Icons>> = routes.iter()
+        .map(|bytes| bytes.as_deref().and_then(|bytes| read_icons(bytes).ok()))
+        .collect();
+    let mut route_icons = [0u64; ROUTE_PAGES];
+    for (page, icons) in routes.iter().enumerate().take(ROUTE_PAGES) {
+        let Some(icons) = icons else { continue };
         for (sprite, name) in icons.movie.classes().ok_or(Refusal::Unreadable)? {
             let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) else {
                 continue;
             };
             let Some(slot) = PAD_ICONS.iter().position(|&icon| icon == number) else { continue };
-            if slot >= ROUTE_SLOTS || route_icons & (1 << number) != 0
+            if page * 16 + slot >= ROUTE_SLOTS || route_icons[page] & (1 << number) != 0
                 || !icons.icons.iter().any(|&(n, _)| n == number)
-                || route_labels(controls(number).unwrap_or_default()).is_none()
+                || route_labels(page, controls(number).unwrap_or_default()).is_none()
             {
                 continue;
             }
-            copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class: icon_class(ROUTE_PLATFORM, number) });
-            route_icons |= 1 << number;
+            copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class: icon_class(ROUTE_PLATFORMS[page], number) });
+            route_icons[page] |= 1 << number;
         }
     }
     let mut abc = Abc::new();
@@ -1692,7 +1717,7 @@ mod tests {
         let selected = |layout: KeyCapLayout, button: u8, available| {
             let number = super::PAD_ICONS[usize::from(button)];
             let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-            add_gameplay_caps(&mut names, number, available, 0, 0);
+            add_gameplay_caps(&mut names, number, available, 0, [0; 3]);
             names[layout.marker(button)].clone()
         };
 
@@ -1736,7 +1761,7 @@ mod tests {
             let labels = [30, 32, 31, 33].map(|number| {
                 let source = cap_number(&cap_probe(number).unwrap()).unwrap();
                 let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-                add_gameplay_caps(&mut names, number, u64::MAX, 0, 0);
+                add_gameplay_caps(&mut names, number, u64::MAX, 0, [0; 3]);
                 let class = &names[layout.marker(source)];
                 assert!(class.starts_with(alternate_platform(Some(super::Style::KeyCaps))));
                 let icon = icon_number(class).unwrap();
@@ -2294,7 +2319,7 @@ mod tests {
             let mut names = super::LOOKS
                 .map(|style| super::icon_class(super::alternate_platform(style), number))
                 .to_vec();
-            super::add_gameplay_caps(&mut names, number, u64::MAX, driving_icons, 0);
+            super::add_gameplay_caps(&mut names, number, u64::MAX, driving_icons, [0; 3]);
             let name = &names[layout.marker(source)];
             let &(id, _) = classes.iter().find(|(_, class)| *class == name.as_slice()).unwrap();
             let sprite = sprites.iter().find(|s| s.id == id).unwrap();
@@ -2345,7 +2370,11 @@ mod tests {
         let drawn = LiveKeys {
             bound: vec![(PadControl::A, vec![0x0d]), (PadControl::X, vec![b' '])],
             driving: vec![(PadControl::A, vec![b' '])],
-            routes: [Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08), None, None, None, None, None],
+            routes: {
+                let mut routes = [None; super::ROUTE_SLOTS];
+                routes[..8].copy_from_slice(&[0x10, b'R', b'F', b'E', b'X', b'A', b'D', 0x08].map(Some));
+                routes
+            },
         };
         assert_eq!(stale_caps(&drawn, &drawn), [0; LOOK_COUNT], "nothing changed");
         let mut live = drawn.clone();
@@ -2376,7 +2405,7 @@ mod tests {
 
         use super::playstation::tests::title_like;
         use super::{
-            KeyCapLayout, PAD_ICONS, ROUTE_LOOK, ROUTE_PLATFORM, ROUTE_SLOTS, RouteCaps, Style,
+            KeyCapLayout, PAD_ICONS, ROUTE_LOOK, ROUTE_PLATFORMS, ROUTE_SLOTS, RouteCaps, Style,
             icon_class, route_caps, use_route_keys, with_alternates_and_routes,
         };
 
@@ -2392,24 +2421,30 @@ mod tests {
         // With no route shown, a source keeps the layout's look.
         assert_eq!(KeyCapLayout::default().marker_with_routes(7), 1);
 
-        use_route_keys([
+        let mut table = [None; ROUTE_SLOTS];
+        table[..13].copy_from_slice(&[
             Some(0x10), Some(b'R'), Some(b'F'), Some(b'E'), Some(b'X'), Some(b'A'), Some(b'D'), Some(0x08),
             Some(0x14), Some(super::BLANK_KEY), Some(0x10), Some(0x11), Some(b'G'),
         ]);
+        // A slot on the second page: the native mode's keys past the first 16.
+        table[20] = Some(b'H');
+        use_route_keys(table);
         let own = title_like();
         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
-        let routes = route_caps(&own, &square).unwrap();
+        let routes = route_caps(&own, &square, 0).unwrap();
+        let second = route_caps(&own, &square, 1).unwrap();
         assert_ne!(routes, keys, "the route caps carry their own labels");
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
-        let (combined, exported) = with_alternates_and_routes(&keys, &looks, Some(&keys), Some(&routes)).unwrap();
+        let (combined, exported) = with_alternates_and_routes(&keys, &looks, Some(&keys), &[Some(routes), Some(second)]).unwrap();
         let classes = Movie::parse(&combined).unwrap().classes().unwrap();
         let has = |name: &[u8]| classes.iter().any(|(_, class)| *class == name);
         let key_icons = exported[1].numbers;
-        for &icon in &PAD_ICONS[..ROUTE_SLOTS] {
+        for &icon in &PAD_ICONS[..13] {
             let available = key_icons & (1 << icon) != 0;
-            assert_eq!(has(&icon_class(ROUTE_PLATFORM, icon)), available, "route icon {icon}");
+            assert_eq!(has(&icon_class(ROUTE_PLATFORMS[0], icon)), available, "route icon {icon}");
         }
-        assert!(has(&icon_class(ROUTE_PLATFORM, PAD_ICONS[6])), "the A icon carries the sprint cap");
+        assert!(has(&icon_class(ROUTE_PLATFORMS[0], PAD_ICONS[6])), "the A icon carries the sprint cap");
+        assert!(has(&icon_class(ROUTE_PLATFORMS[1], PAD_ICONS[4])), "slot 20 is drawn on the second page");
 
         // Omega: the stick clicks side by side are the Focus key alone.
         let (focus, blank) = (ROUTE_LOOK + super::ROUTE_FOCUS, ROUTE_LOOK + super::ROUTE_BLANK);

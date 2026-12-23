@@ -2227,7 +2227,7 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     if let Some(profile) = kbm::active() {
         larp_game::prompts::use_driving_keys(kbm::prompt_keys(&profile, kbm::Ctx::Drive));
         if omega_prompt_routes() {
-            larp_game::prompts::use_route_keys(native_route_keys(&profile));
+            larp_game::prompts::use_route_keys(native_route_keys());
         }
         return kbm::prompt_keys(&profile, kbm::Ctx::Foot);
     }
@@ -4045,38 +4045,23 @@ fn follow_native_keys(profile: &kbm::Profile, ctx: kbm::Ctx) {
     larp_game::prompts::use_live_keys(&larp_game::prompts::LiveKeys {
         bound: kbm::prompt_keys(profile, ctx),
         driving: kbm::prompt_keys(profile, kbm::Ctx::Drive),
-        routes: native_route_keys(profile),
+        routes: native_route_keys(),
     });
 }
 
-fn native_route_keys(profile: &kbm::Profile) -> [Option<u8>; larp_game::prompts::ROUTE_SLOTS] {
-    let key = |id| kbm::find(id).map(|i| profile.keys[i][0])
-        .filter(|&vk| vk != 0 && larp_game::prompts::key_has_label(vk));
-    let mut keys = [None; larp_game::prompts::ROUTE_SLOTS];
-    // A route cap can sit on any button, so these are the keys the contexts
-    // disagree about; `native_caps` picks one per button for the context.
-    for (slot, id) in [
-        (0, "foot.sprint"), (1, "foot.reload"), (2, "foot.enter"), (3, "talk.rob"),
-        (4, "menu.x"), (5, "foot.jump"), (6, "menu.accept"), (7, "phone.back"),
-        (10, "foot.crouch"), (11, "foot.cover"), (ROUTE_AIRCRAFT_GEAR, "air.gear"),
-    ] {
-        keys[slot] = key(id);
-    }
-    keys[ROUTE_FOCUS] = key("game.focus");
-    if keys[ROUTE_FOCUS].is_some() {
-        keys[ROUTE_BLANK] = Some(larp_game::prompts::BLANK_KEY);
-    }
-    keys
+fn native_route_keys() -> [Option<u8>; larp_game::prompts::ROUTE_SLOTS] {
+    kbm::CAP_KEYS.map(|vk| Some(vk).filter(|&vk| larp_game::prompts::key_has_label(vk)))
 }
 
 /// Each button's cap names the key that presses it in this context. The caps
 /// are drawn once, so without this a button whose key differs between
 /// contexts fell back to the controller picture.
 fn native_caps(profile: &kbm::Profile, ctx: kbm::Ctx, layout: PadLayout) -> larp_game::prompts::RouteCaps {
-    let routes = native_route_keys(profile);
     let mut caps = larp_game::prompts::RouteCaps::default();
     let mut taken = 0u16;
-    for (bit, routed, vk) in kbm::cap_keys(profile, ctx) {
+    // A button this context does not use still names its on-foot or menu key.
+    let keys = [ctx, kbm::Ctx::Foot, kbm::Ctx::Menu].into_iter().flat_map(|c| kbm::cap_keys(profile, c));
+    for (bit, routed, vk) in keys {
         let Some(mut source) = PAD_SOURCES.iter().position(|&b| b == bit) else { continue };
         if routed {
             source = usize::from(layout.source(source as u8));
@@ -4084,8 +4069,9 @@ fn native_caps(profile: &kbm::Profile, ctx: kbm::Ctx, layout: PadLayout) -> larp
         if taken & (1 << source) != 0 {
             continue;
         }
-        taken |= 1 << source;
-        if let Some(slot) = routes.iter().position(|&k| k == Some(vk)) {
+        // A key without a cap (the wheel) leaves the button to a later one.
+        if let Some(slot) = kbm::CAP_KEYS.iter().position(|&k| k == vk) {
+            taken |= 1 << source;
             caps = caps.with(source as u8, slot);
         }
     }
@@ -4383,7 +4369,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         }
         larp_game::prompts::show_seated_stick(matches!(ctx, Ctx::Drive | Ctx::Boat | Ctx::Heli));
         native_caps(&profile, ctx, layout).show();
-        larp_game::prompts::allow_focus_pair(ui == UiMode::None && !photo);
+        // Camera prompts name each stick click on its own line, which the pair
+        // guess took for Focus and left one of them blank.
+        larp_game::prompts::allow_focus_pair(false);
         follow_native_keys(&profile, ctx);
         return Some(Sample { pad, retain_taps: false });
     }

@@ -35,7 +35,10 @@ keys and the editor drawing. Contexts come from what the runner can detect:
   and the keys in "none (native)" rows use the title's own inputs where the runner has them.
 - Phone touch, mouse steering, fishing, pool and the other per-minigame layouts are not mapped. A
   minigame with no right-stick mapping is treated as on foot.
-- A rebound key shows the pad picture in prompts until the next start; the key caps are built at start.
+- Prompt caps are drawn at start for every key in `CAP_KEYS`, so rebinds show at once. A key outside
+  that list, or a start in classic mode followed by a switch, can still show the pad picture.
+- The phone camera's grid and selfie buttons are the two stick clicks (`H` and middle click on foot).
+  Which is which is not verified in game.
 - The classic aircraft bumper yaw and tenkeyless flight options do not apply in native mode; rebind
   the aircraft actions in the editor instead.
 - W/S in the weapon wheel send D-pad up and down for wear style; not checked in game.
