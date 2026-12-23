@@ -170,6 +170,17 @@ active runner. The separate Story crash still needs a long gameplay check.
 If it recurs, compare the same workload with `LARP_DEFER_LISTS=0` to isolate
 the deferred worker path, and preserve the new dump and corresponding log.
 
+It recurred on 23 December 2026 on the v3.0.0 runner (the same driver offset
+was also logged on 20 December on 0.7.3). The dump shows two deferred list
+threads inside the driver's `SetPipelineState` at once, one failing fast, and
+neither under the per-PSO first-bind lock, so the lock that held only first
+binds did not cover it. Every title-list bind now takes one lock.
+`LARP_PSO_FIRST_BIND_LOCK=first` restores the first-bind-only lock and `0`
+turns it off. Whether the two threads bound the same PSO cannot be read from
+the dump. The crash is too rare to reproduce on demand, so this is **not
+verified in game**; if it recurs, keep the dump and compare with
+`LARP_DEFER_LISTS=0`. The frame-time cost of the wider lock is not measured.
+
 ## TV and elevator reflection noise
 
 **Reproduced at a bathroom mirror in Omega FPS, and Ray Reconstruction removes
