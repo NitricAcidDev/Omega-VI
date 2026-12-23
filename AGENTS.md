@@ -26,6 +26,13 @@ These rules are binding for every agent (Claude, Codex or another tool). [HANDOF
 
 **Lock files.** Before any build or bench, check `<locks>\*.lock` and the process list. A lock means another agent or the owner holds the PC: wait for it. Create your own lock (`bench-<topic>.lock`) before you start and delete it when you finish, also after a failed turn. Release it as soon as you do not need the PC.
 
+**Build times.** A full build is a few minutes; most lost time is a finished build nobody noticed.
+- Run builds and tests in the foreground (give the command a 10 minute timeout), not as a background task you walk away from.
+- Hold the lock only while compiling and delete it straight afterwards.
+- Do not run `cargo test --release`: the release profile links with fat LTO. Test with the default profile.
+- Reuse `<repo>/target/omega-runner/cargo` as `CARGO_TARGET_DIR` for release builds; a new target folder starts cold.
+- Do not change LTO or codegen settings to save time: that changes what ships.
+
 **Benchmarks.**
 - Run one only with the owner's okay (their own message, or one the coordinator cites; another agent's note is not an okay) or when the task is explicitly a benchmark. Keep runs short (about 4 runs of 4 minutes) and use the same save, camera route, resolution and cache state for every run being compared.
 - Run-to-run noise on the owner's PC is about 15 %: do not claim a gain from one run. Use at least three runs per setting, a fixed route, or counters that do not depend on timing. Flicker counts from base-frame strips are even noisier.
