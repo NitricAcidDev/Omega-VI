@@ -2619,17 +2619,17 @@ impl State {
         // when it is on (`mnk`), with a host pad or without; else the fixed
         // table's keys until a host pad has pressed something (with a pad
         // in the user's hands the keyboard is a keyboard).
-        let (typed, retain_taps) = match mnk::sample(&keys, &mut self.taps) {
-            _ if holding => (PadState::default(), false),
-            Some(sample) => (sample.pad, sample.retain_taps),
-            None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
-            None => (fallback(&keys), false),
+        let sample = match mnk::sample(&keys, &mut self.taps) {
+            _ if holding => mnk::Sample::default(),
+            Some(sample) => sample,
+            None if HOST_PAD_USED.load(Ordering::Relaxed) => mnk::Sample::default(),
+            None => mnk::Sample { pad: fallback(&keys), ..Default::default() },
         };
         if mnk::omega_prompt_routes() {
             if key_edges(&keys) {
                 note_input(LastInput::KeyboardMouse);
             }
-        } else if !pad_pressed && (!keys.is_empty() || typed.pressed()) {
+        } else if !pad_pressed && (!keys.is_empty() || sample.pad.pressed()) {
             note_input(LastInput::KeyboardMouse);
         }
         // Compare the title's keys after F10 and pipeline filtering, before
@@ -2639,8 +2639,8 @@ impl State {
             _ => &[],
         };
         menumouse::on_keys(&keys, previous, crate::mouselook::ui_mode);
-        let typed = self.taps.poll(typed, retain_taps, now);
-        self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+        let merged = sample.merge(pad, &mut self.taps, now);
+        self.update(devices, PAD, Some(Value::Pad(merged)), now, &mut events);
         let mut keys = keys;
         mnk::filter_gameplay_keys(&mut keys);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
