@@ -15,7 +15,6 @@ use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
 
 use crate::modules::gameinput::mnk;
 use crate::vehicle::AutoCenterMode;
-use larp_gpu::overlay::ui_audio::{self, Sound};
 
 use super::{Pick, QUEUED, State, file, save_choice, state};
 
@@ -325,8 +324,6 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         if s.menu.open {
             close_with(s, TOGGLE);
         } else {
-            ui_audio::warm();
-            ui_audio::queue(Sound::Choose);
             s.menu.open = true;
             s.menu.tabs_focused = true;
             mnk::release_for_overlay_pointer();
@@ -422,9 +419,6 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     }
     if overlay::omega_menu::take_hover_changed() && pressed == 0 {
         let hover = overlay::omega_menu::hovered();
-        if hover.is_some() {
-            ui_audio::queue(Sound::Move);
-        }
         if let Some(overlay::omega_menu::Hit::Row(slot) | overlay::omega_menu::Hit::Choice(slot, _)) =
             hover
         {
@@ -445,7 +439,6 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         *top = next_top;
         s.menu.tabs_focused = false;
         s.menu.cursor[page] = s.menu.cursor[page].clamp(*top, (*top + VISIBLE - 1).min(count.saturating_sub(1)));
-        ui_audio::queue(Sound::Move);
         show(s);
         return true;
     }
@@ -465,13 +458,6 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     }
     if act != 0 {
         overlay::omega_menu::clear_hover();
-        if act & DIRECTIONS != 0 || act & (NEXT_PAGE | PREV_PAGE) != 0 {
-            ui_audio::queue(Sound::Move);
-        } else if act & CONFIRM != 0 {
-            ui_audio::queue(Sound::Choose);
-        } else if act & BACK != 0 {
-            ui_audio::queue(Sound::Back);
-        }
         act_on(s, act);
         if s.menu.open {
             show(s);
@@ -487,7 +473,6 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
     match hit {
         Hit::Close | Hit::Save => close(s),
         Hit::Theme(index) => {
-            ui_audio::queue(Sound::Choose);
             overlay::omega_menu::pick_theme(index);
         }
         Hit::SaveAndClose => {
@@ -504,24 +489,20 @@ fn click(s: &mut State, hit: overlay::omega_menu::Hit) {
             overlay::close_start_window();
         }
         Hit::Page(next) => {
-            ui_audio::queue(Sound::Choose);
             s.menu.tabs_focused = true;
             s.menu.page = next_page(s.menu.page, next);
         }
         Hit::Tab(page) if page < PAGE_COUNT => {
-            ui_audio::queue(Sound::Choose);
             s.menu.tabs_focused = true;
             s.menu.page = page;
         }
         Hit::Choice(slot, next) if focus_row(s, slot) => {
-            ui_audio::queue(Sound::Move);
             act_on(s, if next { RIGHT } else { LEFT });
         }
         Hit::Row(slot) if focus_row(s, slot) => {
             let action = s.menu.page == CONTROLS_PAGE
                 && control_rows().get(s.menu.cursor[CONTROLS_PAGE])
                     .is_some_and(|&row| control_choice_count(row) == 0);
-            ui_audio::queue(if action { Sound::Choose } else { Sound::Move });
             act_on(s, if action { CONFIRM } else { RIGHT });
         }
         _ => {}
@@ -549,7 +530,6 @@ fn close(s: &mut State) {
 
 fn close_with(s: &mut State, sources: u32) {
     overlay::omega_menu::set_interactive(false, None);
-    ui_audio::queue(Sound::Close);
     fov::cancel(s);
     s.menu.slider = None;
     mnk::set_capturing_rebind(false);
@@ -924,7 +904,6 @@ fn change_launcher(s: &mut State, i: usize, forward: bool) {
     let row = &launcher_rows::ROWS[i];
     s.menu.note = Some(match row.step(forward) {
         Ok(()) => {
-            ui_audio::queue(Sound::Change);
             "Saved in the launcher's settings for the next start.".to_owned()
         }
         Err(error) => format!("Could not save the launcher's settings ({error})."),
@@ -944,7 +923,6 @@ fn change(s: &mut State, o: usize, to: Pick) {
         match super::save_file(&output, value) {
             Ok(()) => {
                 opt.wanted = to;
-                ui_audio::queue(Sound::Change);
                 s.menu.note = Some("Resolution saved for next launch.".to_owned());
             }
             Err(error) => s.menu.note = Some(format!("Could not save resolution ({error}).")),
@@ -964,7 +942,6 @@ fn change(s: &mut State, o: usize, to: Pick) {
         return;
     }
     opt.wanted = to;
-    ui_audio::queue(Sound::Change);
     let saved = format!("written to {}", s.path.display());
     let when = match opt.when(s.live) {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
