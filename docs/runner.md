@@ -221,6 +221,10 @@ the combined patch again on each build.
 
 ## Changes by release
 
+### Base 0.9.1 (23 December)
+
+Runner NG is now built on upstream 0.9.1. See [the port notes](upstream-091-port.md).
+
 ### Base 0.9.0 (22 December)
 
 Runner NG is now built on upstream 0.9.0 with seven patches by topic. Which

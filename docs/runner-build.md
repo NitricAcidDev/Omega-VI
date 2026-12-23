@@ -1,6 +1,6 @@
 # Runner build
 
-Omega Runner NG's source is in [`runner/source`](../runner/source): Vodka 0.9.0 with Omega's
+Omega Runner NG's source is in [`runner/source`](../runner/source): Vodka 0.9.1 with Omega's
 changes, edited directly. There are no patch files; `git log runner/source` shows each change.
 [`runner/manifest.json`](../runner/manifest.json) says where the source is, which upstream commit
 it started from, and how the result is packaged.

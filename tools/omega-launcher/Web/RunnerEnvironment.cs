@@ -23,6 +23,12 @@ internal static class RunnerEnvironment
             if (value.Length == 0) start.Environment.Remove(name);
             else start.Environment[name] = value;
         }
+        // Steadier sound. Values set by hand in the environment win.
+        if (values.GetValueOrDefault("OMEGA_STEADIER_SOUND") == "1")
+        {
+            start.Environment.TryAdd("LARP_AUDIO_BUFFER_MS", "150");
+            start.Environment.TryAdd("LARP_AUDIO_MMCSS", "1");
+        }
         // Match the runner's store IDs; never inherit a stale ownership selection.
         var owned = new List<string>();
         if (values.GetValueOrDefault("OMEGA_OWN_ULTIMATE_EDITION") == "1") owned.Add("9PN4LLBR8RCH");

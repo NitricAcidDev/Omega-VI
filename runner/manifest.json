@@ -39,8 +39,8 @@
       "kind": "base",
       "enabled": true,
       "repository": "https://git.vodka.build/skuza/vodka.git",
-      "ref": "v0.9.0",
-      "commit": "e71f45ab581e2a6e4562e3dd4413ee72a29add5b",
+      "ref": "v0.9.1",
+      "commit": "b97d1a94dc5a3dd8f063efb51b03c734fbf9af59",
       "directory": "runner/source",
       "credit": "Vodka by skuza-oss, GPL-3.0"
     }

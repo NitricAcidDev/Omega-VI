@@ -93,7 +93,7 @@ pub(super) fn option_page(setting: &larp_game::settings::Setting) -> usize {
         | "volumetrics_quality" | "volumetrics_lighting_quality" | "water_lighting_quality" | "bvh_quality"
         | "global_illumination_quality" | "rt_directional_shadows" => 3,
         "reflection_quality" | "mirror_quality" | "ssro_sample_count" | "water_reflection_res_x"
-        | "water_reflection_res_y" | "water_reflection_ssr" | "full_reflections" => 4,
+        | "water_reflection_res_y" | "water_reflection_ssr" | "full_reflections" | "raw_reflections" => 4,
         "frame_generation" | "frame_generator" | "frame_warp" | "frame_warp_reach" | "reflex" => 5,
         "draw_scale" | "crowd_density" | "traffic_density" | "taa" | "scaling_mode" => 6,
         "first_person" | "first_person_fov" | "rain_fix" => 7,
@@ -910,11 +910,29 @@ fn change_launcher(s: &mut State, i: usize, forward: bool) {
     });
 }
 
+/// The stats key: off, simple, full. The launcher gives the starting size
+/// (`LARP_PERF_OVERLAY`); without it the size is kept in the settings file.
+pub(crate) fn cycle_overlay() {
+    use larp_gpu::overlay::perf::{self, Size};
+    let mut guard = state();
+    let next = Size::of(perf::size() as u32 + 1);
+    perf::set_size(next);
+    let Some(s) = guard.as_mut() else { return };
+    if let Some(o) = s.opts.iter().position(|o| o.def.target == Target::PerfOverlay && o.env.is_none()) {
+        // Off is the default, saved as no choice.
+        change(s, o, (next != Size::Off).then_some(next as usize));
+    }
+}
+
 /// The file's value of option `o` becomes `to`: written to the file at
 /// once, and given to the title at once or at the next start.
 fn change(s: &mut State, o: usize, to: Pick) {
     let opt = &mut s.opts[o];
     if opt.wanted == to {
+        return;
+    }
+    if let Some(why) = opt.held() {
+        s.menu.note = Some(why.to_owned());
         return;
     }
     if opt.def.at_launch() {
@@ -942,6 +960,10 @@ fn change(s: &mut State, o: usize, to: Pick) {
         return;
     }
     opt.wanted = to;
+    if def.target == Target::RawReflections {
+        super::note_raw(opt);
+    }
+    larp_gpu::settings_applied();
     let saved = format!("written to {}", s.path.display());
     let when = match opt.when(s.live) {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
@@ -1392,7 +1414,7 @@ mod tests {
             menu: Menu { open: true, ..Menu::default() },
             manager: None,
             live: false,
-            applied: false,
+            applied: None,
         }
     }
 
@@ -1882,7 +1904,7 @@ mod tests {
                 def, wanted: Some(0), running: Some(0), queued: None, title: None,
                 env: Some((def.choices[0].text.to_owned(), def.choices[0].value)),
             }],
-            menu: Menu::default(), manager: None, live: true, applied: false,
+            menu: Menu::default(), manager: None, live: true, applied: None,
         };
         let output = dir.join("output.txt");
         assert_eq!(on_page(&s, 0), vec![0]);

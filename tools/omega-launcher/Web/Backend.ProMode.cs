@@ -14,22 +14,29 @@ internal sealed partial class Backend
     private static string ProRestoreFile => Path.Combine(ProfileRunnerSettings, "ps5-pro-restore.json");
 
     private static readonly Dictionary<string, string> ProDetail = ProValues(
-        ("ultra", "bvh_quality vehicle_max_texture_quality"),
-        ("high", "global_illumination_quality reflection_quality mirror_quality directional_shadow_quality " +
+        ("ultra", "bvh_quality vehicle_max_texture_quality reflection_quality ped_max_texture_quality " +
+            "ped_prop_max_texture_quality"),
+        ("high", "global_illumination_quality mirror_quality directional_shadow_quality " +
             "local_shadow_quality shadow_soft_shadows lighting_quality particle_quality subsurface_scatter_quality " +
             "tessellation texture_quality water_quality decal_quality deepsurface_quality fur_display_quality " +
-            "hair_gpu_memory_budget hair_simulation_quality ped_max_texture_quality ped_prop_max_texture_quality " +
+            "hair_gpu_memory_budget hair_simulation_quality volumetrics_quality texture_streaming_quality " +
+            "weapon_max_texture_quality " +
             "pom_quality shadow_alpha_shadow_quality shadow_grass_shadows water_lighting_quality " +
             "water_simulation_quality water_surface_wave_sim_quality"),
-        ("medium", "volumetrics_quality texture_streaming_quality volumetrics_lighting_quality " +
-            "weapon_max_texture_quality timecycle_quality"),
+        ("medium", "volumetrics_lighting_quality timecycle_quality"),
         ("low", "rt_directional_shadows"),
         ("on", "rt_lod_light_shadows rt_dynamic_shadows async_compute_enabled damage_models_enabled " +
             "shadow_alpha_tinted_shadows shadow_long_shadows shadow_particle_shadows " +
-            "volumetrics_raymarch_resolution_unclamped map_msaa vrs_enabled"),
-        ("off", "tree_tessellation_enabled"),
+            "volumetrics_raymarch_resolution_unclamped map_msaa full_reflections"),
+        ("off", "tree_tessellation_enabled vrs_enabled"),
         ("2", "directional_screen_space_shadow_quality vehicle_hd_count"),
         ("0", "decoration_resolution_shift"));
+
+    /// What PS5 Pro wrote before its values went up: still PS5 Pro's own when leaving it.
+    private static readonly Dictionary<string, string> EarlierProDetail = ProValues(
+        ("high", "reflection_quality ped_max_texture_quality ped_prop_max_texture_quality"),
+        ("medium", "volumetrics_quality texture_streaming_quality weapon_max_texture_quality"),
+        ("on", "vrs_enabled"));
 
     private static Dictionary<string, string> ProValues(params (string Value, string Keys)[] groups) =>
         groups.SelectMany(group => group.Keys.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -73,7 +80,8 @@ internal sealed partial class Backend
             {
                 // A row the player changed since stays as they left it.
                 var restore = catalog.Where(row => saved.ContainsKey(row.Key) &&
-                        target.TryGetValue(row.Key, out var pro) && row.Value == pro)
+                        (target.TryGetValue(row.Key, out var pro) && row.Value == pro ||
+                         EarlierProDetail.TryGetValue(row.Key, out var earlier) && row.Value == earlier))
                     .ToDictionary(row => row.Key, row => saved[row.Key], StringComparer.Ordinal);
                 ApplySavedGraphics(catalog, restore, []);
                 File.Delete(ProRestoreFile);

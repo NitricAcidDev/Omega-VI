@@ -42,6 +42,49 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
         "A damaged or future record does not block updates");
 }
 
+// After a graphics failure the next runs collect light GPU details, until three clean exits.
+{
+    string folder = Directory.CreateTempSubdirectory("omega-gpu-details-test-").FullName;
+    try
+    {
+        var preferences = new Dictionary<string, string>();
+        string? Details(string? byHand = null)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo();
+            start.Environment.Remove("LARP_D3D12_DRED");
+            if (byHand is not null) start.Environment["LARP_D3D12_DRED"] = byHand;
+            GpuCrashDetails.Apply(start, preferences, folder);
+            return start.Environment.TryGetValue("LARP_D3D12_DRED", out var value) ? value : null;
+        }
+        string log = Path.Combine(folder, "game-stderr.log");
+        File.WriteAllText(log, "an access violation");
+        GpuCrashDetails.After(folder, 1, log);
+        Check(Details() is null, "Other crashes ask for no GPU details");
+        File.WriteAllText(log, "larp: host GPU failure: device removed");
+        GpuCrashDetails.After(folder, 1, log);
+        Check(Details() == "hw" && Details("1") == "1", "A graphics failure turns light details on, below a value set by hand");
+        GpuCrashDetails.After(folder, 0, log);
+        GpuCrashDetails.After(folder, unchecked((int)0xC0000005), null);
+        GpuCrashDetails.After(folder, 0, log);
+        Check(Details() == "hw", "Two clean runs are not enough, and another crash does not count");
+        GpuCrashDetails.After(folder, 0, log);
+        Check(Details() is null, "Three clean runs turn the details off");
+        GpuCrashDetails.After(folder, unchecked((int)0x887A0005), null);
+        preferences[GpuCrashDetails.Preference] = "0";
+        Check(Details() is null && GpuCrashDetails.RunsLeft(folder) == 0, "The switch turns the details off and drops what was pending");
+    }
+    finally { Directory.Delete(folder, true); }
+}
+
+// The steadier sound switch leaves values set by hand alone.
+{
+    var start = new System.Diagnostics.ProcessStartInfo();
+    start.Environment.Remove("LARP_AUDIO_MMCSS");
+    start.Environment["LARP_AUDIO_BUFFER_MS"] = "200";
+    RunnerEnvironment.Apply(start, new Dictionary<string, string> { ["OMEGA_STEADIER_SOUND"] = "1" });
+    Check(start.Environment["LARP_AUDIO_BUFFER_MS"] == "200" && start.Environment["LARP_AUDIO_MMCSS"] == "1", "Steadier sound fills only unset values");
+}
+
 // The launcher inside a Git checkout is the developer launcher, whichever build an update put there.
 {
     string root = Directory.CreateTempSubdirectory("omega-developer-test-").FullName;

@@ -443,6 +443,22 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
 /// bindings.ini, F3). Zero leaves every key to the game.
 static PERF_KEY: AtomicU8 = AtomicU8::new(0x72);
 
+pub(crate) fn menu_key() -> u8 {
+    larp_gpu::overlay::advisor::menu_key()
+}
+
+/// Omega: the `SettingsMenu` line of bindings.ini, told at every poll.
+pub(crate) fn set_menu_key(vk: u8) {
+    if menu_key() != vk {
+        larp_gpu::overlay::advisor::set_menu_key(vk);
+        mnk::refresh_flight_keys();
+    }
+}
+
+pub(crate) fn shortcut(vk: u8) -> bool {
+    vk != 0 && (vk == menu_key() || is_perf_key(vk))
+}
+
 pub(crate) fn is_perf_key(vk: u8) -> bool {
     vk != 0 && vk == PERF_KEY.load(Ordering::Relaxed)
 }
@@ -498,7 +514,7 @@ fn hotkeys_and_menu(
     menu_key: u8,
     chord: bool,
 ) -> (Option<PadState>, Vec<KeyState>, u32) {
-    let keys = perf_key(keys, larp_gpu::overlay::perf::toggle);
+    let keys = perf_key(keys, crate::settings::cycle_overlay);
     let (pad, keys, menu_block) = menu_input(pad, keys, back, menu_key, chord);
     (pad, alert_key(keys), menu_block)
 }
@@ -741,13 +757,14 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, menu_key: u8, chord: 
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
-    if keys.iter().any(|key| key.virtual_key == menu_key) {
+    // Leave Alt+F4 to the window even if F4 opens settings.
+    let alt = keys.iter().any(|k| is_alt(k.virtual_key));
+    if !(alt && menu_key == 0x73) && keys.iter().any(|key| key.virtual_key == menu_key) {
         held |= menu::TOGGLE;
     }
     // Alt+Enter owns Enter until it lifts. Mask only keyboard confirmation,
     // before joining the controller buttons below.
     thread_local! { static FULLSCREEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-    let alt = keys.iter().any(|k| is_alt(k.virtual_key));
     FULLSCREEN.set(held & menu::CONFIRM != 0 && (alt || FULLSCREEN.get()));
     if FULLSCREEN.get() {
         held &= !menu::CONFIRM;
@@ -2492,6 +2509,7 @@ impl Hub {
         let was_open = mnk::menu_open();
         let [menu_key, stats_key] = mnk::overlay_hotkeys();
         set_perf_key(stats_key);
+        set_menu_key(menu_key);
         let (mut pad, mut keys, menu_block) = hotkeys_and_menu(host_pad, keys, back, menu_key, chord);
         keys.retain(|key| key.virtual_key != menu_key);
         // A full push at 25% no longer clears pressed()'s threshold. Use

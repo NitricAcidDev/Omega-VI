@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../omega-launcher/Web/SixMProfile.cs" Link="SixMProfile.cs" />
     <Compile Include="../omega-launcher/Web/RunnerEnvironment.cs" Link="RunnerEnvironment.cs" />
+    <Compile Include="../omega-launcher/Web/GpuCrashDetails.cs" Link="GpuCrashDetails.cs" />
     <Compile Include="../omega-launcher/Web/GameArguments.cs" Link="GameArguments.cs" />
     <Compile Include="../omega-launcher/Web/ReflectionTuning.cs" Link="ReflectionTuning.cs" />
     <Compile Include="../omega-launcher/Web/SixMSetup.cs" Link="SixMSetup.cs" />
