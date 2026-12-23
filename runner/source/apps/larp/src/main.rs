@@ -301,10 +301,12 @@ fn graphics_catalog() -> Result<()> {
     use larp_game::settings::{Page, When, SETTINGS};
 
     let mut output = io::stdout().lock();
-    for setting in SETTINGS.iter().filter(|setting| !setting.ini_only()) {
+    // Controller settings live in the F1 menu only, not on the launcher's graphics rows.
+    for setting in SETTINGS.iter().filter(|setting| !setting.ini_only() && setting.page != Page::Controller) {
         let page = match setting.page {
             Page::Picture => "picture",
             Page::Untested => "untested",
+            Page::Controller => "controller",
         };
         let (when, reason) = match setting.when {
             When::Now => ("live", ""),
