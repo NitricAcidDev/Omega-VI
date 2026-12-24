@@ -124,9 +124,58 @@ $art = @(
     '    })'
     '}'
 ) -join [Environment]::NewLine
+
+# Keyboard keys: the same Kenney art, one 128 px picture per key label. Each label is the
+# text the prompts use for that key (`prompts.rs` key_label), so a key the prompts name
+# picks its picture by that text.
+$keyLabels = [ordered]@{
+    'Shift' = 'shift'; 'Ctrl' = 'ctrl'; 'Alt' = 'alt'; 'Tab' = 'tab'; 'Caps' = 'capslock'
+    'Esc' = 'escape'; 'Space' = 'space'; 'Home' = 'home'; 'End' = 'end'; 'PgUp' = 'page_up'
+    'PgDn' = 'page_down'; 'Ins' = 'insert'; 'Del' = 'delete'
+    ([string][char]0x21B5) = 'return'; ([string][char]0x232B) = 'backspace'
+    ([string][char]0x2190) = 'arrow_left'; ([string][char]0x2191) = 'arrow_up'
+    ([string][char]0x2192) = 'arrow_right'; ([string][char]0x2193) = 'arrow_down'
+}
+foreach ($letter in [char[]]'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { $keyLabels[[string]$letter] = ([string]$letter).ToLower() }
+foreach ($digit in 0..9) { $keyLabels["$digit"] = "$digit" }
+foreach ($number in 1..12) { $keyLabels["F$number"] = "f$number" }
+
+$zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+try {
+    $keyRows = foreach ($label in $keyLabels.GetEnumerator()) {
+        $entry = $zip.GetEntry("key/keyboard_$($label.Value).png")
+        if (!$entry) { throw "Keyboard asset is missing for $($label.Key)." }
+        $stream = $entry.Open()
+        try {
+            $bitmap = [Drawing.Bitmap]::new($stream)
+            try {
+                if ($bitmap.Width -ne 128 -or $bitmap.Height -ne 128) {
+                    throw "Unexpected keyboard asset size for $($label.Key)."
+                }
+                $white, $red = Get-ColorRuns $bitmap $label.Key
+                '        "{0}" => (&[{1}], &[{2}]),' -f $label.Key, $white, $red
+            } finally { $bitmap.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+} finally { $zip.Dispose() }
+
+$keyArt = @(
+    '// Generated from Kenney Input Prompts (CC0) by New-OmegaMousePromptArt.ps1.'
+    'fn keyboard_runs(key: &str) -> Option<(&''static [Run], &''static [Run])> {'
+    '    Some(match key {'
+    $keyRows
+    '        _ => return None,'
+    '    })'
+    '}'
+) -join [Environment]::NewLine
+
 # The committed file has LF endings; this script's own are CRLF. A difference would change the
 # runner's fingerprint and leave the checkout modified, which the release packer refuses.
+$keyArt = $keyArt.Replace("`r`n", "`n")
 $art = $art.Replace("`r`n", "`n")
-if (!(Test-Path -LiteralPath $OutputPath) -or [IO.File]::ReadAllText($OutputPath) -cne $art) {
-    [IO.File]::WriteAllText($OutputPath, $art)
+$keyOutput = Join-Path (Split-Path -Parent $OutputPath) 'keyboard_art.generated.rs'
+foreach ($pair in @(@($OutputPath, $art), @($keyOutput, $keyArt))) {
+    if (!(Test-Path -LiteralPath $pair[0]) -or [IO.File]::ReadAllText($pair[0]) -cne $pair[1]) {
+        [IO.File]::WriteAllText($pair[0], $pair[1])
+    }
 }

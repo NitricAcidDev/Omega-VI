@@ -6,6 +6,7 @@ use super::CELL_TWIPS;
 type Run = (u8, u8, u8, u8);
 
 include!("mouse_art.generated.rs");
+include!("keyboard_art.generated.rs");
 
 pub(super) const HIGHLIGHT: [u8; 4] = [231, 50, 70, 255];
 
@@ -16,7 +17,8 @@ pub(super) fn picture(keys: &[&str]) -> Option<(Vec<Contour>, Vec<Contour>)> {
         ["WheelUp", "WheelDown"] | ["WheelDown", "WheelUp"] => "WheelVertical",
         _ => return None,
     };
-    let (white, red) = runs(key)?;
+    // Omega: a keyboard key's Kenney picture, after the mouse pictures.
+    let (white, red) = runs(key).or_else(|| keyboard_runs(key))?;
     Some((
         white.iter().map(rect).collect(),
         red.iter().map(rect).collect(),
@@ -81,6 +83,15 @@ mod tests {
         }
         for key in ["LMB", "RMB", "MMB", "M4", "M5", "WheelUp", "WheelDown"] {
             assert!(!picture(&[key]).unwrap().1.is_empty(), "{key}");
+        }
+    }
+
+    #[test]
+    fn every_keyboard_label_the_prompts_use_has_a_kenney_picture() {
+        for key in ["A", "Z", "0", "9", "F1", "F12", "Shift", "Ctrl", "Alt", "Tab", "Caps", "Esc", "Space",
+            "\u{21B5}", "\u{232B}", "\u{2190}", "\u{2191}", "\u{2192}", "\u{2193}", "Home", "End", "PgUp", "PgDn", "Ins", "Del"]
+        {
+            assert!(picture(&[key]).is_some(), "{key}");
         }
     }
 
