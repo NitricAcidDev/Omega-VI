@@ -34,14 +34,13 @@ the merge.
 
 The mod reads the keyboard and mouse itself, so the camera, clicks and keys reached the game
 behind the start menu and F1. While a menu or the loading gate has the input, its
-`GetForegroundWindow` and `GetAsyncKeyState` imports answer as for a background window with nothing
-held (`larp-hle/src/mod_input.rs`). A key still down as the menu closes is unread until released.
+`GetAsyncKeyState` and `GetRawInputData` imports answer with no key down and no mouse motion
+(`larp-hle/src/mod_input.rs`). A key still down as the menu closes is unread until released. The
+mouse wheel is not covered and may reach the game behind a menu.
 
-Slow capture reported (about 5 seconds at start, long after alt-tab), 23 December: **cause not
-confirmed**. Two delays of the first version of this block are removed (all input held up to 3
-seconds while any key stayed down; the mod's raw mouse thread left parked after the first menu).
-The log now says `controls mod: mouse capture` with each change, to compare with
-`window focus regained`. JF 1.4.0 is out; its notes name no capture fix. **Not yet tried in game.**
+The first version also told the mod that the window had lost focus. The mod is slow to take the
+mouse and keys back after that (reported: seconds after F1, and after alt-tab), so that is removed,
+23 December. **Not yet tried in game.** A real alt-tab is the mod's own handling and is unchanged.
 
 ## JF Native Controls mod card (23 December 2026)
 

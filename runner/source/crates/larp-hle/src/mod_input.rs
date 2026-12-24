@@ -1,24 +1,21 @@
 //! Keeps a controls mod (`mods\native_input.dll`) from reading input while one
 //! of our menus has it. The mod reads the keyboard and mouse itself and feeds
 //! the game directly, past the input the menus hold back. While blocked, its
-//! imports of `GetForegroundWindow` and `GetAsyncKeyState` answer as for a
-//! window in the background with nothing held, which is its own path for
-//! letting everything go. A key still down from using the menu stays unread
-//! until it is let go; every other key counts at once. Its `ClipCursor` is
-//! watched so the log shows when it captures the mouse.
+//! imports of `GetAsyncKeyState` and `GetRawInputData` answer with no key down
+//! and no mouse motion. It is not told that the window lost focus: it is slow
+//! to take the mouse and keys back after that. A key still down from using the
+//! menu stays unread until it is let go; every other key counts at once.
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows_sys::Win32::UI::WindowsAndMessaging::{ClipCursor, GetForegroundWindow};
+use windows_sys::Win32::UI::Input::{GetRawInputData, HRAWINPUT};
 
 static BLOCKED: AtomicBool = AtomicBool::new(false);
 /// The keys (a bit per virtual key) that were down when the menu closed.
 static SWALLOWED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
-static CAPTURED: AtomicBool = AtomicBool::new(false);
 
 fn swallow(key: i32) {
     SWALLOWED[(key >> 6) as usize & 3].fetch_or(1 << (key & 63), Ordering::Relaxed);
@@ -37,14 +34,6 @@ fn mods_view(key: i32, state: i16) -> i16 {
     state
 }
 
-unsafe extern "system" fn foreground_window() -> HWND {
-    if BLOCKED.load(Ordering::Relaxed) {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: a plain query.
-    unsafe { GetForegroundWindow() }
-}
-
 unsafe extern "system" fn async_key_state(key: i32) -> i16 {
     if BLOCKED.load(Ordering::Relaxed) {
         return 0;
@@ -53,13 +42,13 @@ unsafe extern "system" fn async_key_state(key: i32) -> i16 {
     mods_view(key, unsafe { GetAsyncKeyState(key) })
 }
 
-unsafe extern "system" fn clip_cursor(rect: *const RECT) -> i32 {
-    let captured = !rect.is_null();
-    if CAPTURED.swap(captured, Ordering::Relaxed) != captured {
-        tracing::info!(captured, "controls mod: mouse capture");
+unsafe extern "system" fn raw_input_data(input: HRAWINPUT, command: u32, data: *mut c_void, size: *mut u32, header: u32) -> u32 {
+    if BLOCKED.load(Ordering::Relaxed) {
+        // Nothing read: the mod takes no motion from it.
+        return 0;
     }
-    // SAFETY: the caller's own argument.
-    unsafe { ClipCursor(rect) }
+    // SAFETY: the caller's own arguments.
+    unsafe { GetRawInputData(input, command, data, size, header) }
 }
 
 /// Called every poll. `menu` is whether a menu of ours has the input.
@@ -82,7 +71,9 @@ pub(crate) fn update(menu: bool) {
         // SAFETY: plain queries.
         (1..=0xfe).filter(|&key| unsafe { GetAsyncKeyState(key) } < 0).for_each(swallow);
     }
-    BLOCKED.store(menu, Ordering::Relaxed);
+    if BLOCKED.swap(menu, Ordering::Relaxed) != menu {
+        tracing::info!(blocked = menu, "controls mod: input");
+    }
 }
 
 /// Points the imports of `module` at the functions above.
@@ -90,10 +81,9 @@ pub(crate) fn update(menu: bool) {
 /// # Safety
 /// `module` is the base of a loaded 64-bit PE image.
 unsafe fn hook(module: *mut u8) -> bool {
-    let swaps: [(&CStr, usize); 3] = [
-        (c"GetForegroundWindow", foreground_window as *const () as usize),
+    let swaps: [(&CStr, usize); 2] = [
         (c"GetAsyncKeyState", async_key_state as *const () as usize),
-        (c"ClipCursor", clip_cursor as *const () as usize),
+        (c"GetRawInputData", raw_input_data as *const () as usize),
     ];
     let mut done = true;
     for (name, to) in swaps {
