@@ -70,7 +70,8 @@ fn every_line_is_under_the_mouse_where_it_is_painted() {
         p.scene.scroll_to(scroll);
         for i in 0..p.scene.binds.len() {
             let at = row_at(&p, i);
-            let shows = inside(LIST, at);
+            // Only a whole row is painted at the foot.
+            let shows = inside(LIST, at) && at.1 + 19.0 <= LIST.3 + 0.5;
             assert_eq!(p.scene.spot(at) == Some(Spot::Bind(i)), shows, "{i} at {at:?}");
             if shows && at.1 + 12.0 < LIST.3 {
                 // The second place is the + once there is a first key.

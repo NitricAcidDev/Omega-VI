@@ -4,6 +4,7 @@
 //! reads it again once changed. Defaults and resets are the bindings the
 //! DLL ships (`crate::native::default_bindings`).
 
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MapVirtualKeyW};
 use std::path::{Path, PathBuf};
 
 use super::i18n::{self, tr};
@@ -82,8 +83,14 @@ const LAB: &str = SECTIONS[8];
 const ROWS: &[(&str, &str, Option<usize>, &[&str])] = &[
     ("bind-pause", GENERAL, None, &["Menu"]),
     ("bind-phone-answer", GENERAL, None, &["INPUT_PHONE_NOTIFICATION_ACCEPT"]),
-    ("bind-talk-friendly", GENERAL, None, &["INPUT_INTERACT_POS"]),
-    ("bind-talk-hostile", GENERAL, None, &["INPUT_INTERACT_NEG"]),
+    ("bind-talk-friendly", GENERAL, None, &["INPUT_INTERACT_POS", "INPUT_INTERACT_LOCKON_POS"]),
+    ("bind-talk-hostile", GENERAL, None, &["INPUT_INTERACT_NEG", "INPUT_INTERACT_LOCKON_NEG"]),
+    ("bind-rob", GENERAL, None, &["INPUT_INTERACT_LOCKON_ROB"]),
+    ("bind-talk-other", GENERAL, None, &["INPUT_INTERACT_LOCKON_A"]),
+    ("bind-target-info", GENERAL, None, &["INPUT_INTERACT_LOCKON_TARGET_INFO"]),
+    ("bind-binoculars", GENERAL, None, &["INPUT_INTERACT_LOCKON_STUDY_BINOCULARS"]),
+    ("bind-surrender", GENERAL, None, &["INPUT_SURRENDER"]),
+    ("bind-shove", GENERAL, None, &["INPUT_SHOVE"]),
     ("bind-pickup-carry", GENERAL, None, &["INPUT_PICKUP_CARRIABLE"]),
     ("bind-surface", GENERAL, None, &["INPUT_DIVE_ASCEND"]),
     ("bind-camera-view", GENERAL, None, &["CameraView"]),
@@ -101,7 +108,10 @@ const ROWS: &[(&str, &str, Option<usize>, &[&str])] = &[
     ("bind-next-character", GENERAL, None, &["INPUT_SCRIPT_RB", "INPUT_SWITCH_CHARACTER"]),
     ("bind-map", GENERAL, None, &["View"]),
     ("bind-minimap", GENERAL, None, &["DpadDown"]),
-    ("bind-interact", GENERAL, None, &["INPUT_CONTEXT", "INPUT_LOOT", "INPUT_LOOT2", "INPUT_CONTEXT_Y", "INPUT_INTERACT_LOCKON_Y", "INPUT_INTERACT_LOCKON_ROB", "INPUT_SHOP_BUY", "INPUT_MINIGAME_ACTION", "INPUT_SCRIPT_RDOWN"]),
+    ("bind-interact", GENERAL, None, &["INPUT_CONTEXT", "INPUT_CONTEXT_Y", "INPUT_INTERACT_LOCKON_Y", "INPUT_SCRIPT_RDOWN"]),
+    ("bind-loot", GENERAL, None, &["INPUT_LOOT", "INPUT_LOOT2"]),
+    ("bind-buy", GENERAL, None, &["INPUT_SHOP_BUY"]),
+    ("bind-minigame", GENERAL, None, &["INPUT_MINIGAME_ACTION"]),
     ("bind-gadgets", GENERAL, None, &["WeaponSlot7"]),
     ("bind-flashlight", GENERAL, None, &["WeaponFlashlight"]),
     ("bind-smoke", GENERAL, None, &["ItemSmoke"]),
@@ -495,6 +505,10 @@ pub(super) fn cap_text(key: &str) -> String {
         return format!("Num {n}");
     }
     if let Some(vk) = upper.strip_prefix("0X").and_then(|h| u8::from_str_radix(h, 16).ok()) {
+        // A punctuation key is called what this computer's keyboard layout prints on it.
+        if !cfg!(test) && let Some(mark) = printed(vk) {
+            return mark;
+        }
         let mark = match vk {
             0x14 => "Caps",
             0x21 => "PgUp",
@@ -520,6 +534,17 @@ pub(super) fn cap_text(key: &str) -> String {
         return mark.to_owned();
     }
     key.to_owned()
+}
+
+/// The character on a punctuation key in this computer's keyboard layout.
+fn printed(vk: u8) -> Option<String> {
+    if !matches!(vk, 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2) {
+        return None;
+    }
+    // SAFETY: a plain query.
+    let code = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_CHAR) };
+    // The top bit marks a dead key.
+    char::from_u32(code & 0x7FFF_FFFF).filter(|c| !c.is_control() && !c.is_whitespace()).map(String::from)
 }
 
 /// [`cap_text`] for a sentence: no line ends inside it.

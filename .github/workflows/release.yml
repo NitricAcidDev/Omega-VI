@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/AppData/Local/Omega/Omega-RunnerNG
-          key: omega-runner-v2-${{ runner.os }}-${{ hashFiles('runner/source/**', 'runner/manifest.json', 'tools/omega-launcher/OmegaLauncher.csproj', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/Get-OmegaRunnerRuntimes.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
+          key: omega-runner-v2-${{ runner.os }}-${{ hashFiles('runner/source/**', 'runner/native-input/**', 'runner/manifest.json', 'tools/omega-launcher/OmegaLauncher.csproj', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/Get-OmegaRunnerRuntimes.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
       - name: Install the Rust toolchain
         if: steps.runner-cache.outputs.cache-hit != 'true'
         working-directory: runner/source

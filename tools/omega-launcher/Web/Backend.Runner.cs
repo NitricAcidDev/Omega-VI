@@ -468,7 +468,7 @@ internal sealed partial class Backend
         // Single player only: a multiplayer session never has VISE beside the runner.
         if (PrepareVise(slot, storyStart && !viMp) is { } viseError) return new { toast = viseError };
         // Omega's own native keys (runner\native-input, built beside the runner): Story only.
-        if (storyStart && !viMp && settings.NativeBinds && File.Exists(Path.Combine(slot, "native-binds", "omega_input.dll")))
+        if (storyStart && !viMp && settings.NativeKeys && HasNativeKeys(slot))
         {
             start.Environment["OMEGA_NATIVE_BINDS"] = "1";
             start.Environment["OMEGA_NATIVE_BINDS_DATA"] = ModFolders.Resolve("native-binds");
@@ -581,5 +581,24 @@ internal sealed partial class Backend
         }
         foreach (string directory in Directory.EnumerateDirectories(source))
             CopyPreviewDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+    }
+
+    /// Whether the runner in `slot` has Omega's native keys beside it. A runner installed from a release
+    /// package has none yet: the released launcher carries them and puts them there.
+    private static bool HasNativeKeys(string slot)
+    {
+        string dll = Path.Combine(slot, "native-binds", "omega_input.dll");
+        if (File.Exists(dll)) return true;
+        using var carried = typeof(Backend).Assembly.GetManifestResourceStream("native-keys.dll");
+        if (carried is null) return false;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+            string pending = dll + ".pending";
+            using (var file = File.Create(pending)) carried.CopyTo(file);
+            File.Move(pending, dll);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 }

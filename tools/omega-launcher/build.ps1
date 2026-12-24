@@ -1,4 +1,4 @@
-param([string]$OutputDirectory, [switch]$SelfContained)
+param([string]$OutputDirectory, [switch]$SelfContained, [string]$NativeKeysDll)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $obj = Join-Path $PSScriptRoot 'obj'
@@ -12,6 +12,7 @@ $version = @()
 if (!$LASTEXITCODE -and $count -and $commit) {
     $version = @("-p:OmegaVersion=$count", "-p:OmegaCommit=$commit", "-p:OmegaSourceCommit=$sourceCommit")
 }
+if ($NativeKeysDll) { $version += "-p:NativeKeysDll=$((Resolve-Path -LiteralPath $NativeKeysDll).Path)" }
 $output = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $repo 'target/omega-launcher' }
 $selfContainedArg = if ($SelfContained) { 'true' } else { 'false' }
 dotnet publish (Join-Path $PSScriptRoot 'OmegaLauncher.csproj') @version -c Release -r win-x64 --self-contained $selfContainedArg -p:PublishSingleFile=true -p:NuGetAudit=false --ignore-failed-sources -o $output

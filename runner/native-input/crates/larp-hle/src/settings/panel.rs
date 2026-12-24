@@ -819,6 +819,7 @@ impl Scene {
         let y = at.1 - LIST.1 + self.scroll;
         match self.placed().into_iter().find(|(l, top)| y >= *top && y < top + l.height()) {
             None | Some((Line::Head(_), _)) => Spot::Blank,
+            Some((line, top)) if top + line.height() - self.scroll > LIST.3 - LIST.1 + 0.5 => Spot::Blank,
             Some((Line::ResetAll, _)) => Spot::ResetAll,
             Some((Line::Bind(i), top)) => match row_buttons(top + LIST.1 - self.scroll).iter().position(|r| inside(*r, at)) {
                 Some(0) => Spot::Default(i),

@@ -405,7 +405,8 @@ fn list(b: &mut Brush, s: &Scene) {
     }
     for (line, y) in placed {
         let y = LIST.1 + y - s.scroll;
-        if y + line.height() <= LIST.1 || y >= LIST.3 {
+        // A line that would be cut off at the foot waits for the scroll to bring it whole.
+        if y + line.height() <= LIST.1 || y + line.height() > LIST.3 + 0.5 {
             continue;
         }
         match line {
