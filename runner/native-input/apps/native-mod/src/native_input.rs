@@ -709,12 +709,13 @@ fn keypad_hashes() -> &'static ([u32; 4], u32) {
     H.get_or_init(|| (crate::native_keypad::MOVES.map(action_hash), action_hash(crate::native_keypad::PRESS)))
 }
 
-/// The four moves and the press are on, and no arcade game's own.
+/// The moves (the D-pad's, or the left stick's as at a safe) and the press are on, and no arcade game's own, nor a
+/// game that turns or holds the stick.
 fn keypad_on(on: impl Fn(u32) -> bool) -> bool {
     static GAMES: OnceLock<Vec<u32>> = OnceLock::new();
     let (moves, press) = keypad_hashes();
     let games = GAMES.get_or_init(|| crate::native_keypad::GAMES.iter().map(|name| action_hash(name)).collect());
-    moves.iter().all(|&h| on(h)) && on(*press) && !games.iter().any(|&h| on(h))
+    (moves.iter().all(|&h| on(h)) || dial_axes().iter().all(|&h| on(h))) && on(*press) && !no_dial_hashes().iter().any(|&h| on(h)) && !games.iter().any(|&h| on(h))
 }
 
 /// Whether `action` is held on such a screen: `Some` for its moves, which are the steps' alone, and for a press.
@@ -2124,7 +2125,7 @@ fn bind_keyboard() {
     unlock(base + SYSTEM_LOCK);
     crate::prompt_rebind::note_prying(prying);
     let other = no_dial_hashes().iter().any(|h| active.contains(h));
-    let keypad = keypad_on(|h| active.contains(&h));
+    let keypad = !mouse_game() && keypad_on(|h| active.contains(&h));
     if KEYPAD_ACTIVE.swap(keypad, Ordering::Relaxed) != keypad {
         tracing::info!(on = keypad, "native input: keypad (keys, digits and the mouse as single steps)");
     }
@@ -2626,6 +2627,11 @@ fn touch_out() -> bool {
     PHONE_OUT.load(Ordering::Relaxed) || PAGE_UP.load(Ordering::Relaxed)
 }
 
+/// A game whose stick is the mouse is up. The wheel's scroll is on at a cash machine too, and is none.
+fn mouse_game() -> bool {
+    pointing_active(true).is_some_and(|mode| mode != PointMode::Scroll)
+}
+
 /// After a mapping scan. `locked`: on foot, and the title does not let the player walk.
 fn note_page(locked: bool, active: &std::collections::HashSet<u32>) {
     use std::io::Write as _;
@@ -2633,7 +2639,7 @@ fn note_page(locked: bool, active: &std::collections::HashSet<u32>) {
     static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let front = our_window_in_front() && larp_hle::native::mouse_captured();
     let menu = larp_hle::native::game_menu() || larp_hle::native::shop_menu() || script_menu() || larp_hle::native::wheel_shown() || CAMERA_MENU.load(Ordering::Relaxed);
-    let game = pointing_active(true).is_some() || GYM_ACTIVE.load(Ordering::Relaxed) || GOLF_ACTIVE.load(Ordering::Relaxed);
+    let game = mouse_game() || GYM_ACTIVE.load(Ordering::Relaxed) || GOLF_ACTIVE.load(Ordering::Relaxed);
     let other = PHONE_OUT.load(Ordering::Relaxed) || PHONE_IN_HAND.load(Ordering::Relaxed) || viewfinder() || DRIVING.load(Ordering::Relaxed);
     let may = (locked || KEYPAD_ACTIVE.load(Ordering::Relaxed)) && front && !menu && !game && !other;
     let page = may && larp_hle::mouselook::phone::page_there();
@@ -2642,20 +2648,22 @@ fn note_page(locked: bool, active: &std::collections::HashSet<u32>) {
     }
     // What such a screen is made of, once each and only after a moment: `pages.log`, on this computer.
     let mut since = SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !may {
+    // Also when something keeps the finger off it.
+    let like = locked && !other && active.contains(&action_hash("INPUT_GAME_MENU_UP")) && our_window_in_front();
+    if !(may || like) {
         *since = None;
         return;
     }
     let now = std::time::Instant::now();
     let first = *since.get_or_insert(now);
-    if now.duration_since(first) < std::time::Duration::from_secs(2) || !(page || KEYPAD_ACTIVE.load(Ordering::Relaxed)) {
+    if now.duration_since(first) < std::time::Duration::from_secs(2) || !(page || like || KEYPAD_ACTIVE.load(Ordering::Relaxed)) {
         return;
     }
     // Looked at once for each time it is up.
     *since = Some(now + std::time::Duration::from_secs(3600));
     let mut hashes: Vec<u32> = active.iter().copied().collect();
     hashes.sort_unstable();
-    let text = format!("page {page} keypad {}\n{}controls {hashes:08x?}\n", KEYPAD_ACTIVE.load(Ordering::Relaxed), larp_hle::mouselook::phone::describe_page());
+    let text = format!("page {page} may {may} locked {locked} front {front} menu {menu} ({:?}) game {game} keypad {}\n{}controls {hashes:08x?}\n", larp_hle::mouselook::menu_or_paused(), KEYPAD_ACTIVE.load(Ordering::Relaxed), larp_hle::mouselook::phone::describe_page());
     let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if seen.len() >= 12 || seen.contains(&text) {
         return;
@@ -4780,3 +4788,23 @@ mod pointing_tests {
     }
 }
 
+
+#[cfg(test)]
+mod keypad_tests {
+    use super::{action_hash, keypad_on};
+
+    #[test]
+    fn a_keypad_is_told_from_the_stick_games() {
+        let on = |names: &[&str]| {
+            let set: Vec<u32> = names.iter().map(|n| action_hash(n)).collect();
+            keypad_on(|h| set.contains(&h))
+        };
+        let stick = ["INPUT_MINIGAME_MOVE_LR", "INPUT_MINIGAME_MOVE_UD"];
+        assert!(on(&[&stick[..], &["INPUT_MINIGAME_ACTION"]].concat()));
+        assert!(on(&[&crate::native_keypad::MOVES[..], &["INPUT_MINIGAME_ACTION"]].concat()));
+        assert!(!on(&stick), "the coffee table's screws");
+        assert!(!on(&[&stick[..], &["INPUT_MINIGAME_ACTION", "INPUT_SCRIPT_LT"]].concat()));
+        assert!(!on(&[&stick[..], &["INPUT_MINIGAME_ACTION", "INPUT_MINIGAME_ARCADE_PAUSE"]].concat()));
+        assert!(!on(&["INPUT_MINIGAME_ACTION"]), "on foot");
+    }
+}
