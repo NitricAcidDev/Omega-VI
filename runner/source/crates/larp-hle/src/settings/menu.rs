@@ -962,6 +962,16 @@ fn keep_in_view(s: &mut State) {
 fn change_launcher(s: &mut State, i: usize, forward: bool) {
     let row = &launcher_rows::ROWS[i];
     s.menu.note = Some(match row.step(forward) {
+        // The overlay's size also changes now, not only at the next start.
+        Ok(()) if row.key == "OMEGA_FPS_LINE" => {
+            use larp_gpu::overlay::perf::{self, Size};
+            perf::set_size(match row.choices[row.current()].0 {
+                "0" => Size::Off,
+                "compact" => Size::Compact,
+                _ => Size::Simple,
+            });
+            "Saved in the launcher's settings.".to_owned()
+        }
         Ok(()) => {
             "Saved in the launcher's settings for the next start.".to_owned()
         }
@@ -969,7 +979,7 @@ fn change_launcher(s: &mut State, i: usize, forward: bool) {
     });
 }
 
-/// The stats key: off, simple, full. The launcher gives the starting size
+/// The stats key: off, compact, simple, full. The launcher gives the starting size
 /// (`LARP_PERF_OVERLAY`); without it the size is kept in the settings file.
 pub(crate) fn cycle_overlay() {
     use larp_gpu::overlay::perf::{self, Size};

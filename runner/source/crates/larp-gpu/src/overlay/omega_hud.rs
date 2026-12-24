@@ -363,9 +363,55 @@ pub(super) fn mark(picture: &mut Picture, x: u32, y: u32, side: u32) {
     }
 }
 
+/// The compact card: the headline alone.
+pub(super) fn is_compact(panel: &Panel) -> bool {
+    matches!(panel.rows.as_slice(), [row] if row.band == Band::Head)
+}
+
+/// How much of its background the compact card keeps over the picture.
+pub(super) const COMPACT_SOLID: f32 = 0.35;
+
+/// "34 FPS", and the rate with frame generation while it runs, in one line.
+fn compact(panel: &Panel, width: u32, height: u32) -> Option<Card> {
+    const HIGH: f32 = 26.0;
+    const EDGE: f32 = 8.0;
+    let t = theme();
+    let mut spans = panel.rows[0].spans.iter().filter(|span| !span.text.ends_with(" ms"));
+    let rate = spans.next().map_or("-", |span| span.text.as_str());
+    let rate = rate.split('.').next().unwrap_or(rate);
+    let shown = spans.find_map(|span| span.text.strip_prefix("FG "));
+    let number = TextStyle::new(Face::Bold, 17.0);
+    let unit = TextStyle::new(Face::SemiBold, 11.0);
+    // Room for two digits at least, so the card does not change width with each.
+    let room = |text: &str| measure(text, number).max(measure("00", number));
+    let mut wide = 2.0 * EDGE + room(rate) + 4.0 + measure("FPS", unit);
+    if let Some(shown) = shown {
+        wide += 9.0 + measure("FG", unit) + 4.0 + room(shown);
+    }
+    let size = Size::new(wide.ceil(), HIGH);
+    let scale = (ui_scale(height) as f32 / 100.0)
+        .min(width as f32 / (size.width + 2.0 * INSET))
+        .min(height as f32 / (size.height + 2.0 * INSET));
+    if scale < 0.5 {
+        return None;
+    }
+    let mut c = Canvas::new(size, scale, t.bg);
+    let middle = HIGH / 2.0;
+    let x = left(&mut c, EDGE, middle, rate, number, t.fg) + 4.0;
+    let x = left(&mut c, x, middle + 1.0, "FPS", unit, t.fg);
+    if let Some(shown) = shown {
+        let x = left(&mut c, x + 9.0, middle + 1.0, "FG", unit, t.ok) + 4.0;
+        left(&mut c, x, middle, shown, number, t.ok);
+    }
+    Some(finish(c, size, scale, 7.0, (INSET * scale).round() as u32))
+}
+
 /// The card for `panel` on a `width` x `height` output; `None` where it would
 /// not be readable.
 pub(super) fn draw(panel: &Panel, width: u32, height: u32) -> Option<Card> {
+    if is_compact(panel) {
+        return compact(panel, width, height);
+    }
     let t = theme();
     // Only the short card has no section rules.
     let full = panel.rows.iter().any(|row| row.band == Band::Rule);
@@ -412,6 +458,21 @@ mod tests {
 
     /// A panel like the sampler's. With `OMEGA_HUD_PREVIEW=<folder>` set, both
     /// cards are also written there as PPM pictures.
+    #[test]
+    fn the_compact_card_is_one_small_line() {
+        let panel = Panel {
+            columns: 30,
+            rows: vec![Row { band: Band::Head, spans: vec![span("34.0", Tone::Heading), span("FG 139", Tone::Now), span("28.7 ms", Tone::Value)] }],
+        };
+        let card = draw(&panel, 1920, 1080).expect("fits");
+        assert!(card.picture.width < 220 && card.picture.height < 50);
+        if let Some(folder) = std::env::var_os("OMEGA_HUD_PREVIEW") {
+            let mut out = format!("P6 {} {} 255\n", card.picture.width, card.picture.height).into_bytes();
+            out.extend(card.picture.pixels.iter().flatten());
+            std::fs::write(std::path::Path::new(&folder).join("compact.ppm"), out).unwrap();
+        }
+    }
+
     #[test]
     fn short_and_full_cards_fit_a_1080p_output() {
         let head = Row {

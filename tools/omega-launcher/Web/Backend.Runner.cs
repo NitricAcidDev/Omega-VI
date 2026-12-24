@@ -393,7 +393,7 @@ internal sealed partial class Backend
         if (fileValues.GetValueOrDefault("OMEGA_MOUSE_KEYBOARD") == "0")
             start.Environment["LARP_MNK"] = "0";
         start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" :
-            fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") == "0" ? "0" : "simple";
+            fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") switch { "0" => "0", "compact" => "compact", _ => "simple" };
         start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
         start.Environment["OMEGA_FG_FPS_CAP"] = fileValues.GetValueOrDefault("OMEGA_FG_FPS_CAP", "");
         start.Environment["OMEGA_PANEL_SEE"] = fileValues.GetValueOrDefault("OMEGA_PANEL_SEE", "");
