@@ -1325,7 +1325,7 @@ const SHORT_GRAPHICS_HELP = {
   display_mode: "Switch between borderless and windowed. F11 also switches in game.",
   upscaler: "Choose DLSS, FSR, XeSS, or the game’s upscaler.",
   upscaler_mode: "Sets the internal render size.",
-  frame_generation: "Adds generated frames between rendered frames.",
+  frame_generation: "Adds generated frames between rendered frames. With DLSS, more than 2x needs an RTX 50 series card.",
   frame_generator: "Chooses which technology generates frames. Auto picks a supported option.",
   frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
   reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",

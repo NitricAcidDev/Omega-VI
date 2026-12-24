@@ -169,7 +169,7 @@ fn limit(live: &Live, c: Choice) -> Report {
         (Backend::Fsr, _) => format!("FSR supports up to {most}x."),
         (Backend::Xess, _) => format!("XeSS supports up to {most}x on this GPU."),
         (Backend::Dlss, DlssStack::Native) if most == 2 => {
-            "On RTX 40, 3x and 4x need Unlock frame generation in the launcher and a restart.".into()
+            "More than 2x needs an RTX 50 series card.".into()
         }
         (Backend::Dlss, DlssStack::Int8) => format!("DLSS INT8 supports up to {most}x on this GPU."),
         (Backend::Dlss, _) => format!("DLSS supports up to {most}x on this GPU and driver."),
@@ -337,7 +337,7 @@ mod tests {
         }
         for (live, stack, backend, part) in [
             (&unlocked, DlssStack::Unlocker, Backend::Fsr, "FSR supports up to 2x"),
-            (&native, DlssStack::Native, Backend::Dlss, "need Unlock frame generation"),
+            (&native, DlssStack::Native, Backend::Dlss, "needs an RTX 50 series card"),
             (&native, DlssStack::Int8, Backend::Dlss, "DLSS INT8 supports up to 2x"),
             (&native, DlssStack::Unlocker, Backend::Dlss, "GPU and driver"),
         ] {

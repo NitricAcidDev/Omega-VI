@@ -1151,7 +1151,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Adds frames between rendered frames. 5x and 6x require supported DLSS hardware and runtime. FSR is 2x and XeSS is up to 4x on Intel Arc.",
+        about: "Adds frames between rendered frames. With DLSS, more than 2x needs an RTX 50 series card. FSR is 2x and XeSS is up to 4x on Intel Arc.",
         target: Target::FrameGeneration,
         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
         when: When::Now,
