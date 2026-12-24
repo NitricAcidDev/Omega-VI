@@ -20,9 +20,13 @@ built and unit tested, **not yet tried in game**.
 **FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
 compact line is **not yet built or tried in game**.
 
-Water pixels are now black in Ray Reconstruction's albedo guides (`OMEGA_WATER_ALBEDO=0` restores
-it), and with raw reflections the automatic brightness bias mask, which flickered as specks on
-water at night, is skipped (`LARP_DLSS_BIAS_MASK=fallback` restores it).
+Two water changes (black albedo guide, no brightness bias mask with raw reflections) were tried
+and removed: the owner saw large dark areas on open water, which stayed with them removed, so
+they were not the cause. The night specks and far water fuzz they aimed at are still open.
+
+The owner puts the dark areas down to raw reflections or a patch with them. With raw reflections
+on, Omega's reflection tuning now leaves the reflection trace distance at the game's own, not 3x
+(`OMEGA_RT_DENOISE_FAR=1` keeps 3x). This is a **hypothesis, not yet built or seen in game**.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 
