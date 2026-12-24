@@ -5,9 +5,6 @@
 //! (credited in the README, GPL-3.0-or-later, checked there against
 //! this retail build): a shorter history ramp (the blend floor stays, so moonlit glitter does not pulse), a higher
 //! roughness floor and 3x trace distance (fewer misses to the sky fallback).
-//! With raw reflections the trace distance stays the title's own: its rays go to
-//! Ray Reconstruction unfiltered, and large dark areas showed on open water with
-//! the longer distance. `OMEGA_RT_DENOISE_FAR=1` keeps 3x there too.
 //! Each global is written only while it holds the shipped value, so anything else
 //! that changed it wins. Off unless `OMEGA_RT_DENOISE=1`: without it the title keeps its values.
 
@@ -109,17 +106,6 @@ fn thin_probes_on() -> bool {
     *ON.get_or_init(|| !std::env::var("OMEGA_THIN_PROBES").is_ok_and(|v| v.trim() == "0"))
 }
 
-fn far_in_raw() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| chosen(std::env::var("OMEGA_RT_DENOISE_FAR").ok().as_deref()))
-}
-
-/// The trace distances to replace and what to write: with raw reflections the
-/// title's own again, in case ours went in before those were set up.
-fn trace_swap(raw: bool, far_in_raw: bool) -> ([f32; 4], [f32; 4]) {
-    if raw && !far_in_raw { (CRISP_TRACE4, STOCK_TRACE4) } else { (STOCK_TRACE4, CRISP_TRACE4) }
-}
-
 fn tick(base: usize) {
     // SAFETY: the retail image (the hash was checked), whose globals these are.
     unsafe {
@@ -129,8 +115,7 @@ fn tick(base: usize) {
         if !long {
             swap(base, SR_MIN_ALPHA2, STOCK_MIN_ALPHA2, CRISP_MIN_ALPHA2);
         }
-        let (from, to) = trace_swap(larp_hle::beer::armed(), far_in_raw());
-        swap(base, SR_TRACE4, from, to);
+        swap(base, SR_TRACE4, STOCK_TRACE4, CRISP_TRACE4);
         if thin_probes_on() {
             thin_probes(base);
         }
@@ -186,14 +171,6 @@ mod tests {
         assert_eq!(ramp(true, ramp_of(Some(" 1 "))), 1.0);
         for junk in [None, Some(""), Some("0"), Some("9"), Some("2.5"), Some("off")] {
             assert_eq!(ramp_of(junk), None, "{junk:?}");
-        }
-    }
-
-    #[test]
-    fn raw_reflections_keep_the_title_trace_distance() {
-        assert_eq!(trace_swap(true, false), (CRISP_TRACE4, STOCK_TRACE4));
-        for (raw, far) in [(false, false), (false, true), (true, true)] {
-            assert_eq!(trace_swap(raw, far), (STOCK_TRACE4, CRISP_TRACE4));
         }
     }
 
