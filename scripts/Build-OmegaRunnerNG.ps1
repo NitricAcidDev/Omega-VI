@@ -57,7 +57,6 @@ if (!$NeuralRenderingDll) {
     $NeuralRenderingDll = Expand-RunnerTokens $manifest.package.neuralRendering.defaultSource @{ localappdata = $env:LOCALAPPDATA }
 }
 $neuralRenderingHash = $manifest.package.neuralRendering.sha256
-$prefix = $manifest.slot.prefix
 $preview = Join-Path $env:LOCALAPPDATA $manifest.slot.install
 $build = Resolve-RunnerBuildDirectory $project $manifest
 
@@ -92,7 +91,7 @@ try {
     $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '') + ':' + $releaseVersion
     if ($IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
         $current = [IO.File]::ReadAllText($selection).Trim()
-        if ($current -cmatch "^$prefix-$hash-[a-f0-9]{8}$" -and (Test-RunnerSlot (Join-Path $preview $current) $signature $manifest.package.requiredFiles)) {
+        if ((Test-RunnerSlotName $current) -and (Test-RunnerSlot (Join-Path $preview $current) $signature $manifest.package.requiredFiles)) {
             Write-Host "Runner NG already current ($hash)"
             return
         }
@@ -187,7 +186,8 @@ END
     Assert-Idle
     $binary = $manifest.build.binary
     $exe = Join-Path $cargoTarget "$($manifest.build.target)\release\$binary"
-    $version = "$prefix-$hash-" + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $commit = Get-RunnerCommit $project $hash
+    $version = New-RunnerSlotName $preview $commit.Number $commit.Commit
     $slot = Join-Path $preview $version
     New-Item -ItemType Directory -Path $slot | Out-Null
     $tokens.slot = $slot
@@ -228,7 +228,7 @@ END
 
     if (!$RuntimeDirectory) {
         $roots = @($preview) + @(@($manifest.slot.legacyRuntimeRoots) | Where-Object { $_ } | ForEach-Object { Join-Path $env:LOCALAPPDATA $_ })
-        $RuntimeDirectory = Find-RunnerSlot $roots $prefix
+        $RuntimeDirectory = Find-RunnerSlot $roots
     }
     if ($RuntimeDirectory) {
         foreach ($name in $manifest.package.runtimes.reuse) {
@@ -280,7 +280,7 @@ END
         signature = $signature
         files = $files
         shaderCacheRevision = $cacheRevision
-        shaderCacheUpdate = Get-ShaderCacheUpdate $preview $prefix $cacheRevision
+        shaderCacheUpdate = Get-ShaderCacheUpdate $preview $cacheRevision
     } | ConvertTo-Json -Depth 4 |
         Set-Content -LiteralPath (Join-Path $slot 'installed.json') -Encoding utf8
     $pending = Join-Path $preview "$version.txt"

@@ -5,8 +5,7 @@
   "note": "Everything the runner build needs to know: where the code is (runner/source, edited directly; the pinned upstream commit it started from is kept for credit) and how the result is packaged. scripts/Build-OmegaRunnerNG.ps1 reads this file. See docs/runner-build.md.",
 
   "slot": {
-    "prefix": "v063",
-    "note": "Installed builds are folders named <prefix>-<hash>-<id>. The launcher and the release packer match this prefix, so it stays.",
+    "note": "Installed builds are folders named Omega-RunnerNG-V<commit count>+<commit>, or Omega-RunnerNG-V<release> when installed on Stable.",
     "install": "Omega\\Omega-RunnerNG",
     "legacyRuntimeRoots": ["Omega\\vodka-runner"]
   },

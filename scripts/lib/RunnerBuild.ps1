@@ -24,7 +24,6 @@ function Read-RunnerManifest([string]$Path) {
         $problems.Add('shaderCacheRevision must be a nonnegative integer')
     }
     if ($manifest.schema -ne 1) { $problems.Add("schema must be 1, not '$($manifest.schema)'") }
-    if ($manifest.slot.prefix -cnotmatch '^v\d+$') { $problems.Add('slot.prefix must look like v063') }
     if (!(Test-SafeRelativePath $manifest.slot.install)) { $problems.Add('slot.install must be a relative folder') }
     if (!(Test-SafeRelativePath $manifest.build.directory)) { $problems.Add('build.directory must be a relative folder') }
     foreach ($legacy in @($manifest.build.legacyDirectories)) {
@@ -72,11 +71,37 @@ function Read-RunnerManifest([string]$Path) {
     return $manifest
 }
 
-function Get-ShaderCacheUpdate([string]$Root, [string]$Prefix, [int]$Revision) {
+# An installed build's folder: Omega-RunnerNG-V<commit count>+<commit> (Nightly and builds made
+# here) or Omega-RunnerNG-V<release> (Stable), with -2, -3... when that name is taken. Installs
+# from before these names are v063-<hash>-<id>.
+$RunnerSlotPattern = '\A(?:v063-[a-f0-9]{16}-[a-f0-9]{8}|Omega-RunnerNG-V(?:[0-9]{1,8}\+[a-f0-9]{7,12}|[0-9]{1,4}(?:\.[0-9]{1,4}){2})(?:-[0-9]{1,4})?)\z'
+
+function Test-RunnerSlotName([string]$Name) { return $Name -cmatch $RunnerSlotPattern }
+
+# A folder name for a new build of this commit that nothing in $Root has yet.
+function New-RunnerSlotName([string]$Root, [string]$Number, [string]$Commit) {
+    $name = "Omega-RunnerNG-V$Number+$Commit"
+    $free = $name
+    for ($i = 2; Test-Path -LiteralPath (Join-Path $Root $free); $i++) { $free = "$name-$i" }
+    return $free
+}
+
+# The commit count and short commit of the checkout. 0 and the build hash without Git.
+function Get-RunnerCommit([string]$Project, [string]$Hash) {
+    $number = $null; $commit = $null
+    if (Test-Path -LiteralPath (Join-Path $Project '.git')) {
+        $number = git -C $Project rev-list --count HEAD
+        $commit = git -C $Project rev-parse --short=7 HEAD
+    }
+    if (!$number -or !$commit) { $number = '0'; $commit = $Hash.Substring(0, 7) }
+    return @{ Number = "$number"; Commit = "$commit" }
+}
+
+function Get-ShaderCacheUpdate([string]$Root, [int]$Revision) {
     $selection = Join-Path $Root 'current.txt'
     if (!(Test-Path -LiteralPath $selection -PathType Leaf)) { return $false }
     $current = [IO.File]::ReadAllText($selection).Trim()
-    if ($current -cnotmatch ('^' + [regex]::Escape($Prefix) + '-[a-f0-9]{16}-[a-f0-9]{8}$')) { return $false }
+    if (!(Test-RunnerSlotName $current)) { return $false }
     $slot = Join-Path $Root $current
     if (!(Test-Path -LiteralPath (Join-Path $slot 'omega.exe') -PathType Leaf)) { return $false }
     $installed = Join-Path $slot 'installed.json'
@@ -459,12 +484,12 @@ function Test-RunnerSlot([string]$Path, [string]$Signature, [string[]]$RequiredF
 }
 
 # The selected slot's folder, in the install root or an older one. $null when none is installed.
-function Find-RunnerSlot([string[]]$Roots, [string]$Prefix) {
+function Find-RunnerSlot([string[]]$Roots) {
     foreach ($root in $Roots) {
         $currentFile = Join-Path $root 'current.txt'
         if (!(Test-Path -LiteralPath $currentFile -PathType Leaf)) { continue }
         $name = [IO.File]::ReadAllText($currentFile).Trim()
-        if ($name -cmatch ('^' + [regex]::Escape($Prefix) + '-[a-f0-9]{16}-[a-f0-9]{8}$')) {
+        if (Test-RunnerSlotName $name) {
             $candidate = Join-Path $root $name
             if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
         }

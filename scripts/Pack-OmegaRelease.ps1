@@ -27,17 +27,18 @@ if (!$PublishedRunner) {
 if (!$RunnerDirectory) {
     $runners = Join-Path $env:LOCALAPPDATA $manifest.slot.install
     $selected = [IO.File]::ReadAllText((Join-Path $runners 'current.txt')).Trim()
-    if ($selected -cnotmatch ('^' + $manifest.slot.prefix + '-[a-f0-9]{16}-[a-f0-9]{8}$')) { throw 'No valid Runner NG build is selected.' }
+    if (!(Test-RunnerSlotName $selected)) { throw 'No valid Runner NG build is selected.' }
     $RunnerDirectory = Join-Path $runners $selected
 }
 $slot = (Resolve-Path -LiteralPath $RunnerDirectory).Path
 $slotName = Split-Path -Leaf $slot
-if ($slotName -cnotmatch ('^' + $manifest.slot.prefix + '-([a-f0-9]{16})-[a-f0-9]{8}$')) { throw 'Select a built Runner NG slot.' }
-$build = $Matches[1]
+if (!(Test-RunnerSlotName $slotName)) { throw 'Select a built Runner NG slot.' }
 $revision = $plan.Base.commit
+$installed = Get-Content -LiteralPath (Join-Path $slot 'installed.json') -Raw | ConvertFrom-Json
+# The signature starts with the build hash.
+$build = if ("$($installed.signature)" -cmatch '\A[a-f0-9]{16}') { $Matches[0] }
 if ($build -cne $plan.Hash) { throw 'The selected runner was built from different patches. Build this revision before packaging.' }
 
-$installed = Get-Content -LiteralPath (Join-Path $slot 'installed.json') -Raw | ConvertFrom-Json
 $cacheRevision = [int]$installed.shaderCacheRevision
 if ($cacheRevision -ne [int]$manifest.shaderCacheRevision) { throw 'Build the runner with the current shader cache revision before packaging.' }
 $coreFiles = @('omega.exe', 'graphics.tsv', 'LICENSE', 'licenses/D3D12MA-LICENSE.txt',
@@ -106,7 +107,10 @@ try {
             }
             $writer = [IO.StreamWriter]::new($zip.CreateEntry('package.json').Open(), [Text.UTF8Encoding]::new($false))
             try {
-                $writer.Write((([ordered]@{ build = $build; files = $hashes; shaderCacheRevision = $cacheRevision }) | ConvertTo-Json -Depth 4))
+                # The launcher names the installed folder after these.
+                $commit = Get-RunnerCommit $repo $build
+                $writer.Write((([ordered]@{ build = $build; files = $hashes; shaderCacheRevision = $cacheRevision
+                    number = [int]$commit.Number; commit = $commit.Commit; version = $launcherVersion }) | ConvertTo-Json -Depth 4))
             } finally { $writer.Dispose() }
         } finally { $zip.Dispose() }
     }

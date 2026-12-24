@@ -9,7 +9,9 @@ namespace OmegaLauncher;
 internal static class RunnerPackage
 {
     internal const string FileName = "Omega Runner NG.zip";
-    internal const string SlotNamePattern = @"\Av063-([a-f0-9]{16})-[a-f0-9]{8}\z";
+    /// Omega-RunnerNG-V&lt;commit count&gt;+&lt;commit&gt; or Omega-RunnerNG-V&lt;release&gt; (-2, -3... when
+    /// taken), and v063-&lt;hash&gt;-&lt;id&gt; from before these names. Matches scripts/lib/RunnerBuild.ps1.
+    internal const string SlotNamePattern = @"\A(?:v063-[a-f0-9]{16}-[a-f0-9]{8}|Omega-RunnerNG-V(?:[0-9]{1,8}\+[a-f0-9]{7,12}|[0-9]{1,4}(?:\.[0-9]{1,4}){2})(?:-[0-9]{1,4})?)\z";
     internal static string Root => Path.Combine(OmegaPaths.Root, RunnerFolder.Name);
     /// The folder the player chose for it, if any: Root is then a link to that folder.
     internal static RunnerFolder Folder => new(Root, StorageLocation.Current);
@@ -21,14 +23,13 @@ internal static class RunnerPackage
     // The manifest has a relative filename and a SHA-256 digest for every entry.
     private const int MaxManifestBytes = MaxPackageEntries * 192;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private sealed record Package(string Build, Dictionary<string, string> Files, int ShaderCacheRevision = 0);
+    private sealed record Package(string Build, Dictionary<string, string> Files, int ShaderCacheRevision = 0,
+        int Number = 0, string? Commit = null, string? Version = null);
     internal sealed record ShaderCacheBuild(int ShaderCacheRevision, bool ShaderCacheUpdate);
 
     internal static string DisplayVersion(string runner)
     {
         string slot = Path.GetFileName(Path.GetDirectoryName(runner)) ?? "";
-        var match = Regex.Match(slot, SlotNamePattern);
-        string build = match.Success ? "Build " + match.Groups[1].Value[..7] : "";
         string? version = null;
         try
         {
@@ -37,9 +38,12 @@ internal static class RunnerPackage
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
 
-        // Stable names the release only, Nightly the build only.
-        if (!Launcher.ShowsRelease && build.Length > 0) return "Nightly " + build.ToLowerInvariant();
-        return Launcher.ShowsRelease && version is not null ? $"Version {version}" : "Version unavailable";
+        // Stable names the release only, Nightly the commit.
+        if (Launcher.ShowsRelease) return version is not null ? $"Omega-RunnerNG-V{version}" : "Version unavailable";
+        if (!Regex.IsMatch(slot, SlotNamePattern)) return "Version unavailable";
+        // A folder from before the new names only has the build hash in it.
+        var old = Regex.Match(slot, @"\Av063-([a-f0-9]{7})");
+        return old.Success ? "Nightly build " + old.Groups[1].Value : slot;
     }
 
     internal static ShaderCacheBuild? ReadShaderCacheBuild(string runner)
@@ -69,7 +73,8 @@ internal static class RunnerPackage
         {
             if (gameRunning()) throw new InvalidOperationException("Close the game before installing the runner.");
             Directory.CreateDirectory(stage);
-            var (build, shaderCacheRevision) = Extract(packagePath, stage);
+            var package = Extract(packagePath, stage);
+            var (build, shaderCacheRevision) = (package.Build, package.ShaderCacheRevision);
             ShaderCacheBuild? oldCache = previous?.Trim() is { } oldSlot &&
                 Regex.IsMatch(oldSlot, SlotNamePattern)
                 ? ReadShaderCacheBuild(Path.Combine(Root, oldSlot, "omega.exe")) : null;
@@ -87,7 +92,7 @@ internal static class RunnerPackage
             if (gameRunning() || previous != (File.Exists(selection) ? File.ReadAllText(selection) : null))
                 throw new InvalidOperationException("The game started or another installer changed the runner. Close the game and try again.");
 
-            string version = $"v063-{build}-{id[..8]}";
+            string version = NewSlotName(package, id);
             string target = Path.Combine(Root, version);
             Directory.Move(stage, target);
             slot = target;
@@ -116,7 +121,21 @@ internal static class RunnerPackage
         }
     }
 
-    private static (string Build, int ShaderCacheRevision) Extract(string path, string stage)
+    /// A package without the commit is from a release whose launcher only knows the old names, and
+    /// that launcher may be the one installed with it, so it keeps them.
+    private static string NewSlotName(Package package, string id)
+    {
+        if (package.Commit is not { } commit || package.Number <= 0 || !Regex.IsMatch(commit, @"\A[a-f0-9]{7,12}\z"))
+            return $"v063-{package.Build}-{id[..8]}";
+        string name = !Launcher.OnNightly && package.Version is { } release &&
+            Regex.IsMatch(release, @"\A[0-9]{1,4}(\.[0-9]{1,4}){2}\z")
+            ? $"Omega-RunnerNG-V{release}" : $"Omega-RunnerNG-V{package.Number}+{commit}";
+        string free = name;
+        for (int i = 2; Path.Exists(Path.Combine(Root, free)); i++) free = $"{name}-{i}";
+        return free;
+    }
+
+    private static Package Extract(string path, string stage)
     {
         if (new FileInfo(path).Length > MaxCoreFile)
             throw new InvalidDataException("The runner package is too large.");
@@ -166,7 +185,7 @@ internal static class RunnerPackage
             if (!Hash(output).Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"The checksum did not match for {name}. Download the package again.");
         }
-        return (build, package.ShaderCacheRevision);
+        return package;
     }
 
     internal static void Verify(string runner)
