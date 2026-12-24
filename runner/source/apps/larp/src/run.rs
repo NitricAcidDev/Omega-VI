@@ -426,6 +426,12 @@ pub fn run(
     } else {
         larp_gpu::rrraw::decline();
     }
+    // Omega's reflection tuning is for the title's own filter. Raw reflections stay as upstream has them.
+    if larp_hle::beer::armed() {
+        tracing::info!("raw reflections: Omega's reflection tuning is left out");
+    } else {
+        crate::hooks::rt_denoise::start(&hash, image.base());
+    }
     crate::hooks::turn_limit(&hash, image.base());
     // SAFETY: this image is mapped for the original hash, before any title thread starts.
     unsafe { crate::batch_contexts::install(&hash, image.base()) };

@@ -114,7 +114,7 @@ const SYNC_BUILD_RTAS: u32 = 0x80_0000;
 const SYNC_COPY_RTAS: u32 = 0x100_0000;
 // D3D12_BARRIER_ACCESS bits.
 pub(crate) const ACCESS_COMMON: u32 = 0;
-const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
+pub(crate) const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
 const ACCESS_RENDER_TARGET: u32 = 0x8;
 pub(crate) const ACCESS_UNORDERED_ACCESS: u32 = 0x10;
 const ACCESS_DEPTH_STENCIL_WRITE: u32 = 0x20;
@@ -417,14 +417,18 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
 /// Keep the experiment outside the pipeline manifest's LARP_/VKD3D_ inputs.
 /// Omega: on unless `OMEGA_SCOPED_BARRIERS=0` (narrower barrier waits keep the
 /// card from idling behind syncs it does not need). The switch's older name,
-/// `VODKA_SCOPED_BARRIERS`, still works.
+/// `VODKA_SCOPED_BARRIERS`, still works. With raw reflections it is off unless asked for with 1,
+/// as in upstream 0.9.2, whose raw reflections these are.
 pub(crate) fn scoped_barriers() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        !["OMEGA_SCOPED_BARRIERS", "VODKA_SCOPED_BARRIERS"]
-            .iter()
-            .any(|name| std::env::var_os(name).is_some_and(|v| v == "0"))
+        let asked = ["OMEGA_SCOPED_BARRIERS", "VODKA_SCOPED_BARRIERS"].map(|name| std::env::var(name).ok());
+        scoped_by(asked.each_ref().map(Option::as_deref), crate::rrraw::requested())
     })
+}
+
+fn scoped_by(asked: [Option<&str>; 2], raw: bool) -> bool {
+    !asked.contains(&Some("0")) && (!raw || asked.contains(&Some("1")))
 }
 
 /// Append only the required layout transitions. In particular, layouts()
@@ -4138,6 +4142,17 @@ mod copy_source_layout_tests {
             let (before, after) = snapshot_barriers(by, compute, std::iter::empty(), [x].into_iter());
             assert!(before.is_empty());
             assert_eq!(after.len(), 1);
+        }
+    }
+
+    #[test]
+    fn raw_reflections_run_without_scoped_barriers_unless_asked() {
+        assert!(super::scoped_by([None, None], false));
+        assert!(!super::scoped_by([None, None], true));
+        assert!(super::scoped_by([Some("1"), None], true));
+        for raw in [false, true] {
+            assert!(!super::scoped_by([Some("0"), None], raw));
+            assert!(!super::scoped_by([None, Some("0")], raw));
         }
     }
 
