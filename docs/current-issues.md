@@ -27,6 +27,17 @@ mask), and the reflection tuning's 3x trace distance. Not yet isolated: which pa
 reflections does it (full-size trace, no spatial filter, no history, no screen space, forced
 Ultra quality). Local branch `water-diag` has a switch per part, never built.
 
+Play logs of a Raw run the owner was happy with (23 December) and one with the dark area (24
+December) show the same arming, shaders and refusals. Neural Rendering was on in the first and
+off in the second; not verified as the reason.
+
+24 December, on the owner's request: Raw reflections are upstream 0.9.2's again, and Omega's
+changes on top of them no longer apply while they are on. The reflection tuning (history ramp, 3x
+trace distance) is not started, the polished-metal bias is ignored, and scoped barriers are off
+unless `OMEGA_SCOPED_BARRIERS=1`, as upstream has them (FPS cost not measured). Kept: the lock on
+pipeline binds against the driver crash. 0.9.2's own Raw changes only act under Wine, so on Windows
+the difference is the removed Omega parts. **Not verified in game**: check the porch water by day.
+
 The night specks and far water fuzz that the removed changes aimed at are still open.
 
 ## Parts of upstream 0.9.2 (23 December 2026)

@@ -3,7 +3,7 @@
 //! what a hook learns goes to the graphics side.
 
 #[path = "rt_denoise.rs"]
-mod rt_denoise;
+pub(crate) mod rt_denoise;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -69,7 +69,6 @@ fn allow_longer_simulation_step(blake3_hex: &str, base: usize) {
 /// unless disabled via `LARP_OPT_FENCE_WAIT=0` (`larpcity/larp#4477`).
 pub fn fence_wait(blake3_hex: &str, base: usize) {
     allow_longer_simulation_step(blake3_hex, base);
-    rt_denoise::start(blake3_hex, base);
     // The title's recursive locks also wait when GPU fence detours are off.
     watchdog_lock::install(blake3_hex, base);
     watchdog_table::install(blake3_hex, base);

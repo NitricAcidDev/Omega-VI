@@ -61,10 +61,16 @@ impl Kinds {
 
 /// How far Ray Reconstruction is told to trust the current frame on polished
 /// metal (chrome), whose reflections trail behind when things move:
-/// `LARP_RR_MIRROR_BIAS` from 0 (the default, off) to 1.
+/// `LARP_RR_MIRROR_BIAS` from 0 (the default, off) to 1. Raw reflections go without it: they run
+/// as they came from upstream 0.9.2.
 fn mirror_bias() -> f32 {
     static BIAS: OnceLock<f32> = OnceLock::new();
-    *BIAS.get_or_init(|| mirror_bias_of(&std::env::var("LARP_RR_MIRROR_BIAS").unwrap_or_default()))
+    *BIAS.get_or_init(|| {
+        if crate::rrraw::requested() {
+            return 0.0;
+        }
+        mirror_bias_of(&std::env::var("LARP_RR_MIRROR_BIAS").unwrap_or_default())
+    })
 }
 
 fn mirror_bias_of(raw: &str) -> f32 {

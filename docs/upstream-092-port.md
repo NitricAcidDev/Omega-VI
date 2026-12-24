@@ -33,6 +33,8 @@ The upstream reports no translation changes, so `shaderCacheRevision` stays 3.
 - The game's low memory is reserved first (`090fd416`, runner part).
 - The keyboard gas ramp is always on (500 ms) and is not a setting.
 - The DualSense options have their own F1 tab; before this they were on the Picture tab.
+- Raw reflections as in 0.9.2, with its Linux fix (`5cc07556`); Omega's reflection changes stay
+  off while they are on.
 - The launcher's System check warns when one memory module means single-channel RAM.
 
 ## Left out by the owner
@@ -45,5 +47,5 @@ The upstream reports no translation changes, so `shaderCacheRevision` stays 3.
 - Monitor choice and window placement (`2c9af7d8`), mod update checks (`7fe3a21e`), crash
   report naming (`dc9edc06`, `fad58950`), restore Custom after a preset (`8934808a`).
 - Picture prompts (`d9a853d5`, `e9b69409`), ray tracing diagnostics, XeSS frame generation
-  number, the Linux Raw reflections fix, Vietnamese.
+  number, Vietnamese.
 - Keyboard and mouse off switch: Omega already has one.

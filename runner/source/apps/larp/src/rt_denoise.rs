@@ -7,6 +7,7 @@
 //! roughness floor and 3x trace distance (fewer misses to the sky fallback).
 //! Each global is written only while it holds the shipped value, so anything else
 //! that changed it wins. Off unless `OMEGA_RT_DENOISE=1`: without it the title keeps its values.
+//! Not started with raw reflections, which have no filter of the title's to tune.
 
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
