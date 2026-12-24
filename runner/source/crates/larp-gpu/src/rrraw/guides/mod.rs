@@ -136,7 +136,7 @@ pub(crate) fn record_chain<'a>(
 
 fn record_layers(
     list: &crate::host::HostList,
-    water: Option<super::energy::Prepared<'_, 6, 3, 18>>,
+    water: Option<super::energy::Prepared<'_, 6, 4, 18>>,
     glass: Option<glass::Plan<'_>>,
 ) {
     if let Some(water) = water {
@@ -417,6 +417,7 @@ mod tests {
         };
         for rejected in ["water", "glass", "motion"] {
             let water = water::Inputs {
+                diffuse_albedo: &albedo,
                 surface: &surface,
                 surface_depth: &depth,
                 scene_depth: &depth,
@@ -468,7 +469,7 @@ mod tests {
         list.close();
     }
 
-    fn chain_guides(with_water: bool, with_glass: bool) -> [Vec<u16>; 3] {
+    fn chain_guides(with_water: bool, with_glass: bool) -> [Vec<u16>; 4] {
         use super::super::energy::{
             Constants,
             tests::{Fixture, READ, bytes_u16, bytes_u32},
@@ -507,6 +508,7 @@ mod tests {
         let hit = bytes_u16([0x3c00; 4]);
         let hit = f.texture(render, DXGI_FORMAT_R16_FLOAT, 2, &hit, GUIDES_READ, true);
         let water = with_water.then(|| water::Inputs {
+            diffuse_albedo: &albedo,
             surface: &surface,
             surface_depth: &water_depth,
             scene_depth: &depth,
@@ -539,6 +541,7 @@ mod tests {
             f.read(&specular, 8, GUIDES_READ),
             f.read(&normals, 8, GUIDES_READ),
             f.read(&hit, 2, GUIDES_READ),
+            f.read(&albedo, 8, GUIDES_READ),
         ];
         f.run_lists(&[&upload, &f.list]);
         read.map(|words| words.u16_words())
@@ -546,7 +549,7 @@ mod tests {
 
     #[test]
     fn rrraw_record_chain_layers_water_then_glass_and_keeps_other_pixels() {
-        let texel = |guides: &[Vec<u16>; 3], pixel: usize| {
+        let texel = |guides: &[Vec<u16>; 4], pixel: usize| {
             [
                 guides[0][pixel * 4..][..4].to_vec(),
                 guides[1][pixel * 4..][..4].to_vec(),
@@ -566,6 +569,9 @@ mod tests {
         assert_ne!(texel(&glass, 1)[1], texel(&control, 1)[1]);
         assert_eq!(texel(&both, 2), texel(&glass, 2));
         assert_ne!(texel(&water, 2), texel(&glass, 2));
+        // Water is black to Ray Reconstruction; a dry pixel keeps its albedo.
+        assert_eq!(water[3][..4], [0, 0, 0, 0x3c00]);
+        assert_eq!(water[3][4..8], control[3][4..8]);
         assert_eq!(texel(&water, 2)[2], [0x4000]);
         assert_eq!(texel(&both, 2)[2], [0x4400]);
     }

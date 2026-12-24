@@ -1251,6 +1251,7 @@ fn water_layer<'a>(
     depth_view(noted.depth.resource(), render)?;
     depth_view(scene.depth, render)?;
     ray_views(noted.hit.resource(), None, render, grid)?;
+    WriteView::texture(scene.diffuse_albedo, render, DXGI_FORMAT_R16G16B16A16_FLOAT)?;
     let roughness_bias = noted.bias.constants();
     if let Constants::Gpu(slice) = &roughness_bias {
         validate_slice(slice, BIAS_BYTES as u32)?;
@@ -1275,6 +1276,7 @@ fn water_layer<'a>(
         owners: owners.map(|request| request.view.resource()),
         grid,
         roughness_bias,
+        diffuse_albedo: scene.diffuse_albedo,
     };
     Ok((inputs, requests))
 }
