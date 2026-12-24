@@ -34,13 +34,15 @@ the merge.
 
 The mod reads the keyboard and mouse itself, so the camera, clicks and keys reached the game
 behind the start menu and F1. While a menu or the loading gate has the input, its
-`GetAsyncKeyState` and `GetRawInputData` imports answer with no key down and no mouse motion
+`GetForegroundWindow`, `GetAsyncKeyState` and `GetRawInputData` imports answer as for a background
+window with no key down and no mouse motion
 (`larp-hle/src/mod_input.rs`). A key that closes a menu is unread until released. The
 mouse wheel is not covered and may reach the game behind a menu.
 
-The first version also told the mod that the window had lost focus. The mod is slow to take the
-mouse and keys back after that (reported: seconds after F1, and after alt-tab), so that is removed,
-23 December. A real alt-tab is the mod's own handling and is unchanged.
+23 December: the window answer was removed for a while, as a suspected cause of the slow return
+after F1. Without it a click on the start menu reached the game again and was taken as Play
+(reported 24 December): the mod takes clicks from window messages and only the window answer stops
+it feeding them. It is back.
 
 24 December: control still took 3 to 5 seconds after F1. The mod stayed blocked through the menu's
 closing grace (up to 2 s while any key is down), then every key still down was left unread until
