@@ -2165,7 +2165,7 @@ fn bind_keyboard() {
     PHONE_OUT.store(phone_out(|a| active.contains(&action_hash(a))), Ordering::Relaxed);
     PHONE_IN_HAND.store(phone_in_hand(|a| active.contains(&action_hash(a))), Ordering::Relaxed);
     let walks = active.contains(&action_hash("INPUT_MOVE_LR")) && enabled.contains(&action_hash("INPUT_MOVE_LR"));
-    note_page(!walks, &active);
+    note_page(!walks);
     PHONE_OPENS.store(active.contains(&action_hash("INPUT_PHONE")), Ordering::Relaxed);
     VIEWFINDER.store(camera_up, Ordering::Relaxed);
     let photo_mode = larp_hle::native::game_menu() && photo_mode_on(|a| active.contains(&action_hash(a)));
@@ -2633,47 +2633,18 @@ fn mouse_game() -> bool {
 }
 
 /// After a mapping scan. `locked`: on foot, and the title does not let the player walk.
-fn note_page(locked: bool, active: &std::collections::HashSet<u32>) {
-    use std::io::Write as _;
-    static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+fn note_page(locked: bool) {
     let front = our_window_in_front() && larp_hle::native::mouse_captured();
     let menu = larp_hle::native::game_menu() || larp_hle::native::shop_menu() || script_menu() || larp_hle::native::wheel_shown() || CAMERA_MENU.load(Ordering::Relaxed);
     let game = mouse_game() || GYM_ACTIVE.load(Ordering::Relaxed) || GOLF_ACTIVE.load(Ordering::Relaxed);
-    let other = PHONE_OUT.load(Ordering::Relaxed) || PHONE_IN_HAND.load(Ordering::Relaxed) || viewfinder() || DRIVING.load(Ordering::Relaxed);
+    // (Not the phone in the hand: its controls are a cash machine's too, and it has no such page.)
+    let other = PHONE_OUT.load(Ordering::Relaxed) || viewfinder() || DRIVING.load(Ordering::Relaxed);
     let may = (locked || KEYPAD_ACTIVE.load(Ordering::Relaxed)) && front && !menu && !game && !other;
-    let page = may && larp_hle::mouselook::phone::page_there();
+    larp_hle::mouselook::page::want(may && larp_hle::mouselook::phone::touch());
+    let page = may && larp_hle::mouselook::page::up();
     if PAGE_UP.swap(page, Ordering::Relaxed) != page {
         tracing::info!(on = page, "native input: a page in the world (the mouse is a finger on it)");
     }
-    // What such a screen is made of, once each and only after a moment: `pages.log`, on this computer.
-    let mut since = SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // Also when something keeps the finger off it.
-    let like = locked && !other && active.contains(&action_hash("INPUT_GAME_MENU_UP")) && our_window_in_front();
-    if !(may || like) {
-        *since = None;
-        return;
-    }
-    let now = std::time::Instant::now();
-    let first = *since.get_or_insert(now);
-    if now.duration_since(first) < std::time::Duration::from_secs(2) || !(page || like || KEYPAD_ACTIVE.load(Ordering::Relaxed)) {
-        return;
-    }
-    // Looked at once for each time it is up.
-    *since = Some(now + std::time::Duration::from_secs(3600));
-    let mut hashes: Vec<u32> = active.iter().copied().collect();
-    hashes.sort_unstable();
-    let text = format!("page {page} may {may} locked {locked} front {front} menu {menu} ({:?}) game {game} keypad {}\n{}controls {hashes:08x?}\n", larp_hle::mouselook::menu_or_paused(), KEYPAD_ACTIVE.load(Ordering::Relaxed), larp_hle::mouselook::phone::describe_page());
-    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if seen.len() >= 12 || seen.contains(&text) {
-        return;
-    }
-    let path = larp_hle::native::bindings_file().with_file_name("pages.log");
-    let file = std::fs::OpenOptions::new().create(true).write(true).append(!seen.is_empty()).truncate(seen.is_empty()).open(path);
-    if let Ok(mut file) = file {
-        let _ = file.write_all(text.as_bytes());
-    }
-    seen.push(text);
 }
 /// The phone camera or photo mode is up (the shutter's action is on): the mouse is its stick, the wheel and the
 /// photo keys its D-pad, and the left mouse a whole right trigger.
@@ -2853,7 +2824,7 @@ fn phone_mouse_key() {
     let play = our_window_in_front() && larp_hle::native::mouse_captured();
     let down = play && native_live::read(|live| live.phone_mouse.iter().any(|&vk| vk_down(vk)));
     // A VISE app's own page over the phone takes the mouse as a pad ([`crate::phone_overlay`]): no finger.
-    let out = play && touch_out() && !crate::phone_overlay::on();
+    let out = play && PHONE_OUT.load(Ordering::Relaxed) && !crate::phone_overlay::on();
     static COMING: std::sync::Mutex<PhoneComing> = std::sync::Mutex::new(PhoneComing::new());
     static WAS_DOWN: AtomicBool = AtomicBool::new(false);
     let opens = PHONE_OPENS.load(Ordering::Relaxed);
@@ -2865,6 +2836,14 @@ fn phone_mouse_key() {
         tracing::info!(on = coming, "native input: phone coming out (the mouse turns no camera)");
     }
     overlay_trackball(play);
+    if PAGE_UP.load(Ordering::Relaxed) {
+        // A cash machine's page has its own finger.
+        PHONE_FINGER.store(true, Ordering::Relaxed);
+        PHONE_LOOK.store(false, Ordering::Relaxed);
+        let press = larp_hle::mouselook::page::finger(if play { larp_hle::native::mouse_delta() } else { (0, 0) }, play && key_state(0x01));
+        PHONE_PRESS.store(press.unwrap_or(usize::MAX), Ordering::Relaxed);
+        return;
+    }
     let mut phone = PHONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     phone.counts = larp_hle::native::phone_step();
     phone.finger = out && larp_hle::mouselook::phone::cursor();
@@ -2909,7 +2888,7 @@ fn finger_on_phone(phone: &mut PhoneMouse, motion: &mut (i32, i32)) {
     use larp_hle::mouselook::phone as touch;
     static TAP_WAS: AtomicBool = AtomicBool::new(false);
     static TRAVEL: AtomicU32 = AtomicU32::new(0);
-    touch::set_out(touch_out() && !crate::phone_overlay::on());
+    touch::set_out(PHONE_OUT.load(Ordering::Relaxed) && !crate::phone_overlay::on());
     let tap = vk_down(0x01) && !crate::phone_overlay::takes(0x01);
     let tapped = tap && !TAP_WAS.swap(tap, Ordering::Relaxed);
     TAP_WAS.store(tap, Ordering::Relaxed);

@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 
 use larp_loader::callhook::{self, Regs};
 
+pub mod page;
 pub mod phone;
 mod sides;
 
