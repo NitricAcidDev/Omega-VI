@@ -24,10 +24,9 @@ Two water changes (black albedo guide, no brightness bias mask with raw reflecti
 and removed: the owner saw large dark areas on open water, which stayed with them removed, so
 they were not the cause. The night specks and far water fuzz they aimed at are still open.
 
-The owner puts the dark areas down to one of the launcher's reflection switches. Omega's
-reflection tuning was the one active in every run checked, so it no longer triples the
-reflection trace distance, with raw reflections on or off (`OMEGA_RT_DENOISE_FAR=1` keeps 3x).
-This is a **hypothesis, not yet built or seen in game**.
+The owner puts the dark areas down to raw reflections or a patch with them. With raw reflections
+on, Omega's reflection tuning now leaves the reflection trace distance at the game's own, not 3x
+(`OMEGA_RT_DENOISE_FAR=1` keeps 3x). This is a **hypothesis, not yet built or seen in game**.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 
