@@ -32,9 +32,12 @@ pub(super) fn picture(keys: &[&str]) -> Option<([Vec<Contour>; 2], [u8; 4])> {
     let mut shapes: [Vec<Contour>; 2] = Default::default();
     let mut red = false;
     let mut add = |(white, over): (&[Run], &[Run]), half: bool, left: u8, top: u8| {
-        let place = |&(l, t, r, b): &Run| {
-            let scale = |v: u8| if half { v / 2 } else { v };
-            rect(&(left + scale(l), top + scale(t), left + scale(r), top + scale(b)))
+        let place = |run: &Run| {
+            if !half {
+                return rect(&grown(run));
+            }
+            let &(l, t, r, b) = run;
+            rect(&(left + l / 2, top + t / 2, left + r / 2, top + b / 2))
         };
         red |= !over.is_empty();
         shapes[0].extend(white.iter().map(place));
@@ -53,6 +56,12 @@ pub(super) fn picture(keys: &[&str]) -> Option<([Vec<Contour>; 2], [u8; 4])> {
         }
     }
     Some((shapes, if red { RED } else { super::BLACK }))
+}
+
+/// A lone picture is drawn a fifth larger than the pack's, to fill its cell as the title's round buttons do.
+fn grown(&(left, top, right, bottom): &Run) -> Run {
+    let out = |v: u8| ((u16::from(v) * 6).saturating_sub(64) / 5).min(128) as u8;
+    (out(left), out(top), out(right), out(bottom))
 }
 
 fn rect(&(left, top, right, bottom): &Run) -> Contour {

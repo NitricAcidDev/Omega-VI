@@ -674,10 +674,16 @@ fn delta(from: Point, to: Point) -> Option<[i32; 2]> {
 /// starts, or a coordinate does not fit the record's fields.
 #[must_use]
 pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody> {
-    if !contours.iter().all(Contour::closed) {
+    fills(id, &[(rgba, contours)])
+}
+
+/// [`shape`] with several solid colours, each with contours of its own.
+fn fills(id: u16, styles: &[([u8; 4], &[Contour])]) -> Option<ShapeBody> {
+    let contours = || styles.iter().flat_map(|(_, contours)| contours.iter());
+    if !contours().all(Contour::closed) {
         return None;
     }
-    let points = || contours.iter().flat_map(Contour::points);
+    let points = || contours().flat_map(Contour::points);
     let bounds = [
         points().map(|p| p.x).min().unwrap_or(0),
         points().map(|p| p.x).max().unwrap_or(0),
@@ -696,14 +702,20 @@ pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody> 
     for value in bounds {
         bits.signed(value, count);
     }
-    // Byte-aligned from here: one solid fill style, no line styles, then
-    // one fill-index bit and no line-index bits.
+    // Byte-aligned from here: the solid fill styles, no line styles, then
+    // the fill-index bits and no line-index bits.
     bits.free = 0;
-    bits.bytes.extend([1, 0]);
-    bits.bytes.extend(rgba);
-    bits.bytes.extend([0, 0x10]);
-    for (index, contour) in contours.iter().enumerate() {
-        let first = index == 0;
+    bits.bytes.push(u8::try_from(styles.len()).ok()?);
+    for (rgba, _) in styles {
+        bits.bytes.push(0);
+        bits.bytes.extend(rgba);
+    }
+    let index_bits: u8 = if styles.len() < 2 { 1 } else { 2 };
+    bits.bytes.extend([0, index_bits << 4]);
+    let each = styles.iter().zip(1u8..).flat_map(|((_, contours), style)| {
+        contours.iter().enumerate().map(move |(at, contour)| (contour, style, at == 0))
+    });
+    for (contour, style, first) in each {
         bits.put(0, 1);
         bits.put(
             if first {
@@ -718,7 +730,7 @@ pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody> 
         bits.signed(contour.start.x, count);
         bits.signed(contour.start.y, count);
         if first {
-            bits.put(1, 1);
+            bits.put(style.into(), index_bits.into());
         }
         let mut at = contour.start;
         for edge in &contour.edges {
@@ -762,9 +774,123 @@ pub fn shape(id: u16, rgba: [u8; 4], contours: &[Contour]) -> Option<ShapeBody> 
     })
 }
 
+/// The side of a picture's cell in pixels, a pixel in twips, and the outline's width in pixels.
+const PIXELS: usize = 128;
+const PIXEL: i32 = 10;
+const OUTLINE: isize = 7;
+
+/// [`shape`] for a key's or mouse's picture made of pixel rectangles, with a dark outline around it so that it
+/// reads on bright ground: `rgba` over black, the black also filling the holes (a key cap's letter). `over` is what
+/// another shape draws on top, outlined with it. Anything but pixel rectangles is drawn as [`shape`] would.
+#[must_use]
+pub fn outlined(id: u16, rgba: [u8; 4], contours: &[Contour], over: &[Contour]) -> Option<ShapeBody> {
+    match outline(contours, over) {
+        Some(dark) => fills(id, &[([0, 0, 0, 0xFF], &dark), (rgba, contours)]),
+        None => shape(id, rgba, contours),
+    }
+}
+
+/// The rectangle `contour` goes round, in pixels of the cell.
+fn pixels(contour: &Contour) -> Option<[usize; 4]> {
+    let [Edge::Line(a), Edge::Line(b), Edge::Line(c), Edge::Line(d)] = contour.edges[..] else { return None };
+    let start = contour.start;
+    if a.y != start.y || b.x != a.x || c.y != b.y || d != start || c.x != start.x {
+        return None;
+    }
+    let px = |twips: i32| usize::try_from(twips / PIXEL).ok().filter(|&p| p <= PIXELS && twips % PIXEL == 0);
+    Some([px(start.x)?, px(start.y)?, px(b.x)?, px(b.y)?])
+}
+
+/// What is black: the outline around the picture and its holes, as rectangles.
+fn outline(contours: &[Contour], over: &[Contour]) -> Option<Vec<Contour>> {
+    if contours.is_empty() {
+        return None;
+    }
+    let mut solid = vec![false; PIXELS * PIXELS];
+    for contour in contours.iter().chain(over) {
+        let [left, top, right, bottom] = pixels(contour)?;
+        for y in top..bottom {
+            for x in left..right {
+                solid[y * PIXELS + x] = true;
+            }
+        }
+    }
+    let side = PIXELS as isize;
+    let inside = |x: isize, y: isize| (0..side).contains(&x) && (0..side).contains(&y);
+    let at = |x: isize, y: isize| (y * side + x) as usize;
+    // Outside the picture: what the cell's edge reaches without crossing it.
+    let mut outside = vec![false; PIXELS * PIXELS];
+    let mut todo: Vec<(isize, isize)> = (0..side).flat_map(|n| [(n, 0), (n, side - 1), (0, n), (side - 1, n)]).collect();
+    while let Some((x, y)) = todo.pop() {
+        if inside(x, y) && !solid[at(x, y)] && !outside[at(x, y)] {
+            outside[at(x, y)] = true;
+            todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        }
+    }
+    let near = |x: isize, y: isize| {
+        (-OUTLINE..=OUTLINE).any(|dy| {
+            (-OUTLINE..=OUTLINE).any(|dx| dx * dx + dy * dy <= OUTLINE * OUTLINE && inside(x + dx, y + dy) && solid[at(x + dx, y + dy)])
+        })
+    };
+    let dark: Vec<bool> =
+        (0..side).flat_map(|y| (0..side).map(move |x| (x, y))).map(|(x, y)| !solid[at(x, y)] && (!outside[at(x, y)] || near(x, y))).collect();
+    // Equal spans of neighbouring rows are one rectangle.
+    let mut rects: Vec<[usize; 4]> = Vec::new();
+    for (y, row) in dark.chunks(PIXELS).enumerate() {
+        let mut x = 0;
+        while x < PIXELS {
+            let left = x;
+            while x < PIXELS && row[x] == row[left] {
+                x += 1;
+            }
+            if row[left] {
+                match rects.iter_mut().find(|r| r[0] == left && r[2] == x && r[3] == y) {
+                    Some(r) => r[3] = y + 1,
+                    None => rects.push([left, y, x, y + 1]),
+                }
+            }
+        }
+    }
+    let point = |x: usize, y: usize| Point { x: x as i32 * PIXEL, y: y as i32 * PIXEL };
+    Some(
+        rects
+            .iter()
+            .map(|&[left, top, right, bottom]| Contour {
+                start: point(left, top),
+                edges: vec![
+                    Edge::Line(point(right, top)),
+                    Edge::Line(point(right, bottom)),
+                    Edge::Line(point(left, bottom)),
+                    Edge::Line(point(left, top)),
+                ],
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+
+    #[test]
+    fn a_picture_gets_an_outline_and_its_hole_filled() {
+        use super::{Contour, Edge, Point, outline, outlined, pixels};
+        let rect = |left, top, right, bottom| {
+            let at = |x: i32, y: i32| Point { x: x * 10, y: y * 10 };
+            Contour {
+                start: at(left, top),
+                edges: vec![Edge::Line(at(right, top)), Edge::Line(at(right, bottom)), Edge::Line(at(left, bottom)), Edge::Line(at(left, top))],
+            }
+        };
+        // A frame with a hole in the middle.
+        let white = [rect(20, 20, 100, 50), rect(20, 50, 50, 70), rect(70, 50, 100, 70), rect(20, 70, 100, 100)];
+        let dark = outline(&white, &[]).unwrap();
+        let covers = |x: usize, y: usize| dark.iter().filter_map(pixels).any(|[l, t, r, b]| l <= x && x < r && t <= y && y < b);
+        assert!(covers(60, 60), "the hole");
+        assert!(covers(15, 60) && covers(60, 104), "the outline");
+        assert!(!covers(8, 60) && !covers(30, 30) && !covers(2, 2));
+        assert!(outlined(7, [0xFF; 4], &white, &[]).is_some());
+    }
 
     use super::{
         Change, Contour, DEFINE_SHAPE_3, DEFINE_SPRITE, DO_ABC, Depth, END, EXPORT_ASSETS, Edge,
