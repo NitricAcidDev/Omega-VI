@@ -35,12 +35,17 @@ the merge.
 The mod reads the keyboard and mouse itself, so the camera, clicks and keys reached the game
 behind the start menu and F1. While a menu or the loading gate has the input, its
 `GetAsyncKeyState` and `GetRawInputData` imports answer with no key down and no mouse motion
-(`larp-hle/src/mod_input.rs`). A key still down as the menu closes is unread until released. The
+(`larp-hle/src/mod_input.rs`). A key that closes a menu is unread until released. The
 mouse wheel is not covered and may reach the game behind a menu.
 
 The first version also told the mod that the window had lost focus. The mod is slow to take the
 mouse and keys back after that (reported: seconds after F1, and after alt-tab), so that is removed,
-23 December. **Not yet tried in game.** A real alt-tab is the mod's own handling and is unchanged.
+23 December. A real alt-tab is the mod's own handling and is unchanged.
+
+24 December: control still took 3 to 5 seconds after F1. The mod stayed blocked through the menu's
+closing grace (up to 2 s while any key is down), then every key still down was left unread until
+released. The mod is now blocked only while the menu is on screen, and only the keys that close a
+menu wait for release. **Not yet tried in game.**
 
 ## JF Native Controls mod card (23 December 2026)
 

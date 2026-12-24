@@ -284,6 +284,12 @@ fn step_choice(def: &larp_game::settings::Setting, from: usize, step: usize, n: 
     at
 }
 
+/// Whether the menu is on screen. A poll can still be taken just after it
+/// closes; this is false by then.
+pub(crate) fn is_open() -> bool {
+    state().as_ref().is_some_and(|s| s.menu.open)
+}
+
 /// The menu's share of a poll of the input (without raw keyboard keys).
 pub fn input(held: u32, anything: bool) -> bool {
     input_with_keys(held, anything, &[])
