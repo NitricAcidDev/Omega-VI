@@ -298,6 +298,3 @@ so the title keeps its own reflection denoising, history and trace distance.
 Before, both were on unless set to `0`. `OMEGA_THIN_PROBES` still needs
 `OMEGA_RT_DENOISE=1`: Ultra global illumination on its own runs with all its
 probes.
-
-With the tuning on, the trace distance has been the title's own since 24 December
-unless `OMEGA_RT_DENOISE_FAR=1` asks for 3x.
