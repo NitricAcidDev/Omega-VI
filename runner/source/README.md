@@ -121,6 +121,8 @@ Neural Rendering is experimental and off by default. It requires native Windows,
 
 ### Native DLSS Frame Generation on RTX 20/30/40/50 (Built-in MFG-Unlocker)
 
+**In Omega, DLSS frame generation above 2x needs an RTX 50 series card.** The Omega launcher does not load MFG-Unlocker; the text below describes the upstream launcher.
+
 On NVIDIA RTX GPUs (including RTX 20/30/40 series), the launcher integrates [Universal MFG-Unlocker v1.7.3](https://github.com/dashdogy/MFG-Unlocker) directly alongside NVIDIA Streamline so you get **native DLSS Frame Generation (2×–4×) + NVIDIA Reflex** with much higher visual quality than FSR Frame Generation:
 
 ```ini
