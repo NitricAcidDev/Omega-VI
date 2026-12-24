@@ -38,6 +38,13 @@ unless `OMEGA_SCOPED_BARRIERS=1`, as upstream has them (FPS cost not measured). 
 pipeline binds against the driver crash. 0.9.2's own Raw changes only act under Wine, so on Windows
 the difference is the removed Omega parts. **Not verified in game**: check the porch water by day.
 
+The dark area stayed on that build (its log shows the reflection tuning left out). In every
+screenshot it is a disc around the sun's reflection. **Likely cause found:** the water and glass layer pass
+(`rrraw/layers.rs`, the same upstream) painted every reflection sample above 48 black, and the sky
+around the sun is brighter than that. Such samples are now held at 48 in their own colour. Tested
+on the card with synthetic samples; **not yet verified in game**. Check the sun over water by day
+and at sunset, and bright lamps on water at night (they are no longer dropped, so watch for specks).
+
 The night specks and far water fuzz that the removed changes aimed at are still open.
 
 ## Parts of upstream 0.9.2 (23 December 2026)

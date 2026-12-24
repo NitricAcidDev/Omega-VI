@@ -177,7 +177,12 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (word == 0xffffffffu || (filled && count == 0u && (flags & 1u) != 0u)) return;
 
     float3 color = samples[id.xy].rgb;
-    if (!all(color > -65000.0 && color < 48.0)) color = 0.0;
+    // Not a number: none. Too bright (the sky around the sun): held at the limit in its own
+    // colour. Dropping it, as upstream does, leaves a dark disc around the sun on water.
+    if (!all(color > -65000.0)) color = 0.0;
+    color = min(color, 65000.0);
+    float brightest = max(color.r, max(color.g, color.b));
+    if (brightest > 48.0) color *= 48.0 / brightest;
     float scale = 1.0;
     if ((word & (1u << 31u)) != 0u) {
         uint tag = (word >> 24u) & 3u;
@@ -299,6 +304,52 @@ mod tests {
                 [sentinel, four_times_own, 0, own, sentinel]
             );
             assert_eq!(control.u32_words()[4], four_times_own);
+        }
+    }
+
+    #[test]
+    fn rrraw_layers_hold_bright_sky_at_the_limit_instead_of_dropping_it() {
+        let size = [5, 1];
+        let mut f = Fixture::new();
+        let pass = f.pass(ROOT, PACKING, SOURCE);
+        let colors = [
+            [1.0, 1.0, 1.0],
+            [47.0, 47.0, 47.0],
+            [96.0, 48.0, 24.0],
+            [f32::INFINITY, 0.0, 0.0],
+            [f32::NAN, 1.0, 1.0],
+        ];
+        let samples = f.texture(
+            size,
+            DXGI_FORMAT_R32G32B32A32_FLOAT,
+            16,
+            &bytes_u32(colors.iter().flat_map(|&[r, g, b]| [r, g, b, 1.0].map(f32::to_bits))),
+            READ,
+            false,
+        );
+        let owners = f.texture(size, DXGI_FORMAT_R32_UINT, 4, &bytes_u32([0x80000000; 5]), READ, false);
+        // The targets are kept until the card has run the list.
+        let mut reads_back = Vec::new();
+        for layer in [Layer::Water, Layer::Alpha] {
+            let targets: [ID3D12Resource; 2] =
+                std::array::from_fn(|_| f.texture(size, DXGI_FORMAT_R32_UINT, 4, &bytes_u32([u32::MAX; 5]), UAV, true));
+            let inputs = Inputs {
+                samples: &samples,
+                sample_format: DXGI_FORMAT_R32G32B32A32_FLOAT,
+                sample_srv: None,
+                owners: &owners,
+                owner_srv: None,
+            };
+            let (reads, writes, words) =
+                bindings(layer, inputs, targets.each_ref().map(packed), size, 0x444, 1.0).unwrap();
+            f.dispatch(&pass, &reads, &writes, &words, [1, 1], OutputState::Uav);
+            reads_back.push((f.read(&targets[0], 4, UAV), targets));
+        }
+        f.run();
+        // Shared exponent 6 (values below 64): each part is its value times 8.
+        let word = |r: u32, g: u32, b: u32| (r * 8) | ((g * 8) << 9) | ((b * 8) << 18) | (21 << 27);
+        for (read, _) in reads_back {
+            assert_eq!(read.u32_words(), [0x84020100, word(47, 47, 47), word(48, 24, 12), word(48, 0, 0), 0x0]);
         }
     }
 
