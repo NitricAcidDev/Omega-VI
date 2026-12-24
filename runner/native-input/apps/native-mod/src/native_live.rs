@@ -221,6 +221,11 @@ pub fn parse(text: &str, pad: impl Fn(&str) -> Option<u32>) -> Live {
     live.actions.entry(action_hash(crate::vehicle_menu::USE)).or_insert_with(|| Action { keys: a_keys.clone(), blocked: false });
     live.actions.entry(place).or_insert_with(|| Action { keys: a_keys.clone(), blocked: false });
     live.actions.entry(tip).or_insert_with(|| Action { keys: a_keys.into_iter().chain(y_keys).collect(), blocked: false });
+    // A keypad's moves, told apart from the rest of the D-pad ([`crate::native_keypad`]).
+    for (name, pad) in crate::native_keypad::MOVES.into_iter().zip([0x3000, 0x3002, 0x3003, 0x3001]) {
+        let keys = live.buttons.get(&pad).cloned().unwrap_or_default();
+        live.actions.entry(action_hash(name)).or_insert(Action { keys, blocked: false });
+    }
     // Esc always pauses, whatever the Menu line says.
     live.buttons.entry(MENU_SOURCE).or_default().push(VK_ESC);
     live
@@ -294,7 +299,7 @@ impl Live {
 }
 
 /// The most stand-ins of each kind.
-pub const STANDINS: usize = 192;
+pub const STANDINS: usize = 224;
 
 /// The mouse buttons' virtual keys.
 fn is_mouse(vk: u32) -> bool {

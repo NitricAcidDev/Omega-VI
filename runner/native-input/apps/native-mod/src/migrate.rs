@@ -30,33 +30,6 @@ pub(crate) struct Migration {
 /// `INPUT_PHONE`: `Mouse3` to `none, Mouse3`, the controller's D-pad Up (the Up arrow) no longer opens the phone.
 const NOT_ASKED: &[&str] = &[
     "INPUT_PHONE",
-    // Lines of their own for actions on a shared button, with that button's key.
-    "INPUT_PHONE_NOTIFICATION_ACCEPT",
-    "INPUT_INTERACT_POS",
-    "INPUT_INTERACT_NEG",
-    "INPUT_INTERACT_LOCKON_POS",
-    "INPUT_INTERACT_LOCKON_NEG",
-    "INPUT_INTERACT_LOCKON_A",
-    "INPUT_INTERACT_LOCKON_TARGET_INFO",
-    "INPUT_INTERACT_LOCKON_STUDY_BINOCULARS",
-    "INPUT_SURRENDER",
-    "INPUT_SHOVE",
-    "INPUT_CATCH",
-    "INPUT_CATCH_HOLD",
-    "INPUT_DROP",
-    "INPUT_PICKUP_CARRIABLE2",
-    "INPUT_LOOT3",
-    "INPUT_COVER_TRANSITION",
-    "INPUT_VEH_TRAVERSAL",
-    "INPUT_VEH_OAR_DRIVEN_BOAT_SPRINT",
-    "INPUT_MINIGAME_ARCADE_BEAT_EM_UP_DEFEND",
-    "INPUT_PICKUP_CARRIABLE",
-    "INPUT_DIVE_ASCEND",
-    "INPUT_COVER",
-    "INPUT_SPECIAL_ABILITY_ACTION",
-    "INPUT_HUD_QUICK_SELECT_TOGGLE_STATS",
-    "INPUT_HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE",
-    "INPUT_VEH_JUMP",
 ];
 
 /// Every change of a default on a line that a file of an earlier release has, oldest first.
@@ -194,7 +167,7 @@ mod tests {
     fn every_changed_default_is_asked_about() {
         let entry = |name: &str| MIGRATIONS.iter().flat_map(|m| m.lines).find(|l| l.0.eq_ignore_ascii_case(name));
         for (name, value) in lines(DEFAULT_BINDINGS) {
-            if name.eq_ignore_ascii_case(VERSION_LINE) || NOT_ASKED.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            if name.eq_ignore_ascii_case(VERSION_LINE) || crate::native_input::own_lines().any(|l| l.0 == name) || NOT_ASKED.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
                 continue;
             }
             let was = value_of(LAST_RELEASE, &name);

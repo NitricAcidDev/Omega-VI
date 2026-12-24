@@ -322,7 +322,33 @@ pub(crate) fn by_place(text: &str, moved: &Moved) -> bool {
     forward.and_then(|(_, keys)| keys.split(',').next()).is_some_and(|key| key.trim().eq_ignore_ascii_case(&w))
 }
 
-/// `text` with the [`LATER_LINES`] it has not; `None`: it has them all, or is no bindings file.
+/// The shipped lines that give an action of a shared controller button a key of its own: name and value.
+pub(crate) fn own_lines() -> impl Iterator<Item = (&'static str, &'static str)> {
+    DEFAULT_BINDINGS
+        .lines()
+        .skip_while(|l| !l.starts_with("# --- a key for each action ---"))
+        .take_while(|l| !l.starts_with("# --- end of these ---"))
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(name, value)| (name.trim(), value.trim()))
+}
+
+/// One of [`own_lines`] for a file whose button lines are `text`: the keys that button has there, so nothing moves.
+fn own_line_for(text: &str, (name, value): (&str, &str), moved: &Moved) -> String {
+    let lines = |text: &str| -> Vec<(String, String)> {
+        text.lines().filter_map(|l| l.split(['#', ';']).next()?.split_once('=')).map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned())).collect()
+    };
+    let key = value.trim_start_matches("none,").trim();
+    let button = lines(DEFAULT_BINDINGS).into_iter().find(|(n, v)| pad_source(n).is_some() && v == key).map(|b| b.0);
+    let theirs = button.and_then(|b| lines(text).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&b)));
+    match theirs {
+        Some((_, keys)) if keys.is_empty() => format!("{name} = none\n"),
+        Some((_, keys)) => format!("{name} = none, {keys}\n"),
+        None => for_keyboard(&format!("{name} = {value}\n"), moved),
+    }
+}
+
+/// `text` with the [`LATER_LINES`] and [`own_lines`] it has not; `None`: it has them all, or is no bindings file.
 fn with_later_lines(text: &str, moved: &Moved) -> Option<String> {
     let names = |text: &str| -> Vec<String> {
         text.lines().filter_map(|l| Some(l.split(['#', ';']).next()?.split_once('=')?.0.trim().to_ascii_lowercase())).collect()
@@ -334,7 +360,9 @@ fn with_later_lines(text: &str, moved: &Moved) -> Option<String> {
     // Beside keys by the US names, a letter by its place could be one of theirs.
     let letters = by_place(text, moved);
     let moved = moved.iter().copied().filter(|m| letters || m.0 == 0xC0).collect();
-    let missing = for_keyboard(&missing, &moved);
+    let own: String = own_lines().filter(|(name, _)| !there.contains(&name.to_ascii_lowercase())).map(|line| own_line_for(text, line, &moved)).collect();
+    let own = if own.is_empty() { own } else { format!("\n# Actions that share a controller button, each with a key of its own to change.\n{own}") };
+    let missing = for_keyboard(&missing, &moved) + &own;
     if there.is_empty() || missing.is_empty() {
         return None;
     }
@@ -670,12 +698,73 @@ fn no_dial_hashes() -> &'static [u32; 2] {
 static DIAL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static DIAL_FED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 
+/// A keypad or a cash machine is up ([`crate::native_keypad`], from the mapping scan), and the press it holds now
+/// (0 none, else 1 + its [`crate::native_keypad::Step`]).
+static KEYPAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+static KEYPAD_STEP: AtomicU32 = AtomicU32::new(0);
+
+/// The D-pad's four moves on such a screen, and its press.
+fn keypad_hashes() -> &'static ([u32; 4], u32) {
+    static H: OnceLock<([u32; 4], u32)> = OnceLock::new();
+    H.get_or_init(|| (crate::native_keypad::MOVES.map(action_hash), action_hash(crate::native_keypad::PRESS)))
+}
+
+/// The four moves and the press are on, and no arcade game's own.
+fn keypad_on(on: impl Fn(u32) -> bool) -> bool {
+    static GAMES: OnceLock<Vec<u32>> = OnceLock::new();
+    let (moves, press) = keypad_hashes();
+    let games = GAMES.get_or_init(|| crate::native_keypad::GAMES.iter().map(|name| action_hash(name)).collect());
+    moves.iter().all(|&h| on(h)) && on(*press) && !games.iter().any(|&h| on(h))
+}
+
+/// Whether `action` is held on such a screen: `Some` for its moves, which are the steps' alone, and for a press.
+fn keypad_held(action: u32) -> Option<bool> {
+    if action == 0 || !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
+        return None;
+    }
+    let step = KEYPAD_STEP.load(Ordering::Relaxed);
+    let (moves, press) = keypad_hashes();
+    if let Some(n) = moves.iter().position(|&h| h == action) {
+        return Some(step == n as u32 + 1);
+    }
+    (action == *press && step == crate::native_keypad::Step::Press as u32 + 1).then_some(true)
+}
+
+/// Each frame on such a screen: keys, digits and the mouse as single steps.
+fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
+    static KEYPAD: std::sync::Mutex<crate::native_keypad::Keypad> = std::sync::Mutex::new(crate::native_keypad::Keypad::new());
+    let mut keypad = KEYPAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
+        *keypad = crate::native_keypad::Keypad::new();
+        return None;
+    }
+    let mut input = crate::native_keypad::Input::default();
+    if our_window_in_front() {
+        input.ways = native_live::read(|live| {
+            [0x3000, 0x3002, 0x3003, 0x3001].iter().enumerate().map(|(n, pad)| live.moves[n].iter().chain(live.buttons.get(pad).into_iter().flatten()).any(|&vk| vk_down(vk))).collect::<Vec<_>>()
+        })
+        .try_into()
+        .unwrap_or_default();
+        input.digits = (0..10).filter(|&d| vk_down(0x30 + d) || vk_down(0x60 + d)).fold(0, |all, d| all | 1 << d);
+        input.press = vk_down(0x01) || vk_down(0x0d);
+        input.motion = counts;
+        let pad = larp_hle::native::pad_sticks();
+        input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
+    }
+    keypad.frame(input, std::time::Instant::now())
+}
+
 /// Each frame, with the mouse's counts when nothing else has the mouse.
 fn feed_dial(counts: Option<(i32, i32)>) {
     static DIAL: std::sync::Mutex<crate::native_dial::Dial> = std::sync::Mutex::new(crate::native_dial::Dial::new());
     let mut dial = DIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut value = [0.0; 2];
-    if our_window_in_front() {
+    let step = feed_keypad(counts.unwrap_or_default());
+    KEYPAD_STEP.store(step.map_or(0, |s| s as u32 + 1), Ordering::Relaxed);
+    if KEYPAD_ACTIVE.load(Ordering::Relaxed) {
+        // The stick says the same as the D-pad, in the same frames, for a screen that listens to it.
+        value = step.map_or([0.0; 2], crate::native_keypad::Step::stick);
+    } else if our_window_in_front() {
         let [up, down, left, right] = native_live::read(|live| [0, 1, 2, 3].map(|n| f32::from(u8::from(live.moves[n].iter().any(|&vk| vk_down(vk))))));
         value = [right - left, down - up];
     }
@@ -2028,7 +2117,11 @@ fn bind_keyboard() {
     unlock(base + SYSTEM_LOCK);
     crate::prompt_rebind::note_prying(prying);
     let other = no_dial_hashes().iter().any(|h| active.contains(h));
-    let dial = !other && dial_axes().iter().all(|h| active.contains(h));
+    let keypad = keypad_on(|h| active.contains(&h));
+    if KEYPAD_ACTIVE.swap(keypad, Ordering::Relaxed) != keypad {
+        tracing::info!(on = keypad, "native input: keypad (keys, digits and the mouse as single steps)");
+    }
+    let dial = !other && !keypad && dial_axes().iter().all(|h| active.contains(h));
     larp_game::prompts::hook::show_left_stick_as_mouse(dial);
     if DIAL_ACTIVE.swap(dial, Ordering::Relaxed) != dial {
         tracing::info!(on = dial, "native input: turned left stick (the mouse in an arc, or the movement keys)");
@@ -3286,7 +3379,7 @@ fn feed_wheel() {
     // A lockpick (position mode) or the top-down aim has the mouse as its stick: the camera stands still, as with a
     // controller (the title leaves the look on there, and the mouse nudged the view).
     let still = pointing && !reel && !wheel_key;
-    larp_hle::native::set_pointing(studio || phone || steer || delta_only || step || turn || reel || scroll || pool || putt || gym || rev || meditation || still || DIAL_ACTIVE.load(Ordering::Relaxed));
+    larp_hle::native::set_pointing(studio || phone || steer || delta_only || step || turn || reel || scroll || pool || putt || gym || rev || meditation || still || DIAL_ACTIVE.load(Ordering::Relaxed) || KEYPAD_ACTIVE.load(Ordering::Relaxed));
     let (x, y) = larp_hle::native::wheel(held).unwrap_or((0.0, 0.0));
     // Nothing here has the mouse: its counts turned the camera, and what takes it next must not start with them.
     // (A minigame's turned left stick takes them first.)
@@ -3808,6 +3901,9 @@ fn feed_action_buttons() {
             let trigger = matches!(standin.button, LT_SOURCE | RT_SOURCE);
             let key = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !swap_wheel_masked(standin.action, vk, aiming) && !hangup_masked(standin.action, aim_key(vk), aims) && !lockon_masked(standin.action, aim_key(vk), binoculars) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
             let mut down = pool_table_camera(live, standin.action, front).or_else(|| crate::vehicle_menu::select(live, *standin)).unwrap_or_else(|| front && standin.held(live, captured, !captured || camera_menu, key)) || phone_pressed(live, *standin, phone_press) || (front && menu_click_pressed(*standin)) || crate::middle_finger::presses(standin.action);
+            if front && let Some(held) = keypad_held(standin.action) {
+                down = if standin.action == keypad_hashes().1 { down || held } else { held };
+            }
             // In place of the pad's own entry ([`fire_shielded`]): a real controller's button too.
             let pad = PRESS_PAD[n].load(Ordering::Relaxed);
             down |= front && pad != 0 && pad_value(pad) > 0.5;
@@ -4141,7 +4237,7 @@ mod studio_tests {
 
 #[cfg(test)]
 mod steady_tests {
-    use super::{DEFAULT_BINDINGS, LATER_LINES, LS_SOURCE, Moved, PLACES, by_place, for_keyboard, moved_keys, native_live, pad_source, steady_masked, with_later_lines};
+    use super::{DEFAULT_BINDINGS, LATER_LINES, LS_SOURCE, Moved, PLACES, by_place, for_keyboard, moved_keys, native_live, own_lines, pad_source, steady_masked, with_later_lines};
 
     #[test]
     fn a_file_of_an_earlier_version_gets_the_new_lines_once() {
@@ -4155,7 +4251,12 @@ mod steady_tests {
         assert!(new.starts_with("LS = J\r\n# SteadyAim = K\r\nRS = C\r\n\r\n# Steady") && new.contains("\r\nSteadyAim = Shift\r\n") && new.contains("\r\nPhoneMouse = Mouse3\r\n") && new.contains("\r\nINPUT_PHONE_CAMERA = none, Mouse3\r\n") && new.contains("\r\nWeaponSlot7 = 5\r\n") && new.contains("\r\nMiddleFinger = B\r\n") && new.contains("\r\nINPUT_0xE2B557A3 = B\r\n") && new.contains("\r\nVehicleInteract = Mouse2\r\n") && new.contains("\r\nVehicleCannon = T\r\n") && new.contains("\r\nGymTap = Mouse1\r\n") && new.contains("\r\nShopListUp = W\r\nShopListDown = S\r\n") && new.contains("\r\nTriggerBoxBigStep = Shift\r\n"), "{new}");
         assert!(!new.replace("\r\n", "").contains('\n'));
         assert_eq!(with_later_lines(&new, &us), None);
-        assert_eq!(with_later_lines("LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n", &us), None, "taken off by the player");
+        let off: String = own_lines().map(|(name, _)| format!("{name} =\n")).collect();
+        assert_eq!(with_later_lines(&format!("{}{off}", "LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n"), &us), None, "taken off by the player");
+        // A key of an action's own is the one its button has in that file.
+        let new = with_later_lines("A = V, J\nX =\nB = Ctrl\n", &us).unwrap();
+        assert!(new.contains("\nINPUT_INTERACT_LOCKON_POS = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none\n"), "{new}");
+        assert!(new.contains("\nINPUT_MINIGAME_QUIT = none, Ctrl\n") && new.contains("\nINPUT_COVER = none, Q\n"), "{new}");
         assert_eq!(with_later_lines("", &us), None);
     }
 
