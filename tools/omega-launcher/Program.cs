@@ -58,6 +58,12 @@ internal static class Program
         // Omega\darner (the name is from an older runner): settings, logs and the DLSS download.
         if (Environment.GetEnvironmentVariable("DARNER_HOME") is not { Length: > 0 })
             Environment.SetEnvironmentVariable("DARNER_HOME", OmegaPaths.RunnerHome);
+        // Runners that updates left behind, including updates made by older launchers.
+        if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE") is not { Length: > 0 })
+        {
+            bool stable = Launcher.ShowsRelease;
+            Task.Run(() => RunnerSlots.Tidy(RunnerPackage.Root, stable, Launcher.RunnerIsRunning));
+        }
         // The shortcuts that start this launcher (target\omega-launcher in the checkout) carry the same ID.
         if (Environment.ProcessPath is { } exe && Directory.GetParent(exe)?.Parent?.Parent?.FullName is { } checkout)
         {

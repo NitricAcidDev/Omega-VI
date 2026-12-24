@@ -106,6 +106,7 @@ internal sealed partial class UpdateWindow
             }
             // The Stable launcher is in place: the roll back to it is done.
             if (!nightly && !runnerOnly) Launcher.SetRollBackPending(false);
+            RunnerSlots.Tidy(RunnerPackage.Root, !nightly, Launcher.RunnerIsRunning);
             Line("@@finish|Runner installed");
             Line("@@step|4");
             ReportRelease(runnerOnly ? "Setup complete" : "Launcher updated", 1);

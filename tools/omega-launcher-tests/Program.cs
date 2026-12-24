@@ -750,6 +750,49 @@ Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding
     finally { Directory.Delete(root, true); }
 }
 
+// Updates leave only the selected runner; Nightly also keeps the last Stable one.
+{
+    string root = Path.Combine(Path.GetTempPath(), "omega-runner-slots-" + Guid.NewGuid().ToString("N"));
+    string Name(char digit) => $"v063-{new string(digit, 16)}-01234567";
+    bool Has(char digit) => Directory.Exists(Path.Combine(root, Name(digit)));
+    void Add(char digit)
+    {
+        string slot = Path.Combine(root, Name(digit));
+        Directory.CreateDirectory(slot);
+        File.WriteAllText(Path.Combine(slot, "omega.exe"), "");
+    }
+    void Select(char digit)
+    {
+        File.WriteAllText(Path.Combine(root, "current.txt"), Name(digit));
+        File.SetLastWriteTimeUtc(Path.Combine(root, "current.txt"), DateTime.UtcNow.AddSeconds(2));
+    }
+    try
+    {
+        Add('a'); Add('b'); Select('b');
+        RunnerSlots.Tidy(root, true, () => true);
+        Check(Has('a') && Has('b'), "no runner is deleted while the game runs");
+        RunnerSlots.Tidy(root, true, () => false);
+        Check(!Has('a') && Has('b'), "Stable keeps only the selected runner");
+        Add('c'); Select('c'); Add('d'); Select('d');
+        RunnerSlots.Tidy(root, false, () => false);
+        Check(Has('b') && !Has('c') && Has('d'), "Nightly keeps the selected runner and the last Stable one");
+        using (File.Open(Path.Combine(root, Name('b'), "omega.exe"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            RunnerSlots.Tidy(root, true, () => false);
+            Check(Has('b') && Has('d'), "a runner with a file in use is left whole");
+        }
+        Add('e');
+        Directory.SetCreationTimeUtc(Path.Combine(root, Name('e')), DateTime.UtcNow.AddMinutes(5));
+        RunnerSlots.Tidy(root, true, () => false);
+        Check(!Has('b') && Has('d') && Has('e'), "a build that is not selected yet is kept");
+        Add('f');
+        File.WriteAllText(Path.Combine(root, "current.txt"), "..");
+        RunnerSlots.Tidy(root, true, () => false);
+        Check(Has('d') && Has('f'), "nothing is deleted without a working selected runner");
+    }
+    finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+}
+
 Check(GameArguments.Split(["-one", "-width 1920", "-name \"two words\""]).SequenceEqual(["-one", "-width", "1920", "-name", "two words"]),
     "launch argument rows split at spaces and keep quoted spaces");
 Check(GameArguments.Clean(["  -a ", "", "  "])!.SequenceEqual(["-a"]) && GameArguments.Clean([" "]) is null &&
