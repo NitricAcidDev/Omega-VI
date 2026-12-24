@@ -102,7 +102,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 @keyframes drift2 { to { transform: translate(120px, -60px) scale(.9); } }
 
 /* Keep the page visible while idle without continuously presenting animated frames. */
-.background-window :is(.glow, .hero-logo, .dot.pending, .pulse, .launch.ready .shine, .spinner, .keycap.waiting),
+.background-window :is(.glow, .hero-logo, .dot.pending, .pulse, .launch.ready .shine, .spinner),
 .background-window .btn.busy::after,
 .background-window .progress i::after {
   animation-play-state: paused;
@@ -501,10 +501,6 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .runs .result.good { color: var(--good); }
 .runs .result.bad { color: var(--bad); }
 .runs .result.run { color: var(--accent); }
-
-/* Key bindings (F1's KEY BINDINGS): the key shown on a button that waits for a key when clicked. */
-.keycap { min-width: 150px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
-.keycap.waiting { border-color: var(--violet); box-shadow: 0 0 0 3px rgb(var(--violet-rgb) / .25); animation: flash 900ms var(--ease) infinite alternate; }
 
 /* Play time on Home: the time per save, folded away until opened. */
 .playtime-drop > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; padding: 10px 6px; color: var(--muted); font-size: 13px; border-radius: 8px; }

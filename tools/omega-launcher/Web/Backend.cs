@@ -336,12 +336,7 @@ internal sealed partial class Backend
         Settings before = settings;
         try
         {
-            if (F1FileKey(key))
-            {
-                SetF1File(key, value is JsonValue fv && fv.TryGetValue(out string? fs) ? fs ?? "" : "");
-                if (TryReadFile(out var now)) Reconcile(now);
-            }
-            else if (DirectRunnerKey(key) || key.StartsWith("OMEGA_", StringComparison.Ordinal))
+            if (DirectRunnerKey(key) || key.StartsWith("OMEGA_", StringComparison.Ordinal))
             {
                 string text = value is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : value?.ToJsonString() ?? "";
                 if (text.Contains('\n') || text.Contains('\r')) throw new ArgumentException("A setting cannot hold a line break.");
@@ -433,7 +428,6 @@ internal sealed partial class Backend
         try
         {
             values = ReadLauncherValues(ReadLinesIfPresent(SettingsFile()) ?? []);
-            AddF1Files(values);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -453,7 +447,6 @@ internal sealed partial class Backend
             List<string> lines = [.. (ReadLinesIfPresent(file) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, runner);
             var now = ReadLauncherValues(lines);
-            AddF1Files(now);
             Reconcile(now);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -720,7 +713,6 @@ internal sealed partial class Backend
                 keroseneMulti = KeroseneMultiInstalled,
                 viMp = ViMpInstalled && !viMpPending,
                 revivedMp = RevivedMpInstalled && !revivedMpPending,
-                previewBindings = File.Exists(BindingsFile()),
                 meritline = MeritlineInstalled,
                 vise = ViseInstalled && !visePending,
             },

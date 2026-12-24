@@ -77,7 +77,7 @@ pub(super) const ROWS: &[Row] = &[
         &[("0", "off"), ("", "on")]),
     row("OMEGA_PANEL_GRAPHS", 10, "Graphs", "The last two minutes as graphs: FPS, the game CPU use, its RAM and its video memory. Bars: Submit thread time (line at 30 FPS) and what fills VRAM. Point at a part.", "",
         &[("0", "off"), ("", "on")]),
-    row("OMEGA_MOUSE_KEYBOARD", 8, "Mouse and keyboard", "Off leaves gameplay input to the controller. Change key bindings in F1.", "",
+    row("OMEGA_MOUSE_KEYBOARD", 8, "Mouse and keyboard", "Off leaves gameplay input to the controller. Native keys are changed with F2.", "",
         &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_OMEGA_PROMPT_ROUTES", 8, "Button prompts follow presses", "With Button prompts on Auto, the prompt glyphs follow the last device pressed, as on a console. Off: the glyphs only switch with the device the game detects.", "",
         &[("0", "off"), ("", "on")]),

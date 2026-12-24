@@ -468,7 +468,7 @@ internal sealed partial class Backend
         // Single player only: a multiplayer session never has VISE beside the runner.
         if (PrepareVise(slot, storyStart && !viMp) is { } viseError) return new { toast = viseError };
         // Omega's own native keys (runner\native-input, built beside the runner): Story only.
-        if (storyStart && !viMp && settings.NativeKeys && HasNativeKeys(slot))
+        if (storyStart && !viMp && HasNativeKeys(slot))
         {
             start.Environment["OMEGA_NATIVE_BINDS"] = "1";
             start.Environment["OMEGA_NATIVE_BINDS_DATA"] = ModFolders.Resolve("native-binds");
