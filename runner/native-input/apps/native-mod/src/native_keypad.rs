@@ -2,8 +2,9 @@
 //!
 //! The keys and the mouse went in as the left stick: two movement keys together moved the highlight both ways at
 //! once, past the edges and round to the other side, and the mouse kept it running. Here everything becomes single
-//! presses of the D-pad, one way at a time: the movement keys and arrows, the mouse's motion (as a finger dragging
-//! the highlight; its left button presses the key), and typed digits, which walk to their key and press it.
+//! presses of the D-pad, one way at a time: the movement keys and arrows, typed digits, which walk to their key and
+//! press it, and the mouse, a finger over the keys: the highlight walks to the key under it, a click presses that.
+//! The dot of the finger is drawn over the game ([`on_screen`]), where a safe's keys are.
 //!
 //! The title says nowhere where the highlight is. It is followed from the steps made here, from the first key (1) of
 //! a telephone's twelve, going round at the edges. A controller's own D-pad or stick is not followed: after it, typed
@@ -30,18 +31,35 @@ pub const GAMES: [&str; 9] = [
 ];
 
 /// How long a press lasts, and the gap after it.
-const PUSH: Duration = Duration::from_millis(70);
-const REST: Duration = Duration::from_millis(70);
+const PUSH: Duration = Duration::from_millis(50);
+const REST: Duration = Duration::from_millis(50);
 /// A held key steps again after this, then at this pace.
 const FIRST_REPEAT: Duration = Duration::from_millis(450);
 const REPEAT: Duration = Duration::from_millis(180);
 /// Two keys pressed within this are one move to the corner.
 const TOGETHER: Duration = Duration::from_millis(60);
-/// Mouse counts one step takes.
+/// Mouse counts one step takes, with no finger.
 const COUNTS: i32 = 90;
+/// Mouse counts a key is wide and high for the finger.
+const KEY: [f32; 2] = [90.0, 46.0];
 /// A telephone's keys.
 const COLUMNS: i32 = 3;
 const ROWS: i32 = 4;
+
+/// The centres of 1, 3, * and # on the screen, from its middle, in heights of the screen; measured at a safe (24 Dec
+/// 2026) with the camera's vertical view of [`FOV`] degrees, which it has unless it is zoomed.
+const CORNERS: [[f32; 2]; 4] = [[-0.0273, -0.0857], [0.0755, -0.0857], [-0.0264, -0.0079], [0.0746, -0.0070]];
+const FOV: f32 = 17.945;
+
+/// Where the finger is on the screen, from its middle, in heights of the screen. `at`: in keys from the first one's
+/// corner; `fov`: the view's now.
+pub fn on_screen(at: [f32; 2], fov: f32) -> [f32; 2] {
+    let across = (at[0] - 0.5) / (COLUMNS - 1) as f32;
+    let down = (at[1] - 0.5) / (ROWS - 1) as f32;
+    let nearer = (FOV.to_radians() / 2.0).tan() / (fov.clamp(1.0, 120.0).to_radians() / 2.0).tan();
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    std::array::from_fn(|n| mix(mix(CORNERS[0][n], CORNERS[1][n], across), mix(CORNERS[2][n], CORNERS[3][n], across), down) * nearer)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -79,8 +97,10 @@ pub struct Input {
     pub ways: [bool; 4],
     /// Bit n: the digit n.
     pub digits: u16,
-    /// The left mouse button or Enter.
+    /// Enter.
     pub press: bool,
+    /// The left mouse button.
+    pub click: bool,
     /// The mouse's counts.
     pub motion: (i32, i32),
     /// A controller moves the highlight itself.
@@ -101,6 +121,9 @@ pub struct Keypad {
     moved: (i32, i32),
     /// Column and row once the queue is through; `None`: not known.
     at: Option<(i32, i32)>,
+    /// The finger, in keys from the first one's corner, once the mouse was used; and whether the highlight follows it.
+    finger: Option<[f32; 2]>,
+    follow: bool,
 }
 
 impl Default for Keypad {
@@ -111,8 +134,8 @@ impl Default for Keypad {
 
 impl Keypad {
     pub const fn new() -> Self {
-        let was = Input { ways: [false; 4], digits: 0, press: false, motion: (0, 0), pad: false };
-        Self { queue: VecDeque::new(), now: None, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)) }
+        let was = Input { ways: [false; 4], digits: 0, press: false, click: false, motion: (0, 0), pad: false };
+        Self { queue: VecDeque::new(), now: None, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)), finger: None, follow: false }
     }
 
     fn push(&mut self, step: Step) {
@@ -138,14 +161,20 @@ impl Keypad {
 
     fn type_digit(&mut self, digit: i32) {
         let Some((c, r)) = self.at else { return };
+        self.follow = false;
         let (column, row) = if digit == 0 { (1, 3) } else { ((digit - 1) % 3, (digit - 1) / 3) };
+        self.walk((c, r), (column, row));
+        self.push(Step::Press);
+    }
+
+    /// All the way to a key, not round the edges.
+    fn walk(&mut self, (c, r): (i32, i32), (column, row): (i32, i32)) {
         for _ in 0..(row - r).abs() {
             self.push(if row > r { Step::Down } else { Step::Up });
         }
         for _ in 0..(column - c).abs() {
             self.push(if column > c { Step::Right } else { Step::Left });
         }
-        self.push(Step::Press);
     }
 
     /// One frame: the press to hold now.
@@ -160,6 +189,7 @@ impl Keypad {
         let fresh: [bool; 4] = std::array::from_fn(|n| ways[n] && !was.ways[n]);
         let count = |ways: [bool; 4]| ways.iter().filter(|&&w| w).count();
         if count(fresh) > 0 {
+            self.follow = false;
             // To a corner: neither may go round. One alone goes where the title takes it.
             let corner = count(ways) > 1 && (count(fresh) > 1 || self.since.is_some_and(|s| now.duration_since(s) < TOGETHER));
             for (step, new) in Step::WAYS.into_iter().zip(fresh) {
@@ -191,7 +221,15 @@ impl Keypad {
         if input.press && !was.press {
             self.push(Step::Press);
         }
-        self.drag(input.motion);
+        self.point(input.motion);
+        if input.click && !was.click {
+            // On the key under the finger, wherever the highlight is.
+            if let (Some(at), Some(on)) = (self.at, self.under()) {
+                self.walk(at, on);
+            }
+            self.follow = false;
+            self.push(Step::Press);
+        }
         if let Some((step, since)) = self.now {
             let age = now.duration_since(since);
             if age < PUSH {
@@ -207,7 +245,40 @@ impl Keypad {
         Some(step)
     }
 
-    /// The mouse's motion: a step along the way it went most, none waiting behind another and none past an edge.
+    /// The finger on the keypad, and whether it is pressed.
+    pub fn finger(&self) -> Option<([f32; 2], bool)> {
+        self.finger.filter(|_| self.at.is_some()).map(|at| (at, self.was.click))
+    }
+
+    /// The key under the finger.
+    fn under(&self) -> Option<(i32, i32)> {
+        self.finger.map(|[x, y]| ((x as i32).clamp(0, COLUMNS - 1), (y as i32).clamp(0, ROWS - 1)))
+    }
+
+    /// The mouse's motion moves the finger, and the highlight follows it, a step at a time so that it can turn back.
+    fn point(&mut self, (dx, dy): (i32, i32)) {
+        let Some((c, r)) = self.at else {
+            self.finger = None;
+            return self.drag((dx, dy));
+        };
+        if (dx, dy) != (0, 0) {
+            // It starts on the highlighted key.
+            let [x, y] = self.finger.unwrap_or([c as f32 + 0.5, r as f32 + 0.5]);
+            self.finger = Some([(x + dx as f32 / KEY[0]).clamp(0.0, COLUMNS as f32), (y + dy as f32 / KEY[1]).clamp(0.0, ROWS as f32)]);
+            self.follow = true;
+        }
+        if !self.follow || !self.queue.is_empty() {
+            return;
+        }
+        let Some((column, row)) = self.under() else { return };
+        match (row - r, column - c) {
+            (0, 0) => self.follow = false,
+            (0, across) => self.push(if across > 0 { Step::Right } else { Step::Left }),
+            (down, _) => self.push(if down > 0 { Step::Down } else { Step::Up }),
+        }
+    }
+
+    /// The mouse's motion with the highlight's place not known: a step along the way it went most, none waiting behind another and none past an edge.
     fn drag(&mut self, (dx, dy): (i32, i32)) {
         if !self.queue.is_empty() {
             self.moved = (0, 0);
@@ -321,14 +392,42 @@ mod tests {
     }
 
     #[test]
-    fn the_mouse_moves_one_way_at_a_time_and_clicks() {
+    fn the_highlight_follows_the_finger_and_a_click_presses_its_key() {
         let (mut k, mut now) = (Keypad::new(), Instant::now());
-        let motion = |motion| Input { motion, ..Input::default() };
-        assert_eq!(k.frame(motion((-400, -300)), now), None, "not past the edge");
-        assert_eq!(k.frame(motion((100, 60)), now), Some(Right));
-        assert_eq!(run(&mut k, &mut now, Input::default(), 1000), [Right], "and no further");
-        assert_eq!(run(&mut k, &mut now, Input { press: true, ..Input::default() }, 500), [Press]);
-        assert_eq!(k.at, Some((1, 0)));
+        // From the middle of 1 to 9, at once.
+        assert_eq!(k.frame(Input { motion: (180, 92), ..Input::default() }, now), Some(Down));
+        assert_eq!(run(&mut k, &mut now, Input::default(), 1000), [Down, Down, Right, Right]);
+        assert_eq!((k.at, k.under()), (Some((2, 2)), Some((2, 2))));
+        assert_eq!(run(&mut k, &mut now, Input { click: true, ..Input::default() }, 500), [Press]);
+        // The keys move the highlight away; a click is still for the finger's key.
+        run(&mut k, &mut now, ways([true, false, false, false]), 200);
+        run(&mut k, &mut now, Input::default(), 200);
+        assert_eq!(k.at, Some((2, 1)));
+        assert_eq!(run(&mut k, &mut now, Input { click: true, ..Input::default() }, 500), [Down, Press]);
+    }
+
+    #[test]
+    fn two_keys_pressed_quickly_from_8_are_4() {
+        let (mut k, mut now) = (Keypad::new(), Instant::now());
+        run(&mut k, &mut now, Input { digits: 1 << 8, ..Input::default() }, 1000);
+        run(&mut k, &mut now, Input::default(), 100);
+        assert_eq!(k.at, Some((1, 2)));
+        let mut out = run(&mut k, &mut now, ways([true, false, false, false]), 30);
+        out.extend(run(&mut k, &mut now, ways([true, false, true, false]), 200));
+        out.dedup();
+        assert_eq!(out, [Up, Left]);
+        assert_eq!(k.at, Some((0, 1)));
+    }
+
+    #[test]
+    fn the_dot_is_on_the_keys_of_the_picture() {
+        // The picture is 1919 x 1079: 5 was at 985, 475, and 0 at 985, 532.
+        for (at, x, y) in [([1.5, 1.5], 985.0, 475.0), ([1.5, 3.5], 985.0, 532.0), ([0.5, 0.5], 930.0, 447.0)] {
+            let [u, v] = on_screen(at, FOV);
+            let (px, py) = (959.5 + u * 1079.0, 539.5 + v * 1079.0);
+            assert!((px - x).abs() < 3.0 && (py - y).abs() < 3.0, "{at:?}: {px} {py}");
+        }
+        assert!(on_screen([0.5, 0.5], FOV / 2.0)[0] < on_screen([0.5, 0.5], FOV)[0] * 1.9, "zoomed it is further out");
     }
 
     #[test]

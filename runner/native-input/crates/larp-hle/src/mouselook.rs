@@ -291,6 +291,11 @@ fn is_zoomed(fov: f32) -> bool {
     (0.5..ZOOMED_FOV).contains(&fov)
 }
 
+/// The view's vertical field now, in degrees.
+pub fn view_fov() -> f32 {
+    camera_fov()
+}
+
 fn camera_fov() -> f32 {
     let base = BASE.load(Ordering::Acquire);
     if base == 0 {
