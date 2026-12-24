@@ -1,5 +1,9 @@
 # JF PC Native Controls & Phone Touchscreen Emulation
 
+> **Omega's fork.** This copy is built with Omega VI and loaded by its launcher, so there is nothing
+> to install: see [Keyboard and mouse](../../docs/native-keyboard-mouse.md). The install steps and
+> launcher notes below are the upstream mod's.
+
 ![JF PC Native Controls: native keyboard and mouse, minigames and the phone by mouse](docs/screenshots/00-thumbnail.jpg)
 
 Native keyboard and mouse for the Xbox Series build 1.0.2.1, as one DLL for your launcher's `mods`
