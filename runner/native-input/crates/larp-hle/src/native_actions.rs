@@ -579,6 +579,54 @@ pub(crate) fn right_stick_context(seat: impl FnOnce() -> crate::vehicle::Seat) -
     StickContext::resolve(STICK_CONTEXT.load(Ordering::Acquire), seat)
 }
 
+/// The hashes of the enabled controls whose pad mappings are switched on now, sorted: which keys the screen the
+/// player is at listens to (the screens' recording, `mouselook`).
+///
+/// # Safety
+/// `base` is the mapped title image of [`BUILD`].
+pub(crate) unsafe fn active_controls(base: u64) -> Vec<u32> {
+    let mut hashes = Vec::new();
+    // SAFETY: by the caller; every pointer and count is checked before it is read.
+    unsafe {
+        let Some((count, controls)) = controls_header(base) else { return hashes };
+        let hdr = (base as usize + SOURCES_CAP) as *const u8;
+        let groups = (hdr.cast::<u32>().read_unaligned() & 0x0fff_ffff) as usize;
+        let gptr = hdr.add(8).cast::<u64>().read_unaligned();
+        if groups >= 4096 || !ptr_ok(gptr) {
+            return hashes;
+        }
+        for g in 0..groups {
+            let blk = gptr + (g * 0x790) as u64;
+            for j in 0..16u64 {
+                if ((blk + j) as *const u8).read() >= 0x80 {
+                    continue;
+                }
+                let rec = blk + 0x10 + j * 0x78;
+                for (cnt_off, ptr_off) in [(0x0cu64, 0x10u64), (0x1cu64, 0x20u64)] {
+                    let n = ((rec + cnt_off) as *const u32).read_unaligned() as usize;
+                    let p = ((rec + ptr_off) as *const u64).read_unaligned();
+                    if n == 0 || n > 256 || !ptr_ok(p) {
+                        continue;
+                    }
+                    for q in 0..n {
+                        let m = ((p + (q * 8) as u64) as *const u64).read_unaligned();
+                        if !ptr_ok(m) || ((m + 0x41) as *const u8).read() != 1 {
+                            continue;
+                        }
+                        let ctl = ((m + 0x18) as *const u16).read_unaligned();
+                        if usize::from(ctl) < count && control_enabled(controls, count, ctl) {
+                            hashes.push(control_hash(controls, usize::from(ctl)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hashes.sort_unstable();
+    hashes.dedup();
+    hashes
+}
+
 pub(crate) fn minigame_triggers_active() -> bool {
     SCRIPT_TRIGGERS.load(Ordering::Acquire)
 }
