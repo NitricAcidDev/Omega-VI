@@ -1,0 +1,89 @@
+# Tests and packs the mod. A v* tag also publishes the packages as a release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  TARGET: x86_64-pc-windows-msvc
+  CARGO_XWIN: '0.25.0'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Debian 13: clang 19, which Microsoft's C++ headers ask for, and a 64-bit Wine for the tests.
+    container:
+      image: node:22-trixie
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v6.1.0
+
+      - name: The tag, the version and the changelog agree
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/native-mod/Cargo.toml)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but apps/native-mod/Cargo.toml says $version"; exit 1
+          fi
+          grep -qxF "## $version" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version'"; exit 1; }
+
+      - name: Compilers
+        run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends clang lld llvm wine wine64
+          curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: https://data.forgejo.org/actions/cache@v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/bin/cargo-xwin
+            ~/.cache/cargo-xwin
+          key: cargo-xwin${{ env.CARGO_XWIN }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-xwin${{ env.CARGO_XWIN }}-
+
+      - name: Rust and cargo-xwin
+        run: |
+          rustup toolchain install
+          [ -x ~/.cargo/bin/cargo-xwin ] || cargo install --locked cargo-xwin --version "$CARGO_XWIN"
+
+      - name: Test
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: wine
+          WINEDEBUG: -all
+        run: cargo xwin test --locked --target "$TARGET" --lib -p native-mod -p larp-hle
+
+      - name: Build
+        run: cargo xwin build --locked --release --target "$TARGET" -p native-mod
+
+      - name: Pack
+        run: |
+          tag=(); [ "$GITHUB_REF_TYPE" = tag ] && tag=(--tag "$GITHUB_REF_NAME")
+          python3 scripts/package.py --target-dir "target/$TARGET/release" "${tag[@]}"
+
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4.3.1
+        with:
+          name: jf-pc-native-controls
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt

@@ -20,6 +20,21 @@ use std::path::{Path, PathBuf};
 /// Plugin hosts that load the `.asi` files beside them themselves.
 const ASI_HOSTS: &[&str] = &["vicehook.dll"];
 
+/// Omega's own native keyboard and mouse (`runner\native-input`), beside the runner and not a mod.
+/// The launcher asks for it with `OMEGA_NATIVE_BINDS=1`.
+fn load_native_binds() {
+    if !std::env::var("OMEGA_NATIVE_BINDS").is_ok_and(|v| v == "1") {
+        return;
+    }
+    let Some(dll) = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("native-binds").join("omega_input.dll"))) else {
+        return;
+    };
+    match load_library(&dll) {
+        Ok(()) => tracing::info!("native binds: loaded"),
+        Err(error) => tracing::warn!(error, file = %dll.display(), "native binds: not loaded"),
+    }
+}
+
 /// What happened to one mod file in [`load_folders`].
 #[derive(Debug, PartialEq, Eq)]
 enum ModEvent {
@@ -241,6 +256,7 @@ fn requested_resolution() -> Option<(u32, u32)> {
 /// Loads the `.dll` and `.asi` mods ([`mod_dirs`], [`load_folders`]), unless
 /// `LARP_NO_MODS=1`.
 pub fn load_mods() {
+    load_native_binds();
     if std::env::var("LARP_NO_MODS").is_ok_and(|v| v.trim() == "1") {
         tracing::info!("mods: off (LARP_NO_MODS=1)");
         return;

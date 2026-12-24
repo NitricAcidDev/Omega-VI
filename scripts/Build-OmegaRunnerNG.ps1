@@ -87,6 +87,8 @@ try {
     if ($releaseVersion -cnotmatch '\A[0-9]{1,4}(\.[0-9]{1,4}){2}\z') {
         throw 'Omega VersionPrefix must have three numeric parts.'
     }
+    $inputs += @(Get-ChildItem -LiteralPath (Join-Path $project 'runner\native-input') -File -Recurse |
+        Where-Object { $_.FullName -notmatch '\\target\\' } | Sort-Object FullName | ForEach-Object FullName)
     $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '') + ':' + $releaseVersion
     if ($IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
         $current = [IO.File]::ReadAllText($selection).Trim()
@@ -195,6 +197,16 @@ END
         throw 'The built runner does not have the Omega Windows file identity.'
     }
     Copy-Item -LiteralPath $exe -Destination $slot
+    # Omega's own native keys (runner\native-input): its own workspace, loaded by the runner on request.
+    $bindsTarget = Join-Path $build 'native-binds'
+    Push-Location -LiteralPath (Join-Path $project 'runner\native-input')
+    try {
+        Assert-Idle
+        Invoke-Checked cargo @('build', '--release', '--locked', '-p', 'native-mod', '--target', $manifest.build.target, '--target-dir', $bindsTarget, '--jobs', "$Jobs")
+    } finally { Pop-Location }
+    $null = New-Item -ItemType Directory -Path (Join-Path $slot 'native-binds')
+    Copy-Item -LiteralPath (Join-Path $bindsTarget "$($manifest.build.target)\release\omega_input.dll") -Destination (Join-Path $slot 'native-binds')
+    Copy-Item -LiteralPath (Join-Path $project 'runner\native-input\LICENSE') -Destination (Join-Path $slot 'native-binds')
     $catalog = @(Invoke-Checked (Join-Path $slot $binary) @('graphics-catalog'))
     if ($catalog.Count -lt $manifest.build.minimumGraphicsRows -or
         @($catalog | Where-Object { $_.Split([char]9).Count -lt 8 }).Count -or

@@ -59,15 +59,20 @@ const EXCEPTIONS: &[(&str, &str)] = &[
 /// plus Omega's changes. It has its own file types, a few large files and the binary files listed
 /// below; the signatures in [`FORBIDDEN_MAGIC`] still apply.
 const RUNNER_SOURCE: &str = "runner/source/";
+/// The controls fork beside it (the runner's own kind of source, built as its own DLL).
+const NATIVE_INPUT: &str = "runner/native-input/";
 const SOURCE_EXTENSIONS: &[&str] = &[
     "c", "h", "cpp", "mk", "py", "ts", "mjs", "cjs", "psm1", "nsi", "views", "interface", "cbvs", "srvs", "tsrvs",
     "tuavs", "digests",
+    // The controls fork's menu text and default bindings.
+    "ftl", "tsv", "ini",
 ];
 const SOURCE_NAMES: &[&str] = &[".larp-root", "AUTHORS", "COPYING"];
 const SOURCE_MAX_FILE_SIZE: usize = 4 * 1024 * 1024;
 /// The runner's own fonts, icons, logo and format tables.
 const SOURCE_BINARIES: &[&str] = &[
     "crates/larp-formats/src/bcpack/bcpack-tables.bin",
+    "crates/larp-formats/src/bcpack-tables.bin",
     "crates/larp-gpu/src/overlay/omega_logo.rgba",
     "crates/larp-overlay/assets/Bold.ttf",
     "crates/larp-overlay/assets/Heading.ttf",
@@ -212,7 +217,7 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
     let mut problems = Vec::new();
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    let source = path.strip_prefix(RUNNER_SOURCE);
+    let source = path.strip_prefix(RUNNER_SOURCE).or_else(|| path.strip_prefix(NATIVE_INPUT));
     let binary = source.is_some_and(|p| SOURCE_BINARIES.contains(&p));
     let allowed = ALLOWED_NAMES.contains(&name)
         || binary
