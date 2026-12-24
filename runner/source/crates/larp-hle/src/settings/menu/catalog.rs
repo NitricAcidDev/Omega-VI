@@ -262,7 +262,8 @@ options! {
     }
     SMOOTHNESS("Smoothness and response") {
         "frame_generation" => row("Frame generation",
-            "Adds frames for smoother motion. Needs DLSS, FSR or XeSS upscaling. It adds input delay, so turn it on \
+            "Adds frames for smoother motion. Needs DLSS, FSR or XeSS upscaling; with DLSS, more than 2x needs an \
+             RTX 50 series card. It adds input delay, so turn it on \
              when the game already runs at 40 FPS or more."),
         "frame_generator" => row("Frame generation type",
             "DLSS works on RTX 40 and 50. On RTX 20 and 30 it needs Unlock frame generation or DLSS INT8 in the \
