@@ -9,13 +9,13 @@ use crate::host::HostList;
 use super::super::distance::depth_view;
 use super::super::energy::{
     ComputePass, Constants, OutputState, Prepared, ReadView, cached_pass, check_extent, groups,
-    texture_desc, validate_slice,
+    WriteView, texture_desc, validate_slice,
 };
 use super::super::hit::Camera;
 use super::{SURFACE, Targets, ray_views, view_words};
 
 pub(crate) const BIAS_AT: u32 = 0x264;
-const ROOT: &str = "RootConstants(num32BitConstants=18, b0), DescriptorTable(SRV(t0, numDescriptors=6), UAV(u0, numDescriptors=3))";
+const ROOT: &str = "RootConstants(num32BitConstants=18, b0), DescriptorTable(SRV(t0, numDescriptors=6), UAV(u0, numDescriptors=4))";
 static PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
 
 pub(crate) struct Inputs<'a> {
@@ -26,6 +26,16 @@ pub(crate) struct Inputs<'a> {
     pub owners: Option<&'a ID3D12Resource>,
     pub grid: [u32; 2],
     pub roughness_bias: Constants<'a, f32>,
+    pub diffuse_albedo: &'a ID3D12Resource,
+}
+
+/// Water has no colour of its own for Ray Reconstruction: all of its light is reflected or comes
+/// from below, as in the guides without raw reflections. Left as the G-buffer has it, the albedo is
+/// that of the sea bed, or the grey of pixels with nothing drawn, and the reflections are cleaned as
+/// if the water were painted that colour. `OMEGA_WATER_ALBEDO=0` leaves it.
+fn black_albedo() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_WATER_ALBEDO").is_ok_and(|v| v.trim() == "0"))
 }
 
 fn pass() -> Result<&'static ComputePass, &'static str> {
@@ -53,7 +63,7 @@ pub(crate) fn plan<'a>(
     targets: Targets<'a>,
     render: [u32; 2],
     camera: &Camera,
-) -> Result<Prepared<'a, 6, 3, 18>, &'static str> {
+) -> Result<Prepared<'a, 6, 4, 18>, &'static str> {
     check_extent(render)?;
     let surface = texture_desc(inputs.surface, render)?;
     if !matches!(
@@ -75,7 +85,7 @@ pub(crate) fn plan<'a>(
         render,
         inputs.grid,
         bias_bits,
-        gpu_bias | (u32::from(inputs.owners.is_some()) << 1),
+        gpu_bias | (u32::from(inputs.owners.is_some()) << 1) | (u32::from(black_albedo()) << 2),
     );
     let reads = [
         ReadView::texture(inputs.surface, DXGI_FORMAT_R8G8B8A8_UNORM),
@@ -85,9 +95,11 @@ pub(crate) fn plan<'a>(
         owners,
         frame,
     ];
+    let [specular, normals, hit] = targets.views(render)?;
+    let albedo = WriteView::texture(inputs.diffuse_albedo, render, DXGI_FORMAT_R16G16B16A16_FLOAT)?;
     pass()?.plan(
         reads,
-        targets.views(render)?,
+        [specular, normals, hit, albedo],
         words,
         groups(render, 8),
         OutputState::Read,
@@ -131,6 +143,7 @@ ByteAddressBuffer frame_in : register(t5);
 RWTexture2D<float4> specular_out : register(u0);
 RWTexture2D<float4> normals_out : register(u1);
 RWTexture2D<float> hit_out : register(u2);
+RWTexture2D<float4> albedo_out : register(u3);
 
 bool water_surface(float4 water) {
     return any(water.rgb) && ((uint(round(saturate(water.a) * 255.0))) & 63u) != 0u;
@@ -188,6 +201,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     specular_out[id.xy] = float4(env_brdf(0.02, roughness * roughness, ndotv), 1.0);
     normals_out[id.xy] = float4(n, roughness);
     hit_out[id.xy] = guide_distance(distance);
+    if ((flags & 4u) != 0u) albedo_out[id.xy] = float4(0.0, 0.0, 0.0, 1.0);
 }
 "#;
 
@@ -285,7 +299,11 @@ mod tests {
             owners_view,
             ReadView::Raw(None),
         ];
-        let writes = targets.views(size).unwrap();
+        let albedo_words = bytes_u16([0; 8]);
+        let albedo = f.texture(size, DXGI_FORMAT_R16G16B16A16_FLOAT, 8, &albedo_words, GUIDES_READ, true);
+        let [spec, norm, hit_view] = targets.views(size).unwrap();
+        let albedo_view = WriteView::texture(&albedo, size, DXGI_FORMAT_R16G16B16A16_FLOAT).unwrap();
+        let writes = [spec, norm, hit_view, albedo_view];
         let constants = words(&camera(), size, size, 0.25f32.to_bits(), 2);
         f.dispatch(
             &pass,
@@ -407,7 +425,9 @@ mod tests {
             }),
             None => Constants::Cpu(cpu),
         };
+        let albedo = guide(&mut f);
         let inputs = Inputs {
+            diffuse_albedo: &albedo,
             surface: &water,
             surface_depth: &depth,
             scene_depth: &depth,
