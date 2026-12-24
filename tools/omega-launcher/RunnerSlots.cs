@@ -9,7 +9,10 @@ internal static class RunnerSlots
     /// The name of the last runner that was selected on Stable.
     internal const string StableFile = "stable.txt";
     private const string Removing = ".remove-";
-    private static readonly Regex SlotName = new(RunnerPackage.SlotNamePattern);
+    /// Omega-RunnerNG-V&lt;commit count&gt;+&lt;commit&gt; or Omega-RunnerNG-V&lt;release&gt; (-2, -3... when
+    /// taken), and v063-&lt;hash&gt;-&lt;id&gt; from before these names. Matches scripts/lib/RunnerBuild.ps1.
+    internal const string NamePattern = @"\A(?:v063-[a-f0-9]{16}-[a-f0-9]{8}|Omega-RunnerNG-V(?:[0-9]{1,8}\+[a-f0-9]{7,12}|[0-9]{1,4}(?:\.[0-9]{1,4}){2})(?:-[0-9]{1,4})?)\z";
+    private static readonly Regex SlotName = new(NamePattern);
 
     internal static void Tidy(string root, bool stable, Func<bool> gameRunning)
     {

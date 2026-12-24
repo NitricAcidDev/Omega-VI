@@ -143,7 +143,7 @@ try {
     }
     Test-Case 'the packer and the updater find the same slot names as the builder' {
         $pack = Get-Content -LiteralPath (Join-Path $repo 'scripts\Pack-OmegaRelease.ps1') -Raw
-        Assert-True ($pack -match 'slot\.prefix') 'the packer does not take the slot prefix from the manifest'
+        Assert-True ($pack -match 'Test-RunnerSlotName') 'the packer does not take the slot names from the builder'
         Assert-True ($pack -match 'RunnerBuild\.ps1') 'the packer does not use the manifest'
     }
 
