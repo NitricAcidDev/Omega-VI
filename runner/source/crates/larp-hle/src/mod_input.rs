@@ -1,17 +1,21 @@
 //! Keeps a controls mod (`mods\native_input.dll`) from reading input while one
 //! of our menus has it. The mod reads the keyboard and mouse itself and feeds
 //! the game directly, past the input the menus hold back. While blocked, its
-//! imports of `GetAsyncKeyState` and `GetRawInputData` answer with no key down
-//! and no mouse motion. It is not told that the window lost focus: it is slow
-//! to take the mouse and keys back after that. A key that closes a menu stays
-//! unread until it is let go; every other key counts at once.
+//! imports of `GetForegroundWindow`, `GetAsyncKeyState` and `GetRawInputData`
+//! answer as for a background window with no key down and no mouse motion. The
+//! window answer is what stops clicks: the mod takes those from window
+//! messages, and feeds them only while it thinks the game is in front. A key
+//! that closes a menu stays unread until it is let go; every other key counts
+//! at once.
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::Input::{GetRawInputData, HRAWINPUT};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 static BLOCKED: AtomicBool = AtomicBool::new(false);
 /// The keys that close a menu: left click, Enter, Escape, Space, F10.
@@ -34,6 +38,14 @@ fn mods_view(key: i32, state: i16) -> i16 {
     }
     word.fetch_and(!bit, Ordering::Relaxed);
     state
+}
+
+unsafe extern "system" fn foreground_window() -> HWND {
+    if BLOCKED.load(Ordering::Relaxed) {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: a plain query.
+    unsafe { GetForegroundWindow() }
 }
 
 unsafe extern "system" fn async_key_state(key: i32) -> i16 {
@@ -83,7 +95,8 @@ pub(crate) fn update(menu: bool) {
 /// # Safety
 /// `module` is the base of a loaded 64-bit PE image.
 unsafe fn hook(module: *mut u8) -> bool {
-    let swaps: [(&CStr, usize); 2] = [
+    let swaps: [(&CStr, usize); 3] = [
+        (c"GetForegroundWindow", foreground_window as *const () as usize),
         (c"GetAsyncKeyState", async_key_state as *const () as usize),
         (c"GetRawInputData", raw_input_data as *const () as usize),
     ];
