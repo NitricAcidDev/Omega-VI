@@ -9,9 +9,7 @@ namespace OmegaLauncher;
 internal static class RunnerPackage
 {
     internal const string FileName = "Omega Runner NG.zip";
-    /// Omega-RunnerNG-V&lt;commit count&gt;+&lt;commit&gt; or Omega-RunnerNG-V&lt;release&gt; (-2, -3... when
-    /// taken), and v063-&lt;hash&gt;-&lt;id&gt; from before these names. Matches scripts/lib/RunnerBuild.ps1.
-    internal const string SlotNamePattern = @"\A(?:v063-[a-f0-9]{16}-[a-f0-9]{8}|Omega-RunnerNG-V(?:[0-9]{1,8}\+[a-f0-9]{7,12}|[0-9]{1,4}(?:\.[0-9]{1,4}){2})(?:-[0-9]{1,4})?)\z";
+    internal const string SlotNamePattern = RunnerSlots.NamePattern;
     internal static string Root => Path.Combine(OmegaPaths.Root, RunnerFolder.Name);
     /// The folder the player chose for it, if any: Root is then a link to that folder.
     internal static RunnerFolder Folder => new(Root, StorageLocation.Current);
