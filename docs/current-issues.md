@@ -44,10 +44,15 @@ after F1. Without it a click on the start menu reached the game again and was ta
 (reported 24 December): the mod takes clicks from window messages and only the window answer stops
 it feeding them. It is back.
 
-24 December: control still took 3 to 5 seconds after F1. The mod stayed blocked through the menu's
-closing grace (up to 2 s while any key is down), then every key still down was left unread until
-released. The mod is now blocked only while the menu is on screen, and only the keys that close a
-menu wait for release. **Not yet tried in game.**
+24 December: control still took 3 to 5 seconds after F1, also with the block ending at the close.
+Cause, from the mod's 1.3.3 source (`modules/gameinput/launcher.rs`, `Held`): the mod knows the
+runner's menu by F10, or by a held key that is missing from the runner's own keyboard reading for
+4 polls. It then locks its keys and mouse until a later key shows up in that reading. The runner
+hid every key for up to 2 s after F1 closed while anything was held (`SWALLOW_MAX`), which set that
+off. A replay of the mod's logic against that grace locks for 2 to 4 s and not at all without it.
+**Not fixed.** The planned change skips the grace while the mod is loaded, leaving only the keys that
+close a menu waiting for release. It is written but not built, and goes to the work that forks the
+mod: there the fork can be told directly when a menu opens and closes.
 
 ## JF Native Controls mod card (23 December 2026)
 
