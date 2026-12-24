@@ -746,10 +746,12 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         .try_into()
         .unwrap_or_default();
         input.digits = (0..10).filter(|&d| vk_down(0x30 + d) || vk_down(0x60 + d)).fold(0, |all, d| all | 1 << d);
-        input.press = vk_down(0x01) || vk_down(0x0d);
-        input.motion = counts;
+        // With a finger on the page the mouse is its ([`phone_pressed`]).
+        let finger = PHONE_FINGER.load(Ordering::Relaxed);
+        input.press = (vk_down(0x01) && !finger) || vk_down(0x0d);
+        input.motion = if finger { (0, 0) } else { counts };
         let pad = larp_hle::native::pad_sticks();
-        input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
+        input.pad = finger && counts != (0, 0) || pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
     }
     keypad.frame(input, std::time::Instant::now())
 }
@@ -1860,6 +1862,7 @@ fn bind_keyboard() {
     let (mut sets, mut added, mut listed, mut bits) = (0u64, 0u64, 0u64, 0u32);
     // The actions on this frame, by name hash (the gym's set is told by its own actions being on).
     let mut active: std::collections::HashSet<u32> = Default::default();
+    let mut enabled: std::collections::HashSet<u32> = Default::default();
     // The source sets of the prying minigame's right trigger, for its prompt.
     let mut prying: std::collections::HashSet<u64> = Default::default();
     if let Some(h) = copy((base + CONTROLS_COUNT) as u64, 12) {
@@ -1899,6 +1902,10 @@ fn bind_keyboard() {
                     note_pointing_mapping(m, ctl as u16, rd_u32(obj, 0x128));
                     if mb[0x41] == 1 {
                         active.insert(rd_u32(obj, 0x128));
+                        // The control's own switch, which scripts turn off (`larp_hle::native_actions`).
+                        if obj[0x158] & 0x02 != 0 {
+                            enabled.insert(rd_u32(obj, 0x128));
+                        }
                     }
                     let hash = rd_u32(obj, 0x128);
                     // The button as it is on Default, whose keys the bindings name ([`crate::presets`]).
@@ -2156,6 +2163,8 @@ fn bind_keyboard() {
     let camera_up = camera_up(|a| active.contains(&action_hash(a)));
     PHONE_OUT.store(phone_out(|a| active.contains(&action_hash(a))), Ordering::Relaxed);
     PHONE_IN_HAND.store(phone_in_hand(|a| active.contains(&action_hash(a))), Ordering::Relaxed);
+    let walks = active.contains(&action_hash("INPUT_MOVE_LR")) && enabled.contains(&action_hash("INPUT_MOVE_LR"));
+    note_page(!walks, &active);
     PHONE_OPENS.store(active.contains(&action_hash("INPUT_PHONE")), Ordering::Relaxed);
     VIEWFINDER.store(camera_up, Ordering::Relaxed);
     let photo_mode = larp_hle::native::game_menu() && photo_mode_on(|a| active.contains(&action_hash(a)));
@@ -2608,6 +2617,56 @@ impl Stepper {
 /// The phone is out, on its home screen or in an app (not the camera's viewfinder): the phone's own zoom and
 /// the menus' up are both on (recorded: the first comes and goes with the phone, the second is off in the viewfinder).
 static PHONE_OUT: AtomicBool = AtomicBool::new(false);
+/// A page in the world with something selected on it has the input (a cash machine's): the mouse is a finger on it, as
+/// on the phone.
+static PAGE_UP: AtomicBool = AtomicBool::new(false);
+
+/// The phone, or a page like it.
+fn touch_out() -> bool {
+    PHONE_OUT.load(Ordering::Relaxed) || PAGE_UP.load(Ordering::Relaxed)
+}
+
+/// After a mapping scan. `locked`: on foot, and the title does not let the player walk.
+fn note_page(locked: bool, active: &std::collections::HashSet<u32>) {
+    use std::io::Write as _;
+    static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let front = our_window_in_front() && larp_hle::native::mouse_captured();
+    let menu = larp_hle::native::game_menu() || larp_hle::native::shop_menu() || script_menu() || larp_hle::native::wheel_shown() || CAMERA_MENU.load(Ordering::Relaxed);
+    let game = pointing_active(true).is_some() || GYM_ACTIVE.load(Ordering::Relaxed) || GOLF_ACTIVE.load(Ordering::Relaxed);
+    let other = PHONE_OUT.load(Ordering::Relaxed) || PHONE_IN_HAND.load(Ordering::Relaxed) || viewfinder() || DRIVING.load(Ordering::Relaxed);
+    let may = (locked || KEYPAD_ACTIVE.load(Ordering::Relaxed)) && front && !menu && !game && !other;
+    let page = may && larp_hle::mouselook::phone::page_there();
+    if PAGE_UP.swap(page, Ordering::Relaxed) != page {
+        tracing::info!(on = page, "native input: a page in the world (the mouse is a finger on it)");
+    }
+    // What such a screen is made of, once each and only after a moment: `pages.log`, on this computer.
+    let mut since = SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !may {
+        *since = None;
+        return;
+    }
+    let now = std::time::Instant::now();
+    let first = *since.get_or_insert(now);
+    if now.duration_since(first) < std::time::Duration::from_secs(2) || !(page || KEYPAD_ACTIVE.load(Ordering::Relaxed)) {
+        return;
+    }
+    // Looked at once for each time it is up.
+    *since = Some(now + std::time::Duration::from_secs(3600));
+    let mut hashes: Vec<u32> = active.iter().copied().collect();
+    hashes.sort_unstable();
+    let text = format!("page {page} keypad {}\n{}controls {hashes:08x?}\n", KEYPAD_ACTIVE.load(Ordering::Relaxed), larp_hle::mouselook::phone::describe_page());
+    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.len() >= 12 || seen.contains(&text) {
+        return;
+    }
+    let path = larp_hle::native::bindings_file().with_file_name("pages.log");
+    let file = std::fs::OpenOptions::new().create(true).write(true).append(!seen.is_empty()).truncate(seen.is_empty()).open(path);
+    if let Ok(mut file) = file {
+        let _ = file.write_all(text.as_bytes());
+    }
+    seen.push(text);
+}
 /// The phone camera or photo mode is up (the shutter's action is on): the mouse is its stick, the wheel and the
 /// photo keys its D-pad, and the left mouse a whole right trigger.
 static VIEWFINDER: AtomicBool = AtomicBool::new(false);
@@ -2786,7 +2845,7 @@ fn phone_mouse_key() {
     let play = our_window_in_front() && larp_hle::native::mouse_captured();
     let down = play && native_live::read(|live| live.phone_mouse.iter().any(|&vk| vk_down(vk)));
     // A VISE app's own page over the phone takes the mouse as a pad ([`crate::phone_overlay`]): no finger.
-    let out = play && PHONE_OUT.load(Ordering::Relaxed) && !crate::phone_overlay::on();
+    let out = play && touch_out() && !crate::phone_overlay::on();
     static COMING: std::sync::Mutex<PhoneComing> = std::sync::Mutex::new(PhoneComing::new());
     static WAS_DOWN: AtomicBool = AtomicBool::new(false);
     let opens = PHONE_OPENS.load(Ordering::Relaxed);
@@ -2842,7 +2901,7 @@ fn finger_on_phone(phone: &mut PhoneMouse, motion: &mut (i32, i32)) {
     use larp_hle::mouselook::phone as touch;
     static TAP_WAS: AtomicBool = AtomicBool::new(false);
     static TRAVEL: AtomicU32 = AtomicU32::new(0);
-    touch::set_out(PHONE_OUT.load(Ordering::Relaxed) && !crate::phone_overlay::on());
+    touch::set_out(touch_out() && !crate::phone_overlay::on());
     let tap = vk_down(0x01) && !crate::phone_overlay::takes(0x01);
     let tapped = tap && !TAP_WAS.swap(tap, Ordering::Relaxed);
     TAP_WAS.store(tap, Ordering::Relaxed);
@@ -2880,7 +2939,7 @@ fn phone_has_mouse() -> bool {
     PHONE_COMING.load(Ordering::Relaxed)
         || (crate::phone_overlay::on() && PHONE_OUT.load(Ordering::Relaxed))
         || ((PHONE_HELD.load(Ordering::Relaxed) || PHONE_FINGER.load(Ordering::Relaxed))
-            && PHONE_OUT.load(Ordering::Relaxed)
+            && touch_out()
             && !PHONE_LOOK.load(Ordering::Relaxed))
 }
 
@@ -2901,6 +2960,10 @@ fn phone_key_masked(live: &native_live::Live, vk: u32, held: bool) -> bool {
 fn phone_pressed(live: &native_live::Live, standin: Standin, n: usize) -> bool {
     static HASHES: OnceLock<[u32; PHONE_PRESSES.len()]> = OnceLock::new();
     let Some(&(_, button)) = PHONE_PRESSES.get(n) else { return false };
+    // Which of the button's actions another page listens to is not known: all of them, as from a pad.
+    if PAGE_UP.load(Ordering::Relaxed) {
+        return standin.button == button;
+    }
     let hash = HASHES.get_or_init(|| PHONE_PRESSES.map(|p| action_hash(p.0)))[n];
     if live.actions.contains_key(&hash) { standin.own && standin.action == hash } else { standin.action == 0 && standin.button == button }
 }
@@ -3902,7 +3965,7 @@ fn feed_action_buttons() {
             let key = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !swap_wheel_masked(standin.action, vk, aiming) && !hangup_masked(standin.action, aim_key(vk), aims) && !lockon_masked(standin.action, aim_key(vk), binoculars) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
             let mut down = pool_table_camera(live, standin.action, front).or_else(|| crate::vehicle_menu::select(live, *standin)).unwrap_or_else(|| front && standin.held(live, captured, !captured || camera_menu, key)) || phone_pressed(live, *standin, phone_press) || (front && menu_click_pressed(*standin)) || crate::middle_finger::presses(standin.action);
             if front && let Some(held) = keypad_held(standin.action) {
-                down = if standin.action == keypad_hashes().1 { down || held } else { held };
+                down = held || phone_pressed(live, *standin, phone_press) || (down && standin.action == keypad_hashes().1);
             }
             // In place of the pad's own entry ([`fire_shielded`]): a real controller's button too.
             let pad = PRESS_PAD[n].load(Ordering::Relaxed);
