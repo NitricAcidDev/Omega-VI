@@ -631,6 +631,10 @@ change-vehicle-menu-why = This was on Y because it shared the settings with radi
 change-aircraft-guns = Aircraft guns
 change-aircraft-guns-why = The guns move to Space, so you can fire while you hold the left mouse button to steer planes and helicopters.
 # The row bind-vehicle-duck.
+change-wheel-keys = Weapon and radio wheel
+change-wheel-keys-why = Left click equips or uses the item. A, D and the mouse wheel step through items and stations.
+change-claw = Excavator claw
+change-claw-why = The claw is on Space.
 change-vehicle-duck = Duck in the seat
 change-vehicle-duck-why = This had no key. Hold X in a car to duck in your seat, as in GTA 5 on PC.
 
