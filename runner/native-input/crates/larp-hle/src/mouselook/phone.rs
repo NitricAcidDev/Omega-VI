@@ -31,22 +31,22 @@ const FOCUS_WIDGET: usize = 0x0230_b6e0;
 const FOCUS_WIDGET_PROLOGUE: [u8; 6] = [0x41, 0x56, 0x56, 0x57, 0x55, 0x53];
 
 /// The phone's screen is this scaled: what is in it has its own units.
-const SCALER: u64 = 0x0631_2440;
+pub(super) const SCALER: u64 = 0x0631_2440;
 /// The topmost layer over all apps: its class and its name's hash.
 const LAYER: (u64, u32) = (0x0631_a9a0, 0x2fd0_8c8f);
 /// `(widget, parts)`: marks what of a widget is to be painted again.
 const INVALIDATE: usize = 0x0076_c100;
 const INVALIDATE_PROLOGUE: [u8; 7] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20];
-const CONTENT: u32 = 0x200;
+pub(super) const CONTENT: u32 = 0x200;
 /// All parts, as a widget just shown has them.
-const ALL: u32 = 0xffff_ff7f;
+pub(super) const ALL: u32 = 0xffff_ff7f;
 /// All but what has the title lay the page out again.
 const LOOKS: u32 = ALL & !6;
 /// When an item just selected is painted again, after it was.
 const AGAIN_US: [u64; 4] = [0, 60_000, 200_000, 450_000];
 /// In a widget's flags (`+0x148`): it has nothing of its own to draw. The title sets it for empty layers, gives
 /// them nothing to draw on and drops what [`INVALIDATE`] asks; it clears it like this for those that do draw.
-const DRAWS_NOTHING: u32 = 1;
+pub(super) const DRAWS_NOTHING: u32 = 1;
 /// `(screens)`, each frame: paints the widgets marked. Their count is at `+0x12e4` and the widgets at `+0x12e8`,
 /// each at its own index (`+0x130`).
 const PAINT_PASS: usize = 0x0530_d5e0;
@@ -511,10 +511,10 @@ fn copy<const N: usize>(at: u64) -> Option<[u8; N]> {
     let ok = unsafe { ReadProcessMemory(GetCurrentProcess(), at as *const _, out.as_mut_ptr().cast(), N, &mut done) };
     (ok != 0 && done == N).then_some(out)
 }
-fn u64_at(at: u64) -> u64 {
+pub(super) fn u64_at(at: u64) -> u64 {
     copy(at).map_or(0, u64::from_le_bytes)
 }
-fn u32_at(at: u64) -> u32 {
+pub(super) fn u32_at(at: u64) -> u32 {
     copy(at).map_or(0, u32::from_le_bytes)
 }
 fn u16_at(at: u64) -> u16 {
@@ -528,21 +528,21 @@ fn f32_at(at: u64) -> f32 {
 }
 
 /// The vtable's place in the title, for an object of its.
-fn class(base: usize, at: u64) -> Option<u64> {
+pub(super) fn class(base: usize, at: u64) -> Option<u64> {
     let table = if ptr_ok(at) { u64_at(at) } else { 0 };
     table.checked_sub(base as u64).filter(|rva| (0x1000..0x0b00_0000).contains(rva))
 }
 
 /// A widget's own place (x, y, width, height), before its scrolling parents move it.
-fn rect(w: u64) -> [f32; 4] {
+pub(super) fn rect(w: u64) -> [f32; 4] {
     [f32_at(w + 0x120), f32_at(w + 0x124), f32_at(w + 0x118), f32_at(w + 0x11c)]
 }
 
-fn visible(w: u64) -> bool {
+pub(super) fn visible(w: u64) -> bool {
     u32_at(w + 0x148) & 0x400 == 0 && u8_at(w + 0x153) == 1 && u8_at(w + 0x155) == 1
 }
 
-fn top(base: usize, mut w: u64) -> u64 {
+pub(super) fn top(base: usize, mut w: u64) -> u64 {
     for _ in 0..32 {
         let parent = u64_at(w + 0x70);
         if parent == w || class(base, parent).is_none() {
@@ -632,7 +632,7 @@ fn neighbours(base: usize, mut w: u64) -> Option<(u64, Vec<[f32; 4]>)> {
     usable(own.1[0]).then_some(own)
 }
 
-fn usable(r: [f32; 4]) -> bool {
+pub(super) fn usable(r: [f32; 4]) -> bool {
     r.iter().all(|v| v.is_finite()) && r[2] > 4.0 && r[3] > 4.0
 }
 
@@ -817,6 +817,9 @@ unsafe extern "C" fn before_update(regs: *mut Regs) {
     let regs = unsafe { &*regs };
     if regs.r8 & 1 != 0 {
         sides(BASE.load(Ordering::Acquire), regs.rcx);
+    }
+    if regs.r8 & 1 != 0 {
+        super::page::look(BASE.load(Ordering::Acquire), regs.rcx);
     }
     if OUT.load(Ordering::Relaxed) && regs.r8 & 1 != 0 {
         let base = BASE.load(Ordering::Acquire);
@@ -1059,7 +1062,7 @@ fn beside([x, y]: [f32; 2], [px, py, w, h]: [f32; 4]) -> f32 {
 }
 
 /// The children of `w`: only what names `w` as its parent. Many widgets hold other things there.
-fn children(base: usize, w: u64) -> Vec<u64> {
+pub(super) fn children(base: usize, w: u64) -> Vec<u64> {
     let (count, at) = (u64::from(u32_at(w + 0x16c)), u64_at(w + 0x170));
     if count > 512 || !ptr_ok(at) {
         return Vec::new();
@@ -1859,54 +1862,19 @@ fn layer(base: usize, root: u64) -> u64 {
     children(root)
         .flat_map(children)
         .find(|&w| class(base, w) == Some(LAYER.0) && u32_at(w + 0x134) == LAYER.1 && visible(w))
-        .unwrap_or_else(|| empty_layer(base, root))
+        .unwrap_or(0)
 }
 
-/// On another screen than the phone's (a cash machine): the last widget as large as the screen that draws nothing.
-fn empty_layer(base: usize, root: u64) -> u64 {
-    let size = rect(root);
-    let whole = |w: u64| (rect(w)[2] - size[2]).abs() < 2.0 && (rect(w)[3] - size[3]).abs() < 2.0;
-    let (mut level, mut found) = (vec![root], 0);
-    for _ in 0..3 {
-        level = level.iter().flat_map(|&w| children(base, w)).take(256).collect();
-        // The one the dot is on already draws.
-        let free = |w: u64| u32_at(w + 0x148) & DRAWS_NOTHING != 0 || w == DOT_LAYER.load(Ordering::Relaxed);
-        found = level.iter().copied().filter(|&w| visible(w) && whole(w) && free(w)).last().unwrap_or(found);
+/// Marks what of `widget` is to be painted again.
+///
+/// # Safety
+/// A widget of screens whose thread this is; the hooks are in.
+pub(super) unsafe fn invalidate(base: usize, widget: u64, parts: u32) {
+    // SAFETY: the caller's; the function's first bytes were compared.
+    unsafe {
+        let invalidate: unsafe extern "C" fn(u64, u32) = std::mem::transmute(base + INVALIDATE);
+        invalidate(widget, parts);
     }
-    found
-}
-
-/// Something is selected on a screen that has the input: a page in the world, when the phone is not out. The caller
-/// knows that no menu is up.
-pub fn page_there() -> bool {
-    let base = BASE.load(Ordering::Acquire);
-    let focus = state().focus.clone();
-    base != 0 && touch() && selected(base, &focus).and_then(|w| focus.iter().rev().find(|f| f.1 == w).copied()).is_some_and(|f| present(base, f))
-}
-
-/// What is on the page that has the selection, for the log: kinds, places and what is selected.
-pub fn describe_page() -> String {
-    use std::fmt::Write as _;
-    let base = BASE.load(Ordering::Acquire);
-    let focus = state().focus.clone();
-    let mut out = String::new();
-    let Some(w) = Some(base).filter(|&b| b != 0).and_then(|b| selected(b, &focus)) else { return "nothing selected on any page\n".into() };
-    let input = focus.iter().rev().find(|f| f.1 == w).is_some_and(|&f| present(base, f));
-    let root = top(base, w);
-    let _ = writeln!(out, "selected {:x?} at {:?} input {input} layer {}", class(base, w), rect(w), layer(base, root) != 0);
-    let mut level = vec![(root, 0usize)];
-    let mut lines = 0;
-    while let Some((at, depth)) = level.pop() {
-        if !visible(at) || lines >= 160 {
-            continue;
-        }
-        lines += 1;
-        let _ = writeln!(out, "{:depth$}{:x} name {:08x} {:?}{}", "", class(base, at).unwrap_or(0), u32_at(at + 0x134), rect(at), if at == w { " <" } else { "" });
-        if depth < 8 {
-            level.extend(children(base, at).into_iter().rev().map(|c| (c, depth + 1)));
-        }
-    }
-    out
 }
 
 fn colour(held: bool) -> u32 {
@@ -1980,13 +1948,14 @@ unsafe extern "C" fn before_paint(regs: *mut Regs) {
         }
         return;
     }
-    if widget == 0 || widget != DOT_LAYER.load(Ordering::Relaxed) {
-        return;
-    }
-    let dot = {
+    let dot = if let Some(dot) = super::page::dot_on(widget) {
+        dot.map(|(at, radii, held)| (at, radii, colour(held)))
+    } else if widget != 0 && widget == DOT_LAYER.load(Ordering::Relaxed) {
         let mut st = state();
         st.drawn = dot(&st, now_us());
         st.drawn
+    } else {
+        return;
     };
     let painter = widget + 0xc8;
     // SAFETY: the widget being painted, on the thread that paints it, as the title's own rectangles are; every

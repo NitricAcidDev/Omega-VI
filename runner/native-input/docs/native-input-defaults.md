@@ -548,10 +548,8 @@ A bindings file from an earlier version gets the lines it lacks at the next star
 | Input | What it does |
 |---|---|
 | W A S D or arrows | One step per press; two together step both ways and stop at the edge |
-| Mouse | A finger on the screen, as on the phone, where the screen says what is on it; elsewhere it moves the highlight one step at a time |
+| Mouse | On a cash machine a finger on the screen, as on the phone; on a keypad it moves the highlight one step at a time |
 | Left mouse, Enter or E | Presses the highlighted key |
 | 0 to 9 (also numpad) | Goes to that key and presses it |
 
 The title does not say where the highlight is, so typed digits assume a telephone layout that opens on 1. After a move by the finger or a controller they do nothing until the screen is opened again.
-
-The first time such a screen is up, what it is made of is written to `pages.log` beside the bindings. It stays on this computer.
