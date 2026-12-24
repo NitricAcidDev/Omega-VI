@@ -20,13 +20,14 @@ built and unit tested, **not yet tried in game**.
 **FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
 compact line is **not yet built or tried in game**.
 
-Two water changes (black albedo guide, no brightness bias mask with raw reflections) were tried
-and removed: the owner saw large dark areas on open water, which stayed with them removed, so
-they were not the cause. The night specks and far water fuzz they aimed at are still open.
+**Open: large dark areas on open water with raw reflections on** (raw reflections arrived with
+0.9.1 on 23 December). The owner confirms raw reflections trigger it. Ruled out by the owner's
+runs: two water changes made and removed on 24 December (black albedo guide, no brightness bias
+mask), and the reflection tuning's 3x trace distance. Not yet isolated: which part of raw
+reflections does it (full-size trace, no spatial filter, no history, no screen space, forced
+Ultra quality). Local branch `water-diag` has a switch per part, never built.
 
-The owner puts the dark areas down to raw reflections or a patch with them. With raw reflections
-on, Omega's reflection tuning now leaves the reflection trace distance at the game's own, not 3x
-(`OMEGA_RT_DENOISE_FAR=1` keeps 3x). This is a **hypothesis, not yet built or seen in game**.
+The night specks and far water fuzz that the removed changes aimed at are still open.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 
