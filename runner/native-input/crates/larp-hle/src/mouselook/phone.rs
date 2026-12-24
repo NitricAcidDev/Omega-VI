@@ -1859,7 +1859,54 @@ fn layer(base: usize, root: u64) -> u64 {
     children(root)
         .flat_map(children)
         .find(|&w| class(base, w) == Some(LAYER.0) && u32_at(w + 0x134) == LAYER.1 && visible(w))
-        .unwrap_or(0)
+        .unwrap_or_else(|| empty_layer(base, root))
+}
+
+/// On another screen than the phone's (a cash machine): the last widget as large as the screen that draws nothing.
+fn empty_layer(base: usize, root: u64) -> u64 {
+    let size = rect(root);
+    let whole = |w: u64| (rect(w)[2] - size[2]).abs() < 2.0 && (rect(w)[3] - size[3]).abs() < 2.0;
+    let (mut level, mut found) = (vec![root], 0);
+    for _ in 0..3 {
+        level = level.iter().flat_map(|&w| children(base, w)).take(256).collect();
+        // The one the dot is on already draws.
+        let free = |w: u64| u32_at(w + 0x148) & DRAWS_NOTHING != 0 || w == DOT_LAYER.load(Ordering::Relaxed);
+        found = level.iter().copied().filter(|&w| visible(w) && whole(w) && free(w)).last().unwrap_or(found);
+    }
+    found
+}
+
+/// Something is selected on a screen that has the input: a page in the world, when the phone is not out. The caller
+/// knows that no menu is up.
+pub fn page_there() -> bool {
+    let base = BASE.load(Ordering::Acquire);
+    let focus = state().focus.clone();
+    base != 0 && touch() && selected(base, &focus).and_then(|w| focus.iter().rev().find(|f| f.1 == w).copied()).is_some_and(|f| present(base, f))
+}
+
+/// What is on the page that has the selection, for the log: kinds, places and what is selected.
+pub fn describe_page() -> String {
+    use std::fmt::Write as _;
+    let base = BASE.load(Ordering::Acquire);
+    let focus = state().focus.clone();
+    let mut out = String::new();
+    let Some(w) = Some(base).filter(|&b| b != 0).and_then(|b| selected(b, &focus)) else { return "nothing selected on any page\n".into() };
+    let input = focus.iter().rev().find(|f| f.1 == w).is_some_and(|&f| present(base, f));
+    let root = top(base, w);
+    let _ = writeln!(out, "selected {:x?} at {:?} input {input} layer {}", class(base, w), rect(w), layer(base, root) != 0);
+    let mut level = vec![(root, 0usize)];
+    let mut lines = 0;
+    while let Some((at, depth)) = level.pop() {
+        if !visible(at) || lines >= 160 {
+            continue;
+        }
+        lines += 1;
+        let _ = writeln!(out, "{:depth$}{:x} name {:08x} {:?}{}", "", class(base, at).unwrap_or(0), u32_at(at + 0x134), rect(at), if at == w { " <" } else { "" });
+        if depth < 8 {
+            level.extend(children(base, at).into_iter().rev().map(|c| (c, depth + 1)));
+        }
+    }
+    out
 }
 
 fn colour(held: bool) -> u32 {
