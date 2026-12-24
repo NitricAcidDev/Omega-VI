@@ -349,7 +349,8 @@ internal sealed partial class Backend
         }
         start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
-        start.Environment["LARP_LAZY_PIPELINES"] = "0";
+        // Only the pipelines used before load at startup; the full list only when preparing shaders. A value set outside wins.
+        start.Environment["LARP_LAZY_PIPELINES"] = shadersOnly ? "0" : Environment.GetEnvironmentVariable("LARP_LAZY_PIPELINES") ?? "1";
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
         start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
