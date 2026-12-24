@@ -3,8 +3,8 @@
 //! the game directly, past the input the menus hold back. While blocked, its
 //! imports of `GetAsyncKeyState` and `GetRawInputData` answer with no key down
 //! and no mouse motion. It is not told that the window lost focus: it is slow
-//! to take the mouse and keys back after that. A key still down from using the
-//! menu stays unread until it is let go; every other key counts at once.
+//! to take the mouse and keys back after that. A key that closes a menu stays
+//! unread until it is let go; every other key counts at once.
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
@@ -14,7 +14,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::Input::{GetRawInputData, HRAWINPUT};
 
 static BLOCKED: AtomicBool = AtomicBool::new(false);
-/// The keys (a bit per virtual key) that were down when the menu closed.
+/// The keys that close a menu: left click, Enter, Escape, Space, F10.
+const CLOSING: [i32; 5] = [0x01, 0x0d, 0x1b, 0x20, 0x79];
+/// Which of them (a bit per virtual key) were down when the menu closed.
 static SWALLOWED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
 fn swallow(key: i32) {
@@ -69,7 +71,7 @@ pub(crate) fn update(menu: bool) {
     if !menu && BLOCKED.load(Ordering::Relaxed) {
         // The key or button that closed the menu is not the game's.
         // SAFETY: plain queries.
-        (1..=0xfe).filter(|&key| unsafe { GetAsyncKeyState(key) } < 0).for_each(swallow);
+        CLOSING.into_iter().filter(|&key| unsafe { GetAsyncKeyState(key) } < 0).for_each(swallow);
     }
     if BLOCKED.swap(menu, Ordering::Relaxed) != menu {
         tracing::info!(blocked = menu, "controls mod: input");

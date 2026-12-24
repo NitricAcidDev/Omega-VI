@@ -38,7 +38,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use larp_game::hooks::SettingsManager;
 use larp_game::settings::{BLOCK_SIZE, ControllerOption, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
-pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids};
+pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids, is_open};
 pub use menu::{
     BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TAB_FOCUS, TOGGLE, UP, input,
     input_with_keys,

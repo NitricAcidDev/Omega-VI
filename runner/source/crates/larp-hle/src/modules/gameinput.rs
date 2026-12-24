@@ -1139,7 +1139,10 @@ fn menu_input(
     let pad_block = filter_menu_input(&mut pad, &mut keys, back.held, closing, chord);
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
     mnk::set_menu_open(taken);
-    crate::mod_input::update(taken || larp_gpu::pipeline::holding_input());
+    // Not `taken`: that also covers the grace after a menu closes, which lasts
+    // while any key is down, and a controls mod would wait it out.
+    let menu_up = crate::settings::is_open() || start_screen;
+    crate::mod_input::update(menu_up || larp_gpu::pipeline::holding_input());
     if !taken {
         mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
     }
