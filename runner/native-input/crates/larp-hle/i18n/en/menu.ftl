@@ -189,6 +189,16 @@ bind-wheel-tab = Weapon wheel tab
 bind-slot-previous = Previous item in slot  (in weapon wheel)
 bind-slot-next = Next item in slot  (in weapon wheel)
 bind-slot-use = Equip or use item  (in weapon wheel)
+bind-phone-answer = Answer a call
+bind-talk-friendly = Greet  (aiming at someone)
+bind-talk-hostile = Insult  (aiming at someone)
+bind-pickup-carry = Pick up and carry
+bind-surface = Swim up  (diving)
+bind-cover = Take cover
+bind-special-action = Ability action
+bind-wheel-stats = Weapon stats  (wheel)
+bind-radio-pause = Play or pause  (in radio wheel)
+bind-vehicle-jump = Vehicle jump
 # Takes a pistol in hand; pressed again, the other one. Pistols and other weapons for one hand.
 bind-sidearms = Sidearms
 # The same for the weapons carried on the back: rifles, shotguns.
