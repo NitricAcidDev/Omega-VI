@@ -199,7 +199,11 @@ internal sealed partial class Backend
         {
             Directory.CreateDirectory(StateDir);
             if (File.Exists(RunnerSetupLog)) File.Delete(RunnerSetupLog);
-            await Task.Run(() => RunnerPackage.Install(path, RunnerSetupLog, RunnerIsRunning));
+            await Task.Run(() =>
+            {
+                RunnerPackage.Install(path, RunnerSetupLog, RunnerIsRunning);
+                RunnerSlots.Tidy(RunnerPackage.Root, Launcher.ShowsRelease, RunnerIsRunning);
+            });
             runnerInstallText = "Runner installed. Choose your game folder, then launch from Home.";
             _ = RunChecksAsync();
         }

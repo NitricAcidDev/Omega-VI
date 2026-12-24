@@ -24,6 +24,7 @@
     <Compile Include="../omega-launcher/LegacyNames.cs" Link="LegacyNames.cs" />
     <Compile Include="../omega-launcher/FolderLink.cs" Link="FolderLink.cs" />
     <Compile Include="../omega-launcher/RunnerFolder.cs" Link="RunnerFolder.cs" />
+    <Compile Include="../omega-launcher/RunnerSlots.cs" Link="RunnerSlots.cs" />
     <Compile Include="../omega-launcher/ProxyLoader.cs" Link="ProxyLoader.cs" />
     <Compile Include="../omega-launcher/DeveloperLauncher.cs" Link="DeveloperLauncher.cs" />
     <!-- The mod install scripts and what they use (Web/ModScripts.cs), so mods install without a checkout. -->
