@@ -45,7 +45,11 @@ around the sun is brighter than that. Such samples are now held at 48 in their o
 on the card with synthetic samples; **not yet verified in game**. Check the sun over water by day
 and at sunset, and bright lamps on water at night (they are no longer dropped, so watch for specks).
 
-The night specks and far water fuzz that the removed changes aimed at are still open.
+The two water changes are back at the owner's request, for the far water fuzz and the night specks:
+with raw reflections on, Ray Reconstruction is told that water has no colour of its own
+(`OMEGA_WATER_ALBEDO=0` turns it off) and gets no brightness bias mask
+(`LARP_DLSS_BIAS_MASK=fallback` brings it back). The dark area was there without them.
+**Not yet verified in game**.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 
