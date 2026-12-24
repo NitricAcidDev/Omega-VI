@@ -1615,7 +1615,6 @@ function buildMods() {
     ["revivedMp", "RevivedMpOn", "Load ReVIvedMP", "Off: ReVIvedMP stays installed, but Host or Join is disabled."],
     ["meritline", "MeritlineOn", "Load Meritline", "Off: Meritline stays installed but does not load."],
     ["vise", "ViseOn", "Load VISE", "Off: VISE stays installed but does not load. Single player only."],
-    ["jf", "JfOn", "Load JF controls", "On: JF's keyboard and mouse replace Omega's. Story only."],
     ["customMods", "CustomModsOn", "Load custom mods", "Load compatible mods from the custom folder.", null],
   ]) {
     const item = { key, label, type: "toggle", needs, help, noDefault: true };
@@ -1660,11 +1659,6 @@ function buildMods() {
   $("#viseRemove").onclick = () => run("viseRemove");
   $("#viseOpen").onclick = () => run("open", { what: "vise" });
   $("#viseSource").onclick = () => run("url", { url: "https://github.com/letilav0/VISE" });
-  $("#jfInstall").onclick = () => run("jfInstall");
-  $("#jfRemove").onclick = () => run("jfRemove");
-  $("#jfOpen").onclick = () => run("open", { what: "jf" });
-  $("#jfSource").onclick = () => run("url", { url: "https://git.gtahub.st/jfmmm/jf-pc-native-controls" });
-  $("#jfSource").onclick = () => run("url", { url: "https://git.gtahub.st/jfmmm/jf-pc-native-controls" });
 
   // DLSS neural rendering: the model file (dropped or picked, checked by the window), an
   // on/off toggle (off by default) and the strength. Both rows are F1's NEURAL RENDERING row
@@ -2047,15 +2041,6 @@ function renderState() {
   renderPlaytime(s.playtime || {});
   renderAchievements(s.achievements || {});
 
-  const jf = s.jf || {};
-  $("#jfText").textContent = jf.text || "";
-  $("#jfChip").textContent = jf.installed ? "Installed" + (jf.version ? " " + jf.version : "") + (jf.on === false ? " · off" : "") : "Not installed";
-  $("#jfChip").className = "chip " + (jf.installed && jf.on !== false ? "good" : "");
-  $("#jfInstall").textContent = jf.installed ? "Reinstall" : "Install JF controls";
-  $("#jfInstall").disabled = !jf.canChange;
-  $("#jfRemove").hidden = !jf.installed;
-  $("#jfRemove").disabled = !jf.canChange;
-  $("#jfOpen").hidden = !jf.installed;
   const vs = s.vise || {};
   $("#viseText").textContent = vs.text || "";
   $("#viseChip").textContent = vs.installed ? "Installed" + (vs.version ? " " + vs.version : "") + (vs.on === false ? " · off" : "") : "Not installed";

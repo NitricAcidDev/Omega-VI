@@ -1,4 +1,5 @@
-//! Keeps a controls mod (`mods\native_input.dll`) from reading input while one
+//! Keeps a controls mod (`omega_input.dll`, or a hand-installed
+//! `native_input.dll`) from reading input while one
 //! of our menus has it. The mod reads the keyboard and mouse itself and feeds
 //! the game directly, past the input the menus hold back. While blocked, its
 //! imports of `GetForegroundWindow`, `GetAsyncKeyState` and `GetRawInputData`
@@ -71,7 +72,11 @@ pub(crate) fn update(menu: bool) {
     if menu && HOOKED.get().is_none() {
         use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
         // SAFETY: a plain query with a static, NUL-terminated name.
-        let module = unsafe { GetModuleHandleW(windows_sys::w!("native_input.dll")) };
+        let mut module = unsafe { GetModuleHandleW(windows_sys::w!("omega_input.dll")) };
+        if module.is_null() {
+            // SAFETY: as above.
+            module = unsafe { GetModuleHandleW(windows_sys::w!("native_input.dll")) };
+        }
         if !module.is_null() {
             // SAFETY: a loaded module, which the mod pins for the process.
             HOOKED.get_or_init(|| unsafe { hook(module.cast()) });

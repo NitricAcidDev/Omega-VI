@@ -2,6 +2,14 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## Omega native keys, a fork of JF PC Native Controls (24 December 2026)
+
+`runner/native-input` is JF 1.4.0 (GPL-3.0-or-later, see its LICENSE) with Kenney glyphs and the
+Scroll fix, its own wheel keys (F equips, A / D step through items) and no menu guessing, which
+locked input after F1. The runner loads it when Settings > Controls > Omega native keys is on.
+Keys are kept in the mod folder `native-binds`; keys changed in the old JF card are not carried
+over. **Not built or tried in game yet.**
+
 ## Parts of upstream 0.9.2 (23 December 2026)
 
 The new frame limiter, the DualSense features with calls on its speaker, keyboard and mouse
