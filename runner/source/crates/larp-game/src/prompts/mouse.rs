@@ -10,8 +10,11 @@ include!("mouse_art.generated.rs");
 pub(super) const HIGHLIGHT: [u8; 4] = [231, 50, 70, 255];
 
 pub(super) fn picture(keys: &[&str]) -> Option<(Vec<Contour>, Vec<Contour>)> {
-    let [key] = *keys else {
-        return None;
+    // Omega: the two wheel directions are one scroll prompt, drawn with the wheel art.
+    let key = match keys {
+        [key] => *key,
+        ["WheelUp", "WheelDown"] | ["WheelDown", "WheelUp"] => "WheelVertical",
+        _ => return None,
     };
     let (white, red) = runs(key)?;
     Some((
@@ -79,6 +82,14 @@ mod tests {
         for key in ["LMB", "RMB", "MMB", "M4", "M5", "WheelUp", "WheelDown"] {
             assert!(!picture(&[key]).unwrap().1.is_empty(), "{key}");
         }
+    }
+
+    #[test]
+    fn the_two_wheel_directions_are_one_scroll_picture() {
+        let (wheel, _) = picture(&["WheelVertical"]).unwrap();
+        assert_eq!(picture(&["WheelUp", "WheelDown"]).unwrap().0, wheel);
+        assert_eq!(picture(&["WheelDown", "WheelUp"]).unwrap().0, wheel);
+        assert!(picture(&["WheelUp", "LMB"]).is_none());
     }
 
     #[test]
