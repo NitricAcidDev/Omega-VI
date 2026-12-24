@@ -8,7 +8,10 @@ This is the active list for agents working on the runner and launcher. Follow [A
 Scroll fix, its own wheel keys (F equips, A / D step through items) and no menu guessing, which
 locked input after F1. The runner loads it when Settings > Controls > Omega native keys is on.
 Keys are kept in the mod folder `native-binds`; keys changed in the old JF card are not carried
-over. **Not built or tried in game yet.**
+over. Built and first used in game on 24 December. Since then: left mouse
+equips in the wheel by default, ten actions that shared a controller button have keys of their
+own, and the wait for held keys after a menu closes is 250 ms instead of 2 s. Those changes are
+built and unit tested, **not yet tried in game**.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 

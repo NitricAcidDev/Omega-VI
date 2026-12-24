@@ -138,7 +138,7 @@ These are the defaults of [`native-bindings.example.ini`](native-bindings.exampl
 | Fire weapon | LMB | `RT` |
 | Weapon wheel | Tab | `LB` |
 | Weapon wheel tab (weapons / items) | E | `INPUT_HUD_QUICK_SELECT_NEXT_WHEEL` |
-| Equip or use the item (in weapon wheel) | F | `INPUT_HUD_QUICK_SELECT_QUICK_USE_RDOWN` |
+| Equip or use the item (in weapon wheel) | Left mouse | `INPUT_HUD_QUICK_SELECT_QUICK_USE_RDOWN` |
 | Previous item in slot (in weapon wheel) | A, wheel up | `INPUT_HUD_QUICK_SELECT_PREV_ITEM` |
 | Next item in slot (in weapon wheel) | D, wheel down | `INPUT_HUD_QUICK_SELECT_NEXT_ITEM` |
 | Sidearms | 1 | `WeaponSidearms` |
@@ -458,3 +458,18 @@ The file can be edited while the game runs; it is read again within a moment (se
 **Key names:** letters `A`–`Z`, digits `0`–`9`, `Space`, `Shift`, `Ctrl`, `Alt`, `Tab`, `Enter`, `Esc`, `Backspace`, `Up`, `Down`, `Left`, `Right`, `Numpad0`–`Numpad9`, `Mouse1` (left), `Mouse2` (right), `Mouse3` (middle), `Mouse4`, `Mouse5`, `WheelUp`, `WheelDown`, or any virtual-key code as `0x..` (for example `0x14` Caps Lock, `0xBE` period). `Shift`, `Ctrl` and `Alt` mean either side, on button, `Axis`, `Move*` and `CameraView` lines alike.
 
 `native-input.log` lists each action name it found and bound. The launcher's own keyboard path is off, so a key never presses both itself and a pad button.
+
+## Separate keys for shared controller buttons
+
+| Action | Default | Name |
+|---|---|---|
+| Answer a call | Space | `INPUT_PHONE_NOTIFICATION_ACCEPT` |
+| Greet (aiming at someone) | Space | `INPUT_INTERACT_POS` |
+| Insult (aiming at someone) | R | `INPUT_INTERACT_NEG` |
+| Pick up and carry | Space | `INPUT_PICKUP_CARRIABLE` |
+| Swim up (diving) | Space | `INPUT_DIVE_ASCEND` |
+| Take cover | Q | `INPUT_COVER` |
+| Ability action | Q | `INPUT_SPECIAL_ABILITY_ACTION` |
+| Weapon stats (in weapon wheel) | Shift | `INPUT_HUD_QUICK_SELECT_TOGGLE_STATS` |
+| Play or pause (in radio wheel) | C | `INPUT_HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE` |
+| Vehicle jump | Space | `INPUT_VEH_JUMP` |
