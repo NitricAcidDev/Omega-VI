@@ -1,4 +1,7 @@
-# Default keyboard and mouse controls (Runner NG)
+# Older keyboard and mouse controls (being phased out)
+
+Keyboard and mouse players use [Omega native keys](native-keyboard-mouse.md), on by default from
+Stable 4.0.0. The controls below apply with native keys switched off and in VI-MP and ReVIvedMP.
 
 These ship from the repository: `runner/patches/310-controls-and-prompts.patch` (runner and F1),
 `tools/omega-launcher/ui/catalog.js` (launcher Controls page) and `Web/Backend.F1.cs`

@@ -5,17 +5,12 @@ removed in December 2026 and are in Git history.
 
 ## Omega Runner NG
 
-Omega builds its runner from an upstream source pinned in
-[`runner/manifest.json`](../runner/manifest.json) (v0.7.3, commit
-8ae22b02f19c15bf0da60a8f0d4fb076004e88f7, GPL-3.0; credited in the README)
-with Omega's patches in `runner/patches`. [Runner build](runner-build.md)
-explains the manifest and how to add a feature from another repository.
-Patches 55 and 65 are part of v0.7.3 and were removed; patch 71 holds the
-fixes the rebase needed. Build slots keep the `v063-` prefix because the
-launcher and packer match it. The build copies NVIDIA's signed DLSS 5
-Neural Rendering model (`nvngx_dlssnr.dll`, the hash v0.7.3 pins) from
-`%LOCALAPPDATA%\Omega\nvidia-sdk\dlssnr` into the slot's `dlss` folder.
-Neural Rendering stays off by default and needs an RTX 50 card.
+The runner's source is in [`runner/source`](../runner/source): upstream 0.9.1 with Omega's
+changes, edited directly (credited in the README, GPL-3.0). [Runner build](runner-build.md)
+explains the manifest and how to bring in a change from another repository. The build copies
+NVIDIA's signed DLSS 5 Neural Rendering model (`nvngx_dlssnr.dll`) from
+`%LOCALAPPDATA%\Omega\nvidia-sdk\dlssnr` into the slot's `dlss` folder. Neural Rendering stays
+off by default and needs an RTX 50 card, as does DLSS Frame Generation above 2x.
 With the game closed, run `./Build-Omega.ps1` in PowerShell to build the
 runner and launcher. To build only the runner, use
 `./scripts/Build-OmegaRunnerNG.ps1` (`-ShowPlan` lists what it would build). Pass `-Upstream` for a local checkout at
@@ -41,7 +36,8 @@ Meritline was installed for Legacy, Omega imports its plugin on first
 story launch. Multiplayer uses a separate profile.
 
 The start screen waits for queued shaders before Continue. Use F1 for
-settings, F3 for base timings and F11 for fullscreen. Press F5 during
+settings, F2 to edit [native keys](native-keyboard-mouse.md), F3 to cycle the performance overlay
+(Off, Compact, Simple, Full) and F11 for fullscreen. Press F5 during
 gameplay to toggle Omega's first-person camera on supported game builds;
 the camera option is also available in F1. The optional first-person FOV
 setting leaves the game camera unchanged until you select a value. F1 opens with the

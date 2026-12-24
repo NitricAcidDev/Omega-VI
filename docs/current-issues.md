@@ -6,12 +6,23 @@ This is the active list for agents working on the runner and launcher. Follow [A
 
 `runner/native-input` is JF 1.4.0 (GPL-3.0-or-later, see its LICENSE) with Kenney glyphs and the
 Scroll fix, its own wheel keys (F equips, A / D step through items) and no menu guessing, which
-locked input after F1. The runner loads it when Settings > Controls > Omega native keys is on.
+locked input after F1. The runner loads it when Settings > Controls > Omega native keys is on,
+which is the default from 4.0.0; see [keyboard and mouse](native-keyboard-mouse.md). The older
+keyboard modes are being phased out.
 Keys are kept in the mod folder `native-binds`; keys changed in the old JF card are not carried
 over. Built and first used in game on 24 December. Since then: left mouse
 equips in the wheel by default, ten actions that shared a controller button have keys of their
 own, and the wait for held keys after a menu closes is 250 ms instead of 2 s. Those changes are
 built and unit tested, **not yet tried in game**.
+
+## Compact FPS line and water guides (24 December 2026)
+
+**FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
+compact line is **not yet built or tried in game**.
+
+Water pixels are now black in Ray Reconstruction's albedo guides (`OMEGA_WATER_ALBEDO=0` restores
+it), and with raw reflections the automatic brightness bias mask, which flickered as specks on
+water at night, is skipped (`LARP_DLSS_BIAS_MASK=fallback` restores it).
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 

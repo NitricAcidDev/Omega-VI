@@ -18,19 +18,33 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 [Join the Omega VI community on Fluxer](https://fluxer.gg/q8FDrM1F)
 
+## Coming in Stable 4.0.0
+
+These are on the way and not in the current Stable release:
+
+- **Omega native keys** are the way to play on keyboard and mouse, and are on by default: the game
+  reads your keys as keys, each action has its own binding (**F2**), and the mouse works the phone
+  as a touchscreen. The older controller-style keyboard mode is being phased out.
+- **Button prompts** use Kenney keyboard and mouse pictures with a dark outline.
+- A **compact FPS line**, small and see-through.
+- **Water reflection fixes** for Ray Reconstruction: water is no longer cleaned as a painted
+  surface, and raw reflections no longer flicker as specks on water at night.
+- The launcher **deletes old runners** after an update; on Nightly it also keeps the last Stable
+  one.
+- Frame Generation above 2x is marked as needing an RTX 50 series card with DLSS.
+
 ## What you get
 
 - **Omega Runner NG**, the runner: the game's renderer on Direct3D 12 with ahead-of-time shader
   translation, hardware ray tracing and reflections, DLSS upscaling, Ray Reconstruction (off by
-  default) and Frame Generation. It has an in-game menu (**F1**) for picture, controls and key
-  bindings, and a start menu with Single Player (Story or Sandbox), multiplayer and settings
+  default) and Frame Generation (above 2x needs an RTX 50 series card with DLSS). It has an
+  in-game menu (**F1**) for picture and controls, and a start menu with Single Player (Story or Sandbox), multiplayer and settings
   tiles.
 - **Omega VI Launcher**, a desktop app with **Home**, **Settings**, **Mods**, **System** and
   **About** pages: picture presets, every setting with search, a system check with fixes, shader
   preparation, updates and repair.
-- **Controls**: Xbox and DualSense controllers, or keyboard and mouse with raw-input mouse look
-  and Grand Theft Auto V style key bindings. Button prompts follow what you use (keyboard, Xbox
-  or PlayStation pictures) and show the key that really presses each button.
+- **Controls**: Xbox and DualSense controllers, or keyboard and mouse through Omega native keys:
+  a binding per action, direct mouse look, the phone by touch, and prompts that show your key.
 - **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
   rendering, plus the multiplayer options VI-MP, ReVIvedMP and SixM (sixm.win).
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
@@ -138,7 +152,8 @@ Start-Process '.\Omega VI Launcher.lnk'
 ```
 
 The default profile is Series S at 1080p with ray tracing off. **F1** opens the in-game menu,
-**F11** toggles borderless fullscreen, and **F3** the performance overlay in a diagnostics build.
+**F2** edits the keys, **F3** cycles the performance overlay and **F11** toggles borderless
+fullscreen.
 
 ## Omega VI Launcher
 
@@ -147,6 +162,9 @@ Windows 11; Windows 10 gets it with Edge). If WebView2 is missing or does not st
 window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says why);
 `"Omega Launcher.exe" --classic` and **About → Open the classic launcher** open it on purpose.
 
+- **FPS at the top** (Off, Compact or Card, in the launcher and F1): Compact is a small
+  see-through line with FPS, plus the frame generation rate while it runs; Card, the default, adds
+  frame times. **F3** cycles the overlay through Off, Compact, Simple and Full.
 - **Home** has the console, output resolution, ray tracing and quality preset choices, quick
   settings, the Meritline card and **Launch**.
 - **Quality preset** is available on Home and under Settings → Quality.
@@ -193,6 +211,9 @@ every five minutes, and **Update** appears on Home when the selected channel has
 inside the PC; setup, updates, repair and launch then use it. Saves, settings and shader caches stay
 where they are. **Use default folder** moves it back.
 
+After an update the launcher deletes the older runner folders and keeps the one in use. On
+Nightly, and until a roll back to Stable is done, it keeps the last Stable runner too.
+
 **Repair** checks the installed runner and can reinstall it. If an update requires a new shader cache,
 Home offers **Go to Warm-up** and **Do it later**.
 
@@ -232,12 +253,32 @@ players change.
 
 ## Controls
 
-**Keyboard and mouse:** turn on **Mouse and keyboard** in the launcher or in F1 (**Controls** on
-Auto or Keyboard and mouse, **Game keyboard** on). Click in the game window: it holds the mouse
-and moving it turns the camera (raw input, so it never stops at the window's edge). Esc, F1 or
-switching windows gives the mouse back. The keys follow Grand Theft Auto V's PC layout and are
-changed in F1 → **Key bindings** (`bindings.ini`); `InvertY = 1` there inverts mouse look.
-[Default controls](docs/default-controls.md) lists them.
+**Keyboard and mouse:** play with **Omega native keys** (Settings → Controls, on by default). Keys
+and mouse buttons go to the game's own actions instead of posing as a controller, so each action
+has its own binding, prompts show the key you bound and the mouse turns the camera 1:1. Press
+**F2** in game to change keys. A controller still works beside them.
+
+| Action | Default |
+| --- | --- |
+| Move / sprint / jump / crouch | W A S D / Shift / Space / Ctrl |
+| Aim / fire | Right / left mouse |
+| Interact / enter or leave a vehicle | E / F |
+| Reload and attack / take cover | R / Q |
+| Weapon wheel | Tab (hold); left mouse equips, A / D or the wheel step through items |
+| Drive / handbrake / horn | W S A D / Space / E |
+| Fly: throttle / yaw / pitch / roll | W S / A D / Numpad 8 5 / Numpad 4 6 |
+| Phone | Middle mouse; the mouse is your finger on its screen, right mouse goes back |
+| Look behind / first or third person | C / V |
+| Map / pause | M / Esc or P |
+
+The full list is in the [native keys defaults](runner/native-input/docs/native-input-defaults.md),
+and [Keyboard and mouse](docs/native-keyboard-mouse.md) says what the switch does and where keys
+are saved. Native keys work in single player on game build 1.0.2.1. VI-MP and ReVIvedMP still use
+the older keyboard mode, which is being phased out.
+
+Omega native keys are a fork of [JF PC Native Controls](https://git.gtahub.st/jfmmm/jf-pc-native-controls)
+by jfmmm (GPL-3.0-or-later), itself a port of
+[NativeKeyboardandMouse](https://github.com/Night6767/NativeKeyboardandMouse) by Night6767.
 
 **Controllers:** Xbox controllers and the DualSense work as they are; the DualSense's adaptive
 triggers and light bar are in the launcher's input settings. **Button prompts** picks keyboard,

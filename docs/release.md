@@ -44,6 +44,10 @@ digests that the standalone updater verifies before installation.
 WebView2 is a separate Windows runtime, and the launcher offers its
 installer when missing.
 
+Releases carry the native keys file (`omega_input.dll`) inside the launcher, which puts it beside
+an installed runner that lacks it, so older launchers still accept the runner package. After an
+install the launcher deletes older runners; on Nightly it keeps the last Stable one too.
+
 **Setup & Updates** installs or repairs the runner without a source
 checkout, Git, Rust, or the .NET SDK. Setup fetches its pinned graphics and
 input runtimes from the publishers and verifies them before it activates
