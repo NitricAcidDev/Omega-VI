@@ -1154,7 +1154,9 @@ function buildPreviewGraphics() {
       : setting.when === "restart" ? "Applies at next launch" : "";
     const heavy = { "2x": "2× (heavy)", "3x": "3× (heaviest)" };
     const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows)
-      : setting.key === "neural_rendering_passes" && heavy[value] ? heavy[value] : choiceLabel(value);
+      : setting.key === "neural_rendering_passes" && heavy[value] ? heavy[value]
+      : setting.key === "frame_generation" && ["3x", "4x", "5x", "6x"].includes(value) ? choiceLabel(value) + " (RTX 50)"
+      : choiceLabel(value);
     const inherited = defaults[setting.key];
     const equivalentDefault = { display_mode: "borderless", reflex: "on", upscaler_sharpener: "rcas",
       frame_generation: "off", ray_reconstruction: "on" }[setting.key];
