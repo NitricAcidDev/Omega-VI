@@ -84,7 +84,18 @@ These are the defaults of [`native-bindings.example.ini`](native-bindings.exampl
 | Next character (in selector) | Middle mouse | `INPUT_SCRIPT_RB`, `INPUT_SWITCH_CHARACTER` |
 | Map | M | `View` |
 | Minimap (hold for camera menu) | Z | `DpadDown` |
-| Context action / Interact | E | `INPUT_CONTEXT`, `INPUT_LOOT`, `INPUT_LOOT2`, `INPUT_CONTEXT_Y`, `INPUT_INTERACT_LOCKON_Y`, `INPUT_INTERACT_LOCKON_ROB`, `INPUT_SHOP_BUY`, `INPUT_MINIGAME_ACTION` (keypads), `INPUT_SCRIPT_RDOWN` (scene prompts) |
+| Context action / Interact | E | `INPUT_CONTEXT`, `INPUT_CONTEXT_Y`, `INPUT_INTERACT_LOCKON_Y`, `INPUT_SCRIPT_RDOWN` (scene prompts) |
+| Rob (holding up) | E | `INPUT_INTERACT_LOCKON_ROB` |
+| Loot | E | `INPUT_LOOT`, `INPUT_LOOT2` |
+| Buy (shop) | E | `INPUT_SHOP_BUY` |
+| Keypad press / minigames | E | `INPUT_MINIGAME_ACTION` |
+| Greet / defuse (aiming) | Space | `INPUT_INTERACT_POS`, `INPUT_INTERACT_LOCKON_POS` |
+| Insult / provoke (aiming) | R | `INPUT_INTERACT_NEG`, `INPUT_INTERACT_LOCKON_NEG` |
+| Other choice (aiming) | Ctrl | `INPUT_INTERACT_LOCKON_A` |
+| Look them up (aiming) | Q | `INPUT_INTERACT_LOCKON_TARGET_INFO` |
+| Study (binoculars) | Q | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS` |
+| Surrender | Q | `INPUT_SURRENDER` |
+| Shove | R | `INPUT_SHOVE` |
 | Binoculars / flashlight / fishing rod | 5 | `WeaponSlot7` |
 | Flashlight (on foot, not aiming) | H | `WeaponFlashlight` |
 | Take a smoke (the one picked in the weapon wheel) | Shift+1 | `ItemSmoke` |

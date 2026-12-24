@@ -23,6 +23,9 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Releases carry Omega's native keys in the launcher: the runner package's file list is fixed
+         by the launcher that installs it, so an older one would refuse a new file there. -->
+    <EmbeddedResource Include="$(NativeKeysDll)" LogicalName="native-keys.dll" Condition="'$(NativeKeysDll)' != ''" />
     <AssemblyMetadata Include="OmegaReleaseVersion" Value="$(VersionPrefix)" />
     <!-- build.ps1 sets these from the checkout: commit count and short commit. -->
     <AssemblyMetadata Include="OmegaVersion" Value="$(OmegaVersion)" Condition="'$(OmegaVersion)' != ''" />

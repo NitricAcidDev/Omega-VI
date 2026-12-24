@@ -134,7 +134,7 @@ const SECTIONS = [
   {
     id: "controls", title: "Controls", icon: "keyboard",
     items: [
-      { key: "NativeBinds", label: "Omega native keys", type: "toggle", help: "The game reads your keys as keys, with a binding per action, the phone by touch and its own menu on F2. Replaces the bindings below while on. Story only. Built from JF PC Native Controls by jfmmm (GPL-3.0)." },
+      { key: "NativeKeys", label: "Omega native keys", type: "toggle", help: "The game reads your keys as keys, with a binding per action, the phone by touch and its own menu on F2. Replaces the bindings below while on. Story only. Built from JF PC Native Controls by jfmmm (GPL-3.0)." },
       { key: "BIND_AimSensitivity", label: "Mouse look speed", type: "choice", def: "0.0015", needs: "previewBindings",
         choices: ["0.00075", "0.001125", "0.0015", "0.00225", "0.003", "0.0045"].map((v, i) => [v, ["0.5×", "0.75×", "1×", "1.5×", "2×", "3×"][i]]) },
       { key: "BIND_VehicleAutoCenter", label: "Vehicle auto-center", type: "choice", def: "auto", needs: "previewBindings",
@@ -232,5 +232,5 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = {
-  NativeBinds: false, WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
+  NativeKeys: true, WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
 
