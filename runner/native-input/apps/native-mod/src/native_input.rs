@@ -709,14 +709,23 @@ fn keypad_hashes() -> &'static ([u32; 4], u32) {
     H.get_or_init(|| (crate::native_keypad::MOVES.map(action_hash), action_hash(crate::native_keypad::PRESS)))
 }
 
-/// The moves (the D-pad's, or the left stick's as at a safe) and the press are on, and no arcade game's own, nor a
-/// game that turns or holds the stick.
-fn keypad_on(on: impl Fn(u32) -> bool) -> bool {
+/// The D-pad's moves and the press are on (read at a safe, with a script's triggers and right stick beside them), or
+/// the left stick's and the press with no game that turns or holds a stick (`mouse_game`). No arcade game's own.
+fn keypad_on(on: impl Fn(u32) -> bool, mouse_game: bool) -> bool {
     static GAMES: OnceLock<Vec<u32>> = OnceLock::new();
-    let (moves, press) = keypad_hashes();
+    let (_, press) = keypad_hashes();
     let games = GAMES.get_or_init(|| crate::native_keypad::GAMES.iter().map(|name| action_hash(name)).collect());
-    (moves.iter().all(|&h| on(h)) || dial_axes().iter().all(|&h| on(h))) && on(*press) && !no_dial_hashes().iter().any(|&h| on(h)) && !games.iter().any(|&h| on(h))
+    let stick = !mouse_game && dial_axes().iter().all(|&h| on(h)) && !no_dial_hashes().iter().any(|&h| on(h));
+    (keypad_pad_on(&on) || stick) && on(*press) && !games.iter().any(|&h| on(h))
 }
+
+/// The D-pad's four moves are on: they are enough. With the stick saying the same, a safe's highlight went two keys.
+fn keypad_pad_on(on: impl Fn(u32) -> bool) -> bool {
+    keypad_hashes().0.iter().all(|&h| on(h))
+}
+
+/// The keypad up now has the D-pad's moves.
+static KEYPAD_PAD: AtomicBool = AtomicBool::new(false);
 
 /// Whether `action` is held on such a screen: `Some` for its moves, which are the steps' alone, and for a press.
 fn keypad_held(action: u32) -> Option<bool> {
@@ -765,8 +774,8 @@ fn feed_dial(counts: Option<(i32, i32)>) {
     let step = feed_keypad(counts.unwrap_or_default());
     KEYPAD_STEP.store(step.map_or(0, |s| s as u32 + 1), Ordering::Relaxed);
     if KEYPAD_ACTIVE.load(Ordering::Relaxed) {
-        // The stick says the same as the D-pad, in the same frames, for a screen that listens to it.
-        value = step.map_or([0.0; 2], crate::native_keypad::Step::stick);
+        // The stick only where there is no D-pad to press.
+        value = step.filter(|_| !KEYPAD_PAD.load(Ordering::Relaxed)).map_or([0.0; 2], crate::native_keypad::Step::stick);
     } else if our_window_in_front() {
         let [up, down, left, right] = native_live::read(|live| [0, 1, 2, 3].map(|n| f32::from(u8::from(live.moves[n].iter().any(|&vk| vk_down(vk))))));
         value = [right - left, down - up];
@@ -2125,7 +2134,8 @@ fn bind_keyboard() {
     unlock(base + SYSTEM_LOCK);
     crate::prompt_rebind::note_prying(prying);
     let other = no_dial_hashes().iter().any(|h| active.contains(h));
-    let keypad = !mouse_game() && keypad_on(|h| active.contains(&h));
+    let keypad = keypad_on(|h| active.contains(&h), mouse_game());
+    KEYPAD_PAD.store(keypad_pad_on(|h| active.contains(&h)), Ordering::Relaxed);
     if KEYPAD_ACTIVE.swap(keypad, Ordering::Relaxed) != keypad {
         tracing::info!(on = keypad, "native input: keypad (keys, digits and the mouse as single steps)");
     }
@@ -3259,7 +3269,8 @@ fn feed_wheel() {
     // screens (its tabs, the buy popup) keep the pointer and its left click.
     larp_hle::native::set_shop_camera(mode == Some(PointMode::Turn));
     // The phone camera and photo mode have a book's scroll action on, which took the mouse. It turns the camera there.
-    let mode = if viewfinder() { None } else { mode };
+    // Nor has a keypad, whose script has the right stick on too.
+    let mode = if viewfinder() || KEYPAD_ACTIVE.load(Ordering::Relaxed) { None } else { mode };
     // Pool: the mouse is the cue's only while the aim button is held (the rest of the table, the
     // camera and the placement, is as ever).
     let pool = mode == Some(PointMode::Pool) && button_held(LT_SOURCE);
@@ -4776,7 +4787,7 @@ mod keypad_tests {
     fn a_keypad_is_told_from_the_stick_games() {
         let on = |names: &[&str]| {
             let set: Vec<u32> = names.iter().map(|n| action_hash(n)).collect();
-            keypad_on(|h| set.contains(&h))
+            keypad_on(|h| set.contains(&h), false)
         };
         let stick = ["INPUT_MINIGAME_MOVE_LR", "INPUT_MINIGAME_MOVE_UD"];
         assert!(on(&[&stick[..], &["INPUT_MINIGAME_ACTION"]].concat()));
@@ -4785,5 +4796,9 @@ mod keypad_tests {
         assert!(!on(&[&stick[..], &["INPUT_MINIGAME_ACTION", "INPUT_SCRIPT_LT"]].concat()));
         assert!(!on(&[&stick[..], &["INPUT_MINIGAME_ACTION", "INPUT_MINIGAME_ARCADE_PAUSE"]].concat()));
         assert!(!on(&["INPUT_MINIGAME_ACTION"]), "on foot");
+        // Read at a safe (24 Dec 2026).
+        let safe = [&stick[..], &crate::native_keypad::MOVES[..], &["INPUT_MINIGAME_ACTION", "INPUT_MINIGAME_QUIT", "INPUT_SCRIPT_LT", "INPUT_SCRIPT_RIGHT_AXIS_X"]].concat();
+        let set: Vec<u32> = safe.iter().map(|n| action_hash(n)).collect();
+        assert!(keypad_on(|h| set.contains(&h), true), "a safe");
     }
 }
