@@ -1025,15 +1025,16 @@ mod copy {
         let host = crate::host::host()?;
         let format = output.format;
         if let Some(card) = super::omega_hud::draw(panel, output.width, output.height) {
-            return prepare_stats(host, &card.picture, format, texel(format)?, card.inset, card.round);
+            let at_most = super::omega_hud::is_compact(panel).then_some(super::omega_hud::COMPACT_SOLID);
+            return prepare_stats(host, &card.picture, format, texel(format)?, card.inset, card.round, at_most);
         }
         let look = corner_look(panel, output)?;
         let picture = raster(panel, look);
-        prepare_stats(host, &picture, format, texel(format)?, look.px(CORNER_INSET), Vec::new())
+        prepare_stats(host, &picture, format, texel(format)?, look.px(CORNER_INSET), Vec::new(), None)
     }
 
-    fn prepare_stats(host: &crate::host::Host, picture: &Picture, format: DXGI_FORMAT, texel: Texel, inset: u32, round: Vec<u32>) -> Option<Prepared> {
-        let Some(solid) = super::see_through::enabled(host, format) else {
+    fn prepare_stats(host: &crate::host::Host, picture: &Picture, format: DXGI_FORMAT, texel: Texel, inset: u32, round: Vec<u32>, at_most: Option<f32>) -> Option<Prepared> {
+        let Some(solid) = super::see_through::enabled(host, format, at_most) else {
             let mut prepared = prepare(host, picture, format, texel, inset)?;
             prepared.round = round;
             return Some(prepared);
@@ -1279,7 +1280,7 @@ mod copy {
                     }
                 },
                 Place::Top | Place::Alert => match super::omega_card::notice(&panel, width, height) {
-                    Some(card) => prepare_stats(host, &card.picture, format, texel, card.inset, card.round)?,
+                    Some(card) => prepare_stats(host, &card.picture, format, texel, card.inset, card.round, None)?,
                     None => {
                         let look = look_of(&panel)?;
                         prepare(host, &raster(&panel, look), format, texel, look.px(CORNER_INSET))?

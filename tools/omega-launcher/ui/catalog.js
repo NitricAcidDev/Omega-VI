@@ -32,7 +32,7 @@ const NEEDS_TEXT = {
 // Longer tooltip text (docs/runner.md), for settings without a help line.
 const TIPS = {
   OMEGA_DLSS_PRESET: "The DLSS model asked of Streamline. Default lets the driver pick.",
-  OMEGA_FPS_LINE: "The small base FPS and frame generation counter at the top.",
+  OMEGA_FPS_LINE: "The frame rate counter at the top. Compact is a small see-through line, Card adds frame times.",
   OMEGA_VRAM_BUDGET_MB: "How much video memory the runner plans to use. Automatic reads the card.",
   OMEGA_PRELOAD_JOBS: "Workers used to prepare shaders. Auto lets the runner choose.",
 };
@@ -113,7 +113,7 @@ const SECTIONS = [
   {
     id: "display", title: "Display and info", icon: "display",
     items: [
-      { key: "OMEGA_FPS_LINE", label: "FPS at the top", type: "toggle", choices: ["0", "1"], def: "1", live: true },
+      { key: "OMEGA_FPS_LINE", label: "FPS at the top", type: "choice", choices: [["0", "Off"], ["compact", "Compact"], ["1", "Card"]], def: "1", live: true, help: "Compact: a small see-through line with FPS, and the frame generation rate while it runs. Card: with frame times too." },
       { key: "OMEGA_HUD_SIDE", label: "FPS and stats position", type: "choice", unsetAs: "left", choices: [["left", "Top left"], ["right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]], def: "left", live: true, help: "Chooses where the frame rate and F3 panel appear." },
     ],
   },

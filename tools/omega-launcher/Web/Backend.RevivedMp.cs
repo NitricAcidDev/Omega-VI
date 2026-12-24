@@ -320,7 +320,7 @@ internal sealed partial class Backend
         start.Environment["OMEGA_PHOTOS_DIR"] = fileValues.GetValueOrDefault("OMEGA_PHOTOS_DIR", "");
         start.Environment["OMEGA_PICTURES_DIR"] = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         start.Environment["LARP_PERF_OVERLAY"] = settings.Diagnostics ? "1" :
-            fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") == "0" ? "0" : "simple";
+            fileValues.GetValueOrDefault("OMEGA_FPS_LINE", "1") switch { "0" => "0", "compact" => "compact", _ => "simple" };
         start.Environment["OMEGA_WINDOW_STATS"] = settings.WindowTitleStats ? "1" : "0";
         start.Environment["OMEGA_FG_FPS_CAP"] = fileValues.GetValueOrDefault("OMEGA_FG_FPS_CAP", "");
         start.Environment["OMEGA_SKIP_BINK"] = fileValues.GetValueOrDefault("OMEGA_SKIP_BINK", "");
