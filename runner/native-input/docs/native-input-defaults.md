@@ -176,7 +176,7 @@ In a fist fight, tap R for a light attack and hold it for a heavy one, grab with
 | Hook / unhook trailer | T | `INPUT_VEH_TOGGLE_HOOK_ATTACH` |
 | Arm up | Shift | `Axis INPUT_VEH_ARTICULATED_ARM_MOVE_UD` |
 | Arm down | Ctrl | `Axis INPUT_VEH_ARTICULATED_ARM_MOVE_UD` |
-| Claw | LMB | `INPUT_VEH_ARTICULATED_ARM_ATTACHMENT` |
+| Claw | Space | `INPUT_VEH_ARTICULATED_ARM_ATTACHMENT` |
 | Hotwire right ring left / right | Left / Right arrow | `Axis INPUT_0xBD2044F6` |
 | Hotwire right ring up / down | Up / Down arrow | `Axis INPUT_0x1AAAE62A` |
 

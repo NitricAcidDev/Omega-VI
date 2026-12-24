@@ -108,9 +108,12 @@ pub fn select(live: &Live, standin: Standin) -> Option<bool> {
     (UP.load(Relaxed) && is_use(standin.action)).then(|| standin.own && KEYS.held(live, SELECT))
 }
 
-/// The key the prompt of `action` shows while the menu is up.
-pub fn prompt_key(live: &Live, action: u32) -> Option<u32> {
-    (UP.load(Relaxed) && is_use(action)).then(|| live.vehicle_menu[SELECT].first().copied()).flatten()
+/// The key the prompt of `action` shows in the menu. Also anywhere in a vehicle with the weapon wheel away: the
+/// radio's "Turn on" is drawn before the menu counts as up, and showed the weapon wheel's key.
+pub fn prompt_key(live: &Live, action: u32, driving: bool) -> Option<u32> {
+    (is_use(action) && (UP.load(Relaxed) || driving))
+        .then(|| live.vehicle_menu[SELECT].first().copied())
+        .flatten()
 }
 
 #[cfg(test)]
@@ -153,6 +156,6 @@ mod tests {
         assert_eq!(live.vehicle_menu[SELECT], [0x20]);
         assert!(live.vehicle_menu[..SELECT].iter().all(Vec::is_empty));
         let wheel = &live.actions[&action_hash(USE)];
-        assert!(!wheel.blocked && wheel.keys == live.buttons[&0x3006]);
+        assert!(wheel.blocked && wheel.keys == [0x01]);
     }
 }

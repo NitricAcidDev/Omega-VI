@@ -768,6 +768,16 @@ pub(crate) fn wheel_prompt_cap(source: u32) -> Option<u8> {
     Some(if moved { larp_game::prompts::MOUSE_CAP } else { larp_game::prompts::WHEEL_CAP })
 }
 
+/// The two keys of the `Axis` line that works `source`, minus first (up or left, as the arm's Shift): the title has
+/// no picture for a source of ours, so such a prompt was blank. Read live, so a changed line shows at once.
+pub(crate) fn axis_prompt_keys(source: u32) -> Option<Vec<u32>> {
+    let (hash, _) = *axis_bindings().iter().find(|a| a.1 == source)?;
+    native_live::read(|live| {
+        let (plus, minus) = live.axes.get(&hash)?;
+        Some(minus.first().into_iter().chain(plus.first()).copied().collect())
+    })
+}
+
 /// Whether a home gym set's actions are on ([`native_gym`]).
 pub fn gym_active() -> bool {
     GYM_ACTIVE.load(Ordering::Relaxed)
@@ -1422,6 +1432,11 @@ const DRIVING_ACTIONS: [&str; 5] =
 static DRIVING: AtomicBool = AtomicBool::new(false);
 
 /// In a vehicle or aiming, where the flashlight's key is the headlights' or the weapon flashlight's.
+pub(crate) fn driving_without_wheel() -> bool {
+    DRIVING.load(Ordering::Relaxed)
+        && !native_live::read(|live| live.buttons.get(&0x3008).is_some_and(|keys| keys.iter().any(|vk| crate::chords::held(*vk, key_down))))
+}
+
 pub(crate) fn driving_or_aiming() -> bool {
     let held = || native_live::read(|live| live.buttons.get(&LT_SOURCE).is_some_and(|keys| keys.iter().any(|&vk| vk_down(vk))));
     DRIVING.load(Ordering::Relaxed) || pad_value(LT_SOURCE) > 0.3 || held()

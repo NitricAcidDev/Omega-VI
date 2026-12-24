@@ -28,7 +28,20 @@ pub(crate) struct Migration {
 
 /// Changed defaults that are not asked about: the keys the player sees stay the same.
 /// `INPUT_PHONE`: `Mouse3` to `none, Mouse3`, the controller's D-pad Up (the Up arrow) no longer opens the phone.
-const NOT_ASKED: &[&str] = &["INPUT_PHONE"];
+const NOT_ASKED: &[&str] = &[
+    "INPUT_PHONE",
+    // Lines of their own for actions on a shared button, with that button's key.
+    "INPUT_PHONE_NOTIFICATION_ACCEPT",
+    "INPUT_INTERACT_POS",
+    "INPUT_INTERACT_NEG",
+    "INPUT_PICKUP_CARRIABLE",
+    "INPUT_DIVE_ASCEND",
+    "INPUT_COVER",
+    "INPUT_SPECIAL_ABILITY_ACTION",
+    "INPUT_HUD_QUICK_SELECT_TOGGLE_STATS",
+    "INPUT_HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE",
+    "INPUT_VEH_JUMP",
+];
 
 /// Every change of a default on a line that a file of an earlier release has, oldest first.
 pub(crate) const MIGRATIONS: &[Migration] = &[
@@ -52,6 +65,24 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         title: "change-vehicle-duck",
         why: "change-vehicle-duck-why",
         lines: &[("INPUT_VEH_DUCK", Some("none"), "none, X")],
+    },
+    Migration {
+        version: "1.4.1",
+        title: "change-wheel-keys",
+        why: "change-wheel-keys-why",
+        lines: &[
+            ("INPUT_HUD_QUICK_SELECT_QUICK_USE_RDOWN", None, "none, Mouse1"),
+            ("INPUT_HUD_QUICK_SELECT_NEXT_ITEM", Some("WheelDown"), "none, D, WheelDown"),
+            ("INPUT_HUD_QUICK_SELECT_PREV_ITEM", Some("WheelUp"), "none, A, WheelUp"),
+            ("INPUT_HUD_QUICK_SELECT_AUDIO_SELECTION_PREV", Some("none, WheelUp"), "none, A, WheelUp"),
+            ("INPUT_HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT", Some("none, WheelDown"), "none, D, WheelDown"),
+        ],
+    },
+    Migration {
+        version: "1.4.1",
+        title: "change-claw",
+        why: "change-claw-why",
+        lines: &[("INPUT_VEH_ARTICULATED_ARM_ATTACHMENT", Some("none, Mouse1"), "none, Space")],
     },
 ];
 

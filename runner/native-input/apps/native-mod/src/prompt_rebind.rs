@@ -94,11 +94,13 @@ fn prying(set: usize) -> bool {
 
 /// The key the action's prompts show now, if its own.
 fn own_key(rebound: &Rebound) -> Option<u8> {
+    // Read before the bindings are: it reads them too.
+    let driving = crate::native_input::driving_without_wheel();
     crate::native_live::read(|live| {
         if let Some(key) = crate::native_input::table_camera_key(live, rebound.hash) {
             return u8::try_from(key).ok();
         }
-        if let Some(key) = crate::vehicle_menu::prompt_key(live, rebound.hash) {
+        if let Some(key) = crate::vehicle_menu::prompt_key(live, rebound.hash, driving) {
             return u8::try_from(key).ok();
         }
         // In a shop's mirror the right mouse zooms: back shows its button's key.
@@ -196,6 +198,19 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         unsafe { ((list + LIST_COUNT) as *mut i32).write(after + 1) };
         return (after + 1) as usize;
     }
+    // Nothing was drawn and the set is an axis with keys of its own (an excavator's arm): both keys, side by side.
+    if caps && after == before && (0..LIST_ROOM).contains(&after)
+        && let Some(keys) = set_sources(sources).into_iter().find_map(crate::native_input::axis_prompt_keys)
+    {
+        let caps = keys.iter().filter_map(|&vk| {
+            let icon = larp_game::prompts::icon_for_key(u8::try_from(vk).ok()?)?;
+            i32::try_from(icon).ok()
+        });
+        let count = push_new(icons, after, caps);
+        // SAFETY: as above.
+        unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
+        return count as usize;
+    }
     // Nothing was drawn: a scroll by the wheel gets the wheel.
     if caps && after == before && (0..LIST_ROOM).contains(&after) {
         let sources = set_sources(sources);
@@ -248,6 +263,18 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         }
         None => result,
     }
+}
+
+/// Adds each of `new` the list does not show yet, while it has room, and returns the new count.
+fn push_new(icons: &mut [i32], count: i32, new: impl Iterator<Item = i32>) -> i32 {
+    let Ok(mut at) = usize::try_from(count) else { return count };
+    for icon in new {
+        if at < icons.len() && !icons[..at].contains(&icon) {
+            icons[at] = icon;
+            at += 1;
+        }
+    }
+    at as i32
 }
 
 /// Logs, once for the same sources, a prompt the title drew nothing for and the icon it got instead.
@@ -382,7 +409,7 @@ fn swap(icons: &mut [i32], before: i32, after: i32, icon: i32) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{both_triggers, holds, shows_own_key, swap};
+    use super::{both_triggers, holds, push_new, shows_own_key, swap};
 
     #[test]
     fn both_triggers_on_one_line_are_the_wheel_and_one_alone_stays() {
@@ -392,6 +419,15 @@ mod tests {
         let mut icons = [30, 35, 0, 0, 0, 0];
         both_triggers(&mut icons, 2, [None, None], [90, 91]);
         assert_eq!(&icons[..2], &[30, 35]);
+    }
+
+    #[test]
+    fn an_axis_shows_both_its_keys_once_each() {
+        let mut icons = [0; 6];
+        assert_eq!(push_new(&mut icons, 0, [40, 41].into_iter()), 2);
+        assert_eq!(&icons[..2], &[40, 41]);
+        assert_eq!(push_new(&mut icons, 2, [41, 42].into_iter()), 3);
+        assert_eq!(push_new(&mut icons, 6, [43].into_iter()), 6);
     }
 
     #[test]
