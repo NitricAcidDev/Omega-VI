@@ -569,9 +569,8 @@ mod tests {
         assert_ne!(texel(&glass, 1)[1], texel(&control, 1)[1]);
         assert_eq!(texel(&both, 2), texel(&glass, 2));
         assert_ne!(texel(&water, 2), texel(&glass, 2));
-        // Water is black to Ray Reconstruction; a dry pixel keeps its albedo.
-        assert_eq!(water[3][..4], [0, 0, 0, 0x3c00]);
-        assert_eq!(water[3][4..8], control[3][4..8]);
+        // The albedo is left as it was unless `OMEGA_WATER_ALBEDO=1`.
+        assert_eq!(water[3], control[3]);
         assert_eq!(texel(&water, 2)[2], [0x4000]);
         assert_eq!(texel(&both, 2)[2], [0x4400]);
     }

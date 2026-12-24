@@ -32,10 +32,11 @@ pub(crate) struct Inputs<'a> {
 /// Water has no colour of its own for Ray Reconstruction: all of its light is reflected or comes
 /// from below, as in the guides without raw reflections. Left as the G-buffer has it, the albedo is
 /// that of the sea bed, or the grey of pixels with nothing drawn, and the reflections are cleaned as
-/// if the water were painted that colour. `OMEGA_WATER_ALBEDO=0` leaves it.
+/// if the water were painted that colour. Off until seen right in game: a large dark shape was reported on
+/// open water with it on. `OMEGA_WATER_ALBEDO=1` turns it on.
 fn black_albedo() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("OMEGA_WATER_ALBEDO").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| std::env::var("OMEGA_WATER_ALBEDO").is_ok_and(|v| v.trim() == "1"))
 }
 
 fn pass() -> Result<&'static ComputePass, &'static str> {
