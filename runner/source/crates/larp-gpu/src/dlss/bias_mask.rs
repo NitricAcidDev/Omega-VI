@@ -1,6 +1,9 @@
 //! Isolate the two sources of DLSS history rejection when diagnosing shimmer.
 //! Inspired by ZerefDragnee1l's LarpCity #1558. VODKA normally supplies the
 //! title mask to SR and RR, with a luminance fallback only for RR.
+//! Raw reflections go without the fallback: their lone bright samples need the
+//! frames before them, or each one shows as a flickering speck (water at night).
+//! `LARP_DLSS_BIAS_MASK=fallback` brings it back.
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -35,10 +38,10 @@ impl Policy {
         matches!(self, Self::Auto | Self::Title)
     }
 
-    fn select(self, rr: bool, title: bool, fallback: bool) -> Source {
+    fn select(self, rr: bool, title: bool, fallback: bool, raw: bool) -> Source {
         if title && self.title_allowed() {
             Source::Title
-        } else if rr && fallback && matches!(self, Self::Auto | Self::Fallback) {
+        } else if rr && fallback && (self == Self::Fallback || self == Self::Auto && !raw) {
             Source::Luminance
         } else {
             Source::None
@@ -62,11 +65,12 @@ pub(super) fn for_dispatch(
 ) -> Option<*mut c_void> {
     static SEEN: AtomicU32 = AtomicU32::new(0);
     let mode = policy();
-    let source = mode.select(rr, title.is_some(), fallback.is_some());
+    let raw = crate::rrraw::state::boot_mode();
+    let source = mode.select(rr, title.is_some(), fallback.is_some(), raw);
     // At most one record per distinct path and source, even when RR toggles.
     let bit = 1 << (source as u32 + 3 * u32::from(rr));
     if SEEN.load(Relaxed) & bit == 0 && SEEN.fetch_or(bit, Relaxed) & bit == 0 {
-        tracing::info!(rr, ?mode, ?source, "DLSS: current color bias mask");
+        tracing::info!(rr, raw, ?mode, ?source, "DLSS: current color bias mask");
     }
     match source {
         Source::Title => title,
@@ -84,12 +88,19 @@ mod tests {
         for setting in ["", "1", "auto", "unexpected"] {
             let mode = Policy::parse(setting);
             for rr in [false, true] {
-                assert_eq!(mode.select(rr, true, true), Source::Title);
-                assert_eq!(mode.select(rr, false, false), Source::None);
+                assert_eq!(mode.select(rr, true, true, false), Source::Title);
+                assert_eq!(mode.select(rr, false, false, false), Source::None);
             }
-            assert_eq!(mode.select(true, false, true), Source::Luminance);
-            assert_eq!(mode.select(false, false, true), Source::None);
+            assert_eq!(mode.select(true, false, true, false), Source::Luminance);
+            assert_eq!(mode.select(false, false, true, false), Source::None);
         }
+    }
+
+    #[test]
+    fn raw_reflections_drop_only_the_automatic_luminance_fallback() {
+        assert_eq!(Policy::Auto.select(true, false, true, true), Source::None);
+        assert_eq!(Policy::Auto.select(true, true, true, true), Source::Title);
+        assert_eq!(Policy::Fallback.select(true, false, true, true), Source::Luminance);
     }
 
     #[test]
@@ -97,15 +108,15 @@ mod tests {
         for setting in ["0", " OFF ", "false"] {
             let mode = Policy::parse(setting);
             assert!(!mode.title_allowed());
-            assert_eq!(mode.select(true, true, true), Source::None);
-            assert_eq!(mode.select(false, true, false), Source::None);
+            assert_eq!(mode.select(true, true, true, false), Source::None);
+            assert_eq!(mode.select(false, true, false, false), Source::None);
         }
         let title = Policy::parse("title");
-        assert_eq!(title.select(true, false, true), Source::None);
-        assert_eq!(title.select(false, true, false), Source::Title);
+        assert_eq!(title.select(true, false, true, false), Source::None);
+        assert_eq!(title.select(false, true, false, false), Source::Title);
         let fallback = Policy::parse("fallback");
         assert!(!fallback.title_allowed());
-        assert_eq!(fallback.select(true, true, true), Source::Luminance);
-        assert_eq!(fallback.select(false, true, true), Source::None);
+        assert_eq!(fallback.select(true, true, true, false), Source::Luminance);
+        assert_eq!(fallback.select(false, true, true, false), Source::None);
     }
 }
