@@ -551,5 +551,7 @@ A bindings file from an earlier version gets the lines it lacks at the next star
 | Mouse | On a cash machine a finger on the screen, as on the phone; on a keypad a dot over the keys, which the highlight follows (placed as a safe's keys are) |
 | Left mouse, Enter or E | Presses the highlighted key |
 | 0 to 9 (also numpad) | Goes to that key and presses it |
+| Backspace, Delete or numpad * | The same for the * key (clear) |
+| Numpad / | The same for the # key |
 
 The title does not say where the highlight is, so typed digits assume a telephone layout that opens on 1. After a move by a controller they do nothing until the screen is opened again.

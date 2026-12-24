@@ -764,6 +764,8 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         .try_into()
         .unwrap_or_default();
         input.digits = (0..10).filter(|&d| vk_down(0x30 + d) || vk_down(0x60 + d)).fold(0, |all, d| all | 1 << d);
+        // Backspace, Delete and the numpad's * are the keypad's *, which clears; the numpad's / is its #.
+        input.digits |= u16::from([0x08, 0x2e, 0x6a].into_iter().any(vk_down)) << 10 | u16::from(vk_down(0x6f)) << 11;
         input.click = vk_down(0x01);
         input.press = vk_down(0x0d);
         input.motion = counts;

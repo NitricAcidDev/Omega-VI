@@ -31,8 +31,10 @@ pub const GAMES: [&str; 9] = [
 ];
 
 /// How long a press lasts, and the gap after it.
-const PUSH: Duration = Duration::from_millis(50);
-const REST: Duration = Duration::from_millis(50);
+const PUSH: Duration = Duration::from_millis(66);
+const REST: Duration = Duration::from_millis(66);
+/// After a key was pressed: the hand is on it for a moment, and a step then may be lost.
+const PRESSED: Duration = Duration::from_millis(330);
 /// A held key steps again after this, then at this pace.
 const FIRST_REPEAT: Duration = Duration::from_millis(450);
 const REPEAT: Duration = Duration::from_millis(180);
@@ -95,7 +97,7 @@ impl Step {
 pub struct Input {
     /// Up, down, left, right.
     pub ways: [bool; 4],
-    /// Bit n: the digit n.
+    /// Bit n: the digit n; 10 is * (clear) and 11 is #.
     pub digits: u16,
     /// Enter.
     pub press: bool,
@@ -162,7 +164,12 @@ impl Keypad {
     fn type_digit(&mut self, digit: i32) {
         let Some((c, r)) = self.at else { return };
         self.follow = false;
-        let (column, row) = if digit == 0 { (1, 3) } else { ((digit - 1) % 3, (digit - 1) / 3) };
+        let (column, row) = match digit {
+            0 => (1, 3),
+            10 => (0, 3),
+            11 => (2, 3),
+            _ => ((digit - 1) % 3, (digit - 1) / 3),
+        };
         self.walk((c, r), (column, row));
         self.push(Step::Press);
     }
@@ -214,7 +221,7 @@ impl Keypad {
             self.round = None;
             self.push(step);
         }
-        for digit in 0..10 {
+        for digit in 0..12 {
             if input.digits & !was.digits & (1 << digit) != 0 {
                 self.type_digit(digit);
             }
@@ -240,7 +247,7 @@ impl Keypad {
             if age < PUSH {
                 return Some(step);
             }
-            if age < PUSH + REST {
+            if age < PUSH + if step == Step::Press { PRESSED } else { REST } {
                 return None;
             }
             self.now = None;
@@ -384,6 +391,13 @@ mod tests {
     }
 
     #[test]
+    fn clear_and_hash_have_keys_too() {
+        let (mut k, mut now) = (Keypad::new(), Instant::now());
+        assert_eq!(run(&mut k, &mut now, Input { digits: 1 << 10, ..Input::default() }, 1200), [Down, Down, Down, Press]);
+        assert_eq!(run(&mut k, &mut now, Input { digits: 1 << 11, ..Input::default() }, 1200), [Right, Right, Press]);
+    }
+
+    #[test]
     fn typed_quickly_all_digits_arrive() {
         let (mut k, mut now) = (Keypad::new(), Instant::now());
         let mut out = Vec::new();
@@ -391,7 +405,7 @@ mod tests {
             out.extend(run(&mut k, &mut now, Input { digits: 1 << d, ..Input::default() }, 50));
             out.extend(run(&mut k, &mut now, Input::default(), 10));
         }
-        out.extend(run(&mut k, &mut now, Input::default(), 2000));
+        out.extend(run(&mut k, &mut now, Input::default(), 4000));
         out.dedup_by(|a, b| a == b && *a != Down);
         assert_eq!(out, [Right, Press, Down, Press, Down, Press]);
     }
