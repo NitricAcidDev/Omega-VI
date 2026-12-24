@@ -37,16 +37,6 @@ const TIPS = {
   OMEGA_PRELOAD_JOBS: "Workers used to prepare shaders. Auto lets the runner choose.",
 };
 
-// F1's key bindings (menu.rs `binds::ROWS`): the name in bindings.ini, the label, the default.
-const BINDINGS = [
-  ["MoveUp", "Move forward", "W"], ["MoveDown", "Move back", "S"], ["MoveLeft", "Move left", "A"], ["MoveRight", "Move right", "D"],
-  ["RT", "RT (shoot, accelerate)", "Mouse1"], ["LT", "LT (aim, brake)", "Mouse2"], ["A", "A (confirm)", "Enter"], ["B", "B (reload, back)", "R, Backspace, C"],
-  ["X", "X", "Space"], ["Y", "Y (car in or out)", "F"], ["LB", "LB", "Tab"], ["RB", "RB", "Q"], ["LS", "Crouch and B", "C"], ["RS", "Right stick click", "Mouse3"],
-  ["Sprint", "Sprint (jog, then sprint)", "Shift"], ["Block", "Block / counter", "E"], ["Crouch", "Crouch only", "Ctrl"], ["Focus", "Focus (LS+RS)", "CapsLock"],
-  ["Menu", "Menu", "Esc"], ["View", "View", "M"], ["DpadUp", "D-pad up", "Up"], ["DpadDown", "D-pad down", "Down"], ["DpadLeft", "D-pad left", "Left"], ["DpadRight", "D-pad right", "Right"],
-  ["LookUp", "Look up (keys)", "I"], ["LookDown", "Look down (keys)", "K"], ["LookLeft", "Look left (keys)", "J"], ["LookRight", "Look right (keys)", "L"],
-];
-
 // F1's sections, in its page order (menu.rs `page_of`): every F1 row is in the section of
 // its F1 page, with F1's values. Launcher-only rows sit beside them; "runner" and
 // "folders" are the launcher's own.
@@ -134,41 +124,12 @@ const SECTIONS = [
   {
     id: "controls", title: "Controls", icon: "keyboard",
     items: [
-      { key: "NativeKeys", label: "Omega native keys", type: "toggle", help: "The game reads your keys as keys, with a binding per action, the phone by touch and its own menu on F2. Replaces the bindings below while on. Story only. Built from JF PC Native Controls by jfmmm (GPL-3.0)." },
-      { key: "BIND_AimSensitivity", label: "Mouse look speed", type: "choice", def: "0.0015", needs: "previewBindings",
-        choices: ["0.00075", "0.001125", "0.0015", "0.00225", "0.003", "0.0045"].map((v, i) => [v, ["0.5×", "0.75×", "1×", "1.5×", "2×", "3×"][i]]) },
-      { key: "BIND_VehicleAutoCenter", label: "Vehicle auto-center", type: "choice", def: "auto", needs: "previewBindings",
-        choices: [["auto", "Auto"], ["off", "Off"], ["on", "On"]] },
-      { key: "BIND_SprintMode", label: "Sprint mode", type: "choice", def: "console", needs: "previewBindings",
-        choices: [["console", "Console (jog, then sprint)"]], help: "On foot, press the Sprint key (Shift) once to jog (a lighter run), again to sprint, a third time to stop. Standing still starts over. Shift never crouches: crouch is C and Ctrl." },
-      { key: "BIND_FocusMode", label: "Focus key", type: "choice", def: "toggle", needs: "previewBindings",
-        choices: [["toggle", "Toggle"], ["hold", "Hold"]], help: "Toggle: each press of the Focus key (Caps Lock) turns focus on or off. Hold: focus while held." },
-      { key: "BIND_AutoPadLayout", label: "Follow the game's button layout", type: "toggle", def: "1", choices: ["0", "1"], needs: "previewBindings" },
-      ...[
-        ["InvertY", "Invert mouse Y", "0"], ["KeyboardDriving", "Keyboard driving", "1"],
-        ["NativeActions", "Native PC actions", "1"], ["WheelWeaponSwitch", "Scroll wheel weapon switch", "1"],
-        ["MenuMouse", "Mouse in menus", "1"],
-      ].map(([name, label, def]) => ({ key: "BIND_" + name, label, type: "toggle", def,
-        choices: ["0", "1"], needs: "previewBindings" })),
-      { key: "OMEGA_MOUSE_KEYBOARD", label: "Mouse and keyboard", type: "toggle", choices: ["0", ""], def: "", help: "Off leaves gameplay input to the controller. Change key bindings in F1." },
-      ...BINDINGS.map(([name, label, def], i) => ({ key: "BIND_" + name, label: "Key: " + label, type: "key", def,
-        help: i ? undefined : "F1's key bindings (bindings.ini, saved at once). Click, then press a key or mouse button; Esc cancels. Used with Controls on Auto or Mouse and keyboard." })),
-      { key: "BIND_Sensitivity", label: "Mouse sensitivity", type: "choice", choices: SENS, def: "0.135", help: "Stick deflection per cursor pixel (bindings.ini). F1 steps it by 0.015." },
+      { key: "OMEGA_MOUSE_KEYBOARD", label: "Mouse and keyboard", type: "toggle", choices: ["0", ""], def: "", help: "Off leaves gameplay input to the controller. Keys are changed in game with F2 (F1 for VI-MP)." },
       { key: "OMEGA_PROMPTS", label: "Button prompts", type: "choice", choices: [["", "Auto (follows the device in use)"], ["keys", "Keyboard keys"], ["playstation", "PlayStation"], ["xbox", "Xbox"]], def: "", help: "Auto: keys with Mouse and keyboard, PlayStation buttons when a PlayStation controller is connected at start, Xbox otherwise." },
       { key: "OMEGA_ENV_OMEGA_PROMPT_ROUTES", label: "Button prompts follow presses", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PROMPT_ROUTES", help: "With Button prompts on Auto, the prompt glyphs follow the last device pressed, as on a console. Off: the glyphs only switch with the device the game detects. Applies at the next start." },
       { key: "OMEGA_DS_TRIGGERS", label: "DualSense adaptive triggers", type: "toggle", choices: ["0", ""], def: "", help: "Trigger resistance and rumble from the game on a PlayStation 5 controller." },
       { key: "OMEGA_DS_LIGHTBAR", label: "DualSense light bar", type: "choice", choices: [["", "The game's"], ["red", "Red"], ["amber", "Amber"], ["magenta", "Magenta"], ["white", "White"], ["000000", "Off"]], def: "" },
 
-      { type: "heading", label: "Keyboard and mouse actions", help: "On by default, each with an off switch that restores the older behaviour. Apply at the next start." },
-      { key: "OMEGA_ENV_OMEGA_PAD_A_ALL", label: "Controller A on every action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_PAD_A_ALL", help: "Gives the keys the same actions as pad A in every place the foot layout uses it. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_MELEE_A", label: "Melee on A", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_MELEE_A", help: "Pad A also does the melee actions, with the prompt showing the sprint key. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_SPACE_CONFIRM", label: "Space confirms in menus", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_SPACE_CONFIRM", help: "Space accepts in menus and dialogue. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_WHEEL_KEYS", label: "Space and X in the weapon wheel", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_WHEEL_KEYS", help: "Wheel notches act as keys in the weapon and radio wheels. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_AIM_R_RELOAD", label: "Aim key reloads", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_AIM_R_RELOAD", help: "R reloads while aiming. Off keeps the aim key's dialogue keys always. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_RADIO_SCROLL_TRIGGERS", label: "Radio wheel scroll triggers", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_RADIO_SCROLL_TRIGGERS", help: "Scrolling steps through the radio. Off restores the quick-select. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_CONTEXT_X_ALL", label: "X sends every contextual action", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_CONTEXT_X_ALL", help: "The X key sends all pad-X context actions. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_DRIVE_X", label: "X while driving", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_DRIVE_X", help: "X works while driving. Applies at the next start." },
-      { key: "OMEGA_ENV_OMEGA_BINDINGS_SAVE_RETRY", label: "Retry saving key bindings", type: "toggle", choices: ["0", ""], def: "", status: "default-on", env: "OMEGA_BINDINGS_SAVE_RETRY", help: "Saves bindings.ini again when the launcher or a scanner holds it for a moment. Applies at the next start." },
     ],
   },
   {
@@ -232,5 +193,5 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = {
-  NativeKeys: true, WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
+   WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
 

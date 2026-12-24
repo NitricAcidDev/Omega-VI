@@ -66,6 +66,15 @@ unsafe extern "system" fn raw_input_data(input: HRAWINPUT, command: u32, data: *
     unsafe { GetRawInputData(input, command, data, size, header) }
 }
 
+/// Whether the native keys (or a hand-installed controls mod) are in the process.
+pub(crate) fn loaded() -> bool {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    // SAFETY: plain queries with static, NUL-terminated names.
+    unsafe {
+        !GetModuleHandleW(windows_sys::w!("omega_input.dll")).is_null() || !GetModuleHandleW(windows_sys::w!("native_input.dll")).is_null()
+    }
+}
+
 /// Called every poll. `menu` is whether a menu of ours has the input.
 pub(crate) fn update(menu: bool) {
     static HOOKED: OnceLock<bool> = OnceLock::new();

@@ -286,7 +286,7 @@ internal sealed partial class Launcher : Form
         bool KeroseneOn = false, bool KeroseneMultiOn = false, bool MeritlineOn = false, bool CoopOn = false,
         bool ViMpOn = false, bool RevivedMpOn = false,
         // The Kerosene Trailer Editor PR Test card's switch: off by default (experimental).
-        bool TrailerTestOn = false, bool SkipSixMKeysWarning = false, bool? KeroseneSandboxOn = true, bool CustomModsOn = false, bool ViseOn = false, bool NativeKeys = true,
+        bool TrailerTestOn = false, bool SkipSixMKeysWarning = false, bool? KeroseneSandboxOn = true, bool CustomModsOn = false, bool ViseOn = false,
         // Extra arguments for the game, one per row of the Settings list.
         string[]? LaunchArgs = null);
 }

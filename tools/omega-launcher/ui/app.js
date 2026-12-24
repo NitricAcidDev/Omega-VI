@@ -48,23 +48,21 @@ const byKey = Object.fromEntries(allItems.map(i => [i.key, i]));
 
 function raw(key) { return values[key]; }
 function runnerSetting(key) { return key.startsWith("OMEGA_") || key.startsWith("DARNER_"); }
-// Key bindings, kept in the runner's bindings.ini (BIND_, Backend.F1.cs).
-function fileSetting(key) { return key.startsWith("BIND_"); }
 function current(item) {
   if (item.get) return item.get();
   const v = raw(item.key);
-  if (runnerSetting(item.key) || fileSetting(item.key)) return v == null ? item.def ?? "" : v === "" && item.unsetAs ? item.unsetAs : String(v);
+  if (runnerSetting(item.key)) return v == null ? item.def ?? "" : v === "" && item.unsetAs ? item.unsetAs : String(v);
   return v ?? LAUNCHER_DEFAULTS[item.key] ?? "";
 }
 function isDefault(item) {
   if (item.local) return current(item) === item.def;
   if (item.virtual) return true;
-  if (runnerSetting(item.key) || fileSetting(item.key)) return raw(item.key) == null || current(item) === String(item.def ?? "");
+  if (runnerSetting(item.key)) return raw(item.key) == null || current(item) === String(item.def ?? "");
   return (raw(item.key) ?? LAUNCHER_DEFAULTS[item.key]) === LAUNCHER_DEFAULTS[item.key] || ((item.type === "folder" || item.type === "storage") && !raw(item.key));
 }
 function enabled(item) {
   if (item.local) return !item.disabled && (!item.enabled || item.enabled());
-  if ((PREVIEW_RESTART_SETTINGS.has(item.key) || item.key.startsWith("BIND_")) && state.running) return false;
+  if (PREVIEW_RESTART_SETTINGS.has(item.key) && state.running) return false;
   return !item.needs || !!state.enabled[item.needs];
 }
 // Several runner settings in one write (Backend.SetMany).
@@ -310,49 +308,6 @@ function argumentList(item, onChange) {
   return wrap;
 }
 
-// A key binding (F1's KEY BINDINGS): click, then the key or mouse button pressed is the
-// line's key, named as bindings.ini names it (menu.rs binds::name). Esc cancels; F1 is left out.
-const KEY_NAMES = { 8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 17: "Ctrl", 18: "Alt", 32: "Space", 37: "Left", 38: "Up", 39: "Right", 40: "Down" };
-const keyName = code => (code >= 65 && code <= 90) || (code >= 48 && code <= 57) ? String.fromCharCode(code)
-  : KEY_NAMES[code] || "0x" + code.toString(16).toUpperCase().padStart(2, "0");
-let listening = null;
-function stopListening() {
-  if (!listening) return;
-  const l = listening;
-  listening = null;
-  window.removeEventListener("keydown", l.key, true);
-  window.removeEventListener("mousedown", l.mouse, true);
-  window.removeEventListener("contextmenu", l.menu, true);
-  l.b.classList.remove("waiting");
-  l.b.refresh();
-}
-function keyCapture(item, onChange) {
-  const b = el("button", "btn keycap control");
-  b.setAttribute("aria-label", item.label);
-  b.onclick = () => {
-    const same = listening && listening.b === b;
-    stopListening();
-    if (same) return;
-    b.classList.add("waiting");
-    b.textContent = "Press a key…";
-    const done = name => { stopListening(); if (name !== current(item)) onChange(name); };
-    const l = { b,
-      key: e => { e.preventDefault(); e.stopPropagation(); if (e.keyCode === 27) stopListening(); else if (e.keyCode !== 112) done(keyName(e.keyCode)); },
-      mouse: e => { e.preventDefault(); e.stopPropagation(); done(["Mouse1", "Mouse3", "Mouse2", "Mouse4", "Mouse5"][e.button] || "Mouse1"); },
-      menu: e => e.preventDefault() };
-    // After this click: its own button press is not the key.
-    setTimeout(() => {
-      if (!b.classList.contains("waiting")) return;
-      listening = l;
-      window.addEventListener("keydown", l.key, true);
-      window.addEventListener("mousedown", l.mouse, true);
-      window.addEventListener("contextmenu", l.menu, true);
-    });
-  };
-  b.refresh = () => { if (!b.classList.contains("waiting")) b.textContent = current(item) || "Not bound"; };
-  return b;
-}
-
 // Storage location: the folder control, but its buttons move all of Omega's files (Backend.AskStorage).
 function storage(item, onChange) {
   const wrap = folder(item, onChange);
@@ -387,11 +342,11 @@ function row(item, compact) {
     : item.type === "folder" ? folder(item, change)
     : item.type === "storage" ? storage(item, change)
     : item.type === "args" ? argumentList(item, change)
-    : item.type === "key" ? keyCapture(item, change) : select(item, change);
+    : select(item, change);
   const reset = el("button", "reset");
   reset.innerHTML = ICON.reset;
   reset.title = "Back to the default";
-  reset.onclick = () => change(item.local ? item.def : runnerSetting(item.key) || fileSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
+  reset.onclick = () => change(item.local ? item.def : runnerSetting(item.key) ? item.def ?? "" : LAUNCHER_DEFAULTS[item.key]);
   r.append(text, reset, control);
   r.search = (item.label + " " + (item.help || "") + " " + item.key).toLowerCase();
   const refresh = () => {

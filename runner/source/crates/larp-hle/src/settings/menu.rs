@@ -142,6 +142,12 @@ enum ControlRow {
 }
 
 fn control_rows() -> Vec<ControlRow> {
+    // With the native keys running, the classic keys are off and their rows do nothing.
+    if crate::mod_input::loaded() && !mnk::enabled() {
+        return std::iter::once(ControlRow::PromptStyle)
+            .chain(launcher_rows::on(CONTROLS_PAGE).map(ControlRow::Launcher))
+            .collect();
+    }
     let mut rows = vec![
         ControlRow::Bind(0),
         ControlRow::Bind(1),
