@@ -1042,7 +1042,7 @@ fn draw_key_caps(
         };
         // Fill style 0, as the title's own shapes have it: with the cap's
         // colour as style 1, the first screen stayed black in one run.
-        bodies.push(gfx::shape(*back, WHITE, &white).ok_or(Refusal::Unreadable)?);
+        bodies.push(gfx::outlined(*back, WHITE, &white, &foreground).ok_or(Refusal::Unreadable)?);
         bodies.push(gfx::shape(*front, color, &foreground).ok_or(Refusal::Unreadable)?);
         for &shape in rest {
             bodies.push(gfx::shape(shape, BLACK, &[]).ok_or(Refusal::Unreadable)?);
@@ -1845,6 +1845,11 @@ mod tests {
     const WHITE_FILL: [u8; 8] = [1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x10];
     const BLACK_FILL: [u8; 8] = [1, 0, 0, 0, 0, 0xFF, 0, 0x10];
 
+    /// A cap: white, alone or over its black outline (a key's picture).
+    fn white_cap(body: &[u8]) -> bool {
+        fill(body) == WHITE_FILL || body.get(9..22) == Some(&[2, 0, 0, 0, 0, 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x20][..])
+    }
+
     /// Checks that the shapes `redrawn` names were drawn anew and every
     /// other shape kept the fixtures' picture.
     fn redrawn_only(movie: &[u8], redrawn: impl Fn(u16) -> bool) {
@@ -1872,7 +1877,7 @@ mod tests {
             .concat();
             match (id < 100, id % 100) {
                 (true, _) => assert_eq!(body, picture(id), "{id}"),
-                (false, 0) => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                (false, 0) => assert!(white_cap(body), "{id}"),
                 // A label's front is black; a Kenney key has no label, so its front is empty.
                 (false, 1) => assert!(body == empty || fill(body) == BLACK_FILL, "{id}"),
                 (false, _) => assert_eq!(body, empty, "{id}"),
@@ -2029,7 +2034,7 @@ mod tests {
 
         for (id, body) in shape_bodies(&redrawn) {
             match id % 100 {
-                2 => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                2 => assert!(white_cap(body), "{id}"),
                 1 => assert!(body.len() == 13 || fill(body) == BLACK_FILL, "{id}"),
                 _ => assert_eq!(body.len(), 13, "{id}"),
             }

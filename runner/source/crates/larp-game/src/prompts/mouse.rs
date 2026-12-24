@@ -20,9 +20,15 @@ pub(super) fn picture(keys: &[&str]) -> Option<(Vec<Contour>, Vec<Contour>)> {
     // Omega: a keyboard key's Kenney picture, after the mouse pictures.
     let (white, red) = runs(key).or_else(|| keyboard_runs(key))?;
     Some((
-        white.iter().map(rect).collect(),
-        red.iter().map(rect).collect(),
+        white.iter().map(grown).map(|run| rect(&run)).collect(),
+        red.iter().map(grown).map(|run| rect(&run)).collect(),
     ))
+}
+
+/// A lone picture is drawn a fifth larger than the pack's, to fill its cell as the title's round buttons do.
+fn grown(&(left, top, right, bottom): &Run) -> Run {
+    let out = |v: u8| ((u16::from(v) * 6).saturating_sub(64) / 5).min(128) as u8;
+    (out(left), out(top), out(right), out(bottom))
 }
 
 fn rect(&(left, top, right, bottom): &Run) -> Contour {

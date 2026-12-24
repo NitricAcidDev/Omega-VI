@@ -216,7 +216,7 @@ pub(crate) fn add_icons(movie: &[u8], icons: &[NewIcon]) -> Result<(Vec<u8>, Vec
             continue;
         }
         let (cap_id, label_id, sprite_id) = (take_id()?, take_id()?, take_id()?);
-        let cap = gfx::shape(cap_id, super::WHITE, &icon.cap).ok_or("a cap does not fit a shape")?;
+        let cap = gfx::outlined(cap_id, super::WHITE, &icon.cap, &icon.label).ok_or("a cap does not fit a shape")?;
         let Some(label) = gfx::shape(label_id, icon.colour, &icon.label) else {
             return Err("a label does not fit a shape");
         };

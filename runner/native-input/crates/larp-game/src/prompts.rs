@@ -887,12 +887,13 @@ fn draw_key_caps(
         let Some(([cap, label], colour)) = drawing(&keys, &glyphs) else {
             continue;
         };
-        let Some(label) = gfx::shape(*front, colour, &label) else {
+        let label_art = label;
+        let Some(label) = gfx::shape(*front, colour, &label_art) else {
             continue;
         };
         // Fill style 0, as the title's own shapes have it: with the cap's
         // colour as style 1, the first screen stayed black in one run.
-        bodies.push(gfx::shape(*back, WHITE, &cap).ok_or(Refusal::Unreadable)?);
+        bodies.push(gfx::outlined(*back, WHITE, &cap, &label_art).ok_or(Refusal::Unreadable)?);
         bodies.push(label);
         for &shape in rest {
             bodies.push(gfx::shape(shape, BLACK, &[]).ok_or(Refusal::Unreadable)?);
@@ -1668,6 +1669,11 @@ mod tests {
     const WHITE_FILL: [u8; 8] = [1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x10];
     const BLACK_FILL: [u8; 8] = [1, 0, 0, 0, 0, 0xFF, 0, 0x10];
 
+    /// A cap: white, alone or over its black outline (a key's picture).
+    fn white_cap(body: &[u8]) -> bool {
+        fill(body) == WHITE_FILL || body.get(9..22) == Some(&[2, 0, 0, 0, 0, 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x20][..])
+    }
+
     /// Checks that the shapes `redrawn` names were drawn anew and every
     /// other shape kept the fixtures' picture.
     fn redrawn_only(movie: &[u8], redrawn: impl Fn(u16) -> bool) {
@@ -1695,7 +1701,7 @@ mod tests {
             .concat();
             match (id < 100, id % 100) {
                 (true, _) => assert_eq!(body, picture(id), "{id}"),
-                (false, 0) => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                (false, 0) => assert!(white_cap(body), "{id}"),
                 // A Kenney key is one white shape with its letter cut out.
                 (false, 1) => assert!(body == empty || fill(body) == BLACK_FILL, "{id}"),
                 (false, _) => assert_eq!(body, empty, "{id}"),
@@ -1773,7 +1779,7 @@ mod tests {
 
     /// The shapes of an icon of one control: its key has a picture. Several share a cap, which needs the font.
     fn single(id: u16) -> bool {
-        controls(u32::from(id / 100)).is_some_and(|c| c.len() == 1)
+        controls(u32::from(id / 100)).is_some_and(|c| matches!(c.len(), 1 | 2 | 4))
     }
 
     #[test]
@@ -1857,7 +1863,7 @@ mod tests {
 
         for (id, body) in shape_bodies(&redrawn) {
             match id % 100 {
-                2 => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                2 => assert!(white_cap(body), "{id}"),
                 1 => assert!(body.len() == 13 || fill(body) == BLACK_FILL, "{id}"),
                 _ => assert_eq!(body.len(), 13, "{id}"),
             }
@@ -1907,8 +1913,8 @@ mod tests {
 
         let redrawn = key_caps(&icon_movie(&known_icons()), &no_arrows).unwrap();
 
-        // Icons 8 to 11 are several arrow keys in one cap; one arrow has a picture.
-        redrawn_only(&redrawn, |id| !(8..=11).contains(&(id / 100)));
+        // Icons 8 to 11 are several arrow keys in one cap: two or four stand side by side, three need the font.
+        redrawn_only(&redrawn, |id| !(8..=11).contains(&(id / 100)) || single(id));
     }
 
     #[test]

@@ -33,7 +33,7 @@ use super::{
 const TEXT_BUFFER_BYTES: usize = 512;
 /// The largest movie copied: the icon movie is 28 KB (Series 1.0.2.1), and
 /// a larger one costs a copy and a parse on the loading thread for nothing.
-const LARGEST_MOVIE_BYTES: usize = 256 << 10;
+const LARGEST_MOVIE_BYTES: usize = 1 << 20;
 /// The most distinct icon movies redrawn in one run; the title has one.
 const MOST_DRAWN: usize = 8;
 /// The most places in the store remembered at once; the oldest go first.
