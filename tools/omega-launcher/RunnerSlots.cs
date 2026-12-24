@@ -9,7 +9,7 @@ internal static class RunnerSlots
     /// The name of the last runner that was selected on Stable.
     internal const string StableFile = "stable.txt";
     private const string Removing = ".remove-";
-    private static readonly Regex SlotName = new(@"\Av063-[a-f0-9]{16}-[a-f0-9]{8}\z");
+    private static readonly Regex SlotName = new(RunnerPackage.SlotNamePattern);
 
     internal static void Tidy(string root, bool stable, Func<bool> gameRunning)
     {

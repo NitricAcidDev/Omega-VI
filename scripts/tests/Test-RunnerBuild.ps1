@@ -42,7 +42,7 @@ function New-TestRoot {
 function New-TestManifest($Overrides) {
     $manifest = [ordered]@{
         schema = 1
-        slot = [ordered]@{ prefix = 'v063'; install = 'Omega\Omega-RunnerNG'; legacyRuntimeRoots = @() }
+        slot = [ordered]@{ install = 'Omega\Omega-RunnerNG'; legacyRuntimeRoots = @() }
         build = [ordered]@{ directory = 'target/runner'; legacyDirectories = @('target/old-runner') }
         sources = @([ordered]@{ id = 'base'; kind = 'base'; enabled = $true; repository = 'https://example.invalid/base.git'; ref = 'v1'; commit = ('a' * 40) })
         patchSets = @([ordered]@{ id = 'main'; source = 'base'; enabled = $true; directory = 'runner/patches' })
@@ -97,7 +97,6 @@ try {
 
     Test-Case 'runner/manifest.json is valid' {
         $manifest = Read-RunnerManifest $manifestPath
-        Assert-Equal $manifest.slot.prefix 'v063' 'slot prefix'
         Assert-Equal $manifest.slot.install 'Omega\Omega-RunnerNG' 'install folder'
     }
     Test-Case 'the real plan builds the runner source kept in the checkout, with no patches' {
@@ -112,17 +111,17 @@ try {
         $root = New-TestRoot
         $slotName = 'v063-0123456789abcdef-01234567'
         $slot = Join-Path $root $slotName
-        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 1) $false 'fresh install'
+        Assert-Equal (Get-ShaderCacheUpdate $root 1) $false 'fresh install'
         New-Item -ItemType Directory -Path $slot | Out-Null
         [IO.File]::WriteAllText((Join-Path $root 'current.txt'), $slotName)
         [IO.File]::WriteAllText((Join-Path $slot 'omega.exe'), '')
         $installed = Join-Path $slot 'installed.json'
         [IO.File]::WriteAllText($installed, '{}')
-        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 0) $false 'compatible update'
-        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 1) $true 'first incompatible update'
+        Assert-Equal (Get-ShaderCacheUpdate $root 0) $false 'compatible update'
+        Assert-Equal (Get-ShaderCacheUpdate $root 1) $true 'first incompatible update'
         [IO.File]::WriteAllText($installed, '{"shaderCacheRevision":1,"shaderCacheUpdate":true}')
-        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 1) $true 'compatible rebuild preserves pending notice'
-        Assert-Equal (Get-ShaderCacheUpdate $root 'v063' 0) $false 'rollback'
+        Assert-Equal (Get-ShaderCacheUpdate $root 1) $true 'compatible rebuild preserves pending notice'
+        Assert-Equal (Get-ShaderCacheUpdate $root 0) $false 'rollback'
     }
     Test-Case 'numbers sort as numbers, not as text (100 after 99)' {
         $root = New-TestRoot
@@ -377,14 +376,28 @@ new file mode 100644
         [IO.File]::WriteAllText((Join-Path $slot 'SDL3.dll'), 'changed')
         Assert-True (-not (Test-RunnerSlot $slot 'sig' $required)) 'a changed file was accepted'
     }
+    Test-Case 'a build is named after its commit, with a number when the name is taken' {
+        $root = Join-Path $work 'slot-names'
+        New-Item -ItemType Directory -Path $root | Out-Null
+        $first = New-RunnerSlotName $root '1234' 'abc1234'
+        Assert-Equal $first 'Omega-RunnerNG-V1234+abc1234' 'first build;'
+        New-Item -ItemType Directory -Path (Join-Path $root $first) | Out-Null
+        Assert-Equal (New-RunnerSlotName $root '1234' 'abc1234') 'Omega-RunnerNG-V1234+abc1234-2' 'second build;'
+        foreach ($name in $first, "$first-2", 'Omega-RunnerNG-V3.1.0', 'v063-0123456789abcdef-01234567') {
+            Assert-True (Test-RunnerSlotName $name) "$name was refused"
+        }
+        foreach ($name in '..\evil', 'Omega-RunnerNG', 'Omega-RunnerNG-V3.1.0\x', 'Omega-RunnerNG-Vabc') {
+            Assert-True (-not (Test-RunnerSlotName $name)) "$name was accepted"
+        }
+    }
     Test-Case 'the selected slot is found in the install folder or an older one' {
         $new = Join-Path $work 'slots-new'; $old = Join-Path $work 'slots-old'
         $name = 'v063-0123456789abcdef-01234567'
         New-Item -ItemType Directory -Path $new, (Join-Path $old $name) | Out-Null
         [IO.File]::WriteAllText((Join-Path $old 'current.txt'), $name)
-        Assert-Equal (Find-RunnerSlot @($new, $old) 'v063') (Join-Path $old $name) 'older install;'
+        Assert-Equal (Find-RunnerSlot @($new, $old)) (Join-Path $old $name) 'older install;'
         [IO.File]::WriteAllText((Join-Path $old 'current.txt'), '..\evil')
-        Assert-True ($null -eq (Find-RunnerSlot @($new, $old) 'v063')) 'a path that is not a slot name was used'
+        Assert-True ($null -eq (Find-RunnerSlot @($new, $old))) 'a path that is not a slot name was used'
     }
     Test-Case 'Build-OmegaVodka.ps1, the path an older launcher runs after updating, reaches the new builder' {
         $stub = Join-Path $work 'shim'

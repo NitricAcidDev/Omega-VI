@@ -39,11 +39,13 @@ A change from upstream Vodka is brought in as a commit too: apply its diff under
 | `scripts/tests/Test-RunnerBuild.ps1` | Offline tests of all of the above |
 | `target/omega-runner/` | Clones, patched sources, Cargo cache (untracked) |
 
-An installed build is a *slot*, `%LOCALAPPDATA%\Omega\Omega-RunnerNG\v063-<hash>-<id>`, and
-`current.txt` names the selected one. The hash is the manifest's fingerprint: the base commit,
-any extra sources, and every patch file's hash, so the same inputs always give the same slot
-name and `-IfChanged` can tell nothing changed. The `v063` prefix stays because the launcher and
-the release packer match it. The runner’s Windows version comes from
+An installed build is a *slot*, a folder in `%LOCALAPPDATA%\Omega\Omega-RunnerNG`, and
+`current.txt` names the selected one. A build made here, or installed on Nightly, is
+`Omega-RunnerNG-V<commit count>+<commit>`; a release installed on Stable is
+`Omega-RunnerNG-V<release>`; a taken name gets `-2`, `-3` and so on. Releases up to 3.1.0 keep
+the older `v063-<hash>-<id>` names, which their launchers expect. The hash is the manifest's
+fingerprint (the base commit, any extra sources, and every patch file's hash). It is recorded in
+the slot's `installed.json`, so `-IfChanged` can tell nothing changed. The runner’s Windows version comes from
 VersionPrefix in the launcher project. Changing that version also changes the
 build receipt, so the next build refreshes the executable version before packaging.
 

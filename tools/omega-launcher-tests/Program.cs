@@ -750,6 +750,25 @@ Check(RevivedLauncherToml.SeedKeys(seeded, firstTime: false) == seeded, "seeding
     finally { Directory.Delete(root, true); }
 }
 
+// Updates remove older runners under both kinds of folder name.
+{
+    string root = Path.Combine(Path.GetTempPath(), "omega-runner-names-" + Guid.NewGuid().ToString("N"));
+    string[] names = ["v063-0123456789abcdef-01234567", "Omega-RunnerNG-V3.1.0", "Omega-RunnerNG-V1234+abc1234", "Omega-RunnerNG-V1234+abc1234-2"];
+    try
+    {
+        foreach (string name in names)
+        {
+            Directory.CreateDirectory(Path.Combine(root, name));
+            File.WriteAllText(Path.Combine(root, name, "omega.exe"), "");
+        }
+        File.WriteAllText(Path.Combine(root, "current.txt"), names[^1]);
+        File.SetLastWriteTimeUtc(Path.Combine(root, "current.txt"), DateTime.UtcNow.AddSeconds(2));
+        RunnerSlots.Tidy(root, true, () => false);
+        Check(Directory.GetDirectories(root).Select(Path.GetFileName).SequenceEqual([names[^1]]), "old and new runner folder names are both tidied");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 // Updates leave only the selected runner; Nightly also keeps the last Stable one.
 {
     string root = Path.Combine(Path.GetTempPath(), "omega-runner-slots-" + Guid.NewGuid().ToString("N"));
