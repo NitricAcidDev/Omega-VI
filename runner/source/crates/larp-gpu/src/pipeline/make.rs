@@ -1806,12 +1806,30 @@ fn admit_preload(p: &Pending, startup: bool, defer: impl FnOnce(u128) -> bool) -
 
 /// Lazy mode skips replay of the full creation list. Still prepare the
 /// pipelines a cutscene cannot afford to wait on during its first shots.
+///
+/// Omega: on unless switched off. Replaying the whole list (94,000 pipelines)
+/// keeps the driver's background shader compiler busy into gameplay, and the
+/// NVIDIA driver crashes seen there came while it ran.
 pub(super) fn lazy_pipelines() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var("LARP_LAZY_PIPELINES")
-            .is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"))
+    *ON.get_or_init(|| parse_lazy_pipelines(std::env::var("LARP_LAZY_PIPELINES").ok().as_deref()))
+}
+
+/// On unless the variable is `0`, `off`, `false` or `no`.
+fn parse_lazy_pipelines(raw: Option<&str>) -> bool {
+    !raw.is_some_and(|v| {
+        ["0", "off", "false", "no"].iter().any(|off| v.trim().eq_ignore_ascii_case(off))
     })
+}
+
+#[test]
+fn lazy_pipelines_are_on_unless_switched_off() {
+    for on in [None, Some(""), Some("1"), Some("on"), Some("true")] {
+        assert!(parse_lazy_pipelines(on), "{on:?}");
+    }
+    for off in ["0", "off", " False ", "no"] {
+        assert!(!parse_lazy_pipelines(Some(off)), "{off}");
+    }
 }
 
 /// Share one snapshot with the list reader. A title creation can win the
