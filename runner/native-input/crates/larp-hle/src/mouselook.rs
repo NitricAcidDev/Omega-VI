@@ -23,6 +23,9 @@
 //! camera's auto-centre.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use larp_loader::callhook::{self, Regs};
@@ -2105,9 +2108,94 @@ unsafe fn walk_focus(
     }
 }
 
+/// Finding the in-world screens (keypads, cash machines): with a file `screen-log.on` in the mod's folder, what is on
+/// each screen with a highlight is written to `screens.log` beside it whenever it changes. Off without the file.
+fn record_screens(regs: &Regs) {
+    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    static LAST: Mutex<(Option<Instant>, String)> = Mutex::new((None, String::new()));
+    let path = FILE.get_or_init(|| {
+        let dir = crate::standalone::dir()?;
+        dir.join("screen-log.on").exists().then(|| dir.join("screens.log"))
+    });
+    let Some(path) = path else { return };
+    let base = BASE.load(Ordering::Acquire);
+    let count = regs.rcx as u32 as usize;
+    let screens = regs.rdx;
+    if base == 0 || !(1..=64).contains(&count) || !ptr_ok(screens) {
+        return;
+    }
+    let Ok(mut last) = LAST.lock() else { return };
+    if last.0.is_some_and(|t| t.elapsed() < Duration::from_millis(250)) {
+        return;
+    }
+    last.0 = Some(Instant::now());
+    let mut text = String::new();
+    // SAFETY: the screens' live focus objects, checked as read, as in the hover below.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        for i in 0..count {
+            let wrapper = ((screens + (i * 8) as u64) as *const u64).read_unaligned();
+            if !ptr_ok(wrapper) {
+                continue;
+            }
+            let kind = ((wrapper + 8) as *const u8).read();
+            let obj = (wrapper as *const u64).read_unaligned();
+            if kind > 1 || !ptr_ok(obj) {
+                continue;
+            }
+            let _ = writeln!(text, "screen {i} kind {kind} taking input {}", focus_input_active(obj));
+            record_node(base, kind == 1, obj, 0, &mut text);
+        }
+    }));
+    if text == last.1 {
+        return;
+    }
+    let head = format!("-- menu or pause {:?}, map {}, screens {count}\n", menu_or_paused(), map_active());
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+        && file.metadata().is_ok_and(|m| m.len() < 8 << 20)
+    {
+        let _ = std::io::Write::write_all(&mut file, format!("{head}{text}").as_bytes());
+    }
+    last.1 = text;
+}
+
+/// One focus node of [`record_screens`] and those under it: the widget's class and where it is drawn.
+///
+/// # Safety
+/// `node` is a live focus node.
+unsafe fn record_node(base: usize, mgr: bool, node: u64, depth: usize, text: &mut String) {
+    let (children_at, count_at, list_at) = if mgr { (0x58, 0x60, 0x198) } else { (0x60, 0x68, 0x1a8) };
+    // SAFETY: by the caller; every pointer is checked before it is read.
+    unsafe {
+        if let Some(w) = widget_from_holder(((node + 0x30) as *const u64).read_unaligned()) {
+            let class = (w as *const u64).read_unaligned().wrapping_sub(base as u64);
+            let list = ((node + list_at) as *const u32).read_unaligned() != 0;
+            let _ = writeln!(
+                text,
+                "{:depth$}class {class:#x} shown {} input {} list {list} at {:?}",
+                "",
+                widget_visible(w),
+                focus_input_active(node),
+                widget_bounds(base, w),
+            );
+        }
+        let count = ((node + count_at) as *const u16).read_unaligned() as usize;
+        let children = ((node + children_at) as *const u64).read_unaligned();
+        if depth < 6 && (1..=256).contains(&count) && ptr_ok(children) {
+            for i in 0..count {
+                let child = ((children + (i * 8) as u64) as *const u64).read_unaligned();
+                if ptr_ok(child) {
+                    record_node(base, mgr, child, depth + 1, text);
+                }
+            }
+        }
+    }
+}
+
 /// The title's screens take their focus (`0x1422bf310`, `ecx` the count,
 /// `rdx` the screens): first, what the cursor moved onto is selected.
 unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
+    // SAFETY: `callhook`'s saved registers.
+    record_screens(unsafe { &*regs });
     if ui_mode() != UiMode::Menu {
         return;
     }

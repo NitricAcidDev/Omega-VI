@@ -96,6 +96,14 @@ These are the defaults of [`native-bindings.example.ini`](native-bindings.exampl
 | Study (binoculars) | Q | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS` |
 | Surrender | Q | `INPUT_SURRENDER` |
 | Shove | R | `INPUT_SHOVE` |
+| Pick up and carry | Space | `INPUT_PICKUP_CARRIABLE`, `INPUT_PICKUP_CARRIABLE2` |
+| Catch | Space | `INPUT_CATCH`, `INPUT_CATCH_HOLD` |
+| Drop | Space | `INPUT_DROP` |
+| Loot (second choice) | Space | `INPUT_LOOT3` |
+| Move to other cover | Space | `INPUT_COVER_TRANSITION` |
+| Climb across (vehicle) | Space | `INPUT_VEH_TRAVERSAL` |
+| Row harder | Space | `INPUT_VEH_OAR_DRIVEN_BOAT_SPRINT` |
+| Arcade: defend | Space | `INPUT_MINIGAME_ARCADE_BEAT_EM_UP_DEFEND` |
 | Binoculars / flashlight / fishing rod | 5 | `WeaponSlot7` |
 | Flashlight (on foot, not aiming) | H | `WeaponFlashlight` |
 | Take a smoke (the one picked in the weapon wheel) | Shift+1 | `ItemSmoke` |
