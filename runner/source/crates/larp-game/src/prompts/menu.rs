@@ -56,7 +56,8 @@ fn segments(contours: &[Contour]) -> Vec<[[f64; 2]; 2]> {
 #[must_use]
 pub fn key_picture(text: &str) -> Option<Vec<gfx::Layer>> {
     let (white, foreground, color) = if let Some((white, red)) = mouse::picture(&[text]) {
-        (white, red, mouse::HIGHLIGHT)
+        let color = if red.is_empty() { BLACK } else { mouse::HIGHLIGHT };
+        (white, red, color)
     } else {
         let fonts = Fonts::open();
         let glyphs: HashMap<char, _> = text
@@ -98,15 +99,15 @@ pub fn pad_picture(movie: &[u8], playstation: bool, control: PadControl) -> Opti
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_keys_are_white_caps_with_black_labels() {
+    fn the_keys_are_kenney_pictures_on_white_caps() {
+        // Keys with Kenney art draw the picture: its white key body, and no red part.
         for text in ["\u{21B5}", "Esc"] {
-            let layers = super::key_picture(text).expect("the host's fonts have it");
+            let layers = super::key_picture(text).expect("the Kenney key art has it");
             assert_eq!(layers.len(), 2);
             assert_eq!(layers[0].paint, super::gfx::Paint::Solid(super::WHITE));
+            assert!(layers[0].segments.len() > 4, "{text}");
             assert_eq!(layers[1].paint, super::gfx::Paint::Solid(super::BLACK));
-            assert!(layers[1].segments.len() > 4, "{text}");
-            let inside = layers[1].segments.iter().flatten().all(|p| p.iter().all(|&v| v > 0.0 && v < super::CELL));
-            assert!(inside, "{text}: the label sits in the cell");
+            assert!(layers[1].segments.is_empty(), "{text}");
         }
     }
 }

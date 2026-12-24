@@ -277,6 +277,9 @@ frame rates. It does not increase FPS.
 Credits go to [hamzahadu for SafeExit](https://github.com/hamzahadu/SafeExit/releases/tag/v1.0.1)
 and [luciadesanta for the simulation patch reference](https://github.com/luciadesanta/vodka-simulation-patch).
 
+Key and mouse prompt pictures are from [Kenney Input Prompts](https://kenney.nl/assets/input-prompts),
+released under CC0 (public domain).
+
 ### Multiplayer
 
 These are separate multiplayer projects, not mods, but they are installed and switched from the same

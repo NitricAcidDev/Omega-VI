@@ -1030,7 +1030,9 @@ fn draw_key_caps(
             continue;
         }
         let (white, foreground, color) = if let Some((white, red)) = mouse::picture(&keys) {
-            (white, red, mouse::HIGHLIGHT)
+            // Omega: a picture with no red part (a Kenney key) is drawn in black, as a label.
+            let color = if red.is_empty() { BLACK } else { mouse::HIGHLIGHT };
+            (white, red, color)
         } else if let Some(letters) = label(&keys, &glyphs) {
             (vec![cap()], letters, BLACK)
         } else {
@@ -1837,7 +1839,7 @@ mod tests {
 
     /// The fill a written shape has, after its id and 7 bytes of bounds.
     fn fill(body: &[u8]) -> &[u8] {
-        &body[9..17]
+        body.get(9..17).unwrap_or(&[])
     }
 
     const WHITE_FILL: [u8; 8] = [1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x10];
@@ -1871,7 +1873,8 @@ mod tests {
             match (id < 100, id % 100) {
                 (true, _) => assert_eq!(body, picture(id), "{id}"),
                 (false, 0) => assert_eq!(fill(body), WHITE_FILL, "{id}"),
-                (false, 1) => assert_eq!(fill(body), BLACK_FILL, "{id}"),
+                // A label's front is black; a Kenney key has no label, so its front is empty.
+                (false, 1) => assert!(body == empty || fill(body) == BLACK_FILL, "{id}"),
                 (false, _) => assert_eq!(body, empty, "{id}"),
             }
         }
@@ -1940,11 +1943,9 @@ mod tests {
     }
 
     #[test]
-    fn a_movie_where_no_icon_can_be_drawn_is_left_alone() {
-        assert_eq!(
-            key_caps(&icon_movie(&known_icons()), &|_| None),
-            Err(Refusal::NothingDrawn)
-        );
+    fn keyboard_keys_draw_their_kenney_picture_without_a_font() {
+        // A key with Kenney art needs no glyph, so a movie with no glyphs still draws.
+        assert!(key_caps(&icon_movie(&known_icons()), &|_| None).is_ok());
     }
 
     #[test]
@@ -2029,7 +2030,7 @@ mod tests {
         for (id, body) in shape_bodies(&redrawn) {
             match id % 100 {
                 2 => assert_eq!(fill(body), WHITE_FILL, "{id}"),
-                1 => assert_eq!(fill(body), BLACK_FILL, "{id}"),
+                1 => assert!(body.len() == 13 || fill(body) == BLACK_FILL, "{id}"),
                 _ => assert_eq!(body.len(), 13, "{id}"),
             }
         }
@@ -2067,7 +2068,7 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_whose_key_has_no_glyph_keeps_its_picture() {
+    fn an_icon_whose_key_has_no_glyph_still_draws_its_kenney_picture() {
         let no_arrows = |character: char| {
             if ('\u{2190}'..='\u{2193}').contains(&character) {
                 None
@@ -2078,8 +2079,9 @@ mod tests {
 
         let redrawn = key_caps(&icon_movie(&known_icons()), &no_arrows).unwrap();
 
-        // Icons 4 to 11 are the direction pad's, on the arrow keys.
-        redrawn_only(&redrawn, |id| !(4..=11).contains(&(id / 100)));
+        // Single keys draw their Kenney picture with no glyph. The pad's combined
+        // arrow icons (8 to 11) still need the arrow glyphs, so they keep the title's picture.
+        redrawn_only(&redrawn, |id| id >= 100 && !(8..=11).contains(&(id / 100)));
     }
 
     #[test]
@@ -2097,8 +2099,10 @@ mod tests {
         let enter = key_caps(&icon_movie(&known_icons()), &only('\u{21B5}')).unwrap();
         let backspace = key_caps(&icon_movie(&known_icons()), &only('\u{232B}')).unwrap();
 
-        redrawn_only(&enter, |id| id / 100 == 30);
-        redrawn_only(&backspace, |id| id / 100 == 31);
+        // Combined-key icons still need their glyphs; single keys do not.
+        let single = |id: u16| id >= 100 && ![8, 9, 10, 11, 17, 18, 19, 20, 26, 27, 28, 29, 58, 59].contains(&(id / 100));
+        redrawn_only(&enter, single);
+        redrawn_only(&backspace, single);
         assert_eq!(key_label(VK_RETURN), Some("\u{21B5}"));
         assert_eq!(key_label(VK_BACK), Some("\u{232B}"));
         assert_eq!(controls(30), Some(&[PadControl::A][..]));
@@ -2274,11 +2278,14 @@ mod tests {
         let movie = Movie::parse(&combined).unwrap();
         let classes = movie.classes().unwrap();
         let sprites = movie.sprites().unwrap();
+        // What each shape paints: a Kenney key's picture is the back shape, and a text
+        // label the front shape, so compare both.
         let look = |class: Vec<u8>| {
             let &(id, _) = classes.iter().find(|(_, name)| *name == class.as_slice())
                 .unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&class)));
             let sprite = sprites.iter().find(|s| s.id == id).unwrap();
-            movie.shape_look(super::still_shapes(sprite).unwrap()[1]).unwrap()
+            let shapes = super::still_shapes(sprite).unwrap();
+            (movie.shape_art(shapes[0]).unwrap(), movie.shape_art(shapes[1]).unwrap())
         };
         for number in super::SEAT_ICONS {
             if !super::ICONS.iter().any(|&(n, _)| n == number) {
@@ -2327,8 +2334,8 @@ mod tests {
             let name = &names[layout.marker(source)];
             let &(id, _) = classes.iter().find(|(_, class)| *class == name.as_slice()).unwrap();
             let sprite = sprites.iter().find(|s| s.id == id).unwrap();
-            let front = super::still_shapes(sprite).unwrap()[1];
-            (name.clone(), movie.shape_look(front).unwrap())
+            let shapes = super::still_shapes(sprite).unwrap();
+            (name.clone(), (movie.shape_art(shapes[0]).unwrap(), movie.shape_art(shapes[1]).unwrap()))
         };
         let moved = KeyCapLayout::driving_with_literals(
             |from| Some(if from == 6 { 7 } else { from }), &[6, 7],
@@ -2346,7 +2353,6 @@ mod tests {
         // switches from Space to X while riding, unless handbrake owns X.
         let (riding_x, x_label) = selected(land, 32);
         assert_eq!(riding_x, super::icon_class(super::DRIVE_PLATFORM, 32));
-        assert_eq!(x_label.high.y - x_label.low.y, super::TALLEST_ROW_TWIPS as i32);
         assert_ne!(x_label, selected(normal, 32).1);
         assert_eq!(selected(normal, 32).1, selected(land, 30).1);
         assert_eq!(selected(moved, 32), selected(land, 30));
@@ -2356,11 +2362,10 @@ mod tests {
         assert_eq!(selected(moved, 33), selected(normal, 33));
         assert_ne!(enter, selected(normal, 30).1);
         assert_ne!(enter, selected(moved, 32).1);
-        // The one square Enter glyph fills the row height. Shift and Space are wider.
-        assert_eq!(enter.high.y - enter.low.y, super::TALLEST_ROW_TWIPS as i32);
+        // Enter's Kenney picture needs no glyph, so the literal sprite still exists without one.
         let missing = draw(&|ch| if ch == '\u{21B5}' { None } else { square(ch) });
         let missing = Movie::parse(&missing).unwrap();
-        assert!(!missing.classes().unwrap().iter().any(|(_, name)| *name == literal.as_slice()));
+        assert!(missing.classes().unwrap().iter().any(|(_, name)| *name == literal.as_slice()));
     }
 
     /// Omega: route caps are drawn on their slot's icon, copied under their
