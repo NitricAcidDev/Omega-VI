@@ -483,6 +483,7 @@ new file mode 100644
             'runner/manifest.json',                       # repository, credit, the upstream build variable, old folders
             'runner/patches/*',                           # diffs against the upstream's own code
             'runner/source/*',                            # the upstream's own code, edited in place
+            'runner/native-input/*',                      # the native keys' fork, built on the upstream's code
             '.gitattributes', 'xtask/src/policy.rs',      # name runner/source's files
             'scripts/Build-OmegaVodka.ps1',               # the path an older launcher runs
             'scripts/Get-OmegaRunnerRuntimes.ps1',        # GPL attribution header
