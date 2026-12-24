@@ -183,6 +183,7 @@ impl Keypad {
         if input.pad {
             self.at = None;
         }
+        let before = self.at;
         // Opposite keys are none.
         let [up, down, left, right] = input.ways;
         let ways = [up && !down, down && !up, left && !right, right && !left];
@@ -220,6 +221,10 @@ impl Keypad {
         }
         if input.press && !was.press {
             self.push(Step::Press);
+        }
+        // The keys moved the highlight: the finger goes with it, or its dot is left on another key.
+        if let Some((c, r)) = self.at.filter(|_| self.at != before && self.finger.is_some()) {
+            self.finger = Some([c as f32 + 0.5, r as f32 + 0.5]);
         }
         self.point(input.motion);
         if input.click && !was.click {
@@ -399,11 +404,13 @@ mod tests {
         assert_eq!(run(&mut k, &mut now, Input::default(), 1000), [Down, Down, Right, Right]);
         assert_eq!((k.at, k.under()), (Some((2, 2)), Some((2, 2))));
         assert_eq!(run(&mut k, &mut now, Input { click: true, ..Input::default() }, 500), [Press]);
-        // The keys move the highlight away; a click is still for the finger's key.
+        // The keys move the highlight, and the finger with it.
         run(&mut k, &mut now, ways([true, false, false, false]), 200);
         run(&mut k, &mut now, Input::default(), 200);
-        assert_eq!(k.at, Some((2, 1)));
-        assert_eq!(run(&mut k, &mut now, Input { click: true, ..Input::default() }, 500), [Down, Press]);
+        assert_eq!((k.at, k.finger().map(|f| f.0)), (Some((2, 1)), Some([2.5, 1.5])));
+        assert_eq!(run(&mut k, &mut now, Input { click: true, ..Input::default() }, 500), [Press]);
+        run(&mut k, &mut now, Input { digits: 1, ..Input::default() }, 1000);
+        assert_eq!(k.finger().map(|f| f.0), Some([1.5, 3.5]), "typed digits too");
     }
 
     #[test]
