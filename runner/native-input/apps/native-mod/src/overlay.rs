@@ -43,6 +43,8 @@ enum What {
     Gas,
     /// The menu's own pointer, with the phone alone (`crate::phone_only`).
     Pointer,
+    /// The finger over a keypad (`crate::native_keypad`).
+    Dot,
 }
 
 /// What is to be shown now: its number, where in the game's client area, and the picture if it
@@ -54,6 +56,12 @@ fn wanted(what: What, drawn: u64, at: (i32, i32), size: (i32, i32)) -> Option<(u
         What::Box => trigger_box(drawn, width, height).map(|s| (s.number, (s.left, s.top), s.picture)),
         What::Gas => gas_bar(drawn, width, height).map(|s| (s.number, (s.left, s.top), s.picture)),
         What::Pointer => crate::phone_only::pointer().map(|at| (1, at, (drawn != 1).then(|| pointer(size.1 as f32 / 1080.0)))),
+        What::Dot => crate::native_input::keypad_dot().map(|([x, y], held)| {
+            let (high, number) = (size.1 as f32, 1 + u64::from(held));
+            let radius = dot_radius(high);
+            let at = (size.0 as f32 / 2.0 + x * high - radius, high / 2.0 + y * high - radius);
+            (number, (at.0.round() as i32, at.1.round() as i32), (drawn != number).then(|| dot(radius, held)))
+        }),
         What::Meter => Some(match shown_low(drawn, width, height)? {
             Err(number) => (number, at, None),
             Ok(shown) => {
@@ -63,6 +71,26 @@ fn wanted(what: What, drawn: u64, at: (i32, i32), size: (i32, i32)) -> Option<(u
             }
         }),
     }
+}
+
+fn dot_radius(high: f32) -> f32 {
+    (high * 0.0085).max(5.0)
+}
+
+/// The phone's finger as a round dot, more solid while it is pressed.
+fn dot(radius: f32, held: bool) -> Picture {
+    let side = (radius * 2.0).ceil() as u32 + 1;
+    let solid = if held { 0.95 } else { 0.75 };
+    let pixels = (0..side * side)
+        .map(|i| {
+            let far = ((i % side) as f32 + 0.5 - radius).hypot((i / side) as f32 + 0.5 - radius);
+            let share = (radius - far).clamp(0.0, 1.0) * solid;
+            // The window wants its colours times their share.
+            let grey = (share * 200.0).round() as u8;
+            [grey, grey, grey, (share * 255.0).round() as u8]
+        })
+        .collect();
+    Picture { width: side, height: side, pixels }
 }
 
 /// An arrow with its point at the top left, `k` times the size it has on a screen 1080 high.
@@ -215,7 +243,8 @@ fn windows() -> Option<Vec<Place>> {
         let menu = make(What::Menu, HWND_TOPMOST)?;
         let trigger_box = make(What::Box, menu.window)?;
         let gas = make(What::Gas, menu.window)?;
-        Some(vec![menu, trigger_box, gas, make(What::Meter, HWND_TOPMOST)?])
+        let dot = make(What::Dot, menu.window)?;
+        Some(vec![menu, trigger_box, gas, dot, make(What::Meter, HWND_TOPMOST)?])
     }
 }
 

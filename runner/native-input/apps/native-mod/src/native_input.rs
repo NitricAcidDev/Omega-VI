@@ -703,6 +703,13 @@ static DIAL_FED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static KEYPAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static KEYPAD_STEP: AtomicU32 = AtomicU32::new(0);
 
+/// The finger's dot over a keypad: from the screen's middle, in its heights, and whether it is pressed.
+static KEYPAD_DOT: std::sync::Mutex<Option<([f32; 2], bool)>> = std::sync::Mutex::new(None);
+
+pub(crate) fn keypad_dot() -> Option<([f32; 2], bool)> {
+    *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The D-pad's four moves on such a screen, and its press.
 fn keypad_hashes() -> &'static ([u32; 4], u32) {
     static H: OnceLock<([u32; 4], u32)> = OnceLock::new();
@@ -746,6 +753,7 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
     let mut keypad = KEYPAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
         *keypad = crate::native_keypad::Keypad::new();
+        *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         return None;
     }
     let mut input = crate::native_keypad::Input::default();
@@ -756,14 +764,17 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         .try_into()
         .unwrap_or_default();
         input.digits = (0..10).filter(|&d| vk_down(0x30 + d) || vk_down(0x60 + d)).fold(0, |all, d| all | 1 << d);
-        // With a finger on the page the mouse is its ([`phone_pressed`]).
-        let finger = PHONE_FINGER.load(Ordering::Relaxed);
-        input.press = (vk_down(0x01) && !finger) || vk_down(0x0d);
-        input.motion = if finger { (0, 0) } else { counts };
+        input.click = vk_down(0x01);
+        input.press = vk_down(0x0d);
+        input.motion = counts;
         let pad = larp_hle::native::pad_sticks();
-        input.pad = finger && counts != (0, 0) || pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
+        input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
     }
-    keypad.frame(input, std::time::Instant::now())
+    let step = keypad.frame(input, std::time::Instant::now());
+    let fov = larp_hle::mouselook::view_fov();
+    let dot = keypad.finger().map(|(at, held)| (crate::native_keypad::on_screen(at, fov), held));
+    *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dot;
+    step
 }
 
 /// Each frame, with the mouse's counts when nothing else has the mouse.
