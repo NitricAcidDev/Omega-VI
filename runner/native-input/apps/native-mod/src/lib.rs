@@ -30,6 +30,7 @@ mod middle_finger;
 mod native_dial;
 mod native_gym;
 mod native_input;
+mod native_keypad;
 mod native_live;
 mod nitrous;
 mod native_pool;

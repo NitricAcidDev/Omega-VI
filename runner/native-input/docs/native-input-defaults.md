@@ -84,26 +84,15 @@ These are the defaults of [`native-bindings.example.ini`](native-bindings.exampl
 | Next character (in selector) | Middle mouse | `INPUT_SCRIPT_RB`, `INPUT_SWITCH_CHARACTER` |
 | Map | M | `View` |
 | Minimap (hold for camera menu) | Z | `DpadDown` |
-| Context action / Interact | E | `INPUT_CONTEXT`, `INPUT_CONTEXT_Y`, `INPUT_INTERACT_LOCKON_Y`, `INPUT_SCRIPT_RDOWN` (scene prompts) |
+| Context action / Interact | E | `INPUT_CONTEXT` |
+| Interact  (second) | E | `INPUT_CONTEXT_Y` |
+| Interact  (focused) | E | `INPUT_INTERACT_LOCKON_Y` |
+| Prompt in a mission | E | `INPUT_SCRIPT_RDOWN` |
 | Rob (holding up) | E | `INPUT_INTERACT_LOCKON_ROB` |
-| Loot | E | `INPUT_LOOT`, `INPUT_LOOT2` |
+| Loot | E | `INPUT_LOOT` |
+| Loot  (second) | E | `INPUT_LOOT2` |
 | Buy (shop) | E | `INPUT_SHOP_BUY` |
 | Keypad press / minigames | E | `INPUT_MINIGAME_ACTION` |
-| Greet / defuse (aiming) | Space | `INPUT_INTERACT_POS`, `INPUT_INTERACT_LOCKON_POS` |
-| Insult / provoke (aiming) | R | `INPUT_INTERACT_NEG`, `INPUT_INTERACT_LOCKON_NEG` |
-| Other choice (aiming) | Ctrl | `INPUT_INTERACT_LOCKON_A` |
-| Look them up (aiming) | Q | `INPUT_INTERACT_LOCKON_TARGET_INFO` |
-| Study (binoculars) | Q | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS` |
-| Surrender | Q | `INPUT_SURRENDER` |
-| Shove | R | `INPUT_SHOVE` |
-| Pick up and carry | Space | `INPUT_PICKUP_CARRIABLE`, `INPUT_PICKUP_CARRIABLE2` |
-| Catch | Space | `INPUT_CATCH`, `INPUT_CATCH_HOLD` |
-| Drop | Space | `INPUT_DROP` |
-| Loot (second choice) | Space | `INPUT_LOOT3` |
-| Move to other cover | Space | `INPUT_COVER_TRANSITION` |
-| Climb across (vehicle) | Space | `INPUT_VEH_TRAVERSAL` |
-| Row harder | Space | `INPUT_VEH_OAR_DRIVEN_BOAT_SPRINT` |
-| Arcade: defend | Space | `INPUT_MINIGAME_ARCADE_BEAT_EM_UP_DEFEND` |
 | Binoculars / flashlight / fishing rod | 5 | `WeaponSlot7` |
 | Flashlight (on foot, not aiming) | H | `WeaponFlashlight` |
 | Take a smoke (the one picked in the weapon wheel) | Shift+1 | `ItemSmoke` |
@@ -483,12 +472,84 @@ The file can be edited while the game runs; it is read again within a moment (se
 | Action | Default | Name |
 |---|---|---|
 | Answer a call | Space | `INPUT_PHONE_NOTIFICATION_ACCEPT` |
-| Greet (aiming at someone) | Space | `INPUT_INTERACT_POS` |
-| Insult (aiming at someone) | R | `INPUT_INTERACT_NEG` |
+| Greet / praise  (close by) | Space | `INPUT_INTERACT_POS` |
+| Taunt / scold  (close by) | R | `INPUT_INTERACT_NEG` |
+| Greet / praise  (focused) | Space | `INPUT_INTERACT_LOCKON_POS` |
+| Taunt / scold  (focused) | R | `INPUT_INTERACT_LOCKON_NEG` |
+| Third choice  (focused) | Ctrl | `INPUT_INTERACT_LOCKON_A` |
+| Study  (focused) | Q | `INPUT_INTERACT_LOCKON_TARGET_INFO` |
+| Study  (binoculars) | Q | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS` |
+| Surrender | Q | `INPUT_SURRENDER` |
+| Shove | R | `INPUT_SHOVE` |
+| Catch | Space | `INPUT_CATCH` |
+| Catch  (hold) | Space | `INPUT_CATCH_HOLD` |
+| Drop | Space | `INPUT_DROP` |
+| Pick up and carry  (second) | Space | `INPUT_PICKUP_CARRIABLE2` |
+| Loot  (second choice) | Space | `INPUT_LOOT3` |
+| Move to other cover | Space | `INPUT_COVER_TRANSITION` |
+| Climb across  (vehicle) | Space | `INPUT_VEH_TRAVERSAL` |
+| Row harder | Space | `INPUT_VEH_OAR_DRIVEN_BOAT_SPRINT` |
+| Arcade: defend | Space | `INPUT_MINIGAME_ARCADE_BEAT_EM_UP_DEFEND` |
 | Pick up and carry | Space | `INPUT_PICKUP_CARRIABLE` |
-| Swim up (diving) | Space | `INPUT_DIVE_ASCEND` |
-| Take cover | Q | `INPUT_COVER` |
+| Swim up  (diving) | Space | `INPUT_DIVE_ASCEND` |
+| Take cover  (own key) | Q | `INPUT_COVER` |
 | Ability action | Q | `INPUT_SPECIAL_ABILITY_ACTION` |
-| Weapon stats (in weapon wheel) | Shift | `INPUT_HUD_QUICK_SELECT_TOGGLE_STATS` |
-| Play or pause (in radio wheel) | C | `INPUT_HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE` |
+| Weapon stats  (wheel) | Shift | `INPUT_HUD_QUICK_SELECT_TOGGLE_STATS` |
+| Play or pause  (in radio wheel) | C | `INPUT_HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE` |
 | Vehicle jump | Space | `INPUT_VEH_JUMP` |
+| Prompt on the jump button | Space | `INPUT_CONTEXT_A` |
+| Prompt on the crouch button | Ctrl | `INPUT_CONTEXT_B` |
+| Prompt on the reload button | R | `INPUT_CONTEXT_X` |
+| Context action  (second) | Ctrl | `INPUT_CONTEXT_ACTION` |
+| Context action  (third) | Space | `INPUT_CONTEXT_ACTION_ALT` |
+| Context action  (fourth) | Left | `INPUT_CONTEXT_SECONDARY` |
+| Revive | Space | `INPUT_REVIVE` |
+| Talk | Right | `INPUT_TALK` |
+| Wave hello  (emote) | R | `INPUT_EMOTE_GREET` |
+| Taunt  (emote) | Ctrl | `INPUT_EMOTE_TAUNT` |
+| Dance  (emote) | F | `INPUT_EMOTE_DANCE` |
+| Emote wheel | Q | `INPUT_OPEN_EMOTE_WHEEL` |
+| Track animal | Ctrl | `INPUT_INTERACT_LOCKON_TRACK_ANIMAL` |
+| Taunt  (second choice) | C | `INPUT_INTERACT_LOCKON_NEG_ALTERNATE` |
+| Study  (second choice) | Tab | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS_ALT` |
+| First choice  (talking) | Up | `INPUT_INTERACT_OPTION1` |
+| Hit who you carry | Ctrl | `INPUT_INTERACT_HIT_CARRIABLE` |
+| Inspect | C | `INPUT_AMBIENT_INSPECT` |
+| Sit, lean or join in | F | `INPUT_DYNAMIC_SCENARIO` |
+| Rest | Ctrl | `INPUT_DYNAMIC_REST_SCENARIO` |
+| Slide down ladder | Ctrl | `INPUT_LADDER_SLIDE` |
+| Let go | Ctrl | `INPUT_RELEASE` |
+| Pick up | Tab | `INPUT_PICKUP` |
+| Open trunk | Tab | `INPUT_OPEN_VEHICLE_TRUNK_MENU` |
+| Leave keypad / minigame | Ctrl | `INPUT_MINIGAME_QUIT` |
+| Sell | Right | `INPUT_SHOP_SELL` |
+| Shop special | R | `INPUT_SHOP_SPECIAL` |
+| Skip cutscene | Space | `INPUT_SKIP_CUTSCENE` |
+| Drop weapon | Z | `INPUT_DROP_WEAPON` |
+| Drop ammo | Ctrl | `INPUT_DROP_AMMO` |
+| Swap weapon | F | `INPUT_QUICK_SWAP_WEAPON` |
+| Hide weapon | Q | `INPUT_CONCEAL_WEAPON` |
+| Cancel throw | R | `INPUT_THROW_CANCEL` |
+| Throwable action | Ctrl | `INPUT_THROWABLE_ACTION` |
+| Smash window | R | `INPUT_VEH_SMASH_WINDOW` |
+| Fight off a carjacker | R | `INPUT_VEH_COUNTER_JACKING` |
+| Reload  (in vehicle) | R | `INPUT_VEH_RELOAD` |
+| Change seat | Left | `INPUT_VEH_SHUFFLE` |
+| Dock | R | `INPUT_VEH_DOCK` |
+| Detach | Ctrl | `INPUT_VEH_DETACH` |
+| Rappel | F | `INPUT_VEH_RAPPEL` |
+| Boost | Ctrl | `INPUT_VEH_CAR_BOOST` |
+| Self-driving on / off | Ctrl | `INPUT_VEH_AUTODRIVE_TOGGLE` |
+
+A bindings file from an earlier version gets the lines it lacks at the next start, each with the keys its controller button has in that file.
+
+## Keypads and cash machines
+
+| Input | What it does |
+|---|---|
+| W A S D or arrows | One step per press; two together step both ways and stop at the edge |
+| Mouse | Dragging moves the highlight, one step at a time |
+| Left mouse, Enter or E | Presses the highlighted key |
+| 0 to 9 (also numpad) | Goes to that key and presses it |
+
+The title does not say where the highlight is, so typed digits assume a telephone layout that opens on 1. After a move on a controller they do nothing until the screen is opened again.
