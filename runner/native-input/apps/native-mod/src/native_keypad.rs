@@ -7,7 +7,7 @@
 //! The dot of the finger is drawn over the game ([`on_screen`]), where a safe's keys are.
 //!
 //! The title says nowhere where the highlight is. It is followed from the steps made here, from the first key (1) of
-//! a telephone's twelve, going round at the edges. A controller's own D-pad or stick is not followed: after it, typed
+//! a telephone's twelve, going round at the edges, and kept when the screen is left: the title keeps it too. A controller's own D-pad or stick is not followed: after it, typed
 //! digits do nothing until the screen is opened again.
 
 use std::collections::VecDeque;
@@ -177,6 +177,18 @@ impl Keypad {
     pub const fn new() -> Self {
         let was = Input { ways: [false; 4], digits: 0, press: false, click: false, motion: (0, 0), pad: false, opening: false };
         Self { queue: VecDeque::new(), now: None, frames: 0, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)), finger: None, follow: false }
+    }
+
+    /// The keypad is left. The title keeps its highlight for the next look, so the place is kept too, without the
+    /// steps that never went out. A place not known starts at 1 again.
+    pub fn close(&mut self) {
+        let at = self.at.map(|at| {
+            self.queue.iter().fold(at, |(c, r), step| {
+                let (x, y) = step.way();
+                ((c - x).rem_euclid(COLUMNS), (r - y).rem_euclid(ROWS))
+            })
+        });
+        *self = Self { at: at.or(Some((0, 0))), ..Self::new() };
     }
 
     fn push(&mut self, step: Step) {
@@ -536,6 +548,22 @@ mod tests {
         let mut o = Opening::new();
         assert!((0..29).all(|n| o.frame(n as f32, at(n * 100))));
         assert!(!o.frame(1.0, at(3000)), "never still");
+    }
+
+    #[test]
+    fn leaving_keeps_the_highlight_without_the_steps_not_made() {
+        let (mut k, mut now) = (Keypad::new(), Instant::now());
+        run(&mut k, &mut now, Input { digits: 1 << 8, ..Input::default() }, 1000);
+        k.close();
+        k.close();
+        assert_eq!((k.at, k.finger()), (Some((1, 2)), None), "still on 8");
+        assert_eq!(run(&mut k, &mut now, Input { digits: 1 << 7, ..Input::default() }, 1000), [Left, Press]);
+        // Left with the walk to 3 hardly begun: only its first step went out.
+        k.frame(Input::default(), now);
+        now += Duration::from_millis(500);
+        assert_eq!(k.frame(Input { digits: 1 << 3, ..Input::default() }, now), Some(Up));
+        k.close();
+        assert_eq!(k.at, Some((0, 1)));
     }
 
     #[test]
