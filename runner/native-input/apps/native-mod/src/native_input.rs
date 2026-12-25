@@ -750,9 +750,12 @@ fn keypad_held(action: u32) -> Option<bool> {
 /// Each frame on such a screen: keys, digits and the mouse as single steps.
 fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
     static KEYPAD: std::sync::Mutex<crate::native_keypad::Keypad> = std::sync::Mutex::new(crate::native_keypad::Keypad::new());
+    static OPENING: std::sync::Mutex<crate::native_keypad::Opening> = std::sync::Mutex::new(crate::native_keypad::Opening::new());
     let mut keypad = KEYPAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut opening = OPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
         *keypad = crate::native_keypad::Keypad::new();
+        *opening = crate::native_keypad::Opening::new();
         *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         return None;
     }
@@ -772,8 +775,13 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         let pad = larp_hle::native::pad_sticks();
         input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
     }
-    let step = keypad.frame(input, std::time::Instant::now());
     let fov = larp_hle::mouselook::view_fov();
+    let now = std::time::Instant::now();
+    input.opening = opening.frame(fov, now);
+    let step = keypad.frame(input, now);
+    if step.map_or(0, |s| s as u32 + 1) != KEYPAD_STEP.load(Ordering::Relaxed) && step.is_some() {
+        tracing::info!(?step, to = ?keypad.at(), fov, "native input: keypad step");
+    }
     let dot = keypad.finger().map(|(at, held)| (crate::native_keypad::on_screen(at, fov), held));
     *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dot;
     step
