@@ -33,9 +33,10 @@ These are on the way and not in the current Stable release:
   one.
 - Frame Generation above 2x is marked as needing an RTX 50 series card with DLSS.
 
-**Known bug:** with **Raw reflections** on, water beside the sun's reflection can turn dark, with a
-sharp edge, because the sky's reflection is missing there. Stable 3.1.0 has it too. It does not
-happen with Raw reflections off. A fix is being tested.
+**Known bug, partly fixed:** with **Raw reflections** on, water beside the sun's reflection turned
+dark because the sky's reflection was missing there (Stable 3.1.0 has this). The dark area is mostly
+gone, but parts of the sun's reflection can still be missing. It does not happen with Raw
+reflections off.
 
 ## What you get
 
