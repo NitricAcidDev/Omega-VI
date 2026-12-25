@@ -20,14 +20,13 @@ built and unit tested, **not yet tried in game**.
 **FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
 compact line is **not yet built or tried in game**.
 
-**Known bug, for the next Stable's notes: dark water around the sun with raw reflections on** (raw
+**Known bug, partly fixed, for the next Stable's notes: dark water around the sun with raw reflections on** (raw
 reflections arrived with 0.9.1 on 23 December). The sky's reflection is missing beside the sun's path and the water there is
 dark, with a sharp edge. It happens with raw reflections on, whatever the reflection tuning or Neural
 Rendering is set to, and the owner sees it on Stable too, so it is older than the water changes of
 24 December. On 25 December the owner saw it on upstream 0.9.2 itself, so it came with raw
 reflections and is not from Omega. A likely fix is on branch `raw-092`, below; the bug stays listed until the owner has
-seen it gone. Paused on 25 December at the owner's request. An unfinished profiler for the brightness
-of these reflections is on the local branch `raw-profile` (not compiled).
+seen it gone.
 
 Play logs of a Raw run the owner was happy with (23 December) and one with the dark area (24
 December) show the same arming, shaders and refusals.
@@ -45,6 +44,15 @@ screenshot it is a disc around the sun's reflection. **Likely cause found:** the
 around the sun is brighter than that. Such samples are now held at 48 in their own colour. Tested
 on the card with synthetic samples; **not yet verified in game**. Check the sun over water by day
 and at sunset, and bright lamps on water at night (they are no longer dropped, so watch for specks).
+
+**25 December, on that build:** the owner reports it partly worked, with parts of the sun's
+reflection missing. That confirms the cut-off as the cause of the dark area. The likely rest: held at
+48, the sky next to the sun is still far darker than it should be. Water is now held at 1024 instead
+(`OMEGA_RAW_WATER_LIMIT` sets another limit, 48 is the build before); glass stays at 48. The number
+is an estimate, so a profiler writes one `raw reflections profiler` line per layer every 120 frames
+to the play log: how many samples are above 48, where they are, the brightest one, and how many were
+black before the pass (`OMEGA_RAW_PROFILE=0` turns it off). Black ones there would be a second cause
+ahead of this pass. **Not yet verified in game**.
 
 The two water changes are back at the owner's request, for the far water fuzz and the night specks:
 with raw reflections on, Ray Reconstruction is told that water has no colour of its own

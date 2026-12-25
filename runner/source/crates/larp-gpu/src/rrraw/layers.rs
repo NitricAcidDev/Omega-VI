@@ -9,7 +9,30 @@ use super::energy::{
     check_extent, check_texture, groups, packed_outputs, tint_flags, title_view,
 };
 
-#[derive(Clone, Copy)]
+/// The brightest a reflection on glass may be, in its brightest channel: where upstream drops it.
+pub(super) const BRIGHTEST: f32 = 48.0;
+/// As [`BRIGHTEST`], on water. The sky around a low sun is far above 48, and held there the sun's
+/// path on the water misses parts. Still a limit, so one stray sample cannot flash as a speck.
+const BRIGHTEST_WATER: f32 = 1024.0;
+
+/// `OMEGA_RAW_WATER_LIMIT=48` (16 to 65000) sets another limit for water.
+fn water_limit() -> f32 {
+    static LIMIT: OnceLock<f32> = OnceLock::new();
+    *LIMIT.get_or_init(|| water_limit_of(std::env::var("OMEGA_RAW_WATER_LIMIT").ok().as_deref()))
+}
+
+fn water_limit_of(asked: Option<&str>) -> f32 {
+    asked.and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| (16.0..=65000.0).contains(v)).unwrap_or(BRIGHTEST_WATER)
+}
+
+pub(super) fn limit(layer: Layer) -> f32 {
+    match layer {
+        Layer::Water => water_limit(),
+        Layer::Alpha => BRIGHTEST,
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Layer {
     Water,
     Alpha,
@@ -23,7 +46,7 @@ pub(crate) struct Inputs<'a> {
     pub owner_srv: Option<D3D12_SHADER_RESOURCE_VIEW_DESC>,
 }
 
-const ROOT: &str = "RootConstants(num32BitConstants=4, b0), DescriptorTable(SRV(t0, numDescriptors=2), UAV(u0, numDescriptors=2))";
+const ROOT: &str = "RootConstants(num32BitConstants=5, b0), DescriptorTable(SRV(t0, numDescriptors=2), UAV(u0, numDescriptors=2))";
 static PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
 
 fn pass() -> Result<&'static ComputePass, &'static str> {
@@ -42,7 +65,7 @@ pub(crate) fn plan<'a>(
     extent: [u32; 2],
     keep_mask: u16,
     tint: f32,
-) -> Result<Prepared<'a, 2, 2, 4>, &'static str> {
+) -> Result<Prepared<'a, 2, 2, 5>, &'static str> {
     let (reads, writes, words) = bindings(layer, inputs, targets, extent, keep_mask, tint)?;
     pass()?.plan(reads, writes, words, groups(extent, 8), OutputState::Uav)
 }
@@ -55,8 +78,8 @@ pub(crate) struct ColorPass<'a> {
 
 pub(crate) struct ColorPlan<'a> {
     pub opaque: super::energy::Plan<'a>,
-    pub water: Option<Prepared<'a, 2, 2, 4>>,
-    pub alpha: Option<Prepared<'a, 2, 2, 4>>,
+    pub water: Option<Prepared<'a, 2, 2, 5>>,
+    pub alpha: Option<Prepared<'a, 2, 2, 5>>,
 }
 
 /// Reserves the available color passes together, so they can record at their respective resolve sites.
@@ -104,7 +127,7 @@ fn bindings<'a>(
     extent: [u32; 2],
     keep_mask: u16,
     tint: f32,
-) -> Result<([ReadView<'a>; 2], [WriteView<'a>; 2], [u32; 4]), &'static str> {
+) -> Result<([ReadView<'a>; 2], [WriteView<'a>; 2], [u32; 5]), &'static str> {
     let tint = tint_flags(tint, 1)?;
     check_extent(extent)?;
     if !matches!(
@@ -151,6 +174,7 @@ fn bindings<'a>(
             extent[1],
             u32::from((keep_mask >> shift) & 7),
             flags,
+            limit(layer).to_bits(),
         ],
     ))
 }
@@ -160,6 +184,7 @@ cbuffer Set : register(b0) {
     uint2 extent;
     uint count;
     uint flags;
+    float brightest_allowed;
 };
 Texture2D<float4> samples : register(t0);
 Texture2D<uint> owners : register(t1);
@@ -182,7 +207,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (!all(color > -65000.0)) color = 0.0;
     color = min(color, 65000.0);
     float brightest = max(color.r, max(color.g, color.b));
-    if (brightest > 48.0) color *= 48.0 / brightest;
+    if (brightest > brightest_allowed) color *= brightest_allowed / brightest;
     float scale = 1.0;
     if ((word & (1u << 31u)) != 0u) {
         uint tag = (word >> 24u) & 3u;
@@ -343,14 +368,27 @@ mod tests {
             let (reads, writes, words) =
                 bindings(layer, inputs, targets.each_ref().map(packed), size, 0x444, 1.0).unwrap();
             f.dispatch(&pass, &reads, &writes, &words, [1, 1], OutputState::Uav);
-            reads_back.push((f.read(&targets[0], 4, UAV), targets));
+            reads_back.push((layer, f.read(&targets[0], 4, UAV), targets));
         }
         f.run();
         // Shared exponent 6 (values below 64): each part is its value times 8.
         let word = |r: u32, g: u32, b: u32| (r * 8) | ((g * 8) << 9) | ((b * 8) << 18) | (21 << 27);
-        for (read, _) in reads_back {
-            assert_eq!(read.u32_words(), [0x84020100, word(47, 47, 47), word(48, 24, 12), word(48, 0, 0), 0x0]);
+        for (layer, read, _) in reads_back {
+            let bright = match layer {
+                // Exponent 7 (below 128): times 4. Endless: the limit, 1024, as 256 at exponent 11.
+                Layer::Water => [384 | (192 << 9) | (96 << 18) | (22 << 27), 256 | (26 << 27)],
+                Layer::Alpha => [word(48, 24, 12), word(48, 0, 0)],
+            };
+            assert_eq!(read.u32_words(), [0x84020100, word(47, 47, 47), bright[0], bright[1], 0x0], "{layer:?}");
         }
+    }
+
+    #[test]
+    fn the_water_limit_takes_a_sane_number_only() {
+        for (asked, limit) in [(None, 1024.0), (Some("48"), 48.0), (Some(" 4096 "), 4096.0), (Some("0"), 1024.0), (Some("nan"), 1024.0), (Some("x"), 1024.0)] {
+            assert_eq!(water_limit_of(asked), limit, "{asked:?}");
+        }
+        assert_eq!(limit(Layer::Alpha), 48.0);
     }
 
     #[test]
