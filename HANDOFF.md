@@ -7,13 +7,13 @@ Older handoffs, written for the patch-file layout, are in Git history: `git show
 
 `<repo>` is the shared checkout and `<locks>` the shared coordination folder (see AGENTS.md).
 
-## 1. State on 22 December 2026, 23:30 UTC
+## 1. State on 25 December 2026
 
 Fetch and read `git log` for anything newer.
 
 | What | State |
 | --- | --- |
-| Public Stable | [v3.1.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v3.1.0) (23 December): Runner NG on Vodka 0.9.1 with parts of 0.9.2, built by the Draft release workflow (build `095b9aff18cfbd97`). Tag at `8b58e702`. |
+| Public Stable | [v4.0.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v4.0.0) (25 December): Omega native keys on by default, compact FPS line, new F3 panel; built by the Draft release workflow (build `0f5d489cf26081dc`). Tag at `7f919a3d`. Not played in its final build before release. |
 | Nightly | One release, moved to the newest commit on Main; GitHub builds the runner from `runner/source`. |
 | Release notices | Publishing a Stable posts its notes to Fluxer (`fluxer-releases.yml`, secret `FLUXER_RELEASES_WEBHOOK`). |
 | AMD | Experimental, never tested on an AMD card. NVIDIA-only options are still shown there. |
@@ -23,7 +23,7 @@ Keep v1.7.0 and v3.0.0 published: v2.1.0 and v3.0.1 link to their source.
 
 ### Next
 
-1. Collect in-game results for 0.9.0 (checklist in [the port notes](docs/upstream-090-port.md)) and logs from AMD testers.
+1. Check 4.0.0 in game (safe keypad, F3 panel, native keys), and collect results for 0.9.0 (checklist in [the port notes](docs/upstream-090-port.md)) and logs from AMD testers.
 2. The runner package cannot gain `licenses/OVERLAY-FONTS-OFL.txt` until the launcher accepts it
    (`RunnerPackage.CoreFiles` rejects extra files); the licence is in the source download.
 3. FPS: the goal is 30 base FPS at Series X 1080p with no visual loss. No figure for 0.9.0 has been measured here.
