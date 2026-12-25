@@ -1220,7 +1220,7 @@ fn note_press_pad(source: u32, pad: u32) {
 /// entry left, and must not be given a key stand-in of their own on top.
 static SHIELDED_SETS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
-fn shielded_set(set: u64) -> bool {
+pub(crate) fn shielded_set(set: u64) -> bool {
     SHIELDED_SETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&set)
 }
 
