@@ -48,7 +48,7 @@ pub enum Tone {
 }
 
 /// What a row is, which sets its height and its background.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Band {
     Plain,
     /// The panel's title row.
@@ -76,6 +76,9 @@ pub enum Band {
     /// and a light mark across the row's height at `mark` (the same
     /// scale). The row is three pixels higher than the bar.
     Meter { parts: Vec<(u16, [u8; 3])>, mark: Option<u16>, thick: u8 },
+    /// The full stats card's figures, the panel's only row
+    /// (`omega_hud::draw` lays them out).
+    Card(Box<larp_overlay::PerfView>),
 }
 
 /// Text at a column of the panel's grid.
@@ -460,18 +463,6 @@ pub(crate) fn ok_rgb() -> [u8; 3] {
     palette().ok
 }
 
-pub(crate) fn free_rgb() -> [u8; 3] {
-    palette().border_strong
-}
-
-pub(crate) fn other_rgb() -> [u8; 3] {
-    palette().fg_subtle
-}
-
-pub(crate) fn unnamed_rgb() -> [u8; 3] {
-    palette().surface_hover
-}
-
 fn tone(t: Tone) -> [u8; 3] {
     let p = palette();
     match t {
@@ -493,7 +484,7 @@ fn row_height(band: &Band, look: &Look) -> u32 {
         Band::Bars(_) | Band::Head => 2 * look.row,
         Band::History(_) => GLYPH_H + 2,
         Band::Meter { thick, .. } => u32::from(*thick) + 3,
-        Band::Plain | Band::Selected | Band::Slider { .. } => look.row,
+        Band::Plain | Band::Card(_) | Band::Selected | Band::Slider { .. } => look.row,
     }
 }
 
@@ -652,7 +643,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                     fill(x, y0, x + one, y1, p.fg);
                 }
             }
-            Band::Plain | Band::Head | Band::Slider { selected: false, .. } => {}
+            Band::Plain | Band::Card(_) | Band::Head | Band::Slider { selected: false, .. } => {}
         }
         if let Band::Slider { start, end, mark, .. } = row.band {
             let edge = |col| px(look.margin + u32::from(col) * CELL_W);

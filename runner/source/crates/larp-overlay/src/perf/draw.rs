@@ -9,10 +9,12 @@ impl Layout<'_> {
         for (r, block) in self.blocks {
             let y = r.center().y;
             match block {
-                Block::Header(version) => {
-                    widgets::logo(&mut canvas, t, Point::new(r.x, r.y), ROW);
+                Block::Header(version, name) => {
+                    if name.is_none() {
+                        widgets::logo(&mut canvas, t, Point::new(r.x, r.y), ROW);
+                    }
                     let brand = TextStyle::new(Face::Heading, 15.0);
-                    let end = left(&mut canvas, r.x + ROW + 7.0, y, "VODKA", brand, t.fg);
+                    let end = left(&mut canvas, r.x + ROW + 7.0, y, name.unwrap_or("VODKA"), brand, t.fg);
                     let version = fit(version, VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
                 }

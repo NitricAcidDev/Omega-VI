@@ -389,12 +389,15 @@ mod sampler {
 
     use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, mark_shown, prepare_corner};
     use crate::hostmem::{Place, Pool};
-    use super::{AtomicU64, BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
+    use larp_overlay::perf::{Cpu, FrameGeneration, FrameWarp, Full, Lows, PerfView, Pipelines};
+    use super::{AtomicU64, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
 
     /// The panel's width in characters. The graph has a bar for each three
     /// pixels of it before scaling ([`GRAPH`] frames).
     const COLUMNS: u16 = 30;
     const GRAPH: usize = COLUMNS as usize * 4;
+    /// The frames the full card's graph is of.
+    const CARD_FRAMES: usize = 480;
     /// How often the panel is made anew.
     const REFRESH: Duration = Duration::from_millis(250);
     /// The frames the rate and the time are of: the last second's.
@@ -659,135 +662,6 @@ mod sampler {
         format!("{:>3.0} fps {time:>6} ms", 1000.0 / ms.max(0.001))
     }
 
-    fn gb(bytes: u64) -> f64 {
-        bytes as f64 / f64::from(1u32 << 30)
-    }
-
-    fn vram_rows(used: u64, target: Option<u64>, budget: u64) -> [Row; 2] {
-        let tone = if used > budget { Tone::Fixed } else { Tone::Value };
-        let used = gb(used);
-        let usage = match target.map(gb) {
-            Some(target) => {
-                // Keep both figures within four columns, even on cards over 99 GB.
-                let precision = usize::from(used.max(target) < 99.95);
-                format!("used {used:.precision$}  target {target:.precision$} GB")
-            }
-            None => format!("used {used:.1} GB"),
-        };
-        [line("VRAM", usage, tone), line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value)]
-    }
-
-    /// The measured pools in Vodka's allocator, labeled using Omega's
-    /// colors and abbreviations where the groups match.
-    fn pool_look(pool: Pool) -> (&'static str, [u8; 3]) {
-        match pool {
-            Pool::Streamed => ("TEX", [93, 235, 255]),
-            Pool::Textures => ("TXO", [70, 160, 255]),
-            Pool::Copies => ("CPY", [255, 140, 70]),
-            Pool::FedHeap => ("HEP", [255, 230, 100]),
-            Pool::Geometry => ("GEO", [170, 155, 255]),
-            Pool::RayTracing => ("BVH", [90, 255, 186]),
-            Pool::Bind => ("BND", [200, 190, 160]),
-            Pool::FrameGen => ("FG", [235, 130, 180]),
-            Pool::Sharpen => ("SHP", [200, 120, 255]),
-            Pool::RayReconstruction => ("RR", [190, 140, 255]),
-            Pool::Upload => ("UPL", [255, 184, 94]),
-            Pool::ReadBack => ("RDB", [160, 240, 205]),
-            Pool::Diagnostics => ("DIA", [190, 176, 200]),
-            Pool::AliasPool => ("ALI", [255, 110, 170]),
-        }
-    }
-
-    fn meter(pieces: Vec<(&str, u16, [u8; 3])>, mark: Option<u16>) -> Row {
-        // Include each label only if the segment has enough space for it.
-        let mut spans = Vec::new();
-        let mut start = 0u32;
-        let mut parts = Vec::with_capacity(pieces.len());
-        let whole = u32::from(u16::MAX);
-        let columns = u32::from(COLUMNS);
-        for (label, length, color) in pieces {
-            let end = (start + u32::from(length)).min(whole);
-            let left = (start * columns).div_ceil(whole);
-            let right = end * columns / whole;
-            if right >= left + label.len() as u32 {
-                let luminance = 3 * u16::from(color[0]) + 6 * u16::from(color[1]) + u16::from(color[2]);
-                let ink = if luminance >= 1350 { [19, 14, 28] } else { [250, 248, 255] };
-                spans.push(span(left as u16, label, Tone::Rgb(ink)));
-            }
-            parts.push((length, color));
-            start = end;
-        }
-        Row { band: Band::Meter { parts, mark, thick: 18 }, spans }
-    }
-
-    /// The measured frame-average submit preparation and GPU wait. Copy
-    /// preparation can overlap them and is reported in its own text row.
-    fn submit_meter(prep: f32, wait: f32) -> Option<Row> {
-        const TARGET_MS: f32 = 1000.0 / 30.0;
-        if !prep.is_finite() || !wait.is_finite() { return None; }
-        let (prep, wait) = (prep.max(0.0), wait.max(0.0));
-        let scale = (prep + wait).max(TARGET_MS);
-        let share = |ms: f32| (ms / scale * f32::from(u16::MAX)).round() as u16;
-        let prep_share = share(prep);
-        let wait_share = share(wait).min(u16::MAX - prep_share);
-        Some(meter(vec![("PREP", prep_share, [93, 235, 255]), ("WAIT", wait_share, [255, 154, 94])],
-            Some(share(TARGET_MS))))
-    }
-
-    fn vram_meter(budget: u64, used: u64) -> Row {
-        let memory = crate::hostmem::now();
-        let named = memory.total(Place::Card);
-        let unnamed = used.saturating_sub(named);
-        let scale = budget.max(used).max(named).max(1);
-        let share = |bytes: u64| (u128::from(bytes) * u128::from(u16::MAX) / u128::from(scale)) as u16;
-        let mut parts: Vec<_> = memory.largest(Place::Card).into_iter()
-            .map(|(pool, bytes)| {
-                let (label, color) = pool_look(pool);
-                (label, share(bytes), color)
-            }).collect();
-        let free = memory.free[Place::Card as usize];
-        if free > 0 { parts.push(("FREE", share(free), super::super::free_rgb())); }
-        if unnamed > 0 { parts.push(("DRV", share(unnamed), super::super::unnamed_rgb())); }
-        meter(parts, Some(share(budget)))
-    }
-
-    /// Each pool of the VRAM bar by name and size, under it.
-    fn vram_legend(used: u64) -> Vec<Row> {
-        let memory = crate::hostmem::now();
-        let mut pools: Vec<_> = memory.largest(Place::Card).into_iter()
-            .map(|(pool, bytes)| {
-                let name = match pool {
-                    Pool::Streamed => "Streamed",
-                    Pool::Textures => "Textures",
-                    Pool::Copies => "Copies",
-                    Pool::FedHeap => "Heaps",
-                    Pool::Geometry => "Geometry",
-                    Pool::RayTracing => "Ray tracing",
-                    Pool::Bind => "Bindings",
-                    Pool::FrameGen => "Frame gen",
-                    Pool::Sharpen => "Sharpening",
-                    Pool::RayReconstruction => "Ray recon",
-                    Pool::Upload => "Uploads",
-                    Pool::ReadBack => "Readback",
-                    Pool::Diagnostics => "Diagnostics",
-                    Pool::AliasPool => "Alias pool",
-                };
-                (name, bytes, pool_look(pool).1)
-            }).collect();
-        let free = memory.free[Place::Card as usize];
-        if free > 0 { pools.push(("Free", free, super::super::free_rgb())); }
-        let unnamed = used.saturating_sub(memory.total(Place::Card));
-        if unnamed > 0 { pools.push(("Driver", unnamed, super::super::unnamed_rgb())); }
-        pools.into_iter()
-            .map(|(name, bytes, color)| legend(name, format!("{:.1} GB", gb(bytes)), color))
-            .collect()
-    }
-
-    /// A bar segment's name and value; the card marks it with its colour.
-    fn legend(name: &str, value: String, color: [u8; 3]) -> Row {
-        Row { band: Band::Plain, spans: vec![span(0, name, Tone::Rgb(color)), right(value, Tone::Value)] }
-    }
-
     /// The last frames' times as a graph, a bar's full height 100 ms.
     fn frame_history(times: &VecDeque<f32>) -> Row {
         let from = times.len().saturating_sub(GRAPH * 2);
@@ -817,122 +691,78 @@ mod sampler {
         build
     }
 
-    fn upscale_mode(render: u32, output: u32) -> &'static str {
-        let scale = render as f32 / output.max(1) as f32;
-        if scale >= 0.95 { "DLAA" }
-        else if scale >= 0.72 { "Ultra quality" }
-        else if scale >= 0.65 { "Quality" }
-        else if scale >= 0.57 { "Balanced" }
-        else if scale >= 0.49 { "Performance" }
-        else { "Ultra performance" }
+    /// The panel's groups the launcher can leave out.
+    struct Groups {
+        fps: bool,
+        picture: bool,
+        gpu: bool,
+        memory: bool,
+        cpu: bool,
     }
 
-    fn graphics_mode(sizes: Option<[u32; 4]>) -> (&'static str, &'static str) {
-        match (crate::dlss::upscaler(), sizes) {
-            (crate::dlss::DLSS, Some([rw, _, ow, _])) => ("DLSS", upscale_mode(rw, ow)),
-            (crate::dlss::DLSS, None) => ("Upscaler", "DLSS selected"),
-            (crate::dlss::FSR, _) => ("Upscaler", "FSR"),
-            (crate::dlss::XESS, _) => ("Upscaler", "XeSS"),
-            _ => ("Upscaler", "Game"),
+    fn shown_groups() -> &'static Groups {
+        static GROUPS: std::sync::OnceLock<Groups> = std::sync::OnceLock::new();
+        GROUPS.get_or_init(|| {
+            let [fps, picture, gpu, memory, cpu] = ["FPS", "PICTURE", "GPU", "MEMORY", "CPU"]
+                .map(|group| std::env::var_os(format!("OMEGA_PANEL_{group}")).is_none_or(|value| value != "0"));
+            Groups { fps, picture, gpu, memory, cpu }
+        })
+    }
+
+    /// The legend under the VRAM bar, largest first. What the driver holds
+    /// and no pool accounts for is "Other".
+    fn vram_pools(used: u64) -> Vec<larp_overlay::Pool> {
+        let memory = crate::hostmem::now();
+        let mut pools: Vec<_> = memory.largest(Place::Card).into_iter()
+            .map(|(pool, bytes)| {
+                let name = match pool {
+                    Pool::Streamed => "Streamed",
+                    Pool::Textures => "Textures",
+                    Pool::Copies => "Copies",
+                    Pool::FedHeap => "Heaps",
+                    Pool::Geometry => "Geometry",
+                    Pool::RayTracing => "Ray tracing",
+                    Pool::Bind => "Bindings",
+                    Pool::FrameGen => "Frame gen",
+                    Pool::Sharpen => "Sharpening",
+                    Pool::RayReconstruction => "Ray recon",
+                    Pool::Upload => "Uploads",
+                    Pool::ReadBack => "Readback",
+                    Pool::Diagnostics => "Diagnostics",
+                    Pool::AliasPool => "Alias pool",
+                };
+                (name, bytes)
+            }).collect();
+        let free = memory.free[Place::Card as usize];
+        if free > 0 { pools.push(("Free", free)); }
+        let unnamed = used.saturating_sub(memory.total(Place::Card));
+        if unnamed > 0 { pools.push(("Other", unnamed)); }
+        pools.sort_by_key(|&(_, bytes)| std::cmp::Reverse(bytes));
+        pools.into_iter()
+            .map(|(name, bytes)| larp_overlay::Pool { name: name.into(), bytes })
+            .collect()
+    }
+
+    fn frame_warp() -> Option<FrameWarp> {
+        use crate::framewarp::WarpState;
+        let fw = crate::framewarp::overlay_stats()?;
+        let note = |text: &str, problem| Some(FrameWarp::Note { text: text.into(), problem });
+        match fw.state {
+            WarpState::Ready => note("Ready", false),
+            WarpState::MissingDll => note("No latewarp DLL", true),
+            WarpState::NgxFailed => note("NVIDIA failed", true),
+            WarpState::BlockedByFg if !fw.with_fg => note("Off with frame generation", false),
+            WarpState::BlockedByFg => note("Other frame generation on", true),
+            WarpState::FieldRefused => note("Warp rejected", true),
+            WarpState::Stretched => note("Off: picture stretched", false),
+            WarpState::NoUiPlane => note("Off: no UI plane", false),
+            WarpState::CalibratingMouse => note("Calibrating", false),
+            WarpState::Active => Some(FrameWarp::Active {
+                input_age_ms: fw.age_ms as f32,
+                gpu_ms: fw.gpu_us as f32 / 1000.0,
+                degrees: fw.warp_deg as f32,
+            }),
         }
-    }
-
-    #[derive(Default)]
-    struct History {
-        session: u32,
-        at: Option<Instant>,
-        bars: VecDeque<[Option<f32>; 4]>,
-        specs_at: Option<Instant>,
-        specs: Vec<String>,
-    }
-
-    impl History {
-        fn append(&mut self, session: u32, at: Instant, samples: [Option<f32>; 4], rows: &mut Vec<Row>) {
-            if self.session != session {
-                self.session = session;
-                self.bars.clear();
-                self.at = None;
-            }
-            if self.at != Some(at) {
-                self.at = Some(at);
-                if self.bars.len() >= GRAPH { self.bars.pop_front(); }
-                self.bars.push_back(samples);
-            }
-            for (index, (label, color)) in [
-                ("FPS/60", [93, 235, 255]), ("CPU", [255, 79, 163]),
-                ("RAM/PC", [255, 184, 94]), ("VRAM", [90, 255, 186]),
-            ].into_iter().enumerate() {
-                if self.bars.iter().all(|sample| sample[index].is_none()) { continue; }
-                let bars = self.bars.iter().map(|sample| {
-                    ((sample[index].unwrap_or(0.0).clamp(0.0, 1.0) * 255.0) as u8, Tone::Rgb(color))
-                }).collect();
-                rows.push(Row { band: Band::History(bars), spans: vec![span(0, label, Tone::Text)] });
-            }
-        }
-
-        fn specs(&mut self, at: Instant, rows: &mut Vec<Row>) {
-            if self.specs_at.is_none_or(|last| at.saturating_duration_since(last) >= Duration::from_secs(1))
-                && let Some(host) = crate::host::host()
-            {
-                self.specs_at = Some(at);
-                self.specs = crate::host::specs::lines(host, COLUMNS as usize);
-            }
-            rows.extend(self.specs.iter().map(|text| Row {
-                band: Band::Plain, spans: vec![span(0, text, Tone::Dim)],
-            }));
-        }
-    }
-
-    thread_local! {
-        static HISTORY: std::cell::RefCell<History> = std::cell::RefCell::new(History::default());
-    }
-
-    #[test]
-    fn meter_labels_do_not_cross_segment_edges() {
-        let row = meter(vec![
-            ("TEX", u16::MAX / 2, [93, 235, 255]),
-            ("TINY", 100, [93, 235, 255]),
-            ("CPY", u16::MAX / 2 - 100, [93, 235, 255]),
-        ], None);
-        assert_eq!(row.spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>(), ["TEX", "CPY"]);
-        assert!(row.spans[1].column >= COLUMNS / 2);
-    }
-
-    #[test]
-    fn dlss_mode_uses_dispatched_sizes() {
-        assert_eq!(upscale_mode(1920, 1920), "DLAA");
-        assert_eq!(upscale_mode(1478, 1920), "Ultra quality");
-        assert_eq!(upscale_mode(1280, 1920), "Quality");
-        assert_eq!(upscale_mode(1114, 1920), "Balanced");
-        assert_eq!(upscale_mode(960, 1920), "Performance");
-    }
-
-    #[test]
-    fn submit_meter_scales_to_the_target_and_grows_when_over_budget() {
-        assert!(submit_meter(f32::NAN, 1.0).is_none());
-        let Row { band: Band::Meter { parts, mark, .. }, .. } = submit_meter(20.0, 30.0).unwrap()
-            else { panic!("expected a meter") };
-        assert_eq!(u32::from(parts[0].0) + u32::from(parts[1].0), u32::from(u16::MAX));
-        assert!(mark.unwrap() < u16::MAX);
-        let Row { band: Band::Meter { mark, .. }, .. } = submit_meter(10.0, 5.0).unwrap()
-            else { panic!("expected a meter") };
-        assert_eq!(mark, Some(u16::MAX));
-    }
-
-    fn shown_groups() -> &'static [bool; 8] {
-        static GROUPS: std::sync::OnceLock<[bool; 8]> = std::sync::OnceLock::new();
-        GROUPS.get_or_init(|| [
-            "FPS", "GAME", "PICTURE", "GPU", "MEMORY", "CPU", "SPECS", "GRAPHS",
-        ].map(|group| std::env::var_os(format!("OMEGA_PANEL_{group}")).is_none_or(|value| value != "0")))
-    }
-
-    /// Ends a group: drops it if not shown, else heads it with its title.
-    fn finish_group(rows: &mut Vec<Row>, start: &mut usize, shown: bool, title: &str) {
-        if !shown { rows.truncate(*start); }
-        if rows.len() > *start && !title.is_empty() {
-            rows.insert(*start, Row { band: Band::Rule, spans: vec![span(0, title, Tone::Dim)] });
-        }
-        *start = rows.len();
     }
 
     impl Sampler {
@@ -960,7 +790,6 @@ mod sampler {
                 }
                 (n, sum) = (n + 1, sum + ms);
             }
-            let longest = self.times.iter().copied().fold(0.0f32, f32::max);
             let mut head = Vec::new();
             if n > 0 {
                 let rate = format!("{:.1}", n as f32 * 1000.0 / sum);
@@ -996,191 +825,76 @@ mod sampler {
                 rows.push(line("Build", build_name(), Tone::Dim));
                 return Panel { columns: COLUMNS, rows };
             }
+            let view = self.view(n, sum, shown, each, xess);
+            Panel { columns: COLUMNS, rows: vec![Row { band: Band::Card(Box::new(view)), spans: Vec::new() }] }
+        }
+
+        /// The full card's figures, from the last second's `n` frames of
+        /// `sum` milliseconds.
+        fn view(&self, n: u32, sum: f32, shown: Option<f64>, each: u32, xess: Option<u32>) -> PerfView {
             let groups = shown_groups();
-            let mut group_start = 0;
-            let frame_ms = if n > 0 { sum / n as f32 } else { 0.0 };
-            let mut rows = vec![Row { band: Band::Head, spans: head }, frame_history(&self.minute)];
-            if let Some([one, tenth, _]) = super::frame_lows(self.minute.iter().copied()) {
-                rows.push(line("1% low", rate_and_time(one), Tone::Value));
-                rows.push(line("0.1% low", rate_and_time(tenth), Tone::Dim));
-            }
-            rows.push(line("Longest", format!("{longest:.0} ms"), Tone::Dim));
-            finish_group(&mut rows, &mut group_start, groups[0], "");
-            rows.push(line("Console", crate::console::current().name(), Tone::Text));
-            rows.push(line("Build", build_name(), Tone::Dim));
-            finish_group(&mut rows, &mut group_start, groups[1], "Game");
-
-            let sizes = crate::dlss::dispatch_sizes();
-            if let Some([rw, rh, _, _]) = sizes {
-                rows.push(line("Scene", format!("{rw}x{rh}"), Tone::Text));
-            }
-            let output = sizes.map(|[_, _, w, h]| (w, h)).or_else(|| {
-                let size = PRESENT_SIZE.load(Ordering::Relaxed);
-                (size != 0).then_some(((size >> 32) as u32, size as u32))
-            });
-            if let Some((ow, oh)) = output {
-                let hdr = if crate::hdr::hdr_active() { " HDR" } else { "" };
-                rows.push(line("Output", format!("{ow}x{oh}{hdr}"), Tone::Text));
-            }
-            let (label, mode) = graphics_mode(sizes);
-            rows.push(line(label, mode, Tone::Value));
-
-            let multiplier = xess.or_else(|| (each > 0).then_some(each + 1));
-            let framegen = match (multiplier, shown) {
-                (Some(count), Some(rate)) => format!("{count}x  {rate:.1} FPS"),
-                (Some(count), None) => format!("{count}x"),
-                _ => "Off".to_owned(),
+            let version = build_name();
+            let version = version.trim_start_matches("Omega").trim().to_owned();
+            let mut view = PerfView {
+                version,
+                brand: Some("OMEGA"),
+                fps: (n > 0).then(|| n as f32 * 1000.0 / sum),
+                ..PerfView::default()
             };
-            rows.push(line("Frame gen", framegen, if multiplier.is_some() { Tone::Now } else { Tone::Dim }));
-
-            use crate::reflex::Mode;
-            let (reflex, tone) = match crate::reflex::applied_mode() {
-                Some(Mode::Off) => ("Off", Tone::Dim),
-                Some(Mode::On) => ("On", Tone::Now),
-                Some(Mode::Boost) => ("On + boost", Tone::Now),
-                None => ("-", Tone::Dim),
-            };
-            let reflex = if matches!(tone, Tone::Now) {
-                crate::streamline::reflex_latency_us().map_or_else(
-                    || reflex.to_owned(),
-                    |us| format!("{reflex} {:.1} ms", us as f64 / 1000.0),
-                )
-            } else {
-                reflex.to_owned()
-            };
-            rows.push(line("Reflex", reflex, tone));
-
-            let (rt, tone) = if crate::rt::off() { ("Off", Tone::Dim) }
-                else if crate::rt::hardware_ready() { ("Hardware (DXR)", Tone::Rgb([255, 79, 163])) }
-                else { ("Requested", Tone::Dim) };
-            rows.push(line("Ray tracing", rt, tone));
-            finish_group(&mut rows, &mut group_start, groups[2], "Picture");
-
-            let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
-            let [draws, dropped, prep, wait, copies] =
-                super::SUBMISSION.each_ref().map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
-            if busy.is_finite() {
-                rows.push(line("GPU busy", format!("{busy:.1} ms"), Tone::Value));
+            if groups.fps {
+                view.frame_ms = (n > 0).then(|| sum / n as f32);
+                let from = self.minute.len().saturating_sub(CARD_FRAMES);
+                view.frames_ms = self.minute.range(from..).copied().collect();
+                view.lows = super::frame_lows(self.minute.iter().copied()).map(|[one, tenth, longest]| Lows {
+                    one_percent_ms: one,
+                    tenth_percent_ms: tenth,
+                    longest_ms: longest,
+                });
             }
-            if draws.is_finite() {
-                rows.push(line("Waits for GPU", format!("{wait:.1} ms"), Tone::Text));
-                rows.push(line("Draws", format!("{draws:.0}"), Tone::Text));
-                let lost = if dropped > 0.0 && dropped < 0.1 {
-                    "<0.1".to_owned()
-                } else if dropped < 1.0 {
-                    format!("{dropped:.1}")
-                } else {
-                    format!("{dropped:.0}")
+            if groups.picture {
+                view.render = crate::dlss::dispatch_sizes().map(|[rw, rh, ow, oh]| ([rw, rh], [ow, oh]));
+                let multiplier = xess.or_else(|| (each > 0).then_some(each + 1));
+                view.frame_generation = multiplier.zip(shown).map(|(count, fps)| FrameGeneration {
+                    backend: if xess.is_some() { "XeSS" } else { "" }.into(),
+                    ratio: count as f32,
+                    fps: fps as f32,
+                });
+            }
+            view.limiter = super::super::advisor::panel_diagnosis(Size::Full).and_then(|d| d.limiter());
+
+            let mut full = Full::default();
+            if groups.gpu {
+                full.gpu_percent = super::gpu_busy();
+                full.copied_mb = Some(f32::from_bits(COPIED.load(Ordering::Relaxed))).filter(|mb| mb.is_finite());
+            }
+            if groups.cpu {
+                full.cpu = super::cpu_percent().map(|(own, pc, busiest_thread)| Cpu { own, pc, busiest_thread });
+                let [made, loaded, making, waiting] = crate::pipeline::host_counts().map(|v| v as u64);
+                full.pipelines = Pipelines {
+                    ready: made + loaded,
+                    making: making.min(waiting),
+                    queued: waiting.saturating_sub(making),
                 };
-                rows.push(line("Dropped/frame", lost, if dropped > 0.0 { Tone::Fixed } else { Tone::Now }));
-                if copied.is_finite() {
-                    rows.push(line("Copy prep", format!("{copies:.1} ms  {copied:.0} MB"), Tone::Dim));
+                full.frame_warp = frame_warp();
+            }
+            if groups.memory {
+                full.ram = crate::host::private_resident();
+                full.ram_total = crate::host::pc_memory().map_or(0, |(_, total, _)| total);
+                if let Some([local, shared]) = crate::host::host().and_then(|h| h.video_memory_groups()) {
+                    let [budget, used, ..] = local;
+                    let target = crate::cardmem::figures().map(|f| f.target());
+                    full.vram = Some(larp_overlay::Vram { used, target, budget, pools: vram_pools(used) });
+                    full.shared = Some((shared[1], shared[0]));
                 }
             }
-            if groups[7] && let Some(submit) = submit_meter(prep, wait) {
-                rows.push(submit);
-                rows.push(legend("Prep", format!("{prep:.1} ms"), [93, 235, 255]));
-                rows.push(legend("GPU wait", format!("{wait:.1} ms"), [255, 154, 94]));
-            }
-            finish_group(&mut rows, &mut group_start, groups[3], "GPU");
-
-            let game_ram = crate::host::private_resident();
-            rows.push(line("Game RAM", format!("{:.1} GB", gb(game_ram)), Tone::Value));
-            let mut memory = None;
-            if let Some([local, shared]) = crate::host::host().and_then(|h| h.video_memory_groups()) {
-                let [budget, used, ..] = local;
-                let target = crate::cardmem::figures().map(|f| f.target());
-                rows.extend(vram_rows(used, target, budget));
-                rows.push(line("Shared", format!("{:.1} GB", gb(shared[1])), Tone::Dim));
-                memory = Some((used, budget));
-            }
-            if groups[7] && let Some((used, budget)) = memory {
-                rows.push(vram_meter(budget, used));
-                rows.extend(vram_legend(used));
-            }
-            finish_group(&mut rows, &mut group_start, groups[4], "Memory");
-
-            let cpu = super::cpu_percent();
-            if let Some((own, pc, busiest)) = cpu {
-                let tone = if pc >= 90.0 { Tone::Fixed } else { Tone::Value };
-                rows.push(line("CPU game", format!("{own:.0}%"), Tone::Text));
-                rows.push(line("CPU PC", format!("{pc:.0}%"), tone));
-                if let Some(busiest) = busiest {
-                    let tone = if busiest >= 90.0 { Tone::Fixed } else { Tone::Dim };
-                    rows.push(line("Busiest thread", format!("{busiest:.0}%"), tone));
-                }
-            }
-            let memory_pc = crate::host::pc_memory();
-            if let Some((free, total, commit)) = memory_pc {
-                let tone = if free < (3 << 30) { Tone::Fixed } else { Tone::Text };
-                rows.push(line("Free RAM", format!("{:.1}/{:.0} GB", gb(free), gb(total)), tone));
-                rows.push(line("RAM + page file left", format!("{:.1} GB", gb(commit)), Tone::Dim));
-            }
-            let [made, loaded, making, waiting] = crate::pipeline::host_counts();
-            let (shaders, tone) = if waiting > 0 {
-                (format!("{making} + {} queued", waiting.saturating_sub(making)), Tone::Fixed)
-            } else { ("Ready".to_owned(), Tone::Dim) };
-            rows.push(line("Shaders", shaders, tone));
-            rows.push(line("Pipelines", format!("{}", made + loaded), Tone::Dim));
-
-            // Reflex 2 Frame Warp metrics (only shown in the expanded panel when enabled).
-            if let Some(fw) = crate::framewarp::overlay_stats() {
-                for (label, value, tone) in framewarp_rows(fw) {
-                    rows.push(line(label, value, tone));
-                }
-            }
-            finish_group(&mut rows, &mut group_start, groups[5], "CPU");
-            let ratio = |used, total| (total > 0).then_some(used as f32 / total as f32);
-            HISTORY.with_borrow_mut(|history| {
-                if groups[6] { history.specs(self.last, &mut rows); }
-                finish_group(&mut rows, &mut group_start, groups[6], "Specs");
-                if !groups[7] { return; }
-                let samples = [
-                    (frame_ms > 0.0).then_some(1000.0 / frame_ms / 60.0),
-                    cpu.map(|(game, _, _)| game / 100.0),
-                    memory_pc.and_then(|(_, total, _)| ratio(game_ram, total)),
-                    memory.and_then(|(used, total)| ratio(used, total)),
-                ];
-                history.append(self.toggles, self.last, samples, &mut rows);
-            });
-            finish_group(&mut rows, &mut group_start, groups[7], "Graphs");
-            if rows.is_empty() {
-                rows.push(Row { band: Band::Plain, spans: vec![span(0, "No stats selected", Tone::Dim)] });
-            }
-            Panel { columns: COLUMNS, rows }
+            view.full = Some(Box::new(full));
+            view
         }
-    }
-
-    /// Formats 1–2 compact Reflex 2 Frame Warp rows guaranteed to fit in [`COLUMNS`] (30).
-    fn framewarp_rows(fw: crate::framewarp::OverlayStats) -> Vec<(&'static str, String, Tone)> {
-        use crate::framewarp::WarpState;
-        let mut out = Vec::with_capacity(3);
-        let (text, tone) = match fw.state {
-            WarpState::Ready => ("Reflex 2 ready", Tone::Dim),
-            WarpState::MissingDll => ("no latewarp DLL", Tone::Fixed),
-            WarpState::NgxFailed => ("NVIDIA failed", Tone::Fixed),
-            WarpState::BlockedByFg if !fw.with_fg => ("off with FG", Tone::Dim),
-            WarpState::BlockedByFg => ("other FG on", Tone::Fixed),
-            WarpState::FieldRefused => ("warp rejected", Tone::Fixed),
-            WarpState::Stretched => ("off: stretched", Tone::Dim),
-            WarpState::NoUiPlane => ("off: no UI plane", Tone::Dim),
-            WarpState::CalibratingMouse => ("calibrating", Tone::Dim),
-            WarpState::Active => ("Reflex 2", Tone::Rgb(super::super::ok_rgb())),
-        };
-        out.push(("frame warp", text.into(), tone));
-        if fw.state != WarpState::Active {
-            return out;
-        }
-        out.push(("input age", format!("{:.1} ms", fw.age_ms), Tone::Value));
-        let gpu_ms = fw.gpu_us as f64 / 1000.0;
-        out.push(("warp gpu", format!("{gpu_ms:.2} ms  {:.1} deg", fw.warp_deg), Tone::Value));
-        out
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::framewarp::OverlayStats;
 
         #[test]
         fn set_size_advances_toggles_monotonically_and_clears_when_off() {
@@ -1238,28 +952,6 @@ mod sampler {
         }
 
         #[test]
-        fn vram_rows_distinguish_target_from_dxgi_budget() {
-            let rows = vram_rows(10 << 30, Some(8 << 30), 9 << 30);
-            assert_eq!(rows[0], line("VRAM", "used 10.0  target 8.0 GB", Tone::Fixed));
-            assert_eq!(rows[1], line("DXGI budget", "9.0 GB", Tone::Value));
-            let rows = vram_rows(9 << 30, Some(8 << 30), 9 << 30);
-            assert_eq!(rows[0].spans[1].tone, Tone::Value);
-            let rows = vram_rows(8 << 30, None, 9 << 30);
-            assert_eq!(rows[0], line("VRAM", "used 8.0 GB", Tone::Value));
-        }
-
-        #[test]
-        fn vram_rows_fit_columns() {
-            for capacity in [96u64, 128, 192] {
-                for row in vram_rows(capacity << 30, Some((capacity - 6) << 30), (capacity - 1) << 30) {
-                    let value = &row.spans[1];
-                    assert!(row.spans[0].text.len() < value.column as usize);
-                    assert_eq!(value.column as usize + value.text.len(), COLUMNS as usize);
-                }
-            }
-        }
-
-        #[test]
         fn headline_uses_a_second_even_when_the_graph_holds_less() {
             let mut s = Sampler::new(Size::Simple as u32, Instant::now());
             // A 100 ms outlier immediately before the window must stay out.
@@ -1278,26 +970,6 @@ mod sampler {
             s.times.clone_from(&s.minute);
             let panel = s.panel();
             assert_eq!(panel.rows[0].spans[0].text, "40.0");
-        }
-
-        #[test]
-        fn framewarp_overlay_rows_fit_columns() {
-            use crate::framewarp::WarpState as W;
-            let states = [
-                W::Ready, W::MissingDll, W::NgxFailed, W::BlockedByFg, W::FieldRefused, W::Stretched,
-                W::NoUiPlane, W::CalibratingMouse, W::Active,
-            ];
-            let cases = states.into_iter().flat_map(|state| {
-                [false, true].map(|with_fg| OverlayStats { state, with_fg, gpu_us: 120, age_ms: 21.6, warp_deg: 1.4 })
-            });
-            for stats in cases {
-                for (label, value, _) in framewarp_rows(stats) {
-                    assert!(
-                        label.len() + 1 + value.len() <= COLUMNS as usize,
-                        "row too wide: '{label}' + '{value}' > {COLUMNS}"
-                    );
-                }
-            }
         }
     }
 }
