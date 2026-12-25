@@ -18,9 +18,9 @@ built and unit tested, **not yet tried in game**.
 ## Compact FPS line and water guides (24 December 2026)
 
 **FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
-compact line is **not yet built or tried in game**.
+compact line is built and installed; **no in-game result is recorded**.
 
-**Known bug, partly fixed, for the next Stable's notes: dark water around the sun with raw reflections on** (raw
+**Known bug, partly fixed, listed in the 4.0.0 notes: dark water around the sun with raw reflections on** (raw
 reflections arrived with 0.9.1 on 23 December). The sky's reflection is missing beside the sun's path and the water there is
 dark, with a sharp edge. It happens with raw reflections on, whatever the reflection tuning or Neural
 Rendering is set to, and the owner sees it on Stable too, so it is older than the water changes of

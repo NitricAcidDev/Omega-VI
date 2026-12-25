@@ -18,23 +18,10 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 [Join the Omega VI community on Fluxer](https://fluxer.gg/q8FDrM1F)
 
-## Coming in Stable 4.0.0
+## Known bug
 
-These are on the way and not in the current Stable release:
-
-- **Omega native keys** are the way to play on keyboard and mouse, and are on by default: the game
-  reads your keys as keys, each action has its own binding (**F2**), and the mouse works the phone
-  as a touchscreen. The older controller-style keyboard mode is being phased out.
-- **Button prompts** use Kenney keyboard and mouse pictures with a dark outline.
-- A **compact FPS line**, small and see-through.
-- **Water reflection fixes** for Ray Reconstruction: water is no longer cleaned as a painted
-  surface, and raw reflections no longer flicker as specks on water at night.
-- The launcher **deletes old runners** after an update; on Nightly it also keeps the last Stable
-  one.
-- Frame Generation above 2x is marked as needing an RTX 50 series card with DLSS.
-
-**Known bug, partly fixed:** with **Raw reflections** on, water beside the sun's reflection turned
-dark because the sky's reflection was missing there (Stable 3.1.0 has this). The dark area is mostly
+With **Raw reflections** on, water beside the sun's reflection turned
+dark because the sky's reflection was missing there (Stable 3.1.0 has this). Stable 4.0.0 fixes part of it: the dark area is mostly
 gone, but parts of the sun's reflection can still be missing. It does not happen with Raw
 reflections off.
 
