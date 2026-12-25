@@ -99,6 +99,8 @@ pub(super) const ROWS: &[Row] = &[
         &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_OMEGA_SEND_FINE", 13, "Send work to the GPU in finer pieces", "Patch 93. On: the title's early work is handed to the card in smaller pieces so it starts sooner. Off restores the upstream values.", "",
         &[("0", "off"), ("", "on")]),
+    row("OMEGA_ENV_OMEGA_RAW_OWN_LEVEL", 13, "Raw reflections at your quality", "Test. With Raw reflections on, keeps your Reflections quality instead of forcing Ultra. May give more FPS; reflections may smear or go back to the game's own.", "",
+        &[("", "off"), ("1", "on")]),
     row("OMEGA_ENV_OMEGA_SCOPED_BARRIERS", 13, "Narrower GPU waits", "Patch 92. On: the waits between GPU steps cover only what was used. Off: the wider upstream waits. Switch it off first if the picture breaks.", "",
         &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_OMEGA_BATCH_DETILE", 13, "Batch texture detiling", "Patch 92. On: textures are unpacked in batches, so fewer separate GPU jobs. Off: one by one, as upstream.", "",
