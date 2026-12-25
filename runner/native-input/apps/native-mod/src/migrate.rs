@@ -84,14 +84,6 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
             ("INPUT_INTERACT_LOCKON_NEG", Some("none, R"), "none, F"),
         ],
     },
-    Migration {
-        version: "1.4.2",
-        title: "change-revive",
-        why: "change-revive-why",
-        lines: &[
-            ("INPUT_REVIVE", Some("none, Space"), "none, E"),
-        ],
-    },
 ];
 
 /// `1.3.0` as numbers to compare; what does not read is 0.
