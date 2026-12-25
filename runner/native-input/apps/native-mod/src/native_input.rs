@@ -4337,7 +4337,7 @@ mod steady_tests {
         assert_eq!(with_later_lines(&format!("{}{off}", "LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n"), &us), None, "taken off by the player");
         // A key of an action's own is the one its button has in that file.
         let new = with_later_lines("A = V, J\nX =\nB = Ctrl\n", &us).unwrap();
-        assert!(new.contains("\nINPUT_INTERACT_LOCKON_POS = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none\n"), "{new}");
+        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
         assert!(new.contains("\nINPUT_MINIGAME_QUIT = none, Ctrl\n") && new.contains("\nINPUT_COVER = none, Q\n"), "{new}");
         assert_eq!(with_later_lines("", &us), None);
     }
