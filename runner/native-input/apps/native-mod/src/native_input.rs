@@ -754,7 +754,7 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
     let mut keypad = KEYPAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut opening = OPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
-        *keypad = crate::native_keypad::Keypad::new();
+        keypad.close();
         *opening = crate::native_keypad::Opening::new();
         *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         return None;
@@ -1290,8 +1290,17 @@ fn aim_toggle_step() {
     INTERACT_TOGGLED.store(reads.map_or(0, |l| 1 + u32::from(l)), Ordering::Relaxed);
 }
 
+/// The mouse's buttons as the title gets them at a keypad: the right one does what the left one does elsewhere (the
+/// view's zoom), and the left one is the keypad's click alone ([`crate::native_keypad`]). `None`: `vk` is as it is.
+fn keypad_mouse(keypad: bool, vk: u32, down: impl Fn(u32) -> bool) -> Option<bool> {
+    (keypad && matches!(vk, 0x01 | 0x02)).then(|| vk == 0x01 && down(0x02))
+}
+
 /// A key as the feeds read it: an aim key while toggle aim holds it is the latch, any other key as it is.
 fn aim_key_down(live: &native_live::Live, vk: u32) -> bool {
+    if let Some(down) = keypad_mouse(KEYPAD_ACTIVE.load(Ordering::Relaxed), vk, vk_down) {
+        return down;
+    }
     match AIM_TOGGLED.load(Ordering::Relaxed) {
         t @ 1..=2 if live.buttons.get(&LT_SOURCE).is_some_and(|keys| keys.contains(&vk)) => t == 2,
         _ => match INTERACT_TOGGLED.load(Ordering::Relaxed) {
@@ -1766,6 +1775,10 @@ fn feed_mouse_buttons() {
         let mut down = captured && middle_seen().filter(|_| vk == 0x04).unwrap_or_else(|| unsafe { GetAsyncKeyState(vk) } < 0);
         // Nor when it went down as another thing's key, with a modifier.
         down &= crate::chords::held(vk as u32, key_down);
+        let physical = |vk: u32| unsafe { GetAsyncKeyState(vk as i32) } < 0;
+        if let Some(as_keypad) = keypad_mouse(KEYPAD_ACTIVE.load(Ordering::Relaxed), vk as u32, physical) {
+            down = captured && as_keypad;
+        }
         // Pool's aim: the left mouse is not the title's own button 0x1000 either (the power is RT's).
         down &= !(vk == 0x01 && stroke_aiming());
         // The gym's set: the left mouse does nothing and the right one is the set only (both triggers' depth).
@@ -4802,7 +4815,16 @@ mod pointing_tests {
 
 #[cfg(test)]
 mod keypad_tests {
-    use super::{action_hash, keypad_on};
+    use super::{action_hash, keypad_mouse, keypad_on};
+
+    #[test]
+    fn at_a_keypad_the_right_button_is_the_left_one() {
+        let right = |vk| vk == 0x02;
+        let left = |vk| vk == 0x01;
+        assert_eq!((keypad_mouse(true, 0x01, right), keypad_mouse(true, 0x02, right)), (Some(true), Some(false)));
+        assert_eq!((keypad_mouse(true, 0x01, left), keypad_mouse(true, 0x02, left)), (Some(false), Some(false)), "a click is the keypad's alone");
+        assert_eq!((keypad_mouse(true, 0x04, left), keypad_mouse(false, 0x01, left)), (None, None));
+    }
 
     #[test]
     fn a_keypad_is_told_from_the_stick_games() {
