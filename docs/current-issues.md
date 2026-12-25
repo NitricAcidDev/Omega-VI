@@ -20,13 +20,9 @@ built and unit tested, **not yet tried in game**.
 **FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
 compact line is built and installed; **no in-game result is recorded**.
 
-**Known bug, partly fixed, listed in the 4.0.0 notes: dark water around the sun with raw reflections on** (raw
-reflections arrived with 0.9.1 on 23 December). The sky's reflection is missing beside the sun's path and the water there is
-dark, with a sharp edge. It happens with raw reflections on, whatever the reflection tuning or Neural
-Rendering is set to, and the owner sees it on Stable too, so it is older than the water changes of
-24 December. On 25 December the owner saw it on upstream 0.9.2 itself, so it came with raw
-reflections and is not from Omega. A likely fix is on branch `raw-092`, below; the bug stays listed until the owner has
-seen it gone.
+**Closed by the owner on 25 December: dark water around the sun with raw reflections on.** It came with raw
+reflections (0.9.1, 23 December) and is in upstream 0.9.2 too. The notes below are kept as the record;
+it is not listed as a known issue of 4.0.0.
 
 Play logs of a Raw run the owner was happy with (23 December) and one with the dark area (24
 December) show the same arming, shaders and refusals.

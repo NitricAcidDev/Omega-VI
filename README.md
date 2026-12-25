@@ -18,13 +18,6 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 [Join the Omega VI community on Fluxer](https://fluxer.gg/q8FDrM1F)
 
-## Known bug
-
-With **Raw reflections** on, water beside the sun's reflection turned
-dark because the sky's reflection was missing there (Stable 3.1.0 has this). Stable 4.0.0 fixes part of it: the dark area is mostly
-gone, but parts of the sun's reflection can still be missing. It does not happen with Raw
-reflections off.
-
 ## What you get
 
 - **Omega Runner NG**, the runner: the game's renderer on Direct3D 12 with ahead-of-time shader
