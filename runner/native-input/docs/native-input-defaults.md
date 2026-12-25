@@ -472,10 +472,10 @@ The file can be edited while the game runs; it is read again within a moment (se
 | Action | Default | Name |
 |---|---|---|
 | Answer a call | Space | `INPUT_PHONE_NOTIFICATION_ACCEPT` |
-| Greet / praise  (close by) | Space | `INPUT_INTERACT_POS` |
-| Taunt / scold  (close by) | R | `INPUT_INTERACT_NEG` |
-| Greet / praise  (focused) | Space | `INPUT_INTERACT_LOCKON_POS` |
-| Taunt / scold  (focused) | R | `INPUT_INTERACT_LOCKON_NEG` |
+| Greet / praise / defuse  (close by) | R | `INPUT_INTERACT_POS` |
+| Taunt / scold / warn  (close by) | F | `INPUT_INTERACT_NEG` |
+| Greet / praise / defuse  (focused) | R | `INPUT_INTERACT_LOCKON_POS` |
+| Taunt / scold / warn  (focused) | F | `INPUT_INTERACT_LOCKON_NEG` |
 | Third choice  (focused) | Ctrl | `INPUT_INTERACT_LOCKON_A` |
 | Study  (focused) | Q | `INPUT_INTERACT_LOCKON_TARGET_INFO` |
 | Study  (binoculars) | Q | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS` |
