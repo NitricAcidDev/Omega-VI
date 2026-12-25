@@ -251,8 +251,13 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         }
         return result;
     };
-    let icon = larp_game::prompts::icon_for_key(key);
-    let (true, Some(icon)) = (caps, icon) else {
+    let icon = if !caps && after == before && crate::native_input::shielded_set(sources as u64) {
+        // With a controller the grab is its RT, whose place in the set our stand-in has.
+        Some(RT_ICON as u32)
+    } else {
+        larp_game::prompts::icon_for_key(key).filter(|_| caps)
+    };
+    let Some(icon) = icon else {
         return result;
     };
     match swap(icons, before, after, icon as i32) {
@@ -261,8 +266,22 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
             unsafe { ((list + LIST_COUNT) as *mut i32).write(new_count) };
             new_count as usize
         }
+        // The grab: its trigger's place in the set went to our stand-in, which the title has no picture for, so there
+        // was nothing to swap and the prompt was blank.
+        None if (0..LIST_ROOM).contains(&after) && !set_sources(sources).into_iter().any(is_pad) => {
+            let count = push_new(icons, after, std::iter::once(icon as i32));
+            // SAFETY: as above.
+            unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
+            count as usize
+        }
         None => result,
     }
+}
+
+/// Whether `source` is one of the controller's, which the title has pictures for. A set with one that drew nothing had
+/// it drawn already.
+fn is_pad(source: u32) -> bool {
+    source >> 12 == 3
 }
 
 /// Adds each of `new` the list does not show yet, while it has room, and returns the new count.
@@ -331,10 +350,12 @@ fn both_triggers(icons: &mut [i32], count: i32, mouse: [Option<i32>; 2], to: [i3
     }
 }
 
+/// The title's picture of the controller's right trigger.
+const RT_ICON: i32 = 37;
+
 /// A gym set's trigger prompt: the right mouse (LT's key, the set) once; the attack icon (RT, the left mouse) is dropped.
 fn gym_prompt(icons: &mut [i32], before: i32, after: i32, count: &mut i32) -> Option<usize> {
     const LT_ICON: i32 = 35;
-    const RT_ICON: i32 = 37;
     let (from, to) = (usize::try_from(before).ok()?, usize::try_from(after).ok()?);
     let left_mouse = larp_game::prompts::icon_for_key(0x01).and_then(|i| i32::try_from(i).ok());
     // Drawn already in this list (a line of two actions, LT's first): RT's cap is dropped. Else, in a set, it becomes LT's.
@@ -409,7 +430,7 @@ fn swap(icons: &mut [i32], before: i32, after: i32, icon: i32) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{both_triggers, holds, push_new, shows_own_key, swap};
+    use super::{both_triggers, holds, is_pad, push_new, shows_own_key, swap};
 
     #[test]
     fn both_triggers_on_one_line_are_the_wheel_and_one_alone_stays() {
@@ -419,6 +440,16 @@ mod tests {
         let mut icons = [30, 35, 0, 0, 0, 0];
         both_triggers(&mut icons, 2, [None, None], [90, 91]);
         assert_eq!(&icons[..2], &[30, 35]);
+    }
+
+    #[test]
+    fn only_the_controllers_sources_have_a_picture_of_their_own() {
+        assert!([0x300c, 0x300d, 0x3010, 0x3011].into_iter().all(is_pad));
+        assert!([0x1000, 0x1020, 0x1060, 0x2005, 0xffff_ffff, 0].into_iter().all(|s| !is_pad(s)));
+        // Two of the grab's actions on one line show its key once.
+        let mut icons = [0; 6];
+        let count = push_new(&mut icons, 0, std::iter::once(84));
+        assert_eq!(push_new(&mut icons, count, std::iter::once(84)), 1);
     }
 
     #[test]
