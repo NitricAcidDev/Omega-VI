@@ -112,13 +112,10 @@ const SECTIONS = [
     items: [
       { key: "OMEGA_PANEL", label: "Stats panel (F3)", type: "toggle", choices: ["0", "1"], def: "0", live: true, help: "F3 in game. Also keeps the performance log." },
       { key: "OMEGA_PANEL_FPS", label: "FPS and frame time", type: "toggle", choices: ["0", ""], def: "", live: true, help: "Frames a second, how long a frame takes, and the longest frame lately (a stutter shows up there)." },
-      { key: "OMEGA_PANEL_GAME", label: "Console and build", type: "toggle", choices: ["0", ""], def: "", live: true, help: "Which console the game thinks it runs on (Series X or S) and which build of the runner this is." },
-      { key: "OMEGA_PANEL_PICTURE", label: "Resolution, DLSS, rays", type: "toggle", choices: ["0", ""], def: "", live: true, help: "The size the game draws at and the size shown, DLSS and its model, frame generation, and which ray tracing runs." },
-      { key: "OMEGA_PANEL_GPU", label: "GPU time and draws", type: "toggle", choices: ["0", ""], def: "", live: true, help: "How long the GPU works on a frame and how long the game waits for it. Draws a frame, and draws skipped. A busy GPU means the GPU limits your FPS." },
+      { key: "OMEGA_PANEL_PICTURE", label: "Resolution and frame generation", type: "toggle", choices: ["0", ""], def: "", live: true, help: "The size the game draws at, the size shown, and frame generation." },
+      { key: "OMEGA_PANEL_GPU", label: "GPU use", type: "toggle", choices: ["0", ""], def: "", live: true, help: "How busy the GPU is, and how much is copied each frame. A busy GPU means the GPU limits your FPS." },
       { key: "OMEGA_PANEL_MEMORY", label: "Game RAM and VRAM", type: "toggle", choices: ["0", ""], def: "", live: true, help: "The RAM the game uses, and the video memory it uses out of what Windows gives it, plus shared memory." },
-      { key: "OMEGA_PANEL_CPU", label: "CPU use and free RAM", type: "toggle", choices: ["0", ""], def: "", live: true, help: "How busy the CPU is: The game and the whole PC. Free RAM on the PC and how much more can be committed." },
-      { key: "OMEGA_PANEL_SPECS", label: "PC specs (CPU, RAM, GPU)", type: "toggle", choices: ["0", ""], def: "", live: true, help: "The CPU and its clock now, the RAM and its speed, the GPU and its video memory." },
-      { key: "OMEGA_PANEL_GRAPHS", label: "Graphs", type: "toggle", choices: ["0", ""], def: "", live: true, help: "The last two minutes as graphs: FPS, the game CPU use, its RAM and its video memory. Bars: Submit thread time (line at 30 FPS) and what fills VRAM. Point at a part." },
+      { key: "OMEGA_PANEL_CPU", label: "CPU use and pipelines", type: "toggle", choices: ["0", ""], def: "", live: true, help: "How busy the CPU is: the game, the whole PC and the busiest thread. How many pipelines are ready." },
     ],
   },
   {

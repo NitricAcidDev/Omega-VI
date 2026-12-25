@@ -1156,6 +1156,7 @@ pub(crate) fn reflex_mode(mode: u32, frame_limit_us: u32) -> bool {
 }
 
 /// Driver-reported simulation start to GPU render end, sampled by the F3 worker.
+#[allow(dead_code)] // The stats card does not show it.
 pub(crate) fn reflex_latency_us() -> Option<u64> {
     let get_state = api()?.reflex_get_state?;
     let mut state = ReflexState::default();

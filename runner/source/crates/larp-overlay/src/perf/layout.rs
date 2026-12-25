@@ -34,7 +34,7 @@ pub(super) struct Layout<'a> {
 }
 
 pub(super) enum Block<'a> {
-    Header(&'a str),
+    Header(&'a str, Option<&'static str>),
     Rate { displayed: f32, real: Option<f32> },
     Resolution(Option<([u32; 2], [u32; 2])>, Option<&'a FrameGeneration>),
     Graph(&'a PerfView),
@@ -51,7 +51,7 @@ impl<'a> Layout<'a> {
         let full = view.full.as_deref();
         let width = if full.is_some() { 316.0 } else { 280.0 };
         let mut layout = Self { size: Size::new(width, 0.0), blocks: Vec::with_capacity(20) };
-        layout.push(12.0, ROW, Block::Header(&view.version));
+        layout.push(12.0, ROW, Block::Header(&view.version, view.brand));
         let fg = view.frame_generation.as_ref();
         if let Some(displayed) = fg.map(|f| f.fps).or(view.fps) {
             layout.push(8.0, 40.0, Block::Rate { displayed, real: fg.and(view.fps) });
@@ -124,8 +124,11 @@ impl<'a> Layout<'a> {
                 self.meter("Busiest thread", percent(thread), Some(thread / 100.0), thread >= 90.0);
             }
         }
-        let ram = (full.ram_total > 0).then(|| full.ram as f32 / full.ram_total as f32);
-        self.meter("RAM", format!("{:.1} GB", gb(full.ram)), ram, ram.is_some_and(|f| f >= 1.0));
+        // 0 is a figure its owner left out.
+        if full.ram > 0 {
+            let ram = (full.ram_total > 0).then(|| full.ram as f32 / full.ram_total as f32);
+            self.meter("RAM", format!("{:.1} GB", gb(full.ram)), ram, ram.is_some_and(|f| f >= 1.0));
+        }
         if let Some(mb) = full.copied_mb {
             self.line(3.0, "Copied per frame", format!("{mb:.1} MB"), false);
         }
@@ -169,6 +172,9 @@ impl<'a> Layout<'a> {
     }
 
     fn pipelines(&mut self, p: Pipelines) {
+        if p == Pipelines::default() {
+            return;
+        }
         self.push(9.0, 1.0, Block::Divider);
         self.line(9.0, "Pipelines", format!("{} ready", count(p.ready)), false);
         if p.making > 0 || p.queued > 0 {
