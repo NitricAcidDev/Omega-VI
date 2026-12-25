@@ -24,7 +24,8 @@ compact line is **not yet built or tried in game**.
 reflections arrived with 0.9.1 on 23 December). The sky's reflection is missing beside the sun's path and the water there is
 dark, with a sharp edge. It happens with raw reflections on, whatever the reflection tuning or Neural
 Rendering is set to, and the owner sees it on Stable too, so it is older than the water changes of
-24 December. A likely fix is on branch `raw-092`, below; the bug stays listed until the owner has
+24 December. On 25 December the owner saw it on upstream 0.9.2 itself, so it came with raw
+reflections and is not from Omega. A likely fix is on branch `raw-092`, below; the bug stays listed until the owner has
 seen it gone. Paused on 25 December at the owner's request. An unfinished profiler for the brightness
 of these reflections is on the local branch `raw-profile` (not compiled).
 
