@@ -503,7 +503,7 @@ The file can be edited while the game runs; it is read again within a moment (se
 | Context action  (second) | Ctrl | `INPUT_CONTEXT_ACTION` |
 | Context action  (third) | Space | `INPUT_CONTEXT_ACTION_ALT` |
 | Context action  (fourth) | Left | `INPUT_CONTEXT_SECONDARY` |
-| Revive | Space | `INPUT_REVIVE` |
+| Revive | E | `INPUT_REVIVE` |
 | Talk | Right | `INPUT_TALK` |
 | Wave hello  (emote) | R | `INPUT_EMOTE_GREET` |
 | Taunt  (emote) | Ctrl | `INPUT_EMOTE_TAUNT` |
