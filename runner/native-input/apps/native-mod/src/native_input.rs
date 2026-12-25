@@ -1219,6 +1219,8 @@ static INTERACT_KEY_WAS: AtomicBool = AtomicBool::new(false);
 static INTERACT_TOGGLED: AtomicU32 = AtomicU32::new(0);
 /// The game offers the lock-on to talk (INPUT_INTERACT_LOCKON) this frame.
 static LOCKON_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The game offers to taunt or warn who is locked on to (INPUT_INTERACT_LOCKON_NEG).
+static TAUNT_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn lockon_hash() -> u32 {
     static H: OnceLock<u32> = OnceLock::new();
@@ -1327,6 +1329,23 @@ fn hangup_masked(action: u32, aim_key: bool, aim_press: bool) -> bool {
 /// LT and the game picks the binoculars; from two sources the lock-on wins near people and they never come up.
 fn lockon_masked(action: u32, aim_key: bool, binoculars: bool) -> bool {
     binoculars && aim_key && action == lockon_hash()
+}
+
+fn taunt_hash() -> u32 {
+    static H: OnceLock<u32> = OnceLock::new();
+    *H.get_or_init(|| action_hash("INPUT_INTERACT_LOCKON_NEG"))
+}
+
+/// Whether a press of the taunt's key is the taunt alone: locked on to someone, with the taunt offered.
+fn taunting(live: &native_live::Live) -> bool {
+    let locks = |keys: Option<&Vec<u32>>| keys.is_some_and(|keys| keys.iter().any(|&vk| lockon_key(live, vk) && aim_key_down(live, vk)));
+    TAUNT_ACTIVE.load(Ordering::Relaxed) && (locks(live.actions.get(&lockon_hash()).map(|a| &a.keys)) || locks(live.buttons.get(&LT_SOURCE)))
+}
+
+/// The taunt's key is the enter vehicle key too (F). On a controller they are two buttons, so the game does not choose
+/// between them: beside a car, taunting someone also got in.
+fn taunt_masked(live: &native_live::Live, standin: Standin, vk: u32, taunting: bool) -> bool {
+    taunting && standin.button == TIP_SOURCE && standin.action != taunt_hash() && live.actions.get(&taunt_hash()).is_some_and(|a| a.keys.contains(&vk))
 }
 
 /// While aiming the mouse wheel is the scope's zoom: it does not also swap the items in the hands.
@@ -2196,6 +2215,7 @@ fn bind_keyboard() {
     }
     FOOT_AIM_ACTIVE.store(active.contains(&action_hash("INPUT_AIM")), Ordering::Relaxed);
     LOCKON_ACTIVE.store(active.contains(&lockon_hash()), Ordering::Relaxed);
+    TAUNT_ACTIVE.store(active.contains(&taunt_hash()), Ordering::Relaxed);
     let fire = active.contains(&foot_fire_actions()[0]);
     if !FOOT_FIRE_ACTIVE.swap(fire, Ordering::Relaxed) && fire {
         static SAID: std::sync::Once = std::sync::Once::new();
@@ -3884,12 +3904,13 @@ fn feed_combos() {
     let all = VALUES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     native_live::read(|live| {
         let zoomed = aims_zoomed(live);
+        let taunting = taunting(live);
         for (n, standin) in all.iter().enumerate() {
             // In menus the mouse clicks the menu: no trigger on a mouse button.
             // Pool's aim: the fire button (left mouse) is the stroke only ([`native_pool`], on the stick), not
             // melee, vehicle fire or the rest of what the left mouse works: the title leaves the aim at any of them.
             let trigger = matches!(standin.button, LT_SOURCE | RT_SOURCE);
-            let down = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
+            let down = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !taunt_masked(live, *standin, vk, taunting) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
             let held = pool_table_camera(live, standin.action, front).or_else(|| crate::vehicle_menu::select(live, *standin)).unwrap_or_else(|| standin.held(live, !menu, menu || camera_menu, down)) || phone_pressed(live, *standin, phone_press) || (front && menu_click_pressed(*standin)) || crate::middle_finger::presses(standin.action);
             let analog_trigger = analog_vehicle_trigger(standin.action);
             let pad = pad_value(value_pad(n, *standin));
@@ -3968,10 +3989,11 @@ fn feed_action_buttons() {
         let aims = aim_press(AIM_PRESS.load(Ordering::Relaxed), aim_held, FOOT_AIM_ACTIVE.load(Ordering::Relaxed));
         AIM_PRESS.store(aims, Ordering::Relaxed);
         let zoomed = aims_zoomed(live);
+        let taunting = taunting(live);
         for (n, standin) in all.iter().enumerate() {
             // Pool's aim: the left mouse is the stroke only ([`feed_combos`]).
             let trigger = matches!(standin.button, LT_SOURCE | RT_SOURCE);
-            let key = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !swap_wheel_masked(standin.action, vk, aiming) && !hangup_masked(standin.action, aim_key(vk), aims) && !lockon_masked(standin.action, aim_key(vk), binoculars) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
+            let key = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !swap_wheel_masked(standin.action, vk, aiming) && !hangup_masked(standin.action, aim_key(vk), aims) && !lockon_masked(standin.action, aim_key(vk), binoculars) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !taunt_masked(live, *standin, vk, taunting) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
             let mut down = pool_table_camera(live, standin.action, front).or_else(|| crate::vehicle_menu::select(live, *standin)).unwrap_or_else(|| front && standin.held(live, captured, !captured || camera_menu, key)) || phone_pressed(live, *standin, phone_press) || (front && menu_click_pressed(*standin)) || crate::middle_finger::presses(standin.action);
             if front && let Some(held) = keypad_held(standin.action) {
                 down = held || phone_pressed(live, *standin, phone_press) || (down && standin.action == keypad_hashes().1);
@@ -4327,7 +4349,7 @@ mod steady_tests {
         assert_eq!(with_later_lines(&format!("{}{off}", "LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n"), &us), None, "taken off by the player");
         // A key of an action's own is the one its button has in that file.
         let new = with_later_lines("A = V, J\nX =\nB = Ctrl\n", &us).unwrap();
-        assert!(new.contains("\nINPUT_DIVE_ASCEND = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
+        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
         assert!(new.contains("\nINPUT_MINIGAME_QUIT = none, Ctrl\n") && new.contains("\nINPUT_COVER = none, Q\n"), "{new}");
         assert_eq!(with_later_lines("", &us), None);
     }
@@ -4721,6 +4743,17 @@ mod pointing_tests {
         assert!(!super::lockon_masked(lockon, true, false), "empty hands or a gun");
         assert!(!super::lockon_masked(lockon, false, true), "a key of its own");
         assert!(!super::lockon_masked(action_hash("INPUT_AIM"), true, true));
+    }
+
+    #[test]
+    fn the_taunt_key_does_not_also_enter_a_vehicle() {
+        let live = super::native_live::parse(super::DEFAULT_BINDINGS, super::pad_source);
+        let enter = super::Standin { button: super::TIP_SOURCE, action: 0, own: false };
+        let taunt = super::Standin { button: 0x3007, action: super::taunt_hash(), own: true };
+        assert!(super::taunt_masked(&live, enter, b'F'.into(), true));
+        assert!(!super::taunt_masked(&live, enter, b'F'.into(), false), "no one is locked on to");
+        assert!(!super::taunt_masked(&live, enter, b'E'.into(), true), "another key");
+        assert!(!super::taunt_masked(&live, taunt, b'F'.into(), true));
     }
 
     #[test]
