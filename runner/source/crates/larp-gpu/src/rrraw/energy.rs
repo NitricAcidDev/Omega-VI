@@ -7,6 +7,7 @@ use windows::core::s;
 
 use crate::host::{HostList, QueueFence};
 
+#[derive(Clone, Copy)]
 pub(crate) struct BufferSlice<'a> {
     pub resource: &'a ID3D12Resource,
     pub offset: u64,
@@ -389,6 +390,10 @@ pub(crate) struct Prepared<'a, const I: usize, const O: usize, const C: usize> {
 }
 
 impl<const I: usize, const O: usize, const C: usize> Prepared<'_, I, O, C> {
+    pub(super) fn reads(&self) -> [ReadView<'_>; I] {
+        self.reads
+    }
+
     pub(crate) fn record(self, list: &HostList) {
         self.pass.record_reserved(
             list,
@@ -403,6 +408,10 @@ impl<const I: usize, const O: usize, const C: usize> Prepared<'_, I, O, C> {
 }
 
 impl ComputePass {
+    pub(super) fn device(&self) -> &ID3D12Device {
+        &self.device
+    }
+
     fn new(
         device: &ID3D12Device,
         ring: Arc<DescriptorRing>,
@@ -697,6 +706,7 @@ pub(super) fn validate_slice(slice: &BufferSlice<'_>, required: u32) -> Result<(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum ReadView<'a> {
     Texture(Option<&'a ID3D12Resource>, D3D12_SHADER_RESOURCE_VIEW_DESC),
     Raw(Option<BufferSlice<'a>>),
@@ -912,6 +922,18 @@ impl WordReadback {
             _ => Ok(None),
         }
     }
+
+    /// As [`Self::poll`], the words as the card wrote them.
+    pub(super) fn poll_raw(&self) -> Result<Option<Vec<u32>>, &'static str> {
+        let submitted = self.submission.lock().unwrap_or_else(|e| e.into_inner());
+        match *submitted {
+            Submission::Discarded => Err("raw reflection word-count list was discarded"),
+            Submission::Sent(fence) if fence.is_complete() => {
+                read_rows(&self.buffer, self.groups, <[u32]>::to_vec).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
 }
 
 fn read_counts(
@@ -919,6 +941,23 @@ fn read_counts(
     groups: u32,
     serial: u64,
 ) -> Result<WordCounts, &'static str> {
+    let (sentinel, canon_nan) = read_rows(buffer, groups, |rows| {
+        rows.iter().fold((0, 0), |(sentinel, canon_nan), &row| {
+            (sentinel + (row & 0xffff), canon_nan + (row >> 16))
+        })
+    })?;
+    Ok(WordCounts {
+        serial,
+        sentinel,
+        canon_nan,
+    })
+}
+
+fn read_rows<T>(
+    buffer: &ID3D12Resource,
+    groups: u32,
+    read: impl FnOnce(&[u32]) -> T,
+) -> Result<T, &'static str> {
     let mut mapped = std::ptr::null_mut();
     let range = D3D12_RANGE {
         Begin: 0,
@@ -931,25 +970,19 @@ fn read_counts(
         return Err("raw reflection word count map returned no data");
     }
     let rows = unsafe { std::slice::from_raw_parts(mapped.cast::<u32>(), groups as usize) };
-    let (sentinel, canon_nan) = rows.iter().fold((0, 0), |(sentinel, canon_nan), &row| {
-        (sentinel + (row & 0xffff), canon_nan + (row >> 16))
-    });
+    let result = read(rows);
     unsafe { buffer.Unmap(0, Some(&D3D12_RANGE::default())) };
-    Ok(WordCounts {
-        serial,
-        sentinel,
-        canon_nan,
-    })
+    Ok(result)
 }
 
-struct WordBuffers {
+pub(super) struct WordBuffers {
     output: ID3D12Resource,
     readback: ID3D12Resource,
     count: u32,
 }
 
 impl WordBuffers {
-    fn new(device: &ID3D12Device, groups: [u32; 2]) -> Result<Self, &'static str> {
+    pub(super) fn new(device: &ID3D12Device, groups: [u32; 2]) -> Result<Self, &'static str> {
         let count = groups[0] * groups[1];
         let make = |heap, flags, state| {
             let heap = D3D12_HEAP_PROPERTIES {
@@ -1001,7 +1034,7 @@ impl WordBuffers {
         })
     }
 
-    fn view(&self) -> WriteView<'_> {
+    pub(super) fn view(&self) -> WriteView<'_> {
         WriteView::buffer(&self.output, 0, self.count)
     }
 
@@ -1022,7 +1055,14 @@ impl WordBuffers {
         }
     }
 
-    fn finish(self, list: &HostList, serial: u64) -> WordReadback {
+    #[cfg(test)]
+    pub(super) fn read_after(&self, f: &tests::Fixture) -> Vec<u32> {
+        self.copy(&f.list);
+        f.run();
+        read_rows(&self.readback, self.count, <[u32]>::to_vec).unwrap()
+    }
+
+    pub(super) fn finish(self, list: &HostList, serial: u64) -> WordReadback {
         self.copy(&list.list);
         list.keep(&self.readback);
         let submission = Arc::new(Mutex::new(Submission::Pending));

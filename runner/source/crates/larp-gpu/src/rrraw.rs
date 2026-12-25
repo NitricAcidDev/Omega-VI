@@ -6,6 +6,7 @@ pub(crate) mod guides;
 pub(crate) mod hit;
 pub(crate) mod indirect;
 pub(crate) mod layers;
+mod profile;
 pub mod state;
 
 pub use state::{
@@ -1117,6 +1118,7 @@ fn record_layer(list: &HostList, layer: layers::Layer, token: Token, layered: &L
         tint(state::fault()),
     )?;
     let _readable = readable(list, [&layered.samples, &layered.owners].map(|read| (&read.copy, read.binding)))?;
+    profile::look(list, layer, pass.reads(), layered.extent);
     let (to, back): (Vec<_>, Vec<_>) = layered.outputs.iter().enumerate().filter_map(|(i, (target, layout))| {
         let same = i == 1 && first.resource() == second.resource();
         (!same && !crate::barriers::holds(*layout, crate::barriers::ACCESS_UNORDERED_ACCESS))
@@ -1423,6 +1425,9 @@ fn prepare() {
     made(HostPass::Water, layers::prepare());
     made(HostPass::Alpha, layers::prepare());
     made(HostPass::Distance, distance::prepare().and_then(|()| hit::prepare()));
+    if let Err(why) = profile::prepare() {
+        tracing::warn!("raw reflections profiler: not made: {why}");
+    }
     if let Err(why) = indirect::warm() {
         tracing::warn!("LARP_RR_RAW_INDIRECT refused=\"{why}\"");
     }
@@ -1485,6 +1490,7 @@ fn present_armed(list: &HostList) {
     prepare();
     poll_stamps();
     poll_words();
+    profile::report();
     state::judge();
     let present = crate::queue::presented();
     retire_views(&mut seen(), present);
