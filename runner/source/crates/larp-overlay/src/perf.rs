@@ -15,6 +15,9 @@ use layout::Layout;
 pub struct PerfView {
     /// The version of the `vodka.exe` that runs.
     pub version: String,
+    /// A name in the header in place of Vodka's mark and name; its owner
+    /// lays its own mark over the room left before it.
+    pub brand: Option<&'static str>,
     /// The title's own frames a second, over the last second.
     pub fps: Option<f32>,
     pub frame_ms: Option<f32>,
@@ -109,7 +112,7 @@ mod tests {
     fn whole_pc_load_changes_color_without_moving_ram() {
         let geometry = |pc| {
             let cpu = Some(Cpu { own: 69.0, pc, busiest_thread: None });
-            let full = Some(Box::new(Full { cpu, ..Full::default() }));
+            let full = Some(Box::new(Full { cpu, ram: 1 << 30, ..Full::default() }));
             let view = PerfView { full, ..PerfView::default() };
             let layout = Layout::new(&view);
             assert!(layout.blocks.iter().any(|(_, block)| matches!(
@@ -134,6 +137,7 @@ mod tests {
     fn optional_blocks_take_space_only_when_present() {
         let mut v = PerfView {
             version: "0.7.8-beta.4".into(),
+            brand: None,
             fps: Some(61.0),
             frame_ms: Some(16.5),
             render: Some(([1280, 720], [1920, 1080])),
@@ -209,13 +213,13 @@ mod tests {
         };
         let layout = Layout::new(&v);
         assert!(matches!(layout.blocks.as_slice(), [
-            (_, Block::Header(_)), (_, Block::Rate { displayed: 1248.0, real: Some(312.0) }),
+            (_, Block::Header(..)), (_, Block::Rate { displayed: 1248.0, real: Some(312.0) }),
             (_, Block::Resolution(None, Some(_))), (_, Block::Graph(_)),
         ]));
         check_size(&v, 11.0 / 13.5);
         v.frame_generation = None;
         assert!(matches!(Layout::new(&v).blocks.as_slice(), [
-            (_, Block::Header(_)), (_, Block::Rate { displayed: 312.0, real: None }), (_, Block::Graph(_)),
+            (_, Block::Header(..)), (_, Block::Rate { displayed: 312.0, real: None }), (_, Block::Graph(_)),
         ]));
         v.full = Some(Box::default());
         let full = Layout::new(&v);
@@ -227,6 +231,7 @@ mod tests {
         let long = "A very long name × ".repeat(20);
         let v = PerfView {
             version: long.clone(),
+            brand: None,
             fps: Some(f32::MAX),
             frame_ms: Some(f32::INFINITY),
             frame_generation: Some(FrameGeneration { backend: long.clone(), ratio: 4.0, fps: 9999.0 }),

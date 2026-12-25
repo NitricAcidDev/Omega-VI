@@ -20,7 +20,7 @@ One page for the switches that are tests, measurements or off switches. Each row
 ## Most useful ones
 
 **See what the game is doing**
-- **F3 stats panel** (`OMEGA_PANEL`, launcher Stats panel page): FPS, frame time, GPU time and draws, RAM and VRAM, CPU, specs, graphs. Turning it on also keeps the performance log. Each block has its own toggle (`OMEGA_PANEL_*`); `OMEGA_PANEL_SEE` sets see-through.
+- **F3 stats panel** (`OMEGA_PANEL`, launcher Stats panel page): FPS and frame time, resolution and frame generation, GPU, RAM and VRAM, CPU and pipelines. Turning it on also keeps the performance log. Each block has its own toggle (`OMEGA_PANEL_*`); `OMEGA_PANEL_SEE` sets see-through.
 - **F2 What limits FPS** (`OMEGA_ADVISOR`): one line saying whether the card, the CPU or unfinished shaders hold the frame rate back.
 - **FPS line** (`OMEGA_FPS_LINE`), its position (`OMEGA_HUD_SIDE`), **Stats in window title** (`WindowTitleStats`).
 - **Ray tracing row of the F3 panel**: shows `Off`, `Hardware requested` or `Hardware (DXR)` (ready), so it shows whether RT really started.
