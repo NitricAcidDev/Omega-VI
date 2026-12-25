@@ -547,11 +547,6 @@ A bindings file from an earlier version gets the lines it lacks at the next star
 
 | Input | What it does |
 |---|---|
-| W A S D or arrows | One step per press; two together step both ways and stop at the edge |
-| Mouse | On a cash machine a finger on the screen, as on the phone; on a keypad a dot over the keys, which the highlight follows (placed as a safe's keys are). The left button only presses keys there; the right button does what the left one does elsewhere (at a safe, the zoom) |
-| Left mouse, Enter or E | Presses the highlighted key |
-| 0 to 9 (also numpad) | Goes to that key and presses it |
-| Backspace, Delete or numpad * | The same for the * key (clear) |
-| Numpad / | The same for the # key |
-
-The title does not say where the highlight is, so typed digits assume a telephone layout that opens on 1. After a move by a controller they do nothing until the screen is opened again.
+| W A S D or arrows | On a keypad or safe, one step per press; two together step both ways |
+| Enter or E | Presses the highlighted key |
+| Mouse | On a cash machine a finger on the screen, as on the phone. On a keypad or safe it does not pick keys: the left button does nothing there, and the right button does what the left one does elsewhere (at a safe, the zoom) |

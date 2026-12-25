@@ -703,13 +703,6 @@ static DIAL_FED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static KEYPAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static KEYPAD_STEP: AtomicU32 = AtomicU32::new(0);
 
-/// The finger's dot over a keypad: from the screen's middle, in its heights, and whether it is pressed.
-static KEYPAD_DOT: std::sync::Mutex<Option<([f32; 2], bool)>> = std::sync::Mutex::new(None);
-
-pub(crate) fn keypad_dot() -> Option<([f32; 2], bool)> {
-    *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// The D-pad's four moves on such a screen, and its press.
 fn keypad_hashes() -> &'static ([u32; 4], u32) {
     static H: OnceLock<([u32; 4], u32)> = OnceLock::new();
@@ -747,16 +740,12 @@ fn keypad_held(action: u32) -> Option<bool> {
     (action == *press && step == crate::native_keypad::Step::Press as u32 + 1).then_some(true)
 }
 
-/// Each frame on such a screen: keys, digits and the mouse as single steps.
-fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
+/// Each frame on such a screen: the movement keys and Enter as single steps.
+fn feed_keypad() -> Option<crate::native_keypad::Step> {
     static KEYPAD: std::sync::Mutex<crate::native_keypad::Keypad> = std::sync::Mutex::new(crate::native_keypad::Keypad::new());
-    static OPENING: std::sync::Mutex<crate::native_keypad::Opening> = std::sync::Mutex::new(crate::native_keypad::Opening::new());
     let mut keypad = KEYPAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut opening = OPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
-        keypad.close();
-        *opening = crate::native_keypad::Opening::new();
-        *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *keypad = crate::native_keypad::Keypad::new();
         return None;
     }
     let mut input = crate::native_keypad::Input::default();
@@ -766,27 +755,12 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         })
         .try_into()
         .unwrap_or_default();
-        input.digits = (0..10).filter(|&d| vk_down(0x30 + d) || vk_down(0x60 + d)).fold(0, |all, d| all | 1 << d);
-        // Backspace, Delete and the numpad's * are the keypad's *, which clears; the numpad's / is its #.
-        input.digits |= u16::from([0x08, 0x2e, 0x6a].into_iter().any(vk_down)) << 10 | u16::from(vk_down(0x6f)) << 11;
-        input.click = vk_down(0x01);
         input.press = vk_down(0x0d);
-        input.motion = counts;
-        let pad = larp_hle::native::pad_sticks();
-        input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
-        input.seen = crate::native_keypad_eyes::look();
     }
-    let fov = larp_hle::mouselook::view_fov();
-    let now = std::time::Instant::now();
-    input.opening = opening.frame(fov, now);
-    input.fov = fov;
-    let step = keypad.frame(input, now);
+    let step = keypad.frame(input, std::time::Instant::now());
     if step.map_or(0, |s| s as u32 + 1) != KEYPAD_STEP.load(Ordering::Relaxed) && step.is_some() {
-        tracing::info!(?step, to = ?keypad.at(), fov, "native input: keypad step");
+        tracing::info!(?step, "native input: keypad step");
     }
-    let grid = keypad.grid(fov);
-    let dot = keypad.finger().map(|(at, held)| (grid.on_screen(at), held));
-    *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dot;
     step
 }
 
@@ -795,7 +769,7 @@ fn feed_dial(counts: Option<(i32, i32)>) {
     static DIAL: std::sync::Mutex<crate::native_dial::Dial> = std::sync::Mutex::new(crate::native_dial::Dial::new());
     let mut dial = DIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut value = [0.0; 2];
-    let step = feed_keypad(counts.unwrap_or_default());
+    let step = feed_keypad();
     KEYPAD_STEP.store(step.map_or(0, |s| s as u32 + 1), Ordering::Relaxed);
     if KEYPAD_ACTIVE.load(Ordering::Relaxed) {
         // The stick only where there is no D-pad to press.
@@ -1294,7 +1268,7 @@ fn aim_toggle_step() {
 }
 
 /// The mouse's buttons as the title gets them at a keypad: the right one does what the left one does elsewhere (the
-/// view's zoom), and the left one is the keypad's click alone ([`crate::native_keypad`]). `None`: `vk` is as it is.
+/// view's zoom), and the left one does nothing, so that a click there zooms nothing. `None`: `vk` is as it is.
 fn keypad_mouse(keypad: bool, vk: u32, down: impl Fn(u32) -> bool) -> Option<bool> {
     (keypad && matches!(vk, 0x01 | 0x02)).then(|| vk == 0x01 && down(0x02))
 }
@@ -2174,7 +2148,7 @@ fn bind_keyboard() {
     let keypad = keypad_on(|h| active.contains(&h), mouse_game());
     KEYPAD_PAD.store(keypad_pad_on(|h| active.contains(&h)), Ordering::Relaxed);
     if KEYPAD_ACTIVE.swap(keypad, Ordering::Relaxed) != keypad {
-        tracing::info!(on = keypad, "native input: keypad (keys, digits and the mouse as single steps)");
+        tracing::info!(on = keypad, "native input: keypad (the movement keys and Enter as single steps)");
     }
     let dial = !other && !keypad && dial_axes().iter().all(|h| active.contains(h));
     larp_game::prompts::hook::show_left_stick_as_mouse(dial);
@@ -4825,7 +4799,7 @@ mod keypad_tests {
         let right = |vk| vk == 0x02;
         let left = |vk| vk == 0x01;
         assert_eq!((keypad_mouse(true, 0x01, right), keypad_mouse(true, 0x02, right)), (Some(true), Some(false)));
-        assert_eq!((keypad_mouse(true, 0x01, left), keypad_mouse(true, 0x02, left)), (Some(false), Some(false)), "a click is the keypad's alone");
+        assert_eq!((keypad_mouse(true, 0x01, left), keypad_mouse(true, 0x02, left)), (Some(false), Some(false)), "a left click does nothing");
         assert_eq!((keypad_mouse(true, 0x04, left), keypad_mouse(false, 0x01, left)), (None, None));
     }
 
