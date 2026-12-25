@@ -20,16 +20,16 @@ built and unit tested, **not yet tried in game**.
 **FPS at the top** is Off, Compact or Card, and F3 cycles Off, Compact, Simple and Full. The
 compact line is **not yet built or tried in game**.
 
-**Open: large dark areas on open water with raw reflections on** (raw reflections arrived with
-0.9.1 on 23 December). The owner confirms raw reflections trigger it. Ruled out by the owner's
-runs: two water changes made and removed on 24 December (black albedo guide, no brightness bias
-mask), and the reflection tuning's 3x trace distance. Not yet isolated: which part of raw
-reflections does it (full-size trace, no spatial filter, no history, no screen space, forced
-Ultra quality). Local branch `water-diag` has a switch per part, never built.
+**Known bug, for the next Stable's notes: dark water around the sun with raw reflections on** (raw
+reflections arrived with 0.9.1 on 23 December). The sky's reflection is missing beside the sun's path and the water there is
+dark, with a sharp edge. It happens with raw reflections on, whatever the reflection tuning or Neural
+Rendering is set to, and the owner sees it on Stable too, so it is older than the water changes of
+24 December. A likely fix is on branch `raw-092`, below; the bug stays listed until the owner has
+seen it gone. Paused on 25 December at the owner's request. An unfinished profiler for the brightness
+of these reflections is on the local branch `raw-profile` (not compiled).
 
 Play logs of a Raw run the owner was happy with (23 December) and one with the dark area (24
-December) show the same arming, shaders and refusals. Neural Rendering was on in the first and
-off in the second; not verified as the reason.
+December) show the same arming, shaders and refusals.
 
 24 December, on the owner's request: Raw reflections are upstream 0.9.2's again, and Omega's
 changes on top of them no longer apply while they are on. The reflection tuning (history ramp, 3x
