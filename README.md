@@ -33,6 +33,10 @@ These are on the way and not in the current Stable release:
   one.
 - Frame Generation above 2x is marked as needing an RTX 50 series card with DLSS.
 
+**Known bug:** with **Raw reflections** on, water beside the sun's reflection can turn dark, with a
+sharp edge, because the sky's reflection is missing there. Stable 3.1.0 has it too. It does not
+happen with Raw reflections off. A fix is being tested.
+
 ## What you get
 
 - **Omega Runner NG**, the runner: the game's renderer on Direct3D 12 with ahead-of-time shader
