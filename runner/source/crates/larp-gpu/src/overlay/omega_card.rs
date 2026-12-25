@@ -30,7 +30,11 @@ pub(super) fn theme() -> Theme {
 /// card `inset` pixels from the output's edge.
 pub(super) fn finish(mut c: Canvas, size: Size, scale: f32, corner: f32, inset: u32) -> Card {
     c.outline(Rect::new(0.0, 0.0, size.width, size.height), corner, 1.0, theme().line);
-    let drawn = c.finish(corner);
+    rounded(c.finish(corner), scale, corner, inset)
+}
+
+/// A finished canvas's picture as a card.
+pub(super) fn rounded(drawn: larp_overlay::Picture, scale: f32, corner: f32, inset: u32) -> Card {
     let rows = (corner * scale).ceil() as u32;
     let round = (0..rows.min(drawn.height / 2))
         .map(|y| {

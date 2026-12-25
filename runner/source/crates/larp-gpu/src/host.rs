@@ -28,7 +28,6 @@ mod cardwait;
 mod ending;
 mod hitch_detail;
 mod sweepfree;
-pub(crate) mod specs;
 mod vblanks;
 mod fedscatter;
 pub(crate) mod sendprep;

@@ -298,6 +298,7 @@ fn ready() -> Option<&'static Ready> {
 
 /// [`Ready`] if it is made, without making it.
 /// Whether the hardware ray-tracing backend has been initialized.
+#[allow(dead_code)] // The stats card does not show it.
 pub(crate) fn hardware_ready() -> bool {
     made().is_some()
 }
