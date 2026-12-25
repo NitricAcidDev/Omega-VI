@@ -774,15 +774,18 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         input.motion = counts;
         let pad = larp_hle::native::pad_sticks();
         input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
+        input.seen = crate::native_keypad_eyes::look();
     }
     let fov = larp_hle::mouselook::view_fov();
     let now = std::time::Instant::now();
     input.opening = opening.frame(fov, now);
+    input.fov = fov;
     let step = keypad.frame(input, now);
     if step.map_or(0, |s| s as u32 + 1) != KEYPAD_STEP.load(Ordering::Relaxed) && step.is_some() {
         tracing::info!(?step, to = ?keypad.at(), fov, "native input: keypad step");
     }
-    let dot = keypad.finger().map(|(at, held)| (crate::native_keypad::on_screen(at, fov), held));
+    let grid = keypad.grid(fov);
+    let dot = keypad.finger().map(|(at, held)| (grid.on_screen(at), held));
     *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dot;
     step
 }

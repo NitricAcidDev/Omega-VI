@@ -6,9 +6,9 @@
 //! press it, and the mouse, a finger over the keys: the highlight walks to the key under it, a click presses that.
 //! The dot of the finger is drawn over the game ([`on_screen`]), where a safe's keys are.
 //!
-//! The title says nowhere where the highlight is. It is followed from the steps made here, from the first key (1) of
-//! a telephone's twelve, going round at the edges, and kept when the screen is left: the title keeps it too. A controller's own D-pad or stick is not followed: after it, typed
-//! digits do nothing until the screen is opened again.
+//! Where the highlight is, is followed from the steps made here, from the first key (1) of a telephone's twelve, going
+//! round at the edges. And it is looked at ([`Seen`], `crate::native_keypad_eyes`): what the picture shows wins over
+//! the count, the dot goes to that key, and the keys' places are taken from where it was seen.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -57,19 +57,54 @@ const KEY: [f32; 2] = [90.0, 46.0];
 const COLUMNS: i32 = 3;
 const ROWS: i32 = 4;
 
-/// The centres of 1, 3, * and # on the screen, from its middle, in heights of the screen; measured at a safe (24 Dec
-/// 2026) with the camera's vertical view of [`FOV`] degrees, which it has unless it is zoomed.
-const CORNERS: [[f32; 2]; 4] = [[-0.0273, -0.0857], [0.0755, -0.0857], [-0.0264, -0.0079], [0.0746, -0.0070]];
+/// Where 1 is and the step from key to key, from the screen's middle in its heights: measured at a safe (25 Dec 2026)
+/// with the camera's vertical view of [`FOV`] degrees, which it has unless it is zoomed. A lit key seen replaces it.
+const FIRST: [f32; 2] = [-0.0292, -0.0949];
+const PITCH: [f32; 2] = [0.0569, 0.0320];
 const FOV: f32 = 17.945;
+/// The step from key to key in lit outlines' widths and heights.
+const APART: [f32; 2] = [1.28, 1.44];
+/// The picture shows a step this long after it ended.
+const SETTLE: Duration = Duration::from_millis(150);
+/// A press waits this long at the most for a look, and a sight older than [`BLIND`] is none.
+const LOOK: Duration = Duration::from_millis(600);
+const BLIND: Duration = Duration::from_millis(1000);
 
-/// Where the finger is on the screen, from its middle, in heights of the screen. `at`: in keys from the first one's
-/// corner; `fov`: the view's now.
-pub fn on_screen(at: [f32; 2], fov: f32) -> [f32; 2] {
-    let across = (at[0] - 0.5) / (COLUMNS - 1) as f32;
-    let down = (at[1] - 0.5) / (ROWS - 1) as f32;
-    let nearer = (FOV.to_radians() / 2.0).tan() / (fov.clamp(1.0, 120.0).to_radians() / 2.0).tan();
-    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    std::array::from_fn(|n| mix(mix(CORNERS[0][n], CORNERS[1][n], across), mix(CORNERS[2][n], CORNERS[3][n], across), down) * nearer)
+/// The keys' boxes on the screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Grid {
+    first: [f32; 2],
+    pitch: [f32; 2],
+    /// The view's angle it holds for.
+    fov: f32,
+}
+
+impl Grid {
+    /// The measured one at a view of `fov` degrees.
+    pub fn measured(fov: f32) -> Self {
+        let fov = fov.clamp(1.0, 120.0);
+        let nearer = (FOV.to_radians() / 2.0).tan() / (fov.to_radians() / 2.0).tan();
+        Self { first: FIRST.map(|v| v * nearer), pitch: PITCH.map(|v| v * nearer), fov }
+    }
+
+    /// Where the finger is on the screen. `at`: in keys from the first one's corner.
+    pub fn on_screen(&self, at: [f32; 2]) -> [f32; 2] {
+        std::array::from_fn(|n| self.first[n] + (at[n] - 0.5) * self.pitch[n])
+    }
+
+    /// The key whose box `point` is in.
+    fn key(&self, point: [f32; 2]) -> Option<(i32, i32)> {
+        let [c, r] = std::array::from_fn(|n| ((point[n] - self.first[n]) / self.pitch[n]).round() as i32);
+        ((0..COLUMNS).contains(&c) && (0..ROWS).contains(&r)).then_some((c, r))
+    }
+}
+
+/// The lit key as the picture had it at `when`: its centre and size, as [`Grid`] counts.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    pub when: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +153,9 @@ pub struct Input {
     pub pad: bool,
     /// The view is still on its way ([`Opening`]): only typed digits count, and wait.
     pub opening: bool,
+    /// The view's angle, and the last sight of the lit key.
+    pub fov: f32,
+    pub seen: Option<Seen>,
 }
 
 /// Whether the view is still on its way to the keypad.
@@ -165,6 +203,10 @@ pub struct Keypad {
     /// The finger, in keys from the first one's corner, once the mouse was used; and whether the highlight follows it.
     finger: Option<[f32; 2]>,
     follow: bool,
+    /// The keys' boxes from the last sight, when that was, and when the last step ended.
+    grid: Option<Grid>,
+    sight: Option<Instant>,
+    done: Option<Instant>,
 }
 
 impl Default for Keypad {
@@ -175,20 +217,50 @@ impl Default for Keypad {
 
 impl Keypad {
     pub const fn new() -> Self {
-        let was = Input { ways: [false; 4], digits: 0, press: false, click: false, motion: (0, 0), pad: false, opening: false };
-        Self { queue: VecDeque::new(), now: None, frames: 0, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)), finger: None, follow: false }
+        let was = Input { ways: [false; 4], digits: 0, press: false, click: false, motion: (0, 0), pad: false, opening: false, fov: 0.0, seen: None };
+        Self { queue: VecDeque::new(), now: None, frames: 0, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)), finger: None, follow: false, grid: None, sight: None, done: None }
     }
 
     /// The keypad is left. The title keeps its highlight for the next look, so the place is kept too, without the
     /// steps that never went out. A place not known starts at 1 again.
     pub fn close(&mut self) {
-        let at = self.at.map(|at| {
+        *self = Self { at: self.unqueued().or(Some((0, 0))), ..Self::new() };
+    }
+
+    /// The place without the steps still waiting.
+    fn unqueued(&self) -> Option<(i32, i32)> {
+        self.at.map(|at| {
             self.queue.iter().fold(at, |(c, r), step| {
                 let (x, y) = step.way();
                 ((c - x).rem_euclid(COLUMNS), (r - y).rem_euclid(ROWS))
             })
-        });
-        *self = Self { at: at.or(Some((0, 0))), ..Self::new() };
+        })
+    }
+
+    /// The keys' boxes: where they were seen, at this view, else as measured.
+    pub fn grid(&self, fov: f32) -> Grid {
+        let fov = if fov > 0.0 { fov } else { FOV };
+        self.grid.filter(|g| (g.fov - fov).abs() < 0.5).unwrap_or_else(|| Grid::measured(fov))
+    }
+
+    /// A sight not had before: it places the keys. The key it says, if it is from after the last step.
+    fn sight(&mut self, seen: Option<Seen>, fov: f32) -> Option<(i32, i32)> {
+        let seen = seen.filter(|s| self.sight.is_none_or(|was| s.when > was))?;
+        let key = self.grid(fov).key(seen.at)?;
+        self.sight = Some(seen.when);
+        let pitch: [f32; 2] = std::array::from_fn(|n| seen.size[n] * APART[n]);
+        let first = [seen.at[0] - key.0 as f32 * pitch[0], seen.at[1] - key.1 as f32 * pitch[1]];
+        self.grid = Some(Grid { first, pitch, fov: if fov > 0.0 { fov } else { FOV } });
+        (self.now.is_none() && self.done.is_none_or(|done| seen.when >= done + SETTLE)).then_some(key)
+    }
+
+    /// The highlight is on `key`, whatever was counted: the dot goes there.
+    fn set_right(&mut self, key: (i32, i32)) {
+        self.at = Some(key);
+        if self.finger.is_some() {
+            self.finger = Some([key.0 as f32 + 0.5, key.1 as f32 + 0.5]);
+        }
+        (self.follow, self.round) = (false, None);
     }
 
     fn push(&mut self, step: Step) {
@@ -240,6 +312,10 @@ impl Keypad {
         let was = std::mem::replace(&mut self.was, input);
         if input.pad {
             self.at = None;
+        }
+        let looked = self.sight(input.seen, input.fov);
+        if let Some(key) = looked.filter(|&key| !input.opening && self.queue.is_empty() && self.at != Some(key)) {
+            self.set_right(key);
         }
         if input.opening {
             // What is held now was held for something else, and counts once it was let go.
@@ -311,7 +387,24 @@ impl Keypad {
             if age < PUSH + if step == Step::Press { PRESSED } else { REST } || self.frames < PUSH_FRAMES + REST_FRAMES {
                 return None;
             }
-            self.now = None;
+            (self.now, self.done) = (None, Some(now));
+        }
+        // A press only where the highlight is seen to be: else it walks there first.
+        if self.queue.front() == Some(&Step::Press) && self.sight.is_some_and(|at| now.duration_since(at) < BLIND) {
+            let settled = self.done.map(|done| done + SETTLE);
+            if settled.is_some_and(|from| self.sight < Some(from) && now < from + LOOK) {
+                return None;
+            }
+            let seen = input.seen.and_then(|s| (settled.is_none_or(|from| s.when >= from)).then(|| self.grid(input.fov).key(s.at)).flatten());
+            if let (Some((c, r)), Some(target)) = (seen, self.unqueued())
+                && (c, r) != target
+            {
+                let ahead = self.queue.split_off(0);
+                let at = self.at;
+                self.walk((c, r), target);
+                self.queue.extend(ahead);
+                self.at = at;
+            }
         }
         let step = self.queue.pop_front()?;
         self.now = Some((step, now));
@@ -507,15 +600,52 @@ mod tests {
         assert_eq!(k.at, Some((0, 1)));
     }
 
+    /// A sight of the key at (column, row) with the measured boxes.
+    fn seen(column: i32, row: i32, when: Instant) -> Input {
+        let grid = Grid::measured(FOV);
+        let at = grid.on_screen([column as f32 + 0.5, row as f32 + 0.5]);
+        Input { seen: Some(Seen { at, size: [PITCH[0] / APART[0], PITCH[1] / APART[1]], when }), ..Input::default() }
+    }
+
+    #[test]
+    fn what_is_seen_wins_over_the_count_and_the_dot_goes_there() {
+        let (mut k, mut now) = (Keypad::new(), Instant::now());
+        run(&mut k, &mut now, Input { motion: (90, 0), ..Input::default() }, 10);
+        run(&mut k, &mut now, Input::default(), 1000);
+        k.frame(seen(1, 3, now), now);
+        assert_eq!((k.at, k.finger().map(|f| f.0)), (Some((1, 3)), Some([1.5, 3.5])));
+        assert_eq!(run(&mut k, &mut now, Input { click: true, ..Input::default() }, 500), [Press]);
+    }
+
+    #[test]
+    fn a_press_walks_from_where_the_highlight_is_seen() {
+        let (mut k, mut now) = (Keypad::new(), Instant::now());
+        // 3 is typed; the second step Right is lost: the picture has 2.
+        assert_eq!(k.frame(Input { digits: 1 << 3, ..seen(0, 0, now) }, now), Some(Right));
+        let (mut out, mut last) = (vec![Right], Some(Right));
+        for _ in 0..200 {
+            now += Duration::from_millis(10);
+            let rights = out.iter().filter(|&&s| s == Right).count();
+            let step = k.frame(seen(if rights < 3 { 1 } else { 2 }, 0, now), now);
+            if step != last {
+                out.extend(step);
+            }
+            last = step;
+        }
+        assert_eq!(out, [Right, Right, Right, Press]);
+        assert_eq!(k.at, Some((2, 0)));
+    }
+
     #[test]
     fn the_dot_is_on_the_keys_of_the_picture() {
-        // The picture is 1919 x 1079: 5 was at 985, 475, and 0 at 985, 532.
-        for (at, x, y) in [([1.5, 1.5], 985.0, 475.0), ([1.5, 3.5], 985.0, 532.0), ([0.5, 0.5], 930.0, 447.0)] {
-            let [u, v] = on_screen(at, FOV);
-            let (px, py) = (959.5 + u * 1079.0, 539.5 + v * 1079.0);
+        // 1920 x 1080: 1 was at 928, 437, 0 at 990, 541 and # at 1050, 541.
+        let grid = Grid::measured(FOV);
+        for (at, x, y) in [([0.5, 0.5], 928.0, 437.0), ([1.5, 3.5], 990.0, 541.0), ([2.5, 3.5], 1050.0, 541.0)] {
+            let [u, v] = grid.on_screen(at);
+            let (px, py) = (960.0 + u * 1080.0, 540.0 + v * 1080.0);
             assert!((px - x).abs() < 3.0 && (py - y).abs() < 3.0, "{at:?}: {px} {py}");
         }
-        assert!(on_screen([0.5, 0.5], FOV / 2.0)[0] < on_screen([0.5, 0.5], FOV)[0] * 1.9, "zoomed it is further out");
+        assert!(Grid::measured(FOV / 2.0).pitch[0] > grid.pitch[0] * 1.9, "zoomed they are further apart");
     }
 
     #[test]
