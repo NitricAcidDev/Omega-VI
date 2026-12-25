@@ -33,6 +33,9 @@ pub const GAMES: [&str; 9] = [
 /// How long a press lasts, and the gap after it.
 const PUSH: Duration = Duration::from_millis(66);
 const REST: Duration = Duration::from_millis(66);
+/// And so many frames at least: at 15 a second one would be over before the title looked.
+const PUSH_FRAMES: u32 = 3;
+const REST_FRAMES: u32 = 2;
 /// After a key was pressed: the hand is on it for a moment, and a step then may be lost.
 const PRESSED: Duration = Duration::from_millis(330);
 /// A held key steps again after this, then at this pace.
@@ -40,6 +43,12 @@ const FIRST_REPEAT: Duration = Duration::from_millis(450);
 const REPEAT: Duration = Duration::from_millis(180);
 /// Two keys pressed within this are one move to the corner.
 const TOGETHER: Duration = Duration::from_millis(60);
+/// The view goes to the keypad first, and the title takes no step until it is there: a step then is lost, and every
+/// key after it is one off. It is there once it was still for [`STILL`], [`OPENING`] at the earliest and [`LATEST`] at
+/// the latest.
+const OPENING: Duration = Duration::from_millis(700);
+const STILL: Duration = Duration::from_millis(300);
+const LATEST: Duration = Duration::from_millis(3000);
 /// Mouse counts one step takes, with no finger.
 const COUNTS: i32 = 90;
 /// Mouse counts a key is wide and high for the finger.
@@ -107,13 +116,43 @@ pub struct Input {
     pub motion: (i32, i32),
     /// A controller moves the highlight itself.
     pub pad: bool,
+    /// The view is still on its way ([`Opening`]): only typed digits count, and wait.
+    pub opening: bool,
+}
+
+/// Whether the view is still on its way to the keypad.
+#[derive(Debug, Default)]
+pub struct Opening {
+    since: Option<Instant>,
+    /// The view's angle, and since when it has been that.
+    still: Option<(f32, Instant)>,
+    there: bool,
+}
+
+impl Opening {
+    pub const fn new() -> Self {
+        Self { since: None, still: None, there: false }
+    }
+
+    /// One frame, with the view's angle now.
+    pub fn frame(&mut self, fov: f32, now: Instant) -> bool {
+        let since = *self.since.get_or_insert(now);
+        if self.still.is_none_or(|(was, _)| (was - fov).abs() > 0.01) {
+            self.still = Some((fov, now));
+        }
+        let still = self.still.is_some_and(|(_, at)| now.duration_since(at) >= STILL);
+        let age = now.duration_since(since);
+        self.there |= age >= LATEST || age >= OPENING && still;
+        !self.there
+    }
 }
 
 #[derive(Debug)]
 pub struct Keypad {
     queue: VecDeque<Step>,
-    /// The press on its way.
+    /// The press on its way, and how many frames it has had.
     now: Option<(Step, Instant)>,
+    frames: u32,
     was: Input,
     /// When the last of the held ways went down, and when they step again.
     since: Option<Instant>,
@@ -136,8 +175,8 @@ impl Default for Keypad {
 
 impl Keypad {
     pub const fn new() -> Self {
-        let was = Input { ways: [false; 4], digits: 0, press: false, click: false, motion: (0, 0), pad: false };
-        Self { queue: VecDeque::new(), now: None, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)), finger: None, follow: false }
+        let was = Input { ways: [false; 4], digits: 0, press: false, click: false, motion: (0, 0), pad: false, opening: false };
+        Self { queue: VecDeque::new(), now: None, frames: 0, was, since: None, again: None, round: None, moved: (0, 0), at: Some((0, 0)), finger: None, follow: false }
     }
 
     fn push(&mut self, step: Step) {
@@ -189,6 +228,15 @@ impl Keypad {
         let was = std::mem::replace(&mut self.was, input);
         if input.pad {
             self.at = None;
+        }
+        if input.opening {
+            // What is held now was held for something else, and counts once it was let go.
+            for digit in 0..12 {
+                if input.digits & !was.digits & (1 << digit) != 0 {
+                    self.type_digit(digit);
+                }
+            }
+            return None;
         }
         let before = self.at;
         // Opposite keys are none.
@@ -244,17 +292,24 @@ impl Keypad {
         }
         if let Some((step, since)) = self.now {
             let age = now.duration_since(since);
-            if age < PUSH {
+            self.frames += 1;
+            if age < PUSH || self.frames < PUSH_FRAMES {
                 return Some(step);
             }
-            if age < PUSH + if step == Step::Press { PRESSED } else { REST } {
+            if age < PUSH + if step == Step::Press { PRESSED } else { REST } || self.frames < PUSH_FRAMES + REST_FRAMES {
                 return None;
             }
             self.now = None;
         }
         let step = self.queue.pop_front()?;
         self.now = Some((step, now));
+        self.frames = 0;
         Some(step)
+    }
+
+    /// The key the highlight is taken to be on once every step is through, for the log.
+    pub fn at(&self) -> Option<(i32, i32)> {
+        self.at
     }
 
     /// The finger on the keypad, and whether it is pressed.
@@ -449,6 +504,38 @@ mod tests {
             assert!((px - x).abs() < 3.0 && (py - y).abs() < 3.0, "{at:?}: {px} {py}");
         }
         assert!(on_screen([0.5, 0.5], FOV / 2.0)[0] < on_screen([0.5, 0.5], FOV)[0] * 1.9, "zoomed it is further out");
+    }
+
+    #[test]
+    fn at_a_low_frame_rate_a_press_still_lasts_frames() {
+        let (mut k, start) = (Keypad::new(), Instant::now());
+        let frames: Vec<_> = (0..12).map(|n| k.frame(Input { digits: 1 << 2, ..Input::default() }, start + Duration::from_millis(n * 100))).collect();
+        assert_eq!(frames[..8], [Some(Right), Some(Right), Some(Right), None, None, Some(Press), Some(Press), Some(Press)]);
+    }
+
+    #[test]
+    fn nothing_is_lost_while_the_view_goes_there() {
+        let (mut k, mut now) = (Keypad::new(), Instant::now());
+        // Walked up to it with the keys and the mouse moving.
+        let walking = Input { motion: (60, 0), opening: true, ..ways([false, false, false, true]) };
+        assert_eq!(run(&mut k, &mut now, walking, 500), []);
+        assert_eq!(run(&mut k, &mut now, Input { digits: 1 << 2, ..walking }, 100), [], "typed: it waits");
+        assert_eq!((k.at, k.finger()), (Some((1, 0)), None));
+        assert_eq!(run(&mut k, &mut now, ways([false, false, false, true]), 1000), [Right, Press], "still held: no step of its own");
+        run(&mut k, &mut now, Input::default(), 100);
+        assert_eq!(run(&mut k, &mut now, ways([false, false, false, true]), 200), [Right]);
+    }
+
+    #[test]
+    fn the_view_is_there_once_it_stands_still() {
+        let (mut o, start) = (Opening::new(), Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert!(o.frame(50.0, at(0)) && o.frame(40.0, at(400)) && o.frame(30.0, at(800)) && o.frame(17.9, at(1000)) && o.frame(17.9, at(1200)));
+        assert!(!o.frame(17.9, at(1300)));
+        assert!(!o.frame(25.0, at(1400)), "zoomed later: still there");
+        let mut o = Opening::new();
+        assert!((0..29).all(|n| o.frame(n as f32, at(n * 100))));
+        assert!(!o.frame(1.0, at(3000)), "never still");
     }
 
     #[test]
