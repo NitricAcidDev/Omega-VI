@@ -29,8 +29,7 @@ December) show the same arming, shaders and refusals.
 
 24 December, on the owner's request: Raw reflections are upstream 0.9.2's again, and Omega's
 changes on top of them no longer apply while they are on. The reflection tuning (history ramp, 3x
-trace distance) is not started, the polished-metal bias is ignored, and scoped barriers are off
-unless `OMEGA_SCOPED_BARRIERS=1`, as upstream has them (FPS cost not measured). Kept: the lock on
+trace distance) is not started and the polished-metal bias is ignored. Kept: the lock on
 pipeline binds against the driver crash. 0.9.2's own Raw changes only act under Wine, so on Windows
 the difference is the removed Omega parts. **Not verified in game**: check the porch water by day.
 
@@ -55,6 +54,14 @@ with raw reflections on, Ray Reconstruction is told that water has no colour of 
 (`OMEGA_WATER_ALBEDO=0` turns it off) and gets no brightness bias mask
 (`LARP_DLSS_BIAS_MASK=fallback` brings it back). The dark area was there without them.
 **Not yet verified in game**.
+
+## Narrower GPU waits back on with raw reflections (25 December 2026)
+
+From 24 December raw reflections also switched the scoped barriers (launcher: Debug, Narrower GPU
+waits) off, while the launcher still showed them on. They are on again, raw reflections or not, and
+switching the row off restores the wider waits. The picture is meant to be the same; **the FPS gain
+is not measured and the change is not verified in game**. Compare the same spot with the row on and
+off, and watch water, glass and lighting for flicker.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 
