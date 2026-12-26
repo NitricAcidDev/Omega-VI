@@ -9,6 +9,8 @@ mod census;
 mod copyback;
 mod evidence;
 mod first_person_fov;
+#[cfg(windows)]
+mod flip_metering;
 mod heap_events;
 mod hooks;
 mod inspect;
@@ -391,6 +393,10 @@ fn main() -> Result<()> {
     );
     if let Some(low_memory) = low_memory {
         low_memory.log("at the start");
+    }
+    #[cfg(windows)]
+    if cli.as_ref().is_ok_and(|cli| cli.command.starts_title()) {
+        flip_metering::turn_off_unless_asked();
     }
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
