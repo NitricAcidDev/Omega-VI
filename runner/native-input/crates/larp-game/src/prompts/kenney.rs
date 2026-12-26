@@ -22,6 +22,7 @@ pub(super) fn picture(keys: &[&str]) -> Option<([Vec<Contour>; 2], [u8; 4])> {
             ["Wh\u{2193}"] => "WheelDown",
             ["M\u{2191}"] => "M-Up",
             ["M\u{2193}"] => "M-Down",
+            ["M\u{2195}"] => "M-Vertical",
             ["M\u{2190}"] => "M-Left",
             ["M\u{2192}"] => "M-Right",
             [key] => key,

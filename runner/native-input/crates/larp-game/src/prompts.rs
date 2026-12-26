@@ -198,6 +198,9 @@ pub const MOUSE_CAP: u8 = 0x0E;
 /// The code of the cap for turning the wheel either way, no key either.
 pub const WHEEL_CAP: u8 = 0x0F;
 
+/// The code of the cap for moving the mouse up and down, no key either.
+pub const MOUSE_UP_DOWN_CAP: u8 = 0x3A;
+
 /// The labels native input adds (only once [`add_icons_for_every_key`] was
 /// called, `on`): the wheel, as it numbers it (codes Windows leaves unused),
 /// the numpad and the punctuation keys. Without it prompts are the stock
@@ -211,6 +214,7 @@ fn native_label(virtual_key: u8, on: bool) -> Option<&'static str> {
         0x0B => "Wh\u{2193}",
         MOUSE_CAP => "Mouse",
         WHEEL_CAP => "Wheel",
+        MOUSE_UP_DOWN_CAP => "M\u{2195}",
         0x60 => "N0",
         0x61 => "N1",
         0x62 => "N2",

@@ -246,7 +246,7 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
             // set, the left one does nothing. The line is drawn when the equipment opens, before the set's actions are seen on.
             if holds(sources, 0x300c) && !crate::native_input::script_menu() && !prying(sources) {
                 // SAFETY: as above.
-                return gym_prompt(icons, before, after, unsafe { &mut *((list + LIST_COUNT) as *mut i32) }).unwrap_or(result);
+                return gym_prompt(icons, before, after, unsafe { &mut *((list + LIST_COUNT) as *mut i32) }, second_trigger()).unwrap_or(result);
             }
         }
         return result;
@@ -353,22 +353,45 @@ fn both_triggers(icons: &mut [i32], count: i32, mouse: [Option<i32>; 2], to: [i3
 /// The title's picture of the controller's right trigger.
 const RT_ICON: i32 = 37;
 
-/// A gym set's trigger prompt: the right mouse (LT's key, the set) once; the attack icon (RT, the left mouse) is dropped.
-fn gym_prompt(icons: &mut [i32], before: i32, after: i32, count: &mut i32) -> Option<usize> {
+/// What RT's cap is where the right mouse holds both triggers and the title draws LT's picture on its own.
+#[derive(Clone, Copy, PartialEq)]
+enum Second {
+    /// No such game is up: as it is.
+    Own,
+    /// Meditation: the right mouse is all of it.
+    Nothing,
+    /// A gym set, or a scene that works as one: this icon, moving the mouse up and down, which is what works the weight.
+    Icon(i32),
+}
+
+fn second_trigger() -> Second {
+    if crate::native_input::meditation_active() {
+        return Second::Nothing;
+    }
+    if !crate::native_input::gym_active() {
+        return Second::Own;
+    }
+    larp_game::prompts::icon_for_key(larp_game::prompts::MOUSE_UP_DOWN_CAP).and_then(|i| i32::try_from(i).ok()).map_or(Second::Own, Second::Icon)
+}
+
+/// A gym set's trigger prompt: the right mouse (LT's key, the set) once; the attack icon (RT, the left mouse) is dropped,
+/// or `second` where LT's is not in this list. "Hold LT RT to pull the mattress" is two lists: with LT's cap in both
+/// it said the right mouse twice.
+fn gym_prompt(icons: &mut [i32], before: i32, after: i32, count: &mut i32, second: Second) -> Option<usize> {
     const LT_ICON: i32 = 35;
     let (from, to) = (usize::try_from(before).ok()?, usize::try_from(after).ok()?);
     let left_mouse = larp_game::prompts::icon_for_key(0x01).and_then(|i| i32::try_from(i).ok());
-    // Drawn already in this list (a line of two actions, LT's first): RT's cap is dropped. Else, in a set, it becomes LT's.
+    // Drawn already in this list (a line of two actions, LT's first): RT's cap is dropped.
     let shown = icons.get(..from)?.contains(&LT_ICON);
     let added = icons.get_mut(from..to)?;
     let at = added.iter().position(|i| *i == RT_ICON || Some(*i) == left_mouse)?;
-    if shown || added.contains(&LT_ICON) {
+    if shown || added.contains(&LT_ICON) || second == Second::Nothing {
         added.copy_within(at + 1.., at);
         *count = after - 1;
         return usize::try_from(after - 1).ok();
     }
-    if crate::native_input::gym_active() {
-        added[at] = LT_ICON;
+    if let Second::Icon(icon) = second {
+        added[at] = icon;
     }
     None
 }
@@ -418,19 +441,23 @@ fn added(icons: &[i32], before: i32, after: i32) -> Option<&[i32]> {
     icons.get(usize::try_from(before).ok()?..usize::try_from(after).ok()?)
 }
 
-/// Makes what a walk added the one `icon`, and returns the new count; `None`
-/// when it added nothing.
+/// Makes what a walk added the one `icon`, once in a line of several actions on one key, and returns the new count;
+/// `None` when it added nothing.
 fn swap(icons: &mut [i32], before: i32, after: i32, icon: i32) -> Option<i32> {
     if added(icons, before, after)?.is_empty() {
         return None;
     }
-    *icons.get_mut(usize::try_from(before).ok()?)? = icon;
+    let at = usize::try_from(before).ok()?;
+    if icons[..at].contains(&icon) {
+        return Some(before);
+    }
+    *icons.get_mut(at)? = icon;
     Some(before + 1)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{both_triggers, holds, is_pad, push_new, shows_own_key, swap};
+    use super::{Second, both_triggers, gym_prompt, holds, is_pad, push_new, shows_own_key, swap};
 
     #[test]
     fn both_triggers_on_one_line_are_the_wheel_and_one_alone_stays() {
@@ -450,6 +477,29 @@ mod tests {
         let mut icons = [0; 6];
         let count = push_new(&mut icons, 0, std::iter::once(84));
         assert_eq!(push_new(&mut icons, count, std::iter::once(84)), 1);
+    }
+
+    #[test]
+    fn the_right_mouse_is_not_shown_twice_for_both_triggers() {
+        // Two lists, as in "Hold LT RT to pull the mattress": RT's is moving the mouse.
+        let (mut icons, mut count) = ([37, 0, 0, 0, 0, 0], 1);
+        assert_eq!(gym_prompt(&mut icons, 0, 1, &mut count, Second::Icon(314)), None);
+        assert_eq!((icons[0], count), (314, 1));
+        // Meditation has only the hold.
+        let (mut icons, mut count) = ([37, 0, 0, 0, 0, 0], 1);
+        assert_eq!(gym_prompt(&mut icons, 0, 1, &mut count, Second::Nothing), Some(0));
+        assert_eq!(count, 0);
+        // One list: LT's alone.
+        let (mut icons, mut count) = ([35, 37, 0, 0, 0, 0], 2);
+        assert_eq!(gym_prompt(&mut icons, 1, 2, &mut count, Second::Icon(314)), Some(1));
+        assert_eq!((icons[0], count), (35, 1));
+        // Elsewhere both stay.
+        let (mut icons, mut count) = ([37, 0, 0, 0, 0, 0], 1);
+        assert_eq!(gym_prompt(&mut icons, 0, 1, &mut count, Second::Own), None);
+        assert_eq!((icons[0], count), (37, 1));
+        // Two actions of one line on one key.
+        let mut icons = [84, 30, 0, 0, 0, 0];
+        assert_eq!(swap(&mut icons, 1, 2, 84), Some(1));
     }
 
     #[test]

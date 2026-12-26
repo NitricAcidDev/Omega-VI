@@ -835,7 +835,7 @@ static GYM_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Meditation's actions are on ([`crate::native_meditation`]): a gym set's with the script's right stick.
 static MEDITATION_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-fn meditation_active() -> bool {
+pub(crate) fn meditation_active() -> bool {
     MEDITATION_ACTIVE.load(Ordering::Relaxed)
 }
 
