@@ -143,9 +143,10 @@ fn log_choice(style: Option<Style>) {
     }
 }
 
-/// Whether the icon movie the title last loaded shows key caps.
+/// Whether the prompts show key caps: the icon movie the title last loaded does, and the keyboard is still in use. The
+/// movie alone said so long after the player took up a controller.
 pub fn showing_key_caps() -> bool {
-    LOGGED.load(Ordering::Relaxed) == choice_code(Some(Style::KeyCaps))
+    LOGGED.load(Ordering::Relaxed) == choice_code(Some(Style::KeyCaps)) && pick() == Some(Style::KeyCaps)
 }
 
 /// Warnings logged once each, however often their cause comes back.
@@ -519,7 +520,7 @@ fn combined(
             super::labels_for(Some(bound), controls)
         }).ok()
     });
-    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref()) {
+    let (movie, exported, pairs) = match with_alternates(base_movie, looks, driving.as_deref(), super::pairs(), super::wheel_keys()) {
         Ok(made) => made,
         Err(_) => {
             warn_once(Warning::NoAlternates);
@@ -538,8 +539,13 @@ fn combined(
     });
     drop(kept);
     note_exported(&exported);
+    let paired = pairs.len();
+    if paired > 0 {
+        let _ = super::PAIR_CLASSES.set(pairs);
+    }
     tracing::info!(
         bytes = movie.len(),
+        paired,
         "prompts: the icon movie carries every look, for the prompts to follow the last device used"
     );
     movie
@@ -727,6 +733,10 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
         let mouse = STICK_AS_MOUSE.load(Ordering::Relaxed) && pick() == Some(Style::KeyCaps);
         return Some(LOOK_MARKERS[if mouse { STICK_MOUSE_LOOK } else { look_index(pick()) }]);
     }
+    if name == super::WHEEL_PROBE {
+        let keys = WHEEL_UP.load(Ordering::Relaxed) && pick() == Some(Style::KeyCaps);
+        return Some(LOOK_MARKERS[if keys { STICK_MOUSE_LOOK } else { look_index(pick()) }]);
+    }
     if name == LOOK_PROBE {
         return Some(LOOK_MARKERS[look_index(pick())]);
     }
@@ -738,7 +748,13 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
         return Some(LOOK_MARKERS[marker]);
     }
     name.strip_prefix(ICON_CLASS)?;
-    let number = icon_number(name).filter(|&number| number < u64::BITS)?;
+    let number = icon_number(name)?;
+    if number >= super::PAIRS_FROM {
+        return super::PAIR_CLASSES.get()?.get(&number).map(|class| &**class);
+    }
+    if number >= u64::BITS {
+        return None;
+    }
     let exported = EXPORTED.iter().fold(0, |all, look| all | look.load(Ordering::Relaxed));
     if exported & (1 << number) == 0 {
         return None;
@@ -747,6 +763,13 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
 }
 
 static STICK_AS_MOUSE: AtomicBool = AtomicBool::new(false);
+
+static WHEEL_UP: AtomicBool = AtomicBool::new(false);
+
+/// While `on`, in key caps, the live trigger icons show the weapon wheel's keys ([`super::use_wheel_keys`]).
+pub fn show_wheel_keys(on: bool) {
+    WHEEL_UP.store(on, Ordering::Relaxed);
+}
 
 /// While `on`, in key caps, the live left-stick icons show their `Mouse` look ([`STICK_PROBE`]): the coffee
 /// table's screws turn with the mouse, and their prompt shows the stick's picture itself, made before they turn on.

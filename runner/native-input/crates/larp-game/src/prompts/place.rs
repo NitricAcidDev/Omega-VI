@@ -32,7 +32,8 @@ impl Place {
     /// The buttons its picture shows, more than one for a stick or a pair.
     #[must_use]
     pub fn controls(&self) -> Option<&'static [PadControl]> {
-        super::ICONS.iter().find(|(number, _)| *number == self.icon).map(|(_, controls)| *controls)
+        let button = super::icon_parts(self.icon).0?;
+        super::ICONS.iter().find(|(number, _)| *number == button).map(|(_, controls)| *controls)
     }
 }
 

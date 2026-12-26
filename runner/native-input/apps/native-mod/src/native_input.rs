@@ -2282,6 +2282,28 @@ pub fn prompt_keys() -> Option<Vec<(larp_core::pad::PadControl, Vec<u8>)>> {
     Some(prompt_keys_in(&text))
 }
 
+/// The triggers' icons in the weapon wheel and the keys that step through its slot: LT the one before, RT the next.
+pub(crate) fn wheel_step_keys() -> Vec<(u32, u8)> {
+    let Some(text) = larp_hle::native::bindings_text() else { return Vec::new() };
+    let live = native_live::parse(&text, pad_source);
+    [(35, "INPUT_HUD_QUICK_SELECT_PREV_ITEM"), (37, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM")]
+        .into_iter()
+        .filter_map(|(icon, name)| Some((icon, u8::try_from(*live.actions.get(&action_hash(name))?.keys.first()?).ok()?)))
+        .collect()
+}
+
+/// The first key of each line of the bindings file and of each button in `buttons`: what a prompt can show in place of
+/// a controller's button.
+pub(crate) fn pair_keys(buttons: &[(larp_core::pad::PadControl, Vec<u8>)]) -> Vec<u8> {
+    let live = larp_hle::native::bindings_text().map(|text| native_live::parse(&text, pad_source)).unwrap_or_default();
+    let lines = live.actions.values().map(|a| &a.keys).chain(live.buttons.values()).chain(&live.vehicle_menu).chain(&live.photo);
+    let mut keys: Vec<u8> = lines.filter_map(|keys| keys.first()).filter_map(|&key| u8::try_from(key).ok()).collect();
+    keys.extend(buttons.iter().filter_map(|(_, keys)| keys.first()));
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
 /// The lists' "down" (`INPUT_GAME_MENU_DOWN`), for the caps of up and down in one icon: D-pad down's own key is the
 /// minimap's.
 pub(crate) fn list_down_key() -> Option<u8> {
@@ -3291,6 +3313,7 @@ fn feed_wheel() {
     // The wheel's key points only once the wheel shows: held before that (the wheel's delay, or
     // a quick take such as the fishing rod's) the mouse turns the camera as ever.
     // Let go, it stays held a moment on the slot pointed at just before (the hand that lets go nudges the mouse).
+    larp_game::prompts::hook::show_wheel_keys(larp_hle::native::wheel_shown());
     let wheel_key = larp_hle::native::wheel_key(button_held(0x3008) && larp_hle::native::wheel_shown());
     // The wheel's quick use (A) and its tab need a pad's own LB held: with LB as a key source alone, A went back
     // to the weapons tab and took the slot there (the grenade under the smoke). The pretend pad's LB is held too.

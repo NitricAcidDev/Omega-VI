@@ -12,6 +12,8 @@ pub unsafe fn install(image: &LoadedImage, hash: &str) {
     let Some(build) = larp_game::identify(hash) else { return };
     let Some(keys) = crate::native_input::prompt_keys() else { return };
     larp_game::prompts::add_icons_for_every_key();
+    larp_game::prompts::use_pair_keys(&crate::native_input::pair_keys(&keys), &crate::prompt_rebind::more_pairs());
+    larp_game::prompts::use_wheel_keys(crate::native_input::wheel_step_keys());
     larp_game::prompts::use_bound_keys(keys);
     if let Some(down) = crate::native_input::list_down_key() {
         larp_game::prompts::use_paired_down(down);
