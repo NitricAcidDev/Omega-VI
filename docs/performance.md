@@ -13,6 +13,14 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## Play log on the 0.9.x base · 26 December 2026
+
+1920×1080 output, DLSS Quality (1280×720 render), raw reflections and Ray
+Reconstruction on, Neural Rendering off, frame generation 4×, runner
+`V1110+c061b37`, two hours of play. Gameplay windows: median 28.6 base FPS
+(p10 24.6, p90 35.1), 806 hitches at 8 a minute, 598 of them mostly
+`thin_wait_ms`. Details in [the 40 FPS handoff](HANDOFF-fps40.md).
+
 ## Omega FPS play-log baseline · 20 December 2026
 
 The owner confirmed this session used **Omega FPS**. The log recorded

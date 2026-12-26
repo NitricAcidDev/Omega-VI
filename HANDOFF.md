@@ -26,7 +26,8 @@ Keep v1.7.0 and v3.0.0 published: v2.1.0 and v3.0.1 link to their source.
 1. Check 4.0.0 in game (safe keypad, F3 panel, native keys), and collect results for 0.9.0 (checklist in [the port notes](docs/upstream-090-port.md)) and logs from AMD testers.
 2. The runner package cannot gain `licenses/OVERLAY-FONTS-OFL.txt` until the launcher accepts it
    (`RunnerPackage.CoreFiles` rejects extra files); the licence is in the source download.
-3. FPS: the goal is 30 base FPS at Series X 1080p with no visual loss. No figure for 0.9.0 has been measured here.
+3. FPS: the goal is now 40 base FPS (26 December). Measurements and ranked ideas for FPS,
+   picture and quality of life: [the 40 FPS handoff](docs/HANDOFF-fps40.md).
 4. Open picture issues (TV glass, elevator panels, dusk sun glare on water) and the rest in
    [current issues](docs/current-issues.md).
 
