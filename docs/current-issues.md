@@ -2,6 +2,18 @@
 
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
+## NVIDIA driver crash during a frame generation present
+
+24 Dec 18:44 and 26 Dec 00:01: access violation at `nvwgf2umx.dll+0xb1722b`
+(driver 621.47) on the `nv.sl.dlss_g.thread.pacer` thread, inside a present,
+with DLSS frame generation at 4x. The `larp-image+0x22106e0` breakpoint that
+Windows reports is the game's crash reporter running afterwards.
+
+Mitigation, not shown to stop it: the runner answers "no such function" for
+`NvAPI_D3D12_SetFlipConfig`, so Streamline spaces generated frames itself
+instead of the driver. `LARP_FLIP_METERING=1` restores the driver's metering.
+If it crashes again, try frame generation at 2x.
+
 ## Omega native keys, a fork of JF PC Native Controls (24 December 2026)
 
 `runner/native-input` is JF 1.4.0 (GPL-3.0-or-later, see its LICENSE) with Kenney glyphs and the
