@@ -703,13 +703,6 @@ static DIAL_FED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static KEYPAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static KEYPAD_STEP: AtomicU32 = AtomicU32::new(0);
 
-/// The finger's dot over a keypad: from the screen's middle, in its heights, and whether it is pressed.
-static KEYPAD_DOT: std::sync::Mutex<Option<([f32; 2], bool)>> = std::sync::Mutex::new(None);
-
-pub(crate) fn keypad_dot() -> Option<([f32; 2], bool)> {
-    *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// The D-pad's four moves on such a screen, and its press.
 fn keypad_hashes() -> &'static ([u32; 4], u32) {
     static H: OnceLock<([u32; 4], u32)> = OnceLock::new();
@@ -747,16 +740,12 @@ fn keypad_held(action: u32) -> Option<bool> {
     (action == *press && step == crate::native_keypad::Step::Press as u32 + 1).then_some(true)
 }
 
-/// Each frame on such a screen: keys, digits and the mouse as single steps.
-fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
+/// Each frame on such a screen: the movement keys and Enter as single steps.
+fn feed_keypad() -> Option<crate::native_keypad::Step> {
     static KEYPAD: std::sync::Mutex<crate::native_keypad::Keypad> = std::sync::Mutex::new(crate::native_keypad::Keypad::new());
-    static OPENING: std::sync::Mutex<crate::native_keypad::Opening> = std::sync::Mutex::new(crate::native_keypad::Opening::new());
     let mut keypad = KEYPAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut opening = OPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !KEYPAD_ACTIVE.load(Ordering::Relaxed) {
         *keypad = crate::native_keypad::Keypad::new();
-        *opening = crate::native_keypad::Opening::new();
-        *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         return None;
     }
     let mut input = crate::native_keypad::Input::default();
@@ -766,24 +755,12 @@ fn feed_keypad(counts: (i32, i32)) -> Option<crate::native_keypad::Step> {
         })
         .try_into()
         .unwrap_or_default();
-        input.digits = (0..10).filter(|&d| vk_down(0x30 + d) || vk_down(0x60 + d)).fold(0, |all, d| all | 1 << d);
-        // Backspace, Delete and the numpad's * are the keypad's *, which clears; the numpad's / is its #.
-        input.digits |= u16::from([0x08, 0x2e, 0x6a].into_iter().any(vk_down)) << 10 | u16::from(vk_down(0x6f)) << 11;
-        input.click = vk_down(0x01);
         input.press = vk_down(0x0d);
-        input.motion = counts;
-        let pad = larp_hle::native::pad_sticks();
-        input.pad = pad[0].hypot(pad[1]) > 0.3 || [0x3000, 0x3001, 0x3002, 0x3003].iter().any(|&b| pad_value(b) > 0.5);
     }
-    let fov = larp_hle::mouselook::view_fov();
-    let now = std::time::Instant::now();
-    input.opening = opening.frame(fov, now);
-    let step = keypad.frame(input, now);
+    let step = keypad.frame(input, std::time::Instant::now());
     if step.map_or(0, |s| s as u32 + 1) != KEYPAD_STEP.load(Ordering::Relaxed) && step.is_some() {
-        tracing::info!(?step, to = ?keypad.at(), fov, "native input: keypad step");
+        tracing::info!(?step, "native input: keypad step");
     }
-    let dot = keypad.finger().map(|(at, held)| (crate::native_keypad::on_screen(at, fov), held));
-    *KEYPAD_DOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dot;
     step
 }
 
@@ -792,7 +769,7 @@ fn feed_dial(counts: Option<(i32, i32)>) {
     static DIAL: std::sync::Mutex<crate::native_dial::Dial> = std::sync::Mutex::new(crate::native_dial::Dial::new());
     let mut dial = DIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut value = [0.0; 2];
-    let step = feed_keypad(counts.unwrap_or_default());
+    let step = feed_keypad();
     KEYPAD_STEP.store(step.map_or(0, |s| s as u32 + 1), Ordering::Relaxed);
     if KEYPAD_ACTIVE.load(Ordering::Relaxed) {
         // The stick only where there is no D-pad to press.
@@ -1220,7 +1197,7 @@ fn note_press_pad(source: u32, pad: u32) {
 /// entry left, and must not be given a key stand-in of their own on top.
 static SHIELDED_SETS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
-fn shielded_set(set: u64) -> bool {
+pub(crate) fn shielded_set(set: u64) -> bool {
     SHIELDED_SETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&set)
 }
 
@@ -1242,6 +1219,8 @@ static INTERACT_KEY_WAS: AtomicBool = AtomicBool::new(false);
 static INTERACT_TOGGLED: AtomicU32 = AtomicU32::new(0);
 /// The game offers the lock-on to talk (INPUT_INTERACT_LOCKON) this frame.
 static LOCKON_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The game offers to taunt or warn who is locked on to (INPUT_INTERACT_LOCKON_NEG).
+static TAUNT_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn lockon_hash() -> u32 {
     static H: OnceLock<u32> = OnceLock::new();
@@ -1290,8 +1269,17 @@ fn aim_toggle_step() {
     INTERACT_TOGGLED.store(reads.map_or(0, |l| 1 + u32::from(l)), Ordering::Relaxed);
 }
 
+/// The mouse's buttons as the title gets them at a keypad: the right one does what the left one does elsewhere (the
+/// view's zoom), and the left one does nothing, so that a click there zooms nothing. `None`: `vk` is as it is.
+fn keypad_mouse(keypad: bool, vk: u32, down: impl Fn(u32) -> bool) -> Option<bool> {
+    (keypad && matches!(vk, 0x01 | 0x02)).then(|| vk == 0x01 && down(0x02))
+}
+
 /// A key as the feeds read it: an aim key while toggle aim holds it is the latch, any other key as it is.
 fn aim_key_down(live: &native_live::Live, vk: u32) -> bool {
+    if let Some(down) = keypad_mouse(KEYPAD_ACTIVE.load(Ordering::Relaxed), vk, vk_down) {
+        return down;
+    }
     match AIM_TOGGLED.load(Ordering::Relaxed) {
         t @ 1..=2 if live.buttons.get(&LT_SOURCE).is_some_and(|keys| keys.contains(&vk)) => t == 2,
         _ => match INTERACT_TOGGLED.load(Ordering::Relaxed) {
@@ -1341,6 +1329,23 @@ fn hangup_masked(action: u32, aim_key: bool, aim_press: bool) -> bool {
 /// LT and the game picks the binoculars; from two sources the lock-on wins near people and they never come up.
 fn lockon_masked(action: u32, aim_key: bool, binoculars: bool) -> bool {
     binoculars && aim_key && action == lockon_hash()
+}
+
+fn taunt_hash() -> u32 {
+    static H: OnceLock<u32> = OnceLock::new();
+    *H.get_or_init(|| action_hash("INPUT_INTERACT_LOCKON_NEG"))
+}
+
+/// Whether a press of the taunt's key is the taunt alone: locked on to someone, with the taunt offered.
+fn taunting(live: &native_live::Live) -> bool {
+    let locks = |keys: Option<&Vec<u32>>| keys.is_some_and(|keys| keys.iter().any(|&vk| lockon_key(live, vk) && aim_key_down(live, vk)));
+    TAUNT_ACTIVE.load(Ordering::Relaxed) && (locks(live.actions.get(&lockon_hash()).map(|a| &a.keys)) || locks(live.buttons.get(&LT_SOURCE)))
+}
+
+/// The taunt's key is the enter vehicle key too (F). On a controller they are two buttons, so the game does not choose
+/// between them: beside a car, taunting someone also got in.
+fn taunt_masked(live: &native_live::Live, standin: Standin, vk: u32, taunting: bool) -> bool {
+    taunting && standin.button == TIP_SOURCE && standin.action != taunt_hash() && live.actions.get(&taunt_hash()).is_some_and(|a| a.keys.contains(&vk))
 }
 
 /// While aiming the mouse wheel is the scope's zoom: it does not also swap the items in the hands.
@@ -1766,6 +1771,10 @@ fn feed_mouse_buttons() {
         let mut down = captured && middle_seen().filter(|_| vk == 0x04).unwrap_or_else(|| unsafe { GetAsyncKeyState(vk) } < 0);
         // Nor when it went down as another thing's key, with a modifier.
         down &= crate::chords::held(vk as u32, key_down);
+        let physical = |vk: u32| unsafe { GetAsyncKeyState(vk as i32) } < 0;
+        if let Some(as_keypad) = keypad_mouse(KEYPAD_ACTIVE.load(Ordering::Relaxed), vk as u32, physical) {
+            down = captured && as_keypad;
+        }
         // Pool's aim: the left mouse is not the title's own button 0x1000 either (the power is RT's).
         down &= !(vk == 0x01 && stroke_aiming());
         // The gym's set: the left mouse does nothing and the right one is the set only (both triggers' depth).
@@ -2158,7 +2167,7 @@ fn bind_keyboard() {
     let keypad = keypad_on(|h| active.contains(&h), mouse_game());
     KEYPAD_PAD.store(keypad_pad_on(|h| active.contains(&h)), Ordering::Relaxed);
     if KEYPAD_ACTIVE.swap(keypad, Ordering::Relaxed) != keypad {
-        tracing::info!(on = keypad, "native input: keypad (keys, digits and the mouse as single steps)");
+        tracing::info!(on = keypad, "native input: keypad (the movement keys and Enter as single steps)");
     }
     let dial = !other && !keypad && dial_axes().iter().all(|h| active.contains(h));
     larp_game::prompts::hook::show_left_stick_as_mouse(dial);
@@ -2206,6 +2215,7 @@ fn bind_keyboard() {
     }
     FOOT_AIM_ACTIVE.store(active.contains(&action_hash("INPUT_AIM")), Ordering::Relaxed);
     LOCKON_ACTIVE.store(active.contains(&lockon_hash()), Ordering::Relaxed);
+    TAUNT_ACTIVE.store(active.contains(&taunt_hash()), Ordering::Relaxed);
     let fire = active.contains(&foot_fire_actions()[0]);
     if !FOOT_FIRE_ACTIVE.swap(fire, Ordering::Relaxed) && fire {
         static SAID: std::sync::Once = std::sync::Once::new();
@@ -3894,12 +3904,13 @@ fn feed_combos() {
     let all = VALUES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     native_live::read(|live| {
         let zoomed = aims_zoomed(live);
+        let taunting = taunting(live);
         for (n, standin) in all.iter().enumerate() {
             // In menus the mouse clicks the menu: no trigger on a mouse button.
             // Pool's aim: the fire button (left mouse) is the stroke only ([`native_pool`], on the stick), not
             // melee, vehicle fire or the rest of what the left mouse works: the title leaves the aim at any of them.
             let trigger = matches!(standin.button, LT_SOURCE | RT_SOURCE);
-            let down = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
+            let down = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !taunt_masked(live, *standin, vk, taunting) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
             let held = pool_table_camera(live, standin.action, front).or_else(|| crate::vehicle_menu::select(live, *standin)).unwrap_or_else(|| standin.held(live, !menu, menu || camera_menu, down)) || phone_pressed(live, *standin, phone_press) || (front && menu_click_pressed(*standin)) || crate::middle_finger::presses(standin.action);
             let analog_trigger = analog_vehicle_trigger(standin.action);
             let pad = pad_value(value_pad(n, *standin));
@@ -3978,10 +3989,11 @@ fn feed_action_buttons() {
         let aims = aim_press(AIM_PRESS.load(Ordering::Relaxed), aim_held, FOOT_AIM_ACTIVE.load(Ordering::Relaxed));
         AIM_PRESS.store(aims, Ordering::Relaxed);
         let zoomed = aims_zoomed(live);
+        let taunting = taunting(live);
         for (n, standin) in all.iter().enumerate() {
             // Pool's aim: the left mouse is the stroke only ([`feed_combos`]).
             let trigger = matches!(standin.button, LT_SOURCE | RT_SOURCE);
-            let key = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !swap_wheel_masked(standin.action, vk, aiming) && !hangup_masked(standin.action, aim_key(vk), aims) && !lockon_masked(standin.action, aim_key(vk), binoculars) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
+            let key = |vk: u32| crate::middle_finger::stands_for(live, Some(standin.button), vk) || (aim_key_down(live, vk) && !crate::middle_finger::masked(standin.action) && !crate::middle_finger::taken(live, standin.action, vk) && !crate::native_steer::masked(live, vk) && !crate::nitrous::masked(live, vk) && !photo_key_masked(live, vk) && !camera_menu_masked(live, standin.action, vk, camera_menu) && !phone_key_masked(live, vk, phone_held) && !crate::phone_overlay::takes(vk) && !swap_wheel_masked(standin.action, vk, aiming) && !hangup_masked(standin.action, aim_key(vk), aims) && !lockon_masked(standin.action, aim_key(vk), binoculars) && !shop_zoom_button(live, mirror, standin.action, vk) && !steady_masked(live, standin.button, vk, zoomed) && !taunt_masked(live, *standin, vk, taunting) && !((pool_aiming || gym_up) && vk == 0x01) && !(gym_up && vk == 0x02 && !trigger) && !pool_key_masked(standin.action, vk, pool_aiming)) || pool_tip_held(standin.action) || crate::native_steer::yaws(standin.action);
             let mut down = pool_table_camera(live, standin.action, front).or_else(|| crate::vehicle_menu::select(live, *standin)).unwrap_or_else(|| front && standin.held(live, captured, !captured || camera_menu, key)) || phone_pressed(live, *standin, phone_press) || (front && menu_click_pressed(*standin)) || crate::middle_finger::presses(standin.action);
             if front && let Some(held) = keypad_held(standin.action) {
                 down = held || phone_pressed(live, *standin, phone_press) || (down && standin.action == keypad_hashes().1);
@@ -4337,7 +4349,7 @@ mod steady_tests {
         assert_eq!(with_later_lines(&format!("{}{off}", "LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n"), &us), None, "taken off by the player");
         // A key of an action's own is the one its button has in that file.
         let new = with_later_lines("A = V, J\nX =\nB = Ctrl\n", &us).unwrap();
-        assert!(new.contains("\nINPUT_INTERACT_LOCKON_POS = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none\n"), "{new}");
+        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
         assert!(new.contains("\nINPUT_MINIGAME_QUIT = none, Ctrl\n") && new.contains("\nINPUT_COVER = none, Q\n"), "{new}");
         assert_eq!(with_later_lines("", &us), None);
     }
@@ -4734,6 +4746,17 @@ mod pointing_tests {
     }
 
     #[test]
+    fn the_taunt_key_does_not_also_enter_a_vehicle() {
+        let live = super::native_live::parse(super::DEFAULT_BINDINGS, super::pad_source);
+        let enter = super::Standin { button: super::TIP_SOURCE, action: 0, own: false };
+        let taunt = super::Standin { button: 0x3007, action: super::taunt_hash(), own: true };
+        assert!(super::taunt_masked(&live, enter, b'F'.into(), true));
+        assert!(!super::taunt_masked(&live, enter, b'F'.into(), false), "no one is locked on to");
+        assert!(!super::taunt_masked(&live, enter, b'E'.into(), true), "another key");
+        assert!(!super::taunt_masked(&live, taunt, b'F'.into(), true));
+    }
+
+    #[test]
     fn the_aim_key_hangs_up_only_when_it_does_not_aim() {
         let hang_up = action_hash("INPUT_PHONE_NOTIFICATION_REJECT");
         assert!(super::hangup_masked(hang_up, true, true));
@@ -4802,7 +4825,16 @@ mod pointing_tests {
 
 #[cfg(test)]
 mod keypad_tests {
-    use super::{action_hash, keypad_on};
+    use super::{action_hash, keypad_mouse, keypad_on};
+
+    #[test]
+    fn at_a_keypad_the_right_button_is_the_left_one() {
+        let right = |vk| vk == 0x02;
+        let left = |vk| vk == 0x01;
+        assert_eq!((keypad_mouse(true, 0x01, right), keypad_mouse(true, 0x02, right)), (Some(true), Some(false)));
+        assert_eq!((keypad_mouse(true, 0x01, left), keypad_mouse(true, 0x02, left)), (Some(false), Some(false)), "a left click does nothing");
+        assert_eq!((keypad_mouse(true, 0x04, left), keypad_mouse(false, 0x01, left)), (None, None));
+    }
 
     #[test]
     fn a_keypad_is_told_from_the_stick_games() {

@@ -100,6 +100,17 @@ fn fewer_ssr_samples() -> bool {
 /// samples, which show as grainy, soft water at 4K. Used where the file and the
 /// environment leave the option on the title's own value.
 /// `OMEGA_REFLECTION_DEFAULTS=0` keeps the console's values.
+fn raw_at_own_level() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("OMEGA_RAW_OWN_LEVEL").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("settings: test switch: raw reflections run at the chosen reflection quality, not held at Ultra");
+        }
+        on
+    })
+}
+
 fn omega_reflection_default(key: &str) -> Option<f64> {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let on = *ON.get_or_init(|| !std::env::var("OMEGA_REFLECTION_DEFAULTS").is_ok_and(|v| v.trim() == "0"));
@@ -171,8 +182,8 @@ impl Opt {
     // A live block may already contain our zero from native TAAU. Use
     // the original positive title choice or its documented default (1).
     fn block_value(&self, protect: bool, title: Option<f64>) -> Option<f64> {
-        // The title traces unfiltered reflections at that level only.
-        if self.def.key == "reflection_quality" && crate::beer::armed() {
+        // Upstream holds raw reflections at that level: the title traces them unfiltered there.
+        if self.def.key == "reflection_quality" && crate::beer::armed() && !raw_at_own_level() {
             return Some(3.0);
         }
         let value = self.written();

@@ -73,6 +73,17 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         why: "change-claw-why",
         lines: &[("INPUT_VEH_ARTICULATED_ARM_ATTACHMENT", Some("none, Mouse1"), "none, Space")],
     },
+    Migration {
+        version: "1.4.2",
+        title: "change-greet-taunt",
+        why: "change-greet-taunt-why",
+        lines: &[
+            ("INPUT_INTERACT_POS", Some("none, Space"), "none, R"),
+            ("INPUT_INTERACT_NEG", Some("none, R"), "none, F"),
+            ("INPUT_INTERACT_LOCKON_POS", Some("none, Space"), "none, R"),
+            ("INPUT_INTERACT_LOCKON_NEG", Some("none, R"), "none, F"),
+        ],
+    },
 ];
 
 /// `1.3.0` as numbers to compare; what does not read is 0.
@@ -123,7 +134,8 @@ pub(crate) fn pending(text: &str, moved: &Moved) -> Vec<KeyChange> {
         }
         let old = |l: &ChangedLine| match (&l.yours, &l.old) {
             (Some(yours), Some(old)) => same_keys(yours, old),
-            (None, None) => true,
+            // A line it lacks is no choice of theirs.
+            (None, _) => true,
             _ => false,
         };
         let custom = !lines.iter().all(old);
