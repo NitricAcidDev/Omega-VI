@@ -50,7 +50,7 @@ pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
     }
 
     for ancestor in resolved.ancestors() {
-        if ancestor.join(ROOT_MARKER).is_file() {
+        if ancestor.join(ROOT_MARKER).is_file() || ancestor.join(".omega-root").is_file() {
             return Err(PolicyError::InsideRepo {
                 path: path.to_path_buf(),
                 root: ancestor.to_path_buf(),
@@ -130,6 +130,14 @@ mod tests {
             ensure_outside_repo(path),
             Err(PolicyError::InsideRepo { .. })
         )
+    }
+
+    #[test]
+    fn omega_checkout_protects_sibling_workspaces_too() {
+        let dir = Scratch::new("omega-policy");
+        std::fs::write(dir.0.join(".omega-root"), b"").unwrap();
+        assert!(inside(&dir.0.join("runner/native-input/cache")));
+        assert!(inside(&dir.0.join("tools/cache")));
     }
 
     #[test]

@@ -1,5 +1,13 @@
 # Omega VI current issues
 
+## Repository guard verification (27 December)
+
+The native input tree lacks the runner's nested source marker. Its portable
+directory and cache tests accepted paths inside this checkout. Both runtime
+guards now also recognize the enclosing `.omega-root`, including for missing
+descendants and sibling folders. The full native workspace suite passed
+after the change. Keep both markers supported for standalone source copies.
+
 ## Reflection specks and motion (27 December)
 
 The previous layer counters sampled water and alpha only. The opt-in
