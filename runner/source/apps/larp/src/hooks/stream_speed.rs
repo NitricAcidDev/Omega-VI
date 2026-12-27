@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 enum Rule {
     Title,
     Soft,
+    Step,
     Off,
     #[cfg(feature = "diagnostics")]
     Force,
@@ -18,6 +19,7 @@ impl Rule {
     fn parse(value: Option<&str>) -> Self {
         match value.map(str::trim) {
             Some("soft") => Self::Soft,
+            Some("step") => Self::Step,
             Some("off") => Self::Off,
             #[cfg(feature = "diagnostics")]
             Some("force") => Self::Force,
@@ -34,10 +36,19 @@ impl Rule {
     }
 
     fn limit(self, wanted: u8, current: u8, large: bool, side: bool, pressure: u32, age_us: u64) -> u8 {
-        if self == Self::Soft && pressure == 0 && age_us <= 25_000 {
+        let clear = pressure == 0 && age_us <= score::MAX_UPGRADE_AGE_US;
+        if self == Self::Soft && clear {
             return wanted.min(if large { 3 } else { 2 });
         }
         let title = if !large { 0 } else if side { 1 } else { wanted.min(2) };
+        if self == Self::Step {
+            // A rising request can otherwise return a band below the current
+            // one. Keep the title's own grants, but allow one step of progress
+            // from the current band when there is room. Never raise a falling
+            // request (filtered by applies), or override the player's demand.
+            let next = current.saturating_add(u8::from(clear));
+            return wanted.min(title.max(next));
+        }
         // A transient backlog can postpone an upgrade, but must not undo
         // the preceding soft upgrade and force another load on recovery.
         if self == Self::Soft { title.max(current) } else { title }
@@ -77,13 +88,13 @@ extern "system" fn choose(wanted: u8, current: u8, object: usize) -> u32 {
     };
     // SAFETY: the mapped motion state's direction flag.
     let side = large && unsafe { ((state + 0x20) as *const u8).read_volatile() != 0 };
-    let (pressure, age) = if rule == Rule::Soft {
+    let (pressure, age) = if matches!(rule, Rule::Soft | Rule::Step) || score::enabled() {
         (larp_hle::cardmem::pressure_level(), score::oldest_us())
     } else {
         (0, 0)
     };
     let answer = rule.limit(wanted, current, large, side, pressure, age);
-    score::held(wanted - answer);
+    score::speed_decision(wanted, current, answer, pressure, age);
     u32::from(answer)
 }
 
@@ -102,7 +113,7 @@ pub(super) fn install(hash: &str, base: usize) {
         Ok(()) => {
             let _ = MOTION.set((base + m.motion, rule));
             if score_on { score::enable(); }
-            if rule == Rule::Soft { score::observe_queue(); }
+            if matches!(rule, Rule::Soft | Rule::Step) { score::observe_queue(); }
             tracing::info!(?rule, score_on, "stream speed: installed");
         }
         Err(e) => tracing::warn!("stream speed: motion rule unchanged: {e}"),
@@ -122,7 +133,7 @@ mod tests {
         assert_eq!(Rule::parse(Some("force")), Rule::Title);
         #[cfg(feature = "diagnostics")]
         assert_eq!(Rule::parse(Some("force")), Rule::Force);
-        for rule in [Rule::Title, Rule::Soft, Rule::Off] {
+        for rule in [Rule::Title, Rule::Soft, Rule::Step, Rule::Off] {
             assert!(!rule.applies(2, 3, || unreachable!()));
             assert!(!rule.applies(2, 2, || unreachable!()));
         }
@@ -135,6 +146,31 @@ mod tests {
         assert!(!Rule::Off.applies(3, 0, || unreachable!()));
         assert!(!Rule::Soft.applies(3, 0, || false));
         assert!(Rule::Title.applies(3, 0, || true));
+    }
+
+    #[test]
+    fn step_preserves_native_grants_without_demoting_a_rising_request() {
+        assert_eq!(Rule::parse(Some("step")), Rule::Step);
+        assert!(!Rule::Step.applies(3, 2, || false));
+        assert!(Rule::Step.applies(3, 2, || true));
+        for (large, side) in [(false, false), (true, true), (true, false)] {
+            for wanted in 1..=3 {
+                for current in 0..wanted {
+                    let native = Rule::Title.limit(wanted, current, large, side, 0, 0);
+                    let step = |pressure, age| Rule::Step.limit(wanted, current, large, side, pressure, age);
+                    assert_eq!(step(0, 25_000), native.max(current + 1));
+                    assert_eq!(step(0, 25_001), native.max(current));
+                    assert_eq!(step(1, 0), native.max(current));
+                    assert!(step(0, 0) <= wanted);
+                }
+            }
+        }
+        // Small objects can eventually reach the nearest band, even at speed.
+        let mut band = 0;
+        for expected in [1, 2, 3] {
+            band = Rule::Step.limit(3, band, false, false, 0, 0);
+            assert_eq!(band, expected);
+        }
     }
 
     #[test]

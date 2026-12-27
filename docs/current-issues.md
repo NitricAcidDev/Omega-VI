@@ -1,5 +1,17 @@
 # Omega VI current issues
 
+## Late detail at driving speed (27 December)
+
+The motion rule can demote an upgrade from resident band 2 to band 0 on
+small objects. The optional `LARP_STREAM_SPEED_RULE=step` keeps at least
+the current band and grants at least one upward step under zero pressure
+with the oldest queued read at most 25 ms old. It preserves larger grants.
+Unset restores the title rule. `LARP_STREAM_SCORE=1` separates motion holds,
+demotions, pressure and backlog. These count decisions including retries.
+Unit checks cover all rising bands and the queue threshold. Compare late
+and held seconds per km, demand, bytes, residency and visible arrival on
+a fixed drive. The log alone cannot tie a decision to a visible object.
+
 ## Raw layer hit repair (27 December)
 
 Synthetic D3D tests reproduced two faults. Missing water and glass hits

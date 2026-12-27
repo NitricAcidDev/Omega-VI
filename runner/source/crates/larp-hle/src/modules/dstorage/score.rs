@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 
 static SCORE: OnceLock<Mutex<Score>> = OnceLock::new();
 static HELD: AtomicU64 = AtomicU64::new(0);
+/// Same queue-age bound for the driving rule and its observations.
+pub const MAX_UPGRADE_AGE_US: u64 = 25_000;
+static SPEED: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static DROPPED: AtomicU64 = AtomicU64::new(0);
 static BARRIER_OVERRIDES: AtomicU64 = AtomicU64::new(0);
 static SYNC_OVERRIDES: AtomicU64 = AtomicU64::new(0);
@@ -43,9 +46,46 @@ pub fn enabled() -> bool {
     SCORE.get().is_some()
 }
 
-pub fn held(levels: u8) {
-    if levels != 0 && enabled() {
-        HELD.fetch_add(u64::from(levels), Relaxed);
+// Rising-band decisions happen before requests enter the I/O queue. A
+// texture that never gets a job cannot show up in late_level_s. Count
+// attempts (including retries), not unique objects or displayed textures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Speed {
+    Granted,
+    Partial,
+    Unchanged,
+    Demoted,
+    Clear,
+    Backlog,
+    Pressure,
+}
+
+fn classify_speed(wanted: u8, current: u8, answer: u8, pressure: u32, age_us: u64) -> (Speed, Option<Speed>) {
+    if answer >= wanted {
+        return (Speed::Granted, None);
+    }
+    let outcome = match answer.cmp(&current) {
+        std::cmp::Ordering::Greater => Speed::Partial,
+        std::cmp::Ordering::Equal => Speed::Unchanged,
+        std::cmp::Ordering::Less => Speed::Demoted,
+    };
+    let state = if pressure != 0 {
+        Speed::Pressure
+    } else if age_us > MAX_UPGRADE_AGE_US {
+        Speed::Backlog
+    } else {
+        Speed::Clear
+    };
+    (outcome, Some(state))
+}
+
+pub fn speed_decision(wanted: u8, current: u8, answer: u8, pressure: u32, age_us: u64) {
+    if !enabled() { return; }
+    let (outcome, held) = classify_speed(wanted, current, answer, pressure, age_us);
+    SPEED[outcome as usize].fetch_add(1, Relaxed);
+    if let Some(state) = held {
+        HELD.fetch_add(u64::from(wanted - answer), Relaxed);
+        SPEED[state as usize].fetch_add(1, Relaxed);
     }
 }
 
@@ -349,6 +389,7 @@ pub fn frame(driving: bool, moving: bool, position: Option<[f32; 4]>) {
     let sync_status = scalar_summary(&mut i.sync_status);
     let barrier_overrides = BARRIER_OVERRIDES.swap(0, Relaxed);
     let sync_overrides = SYNC_OVERRIDES.swap(0, Relaxed);
+    let speed = SPEED.each_ref().map(|count| count.swap(0, Relaxed));
     let total_us_hist = i.samples.each_ref().map(|rows| histogram(rows));
     let classes = i.samples.each_mut().map(|rows| {
         (rows.len(), [0, 1, 2, 3, 4].map(|column| percentiles(rows, column)))
@@ -357,6 +398,10 @@ pub fn frame(driving: bool, moving: bool, position: Option<[f32; 4]>) {
     tracing::info!(
         seconds, driving_s = i.driving, speed_rule_s = i.moving, metres = i.metres,
         late_level_s = i.late, held_band_s = i.held, pressure_band_s = i.dropped, per_km = ?per_km,
+        speed_granted = speed[Speed::Granted as usize], speed_partial = speed[Speed::Partial as usize],
+        speed_unchanged = speed[Speed::Unchanged as usize], speed_demoted = speed[Speed::Demoted as usize],
+        speed_held_clear = speed[Speed::Clear as usize], speed_held_backlog = speed[Speed::Backlog as usize],
+        speed_held_pressure = speed[Speed::Pressure as usize],
         read_Bps = (i.read as f64 / seconds) as u64, unpack_Bps = (i.unpacked as f64 / seconds) as u64,
         redecoded = i.repeated, oldest_us = i.oldest, cached = i.cached, unmatched = i.unmatched, open_steps = i.open,
         shield_raises = i.shield.raises, shield_charged_us = i.shield.charged.as_micros() as u64,
@@ -373,6 +418,16 @@ pub fn frame(driving: bool, moving: bool, position: Option<[f32; 4]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rising_speed_decisions_separate_holds_from_pressure_and_io_delay() {
+        use Speed::*;
+        assert_eq!(classify_speed(3, 2, 3, 1, 40_000), (Granted, None));
+        assert_eq!(classify_speed(3, 0, 2, 0, 25_000), (Partial, Some(Clear)));
+        assert_eq!(classify_speed(3, 2, 2, 0, 25_001), (Unchanged, Some(Backlog)));
+        assert_eq!(classify_speed(3, 2, 0, 0, 0), (Demoted, Some(Clear)));
+        assert_eq!(classify_speed(3, 2, 1, 1, 40_000), (Demoted, Some(Pressure)));
+    }
 
     #[test]
     fn parallel_reads_charge_only_the_last_path_and_split_cross_window_debt() {
