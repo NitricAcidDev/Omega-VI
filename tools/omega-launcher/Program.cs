@@ -288,5 +288,7 @@ internal sealed partial class Launcher : Form
         // The Kerosene Trailer Editor PR Test card's switch: off by default (experimental).
         bool TrailerTestOn = false, bool SkipSixMKeysWarning = false, bool? KeroseneSandboxOn = true, bool CustomModsOn = false, bool ViseOn = false,
         // Extra arguments for the game, one per row of the Settings list.
-        string[]? LaunchArgs = null);
+        string[]? LaunchArgs = null,
+        // Save backups (Web/Backend.SaveBackups.cs): copy changed saves before each start.
+        bool SaveBackupsOn = true);
 }

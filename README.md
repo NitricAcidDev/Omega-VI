@@ -202,6 +202,19 @@ Nightly, and until a roll back to Stable is done, it keeps the last Stable runne
 **Repair** checks the installed runner and can reinstall it. If an update requires a new shader cache,
 Home offers **Go to Warm-up** and **Do it later**.
 
+### Save backups
+
+Before each start the launcher copies the Story, Sandbox, VI-MP and ReVIvedMP saves that
+changed since the last backup. Turn this off with **Back up saves before playing** on Home's
+**Save backups** card, or make a copy yourself with **Back up now**. A failed backup shows a
+message and the game still starts.
+
+**Restore** puts one back while the game, installs and Warm-up are stopped. It checks the backup
+first and backs up the current saves before replacing them. Omega keeps the newest 20 automatic
+backups of each category and one a day for 14 days; manual backups and those made before a
+restore stay until you delete them. They are in `save-backups` in the active player profile's
+folder. SixM's saves, play time counts and settings files are not included.
+
 ### Shaders
 
 **Warm-up → Start warm-up** translates shaders and warms known pipelines for the selected
