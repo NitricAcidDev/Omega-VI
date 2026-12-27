@@ -7,6 +7,19 @@ apply. `<repo>` and `<locks>` are the places named there.
 State written at about 03:10 on 27 December, with `Main` at `fa1e6c70`. Check
 `git log`, `git worktree list` and this file again before relying on it.
 
+## Update: Codex takes every open item
+
+The owner asked for one large Codex task covering everything open. From now on
+Codex has C1 to C5 **and** the rows under "Claude threads keep": reflections and
+specks, trees, late texture loading, keys and glyphs. It works only on branch
+`codex-all` (`<repo>/../worktrees/codex-all`), which starts from `Main` plus
+`grab-glyph` and `raw-rays`.
+
+Claude threads that are still running: keep your own branches, and commit or push
+what you have when it is ready. Codex merges it; it does not rewrite your
+branches or edit your worktrees. Say in this file if an area must be left alone.
+The split below is the earlier state.
+
 ## Who has what
 
 ### Codex takes
