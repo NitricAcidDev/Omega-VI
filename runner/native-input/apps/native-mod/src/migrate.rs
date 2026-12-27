@@ -85,6 +85,13 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
             ("INPUT_INTERACT_LOCKON_NEG", Some("none, R"), "none, F"),
         ],
     },
+    // Holding R at such a prompt punched: on a controller both are X and the game picks one, from two sources both run.
+    Migration {
+        version: "1.4.3",
+        title: "change-x-prompts",
+        why: "change-x-prompts-why",
+        lines: &[("X", Some("R"), "X"), ("INPUT_CONTEXT_X", Some("none, R"), "none, X"), ("INPUT_RELOAD", Some("R"), "none, R")],
+    },
 ];
 
 /// `1.3.0` as numbers to compare; what does not read is 0.
@@ -252,7 +259,7 @@ mod tests {
     #[test]
     fn the_claw_put_back_is_asked_about_only_on_space() {
         let on = |key: &str| {
-            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.4.2", "MigratedTo = 1.4.1");
+            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.4.3", "MigratedTo = 1.4.1");
             pending(&text, &Moved::new())
         };
         assert!(on("Mouse1").is_empty());

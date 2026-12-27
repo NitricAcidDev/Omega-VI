@@ -4414,7 +4414,7 @@ mod steady_tests {
         assert_eq!(with_later_lines(&format!("{}{off}", "LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n"), &us), None, "taken off by the player");
         // A key of an action's own is the one its button has in that file.
         let new = with_later_lines("A = V, J\nX =\nB = Ctrl\n", &us).unwrap();
-        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
+        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_CONTEXT_X = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none, R\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
         assert!(new.contains("\nINPUT_MINIGAME_QUIT = none, Ctrl\n") && new.contains("\nINPUT_COVER = none, Q\n"), "{new}");
         assert_eq!(with_later_lines("", &us), None);
     }
@@ -4452,7 +4452,7 @@ mod steady_tests {
         let de = for_keyboard(DEFAULT_BINDINGS, &layout(b"YZ", &[0x5A, 0x59], 0xDC));
         has(&de, &["MoveUp = W", "DpadDown = Y", "INPUT_PLAYER_MENU = none, Z", "ItemPills = 0xDC"]);
         let dv = for_keyboard(DEFAULT_BINDINGS, &dvorak());
-        has(&dv, &["MoveUp = 0xBC", "MoveDown = O", "MoveLeft = A", "MoveRight = E", "X = P", "RB = 0xDE", "DpadDown = 0xBA", "BlinkerLeft = W", "BlinkerRight = V", "View = M", "Menu = L", "A = Space", "ItemPills = 0xC0"]);
+        has(&dv, &["MoveUp = 0xBC", "MoveDown = O", "MoveLeft = A", "MoveRight = E", "X = Q", "RB = 0xDE", "DpadDown = 0xBA", "BlinkerLeft = W", "BlinkerRight = V", "View = M", "Menu = L", "A = Space", "ItemPills = 0xC0"]);
         assert_eq!(for_keyboard(DEFAULT_BINDINGS, &moved_keys(|_| 0)), DEFAULT_BINDINGS, "not known");
         // Nothing but keys changes, and no two keys become one.
         for (moved, text) in [(azerty(), fr), (dvorak(), dv)] {
