@@ -1131,11 +1131,11 @@ struct Structure {
     /// The buffer it lies in: the [`Block`] of the title's structure memory its name lies in, or
     /// its [`Slab`]'s ([`lease`](Structure::lease)).
     resource: ID3D12Resource,
-    /// Its card address: its name for one the title allocates, its range's for a prebuilt one.
+    /// Its card address: its name in a block, its lease's address in a slab.
     gpu: u64,
     /// The host's size of it.
     size: u64,
-    /// Its range of a [`Slab`] for a rehydrate or an oversized bottom level.
+    /// Its range of a [`Slab`] for a rehydrate, an oversized BLAS or a private static BLAS.
     lease: Option<Arc<Lease>>,
     /// One the title allocates in a reserved [`Block`]: the span of its bytes ([`placed`]), held
     /// by the record, the top levels built over it ([`Holds`]) and every list and heap slot that
@@ -3467,8 +3467,8 @@ enum Placement {
     Slab,
 }
 
-fn needs_blas_slab(top: bool, range: u64, need: u64) -> bool {
-    !top && range != 0 && need > range
+fn needs_blas_slab(top: bool, range: u64, need: u64, private_blas: bool) -> bool {
+    !top && range != 0 && (private_blas || need > range)
 }
 
 /// Recheck the actual write after resolving an update against the current
@@ -3483,16 +3483,16 @@ fn build_write_size(flags: u32, full: u64, standing: Option<u64>, capacity: u64)
 #[test]
 fn oversized_blas_uses_slab_only_for_a_valid_short_allocation() {
     // Copy and subsequent update in issue 158 use the same title address and size.
-    assert!(needs_blas_slab(false, 39_168, 62_848));
-    assert!(!needs_blas_slab(false, 62_848, 62_848));
-    assert!(!needs_blas_slab(false, 0, 62_848));
-    assert!(!needs_blas_slab(true, 39_168, 62_848));
+    assert!(needs_blas_slab(false, 39_168, 62_848, false));
+    assert!(!needs_blas_slab(false, 62_848, 62_848, false));
+    assert!(!needs_blas_slab(false, 0, 62_848, false));
+    assert!(!needs_blas_slab(true, 39_168, 62_848, false));
 }
 
 /// Select backing for a valid title allocation. Reserved blocks need their tiles mapped
 /// before recording. A BLAS can use a slab because TLAS instance translation resolves its
 /// title address. A TLAS still needs to fit at its title address.
-fn placed(dest: u64, need: u64, top: bool, what: &'static str) -> Option<Placement> {
+fn placed(dest: u64, need: u64, top: bool, private_blas: bool, what: &'static str) -> Option<Placement> {
     let refuse = |why: Option<usize>| {
         if let Some(why) = why {
             C[why].fetch_add(1, Ordering::Relaxed);
@@ -3504,7 +3504,7 @@ fn placed(dest: u64, need: u64, top: bool, what: &'static str) -> Option<Placeme
         None | Some((_, 0, _)) => refuse(Some(C_UNPLACED)),
         // TLAS instance translation already maps every BLAS name to its host GPU address.
         // Keep the title's valid allocation as the name and store oversized BLAS bytes in a slab.
-        Some((_, range, _)) if needs_blas_slab(top, range, need) => Some(Placement::Slab),
+        Some((_, range, _)) if needs_blas_slab(top, range, need, private_blas) => Some(Placement::Slab),
         Some((_, range, _)) if need > range => {
             static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             if SAID.fetch_add(1, Ordering::Relaxed) < 8 {
@@ -4002,13 +4002,13 @@ struct Job {
     info: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO,
     /// The same layout signature is used at placement and when recording.
     geom_sig: u64,
-    /// Rehydrates and oversized bottom levels use a slab. Other builds
+    /// Rehydrates, private static and oversized bottom levels use a slab. Other builds
     /// retain the exact range checked by [`placed`] until recording.
     placement: Placement,
     /// Decided atomically with the write claim, before taking a snapshot.
     reuse_slab: bool,
     /// A build's: its range of the title's scratch buffer, the host address and the bytes
-    /// ([`title_scratch`]). `None` uses private scratch for rehydrates or a short TLAS range.
+    /// ([`title_scratch`]). `None` uses private scratch for rehydrates or short eligible ranges.
     scratch: Option<(u64, u64, ID3D12Resource)>,
     /// Where the title asks for the structure's compacted size (its post-build
     /// descriptions' destinations).
@@ -4079,10 +4079,11 @@ pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
                 None => (job.info.ResultDataMaxSizeInBytes, "a build"),
             };
             let scratch_need = job.scratch_size(standing.is_some());
-            let full_tlas = job.top && ready.rt_host.full_tlas_builds;
-            let Ok(scratch) = title_scratch(scratches[i as usize], &ordered_scratches, scratch_need, full_tlas)
+            let private_blas = static_blas(job.top, job.flags);
+            let allow_private = private_blas || (job.top && ready.rt_host.full_tlas_builds);
+            let Ok(scratch) = title_scratch(scratches[i as usize], &ordered_scratches, scratch_need, allow_private)
             else { continue };
-            let Some(placement) = placed(dest, need, job.top, what) else { continue };
+            let Some(placement) = placed(dest, need, job.top, private_blas, what) else { continue };
             job.placement = placement;
             job.scratch = scratch;
             jobs.push(job);
@@ -4123,8 +4124,8 @@ fn checked_title_scratch(gpu: u64, range: u64, need: u64) -> Option<(u64, u64)> 
 /// (`crate::shadow`, `owned_copy`), kept by the list it is used on; between batches that
 /// reuse the buffer the title puts an unordered access barrier, as on the console. Refused,
 /// counted, when missing, unowned or misaligned. A short range is refused
-/// except for full TLAS builds, which can use private scratch (Ok(None)).
-fn title_scratch(at: u64, all: &[u64], need: u64, full_tlas: bool) -> Result<Option<(u64, u64, ID3D12Resource)>, ()> {
+/// except for full TLAS and private static BLAS builds, which can use private scratch (Ok(None)).
+fn title_scratch(at: u64, all: &[u64], need: u64, allow_private: bool) -> Result<Option<(u64, u64, ID3D12Resource)>, ()> {
     if at == 0 {
         C[C_SCRATCH_NONE].fetch_add(1, Ordering::Relaxed);
         return Err(());
@@ -4143,7 +4144,7 @@ fn title_scratch(at: u64, all: &[u64], need: u64, full_tlas: bool) -> Result<Opt
     let left = copy.left(at);
     let range = scratch_range(all, at, left);
     let gpu = copy.gpu(at);
-    if private_tlas_scratch(full_tlas, gpu, range, need) {
+    if private_scratch(allow_private, gpu, range, need) {
         return Ok(None);
     }
     checked_title_scratch(gpu, range, need).ok_or(())?;
@@ -4154,8 +4155,8 @@ fn title_scratch(at: u64, all: &[u64], need: u64, full_tlas: bool) -> Result<Opt
 
 // A stale update-sized range cannot service a full build. Do not hide
 // missing or misaligned addresses, or admit short scratch on other paths.
-fn private_tlas_scratch(full_tlas: bool, gpu: u64, range: u64, need: u64) -> bool {
-    full_tlas && gpu != 0 && gpu.is_multiple_of(256) && range < need
+fn private_scratch(allow_private: bool, gpu: u64, range: u64, need: u64) -> bool {
+    allow_private && gpu != 0 && gpu.is_multiple_of(256) && range < need
 }
 
 fn update_scratch(full_tlas: bool, full: u64, update: u64) -> u64 {
@@ -4652,8 +4653,10 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
         discard(dest);
         return;
     };
-    // At the destination, in its block, when it fits the range the title gave it.
-    let Some(placement) = placed(dest, size, from.top, if compact.is_some() { "a compaction copy" } else { "a copy" }) else {
+    // Clones and compacted copies retain the source's layout, even across multiple copies.
+    let private_blas = static_blas(from.top, from.build_flags);
+    let what = if compact.is_some() { "a compaction copy" } else { "a copy" };
+    let Some(placement) = placed(dest, size, from.top, private_blas, what) else {
         return;
     };
     let (resource, gpu, span, lease) = match placement {
@@ -4676,7 +4679,8 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
         if from.top {
             instance_array(dest, f.len)
         } else {
-            previous.as_ref().filter(|s| !s.top).and_then(|s| s.range.clone())
+            // A TLAS holding the old lease must also keep its original position data.
+            previous.as_ref().filter(|s| !s.top && !private_blas).and_then(|s| s.range.clone())
                 .filter(|r| r.len >= f.len).or_else(|| allocate(f.len, f.triangles, false))
         }
     });
@@ -4863,6 +4867,9 @@ fn job(dest: u64, inputs: u64) -> Option<Job> {
         Ok(h) => h,
         Err(r) => return refuse(r),
     };
+    // Apply only to actual jobs, never the title's prebuild. The title keeps its existing
+    // allocator budget and names. size_job and record_jobs both see the private layout.
+    let flags = if static_blas(top, flags) { prefer_fast_trace(flags) } else { flags };
     let mut job = Job {
         dest,
         top,
@@ -5117,6 +5124,39 @@ fn describe(g: u64, stand_in: u64) -> Result<Described, Refusal> {
     Ok(Described { desc, index_format, vertex_format, transform, indices, vertices, ib, vb, stride, swap })
 }
 
+fn static_blas_requested(value: Option<&str>, global: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("1" | "on" | "true"))
+        && !matches!(global.map(str::trim), Some("0" | "off"))
+}
+
+fn private_static_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let enabled = static_blas_requested(
+            std::env::var("OMEGA_RT_STATIC_BLAS").ok().as_deref(),
+            std::env::var("LARP_RT_FAST_TRACE").ok().as_deref(),
+        );
+        if enabled {
+            tracing::info!("host ray tracing: OMEGA_RT_STATIC_BLAS enabled, static BLAS in fast-trace slabs");
+        }
+        enabled
+    })
+}
+
+fn static_blas_eligible(top: bool, flags: u32) -> bool {
+    !top && flags & (ALLOW_UPDATE | PERFORM_UPDATE) == 0
+}
+
+fn static_blas(top: bool, flags: u32) -> bool {
+    static_blas_eligible(top, flags) && private_static_enabled()
+}
+
+fn prefer_fast_trace(flags: u32) -> u32 {
+    let fast_build = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0 as u32;
+    let fast_trace = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0 as u32;
+    (flags & !fast_build) | fast_trace
+}
+
 /// Keep the traversal preference consistent between sizing, builds and updates.
 /// Default promotes TLAS (`top`) only: forcing `PREFER_FAST_TRACE` on static BLASes
 /// inflates their size by ~1.47x on NVIDIA, causing BLAS copies into the title's fixed
@@ -5140,13 +5180,7 @@ fn fast_trace_flags(top: bool, flags: u32) -> u32 {
         Mode::TlasOnly => top,
         Mode::All => top || flags & ALLOW_UPDATE == 0,
     };
-    if promote {
-        let fast_build = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0 as u32;
-        let fast_trace = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0 as u32;
-        (flags & !fast_build) | fast_trace
-    } else {
-        flags
-    }
+    if promote { prefer_fast_trace(flags) } else { flags }
 }
 
 /// Adapted from iceboerg00/larp-amd 5414ec2 via VGLALALA/vodka-rdna 6b35050
@@ -5306,7 +5340,7 @@ mod compaction_tests {
             for rebuild in [resolve(mismatch, true), resolve(None, true)] {
                 let size = build_write_size(rebuild, full, Some(compact), full).unwrap();
                 assert_eq!(size, full);
-                assert_eq!(needs_blas_slab(top, compact, size), !top);
+                assert_eq!(needs_blas_slab(top, compact, size, false), !top);
                 assert_eq!(build_write_size(rebuild, full, Some(compact), compact), None);
                 assert_eq!(build_write_size(rebuild, full, None, full - 1), None);
             }
@@ -5315,15 +5349,15 @@ mod compaction_tests {
 
     #[test]
     fn full_tlas_scratch_preserves_larger_updates_and_falls_back_only_for_short_ranges() {
-        use super::{private_tlas_scratch, update_scratch};
+        use super::{private_scratch, update_scratch};
         assert_eq!(update_scratch(true, 1024, 512), 1024);
         assert_eq!(update_scratch(true, 1024, 2048), 2048);
         assert_eq!(update_scratch(false, 1024, 512), 512);
-        assert!(private_tlas_scratch(true, 0x1000, 512, 1024));
-        assert!(!private_tlas_scratch(false, 0x1000, 512, 1024));
-        assert!(!private_tlas_scratch(true, 0x1000, 1024, 1024));
-        assert!(!private_tlas_scratch(true, 0, 512, 1024));
-        assert!(!private_tlas_scratch(true, 0x1001, 512, 1024));
+        assert!(private_scratch(true, 0x1000, 512, 1024));
+        assert!(!private_scratch(false, 0x1000, 512, 1024));
+        assert!(!private_scratch(true, 0x1000, 1024, 1024));
+        assert!(!private_scratch(true, 0, 512, 1024));
+        assert!(!private_scratch(true, 0x1001, 512, 1024));
     }
 
     #[test]
@@ -5726,7 +5760,9 @@ fn record(list: usize, jobs: Vec<Job>, rehydrate: bool) {
                 }
             }
         }
-        let passes = record_jobs(ready, l, jobs, rehydrate, &inputs);
+        let passes = record_in_order(jobs, private_static_enabled(), |job| job.top, |batch| {
+            record_jobs(ready, l, batch, rehydrate, &inputs)
+        });
         if passes {
             // Our passes set the compute root signature and pipeline.
             state.host_compute_lost();
@@ -5734,6 +5770,87 @@ fn record(list: usize, jobs: Vec<Job>, rehydrate: bool) {
     });
     if done.is_none() {
         C[C_NO_LIST].fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Each record_jobs call snapshots its TLAS input tables before publishing any builds.
+/// A newly relocated BLAS in the same call would otherwise have its old address (or none).
+/// End a batch before a TLAS following a BLAS. Keep the common single-level case allocation-free.
+fn record_in_order<T>(
+    jobs: Vec<T>, private_static: bool, top: impl Fn(&T) -> bool, mut record: impl FnMut(Vec<T>) -> bool,
+) -> bool {
+    if !private_static || !jobs.windows(2).any(|pair| !top(&pair[0]) && top(&pair[1])) {
+        return record(jobs);
+    }
+    let mut passes = false;
+    let mut batch = Vec::new();
+    for job in jobs {
+        if top(&job) && batch.last().is_some_and(|last| !top(last)) {
+            passes |= record(std::mem::take(&mut batch));
+        }
+        batch.push(job);
+    }
+    passes | record(batch)
+}
+
+#[cfg(test)]
+mod static_blas_tests {
+    use super::*;
+
+    #[test]
+    fn private_static_is_opt_in_and_respects_global_veto() {
+        for value in [None, Some(""), Some("0"), Some("off"), Some("unknown")] {
+            assert!(!static_blas_requested(value, None));
+        }
+        for value in ["1", "on", "true"] {
+            assert!(static_blas_requested(Some(value), None));
+            assert!(!static_blas_requested(Some(value), Some("0")));
+            assert!(!static_blas_requested(Some(value), Some(" off ")));
+        }
+    }
+
+    #[test]
+    fn fast_layout_preserves_compaction_and_skips_refits() {
+        let build = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0 as u32;
+        let trace = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0 as u32;
+        for flags in [0, build, trace, build | ALLOW_COMPACTION] {
+            assert!(static_blas_eligible(false, flags));
+            assert!(!static_blas_eligible(true, flags));
+            for update in [ALLOW_UPDATE, PERFORM_UPDATE, ALLOW_UPDATE | PERFORM_UPDATE] {
+                assert!(!static_blas_eligible(false, flags | update));
+            }
+            let promoted = prefer_fast_trace(flags);
+            assert_eq!(promoted, trace | (flags & ALLOW_COMPACTION));
+            assert_eq!(prefer_fast_trace(promoted), promoted);
+            assert_eq!(rehydrate_flags(promoted, false, false), promoted);
+        }
+    }
+
+    #[test]
+    fn private_build_clone_and_compacted_size_stay_in_slabs() {
+        for size in [62_848, 39_168, 20_480] {
+            assert!(needs_blas_slab(false, 39_168, size, true));
+            assert!(!needs_blas_slab(true, 39_168, size, true));
+            assert!(!needs_blas_slab(false, 0, size, true));
+        }
+    }
+
+    #[test]
+    fn instance_tables_follow_all_earlier_bottom_levels() {
+        let levels = vec![true, false, false, true, true, false, true];
+        for enabled in [false, true] {
+            let mut batches = Vec::new();
+            let passes = record_in_order(levels.clone(), enabled, |top| *top, |batch| {
+                batches.push(batch);
+                batches.len() == 1
+            });
+            assert!(passes);
+            assert_eq!(batches.len(), if enabled { 3 } else { 1 });
+            if enabled {
+                assert_eq!(batches, [vec![true, false, false], vec![true, true, false], vec![true]]);
+            }
+            assert_eq!(batches.concat(), levels);
+        }
     }
 }
 
@@ -6111,7 +6228,7 @@ fn record_jobs(
     // around the builds (several builds may share one block resource).
     let mut build_resources: Vec<ID3D12Resource> = Vec::new();
     // Each build's scratch: the title's (a host address) or a range of the layer's buffer (an
-    // offset in it, for a rehydrate or a short full-TLAS range).
+    // offset in it, for a rehydrate or a short eligible range).
     let mut build_memory = Vec::new();
     let mut scratch_len = 0u64;
     // The bottom levels' copies to write (job, range).
@@ -6374,7 +6491,7 @@ fn record_jobs(
     if descs.is_empty() {
         return finish_preparation();
     }
-    // Private scratch for rehydrates and short full-TLAS ranges.
+    // Private scratch for rehydrates and short eligible ranges.
     SCRATCH_MOST.fetch_max(scratch_len, Ordering::Relaxed);
     let scratch = if scratch_len == 0 {
         None

@@ -1,5 +1,15 @@
 # Omega VI current issues
 
+## Static BLAS experiment (27 December)
+
+`OMEGA_RT_STATIC_BLAS=1` builds non-refittable bottom levels for tracing
+in host slabs. Unset it to restore normal placement. `LARP_RT_FAST_TRACE=0`
+also vetoes the experiment. Copies keep private storage and a following
+top level takes its address snapshot after the bottom levels are published.
+Unit checks cover flags, placement and batch order. Compare RT shadow holes,
+missing instances, frame time, slab usage, transient memory and budget
+headroom before adopting it. No performance result yet.
+
 ## Rough raw reflections (27 December)
 
 The optional `OMEGA_RAW_ROUGH_MEAN=1` host pass averages valid, compatible
