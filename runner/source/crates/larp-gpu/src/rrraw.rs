@@ -125,12 +125,18 @@ impl Seen {
         frame: BootFrame,
         bound: Option<&Arc<HostTexture>>,
     ) -> Option<(BootFrame, Arc<HostTexture>, [u32; 2])> {
-        let of_frame = |pending: &BootFrame| *pending == frame;
+        let of_frame = |pending: &BootFrame| prepass_of(*pending, frame);
         let at = self.boot_prepass_rays.iter()
             .position(|(pending, rays, _)| of_frame(pending) && bound.is_some_and(|b| Arc::ptr_eq(rays, b)))
             .or_else(|| self.boot_prepass_rays.iter().rposition(|(pending, _, _)| of_frame(pending)))?;
         Some(self.boot_prepass_rays.remove(at))
     }
+}
+
+/// The previous frame can present between a prepass and its cull, which moves the sequence on by
+/// one (vodka-continued 69a68df2). The words still belong to the cull's frame.
+fn prepass_of(pending: BootFrame, frame: BootFrame) -> bool {
+    pending.generation == frame.generation && matches!(frame.sequence.checked_sub(pending.sequence), Some(0 | 1))
 }
 
 static SEEN: Mutex<Seen> = Mutex::new(Seen {
@@ -2149,5 +2155,15 @@ mod tests {
         assert_eq!([float(&bytes, 0x190), float(&bytes, 0x90)], [1.5, 0.25]);
         assert_eq!(float(&bytes, 0x74).to_bits(), 9, "an integer word survives the float carrier bit for bit");
         assert_ne!(word(&bytes, FRAME_VALUE - 4), 0xdead_beef, "the control: the neighbouring word is not the frame value");
+    }
+
+    #[test]
+    fn rr_raw_boot_prepass_rays_survive_one_present_in_same_generation() {
+        let frame = BootFrame { generation: 7, sequence: 1, id: 1, token: Token::STOCK };
+        assert!(prepass_of(frame, frame));
+        assert!(prepass_of(frame, BootFrame { sequence: 2, id: 2, ..frame }));
+        assert!(!prepass_of(frame, BootFrame { sequence: 3, id: 3, ..frame }));
+        assert!(!prepass_of(frame, BootFrame { sequence: 0, id: 0, ..frame }));
+        assert!(!prepass_of(frame, BootFrame { generation: 8, ..frame }));
     }
 }
