@@ -1,5 +1,18 @@
 # Omega VI current issues
 
+## Survey of other projects (27 December)
+
+Ported, **not yet built, tested or seen in game**: the maintained fork 1.1.3's guards for the frame
+pool wait, the frame-stall breakpoint and a missing script list, its title screen kind lookup guard
+(`LARP_KIND_LOOKUP_GUARD=0`), and larp's fix that makes a copy wait behind barriers which name no
+access (`OMEGA_COPY_WAITS=0`).
+
+Worth taking next, each needing its own port and a look in game: larp `6213241` (a view past a
+texture's last level reads black), `9b44792`, `3433829` and `b397d1a` (video memory kept after it was
+freed), `ef8cd85`, `528f363`, `93de064`, `65c09fb`, `29ac843` and `47007aa` (lamp and sun shadows,
+night lighting), and Fidelity's local light shadow fix (black squares). All GPL-3.0-or-later.
+None applies cleanly to this tree.
+
 ## Fixes ported from the maintained fork (27 December)
 
 Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit
