@@ -185,7 +185,11 @@
           <input id="qualityPresetName" type="text" placeholder="Preset name" maxlength="40" autocomplete="off" required>
           <button class="btn" type="submit">Save current settings</button>
         </form>
-        <p class="muted small">Adjust graphics in the tabs above, then save them for this player profile.</p>
+        <div class="quality-share">
+          <button class="btn ghost" type="button" id="exportQualityPreset">Export…</button>
+          <button class="btn ghost" type="button" id="importQualityPreset">Import…</button>
+        </div>
+        <p class="muted small">Adjust graphics in the tabs above, then save them for this player profile. Export… writes the current settings to a file you can share.</p>
       </div>
     </section>
     <p class="empty muted" id="noResults" hidden>No setting matches that search.</p>

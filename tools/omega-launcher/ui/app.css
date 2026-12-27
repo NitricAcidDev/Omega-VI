@@ -557,7 +557,8 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .quality-saved summary { width: fit-content; cursor: pointer; color: var(--muted); }
 .quality-saved ul { max-width: 400px; padding: 0; margin: 6px 0 0; list-style: none; }
 .quality-saved li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }
-.quality-saved li span { overflow-wrap: anywhere; }
+.quality-saved li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.quality-share { display: flex; gap: 8px; flex-wrap: wrap; }
 .quality-custom { display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .quality-custom p { margin: 0; }
 .quality-save input {

@@ -160,6 +160,9 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave
   reflection tuning, Ray Reconstruction and Neural Rendering as they are. The four presets follow
   those of the upstream runner's launcher (GPL-3.0).
+  Under Settings → Quality, **Export…** writes a saved preset or the current settings to a
+  `.omega-preset.json` file and **Import…** adds such a file to your list without applying it.
+  Only settings and values the launcher offers are taken from a file.
 - **Settings** lists every setting with search, grouped as display and upscaling, keyboard and
   mouse, lighting and materials, performance, runner and launch, and folders. A dot marks a
   setting changed from its default and its arrow sets it back. Edits made in the in-game F1 menu

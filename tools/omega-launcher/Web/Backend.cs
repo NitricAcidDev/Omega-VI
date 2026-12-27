@@ -123,6 +123,9 @@ internal sealed partial class Backend
             case "qualityPresetApply": return ApplyQualityPreset(args);
             case "qualityPresetSave": return SaveQualityPreset(args);
             case "qualityPresetRemove": return RemoveQualityPreset(args);
+            case "qualityPresetExport": return ExportQualityPreset(args);
+            case "qualityPresetImport": return ImportQualityPreset();
+            case "qualityPresetImportConfirm": return ConfirmQualityPresetImport(args);
             case "previewQuality": return SetPreviewQuality(args);
             case "previewSet": return SetPreviewGraphics(args);
             case "proMode": return SetProMode(args);

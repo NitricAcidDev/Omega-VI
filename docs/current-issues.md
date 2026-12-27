@@ -1,5 +1,16 @@
 # Omega VI current issues
 
+## Sharing quality presets (27 December)
+
+Settings → Quality can export a saved preset or the current settings to a file and import one.
+**Unverified:** not compiled or run. To check:
+
+- Build the launcher and run `tools/omega-launcher-tests`.
+- Export the current settings and a saved preset, then import both: names get a number, nothing
+  is applied until chosen, and the confirm box lists what is set and left out.
+- Edit a file to add an unknown key and a bad value: both are listed and neither is saved.
+- Buttons are off while the game runs, and cancelling either file dialog changes nothing.
+
 ## Fixes ported from the maintained fork (27 December)
 
 Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit

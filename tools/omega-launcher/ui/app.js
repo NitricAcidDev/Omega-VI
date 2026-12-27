@@ -911,6 +911,8 @@ function buildQualityPresets() {
     const name = $("#qualityPresetName");
     changeQualityPreset("qualityPresetSave", { name: name.value }, () => { name.value = ""; });
   };
+  $("#exportQualityPreset").onclick = () => changeQualityPreset("qualityPresetExport", { id: "", name: $("#qualityPresetName").value });
+  $("#importQualityPreset").onclick = () => changeQualityPreset("qualityPresetImport", {});
 }
 
 function renderQualityPresets() {
@@ -922,6 +924,8 @@ function renderQualityPresets() {
     picker.querySelector("button").disabled = disabled;
   }
   for (const button of $("#saveQualityPreset").elements) button.disabled = disabled;
+  $("#exportQualityPreset").disabled = disabled;
+  $("#importQualityPreset").disabled = disabled;
 }
 
 async function refreshQualityPresets() {
@@ -941,11 +945,14 @@ async function refreshQualityPresets() {
   const rows = $("#savedQualityPresetRows");
   rows.replaceChildren(...presets.map(preset => {
     const entry = el("li");
+    const share = el("button", "btn ghost", "Export…");
+    share.setAttribute("aria-label", "Export " + preset.name);
+    share.onclick = () => changeQualityPreset("qualityPresetExport", { id: preset.id });
     const remove = el("button", "btn ghost", "Remove");
     remove.setAttribute("aria-label", "Remove " + preset.name);
     remove.onclick = () => confirmBox({ title: "Remove quality preset?", text: preset.name,
       yes: "Remove", danger: true, cmd: "qualityPresetRemove", args: { id: preset.id } });
-    entry.append(el("span", null, preset.name), remove);
+    entry.append(el("span", null, preset.name), share, remove);
     return entry;
   }));
   renderQualityPresets();
