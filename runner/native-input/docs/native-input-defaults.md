@@ -56,7 +56,7 @@ The defaults give each action one key (or one mouse button), following the class
 - **Menu lines have no `none`.** `INPUT_FRONTEND_ACCEPT` / `INPUT_CURSOR_ACCEPT` are **LMB**, and `INPUT_FRONTEND_CANCEL` / `INPUT_CURSOR_CANCEL` are **RMB**. Without `none`, a controller's buttons and their keys (Space, Ctrl) still work in menus.
 - **Rebinding keeps it that way.** In the menu, a new key for a named action (not a menu one) writes `none, <key>`. A new key for a controller button line replaces its first key and keeps the others.
 
-A few default lines have no `none` because the action has no controller mapping to take keys from, or only adds to one: the wheel lines, `INPUT_RELOAD = R`, `INPUT_ACCURATE_AIM = Mouse3`, `INPUT_DUCK`, and the actions the bindings create a mapping for (`INPUT_VEH_PUSHBIKE_PEDAL`, `INPUT_VEH_PUSHBIKE_SPRINT`).
+A few default lines have no `none` because the action has no controller mapping to take keys from, or only adds to one: the wheel lines, `INPUT_ACCURATE_AIM = Mouse3`, `INPUT_DUCK`, and the actions the bindings create a mapping for (`INPUT_VEH_PUSHBIKE_PEDAL`, `INPUT_VEH_PUSHBIKE_SPRINT`).
 
 ---
 
@@ -139,7 +139,7 @@ These are the defaults of [`native-bindings.example.ini`](native-bindings.exampl
 | Close aim (sights / optic, while aiming) | MMB; `C` too (`RS`) | `INPUT_ACCURATE_AIM` |
 | Take cover | Q | `RB` |
 | Detonate | G | `INPUT_DETONATE` |
-| Reload | R | `X`, `INPUT_RELOAD` |
+| Reload | R | `INPUT_RELOAD` |
 | Attack | R | `INPUT_MELEE_ATTACK_LIGHT`, `INPUT_MELEE_ATTACK`, `INPUT_MELEE_ATTACK_COMBO`, `INPUT_MELEE_GRAPPLE_ATTACK_LIGHT`, `INPUT_MELEE_GRAPPLE_ATTACK`, `INPUT_MELEE_ATTACK_HEAVY`, `INPUT_MELEE_GRAPPLE_ATTACK_HEAVY`, `INPUT_MELEE_GRAPPLE_ATTACK_HOLD_ON`, `INPUT_MELEE_ATTACK_HOLD_ON` |
 | Grab | T | `INPUT_MELEE_GRAPPLE`, `INPUT_MELEE_GRAPPLE_HOLD_ON`, `INPUT_MELEE_GRAPPLE_AUTO_GRAB`, `INPUT_MELEE_GRAPPLE_RELEASE` |
 | Block / Dodge | Space | `INPUT_MELEE_BLOCK`, `INPUT_MELEE_COUNTER` |
@@ -499,7 +499,7 @@ The file can be edited while the game runs; it is read again within a moment (se
 | Vehicle jump | Space | `INPUT_VEH_JUMP` |
 | Prompt on the jump button | Space | `INPUT_CONTEXT_A` |
 | Prompt on the crouch button | Ctrl | `INPUT_CONTEXT_B` |
-| Prompt on the reload button | R | `INPUT_CONTEXT_X` |
+| Drop, clear (X button) | X | `X`, `INPUT_CONTEXT_X` |
 | Context action  (second) | Ctrl | `INPUT_CONTEXT_ACTION` |
 | Context action  (third) | Space | `INPUT_CONTEXT_ACTION_ALT` |
 | Context action  (fourth) | Left | `INPUT_CONTEXT_SECONDARY` |
