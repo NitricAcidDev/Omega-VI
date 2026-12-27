@@ -101,6 +101,26 @@
       </details>
     </div>
 
+    <div class="card runs-card" id="sessionCard">
+      <div class="card-head"><h3>Last session</h3><span class="chip" id="sessionChip">None recorded</span></div>
+      <p class="muted small" id="sessionEmpty">Play for at least a minute and close the game: the frame rates of the run appear here.</p>
+      <div class="session-stats" id="sessionStats" hidden></div>
+      <p class="muted small" id="sessionNote" hidden></p>
+      <details class="playtime-drop" id="sessionDrop" hidden>
+        <summary><span id="sessionSummary">History</span><span class="chev">›</span></summary>
+        <p class="muted small">Tick two sessions to compare them.</p>
+        <div class="session-scroll"><table class="runs"><thead><tr><th>Compare</th><th>Started</th><th class="num">Gameplay</th><th class="num">Base FPS</th><th class="num" id="sessionP99Head">99th percentile</th><th class="num">Slowest</th></tr></thead><tbody id="sessionRows"></tbody></table></div>
+        <div id="sessionCompare" hidden>
+          <table class="runs"><thead><tr><th></th><th id="sessionA">Earlier</th><th id="sessionB">Later</th><th class="num">Difference</th></tr></thead><tbody id="sessionDiff"></tbody></table>
+          <p class="muted small">Differences under about 15 % between runs are noise. Compare the same place and route, with the settings you mean to test as the only change.</p>
+        </div>
+      </details>
+      <div class="buttons" id="sessionButtons" hidden>
+        <button class="btn" id="sessionCopy">Copy as text</button>
+        <button class="btn" id="sessionClear">Clear history</button>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
       <div class="quick" id="previewQuick">

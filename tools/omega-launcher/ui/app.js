@@ -1758,6 +1758,98 @@ function renderPlaytime(p) {
     + (p.estimate ? " The total and your current save include about " + p.estimate + " estimated for play before the count began." : "");
 }
 
+/// Session FPS reports on Home (Backend.Sessions.cs). Base FPS: generated frames are not counted.
+const P99_TIP = "99th percentile time between presents, typical: each five-second log report has its own, and this is the middle of them, weighted by frames. It is not one figure over every frame of the session.";
+const sessionPicked = [];
+let sessionKey = "";
+function renderSessions(list) {
+  const key = JSON.stringify(list.map(s => s.id));
+  if (key === sessionKey) return;
+  sessionKey = key;
+  for (let i = sessionPicked.length - 1; i >= 0; i--) if (!list.some(s => s.id === sessionPicked[i])) sessionPicked.splice(i, 1);
+  const last = list[0];
+  $("#sessionChip").textContent = last ? last.when : "None recorded";
+  $("#sessionEmpty").hidden = !!last;
+  for (const id of ["#sessionStats", "#sessionNote", "#sessionDrop", "#sessionButtons"]) $(id).hidden = !last;
+  $("#sessionP99Head").title = P99_TIP;
+  if (last) {
+    const stat = (value, label, tip) => {
+      const box = el("div", "session-stat");
+      box.append(el("strong", null, value), el("span", "muted small", label));
+      if (tip) box.title = tip;
+      return box;
+    };
+    $("#sessionStats").replaceChildren(
+      stat(last.fps.toFixed(1), "Average base FPS", "Frames the game rendered, over the gameplay counted. Frame generation's added frames are not counted."),
+      stat(last.p99.toFixed(1) + " ms", "99th percentile frame time (typical)", P99_TIP),
+      stat(last.slowest.toFixed(1), "Slowest interval FPS", "The lowest average over one log report of about five seconds."),
+      stat(last.gameplay.toFixed(1) + " min", "Gameplay counted", "Menus, loading and very light scenes are left out."));
+    $("#sessionNote").textContent = "Base FPS, gameplay only. " + last.exit + "."
+      + (last.partial ? " The log was incomplete: this covers only part of the session." : "");
+  }
+  $("#sessionSummary").textContent = "History: " + list.length + (list.length === 1 ? " session" : " sessions");
+  $("#sessionRows").replaceChildren(...list.map(s => {
+    const tr = el("tr");
+    const tick = el("input");
+    tick.type = "checkbox";
+    tick.checked = sessionPicked.includes(s.id);
+    tick.setAttribute("aria-label", "Compare the session of " + s.when);
+    tick.onchange = () => {
+      const at = sessionPicked.indexOf(s.id);
+      if (at >= 0) sessionPicked.splice(at, 1);
+      if (tick.checked) sessionPicked.push(s.id);
+      // Two at most: the oldest tick makes way.
+      if (sessionPicked.length > 2) sessionPicked.shift();
+      $$("#sessionRows input").forEach((box, i) => { box.checked = sessionPicked.includes(list[i].id); });
+      renderSessionCompare(list);
+    };
+    const first = el("td");
+    first.append(tick);
+    tr.append(first, el("td", null, s.when + (s.partial ? " (part)" : "")), el("td", "num", s.gameplay.toFixed(1) + " min"),
+      el("td", "num", s.fps.toFixed(1)), el("td", "num", s.p99.toFixed(1) + " ms"), el("td", "num", s.slowest.toFixed(1)));
+    tr.title = s.settings.map(x => x.name + ": " + x.value).join("\n");
+    return tr;
+  }));
+  renderSessionCompare(list);
+}
+function renderSessionCompare(list) {
+  // The list is newest first: the earlier of the two goes on the left.
+  const two = list.filter(s => sessionPicked.includes(s.id)).reverse();
+  $("#sessionCompare").hidden = two.length !== 2;
+  if (two.length !== 2) return;
+  const [a, b] = two;
+  $("#sessionA").textContent = a.when;
+  $("#sessionB").textContent = b.when;
+  const row = (name, left, right, diff, cls) => {
+    const tr = el("tr", cls);
+    tr.append(el("td", null, name), el("td", null, left), el("td", null, right), el("td", "num", diff));
+    return tr;
+  };
+  const number = (name, key, unit) => {
+    const change = a[key] ? 100 * (b[key] - a[key]) / a[key] : 0;
+    return row(name, a[key].toFixed(1) + unit, b[key].toFixed(1) + unit,
+      (change > 0 ? "+" : "") + change.toFixed(0) + " %" + (Math.abs(change) < 15 ? " (noise)" : ""));
+  };
+  const settings = a.settings.map((x, i) => {
+    const other = (b.settings[i] || {}).value || "";
+    return row(x.name, x.value, other, x.value === other ? "" : "Differs", x.value === other ? "" : "differs");
+  });
+  $("#sessionDiff").replaceChildren(
+    number("Average base FPS", "fps", ""),
+    number("99th percentile frame time (typical)", "p99", " ms"),
+    number("Slowest interval FPS", "slowest", ""),
+    row("Gameplay counted", a.gameplay.toFixed(1) + " min", b.gameplay.toFixed(1) + " min", ""),
+    row("Runner", a.runner, b.runner, a.runner === b.runner ? "" : "Differs", a.runner === b.runner ? "" : "differs"),
+    ...settings);
+}
+$("#sessionCopy").onclick = () => {
+  const list = state.sessions || [];
+  const ids = sessionPicked.length ? [...sessionPicked] : list.slice(0, 1).map(s => s.id);
+  run("sessionsCopy", { ids });
+};
+$("#sessionClear").onclick = () => confirmBox({ title: "Clear session history?", text: "Removes every saved session report of this player profile.",
+  yes: "Clear history", danger: true, cmd: "sessionsClear" });
+
 /// The Achievements page: Meritline's catalog and progress (Backend.Achievements.cs).
 let achFilter = "all", achKey = "";
 function renderAchievements(a) {
@@ -1996,6 +2088,7 @@ function renderState() {
   $("#keroseneTrailerOn").disabled = !kt.canChange;
 
   renderPlaytime(s.playtime || {});
+  renderSessions(s.sessions || []);
   renderAchievements(s.achievements || {});
 
   const vs = s.vise || {};
@@ -2202,6 +2295,12 @@ function mock(id, cmd, args) {
   if (cmd === "ready") return reply({
     values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_PANEL: "0" },
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { trainer: true },
+      sessions: [
+        { id: "b", when: "27 Dec 2026, 20:10", minutes: 52, gameplay: 41.3, fps: 36.8, p99: 44.1, slowest: 27.4, exit: "Closed normally", runner: "V1160+2695e13", partial: false,
+          settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Hardware" }, { name: "Frame generation", value: "4x" }] },
+        { id: "a", when: "26 Dec 2026, 18:02", minutes: 24, gameplay: 18.6, fps: 31.2, p99: 52.6, slowest: 22.9, exit: "Closed normally", runner: "V1152+39c5acd", partial: true,
+          settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Off" }, { name: "Frame generation", value: "4x" }] },
+      ],
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
       build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });

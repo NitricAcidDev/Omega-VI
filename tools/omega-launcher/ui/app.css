@@ -493,6 +493,13 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .seg-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px 5px); transition: width var(--slow) var(--ease); }
 .seg-bar.small { height: 5px; }
 .runs-card { padding-bottom: 6px; }
+.session-stats { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-bottom: 8px; }
+.session-stat { display: flex; flex-direction: column; }
+.session-stat strong { font-size: 22px; font-weight: 600; }
+.session-scroll { max-height: 260px; overflow: auto; }
+#sessionCompare { margin-top: 12px; }
+.runs tr.differs td { color: var(--warn); }
+#sessionButtons { padding: 6px 0 10px; }
 .runs { width: 100%; border-collapse: collapse; font-size: 13px; }
 .runs th { text-align: left; font-weight: 400; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .runs td { padding: 10px 6px; border-bottom: 1px solid rgb(var(--line-rgb) / .08); }
