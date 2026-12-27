@@ -2,7 +2,7 @@
 
 ## Survey of other projects (27 December)
 
-Ported, **not yet built, tested or seen in game**: the maintained fork 1.1.3's guards for the frame
+Ported, built and tested offline (4,851 runner tests passed), **not seen in game**: the maintained fork 1.1.3's guards for the frame
 pool wait, the frame-stall breakpoint and a missing script list, its title screen kind lookup guard
 (`LARP_KIND_LOOKUP_GUARD=0`), and larp's fix that makes a copy wait behind barriers which name no
 access (`OMEGA_COPY_WAITS=0`).

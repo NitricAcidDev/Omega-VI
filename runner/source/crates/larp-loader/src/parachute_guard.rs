@@ -210,6 +210,10 @@ fn recover_for(base: usize, fault: &EXCEPTION_RECORD, ctx: &mut CONTEXT) -> bool
 }
 
 #[cfg(test)]
+#[path = "../../../scripts/tests/title_image.rs"]
+mod title_image;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
