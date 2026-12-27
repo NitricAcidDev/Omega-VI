@@ -54,7 +54,7 @@ use windows::core::Interface;
 use crate::console::Console;
 use crate::object::This;
 
-mod bias_mask;
+pub(crate) mod bias_mask;
 pub mod nr;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one

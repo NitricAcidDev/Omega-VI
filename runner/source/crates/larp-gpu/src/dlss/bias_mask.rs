@@ -58,6 +58,18 @@ pub(super) fn use_title() -> bool {
     policy().title_allowed()
 }
 
+// A readable glass pair is passed as the title mask after conversion.
+// Without one, a generated texture can only be the luminance fallback.
+fn needs_generated(mode: Policy, raw: bool, combining: bool) -> bool {
+    combining || mode.select(true, false, true, raw) == Source::Luminance
+}
+
+pub(crate) fn generate(raw: bool, combining: bool) -> bool {
+    static SKIP: OnceLock<bool> = OnceLock::new();
+    !*SKIP.get_or_init(|| std::env::var("OMEGA_RR_SKIP_UNUSED_MASK").as_deref() == Ok("1"))
+        || needs_generated(policy(), raw, combining)
+}
+
 pub(super) fn for_dispatch(
     rr: bool,
     title: Option<*mut c_void>,
@@ -82,6 +94,23 @@ pub(super) fn for_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skip_only_when_dispatch_cannot_consume_the_generated_mask() {
+        for mode in [Policy::Auto, Policy::Disabled, Policy::Title, Policy::Fallback] {
+            for raw in [false, true] {
+                assert!(needs_generated(mode, raw, true));
+                if !needs_generated(mode, raw, false) {
+                    for title in [false, true] {
+                        assert_eq!(mode.select(true, title, true, raw), mode.select(true, title, false, raw));
+                    }
+                }
+            }
+        }
+        assert!(!needs_generated(Policy::Auto, true, false));
+        assert!(needs_generated(Policy::Fallback, true, false));
+        assert!(needs_generated(Policy::Auto, false, false));
+    }
 
     #[test]
     fn default_uses_the_title_then_rr_luminance() {

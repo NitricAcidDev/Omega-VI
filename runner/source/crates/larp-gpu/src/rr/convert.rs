@@ -231,9 +231,10 @@ void scene(uint3 id) {
             bias = max(bias, saturate(transparency_in[id.xy]));
         }
         reactive_out[id.xy] = bias;
-        if ((flags & 256u) != 0u) {
-            color_out[id.xy] = float4(clean(color_in[id.xy].rgb), 1.0);
-        }
+    }
+    // Raw colour sanitization is independent of the optional bias mask.
+    if ((flags & 256u) != 0u) {
+        color_out[id.xy] = float4(clean(color_in[id.xy].rgb), 1.0);
     }
     float4 normal_texel = normals_in[id.xy];
     float3 albedo = albedo_in[id.xy].rgb;
@@ -1005,7 +1006,9 @@ pub(super) fn record(
     };
     let made = made(&host.device, kinds)?;
     let hit = hits.scene.is_some() || hits.water.is_some();
-    let mut outputs = targets(&host.device, render, [hit, color.is_some()])?;
+    let masks = crate::dlss::take_rr_masks();
+    let reactive = color.is_some() && crate::dlss::bias_mask::generate(raw, masks[1].is_some());
+    let mut outputs = targets(&host.device, render, [hit, reactive])?;
     outputs.color = color.filter(|_| raw).and_then(|color| color_target(&host.device, render, color));
     let present = [
         Some(&outputs.albedo),
@@ -1016,7 +1019,6 @@ pub(super) fn record(
         outputs.color.as_ref(),
     ];
     let table = Table::new(list, &host.device).map_err(|e| format!("failed creating RR guide descriptor heap: {e}"))?;
-    let masks = crate::dlss::take_rr_masks();
     make_views(&table, inputs, hits, color, &masks, water, &present);
     for (texture, _) in masks.iter().flatten() {
         list.keep(texture);
@@ -1027,13 +1029,15 @@ pub(super) fn record(
     let has = Has {
         hit,
         real: hits.real,
-        reactive: color.is_some(),
+        reactive,
         masks: masks.each_ref().map(Option::is_some),
         water: water.map(|w| w.turn),
         color: outputs.color.is_some(),
     };
     let writes: SmallVec<[&ID3D12Resource; 6]> = present.into_iter().flatten().collect();
+    crate::cardzones::own(list, "layer: RR guide conversion");
     run(list, (&made.root, &made.pso), &table, &constants(render, view, has), &writes);
+    crate::cardzones::own(list, "layer: after RR guide conversion");
     drop(writes);
     Ok(outputs)
 }
@@ -1154,13 +1158,19 @@ mod tests {
         for (write, guards) in [
             ("hit_out[id.xy] =", &["if ((flags & 1u) != 0u) {"][..]),
             ("reactive_out[id.xy] =", &["if ((flags & 2u) != 0u) {", mirror][..]),
-            ("color_out[id.xy] =", &["reactive_out[id.xy] = bias;\n        if ((flags & 256u) != 0u) {"][..]),
+            ("color_out[id.xy] =", &["// Raw colour sanitization is independent of the optional bias mask.\n    if ((flags & 256u) != 0u) {"][..]),
         ] {
             assert_eq!(SOURCE.matches(write).count(), guards.len(), "`{write}` only where guarded");
             for guard in guards {
                 assert!(block_after(guard).contains(write), "`{write}` sits under `{guard}`");
             }
         }
+    }
+
+    #[test]
+    fn raw_colour_cleanup_survives_a_skipped_reactive_mask() {
+        assert_eq!(Has { color: true, ..Has::default() }.flags(), 256);
+        assert!(!block_after("if ((flags & 2u) != 0u) {").contains("color_out["));
     }
 
     #[test]
