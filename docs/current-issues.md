@@ -1,5 +1,15 @@
 # Omega VI current issues
 
+## Raw layer hit repair (27 December)
+
+Synthetic D3D tests reproduced two faults. Missing water and glass hits
+could borrow a ray hidden by foreground depth. Glass also stepped one
+full-resolution pixel per ray on a half-resolution grid. The optional
+`OMEGA_RAW_VISIBLE_WATER_TAPS=1` and `OMEGA_RAW_VISIBLE_GLASS_TAPS=1`
+apply the centre visibility test to neighbours and correct the glass stride.
+Both default off. The fixtures do not establish the cause of night shimmer
+away from edges. Compare the same dock edge and moving panes in base frames.
+
 ## Static BLAS experiment (27 December)
 
 `OMEGA_RT_STATIC_BLAS=1` builds non-refittable bottom levels for tracing

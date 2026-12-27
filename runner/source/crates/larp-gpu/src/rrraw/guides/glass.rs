@@ -28,8 +28,19 @@ pub(crate) struct Inputs<'a> {
     pub diffuse_albedo: &'a ID3D12Resource,
 }
 
+fn visible_taps_source() -> String {
+    format!("#define RR_VISIBLE_GLASS_TAPS 1\n{SOURCE}")
+}
+
 fn pass() -> Result<&'static ComputePass, &'static str> {
-    cached_pass(&PASS, ROOT, SURFACE, SOURCE)
+    static REPAIR: OnceLock<Option<String>> = OnceLock::new();
+    let source = REPAIR.get_or_init(|| {
+        (std::env::var("OMEGA_RAW_VISIBLE_GLASS_TAPS").as_deref() == Ok("1")).then(|| {
+            tracing::info!("raw reflections: checking visibility of glass hit neighbours");
+            visible_taps_source()
+        })
+    });
+    cached_pass(&PASS, ROOT, SURFACE, source.as_deref().unwrap_or(SOURCE))
 }
 
 pub(crate) fn prepare() -> Result<(), &'static str> {
@@ -190,10 +201,20 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (!glass_traced(tap)) continue;
             float d = distance_in[tap].x;
             if (!isfinite(d) || d == 0.0) continue;
+#ifdef RR_VISIBLE_GLASS_TAPS
+            // A step in the half-size hit grid spans two render pixels. Keep
+            // the same subpixel, except in a partial cell on the bottom/right.
+            int stride = all(grid == size) ? 1 : 2;
+            int2 at = min(int2(size) - 1, int2(id.xy) + neighbors[i] * stride);
+#else
             int2 at = int2(id.xy) + neighbors[i];
+#endif
             if (any(at < 0) || any(at >= int2(size))) continue;
             uint2 candidate = layer_in[at];
             if (!glass_surface(candidate)) continue;
+#ifdef RR_VISIBLE_GLASS_TAPS
+            if (!(asfloat(candidate.y) >= depth_in[at] * 0.999)) continue;
+#endif
             float separation = dot(float2(neighbors[i]), float2(neighbors[i]));
             if (separation < best && dot(n, unpack_normal(candidate.x, false)) > 0.95) {
                 distance = d;
@@ -221,6 +242,51 @@ mod tests {
         tests::{Fixture, READ, bytes_u16, bytes_u32},
     };
     use crate::rrraw::guides::tests::camera;
+
+    #[test]
+    fn rrraw_glass_repair_checks_the_visible_pane_at_the_ray_grid_stride() {
+        let mut f = Fixture::new();
+        let stock = f.pass(ROOT, SURFACE, SOURCE);
+        let guarded = f.pass(ROOT, SURFACE, &visible_taps_source());
+        // Two pixels without hits, two hidden by scenery, one visible. The
+        // last ray covers a partial cell and should supply both missing hits.
+        let size = [5, 1];
+        let grid = [3, 1];
+        let panes = [0.8f32, 0.8, 0.3, 0.3, 0.8];
+        let layer = f.texture(
+            size, DXGI_FORMAT_R32G32_UINT, 8,
+            &bytes_u32(panes.into_iter().flat_map(|z| [0x0f7ffbff, z.to_bits()])), READ, false,
+        );
+        let depth = f.texture(
+            size, DXGI_FORMAT_R32_FLOAT, 4, &bytes_u32([0.5f32.to_bits(); 5]), READ, false,
+        );
+        let distance = f.texture(
+            grid, DXGI_FORMAT_R16G16_FLOAT, 4, &bytes_u16([0, 0, 0x4000, 0, 0x4400, 0]), READ, false,
+        );
+        let guide = |f: &mut Fixture| f.texture(
+            size, DXGI_FORMAT_R16G16B16A16_FLOAT, 8, &bytes_u16([0; 20]), GUIDES_READ, true,
+        );
+        let (specular, normals, albedo) = (guide(&mut f), guide(&mut f), guide(&mut f));
+        let hit = f.texture(size, DXGI_FORMAT_R16_FLOAT, 2, &bytes_u16([0x3c00; 5]), GUIDES_READ, true);
+        let reflector = f.texture(size, REFLECTOR_FORMAT, 4, &bytes_u32([0; 5]), GUIDES_READ, true);
+        let inputs = Inputs {
+            layer: &layer, scene_depth: &depth, distance: &distance, owners: None,
+            grid, diffuse_albedo: &albedo,
+        };
+        let targets = Targets { specular: &specular, normals: &normals, hit: &hit };
+        let bound = bindings(inputs, targets, size, &camera()).unwrap();
+        let [spec, norm, hit_view] = bound.guides;
+        let writes = [
+            spec, norm, hit_view, WriteView::texture(&reflector, size, REFLECTOR_FORMAT).unwrap(), bound.albedo,
+        ];
+        let [before, after] = [&stock, &guarded].map(|pass| {
+            f.dispatch(pass, &bound.reads, &writes, &bound.words, [1, 1], OutputState::Read);
+            f.read(&hit, 2, GUIDES_READ)
+        });
+        f.run();
+        assert_eq!(before.u16_words(), [0x4000, 0x4000, 0x3c00, 0x3c00, 0x4400]);
+        assert_eq!(after.u16_words(), [0x4400, 0x4400, 0x3c00, 0x3c00, 0x4400]);
+    }
 
     #[test]
     fn rrraw_glass_writes_front_reflector_depth_and_rejects_geometry_behind_scene() {

@@ -38,8 +38,21 @@ fn black_albedo() -> bool {
     *ON.get_or_init(|| !std::env::var("OMEGA_WATER_ALBEDO").is_ok_and(|v| v.trim() == "0"))
 }
 
+/// A missing hit may otherwise borrow a reflection from behind a boat or dock.
+/// Specialize the repair loop so the extra depth loads are absent by default.
+fn visible_taps_source() -> String {
+    format!("#define RR_VISIBLE_WATER_TAPS 1\n{SOURCE}")
+}
+
 fn pass() -> Result<&'static ComputePass, &'static str> {
-    cached_pass(&PASS, ROOT, SURFACE, SOURCE)
+    static REPAIR: OnceLock<Option<String>> = OnceLock::new();
+    let source = REPAIR.get_or_init(|| {
+        (std::env::var("OMEGA_RAW_VISIBLE_WATER_TAPS").as_deref() == Ok("1")).then(|| {
+            tracing::info!("raw reflections: checking visibility of water hit neighbours");
+            visible_taps_source()
+        })
+    });
+    cached_pass(&PASS, ROOT, SURFACE, source.as_deref().unwrap_or(SOURCE))
 }
 
 pub(crate) fn prepare() -> Result<(), &'static str> {
@@ -191,6 +204,12 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (!isfinite(d) || d == 0.0) continue;
             int2 at = int2(id.xy) + neighbors[i] * stride;
             if (any(at < 0) || any(at >= int2(size)) || !water_surface(water_in[at])) continue;
+#ifdef RR_VISIBLE_WATER_TAPS
+            // The owner and distance use the trace grid. Occlusion, like the
+            // centre test, is in full render pixels and uses reversed Z.
+            float tap_depth = water_depth_in[at];
+            if (!(tap_depth > 0.0 && tap_depth >= depth_in[at] * 0.999)) continue;
+#endif
             float separation = dot(float2(neighbors[i]), float2(neighbors[i]));
             if (separation < best) {
                 distance = d;
@@ -214,6 +233,66 @@ mod tests {
     };
     use crate::rrraw::guides::tests::camera;
     use windows::Win32::Graphics::Direct3D12::*;
+
+    #[test]
+    fn rrraw_water_repair_rejects_hidden_hits_on_full_and_half_grids() {
+        let mut f = Fixture::new();
+        let stock = f.pass(ROOT, SURFACE, SOURCE);
+        let guarded = f.pass(ROOT, SURFACE, &visible_taps_source());
+        for stride in [1usize, 2] {
+            // Five ray cells. Left to right: a hole, hidden water, a visible
+            // hit, zero depth, another hole. Both holes should find the middle.
+            let width = 5 * stride;
+            let size = [width as u32, 1];
+            let grid = [5, 1];
+            let water = f.texture(
+                size, DXGI_FORMAT_R8G8B8A8_UNORM, 4, &[0xff, 0xf7, 0xbf, 31].repeat(width), READ, false,
+            );
+            let depths = [0.8f32, 0.3, 0.8, 0.0, 0.8]
+                .into_iter().flat_map(|d| std::iter::repeat_n(d.to_bits(), stride));
+            let surface = f.texture(size, DXGI_FORMAT_R32_FLOAT, 4, &bytes_u32(depths), READ, false);
+            let scene = f.texture(
+                size, DXGI_FORMAT_R32_FLOAT, 4, &bytes_u32(vec![0.5f32.to_bits(); width]), READ, false,
+            );
+            let distances = f.texture(
+                grid, DXGI_FORMAT_R16G16_FLOAT, 4,
+                &bytes_u16([0, 0, 0x4000, 0, 0x4400, 0, 0x4800, 0, 0, 0]), READ, false,
+            );
+            let guide = |f: &mut Fixture| f.texture(
+                size, DXGI_FORMAT_R16G16B16A16_FLOAT, 8, &vec![0; 8 * width], GUIDES_READ, true,
+            );
+            let (specular, normals, albedo) = (guide(&mut f), guide(&mut f), guide(&mut f));
+            let hit = f.texture(
+                size, DXGI_FORMAT_R16_FLOAT, 2, &bytes_u16(vec![0x3c00; width]), GUIDES_READ, true,
+            );
+            let [distance_view, owner_view] = ray_views(&distances, None, size, grid).unwrap();
+            let reads = [
+                ReadView::texture(&water, DXGI_FORMAT_R8G8B8A8_UNORM),
+                depth_view(&surface, size).unwrap(),
+                depth_view(&scene, size).unwrap(),
+                distance_view, owner_view, ReadView::Raw(None),
+            ];
+            let [spec, norm, hit_view] = Targets { specular: &specular, normals: &normals, hit: &hit }
+                .views(size).unwrap();
+            let writes = [
+                spec, norm, hit_view,
+                WriteView::texture(&albedo, size, DXGI_FORMAT_R16G16B16A16_FLOAT).unwrap(),
+            ];
+            let constants = words(&camera(), size, grid, 0, 0);
+            let [before, after] = [&stock, &guarded].map(|pass| {
+                f.dispatch(pass, &reads, &writes, &constants, groups(size, 8), OutputState::Read);
+                f.read(&hit, 2, GUIDES_READ)
+            });
+            f.run();
+            let expand = |cells: [u16; 5]| {
+                cells.into_iter().flat_map(|v| std::iter::repeat_n(v, stride)).collect::<Vec<_>>()
+            };
+            assert_eq!(before.u16_words(), expand([0x4000, 0x3c00, 0x4400, 0x3c00, 0x4800]));
+            assert_eq!(after.u16_words(), expand([0x4400, 0x3c00, 0x4400, 0x3c00, 0x4400]));
+            // A fixture submits and closes its command list once.
+            f = Fixture::on_device(f.device.clone());
+        }
+    }
 
     #[test]
     fn rrraw_water_guide_keeps_occluded_pixels_and_decodes_x_from_the_low_12_bits_like_the_gbuffer_and_glass() {
