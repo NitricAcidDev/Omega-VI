@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 
 namespace OmegaLauncher.Web;
 
@@ -146,7 +145,6 @@ internal sealed partial class Backend
         };
     }
 
-    /// The save time and name in a slot's header blob; (0, null) when it is not one.
     private static long ReadModeSeconds(string root)
     {
         try
@@ -166,28 +164,8 @@ internal sealed partial class Backend
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    private static (long savedAt, string? label) ReadSaveHeader(string path)
-    {
-        try
-        {
-            using var stream = File.OpenRead(path);
-            if (stream.Length < 0x28) return (0, null);
-            using var header = new BinaryReader(stream);
-            stream.Position = 0x10;
-            long at = header.ReadUInt32();
-            stream.Position = 0x24;
-            var text = new StringBuilder();
-            while (stream.Position + 1 < stream.Length)
-            {
-                ushort unit = header.ReadUInt16();
-                if (unit == 0) break;
-                text.Append((char)unit);
-            }
-            string label = text.ToString().Trim();
-            return (at, label.Length > 0 ? label : null);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (0, null); }
-    }
+    /// The save time and name in a slot's header blob; (0, null) when it is not one.
+    private static (long savedAt, string? label) ReadSaveHeader(string path) => SaveBackups.ReadSlotHeader(path);
 
     private static string Hours(long seconds) =>
         seconds < 60 ? "under a minute" : $"{seconds / 3600} h {seconds / 60 % 60:00} m";

@@ -38,6 +38,21 @@ Known redaction gaps: a name or path wrapped across two lines (PowerShell
 errors in mod logs), other people's names with no label before them, server
 names without a port, and secrets with no key word or known format.
 
+## Save backups in the launcher (27 December)
+
+New and **unverified**: written while the game was running, so neither the launcher nor its
+tests have been compiled or run, and the policy check has not run either.
+The file work is in `tools/omega-launcher/SaveBackups.cs`, the launcher side in
+`Web/Backend.SaveBackups.cs`. To check:
+
+- Build the launcher and run `tools/omega-launcher-tests` (synthetic folders only) and
+  `cargo run -q --offline -p xtask -- policy`.
+- Start Story and Sandbox once each: a backup appears on Home, the start is not noticeably
+  slower, and a second start without a new save adds none unless the game rewrote its profile.
+- Restore an older Story backup with the game closed, load it in game, then restore the
+  **Before restore** backup and load that.
+- Restore is refused during the game, Warm-up and an install.
+
 ## Fixes ported from the maintained fork (27 December)
 
 Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit

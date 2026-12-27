@@ -107,6 +107,7 @@ internal sealed partial class Backend
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
+                _ = RefreshSaveBackups(recover: true);
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
             case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
@@ -138,14 +139,21 @@ internal sealed partial class Backend
             case "updateAllMods": return await ApplyModUpdates(null);
             case "updateMod": return await ApplyModUpdates(Str(args, "id"));
             case "viMpInstall": await ChangeViMpAsync(remove: false); return null;
-            case "viMpBrowse": return LaunchPreview(shadersOnly: false, viMpBrowser: true);
+            case "viMpBrowse":
+                await BackUpBeforePlaying();
+                return LaunchPreview(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove": await ChangeViMpAsync(remove: true); return null;
             case "revivedMpInstall":
                 // Reinstall keeps the installed version; moving to a newer one is the Updates card's job.
                 await ChangeRevivedMpAsync(remove: false, releaseVersion: RevivedMpInstalled ? ReadPinMarker(RevivedMpVersionFile) : null);
                 return null;
             case "revivedMpRemove": await ChangeRevivedMpAsync(remove: true); return null;
-            case "revivedMpOpen": return OpenRevivedMp();
+            case "revivedMpOpen":
+                await BackUpBeforePlaying();
+                return OpenRevivedMp();
+            case "saveBackupNow": return await BackUpSavesNow();
+            case "saveBackupRestore": return AskRestoreSaves(Str(args, "id"));
+            case "saveBackupRestoreGo": return await RestoreSaves(Str(args, "id"));
             case "sixMInstall": return await InstallSixMAsync();
             case "sixMOpen": return OpenSixM();
             case "sixMRemove": return OpenSixM(remove: true);
@@ -738,6 +746,7 @@ internal sealed partial class Backend
             shaderCacheNotice = ShaderCacheNotice(previewRunner) is not null,
             playtime = PlaytimeState(),
             sessions = SessionsState(),
+            saveBackups = SaveBackupsState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
             trueKeysDemo = TrueKeysState(gameDirectory, ready && LaunchIdle),
@@ -793,6 +802,8 @@ internal sealed partial class Backend
             ? request : null;
         try
         {
+            // While launchPending is set, so nothing else starts meanwhile. Never stops the start.
+            await BackUpBeforePlaying();
             // The logs open first: a locked log must not leave the game running unwatched.
             FileStream? stdout = null, stderr = null;
             if (start.RedirectStandardOutput)
@@ -924,6 +935,7 @@ internal sealed partial class Backend
         {
             // The start menu's ReVIvedMP tile closed the game to open Host or Join.
             for (int wait = 0; wait < 50 && RunnerIsRunning(); wait++) await Task.Delay(100);
+            await BackUpBeforePlaying();
             object? opened = OpenRevivedMp();
             string? toast = opened?.GetType().GetProperty("toast")?.GetValue(opened) as string;
             if (toast is not null) window.Emit("toast", toast);
@@ -1193,6 +1205,7 @@ internal sealed partial class Backend
             "revivedSaves" => Path.Combine(RevivedMpData, "saves"),
             "viMpSaves" => ViMpData,
             "sandboxSaves" => SoloSandboxRoot,
+            "saveBackups" => SaveBackupFolder,
             "customMods" => CustomModsFolder,
             "vise" => ViseUser,
             "cache" => PreviewCacheDirectory(),
@@ -1252,6 +1265,7 @@ internal sealed partial class Backend
     private object MoveStorage(string to)
     {
         if (RunnerIsRunning()) return new { toast = "Close the game before moving Omega's files." };
+        if (RestoringSaves) return new { toast = "Wait for the saves to be restored." };
         StorageLocation.Request(to);
         window.OnUi(window.Close);
         return new { };

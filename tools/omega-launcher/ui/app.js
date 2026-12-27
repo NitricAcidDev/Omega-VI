@@ -770,6 +770,8 @@ function buildHome() {
   game.id = "gamePath";
   $("#gamePath").replaceWith(game);
   $("#browseGame").onclick = () => run("browseGame");
+  $("#saveBackupsOn").onchange = e => set("SaveBackupsOn", e.target.checked);
+  $("#saveBackupNow").onclick = () => run("saveBackupNow");
   $("#openLogs").onclick = () => run("open", { what: "logs" });
   $("#launch").onclick = () => run("launch");
   const renameProfile = () => run("renamePlayerProfile", { name: $("#playerProfileName").value });
@@ -1858,6 +1860,33 @@ $("#sessionCopy").onclick = () => {
 $("#sessionClear").onclick = () => confirmBox({ title: "Clear session history?", text: "Removes every saved session report of this player profile.",
   yes: "Clear history", danger: true, cmd: "sessionsClear" });
 
+/// Save backups on Home (Backend.SaveBackups.cs). The rows are built again only when they change.
+let saveBackupsKey = "";
+function renderSaveBackups(b) {
+  const list = b.entries || [];
+  $("#saveBackupsOn").checked = raw("SaveBackupsOn") !== false;
+  $("#saveBackupsChip").textContent = b.restoring ? "Restoring…" : b.busy ? "Backing up…" : list.length ? "Last " + list[0].date : "No backups yet";
+  $("#saveBackupsChip").className = "chip " + (list.length ? "good" : "");
+  $("#saveBackupNow").disabled = !!b.busy;
+  $("#saveBackupNow").classList.toggle("busy", !!b.busy && !b.restoring);
+  $("#saveBackupsDrop").hidden = list.length === 0;
+  $("#saveBackupsSummary").textContent = list.length + (list.length === 1 ? " backup" : " backups");
+  const key = JSON.stringify([list, b.canRestore]);
+  if (key === saveBackupsKey) return;
+  saveBackupsKey = key;
+  $("#saveBackupsList").replaceChildren(...list.map(e => {
+    const tr = el("tr");
+    tr.append(el("td", null, e.save || "Unknown"), el("td", "mode mode-" + e.mode, e.modeLabel), el("td", "muted", e.date), el("td", "muted", e.reason), el("td", "num", e.size));
+    const cell = el("td", "num"), button = el("button", "btn", "Restore");
+    button.disabled = !b.canRestore;
+    button.setAttribute("aria-label", `Restore ${e.modeLabel} saves from ${e.date}`);
+    button.onclick = () => run("saveBackupRestore", { id: e.id });
+    cell.append(button);
+    tr.append(cell);
+    return tr;
+  }));
+}
+
 /// The Achievements page: Meritline's catalog and progress (Backend.Achievements.cs).
 let achFilter = "all", achKey = "";
 function renderAchievements(a) {
@@ -2097,6 +2126,8 @@ function renderState() {
 
   renderPlaytime(s.playtime || {});
   renderSessions(s.sessions || []);
+
+  renderSaveBackups(s.saveBackups || {});
   renderAchievements(s.achievements || {});
 
   const vs = s.vise || {};
@@ -2331,9 +2362,19 @@ function mock(id, cmd, args) {
       ],
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
-      build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
+      build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true },
+      saveBackups: { canRestore: true, entries: [
+        { id: "20261227-190312-000-story", mode: "story", modeLabel: "Story", date: "27 Dec 2026, 19:03", save: "(Autosave) Welcome to Vice City", reason: "Before playing", size: "4.6 MB" },
+        { id: "20261226-201500-000-sandbox", mode: "sandbox", modeLabel: "Sandbox", date: "26 Dec 2026, 20:15", save: "Building a Life", reason: "Manual", size: "1.2 MB" },
+        { id: "20261225-184210-000-story", mode: "story", modeLabel: "Story", date: "25 Dec 2026, 18:42", save: null, reason: "Before restore", size: "4.4 MB" }] },
+      trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
   if (cmd === "set") values[args.key] = args.value;
   if (cmd === "bugReportFiles") return reply({ files: ["report.txt", "settings.txt", "warmup.txt", "game-stderr.log", "description.txt (only if you write something below)"] });
   if (cmd === "bugReportSave") return reply({ saved: true, toast: "Preview only: nothing was saved." });
+
+  if (cmd === "saveBackupRestore") {
+    const b = state.saveBackups.entries.find(e => e.id === args.id);
+    return reply({ confirm: { title: `Restore ${b.modeLabel} saves?`, text: `This puts back the ${b.modeLabel} saves from ${b.date}.`, yes: "Restore" } });
+  }
   reply(null);
 }
