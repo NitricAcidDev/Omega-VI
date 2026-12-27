@@ -22,6 +22,22 @@ comparison, **Copy as text** and **Clear history** work. The gameplay limit
 (1,500 draws a frame) leaves out light scenes and was picked from one log. A
 launcher closed before the game records nothing for that run.
 
+## Create bug report (27 December)
+
+System has a **Create bug report** button: an allowlisted, redacted ZIP
+(`Web/BugReport.cs`, `Web/LogRedactor.cs`). **Unverified: not compiled, no
+tests run, never opened.** To check:
+
+- Build the launcher and run `tools/omega-launcher-tests`.
+- Make a report with the game closed and one while it runs; read every file
+  for names, paths and addresses, and confirm driver and game versions,
+  addresses and module+offset are still there.
+- The dialog, the folder picker and the Explorer reveal.
+
+Known redaction gaps: a name or path wrapped across two lines (PowerShell
+errors in mod logs), other people's names with no label before them, server
+names without a port, and secrets with no key word or known format.
+
 ## Fixes ported from the maintained fork (27 December)
 
 Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit

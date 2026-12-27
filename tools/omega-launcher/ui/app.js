@@ -1689,6 +1689,7 @@ function buildSystem() {
   $("#deferShaderCacheNotice").onclick = () => run("deferShaderCacheNotice");
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
+  buildBugReport();
   $$(".u-check").forEach(b => b.onclick = () => {
     if (b.closest("#page-home")) $("#homeUpdateNote").hidden = false;
     run("checkUpdates");
@@ -2249,6 +2250,26 @@ $("#modalNo").onclick = () => closeModal(false);
 $("#modal").addEventListener("cancel", e => { e.preventDefault(); closeModal(false); });
 $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) closeModal(false); });
 
+// System → Create bug report: shows what goes in, then the window asks for a folder.
+function buildBugReport() {
+  const dialog = $("#bugDialog"), save = $("#bugSave");
+  $("#bugReport").onclick = () => call("bugReportFiles").then(r => {
+    $("#bugFiles").replaceChildren(...r.files.map(name => el("li", null, name)));
+    save.disabled = false;
+    dialog.showModal();
+    $("#bugDescription").focus();
+  }, e => toast(e.message));
+  $("#bugCancel").onclick = () => dialog.close();
+  save.onclick = () => {
+    save.disabled = true;
+    call("bugReportSave", { description: $("#bugDescription").value }).then(r => {
+      handle(r);
+      save.disabled = false;
+      if (r && r.saved) { $("#bugDescription").value = ""; dialog.close(); }
+    }, e => { save.disabled = false; toast(e.message); });
+  };
+}
+
 // The release number on Stable, the commit count and commit on Nightly.
 function showVersions(build) {
   if (!build) return;
@@ -2312,5 +2333,7 @@ function mock(id, cmd, args) {
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
       build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
   if (cmd === "set") values[args.key] = args.value;
+  if (cmd === "bugReportFiles") return reply({ files: ["report.txt", "settings.txt", "warmup.txt", "game-stderr.log", "description.txt (only if you write something below)"] });
+  if (cmd === "bugReportSave") return reply({ saved: true, toast: "Preview only: nothing was saved." });
   reply(null);
 }

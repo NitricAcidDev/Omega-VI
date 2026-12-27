@@ -12,6 +12,8 @@
     <Compile Include="../omega-launcher/Web/SessionReport.cs" Link="SessionReport.cs" />
     <Compile Include="../omega-launcher/Web/RunnerEnvironment.cs" Link="RunnerEnvironment.cs" />
     <Compile Include="../omega-launcher/Web/GpuCrashDetails.cs" Link="GpuCrashDetails.cs" />
+    <Compile Include="../omega-launcher/Web/LogRedactor.cs" Link="LogRedactor.cs" />
+    <Compile Include="../omega-launcher/Web/BugReport.cs" Link="BugReport.cs" />
     <Compile Include="../omega-launcher/Web/GameArguments.cs" Link="GameArguments.cs" />
     <Compile Include="../omega-launcher/Web/ReflectionTuning.cs" Link="ReflectionTuning.cs" />
     <Compile Include="../omega-launcher/Web/QualityRestore.cs" Link="QualityRestore.cs" />
