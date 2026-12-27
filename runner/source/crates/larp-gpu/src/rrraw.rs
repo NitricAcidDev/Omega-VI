@@ -101,7 +101,11 @@ impl BootView {
 
 struct Seen {
     rays: PerToken<Result<Arc<HostTexture>, &'static str>>,
-    boot_prepass_rays: Option<(BootFrame, Arc<HostTexture>, [u32; 2])>,
+    /// Ray words of the frame's prepasses that no dispatch has taken yet. The title can record
+    /// another prepass ahead of the first one's cull.
+    boot_prepass_rays: Vec<(BootFrame, Arc<HostTexture>, [u32; 2])>,
+    /// The frame whose cull took its ray words.
+    boot_culled: Option<BootFrame>,
     boot_rays: Option<(u64, [u32; 2], ID3D12Resource)>,
     boot_views: Vec<BootView>,
     traces: Vec<Traced>,
@@ -109,18 +113,30 @@ struct Seen {
 }
 
 impl Seen {
-    fn take_boot_prepass_rays(&mut self, frame: BootFrame) -> Option<(BootFrame, Arc<HostTexture>, [u32; 2])> {
-        if self.boot_prepass_rays.as_ref().is_some_and(|(pending, _, _)| *pending == frame) {
-            self.boot_prepass_rays.take()
-        } else {
-            None
-        }
+    fn put_boot_prepass_rays(&mut self, frame: BootFrame, rays: Arc<HostTexture>, grid: [u32; 2]) {
+        self.boot_prepass_rays.retain(|(pending, held, _)| *pending == frame && !Arc::ptr_eq(held, &rays));
+        self.boot_prepass_rays.push((frame, rays, grid));
+    }
+
+    /// Those of `frame` that are `bound`, else the newest of the frame's: the cull tells the two
+    /// apart and refuses the frame.
+    fn take_boot_prepass_rays(
+        &mut self,
+        frame: BootFrame,
+        bound: Option<&Arc<HostTexture>>,
+    ) -> Option<(BootFrame, Arc<HostTexture>, [u32; 2])> {
+        let of_frame = |pending: &BootFrame| *pending == frame;
+        let at = self.boot_prepass_rays.iter()
+            .position(|(pending, rays, _)| of_frame(pending) && bound.is_some_and(|b| Arc::ptr_eq(rays, b)))
+            .or_else(|| self.boot_prepass_rays.iter().rposition(|(pending, _, _)| of_frame(pending)))?;
+        Some(self.boot_prepass_rays.remove(at))
     }
 }
 
 static SEEN: Mutex<Seen> = Mutex::new(Seen {
     rays: PerToken::new(),
-    boot_prepass_rays: None,
+    boot_prepass_rays: Vec::new(),
+    boot_culled: None,
     boot_rays: None,
     boot_views: Vec::new(),
     traces: Vec::new(),
@@ -804,10 +820,11 @@ fn boot_dispatched(list: &HostList, frame: BootFrame, role: Role, lookup: Lookup
             return false;
         }
         Role::Cull => {
-            let pending = seen().take_boot_prepass_rays(frame);
+            let bound = input(lookup, CULL_RAYS, "the culled ray words are not bound");
+            let pending = seen().take_boot_prepass_rays(frame, bound.as_ref().ok().map(|bound| &bound.copy));
             if let Some((_, rays, grid)) = pending {
                 let save = || {
-                    let bound = input(lookup, CULL_RAYS, "the culled ray words are not bound")?;
+                    let bound = bound?;
                     if !Arc::ptr_eq(&bound.copy, &rays) {
                         return Err("the culled ray words are not the ones of the prepass");
                     }
@@ -815,7 +832,10 @@ fn boot_dispatched(list: &HostList, frame: BootFrame, role: Role, lookup: Lookup
                     copy_to_stable(list, (&rays, bound.binding), &target, grid, DXGI_FORMAT_R32_UINT)
                 };
                 match save() {
-                    Ok(()) => state::boot_producer(list, frame, Producer::Rays),
+                    Ok(()) => {
+                        seen().boot_culled = Some(frame);
+                        state::boot_producer(list, frame, Producer::Rays);
+                    }
                     Err(why) => {
                         blocked(why);
                         state::boot_refused(list, frame, why);
@@ -857,7 +877,7 @@ fn remember_boot_prepass(frame: BootFrame, render: [u32; 2], lookup: Lookup<'_>)
     let grid = trace_grid(render);
     let rays = input(lookup, RAYS, "the opaque ray words are unavailable")?;
     // Cull rewrites the ray words in place. Keep the source until that dispatch.
-    seen().boot_prepass_rays = Some((frame, rays.copy, grid));
+    seen().put_boot_prepass_rays(frame, rays.copy, grid);
     Ok(())
 }
 
@@ -910,7 +930,11 @@ fn boot_opaque_rays(
     extent: [u32; 2],
 ) -> Result<(ID3D12Resource, Option<Arc<HostTexture>>), &'static str> {
     hit::list2(&list.list)?;
-    let pending = seen().take_boot_prepass_rays(frame);
+    let pending = {
+        let mut seen = seen();
+        // After a cull, what is left of the frame's prepasses is another one's.
+        if seen.boot_culled == Some(frame) { None } else { seen.take_boot_prepass_rays(frame, None) }
+    };
     if let Some((_, rays, _)) = pending {
         state::boot_producer(list, frame, Producer::Rays);
         Ok((rays.texture.clone(), Some(rays)))
@@ -1685,7 +1709,8 @@ fn drop_held() {
     guides::clear();
     let mut seen = seen();
     seen.rays.clear();
-    seen.boot_prepass_rays = None;
+    seen.boot_prepass_rays.clear();
+    seen.boot_culled = None;
     seen.boot_rays = None;
     seen.boot_views.clear();
     seen.traces.clear();
