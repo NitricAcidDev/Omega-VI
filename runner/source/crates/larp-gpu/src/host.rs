@@ -12631,6 +12631,15 @@ fn late_threads() {
     });
 }
 
+/// Releases the submission lock before a flow-control wait on the flight line
+/// ([`relay_wait`]): once a flight has joined [`Line`] in submission order,
+/// holding the lock across the wait would block [`settle_now`] callers and
+/// the landing helper behind the line. Kept as a named operation so the
+/// lock-release ordering is directly testable without a device.
+fn release_submission_lock<T>(submitted: T) {
+    drop(submitted);
+}
+
 /// With [`late`]: waits until `done` says so of the line, looked at each
 /// time flights have landed. Counted as a settle for `why`, and its time
 /// as waiting for the card. The caller may hold the submission lock: the
@@ -17071,11 +17080,13 @@ impl Host {
     /// for reuse then, as a queue does for the lists it ran.
     pub(crate) fn execute_late(&self, lists: Vec<crate::list::Detached>, order: Vec<usize>, queue: usize, after: [u64; 2]) {
         let _releases = ReleaseScope::enter();
-        drop(self.execute_late_group(lists, order, queue, after, None));
+        drop(self.execute_late_group(lists, order, queue, after, None, false));
     }
 
-    /// Split title submissions keep the submission lock across the groups
-    /// so other queues cannot insert work between their sends.
+    /// Split title submissions keep the submission lock across groups when
+    /// `keep_lock` is true and the flight line is not full, so other queues
+    /// cannot insert work between their sends. Before blocking on `LineWait`
+    /// (`most`), or when `keep_lock` is false, the lock is released first.
     fn execute_late_group<'a>(
         &'a self,
         lists: Vec<crate::list::Detached>,
@@ -17083,10 +17094,11 @@ impl Host {
         queue: usize,
         after: [u64; 2],
         submitted: Option<SubmissionGuard<'a>>,
+        keep_lock: bool,
     ) -> Option<SubmissionGuard<'a>> {
         if order.is_empty() {
             crate::list::recycle(lists, &order);
-            return submitted;
+            return if keep_lock { submitted } else { None };
         }
         // The profiler's zones of what is done here around the submission.
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Join);
@@ -17143,6 +17155,20 @@ impl Host {
             items.extend(sent.writes.into_iter().map(|(at, what, bytes, mark)| Late::Write(at, what, bytes, mark)));
             *flying >= LATE_MOST
         };
+        // The flight is already joined to the line in submission order; the
+        // lock's ordering job is done for this group. Release it before any
+        // back-pressure wait below (or when no follow-up split group needs
+        // continuity): holding it across LineWait makes every observer that
+        // needs the submission lock (Present's settle path and the landing
+        // helper) wait behind the line, turning a slow card batch into a
+        // CardWait <-> LineWait lock-order stall. The relay never takes this
+        // lock, and the line update above is what orders the flight.
+        let kept = if most || !keep_lock {
+            release_submission_lock(submitted);
+            None
+        } else {
+            Some(submitted)
+        };
         LATE_STATS[0].fetch_add(1, Ordering::Relaxed);
         RELAY_MOVED.notify_one();
         crate::submitzones::to(crate::submitzones::Place::Most);
@@ -17155,7 +17181,7 @@ impl Host {
         // (The lists of landed flights are reset by the lander, which each
         // landing wakes: not here, on the thread the frame waits for, nor
         // on the relay, whose landings every settle waits for.)
-        Some(submitted)
+        kept
     }
 
     /// Runs `list`, a closed list of frame generation's
@@ -28324,5 +28350,62 @@ mod fault_address_tests {
         assert!(fault_in(raw, source).ends_with("below its source)"));
         let va = sign_extended_fault(raw).unwrap_or(raw);
         assert_eq!(fault_in(va, source), " (fault at source +0x40000)");
+    }
+}
+
+#[cfg(test)]
+mod line_wait_lock_tests {
+    use super::{SubmissionGuard, release_submission_lock};
+    use std::sync::mpsc;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::time::Duration;
+
+    /// Models the CardWait <-> LineWait ordering: the submit-queue thread joins
+    /// a full flight line under the submission lock, then blocks waiting for
+    /// the line to drain (`relay_wait(WHY_LIST_LIMIT)`). While LineWait is parked,
+    /// the relay/landing observers must still be able to take the submission
+    /// lock; the waiter must release it before entering the line wait, not
+    /// after line pressure drops.
+    #[test]
+    fn line_wait_does_not_hold_the_submission_lock_before_relay_lands() {
+        let submission = Arc::new(Mutex::new([0u64; 2]));
+        let line_full = Arc::new((Mutex::new(true), Condvar::new()));
+        let (parked, wait) = mpsc::channel();
+        let waiter = {
+            let submission = Arc::clone(&submission);
+            let line_full = Arc::clone(&line_full);
+            std::thread::spawn(move || {
+                let guard = submission.lock().unwrap_or_else(|e| e.into_inner());
+                // Same ordering as Host::execute_late_group: the flight is already
+                // on the line, then submit-ahead drops the submission lock
+                // before waiting for the line to fall below LATE_MOST.
+                release_submission_lock(guard);
+                parked.send(()).unwrap();
+                let (full, cv) = &*line_full;
+                let mut full = full.lock().unwrap_or_else(|e| e.into_inner());
+                while *full {
+                    full = cv.wait(full).unwrap_or_else(|e| e.into_inner());
+                }
+            })
+        };
+        wait.recv_timeout(Duration::from_secs(5)).expect("waiter reached LineWait");
+        // The landing/observer side can take the submission lock while the
+        // queue thread is still parked in the line wait.
+        let guard = submission.try_lock().expect("LineWait must not hold the submission lock");
+        drop(guard);
+        // The relay landing drops line pressure and wakes the waiter.
+        let (full, cv) = &*line_full;
+        *full.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        cv.notify_all();
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn release_submission_lock_drops_submission_guard_immediately() {
+        let submission = Mutex::new([0u64; 2]);
+        let guard = SubmissionGuard::<()>::lock(&submission);
+        assert!(submission.try_lock().is_err());
+        release_submission_lock(guard);
+        assert!(submission.try_lock().is_ok());
     }
 }
