@@ -18,6 +18,7 @@
     <Compile Include="../omega-launcher/Web/UpdateVersions.cs" Link="UpdateVersions.cs" />
     <Compile Include="../omega-launcher/StandaloneRelease.cs" Link="StandaloneRelease.cs" />
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />
+    <Compile Include="../omega-launcher/Web/ModReleaseCheck.cs" Link="ModReleaseCheck.cs" />
     <Compile Include="../omega-launcher/Web/ModScripts.cs" Link="ModScripts.cs" />
     <Compile Include="../omega-launcher/Web/RevivedLauncherToml.cs" Link="RevivedLauncherToml.cs" />
     <Compile Include="../omega-launcher/MemoryModules.cs" Link="MemoryModules.cs" />

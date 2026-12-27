@@ -1,5 +1,4 @@
 using System.Net.Http;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using static OmegaLauncher.Launcher;
 
@@ -11,9 +10,13 @@ internal sealed partial class Backend
         Func<bool> Installed, Func<string?> InstalledVersion, Func<string, Task> Install);
 
     private sealed record ModUpdate(string Id, string Name, bool Installed, string? InstalledVersion,
-        string? Target, string? Upstream, bool Available);
+        string? Target, string? Upstream, bool Available, bool Restricted, string? Releases);
 
-    private static readonly HttpClient ModReleaseClient = new() { Timeout = TimeSpan.FromSeconds(6) };
+    private static readonly HttpClient ModReleaseClient = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(6),
+        MaxResponseContentBufferSize = 4 << 20,
+    };
     private static readonly Dictionary<string, string> ModReleaseRepos = new()
     {
         ["kerosene"] = "ACDevkit/Kerosene",
@@ -24,6 +27,7 @@ internal sealed partial class Backend
         ["vise"] = "letilav0/VISE",
     };
     private Dictionary<string, string?> upstreamModTags = new();
+    private readonly Dictionary<string, ModReleaseCheck> modReleaseCache = new();
     private ModUpdate[]? modUpdates;
     private bool checkingModUpdates;
     private bool updatingMods;
@@ -117,10 +121,14 @@ internal sealed partial class Backend
             if (upstream is not null && supportedTag is not null &&
                 Regex.IsMatch(upstream, supportedTag) && (target is null || NeedsModUpdate(target, upstream)))
                 target = upstream;
+            bool restricted = modReleaseCache.GetValueOrDefault(pin.Id)?.Restricted == true;
+            if (restricted) target = null;
+            string? releases = !restricted && ModReleaseRepos.TryGetValue(pin.Id, out string? project)
+                ? $"https://github.com/{project}/releases" : null;
             updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
                 installed && target is not null && (pin.Pin is null
                     ? ModReleases.Compare(target, version) is > 0
-                    : NeedsModUpdate(version, target))));
+                    : NeedsModUpdate(version, target)), restricted, releases));
         }
         return [.. updates];
     }
@@ -135,8 +143,10 @@ internal sealed partial class Backend
         try
         {
             var tags = await Task.WhenAll(pins.Where(pin => ModReleaseRepos.ContainsKey(pin.Id))
-                .Select(async pin => (pin.Id, Tag: await ReadModReleaseAsync(pin.Id, ModReleaseRepos[pin.Id]))));
-            upstreamModTags = tags.ToDictionary(item => item.Id, item => item.Tag);
+                .Select(async pin => (pin.Id, Result: await ModReleaseCheck.Read(ModReleaseClient,
+                    ModReleaseRepos[pin.Id], pin.Id, modReleaseCache.GetValueOrDefault(pin.Id)))));
+            foreach (var item in tags) modReleaseCache[item.Id] = item.Result;
+            upstreamModTags = tags.ToDictionary(item => item.Id, item => item.Result.Tag);
             modUpdates = ReadModUpdates(ModPins());
             return new { toast = modUpdates.Any(update => update.Available)
                 ? "Mod updates are available." : "Checked mod versions." };
@@ -146,49 +156,6 @@ internal sealed partial class Backend
             checkingModUpdates = false;
             PushState();
         }
-    }
-
-    // ETag and last good answer per repository: a 304 does not count against GitHub's 60 requests
-    // an hour per address, and a failed check keeps the last known release instead of forgetting it.
-    private static readonly Dictionary<string, (string? ETag, string? Tag)> ModReleaseCache = new();
-
-    private static async Task<string?> ReadModReleaseAsync(string id, string project)
-    {
-        string pattern = ModReleases.TagPattern(id);
-        ModReleaseCache.TryGetValue(project, out var cached);
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                $"https://api.github.com/repos/{project}/releases?per_page=30");
-            request.Headers.UserAgent.ParseAdd("OmegaLauncher/1.0");
-            if (cached.ETag is not null && cached.Tag is not null)
-                request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
-            using var response = await ModReleaseClient.SendAsync(request);
-            if (response.StatusCode == System.Net.HttpStatusCode.NotModified && cached.Tag is not null)
-                return cached.Tag;
-            if (response.IsSuccessStatusCode)
-            {
-                string? tag = ModReleases.FromReleaseList(await response.Content.ReadAsStringAsync(),
-                    pattern, ModReleases.AllowsPrerelease(id));
-                if (tag is not null)
-                {
-                    ModReleaseCache[project] = (response.Headers.ETag?.ToString(), tag);
-                    return tag;
-                }
-            }
-            // Rate limited, renamed or otherwise refused: the public feed lists the same tags.
-            using var feed = await ModReleaseClient.GetAsync($"https://github.com/{project}/releases.atom");
-            if (feed.IsSuccessStatusCode &&
-                ModReleases.FromAtomFeed(await feed.Content.ReadAsStringAsync(), pattern) is { } fromFeed)
-            {
-                ModReleaseCache[project] = (null, fromFeed);
-                return fromFeed;
-            }
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or RegexMatchTimeoutException)
-        {
-        }
-        return cached.Tag;
     }
 
     private async Task<object?> ApplyModUpdates(string? id, bool automatic = false)

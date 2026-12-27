@@ -1,0 +1,90 @@
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace OmegaLauncher.Web;
+
+// Release metadata only. The launcher owns the links, never a DLL or its sidecar.
+// Adapted from upstream 7fe3a21e. Custom mods are never added to the installer queue.
+internal sealed record ModSource(string Repository, string Version)
+{
+    internal static ModSource Parse(string repository, string version)
+    {
+        const string prefix = "https://github.com/";
+        string project = repository.Trim().TrimEnd('/');
+        if (project.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) project = project[prefix.Length..];
+        if (project.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) project = project[..^4];
+        if (project.Split('/') is not [var owner, var name] || !Valid(owner) || !Valid(name) ||
+            name.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Enter a GitHub project as owner/repository.");
+        string installed = version.Trim();
+        if (installed.Length > 255 || installed.Any(char.IsControl))
+            throw new ArgumentException("Enter a version of at most 255 characters.");
+        return new(project, installed);
+
+        static bool Valid(string part) => part.Length is > 0 and <= 100 && part is not ("." or "..") &&
+            part.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
+    }
+
+    internal string Status(string latest) => ModReleases.Compare(Version, latest) switch
+    {
+        < 0 => $"Update available ({latest})",
+        0 => $"Up to date ({latest})",
+        > 0 => $"Installed version is newer than {latest}",
+        _ => $"Latest release {latest}",
+    };
+}
+
+internal sealed record ModReleaseCheck(string? Tag, string? ETag = null, bool Restricted = false)
+{
+    internal const string Legal = "Unavailable for legal reasons (HTTP 451).";
+
+    // A legal restriction supersedes a cached result and stops fallback requests.
+    // Keep that restriction through transient failures until a successful response.
+    internal static async Task<ModReleaseCheck> Read(HttpClient client, string project,
+        string? managedId = null, ModReleaseCheck? cached = null)
+    {
+        string repo = ModSource.Parse(project, "").Repository;
+        string endpoint = managedId is null ? "releases/latest" : "releases?per_page=30";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/{endpoint}");
+            request.Headers.UserAgent.ParseAdd("OmegaLauncher/1.0");
+            if (cached is { ETag: not null, Tag: not null })
+                request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
+            using var response = await client.SendAsync(request);
+            if ((int)response.StatusCode == 451) return new(null, Restricted: true);
+            if (response.StatusCode == HttpStatusCode.NotModified && cached?.Tag is not null) return cached;
+            if (response.IsSuccessStatusCode)
+            {
+                string body = await response.Content.ReadAsStringAsync();
+                string? tag = managedId is null ? StableTag(body) :
+                    ModReleases.FromReleaseList(body, ModReleases.TagPattern(managedId), ModReleases.AllowsPrerelease(managedId));
+                if (tag is not null) return new(tag, response.Headers.ETag?.ToString());
+            }
+            if (managedId is null) return new(null);
+            using var feed = await client.GetAsync($"https://github.com/{repo}/releases.atom");
+            if ((int)feed.StatusCode == 451) return new(null, Restricted: true);
+            if (feed.IsSuccessStatusCode &&
+                ModReleases.FromAtomFeed(await feed.Content.ReadAsStringAsync(), ModReleases.TagPattern(managedId)) is { } fromFeed)
+                return new(fromFeed);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or RegexMatchTimeoutException)
+        {
+        }
+        return cached ?? new(null);
+    }
+
+    private static string? StableTag(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var item = doc.RootElement;
+        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("tag_name", out var tag) ||
+            tag.ValueKind != JsonValueKind.String ||
+            !item.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False ||
+            !item.TryGetProperty("prerelease", out var pre) || pre.ValueKind != JsonValueKind.False) return null;
+        string version = tag.GetString()!.Trim();
+        return version.Length is > 0 and <= 255 && !version.Any(char.IsControl) ? version : null;
+    }
+}

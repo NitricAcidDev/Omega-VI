@@ -412,6 +412,28 @@ if (OperatingSystem.IsWindows())
     Check(StandaloneRelease.ReadWebAssets(tag, row).Runner is not null, "Nightly assets are read from the release page");
 }
 
+// Only the display choice may pass through a monitor device path.
+{
+    var start = new System.Diagnostics.ProcessStartInfo("runner.exe");
+    foreach (var display in new[] { "primary", @"\\.\DISPLAY2", @"\\?\DISPLAY#ABC#123" })
+    {
+        RunnerEnvironment.Apply(start, new Dictionary<string, string> {
+            ["OMEGA_GAME_DISPLAY"] = display, ["OMEGA_ENV_LARP_WINDOW_MEMORY"] = "1",
+        });
+        Check(start.Environment["LARP_DISPLAY"] == display && start.Environment["LARP_WINDOW_MEMORY"] == "1",
+            "Explicit game display and window memory reach the runner");
+    }
+    foreach (var display in new[] { "", @"\\.\DISPLAY", @"\\.\DISPLAY1X", @"C:\folder", "\\\\?\\DISPLAY#A\nB", @"\\?\DISPLAY#" + new string('x', 120) })
+    {
+        start.Environment["LARP_DISPLAY"] = "primary";
+        RunnerEnvironment.Apply(start, new Dictionary<string, string> {
+            ["OMEGA_GAME_DISPLAY"] = display, ["OMEGA_ENV_LARP_WINDOW_MEMORY"] = "",
+        });
+        Check(!start.Environment.ContainsKey("LARP_DISPLAY") && !start.Environment.ContainsKey("LARP_WINDOW_MEMORY"),
+            "Automatic or invalid game display clears an inherited override");
+    }
+}
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";
