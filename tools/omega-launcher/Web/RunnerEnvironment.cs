@@ -5,6 +5,13 @@ namespace OmegaLauncher.Web;
 /// Launch-time runner settings selected in the launcher.
 internal static class RunnerEnvironment
 {
+    internal static bool IsDisplay(string display) =>
+        display == "primary" ||
+        (display.Length is > 11 and <= 128 && !display.Any(char.IsControl) &&
+            (display.StartsWith(@"\\?\DISPLAY#", StringComparison.OrdinalIgnoreCase) ||
+             (display.StartsWith(@"\\.\DISPLAY", StringComparison.OrdinalIgnoreCase) &&
+              display.AsSpan(11).IndexOfAnyExceptInRange('0', '9') < 0)));
+
     internal static void Apply(ProcessStartInfo start, IReadOnlyDictionary<string, string> values)
     {
         const string prefix = "OMEGA_ENV_";
@@ -22,6 +29,12 @@ internal static class RunnerEnvironment
             // An explicitly selected runner default must also clear an inherited override.
             if (value.Length == 0) start.Environment.Remove(name);
             else start.Environment[name] = value;
+        }
+        // Display paths contain punctuation that must never be allowed for other switches.
+        if (values.TryGetValue("OMEGA_GAME_DISPLAY", out var display))
+        {
+            if (IsDisplay(display)) start.Environment["LARP_DISPLAY"] = display;
+            else start.Environment.Remove("LARP_DISPLAY");
         }
         // Steadier sound. Values set by hand in the environment win.
         if (values.GetValueOrDefault("OMEGA_STEADIER_SOUND") == "1")

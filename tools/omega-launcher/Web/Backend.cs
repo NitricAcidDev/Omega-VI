@@ -198,6 +198,7 @@ internal sealed partial class Backend
         repo,
         developer = DeveloperInfo(),
         adapters = GraphicsCards(),
+        gameDisplays = GameDisplays().Select(display => new { id = display.Id, label = display.Label }).ToArray(),
         values = Values(),
         state = State(),
     };
@@ -1056,7 +1057,7 @@ internal sealed partial class Backend
         int memoryMb = adapter?.MemoryMb ?? 0;
         var sdk = StreamlineDir(settings.StreamlineFolder);
         bool useDlss = File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
-        var monitor = PrimaryMonitor();
+        var monitor = GameMonitor();
         var (preset, aspect) = RecommendedPicture(monitor, memoryMb, useDlss);
         if (!apply)
         {
@@ -1090,7 +1091,7 @@ internal sealed partial class Backend
         ["720p-1080p"] = "720p → 1080p", ["540p-1080p"] = "540p → 1080p",
     };
 
-    /// The resolution preset (render size → output size) for the primary monitor and the card's
+    /// The resolution preset (render size → output size) for the selected display and the card's
     /// memory: the output follows the monitor's height (4K, 1440p, else 1080p), the render size
     /// what the memory holds. Without DLSS: Series S's own 1080p. 0 MB (unknown) counts as 8 GB.
     /// A 1440-line picture also gets the monitor's shape (F1's ASPECT RATIO: 16:10, 21:9, 32:9).
@@ -1126,19 +1127,6 @@ internal sealed partial class Backend
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern bool EnumDisplaySettingsW(string? device, int mode, ref DevMode devMode);
-
-    /// The primary monitor's mode in real pixels (not scaled by Windows' display scaling).
-    private static (int Width, int Height)? PrimaryMonitor()
-    {
-        try
-        {
-            var mode = new DevMode { Size = (short)System.Runtime.InteropServices.Marshal.SizeOf<DevMode>() };
-            if (EnumDisplaySettingsW(Screen.PrimaryScreen?.DeviceName, -1, ref mode) && mode.PelsWidth > 0 && mode.PelsHeight > 0)
-                return (mode.PelsWidth, mode.PelsHeight);
-            return Screen.PrimaryScreen?.Bounds is { Width: > 0 } b ? (b.Width, b.Height) : null;
-        }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
-    }
 
     private object? ApplyRecommendation(string preset, string aspect)
     {

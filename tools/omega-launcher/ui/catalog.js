@@ -103,6 +103,17 @@ const SECTIONS = [
   {
     id: "display", title: "Display and info", icon: "display",
     items: [
+      { key: "OMEGA_GAME_DISPLAY", label: "Game display", type: "choice", def: "", env: "LARP_DISPLAY",
+        get choices() {
+          const options = [["", "Automatic"], ["primary", "Primary display"]];
+          for (const display of info.gameDisplays || []) options.push([display.id, display.label]);
+          const saved = raw(this.key);
+          if (saved && !options.some(([id]) => id === saved)) options.push([saved, "Disconnected display (using primary)"]);
+          return options;
+        },
+        help: "Choose where the game opens. If the display is disconnected, the game uses the primary display until it returns." },
+      { key: "OMEGA_ENV_LARP_WINDOW_MEMORY", label: "Remember window placement", type: "toggle", choices: ["", "1"], def: "", env: "LARP_WINDOW_MEMORY",
+        help: "Reopen a window at its previous size and position. With Automatic, also remember the last display. Applies at the next launch." },
       { key: "OMEGA_FPS_LINE", label: "FPS at the top", type: "choice", choices: [["0", "Off"], ["compact", "Compact"], ["1", "Card"]], def: "1", live: true, help: "Compact: a small see-through line with FPS, and the frame generation rate while it runs. Card: with frame times too." },
       { key: "OMEGA_HUD_SIDE", label: "FPS and stats position", type: "choice", unsetAs: "left", choices: [["left", "Top left"], ["right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]], def: "left", live: true, help: "Chooses where the frame rate and F3 panel appear." },
     ],
