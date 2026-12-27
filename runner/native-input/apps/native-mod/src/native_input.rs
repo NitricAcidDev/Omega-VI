@@ -869,12 +869,45 @@ pub(crate) fn wheel_prompt_cap(source: u32) -> Option<u8> {
 
 /// The two keys of the `Axis` line that works `source`, minus first (up or left, as the arm's Shift): the title has
 /// no picture for a source of ours, so such a prompt was blank. Read live, so a changed line shows at once.
-pub(crate) fn axis_prompt_keys(source: u32) -> Option<Vec<u32>> {
+pub(crate) fn axis_prompt_keys(source: u32) -> Option<Vec<(i32, u32)>> {
     let (hash, _) = *axis_bindings().iter().find(|a| a.1 == source)?;
+    let [less, more] = axis_ways(AXIS_STICK.get(source.checked_sub(AXIS_BASE)? as usize)?.load(Ordering::Relaxed));
     native_live::read(|live| {
         let (plus, minus) = live.axes.get(&hash)?;
-        Some(minus.first().into_iter().chain(plus.first()).copied().collect())
+        Some(minus.first().map(|&key| (less, key)).into_iter().chain(plus.first().map(|&key| (more, key))).collect())
     })
+}
+
+/// The icons of a stick axis' two ways (left / up, right / down), by its [`AXIS_STICK`] number.
+fn axis_ways(stick: u8) -> [i32; 2] {
+    match stick {
+        1 => [23, 24],
+        2 => [21, 22],
+        4 => [12, 13],
+        _ => [14, 15],
+    }
+}
+
+/// Every way's icon with the first keys of each axis line, for the prompts of [`axis_prompt_keys`].
+pub(crate) fn axis_pairs() -> Vec<(u32, u8)> {
+    let live = larp_hle::native::bindings_text().map(|text| native_live::parse(&text, pad_source)).unwrap_or_default();
+    let mut pairs = Vec::new();
+    for (plus, minus) in live.axes.values() {
+        for (way, keys) in [(0, minus), (1, plus)] {
+            let Some(key) = keys.first().and_then(|&key| u8::try_from(key).ok()) else { continue };
+            pairs.extend((1..=4).map(|stick| (axis_ways(stick)[way] as u32, key)));
+        }
+    }
+    pairs
+}
+
+/// The picture of the left stick's axis whose place in a set the movement keys' source has.
+pub(crate) fn movement_icon(source: u32) -> Option<i32> {
+    match source {
+        MOVE_X => Some(19),
+        MOVE_Y => Some(18),
+        _ => None,
+    }
 }
 
 /// Whether a home gym set's actions are on ([`native_gym`]).
@@ -1903,6 +1936,8 @@ fn bind_keyboard() {
     // The actions on this frame, by name hash (the gym's set is told by its own actions being on).
     let mut active: std::collections::HashSet<u32> = Default::default();
     let mut enabled: std::collections::HashSet<u32> = Default::default();
+    // The action of each source set, for the prompts' log.
+    let mut shown_as: std::collections::HashMap<u64, u32> = Default::default();
     // The source sets of the prying minigame's right trigger, for its prompt.
     let mut prying: std::collections::HashSet<u64> = Default::default();
     if let Some(h) = copy((base + CONTROLS_COUNT) as u64, 12) {
@@ -1922,6 +1957,9 @@ fn bind_keyboard() {
                     }
                     let obj = &c[ctl * CONTROL_SIZE..(ctl + 1) * CONTROL_SIZE];
                     let set = rd_u64(&mb, 0x10);
+                    if mb[0x41] == 1 {
+                        shown_as.insert(set, rd_u32(obj, 0x128));
+                    }
                     let Some(sh) = copy(set, 0x10) else { continue };
                     let (cap, cnt, eptr) = (rd_u32(&sh, 0) as usize, rd_u32(&sh, 4) as usize, rd_u64(&sh, 8));
                     if cnt == 0 || cnt > 32 || cap < cnt {
@@ -2152,6 +2190,7 @@ fn bind_keyboard() {
             }
         }
     }
+    crate::prompt_rebind::note_actions(shown_as);
     // Mappings for bound actions the game left without one (records first, then make).
     {
         if let Some(h) = copy((base + CONTROLS_COUNT) as u64, 12) {
@@ -2299,6 +2338,9 @@ pub(crate) fn pair_keys(buttons: &[(larp_core::pad::PadControl, Vec<u8>)]) -> Ve
     let lines = live.actions.values().map(|a| &a.keys).chain(live.buttons.values()).chain(&live.vehicle_menu).chain(&live.photo);
     let mut keys: Vec<u8> = lines.filter_map(|keys| keys.first()).filter_map(|&key| u8::try_from(key).ok()).collect();
     keys.extend(buttons.iter().filter_map(|(_, keys)| keys.first()));
+    // The keys an action may be moved to while the game runs: letters, digits, the mouse's buttons, Tab, Enter, Shift,
+    // Ctrl, Alt, Caps Lock, Space and the arrows.
+    keys.extend((b'A'..=b'Z').chain(b'0'..=b'9').chain([1, 2, 4, 5, 6, 0x09, 0x0d, 0x10, 0x11, 0x12, 0x14, 0x20]).chain(0x25..=0x28));
     keys.sort_unstable();
     keys.dedup();
     keys

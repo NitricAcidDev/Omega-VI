@@ -163,6 +163,40 @@ unsafe extern "win64" fn pair(first: u32, first_second: u32, other: u32, other_s
 }
 
 unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize {
+    // SAFETY: the title's icon list, whose count the original reads the same way.
+    let before = unsafe { ((list + LIST_COUNT) as *const i32).read() };
+    // SAFETY: the title's own arguments.
+    let result = unsafe { walk_icons(sources, list, flag) };
+    // SAFETY: as above; 6 numbers precede the count.
+    let (icons, after) = unsafe { (&*(list as *const [i32; LIST_ROOM as usize]), ((list + LIST_COUNT) as *const i32).read()) };
+    note_drawn(sources as u64, added(icons, before, after).unwrap_or_default());
+    result
+}
+
+/// The action of each source set that is on now ([`note_actions`]).
+static ACTIONS: LazyLock<Mutex<HashMap<u64, u32>>> = LazyLock::new(Mutex::default);
+
+/// The input pass found these source sets, each with its action's name hash.
+pub fn note_actions(sets: HashMap<u64, u32>) {
+    *ACTIONS.lock().unwrap_or_else(PoisonError::into_inner) = sets;
+}
+
+/// Logs each action's prompt once per picture: two prompts on one key can only be told apart by their actions.
+fn note_drawn(set: u64, icons: &[i32]) {
+    static SEEN: LazyLock<Mutex<HashSet<(u32, Vec<i32>)>>> = LazyLock::new(Mutex::default);
+    let Some(action) = ACTIONS.lock().unwrap_or_else(PoisonError::into_inner).get(&set).copied() else { return };
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if seen.len() < 1024 && seen.insert((action, icons.to_vec())) {
+        let shown: Vec<_> = icons.iter().map(|&i| parts(i)).collect();
+        tracing::info!(action = %format_args!("{action:#010x}"), ?shown, "prompts: drawn (the button's icon, the action's own key)");
+    }
+}
+
+/// [`walk`] without the note.
+///
+/// # Safety
+/// The title's own arguments of its walk.
+unsafe fn walk_icons(sources: usize, list: usize, flag: usize) -> usize {
     // SAFETY: the detour stored the original before it could be reached.
     let original: Walk = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     // SAFETY: the title's icon list, which the original reads the same way.
@@ -199,14 +233,22 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         return (after + 1) as usize;
     }
     // Nothing was drawn and the set is an axis with keys of its own (an excavator's arm): both keys, side by side.
-    if caps && after == before && (0..LIST_ROOM).contains(&after)
+    if after == before && (0..LIST_ROOM).contains(&after)
         && let Some(keys) = set_sources(sources).into_iter().find_map(crate::native_input::axis_prompt_keys)
     {
-        let caps = keys.iter().filter_map(|&vk| {
-            let icon = larp_game::prompts::icon_for_key(u8::try_from(vk).ok()?)?;
-            i32::try_from(icon).ok()
-        });
+        let caps = keys.iter().filter_map(|&(way, vk)| paired(Some(way), u8::try_from(vk).ok()?, caps));
         let count = push_new(icons, after, caps);
+        // SAFETY: as above.
+        unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
+        return count as usize;
+    }
+    // Nothing was drawn and the set is the left stick, whose place our movement keys have: the stick's own picture, which
+    // is the movement keys' caps with the keyboard.
+    if after == before && (0..LIST_ROOM).contains(&after)
+        && let Some(icon) = set_sources(sources).into_iter().find_map(crate::native_input::movement_icon)
+    {
+        let shown = icons[..after as usize].iter().any(|i| [17, 20, 58, icon].contains(i));
+        let count = push_new(icons, after, (!shown).then_some(icon).into_iter());
         // SAFETY: as above.
         unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
         return count as usize;
@@ -284,7 +326,7 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
 /// device in use, else the key's own while the key caps show (`caps`).
 fn paired(button: Option<i32>, key: u8, caps: bool) -> Option<i32> {
     let pair = button.and_then(|b| u32::try_from(b).ok()).and_then(|b| larp_game::prompts::icon_for_pair(b, key));
-    let icon = pair.or_else(|| larp_game::prompts::icon_for_key(key).filter(|_| caps))?;
+    let icon = pair.or_else(|| larp_game::prompts::icon_for_key(key).filter(|_| caps && larp_game::prompts::hook::key_cap_movie()))?;
     i32::try_from(icon).ok()
 }
 
@@ -307,7 +349,8 @@ pub fn more_pairs() -> Vec<(u32, u8)> {
     use larp_game::prompts::{MOUSE_CAP, MOUSE_UP_DOWN_CAP, WHEEL_CAP};
     let stick = [WHEEL_CAP, MOUSE_CAP].map(|cap| (RIGHT_STICK_ICON as u32, cap));
     let wheel = [LT_ICON, RT_ICON].into_iter().flat_map(|t| [0x0a, 0x0b].map(|key| (t as u32, key)));
-    stick.into_iter().chain(wheel).chain([(RT_ICON as u32, MOUSE_UP_DOWN_CAP)]).collect()
+    let axes = crate::native_input::axis_pairs();
+    stick.into_iter().chain(wheel).chain(axes).chain([(RT_ICON as u32, MOUSE_UP_DOWN_CAP)]).collect()
 }
 
 /// Whether `source` is one of the controller's, which the title has pictures for. A set with one that drew nothing had

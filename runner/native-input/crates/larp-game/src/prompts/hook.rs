@@ -143,10 +143,15 @@ fn log_choice(style: Option<Style>) {
     }
 }
 
-/// Whether the prompts show key caps: the icon movie the title last loaded does, and the keyboard is still in use. The
-/// movie alone said so long after the player took up a controller.
+/// Whether the prompts show key caps: an icon movie of ours is loaded, and the keyboard is in use. Its icons follow the
+/// device, whichever was in use when the title loaded it.
 pub fn showing_key_caps() -> bool {
-    LOGGED.load(Ordering::Relaxed) == choice_code(Some(Style::KeyCaps)) && pick() == Some(Style::KeyCaps)
+    LOGGED.load(Ordering::Relaxed) != u8::MAX && pick() == Some(Style::KeyCaps)
+}
+
+/// Whether the movie the title last loaded is the key caps', the only one with the icons of a key alone.
+pub fn key_cap_movie() -> bool {
+    LOGGED.load(Ordering::Relaxed) == choice_code(Some(Style::KeyCaps))
 }
 
 /// Warnings logged once each, however often their cause comes back.
