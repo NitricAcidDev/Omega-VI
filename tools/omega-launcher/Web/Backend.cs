@@ -108,6 +108,7 @@ internal sealed partial class Backend
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
                 _ = RefreshSaveBackups(recover: true);
+                _ = WatchAutosaves();
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
             case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
@@ -154,6 +155,8 @@ internal sealed partial class Backend
             case "saveBackupNow": return await BackUpSavesNow();
             case "saveBackupRestore": return AskRestoreSaves(Str(args, "id"));
             case "saveBackupRestoreGo": return await RestoreSaves(Str(args, "id"));
+            case "autosaveRestore": return AskRestoreSaves(Str(args, "id"), autosave: true);
+            case "autosaveRestoreGo": return await RestoreSaves(Str(args, "id"), autosave: true);
             case "sixMInstall": return await InstallSixMAsync();
             case "sixMOpen": return OpenSixM();
             case "sixMRemove": return OpenSixM(remove: true);
@@ -1206,6 +1209,7 @@ internal sealed partial class Backend
             "viMpSaves" => ViMpData,
             "sandboxSaves" => SoloSandboxRoot,
             "saveBackups" => SaveBackupFolder,
+            "autosaves" => AutosaveFolder,
             "customMods" => CustomModsFolder,
             "vise" => ViseUser,
             "cache" => PreviewCacheDirectory(),

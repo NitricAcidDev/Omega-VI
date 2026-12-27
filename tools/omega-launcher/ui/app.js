@@ -771,6 +771,7 @@ function buildHome() {
   $("#gamePath").replaceWith(game);
   $("#browseGame").onclick = () => run("browseGame");
   $("#saveBackupsOn").onchange = e => set("SaveBackupsOn", e.target.checked);
+  $("#keepAutosavesOn").onchange = e => set("KeepAutosavesOn", e.target.checked);
   $("#saveBackupNow").onclick = () => run("saveBackupNow");
   $("#openLogs").onclick = () => run("open", { what: "logs" });
   $("#launch").onclick = () => run("launch");
@@ -1864,27 +1865,33 @@ $("#sessionClear").onclick = () => confirmBox({ title: "Clear session history?",
 let saveBackupsKey = "";
 function renderSaveBackups(b) {
   const list = b.entries || [];
+  const autosaves = b.autosaves || [];
   $("#saveBackupsOn").checked = raw("SaveBackupsOn") !== false;
+  $("#keepAutosavesOn").checked = raw("KeepAutosavesOn") !== false;
+  $("#autosavesDrop").hidden = autosaves.length === 0;
+  $("#autosavesSummary").textContent = autosaves.length + (autosaves.length === 1 ? " autosave kept" : " autosaves kept");
   $("#saveBackupsChip").textContent = b.restoring ? "Restoring…" : b.busy ? "Backing up…" : list.length ? "Last " + list[0].date : "No backups yet";
   $("#saveBackupsChip").className = "chip " + (list.length ? "good" : "");
   $("#saveBackupNow").disabled = !!b.busy;
   $("#saveBackupNow").classList.toggle("busy", !!b.busy && !b.restoring);
   $("#saveBackupsDrop").hidden = list.length === 0;
   $("#saveBackupsSummary").textContent = list.length + (list.length === 1 ? " backup" : " backups");
-  const key = JSON.stringify([list, b.canRestore]);
+  const key = JSON.stringify([list, autosaves, b.canRestore]);
   if (key === saveBackupsKey) return;
   saveBackupsKey = key;
-  $("#saveBackupsList").replaceChildren(...list.map(e => {
+  const fill = (body, rows, cmd, cells) => $(body).replaceChildren(...rows.map(e => {
     const tr = el("tr");
-    tr.append(el("td", null, e.save || "Unknown"), el("td", "mode mode-" + e.mode, e.modeLabel), el("td", "muted", e.date), el("td", "muted", e.reason), el("td", "num", e.size));
+    tr.append(el("td", null, e.save || "Unknown"), el("td", "mode mode-" + e.mode, e.modeLabel), el("td", "muted", e.date), ...cells(e));
     const cell = el("td", "num"), button = el("button", "btn", "Restore");
     button.disabled = !b.canRestore;
     button.setAttribute("aria-label", `Restore ${e.modeLabel} saves from ${e.date}`);
-    button.onclick = () => run("saveBackupRestore", { id: e.id });
+    button.onclick = () => run(cmd, { id: e.id });
     cell.append(button);
     tr.append(cell);
     return tr;
   }));
+  fill("#saveBackupsList", list, "saveBackupRestore", e => [el("td", "muted", e.reason), el("td", "num", e.size)]);
+  fill("#autosavesList", autosaves, "autosaveRestore", () => []);
 }
 
 /// The Achievements page: Meritline's catalog and progress (Backend.Achievements.cs).

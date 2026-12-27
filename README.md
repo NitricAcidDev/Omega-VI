@@ -231,6 +231,11 @@ backups of each category and one a day for 14 days; manual backups and those mad
 restore stay until you delete them. They are in `save-backups` in the active player profile's
 folder. SixM's saves, play time counts and settings files are not included.
 
+The game keeps one autosave and replaces it. While the launcher is open it copies each new autosave
+to `autosaves` in the same place and keeps the newest 5 of each category. **Restore** beside one
+replaces only the autosave, after a backup of all current saves. **Keep the last 5 autosaves** on
+the same card turns the copying off.
+
 ### Shaders
 
 **Warm-up → Start warm-up** translates shaders and warms known pipelines for the selected

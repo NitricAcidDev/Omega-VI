@@ -124,11 +124,18 @@
     <div class="card runs-card" id="saveBackupsCard">
       <div class="card-head"><h3>Save backups</h3><span class="chip" id="saveBackupsChip">No backups yet</span></div>
       <label class="setting inline"><span class="text">Back up saves before playing</span><input type="checkbox" class="switch" role="switch" id="saveBackupsOn" checked></label>
+      <label class="setting inline"><span class="text">Keep the last 5 autosaves</span><input type="checkbox" class="switch" role="switch" id="keepAutosavesOn" checked></label>
+      <p class="muted small">The game keeps one autosave and replaces it. While this launcher is open, Omega copies each new one to a folder of its own and keeps the newest 5 of each category.</p>
       <p class="muted small">Omega copies your saves before each start when they have changed. It keeps the newest 20 of each category and one a day for 14 days. Backups you make yourself, and those made before a restore, stay until you delete them.</p>
       <div class="buttons">
         <button class="btn" id="saveBackupNow">Back up now</button>
-        <button class="btn" data-open="saveBackups">Open folder</button>
+        <button class="btn" data-open="saveBackups">Open backups</button>
+        <button class="btn" data-open="autosaves">Open autosaves</button>
       </div>
+      <details class="playtime-drop" id="autosavesDrop" hidden>
+        <summary><span id="autosavesSummary">Autosaves</span><span class="chev">›</span></summary>
+        <table class="runs"><thead><tr><th>Autosave</th><th>Category</th><th>Saved</th><th class="num">Restore</th></tr></thead><tbody id="autosavesList"></tbody></table>
+      </details>
       <details class="playtime-drop" id="saveBackupsDrop" hidden>
         <summary><span id="saveBackupsSummary">Backups</span><span class="chev">›</span></summary>
         <table class="runs"><thead><tr><th>Latest save</th><th>Category</th><th>Backed up</th><th>Reason</th><th class="num">Size</th><th class="num">Restore</th></tr></thead><tbody id="saveBackupsList"></tbody></table>

@@ -17,6 +17,7 @@ internal static class SaveBackupsTests
             Restores(check, Directory.CreateDirectory(Path.Combine(temp.FullName, "restores")).FullName);
             FailedSwap(check, Directory.CreateDirectory(Path.Combine(temp.FullName, "swap")).FullName);
             Links(check, Directory.CreateDirectory(Path.Combine(temp.FullName, "links")).FullName);
+            Autosaves(check, Directory.CreateDirectory(Path.Combine(temp.FullName, "autosaves")).FullName);
             Traversal(check, Directory.CreateDirectory(Path.Combine(temp.FullName, "traversal")).FullName);
         }
         finally { temp.Delete(recursive: true); }
@@ -50,6 +51,49 @@ internal static class SaveBackupsTests
     {
         try { action(); return null; }
         catch (IOException e) { return e.Message; }
+    }
+
+    private static void Autosaves(Action<bool, string> check, string root)
+    {
+        DateTimeOffset now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var backups = Backups(root, () => now);
+        var autosaves = new SaveBackups(Path.Combine(root, "autosaves"),
+            [new("story", "Story", Path.Combine(root, "data"))], "v0.0.0", () => now);
+        string slot = Path.Combine(root, "data", Title, "saves", "user", "SARC0015~aa");
+        // The runner puts the new version beside the old one and then deletes the old one.
+        void Save(int version, string name)
+        {
+            WriteSlot(root, "SARC0015~aa", version, (uint)(1_700_000_000 + version), name);
+            if (Directory.Exists(Path.Combine(slot, "v" + (version - 1)))) Directory.Delete(Path.Combine(slot, "v" + (version - 1)), true);
+            now = now.AddMinutes(1);
+        }
+        WriteSlot(root, "SARC0002~bb", 3, 1_700_000_500, "Manual slot");
+        check(autosaves.KeepNewAutosaves() is { Created.Count: 0, Errors.Count: 0 }, "A manual save is not kept as an autosave");
+        Save(8, "(Autosave) Mission 8");
+        check(autosaves.KeepNewAutosaves().Created is [{ Manifest: { SaveName: "(Autosave) Mission 8", Files.Length: 2 } }], "A new autosave is copied alone");
+        check(autosaves.KeepNewAutosaves().Created.Count == 0, "The same autosave is copied once");
+        for (int version = 9; version <= 14; version++)
+        {
+            Save(version, "(Autosave) Mission " + version);
+            autosaves.KeepNewAutosaves();
+        }
+        Directory.CreateDirectory(Path.Combine(slot, "v15.new"));
+        var again = new SaveBackups(Path.Combine(root, "autosaves"), [new("story", "Story", Path.Combine(root, "data"))], "v0.0.0", () => now);
+        check(again.KeepNewAutosaves() is { Created.Count: 0, Errors.Count: 0 }, "A restarted launcher and a half-written version add nothing");
+        Directory.Delete(Path.Combine(slot, "v15.new"));
+        var kept = autosaves.List();
+        check(kept.Select(copy => copy.Manifest.SaveName).SequenceEqual(new[] { 14, 13, 12, 11, 10 }.Select(n => "(Autosave) Mission " + n)), "The newest five autosaves are kept");
+
+        var wanted = kept.Single(copy => copy.Manifest.SaveName == "(Autosave) Mission 12");
+        autosaves.RestoreAutosave(wanted.Id, backups);
+        check(File.ReadAllText(Path.Combine(slot, "v15", "0")) == "body (Autosave) Mission 12" && File.Exists(Path.Combine(slot, "v14", "0")) &&
+            File.ReadAllText(Path.Combine(root, "data", Title, "saves", "user", "SARC0002~bb", "v3", "0")) == "body Manual slot",
+            "An autosave is put back as the slot's next version and other saves stay");
+        check(backups.List() is [{ Manifest: { Reason: SaveBackups.BeforeRestore, Files.Length: 4 } }], "All saves are backed up before an autosave is restored");
+        check(autosaves.KeepNewAutosaves() is { Created.Count: 0, Errors.Count: 0 } && autosaves.List().Count == 5, "A restored autosave does not push out another");
+
+        File.WriteAllText(Path.Combine(wanted.Folder, "files", wanted.Manifest.Files[0].Path.Replace('/', '\\')), "tampered");
+        check(Refusal(() => autosaves.RestoreAutosave(wanted.Id, backups)) is not null && !Directory.Exists(Path.Combine(slot, "v16")), "A changed autosave copy is refused");
     }
 
     private static void Snapshots(Action<bool, string> check, string root)

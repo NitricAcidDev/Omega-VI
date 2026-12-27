@@ -33,8 +33,8 @@ internal sealed record SaveBackupRound(List<SaveBackup> Created, List<string> Un
 internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCategory> categories, string launcherVersion,
     Func<DateTimeOffset>? clock = null, Action<string, string>? move = null)
 {
-    internal const string Automatic = "automatic", Manual = "manual", BeforeRestore = "before-restore";
-    internal const int KeepNewest = 20, KeepDays = 14;
+    internal const string Automatic = "automatic", Manual = "manual", BeforeRestore = "before-restore", Autosave = "autosave";
+    internal const int KeepNewest = 20, KeepDays = 14, KeepAutosaves = 5;
     private const string Kind = "omega-save-backup", ManifestName = "backup.json", FilesFolder = "files", SavesFolder = "saves";
     private const string StampFormat = "yyyyMMdd-HHmmss-fff";
     private const string StagingPrefix = ".staging-", DeletingPrefix = ".deleting-";
@@ -86,7 +86,7 @@ internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCatego
     private bool Valid(SaveBackupManifest manifest, string id)
     {
         if (manifest.Kind != Kind || manifest.Format != 1 || manifest.Files is not { Length: > 0 } files ||
-            manifest.Reason is not (Automatic or Manual or BeforeRestore) ||
+            manifest.Reason is not (Automatic or Manual or BeforeRestore or Autosave) ||
             !categories.Any(category => category.Key == manifest.Category) || id != Name(manifest.Time, manifest.Category))
             return false;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -154,7 +154,7 @@ internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCatego
                         round.Unchanged.Add(category.Label);
                         continue;
                     }
-                    round.Created.Add(Create(category, reason, sources, files, stop));
+                    round.Created.Add(Create(category, reason, sources, files, () => Scan(category.Root, out _), stop));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -168,7 +168,7 @@ internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCatego
         return round;
     }
 
-    private SaveBackup Create(SaveCategory category, string reason, List<Source> sources, SaveBackupFile[] files, CancellationToken stop)
+    private SaveBackup Create(SaveCategory category, string reason, List<Source> sources, SaveBackupFile[] files, Func<List<Source>> scanAgain, CancellationToken stop)
     {
         Directory.CreateDirectory(store);
         string staging = Path.Combine(store, StagingPrefix + Guid.NewGuid().ToString("N"));
@@ -181,7 +181,7 @@ internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCatego
                 CopyVerified(sources[i].FullPath, Inside(copies, files[i].Path), files[i]);
             }
             // The game may be running for a manual backup: never keep half of a save it was writing.
-            if (!Scan(category.Root, out _).SequenceEqual(sources))
+            if (!scanAgain().SequenceEqual(sources))
                 throw new IOException("The saves changed while they were copied. Try again.");
 
             var (savedAt, saveName) = LatestSave(copies, files);
@@ -216,10 +216,145 @@ internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCatego
             DateTime time = automatic[i].Manifest.Time.UtcDateTime;
             bool firstOfDay = days.Add(time.Date);
             if (i < KeepNewest || (firstOfDay && time >= oldest)) continue;
-            // Renamed first, so a delete that stops halfway is not listed as a backup.
-            string gone = Path.Combine(store, DeletingPrefix + Guid.NewGuid().ToString("N"));
-            moveFolder(automatic[i].Folder, gone);
-            TryDelete(gone);
+            Remove(automatic[i]);
+        }
+    }
+
+    private void Remove(SaveBackup backup)
+    {
+        // Renamed first, so a delete that stops halfway is not listed as a backup.
+        string gone = Path.Combine(store, DeletingPrefix + Guid.NewGuid().ToString("N"));
+        moveFolder(backup.Folder, gone);
+        TryDelete(gone);
+    }
+
+    // ---- Autosaves ----
+
+    /// The slot folders seen so far with their newest version, so an unchanged one is not read again.
+    private readonly Dictionary<string, string> seenAutosaves = new(StringComparer.OrdinalIgnoreCase);
+
+    /// Copies each autosave that is not in this store yet and keeps the newest five of each category.
+    /// The game has one autosave slot and replaces it, so this is called often while it runs: one the
+    /// game replaces during the copy is an error in the round, and the next call takes the new one.
+    internal SaveBackupRound KeepNewAutosaves()
+    {
+        var round = new SaveBackupRound([], [], []);
+        lock (Gate)
+        {
+            foreach (var category in categories)
+            {
+                try
+                {
+                    foreach (var title in Titles(category.Root))
+                        foreach (var slot in Slots(title))
+                            KeepAutosave(category, title, slot, round);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    round.Errors.Add($"{category.Label}: {e.Message}");
+                }
+            }
+        }
+        return round;
+    }
+
+    private void KeepAutosave(SaveCategory category, DirectoryInfo title, DirectoryInfo slot, SaveBackupRound round)
+    {
+        if (NewestVersion(slot) is not { } version) return;
+        if (seenAutosaves.GetValueOrDefault(slot.FullName) == version.Name) return;
+        if (!IsAutosave(slot, version))
+        {
+            seenAutosaves[slot.FullName] = version.Name;
+            return;
+        }
+        List<Source> Files() => [.. new DirectoryInfo(version.FullName).EnumerateFiles().Where(file => !IsLink(file))
+            .Select(file => new Source($"{title.Name}/{Path.GetRelativePath(title.FullName, file.FullName).Replace('\\', '/')}",
+                file.FullName, file.Length, file.LastWriteTimeUtc)).OrderBy(file => file.Path, StringComparer.Ordinal)];
+        var sources = Files();
+        if (sources.Count == 0) return;
+        var files = HashAll(sources, default);
+        var kept = List().Where(backup => backup.Manifest.Category == category.Key && backup.Manifest.Reason == Autosave).ToList();
+        // By content: one that was put back has a new version number.
+        if (!kept.Any(backup => SameContent(backup.Manifest.Files, files)))
+        {
+            round.Created.Add(Create(category, Autosave, sources, files, Files, default));
+            foreach (var old in kept.Skip(KeepAutosaves - 1)) Remove(old);
+        }
+        seenAutosaves[slot.FullName] = version.Name;
+    }
+
+    /// The save slots of a title: saves/<user>/<account>/SARC0015~<hash>, at any depth.
+    private static IEnumerable<DirectoryInfo> Slots(DirectoryInfo title)
+    {
+        var saves = new DirectoryInfo(Path.Combine(title.FullName, SavesFolder));
+        return !saves.Exists || IsLink(saves) ? [] : saves.EnumerateDirectories("SARC*~*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true, MaxRecursionDepth = 4, AttributesToSkip = FileAttributes.ReparsePoint,
+        }).ToArray();
+    }
+
+    private static long VersionNumber(string name) => name.StartsWith('v') &&
+        long.TryParse(name.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number : -1;
+
+    /// The runner writes a version as v12.new and renames it, so one named v12 is complete.
+    private static DirectoryInfo? NewestVersion(DirectoryInfo slot) =>
+        slot.EnumerateDirectories("v*").Where(folder => VersionNumber(folder.Name) >= 0 && !IsLink(folder))
+            .MaxBy(folder => VersionNumber(folder.Name));
+
+    /// Slot 15 is the game's autosave; its name starts with "(Autosave)" in English only.
+    private static bool IsAutosave(DirectoryInfo slot, DirectoryInfo version) =>
+        slot.Name.StartsWith("SARC0015~", StringComparison.OrdinalIgnoreCase) ||
+        ReadSlotHeader(Path.Combine(version.FullName, "1")).Name?.StartsWith("(Autosave)", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool SameContent(SaveBackupFile[] a, SaveBackupFile[] b)
+    {
+        static string Key(SaveBackupFile file) => $"{file.Path.Split('/')[^3]}/{Path.GetFileName(file.Path)}:{file.Sha256}".ToUpperInvariant();
+        return a.Length == b.Length && a.Select(Key).ToHashSet().SetEquals(b.Select(Key));
+    }
+
+    /// Puts an autosave back as the slot's next version, the way the runner writes one itself, so the
+    /// other saves are not touched and a step that fails leaves the current autosave in place.
+    /// `backups` gets a copy of all the current saves first.
+    internal SaveBackup RestoreAutosave(string id, SaveBackups backups)
+    {
+        lock (Gate)
+        {
+            var autosave = List().FirstOrDefault(found => found.Id == id && found.Manifest.Reason == Autosave)
+                ?? throw new IOException("That autosave is missing or damaged. Your saves were not changed.");
+            if (Verify(autosave) is { } problem)
+                throw new IOException($"That autosave is damaged: {problem} Your saves were not changed.");
+            var category = categories.First(found => found.Key == autosave.Manifest.Category);
+            var folders = autosave.Manifest.Files.Select(file => file.Path[..file.Path.LastIndexOf('/')]).Distinct().ToArray();
+            string[] parts = folders[0].Split('/');
+            if (folders.Length != 1 || parts.Length < 4 || VersionNumber(parts[^1]) < 0)
+                throw new IOException("That autosave is damaged. Your saves were not changed.");
+            Recover(category);
+            var live = Scan(category.Root, out string? link);
+            if (link is not null)
+                throw new IOException($"The current saves contain a link ({link}), so nothing was restored.");
+            if (live.Count > 0)
+            {
+                try { backups.Create(category, BeforeRestore, live, HashAll(live, default), () => Scan(category.Root, out _), default); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException("Could not back up the current saves first, so nothing was restored. " + e.Message, e);
+                }
+            }
+            string slot = Inside(category.Root, string.Join('/', parts[..^1]));
+            Directory.CreateDirectory(slot);
+            long next = Directory.EnumerateDirectories(slot, "v*").Select(folder => VersionNumber(Path.GetFileName(folder)))
+                .Append(0).Max() + 1;
+            string version = Path.Combine(slot, "v" + next.ToString(CultureInfo.InvariantCulture)), staged = version + ".new";
+            try
+            {
+                TryDelete(staged);
+                foreach (var file in autosave.Manifest.Files)
+                    CopyVerified(Inside(Path.Combine(autosave.Folder, FilesFolder), file.Path),
+                        Path.Combine(staged, Path.GetFileName(file.Path)), file);
+                moveFolder(staged, version);
+            }
+            finally { TryDelete(staged); }
+            return autosave;
         }
     }
 
@@ -243,7 +378,7 @@ internal sealed partial class SaveBackups(string store, IReadOnlyList<SaveCatego
                 throw new IOException($"The current saves contain a link ({link}), which a restore would not keep. Your saves were not changed.");
             if (live.Count > 0)
             {
-                try { Create(category, BeforeRestore, live, HashAll(live, default), default); }
+                try { Create(category, BeforeRestore, live, HashAll(live, default), () => Scan(category.Root, out _), default); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     throw new IOException("Could not back up the current saves first, so nothing was restored. " + e.Message, e);

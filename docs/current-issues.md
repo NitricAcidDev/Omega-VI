@@ -10,6 +10,11 @@ checked with a real game run.** To check:
 - **Save backups** (`SaveBackups.cs`, `Web/Backend.SaveBackups.cs`): start Story and Sandbox once
   each. A backup appears on Home and the start is not noticeably slower. Restore an older Story
   backup and load it, then restore the **Before restore** one and load that.
+- **Last 5 autosaves** (`KeepNewAutosaves` and `RestoreAutosave` in `SaveBackups.cs`): the launcher
+  looks for a new autosave every 3 seconds and copies it to `autosaves`. Play past two autosaves and
+  check that both are listed, then restore the older one and load it from Load game. The slot is
+  written the way the runner writes a new version; the game loading it is **unverified**. Nothing is
+  copied while the launcher is closed.
 - **Session FPS reports** (`Web/SessionReport.cs`): the card appears after a run and agrees with
   the play log. The parser read a real 3.5 hour log correctly offline. Intervals under 1,500 draws
   a frame are left out to skip menus, which also drops light scenes, so the average leans to busy
