@@ -1,5 +1,24 @@
 # Omega VI current issues
 
+## Fixes ported from the maintained fork (27 December)
+
+Targeted fixes from vodka-continued, up to 1.1.2 (GPL-3.0-or-later), each commit
+naming its origin. They are on branch `codex-all`. **Not yet built or tested as
+ported, and not checked in game.**
+
+| Area | Ported | To check in game |
+| --- | --- | --- |
+| Raw reflections | Ray words survive a present between prepass and cull; Ray Reconstruction stays on across a lone upscaler frame; resolves run in parts at native 4K | flicker and dark frames with raw on |
+| Reflection specks and noise | Jitter phases rounded up, NaN guards and a 3x3 firefly guard (`LARP_DLSS_JITTER_32=0` for the old jitter) | specks on polished floors, picture softness |
+| Missing or black data | 12-byte buffer views near the start of a copy; hair width table snapshot; 3D mesh dispatch sizes | hair, props |
+| Stability and memory | Stale ray tracing scratch returns, idle command list buffers, readback unmapping, submit-ahead lock order, particle dispatch cap | long sessions |
+| Frame generation | Paused while minimised, settled before pausing, ordered after async compute | alt-tab with frame generation on |
+
+Not taken: the pipeline first-bind locks (every bind already takes one lock
+here), the bright-sample change (water already holds bright samples at its own
+limit), the lamp shadow grid fix (the filter it changes is not here) and the
+fork's performance series (unmeasured here).
+
 ## Crash reporting (27 December)
 
 Exit messages now retain the hexadecimal code and recognized DXGI device

@@ -7,6 +7,14 @@ apply. `<repo>` and `<locks>` are the places named there.
 State written at about 03:10 on 27 December, with `Main` at `fa1e6c70`. Check
 `git log`, `git worktree list` and this file again before relying on it.
 
+## Update: Claude took over the run
+
+Codex stopped at its usage limit on 27 December and the owner asked Claude to
+continue. Codex's work and a set of fork fixes are on branch `codex-all`, **not
+on `Main` yet**: they still need a build and test run. Codex no longer holds any
+item. Still open: everything that needs the game, the gun rack / Hair prompts,
+and confirming the action behind the Drop prompt.
+
 ## Update: Codex takes every open item
 
 The owner asked for one large Codex task covering everything open. From now on
