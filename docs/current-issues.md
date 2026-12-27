@@ -1,57 +1,25 @@
 # Omega VI current issues
 
-## Sharing quality presets (27 December)
+## Launcher: save backups, session reports, bug reports, shared presets (27 December)
 
-Settings → Quality can export a saved preset or the current settings to a file and import one.
-**Unverified:** not compiled or run. To check:
+Built, and the launcher suite passes (351 checks, synthetic data). On isolated storage with
+made-up saves, the real window made a backup, restored it byte for byte and kept a **Before
+restore** copy. The session card, comparison and bug report dialog were looked at. **Not yet
+checked with a real game run.** To check:
 
-- Build the launcher and run `tools/omega-launcher-tests`.
-- Export the current settings and a saved preset, then import both: names get a number, nothing
-  is applied until chosen, and the confirm box lists what is set and left out.
-- Edit a file to add an unknown key and a bad value: both are listed and neither is saved.
-- Buttons are off while the game runs, and cancelling either file dialog changes nothing.
-
-## Session FPS reports in the launcher (27 December)
-
-Home has a **Last session** card with a history and a two-session comparison
-(`Web/SessionReport.cs`, `Web/Backend.Sessions.cs`). **Not built, tested or
-checked yet.** To check: the launcher and its tests compile and pass; after a
-run of a few minutes the card shows figures that agree with the play log;
-the pause menu and map are left out; the settings listed match F1; the
-comparison, **Copy as text** and **Clear history** work. The gameplay limit
-(1,500 draws a frame) leaves out light scenes and was picked from one log. A
-launcher closed before the game records nothing for that run.
-
-## Create bug report (27 December)
-
-System has a **Create bug report** button: an allowlisted, redacted ZIP
-(`Web/BugReport.cs`, `Web/LogRedactor.cs`). **Unverified: not compiled, no
-tests run, never opened.** To check:
-
-- Build the launcher and run `tools/omega-launcher-tests`.
-- Make a report with the game closed and one while it runs; read every file
-  for names, paths and addresses, and confirm driver and game versions,
-  addresses and module+offset are still there.
-- The dialog, the folder picker and the Explorer reveal.
-
-Known redaction gaps: a name or path wrapped across two lines (PowerShell
-errors in mod logs), other people's names with no label before them, server
-names without a port, and secrets with no key word or known format.
-
-## Save backups in the launcher (27 December)
-
-New and **unverified**: written while the game was running, so neither the launcher nor its
-tests have been compiled or run, and the policy check has not run either.
-The file work is in `tools/omega-launcher/SaveBackups.cs`, the launcher side in
-`Web/Backend.SaveBackups.cs`. To check:
-
-- Build the launcher and run `tools/omega-launcher-tests` (synthetic folders only) and
-  `cargo run -q --offline -p xtask -- policy`.
-- Start Story and Sandbox once each: a backup appears on Home, the start is not noticeably
-  slower, and a second start without a new save adds none unless the game rewrote its profile.
-- Restore an older Story backup with the game closed, load it in game, then restore the
-  **Before restore** backup and load that.
-- Restore is refused during the game, Warm-up and an install.
+- **Save backups** (`SaveBackups.cs`, `Web/Backend.SaveBackups.cs`): start Story and Sandbox once
+  each. A backup appears on Home and the start is not noticeably slower. Restore an older Story
+  backup and load it, then restore the **Before restore** one and load that.
+- **Session FPS reports** (`Web/SessionReport.cs`): the card appears after a run and agrees with
+  the play log. The parser read a real 3.5 hour log correctly offline. Intervals under 1,500 draws
+  a frame are left out to skip menus, which also drops light scenes, so the average leans to busy
+  ones. Closing the launcher before the game records nothing for that run.
+- **Create bug report** (`Web/BugReport.cs`, `Web/LogRedactor.cs`): a ZIP made offline from real
+  logs held no user name, PC name, e-mail or network address. Not tried: the folder picker and the
+  Explorer reveal. Known gaps: a name or path wrapped across two lines, other people's names with no label,
+  server names without a port, and secrets with no key word or known format.
+- **Sharing quality presets** (`Web/PresetFile.cs`): the file checks are tested. Not tried: the
+  Export and Import dialogs, and that an imported preset is only added, not applied.
 
 ## Fixes ported from the maintained fork (27 December)
 
