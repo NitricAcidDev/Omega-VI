@@ -8492,15 +8492,13 @@ impl State {
         ready
     }
 
-    /// Remember the two colour textures bound by the hair resolve.
-    fn note_hair_tables(&self) {
+    /// Remember the hair colour and width table textures bound by `entries`.
+    fn note_hair_tables(&self, entries: &[(usize, u64)]) {
         if let Some(&Root::Table(first)) = self.compute.first() {
-            crate::hairtables::note_with(|| {
-                crate::hairtables::VIEWS_AT.map(|at| {
-                    let handle = first.checked_add(at)?;
-                    self.heap_of(handle)?;
-                    crate::descriptor::view(handle)
-                })
+            crate::hairtables::note_entries(entries, |at| {
+                let handle = first.checked_add(at)?;
+                self.heap_of(handle)?;
+                crate::descriptor::view(handle)
             });
         }
     }
@@ -10438,7 +10436,7 @@ impl State {
             return;
         }
         if p.indirect.hair_resolve {
-            self.note_hair_tables();
+            self.note_hair_tables(p.indirect.hair_views);
         }
         if !self.bind(list, p, true) {
             #[cfg(feature = "diagnostics")]
@@ -15978,7 +15976,7 @@ impl State {
             return false;
         }
         if kind == DISPATCH && p.indirect.hair_resolve {
-            self.note_hair_tables();
+            self.note_hair_tables(p.indirect.hair_views);
         }
         let (arguments, len, count) = (records.address, records.bytes, records.counter);
         let Some(args) = self.memo.take_indirect(&mut self.indirect_args_pin, arguments, len, Asker::Indirect) else {

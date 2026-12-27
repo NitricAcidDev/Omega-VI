@@ -642,6 +642,8 @@ pub(crate) struct PipelineFlags {
     pub(crate) capped: bool,
     pub(crate) water_resolve: bool,
     pub(crate) hair_resolve: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) hair_views: &'static [(usize, u64)],
     window_mask: bool,
     pub(crate) writes_buffers: bool,
     pub(crate) rr_view: bool,
@@ -664,6 +666,7 @@ impl PipelineFlags {
             capped: hash == CAPPED,
             water_resolve: hash.eq_ignore_ascii_case("9a33a94e28209a2f"),
             hair_resolve: crate::hairtables::resolves(hash),
+            hair_views: crate::hairtables::views(hash),
             // PS_DistantWindowEmissivesDeferred reads arguments and instances
             // written by window culling (#3340, #4360 by @BUZZARDGTA and @Obuk0).
             window_mask: stages.iter().any(|s| s.shader.stage == "pixel" && s.shader.hash == "a09dcf112c9345a7"),
