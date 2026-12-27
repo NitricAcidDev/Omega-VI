@@ -303,6 +303,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_SHARPENER",
     "LARP_SHARPEN_RCAS_TILE",
     "LARP_DLSS_PRESET",
+    "LARP_DLSS_JITTER_32",
     "LARP_RR_PRESET",
     "LARP_XESS_FG",
     // The hosted ultrawide UI plane only changes the title's buffer layout.
@@ -1496,6 +1497,7 @@ mod tests {
             "LARP_SUBRENDER_WAVE_BOOST",
             "LARP_SUBRENDER_TARGETED_WAKE",
             "LARP_SUBRENDER_LATE_PRODUCER",
+            "LARP_DLSS_JITTER_32",
         ] {
             assert!(RUNTIME_ONLY.contains(&key), "{key}");
             for spelling in [key.to_owned(), key.replace("LARP_", "Larp_")] {
