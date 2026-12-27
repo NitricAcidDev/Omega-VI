@@ -41,7 +41,8 @@ December) show the same arming, shaders and refusals.
 
 24 December, on the owner's request: Raw reflections are upstream 0.9.2's again, and Omega's
 changes on top of them no longer apply while they are on. The reflection tuning (history ramp, 3x
-trace distance) is not started and the polished-metal bias is ignored. Kept: the lock on
+trace distance) is not started, the polished-metal bias is ignored, and scoped barriers are off
+unless `OMEGA_SCOPED_BARRIERS=1`, as upstream has them (FPS cost not measured). Kept: the lock on
 pipeline binds against the driver crash. 0.9.2's own Raw changes only act under Wine, so on Windows
 the difference is the removed Omega parts. **Not verified in game**: check the porch water by day.
 
@@ -67,13 +68,16 @@ with raw reflections on, Ray Reconstruction is told that water has no colour of 
 (`LARP_DLSS_BIAS_MASK=fallback` brings it back). The dark area was there without them.
 **Not yet verified in game**.
 
-## Narrower GPU waits back on with raw reflections (25 December 2026)
+## Trees dimming and pulsing dark at night (27 December 2026)
 
-From 24 December raw reflections also switched the scoped barriers (launcher: Debug, Narrower GPU
-waits) off, while the launcher still showed them on. They are on again, raw reflections or not, and
-switching the row off restores the wider waits. The picture is meant to be the same; **the FPS gain
-is not measured and the change is not verified in game**. Compare the same spot with the row on and
-off, and watch water, glass and lighting for flicker.
+Reported on a build with the narrower GPU waits kept on with raw reflections (26 December). That
+change is taken back: raw reflections run with the wider waits again, as in 4.0.0, and
+`OMEGA_SCOPED_BARRIERS=1` still forces the narrow ones. **The cause is not proven and the fix is not
+verified in game.**
+
+Second suspect, older than that build: the log shows about 1.5 to 2 percent of raw frames refused
+with "the culled ray words are not the ones of the prepass", and such a frame is drawn without the
+raw path. If trees still pulse, look there next.
 
 ## Parts of upstream 0.9.2 (23 December 2026)
 
