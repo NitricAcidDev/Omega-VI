@@ -166,6 +166,8 @@ internal sealed partial class Backend
             case "checks": await RunChecksAsync(); return null;
             case "fix": return await FixAsync(Str(args, "fix"));
             case "report": return CopyReport();
+            case "sessionsCopy": return CopySessions(args["ids"] as JsonArray);
+            case "sessionsClear": return ClearSessions();
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
@@ -733,6 +735,7 @@ internal sealed partial class Backend
             warmup = WarmupState(),
             shaderCacheNotice = ShaderCacheNotice(previewRunner) is not null,
             playtime = PlaytimeState(),
+            sessions = SessionsState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
             trueKeysDemo = TrueKeysState(gameDirectory, ready && LaunchIdle),
@@ -804,6 +807,7 @@ internal sealed partial class Backend
                 using var detached = stdout is not null && stderr is not null
                     ? DetachedProcess.Start(start, stdout.SafeFileHandle, stderr.SafeFileHandle) : null;
                 using var run = detached?.Process ?? Process.Start(start) ?? throw new IOException("Could not start Omega.");
+                var session = BeginSession(start);
                 Task handoff = restartRequest is not null &&
                     start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
                     ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
@@ -822,6 +826,8 @@ internal sealed partial class Backend
                 await Task.WhenAll(handoff, windowHealth, opening);
                 int exitCode = detached?.ExitCode ?? run.ExitCode;
                 stderr?.Flush();
+                if (stderr is not null)
+                    await RecordSessionAsync(session, Path.Combine(StateDir, "game-stderr.log"), exitCode);
                 if (noteGpuCrash)
                     GpuCrashDetails.After(StateDir, exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
                 if (restartRequest is not null) File.Delete(restartRequest + ".ready");

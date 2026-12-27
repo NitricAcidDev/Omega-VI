@@ -11,6 +11,17 @@ Settings → Quality can export a saved preset or the current settings to a file
 - Edit a file to add an unknown key and a bad value: both are listed and neither is saved.
 - Buttons are off while the game runs, and cancelling either file dialog changes nothing.
 
+## Session FPS reports in the launcher (27 December)
+
+Home has a **Last session** card with a history and a two-session comparison
+(`Web/SessionReport.cs`, `Web/Backend.Sessions.cs`). **Not built, tested or
+checked yet.** To check: the launcher and its tests compile and pass; after a
+run of a few minutes the card shows figures that agree with the play log;
+the pause menu and map are left out; the settings listed match F1; the
+comparison, **Copy as text** and **Clear history** work. The gameplay limit
+(1,500 draws a frame) leaves out light scenes and was picked from one log. A
+launcher closed before the game records nothing for that run.
+
 ## Fixes ported from the maintained fork (27 December)
 
 Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit

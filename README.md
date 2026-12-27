@@ -152,6 +152,15 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   frame times. **F3** cycles the overlay through Off, Compact, Simple and Full.
 - **Home** has the console, output resolution, ray tracing and quality preset choices, quick
   settings, the Meritline card and **Launch**.
+- **Last session** on Home shows the frame rates of the run that just ended, made from the play
+  log when the game closes: average base FPS (frames the game rendered; frames added by frame
+  generation are not counted), the typical 99th percentile frame time (each five-second log report
+  has its own 99th percentile; this is the middle of them, weighted by frames, so it is not the
+  1% low of the whole run) and the slowest five-second interval. Only gameplay is counted: reports
+  under 1,500 draws a frame (menus, loading, very light scenes) are left out, and a run with less
+  than a minute of gameplay is not kept. **History** holds the newest 100 sessions of each player
+  profile with their graphics settings; tick two to compare them. Differences under about 15 %
+  between runs are noise. **Copy as text** and **Clear history** are under it.
 - **Quality preset** is available on Home and under Settings → Quality.
   New installations start with the game's own reflection defaults, with Ray Reconstruction
   and Neural Rendering off.
