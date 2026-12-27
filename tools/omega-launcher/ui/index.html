@@ -422,7 +422,7 @@
   <section class="page" id="page-system">
     <header class="page-head">
       <div><h2>System check</h2><p class="muted">Your PC and your Omega install. Red must be fixed before Omega can run; amber is worth a look.</p></div>
-      <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
+      <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button><button class="btn" id="bugReport">Create bug report</button></div>
     </header>
     <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
     <p class="muted small" id="checkProgress" hidden></p>
@@ -534,6 +534,16 @@
     <p id="modalText"></p>
     <ul id="modalList"></ul>
     <div class="modal-actions"><button class="btn ghost" id="modalNo">Cancel</button><button class="btn primary" id="modalYes">OK</button></div>
+  </div>
+</dialog>
+
+<dialog class="modal" id="bugDialog" aria-labelledby="bugTitle">
+  <div class="modal-card">
+    <h3 id="bugTitle">Create bug report</h3>
+    <p>These files go into one ZIP in a folder you choose. Names, addresses and passwords are removed where the launcher recognizes them, so look through the files before you share them. Nothing is uploaded or sent.</p>
+    <ul id="bugFiles"></ul>
+    <label class="field bug-text"><span class="field-label">What happened? (optional)</span><textarea id="bugDescription" rows="4" maxlength="4000"></textarea></label>
+    <div class="modal-actions"><button class="btn ghost" id="bugCancel">Cancel</button><button class="btn primary" id="bugSave">Choose folder and save</button></div>
   </div>
 </dialog>
 

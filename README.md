@@ -172,7 +172,11 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   Visual C++ runtime, the .NET 10 SDK, Rust and Git, the game files, the runner, the DLSS files,
   free space for the shader cache and running anti-cheat games. Each line shows a mark, a detail
   and a fix where one is possible. **Copy system report** puts the results on the clipboard for a
-  bug report, and **Folders** open the logs, data, cache, settings and game folders.
+  bug report. **Create bug report** lists what goes in, takes an optional description and saves one
+  ZIP to a folder you choose: the system report, the last exit code, graphics settings, the latest
+  warm-up results and the launcher, game and installed mod logs, with names, addresses and secrets
+  removed where recognized. Nothing is uploaded; look through it before you share it.
+  **Folders** open the logs, data, cache, settings and game folders.
 - **About** shows the version and commit, and opens the classic launcher.
 
 Settings are saved as you change them in `%LOCALAPPDATA%\Omega\launcher\settings.json` and the

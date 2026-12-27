@@ -163,6 +163,8 @@ internal sealed partial class Backend
             case "checks": await RunChecksAsync(); return null;
             case "fix": return await FixAsync(Str(args, "fix"));
             case "report": return CopyReport();
+            case "bugReportFiles": return BugReportFiles();
+            case "bugReportSave": return await SaveBugReport(Str(args, "description"));
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
@@ -828,6 +830,7 @@ internal sealed partial class Backend
                     File.Delete(restartRequest);
                 }
                 done = GpuCrashDetails.ExitMessage(exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
+                SaveLastExit(done);
                 if (exitCode != 0)
                     done += stderr is not null ? " See game-stderr.log in Open logs."
                         : " The runner's logs are in Local AppData under Omega\\darner\\logs.";
@@ -1245,15 +1248,20 @@ internal sealed partial class Backend
         return new { };
     }
 
-    private object CopyReport()
+    private string SystemReport()
     {
         var text = new StringBuilder();
         text.AppendLine($"Omega VI Launcher {VersionText()}");
         foreach (var check in checks)
             text.AppendLine($"[{(check.Level == Level.Ok ? "ok" : check.Level == Level.Warning ? "warn" : "FAIL")}] {check.Name}: {check.Detail}");
+        return text.ToString();
+    }
+
+    private object CopyReport()
+    {
         try
         {
-            Clipboard.SetText(text.ToString());
+            Clipboard.SetText(SystemReport());
             return new { toast = "System report copied. Paste it into your bug report." };
         }
         catch (System.Runtime.InteropServices.ExternalException) { return new { toast = "Could not reach the clipboard." }; }

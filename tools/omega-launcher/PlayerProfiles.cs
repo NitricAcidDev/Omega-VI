@@ -27,6 +27,8 @@ internal static class PlayerProfiles
         return defaults;
     }
 
+    internal static string[] Names => (string[])index.Names.Clone();
+
     internal static object[] Entries() => index.Names.Select((name, id) => new { id, name }).Cast<object>().ToArray();
 
     internal static void Rename(string name)
