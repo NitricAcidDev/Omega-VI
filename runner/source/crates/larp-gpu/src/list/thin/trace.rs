@@ -84,12 +84,13 @@ pub(super) struct RecordingTrace {
     dropped_until: Option<Instant>,
 }
 
-pub(super) fn last_done(slots: &[Option<Arc<Recording>>], submit: Instant) -> Option<Arc<RecordingTrace>> {
-    slots.iter().flatten().filter_map(|r| {
+pub(super) fn last_done(slots: &[Option<Arc<Recording>>], submit: Instant) -> Option<(usize, Arc<RecordingTrace>)> {
+    slots.iter().enumerate().filter_map(|(slot, rec)| {
+        let r = rec.as_ref()?;
         let inner = held(&r.inner);
         let t = inner.trace.as_ref()?;
-        (t.finished? >= submit).then(|| Arc::clone(t))
-    }).max_by_key(|t| t.finished)
+        (t.finished? >= submit).then(|| (slot, Arc::clone(t)))
+    }).max_by_key(|(_, t)| t.finished)
 }
 
 impl RecordingTrace {
@@ -177,7 +178,7 @@ impl RecordingTrace {
         w
     }
 
-    pub(super) fn report(&self, submit: Instant) {
+    pub(super) fn report(&self, submit: Instant, slot: usize) {
         let Some(finished) = self.finished else { return };
         let w = self.window(submit, finished);
         tracing::info!(
@@ -190,6 +191,7 @@ impl RecordingTrace {
             "deferred lists: lifetime of the last recording to finish in this batch"
         );
         tracing::info!(
+            slot,
             translate_overlap_us = w.translate.as_micros() as u64,
             close_chunk_overlap_us = w.close_chunk.as_micros() as u64,
             uncovered_us = (w.leading + w.inter_chunk + w.trailing).as_micros() as u64,
@@ -421,8 +423,9 @@ mod tests {
         let last = job(Some(base + us(9)));
         let slots = [None, Some(job(None)), Some(last.clone()), Some(job(Some(base + us(4))))];
         assert!(last_done(&slots, base + us(10)).is_none());
-        assert_eq!(last_done(&slots, base).unwrap().finished, Some(base + us(9)));
-        let snapshot = last_done(&slots, base + us(9)).unwrap();
+        assert_eq!(last_done(&slots, base).unwrap().1.finished, Some(base + us(9)));
+        let (slot, snapshot) = last_done(&slots, base + us(9)).unwrap();
+        assert_eq!(slot, 2);
         let mut inner = held(&last.inner);
         assert!(Arc::ptr_eq(&snapshot, inner.trace.as_ref().unwrap()));
         inner.trace_mut().unwrap().chunk(sample(base + us(10), us(2), false));

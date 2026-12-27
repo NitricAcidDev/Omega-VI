@@ -3367,6 +3367,8 @@ fn start() {
     }
     tracing::info!(
         threads = n,
+        trace_threshold_us = trace_us(),
+        card_times = crate::cardzones::times(),
         cap_16t = cap_16t(),
         early_priority = early_priority(),
         largest_first = by_size,
@@ -4384,8 +4386,8 @@ impl Batch {
                 tail_boosts = (tail_boosts != 0).then_some(tail_boosts),
                 "deferred lists: submission time on the calling thread"
             );
-            if let Some(t) = last_done {
-                t.report(thin_t0);
+            if let Some((slot, t)) = last_done {
+                t.report(thin_t0, slot);
             }
         }
         out
