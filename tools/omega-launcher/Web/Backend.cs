@@ -826,9 +826,10 @@ internal sealed partial class Backend
                     nextAction = File.ReadAllText(restartRequest).Trim();
                     File.Delete(restartRequest);
                 }
-                done = exitCode == 0 ? "The game exited."
-                    : start.RedirectStandardError ? $"The game exited with code {exitCode}. See game-stderr.log in Open logs."
-                    : $"The game exited with code {exitCode}. The runner's logs are in Local AppData under Omega\\darner\\logs.";
+                done = GpuCrashDetails.ExitMessage(exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
+                if (exitCode != 0)
+                    done += stderr is not null ? " See game-stderr.log in Open logs."
+                        : " The runner's logs are in Local AppData under Omega\\darner\\logs.";
             }
         }
         catch (Exception e)

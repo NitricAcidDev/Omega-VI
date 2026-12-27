@@ -92,6 +92,34 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
         "Two modules, soldered memory and unreadable tables are not reported");
 }
 
+// Driver faults and localized device removal reasons, including split messages.
+{
+    const uint removed = 0x887A0005;
+    const string header = "larp: host GPU failure: submission failed; device removed: ";
+    const string reset = "Reset (0x887a0007)";
+    const string hung = "Driver\nhung (0x887A0006); debug layer: prior message (0x887A0007)";
+    Check(GpuCrashDetails.Diagnosis(removed, header + hung)?.Contains("DXGI_ERROR_DEVICE_HUNG (0x887A0006)") == true,
+        "The true reason survives a split message and a different debug-layer HRESULT");
+    Check(GpuCrashDetails.Diagnosis(removed, header + hung + "\n" + header + reset)?.Contains("DXGI_ERROR_DEVICE_RESET") == true,
+        "The latest device removal header decides");
+    foreach (string invalid in new[] { "title said: " + header + reset, header + "Unknown (0x887A0005)",
+        header + "Other (0x80070005)", header + "Bad (0x887A00061)", header + reset + "; device removed: " + reset,
+        header + "Other; debug layer: prior (0x887A0007)", header + "Partial\nanother header: " + reset })
+        Check(GpuCrashDetails.Diagnosis(removed, invalid) is null, "Ignore unrelated or malformed removal records: " + invalid);
+    Check(GpuCrashDetails.Diagnosis(removed, header + "Unknown (0x887A0042)")?.Contains("HRESULT (0x887A0042)") == true,
+        "Preserve an unfamiliar DXGI code");
+    const string driver = "larp: unhandled exception 0xc0000005 at nvwgf2umx.dll+";
+    foreach (string site in new[] { "0x460b97", "0xfd8ab9", "0xb1722c", "0xb17200", "0x528d58" })
+        Check(GpuCrashDetails.Diagnosis(0xC0000005, driver + site + " (read)")?.Contains("621.47") == true,
+            "Recognize exact NVIDIA compiler site " + site);
+    Check(GpuCrashDetails.Diagnosis(0x80000003, driver + "0x528d58 (read)\n" +
+        "larp: unhandled exception 0x80000003 at larp-image-0123456789abcdef.dll+0x22106e0")?.Contains("621.47") == true,
+        "The reporting breakpoint does not hide the fault");
+    Check(GpuCrashDetails.Diagnosis(0xC0000005, driver + "0xb1722b (read)") is null &&
+        GpuCrashDetails.Diagnosis(0xC0000005, "  title said: " + driver + "0xb1722c") is null,
+        "A nearby present fault or quoted report is not a known compiler fault");
+}
+
 // After a graphics failure the next runs collect light GPU details, until three clean exits.
 {
     string folder = Directory.CreateTempSubdirectory("omega-gpu-details-test-").FullName;

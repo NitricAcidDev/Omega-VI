@@ -1,5 +1,12 @@
 # Omega VI current issues
 
+## Crash reporting (27 December)
+
+Exit messages now retain the hexadecimal code and recognized DXGI device
+removal reason. A compiler location match is qualified by driver version.
+Synthetic logs cover unrelated sites, debug noise and the later reporter
+breakpoint. This improves diagnosis only. Neither driver crash is closed.
+
 ## Launcher recovery (27 December)
 
 An interrupted move back to default storage could lose its source path
