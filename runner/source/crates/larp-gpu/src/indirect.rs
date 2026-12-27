@@ -912,10 +912,13 @@ pub(crate) enum Bound {
 const OVER: &[&str] = &[
     "0ea6fac38d096770", // DenoiseShadowMaskLDSPacked: by content
     "0f303afc7d91c03a", // TrailMapBlitBlurCombineFade_indirect: 65,536 at any size
+    "1069ceb574bc92ca", // raw reflections' alpha resolve: taken to go as 34992f2b65a789a5
     "1a90e86251be0059", // IndirectApplyDiffusionInScattering: 58,320 at 2160p Quality, ~130,000 native
     "1f1fbd86759b3da2", // ProjDecalReduceClassification_Scalarized: 129,600 at 2160p
     "2dc364df5d3278b8", // FinalGather_0_1_1_0: 115,200 at 1440p
     "34992f2b65a789a5", // TemporalResolve1_Alpha: 129,600 at 2160p
+    "4031c6c05fa7ec48", // raw reflections' opaque resolve: taken to go as 71883e40620a567a
+    "441c0b3940ddfa2d", // raw reflections' water resolve: taken to go as 9a33a94e28209a2f at full size
     "559d9f0184e15fe3", // TraceShadowRays_Checkerboard: by content
     "71883e40620a567a", // TemporalResolve2_Opaque_FrameStatistics: 129,600 at 2160p
     "731a39171b568298", // IndirectApplyDiffusionInScattering_HeatHaze: as 1a90e86251be0059
@@ -1588,6 +1591,23 @@ mod tests {
             // today's split wherever the unsplit one-group tile passes fit.
             assert_eq!(tiles <= PART, parts <= 8);
             assert_eq!(tiles * 4 <= SPLIT * PART, parts <= 8);
+        }
+    }
+
+    // Raw reflections cut the title's history, and it then resolves with these
+    // and not with the temporal ones. Taken to go by the same tiles, four
+    // groups each (no record of theirs was read): past one dispatch at native
+    // 4K, within it at Quality (issue #15). A smaller record is one part.
+    #[test]
+    fn raw_reflection_resolves_run_in_parts_like_the_temporal_ones() {
+        use crate::rrraw::state;
+        for program in [state::RESOLVE, state::WATER_RESOLVE, state::ALPHA_RESOLVE] {
+            let hash = format!("{program:016x}");
+            assert_eq!(bounded(&hash), None, "{hash}");
+        }
+        for (width, height, parts) in [(2560u32, 1440u32, 1), (3840, 2160, 2), (3840, 2176, 2)] {
+            let groups = width.div_ceil(16) * height.div_ceil(16) * 4;
+            assert_eq!(groups.div_ceil(PART), parts, "{width}x{height}");
         }
     }
 
