@@ -1,6 +1,18 @@
 # upstream 0.7.7 review (17 December 2026)
 
-Base is still upstream v0.7.3 plus our patch stack. 0.7.7 is 50 commits on 0.7.6 (264 files,
+**27 December follow-up.** The rankings below cover the retired patch
+stack. The current source includes the shared water transmission shader
+in both full-grid and tile passes, prebuilt compaction in `rt.rs`, reusable
+slabs in `ownedslab.rs`, `StagedMemo` in `draw.rs`, the persistent storage
+index and swapped mouse button detection. Presence alone does not establish
+identical performance or solve the water artifacts. Check both grids at
+the same shore and compare peak residency and missed compaction queries.
+
+The [migration notes](upstream-090-port.md) retire the patch switches in
+the table below. The current sampler setting is **Texture sharpness**
+(`LARP_SECONDARY_MIP_BIAS`). Keep the original sharpness for comparisons.
+
+Base at review was upstream v0.7.3 plus our patch stack. 0.7.7 is 50 commits on 0.7.6 (264 files,
 +174k/-7k lines), almost all of it CPU/VRAM hot-path work in `host.rs`, `draw.rs`, `descriptor*`,
 `rt.rs`, `ownedslab.rs`, `dstorage*`. Nothing here was built into the game, run or benchmarked
 (only `cargo check -p larp-gpu` and the formats tests in a scratch checkout).
@@ -11,7 +23,6 @@ Base is still upstream v0.7.3 plus our patch stack. 0.7.7 is 50 commits on 0.7.6
 |---|---|---|---|
 | 149 | #1099 | add the console's secondary sampler LOD bias to the primary one (sharper signs and some decals). Opt-in since 21 December, as upstream made it (#3849): it adds moire and grain to fine repeating textures | on only with `OMEGA_SECONDARY_MIP_BIAS=1` |
 | 150 | #1020 | XMA quantisation-step extension: read up to the last 5 bits, count the final group once (rare audio glitches) | `OMEGA_XMA_QUANT_FIX=0` |
-
 | 152 | #2830 | when Windows maps the game near the top of the address space, look for the HUD-scale and page-pool stub memory below the image as well as above it | `OMEGA_HIGH_ASLR_STUBS=0` |
 
 ## Also checked across 0.7.4 to 0.7.6 (not ported)

@@ -1,4 +1,14 @@
-# Omega VI performance handoff for Claude
+# Omega VI performance handoff for V425
+
+## Status on 27 December
+
+V425 used the retired runner. The heap-pass switches and install path
+below belong to that build. No reader for `DARNER_HEAP_PASS_DEFER_BUSY`,
+`DARNER_CRITICAL_HIGHEST` or `DARNER_OMEGA_HEAP_FEED` remains in
+`runner/source`. Do not carry the old wait totals over to the current
+submission path. The current [40 FPS handoff](HANDOFF-fps40.md) starts
+with the last deferred recording and queue timing. Separate the calling
+thread's total wait from overlapping worker time before changing ordering.
 
 ## Repro and evidence
 
@@ -20,7 +30,7 @@
   V419 and V425 ran different gameplay routes, so the logs do not isolate
   the effect of the priority default.
 
-## Small change to carry forward
+## Change tested on the old base
 
 Patch 115 records the latest heap pass number a list sees when it skips
 the frame's pass and bounds the submission's wait by that number. It
@@ -38,7 +48,7 @@ including the test that keeps a later pass open while claiming an earlier
 one. V425 is still installed. Patch 115 is ready for the next release build
 and needs a matched gameplay check.
 
-## Next check
+## Original V425 check
 
 Use the owner's own gameplay log after a warmed repeat of the same view.
 Compare base FPS, the combined bucket, the `thin heap order` wait totals and

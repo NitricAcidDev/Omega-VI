@@ -1,7 +1,24 @@
 # Tree and shadow flicker: handoff (11 December 2026)
 
-Top bug on the owner's list. Palms and canopies vanish for one frame, shadows
-flicker, and rarely a whole frame flashes. This note is for the next agent.
+## Current check, 27 December
+
+Separate a missing palm silhouette, a change in lighting over the whole
+frame and night-time dimming with raw reflections. The earlier strips
+predate the current runner. Its source has no readers for the old
+`DARNER_OMEGA_EARLY_UPLOAD_GUARD` and `DARNER_OMEGA_URGENT_UPLOAD_ORDER`
+switches. The paths and bench steps below are historical.
+
+For the recent report, `fa1e6c70` restored wider waits and `9c5f5b65`
+keeps distinct ray inputs for overlapping prepasses. Neither change has
+visual confirmation. Align the affected base frames with raw fallback
+verdicts and the cull refusal reason. A matched stamp can still have
+`raw=false`. A sampled refusal counter cannot locate every affected frame.
+Compare a stationary canopy and the same slow pan with unchanged daylight,
+cache, view and render size. Keep whole-frame events separate.
+
+## Original report
+
+Palms and canopies vanish for one frame, shadows flicker, and rarely a whole frame flashes.
 
 ## Facts
 

@@ -149,6 +149,20 @@ The runner card holds first-time setup, standalone repair, and the setup
 log. System uses the same version label.
 ## Verification and open checks
 
+**27 December.** The runner slot contains `licenses/OVERLAY-FONTS-OFL.txt`.
+For new source builds, `Pack-OmegaRelease.ps1` combines that notice and the
+runner licence in the existing ZIP entry `LICENSE`. Both source files must
+match the slot receipt. The package manifest covers the combined bytes.
+This keeps older launchers' exact file list. The published-runner option
+passes the old package through unchanged. The offline compatibility check
+is `scripts/tests/Test-RunnerLicense.ps1`.
+
+For a failed storage move, keep both directories intact. The pending
+request retains the source and destination and the next start retries
+the move before opening storage. Checkout updates stop on tracked edits
+and recheck after fetch. For a clean-machine setup, the stand-in installer
+tests still need a real first-start check with missing build tools.
+
 | Change | Evidence |
 | --- | --- |
 | Stable v1.6.0 standalone setup | Downloaded and verified both published assets. Installed the runner and its runtimes in isolated storage. v1.5.0 rejected the released ZIP's 27 KB manifest because its limit was 16 KiB. The fix verified every entry in that ZIP. |
@@ -275,6 +289,11 @@ automatic reflection settings, and Omega's reflection tuning, Ray
 Reconstruction and Neural Rendering off), recorded as `default`. Existing
 choices and saved presets are kept. Applying a preset requires the game to be
 closed.
+
+After selecting a built-in tier, **Restore custom settings** uses
+`quality-custom.json` to recover the previous mix. It keeps settings
+edited independently after the preset and skips absent catalog rows.
+Check both Home and Settings across a restart.
 
 Quality also sets the reflection tuning with its longer history, a history
 length of 2, the chrome bias at 0.6 and Ray Reconstruction on (23 December, not
@@ -567,30 +586,18 @@ checks for updates, and it shows a dot when an update is waiting.
 
 ## Launching
 
-`Backend.Launch` → `PlayArguments` → `powershell.exe -NoProfile
--NonInteractive -ExecutionPolicy RemoteSigned -File scripts\play.ps1 ...`
-in the checkout.
+The page commands `launch` and `shaders` call `LaunchPreview` in
+`Web/Backend.Runner.cs`. Despite the historical method name, this is the
+single runner path. It resolves the selected slot and prepares a process
+in its directory. The play command uses `run` with the selected console.
+Warm-up uses `prepare-shaders` with `--pipelines`. Launch options are
+set on the child process, including cache, Streamline and resolution.
+Optional process limits wrap gameplay in a launcher worker.
 
-- With `ShowPowerShell` on, the window is visible. It still closes when
-  play.ps1 ends.
-- Otherwise the window is hidden, and output goes to `game-stdout.log` and
-  `game-stderr.log`.
-
-play.ps1 flags the launcher uses (`PlayArguments`):
-
-- `-Exe` and `-Console series-x|series-s`
-- `-Dlss`, `-FrameGeneration` and `-FrameLimit` (omitted when the cap is
-  "No cap")
-- `-OriginalGraphics`, `-PerformanceLog` (Diagnostics), `-AudioTrace`,
-  `-WindowTitleStats` and `-Trainer`
-- `-CacheDirectory` (the runner uses `<dir>\cache-runner`) and
-  `-StreamlineDirectory`
-- `-LegacyRoot`, and `-PrepareShadersOnly` for Warm-up
-
-The runner choice and its switches (`-Nvidia`, `-Runner`, `-Build`,
-`-UnifiedTuning`, `-WaterWave64`, `-LowMemory`, `-ShadowBoost`,
-`-RayTracing`) are gone; ray tracing is the runner's own `DARNER_MENU_RT`.
-play.ps1 starts omega.exe, swapping in `omega.next` first when one waits.
+For startup failures check the selected slot, the Streamline DLLs,
+the launcher's game logs and the effective launch environment.
+`scripts/play.ps1` is a legacy checkout marker. Its former switches no
+longer describe what the launcher sends.
 
 ## Updates, Repair, Force update
 
@@ -645,25 +652,17 @@ Run these from the worktree:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\omega-launcher\build.ps1
 ```
 
-That builds to `<worktree>\target\omega-launcher`. To install into the owner's
-copy while the launcher may be open:
+That builds to the worktree's own `target\omega-launcher`. Use
+`-OutputDirectory` for a scratch copy. Follow the owner's install
+instructions separately and keep the active launcher and its backups
+intact during checks.
 
-```powershell
-cd <repo>\target\omega-launcher
-Remove-Item 'Omega Launcher.old.exe','Omega Launcher.old.pdb' -ErrorAction SilentlyContinue
-Rename-Item 'Omega Launcher.exe' 'Omega Launcher.old.exe'; Rename-Item 'Omega Launcher.pdb' 'Omega Launcher.old.pdb'
-Copy-Item <new-launcher>\target\omega-launcher\'Omega Launcher.exe',<new-launcher>\target\omega-launcher\'Omega Launcher.pdb' .
-```
-
-A full launcher build from the shared checkout is
-`Build-Omega.ps1 -LauncherOnly -ShortcutDirectory '<install root>'`.
-
-Isolated tests never touch the owner's files:
+For launcher tests use separate state and runner settings folders:
 
 - Environment variables:
   - `OMEGA_LAUNCHER_STATE` (folder for settings.json and logs)
   - `OMEGA_LAUNCHER_DARNER_FILE` (stands in for darner-settings.txt)
-  - `OMEGA_LAUNCHER_DRY_RUN=1` (writes the play.ps1 arguments to
+  - `OMEGA_LAUNCHER_DRY_RUN=1` (writes the prepared command to
     dry-run.txt instead of launching)
 - Arguments: `--screenshot <folder> home,settings,warmup,system,about
   --size 1280x800 --eval "<js>"`. Pages are comma-separated, and `x`
@@ -675,22 +674,12 @@ html, css and js. A new file type needs adding there.
 
 ## Private copies, paths and uncommitted work
 
-- `<new-launcher>`: the worktree used for launcher work (branch
-  `new-launcher`, always pushed to Main). It has nothing uncommitted apart
-  from this file, until this file is pushed. Reuse it, or make a new
-  worktree from Main.
-- `<repo>`: The owner's shared checkout. The launcher the owner uses is
-  installed in its `target\omega-launcher`. Other sessions leave
-  uncommitted work there (on 3 Dec: the runner thread's
-  `scripts/play.ps1`). Never overwrite it.
-- Other worktrees (`codex-launcher`, `codex-renderer`,
-  `branches/Secondary`, `C:\Users\<user>\.codex\worktrees\...`) belong to
-  other sessions or to earlier Codex runs. Leave them alone unless the owner
-  says otherwise.
-- `%LOCALAPPDATA%\Omega\runner`: the installed runner, detected through
-  `omega.exe` plus the `omega-runner-v1` mark. An older install in
-  `darner-runner\omega-v1` (`darner.exe` plus `omega-darner-v1`) is still
-  found, but the build no longer updates it (6 December). Process checks look for `omega` and `darner`.
+Read `git worktree list` and `git status` before editing. Other sessions
+may be working in the shared checkout. Use a separate worktree and leave
+their branches and files alone. The launcher resolves the folder from
+`%LOCALAPPDATA%\Omega\Omega-RunnerNG\current.txt` and checks the slot
+name before opening `omega.exe`. Installer receipts are `installed.json`.
+See [the storage and lock rules](../AGENTS.md) before building or testing.
 
 ## Already done: don't redo
 

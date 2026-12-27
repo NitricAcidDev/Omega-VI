@@ -14,7 +14,26 @@ have recovery tests on the combined branch. Storage retries keep both
 paths and checkout updates stop on tracked changes. Earlier patch numbers
 describe the old runner. Use the current issue list for live checks.
 
-## Fix first
+- **Profiling and logs (1, 8, 11).** The removed runner read
+  `DARNER_PROFILE` and `DARNER_FRAME_CHAIN`. Neither occurs in the current
+  runner source. The old advice to edit the player's settings is obsolete.
+- **CI (4).** The launcher already builds and runs its checks in
+  `ci.yml`. The workspace matrix now compiles the runner and native input
+  test binaries separately and runs the repository and cache guards.
+  Nightly and Draft release still own the release build. Neither a compile
+  nor a synthetic test verifies rendering.
+- **Descriptor limit (5).** `descriptor/host.rs` counts device writes
+  under diagnostics and reports a new high index that failed to mirror.
+  These are writes. Establish that a shader reads the affected slot before
+  changing the heap split. The 27 December log has no past-end warning.
+- **Reconstruction and neural rendering (6, 7).** The current
+  `rr::prepared_texture` pins its resource and calls `list.keep` on the
+  recording list. `dlss.rs` releases an idle reconstruction feature when
+  falling back with reconstruction off. The earlier code locations no
+  longer apply. Measure held memory across resolution and model changes
+  before closing the live resource-lifetime question.
+
+## Original findings, 11 December
 
 ### 1. The sampling profiler is still on (FPS, no code change)
 
@@ -53,7 +72,7 @@ describe the old runner. Use the current issue list for live checks.
 - Fix: remember which allocation held the slot and search only allocations of that kind
   first, and skip pages that are not resident (`QueryWorkingSetEx`) on the first pass.
 
-### 4. CI compiles none of the runner or the launcher
+### 4. CI coverage at the time of the review
 
 - Where: `.github/workflows/ci.yml` and the root `Cargo.toml`
   (`members = ["xtask"]`, `exclude = ["third_party/runner"]`).
@@ -143,7 +162,7 @@ describe the old runner. Use the current issue list for live checks.
   7 GB), `rr-diag-root`, `nr-work`, `tex-work`, `sq-capture`, old `victory-settings.*`
   files, and `omega.exe.before-250` beside the runner. Delete only with the owner's OK.
 
-## Already known and still open
+## Open at the time of the review
 
 These are tracked in `docs/current-issues.md`; the review found nothing new on them.
 

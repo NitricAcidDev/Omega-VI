@@ -1,6 +1,14 @@
 # upstream 0.7.6 review (16 December 2026)
 
-Base now: upstream v0.7.3 (`8ae22b02`) plus `patches 01 to 108`. Upstream releases since:
+**27 December follow-up.** The [0.9.0 migration](upstream-090-port.md)
+and [0.9.1 base](upstream-091-port.md) supersede the patch plan below.
+The current `drivercache.rs` implements startup warm mapping and
+`modules/dstorage.rs` covers error 1450 retries. The 27 December play log
+confirms the warm map ran. For late detail, check the motion decisions in
+`hooks/stream_speed.rs` against queue backlog and actual transfer time.
+Do not reapply the old patches or infer a streaming fix from a warm map.
+
+Base at review: upstream v0.7.3 (`8ae22b02`) plus `patches 01 to 108`. Upstream releases since:
 v0.7.4 (`18b1fcf3`), v0.7.5 (`926b76cb`, launcher-only), v0.7.6 (`0f331e08`, 4 days of
 changes in 165 files, +32k/-4k lines). Nothing here was built, run or benchmarked.
 
@@ -56,7 +64,7 @@ PIX-driven frame pacing, promoted descriptor cache) is worth little FPS here. Wo
 - **Does not conflict:** the RT, memory and Darner/runner patches under `scripts/runner-*`
   belong to the other runner; nothing in them depends on this pin.
 
-## Port plan (when allowed)
+## Historical port plan
 
 1. Wait for `omega.exe` closed and no controls/FPS build; take the controls thread's commit of
    `patch 105` first.
@@ -66,7 +74,7 @@ PIX-driven frame pacing, promoted descriptor cache) is worth little FPS here. Wo
    one commit per patch) so numbering stays; update `Build-OmegaRunnerNG.ps1` revision, tag,
    FileVersion, slot name check and the DLSS 5 hash note together with the patches.
 4. `cargo test -p larp-hle -p larp-game -p larp-gpu` and the Omega unit tests in the slot
-   build; then NitricAcidDev tests: noisy shadows and flicker (split-lighting change), startup freeze,
+   build. The owner then checks noisy shadows and flicker (split-lighting change), startup freeze,
    fast driving, controls, F1/F10 menus, VSync, RR toggle.
 5. Alternative with less risk: back-port only the self-contained fixes (DXCache warm-map,
    descriptor cache poisoning, DirectStorage 1450 retry) as new `patch 109+` patches on 0.7.3;
