@@ -92,6 +92,13 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         why: "change-x-prompts-why",
         lines: &[("X", Some("R"), "X"), ("INPUT_CONTEXT_X", Some("none, R"), "none, X"), ("INPUT_RELOAD", Some("R"), "none, R")],
     },
+    // The drop beside a throw (a body, a thing from a trunk) is the throw's cancel, on the punch's key as well.
+    Migration {
+        version: "1.4.4",
+        title: "change-x-prompts",
+        why: "change-x-prompts-why",
+        lines: &[("INPUT_THROW_CANCEL", Some("none, R"), "none, X")],
+    },
 ];
 
 /// `1.3.0` as numbers to compare; what does not read is 0.
@@ -259,7 +266,7 @@ mod tests {
     #[test]
     fn the_claw_put_back_is_asked_about_only_on_space() {
         let on = |key: &str| {
-            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.4.3", "MigratedTo = 1.4.1");
+            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.4.4", "MigratedTo = 1.4.1");
             pending(&text, &Moved::new())
         };
         assert!(on("Mouse1").is_empty());

@@ -529,7 +529,7 @@ The file can be edited while the game runs; it is read again within a moment (se
 | Drop ammo | Ctrl | `INPUT_DROP_AMMO` |
 | Swap weapon | F | `INPUT_QUICK_SWAP_WEAPON` |
 | Hide weapon | Q | `INPUT_CONCEAL_WEAPON` |
-| Cancel throw | R | `INPUT_THROW_CANCEL` |
+| Drop, cancel throw | X | `INPUT_THROW_CANCEL` |
 | Throwable action | Ctrl | `INPUT_THROWABLE_ACTION` |
 | Smash window | R | `INPUT_VEH_SMASH_WINDOW` |
 | Fight off a carjacker | R | `INPUT_VEH_COUNTER_JACKING` |
