@@ -1101,6 +1101,12 @@ pub(crate) fn rr_resident() -> bool {
     LIVE_RR.load(Relaxed) != 0 && crate::rr::ready()
 }
 
+/// Whether Ray Reconstruction is actually denoising: wanted, usable, and not
+/// in a sustained fallback run to SR ([`crate::rr::denoising_sustained`]).
+pub(crate) fn rr_denoising() -> bool {
+    crate::rr::ready() && crate::rr::denoising_sustained()
+}
+
 /// A DLSS feature and the parameter map it is evaluated with. Released
 /// when the last share goes: the context's, and each host list's that
 /// evaluated it ([`crate::host::HostList::hold`]), let go once it has run.
@@ -2228,6 +2234,27 @@ fn forward_z([mut to_view, mut to_clip]: [[[f32; 4]; 4]; 2]) -> [[[f32; 4]; 4]; 
     [to_view, to_clip]
 }
 
+/// How many presents old the title's view may be for a raw frame that has none of its own.
+const RAW_STOCK_CAMERA_PRESENTS: u64 = 4;
+
+/// Reuses the last title camera seen up to [`RAW_STOCK_CAMERA_PRESENTS`] presents ago when a raw
+/// frame has none of its own, rather than losing its camera and falling back to SR.
+fn recent_raw_title_camera(
+    last: &mut Option<(crate::rrraw::hit::Camera, u64)>,
+    current: Option<crate::rrraw::hit::Camera>,
+    now: u64,
+) -> Option<crate::rrraw::hit::Camera> {
+    match current {
+        Some(view) => {
+            *last = Some((view, now));
+            Some(view)
+        }
+        None => last
+            .filter(|&(_, at)| now.saturating_sub(at) <= RAW_STOCK_CAMERA_PRESENTS)
+            .map(|(view, _)| view),
+    }
+}
+
 /// Beer RR: the guides of what the raw reflections show, written over the title's own (the
 /// specular reflectance, the normals and the hit distance of glass and water, and the hit distance
 /// of everything else), and the hit distance guide to give. Nothing is recorded where it fails.
@@ -2852,7 +2879,14 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                 crate::rrraw::hit::Camera::from_world(camera.matrix, view_to_clip(planes, fov, aspect, depth_inverted)?)
             });
             note_beer_order(own.as_ref(), title, render);
-            own.or(title)
+            // A frame without the title's view takes the last one seen a few presents ago rather
+            // than falling back to SR, which would restart Ray Reconstruction's history.
+            static LAST_STOCK: Mutex<Option<(crate::rrraw::hit::Camera, u64)>> = Mutex::new(None);
+            let stock = {
+                let mut last = LAST_STOCK.lock().unwrap_or_else(|e| e.into_inner());
+                recent_raw_title_camera(&mut last, title, crate::queue::presented())
+            };
+            own.or(stock)
         });
         let title = if crate::rr::ready() && crate::rr::title_mode() {
             crate::dlssfg::title_camera().and_then(|c| crate::dlssfg::View::validated(&c, planes, fov, depth_inverted))
@@ -2862,6 +2896,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
         let vtc = if crate::rr::ready() {
             title.filter(|_| raw_camera.is_none()).map(|v| crate::dlssfg::single(&v.to_clip))
                 .or_else(|| view_to_clip(planes, fov, aspect, depth_inverted))
+                .or_else(|| raw_camera.map(|camera| camera.projection))
         } else {
             None
         };
@@ -4356,5 +4391,40 @@ mod tests {
         state::stand_down("a pass");
         assert!(of_now(performance) && state::frame_begins(true) && state::frame_reset());
         assert!(!of_now(performance));
+    }
+
+    #[test]
+    fn raw_title_camera_reuses_recent_view_up_to_four_presents() {
+        let camera_at = |x: f32| {
+            let matrix = [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [x, 0.0, 0.0, 1.0],
+            ];
+            let proj = super::view_to_clip([0.1, 500.0], std::f32::consts::FRAC_PI_2, 16.0 / 9.0, true).unwrap();
+            crate::rrraw::hit::Camera::from_world(matrix, proj).unwrap()
+        };
+        let mut last = None;
+        assert_eq!(super::recent_raw_title_camera(&mut last, None, 10), None);
+        let first = camera_at(1.0);
+        assert_eq!(super::recent_raw_title_camera(&mut last, Some(first), 10), Some(first));
+        for present in 10..=10 + super::RAW_STOCK_CAMERA_PRESENTS {
+            assert_eq!(super::recent_raw_title_camera(&mut last, None, present), Some(first));
+        }
+        assert_eq!(
+            super::recent_raw_title_camera(&mut last, None, 10 + super::RAW_STOCK_CAMERA_PRESENTS + 1),
+            None,
+        );
+        let second = camera_at(2.0);
+        assert_eq!(super::recent_raw_title_camera(&mut last, Some(second), 20), Some(second));
+        assert_eq!(
+            super::recent_raw_title_camera(&mut last, None, 20 + super::RAW_STOCK_CAMERA_PRESENTS),
+            Some(second),
+        );
+        assert_eq!(
+            super::recent_raw_title_camera(&mut last, None, 20 + super::RAW_STOCK_CAMERA_PRESENTS + 1),
+            None,
+        );
     }
 }
