@@ -163,6 +163,40 @@ unsafe extern "win64" fn pair(first: u32, first_second: u32, other: u32, other_s
 }
 
 unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize {
+    // SAFETY: the title's icon list, whose count the original reads the same way.
+    let before = unsafe { ((list + LIST_COUNT) as *const i32).read() };
+    // SAFETY: the title's own arguments.
+    let result = unsafe { walk_icons(sources, list, flag) };
+    // SAFETY: as above; 6 numbers precede the count.
+    let (icons, after) = unsafe { (&*(list as *const [i32; LIST_ROOM as usize]), ((list + LIST_COUNT) as *const i32).read()) };
+    note_drawn(sources as u64, added(icons, before, after).unwrap_or_default());
+    result
+}
+
+/// The action of each source set that is on now ([`note_actions`]).
+static ACTIONS: LazyLock<Mutex<HashMap<u64, u32>>> = LazyLock::new(Mutex::default);
+
+/// The input pass found these source sets, each with its action's name hash.
+pub fn note_actions(sets: HashMap<u64, u32>) {
+    *ACTIONS.lock().unwrap_or_else(PoisonError::into_inner) = sets;
+}
+
+/// Logs each action's prompt once per picture: two prompts on one key can only be told apart by their actions.
+fn note_drawn(set: u64, icons: &[i32]) {
+    static SEEN: LazyLock<Mutex<HashSet<(u32, Vec<i32>)>>> = LazyLock::new(Mutex::default);
+    let Some(action) = ACTIONS.lock().unwrap_or_else(PoisonError::into_inner).get(&set).copied() else { return };
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if seen.len() < 1024 && seen.insert((action, icons.to_vec())) {
+        let shown: Vec<_> = icons.iter().map(|&i| parts(i)).collect();
+        tracing::info!(action = %format_args!("{action:#010x}"), ?shown, "prompts: drawn (the button's icon, the action's own key)");
+    }
+}
+
+/// [`walk`] without the note.
+///
+/// # Safety
+/// The title's own arguments of its walk.
+unsafe fn walk_icons(sources: usize, list: usize, flag: usize) -> usize {
     // SAFETY: the detour stored the original before it could be reached.
     let original: Walk = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     // SAFETY: the title's icon list, which the original reads the same way.
@@ -199,26 +233,33 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         return (after + 1) as usize;
     }
     // Nothing was drawn and the set is an axis with keys of its own (an excavator's arm): both keys, side by side.
-    if caps && after == before && (0..LIST_ROOM).contains(&after)
+    if after == before && (0..LIST_ROOM).contains(&after)
         && let Some(keys) = set_sources(sources).into_iter().find_map(crate::native_input::axis_prompt_keys)
     {
-        let caps = keys.iter().filter_map(|&vk| {
-            let icon = larp_game::prompts::icon_for_key(u8::try_from(vk).ok()?)?;
-            i32::try_from(icon).ok()
-        });
+        let caps = keys.iter().filter_map(|&(way, vk)| paired(Some(way), u8::try_from(vk).ok()?, caps));
         let count = push_new(icons, after, caps);
         // SAFETY: as above.
         unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
         return count as usize;
     }
-    // Nothing was drawn: a scroll by the wheel gets the wheel.
-    if caps && after == before && (0..LIST_ROOM).contains(&after) {
+    // Nothing was drawn and the set is the left stick, whose place our movement keys have: the stick's own picture, which
+    // is the movement keys' caps with the keyboard.
+    if after == before && (0..LIST_ROOM).contains(&after)
+        && let Some(icon) = set_sources(sources).into_iter().find_map(crate::native_input::movement_icon)
+    {
+        let shown = icons[..after as usize].iter().any(|i| [17, 20, 58, icon].contains(i));
+        let count = push_new(icons, after, (!shown).then_some(icon).into_iter());
+        // SAFETY: as above.
+        unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
+        return count as usize;
+    }
+    // Nothing was drawn: a scroll by the wheel gets the wheel, or the right stick with a controller.
+    if after == before && (0..LIST_ROOM).contains(&after) {
         let sources = set_sources(sources);
         let icon = sources
             .iter()
             .find_map(|&s| crate::native_input::wheel_prompt_cap(s))
-            .and_then(larp_game::prompts::icon_for_key)
-            .and_then(|i| i32::try_from(i).ok());
+            .and_then(|cap| paired(Some(RIGHT_STICK_ICON), cap, caps));
         note_blank(&sources, icon);
         if let Some(icon) = icon {
             if !icons[..after as usize].contains(&icon) {
@@ -236,31 +277,34 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         .and_then(|r| own_key(&r))
         .or_else(|| crate::native_input::camera_menu_key().filter(|_| holds(sources, crate::native_live::MENU_SOURCE)));
     let Some(key) = own else {
+        moved_buttons(icons, before, after, caps);
+        if larp_hle::native::game_menu() && larp_hle::mouselook::menu_or_paused() != Some("shop_menu") {
+            zoom_prompt(icons, after, caps);
+            return result;
+        }
         if caps {
-            moved_buttons(icons, before, after);
-            if larp_hle::native::game_menu() && larp_hle::mouselook::menu_or_paused() != Some("shop_menu") {
-                zoom_prompt(icons, after);
-                return result;
-            }
             // The gym's set: its line shows LT's and RT's caps for one thing (LIFT / LOWER, either): the right mouse is the
             // set, the left one does nothing. The line is drawn when the equipment opens, before the set's actions are seen on.
             if holds(sources, 0x300c) && !crate::native_input::script_menu() && !prying(sources) {
                 // SAFETY: as above.
-                return gym_prompt(icons, before, after, unsafe { &mut *((list + LIST_COUNT) as *mut i32) }).unwrap_or(result);
+                return gym_prompt(icons, before, after, unsafe { &mut *((list + LIST_COUNT) as *mut i32) }, second_trigger()).unwrap_or(result);
             }
         }
         return result;
     };
-    let icon = if !caps && after == before && crate::native_input::shielded_set(sources as u64) {
-        // With a controller the grab is its RT, whose place in the set our stand-in has.
-        Some(RT_ICON as u32)
-    } else {
-        larp_game::prompts::icon_for_key(key).filter(|_| caps)
-    };
+    // The button the title drew. The grab is a controller's RT, whose place in the set our stand-in has.
+    let grab = after == before && crate::native_input::shielded_set(sources as u64);
+    let drawn = added(icons, before, after).unwrap_or_default();
+    // With a controller a line of several buttons stays as the title drew it.
+    if !caps && drawn.len() > 1 {
+        return result;
+    }
+    let button = if grab { Some(RT_ICON) } else { drawn.first().copied() };
+    let icon = paired(button, key, caps).or_else(|| (grab && !caps).then_some(RT_ICON));
     let Some(icon) = icon else {
         return result;
     };
-    match swap(icons, before, after, icon as i32) {
+    match swap(icons, before, after, icon, caps) {
         Some(new_count) => {
             // SAFETY: as above.
             unsafe { ((list + LIST_COUNT) as *mut i32).write(new_count) };
@@ -269,13 +313,44 @@ unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize
         // The grab: its trigger's place in the set went to our stand-in, which the title has no picture for, so there
         // was nothing to swap and the prompt was blank.
         None if (0..LIST_ROOM).contains(&after) && !set_sources(sources).into_iter().any(is_pad) => {
-            let count = push_new(icons, after, std::iter::once(icon as i32));
+            let count = push_new(icons, after, std::iter::once(icon));
             // SAFETY: as above.
             unsafe { ((list + LIST_COUNT) as *mut i32).write(count) };
             count as usize
         }
         None => result,
     }
+}
+
+/// The icon for the controller's button of icon `button` whose action is on `key`: both, the one shown following the
+/// device in use, else the key's own while the key caps show (`caps`).
+fn paired(button: Option<i32>, key: u8, caps: bool) -> Option<i32> {
+    let pair = button.and_then(|b| u32::try_from(b).ok()).and_then(|b| larp_game::prompts::icon_for_pair(b, key));
+    let icon = pair.or_else(|| larp_game::prompts::icon_for_key(key).filter(|_| caps && larp_game::prompts::hook::key_cap_movie()))?;
+    i32::try_from(icon).ok()
+}
+
+/// The button's icon and the key that `icon` shows.
+fn parts(icon: i32) -> (Option<i32>, Option<u8>) {
+    let (button, key) = u32::try_from(icon).map_or((None, None), larp_game::prompts::icon_parts);
+    (button.and_then(|b| i32::try_from(b).ok()), key)
+}
+
+/// Whether `icon` is that of `button`, or of the mouse button `mouse` alone.
+fn trigger(icon: i32, button: i32, mouse: u8) -> bool {
+    match parts(icon) {
+        (Some(shown), _) => shown == button,
+        (None, key) => key == Some(mouse),
+    }
+}
+
+/// The icons [`paired`] can need besides each button with each key of the bindings.
+pub fn more_pairs() -> Vec<(u32, u8)> {
+    use larp_game::prompts::{MOUSE_CAP, MOUSE_UP_DOWN_CAP, WHEEL_CAP};
+    let stick = [WHEEL_CAP, MOUSE_CAP].map(|cap| (RIGHT_STICK_ICON as u32, cap));
+    let wheel = [LT_ICON, RT_ICON].into_iter().flat_map(|t| [0x0a, 0x0b].map(|key| (t as u32, key)));
+    let axes = crate::native_input::axis_pairs();
+    stick.into_iter().chain(wheel).chain(axes).chain([(RT_ICON as u32, MOUSE_UP_DOWN_CAP)]).collect()
 }
 
 /// Whether `source` is one of the controller's, which the title has pictures for. A set with one that drew nothing had
@@ -329,53 +404,81 @@ fn set_sources(set: usize) -> Vec<u32> {
 }
 
 /// A line of both triggers in a pause menu is the zoom (the map's, photo mode's): the wheel's two keys.
-fn zoom_prompt(icons: &mut [i32], after: i32) {
-    let key = |vk: u32| u8::try_from(vk).ok().and_then(larp_game::prompts::icon_for_key).and_then(|i| i32::try_from(i).ok());
+fn zoom_prompt(icons: &mut [i32], after: i32, caps: bool) {
+    let key = |vk: u32| u8::try_from(vk).ok();
     let photo = |n: usize| crate::native_live::read(|live| live.photo[n].first().copied());
     let (mut closer, mut further) = (Some(0x0a), Some(0x0b));
     if !larp_hle::mouselook::map_active() {
         (closer, further) = (photo(0), photo(1));
     }
     let (Some(closer), Some(further)) = (closer.and_then(key), further.and_then(key)) else { return };
-    both_triggers(icons, after, [key(0x02), key(0x01)], [closer, further]);
+    both_triggers(icons, after, [closer, further], |button, key| paired(Some(button), key, caps));
 }
 
-/// Both triggers' pictures among the first `count` (a button's own, or its mouse button's) become `to`.
-fn both_triggers(icons: &mut [i32], count: i32, mouse: [Option<i32>; 2], to: [i32; 2]) {
+/// Both triggers' pictures among the first `count` (a button's own, or its mouse button's) become those of `keys`, in
+/// their order in the line: `icon` gives one for a trigger's icon and a key.
+fn both_triggers(icons: &mut [i32], count: i32, keys: [u8; 2], icon: impl Fn(i32, u8) -> Option<i32>) {
     let Some(shown) = usize::try_from(count).ok().and_then(|n| icons.get_mut(..n)) else { return };
-    let at = |button: i32, mouse: Option<i32>| shown.iter().position(|&i| i == button || Some(i) == mouse);
-    if let (Some(left), Some(right)) = (at(35, mouse[0]), at(37, mouse[1])) {
-        shown[left.min(right)] = to[0];
-        shown[left.max(right)] = to[1];
+    let at = |button: i32, mouse: u8| shown.iter().position(|&i| trigger(i, button, mouse)).map(|at| (at, button));
+    if let (Some(left), Some(right)) = (at(LT_ICON, 0x02), at(RT_ICON, 0x01)) {
+        let (first, second) = (left.min(right), left.max(right));
+        if let (Some(one), Some(other)) = (icon(first.1, keys[0]), icon(second.1, keys[1])) {
+            shown[first.0] = one;
+            shown[second.0] = other;
+        }
     }
 }
 
-/// The title's picture of the controller's right trigger.
+/// The title's pictures of the controller's triggers, and of its right stick up and down.
+const LT_ICON: i32 = 35;
 const RT_ICON: i32 = 37;
+const RIGHT_STICK_ICON: i32 = 27;
 
-/// A gym set's trigger prompt: the right mouse (LT's key, the set) once; the attack icon (RT, the left mouse) is dropped.
-fn gym_prompt(icons: &mut [i32], before: i32, after: i32, count: &mut i32) -> Option<usize> {
-    const LT_ICON: i32 = 35;
+/// What RT's cap is where the right mouse holds both triggers and the title draws LT's picture on its own.
+#[derive(Clone, Copy, PartialEq)]
+enum Second {
+    /// No such game is up: as it is.
+    Own,
+    /// Meditation: the right mouse is all of it.
+    Nothing,
+    /// A gym set, or a scene that works as one: this icon, moving the mouse up and down, which is what works the weight.
+    Icon(i32),
+}
+
+fn second_trigger() -> Second {
+    if crate::native_input::meditation_active() {
+        return Second::Nothing;
+    }
+    if !crate::native_input::gym_active() {
+        return Second::Own;
+    }
+    paired(Some(RT_ICON), larp_game::prompts::MOUSE_UP_DOWN_CAP, true).map_or(Second::Own, Second::Icon)
+}
+
+/// A gym set's trigger prompt: the right mouse (LT's key, the set) once; the attack icon (RT, the left mouse) is dropped,
+/// or `second` where LT's is not in this list. "Hold LT RT to pull the mattress" is two lists: with LT's cap in both
+/// it said the right mouse twice.
+fn gym_prompt(icons: &mut [i32], before: i32, after: i32, count: &mut i32, second: Second) -> Option<usize> {
     let (from, to) = (usize::try_from(before).ok()?, usize::try_from(after).ok()?);
-    let left_mouse = larp_game::prompts::icon_for_key(0x01).and_then(|i| i32::try_from(i).ok());
-    // Drawn already in this list (a line of two actions, LT's first): RT's cap is dropped. Else, in a set, it becomes LT's.
-    let shown = icons.get(..from)?.contains(&LT_ICON);
+    // Drawn already in this list (a line of two actions, LT's first): RT's cap is dropped.
+    let is_left = |&i: &i32| parts(i).0 == Some(LT_ICON);
+    let shown = icons.get(..from)?.iter().any(is_left);
     let added = icons.get_mut(from..to)?;
-    let at = added.iter().position(|i| *i == RT_ICON || Some(*i) == left_mouse)?;
-    if shown || added.contains(&LT_ICON) {
+    let at = added.iter().position(|&i| trigger(i, RT_ICON, 0x01))?;
+    if shown || added.iter().any(is_left) || second == Second::Nothing {
         added.copy_within(at + 1.., at);
         *count = after - 1;
         return usize::try_from(after - 1).ok();
     }
-    if crate::native_input::gym_active() {
-        added[at] = LT_ICON;
+    if let Second::Icon(icon) = second {
+        added[at] = icon;
     }
     None
 }
 
 /// A button rebound since the start: its picture shows the old key, so the
 /// icons just added are swapped for the new key's.
-fn moved_buttons(icons: &mut [i32], before: i32, after: i32) {
+fn moved_buttons(icons: &mut [i32], before: i32, after: i32, caps: bool) {
     let (Ok(from), Ok(to)) = (usize::try_from(before), usize::try_from(after)) else {
         return;
     };
@@ -392,8 +495,9 @@ fn moved_buttons(icons: &mut [i32], before: i32, after: i32) {
         if let Some(now) = u32::try_from(*icon)
             .ok()
             .and_then(|n| larp_game::prompts::moved_icon(n, &keys))
+            .and_then(|now| paired(Some(*icon), larp_game::prompts::icon_parts(now).1?, caps))
         {
-            *icon = now as i32;
+            *icon = now;
         }
     }
 }
@@ -418,27 +522,32 @@ fn added(icons: &[i32], before: i32, after: i32) -> Option<&[i32]> {
     icons.get(usize::try_from(before).ok()?..usize::try_from(after).ok()?)
 }
 
-/// Makes what a walk added the one `icon`, and returns the new count; `None`
-/// when it added nothing.
-fn swap(icons: &mut [i32], before: i32, after: i32, icon: i32) -> Option<i32> {
+/// Makes what a walk added the one `icon`, once in a line of several actions on one key, and returns the new count;
+/// `None` when it added nothing.
+fn swap(icons: &mut [i32], before: i32, after: i32, icon: i32, caps: bool) -> Option<i32> {
     if added(icons, before, after)?.is_empty() {
         return None;
     }
-    *icons.get_mut(usize::try_from(before).ok()?)? = icon;
+    let at = usize::try_from(before).ok()?;
+    let same_key = |&shown: &i32| caps && parts(shown).1.is_some_and(|key| parts(icon).1 == Some(key));
+    if icons[..at].contains(&icon) || icons[..at].iter().any(same_key) {
+        return Some(before);
+    }
+    *icons.get_mut(at)? = icon;
     Some(before + 1)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{both_triggers, holds, is_pad, push_new, shows_own_key, swap};
+    use super::{Second, both_triggers, gym_prompt, holds, is_pad, push_new, shows_own_key, swap};
 
     #[test]
     fn both_triggers_on_one_line_are_the_wheel_and_one_alone_stays() {
         let mut icons = [35, 37, 0, 0, 0, 0];
-        both_triggers(&mut icons, 2, [None, None], [90, 91]);
+        both_triggers(&mut icons, 2, [90, 91], |_, key| Some(key.into()));
         assert_eq!(&icons[..2], &[90, 91]);
         let mut icons = [30, 35, 0, 0, 0, 0];
-        both_triggers(&mut icons, 2, [None, None], [90, 91]);
+        both_triggers(&mut icons, 2, [90, 91], |_, key| Some(key.into()));
         assert_eq!(&icons[..2], &[30, 35]);
     }
 
@@ -450,6 +559,29 @@ mod tests {
         let mut icons = [0; 6];
         let count = push_new(&mut icons, 0, std::iter::once(84));
         assert_eq!(push_new(&mut icons, count, std::iter::once(84)), 1);
+    }
+
+    #[test]
+    fn the_right_mouse_is_not_shown_twice_for_both_triggers() {
+        // Two lists, as in "Hold LT RT to pull the mattress": RT's is moving the mouse.
+        let (mut icons, mut count) = ([37, 0, 0, 0, 0, 0], 1);
+        assert_eq!(gym_prompt(&mut icons, 0, 1, &mut count, Second::Icon(314)), None);
+        assert_eq!((icons[0], count), (314, 1));
+        // Meditation has only the hold.
+        let (mut icons, mut count) = ([37, 0, 0, 0, 0, 0], 1);
+        assert_eq!(gym_prompt(&mut icons, 0, 1, &mut count, Second::Nothing), Some(0));
+        assert_eq!(count, 0);
+        // One list: LT's alone.
+        let (mut icons, mut count) = ([35, 37, 0, 0, 0, 0], 2);
+        assert_eq!(gym_prompt(&mut icons, 1, 2, &mut count, Second::Icon(314)), Some(1));
+        assert_eq!((icons[0], count), (35, 1));
+        // Elsewhere both stay.
+        let (mut icons, mut count) = ([37, 0, 0, 0, 0, 0], 1);
+        assert_eq!(gym_prompt(&mut icons, 0, 1, &mut count, Second::Own), None);
+        assert_eq!((icons[0], count), (37, 1));
+        // Two actions of one line on one key.
+        let mut icons = [84, 30, 0, 0, 0, 0];
+        assert_eq!(swap(&mut icons, 1, 2, 84, true), Some(1));
     }
 
     #[test]
@@ -475,16 +607,16 @@ mod tests {
     #[test]
     fn only_what_the_walk_added_becomes_the_keys_icon() {
         let mut icons = [30, 36, 37, 0, 0, 0];
-        assert_eq!(swap(&mut icons, 1, 3, 31), Some(2));
+        assert_eq!(swap(&mut icons, 1, 3, 31, true), Some(2));
         assert_eq!(&icons[..2], &[30, 31]);
     }
 
     #[test]
     fn a_walk_that_added_nothing_or_overran_is_left_alone() {
         let mut icons = [36, 0, 0, 0, 0, 0];
-        assert_eq!(swap(&mut icons, 1, 1, 31), None);
-        assert_eq!(swap(&mut icons, 0, 7, 31), None);
-        assert_eq!(swap(&mut icons, -1, 1, 31), None);
+        assert_eq!(swap(&mut icons, 1, 1, 31, true), None);
+        assert_eq!(swap(&mut icons, 0, 7, 31, true), None);
+        assert_eq!(swap(&mut icons, -1, 1, 31, true), None);
         assert_eq!(icons, [36, 0, 0, 0, 0, 0]);
     }
 

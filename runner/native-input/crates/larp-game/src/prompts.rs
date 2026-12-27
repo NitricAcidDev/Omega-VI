@@ -198,6 +198,9 @@ pub const MOUSE_CAP: u8 = 0x0E;
 /// The code of the cap for turning the wheel either way, no key either.
 pub const WHEEL_CAP: u8 = 0x0F;
 
+/// The code of the cap for moving the mouse up and down, no key either.
+pub const MOUSE_UP_DOWN_CAP: u8 = 0x3A;
+
 /// The labels native input adds (only once [`add_icons_for_every_key`] was
 /// called, `on`): the wheel, as it numbers it (codes Windows leaves unused),
 /// the numpad and the punctuation keys. Without it prompts are the stock
@@ -211,6 +214,7 @@ fn native_label(virtual_key: u8, on: bool) -> Option<&'static str> {
         0x0B => "Wh\u{2193}",
         MOUSE_CAP => "Mouse",
         WHEEL_CAP => "Wheel",
+        MOUSE_UP_DOWN_CAP => "M\u{2195}",
         0x60 => "N0",
         0x61 => "N1",
         0x62 => "N2",
@@ -585,6 +589,74 @@ pub fn icon_for_key(virtual_key: u8) -> Option<u32> {
     match key_label(virtual_key) {
         Some(_) if ADDED.load(Ordering::Relaxed) => Some(ADDED_FROM + u32::from(virtual_key)),
         _ => icon_showing(virtual_key),
+    }
+}
+
+/// The first number of the icons that are a button on a controller and a key of its own on the keyboard ([`PAIRS`]).
+const PAIRS_FROM: u32 = 0x200;
+
+/// The button's icon and the key of each such icon, its number [`PAIRS_FROM`] plus its place here.
+static PAIRS: OnceLock<Vec<(u32, u8)>> = OnceLock::new();
+
+/// The live class of each such icon that the movie served has, by its number.
+static PAIR_CLASSES: OnceLock<HashMap<u32, Box<[u8]>>> = OnceLock::new();
+
+/// Has the icon movie get an icon for every controller button with each of `keys`, and for each of `more` (an icon's
+/// number and a key): the button's picture while a controller is in use, the key's while the keyboard is. An action on
+/// a key of its own had the key's picture alone, which stayed when the player took up a controller. Called before the
+/// hook is placed.
+pub fn use_pair_keys(keys: &[u8], more: &[(u32, u8)]) {
+    let mut pairs: Vec<(u32, u8)> = Vec::new();
+    let all = PAD_ICONS.iter().flat_map(|&icon| keys.iter().map(move |&key| (icon, key)));
+    for pair in all.chain(more.iter().copied()) {
+        if key_label(pair.1).is_some() && !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+    }
+    let _ = PAIRS.set(pairs);
+}
+
+/// The class a live trigger icon ([`WHEEL_KEYS`]) looks up each frame: answered with the marker of [`STICK_MOUSE_LOOK`]
+/// while the weapon wheel is up, else as [`LOOK_PROBE`].
+pub(crate) const WHEEL_PROBE: &[u8] = b"larp_look.Wheel";
+
+/// The trigger icons that step through a slot of the weapon wheel, and the keys that do.
+static WHEEL_KEYS: OnceLock<Vec<(u32, u8)>> = OnceLock::new();
+
+/// Has the triggers' icons `keys` (an icon's number and a key) show those keys while the weapon wheel is up: the wheel
+/// draws the triggers' pictures itself, not those of its actions, so they were the mouse's buttons. Called before the
+/// hook is placed.
+pub fn use_wheel_keys(keys: Vec<(u32, u8)>) {
+    let _ = WHEEL_KEYS.set(keys);
+}
+
+fn wheel_keys() -> &'static [(u32, u8)] {
+    WHEEL_KEYS.get().map_or(&[], Vec::as_slice)
+}
+
+fn pairs() -> &'static [(u32, u8)] {
+    PAIRS.get().map_or(&[], Vec::as_slice)
+}
+
+fn pair_number(place: usize) -> u32 {
+    PAIRS_FROM + place as u32
+}
+
+/// The number of the icon that shows the button of icon `button` on a controller and `key` on the keyboard; `None`:
+/// the movie has none.
+pub fn icon_for_pair(button: u32, key: u8) -> Option<u32> {
+    let number = pair_number(pairs().iter().position(|&pair| pair == (button, key))?);
+    PAIR_CLASSES.get()?.contains_key(&number).then_some(number)
+}
+
+/// The button's icon and the key an icon shows: the title's own has the one, a key's added one the other.
+pub fn icon_parts(number: u32) -> (Option<u32>, Option<u8>) {
+    if let Some(place) = number.checked_sub(PAIRS_FROM) {
+        return pairs().get(place as usize).map_or((None, None), |&(button, key)| (Some(button), Some(key)));
+    }
+    match number.checked_sub(ADDED_FROM) {
+        Some(key) => (None, u8::try_from(key).ok()),
+        None => (Some(number), None),
     }
 }
 
@@ -1168,7 +1240,8 @@ fn live_base(
         }
         let probe = match count {
             3 => abc.string(LOOK_PROBE),
-            stick if stick == STICK_MOUSE_LOOK + 1 => abc.string(STICK_PROBE),
+            stick if stick == STICK_MOUSE_LOOK + 1 && LEFT_STICK_ICONS.contains(number) => abc.string(STICK_PROBE),
+            wheel if wheel == STICK_MOUSE_LOOK + 1 => abc.string(WHEEL_PROBE),
             _ => abc.string(&cap_probe(*number)?),
         };
         let place = abc.string(&[PLACE_REPORT, number.to_string().as_bytes()].concat());
@@ -1259,7 +1332,9 @@ pub(crate) fn with_alternates(
     base: &[u8],
     looks: &[(Option<Style>, &[u8])],
     driving: Option<&[u8]>,
-) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
+    pairs: &[(u32, u8)],
+    wheel: &[(u32, u8)],
+) -> Result<(Vec<u8>, Vec<Exported>, HashMap<u32, Box<[u8]>>), Refusal> {
     let movie = Movie::parse(base).ok_or(Refusal::NotIconMovie)?;
     let read: Vec<(Option<Style>, Icons)> = looks
         .iter()
@@ -1269,6 +1344,8 @@ pub(crate) fn with_alternates(
     let mut exported = Vec::with_capacity(read.len());
     // The `Mouse` cap's added icon, copied under the key caps' platform: the left-stick icons' fourth look.
     let mut stick_mouse = None;
+    // The keys of `pairs` whose added icon is copied so too.
+    let mut pair_keys: HashSet<u8> = HashSet::new();
     for (style, icons) in &read {
         let mut sprites: HashMap<u32, u16> = HashMap::new();
         for (sprite, name) in icons.movie.classes().ok_or(Refusal::Unreadable)? {
@@ -1282,6 +1359,18 @@ pub(crate) fn with_alternates(
                 let class = icon_class(alternate_platform(*style), mouse);
                 copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class: class.clone() });
                 stick_mouse = Some(class);
+            }
+            for &(_, key) in pairs.iter().chain(wheel) {
+                let number = ADDED_FROM + u32::from(key);
+                let class = icon_class(alternate_platform(*style), number);
+                if let Some(&sprite) = sprites.get(&number)
+                    && !copies.iter().any(|copy: &gfx::SpriteCopy| copy.class == class)
+                {
+                    copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class });
+                }
+                if sprites.contains_key(&number) {
+                    pair_keys.insert(key);
+                }
             }
         }
         let mut numbers = 0u64;
@@ -1340,21 +1429,27 @@ pub(crate) fn with_alternates(
     let any = exported.iter().fold(0, |all, look| all | look.numbers);
     let key_icons = exported.iter().find(|look| look.style == Some(Style::KeyCaps))
         .map_or(0, |look| look.numbers);
-    let live: Vec<_> = (0..u64::BITS)
+    let looks_of = |number: u32| {
+        let first = exported
+            .iter()
+            .find(|look| look.numbers & (1 << number) != 0)
+            .map_or(None, |look| look.style);
+        let class = |style: Option<Style>| {
+            let has = exported
+                .iter()
+                .any(|look| look.style == style && look.numbers & (1 << number) != 0);
+            icon_class(alternate_platform(if has { style } else { first }), number)
+        };
+        LOOKS.map(class).to_vec()
+    };
+    let mut live: Vec<_> = (0..u64::BITS)
         .filter(|number| any & (1 << number) != 0)
         .map(|number| {
-            let first = exported
-                .iter()
-                .find(|look| look.numbers & (1 << number) != 0)
-                .map_or(None, |look| look.style);
-            let class = |style: Option<Style>| {
-                let has = exported
-                    .iter()
-                    .any(|look| look.style == style && look.numbers & (1 << number) != 0);
-                icon_class(alternate_platform(if has { style } else { first }), number)
-            };
-            let mut classes = LOOKS.map(class).to_vec();
-            if key_icons & (1 << number) != 0 && PAD_ICONS.contains(&number) {
+            let mut classes = looks_of(number);
+            let steps = wheel.iter().find(|&&(icon, key)| icon == number && pair_keys.contains(&key));
+            if let Some(&(_, key)) = steps {
+                classes.push(icon_class(alternate_platform(Some(Style::KeyCaps)), ADDED_FROM + u32::from(key)));
+            } else if key_icons & (1 << number) != 0 && PAD_ICONS.contains(&number) {
                 add_gameplay_caps(&mut classes, number, key_icons, driving_icons);
             }
             if let Some(mouse) = &stick_mouse
@@ -1366,10 +1461,21 @@ pub(crate) fn with_alternates(
             (number, classes)
         })
         .collect();
+    let mut made = HashMap::new();
+    for (place, &(button, key)) in pairs.iter().enumerate() {
+        if button >= u64::BITS || any & (1 << button) == 0 || !pair_keys.contains(&key) {
+            continue;
+        }
+        let mut classes = looks_of(button);
+        classes[1] = icon_class(alternate_platform(Some(Style::KeyCaps)), ADDED_FROM + u32::from(key));
+        let number = pair_number(place);
+        made.insert(number, icon_class(LIVE_PLATFORM, number).into_boxed_slice());
+        live.push((number, classes));
+    }
     live_classes(&mut abc, &live).ok_or(Refusal::Unreadable)?;
     let abc = abc.do_abc().ok_or(Refusal::Unreadable)?;
     let combined = movie.with_sprite_copies(&copies, &abc).ok_or(Refusal::Unreadable)?;
-    Ok((combined, exported))
+    Ok((combined, exported, made))
 }
 
 /// Hand-built movies for the tests of this module and of [`hook`].
@@ -2115,7 +2221,7 @@ mod tests {
         ];
         let draw = |glyph: &dyn Fn(char) -> Option<Glyph>| {
             let driving = draw_key_caps(&own, glyph, &|c| labels_for(Some(&bindings), c)).unwrap();
-            super::with_alternates(&keys, &looks, Some(&driving)).unwrap().0
+            super::with_alternates(&keys, &looks, Some(&driving), &[], &[]).unwrap().0
         };
         let combined = draw(&square);
         let movie = Movie::parse(&combined).unwrap();
@@ -2168,6 +2274,30 @@ mod tests {
     }
 
     #[test]
+    fn a_key_of_its_own_has_the_buttons_picture_for_a_controller() {
+        use super::{ADDED_FROM, LIVE_PLATFORM, PAD_ICONS, PAIRS_FROM, Style, icon_class, with_alternates};
+        use larp_formats::gfx::Movie;
+
+        // The key cap movie has the added icons of the letters besides.
+        let mut icons = known_icons();
+        let own = icon_movie(&icons);
+        icons.extend((b'A'..=b'Z').map(u32::from).map(|key| (ADDED_FROM + key, vec![(key * 100) as u16 + 20_000, (key * 100) as u16 + 20_001])));
+        let keys = icon_movie(&icons);
+        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
+        let pairs: Vec<(u32, u8)> = PAD_ICONS.iter().flat_map(|&icon| (b'A'..=b'Z').map(move |key| (icon, key))).collect();
+        // Every base has them, the title's own pictures too.
+        for base in [&own, &keys] {
+            let (movie, _, made) = with_alternates(base, &looks, None, &pairs, &[(35, b'A'), (37, b'D')]).unwrap();
+            println!("{} pairs, {} bytes, {} without", made.len(), movie.len(), with_alternates(base, &looks, None, &[], &[]).unwrap().0.len());
+            let movie = Movie::parse(&movie).unwrap();
+            let classes = movie.classes().unwrap();
+            assert!(classes.iter().any(|(_, c)| *c == icon_class(b"platform_keys", ADDED_FROM + u32::from(b'E')).as_slice()));
+            assert_eq!(made[&PAIRS_FROM].as_ref(), icon_class(LIVE_PLATFORM, PAIRS_FROM).as_slice());
+            assert_eq!(made.len(), pairs.len());
+        }
+    }
+
+    #[test]
     fn the_served_icon_movie_exports_every_look_under_its_own_classes() {
         use larp_formats::gfx::{Change, Movie};
 
@@ -2178,7 +2308,7 @@ mod tests {
         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
 
-        let (combined, exported) = with_alternates(&keys, &looks, Some(&keys)).unwrap();
+        let (combined, exported, _) = with_alternates(&keys, &looks, Some(&keys), &[], &[]).unwrap();
 
         let movie = Movie::parse(&combined).expect("a whole movie, its length in its header");
         let classes = movie.classes().unwrap();

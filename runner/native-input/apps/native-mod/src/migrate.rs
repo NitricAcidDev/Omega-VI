@@ -67,11 +67,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
             ("INPUT_HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT", Some("none, WheelDown"), "none, D, WheelDown"),
         ],
     },
+    // On Space in 4.0.0 only (1.4.1), on left mouse before it and since.
     Migration {
-        version: "1.4.1",
+        version: "1.4.2",
         title: "change-claw",
         why: "change-claw-why",
-        lines: &[("INPUT_VEH_ARTICULATED_ARM_ATTACHMENT", Some("none, Mouse1"), "none, Space")],
+        lines: &[("INPUT_VEH_ARTICULATED_ARM_ATTACHMENT", Some("none, Space"), "none, Mouse1")],
     },
     Migration {
         version: "1.4.2",
@@ -161,6 +162,11 @@ mod tests {
 
     const LAST_RELEASE: &str = include_str!("last_release_bindings.ini");
 
+    /// The changes with a line that is not in [`LAST_RELEASE`] as it is shipped now: one put back since asks it nothing.
+    fn asked_of_the_last_release() -> usize {
+        MIGRATIONS.iter().filter(|m| m.lines.iter().any(|l| value_of(LAST_RELEASE, l.0).is_none_or(|was| !same_keys(&was, l.2)))).count()
+    }
+
     fn lines(text: &str) -> Vec<(String, String)> {
         text.lines()
             .filter(|l| !l.trim_start().starts_with('#'))
@@ -220,7 +226,7 @@ mod tests {
     #[test]
     fn the_last_release_is_asked_about_all_of_them_as_defaults() {
         let changes = pending(LAST_RELEASE, &Moved::new());
-        assert_eq!(changes.len(), MIGRATIONS.len());
+        assert_eq!(changes.len(), asked_of_the_last_release());
         assert!(changes.iter().all(|c| !c.custom), "{changes:?}");
         let menu = &changes[0];
         assert_eq!(menu.lines[0].yours.as_deref(), Some("none, Y"));
@@ -239,7 +245,19 @@ mod tests {
         let text = format!("{LAST_RELEASE}\nMigratedTo = {}\n", MIGRATIONS.last().unwrap().version);
         assert!(pending(&text, &Moved::new()).is_empty());
         let text = format!("{LAST_RELEASE}\nMigratedTo = 1.2.9\n");
-        assert_eq!(pending(&text, &Moved::new()).len(), MIGRATIONS.len());
+        assert_eq!(pending(&text, &Moved::new()).len(), asked_of_the_last_release());
+    }
+
+    /// The claw went to Space in 4.0.0 and back: a file with Space is asked, one with left mouse is not.
+    #[test]
+    fn the_claw_put_back_is_asked_about_only_on_space() {
+        let on = |key: &str| {
+            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.4.2", "MigratedTo = 1.4.1");
+            pending(&text, &Moved::new())
+        };
+        assert!(on("Mouse1").is_empty());
+        let asked = on("Space");
+        assert!(asked.len() == 1 && !asked[0].custom && asked[0].lines[0].new == "none, Mouse1", "{asked:?}");
     }
 
     /// A new install writes the shipped file, which says its version: nothing to ask, and nothing to write either.
