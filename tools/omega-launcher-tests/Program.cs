@@ -44,6 +44,33 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
         "A damaged or future record does not block updates");
 }
 
+// Keep the original custom mix through a series of built-in tiers.
+{
+    Dictionary<string, string> custom = new() { ["scale"] = "", ["fg"] = "4x", ["rr"] = "on" };
+    Dictionary<string, string> first = new() { ["scale"] = "quality", ["fg"] = "2x", ["rr"] = "on" };
+    var mix = QualityRestore.Capture(null, custom, first);
+    Dictionary<string, string> second = new() { ["scale"] = "balanced", ["fg"] = "2x", ["rr"] = "off" };
+    var after = QualityRestore.Capture(mix, first, second);
+    var restored = after.Restore(second);
+    Check(restored.Count == 3 && custom.All(row => restored[row.Key] == row.Value),
+        "Switching tiers keeps the original mix, including an unset row");
+    second["fg"] = "off";
+    second.Remove("rr");
+    Check(after.Restore(second) is { Count: 1 } values && values["scale"] == "",
+        "Restoring custom settings skips manual changes and rows no longer offered");
+    var next = QualityRestore.Capture(after, second, first);
+    Check(next.Restore(first)["fg"] == "off", "A new choice after a manual change remembers that change");
+    string path = Path.GetTempFileName();
+    try
+    {
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(after));
+        Check(QualityRestore.Read(path)?.Restore(second)["scale"] == "", "Custom mix survives launcher restart");
+        File.WriteAllText(path, """{"Rows":{"scale":null}}""");
+        Check(QualityRestore.Read(path) is null, "Ignore invalid custom mix entries");
+    }
+    finally { File.Delete(path); }
+}
+
 // The RAM warning: only one socketed DDR module counts as single channel.
 {
     static byte[] Table(params (int Size, byte Form, byte Type)[] modules)

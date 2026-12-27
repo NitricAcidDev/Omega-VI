@@ -42,10 +42,17 @@ The upstream reports no translation changes, so `shaderCacheRevision` stays 3.
 - Controller button remapping (`8cb94504`).
 - Mod profiles (`5f518e85`).
 
+## Custom settings after a picture preset (27 December)
+
+Omega adapts the behaviour of `8934808a` in its own launcher. After a
+built-in preset, Restore custom settings restores the previous mix except
+rows edited since. The snapshot survives a restart. Unit tested, pending
+an interactive check on both Home and Settings.
+
 ## Not done
 
 - Monitor choice and window placement (`2c9af7d8`), mod update checks (`7fe3a21e`), crash
-  report naming (`dc9edc06`, `fad58950`), restore Custom after a preset (`8934808a`).
+  report naming (`dc9edc06`, `fad58950`).
 - Picture prompts (`d9a853d5`, `e9b69409`), ray tracing diagnostics, XeSS frame generation
   number, Vietnamese.
 - Keyboard and mouse off switch: Omega already has one.

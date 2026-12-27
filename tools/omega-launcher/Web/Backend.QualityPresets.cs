@@ -43,6 +43,7 @@ internal sealed partial class Backend
         };
 
     private static string QualityPresetFile => Path.Combine(StateDir, "quality-presets.json");
+    private static string CustomMixFile => Path.Combine(StateDir, "quality-custom.json");
 
     private static readonly string[] ReflectionPresetKeys =
     [
@@ -106,6 +107,17 @@ internal sealed partial class Backend
         InitializeDefaultSettings();
         var rows = PreviewCatalog(PreviewRunnerExe()).Where(PresetGraphicsKey).ToArray();
         var presets = ReadQualityPresets();
+        var active = ActiveQualityPreset(rows, presets);
+        bool canRestore = HasTierSelection() &&
+            QualityRestore.Read(CustomMixFile)?.Restore(TierValues(rows)).Count > 0;
+        return new { active, canRestore, presets = presets.Select(preset => new { preset.Id, preset.Name }).ToArray() };
+    }
+
+    private bool HasTierSelection() =>
+        PicturePresets.Any(item => item.Id == fileValues.GetValueOrDefault(QualitySelectionKey));
+
+    private string ActiveQualityPreset(PreviewSetting[] rows, List<QualityPreset> presets)
+    {
         string rt = PreviewRt;
         string? selected = fileValues.GetValueOrDefault(QualitySelectionKey);
         bool Matches(QualityPreset preset) =>
@@ -131,7 +143,18 @@ internal sealed partial class Backend
             var matches = presets.Where(Matches).Take(2).ToArray();
             active = matches.Length == 1 ? matches[0].Id : "current";
         }
-        return new { active, presets = presets.Select(preset => new { preset.Id, preset.Name }).ToArray() };
+        return active;
+    }
+
+    private Dictionary<string, string> TierValues(PreviewSetting[] catalog)
+    {
+        var keys = PicturePresetGraphics("", "", "", "");
+        keys["ray_reconstruction"] = "";
+        var values = catalog.Where(row => keys.ContainsKey(row.Key))
+            .ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
+        foreach (var row in QualityReflections)
+            values[row.Key] = ReflectionTuning.Current(row.Key, fileValues.GetValueOrDefault(row.Key));
+        return values;
     }
 
     private static bool PresetGraphicsKey(PreviewSetting row) =>
@@ -195,6 +218,21 @@ internal sealed partial class Backend
         string name;
         Dictionary<string, string> tuning;
         Dictionary<string, string> graphics;
+        if (id == "restore-custom")
+        {
+            var restore = HasTierSelection() ? QualityRestore.Read(CustomMixFile)?.Restore(TierValues(catalog)) : null;
+            if (restore is not { Count: > 0 }) throw new InvalidOperationException("No custom settings to restore.");
+            tuning = new(StringComparer.Ordinal) { [QualitySelectionKey] = "current" };
+            foreach (var row in QualityReflections)
+            {
+                if (!restore.Remove(row.Key, out var value)) continue;
+                if (value.Length > 64 || !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
+                    throw new ArgumentException("The saved custom settings contain an invalid value.");
+                tuning[row.Key] = value;
+            }
+            ApplySavedGraphics(catalog, restore, tuning);
+            return "custom settings";
+        }
         if (PicturePresets.FirstOrDefault(item => item.Id == id) is { Id: not null } picture)
         {
             name = picture.Name;
@@ -206,7 +244,11 @@ internal sealed partial class Backend
                 foreach (var row in QualityReflections) tuning[row.Key] = quality ? row.Quality : row.Off;
                 wanted["ray_reconstruction"] = quality ? "on" : "off";
             }
-            ApplySavedGraphics(catalog, wanted, tuning);
+            var previous = HasTierSelection() ? QualityRestore.Read(CustomMixFile) : null;
+            var applying = new Dictionary<string, string>(wanted, StringComparer.Ordinal);
+            foreach (var row in tuning) applying[row.Key] = row.Value;
+            var mix = QualityRestore.Capture(previous, TierValues(catalog), applying);
+            ApplySavedGraphics(catalog, wanted, tuning, mix);
             return name;
         }
         else
@@ -228,13 +270,14 @@ internal sealed partial class Backend
     }
 
     private void ApplySavedGraphics(PreviewSetting[] catalog, Dictionary<string, string> graphics,
-        Dictionary<string, string> tuning)
+        Dictionary<string, string> tuning, QualityRestore? mix = null)
     {
         if (catalog.Length == 0)
             throw new InvalidOperationException("Install the runner before applying a saved graphics preset.");
         string[] original = ReadLinesIfPresent(PreviewGraphics) ?? [];
         List<string> lines = [.. original];
         var updates = new List<(string Path, string[] Lines)>();
+        if (mix != null) updates.Add((CustomMixFile, [JsonSerializer.Serialize(mix)]));
         foreach (var row in catalog.Where(PresetGraphicsKey))
         {
             if (!graphics.TryGetValue(row.Key, out string? value) || value is null ||

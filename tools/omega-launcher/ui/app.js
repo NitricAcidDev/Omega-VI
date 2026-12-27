@@ -926,12 +926,14 @@ function renderQualityPresets() {
 
 async function refreshQualityPresets() {
   const request = ++qualityPresetRequest;
-  const { active, presets } = await call("qualityPresets");
+  const { active, presets, canRestore } = await call("qualityPresets");
   if (request !== qualityPresetRequest) return;
   activeQualityPreset = active;
   qualityPresetItem.choices = [
     ...(active === "current" ? [["current", "Current settings"]] : []),
-    ...PICTURE_PRESETS, ...presets.map(({ id, name }) => [id, name]),
+    ...PICTURE_PRESETS,
+    ...(canRestore ? [["restore-custom", "Restore custom settings", "Restore the settings you had before choosing a built-in preset. Later manual edits are kept."]] : []),
+    ...presets.map(({ id, name }) => [id, name]),
     ADD_QUALITY_PRESET,
   ];
 
