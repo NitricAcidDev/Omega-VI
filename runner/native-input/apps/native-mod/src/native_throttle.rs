@@ -81,12 +81,16 @@ pub struct Out {
 pub struct Now {
     pub gas: bool,
     pub brake: bool,
+    /// Both digital driving keys are held for a burnout, in ordinary road-vehicle gameplay.
+    pub keyboard_burnout: bool,
     /// Forwards, in metres a second; `None`: not known.
     pub speed: Option<f32>,
     /// The vehicle's top speed.
     pub top: f32,
     /// Known not to run.
     pub engine_off: bool,
+    /// The least the brake key does on a vehicle that rolls forwards, 0 to 1.
+    pub min_brake: f32,
 }
 
 /// The top speed of a vehicle that does not tell.
@@ -103,7 +107,7 @@ const LIMIT_BRAKES: (f32, f32, f32) = (2.5, LET_BE, 0.8);
 /// Cruise coasts, as a car's does, and brakes softly when it is way off.
 const CRUISE_BRAKES: (f32, f32, f32) = (8.0, 4.0, 0.3);
 
-/// The brake key is never less than this on a vehicle that rolls forwards.
+/// Whatever [`Now::min_brake`] is, the brake key is never less than this.
 const LEAST_BRAKE: f32 = 0.05;
 
 /// How deep the pedal is to get to a speed: `depth` and never more, or the wheels spin at a low percentage. Less once
@@ -168,6 +172,20 @@ impl Throttle {
         if now.engine_off && (now.gas || now.brake) && now.speed.is_none_or(|s| s.abs() < STANDS) {
             return Out::default();
         }
+        // At a standstill the brake is also reverse. A partial gas trigger against a whole
+        // brake key can make the car alternate between wheelspin and reverse. Let the title
+        // handle the deliberate two-key burnout just like the unlimited keyboard input.
+        // Never override the zero limit, or bypass the limiter at a known driving speed.
+        if self.cruise.is_none() && now.keyboard_burnout && now.gas && now.brake
+            && now.speed.is_none_or(|s| s.abs() < STANDS)
+        {
+            self.braking = false;
+            return if self.limit == 0 {
+                Out { gas: Some(0.0), own_brake_off: true, ..Out::default() }
+            } else {
+                Out::default()
+            };
+        }
         // The gas key adds to cruise, up to the limit.
         let level = match self.cruise {
             Some(cruise) if now.gas => cruise.max(self.limit),
@@ -196,9 +214,9 @@ impl Throttle {
         };
         // The brake of a vehicle that stands backs it up.
         let brakes = if speed > STANDS * 1.5 { self.brakes(speed - forth) } else { 0.0 };
-        // The brake key goes as deep as the gas key does, and at 0% it still stops what rolls.
+        // The brake key goes as deep as the gas key does, but a low limit still has to stop in time (issue #70).
         let key = now.brake && speed >= STANDS;
-        Out { gas: Some(gas), brake: if key { brakes.max(depth).max(LEAST_BRAKE) } else { brakes }, own_brake_off: key }
+        Out { gas: Some(gas), brake: if key { brakes.max(depth).max(now.min_brake).max(LEAST_BRAKE) } else { brakes }, own_brake_off: key }
     }
 }
 
@@ -436,11 +454,11 @@ mod tests {
 
     /// With no speed known.
     fn told(t: &Throttle, gas: bool) -> Out {
-        { *t }.out(Now { gas, brake: false, speed: None, top: 50.0, engine_off: false })
+        { *t }.out(Now { gas, brake: false, keyboard_burnout: false, speed: None, top: 50.0, engine_off: false, min_brake: 0.0 })
     }
 
     fn at_speed(t: &Throttle, gas: bool, brake: bool, speed: f32) -> Out {
-        { *t }.out(Now { gas, brake, speed: Some(speed), top: 50.0, engine_off: false })
+        { *t }.out(Now { gas, brake, keyboard_burnout: false, speed: Some(speed), top: 50.0, engine_off: false, min_brake: 0.0 })
     }
 
     #[test]
@@ -523,7 +541,7 @@ mod tests {
 
     #[test]
     fn cruise_coasts_and_the_brake_does_not_flicker() {
-        let brake = |t: &mut Throttle, speed| t.out(Now { gas: false, brake: false, speed: Some(speed), top: 50.0, engine_off: false }).brake;
+        let brake = |t: &mut Throttle, speed| t.out(Now { gas: false, brake: false, keyboard_burnout: false, speed: Some(speed), top: 50.0, engine_off: false, min_brake: 0.0 }).brake;
         // 60% of 50 is 30.
         let mut t = cruise(60, 85);
         for speed in [31.0, 29.0, 34.0, 37.9] {
@@ -646,6 +664,54 @@ mod tests {
     }
 
     #[test]
+    fn the_brake_key_is_never_less_than_its_least_but_backs_up_by_the_limit() {
+        let brake = |level, speed, min_brake| Throttle::new(level).out(Now { gas: false, brake: true, keyboard_burnout: false, speed: Some(speed), top: 50.0, engine_off: false, min_brake });
+        for (level, least, deep) in [(0, 0.5, 0.5), (40, 0.5, 0.5), (60, 0.5, 0.6), (40, 1.0, 1.0), (40, 0.0, 0.4)] {
+            assert_eq!(brake(level, 2.0, least).brake, deep, "{level}%, at least {least}");
+        }
+        assert_eq!(brake(20, 0.0, 1.0).brake, 0.2, "it stands: this is reverse");
+        assert_eq!(brake(0, 0.0, 1.0).brake, 0.0);
+    }
+
+    #[test]
+    fn digital_burnout_uses_the_titles_own_keys_at_every_positive_limit() {
+        for level in (5..=100).step_by(5) {
+            let mut t = Throttle::new(level);
+            for speed in [Some(0.0), Some(-0.5), Some(0.5), None] {
+                let now = Now { gas: true, brake: true, keyboard_burnout: true, speed, top: 50.0, engine_off: false, min_brake: 0.0 };
+                assert_eq!(t.out(now), Out::default(), "{level}% at {speed:?}");
+            }
+            // Releasing either key immediately restores the limiter, without changing its setting.
+            if level < 100 {
+                let out = t.out(Now { gas: true, brake: false, keyboard_burnout: false, speed: Some(0.0), top: 50.0, engine_off: false, min_brake: 0.0 });
+                assert_eq!(out.gas, Some(f32::from(level) / 100.0));
+                let out = t.out(Now { gas: false, brake: true, keyboard_burnout: false, speed: Some(0.0), top: 50.0, engine_off: false, min_brake: 0.0 });
+                assert!(out.own_brake_off);
+                assert_eq!(out.brake, f32::from(level) / 100.0);
+            }
+            assert_eq!(t.limit, level);
+        }
+    }
+
+    #[test]
+    fn burnout_never_overrides_zero_or_a_known_moving_vehicle() {
+        let mut t = Throttle::new(0);
+        for speed in [Some(0.0), Some(-0.5), None] {
+            let now = Now { gas: true, brake: true, keyboard_burnout: true, speed, top: 50.0, engine_off: false, min_brake: 0.0 };
+            assert_eq!(t.out(now), Out { gas: Some(0.0), own_brake_off: true, ..Out::default() });
+        }
+        for level in [5, 25, 50, 60, 65, 95] {
+            for speed in [Some(-2.0), Some(1.0), Some(20.0), Some(55.0)] {
+                let now = Now { gas: true, brake: true, keyboard_burnout: true, speed, top: 50.0, engine_off: false, min_brake: 0.0 };
+                assert_eq!(Throttle::new(level).out(now), Throttle::new(level).out(Now { keyboard_burnout: false, ..now }));
+            }
+            let now = Now { gas: true, brake: true, keyboard_burnout: false, speed: Some(0.0), top: 50.0, engine_off: false, min_brake: 0.0 };
+            // A real controller brake or an analog keyboard must follow the existing path.
+            assert_eq!(Throttle::new(level).out(now).gas, Some(f32::from(level) / 100.0));
+        }
+    }
+
+    #[test]
     fn no_section_presses_deeper_than_its_percentage() {
         for level in (0..100).step_by(5) {
             for speed in -30..70 {
@@ -663,7 +729,7 @@ mod tests {
 
     #[test]
     fn the_engine_starts_at_any_limit() {
-        let off = |mut t: Throttle, gas, brake, speed| t.out(Now { gas, brake, speed, top: 50.0, engine_off: true });
+        let off = |mut t: Throttle, gas, brake, speed| t.out(Now { gas, brake, keyboard_burnout: false, speed, top: 50.0, engine_off: true, min_brake: 0.0 });
         for level in [0, 5, 50] {
             let t = Throttle::new(level);
             for speed in [None, Some(0.0)] {

@@ -44,6 +44,9 @@ const MAX_BACKS: u32 = 4;
 /// The longest a press on the map waits for the menus' frame to look at its place.
 const PRESS_WAIT: Duration = Duration::from_millis(100);
 
+/// The longest a click on a menu waits for the hover to get to its row.
+const CLICK_WAIT: Duration = Duration::from_millis(1500);
+
 /// Drag past this (squared pixels) before the map pans.
 const DRAG_THRESHOLD_SQ: i32 = 16;
 // WM_MOUSEMOVE carries the button state at the time of the move.
@@ -88,7 +91,7 @@ fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The cursor, normalized to the client area (0..1 each way).
+/// The cursor, as a part of the title's picture in the window (0..1 each way).
 pub fn cursor_norm() -> [f32; 2] {
     [f32::from_bits(CURSOR_X.load(Ordering::Relaxed)), f32::from_bits(CURSOR_Y.load(Ordering::Relaxed))]
 }
@@ -206,6 +209,8 @@ struct Ui {
     /// A menu click, sent once the hover has put the focus on the row under
     /// the cursor (and its d-pad steps, if any, are done).
     a_after_steps: bool,
+    /// Since when that click waits for the hover alone.
+    click_waits: Option<Instant>,
     /// Bumper presses still to send for a click on a tab (positive: RB).
     tab_steps: i32,
     tab_now: Option<(bool, Instant)>,
@@ -347,6 +352,7 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     wheel_now: None,
     wheel_free_at: None,
     a_after_steps: false,
+    click_waits: None,
     tab_steps: 0,
     tab_now: None,
     page: None,
@@ -470,14 +476,56 @@ pub(super) fn pointer_on_map(hwnd: *mut std::ffi::c_void) -> bool {
     if unsafe { wm::GetCursorPos(&mut at) == 0 || windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut at) == 0 } {
         return false;
     }
-    let inside = (0..size.0).contains(&at.x) && (0..size.1).contains(&at.y);
+    // Beside the picture the arrow shows: the ring stays at its edge.
+    let picture = picture(size);
+    let inside = on_picture(at.x, at.y, picture);
     // The lists at the left take the arrow too: the ring is not under the mouse there.
-    let [x, y] = norm_at(at.x, at.y, size);
+    let [x, y] = norm_at(at.x, at.y, picture);
     inside && !crate::mouselook::on_tab_bar(y) && !crate::mouselook::over_map_list([x, y])
 }
 
-fn norm_at(x: i32, y: i32, size: (i32, i32)) -> [f32; 2] {
-    [(x as f32 / size.0 as f32).clamp(0.0, 1.0), (y as f32 / size.1 as f32).clamp(0.0, 1.0)]
+/// The shape (width by height) of the title's picture, as its own screen has it; 0 while not known.
+static PICTURE: AtomicU32 = AtomicU32::new(0);
+
+/// The title's screen is `w` by `h`: what its interface is laid out on, so the shape of its picture.
+pub fn note_picture(w: f32, h: f32) {
+    // Its interface is 2160 high on any screen; anything smaller is a part of one.
+    if h >= 1000.0 && w >= h && w.is_finite() {
+        PICTURE.store((w / h).to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// The launcher was told to fill the window whatever its shape.
+fn stretched() -> bool {
+    static STRETCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STRETCHED.get_or_init(|| {
+        ["LARP_STRETCH", "DARNER_STRETCH"].iter().any(|name| std::env::var(name).is_ok_and(|v| matches!(v.trim(), "1" | "on")))
+    })
+}
+
+/// Where the picture lies in a window of `size` pixels (left, top, width, height): as large as fits and in the
+/// middle, as every launcher shows it, with black beside it when the window has another shape. All of the window
+/// when they are the same but for 1 % (the launchers fill it then), and while the picture's shape is not known.
+fn picture_in(size: (i32, i32), shape: f32) -> [f32; 4] {
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    if shape <= 0.0 || (w / h / shape - 1.0).abs() < 0.01 {
+        return [0.0, 0.0, w, h];
+    }
+    let (pw, ph) = if w / h > shape { (h * shape, h) } else { (w, w / shape) };
+    [(w - pw) / 2.0, (h - ph) / 2.0, pw, ph]
+}
+
+fn picture(size: (i32, i32)) -> [f32; 4] {
+    picture_in(size, if stretched() { 0.0 } else { f32::from_bits(PICTURE.load(Ordering::Relaxed)) })
+}
+
+fn on_picture(x: i32, y: i32, [left, top, w, h]: [f32; 4]) -> bool {
+    (left..left + w).contains(&(x as f32)) && (top..top + h).contains(&(y as f32))
+}
+
+/// A point of the window as a part of the picture; its edge for one beside it.
+fn norm_at(x: i32, y: i32, [left, top, w, h]: [f32; 4]) -> [f32; 2] {
+    [((x as f32 - left) / w).clamp(0.0, 1.0), ((y as f32 - top) / h).clamp(0.0, 1.0)]
 }
 
 /// The messages the menus do not take while the title is held for its
@@ -528,7 +576,13 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
     }
     let at = ((lparam & 0xffff) as u16 as i16 as i32, ((lparam >> 16) & 0xffff) as u16 as i16 as i32);
     let size = client(hwnd);
-    let norm = size.map_or_else(cursor_norm, |s| norm_at(at.0, at.1, s));
+    let norm = size.map_or_else(cursor_norm, |s| norm_at(at.0, at.1, picture(s)));
+    // A press on the black beside the picture is on nothing of the title's.
+    if matches!(message, wm::WM_LBUTTONDOWN | wm::WM_RBUTTONDOWN | wm::WM_MBUTTONDOWN)
+        && size.is_some_and(|s| !on_picture(at.0, at.1, picture(s)))
+    {
+        return true;
+    }
     let place = |norm: [f32; 2]| {
         let moved = cursor_norm() != norm;
         CURSOR_X.store(norm[0].to_bits(), Ordering::Relaxed);
@@ -587,6 +641,7 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
                 // the cursor hasn't moved (the keys may have moved the focus).
                 HOVER_SEQ.fetch_add(1, Ordering::AcqRel);
                 ui.a_after_steps = true;
+                ui.click_waits = None;
             }
         }
         wm::WM_LBUTTONUP => {
@@ -632,7 +687,7 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
             if crate::mod_page::wheel(delta) {
                 return true;
             }
-            let on_list = map && crate::mouselook::click_lands(cursor_norm()) == Some(true);
+            let on_list = map && crate::mouselook::over_map_panel(cursor_norm());
             if map && !on_list && crate::mouselook::map_zoom_hooked() {
                 set_map_cursor_active(true);
                 ZOOM_WHEEL.fetch_add(delta, Ordering::Relaxed);
@@ -640,6 +695,9 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
                 ui.wheel_rest += delta;
                 let notches = ui.wheel_rest / 120;
                 ui.wheel_rest %= 120;
+                if map {
+                    tracing::debug!(on_list, "menu mouse: the wheel is for the list on the map");
+                }
                 if (!map || on_list) && crate::mouselook::frame_hover_live() {
                     // The menus' frame moves the focus row by row at once.
                     crate::mouselook::add_menu_wheel(notches);
@@ -727,7 +785,24 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
         buttons |= button;
     }
     buttons |= ui.prompt_held.unwrap_or(0);
-    if ui.a_after_steps && !waking && !steps_busy && crate::mouselook::hover_settled() {
+    let mut settled = false;
+    if ui.a_after_steps && !waking && !steps_busy {
+        settled = crate::mouselook::hover_settled();
+        let since = *ui.click_waits.get_or_insert(now);
+        if !settled && now.duration_since(since) >= CLICK_WAIT {
+            if crate::mouselook::frame_hover_live() {
+                // The hover cannot get to the row under the cursor: A would
+                // press the one that has the focus, on the Save page another slot.
+                ui.a_after_steps = false;
+                ui.lmb = Held::default();
+                crate::mouselook::note_lost_click();
+            } else {
+                // A menu without the menus' frame: A is all there is.
+                settled = true;
+            }
+        }
+    }
+    if ui.a_after_steps && settled {
         ui.a_after_steps = false;
         // A click on a tab bar switches tabs with the bumpers instead.
         if let Some(way) = page_click(&ui) {
@@ -1008,6 +1083,25 @@ mod tests {
         }
         for other in [wm::WM_LBUTTONUP, wm::WM_RBUTTONUP, wm::WM_MBUTTONUP, wm::WM_XBUTTONUP, wm::WM_MOUSEMOVE] {
             assert!(!ignored_while_held(other));
+        }
+    }
+
+    #[test]
+    fn a_picture_with_black_beside_it_has_the_pointer_where_it_shows() {
+        // 16:9 in the middle of a 32:9 window.
+        let wide = picture_in((7680, 2160), 16.0 / 9.0);
+        assert_eq!(wide, [1920.0, 0.0, 3840.0, 2160.0]);
+        for (x, part) in [(0, 0.0), (1920, 0.0), (2880, 0.25), (3840, 0.5), (5760, 1.0), (7679, 1.0)] {
+            assert_eq!(norm_at(x, 1080, wide), [part, 0.5]);
+        }
+        assert!(!on_picture(1900, 1080, wide) && on_picture(1930, 1080, wide) && !on_picture(5760, 1080, wide));
+        // Black above and below.
+        let tall = picture_in((1920, 1200), 16.0 / 9.0);
+        assert_eq!(tall, [0.0, 60.0, 1920.0, 1080.0]);
+        assert_eq!(norm_at(960, 60, tall), [0.5, 0.0]);
+        // The window's own shape, one that is a pixel off, and a picture not known yet: all of the window.
+        for (size, shape) in [((3840, 2160), 16.0 / 9.0), ((7680, 2160), 32.0 / 9.0), ((1366, 768), 16.0 / 9.0), ((7680, 2160), 0.0)] {
+            assert_eq!(picture_in(size, shape), [0.0, 0.0, size.0 as f32, size.1 as f32]);
         }
     }
 

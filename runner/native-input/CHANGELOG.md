@@ -2,6 +2,30 @@
 
 Each version's section is the text of its release page.
 
+## 1.5.2
+
+- Fixed Darner support (issues #75 and #79).
+- `F2` is already used by Darner, so the README has the line to put the mod's menu on `F5`.
+- Fixed a crash in the pause menu while a save loads, and the Save page not taking the mouse until a restart.
+
+## 1.5.1
+
+- Fixed larp-more-better. Thanks to CFinley for fixing a big part of it (PR #83). I tested it myself.
+- The README has the lines to put in `lmb.toml` for 0.9.
+
+## 1.5.0
+
+- Button prompts and the F2 menu now show the same pictures of keys and mouse buttons (issue #35). Before, most keys were plain caps with letters. Pictures from Kenney's Input Prompts, initial PR by CFinley. I added it to F2 menu and fixed some small issues.
+- `W`, `S` and the up arrow no longer zoom scopes and binoculars (issues #66 and #71). Now only the scope zoom keys do, the mouse wheel by default. Thanks to CFinley.
+- The binocular zoom prompt now shows the mouse wheel, or the keys you set for zoom. Before, it showed the arrow keys (issue #71).
+- The reset arrow in the F2 menu is now in the middle of its button.
+- The speed limiter (Lab feature) now has a configurable minimum braking power rather than always follow the limit. Default at 90%.
+
+## 1.4.1
+
+- Fixed the speed limiter and cruise control: below 100%, `W` did nothing (issues #51 and #59). Thanks to themirx00, kreezy and CristianS.
+- Holding `W` + `S` while stopped now does a steady burnout at any limit above 0%. Thanks to themirx00.
+
 ## 1.4.0
 
 - Steering with `A` / `D` while the phone is out or you're in a call no longer turns the camera (issue #44). This started in 1.3.3.

@@ -519,19 +519,33 @@ pub(super) fn with_modifiers(vk: u8, held: &[u8]) -> String {
     with + &name
 }
 
-/// The label the prompts' pictures of a mouse go by (`larp_game::prompts::mouse_picture`), for a key without
-/// modifiers as the file names it; `None`: it has no picture.
-pub(super) fn picture_label(key: &str) -> Option<&'static str> {
-    Some(match key.trim().to_ascii_uppercase().as_str() {
-        "MOUSE1" => "LMB",
-        "MOUSE2" => "RMB",
-        "MOUSE3" => "MMB",
-        "MOUSE4" => "M4",
-        "MOUSE5" => "M5",
-        "WHEELUP" => "Wh\u{2191}",
-        "WHEELDOWN" => "Wh\u{2193}",
-        _ => return None,
-    })
+/// The label the prompts' pictures go by (`larp_game::prompts::key_picture`), for what [`cap_text`] says of a key
+/// without modifiers. The numpad's keys have a small grid on theirs, which tells them from the others.
+pub(super) fn picture_label(shown: &str) -> &str {
+    match shown {
+        "Mouse 4" => "M4",
+        "Mouse 5" => "M5",
+        "Wheel \u{2191}" => "Wh\u{2191}",
+        "Wheel \u{2193}" => "Wh\u{2193}",
+        "Backspace" => "\u{232B}",
+        "Enter" => "\u{21B5}",
+        "Num 0" => "Num0",
+        "Num 1" => "Num1",
+        "Num 2" => "Num2",
+        "Num 3" => "Num3",
+        "Num 4" => "Num4",
+        "Num 5" => "Num5",
+        "Num 6" => "Num6",
+        "Num 7" => "Num7",
+        "Num 8" => "Num8",
+        "Num 9" => "Num9",
+        "Num *" => "N*",
+        "Num +" => "N+",
+        "Num -" => "N-",
+        "Num ." => "N.",
+        "Num /" => "N/",
+        _ => shown,
+    }
 }
 
 /// What a key cap shows for a key as the file names it.
@@ -575,6 +589,11 @@ pub(super) fn cap_text(key: &str) -> String {
             0x24 => "Home",
             0x2D => "Ins",
             0x2E => "Del",
+            0x6A => "Num *",
+            0x6B => "Num +",
+            0x6D => "Num -",
+            0x6E => "Num .",
+            0x6F => "Num /",
             0x70..=0x7B => return format!("F{}", vk - 0x6F),
             0xBA => ";",
             0xBB => "=",

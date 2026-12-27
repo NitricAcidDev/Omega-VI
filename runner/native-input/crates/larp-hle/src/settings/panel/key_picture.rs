@@ -1,28 +1,41 @@
-//! The prompts' pictures of a mouse (`larp_game::prompts::mouse_picture`) in the panel's own pixels.
+//! The prompts' pictures of keys and of a mouse (`larp_game::prompts::key_picture`) in the panel's own pixels.
 
 use larp_formats::gfx::{Contour, Edge};
-use larp_game::prompts::{CELL_TWIPS, mouse_picture};
+use larp_game::prompts::{CELL_TWIPS, key_picture};
 
 /// Closed outlines, in pixels.
 type Outlines = Vec<Vec<(f32, f32)>>;
 
-/// A mouse and what to press on it, its left edge at x 0 and the middle of its cell at y 0.
+/// A key cap and its sign, or a mouse and what to press on it. Its middle is at y 0.
 pub(super) struct Drawn {
-    pub mouse: Outlines,
-    pub press: Outlines,
+    pub cap: Outlines,
+    pub mark: Outlines,
+    /// The mark's own colour, if it has one.
+    pub colour: Option<[u8; 4]>,
+    /// The left edge is at x 0.
     pub wide: f32,
 }
 
 /// The picture for a prompt label (`LMB`), in a cell `size` pixels high.
 pub(super) fn drawn(label: &str, size: f32) -> Option<Drawn> {
     let scale = size / CELL_TWIPS as f32;
-    let [mut mouse, mut press] = mouse_picture(label)?.map(|shape| shape.iter().map(|c| flat(c, scale)).collect::<Outlines>());
-    let xs = || mouse.iter().chain(&press).flatten().map(|p| p.0);
-    let (left, right) = (xs().fold(f32::MAX, f32::min), xs().fold(f32::MIN, f32::max));
-    for p in mouse.iter_mut().chain(&mut press).flatten() {
-        *p = (p.0 - left, p.1 - size / 2.0);
+    let picture = key_picture(label)?;
+    let [mut cap, mut mark] = [picture.cap, picture.mark].map(|shape| shape.iter().map(|c| flat(c, scale)).collect::<Outlines>());
+    let ends = |of: fn(&(f32, f32)) -> f32| cap.iter().chain(&mark).flatten().map(of).fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)));
+    // The wheel's arrow is outside the mouse, so the cell's middle is not always the picture's.
+    let ((left, right), (top, bottom)) = (ends(|p| p.0), ends(|p| p.1));
+    for p in cap.iter_mut().chain(&mut mark).flatten() {
+        *p = (p.0 - left, p.1 - (top + bottom) / 2.0);
     }
-    Some(Drawn { mouse, press, wide: right - left })
+    Some(Drawn { cap, mark, colour: picture.colour, wide: right - left })
+}
+
+impl Drawn {
+    /// The middle of the mark alone, from the left edge.
+    pub(super) fn mark_middle(&self) -> f32 {
+        let (left, right) = self.mark.iter().flatten().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.0), h.max(p.0)));
+        (left + right) / 2.0
+    }
 }
 
 /// An outline with its curves as short lines.
@@ -111,13 +124,18 @@ mod tests {
     }
 
     #[test]
-    fn every_mouse_key_the_menu_can_bind_has_a_picture_inside_its_cell() {
-        for key in ["Mouse1", "mouse2", "Mouse3", "Mouse4", "Mouse5", "WheelUp", "WheelDown"] {
-            let label = super::super::binds::picture_label(key).expect(key);
-            let picture = drawn(label, 27.0).expect(key);
-            assert!(picture.wide > 13.0 && picture.wide <= 27.0, "{key}: {}", picture.wide);
-            assert!(picture.mouse.iter().chain(&picture.press).flatten().all(|p| p.0 >= 0.0 && p.1.abs() <= 13.5), "{key}");
+    fn the_keys_of_the_menu_have_pictures_inside_their_cells() {
+        use super::super::binds::{cap_text, picture_label};
+        let named = ["Mouse1", "mouse2", "Mouse3", "Mouse4", "Mouse5", "WheelUp", "WheelDown", "Backspace", "Tab", "Enter", "Shift", "Ctrl", "Alt", "Esc", "Space", "Left", "Up", "Right", "Down"];
+        let coded = [0x14, 0x21, 0x22, 0x23, 0x24, 0x2D, 0x2E, 0x70, 0x7B, 0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xDB, 0xDC, 0xDD, 0xDE].map(|vk: u8| format!("0x{vk:02X}"));
+        let plain = (b'0'..=b'9').chain(b'A'..=b'Z').map(|c| char::from(c).to_string());
+        for key in named.map(str::to_owned).into_iter().chain(coded).chain(plain) {
+            let picture = drawn(picture_label(&cap_text(&key)), 30.0).expect(&key);
+            assert!(picture.wide > 13.0 && picture.wide <= 30.0, "{key}: {}", picture.wide);
+            assert!(!picture.cap.is_empty(), "{key}");
+            assert!(picture.cap.iter().chain(&picture.mark).flatten().all(|p| p.0 >= 0.0 && p.1.abs() <= 15.0), "{key}");
+            // A mouse's button is in red on its picture; a key's sign is cut out of its cap.
+            assert_eq!(picture.colour.is_some(), key.to_lowercase().starts_with("mouse") || key.starts_with("Wheel"), "{key}");
         }
-        assert_eq!(super::super::binds::picture_label("Shift"), None);
     }
 }

@@ -7,8 +7,8 @@
 ![JF PC Native Controls: native keyboard and mouse, minigames and the phone by mouse](docs/screenshots/00-thumbnail.jpg)
 
 Native keyboard and mouse for the Xbox Series build 1.0.2.1, as one DLL for your launcher's `mods`
-folder. Tested with VODKA, LARP, larp-more-better (v0.5.1 and v0.8.0) and VIctory Bogdy (V2.5); other launchers are
-not tried yet.
+folder. Tested with VODKA, LARP, larp-more-better (v0.5.1 and v0.8.0), VIctory Bogdy (V2.5)
+and Darner (v2026.12.26.01); other launchers are not tried yet.
 
 Keys and mouse buttons go to the game's own actions instead of being turned into a pretend
 controller. So each action can have its own key, the on-screen prompts show that key, and the mouse
@@ -24,6 +24,8 @@ turns the camera 1:1. The default keys follow the classic PC layout, adapted whe
 
 [Install](#install) · [Keys](#keys) · [Minigames](#minigames) · [Steer with the mouse](#steer-with-the-mouse) · [Change the keys](#change-the-keys) · [Known issues](#known-issues) · [Build](#build)
 
+[⚠️ Here the main Fluxer Tread for the mod, but please file git issue for bug, it's easier to track. ⚠️](https://fluxer.com/channels/1574511353316511744/1582447884681359362)
+
 ## Install
 
 1. Download `jf-pc-native-controls-<version>.zip` from the releases page.
@@ -32,6 +34,21 @@ turns the camera 1:1. The default keys follow the classic PC layout, adapted whe
 
 **With VODKA from the Americas Launcher**, the `mods` folder is
 `%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release\mods`. VODKA's own keyboard options (F10) can stay off.
+
+**With larp-more-better 0.9**, put `native_input.dll` in the `mods` folder beside `larp-launcher.exe`
+(make the folder if there is none). Close the launcher, open `lmb.toml` in the same folder (the launcher
+makes it on its first start), and add these lines under `[overrides]` (or add `[overrides]` if it is absent):
+
+```toml
+[overrides]
+LARP_CONTROLS = "pad"
+LARP_NATIVE_KBM_PASSTHROUGH = "1"
+LARP_PROMPTS = "xbox"
+```
+
+`LARP_CONTROLS = "pad"` keeps LMB's built-in keyboard and mouse path off, `LARP_NATIVE_KBM_PASSTHROUGH = "1"`
+gives native-mod input ownership to JF PC Native Controls, and `LARP_PROMPTS = "xbox"` prevents LMB from
+selecting another prompt style for the native-mod prompt integration.
 
 **With larp-more-better 0.8**, put `native_input.dll` in the `mods` folder beside `larp-launcher.exe`
 (make the folder if there is none). Its own keyboard and mouse has to be off. Close the launcher, open
@@ -70,6 +87,10 @@ game once so that the files are there, close it, then change one of these:
   Bogdy Menu under Settings > Hotkeys.
 - **The mod's key:** in `mods\native-input\native-input.ini`, set `MenuKey` to another key from `F1` to `F24`,
   such as `MenuKey = F4`. Pick one that Bogdy Menu's Hotkeys page and the launcher (`F5` to `F10`) do not use.
+
+**With Darner**, the `mods` folder is the one beside `darner.exe`. Its built-in keyboard and mouse (TrueKeys) is
+turned off by the mod. `F2` also turns Darner's "What limits FPS" display on and off, so give the mod's menu another
+key: start the game once, close it, then set `MenuKey = F5` in `mods\native-input\native-input.ini`.
 
 The first start makes the folder `mods\native-input\` with the keys and settings in it.
 
@@ -288,14 +309,16 @@ black line is the band's range; the top of the meter is full gas, which starting
 
 An experiment, off until you turn it on in the F2 menu's LAB tab. It works in cars, on motorcycles and in boats:
 
-- **Scroll** to set a speed limit, from 0 to 100% of the vehicle's top speed. `W` presses the gas only that far, `S` brakes and
+- **Scroll** to set a speed limit, from 0 to 100% of the vehicle's top speed. `W` presses the gas only that far, `S`
   reverses only that far, and lowering the limit slows the vehicle down. A small pink bar shows the limit, then fades out.
+- **`S` brakes at 90% or more**, however low the limit is, so you can stop in time. Change it with **Minimum brake**: lower
+  brakes more softly at a low limit, 100% is always full.
 - **Hold middle mouse and scroll up** for cruise control. The vehicle holds the speed it has, and a second bar shows it above
   the limit. Scroll to change that speed, hold `W` to go faster for a moment, and press `S` or scroll below 0% to end it.
 - A vehicle you get into starts at 85%. Get back in the one you just left and your limit is still there.
 
 While it's on, the phone opens when you let go of middle mouse in a vehicle, and WAINK opens a moment later than usual. The
-starting limit and the bar's place, size and opacity are in the same tab.
+starting limit, the minimum brake and the bar's place, size and opacity are in the same tab.
 
 To change its keys, go to **Key bindings > LAB** in F2. Two more actions are there with no key until you give them one:
 cruise on / off, and back to your starting limit. If you move cruise off middle mouse, the phone and WAINK open as usual
@@ -385,6 +408,8 @@ The driving and flying keys still work. Another key than left mouse can be picke
 - Click a key, then press the new key, mouse button or wheel direction. The + adds a second key.
   Esc cancels.
 - Right click a key to remove it. The menu asks first.
+- Keys look the same here as in the game's button prompts. A small grid of squares in the top right corner
+  means the key is on the numpad.
 - A yellow key is not the default; a yellow + is where a default key was removed.
 - The two buttons at the end of a row put its defaults back or take all its keys off.
 - The keyboard and mouse at the right show which keys are in use; point at one to see what it does.
@@ -526,7 +551,9 @@ Where the server runs Actions, pushing the tag does the same instead.
   [VODKA PR #3860](https://github.com/skuza-oss/vodka/pull/3860); setting the focus at once through the game's own
   focus request is how Night6767's 22p and the Darner hover (TrustNo1, GPL-3.0) do it.
 - The prompt key icons, and the minigame table's action list and modes, are from nicolasferreiraxn's work
-  on LARP (larpcity/larp#1469 and #2092). The pictures of the mouse's left, right and middle buttons and its wheel are ch3bastian's (#2).
+  on LARP (larpcity/larp#1469 and #2092).
+- The keyboard and mouse pictures in the prompts and in the F2 menu are from Kenney's
+  [Input Prompts 1.5](https://kenney.nl/assets/input-prompts) asset pack.
 - No game files, game code or game assets are included.
 
 GPL-3.0-or-later, as the code it is built from: anyone you give the DLL to may ask for this source.

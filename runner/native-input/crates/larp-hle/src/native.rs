@@ -333,6 +333,9 @@ fn triggers_told() -> bool {
 
 pub fn set_gas(depth: Option<f32>) {
     GAS.store(depth.map_or(u32::MAX, |d| d.clamp(0.0, 1.0).to_bits()), Relaxed);
+    // feed_wheel calls this every input update, after publishing the brake depth.
+    // None still marks a fresh frame: the limiter may be braking without gas.
+    *FED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
 }
 
 pub(crate) fn gas() -> Option<f32> {
@@ -815,6 +818,57 @@ pub(crate) fn phone_overlay_pad() -> u32 {
 mod tests {
     use super::{WheelPoint, asked, decide};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn gas_and_brake_are_fresh_only_while_input_is_fed() {
+        use super::{FED, gas, set_gas, set_trigger_pressure, trigger_pressure};
+
+        // No input update yet: even a published brake depth is not fresh.
+        *FED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        set_trigger_pressure([0.25, 0.0]);
+        assert_eq!(gas(), None);
+        assert_eq!(trigger_pressure(), [0.0; 2]);
+
+        // The order in feed_wheel: brake first, then gas. Part-way depth must
+        // reach the pretend pad while the keyboard stand-in is suppressed.
+        set_gas(Some(0.5));
+        assert_eq!(gas(), Some(0.5));
+        assert_eq!(trigger_pressure(), [0.25, 0.0]);
+
+        // If title updates stop, the previous depths must not stick.
+        *FED.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Instant::now() - Duration::from_millis(150));
+        assert_eq!(gas(), None);
+        assert_eq!(trigger_pressure(), [0.0; 2]);
+
+        // A brake-only frame refreshes the watchdog as well.
+        set_trigger_pressure([0.0, 0.4]);
+        set_gas(None);
+        assert_eq!(gas(), None);
+        assert_eq!(trigger_pressure(), [0.0, 0.4]);
+
+        // Release, then another gas frame, including zero and full depth.
+        set_trigger_pressure([0.0; 2]);
+        set_gas(None);
+        assert_eq!(trigger_pressure(), [0.0; 2]);
+        for depth in [0.0, 0.05, 0.95, 1.0] {
+            set_gas(Some(depth));
+            assert_eq!(gas(), Some(depth));
+        }
+        set_gas(None);
+        *FED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        assert_eq!(gas(), None);
+    }
+
+    #[test]
+    fn trigger_watchdog_keeps_its_150ms_timeout() {
+        use super::fed_lately;
+        let now = Instant::now();
+        assert!(!fed_lately(None, now));
+        assert!(fed_lately(Some(now), now));
+        assert!(fed_lately(Some(now - Duration::from_millis(149)), now));
+        assert!(!fed_lately(Some(now - Duration::from_millis(150)), now));
+    }
 
     fn fresh() -> WheelPoint {
         WheelPoint { keyed: true, ..WheelPoint::NEW }

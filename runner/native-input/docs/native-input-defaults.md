@@ -45,6 +45,8 @@ The rows are the lines of `native-bindings.ini`, in the classic PC control group
 
 The game's button prompts show the bound key. Every key has a prompt icon of its own, so an action moved to a key that no controller button uses still gets the right cap. A picture of several directions (a TV's volume) shows the first key of each direction, not the arrows.
 
+The pictures of keys and of the mouse are from Kenney's Input Prompts, in the prompts and in the F2 menu alike. A numpad key has a small grid of squares in its top right corner. A key without a picture shows its name on a plain cap.
+
 ---
 
 ## One Key per Action
@@ -269,6 +271,7 @@ And its settings:
 | `ThrottleWheel` | `0` | `1`: the wheel sets the speed. |
 | `ThrottleRemember` | `1` | Back in the vehicle driven last, its limit is kept. `0`: every drive begins with `ThrottleStart`. |
 | `ThrottleStart` | `0.85` | `0` to `1`: the limit another vehicle begins with. |
+| `ThrottleMinBrake` | `0.9` | `0` to `1`: the brake key brakes as deep as the limit, but never less than this. `1`: always the whole brake. Backing up still goes by the limit. |
 | `ThrottleBarPlace` | `0` | `-0.45` to `0.45`: how far right of the middle, in widths of a 16:9 screen. |
 | `ThrottleBarHeight` | `0.8` | `0.1` to `0.9`: how far down the screen. |
 | `ThrottleBarSize` | `1` | `0.5` to `2`. Below `0.7` only the number shows. |

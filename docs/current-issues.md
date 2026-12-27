@@ -114,9 +114,19 @@ Mitigation, not shown to stop it: the runner answers "no such function" for
 instead of the driver. `LARP_FLIP_METERING=1` restores the driver's metering.
 If it crashes again, try frame generation at 2x.
 
+## Native keys updated to JF 1.5.2 (27 December 2026)
+
+Ported from upstream JF 1.4.1 to 1.5.2: the speed limiter and burnout fixes and its minimum brake,
+movement keys no longer zooming scopes, the scope zoom prompt showing its own keys, the mouse fixes
+in the pause menu and on the map, the pause menu crash while a save loads, and key pictures in the
+key list of the mod's menu (Omega's Kenney art). Left out: support for other launchers (their
+native versions and larp-more-better), upstream's own prompt art and its single-picture wheel
+prompt, so that pair prompts still follow the device in use. All unit tests pass;
+**not yet tried in game**.
+
 ## Omega native keys, a fork of JF PC Native Controls (24 December 2026)
 
-`runner/native-input` is JF 1.4.0 (GPL-3.0-or-later, see its LICENSE) with Kenney glyphs and the
+`runner/native-input` is JF 1.4.0, updated to 1.5.2 (below) (GPL-3.0-or-later, see its LICENSE) with Kenney glyphs and the
 Scroll fix, its own wheel keys (F equips, A / D step through items) and no menu guessing, which
 locked input after F1. The runner loads it when Settings > Controls > Omega native keys is on,
 which is the default from 4.0.0; see [keyboard and mouse](native-keyboard-mouse.md). The older

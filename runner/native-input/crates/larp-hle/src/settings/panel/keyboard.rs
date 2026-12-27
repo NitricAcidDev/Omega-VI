@@ -37,6 +37,11 @@ impl Cap {
         self.key == "Esc"
     }
 
+    /// A button of the drawn mouse, or its wheel.
+    pub(super) fn is_mouse(&self) -> bool {
+        self.key.starts_with("Mouse") || self.key.starts_with("Wheel")
+    }
+
     /// Its name away from the keyboard, where "8" alone would not say which.
     pub(super) fn name(&self) -> String {
         let name = binds::cap_text(&self.key);

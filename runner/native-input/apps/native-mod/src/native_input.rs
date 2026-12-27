@@ -1111,7 +1111,12 @@ fn feed_throttle(other: Option<&'static str>) -> crate::native_throttle::Out {
     // A controller's triggers count as the keys do.
     let (gas_trigger, brake_trigger) = if larp_hle::native::left_handed() { (LT_SOURCE, RT_SOURCE) } else { (RT_SOURCE, LT_SOURCE) };
     let gas = native_live::read(gas_key_held);
-    let brake = native_live::read(|live| key_of_held(live, brake_hashes())) || pad_value(brake_trigger) > 0.3;
+    let brake_key = native_live::read(|live| key_of_held(live, brake_hashes()));
+    let pad_brake = pad_value(brake_trigger) > 0.3;
+    let brake = brake_key || pad_brake;
+    let keyboard_burnout = takes && !scene && gas && brake_key && !pad_brake
+        && larp_hle::native::analog_movement().is_none()
+        && matches!(larp_hle::steering::driven(), Some(larp_hle::steering::Kind::Car | larp_hle::steering::Kind::Bike));
     let ended = drive.throttle.keys(brake);
     let t = drive.throttle;
     if was.cruise.is_some() != t.cruise.is_some() {
@@ -1128,7 +1133,7 @@ fn feed_throttle(other: Option<&'static str>) -> crate::native_throttle::Out {
     }
     // The phone's camera has the triggers for itself, and so has a controller's gas under a limit.
     let by_pad = t.cruise.is_none() && pad_value(gas_trigger) > 0.05;
-    let out = if viewfinder() || by_pad { Out::default() } else { drive.throttle.out(crate::native_throttle::Now { gas, brake, speed, top, engine_off: engine == Some(false) }) };
+    let out = if viewfinder() || by_pad { Out::default() } else { drive.throttle.out(crate::native_throttle::Now { gas, brake, keyboard_burnout, speed, top, engine_off: engine == Some(false), min_brake: settings.min_brake }) };
     THROTTLE_GAS.store(out.gas.is_some(), Ordering::Relaxed);
     THROTTLE_BRAKE.store(out.own_brake_off, Ordering::Relaxed);
     out
@@ -2017,7 +2022,19 @@ fn bind_keyboard() {
                                 bits |= t.1;
                             }
                         }
-                        if patch_seconds(m, &entries, table, alloc, vt_now == CLASS_PLAIN, named, axis_source_for(hash), blocked, hash == action_hash(LEAN_ACTION), hash) {
+                        let preserve_stick = blocked || keeps_zoom_stick(hash);
+                        if patch_seconds(
+                            m,
+                            &entries,
+                            table,
+                            alloc,
+                            vt_now == CLASS_PLAIN,
+                            named,
+                            axis_source_for(hash),
+                            preserve_stick,
+                            hash == action_hash(LEAN_ACTION),
+                            hash,
+                        ) {
                             sets += 1;
                             added += 1;
                         }
@@ -2441,6 +2458,67 @@ fn is_stick(src: u32) -> bool {
     matches!(src, LEFT_X | LEFT_Y | RIGHT_X | RIGHT_Y)
 }
 
+/// Scope zoom shares the left stick with movement, but must not inherit the keyboard's WASD axis.
+fn keeps_zoom_stick(hash: u32) -> bool {
+    static ZOOM: OnceLock<[u32; 3]> = OnceLock::new();
+    ZOOM.get_or_init(|| {
+        [
+            "INPUT_SNIPER_ZOOM",
+            "INPUT_SNIPER_ZOOM_IN_ONLY",
+            "INPUT_SNIPER_ZOOM_OUT_ONLY",
+        ]
+        .map(action_hash)
+    })
+    .contains(&hash)
+}
+
+/// Scope zoom's directional pad actions use the wheel binding, not their default D-pad keys.
+pub(crate) fn blocks_scope_zoom_pad_keys(hash: u32) -> bool {
+    static ZOOM: OnceLock<[u32; 2]> = OnceLock::new();
+    ZOOM.get_or_init(|| {
+        [
+            "INPUT_SNIPER_ZOOM_IN_SECONDARY",
+            "INPUT_SNIPER_ZOOM_OUT_SECONDARY",
+        ]
+        .map(action_hash)
+    })
+    .contains(&hash)
+}
+
+#[cfg(test)]
+mod zoom_stick_tests {
+    use super::{action_hash, blocks_scope_zoom_pad_keys, keeps_zoom_stick};
+
+    #[test]
+    fn scope_zoom_keeps_its_stick_without_disabling_wasd_movement() {
+        for action in [
+            "INPUT_SNIPER_ZOOM",
+            "INPUT_SNIPER_ZOOM_IN_ONLY",
+            "INPUT_SNIPER_ZOOM_OUT_ONLY",
+        ] {
+            assert!(keeps_zoom_stick(action_hash(action)), "{action}");
+        }
+        assert!(!keeps_zoom_stick(action_hash("INPUT_MOVE_UD")));
+        assert!(!keeps_zoom_stick(action_hash("INPUT_MOVE_UP_ONLY")));
+    }
+
+    #[test]
+    fn only_scope_zoom_secondary_actions_drop_their_pad_keys() {
+        assert!(blocks_scope_zoom_pad_keys(action_hash(
+            "INPUT_SNIPER_ZOOM_IN_SECONDARY"
+        )));
+        assert!(blocks_scope_zoom_pad_keys(action_hash(
+            "INPUT_SNIPER_ZOOM_OUT_SECONDARY"
+        )));
+        assert!(!blocks_scope_zoom_pad_keys(action_hash(
+            "INPUT_SNIPER_ZOOM_IN_ONLY"
+        )));
+        assert!(!blocks_scope_zoom_pad_keys(action_hash(
+            "INPUT_SNIPER_ZOOM"
+        )));
+    }
+}
+
 /// Tells the prompts that the source set at `set` is a mapping of `action`, which the game's preset moved off
 /// `button`: they show that button's key, fed as source `own`.
 fn note_moved_prompt_set(set: usize, own: u32, action: u32, button: u32) {
@@ -2499,7 +2577,7 @@ fn patch_seconds(m: u64, entries: &[(u32, u32, u32)], table: &[Native], alloc: e
                 changed = true;
                 return (axis, NO_SOURCE, mode);
             }
-            // A blocked action keeps its pad sticks (no WASD) unless it has its own axis.
+            // A blocked action or scope zoom keeps its pad sticks (no WASD) unless it has its own axis.
             if blocked && is_stick(src) {
                 return (src, second, mode);
             }
@@ -3800,7 +3878,8 @@ fn created_mappings_pass(
 
 fn action_blocked(hash: u32) -> bool {
     let _ = action_bindings();
-    hash != 0 && BLOCKED.get().is_some_and(|b| b.contains(&hash))
+    hash != 0
+        && (blocks_scope_zoom_pad_keys(hash) || BLOCKED.get().is_some_and(|b| b.contains(&hash)))
 }
 
 /// (name hash, name) of every `INPUT_...` line at the start.

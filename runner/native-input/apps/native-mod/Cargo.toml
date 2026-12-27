@@ -2,7 +2,7 @@
 name = "native-mod"
 description = "Native keyboard and mouse as a mod DLL for the launchers' mods folder."
 # The mod's version: a release tag is this with a v in front.
-version = "1.4.0"
+version = "1.5.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

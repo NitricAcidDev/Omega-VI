@@ -31,7 +31,7 @@ fn scene() -> Scene {
         values[speed] = crate::steering::DEFAULT_SPEED;
     }
     (values[GAS_START], values[GAS_SIZE], values[GAS_PLACE]) = (1.0, 1.0, 0.0);
-    (values[GAS_HEIGHT], values[GAS_OPACITY]) = (0.8, 0.9);
+    (values[GAS_HEIGHT], values[GAS_OPACITY], values[GAS_BRAKE]) = (0.8, 0.9, 0.9);
     chosen[INVERT] = 1;
     let (languages, language) = i18n::choices();
     Scene { binds: Arc::new(rows), values, chosen, languages, language, ..Scene::default() }
@@ -465,7 +465,7 @@ fn the_slider_has_the_usual_value_and_both_ends() {
     assert_eq!(slider_value(OPACITY, slider_at(OPACITY, 0.6)), 0.6);
     assert_eq!((slider_value(OPACITY, -1.0), slider_value(OPACITY, 2.0)), (FAINTEST, 1.0));
     assert_eq!((slider_value(PHONE, -1.0), slider_value(PHONE, 2.0)), (SHORTEST, LONGEST));
-    for (i, value) in [(GAS_START, 0.35), (GAS_SIZE, 1.25), (GAS_PLACE, 0.13), (GAS_PLACE, -0.2), (GAS_HEIGHT, 0.72), (GAS_OPACITY, 0.6)] {
+    for (i, value) in [(GAS_START, 0.35), (GAS_BRAKE, 0.55), (GAS_SIZE, 1.25), (GAS_PLACE, 0.13), (GAS_PLACE, -0.2), (GAS_HEIGHT, 0.72), (GAS_OPACITY, 0.6)] {
         assert_eq!(slider_value(i, slider_at(i, value)), value);
         let (least, most) = gas_ends(i).unwrap();
         assert_eq!((slider_value(i, -1.0), slider_value(i, 2.0)), (least, most));
@@ -636,10 +636,10 @@ fn scenes() -> Vec<(&'static str, Scene)> {
     scenes
 }
 
-/// The mouse's pictures on every colour of key cap, after modifiers, and too many to fit.
-fn mouse_pictures() -> Scene {
+/// The pictures of keys and of the mouse on every colour of key cap, after modifiers, and too many to fit.
+fn key_pictures() -> Scene {
     let mut mice = Scene { picked: 1, slot: Some(0), ..scene() };
-    let caps: [&[&str]; 9] = [&["Mouse1", "Mouse2"], &["WheelUp", "Mouse4"], &["Mouse5", "WheelDown"], &["Shift+Mouse1", "Ctrl+Mouse4"], &["Mouse3", "Mouse1", "Mouse2"], &["Mouse5", "Ctrl+Alt+WheelUp"], &["Mouse4", "Mouse1", "Mouse2", "Mouse3", "WheelUp"], &["Mouse4", "Mouse5"], &["Backspace", "Ctrl+Shift+Backspace"]];
+    let caps: [&[&str]; 9] = [&["Mouse1", "Mouse2"], &["WheelUp", "Mouse4"], &["Mouse5", "WheelDown"], &["Shift+Mouse1", "Ctrl+Mouse4"], &["Mouse3", "Mouse1", "Mouse2"], &["Mouse5", "Ctrl+Alt+WheelUp"], &["Mouse4", "Mouse1", "Mouse2", "Mouse3", "WheelUp"], &["Mouse4", "Mouse5"], &["Numpad4", "Ctrl+0x6B"]];
     for (bind, keys) in Arc::make_mut(&mut mice.binds).iter_mut().zip(caps) {
         bind.keys = keys.iter().map(|k| (*k).to_owned()).collect();
         bind.default = Some(bind.keys.clone());
@@ -654,7 +654,7 @@ fn mouse_pictures() -> Scene {
 #[test]
 fn it_paints_at_every_size() {
     let mut scenes = scenes();
-    scenes.push(("mouse-pictures", mouse_pictures()));
+    scenes.push(("key-pictures", key_pictures()));
     // Each size on a thread of its own: it is a lot of painting.
     std::thread::scope(|threads| {
         for k in [0.5, 1.0, 4.0 / 3.0] {

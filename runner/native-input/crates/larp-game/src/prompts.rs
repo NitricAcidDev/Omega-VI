@@ -35,6 +35,22 @@ mod playstation;
 
 /// The mouse's pictures, in a cell of [`CELL_TWIPS`], for native input's own menu too.
 mod kenney;
+
+/// A key's or a mouse button's picture, in a cell of [`CELL_TWIPS`], for native input's own menu too.
+pub struct KeyPicture {
+    /// The key cap, or the mouse.
+    pub cap: Vec<Contour>,
+    /// What is on it: the key's sign, or the button to press.
+    pub mark: Vec<Contour>,
+    /// The mark's colour when it has one of its own: a mouse's button.
+    pub colour: Option<[u8; 4]>,
+}
+
+/// The prompts' picture for a key's label (`Space`, `LMB`). `None`: the key has no picture.
+pub fn key_picture(label: &str) -> Option<KeyPicture> {
+    let ([cap, mark], colour) = kenney::picture(&[label])?;
+    Some(KeyPicture { cap, mark, colour: Some(colour).filter(|c| *c != BLACK) })
+}
 pub use mouse::{RED as MOUSE_RED, picture as mouse_picture};
 
 /// What the icon movie's button pictures become.

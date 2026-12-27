@@ -19,6 +19,8 @@ pub struct Settings {
     pub remember: bool,
     /// `ThrottleStart`, 0 to 1.
     pub start: f32,
+    /// `ThrottleMinBrake`, 0 to 1: the brake key is never less than this, however low the limit.
+    pub min_brake: f32,
     /// `ThrottleBarSize`.
     pub size: f32,
     /// `ThrottleBarPlace`.
@@ -30,7 +32,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub const DEFAULT: Self = Self { on: false, remember: true, start: 0.85, size: 1.0, place: 0.0, height: 0.8, opacity: 0.9 };
+    pub const DEFAULT: Self = Self { on: false, remember: true, start: 0.85, min_brake: 0.9, size: 1.0, place: 0.0, height: 0.8, opacity: 0.9 };
 }
 
 impl Default for Settings {
@@ -44,7 +46,7 @@ static NOW: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 pub(crate) fn set(settings: Settings) {
     let was = std::mem::replace(&mut *NOW.lock().unwrap_or_else(|e| e.into_inner()), settings);
     // A look at what was changed.
-    if (Settings { on: was.on, remember: was.remember, start: was.start, ..settings }) != was {
+    if (Settings { on: was.on, remember: was.remember, start: was.start, min_brake: was.min_brake, ..settings }) != was {
         touch();
     }
 }

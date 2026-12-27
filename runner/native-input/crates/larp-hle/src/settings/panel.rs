@@ -8,8 +8,8 @@
 //! poll ([`poll`]) turns into changes with the keys; the mod's overlay paints what the poll left
 //! ([`shown`]). All places are in the panel's own measures, [`WIDE`] by [`HEIGHT`].
 
+mod key_picture;
 mod keyboard;
-mod mouse_picture;
 mod paint;
 mod search;
 pub(crate) mod throttle;
@@ -380,13 +380,13 @@ impl Line {
     }
 }
 
-const SETTINGS: usize = 39;
+const SETTINGS: usize = 40;
 /// The LAB tab's first.
 const LAB: usize = GAS;
 /// Analog keyboards (issue #26): key travel as the stick, the gas, the brake and the steering.
-const ANALOG: usize = 37;
+const ANALOG: usize = 38;
 /// The menu's language: on the menu's own tab, and on the phone's page, which has no tabs.
-const LANG: usize = 38;
+const LANG: usize = 39;
 const DOT: usize = 5;
 const MODE: usize = 6;
 const INVERT: usize = 7;
@@ -408,15 +408,16 @@ const BEHIND: [usize; VEHICLES] = [12, 15, 19, 24, 29];
 /// The gas by the mouse wheel ([`crate::throttle`]), in the order of its lines.
 const GAS: usize = 30;
 const GAS_START: usize = GAS + 2;
-const GAS_PLACE: usize = GAS + 3;
-const GAS_HEIGHT: usize = GAS + 4;
-const GAS_SIZE: usize = GAS + 5;
-const GAS_OPACITY: usize = GAS + 6;
+const GAS_BRAKE: usize = GAS + 3;
+const GAS_PLACE: usize = GAS + 4;
+const GAS_HEIGHT: usize = GAS + 5;
+const GAS_SIZE: usize = GAS + 6;
+const GAS_OPACITY: usize = GAS + 7;
 
 /// The least and most of a slider of these.
 fn gas_ends(setting: usize) -> Option<(f32, f32)> {
     match setting {
-        GAS_START => Some((0.0, 1.0)),
+        GAS_START | GAS_BRAKE => Some((0.0, 1.0)),
         GAS_SIZE => Some(crate::throttle::SIZES),
         GAS_PLACE => Some(crate::throttle::PLACES),
         GAS_HEIGHT => Some(crate::throttle::HEIGHTS),
@@ -1263,7 +1264,7 @@ impl Panel {
             values[PHONE] = mnk::phone_step();
             values[OPACITY] = mnk::phone_opacity();
             (values[GAS_START], values[GAS_SIZE], values[GAS_PLACE]) = (gas.start, gas.size, gas.place);
-            (values[GAS_HEIGHT], values[GAS_OPACITY]) = (gas.height, gas.opacity);
+            (values[GAS_HEIGHT], values[GAS_OPACITY], values[GAS_BRAKE]) = (gas.height, gas.opacity, gas.min_brake);
             for (n, s) in steer.iter().enumerate() {
                 values[SPEED[n]] = s.speed;
             }
@@ -1786,6 +1787,7 @@ impl Panel {
         }
         let (done, said) = match i {
             GAS_START => (mnk::set_throttle(i - GAS, value), tr!("note-gas-start", value = shown)),
+            GAS_BRAKE => (mnk::set_throttle(i - GAS, value), tr!("note-gas-brake", value = shown)),
             GAS_SIZE => (mnk::set_throttle(i - GAS, value), tr!("note-gas-size", value = shown)),
             GAS_PLACE => (mnk::set_throttle(i - GAS, value), tr!("note-gas-place", value = shown)),
             GAS_HEIGHT => (mnk::set_throttle(i - GAS, value), tr!("note-gas-height", value = shown)),
@@ -1805,6 +1807,7 @@ impl Panel {
             SCOPE => self.saved(mnk::set_scope_sensitivity(None).map(|_| tr!("note-scope-follows"))),
             STEADY => self.set_slider(i, crate::mouselook::DEFAULT_STEADY),
             GAS_START => self.set_slider(i, crate::throttle::Settings::DEFAULT.start),
+            GAS_BRAKE => self.set_slider(i, crate::throttle::Settings::DEFAULT.min_brake),
             GAS_SIZE => self.set_slider(i, crate::throttle::Settings::DEFAULT.size),
             GAS_PLACE => self.set_slider(i, crate::throttle::Settings::DEFAULT.place),
             GAS_HEIGHT => self.set_slider(i, crate::throttle::Settings::DEFAULT.height),

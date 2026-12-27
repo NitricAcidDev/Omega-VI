@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 use super::{
     ANALOG, ANSWERS, WARN_OK, WARN_PAGE, CARD_ROW, CARD_TOP, CARD_WHY, CHANGES_ANSWERS, CHANGES_LIST, CHANGES_PAGE, CHANGES_WIDTH, Card, CHIPS, CLEAR, DIALOG, DOT, DOTS, GROUPS, HEAD_OF_GROUP, LANG, HEIGHT, height, LIST, Line, ROWS_RIGHT, Rect, Removal, SEARCH, SECTIONS, PHONE, PHONE_PAGE, SETTINGS, settings_end, SLOTS, is_slider, settings_of, Scene, Spot, WIDTH, binds, chip_rect, choice_rect,
-    card_choices, card_height, choices, close_rect, keyboard, language_arrows, language_rect, mouse_picture::{self, Drawn}, row_buttons, setting_top, slider_at, slider_rect, slider_reset_rect, slider_text, slot_rect, slots, tab_rect, top_on, width,
+    card_choices, card_height, choices, close_rect, key_picture::{self, Drawn}, keyboard, language_arrows, language_rect, row_buttons, setting_top, slider_at, slider_rect, slider_reset_rect, slider_text, slot_rect, slots, tab_rect, top_on, width,
     i18n::{self, Script, text},
     tr,
 };
@@ -76,17 +76,22 @@ pub struct Picture {
 pub(super) const CHIP_NAMES: [&str; CHIPS] =
     ["chip-all", "chip-general", "chip-foot", "chip-combat", "chip-vehicle", "chip-car", "chip-air", "chip-parachute", "chip-phone", "chip-lab"];
 
-/// What a mouse's picture has over the mouse: what to press.
-const PRESS: Rgb = (larp_game::prompts::MOUSE_RED[0], larp_game::prompts::MOUSE_RED[1], larp_game::prompts::MOUSE_RED[2]);
+/// How high a key cap is in the list, and how round (as the pictures of keys are).
+const CAP: f32 = 28.0;
+const CAP_ROUND: f32 = CAP / 6.0;
 
-/// How high the cell of a mouse's picture is on a key cap.
-const PICTURE: f32 = 27.0;
+/// How high the cell of a picture is for its key cap to be [`CAP`].
+const PICTURE: f32 = CAP * 1280.0 / 1180.0;
 
-/// What a key cap shows, one after the other.
+/// What is shown of a binding's keys, one after the other.
 enum Piece {
-    Text(String),
-    /// And the room left before it.
-    Mouse(Drawn, f32),
+    Picture(Drawn),
+    /// A cap for a key without a picture.
+    Named(String),
+    /// Between keys pressed together, or for what is left out.
+    Sign(&'static str),
+    /// Between keys that each do.
+    Gap,
 }
 
 /// A canvas and how many of its pixels one of the panel's measures is.
@@ -182,70 +187,89 @@ impl Brush {
         self.c.width(text, font) / self.k
     }
 
-    /// `keys` in the middle of the key cap `r`, cut with "…" to fit: a mouse button or the wheel as the prompts' picture
-    /// of it, the mouse in `ink` and what to press in `press`, any other by its name.
-    fn key_names(&mut self, r: Rect, keys: &[String], font: Font, ink: Rgb, press: Rgb) {
-        fn add(pieces: &mut Vec<Piece>, text: &str) {
-            match pieces.last_mut() {
-                Some(Piece::Text(last)) => last.push_str(text),
-                _ if text.is_empty() => {}
-                _ => pieces.push(Piece::Text(text.to_owned())),
-            }
-        }
-        let k = self.k;
-        let mut pieces = Vec::new();
-        for (n, key) in keys.iter().enumerate() {
-            if n > 0 {
-                add(&mut pieces, ", ");
-            }
-            let (alone, with) = binds::bare(key);
-            if let Some(picture) = binds::picture_label(alone).and_then(|label| mouse_picture::drawn(label, PICTURE * k)) {
-                add(&mut pieces, with);
-                let gap = if pieces.is_empty() { 0.0 } else { 2.0 * k };
-                pieces.push(Piece::Mouse(picture, gap));
-            } else {
-                add(&mut pieces, &binds::cap_text(key));
-            }
-        }
-        let room = (r.2 - r.0 - 8.0) * k;
-        let wide = |c: &mut Canvas, piece: &Piece| match piece {
-            Piece::Text(text) => c.width(text, font),
-            Piece::Mouse(picture, gap) => gap + picture.wide,
+    /// `keys` in the middle of `r`, each as the prompts' picture of it, or its name on a cap: the caps in `fill`, what is
+    /// on them in `ink`. Smaller when there are many, and cut with "…" when that is not enough.
+    fn key_caps(&mut self, r: Rect, keys: &[String], fill: Rgb, ink: Rgb) {
+        /// The smallest they get.
+        const LEAST: f32 = 0.65;
+        let all: Vec<(&str, Option<&str>)> = keys
+            .iter()
+            .enumerate()
+            .flat_map(|(n, key)| {
+                let parts = key.split('+').map(str::trim).enumerate();
+                parts.map(move |(m, part)| (part, if m > 0 { Some("+") } else if n > 0 { Some("") } else { None }))
+            })
+            .collect();
+        let pieces = |k: f32| -> Vec<Piece> {
+            all.iter()
+                .flat_map(|&(key, before)| {
+                    let before = before.map(|sign| if sign.is_empty() { Piece::Gap } else { Piece::Sign("+") });
+                    let shown = binds::cap_text(key);
+                    let picture = key_picture::drawn(binds::picture_label(&shown), PICTURE * k);
+                    before.into_iter().chain([picture.map_or(Piece::Named(shown), Piece::Picture)])
+                })
+                .collect()
         };
-        let mut all: f32 = pieces.iter().map(|piece| wide(&mut self.c, piece)).sum();
-        if all > room {
+        let room = (r.2 - r.0) * self.k;
+        let mut k = self.k;
+        let mut shown = pieces(k);
+        let mut wide = self.wide(&shown, k);
+        // More than once: letters come in whole sizes, so they do not shrink quite as asked.
+        for _ in 0..3 {
+            if wide <= room {
+                break;
+            }
+            k = (k * room / wide).max(self.k * LEAST);
+            shown = pieces(k);
+            wide = self.wide(&shown, k);
+        }
+        if wide > room + 1.0 {
+            while shown.len() > 1 && wide > room {
+                shown.pop();
+                if matches!(shown.last(), Some(Piece::Sign(_) | Piece::Gap)) {
+                    shown.pop();
+                }
+                wide = self.wide(&shown, k) + self.wide(&[Piece::Sign("…")], k);
+            }
+            shown.push(Piece::Sign("…"));
             #[cfg(test)]
             cuts::note(r.0, r.1, &keys.join(", "));
-            // As many as leave room for the mark of what is left out, the last of them a name cut short.
-            let mark = self.c.width("…", font);
-            let (mut kept, mut left) = (Vec::new(), room);
-            for piece in pieces {
-                let this = wide(&mut self.c, &piece);
-                if this + mark > left {
-                    kept.push(Piece::Text(match piece {
-                        Piece::Text(text) => self.c.fitted(&(text + "…"), font, left).replace("……", "…"),
-                        Piece::Mouse(..) => "…".to_owned(),
-                    }));
-                    break;
-                }
-                left -= this;
-                kept.push(piece);
-            }
-            pieces = kept;
-            all = pieces.iter().map(|piece| wide(&mut self.c, piece)).sum();
         }
-        let (mut x, mid) = ((r.0 + r.2) / 2.0 * k - all / 2.0, (r.1 + r.3) / 2.0 * k);
-        for piece in &pieces {
+        let (mut x, mid) = ((r.0 + r.2) / 2.0 * self.k - wide / 2.0, ((r.1 + r.3) / 2.0 * self.k).round());
+        for piece in &shown {
+            let this = self.wide(std::slice::from_ref(piece), k);
             match piece {
-                Piece::Text(text) => self.c.text(x, mid, text, font, ink),
-                Piece::Mouse(picture, gap) => {
-                    let at = ((x + gap).round(), mid.round());
-                    self.c.fill(&picture.mouse, at, ink);
-                    self.c.fill(&picture.press, at, press);
+                Piece::Picture(picture) => self.picture(picture, (x.round(), mid), Some(fill), ink),
+                Piece::Named(name) => {
+                    let (font, half) = (cap_font(k), CAP / 2.0 * k);
+                    self.c.round((x.round(), mid - half, (x + this).round(), mid + half), CAP_ROUND * k, fill, 1.0);
+                    let text = self.c.width(name, font);
+                    self.c.text(x + (this - text) / 2.0, mid, name, font, ink);
                 }
+                Piece::Sign(sign) => self.c.text(x + k, mid, sign, cap_font(k), fill),
+                Piece::Gap => {}
             }
-            x += wide(&mut self.c, piece);
+            x += this;
         }
+    }
+
+    /// How many pixels `pieces` take, `k` of them to one of the panel's measures.
+    fn wide(&mut self, pieces: &[Piece], k: f32) -> f32 {
+        let one = |c: &mut Canvas, piece: &Piece| match piece {
+            Piece::Picture(picture) => picture.wide,
+            Piece::Named(name) => (c.width(name, cap_font(k)) + 12.0 * k).max(CAP * k),
+            Piece::Sign(sign) => c.width(sign, cap_font(k)) + 2.0 * k,
+            Piece::Gap => 5.0 * k,
+        };
+        pieces.iter().map(|piece| one(&mut self.c, piece)).sum()
+    }
+
+    /// A picture with its left edge and its middle at `at`; without a `cap`, only what is on it.
+    fn picture(&mut self, picture: &Drawn, at: (f32, f32), cap: Option<Rgb>, ink: Rgb) {
+        if let Some(cap) = cap {
+            self.c.fill(&picture.cap, at, cap);
+        }
+        self.c.fill(&picture.mark, at, picture.colour.map_or(ink, |c| (c[0], c[1], c[2])));
     }
 
     /// An x in the middle of `r`, `half` to each side.
@@ -253,6 +277,23 @@ impl Brush {
         let (x, y) = ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
         self.line((x - half, y - half), (x + half, y + half), 2.2, rgb);
         self.line((x - half, y + half), (x + half, y - half), 2.2, rgb);
+    }
+
+    /// The arrow around to the left, for "back to the default", in the middle of `r`: its ring `half` to each side.
+    /// Drawn, as a font's arrow is not in the middle of its letter.
+    pub(super) fn turn_back(&mut self, r: Rect, half: f32, rgb: Rgb) {
+        let k = self.k;
+        let (thick, head) = (half * 0.32 * k, half * 0.62 * k);
+        let ring = half * k - thick / 2.0;
+        // The head stands out above the ring: the middle is that of both together.
+        let above = (head - thick / 2.0) / 2.0;
+        let (x, y) = ((r.0 + r.2) / 2.0 * k, (r.1 + r.3) / 2.0 * k + above);
+        let out = half * k;
+        self.c.shape((x - out, y - out, x + out, y + out), rgb, 1.0, true, |px, py| {
+            // Open from the left to the top, where the head is.
+            (((px - x).hypot(py - y) - ring).abs() - thick / 2.0).max((x - px).min(y - py))
+        });
+        self.c.fill(&[vec![(0.0, -ring - head), (0.0, -ring + head), (-head * 1.35, -ring)]], (x, y), rgb);
     }
 
     pub(super) fn button(&mut self, r: Rect, text: &str, size: f32, chosen: bool, under: bool) {
@@ -265,6 +306,11 @@ impl Brush {
         self.rect(r, fill, a);
         self.centred(r, text, font, ink);
     }
+}
+
+/// For a key's name on a cap, and the signs between caps.
+fn cap_font(k: f32) -> Font {
+    (HEAD_FACE, (19.0 * k).round().max(8.0) as u32, 400)
 }
 
 pub(super) fn paint(s: &Scene, k: f32) -> Option<Picture> {
@@ -485,9 +531,7 @@ fn bind(b: &mut Brush, s: &Scene, i: usize, y: f32) {
             _ if picked => (INK, IVORY),
             _ => (IVORY, INK),
         };
-        b.rect(r, fill, 1.0);
-        let cap = b.key_font(HEAD_FACE, 19.0);
-        b.key_names(r, &row.keys[n..last], cap, ink, PRESS);
+        b.key_caps(r, &row.keys[n..last], fill, ink);
     }
     if !picked || awaited.is_some() {
         return;
@@ -500,8 +544,7 @@ fn bind(b: &mut Brush, s: &Scene, i: usize, y: f32) {
         if matches!(spot, Spot::Unbind(_)) {
             b.cross(r, 5.5, INK);
         } else {
-            let mark = b.font(MARK_FACE, 25.0);
-            b.centred(r, "\u{21BA}", mark, INK);
+            b.turn_back(r, 6.5, INK);
         }
     }
 }
@@ -535,10 +578,26 @@ fn keys(b: &mut Brush, s: &Scene) {
         if cap.round {
             b.mouse_part(cap.at, fill, a);
         } else {
-            b.rect(cap.at, fill, a);
+            let (r, k) = (cap.at, b.k);
+            b.c.round(((r.0 * k).round(), (r.1 * k).round(), (r.2 * k).round(), (r.3 * k).round()), CAP_ROUND * k, fill, a);
         }
         // The numpad's signs stand on it without the name that tells them from the others.
         let mark = cap.mark.strip_prefix("Num ").unwrap_or(&cap.mark);
+        // The drawn mouse's own buttons are where they are on it: no picture of a mouse on them.
+        let picture = if cap.is_mouse() { None } else {
+            // There is room for larger words and signs than on a cap in the list.
+            let larger = if mark.chars().count() > 1 && !mark.ends_with(|c: char| c.is_ascii_digit()) { 1.4 } else { 1.0 };
+            // A key's art here is one piece, the sign cut out of the cap: on this cap it is written instead.
+            key_picture::drawn(binds::picture_label(mark), PICTURE * larger * b.k).filter(|p| !p.mark.is_empty())
+        };
+        if let Some(picture) = picture {
+            let at = ((cap.at.0 + cap.at.2) / 2.0 * b.k - picture.mark_middle(), (cap.at.1 + cap.at.3) / 2.0 * b.k);
+            b.picture(&picture, (at.0.round(), at.1.round()), None, ink);
+            if under {
+                shown = Some((cap, on));
+            }
+            continue;
+        }
         let font = if mark.chars().count() > 1 { b.key_font(BODY_FACE, 14.0) } else { b.key_font(HEAD_FACE, 18.0) };
         let mark = b.c.fitted(mark, font, (cap.at.2 - cap.at.0 - 2.0) * b.k);
         b.centred(cap.at, &mark, font, ink);
@@ -627,6 +686,7 @@ pub(super) const ABOUT: [(&str, &str); SETTINGS] = [
     ("set-gas-wheel", "set-gas-wheel-about"),
     ("set-gas-remember", "set-gas-remember-about"),
     ("set-gas-start", "set-gas-start-about"),
+    ("set-gas-brake", "set-gas-brake-about"),
     ("set-gas-place", "set-gas-place-about"),
     ("set-gas-height", "set-gas-height-about"),
     ("set-gas-size", "set-gas-size-about"),
@@ -1250,11 +1310,19 @@ impl Canvas {
         }
     }
 
+    /// A box with round corners.
+    fn round(&mut self, r: (f32, f32, f32, f32), round: f32, rgb: Rgb, a: f32) {
+        self.shape(r, rgb, a, true, |x, y| {
+            let (dx, dy) = ((r.0 - x).max(x - r.2) + round, (r.1 - y).max(y - r.3) + round);
+            dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - round
+        });
+    }
+
     /// Closed outlines, their 0 at `at`.
     fn fill(&mut self, outlines: &[Vec<(f32, f32)>], at: (f32, f32), rgb: Rgb) {
         let (w, h) = (self.w, self.h);
         let px = self.px();
-        mouse_picture::cover(outlines, at, |x, y, much| Self::put(px, w, h, x, y, rgb, much, true));
+        key_picture::cover(outlines, at, |x, y, much| Self::put(px, w, h, x, y, rgb, much, true));
     }
 
     pub(super) fn disc(&mut self, cx: f32, cy: f32, r: f32, rgb: Rgb) {

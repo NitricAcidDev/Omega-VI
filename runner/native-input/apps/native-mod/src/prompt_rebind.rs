@@ -127,6 +127,11 @@ fn shows_own_key(action: &str, blocked: bool) -> bool {
 /// Places the walk's detour. Before the title runs.
 pub fn install(base: usize) {
     let sticks: Pair = pair;
+    let one_picture: Together = together;
+    // SAFETY: as below, with `together`; its fifth instruction is the stack's, with no relative operand.
+    if let Err(e) = unsafe { larp_loader::detour(base + TOGETHER, &TOGETHER_ENTRY, &[], one_picture as usize, &TOGETHER_ORIGINAL) } {
+        tracing::warn!(error = %e, "native input: the scope zoom's prompt keeps the arrows");
+    }
     // SAFETY: as below, with `pair`.
     if let Err(e) = unsafe { larp_loader::detour(base + PAIR, &PAIR_ENTRY, &[], sticks as usize, &PAIR_ORIGINAL) } {
         tracing::warn!(error = %e, "native input: prompts of whole sticks stay blank");
@@ -160,6 +165,60 @@ unsafe extern "win64" fn pair(first: u32, first_second: u32, other: u32, other_s
     }
     // SAFETY: four numbers, as the title passes.
     unsafe { original(pad(first), first_second, pad(other), other_second) }
+}
+
+/// The one picture of a line's two or four actions, -1 for none: then the title walks each action ([`WALK`]).
+/// `rcx` = the actions' mappings, `{cap, count, ptr}` of 16-byte references (the mapping at `+8`).
+const TOGETHER: usize = 0x022d_9b00;
+/// `push r14; push rsi; push rdi; push rbx; sub rsp, 78h`.
+const TOGETHER_ENTRY: [u8; 9] = [0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x78];
+type Together = unsafe extern "win64" fn(usize) -> i32;
+static TOGETHER_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+
+/// Scope and binocular zoom's two actions are on the D-pad's up and down, which make one picture of both arrows; their
+/// keys are their own, so each is drawn by itself, by [`walk`].
+unsafe extern "win64" fn together(mappings: usize) -> i32 {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the title's own argument.
+    let sets = unsafe { mapping_sets(mappings) };
+    if larp_game::prompts::hook::showing_key_caps() && sets.len() == 2 && sets.into_iter().all(zooms_on_its_own_key) {
+        SAID.call_once(|| tracing::info!("native input: the scope zoom's prompt shows its own two keys"));
+        return -1;
+    }
+    // SAFETY: the detour stored the original before it could be reached; the title's own argument.
+    unsafe {
+        let original: Together = std::mem::transmute(TOGETHER_ORIGINAL.load(Ordering::Acquire));
+        original(mappings)
+    }
+}
+
+/// The source sets of the mappings in the title's list at `list` ([`TOGETHER`]); 0 for one that is gone.
+///
+/// # Safety
+/// `list` is such a list.
+unsafe fn mapping_sets(list: usize) -> Vec<usize> {
+    // SAFETY: by contract; the title reads the same fields.
+    unsafe {
+        let count = ((list + 4) as *const u32).read_unaligned() as usize;
+        let references = ((list + 8) as *const usize).read_unaligned();
+        if count > 4 || references == 0 {
+            return Vec::new();
+        }
+        (0..count)
+            .map(|n| ((references + n * 16 + 8) as *const usize).read_unaligned())
+            .map(|mapping| if mapping == 0 { 0 } else { ((mapping + 0x10) as *const usize).read_unaligned() })
+            .collect()
+    }
+}
+
+/// Whether the source set at `set` is a scope zoom action's, on a key with a picture.
+fn zooms_on_its_own_key(set: usize) -> bool {
+    let rebound = SETS.lock().unwrap_or_else(PoisonError::into_inner).get(&(set as u64)).cloned();
+    set != 0
+        && rebound
+            .filter(|r| crate::native_input::blocks_scope_zoom_pad_keys(r.hash) && holds(set, r.own))
+            .and_then(|r| own_key(&r))
+            .is_some_and(|key| larp_game::prompts::icon_for_key(key).is_some())
 }
 
 unsafe extern "win64" fn walk(sources: usize, list: usize, flag: usize) -> usize {
@@ -540,6 +599,20 @@ fn swap(icons: &mut [i32], before: i32, after: i32, icon: i32, caps: bool) -> Op
 #[cfg(test)]
 mod tests {
     use super::{Second, both_triggers, gym_prompt, holds, is_pad, push_new, shows_own_key, swap};
+
+    #[test]
+    fn the_sets_of_a_lines_mappings_are_read_from_its_list() {
+        let (mut first, mut second) = ([0usize; 3], [0usize; 3]);
+        (first[2], second[2]) = (0x1000, 0x2000);
+        let references = [1, first.as_ptr() as usize, 1, second.as_ptr() as usize, 0, 0];
+        let list = |count: usize| [count << 32 | 8, references.as_ptr() as usize];
+        // SAFETY: lists of that shape, alive here.
+        unsafe {
+            assert_eq!(super::mapping_sets(list(2).as_ptr() as usize), [0x1000, 0x2000]);
+            assert_eq!(super::mapping_sets(list(3).as_ptr() as usize), [0x1000, 0x2000, 0]);
+            assert!(super::mapping_sets(list(9).as_ptr() as usize).is_empty());
+        }
+    }
 
     #[test]
     fn both_triggers_on_one_line_are_the_wheel_and_one_alone_stays() {

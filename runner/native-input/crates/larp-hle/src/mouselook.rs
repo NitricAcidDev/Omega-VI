@@ -1443,6 +1443,9 @@ unsafe extern "C" fn scroll_to_item(regs: *mut Regs) {
         // SAFETY: `callhook`'s saved registers; a path of no ids.
         unsafe { (*regs).rdx = NO_ITEM.as_ptr() as u64 };
     }
+    // One function can be hooked only once: the phone's lists have their say here.
+    // SAFETY: the same registers.
+    unsafe { phone::on_show_item(regs) };
 }
 const FWUI_MGR_PROCESS_FOCUS: usize = 0x02a2_8670;
 const FWUI_MGR_PROCESS_FOCUS_PROLOGUE: [u8; 8] = [0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53];
@@ -2148,7 +2151,10 @@ unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
                     continue;
                 }
                 let (px, py) = match widget_bounds(base, top_root_widget(root_w)) {
-                    Some([rx, ry, rw, rh]) => (rx + nx * rw, ry + ny * rh),
+                    Some([rx, ry, rw, rh]) => {
+                        mm::note_picture(rw, rh);
+                        (rx + nx * rw, ry + ny * rh)
+                    }
                     None => (nx, ny),
                 };
                 walk_focus(base, kind == 1, obj, obj, px, py, 0, &mut best);
@@ -2295,7 +2301,10 @@ unsafe fn install_menus(base: usize) {
         // The hover runs in the menus' own frame, so it can set the focus
         // directly.
         match unsafe { callhook::hook_entry(base + UI_FRAME_JOB, &UI_FRAME_JOB_PROLOGUE, ui_frame_job) } {
-            Ok(()) => tracing::info!("menu mouse: hover runs on the menus' frame"),
+            Ok(()) => {
+                FRAME_HOOKED.store(true, Ordering::Release);
+                tracing::info!("menu mouse: hover runs on the menus' frame");
+            }
             Err(e) => tracing::warn!("menu mouse: no menus' frame hook ({e}); hover steps with the d-pad"),
         }
     }
@@ -2348,10 +2357,23 @@ unsafe extern "C" fn focus_list_taken(regs: *mut Regs) {
 fn remember_list(list: u64, widget: u64) {
     let mut lists = FOCUS_LISTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     lists.retain(|&(c, _)| c != list);
-    if lists.len() >= 48 {
-        lists.remove(0);
+    if lists.len() >= MOST_LISTS {
+        let base = BASE.load(Ordering::Acquire);
+        // SAFETY: `list_widget` checks each pointer before it is read.
+        forget_lists(&mut lists, |&(ctrl, widget)| unsafe { list_widget(base, ctrl) } == Some(widget));
     }
     lists.push((list, widget));
+}
+
+/// The most focus lists remembered.
+const MOST_LISTS: usize = 256;
+
+/// Makes room among the remembered lists: those the title has freed go first. A page
+/// may name its list only once, so one that still lives goes only when too many do, oldest first.
+fn forget_lists(lists: &mut Vec<(u64, u64)>, alive: impl Fn(&(u64, u64)) -> bool) {
+    lists.retain(alive);
+    let over = lists.len().saturating_sub(MOST_LISTS * 3 / 4);
+    lists.drain(..over);
 }
 
 /// Called with `rcx` = a focus list as the title counts its rows: when the list
@@ -2388,6 +2410,7 @@ fn menu_root(base: usize) -> u64 {
             if root != 0 && !menu_lists(base, root).is_empty() {
                 MENU_ROOT.store(root, Ordering::Relaxed);
                 ROOT_SHOWED.store(now_ms(), Ordering::Relaxed);
+                UNKNOWN_SINCE.store(0, Ordering::Relaxed);
                 return root;
             }
         }
@@ -2406,8 +2429,39 @@ fn menu_root(base: usize) -> u64 {
             MENU_ROOT.store(root, Ordering::Relaxed);
             return root;
         }
+        if last == 0 {
+            note_unknown_menu(base, &known);
+        }
     }
     last
+}
+
+/// Since when (ms) the menu on screen has had no list known for it; 0 when it has, `u64::MAX` once logged.
+static UNKNOWN_SINCE: AtomicU64 = AtomicU64::new(0);
+
+/// Logs once per menu, after a second, that none of the `known` lists is the one on screen: the
+/// mouse does nothing there. In the menus' frame.
+unsafe fn note_unknown_menu(base: usize, known: &[(u64, u64)]) {
+    let (since, now) = (UNKNOWN_SINCE.load(Ordering::Relaxed), now_ms());
+    if since == 0 {
+        UNKNOWN_SINCE.store(now, Ordering::Relaxed);
+    }
+    if since == 0 || now.saturating_sub(since) < 1000 {
+        return;
+    }
+    UNKNOWN_SINCE.store(u64::MAX, Ordering::Relaxed);
+    // SAFETY: a controller and its widget, checked by `list_widget`.
+    let (mut alive, mut active, mut shown) = (0, 0, 0);
+    for &(ctrl, widget) in known {
+        unsafe {
+            if list_widget(base, ctrl) == Some(widget) {
+                alive += 1;
+                active += u32::from(focus_input_active(ctrl));
+                shown += u32::from(shown_on_screen(base, widget));
+            }
+        }
+    }
+    tracing::info!(known = known.len(), alive, active, shown, mode = ?ui_mode(), "menu mouse: no list found for the menu on screen, its rows do not take the mouse");
 }
 
 /// `w` and every widget above it are visible.
@@ -2435,6 +2489,8 @@ const UI_FRAME_JOB_PROLOGUE: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xec, 0x28];
 /// When the frame job last ran the hover (ms, `GetTickCount64`).
 static FRAME_HOVER_AT: AtomicU64 = AtomicU64::new(0);
 static FRAME_BUSY: AtomicBool = AtomicBool::new(false);
+/// The hover is in the menus' frame: no other thread may walk the menus.
+static FRAME_HOOKED: AtomicBool = AtomicBool::new(false);
 
 fn now_ms() -> u64 {
     // SAFETY: no arguments.
@@ -3065,6 +3121,7 @@ unsafe fn ui_point(base: usize, root: u64, [nx, ny]: [f32; 2]) -> Option<(f32, f
             return None;
         }
         let [x, y, w, h] = widget_bounds(base, root)?;
+        mm::note_picture(w, h);
         (w > 0.0 && h > 0.0).then_some((x + nx * w, y + ny * h))
     }
 }
@@ -3121,6 +3178,8 @@ fn find_prompts() {
                 root = parent;
             }
             let Some([x, y, w, h]) = widget_bounds(base, root) else { continue };
+            // The start screen has buttons only, and no list to take the picture's shape from.
+            mm::note_picture(w, h);
             place.widgets.iter().map_while(|&at| widget_bounds(base, at)).map(|b| [(b[0] - x) / w, (b[1] - y) / h, b[2] / w, b[3] / h]).collect::<Vec<_>>()
         };
         areas.push(found);
@@ -3208,8 +3267,12 @@ unsafe fn visible_parts(base: usize, w: u64, depth: u32) -> usize {
 /// steps the focus with the d-pad from the focused row (its highlight in the
 /// focused state) to the row under the cursor; a click waits for the steps.
 pub(crate) fn hover_poll() {
-    // The menus' frame runs it when it can (the direct focus needs its thread).
-    if now_ms().saturating_sub(FRAME_HOVER_AT.load(Ordering::Relaxed)) < 500 {
+    if FRAME_HOOKED.load(Ordering::Acquire) {
+        // The menus' frame runs it. Also while that frame stands still (a save loads, a long hitch):
+        // the title may be taking the page apart, and reading it from here crashed the game.
+        if ui_mode() == UiMode::None {
+            forget_menu();
+        }
         return;
     }
     hover_now();
@@ -3480,6 +3543,25 @@ pub(crate) fn over_map_list([x, y]: [f32; 2]) -> bool {
     .unwrap_or(false)
 }
 
+/// Whether the wheel at a point is for the lists at the left of the map, not for the map's zoom: on the
+/// icons of the sections, or anywhere on the panel of an open list, its title and headers included.
+pub(crate) fn over_map_panel(at: [f32; 2]) -> bool {
+    if on_tab_bar(at[1]) {
+        return false;
+    }
+    let icons = SECTIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0;
+    over_map_list(at) || section_waits(at).is_some() || looked(|l| on_open_panel(&l.lists, icons, at[0])).unwrap_or(false)
+}
+
+/// Whether a point this far across the screen is on the panel of an open list: it is as high as the
+/// screen, unlike the column of the sections' `icons`.
+fn on_open_panel(lists: &[(u64, Vec<[f32; 4]>)], icons: u64, x: f32) -> bool {
+    lists.iter().filter(|(l, _)| *l != icons).any(|(_, rows)| {
+        let (left, right) = rows.iter().fold((f32::MAX, f32::MIN), |(a, b), r| (a.min(r[0]), b.max(r[0] + r[2])));
+        (left..=right).contains(&x)
+    })
+}
+
 /// Reads the last look, `None` when there is none of late.
 fn looked<T>(read: impl FnOnce(&Look) -> T) -> Option<T> {
     let look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -3491,13 +3573,18 @@ pub(crate) fn looked_at(cursor: [f32; 2]) -> bool {
     looked(|l| l.cursor == cursor) == Some(true)
 }
 
+/// Back in the game: the next menu brings its own root.
+fn forget_menu() {
+    MENU_ROOT.store(0, Ordering::Relaxed);
+    TAKEN_ROOT.store(0, Ordering::Relaxed);
+    UNKNOWN_SINCE.store(0, Ordering::Relaxed);
+    sides::set(0);
+}
+
 fn hover_now() {
     let mode = ui_mode();
     if mode == UiMode::None {
-        // Back in the game: the next menu brings its own root.
-        MENU_ROOT.store(0, Ordering::Relaxed);
-        TAKEN_ROOT.store(0, Ordering::Relaxed);
-        sides::set(0);
+        forget_menu();
     }
     // While the mouse holds a slider its row keeps the focus, wherever the cursor goes.
     if mode == UiMode::None || !mm::menu_steps_idle() || SLIDER_HELD.load(Ordering::Acquire) != 0 {
@@ -3631,12 +3718,24 @@ static FOCUS_SET_AT: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn hover_settled() -> bool {
     // In this order: a frame that took the move is over before the time of the
     // focus it set is read.
-    !frame_hover_live()
-        || (!mm::hover_pending()
+    !frame_hover_live() && !FRAME_HOOKED.load(Ordering::Acquire)
+        || (frame_hover_live()
+            && !mm::hover_pending()
             && !(WHEEL_REST.load(Ordering::Acquire) && now_ms().saturating_sub(WHEELED_AT.load(Ordering::Relaxed)) < 400)
             && !FRAME_BUSY.load(Ordering::Acquire)
             && MENU_WHEEL.load(Ordering::Acquire) == 0
             && now_ms().saturating_sub(FOCUS_SET_AT.load(Ordering::Relaxed)) >= 80)
+}
+
+/// Logs what a click that was given up waited for.
+pub(crate) fn note_lost_click() {
+    tracing::info!(
+        list_known = MENU_ROOT.load(Ordering::Relaxed) != 0,
+        hover_pending = mm::hover_pending(),
+        wheel_moving = WHEEL_REST.load(Ordering::Acquire),
+        frame_busy = FRAME_BUSY.load(Ordering::Acquire),
+        "menu mouse: a click was dropped, the hover never got to its row"
+    );
 }
 
 /// The map has gone to the place of the row the mouse gave the focus. The title waits a moment
@@ -3722,6 +3821,31 @@ pub(crate) fn click_lands([x, y]: [f32; 2]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::{AtomicPair, MouseOwner, heading_of, mouse_owner, rect_inside, registered_raw_devices, share_latched, turn_between, window_class};
+
+    #[test]
+    fn the_panel_of_an_open_list_is_as_high_as_the_screen() {
+        use super::on_open_panel;
+        let icons = (1, vec![[0.01, 0.1, 0.02, 0.04], [0.01, 0.2, 0.02, 0.04]]);
+        let open = (2, vec![[0.05, 0.1, 0.2, 0.05], [0.05, 0.5, 0.2, 0.05]]);
+        assert!(on_open_panel(&[icons.clone(), open], 1, 0.1));
+        assert!(!on_open_panel(&[icons.clone()], 1, 0.015));
+        assert!(!on_open_panel(&[icons], 1, 0.1));
+    }
+
+    #[test]
+    fn a_list_that_lives_outlasts_the_freed_ones() {
+        use super::{MOST_LISTS, forget_lists};
+        // The oldest lives, every other one was freed.
+        let mut lists: Vec<(u64, u64)> = (0..MOST_LISTS as u64).map(|i| (i, i)).collect();
+        forget_lists(&mut lists, |l| l.0 % 2 == 0);
+        assert_eq!(lists.len(), MOST_LISTS / 2);
+        assert_eq!(lists[0], (0, 0));
+        // All live: the oldest make room.
+        let mut lists: Vec<(u64, u64)> = (0..MOST_LISTS as u64).map(|i| (i, i)).collect();
+        forget_lists(&mut lists, |_| true);
+        assert_eq!(lists.len(), MOST_LISTS * 3 / 4);
+        assert_eq!(lists.last(), Some(&(MOST_LISTS as u64 - 1, MOST_LISTS as u64 - 1)));
+    }
 
     #[test]
     fn memory_is_readable_until_it_is_freed() {

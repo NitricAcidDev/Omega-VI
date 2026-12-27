@@ -550,6 +550,7 @@ MouseHelicopterCameraReturns = 1
 ThrottleWheel = 0
 ThrottleRemember = 1
 ThrottleStart = 0.85
+ThrottleMinBrake = 0.9
 ThrottleBarPlace = 0
 ThrottleBarHeight = 0.8
 ThrottleBarSize = 1
@@ -1108,9 +1109,10 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
                 0 => t.on = flag(input).ok_or_else(err)?,
                 1 => t.remember = flag(input).ok_or_else(err)?,
                 2 => t.start = number((0.0, 1.0))?,
-                3 => t.place = number(crate::throttle::PLACES)?,
-                4 => t.height = number(crate::throttle::HEIGHTS)?,
-                5 => t.size = number(crate::throttle::SIZES)?,
+                3 => t.min_brake = number((0.0, 1.0))?,
+                4 => t.place = number(crate::throttle::PLACES)?,
+                5 => t.height = number(crate::throttle::HEIGHTS)?,
+                6 => t.size = number(crate::throttle::SIZES)?,
                 _ => t.opacity = number(crate::throttle::OPACITIES)?,
             }
             continue;
@@ -1908,11 +1910,12 @@ pub(crate) fn set_steer_invert(n: usize, invert: bool) -> Result<PathBuf, String
 }
 
 /// The lines of [`AimSettings::throttle`]: whether the wheel works the gas, whether the vehicle
-/// driven last keeps its limit, the limit any other begins with, the bar's place, height, size and opacity.
-const THROTTLE_LINES: [&str; 7] = [
+/// driven last keeps its limit, the limit any other begins with, the least the brake key does, the bar's place, height, size and opacity.
+const THROTTLE_LINES: [&str; 8] = [
     "ThrottleWheel",
     "ThrottleRemember",
     "ThrottleStart",
+    "ThrottleMinBrake",
     "ThrottleBarPlace",
     "ThrottleBarHeight",
     "ThrottleBarSize",
@@ -3218,6 +3221,12 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
         return Some(0);
     }
     crate::mouselook::window_message(hwnd, message, lparam);
+    // The launcher's own menu is open: its clicks and its wheel are not for the title's menu behind it.
+    if super::launcher::taken() && message != wm::WM_KILLFOCUS {
+        super::menumouse::cancel();
+        note_button(message, wparam);
+        return None;
+    }
     if !MENU_OPEN.load(Relaxed)
         && matches!(
             message,
@@ -3256,6 +3265,8 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
             let is_repeat = (lparam & (1 << 30)) != 0;
             if !is_repeat && !MENU_OPEN.load(Relaxed) {
                 match wparam {
+                    // The key that opens the mod's menu does nothing else.
+                    vk if vk == usize::from(crate::standalone::menu_key()) => {}
                     0x74 /* VK_F5 */ => {
                         let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                         tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (F5)");

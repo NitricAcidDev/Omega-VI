@@ -109,9 +109,7 @@ fn keys(b: &mut Brush, s: &Scene, i: usize) {
     let name = if waiting { "Press a key".to_owned() } else { setup.key.map_or("—".to_owned(), cap) };
     let font = b.font(BODY_FACE, if waiting { 12.0 } else { 14.0 });
     b.centred(c, &name, font, ink);
-    let marks = b.font(MARK_FACE, 13.0);
-    let r = reset(i);
-    b.centred(r, "\u{21BA}", marks, if s.under == Some(Spot::Reset(i)) { PINK } else { DIM });
+    b.turn_back(reset(i), 4.5, if s.under == Some(Spot::Reset(i)) { PINK } else { DIM });
     b.cross(unbind(i), 4.0, if s.under == Some(Spot::Unbind(i)) { PINK } else { DIM });
 }
 

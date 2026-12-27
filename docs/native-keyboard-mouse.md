@@ -2,7 +2,7 @@
 
 Native keys are how Omega is played on keyboard and mouse from Stable 4.0.0. The game reads keys
 and mouse buttons through its own control system instead of a pretend controller. The code is
-`runner/native-input`, Omega's fork of JF PC Native Controls 1.4.0 (GPL-3.0-or-later), built with
+`runner/native-input`, Omega's fork of JF PC Native Controls 1.5.2 (GPL-3.0-or-later), built with
 the runner as `native-binds/omega_input.dll`.
 
 ## Using it

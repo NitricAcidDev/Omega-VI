@@ -2060,7 +2060,8 @@ fn stays(w: u64) -> bool {
     left == now
 }
 
-unsafe extern "C" fn on_show_item(regs: *mut Regs) {
+/// At the title's "scroll until this item shows", from the menus' hook on it (`scroll_to_item`).
+pub(super) unsafe extern "C" fn on_show_item(regs: *mut Regs) {
     static NO_PATH: [u64; 2] = [0; 2];
     // SAFETY: `callhook`'s saved registers.
     let regs = unsafe { &mut *regs };
@@ -2168,17 +2169,18 @@ pub(super) unsafe fn install(base: usize) {
             return;
         }
     }
-    let hooks: [(usize, &[u8], callhook::Before); 7] = [
+    let hooks: [(usize, &[u8], callhook::Before); 6] = [
         // Behind its first pushes: the launchers' own menu mouse compares those and gives up if they are changed.
         (FWUI_CTRL_SET_TARGET + FWUI_CTRL_SET_TARGET_PROLOGUE.len(), &[0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x38], on_target),
         (FOCUS_WIDGET, &FOCUS_WIDGET_PROLOGUE, on_widget),
         (PAINT, &PAINT_PROLOGUE, before_paint),
         (PAINT_PASS, &PAINT_PASS_PROLOGUE, before_paint_pass),
         (SCREENS_UPDATE, &SCREENS_UPDATE_PROLOGUE, before_update),
-        (SHOW_ITEM, &SHOW_ITEM_PROLOGUE, on_show_item),
         (SHOW_PART, &SHOW_PART_PROLOGUE, on_show_part),
     ];
-    for (at, prologue, before) in hooks {
+    // The menus' mouse hooks this one too, and calls ours from there; it has not with the phone alone.
+    let show_item: Option<(usize, &[u8], callhook::Before)> = (!super::SCROLL_TO_ITEM_OK.load(Ordering::Acquire)).then_some((SHOW_ITEM, &SHOW_ITEM_PROLOGUE, on_show_item));
+    for (at, prologue, before) in hooks.into_iter().chain(show_item) {
         // SAFETY: the caller's; whole pushes each.
         if let Err(e) = unsafe { callhook::hook_entry(base + at, prologue, before) } {
             tracing::warn!("phone: no hook at {at:#x} ({e})");
