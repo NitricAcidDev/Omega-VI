@@ -12702,6 +12702,25 @@ impl<T> ReadNow<T> {
     }
 }
 
+/// RAII guard balancing a successful read-back `Map` so `Unmap` still runs if
+/// copying out of the mapped buffer unwinds.
+#[must_use = "the mapping must stay live until the copy has finished"]
+struct ReadbackMapping<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> ReadbackMapping<F> {
+    fn new(unmap: F) -> Self {
+        Self(Some(unmap))
+    }
+}
+
+impl<F: FnOnce()> Drop for ReadbackMapping<F> {
+    fn drop(&mut self) {
+        if let Some(unmap) = self.0.take() {
+            unmap();
+        }
+    }
+}
+
 /// What the thread that lands flights fetches card copies' pieces with
 /// ([`late`]): a list, a fence and an event of its own (the host's are
 /// behind the submission lock), and the memory the pieces come down to.
@@ -15981,16 +16000,22 @@ impl Host {
         };
         let mut data = std::ptr::null_mut();
         let read = D3D12_RANGE { Begin: 0, End: total as usize };
-        let written = D3D12_RANGE::default();
-        // SAFETY: a read-back buffer of `total` bytes the card has written
-        // and finished with; mapped for reading, copied, unmapped with
-        // nothing written.
-        unsafe {
-            buffer.Map(0, Some(&raw const read), Some(&mut data)).ok()?;
-            let bytes = std::slice::from_raw_parts(data.cast::<u8>(), total as usize).to_vec();
-            buffer.Unmap(0, Some(&raw const written));
-            Some(bytes)
-        }
+        // SAFETY: `buffer` is a completed read-back buffer of `total` bytes
+        // mapped for reading only.
+        unsafe { buffer.Map(0, Some(&raw const read), Some(&mut data)) }.ok()?;
+        let mapping = ReadbackMapping::new(|| {
+            let written = D3D12_RANGE::default();
+            // SAFETY: this guard is created only after Map succeeds and drops
+            // before the borrowed `buffer`, balancing that Map.
+            unsafe {
+                buffer.Unmap(0, Some(&raw const written));
+            }
+        });
+        // SAFETY: `buffer` stays mapped until `mapping` drops below and holds
+        // `total` bytes written by the completed GPU copy.
+        let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), total as usize) }.to_vec();
+        drop(mapping);
+        Some(bytes)
     }
 
     /// [`late`], on the thread that lands flights: for the plans of the
@@ -28243,6 +28268,32 @@ mod removal_report_tests {
             Ok(())
         });
         assert_eq!(next, Ok(Some(2)));
+    }
+
+    #[test]
+    fn readback_mapping_unmaps_on_normal_drop_and_unwind() {
+        use std::sync::atomic::AtomicUsize;
+
+        let unmaps = AtomicUsize::new(0);
+        {
+            let mapping = ReadbackMapping::new(|| {
+                unmaps.fetch_add(1, Ordering::Relaxed);
+            });
+            assert_eq!(unmaps.load(Ordering::Relaxed), 0);
+            drop(mapping);
+            assert_eq!(unmaps.load(Ordering::Relaxed), 1);
+        }
+        assert_eq!(unmaps.load(Ordering::Relaxed), 1);
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _mapping = ReadbackMapping::new(|| {
+                unmaps.fetch_add(1, Ordering::Relaxed);
+            });
+            assert_eq!(unmaps.load(Ordering::Relaxed), 1);
+            panic!("simulated copy unwind");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(unmaps.load(Ordering::Relaxed), 2);
     }
 }
 
