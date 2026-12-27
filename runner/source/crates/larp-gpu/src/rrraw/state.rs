@@ -900,14 +900,25 @@ impl BeerWork {
             if self.stamp_logged.replace(verdict) == Some(verdict) {
                 return;
             }
-            tracing::info!(
-                frame = self.frame.sequence, generation = self.frame.generation,
-                serial = self.frame.id, matched, raw, energy = self.completed.energy,
-                layers_ok, layers_attempted,
-                evaluate = self.picture.id,
-                hit = self.hit(), reconstructed = self.reconstructed(), siblings = self.completed.siblings,
-                "LARP_RR_RAW_STAMP_VERDICT"
-            );
+            // A matching stamp alone does not prove that raw reconstruction engaged.
+            // Keep the fallback records available even in a release log.
+            macro_rules! verdict {
+                ($level:expr) => {
+                    tracing::event!($level,
+                        frame = self.frame.sequence, generation = self.frame.generation,
+                        serial = self.frame.id, matched, raw, energy = self.completed.energy,
+                        layers_ok, layers_attempted,
+                        evaluate = self.picture.id,
+                        hit = self.hit(), reconstructed = self.reconstructed(), siblings = self.completed.siblings,
+                        "LARP_RR_RAW_STAMP_VERDICT"
+                    )
+                };
+            }
+            if matched && raw {
+                verdict!(tracing::Level::DEBUG);
+            } else {
+                verdict!(tracing::Level::INFO);
+            }
         }
     }
 }

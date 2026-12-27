@@ -143,8 +143,14 @@ pub(crate) fn record(
     extent: [u32; 2],
     params: Params<'_>,
     count_words: Option<u64>,
+    serial: u64,
 ) -> Result<Option<WordReadback>, &'static str> {
-    Ok(plan(inputs, targets, extent, params, count_words)?.record(list))
+    let half_rays = inputs.ray_grid != extent;
+    let planned = plan(inputs, targets, extent, params, count_words)?;
+    // Reuse the validated views while their title bindings are readable.
+    let [samples, rays, material, ..] = planned.reads;
+    super::profile::look_opaque(list, [samples, rays, material], extent, half_rays, serial);
+    Ok(planned.record(list))
 }
 
 pub(crate) struct Plan<'a> {

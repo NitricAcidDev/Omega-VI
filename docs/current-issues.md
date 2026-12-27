@@ -1,5 +1,21 @@
 # Omega VI current issues
 
+## Reflection specks and motion (27 December)
+
+The previous layer counters sampled water and alpha only. The opt-in
+`OMEGA_RAW_PROFILE=1` also measures opaque samples before weighting every
+120 calls. Match its serial and bounds to the floor. A smooth sample above
+the threshold with at least four much dimmer comparable neighbours can
+also represent a real light. No floor capture was available to distinguish
+the two. Successful raw stamps now use debug logging. Mismatches and
+fallbacks remain visible at info level.
+
+The raw surface chain supplies no explicit reflected motion. The normal
+motion path requires hit guides disabled in raw mode, and raw bypasses
+both the history ramp and mirror bias. Those switches cannot isolate the
+reported raw chrome smear. Check guide reprojection with moving geometry
+before changing temporal weights.
+
 ## Late detail at driving speed (27 December)
 
 The motion rule can demote an upgrade from resident band 2 to band 0 on
@@ -100,7 +116,7 @@ reflection missing. That confirms the cut-off as the cause of the dark area. The
 (`OMEGA_RAW_WATER_LIMIT` sets another limit, 48 is the build before); glass stays at 48. The number
 is an estimate, so a profiler writes one `raw reflections profiler` line per layer every 120 frames
 to the play log: how many samples are above 48, where they are, the brightest one, and how many were
-black before the pass (`OMEGA_RAW_PROFILE=0` turns it off). Black ones there would be a second cause
+black before the pass (`OMEGA_RAW_PROFILE=1` now turns it on). Black ones there would be a second cause
 ahead of this pass. **Not yet verified in game**.
 
 The two water changes are back at the owner's request, for the far water fuzz and the night specks:

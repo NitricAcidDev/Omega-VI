@@ -1020,6 +1020,7 @@ fn record_energy(list: &HostList, token: Token, opaque: &Opaque, boot: Option<Bo
             tint: tint(fault),
         },
         state::words_asked().then(|| u64::from(token.serial)),
+        boot.map_or(u64::from(token.serial), |frame| frame.id),
     )?;
     if let Some(frame) = boot {
         state::boot_producer(list, frame, Producer::Energy);
