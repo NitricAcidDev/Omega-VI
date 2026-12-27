@@ -32,9 +32,35 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
-  # The manifest-driven runner build (docs/runner-build.md): its offline tests, then the published
-  # pinned published runner. The runner itself (runner/source) is compiled by the Nightly and
-  # Draft release workflows.
+  # Compile and link both workspaces on pull requests too. Each has its own
+  # target directory because they contain different crates with the same names.
+  runner-workspaces:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [source, native-input]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+        working-directory: runner/${{ matrix.tree }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: runner/${{ matrix.tree }}
+      - name: Compile the workspace and its test binaries
+        working-directory: runner/${{ matrix.tree }}
+        run: cargo test --locked --workspace --no-run
+      # Exercise the repository guards without a GPU, title files or an install.
+      - name: Reject outputs in the source checkout
+        working-directory: runner/${{ matrix.tree }}
+        run: cargo test --locked -p larp-core --lib policy::tests
+      - name: Refuse in-tree caches
+        working-directory: runner/${{ matrix.tree }}
+        run: cargo test --locked -p larp-pipeline --lib cache::tests::a_cache_inside_the_source_tree_is_refused_and_not_created
+
+  # Offline build and packaging tests, then the published runner check.
   runner-build:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -44,6 +70,12 @@ jobs:
       - name: Tests of the build scripts
         shell: powershell
         run: ./scripts/tests/Test-RunnerBuild.ps1
+      - name: Runner licence and legacy ZIP compatibility
+        shell: powershell
+        run: ./scripts/tests/Test-RunnerLicense.ps1
+      - name: Protect local work during launcher updates
+        shell: powershell
+        run: ./scripts/tests/Test-LauncherRecovery.ps1
       - name: Check the published runner
         shell: powershell
         run: ./scripts/Get-OmegaPublishedRunner.ps1
