@@ -2,9 +2,9 @@
 
 ## Fixes ported from the maintained fork (27 December)
 
-Targeted fixes from vodka-continued, up to 1.1.2 (GPL-3.0-or-later), each commit
-naming its origin. They are on branch `codex-all`. **Not yet built or tested as
-ported, and not checked in game.**
+Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit
+naming its origin. Built and tested offline on 27 December (runner 4,844 and
+native input 1,974 tests passed). **Not checked in game.**
 
 | Area | Ported | To check in game |
 | --- | --- | --- |

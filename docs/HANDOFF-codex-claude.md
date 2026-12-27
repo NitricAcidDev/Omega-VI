@@ -10,8 +10,8 @@ State written at about 03:10 on 27 December, with `Main` at `fa1e6c70`. Check
 ## Update: Claude took over the run
 
 Codex stopped at its usage limit on 27 December and the owner asked Claude to
-continue. Codex's work and a set of fork fixes are on branch `codex-all`, **not
-on `Main` yet**: they still need a build and test run. Codex no longer holds any
+continue. Codex's work, `grab-glyph`, `raw-rays` and a set of fork fixes are on
+`Main`, built and tested offline, none seen in game. Codex no longer holds any
 item. Still open: everything that needs the game, the gun rack / Hair prompts,
 and confirming the action behind the Drop prompt.
 
