@@ -1,5 +1,14 @@
 # Omega VI current issues
 
+## Rough raw reflections (27 December)
+
+The optional `OMEGA_RAW_ROUGH_MEAN=1` host pass averages valid, compatible
+neighbours on rough surfaces. It fades in from roughness 0.35 to 0.60.
+The default uses the original single sample. Synthetic tests cover dark
+rays, polished surfaces and material boundaries. Check ground detail and
+motion on a matched route before enabling it more widely. This pass does
+not address polished floor specks or the separate water layer.
+
 This is the active list for agents working on the runner and launcher. Follow [AGENTS.md](../AGENTS.md) for build, Git, and asset rules. Use [the performance notes](performance.md) for historical results.
 
 ## NVIDIA driver crash during a frame generation present

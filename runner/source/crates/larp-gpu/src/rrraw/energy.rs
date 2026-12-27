@@ -67,15 +67,35 @@ float tint_scale(uint flags) {
 
 static PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
 
+// The rough-ground filter is adapted from sh4rron/vcrr b2e0331 (GPL-3.0-or-later).
+// Compile out both the extra 8 KiB of shared memory and the neighbour colour
+// reads on the ordinary path. This is a host pass, outside the title shader cache.
+fn energy_source() -> &'static str {
+    static SOURCE_CHOICE: OnceLock<Option<String>> = OnceLock::new();
+    SOURCE_CHOICE
+        .get_or_init(|| {
+            (std::env::var("OMEGA_RAW_ROUGH_MEAN").as_deref() == Ok("1")).then(|| {
+                tracing::info!("raw reflections: rough surface neighbour mean enabled");
+                rough_source()
+            })
+        })
+        .as_deref()
+        .unwrap_or(SOURCE)
+}
+
+fn rough_source() -> String {
+    format!("#define RR_ROUGH_MEAN 1\n{SOURCE}")
+}
+
 fn pass() -> Result<&'static ComputePass, &'static str> {
-    cached_pass(&PASS, ROOT, PACKING, SOURCE)
+    cached_pass(&PASS, ROOT, PACKING, energy_source())
 }
 
 fn counting_pass() -> Result<&'static ComputePass, &'static str> {
     static COUNTING: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
     static HELPERS: OnceLock<String> = OnceLock::new();
     let helpers = HELPERS.get_or_init(|| format!("#define RR_COUNT_WORDS 1\n{PACKING}"));
-    cached_pass(&COUNTING, COUNTS_ROOT, helpers, SOURCE)
+    cached_pass(&COUNTING, COUNTS_ROOT, helpers, energy_source())
 }
 
 fn blended_pass(count_words: bool) -> Result<&'static ComputePass, &'static str> {
@@ -87,10 +107,10 @@ fn blended_pass(count_words: bool) -> Result<&'static ComputePass, &'static str>
         let helpers = COUNT_HELPERS.get_or_init(|| {
             format!("#define RR_BLEND_UNIT 1\n#define RR_COUNT_WORDS 1\n{PACKING}")
         });
-        cached_pass(&BLENDED_COUNTS, COUNTS_ROOT, helpers, SOURCE)
+        cached_pass(&BLENDED_COUNTS, COUNTS_ROOT, helpers, energy_source())
     } else {
         let helpers = HELPERS.get_or_init(|| format!("#define RR_BLEND_UNIT 1\n{PACKING}"));
-        cached_pass(&BLENDED, ROOT, helpers, SOURCE)
+        cached_pass(&BLENDED, ROOT, helpers, energy_source())
     }
 }
 
@@ -1125,6 +1145,9 @@ static const float3 LUMA = float3(0.2125, 0.7154, 0.0721);
 
 groupshared float2 tile_yr[1024];
 groupshared uint tile_n[1024];
+#ifdef RR_ROUGH_MEAN
+groupshared uint2 tile_rgb[1024];
+#endif
 groupshared float w2_tile[576];
 groupshared float w1m_tile[256];
 groupshared uint tile_has_traced;
@@ -1237,6 +1260,11 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                         }
                         uint3 b = uint3(saturate(mat.rgb) * 255.0 + 0.5);
                         yr = float2(dot(c, LUMA), mat.a);
+#ifdef RR_ROUGH_MEAN
+                        // The input is R11G11B10_FLOAT. Half precision represents
+                        // every finite channel exactly. Only valid taps read this.
+                        tile_rgb[ly * 32u + lx] = uint2(f32tof16(c.r) | (f32tof16(c.g) << 16), f32tof16(c.b));
+#endif
                         npack = pack_n10(decode_normal(b.r | (b.g << 8) | (b.b << 16)));
                     }
                 }
@@ -1356,6 +1384,10 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #endif
     float sum_w2 = 0.0;
     float cnt_w2 = 0.0;
+#ifdef RR_ROUGH_MEAN
+    float wide = smoothstep(0.35, 0.60, r0);
+    float4 mean = 0.0;
+#endif
     for (int dy = -wr; dy <= wr; ++dy) {
         for (int dx = -wr; dx <= wr; ++dx) {
             float w2n = w2_tile[(uint(int(wy) + dy)) * 24u + (uint(int(wx) + dx))];
@@ -1369,6 +1401,13 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                 continue;
             sum_w2 += w2n;
             cnt_w2 += 1.0;
+#ifdef RR_ROUGH_MEAN
+            if (wide > 0.0) {
+                uint2 c = tile_rgb[ny * 32u + nx];
+                mean += float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), 1.0)
+                    / (1.0 + s1 * tile_yr[ny * 32u + nx].x);
+            }
+#endif
         }
     }
     float w1_0 = 1.0 / (1.0 + s1 * y0);
@@ -1380,7 +1419,23 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     factor = blend_factor(factor);
 #endif
     float3 weighted = isfinite(own_rgb) ? max(own_rgb, 0.0) : 0.0;
-    store_sample(dtid.xy, weighted * factor);
+    float3 result = weighted * factor;
+#ifdef RR_ROUGH_MEAN
+    if (wide > 0.0 && mean.a > 0.0 && sum_w2 > 0.0) {
+        float3 m = mean.rgb / mean.a;
+        // Reconstruct the second-stage weighted luminance using
+        // s2 * A * w2(A) = 1 - w2(A). Avoid cancellation near black.
+        float y = s2 * dot(m, LUMA);
+        if (y > 0.001)
+            m *= (cnt_w2 - sum_w2) / (sum_w2 * y);
+        m *= out_mul * rate_scale;
+#ifdef RR_BLEND_UNIT
+        m = lerp(m, weighted, unit_factor_blend);
+#endif
+        result = lerp(result, m, wide);
+    }
+#endif
+    store_sample(dtid.xy, result);
 }
 "#;
 
@@ -1752,12 +1807,25 @@ pub(super) mod tests {
 
     impl EnergyTextures {
         fn make(f: &mut Fixture, exponents: &[u32], rays: &[u32], roughness: &[f32]) -> Self {
-            let extent = [exponents.len() as u32, 1];
+            let samples = exponents.iter().copied().map(r11g11b10_power).collect::<Vec<_>>();
+            Self::grid(f, [samples.len() as u32, 1], &samples, rays, roughness)
+        }
+
+        fn grid(
+            f: &mut Fixture,
+            extent: [u32; 2],
+            colors: &[u32],
+            rays: &[u32],
+            roughness: &[f32],
+        ) -> Self {
+            assert_eq!(colors.len(), (extent[0] * extent[1]) as usize);
+            assert_eq!(colors.len(), rays.len());
+            assert_eq!(colors.len(), roughness.len());
             let samples = f.texture(
                 extent,
                 DXGI_FORMAT_R11G11B10_FLOAT,
                 4,
-                &bytes_u32(exponents.iter().copied().map(r11g11b10_power)),
+                &bytes_u32(colors.iter().copied()),
                 READ,
                 false,
             );
@@ -1793,7 +1861,7 @@ pub(super) mod tests {
                     extent,
                     DXGI_FORMAT_R32_UINT,
                     4,
-                    &bytes_u32(std::iter::repeat_n(SENTINEL, exponents.len())),
+                    &bytes_u32(std::iter::repeat_n(SENTINEL, colors.len())),
                     UAV,
                     true,
                 )
@@ -1898,6 +1966,58 @@ pub(super) mod tests {
                 luma * (w1(luma) / mean_w1[x]) * (w2[x] / mean_w2)
             })
             .collect()
+    }
+
+    #[test]
+    fn rrraw_rough_mean_fills_dark_rays_without_smoothing_polished_surfaces() {
+        let mut f = Fixture::new();
+        let old = f.pass(ROOT, PACKING, SOURCE);
+        let rough = f.pass(ROOT, PACKING, &rough_source());
+        let _counts = f.pass(
+            COUNTS_ROOT,
+            &format!("#define RR_COUNT_WORDS 1\n#define RR_BLEND_UNIT 1\n{PACKING}"),
+            &rough_source(),
+        );
+        // A quarter of the rays meet a dark object. Include partial groups and
+        // both sides of a group boundary in the comparison.
+        const N: usize = 35 * 21;
+        let colors: Vec<_> = (0..N)
+            .map(|i| if shuffle(i as u32) >> 30 == 0 { 0 } else { r11g11b10_power(0) })
+            .collect();
+        let [road, chrome] = [0.8, 0.1].map(|r| {
+            EnergyTextures::grid(&mut f, [35, 21], &colors, &[0; N], &[r; N])
+        });
+        let [before, after, polished] = [(&road, &old), (&road, &rough), (&chrome, &rough)]
+            .map(|(surface, pass)| {
+                surface.dispatch(&mut f, pass, [1.0, 1.0, 8.0], 0.0);
+                surface.read(&f)
+            });
+        f.run();
+        let single = before[0].u32_words();
+        assert_eq!(polished[0].u32_words(), single);
+        assert!(single.contains(&0));
+        let mixed = after[0].u32_words();
+        assert_eq!(mixed, after[1].u32_words());
+        let mean = |v: &[u32]| v.iter().copied().map(red).sum::<f32>() / v.len() as f32;
+        assert!(mixed.iter().all(|&pixel| red(pixel) > 0.0));
+        assert!((mean(&mixed) - mean(&single)).abs() < 0.05 * mean(&single));
+    }
+
+    #[test]
+    fn rrraw_rough_mean_excludes_other_materials_and_untraced_rays() {
+        let mut f = Fixture::new();
+        let pass = f.pass(ROOT, PACKING, &rough_source());
+        let surface = EnergyTextures::make(
+            &mut f,
+            &[0, 8, 8, 8, 8, 0],
+            &[0, 0, 0xffffffff, 0x20000000, 0, 0],
+            &[0.8, 0.1, 0.8, 0.8, f32::NAN, 0.8],
+        );
+        surface.dispatch(&mut f, &pass, [0.7, 0.2, 2.0], 0.0);
+        let got = surface.read(&f);
+        f.run();
+        let values: Vec<_> = got[0].u32_words().into_iter().map(red).collect();
+        assert_eq!(values, [1.0, 256.0, 256.0, 0.0, 256.0, 1.0]);
     }
 
     #[test]
