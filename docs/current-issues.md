@@ -1,5 +1,14 @@
 # Omega VI current issues
 
+## Launcher recovery (27 December)
+
+An interrupted move back to default storage could lose its source path
+when the player chose to continue. The launcher now retains both paths,
+blocks normal startup until completion and verifies the destination.
+Checkout updates stop on tracked changes even after fetch. The launcher
+suite and offline checkout guard test passed on synthetic data. No owner
+storage was moved and no updater was run against a real checkout.
+
 ## Repository guard verification (27 December)
 
 The native input tree lacks the runner's nested source marker. Its portable

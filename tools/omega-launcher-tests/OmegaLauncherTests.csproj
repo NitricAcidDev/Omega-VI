@@ -27,6 +27,7 @@
     <Compile Include="../omega-launcher/RunnerSlots.cs" Link="RunnerSlots.cs" />
     <Compile Include="../omega-launcher/ProxyLoader.cs" Link="ProxyLoader.cs" />
     <Compile Include="../omega-launcher/DeveloperLauncher.cs" Link="DeveloperLauncher.cs" />
+    <Compile Include="../omega-launcher/StorageTransfer.cs" Link="StorageTransfer.cs" />
     <!-- The mod install scripts and what they use (Web/ModScripts.cs), so mods install without a checkout. -->
     <EmbeddedResource Include="../../scripts/Install-*.ps1;../../scripts/Move-OmegaMods.ps1;../../scripts/Get-OmegaModReleaseAsset.ps1;../../scripts/Set-KeroseneKeys.ps1" LogicalName="mod-scripts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../scripts/lib/Add-PatchByAnchors.ps1" LogicalName="mod-scripts/lib/%(Filename)%(Extension)" />

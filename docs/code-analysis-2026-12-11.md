@@ -7,6 +7,13 @@ launched, so no finding here has been reproduced in the game.
 Line numbers for runner code are in the source **after all 166 patches are applied**, since
 that is what gets built. The patch that holds the code is named beside each one.
 
+## Follow-up on 27 December
+
+Sections 2 and 3 were addressed by patches 260 and 261. Sections 9 and 10
+have recovery tests on the combined branch. Storage retries keep both
+paths and checkout updates stop on tracked changes. Earlier patch numbers
+describe the old runner. Use the current issue list for live checks.
+
 ## Fix first
 
 ### 1. The sampling profiler is still on (FPS, no code change)

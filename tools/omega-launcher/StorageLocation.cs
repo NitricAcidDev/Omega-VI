@@ -8,7 +8,7 @@ namespace OmegaLauncher;
 /// runner build and the runner's home (DARNER_HOME) keep using %LOCALAPPDATA%\Omega unchanged.
 ///
 /// A move runs at the launcher's start, before anything opens a file there: the setting writes
-/// %LOCALAPPDATA%\Omega-move.txt (the destination, then the source once the move began) and
+/// %LOCALAPPDATA%\Omega-move.txt (destination and source) and
 /// restarts the launcher. The same drive is a rename; another drive is robocopy /MOVE, which a
 /// later start continues if it was cut short. The request file goes once the move is done.
 internal static class StorageLocation
@@ -71,7 +71,7 @@ internal static class StorageLocation
     /// Asks for a move at the next start, and starts that launcher once this one has closed.
     internal static void Request(string to)
     {
-        File.WriteAllText(RequestFile, (Same(to, OmegaPaths.Root) ? "" : to) + "\n");
+        StorageTransfer.Write(RequestFile, to, Current);
         if (Environment.ProcessPath is { } exe)
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { "--after", Environment.ProcessId.ToString() } })?.Dispose();
     }
@@ -85,7 +85,16 @@ internal static class StorageLocation
         int at = Array.FindIndex(args, a => a.Equals("--after", StringComparison.OrdinalIgnoreCase));
         if (at >= 0 && at + 1 < args.Length && int.TryParse(args[at + 1], out int pid))
         {
-            try { using var old = Process.GetProcessById(pid); old.WaitForExit(30000); }
+            try
+            {
+                using var old = Process.GetProcessById(pid);
+                if (!old.WaitForExit(30000))
+                {
+                    MessageBox.Show("Close the previous launcher and reopen Omega to continue moving its files.",
+                        "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return false;
+                }
+            }
             catch (ArgumentException) { }
         }
         foreach (var name in Launcher.RunnerProcessNames)
@@ -99,27 +108,14 @@ internal static class StorageLocation
                 return false;
             }
         }
-        string[] lines = File.ReadAllLines(RequestFile);
-        string to = lines.Length > 0 && lines[0].Trim().Length > 0 ? lines[0].Trim() : OmegaPaths.Root;
-        string from = lines.Length > 1 && lines[1].Trim().Length > 0 ? lines[1].Trim() : Current;
-        if (lines.Length < 2) File.WriteAllText(RequestFile, (Same(to, OmegaPaths.Root) ? "" : to) + "\n" + from + "\n");
-
-        using var form = new MoveForm(from, to);
-        Application.Run(form);
-        if (form.Error is null)
+        var error = StorageTransfer.Resume(RequestFile, OmegaPaths.Root, Current, (from, to) =>
         {
-            File.Delete(RequestFile);
-            return true;
-        }
-        var answer = MessageBox.Show(
-            $"Moving Omega's files from {from} to {to} stopped:\n\n{form.Error}\n\nYes: try again the next time the launcher opens.\nNo: stay in {from} (what was moved already stays in {to}).",
-            "Omega VI Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (answer == DialogResult.No)
-        {
-            File.Delete(RequestFile);
-            if (!Directory.Exists(OmegaPaths.Root) && Directory.Exists(from) && !Same(from, OmegaPaths.Root)) Junction(from);
-            return true;
-        }
+            using var form = new MoveForm(from, to);
+            Application.Run(form);
+            if (form.Error is { } message) throw new IOException(message);
+        });
+        if (error is null) return true;
+        MessageBox.Show(error, "Omega VI Launcher", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return false;
     }
 
@@ -207,7 +203,8 @@ internal static class StorageLocation
         // Robocopy: 0-7 is success (8 and above: some files could not be copied).
         if (Directory.Exists(from) && Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).Any())
             throw new IOException($"Some files could not be moved (robocopy {exitCode}); a program may be using them. They are still in {from}.");
-        if (Directory.Exists(from)) Directory.Delete(from, recursive: true);
+        // A writer can create a file after the enumeration. Never delete it with the directory.
+        if (Directory.Exists(from)) Directory.Delete(from);
     }
 
     private static void Junction(string target) => FolderLink.Create(OmegaPaths.Root, target);
@@ -243,7 +240,8 @@ internal static class StorageLocation
                         text.Text = $"Moving Omega's files to {to}\n{what}\nDon't start the game until this is done.";
                     })));
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                    or System.ComponentModel.Win32Exception)
                 {
                     Error = e.Message;
                 }

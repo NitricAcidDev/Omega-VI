@@ -154,6 +154,14 @@ internal sealed partial class Launcher
             if ($Ui) { Mark ('log|' + $Text) }
         }
 
+        # The checkout can change while the launcher closes or the network fetch runs.
+        # Force update forces a rebuild only. Never move another writer's edits out of sight.
+        function Assert-CleanCheckout([string]$Path) {
+            $changes = @(git -C $Path status --porcelain --untracked-files=no)
+            if ($LASTEXITCODE -ne 0) { throw 'Git could not verify the checkout. Check the repository and retry.' }
+            if ($changes.Count) { throw 'The checkout has local changes. Finish or commit that work, then retry.' }
+        }
+
         # Runs a program with its output kept in the log; $Watch turns what it
         # has printed so far into this step's progress (a fraction and a line).
         # The update window also gets each new line as it is printed.
@@ -275,12 +283,13 @@ internal sealed partial class Launcher
             Next
             if ($managed) {
                 Update-ManagedCheckout $Repo $SourceRef
-            } elseif ($Overwrite -eq '1' -and (git -C $Repo status --porcelain --untracked-files=no)) {
-                Run 'git' @('-C', $Repo, 'stash', 'push', '-m', ('Omega update ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'))) $Repo { param($lines) @(0.2, 'Keeping the local changes in a git stash') }
+            } else {
+                Assert-CleanCheckout $Repo
             }
             if (!$managed -and $RebuildOnly -ne '1') {
                 Run 'git' @('-C', $Repo, 'fetch', 'origin', 'refs/heads/Main:refs/remotes/origin/Main') $Repo { param($lines) @(0.5, 'Downloading Main from GitHub') }
-                Run 'git' @('-C', $Repo, 'merge', '--ff-only', 'refs/remotes/origin/Main') $Repo { param($lines) @(0.9, 'Updating the checkout') }
+                Assert-CleanCheckout $Repo
+                Run 'git' @('-C', $Repo, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', 'refs/remotes/origin/Main') $Repo { param($lines) @(0.9, 'Updating the checkout') }
             }
             $after = (git -C $Repo rev-parse --short=7 HEAD)
             $count = if ($before) { (git -C $Repo rev-list --count "$before..$after") } else { 0 }

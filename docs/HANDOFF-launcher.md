@@ -611,7 +611,7 @@ play.ps1 starts omega.exe, swapping in `omega.next` first when one waits.
   current step and its detail (the cargo crate count), the step list,
   the time taken and a folded live log. The script:
   - waits for the launcher to close and checks that the game is closed
-  - stashes local changes when asked
+  - stops if tracked work changed, checking again after fetch
   - pulls
   - builds and installs the runner (`scripts\Build-OmegaRunner.ps1`)
   - builds the launcher (`Build-Omega.ps1 -LauncherOnly`)
@@ -626,7 +626,7 @@ play.ps1 starts omega.exe, swapping in `omega.next` first when one waits.
   without building, run
   `"Omega Launcher.exe" --update --demo running|ok|failed`, optionally with
   `--screenshot <png>`.
-- **Force update:** asks first, then runs the same script with overwrite
+- **Force update:** asks first, then rebuilds a clean checkout
   even when it is up to date.
 - **Repair:** `VerifyFiles`.
   - It first removes a remote's broken HEAD pointer
@@ -635,7 +635,7 @@ play.ps1 starts omega.exe, swapping in `omega.next` first when one waits.
   - Then it runs `git fsck --connectivity-only` and `git status`.
   - It checks that the runner (`omega.exe` and its install mark) and the
     launcher exist, and counts waiting commits.
-  - Finally it offers Repair, which is the update script with overwrite.
+  - Finally it offers Repair, which also requires a clean checkout.
 
 ## Build, install, test
 

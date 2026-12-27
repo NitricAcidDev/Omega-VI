@@ -288,7 +288,7 @@ internal sealed partial class Backend
             }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    /// Updates the checkout from Main (local changes go to a git stash) and rebuilds
+    /// Updates a clean checkout from Main and rebuilds
     /// everything, whether or not there are new commits.
     private object? ForceUpdate()
     {
@@ -299,7 +299,7 @@ internal sealed partial class Backend
         {
             confirm = new
             {
-                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the runner and the launcher, even if it is up to date. Local changes to the checkout are kept in a git stash first.",
+                title = "Force update", text = "Download the newest Omega VI from GitHub and rebuild the runner and the launcher, even if it is up to date. Local changes will stop the update.",
                 yes = "Force update", no = "Cancel", danger = true,
                 cmd = "update", args = new { overwrite = true, confirmed = true },
             },
@@ -337,16 +337,8 @@ internal sealed partial class Backend
         string? changes = Git("status", "--porcelain", "--untracked-files=no");
         if (changes is null)
             return new { toast = "Could not read the checkout with git, so the update was not started." };
-        if (changes.Length > 0 && !overwrite)
-            return new
-            {
-                confirm = new
-                {
-                    title = "Local changes", text = "These files of the checkout have local changes. Overwrite them with the update? They are kept in a git stash first (git stash list), so nothing is lost.",
-                    list = changes.Split('\n').Take(12).ToArray(), yes = "Overwrite and update", no = "Cancel", danger = true,
-                    cmd = "update", args = new { overwrite = true, confirmed = true, rebuild = rebuildOnly },
-                },
-            };
+        if (changes.Length > 0)
+            return new { toast = "The checkout has local changes. Finish or commit that work, then retry. Verify files lists the changes." };
         string shortcuts = new[] { Environment.CurrentDirectory, Directory.GetParent(repo)?.FullName, repo }
             .FirstOrDefault(dir => dir is not null && (File.Exists(Path.Combine(dir, "Omega VI Launcher.lnk")) || File.Exists(Path.Combine(dir, "Omega Launcher.lnk")))) ?? repo;
         if (UpdateWindow.Start(repo, shortcuts, overwrite, rebuildOnly) is { } error)
@@ -412,7 +404,7 @@ internal sealed partial class Backend
                 title,
                 text = problems.Count == 0
                     ? "Everything checks out: the checkout matches its commit and the runner and the launcher are built. Rebuild and reinstall everything anyway?"
-                    : "Repair the current checkout? Local changes are kept in a git stash, then Omega is rebuilt and reinstalled.",
+                    : "Rebuild and reinstall Omega from the current checkout? Repair stops if any tracked files have local changes.",
                 list = problems,
                 yes = problems.Count == 0 ? "Rebuild" : "Repair", no = "Close", danger = problems.Count > 0,
                 cmd = "update", args = new { overwrite = true, confirmed = true, rebuild = true },
