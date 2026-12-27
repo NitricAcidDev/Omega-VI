@@ -11375,23 +11375,36 @@ impl State {
         out
     }
 
-    /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
-    /// programs are one-dimensional).
-    pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32) {
+    /// Runs a 3D mesh dispatch of `(x, y, z)` thread groups on the host
+    /// (`ID3D12GraphicsCommandList6::DispatchMesh`).
+    pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32, y: u32, z: u32) {
         if self.masked_out() {
             return;
         }
-        // More than 65,535 groups in a dimension is undefined on the host
-        // (D3D12's limit); cut to that, said once.
-        let x = if x > 65_535 {
-            static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| tracing::warn!(groups = x, "a mesh dispatch over 65,535 groups is cut to 65,535"));
-            65_535
-        } else {
-            x
+        let requested = (x, y, z);
+        let Some(([x, y, z], clamped)) = sanitize_mesh_groups(x, y, z) else {
+            return;
         };
+        // More than 65,535 groups in a dimension is undefined on the host
+        // (D3D12's limit); clamp each axis and warn once.
+        if clamped {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::warn!(
+                    x = requested.0,
+                    y = requested.1,
+                    z = requested.2,
+                    limit = MAX_MESH_GROUPS,
+                    "a mesh dispatch over 65,535 groups in a dimension is cut to 65,535"
+                );
+            });
+        }
         #[cfg(feature = "diagnostics")]
-        self.trace("mesh", x, 0);
+        if y == 1 && z == 1 {
+            self.trace("mesh", x, 0);
+        } else if tracing::enabled!(tracing::Level::DEBUG) {
+            self.trace(&format!("mesh {x}x{y}x{z}"), x.saturating_mul(y).saturating_mul(z), 0);
+        }
         let ran = self.prepare_for(list, true).is_some();
         if ran {
             // `LARP_MESH_DRAIN`: a listed program's dispatches have the pipe
@@ -11407,7 +11420,7 @@ impl State {
                 crate::meshdrain::before(list, &mut self.mesh_drained, hashes);
             }
             #[cfg(feature = "diagnostics")]
-            list.note_op(|| self.op_text(format!("mesh {x}"), false));
+            list.note_op(|| self.op_text(format!("mesh {x}x{y}x{z}"), false));
             #[cfg(not(feature = "diagnostics"))]
             list.note_program(|| self.program_text("mesh"));
             #[cfg(feature = "diagnostics")]
@@ -11415,10 +11428,10 @@ impl State {
             #[cfg(feature = "diagnostics")]
             let cells = self.cells_before(list);
             #[cfg(feature = "diagnostics")]
-            let recorded = self.record_before(list, false, || format!("mesh {x}"));
+            let recorded = self.record_before(list, false, || format!("mesh {x}x{y}x{z}"));
             list.note_gpu_work();
             // SAFETY: an open list with everything set. List7 inherits DispatchMesh.
-            unsafe { list.list7.DispatchMesh(x, 1, 1) };
+            unsafe { list.list7.DispatchMesh(x, y, z) };
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]
@@ -16374,6 +16387,21 @@ fn window_fence_enabled() -> bool {
     })
 }
 
+/// D3D12 `DispatchMesh` maximum thread groups per dimension (`D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION`).
+const MAX_MESH_GROUPS: u32 = 65_535;
+
+/// Sanitizes 3D `DispatchMesh` group counts per D3D12 spec: returns `None`
+/// when any dimension is zero (no-op dispatch) and clamps each dimension to
+/// `MAX_MESH_GROUPS` (`65_535`), reporting whether clamping occurred.
+#[inline]
+fn sanitize_mesh_groups(x: u32, y: u32, z: u32) -> Option<([u32; 3], bool)> {
+    if x == 0 || y == 0 || z == 0 {
+        return None;
+    }
+    let clamped = x > MAX_MESH_GROUPS || y > MAX_MESH_GROUPS || z > MAX_MESH_GROUPS;
+    Some(([x.min(MAX_MESH_GROUPS), y.min(MAX_MESH_GROUPS), z.min(MAX_MESH_GROUPS)], clamped))
+}
+
 /// Only pipelines with a group-base constant can recover the excess X
 /// groups. Other oversized axes lose their tails to keep Dispatch legal.
 /// Adapted from recompdev/tequila 49973e7 (GPL-3.0), larp-more-better
@@ -17525,6 +17553,32 @@ mod tests {
                 assert_eq!(clamp_direct_dispatch([x, MAX, MAX], split), ([kept, 65_535, 65_535], true));
             }
         }
+    }
+
+    #[test]
+    fn sanitize_mesh_groups_elides_zeros_and_clamps_each_axis() {
+        // 3D passthrough
+        assert_eq!(sanitize_mesh_groups(16, 4, 2), Some(([16, 4, 2], false)));
+        assert_eq!(sanitize_mesh_groups(1, 1, 1), Some(([1, 1, 1], false)));
+
+        // Zero-dimension elision on x, y, and z
+        assert_eq!(sanitize_mesh_groups(0, 1, 1), None);
+        assert_eq!(sanitize_mesh_groups(1, 0, 1), None);
+        assert_eq!(sanitize_mesh_groups(1, 1, 0), None);
+        assert_eq!(sanitize_mesh_groups(0, 0, 0), None);
+        assert_eq!(sanitize_mesh_groups(70_000, 0, 1), None);
+
+        // Per-axis clamping above 65,535 on x, y, and z
+        assert_eq!(sanitize_mesh_groups(70_000, 2, 1), Some(([MAX_MESH_GROUPS, 2, 1], true)));
+        assert_eq!(sanitize_mesh_groups(2, 70_000, 1), Some(([2, MAX_MESH_GROUPS, 1], true)));
+        assert_eq!(sanitize_mesh_groups(2, 3, 99_999), Some(([2, 3, MAX_MESH_GROUPS], true)));
+        assert_eq!(
+            sanitize_mesh_groups(u32::MAX, u32::MAX, u32::MAX),
+            Some(([MAX_MESH_GROUPS, MAX_MESH_GROUPS, MAX_MESH_GROUPS], true))
+        );
+
+        // Exact D3D12 per-dimension boundary (65,535)
+        assert_eq!(sanitize_mesh_groups(65_535, 65_535, 65_535), Some(([65_535, 65_535, 65_535], false)));
     }
 
     #[test]

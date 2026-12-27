@@ -5331,13 +5331,7 @@ fn translate_run<'a>(
                 let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
                 counts.draws += 1;
                 let (x, y, z) = (word(w, 0) as u32, word(w, 1) as u32, word(w, 2) as u32);
-                if y * z != 1 {
-                    static ONCE: std::sync::Once = std::sync::Once::new();
-                    ONCE.call_once(|| {
-                        tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)")
-                    });
-                }
-                super::with_back_state(back, |host, s| s.dispatch_mesh(host, x));
+                super::with_back_state(back, |host, s| s.dispatch_mesh(host, x, y, z));
             }
             plain_op::DISPATCH_MESH_X => {
                 let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
@@ -5347,7 +5341,7 @@ fn translate_run<'a>(
                     static ONCE: std::sync::Once = std::sync::Once::new();
                     ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
                 } else {
-                    super::with_back_state(back, |host, s| s.dispatch_mesh(host, x));
+                    super::with_back_state(back, |host, s| s.dispatch_mesh(host, x, 1, 1));
                 }
             }
             plain_op::EXECUTE_INDIRECT => {
