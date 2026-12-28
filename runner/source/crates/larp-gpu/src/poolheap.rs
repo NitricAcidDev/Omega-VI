@@ -1186,27 +1186,6 @@ fn try_layout(
     if isolated != 0 {
         tracing::info!(isolated, "alias pool: separated partially overlapping HDR textures in the tiled heap");
     }
-    let common: Vec<Vec<u64>> = if limit_overlap {
-        let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
-        for (i, one) in ones.iter().enumerate() {
-            for &(page, lo, hi) in &one.spans {
-                on_page.entry(page).or_default().push((i, lo, hi));
-            }
-        }
-        let mut c = vec![vec![0u64; ones.len()]; ones.len()];
-        for there in on_page.values() {
-            for &(i, a0, a1) in there {
-                for &(j, b0, b1) in there {
-                    if i != j && a1.min(b1) > a0.max(b0) {
-                        c[i][j] += (a1.min(b1) - a0.max(b0)) as u64;
-                    }
-                }
-            }
-        }
-        c
-    } else {
-        Vec::new()
-    };
     let heaps_n = if one_heap { 1 } else { 3 };
     let mut tile_maps: Vec<Option<Arc<[u32]>>> = vec![None; ones.len()];
     let (offsets, placed) = if tiled {
@@ -1231,12 +1210,13 @@ fn try_layout(
         placed.push((0, top * PAGE as u64, usize::MAX));
         (offsets, vec![placed])
     } else if limit_overlap {
+        let common = SharedBytes::new(ones.iter().map(|one| one.spans.as_slice()));
         // Largest first, each at the lowest offset (0, or the end of one
         // placed) where everything placed that it would overlap shares a page
         // with it, by no more than the common-byte limit above.
         let allow = |i: usize, j: usize| -> u64 {
             let (a, b) = (&ones[i], &ones[j]);
-            let common = common[i][j];
+            let common = common.get(i, j);
             if incompatible_float_alias((&a.desc, a.bytes), (&b.desc, b.bytes), common) {
                 return 0;
             }
@@ -1997,6 +1977,42 @@ fn isolate_tiled_conflicts(
     isolated
 }
 
+/// Shared console bytes are symmetric. Row i holds pairs with j <= i,
+/// including a zero diagonal for spans belonging to the same member.
+struct SharedBytes(Vec<u64>);
+
+impl SharedBytes {
+    fn new<'a>(members: impl ExactSizeIterator<Item = &'a [([usize; 2], usize, usize)]>) -> Self {
+        let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
+        let n = members.len();
+        let cells = n.checked_mul(n + 1).expect("alias pool pair count overflow") / 2;
+        let mut rows = vec![0; cells];
+        let mut remaining = rows.as_mut_slice();
+        for (i, spans) in members.enumerate() {
+            let (row, rest) = remaining.split_at_mut(i + 1);
+            remaining = rest;
+            for &(page, a0, a1) in spans {
+                let there = on_page.entry(page).or_default();
+                // Visit each earlier span once, including repeated mappings
+                // of the same page. Never count a member against itself.
+                for &(j, b0, b1) in there.iter() {
+                    if i != j {
+                        row[j] += a1.min(b1).saturating_sub(a0.max(b0)) as u64;
+                    }
+                }
+                there.push((i, a0, a1));
+            }
+        }
+        Self(rows)
+    }
+
+    fn get(&self, i: usize, j: usize) -> u64 {
+        // Rows before this one contain 1 + ... + row entries.
+        let row = i.max(j);
+        self.0[row * (row + 1) / 2 + i.min(j)]
+    }
+}
+
 /// Maximum host byte overlap allowed between two alias-pool members that share `common`
 /// console bytes, scaled to the smaller of each member's host size fraction.
 fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b: u64) -> u64 {
@@ -2614,6 +2630,25 @@ mod overlap_tests {
             assert!(!shares[0][k] && !shares[k][0], "detached B row/col must be cleared");
         }
         assert!(shares[1][3] && shares[3][1], "compatible C/D pair stays shared");
+    }
+
+    #[test]
+    fn shared_bytes_count_clipped_pairs_in_both_directions() {
+        let spans = [
+            vec![([0, 1], 2, 8), ([0, 1], 6, 10), ([1, 1], 0, 9)],
+            vec![],
+            vec![([0, 1], 5, 9), ([0, 1], 8, 10), ([1, 1], 9, 11)],
+            vec![([1, 1], 1, 5)],
+        ];
+        let common = super::SharedBytes::new(spans.iter().map(Vec::as_slice));
+        assert_eq!(common.0.len(), 10);
+        // The repeated physical page contributes 3 + 3 + 0 + 2 bytes.
+        let expected = [[0, 0, 8, 4], [0; 4], [8, 0, 0, 0], [4, 0, 0, 0]];
+        for (i, row) in expected.iter().enumerate() {
+            for (j, &bytes) in row.iter().enumerate() {
+                assert_eq!(common.get(i, j), bytes);
+            }
+        }
     }
 
     #[test]
