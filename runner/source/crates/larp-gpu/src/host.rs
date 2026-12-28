@@ -13779,9 +13779,8 @@ fn mip_texture_slot<T>(
 #[derive(Default)]
 struct PreludeSends {
     lists: Vec<Option<ID3D12CommandList>>,
-    /// Loaded mip handles whose upload was deferred in `lists`; notified via
-    /// `crate::mips::sent` immediately after `ExecuteCommandLists`.
-    mips_sent: Vec<u64>,
+    /// At least one Shows awaits publication after ExecuteCommandLists.
+    mips_pending: bool,
     heap_scatter: Option<&'static HeapScatter>,
     /// Reserved by card_before, the last producer before send_groups.
     card_send: Option<u64>,
@@ -13817,8 +13816,7 @@ impl PreludeSends {
             PRELUDE_UPLOADS.sent(graphics_mark);
             self.uploads.sent();
         }
-        crate::mips::sent(&self.mips_sent);
-        self.mips_sent.clear();
+        crate::mips::sent(std::mem::take(&mut self.mips_pending));
     }
 }
 
@@ -15539,9 +15537,9 @@ impl Host {
         // Publish the card reads only after ExecuteCommandLists, including
         // when this prelude is coalesced with a later graphics submission.
         if let Some(batch) = coalesce.as_deref_mut() {
-            batch.mips_sent.extend_from_slice(&handles);
+            batch.mips_pending |= !handles.is_empty();
         } else {
-            crate::mips::sent(&handles);
+            crate::mips::sent(!handles.is_empty());
         }
         if !ahead {
             crate::cardzones::layer_prepend(&list, crate::queues::GRAPHICS);
