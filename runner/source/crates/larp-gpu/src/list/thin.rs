@@ -915,6 +915,13 @@ impl ReadyQueue {
         self.given() && (demanded || room().takes())
     }
 
+    /// A worker passing on a single wake only needs to know whether
+    /// `takers` is nonzero. With room or a burst any queued entry is
+    /// enough. At a hard cap stop at the first demand.
+    fn has_taker(&self, room: Room) -> bool {
+        self.idle != 0 && !self.queue.is_empty() && (room.takes() || self.queue.iter().any(|r| r.demanded()))
+    }
+
     /// Under a cap on speculative translation ([`Reserve`]): the sleeping
     /// workers to wake for what is queued now, one for each entry a worker may
     /// take: all that are asked for, and of the others as many as `room`.
@@ -2296,7 +2303,7 @@ fn look(
     // (This worker is counted once it has taken an entry: one place less.)
     let left = Room { now: room.now.saturating_sub(1), ..room };
     let (taken, more) = match asked {
-        Some(r) => (Some(r), ready.takers(|| left) != 0),
+        Some(r) => (Some(r), ready.has_taker(left)),
         // Nothing queued is asked for. Required work was already checked
         // above, so a submitting worker need only take the front.
         None if room.now != 0 => {
@@ -7882,6 +7889,27 @@ mod reserve_tests {
         assert!(look(&mut ready, cap, 6, false, true, || Calm).more);
         assert!(!look(&mut ready, cap, 6, false, true, || Calm).more, "only speculative work is left");
         assert_eq!(ids(&ready.queue), [id(&a)]);
+    }
+
+    #[test]
+    fn a_single_wake_matches_the_full_count() {
+        let mut ready = ReadyQueue::new();
+        for asked in asked_for() {
+            for idle in [0, 1, 4] {
+                ready.idle = idle;
+                for room in [room(0), room(1), Room { now: 0, burst: true }] {
+                    let check = |r: &ReadyQueue| assert_eq!(r.has_taker(room), r.takers(|| room) != 0);
+                    check(&ready);
+                    ready.queue.push_back(job(1));
+                    check(&ready);
+                    ready.queue.push_back(asked.clone());
+                    check(&ready);
+                    ready.queue.swap(0, 1);
+                    check(&ready);
+                    ready.queue.clear();
+                }
+            }
+        }
     }
 
     #[test]
