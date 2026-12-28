@@ -2314,11 +2314,10 @@ fn stage_pieces(
 
 /// Every shard's large-write queue and small-write scratch, taken for submission
 /// `number` with all shards held briefly and released immediately; large writes
-/// are merged into `feed_queued` in [`SEQ`] order, while small writes are moved
-/// into `sc` to be coalesced completely outside the shard locks.
-/// Returns `(generation, small_min_at, small_max_end)`, the generation being
-/// the one every copy taken was queued in.
-fn take_all(number: u64, feed_queued: &mut Vec<Queued>, sc: &mut SubmitCoalescer) -> (usize, u64, u64) {
+/// are appended to `feed_queued` in shard order and small writes move to `sc`.
+/// Returns the generation taken, small-write bounds and whether the large
+/// copies need sorting after the feed unlocks.
+fn take_all(number: u64, feed_queued: &mut Vec<Queued>, sc: &mut SubmitCoalescer) -> (usize, u64, u64, bool) {
     let shards = shards();
     if sc.scratch_pool.len() < shards.len() {
         sc.scratch_pool.resize_with(shards.len(), Vec::new);
@@ -2326,7 +2325,7 @@ fn take_all(number: u64, feed_queued: &mut Vec<Queued>, sc: &mut SubmitCoalescer
     sc.writes.clear();
     let mut small_min = u64::MAX;
     let mut small_max = 0u64;
-    let mut sources = usize::from(!feed_queued.is_empty());
+    let mut needs_sort = false;
     let generation = {
         let held = shards.each_ref().map(|shard| shard.lock().unwrap_or_else(|e| e.into_inner()));
         let generation = next_generation();
@@ -2352,11 +2351,10 @@ fn take_all(number: u64, feed_queued: &mut Vec<Queued>, sc: &mut SubmitCoalescer
             } = &mut *guard;
             if !queued.is_empty() {
                 take_queued_pieces(queued, |x| (x.arena, x.pieces), |arena| staging.taken(arena, number));
-                feed_queued.append(queued);
+                needs_sort |= append_queued(feed_queued, queued);
                 if queued.capacity() > 4096 {
                     queued.shrink_to(4096);
                 }
-                sources += 1;
             }
             if !pending_small.is_empty() {
                 std::mem::swap(scratch, &mut sc.scratch_pool[idx]);
@@ -2370,10 +2368,15 @@ fn take_all(number: u64, feed_queued: &mut Vec<Queued>, sc: &mut SubmitCoalescer
         }
         generation
     };
-    if sources > 1 {
-        feed_queued.sort_unstable_by_key(|q| q.seq);
-    }
-    (generation, small_min, small_max)
+    (generation, small_min, small_max, needs_sort)
+}
+
+/// Each producer numbers copies under its lock and only merges into the
+/// tail. The join is the only place a new inversion can appear.
+fn append_queued(into: &mut Vec<Queued>, from: &mut Vec<Queued>) -> bool {
+    let inverted = matches!((into.last(), from.first()), (Some(a), Some(b)) if a.seq > b.seq);
+    into.append(from);
+    inverted
 }
 
 /// The feed's queue (`into`) with the shards' queues merged in, in [`SEQ`] order.
@@ -4029,7 +4032,7 @@ pub(crate) fn send(number: u64, send: impl FnOnce(&[CopyUp<&ID3D12Resource>])) {
     QUEUED.store(!guard.pending_small.is_empty(), Ordering::Release);
     std::mem::swap(&mut queued, &mut guard.queued);
     take_queued_pieces(&queued, |q| (q.arena, q.pieces), |arena| guard.staging.taken(arena, number));
-    let (generation, small_min, small_max) = take_all(number, &mut queued, &mut sc);
+    let (generation, small_min, small_max, needs_sort) = take_all(number, &mut queued, &mut sc);
     direct::landed();
     let heap_info = (!queued.is_empty() || !sc.writes.is_empty() || !sc.lost.is_empty()).then(|| {
         let heap = guard.heap.as_ref().expect("queued copies have a fed heap");
@@ -4044,6 +4047,11 @@ pub(crate) fn send(number: u64, send: impl FnOnce(&[CopyUp<&ID3D12Resource>])) {
         SPARE.set(queued);
         return;
     };
+    // Only this submission owns the detached queue. Restore capture order
+    // before partitioning without keeping other feed users waiting.
+    if needs_sort {
+        queued.sort_unstable_by_key(|q| q.seq);
+    }
     let mut chunks = CHUNKS.take();
     if !sc.writes.is_empty() || !sc.lost.is_empty() {
         let own_gen = CARDS_OWN_GEN.load(Ordering::Acquire);
@@ -4362,6 +4370,23 @@ mod coalesce_tests {
 
     fn queued_range(at: u64, len: u64, seq: u64) -> Queued {
         Queued { at, len, seq, source: Upload::Chunk(0), offset: 0, arena: None, pieces: 1, room: len }
+    }
+
+    #[test]
+    fn shard_joins_flag_inversions_without_rescanning_ordered_copies() {
+        let mut queued = Vec::new();
+        let batch = |seqs: &[u64]| seqs.iter().map(|&seq| queued_range(0, 4, seq)).collect::<Vec<_>>();
+        assert!(!append_queued(&mut queued, &mut batch(&[1, 3])));
+        assert!(!append_queued(&mut queued, &mut Vec::new()));
+        assert!(!append_queued(&mut queued, &mut batch(&[4, 8])));
+        let mut shard = batch(&[2, 7]);
+        let mut needs_sort = append_queued(&mut queued, &mut shard);
+        assert!(shard.is_empty());
+        needs_sort |= append_queued(&mut queued, &mut batch(&[9]));
+        assert!(needs_sort);
+        assert_eq!(queued.iter().map(|q| q.seq).collect::<Vec<_>>(), [1, 3, 4, 8, 2, 7, 9]);
+        queued.sort_unstable_by_key(|q| q.seq);
+        assert_eq!(queued.iter().map(|q| q.seq).collect::<Vec<_>>(), [1, 2, 3, 4, 7, 8, 9]);
     }
 
     #[test]
@@ -6161,7 +6186,11 @@ mod tests {
                 }
             });
             let mut queued = Vec::new();
-            let (generation, ..) = take_all(number, &mut queued, &mut sc);
+            let (generation, _, _, needs_sort) = take_all(number, &mut queued, &mut sc);
+            if needs_sort {
+                queued.sort_unstable_by_key(|q| q.seq);
+            }
+            assert!(queued.is_sorted_by_key(|q| q.seq));
             writers_done(generation);
             if number == 1 {
                 assert!(queued.is_empty() && sc.writes.is_empty());
