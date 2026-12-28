@@ -11853,6 +11853,47 @@ fn plan_cpu_fill(plan: &mut FastMap<usize, Planned>, step: &CardStep) {
     }
 }
 
+/// Keep this one-time check out of the per-step loop. Only copies whose
+/// sources meet flight writes can get as far as a destination scan.
+#[inline(never)]
+fn enough_copy_candidates(items: &[CardStep], written: &[(usize, usize)]) -> bool {
+    const MIN_COPIES: usize = 64;
+    items.iter()
+        .filter(|u| u.kind == CardKind::Copy && touches(written, u.src, u.src.saturating_add(u.to.wrapping_sub(u.from))))
+        .nth(MIN_COPIES - 1)
+        .is_some()
+}
+
+/// A destination isolated from every other access needs no peer scan.
+/// Include all copy sources, even earlier reads. Possible overlaps
+/// leave the original ordered checks in place.
+fn isolated_destinations(items: &[CardStep]) -> Vec<bool> {
+    let copies = items.iter().filter(|u| u.kind == CardKind::Copy).count();
+    let mut ranges = Vec::with_capacity(items.len() + copies);
+    for (i, u) in items.iter().enumerate() {
+        ranges.push((u.from, u.to, i));
+        if u.kind == CardKind::Copy {
+            // A source can block a destination but never qualifies as one.
+            ranges.push((u.src, u.src.saturating_add(u.to.wrapping_sub(u.from)), items.len()));
+        }
+    }
+    ranges.sort_unstable_by_key(|r| r.0);
+    let mut isolated = vec![false; items.len()];
+    let mut end = 0;
+    for (j, &(from, to, i)) in ranges.iter().enumerate() {
+        // Earlier ranges can nest. Later ranges start no sooner than the next.
+        if i < items.len()
+            && items[i].kind == CardKind::Copy
+            && from >= end
+            && ranges.get(j + 1).is_none_or(|r| r.0 >= to)
+        {
+            isolated[i] = true;
+        }
+        end = end.max(to);
+    }
+    isolated
+}
+
 /// Which steps the card can do in queue order instead of settling the flights.
 fn plan_card_order(
     runs: &[&HostList],
@@ -11894,6 +11935,8 @@ fn plan_card_order(
         writes.push(to);
         true
     }
+    let mut isolated = Vec::new();
+    let mut full_scans = 0usize;
     for (n, t) in items.iter().enumerate() {
         match t.kind {
             CardKind::Fill if fill_late() => {
@@ -11946,14 +11989,12 @@ fn plan_card_order(
                     // after it that reads them, and anything that writes
                     // them, keeps the settle.
                     let mut extra: Vec<(Arc<crate::shadow::Shadow>, usize, usize)> = Vec::new();
-                    for (m, u) in items.iter().enumerate() {
-                        if m == n {
-                            continue;
-                        }
+                    let peers = if isolated.get(n) == Some(&true) { &[][..] } else { items.as_slice() };
+                    for (m, u) in peers.iter().enumerate() {
                         if m > n && u.kind == CardKind::Copy && u.src < dst + len && dst < u.src + (u.to - u.from) {
                             return Err("another title buffer copy after it reads its destination");
                         }
-                        if !(u.from < dst + len && dst < u.to) {
+                        if !(u.from < dst + len && dst < u.to) || m == n {
                             continue;
                         }
                         match (u.kind, u.shadow_ptr) {
@@ -11986,6 +12027,12 @@ fn plan_card_order(
                             (CardKind::Read, _) => return Err("a texture, a read on the CPU or an exact refresh after it reads its destination"),
                             _ => return Err("another step of the submission touches its destination"),
                         }
+                    }
+                    // Amortize sorting only after repeated full scans, with
+                    // at least 64 more copies that might need the same check.
+                    full_scans += 1;
+                    if full_scans == 32 && enough_copy_candidates(&items[n + 1..], written) {
+                        isolated = isolated_destinations(items);
                     }
                     // One list does the card copies: the source is read
                     // there, each destination written, none both.
@@ -26828,6 +26875,34 @@ mod lazy_touch_and_submit_tests {
         assert!(!has_plans);
         assert_eq!(waits[&1], [(12, 20)]);
         assert!(!waits.contains_key(&3));
+    }
+
+    #[test]
+    fn copy_peers_include_nested_accesses_and_later_sources_but_not_adjacent_ranges() {
+        let step = |kind, from, to, src| CardStep { list: 0, step_idx: 0, at: 0, kind, from, to, src, shadow_ptr: 0 };
+        let items = [
+            step(CardKind::Copy, 100, 120, 700),
+            step(CardKind::Copy, 120, 140, 800),
+            step(CardKind::Read, 200, 400, 0),
+            step(CardKind::Refresh, 210, 220, 0),
+            step(CardKind::Copy, 300, 320, 900),
+            step(CardKind::Copy, 500, 510, 116),
+        ];
+        // The final copy reads across the first two destinations.
+        assert_eq!(isolated_destinations(&items), [false, false, false, false, false, true]);
+        assert_eq!(isolated_destinations(&items[..2]), [true, true]);
+    }
+
+    #[test]
+    fn only_copies_with_in_flight_sources_count_towards_the_scan_threshold() {
+        let mut items = vec![CardStep {
+            list: 0, step_idx: 0, at: 0, kind: CardKind::Copy, from: 100, to: 120, src: 700, shadow_ptr: 0,
+        }; 65];
+        items[0].kind = CardKind::Fill;
+        assert!(!enough_copy_candidates(&items, &[(720, 800)]));
+        assert!(enough_copy_candidates(&items, &[(719, 800)]));
+        items[1].src = 800;
+        assert!(!enough_copy_candidates(&items, &[(719, 800)]));
     }
 
     #[test]
