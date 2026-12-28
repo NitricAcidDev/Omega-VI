@@ -8983,6 +8983,21 @@ mod scatter_range_tests {
     use super::*;
 
     #[test]
+    fn scatter_keeps_large_uploads_available_for_later_drains() {
+        let mut bufs = Vec::new();
+        let unit = 256 * 1024;
+        for (id, units, until) in [(1, 2, 4), (2, 1, 7), (3, 1, 4), (4, 1, 4)] {
+            let cap_bytes = units * unit;
+            ScatterBuf { until, _buffer: (), gpu_va: id, data: 0, cap_bytes }.insert(&mut bufs);
+        }
+        let mut take = |need| ScatterBuf::reuse(&mut bufs, 4, 8, need).map(|b| b.gpu_va);
+        assert_eq!(take(unit / 2), Some(3));
+        assert_eq!(take(unit + 16), Some(1));
+        assert_eq!(take(unit), Some(4));
+        assert_eq!(take(unit / 2), None);
+    }
+
+    #[test]
     fn scatter_partition_separates_aligned_and_unaligned_disjointly() {
         // Source, destination offset, source offset and length. Include a
         // large span, repeated sources and a late overwrite inside a dword.
@@ -9169,12 +9184,27 @@ mod scatter_range_tests {
     }
 }
 
-struct ScatterBuf {
+struct ScatterBuf<R = ID3D12Resource> {
     until: u64,
-    _buffer: ID3D12Resource,
+    _buffer: R,
     gpu_va: u64,
     data: usize,
     cap_bytes: u64,
+}
+
+impl<R> ScatterBuf<R> {
+    fn reuse(bufs: &mut [Self], finished: u64, number: u64, need_bytes: u64) -> Option<&Self> {
+        let buf = bufs.iter_mut().find(|b| b.until <= finished && b.cap_bytes >= need_bytes)?;
+        buf.until = number;
+        Some(buf)
+    }
+
+    // Keep the smallest fitting completed buffer first. Order only on
+    // allocation, leaving equally sized buffers in their original order.
+    fn insert(self, bufs: &mut Vec<Self>) {
+        let at = bufs.partition_point(|b| b.cap_bytes <= self.cap_bytes);
+        bufs.insert(at, self);
+    }
 }
 
 /// Only fence-complete, independently owned upload buffers. The bounded
@@ -9302,8 +9332,7 @@ impl HeapScatter {
     fn acquire(&self, host: &Host, number: u64, need_bytes: u64, idle: &mut IdleScatter) -> Option<(u64, *mut u8)> {
         let finished = FINISHED.load(Ordering::Acquire);
         let mut bufs = self.bufs.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(buf) = bufs.iter_mut().find(|b| b.until <= finished && b.cap_bytes >= need_bytes) {
-            buf.until = number;
+        if let Some(buf) = ScatterBuf::reuse(&mut bufs, finished, number, need_bytes) {
             return Some((buf.gpu_va, buf.data as *mut u8));
         }
         if bufs.len() >= 8 {
@@ -9316,7 +9345,7 @@ impl HeapScatter {
         // SAFETY: a live upload buffer.
         let gpu_va = unsafe { buffer.GetGPUVirtualAddress() };
         let mut bufs = self.bufs.lock().unwrap_or_else(|e| e.into_inner());
-        bufs.push(ScatterBuf { until: number, _buffer: buffer, gpu_va, data: data as usize, cap_bytes: cap });
+        ScatterBuf { until: number, _buffer: buffer, gpu_va, data: data as usize, cap_bytes: cap }.insert(&mut bufs);
         Some((gpu_va, data))
     }
 }
