@@ -783,6 +783,52 @@ impl Pending {
         });
     }
 
+    /// Gaps in the snapshot, in copy offsets. A closed range has no bytes
+    /// yet, including the range being promoted to a shader write.
+    fn snapshot_parts(&self, range: (usize, usize), base: usize, len: usize) -> CopyRuns {
+        let mut from = range.0.max(base);
+        let mut to = range.1.min(base + len);
+        let mut parts = CopyRuns::new();
+        if from >= to {
+            return parts;
+        }
+        for &(a, b) in self.iter() {
+            if b <= from || a >= to || (a, b) == range || self.closed(&(a, b)) {
+                continue;
+            }
+            if a <= from {
+                from = b;
+            } else if b >= to {
+                to = a;
+            } else {
+                parts.push((a, b));
+            }
+            if from >= to {
+                return CopyRuns::new();
+            }
+        }
+        // Sweep the interior exclusions once. Each can emit at most one
+        // preceding gap, so the output never overwrites an unread range.
+        parts.sort_unstable();
+        let mut gaps = 0;
+        for i in 0..parts.len() {
+            let (a, b) = parts[i];
+            if a >= to {
+                break;
+            }
+            if from < a {
+                parts[gaps] = (from - base, a - base);
+                gaps += 1;
+            }
+            from = from.max(b);
+        }
+        parts.truncate(gaps);
+        if from < to {
+            parts.push((from - base, to - base));
+        }
+        parts
+    }
+
     /// Whether `range` is declared only as closed ([`Shadow::closing`]).
     fn closed(&self, range: &(usize, usize)) -> bool {
         !self.closed.is_empty() && self.closed.contains(range)
@@ -3393,32 +3439,7 @@ impl Shadow {
         // The parts no declared range holds yet: their bytes are taken now,
         // just after the range's refresh (a part declared earlier has not
         // been refreshed since, and keeps the bytes taken then).
-        let mut parts = vec![self.inside(address, len)];
-        for &(a, e) in pending.iter() {
-            // (Most declared ranges lie elsewhere in the copy. A closed
-            // range has no bytes in the snapshot.)
-            if e <= address || a >= address + len || (a, e) == range || pending.closed(&(a, e)) {
-                continue;
-            }
-            let (a, e) = self.inside(a, e - a);
-            let mut rest = Vec::with_capacity(parts.len() + 1);
-            for (from, to) in parts {
-                if e <= from || a >= to {
-                    rest.push((from, to));
-                    continue;
-                }
-                if from < a {
-                    rest.push((from, a));
-                }
-                if e < to {
-                    rest.push((e, to));
-                }
-            }
-            parts = rest;
-            if parts.is_empty() {
-                break;
-            }
-        }
+        let parts = pending.snapshot_parts(range, self.start as usize, self.len as usize);
         pending.push(range);
         self.has_pending.store(true, Ordering::Release);
         let taken: usize = parts.iter().map(|&(from, to)| to.saturating_sub(from)).sum();
@@ -9831,6 +9852,27 @@ mod range_bookkeeping_tests {
         let step = if next(2) == 0 { PAGE } else { 256 };
         let a = 0x7_0000_0000usize + next(24) as usize * step;
         (a, a + (1 + next(3) as usize) * step)
+    }
+
+    #[test]
+    fn snapshot_gaps_skip_closed_ranges_and_clip_to_the_copy() {
+        let mut pending = Pending::default();
+        let write = (80, 240);
+        // A promoted range is still in the list after leaving the closed set.
+        pending.push(write);
+        for r in [(160, 170), (110, 120), (180, 190), (130, 140), (115, 125), (150, 155), (100, 105), (195, 210)] {
+            pending.push(r);
+        }
+        pending.push((120, 180));
+        pending.closed.insert((120, 180));
+        assert_eq!(
+            &pending.snapshot_parts(write, 100, 100)[..],
+            &[(5, 10), (25, 30), (40, 50), (55, 60), (70, 80), (90, 95)]
+        );
+        pending.closed.remove(&(120, 180));
+        assert_eq!(&pending.snapshot_parts(write, 100, 100)[..], &[(5, 10), (90, 95)]);
+        pending.push((95, 205));
+        assert!(pending.snapshot_parts(write, 100, 100).is_empty());
     }
 
     #[test]
