@@ -1245,17 +1245,9 @@ fn try_layout(
         for &i in &order {
             let one = &ones[i];
             let there = &mut placed[one.heap];
-            let at = ends[one.heap]
-                .iter()
-                .map(|&end| end.next_multiple_of(one.alignment))
-                .find(|&at| {
-                    there.iter().all(|&(from, to, j)| {
-                        to <= at
-                            || from >= at + one.size
-                            || (shares[i][j] && to.min(at + one.size) - from.max(at) <= allow(i, j))
-                    })
-                })
-                .unwrap_or(0);
+            let at = greedy_offset(one.size, one.alignment, &ends[one.heap], there, |j, overlap| {
+                shares[i][j] && overlap <= allow(i, j)
+            });
             offsets[i] = at;
             there.push((at, at + one.size, i));
             let end = at + one.size;
@@ -1479,6 +1471,35 @@ struct Packed {
     address: usize,
 }
 
+/// Test the same aligned heap ends in ascending order. A range ending
+/// before this candidate cannot conflict again. Placement order need not
+/// follow address order, so only drop a consecutive prefix of such ranges.
+fn greedy_offset(
+    size: u64,
+    alignment: u64,
+    ends: &[u64],
+    mut placed: &[(u64, u64, usize)],
+    allowed: impl Fn(usize, u64) -> bool,
+) -> u64 {
+    let mut previous = None;
+    for &end in ends {
+        let at = end.next_multiple_of(alignment);
+        if previous == Some(at) {
+            continue;
+        }
+        previous = Some(at);
+        while let Some(&(_, to, _)) = placed.first() && to <= at {
+            placed = &placed[1..];
+        }
+        if placed.iter().all(|&(from, to, j)| {
+            to <= at || from >= at + size || allowed(j, to.min(at + size) - from.max(at))
+        }) {
+            return at;
+        }
+    }
+    0
+}
+
 /// The offsets of `ones` in `heaps_n` heaps, and each heap's members (from,
 /// to, member): largest first, each at the lowest offset (0, or the end of
 /// one placed) where everything placed that it would overlap shares a page
@@ -1492,11 +1513,7 @@ fn pack(ones: &[Packed], shares: &[Vec<bool>], heaps_n: usize) -> (Vec<u64>, Vec
     for &i in &order {
         let one = &ones[i];
         let there = &mut placed[one.heap];
-        let at = ends[one.heap]
-            .iter()
-            .map(|&end| end.next_multiple_of(one.alignment))
-            .find(|&at| there.iter().all(|&(from, to, j)| to <= at || from >= at + one.size || shares[i][j]))
-            .unwrap_or(0);
+        let at = greedy_offset(one.size, one.alignment, &ends[one.heap], there, |j, _| shares[i][j]);
         offsets[i] = at;
         there.push((at, at + one.size, i));
         let end = at + one.size;
@@ -2493,6 +2510,30 @@ mod tiled_layout_tests {
         assert_eq!(ranges(&[]), (vec![], vec![]));
         assert_eq!(ranges(&[7, 7]), (vec![7, 7], vec![1, 1]));
         assert_eq!(ranges(&[u32::MAX, 0]), (vec![u32::MAX, 0], vec![1, 1]));
+    }
+
+    #[test]
+    fn greedy_candidates_skip_duplicate_alignment_but_recheck_longer_ranges() {
+        // The first two ranges end at distinct offsets rounding to 8.
+        // The third outlives both. The last is placed back in the gap.
+        let placed = [(0, 5, 0), (5, 7, 1), (8, 23, 2), (7, 8, 3)];
+        let ends = [0, 5, 7, 8, 23];
+        let probes = std::cell::Cell::new(0);
+        let at = greedy_offset(4, 8, &ends, &placed, |i, _| {
+            if i == 2 {
+                probes.set(probes.get() + 1);
+            }
+            false
+        });
+        assert_eq!(at, 24);
+        assert_eq!(probes.get(), 1);
+        assert_eq!(greedy_offset(4, 8, &ends, &placed, |i, n| i == 2 && n <= 4), 8);
+        assert_eq!(greedy_offset(4, 8, &ends, &placed, |i, n| i == 2 && n <= 3), 24);
+
+        // An early high range does not rule out a conflict later in the
+        // slice. The backfilled range still blocks the candidate at 4.
+        let backfilled = [(0, 4, 0), (8, 20, 1), (4, 8, 2)];
+        assert_eq!(greedy_offset(4, 4, &[0, 4, 8, 20], &backfilled, |_, _| false), 20);
     }
 
     #[test]
