@@ -478,24 +478,46 @@ impl Drop for Range {
 
 /// Free runs of a range of bytes, taken first fit: offset to length, none touching another. The
 /// positions' pool ([`Pool`]) and each buffer of the prebuilt structures ([`Slab`]) are one.
-struct Runs(BTreeMap<u64, u64>);
+struct Runs {
+    by_offset: BTreeMap<u64, u64>,
+    // No run before `from` fits `minimum` bytes. On a miss use u64::MAX,
+    // which cannot start a nonempty run.
+    from: u64,
+    minimum: u64,
+}
 
 impl Runs {
     /// `len` bytes, all free.
     fn new(len: u64) -> Runs {
-        Runs(BTreeMap::from([(0, len)]))
+        Runs { by_offset: BTreeMap::from([(0, len)]), from: 0, minimum: 0 }
     }
 
-    fn can_fit(&self, len: u64) -> bool {
-        self.0.values().any(|&free| free >= len)
+    fn first_fit(&mut self, len: u64) -> Option<u64> {
+        let found = if len < self.minimum || self.from == 0 {
+            self.by_offset.iter().find(|e| *e.1 >= len)
+        } else if self.from == u64::MAX {
+            return None;
+        } else {
+            self.by_offset.range(self.from..).find(|e| *e.1 >= len)
+        };
+        let at = found.map(|(&at, _)| at);
+        self.from = at.unwrap_or(u64::MAX);
+        self.minimum = len;
+        at
     }
 
     /// The first free run of `len` bytes.
     fn take(&mut self, len: u64) -> Option<u64> {
-        let (&at, &free) = self.0.iter().find(|e| *e.1 >= len)?;
-        self.0.remove(&at);
+        let at = self.first_fit(len)?;
+        self.take_at(at, len)
+    }
+
+    /// Consume a fit found under the same pool or slab lock.
+    fn take_at(&mut self, at: u64, len: u64) -> Option<u64> {
+        let free = self.by_offset.remove(&at)?;
+        debug_assert!(free >= len);
         if free > len {
-            self.0.insert(at + len, free - len);
+            self.by_offset.insert(at + len, free - len);
         }
         Some(at)
     }
@@ -503,17 +525,21 @@ impl Runs {
     /// `len` bytes at `at` free again, joined with the free runs beside them.
     fn give(&mut self, at: u64, len: u64) {
         let (mut from, mut n) = (at, len);
-        if let Some((&before, &l)) = self.0.range(..at).next_back()
+        if let Some((&before, &l)) = self.by_offset.range(..at).next_back()
             && before + l == at
         {
-            self.0.remove(&before);
+            self.by_offset.remove(&before);
             from = before;
             n += l;
         }
-        if let Some(l) = self.0.remove(&(at + len)) {
+        if let Some(l) = self.by_offset.remove(&(at + len)) {
             n += l;
         }
-        self.0.insert(from, n);
+        // Only a return can create a new fit before the previous one.
+        if n >= self.minimum {
+            self.from = self.from.min(from);
+        }
+        self.by_offset.insert(from, n);
     }
 }
 
@@ -3094,11 +3120,11 @@ impl Lease {
         } else if segregate {
             // Keep short-lived builds out of compacted slabs. Fill holes in
             // the busiest compatible slab first so quieter slabs can drain.
-            let best = s.by_id.iter()
-                .filter(|(_, b)| !b.own && b.compacted == compacted && b.len - b.used >= len && b.free.can_fit(len))
-                .max_by_key(|(_, b)| b.used)
-                .map(|(&id, _)| id);
-            best.and_then(|id| s.by_id.get_mut(&id)?.free.take(len).map(|at| (id, at)))
+            let best = s.by_id.iter_mut()
+                .filter(|(_, b)| !b.own && b.compacted == compacted && b.len - b.used >= len)
+                .filter_map(|(&id, b)| b.free.first_fit(len).map(|at| (b.used, id, at)))
+                .max_by_key(|&(used, _, _)| used);
+            best.and_then(|(_, id, at)| s.by_id.get_mut(&id)?.free.take_at(at, len).map(|at| (id, at)))
         } else {
             s.by_id.iter_mut().find_map(|(&id, b)| b.free.take(len).map(|at| (id, at)))
         };
@@ -10073,6 +10099,27 @@ mod prebuilt_tests {
     fn lease(device: &ID3D12Device, size: u64, title: bool) -> Arc<Lease> {
         let make = |bytes, _| warp_buffer_of(device, bytes);
         Arc::new(Lease::take_with(size, title, false, true, slab_size(false), make).unwrap())
+    }
+
+    #[test]
+    fn first_fit_revisits_smaller_holes_and_merged_returns() {
+        let mut runs = super::Runs::new(12 * 256);
+        for i in 0..12 {
+            assert_eq!(runs.take(256), Some(i * 256));
+        }
+        for i in [0, 2, 4, 7, 8, 9] {
+            runs.give(i * 256, 256);
+        }
+        assert_eq!(runs.first_fit(512), Some(7 * 256));
+        assert_eq!(runs.take(768), Some(7 * 256));
+        assert_eq!(runs.take(512), None);
+        assert_eq!(runs.take(768), None);
+        runs.give(256, 256);
+        assert_eq!(runs.take(512), Some(0));
+        assert_eq!(runs.first_fit(512), None);
+        assert_eq!(runs.take(256), Some(512));
+        assert_eq!(runs.take(256), Some(1024));
+        assert_eq!(runs.take(256), None);
     }
 
     #[test]
