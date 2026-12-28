@@ -491,7 +491,9 @@ fn class_of(len: usize) -> Option<(usize, usize)> {
 
 /// Blocks given back, by class (their addresses), and their bytes.
 struct Pool {
-    free: [Vec<usize>; POOL_CLASSES],
+    // Reuse from the back. Retire the idle prefix from the front
+    // without shifting every remaining address under the pool lock.
+    free: [VecDeque<usize>; POOL_CLASSES],
     /// Prefix that has stayed free throughout the current sampling window.
     /// A take pops from the end. Returns never extend this prefix.
     untouched: [usize; POOL_CLASSES],
@@ -505,7 +507,7 @@ struct Pool {
 impl Pool {
     const fn new() -> Pool {
         Pool {
-            free: [const { Vec::new() }; POOL_CLASSES],
+            free: [const { VecDeque::new() }; POOL_CLASSES],
             untouched: [0; POOL_CLASSES],
             idle: [0; POOL_CLASSES],
             ticks_left: 0,
@@ -516,7 +518,7 @@ impl Pool {
     /// A block of `class` given back before.
     fn take(&mut self, class: usize, cap: usize) -> Option<usize> {
         let free = self.free.get_mut(class)?;
-        let at = free.pop()?;
+        let at = free.pop_back()?;
         self.untouched[class] = self.untouched[class].min(free.len());
         self.bytes -= cap;
         Some(at)
@@ -529,7 +531,7 @@ impl Pool {
             return false;
         }
         let Some(free) = self.free.get_mut(class) else { return false };
-        free.push(at);
+        free.push_back(at);
         self.bytes += cap;
         true
     }
@@ -539,7 +541,7 @@ impl Pool {
         // only records the free lists. A busy pool skips the tick entirely.
         if self.ticks_left == 0 {
             self.idle = self.untouched;
-            self.untouched = self.free.each_ref().map(Vec::len);
+            self.untouched = self.free.each_ref().map(VecDeque::len);
             self.ticks_left = 3;
         }
         self.ticks_left -= 1;
@@ -551,8 +553,9 @@ impl Pool {
             let cap = 1usize << (POOL_MIN_SHIFT as usize + i);
             let limit = ((16 << 20) / cap).max(1);
             let count = available.min(retired.len()).min(limit);
-            retired[..count].copy_from_slice(&self.free[i][..count]);
-            self.free[i].drain(..count);
+            for (slot, at) in retired.iter_mut().zip(self.free[i].drain(..count)) {
+                *slot = at;
+            }
             self.idle[i] -= count;
             self.untouched[i] -= count;
             self.bytes -= count * cap;
@@ -5622,6 +5625,34 @@ mod read_pool_tests {
         assert_eq!(p.take(class, cap), Some(5));
         assert_eq!(p.take(class, cap), Some(3));
         assert_eq!(p.bytes, 0);
+    }
+
+    #[test]
+    fn pressure_retires_the_old_prefix_after_the_free_list_wraps() {
+        let mut pool = Pool::new();
+        for at in 1..=128 {
+            assert!(pool.give(0, 4096, at));
+        }
+        let mut retired = [0; 64];
+        for _ in 0..3 {
+            assert_eq!(pool.retire_idle(&mut retired), None);
+        }
+        for batch in 0..5 {
+            assert_eq!(pool.retire_idle(&mut retired), Some((64, 4096)));
+            let start = batch * 64 + 1;
+            assert_eq!(retired, std::array::from_fn(|i| start + i));
+            for at in start + 128..start + 192 {
+                assert!(pool.give(0, 4096, at));
+            }
+            assert_eq!(pool.take(0, 4096), Some(start + 191));
+            assert!(pool.give(0, 4096, start + 191));
+            assert_eq!(pool.bytes, 128 * 4096);
+            if batch % 2 == 1 {
+                for _ in 0..4 {
+                    assert_eq!(pool.retire_idle(&mut retired), None);
+                }
+            }
+        }
     }
 
     #[test]
