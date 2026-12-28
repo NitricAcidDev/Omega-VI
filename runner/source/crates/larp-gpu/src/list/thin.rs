@@ -1463,10 +1463,24 @@ fn work_key(r: &Recording, by_size: bool) -> (bool, u64) {
 }
 
 fn take_required(ready: &mut VecDeque<Arc<Recording>>, by_size: bool) -> Option<Arc<Recording>> {
-    let (index, _) = ready.iter().enumerate()
-        .filter(|(_, r)| r.required.load(Acquire))
-        .min_by_key(|(_, r)| std::cmp::Reverse(work_key(r, by_size)))?;
-    ready.remove(index)
+    let mut required = ready.iter().enumerate().filter(|(_, r)| r.required.load(Acquire));
+    let (mut best, first) = required.next()?;
+    let mut key = work_key(first, by_size);
+    // Once a required copy or compute list is in the running,
+    // graphics cannot win even with more work remaining. With
+    // FIFO ties and no size ranking, the first signal wins outright.
+    while !key.0 || by_size {
+        let Some((i, r)) = required.next() else { break };
+        if key.0 && r.kind == 0 {
+            continue;
+        }
+        let candidate = work_key(r, by_size);
+        if candidate > key {
+            best = i;
+            key = candidate;
+        }
+    }
+    ready.remove(best)
 }
 
 fn take_ready(ready: &mut VecDeque<Arc<Recording>>, submitting: bool, by_size: bool) -> Option<Arc<Recording>> {
@@ -6676,6 +6690,28 @@ mod scheduler_tests {
         assert!(queue.is_empty());
         for expected in [&a, &b, &c, &d] {
             assert!(Arc::ptr_eq(&take_ready(&mut fifo, false, true).unwrap(), expected));
+        }
+    }
+
+    #[test]
+    fn a_later_signal_can_beat_the_first_but_graphics_cannot() {
+        for by_size in [false, true] {
+            let make = |kind, words| {
+                let r = Arc::new(Recording::new(kind));
+                r.required.store(true, Release);
+                r.handed_words.store(words, Release);
+                r
+            };
+            let background = make(2, 100);
+            background.required.store(false, Release);
+            let (empty, graphics, copy, compute) = (make(0, 0), make(0, 90), make(3, 0), make(2, 5));
+            let mut queue = VecDeque::from([background.clone(), empty.clone(), copy.clone(), graphics.clone(), compute.clone()]);
+            let order = if by_size { [&compute, &copy, &graphics, &empty] } else { [&copy, &compute, &empty, &graphics] };
+            for r in order {
+                assert!(Arc::ptr_eq(&take_required(&mut queue, by_size).unwrap(), r));
+            }
+            assert!(take_required(&mut queue, by_size).is_none());
+            assert!(Arc::ptr_eq(&queue[0], &background));
         }
     }
 
