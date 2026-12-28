@@ -1119,6 +1119,13 @@ fn mapped_pages(from: usize, to: usize, out: &mut Vec<(usize, [usize; 2])>) -> b
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
         Err(std::sync::TryLockError::WouldBlock) => return false,
     };
+    collect_mapped_pages(&physical, from, to, out);
+    true
+}
+
+/// Append only page starts inside the requested window. Each view gives
+/// an exact count without reserving space for the holes between views.
+fn collect_mapped_pages(physical: &Physical, from: usize, to: usize, out: &mut Vec<(usize, [usize; 2])>) {
     let first = physical
         .views
         .range(..=from)
@@ -1127,13 +1134,20 @@ fn mapped_pages(from: usize, to: usize, out: &mut Vec<(usize, [usize; 2])>) -> b
         .map_or(from, |(&base, _)| base);
     for (&base, (len, slice)) in physical.views.range(first..to) {
         let section = Arc::as_ptr(&slice.section) as usize;
-        let mut at = if base < from { base + (from - base).next_multiple_of(PAGE) } else { base };
-        while at < (base + len).min(to) {
-            out.push((at, [section, slice.index + (at - base) / PAGE]));
-            at += PAGE;
+        if *len == PAGE && base >= from {
+            out.push((base, [section, slice.index]));
+            continue;
         }
+        let start = from.saturating_sub(base).div_ceil(PAGE);
+        let end = (*len).min(to - base).div_ceil(PAGE);
+        // Keep the growth pattern of individual pushes. Starting with an
+        // odd-sized run can otherwise inflate every subsequent doubling.
+        let count = end.saturating_sub(start);
+        if count > out.capacity() - out.len() {
+            out.reserve((out.len() + count).next_power_of_two() - out.len());
+        }
+        out.extend((start..end).map(|i| (base + i * PAGE, [section, slice.index + i])));
     }
-    true
 }
 
 /// Whether every page of `pages` is shown at `base` on, page after page, by
@@ -2059,6 +2073,42 @@ mod joined_mapping_tests {
             table.views.insert(12 * PAGE, (size, slice()));
             assert!(!empty_clear(&table, 14 * PAGE, 1));
         }
+    }
+
+    #[test]
+    fn pool_page_runs_keep_the_push_capacity_for_repeated_views() {
+        let mut table = Physical::default();
+        let mut expected = Vec::new();
+        for i in 0..32 {
+            let base = (i * 25 + 1) * PAGE;
+            table.views.insert(base, (24 * PAGE, Slice { section: SECTION.clone(), index: 0 }));
+            for j in 0..24 {
+                expected.push((base + j * PAGE, [Arc::as_ptr(&SECTION) as usize, j]));
+            }
+        }
+        let mut pages = Vec::new();
+        collect_mapped_pages(&table, 0, 801 * PAGE, &mut pages);
+        assert_eq!(pages, expected);
+        assert!(pages.capacity() <= expected.capacity());
+    }
+
+    #[test]
+    fn pool_page_runs_clip_to_page_starts_and_append_across_holes() {
+        let mut table = Physical::default();
+        let section = Arc::as_ptr(&SECTION) as usize;
+        table.views.insert(PAGE, (5 * PAGE, Slice { section: SECTION.clone(), index: 12 }));
+        table.views.insert(9 * PAGE, (PAGE, Slice { section: SECTION.clone(), index: 1 }));
+        let mut out = vec![(0, [0, 0])];
+        collect_mapped_pages(&table, PAGE + 1, 4 * PAGE, &mut out);
+        collect_mapped_pages(&table, 4 * PAGE + 1, 5 * PAGE, &mut out);
+        collect_mapped_pages(&table, 5 * PAGE, 9 * PAGE + 1, &mut out);
+        assert_eq!(out, [
+            (0, [0, 0]),
+            (2 * PAGE, [section, 13]),
+            (3 * PAGE, [section, 14]),
+            (5 * PAGE, [section, 16]),
+            (9 * PAGE, [section, 1]),
+        ]);
     }
 
     #[test]
