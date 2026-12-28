@@ -475,10 +475,11 @@ unsafe impl Sync for Memory {}
 const MEMORY_ALIGN: usize = 64;
 /// The smallest size class of the pool: 4 KiB.
 const POOL_MIN_SHIFT: u32 = 12;
-/// The classes, 4 KiB to 2 GiB; a larger buffer is not pooled.
-const POOL_CLASSES: usize = 20;
 /// The most bytes the pool keeps for later buffers.
 const POOL_BYTES: usize = 128 << 20;
+/// Only round up to classes the pool can keep. Larger reads go straight
+/// to an allocation of the requested size, even with pooling enabled.
+const POOL_CLASSES: usize = (POOL_BYTES.ilog2() - POOL_MIN_SHIFT + 1) as usize;
 
 /// The class of a buffer of `len` bytes and its block's size; None past
 /// the largest.
@@ -604,8 +605,7 @@ fn trim_read_pool_in(pool: &Mutex<Pool>, mut release: impl FnMut(usize, usize)) 
     }
 }
 
-/// Buffers given a block from the pool, and given one of their own
-/// (diagnostics).
+/// Eligible reads served from the pool or allocated on a miss (diagnostics).
 static POOL_HITS: AtomicU64 = AtomicU64::new(0);
 static POOL_MISSES: AtomicU64 = AtomicU64::new(0);
 
@@ -5524,8 +5524,14 @@ mod read_pool_tests {
         assert_eq!(class_of(4096), Some((0, 4096)));
         assert_eq!(class_of(4097), Some((1, 8192)));
         assert_eq!(class_of(3 << 20), Some((10, 4 << 20)));
-        assert_eq!(class_of(1 << (12 + POOL_CLASSES - 1)), Some((POOL_CLASSES - 1, 1 << (12 + POOL_CLASSES - 1))));
-        assert_eq!(class_of((1 << (12 + POOL_CLASSES - 1)) + 1), None);
+        assert_eq!(class_of(POOL_BYTES), Some((POOL_CLASSES - 1, POOL_BYTES)));
+    }
+
+    #[test]
+    fn reads_beyond_the_pool_budget_skip_size_class_rounding() {
+        for len in [POOL_BYTES + 1, POOL_BYTES + 4096, 2 * POOL_BYTES, usize::MAX] {
+            assert_eq!(class_of(len), None);
+        }
     }
 
     #[test]
