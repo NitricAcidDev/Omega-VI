@@ -11241,7 +11241,11 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
     if (a.rt_write && (b.rt_read || b.rt_write)) || (b.rt_write && a.rt_read) {
         s.order = true;
     }
-    s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    // Only the unordered-pair counters consume this flag. Held copies
+    // alone never ask for a queue wait. Keep Touch::held for send ordering.
+    if cfg!(feature = "diagnostics") {
+        s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    }
     s
 }
 
@@ -27308,6 +27312,20 @@ mod lazy_touch_and_submit_tests {
     }
 
     #[test]
+    fn shared_holds_count_only_in_diagnostics_and_never_order_lists() {
+        let mut a = Touch::default();
+        let mut b = Touch::default();
+        a.held.insert(1);
+        b.reads.insert(2, TouchRanges::One((0, 8)));
+        assert!(!meet(&a, &b).held);
+        b.steps.insert(1, TouchRanges::One((0, 8)));
+        for shared in [meet(&a, &b), meet(&b, &a)] {
+            assert!(!shared.order && !shared.ranges && !shared.textures);
+            assert_eq!(shared.held, cfg!(feature = "diagnostics"));
+        }
+    }
+
+    #[test]
     fn range_conflicts_preserve_other_cross_queue_flags() {
         let mut a = Touch::default();
         let mut b = Touch::default();
@@ -27325,7 +27343,8 @@ mod lazy_touch_and_submit_tests {
         a.textures.insert(3, TexUse { write: false, bracket: false });
         b.textures.insert(3, TexUse { write: true, bracket: false });
         for shared in [meet(&a, &b), meet(&b, &a)] {
-            assert!(shared.order && shared.ranges && shared.held && shared.textures);
+            assert!(shared.order && shared.ranges && shared.textures);
+            assert_eq!(shared.held, cfg!(feature = "diagnostics"));
         }
     }
 
