@@ -410,14 +410,47 @@ impl Views {
             // Query the section once per source view. The threshold is per
             // block, since each alias can cover a different part of the run.
             let sec = offset / ALIAS_BLOCK as u64 + (from - base / ALIAS_BLOCK) as u64;
+            let limit = sec + (to - from) as u64;
             overlaps.clear();
-            index.each_overlapping(sec, sec + (to - from) as u64, |s, e, addr| {
+            // Enough full-length aliases suppress every block, even if
+            // partial aliases also overlap the range.
+            let mut full = 0;
+            index.each_overlapping(sec, limit, |s, e, addr| {
                 if addr != base {
                     overlaps.push((s, e, addr));
+                    if s <= sec && e >= limit {
+                        full += 1;
+                    }
                 }
-                true
+                full < fewer_than
             });
-            if overlaps.is_empty() {
+            if overlaps.is_empty() || full == fewer_than {
+                continue;
+            }
+            if overlaps.len() < fewer_than {
+                // Virtual views are disjoint. Base order is therefore
+                // address order for every subset of their blocks.
+                overlaps.sort_unstable_by_key(|&(_, _, addr)| addr);
+                if full == overlaps.len() {
+                    // Every block has the same aliases, shifted together.
+                    aliases.clear();
+                    aliases.extend(
+                        overlaps.iter().map(|&(s, _, addr)| addr + (sec - s) as usize * ALIAS_BLOCK),
+                    );
+                    for i in 0..to - from {
+                        for &addr in &aliases {
+                            each(addr + i * ALIAS_BLOCK);
+                        }
+                    }
+                } else {
+                    for cur in sec..limit {
+                        for &(s, e, addr) in &overlaps {
+                            if s <= cur && cur < e {
+                                each(addr + (cur - s) as usize * ALIAS_BLOCK);
+                            }
+                        }
+                    }
+                }
                 continue;
             }
             for i in 0..to - from {
@@ -584,6 +617,33 @@ mod tests {
             by_range(base + 16 * b, 4 * b, 64),
             (4..8).map(|i| base + i * b).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn full_aliases_shift_together_and_partial_ones_only_count_where_present() {
+        let mut v = Views::new();
+        let b = ALIAS_BLOCK;
+        let sec = 12;
+        // The lower address starts later in the section. Neither alias
+        // starts at the first queried block.
+        v.insert_view(40 * b, 8 * b, sec, (2 * b) as u64);
+        v.insert_view(20 * b, 6 * b, sec, (3 * b) as u64);
+        v.insert_view(60 * b, 16 * b, sec, 0);
+        let check = |v: &Views, threshold, expected: &[usize]| {
+            let mut got = Vec::new();
+            v.aliases_of_range(42 * b + 1, 3 * b - 1, threshold, |a| got.push(a / b));
+            assert_eq!(got, expected);
+        };
+        check(&v, 3, &[21, 64, 22, 65, 23, 66]);
+        check(&v, 2, &[]);
+        v.insert_view(80 * b, b, sec, (5 * b) as u64);
+        check(&v, 2, &[]);
+        check(&v, 3, &[21, 64, 23, 66]);
+        check(&v, 4, &[21, 64, 22, 65, 80, 23, 66]);
+        for i in 0..64 {
+            v.insert_view((90 + i) * b, b, sec, (5 * b) as u64);
+        }
+        check(&v, 64, &[21, 64, 23, 66]);
     }
 
     #[test]
