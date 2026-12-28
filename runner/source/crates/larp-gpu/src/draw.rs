@@ -2242,7 +2242,9 @@ const _: () = assert!(std::mem::size_of::<FedTableSrvEntry>() == 32);
 /// evicted range and run the dynamic slots out (#3971). The map keeps
 /// v0.7.6's one slot per range and list.
 struct FedTableSrvCache {
-    entries: Box<[[FedTableSrvEntry; 2]; 256]>,
+    // A pooled draw state can go its whole life without a fed view. Keep the
+    // 16 KiB table after its first insertion so resets stay allocation-free.
+    entries: Option<Box<[[FedTableSrvEntry; 2]; 256]>>,
     mru: [u8; 256],
     epoch: u16,
     /// `(heap, at, len)` -> `(slot, bias, shadow)`, cleared with the ways.
@@ -2252,7 +2254,7 @@ struct FedTableSrvCache {
 impl Default for FedTableSrvCache {
     fn default() -> Self {
         Self {
-            entries: Box::new([[FedTableSrvEntry::default(); 2]; 256]),
+            entries: None,
             mru: [0; 256],
             epoch: 1,
             spill: Default::default(),
@@ -2269,8 +2271,9 @@ impl FedTableSrvCache {
 
     #[inline]
     fn get(&mut self, key: (usize, u64, u32), in_bundle: bool) -> Option<(u32, u32)> {
+        let entries = self.entries.as_ref()?;
         let idx = Self::index(key);
-        let ways = &self.entries[idx];
+        let ways = &entries[idx];
         for (i, e) in ways.iter().enumerate() {
             if e.epoch == self.epoch && (e.heap, e.at, e.len) == key && (!in_bundle || e.shadow) {
                 let way = i as u8;
@@ -2298,7 +2301,12 @@ impl FedTableSrvCache {
     fn front(&mut self, key: (usize, u64, u32), slot: u32, bias: u32, shadow: bool) {
         let (heap, at, len) = key;
         let idx = Self::index(key);
-        let ways = &mut self.entries[idx];
+        #[cold]
+        fn allocate() -> Box<[[FedTableSrvEntry; 2]; 256]> {
+            Box::new([[FedTableSrvEntry::default(); 2]; 256])
+        }
+        let entries = self.entries.get_or_insert_with(allocate);
+        let ways = &mut entries[idx];
         let way = if ways[0].epoch == self.epoch && (ways[0].heap, ways[0].at, ways[0].len) == key {
             0
         } else if ways[1].epoch == self.epoch && (ways[1].heap, ways[1].at, ways[1].len) == key {
@@ -2318,7 +2326,9 @@ impl FedTableSrvCache {
         self.spill.clear();
         self.epoch = self.epoch.wrapping_add(1);
         if self.epoch == 0 {
-            self.entries.fill([FedTableSrvEntry::default(); 2]);
+            if let Some(entries) = &mut self.entries {
+                entries.fill([FedTableSrvEntry::default(); 2]);
+            }
             self.epoch = 1;
         }
     }
@@ -22237,7 +22247,7 @@ mod promoted_stage_cache_tests {
         state.begin_raw_list(1);
         let key = (7, 0x1004, 64);
         let cache = &mut state.fed_table_srv_cache;
-        assert_eq!(cache.entries.len(), 256);
+        assert!(cache.entries.is_none());
         cache.insert(key, 9, 4, false);
         assert_eq!(cache.get(key, false), Some((9, 4)));
         assert_eq!(cache.get(key, true), None);
@@ -22255,7 +22265,7 @@ mod promoted_stage_cache_tests {
         // A third colliding key evicts the LRU way (`key`), keeping `other` and `third`.
         cache.insert(third, 12, 8, true);
         let idx = FedTableSrvCache::index(key);
-        assert!(cache.entries[idx].iter().all(|e| (e.heap, e.at, e.len) != key));
+        assert!(cache.entries.as_ref().unwrap()[idx].iter().all(|e| (e.heap, e.at, e.len) != key));
         assert_eq!(cache.get(other, false), Some((11, 4)));
         assert_eq!(cache.get(third, true), Some((12, 8)));
         // #3971: the evicted range keeps its slot; the ways refill from the spill.
@@ -22282,6 +22292,26 @@ mod promoted_stage_cache_tests {
             reset(&mut state);
             assert_eq!(state.fed_table_srv_cache.get(key, false), None);
         }
+    }
+
+    #[test]
+    fn fed_table_srv_cache_allocates_once_on_first_insert() {
+        let mut cache = FedTableSrvCache::default();
+        let key = (7, 0x1004, 64);
+        assert_eq!(cache.get(key, false), None);
+        cache.epoch = u16::MAX;
+        cache.clear();
+        assert!(cache.entries.is_none());
+
+        cache.insert(key, 9, 4, true);
+        let table = cache.entries.as_ref().unwrap().as_ptr();
+        assert_eq!(cache.get(key, true), Some((9, 4)));
+        cache.clear();
+        assert_eq!(cache.get(key, false), None);
+        cache.insert(key, 10, 4, false);
+        assert_eq!(cache.entries.as_ref().unwrap().as_ptr(), table);
+        assert_eq!(cache.get(key, false), Some((10, 4)));
+        assert_eq!(cache.get(key, true), None);
     }
 
     #[test]
