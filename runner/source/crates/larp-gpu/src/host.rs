@@ -9812,7 +9812,7 @@ struct Deferred {
     copies: Vec<Step>,
     /// Sorted union of mirrored and fed GPU writes. Promoted
     /// bindings can check these without scanning every refresh and fill.
-    gpu_writes: Vec<(usize, usize)>,
+    gpu_writes: std::collections::VecDeque<(usize, usize)>,
     uploads: Vec<ID3D12Resource>,
     /// The bytes of `uploads` (counted in [`ALIVE`] while they are held).
     upload_bytes: u64,
@@ -9989,13 +9989,40 @@ impl Deferred {
             return;
         }
         let ranges = &mut self.gpu_writes;
-        let first = ranges.partition_point(|&(_, b)| b < address);
-        let after = first + ranges[first..].partition_point(|&(a, _)| a <= end);
-        if first == after {
-            ranges.insert(first, (address, end));
+        // Disjoint writes can arrive in either address order. Keep
+        // both ends cheap without moving the existing intervals.
+        let Some(last) = ranges.back_mut() else {
+            ranges.push_back((address, end));
+            return;
+        };
+        if address >= last.0 {
+            if address <= last.1 {
+                last.1 = last.1.max(end);
+            } else {
+                ranges.push_back((address, end));
+            }
+        } else if end < ranges[0].0 {
+            ranges.push_front((address, end));
         } else {
+            let first = ranges.partition_point(|&(_, b)| b < address);
+            if end < ranges[first].0 {
+                ranges.insert(first, (address, end));
+                return;
+            }
+            let after = ranges.partition_point(|&(a, _)| a <= end);
             ranges[first] = (address.min(ranges[first].0), end.max(ranges[after - 1].1));
             ranges.drain(first + 1..after);
+        }
+    }
+
+    fn touches_gpu_write(&self, from: usize, to: usize) -> bool {
+        // If the query starts before the end of the first slice, it
+        // cannot reach the second without also touching the first.
+        let (head, tail) = self.gpu_writes.as_slices();
+        if head.last().is_some_and(|&(_, end)| from < end) {
+            touches(head, from, to)
+        } else {
+            touches(tail, from, to)
         }
     }
 
@@ -10198,6 +10225,16 @@ impl<T> Reuse for Vec<T> {
     fn reuse(&mut self) {
         if self.capacity().saturating_mul(std::mem::size_of::<T>()) > KEEP_BYTES {
             *self = Vec::new();
+        } else {
+            self.clear();
+        }
+    }
+}
+
+impl<T> Reuse for std::collections::VecDeque<T> {
+    fn reuse(&mut self) {
+        if self.capacity().saturating_mul(std::mem::size_of::<T>()) > KEEP_BYTES {
+            *self = Self::new();
         } else {
             self.clear();
         }
@@ -11002,7 +11039,7 @@ impl Touch {
                             let (start, len) = shadow.span();
                             let (lo, hi) = (start as usize, start.saturating_add(len) as usize);
                             let first = deferred.gpu_writes.partition_point(|&(_, end)| end <= lo);
-                            for &(a, b) in &deferred.gpu_writes[first..] {
+                            for &(a, b) in deferred.gpu_writes.range(first..) {
                                 if a >= hi {
                                     break;
                                 }
@@ -12514,7 +12551,7 @@ pub(crate) fn coalesce_blocked<'a>(
         {
             let deferred = list.deferred();
             // Recording already maintains the union of GPU write ranges.
-            ranges.extend_from_slice(&deferred.gpu_writes);
+            ranges.extend(deferred.gpu_writes.iter().copied());
             for &(at, _, bytes) in &deferred.writes {
                 ranges.push((at, at.saturating_add(bytes)));
             }
@@ -20461,7 +20498,7 @@ impl HostList {
     /// destinations are already ordered with fills at submission.
     pub(crate) fn defers_gpu_write(&self, address: usize, len: usize) -> bool {
         self.has_dirty(DIRTY_GPU_WRITES)
-            && touches(&self.deferred().gpu_writes, address, address.saturating_add(len))
+            && self.deferred().touches_gpu_write(address, address.saturating_add(len))
     }
 
     /// A read back: once the list has run, `rows` rows of `row` bytes go
@@ -28325,16 +28362,35 @@ mod removal_report_tests {
     }
 
     #[test]
+    fn gpu_write_union_spans_both_sides_of_the_ring() {
+        let mut deferred = Deferred::default();
+        deferred.gpu_writes.reserve(8);
+        deferred.note_gpu_write(80, 4);
+        deferred.note_gpu_write(16, 4);
+        deferred.note_gpu_write(96, 4);
+        assert!(!deferred.gpu_writes.as_slices().1.is_empty());
+        assert!(deferred.touches_gpu_write(15, 17));
+        assert!(!deferred.touches_gpu_write(20, 80));
+        assert!(deferred.touches_gpu_write(20, 81));
+        deferred.note_gpu_write(40, 4);
+        deferred.note_gpu_write(20, 60);
+        assert_eq!(deferred.gpu_writes, [(16, 84), (96, 100)]);
+        assert!(!deferred.touches_gpu_write(84, 96));
+        deferred.clear();
+        assert!(!deferred.touches_gpu_write(16, 100));
+    }
+
+    #[test]
     fn deferred_gpu_write_ranges_preserve_gaps_and_reset() {
         let mut deferred = Deferred::default();
         for (address, len) in [(40, 8), (12, 4), (8, 4), (10, 2), (24, 0), (32, 12)] {
             deferred.note_gpu_write(address, len);
         }
         assert_eq!(deferred.gpu_writes, [(8, 16), (32, 48)]);
-        assert!(!touches(&deferred.gpu_writes, 16, 32));
-        assert!(!touches(&deferred.gpu_writes, 12, 12));
-        assert!(touches(&deferred.gpu_writes, 15, 32));
-        assert!(touches(&deferred.gpu_writes, 16, 33));
+        assert!(!deferred.touches_gpu_write(16, 32));
+        assert!(!deferred.touches_gpu_write(12, 12));
+        assert!(deferred.touches_gpu_write(15, 32));
+        assert!(deferred.touches_gpu_write(16, 33));
         deferred.note_gpu_write(14, 20);
         deferred.note_gpu_write(usize::MAX - 8, 16);
         assert_eq!(deferred.gpu_writes, [(8, 48), (usize::MAX - 8, usize::MAX)]);
