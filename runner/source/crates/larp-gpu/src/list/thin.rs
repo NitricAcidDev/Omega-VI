@@ -249,7 +249,7 @@ mod carriers {
     #[derive(Debug, PartialEq)]
     pub(super) struct Run {
         pub(super) onto: Option<usize>,
-        pub(super) slots: Vec<usize>,
+        pub(super) slots: smallvec::SmallVec<[usize; 2]>,
     }
 
     /// Places the free recordings of a submission. Each is in one run, the
@@ -291,7 +291,7 @@ mod carriers {
                     });
                     let (list_words, list_segments) = onto.map_or((words, 1), |(_, _, tail_words)| (tail_words + words, 2));
                     open = Some((kind, words, list_words, list_segments));
-                    runs.push(Run { onto: onto.map(|(slot, ..)| slot), slots: vec![i] });
+                    runs.push(Run { onto: onto.map(|(slot, ..)| slot), slots: smallvec::smallvec![i] });
                 }
             }
         }
@@ -4147,8 +4147,13 @@ impl Batch {
         }
         let mut firsts = Vec::new();
         let mut followed = crate::host::FastSet::<usize>::default();
+        // Keep the default segment limit inline. A wider run can grow
+        // the scratch once and reuse it for the rest of this submission.
+        let mut recs = smallvec::SmallVec::<[&Arc<Recording>; 32]>::new();
         for run in carriers::plan(&kinds, limits, parts) {
-            let recs: Vec<&Arc<Recording>> = run.slots.iter().filter_map(|&i| slots[i].as_ref()).collect();
+            recs.clear();
+            recs.reserve(run.slots.len());
+            recs.extend(run.slots.iter().filter_map(|&i| slots[i].as_ref()));
             let Some(&last) = recs.last() else { continue };
             // The open list before the run, if it is still to be had.
             let onto = run.onto.filter(|&tail| slots[tail].as_ref().is_some_and(|head| claim_tail(head.back())));
@@ -10030,7 +10035,7 @@ mod carrier_tests {
     }
 
     fn run(onto: Option<usize>, slots: &[usize]) -> Run {
-        Run { onto, slots: slots.to_vec() }
+        Run { onto, slots: smallvec::SmallVec::from_slice(slots) }
     }
 
     /// A recording as the title's close leaves it with the switch on: reset,
@@ -10088,6 +10093,14 @@ mod carrier_tests {
         // Nothing free, nothing placed.
         assert!(plan(&[Slot::Alone, Slot::Empty, tail(5)], &WIDE, 4).is_empty());
         assert!(plan(&[], &WIDE, 1).is_empty());
+    }
+
+    #[test]
+    fn short_runs_keep_slot_indices_inline_and_wide_runs_keep_their_order() {
+        let runs = plan(&[free(1); 5], &Limits { max_segments: 3, ..WIDE }, 1);
+        assert_eq!(runs, [run(None, &[0, 1, 2]), run(None, &[3, 4])]);
+        assert!(runs[0].slots.spilled());
+        assert!(!runs[1].slots.spilled());
     }
 
     #[test]
@@ -10343,6 +10356,28 @@ mod carrier_tests {
         // Not of this submission: still held for its own.
         assert!(held(&recs[6].inner).held && !recs[6].planned.load(Acquire));
         assert_eq!(recs[6].placer.load(Acquire), 0);
+    }
+
+    #[test]
+    fn placing_a_short_run_after_a_wide_one_does_not_link_their_chains() {
+        let queue = Mutex::new(ReadyQueue::new());
+        let recs: Vec<_> = (0..35).map(|_| held_recording(1)).collect();
+        let mut slots = slots_of(&recs);
+        slots.insert(33, None);
+        let placed = place(&slots, 7, &queue);
+        assert_eq!(placed.free_words, 35 * 8);
+        assert_eq!(held(&queue).queue.len(), 2);
+        for (i, rec) in recs.iter().enumerate() {
+            let end = if i < 33 { 32 } else { 34 };
+            let inner = held(&rec.inner);
+            assert!(Arc::ptr_eq(&inner.group_last.upgrade().unwrap(), &recs[end]));
+            assert_eq!(rec.chain_words.load(Relaxed), (end - i) as u64 * 8);
+            if i == end {
+                assert!(inner.chain.is_none());
+            } else {
+                assert!(Arc::ptr_eq(inner.chain.as_ref().unwrap(), &recs[i + 1]));
+            }
+        }
     }
 
     #[test]
