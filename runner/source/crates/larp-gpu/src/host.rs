@@ -4898,6 +4898,18 @@ fn mark_fields(dirty: &std::sync::atomic::AtomicU16, bits: u16) {
     }
 }
 
+/// A loaded handle already rests in a state that allows shader reads and copy
+/// sources. Until this list moves its first texture, there is no override to
+/// look up. Keep the bit set through close, even after moving a texture back.
+#[inline]
+fn own_target(dirty: &std::sync::atomic::AtomicU16, rest: u32, wanted: u32) -> Option<u32> {
+    if wanted & !rest == 0 {
+        return (dirty.load(Ordering::Relaxed) & DIRTY_AWAY != 0).then_some(rest);
+    }
+    mark_fields(dirty, DIRTY_AWAY);
+    Some(wanted)
+}
+
 /// Only the list owns this buffer. Drop the resource before returning its
 /// placement to the heap. Never hand out a detached resource reference.
 struct CardBudget<R = ID3D12Resource, S = crate::heaps::Tiles> {
@@ -19822,8 +19834,7 @@ impl HostList {
     fn own_use(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, wanted: u32) {
         let Some(rest) = copy.rest() else { return };
         let wanted = legal_for(copy.flags(), wanted);
-        let to = if wanted & !rest == 0 { rest } else { wanted };
-        self.mark_dirty(DIRTY_AWAY);
+        let Some(to) = own_target(&self.dirty, rest, wanted) else { return };
         let Some(from) = self.record.session().away(|away| {
             let at = away.iter().position(|(c, _)| std::sync::Arc::ptr_eq(c, copy));
             let from = at.map_or(rest, |at| away[at].1);
@@ -27316,6 +27327,21 @@ mod lazy_touch_and_submit_tests {
         for shared in [meet(&a, &b), meet(&b, &a)] {
             assert!(shared.order && shared.ranges && shared.held && shared.textures);
         }
+    }
+
+    #[test]
+    fn resting_reads_skip_the_lookup_only_until_the_first_move() {
+        let dirty = std::sync::atomic::AtomicU16::new(DIRTY_NAMED);
+        let rest = 0xc0 | 0x800; // shader read and copy source
+        assert_eq!(own_target(&dirty, rest, 0xc0), None);
+        assert_eq!(own_target(&dirty, rest, 0x800), None);
+        assert_eq!(dirty.load(Ordering::Relaxed), DIRTY_NAMED);
+
+        assert_eq!(own_target(&dirty, rest, 0x400), Some(0x400)); // copy destination
+        assert_eq!(own_target(&dirty, rest, 0xc0), Some(rest));
+        assert_eq!(own_target(&dirty, 0, 0), Some(0));
+        assert_eq!(dirty.swap(0, Ordering::Relaxed), DIRTY_NAMED | DIRTY_AWAY);
+        assert_eq!(own_target(&dirty, rest, rest), None);
     }
 
     #[test]
