@@ -22604,6 +22604,11 @@ impl Meter {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
             self.adaptive_wait_us += h_us[HITCH_ADAPTIVE_WAIT];
+            if crate::playtest::running() && !crate::pipeline::startup_active() {
+                // SAFETY: takes nothing; no window in front (null) is not the title's.
+                let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == hwnd;
+                crate::playtest::frame(dt_us, frame_draws, front);
+            }
             crate::reflex::frame_load(crate::reflex::Load {
                 gpu_wait_us: h_us[HITCH_GPU_WAIT],
                 present_us: h_us[HITCH_PRESENT],
