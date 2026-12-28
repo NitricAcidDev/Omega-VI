@@ -406,11 +406,80 @@ unsafe impl Sync for FrameSet {}
 struct SetInner {
     slots: Vec<u32>,
     resources: Vec<ID3D12Resource>,
-    /// Contiguous `(start, end, slot)` entries for cache-friendly scanning in
-    /// [`changed`] without chasing `Arc<Framed>` pointers.
-    ranges: Vec<(u64, u64, u32)>,
+    ranges: FrameRanges,
     /// Its views, by their place in the set (what a record carries).
     framed: Vec<Arc<Framed>>,
+}
+
+/// Views in insertion order. Only [`invalidate`] needs the bounds, so
+/// build them under the set lock on demand. Completed blocks never change.
+/// The partial tail can still grow and must always be checked.
+#[derive(Default)]
+struct FrameRanges {
+    entries: Vec<(u64, u64, u32)>,
+    bounds: Vec<(u64, u64)>,
+}
+
+impl FrameRanges {
+    const BLOCK: usize = 128;
+
+    fn push(&mut self, entry: (u64, u64, u32)) {
+        self.entries.push(entry);
+    }
+
+    /// Visit each matching slot once. Return the number of individual
+    /// ranges tested against the change for the staging counters.
+    fn meeting(
+        &mut self,
+        changes: impl Iterator<Item = (u64, u64)> + Clone,
+        mut visit: impl FnMut(u32),
+    ) -> u64 {
+        // Test a single buffer change directly, even for a scattered
+        // block whose bounds do not let us skip any entries.
+        let mut rest = changes;
+        let Some((start, end)) = rest.next() else { return 0 };
+        let more = rest.clone().next().is_some();
+        let meets = |from, to| {
+            (from < end && start < to) || (more && rest.clone().any(|(a, b)| from < b && a < to))
+        };
+        let mut scan = |entries: &[(u64, u64, u32)]| {
+            for &(from, to, slot) in entries {
+                if meets(from, to) {
+                    visit(slot);
+                }
+            }
+            entries.len() as u64
+        };
+        if self.entries.len() < 2 * Self::BLOCK {
+            return scan(&self.entries);
+        }
+        let blocks = self.entries.chunks_exact(Self::BLOCK);
+        if blocks.len() > self.bounds.len() {
+            self.bounds.reserve(blocks.len() - self.bounds.len());
+            for block in blocks.skip(self.bounds.len()) {
+                let mut lo = u64::MAX;
+                let mut hi = 0;
+                for &(from, to, _) in block {
+                    lo = lo.min(from);
+                    hi = hi.max(to);
+                }
+                self.bounds.push((lo, hi));
+            }
+        }
+        // Scan adjacent hits together, including the tail when possible.
+        let mut looked = 0;
+        let mut first = 0;
+        for (i, &(lo, hi)) in self.bounds.iter().enumerate() {
+            if !meets(lo, hi) {
+                let end = i * Self::BLOCK;
+                if first < end {
+                    looked += scan(&self.entries[first..end]);
+                }
+                first = end + Self::BLOCK;
+            }
+        }
+        looked + scan(&self.entries[first..])
+    }
 }
 
 /// Sets not yet ended, now (the slots they hold are counted from
@@ -521,7 +590,9 @@ impl Drop for FrameSet {
     /// The set ends: its slots answer no more (their owners cleared), and
     /// only then do they wait, with its views and resources ([`retire`]).
     fn drop(&mut self) {
-        let inner = std::mem::take(self.inner.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let SetInner { slots, resources, framed, ranges: _ } =
+            std::mem::take(self.inner.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let inner = EndedSet { slots, resources, framed };
         SETS[0].fetch_sub(1, Relaxed);
         // No list can name an empty set. Account for it as usual without
         // queuing one empty record per exited thread behind a live list.
@@ -594,6 +665,15 @@ impl Order {
     }
 }
 
+/// Only the owners wait for live lists. Leave the scan data out of the
+/// retirement queue, where even a single kept view pays the enum size.
+#[derive(Default)]
+struct EndedSet {
+    slots: Vec<u32>,
+    resources: Vec<ID3D12Resource>,
+    framed: Vec<Arc<Framed>>,
+}
+
 /// What ended and waits ([`retire`]): a kept view (its staged slot and host
 /// resource go when it is dropped, [`Staged`]), or a set of views of
 /// per-frame memory with its slots and resources. Dropped when the last
@@ -601,7 +681,7 @@ impl Order {
 /// resources let go then.
 enum Ended {
     Kept(#[allow(dead_code)] Arc<Kept>),
-    Set(SetInner),
+    Set(EndedSet),
 }
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Ended {}
@@ -609,7 +689,7 @@ unsafe impl Send for Ended {}
 impl Drop for Ended {
     fn drop(&mut self) {
         let Ended::Set(inner) = self else { return };
-        let SetInner { slots, resources, framed, ranges: _ } = std::mem::take(inner);
+        let EndedSet { slots, resources, framed } = std::mem::take(inner);
         SETS[2].fetch_add(1, Relaxed);
         SETS[3].fetch_add(slots.len() as u64, Relaxed);
         if let Some(heap) = heap()
@@ -986,16 +1066,14 @@ fn invalidate(ranges: impl Iterator<Item = (u64, u64)> + Clone, buffer: bool) {
         if !ranges.clone().any(|(start, end)| set.filter.may_meet(start, end)) {
             continue;
         }
-        let inner = set.inner.lock().unwrap_or_else(|e| e.into_inner());
-        count_n(N::LookedFramed, inner.ranges.len() as u64);
-        for &(from, to, slot) in &inner.ranges {
-            if ranges.clone().any(|(start, end)| from < end && start < to)
-                && heap.owner[slot as usize].compare_exchange(set.serial, 0, AcqRel, Relaxed).is_ok()
-            {
+        let mut inner = set.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let looked = inner.ranges.meeting(ranges.clone(), |slot| {
+            if heap.owner[slot as usize].compare_exchange(set.serial, 0, AcqRel, Relaxed).is_ok() {
                 moved_now();
                 count(N::Cleared);
             }
-        }
+        });
+        count_n(N::LookedFramed, looked);
     }
 }
 
@@ -4907,6 +4985,29 @@ pub(super) mod tests {
         assert!(e.view.load(Acquire).is_null());
         assert!(e.kept.lock().unwrap().is_none());
         assert!(!ranged.lock().unwrap().as_ref().is_some_and(|r| r.by_id.contains_key(&idx)));
+    }
+
+    #[test]
+    fn frame_range_blocks_skip_misses_and_follow_appends() {
+        let mut ranges = FrameRanges::default();
+        let n = FrameRanges::BLOCK as u32;
+        for i in 0..(3 * n - 1) {
+            let start = u64::from(i) * 16;
+            ranges.push((start, start + 8, i));
+        }
+        let mut hits = Vec::new();
+        let looked = ranges.meeting([(8, 17), (16, 24)].into_iter(), |slot| hits.push(slot));
+        assert_eq!(hits, [1]);
+        assert_eq!(looked, u64::from(2 * n - 1));
+
+        // Seal a block with a low address, then add a new tail at the top.
+        ranges.push((0, 9, 3 * n - 1));
+        ranges.push((u64::MAX - 1, u64::MAX, 3 * n));
+        hits.clear();
+        let changes = [(8, 9), (u64::MAX - 1, u64::MAX)];
+        let looked = ranges.meeting(changes.into_iter(), |slot| hits.push(slot));
+        assert_eq!(hits, [3 * n - 1, 3 * n]);
+        assert_eq!(looked, u64::from(2 * n + 1));
     }
 
     #[test]
