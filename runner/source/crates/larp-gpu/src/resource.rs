@@ -3692,7 +3692,13 @@ fn reap_evicted_held() {
     });
     if !pending.is_empty() {
         let mut queue = EVICTED_HELD.lock().unwrap_or_else(|e| e.into_inner());
-        queue.append(&mut pending);
+        // A copy can stay pinned across many frames. Reuse the snapshot
+        // unless new arrivals must come first or a burst left it sparse.
+        if queue.is_empty() && pending.capacity() <= pending.len().saturating_mul(2).max(4) {
+            std::mem::swap(&mut *queue, &mut pending);
+        } else {
+            queue.append(&mut pending);
+        }
         EVICTED_PENDING.store(true, Ordering::Release);
     }
 }
@@ -4242,6 +4248,9 @@ pub(crate) mod placed_unmap_tests {
         drop(last);
         assert!(!present(at));
         reap_evicted_held_tick();
+        let storage = EVICTED_HELD.lock().unwrap().as_ptr();
+        reap_evicted_held_tick();
+        assert_eq!(EVICTED_HELD.lock().unwrap().as_ptr(), storage);
         assert_eq!(texture_memory_summary()[3..], [1, copy.bytes]);
         assert!(EVICTED_HELD.lock().unwrap().iter().any(|held| held.get() == this));
         drop(copy);
