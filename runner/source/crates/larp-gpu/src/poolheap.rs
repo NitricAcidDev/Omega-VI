@@ -1407,37 +1407,86 @@ fn tile_layout(
     // Only whole members need a placement search. After that, the first
     // occurrence of a page is its canonical tile for reserved resources.
     let mut index: HashMap<[usize; 2], u32> = HashMap::new();
-    let mut on: Vec<Vec<usize>> = Vec::new();
+    // Whole members occupy contiguous intervals. Keep them in start
+    // order so a search can retire a prefix as its candidate advances.
+    let mut placed: Vec<(usize, usize, usize)> = Vec::new();
+    let mut high: usize = 0;
+    let mut dense = true;
+    let mut free = 0;
     let mut offsets = vec![0u64; n];
     let mut wholes: Vec<usize> = (0..n).filter(|&i| whole[i]).collect();
     wholes.sort_by_key(|&i| (std::cmp::Reverse(sizes[i].0), i));
+    let longest = wholes.first().map_or(0, |&i| tiles_of(i));
     for i in wholes {
         let (count, step) = (tiles_of(i), (sizes[i].1 / tile).max(1) as usize);
+        if count == 0 {
+            continue;
+        }
         let pages = &pages_of[i];
-        let takes = |at: usize| {
-            (0..count).all(|k| {
-                let t = at + k;
-                on.get(t).is_none_or(|there| {
-                    there.iter().all(|&j| {
-                        // Two missing pages are private tails, never a match.
-                        let other = t - (offsets[j] / tile) as usize;
-                        shares[i][j] && pages.get(k).is_some_and(|p| pages_of[j].get(other) == Some(p))
-                    })
-                })
-            })
+        // Until the first alignment hole, each tile below high has
+        // always been occupied. An overlapping first tile must match
+        // its exact page, whose first occurrence is then the earliest.
+        let lower = match pages.first().and_then(|p| index.get(p)) {
+            None => free,
+            Some(&t) if dense => t as usize,
+            Some(_) => 0,
         };
-        let mut at = 0;
-        while !takes(at) {
-            at += step;
-        }
-        if on.len() < at + count {
-            on.resize(at + count, Vec::new());
-        }
-        for k in 0..count {
-            on[at + k].push(i);
-            if let Some(&page) = pages.get(k) {
-                index.entry(page).or_insert((at + k) as u32);
+        let mut at = lower.next_multiple_of(step);
+        // No interval starting a full maximum length earlier can reach at.
+        let mut first = if at < high && at >= longest {
+            placed.partition_point(|&(start, _, _)| start <= at - longest)
+        } else {
+            0
+        };
+        'search: while at < high {
+            while first < placed.len() && placed[first].1 <= at {
+                first += 1;
             }
+            for &(start, end, j) in &placed[first..] {
+                if start >= at + count {
+                    break;
+                }
+                if end <= at {
+                    continue;
+                }
+                // No later start before this member ends can avoid it.
+                if !shares[i][j] || pages.is_empty() || pages_of[j].is_empty() {
+                    at = if step == 1 { end } else { end.next_multiple_of(step) };
+                    continue 'search;
+                }
+                // A shift may align the pages. Match the entire overlap,
+                // never two missing private tails, and recheck earlier
+                // overlaps whenever the candidate moves.
+                let lo = at.max(start);
+                let hi = (at + count).min(end);
+                if !pages.get(lo - at..hi - at).is_some_and(|p| pages_of[j].get(lo - start..hi - start) == Some(p)) {
+                    at += step;
+                    // Inside j, our first tile must match its page at the new start.
+                    while at >= start && at < end && pages_of[j].get(at - start) != pages.first() {
+                        at += step;
+                    }
+                    continue 'search;
+                }
+            }
+            break;
+        }
+        let slot = placed.partition_point(|&(start, _, _)| start <= at);
+        placed.insert(slot, (at, at + count, i));
+        // An unseen first page needs a free tile. If this placement
+        // covers the first hole, follow touching intervals to the next.
+        if at <= free && free < at + count {
+            free = at + count;
+            for &(start, end, _) in &placed[slot + 1..] {
+                if start > free {
+                    break;
+                }
+                free = free.max(end);
+            }
+        }
+        dense &= at <= high;
+        high = high.max(at + count);
+        for (k, &page) in pages.iter().take(count).enumerate() {
+            index.entry(page).or_insert((at + k) as u32);
         }
         offsets[i] = at as u64 * tile;
     }
@@ -1450,7 +1499,7 @@ fn tile_layout(
     }
     rest.sort_unstable();
     rest.dedup();
-    let mut top = on.len() as u32;
+    let mut top = high as u32;
     for page in rest {
         index.insert(page, top);
         top += 1;
@@ -2690,6 +2739,40 @@ mod tiled_layout_tests {
         check(vec![[0, 1], [0, 2]], 2, 0); // identical pages
         check(vec![[0, 1], [0, 2]], 3, 3); // identical pages but private tails
         check(vec![], 2, 2); // detached despite a stale pairwise permission
+    }
+
+    #[test]
+    fn whole_placement_checks_holes_alignment_and_shifted_overlaps() {
+        let t = PAGE as u64;
+        let sizes = [(5 * t, t), (4 * t, 4 * t), (3 * t, t), (2 * t, 2 * t)];
+        let mut pages = [vec![], vec![], vec![], vec![]];
+        let mut shares = vec![vec![false; 4]; 4];
+        let (offsets, _, top) = tile_layout(&sizes, &[true; 4], &pages, &shares);
+        assert_eq!(offsets, [0, 8 * t, 5 * t, 12 * t]);
+        assert_eq!(top, 14);
+
+        // The first occurrence of this page is at 8. A second copy
+        // fits in the earlier hole. Reserved tiles still use the first.
+        pages[1].push([0, 42]);
+        pages[2].push([0, 42]);
+        pages[3].push([0, 42]);
+        shares[2][1] = true;
+        let (offsets, maps, top) = tile_layout(&sizes, &[true, true, true, false], &pages, &shares);
+        assert_eq!(offsets, [0, 8 * t, 5 * t, 0]);
+        assert_eq!(maps[3].as_deref(), Some(&[8, 12][..]));
+        assert_eq!(top, 13);
+
+        // A shared prefix of the first member is legal at 0. The
+        // second member then forces a shift, invalidating that match.
+        pages[0] = (0..5).map(|p| [0, p]).collect();
+        pages[1] = pages[0][..4].to_vec();
+        pages[2] = pages[0][..3].to_vec();
+        shares[2][1] = false;
+        shares[1][0] = true;
+        shares[2][0] = true;
+        let (offsets, _, top) = tile_layout(&sizes, &[true; 4], &pages, &shares);
+        assert_eq!(offsets, [0, 0, 5 * t, 8 * t]);
+        assert_eq!(top, 10);
     }
 
     #[test]
