@@ -184,7 +184,8 @@ struct Group {
     rank: usize,
     hosted: Arc<Hosted>,
     name: Option<Name>,
-    handles: Vec<Member>,
+    // Loaded textures have one handle. Only aliases need a separate allocation.
+    handles: smallvec::SmallVec<[Member; 1]>,
 }
 
 struct Member {
@@ -275,7 +276,10 @@ fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Op
         guard = caller.acquire_read(lock)?;
     }
     let m = guard.as_ref()?;
-    let mut groups: HashMap<*const Hosted, Group> = HashMap::new();
+    // Keep the groups in scan order until filtering. Map growth then moves only
+    // pointers and indices, even with the first member stored inline.
+    let mut groups: HashMap<*const Hosted, usize> = HashMap::new();
+    let mut order = Vec::new();
     let mut blocked = HashSet::new();
     for (index, slot) in m.slots.iter().enumerate() {
         let Some(r) = slot.record.as_ref() else {
@@ -292,14 +296,22 @@ fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Op
             blocked.insert(key);
             continue;
         }
-        let group = groups.entry(key).or_insert_with(|| Group {
-            rank: at,
-            hosted: hosted.clone(),
-            name: r.shown_name,
-            handles: Vec::new(),
+        let pos = *groups.entry(key).or_insert_with(|| {
+            order.push(Group {
+                rank: at,
+                hosted: hosted.clone(),
+                name: r.shown_name,
+                handles: Default::default(),
+            });
+            order.len() - 1
         });
+        let group = &mut order[pos];
         if group.name != r.shown_name {
             blocked.insert(key);
+        }
+        if group.handles.len() == 1 {
+            // Match the original Vec's first allocation when a second handle arrives.
+            group.handles.reserve(3);
         }
         group.handles.push(Member {
             handle: handle_of(index as u32, slot.generation),
@@ -307,14 +319,13 @@ fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Op
             row_epoch: r.loaded.as_ref().map(|l| l.row_epoch),
         });
     }
-    let mut order: Vec<_> = groups
-        .into_iter()
-        .filter(|(key, group)| !blocked.contains(key) && users_all_shown(&m.store, group))
-        .map(|(_, group)| group)
-        .collect();
+    order.retain(|group| {
+        !blocked.contains(&Arc::as_ptr(&group.hosted)) && users_all_shown(&m.store, group)
+    });
     drop(guard);
+    drop(groups);
     // Keep the continuation after a full refusal budget stable even
-    // though the map groups aliases in arbitrary iteration order.
+    // when slots from several heaps interleave.
     order.sort_unstable_by_key(|group| (group.rank, group.handles[0].handle));
     Some(order)
 }
@@ -642,7 +653,7 @@ mod refusal_tests {
             rank,
             hosted: hosted.clone(),
             name: None,
-            handles: Vec::new(),
+            handles: Default::default(),
         }).collect()
     }
 

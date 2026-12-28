@@ -73,6 +73,37 @@ fn plan(m: Mips) -> (Mips, Placement) {
 }
 
 #[test]
+fn single_handle_stays_inline_and_aliases_keep_scan_order() {
+    for (count, loaded) in [(1, true), (1, false), (2, false), (9, false)] {
+        let (m, _, handles) = fixture(count, loaded);
+        let (mut m, p) = plan(m);
+        assert_eq!(p.source.handles.spilled(), count > 1);
+        assert!(p.source.handles.iter().map(|member| member.handle).eq(handles));
+        assert!(still_movable(&mut m, &p.source));
+    }
+}
+
+#[test]
+fn interleaved_aliases_stay_together_and_filter_as_a_group() {
+    let (mut m, _, handles) = fixture(2, false);
+    let (mut other, _, _) = fixture(1, true);
+    let last = insert(&mut m, other.slots[0].record.take().unwrap());
+    m.slots.swap(1, 2);
+    let lock = RwLock::new(Some(m));
+    let order = candidates(&lock, &[7], Caller::Worker).unwrap();
+    assert_eq!(order.len(), 2);
+    assert!(order[0].handles.iter().map(|m| m.handle).eq([handles[0], last]));
+    assert_eq!(order[1].handles[0].handle, handles[1]);
+
+    let mut m = lock.into_inner().unwrap().unwrap();
+    m.store.by_name.get_mut(&NAME).unwrap().users += 1;
+    let lock = RwLock::new(Some(m));
+    let order = candidates(&lock, &[7], Caller::Submission).unwrap();
+    assert_eq!(order.len(), 1);
+    assert_eq!(order[0].handles[0].handle, handles[1]);
+}
+
+#[test]
 fn shared_texture_has_one_copy_and_switches_every_handle_and_store_together() {
     let (m, old, handles) = fixture(3, false);
     let (mut m, p) = plan(m);
@@ -243,7 +274,7 @@ fn calm_compaction_slices_and_submission_deadline_bound_work_and_allow_concurren
             rank: 0,
             hosted: Hosted::for_compaction_test(7),
             name: None,
-            handles: Vec::new(),
+            handles: Default::default(),
         })
         .collect();
     let expired = Limits {
@@ -265,7 +296,7 @@ fn per_look_limits_include_abandoned_placements_but_exclude_unsupported_formats(
                 rank: 0,
                 hosted: Hosted::for_compaction_test(7),
                 name: None,
-                handles: Vec::new(),
+                handles: Default::default(),
             })
             .collect()
     };
