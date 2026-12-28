@@ -2204,6 +2204,9 @@ fn promoted_take(got: crate::descriptor::stage::Got, steady_out: &mut bool) -> O
 #[derive(Default)]
 struct HeldRawBufs {
     ids: [usize; 4],
+    // Remember the last eviction so five owners with changing views
+    // cannot miss on every call. This ID also borrows its lifetime from held.
+    evicted: usize,
     next: usize,
 }
 
@@ -2212,7 +2215,12 @@ impl HeldRawBufs {
     fn hold(&mut self, id: usize, retain: impl FnOnce()) {
         debug_assert_ne!(id, 0);
         if !self.ids.contains(&id) {
-            retain();
+            // Advance the same four-entry FIFO even on a saved hold, so
+            // skipping a retain cannot create new misses later in the list.
+            if id != self.evicted {
+                retain();
+            }
+            self.evicted = self.ids[self.next];
             self.ids[self.next] = id;
             self.next = (self.next + 1) & 3;
         }
@@ -22394,6 +22402,38 @@ mod promoted_stage_cache_tests {
     }
 
     #[test]
+    fn held_raw_bufs_remembers_the_last_eviction_until_reset() {
+        let mut held = HeldRawBufs::default();
+        let mut owners = Vec::new();
+        for id in (1..=5).cycle().take(512) {
+            held.hold(id, || owners.push(id));
+        }
+        assert_eq!(owners, [1, 2, 3, 4, 5]);
+        // After 512 writes the last four were 4, 5, 1, 2.
+        held.hold(6, || owners.push(6));
+        held.hold(4, || panic!("last eviction"));
+        held.hold(3, || owners.push(3));
+        assert_eq!(owners, [1, 2, 3, 4, 5, 6, 3]);
+    }
+
+    #[test]
+    fn held_raw_bufs_saved_holds_still_advance_the_fifo() {
+        // Treating the evicted ID as a normal hit can cause extra misses later.
+        let mut held = HeldRawBufs::default();
+        let mut fifo = [0; 4];
+        let mut next = 0;
+        for id in [1, 2, 3, 4, 5, 1, 2, 3, 6, 1, 2, 3, 4, 5, 6] {
+            let miss = !fifo.contains(&id);
+            if miss {
+                fifo[next] = id;
+                next = (next + 1) % fifo.len();
+            }
+            held.hold(id, || assert!(miss));
+            assert_eq!(held.ids, fifo);
+        }
+    }
+
+    #[test]
     fn held_raw_bufs_dedups_within_list_and_clears_on_reset_and_rollback() {
         let mut state = State::default();
         let mut holds = Vec::new();
@@ -22405,8 +22445,13 @@ mod promoted_stage_cache_tests {
         state.begin_raw_list(1);
         state.held_raw_bufs.hold(5, || panic!("same list"));
         for reset in LIST_RESETS {
+            for id in 1..=5 {
+                state.held_raw_bufs.hold(id, || {});
+            }
+            assert_ne!(state.held_raw_bufs.evicted, 0);
             reset(&mut state);
             assert_eq!(state.held_raw_bufs.ids, [0; 4]);
+            assert_eq!(state.held_raw_bufs.evicted, 0);
             state.held_raw_bufs.hold(5, || holds.push(5));
             state.held_raw_bufs.hold(5, || panic!("second hold"));
         }
