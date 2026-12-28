@@ -305,6 +305,20 @@ impl Views {
             return (false, false);
         };
         let view = (len, section, offset);
+        // Above the last covered byte there is no view to replace or
+        // right neighbour to join. The section can still alias another
+        // mapping, so register it and notify the guards as usual.
+        if let Some(mut last) = self.spans.last_entry()
+            && *last.get() <= at
+        {
+            if *last.get() == at {
+                last.insert(end);
+            } else {
+                self.spans.insert(at, end);
+            }
+            self.views.insert(at, view);
+            return (true, self.add_index(at, view));
+        }
         // A same-size replacement changes reverse lookups but not coverage.
         if let Some(old) = self.views.get_mut(&at).filter(|old| old.0 == len) {
             let old = std::mem::replace(old, view);
@@ -322,7 +336,7 @@ impl Views {
     /// Forget every touching view, including one starting before the cut.
     fn remove_views(&mut self, at: usize, len: usize) -> bool {
         let end = at.saturating_add(len);
-        if at >= end || self.views.is_empty() {
+        if at >= end || self.spans.last_key_value().is_none_or(|(_, &stop)| stop <= at) {
             return false;
         }
         let mut changed = false;
@@ -779,6 +793,27 @@ mod tests {
         println!(
             "{views_n} views of {blocks} blocks, each shown at {shown_at} addresses: by block {old:?}, by range {new:?} ({n} aliases)"
         );
+    }
+
+    #[test]
+    fn appends_keep_alias_notifications_and_follow_the_current_end() {
+        let mut v = Views::new();
+        let b = ALIAS_BLOCK;
+        assert_eq!(v.insert_view(0, b, 1, 0), (true, false));
+        assert!(!v.remove_views(b, b));
+        assert_eq!(v.insert_view(b, b, 1, 0), (true, true));
+        assert_eq!(v.aliases_of_block(0), [b]);
+        assert_eq!(v.spans, BTreeMap::from([(0, 2 * b)]));
+
+        assert_eq!(v.insert_view(3 * b, b, 1, b as u64), (true, false));
+        assert!(!v.contains_span(0, 4 * b));
+        assert_eq!(v.insert_view(2 * b, b, 1, 0), (true, true));
+        assert_eq!(v.spans, BTreeMap::from([(0, 4 * b)]));
+        assert!(v.remove_views(3 * b - 1, usize::MAX));
+        assert_eq!(v.spans, BTreeMap::from([(0, 2 * b)]));
+        assert_eq!(v.insert_view(2 * b, b, 1, b as u64), (true, false));
+        assert_eq!(v.insert_view(2 * b, b, 1, 0), (false, true));
+        assert_eq!(v.aliases_of_block(b), [0, 2 * b]);
     }
 
     #[test]
