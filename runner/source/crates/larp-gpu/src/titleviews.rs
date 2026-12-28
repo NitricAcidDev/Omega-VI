@@ -52,6 +52,11 @@ struct SectionIndex {
     /// True once any two indexed views in this section overlap in section-block
     /// space; cleared whenever `count <= 1`.
     has_overlap: bool,
+    /// Exclusive upper bound for indexed blocks. Removing a view can
+    /// leave this too high, but never too low.
+    high_end: u64,
+    /// A live view is known to cover the block just below high_end.
+    end_live: bool,
 }
 
 impl SectionIndex {
@@ -79,16 +84,19 @@ impl SectionIndex {
     /// Inserts an aligned view and returns whether it overlapped an existing one.
     fn insert(&mut self, sec_block: u64, view_at: usize, block_count: usize) -> bool {
         debug_assert!(block_count > 0);
+        let end = sec_block.saturating_add(block_count as u64);
+        // A new run starting at the bound is disjoint. A repeated mapping
+        // that covers a known live last block is definitely an alias.
         let mut overlaps = false;
-        if self.count > 0 {
-            self.each_overlapping(
-                sec_block,
-                sec_block.saturating_add(block_count as u64),
-                |_, _, _| {
+        if sec_block < self.high_end {
+            if self.end_live && end >= self.high_end {
+                overlaps = true;
+            } else {
+                self.each_overlapping(sec_block, end, |_, _, _| {
                     overlaps = true;
                     false
-                },
-            );
+                });
+            }
             self.has_overlap |= overlaps;
         }
         let class = block_count.ilog2() as u8;
@@ -106,15 +114,28 @@ impl SectionIndex {
             }
         };
         self.count += usize::from(inserted);
+        if end >= self.high_end {
+            self.high_end = end;
+            self.end_live = true;
+        } else if !inserted {
+            // Replacing a longer entry might have retired the last block.
+            self.end_live = false;
+        }
         overlaps
     }
 
     fn remove(&mut self, sec_block: u64, view_at: usize, block_count: usize) {
         let class = block_count.ilog2() as u8;
         if let Ok(i) = self.classes.binary_search_by_key(&class, |&(c, _)| c)
-            && self.classes[i].1.remove(&(sec_block, view_at)).is_some()
+            && let Some(removed) = self.classes[i].1.remove(&(sec_block, view_at))
         {
             self.count -= 1;
+            if sec_block.saturating_add(removed as u64) == self.high_end {
+                self.end_live = false;
+            }
+            if self.count == 0 {
+                self.high_end = 0;
+            }
             if self.classes[i].1.is_empty() {
                 self.classes.remove(i);
             }
@@ -852,6 +873,33 @@ mod tests {
         assert_eq!(v.aliases_of_block(63 * b), [92 * b, 110 * b]);
         assert!(v.remove_views(b, 130 * b));
         assert!(v.by_section.is_empty() && v.spans.is_empty());
+    }
+
+    #[test]
+    fn section_end_rechecks_retired_aliases_and_earlier_blocks() {
+        let mut index = SectionIndex::default();
+        let b = ALIAS_BLOCK;
+        assert!(!index.insert(0, b, 7));
+        assert!(!index.insert(7, 8 * b, 3));
+        assert!(index.insert(9, 12 * b, 2));
+        assert!(index.insert(9, 16 * b, 2));
+        index.remove(9, 12 * b, 2);
+        assert!(index.insert(10, 20 * b, 1));
+        index.remove(9, 16 * b, 2);
+        index.remove(10, 20 * b, 1);
+
+        // The old upper bound is now in a hole. A view reaching only
+        // the retired block must not trigger a guard notification.
+        assert!(!index.insert(10, 24 * b, 1));
+        assert!(index.insert(6, 28 * b, 1));
+        assert_eq!(index.aliases_at(6, 28 * b), [7 * b]);
+        assert!(!index.insert(11, 32 * b, 16));
+        assert!(index.insert(26, 52 * b, 1));
+
+        // A shorter replacement in the same size class drops the end.
+        assert!(!index.insert(32, 64 * b, 7));
+        assert!(index.insert(32, 64 * b, 4));
+        assert!(!index.insert(38, 72 * b, 1));
     }
 
     #[test]
