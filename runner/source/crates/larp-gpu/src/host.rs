@@ -4398,11 +4398,47 @@ pub(crate) fn amd_test_device() -> windows::core::Result<ID3D12Device> {
 #[test]
 fn indirect_budget_rejects_removed_fences_before_landing() {
     let line = [Some((0, 2)), None, Some((1, 5)), Some((0, 2))];
-    assert_eq!(landable(&line, [1, 5]), Some(0));
-    assert_eq!(landable(&line, [2, 4]), Some(2));
-    assert_eq!(landable(&line, [2, 5]), Some(4));
-    assert_eq!(landable(&line, [u64::MAX, 5]), None);
-    assert_eq!(landable(&line, [2, u64::MAX]), None);
+    assert_eq!(landable(line, [1, 5]), Some(0));
+    assert_eq!(landable(line, [2, 4]), Some(2));
+    assert_eq!(landable(line, [2, 5]), Some(4));
+    assert_eq!(landable(line, [u64::MAX, 5]), None);
+    assert_eq!(landable(line, [2, u64::MAX]), None);
+}
+
+#[test]
+fn relay_stops_at_first_wait_and_reuses_the_empty_batch() {
+    let fences = [None, Some((1, 7)), Some((0, 2))];
+    let mut inspected = 0;
+    assert_eq!(landable(fences.into_iter().inspect(|_| inspected += 1), [2, 6]), Some(1));
+    assert_eq!(inspected, 2);
+    let mut pending = vec![1, 2, 3];
+    let mut ready = Vec::with_capacity(4);
+    let spare = ready.as_ptr();
+    let original = pending.as_ptr();
+    take_landed(&mut pending, 1, &mut ready);
+    assert_eq!(ready, [1]);
+    assert_eq!(pending, [2, 3]);
+    assert_eq!(ready.as_ptr(), spare);
+    ready.clear();
+    take_landed(&mut pending, 2, &mut ready);
+    assert_eq!(ready, [2, 3]);
+    assert_eq!(ready.as_ptr(), original);
+    assert!(pending.is_empty());
+    assert_eq!(pending.as_ptr(), spare);
+
+    let mut cold = Vec::new();
+    take_landed(&mut ready, 2, &mut cold);
+    assert_eq!(cold, [2, 3]);
+    assert!(ready.is_empty());
+    assert_eq!(ready.as_ptr(), original);
+
+    let mut burst = Vec::with_capacity(64);
+    burst.push(9);
+    let before = burst.capacity();
+    take_landed(&mut burst, 1, &mut ready);
+    assert_eq!(ready, [9]);
+    assert!(burst.is_empty());
+    assert_eq!(burst.capacity(), before);
 }
 
 #[cfg(test)]
@@ -10569,11 +10605,22 @@ fn inflight_tickets_landed(plans: &[&CardPlan]) {
 /// earlier one, whichever queue each ran on, and what follows a flight (its
 /// bottom-of-pipe writes, signals) never before the flight.
 /// A removed device reports MAX, which proves no flight is safe to recycle.
-fn landable(line: &[Option<(usize, u64)>], completed: [u64; 2]) -> Option<usize> {
+fn landable(line: impl IntoIterator<Item = Option<(usize, u64)>>, completed: [u64; 2]) -> Option<usize> {
     if completed.contains(&u64::MAX) {
         return None;
     }
-    Some(line.iter().position(|f| f.is_some_and(|(q, f)| f > completed[q])).unwrap_or(line.len()))
+    Some(line.into_iter().take_while(|f| f.is_none_or(|(q, f)| f <= completed[q])).count())
+}
+
+// A small landing between bursts must not shrink the producer buffer.
+// Swap only when the whole line is ready and its capacity is covered.
+fn take_landed<T>(pending: &mut Vec<T>, n: usize, ready: &mut Vec<T>) {
+    debug_assert!(ready.is_empty());
+    if n == pending.len() && ready.capacity() >= pending.capacity() {
+        std::mem::swap(pending, ready);
+    } else {
+        ready.extend(pending.drain(..n));
+    }
 }
 
 /// For one plan of copies in the card's memory, with [`late`]: `flags`
@@ -13110,6 +13157,7 @@ fn relay_worker() {
         fail(format_args!("no event for the thread that lands submissions sent ahead"));
     };
     let mut fetch: Option<RelayFetch> = None;
+    let mut ready = Vec::new();
     loop {
         let next = {
             let mut line = line();
@@ -13119,17 +13167,13 @@ fn relay_worker() {
                     line = RELAY_MOVED.wait(line).unwrap_or_else(|e| e.into_inner());
                     continue;
                 }
-                let fences: Vec<Option<(usize, u64)>> = line
-                    .line
-                    .iter()
-                    .map(|l| match l {
-                        Late::Run(flight) => Some((flight.queue, flight.fence)),
-                        _ => None,
-                    })
-                    .collect();
+                let mut fences = line.line.iter().map(|l| match l {
+                    Late::Run(flight) => Some((flight.queue, flight.fence)),
+                    _ => None,
+                });
                 // SAFETY: plain queries.
                 let completed = host.fences.each_ref().map(|f| unsafe { f.GetCompletedValue() });
-                let Some(n) = landable(&fences, completed) else {
+                let Some(n) = landable(fences.clone(), completed) else {
                     // Never hold LINE during a driver query, a wait for the
                     // thread that reports, or logging.
                     drop(line);
@@ -13139,22 +13183,23 @@ fn relay_worker() {
                 };
                 if n == 0 {
                     // The first thing is a flight the card has not run.
-                    break Err(fences[0].unwrap_or((crate::queues::GRAPHICS, 0)));
+                    break Err(fences.next().flatten().unwrap_or((crate::queues::GRAPHICS, 0)));
                 }
                 line.settling = true;
-                let items: Vec<Late> = line.line.drain(..n).collect();
-                line.in_hand = items
-                    .iter()
-                    .filter_map(|l| match l {
-                        Late::Write(at, what, bytes, _) => Some((*at, *what, *bytes)),
-                        _ => None,
-                    })
-                    .collect();
-                break Ok(items);
+                take_landed(&mut line.line, n, &mut ready);
+                debug_assert!(line.in_hand.is_empty());
+                line.in_hand.extend(ready.iter().filter_map(|l| match l {
+                    Late::Write(at, what, bytes, _) => Some((*at, *what, *bytes)),
+                    _ => None,
+                }));
+                break Ok(());
             }
         };
         match next {
-            Ok(items) => host.relay_land(items, &mut fetch),
+            Ok(()) => {
+                host.relay_land(&mut ready, &mut fetch);
+                ready.reuse();
+            }
             Err((queue, target)) => {
                 let waiting = std::time::Instant::now();
                 // SAFETY: the flight's queue's fence and this thread's event.
@@ -16742,12 +16787,12 @@ impl Host {
     /// then, in the line's order, each flight's read-backs, its
     /// bottom-of-pipe writes and the fence signals behind it. Title memory
     /// is complete before the title is told anything.
-    fn relay_land(&self, items: Vec<Late>, fetch: &mut Option<RelayFetch>) {
+    fn relay_land(&self, items: &mut Vec<Late>, fetch: &mut Option<RelayFetch>) {
         let _zone = larp_tracy::zone!("relay: land flights");
         let landing = std::time::Instant::now();
         let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::RelayLand);
         {
-            let flights = flights_of(&items);
+            let flights = flights_of(items);
             if !flights.is_empty() {
                 if let (_, Some(removed)) = removal_check(self) {
                     // A removed device's fences read as reached (vkd3d-proton
@@ -16784,7 +16829,7 @@ impl Host {
         // In the order given: what tells the title the card is done.
         let mut last = 0;
         let mut landed = Vec::new();
-        for item in items {
+        for item in items.drain(..) {
             match item {
                 Late::Run(mut flight) => {
                     last = flight.number;
@@ -16827,7 +16872,7 @@ impl Host {
                 let waiting: usize = kept.iter().map(|(_, lists, _)| lists.len()).sum();
                 LAND_STATS[0].fetch_max(waiting as u64, Ordering::Relaxed);
             }
-            in_hand.clear();
+            in_hand.reuse();
             // What is still in the air, from the flights that are.
             written.clear();
             by_copy.clear();
