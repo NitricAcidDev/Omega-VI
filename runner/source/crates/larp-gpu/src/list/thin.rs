@@ -3505,6 +3505,16 @@ fn prefix_flush() -> bool {
     *ENABLED.get_or_init(|| default_on_flag(std::env::var("LARP_THIN_PREFIX_FLUSH").ok().as_deref()))
 }
 
+/// Workers can finish lists while the batch closes or waits its turn.
+/// Keep every submission slot, but skip completed ends before sorting and
+/// ranking a burst. The usual all-live case checks just the two ends.
+fn promotion_window(pending: &mut [Arc<Recording>]) -> &mut [Arc<Recording>] {
+    let start = pending.iter().position(|r| !r.done()).unwrap_or(pending.len());
+    let rest = &mut pending[start..];
+    let end = rest.iter().rposition(|r| !r.done()).map_or(0, |i| i + 1);
+    &mut rest[..end]
+}
+
 // Adapted from Tequila v0.2.0. Only reorder translation work, never the
 // submission slots. Cache each key once as workers advance during the sort.
 fn promote_pending(
@@ -3532,10 +3542,14 @@ fn promote_pending_under(
     let wake = |ready: &ReadyQueue, promoted: usize| {
         if reserve.constrained() { ready.takers(room) } else { promoted.min(ready.idle) }
     };
+    // Choose the queue algorithm before trimming. Even a small remainder
+    // of a burst gets one queue walk under READY.
+    let burst = pending.len() >= 16;
+    let pending = if burst { promotion_window(pending) } else { pending };
     if pending.len() > 1 && (by_size || pending.iter().any(|r| r.kind != 0)) {
         pending.sort_by_cached_key(|r| std::cmp::Reverse(work_key(r, by_size)));
     }
-    if pending.len() >= 16 {
+    if burst && !pending.is_empty() {
         // Pending holds the pointers live. Rank duplicates by their first slot.
         let mut ranks = crate::host::FastMap::default();
         ranks.reserve(pending.len());
@@ -6452,6 +6466,39 @@ mod scheduler_tests {
             assert!(Arc::ptr_eq(&ready.queue[0], expected[1]));
             assert!(Arc::ptr_eq(&ready.queue[1], expected[2]));
             assert!(Arc::ptr_eq(&ready.queue[2], &other));
+        }
+    }
+
+    #[test]
+    fn burst_promotion_trims_only_finished_ends() {
+        let mut pending: Vec<_> = (0..64).map(|_| job(true)).collect();
+        let original = pending.clone();
+        for rec in &pending {
+            rec.done.store(true, Release);
+        }
+        let empty = Mutex::new(ReadyQueue::new());
+        let (first, wake) = promote_pending(&mut pending, &empty, true, true);
+        assert!(first.is_none() && wake == 0);
+
+        // Two live records surround an already finished one.
+        let (a, b) = (job(true), job(true));
+        pending[20] = a.clone();
+        pending[22] = b.clone();
+        a.handed_words.store(1, Release);
+        b.handed_words.store(2, Release);
+        let queue = Mutex::new(ReadyQueue {
+            queue: VecDeque::from([a.clone(), b.clone()]),
+            idle: 2,
+            ..ReadyQueue::new()
+        });
+        let (first, wake) = promote_pending(&mut pending, &queue, true, false);
+        assert!(Arc::ptr_eq(&first.unwrap(), &b));
+        assert_eq!(wake, 1);
+        assert!(Arc::ptr_eq(&held(&queue).queue[0], &a));
+        // The priority sort must touch only the three slots in the middle.
+        assert!(Arc::ptr_eq(&pending[20], &b) && Arc::ptr_eq(&pending[21], &a));
+        for i in (0..20).chain(23..64) {
+            assert!(Arc::ptr_eq(&pending[i], &original[i]));
         }
     }
 
