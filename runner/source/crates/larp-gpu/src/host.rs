@@ -11207,11 +11207,19 @@ struct Shared {
 /// the console. They are counted.
 fn meet(a: &Touch, b: &Touch) -> Shared {
     let mut s = Shared::default();
-    for (k, u) in &a.textures {
-        let Some(v) = b.textures.get(k) else { continue };
+    // Both texture predicates are symmetric. A bracket alone orders
+    // the pair, but only a shared write settles the counter as well.
+    let (small, large) = if a.textures.len() <= b.textures.len() {
+        (&a.textures, &b.textures)
+    } else {
+        (&b.textures, &a.textures)
+    };
+    for (k, u) in small {
+        let Some(v) = large.get(k) else { continue };
         if u.write || v.write {
             s.order = true;
             s.textures = true;
+            break;
         } else if u.bracket || v.bracket {
             s.order = true;
         }
@@ -27267,6 +27275,32 @@ mod lazy_touch_and_submit_tests {
         assert_eq!(check(&[refresh], 8, &plan), None);
         assert_eq!(check(&[refresh, exact], 8, &plan), Some((WHY_READ, Some(17))));
         assert_eq!(check(&[exact], 0, &plan), Some((WHY_READ, Some(17))));
+    }
+
+    #[test]
+    fn a_shared_bracket_does_not_hide_a_later_texture_write() {
+        let read = TexUse { write: false, bracket: false };
+        let mut a = Touch::default();
+        let mut b = Touch::default();
+        for k in 1..=2 {
+            a.textures.insert(k, read);
+            b.textures.insert(k, read);
+        }
+        b.textures.insert(3, TexUse { write: true, bracket: false });
+        assert!(!meet(&b, &a).order);
+
+        let mut keys = a.textures.keys().copied();
+        let first = keys.next().unwrap();
+        let last = keys.next().unwrap();
+        b.textures.get_mut(&first).unwrap().bracket = true;
+        for shared in [meet(&a, &b), meet(&b, &a)] {
+            assert!(shared.order && !shared.textures);
+        }
+
+        a.textures.get_mut(&last).unwrap().write = true;
+        for shared in [meet(&a, &b), meet(&b, &a)] {
+            assert!(shared.order && shared.textures);
+        }
     }
 
     #[test]
