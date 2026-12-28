@@ -4794,6 +4794,11 @@ mod loaded_tests {
 
     // These tests exercise the actual drain and its shared OPS queue.
     static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        // Let each test report its own failure if a previous test panicked.
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
     const KEY: [u32; 14] = [3, 0, 0, 0, 64, 0, 64, 0x10001, 28, 1, 0, 1, 0, 0];
 
     // An inert, immortal COM buffer. Only AddRef and Release are used: no

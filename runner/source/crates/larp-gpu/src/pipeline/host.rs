@@ -3150,7 +3150,7 @@ pub(super) mod tests {
         s.promoted_srvs.clear();
         s.promoted_cbvs.clear();
         for inline in [None, Some(false), Some(true)] {
-            let mut plan = Plan::of_with(s.translated(), false);
+            let mut plan = Plan::of(s.translated());
             plan.lists = inline.is_none();
             plan.inline = inline.map(|v2| Box::new(InlinePlan {
                 v2, views: Box::default(), reads: Box::default(), tables: 0,
