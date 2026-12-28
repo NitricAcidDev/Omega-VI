@@ -10460,7 +10460,7 @@ const LATE_MOST: usize = 256;
 
 /// Per host copy, the ranges a submission's shaders may write, as declared
 /// (address, end).
-type Declared = (std::sync::Arc<crate::shadow::Shadow>, Vec<(usize, usize)>);
+type Declared<T = crate::shadow::Shadow> = (std::sync::Arc<T>, Vec<(usize, usize)>);
 
 /// Per host copy, ranges (address, end) a submission's card copies wrote
 /// from another host copy ([`refresh_late`]), and that copy: kept closed
@@ -10504,8 +10504,10 @@ fn closed_in_line(closed: &[Closed]) -> impl Iterator<Item = (usize, usize, usiz
 /// still in the air declared it is said (`crate::shadow::RACE` 0), and
 /// ranges that were released twice are counted (1) either way.
 fn release(flight: &Flight) {
-    let mut all: Vec<Declared> = flight.back.clone();
+    // No copy-only ranges means the flight already holds the release list.
+    let mut all = std::borrow::Cow::Borrowed(flight.back.as_slice());
     for (shadow, ranges, _) in &flight.closed {
+        let all = all.to_mut();
         match all.iter_mut().find(|(s, _)| std::sync::Arc::ptr_eq(s, shadow)) {
             Some((_, list)) => {
                 for range in ranges {
@@ -10520,7 +10522,7 @@ fn release(flight: &Flight) {
             None => all.push((shadow.clone(), ranges.clone())),
         }
     }
-    for (shadow, ranges) in &all {
+    for (shadow, ranges) in all.iter() {
         shadow.copy_back_done(ranges);
     }
     #[cfg(feature = "diagnostics")]
@@ -12887,6 +12889,32 @@ fn relay_worker() {
             }
         }
     }
+}
+
+/// [`declared_writes`] already groups one flight by copy and removes
+/// duplicate ranges. Borrow the first nonempty flight until a second
+/// contributes writes. Combining flights must leave each release list intact.
+fn relay_declarations<'a, T: 'a>(
+    flights: impl Iterator<Item = &'a [Declared<T>]>,
+) -> std::borrow::Cow<'a, [Declared<T>]> {
+    let mut flights = flights.filter(|back| !back.is_empty());
+    let mut back = std::borrow::Cow::Borrowed(flights.next().unwrap_or_default());
+    for more in flights {
+        let back = back.to_mut();
+        for (shadow, ranges) in more {
+            match back.iter_mut().find(|(s, _)| std::sync::Arc::ptr_eq(s, shadow)) {
+                Some((_, all)) => {
+                    for range in ranges {
+                        if !all.contains(range) {
+                            all.push(*range);
+                        }
+                    }
+                }
+                None => back.push((shadow.clone(), ranges.clone())),
+            }
+        }
+    }
+    back
 }
 
 /// [`late`]: what shaders wrote to the declared ranges `back` of copies
@@ -16459,21 +16487,7 @@ impl Host {
                 }
                 let plans: Vec<&CardPlan> = flights.iter().filter_map(|f| f.card.as_ref()).collect();
                 self.relay_card_back(&plans, fetch);
-                let mut back: Vec<Declared> = Vec::new();
-                for flight in &flights {
-                    for (shadow, ranges) in &flight.back {
-                        match back.iter_mut().find(|(s, _)| std::sync::Arc::ptr_eq(s, shadow)) {
-                            Some((_, all)) => {
-                                for range in ranges {
-                                    if !all.contains(range) {
-                                        all.push(*range);
-                                    }
-                                }
-                            }
-                            None => back.push((shadow.clone(), ranges.clone())),
-                        }
-                    }
-                }
+                let back = relay_declarations(flights.iter().map(|flight| flight.back.as_slice()));
                 relay_hand_back(&back);
                 // Only now, and flight by flight: a range another flight
                 // in the air declared too stays closed to refreshes.
@@ -27023,6 +27037,29 @@ mod lazy_touch_and_submit_tests {
             }
             None => out.push((key, vec![range])),
         }
+    }
+
+    #[test]
+    fn relay_borrows_one_writer_and_unions_distinct_flights_in_order() {
+        use std::sync::Arc;
+
+        // Equal contents, different copies.
+        let (a, b) = (Arc::new(1), Arc::new(1));
+        let first = [(a.clone(), vec![(0, 16), (16, 32)])];
+        let second = [(b.clone(), vec![(0, 16)]), (a.clone(), vec![(0, 16), (8, 24)])];
+        let empty = &first[..0];
+        assert!(relay_declarations([empty, empty].into_iter()).is_empty());
+        let one = relay_declarations([empty, &first, empty].into_iter());
+        assert_eq!(one.as_ptr(), first.as_ptr());
+
+        let both = relay_declarations([&first[..], empty, &second].into_iter());
+        assert_eq!(both.len(), 2);
+        assert!(Arc::ptr_eq(&both[0].0, &a));
+        assert!(Arc::ptr_eq(&both[1].0, &b));
+        assert_eq!(both[0].1, [(0, 16), (16, 32), (8, 24)]);
+        assert_eq!(both[1].1, [(0, 16)]);
+        assert_eq!(first[0].1, [(0, 16), (16, 32)]);
+        assert_eq!(second[1].1, [(0, 16), (8, 24)]);
     }
 
     #[test]
