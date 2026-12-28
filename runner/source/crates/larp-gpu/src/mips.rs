@@ -1437,18 +1437,56 @@ fn cover(landed: &mut BTreeMap<usize, usize>, from: usize, to: usize) -> (usize,
         *last.get_mut() = to;
         return (to - from, false);
     }
-    let joined: Vec<(usize, usize)> =
-        landed.range(..=to).rev().take_while(|&(_, &end)| end >= from).map(|(&s, &e)| (s, e)).collect();
-    let (mut start, mut end, mut before, mut twice) = (from, to, 0, false);
-    for (s, e) in joined {
-        landed.remove(&s);
-        twice |= s < to && e > from;
-        before += e - s;
-        start = start.min(s);
-        end = end.max(e);
+    // Walk touching runs from the right without collecting them.
+    // A request reaching the last run can take that suffix directly.
+    let suffix = landed.last_key_value().is_some_and(|(&start, _)| start <= to);
+    let (mut end, mut before, mut twice) = (to, 0, false);
+    loop {
+        let next = if suffix {
+            landed.last_key_value()
+        } else {
+            landed.range(..=to).next_back()
+        };
+        let Some((&start, &old_end)) = next else { break };
+        if old_end < from {
+            break;
+        }
+        twice |= start < to && old_end > from;
+        before += old_end - start;
+        end = end.max(old_end);
+        // Earlier runs have a gap before this one, so this is the
+        // leftmost join and its key stays in place.
+        if start <= from {
+            landed.insert(start, end);
+            return (end - start - before, twice);
+        }
+        if suffix {
+            landed.pop_last();
+        } else {
+            landed.remove(&start);
+        }
     }
-    landed.insert(start, end);
-    (end - start - before, twice)
+    landed.insert(from, end);
+    (end - from - before, twice)
+}
+
+#[test]
+fn split_reads_bridge_gaps_without_counting_touches_as_overlaps() {
+    let mut ranges = BTreeMap::new();
+    assert_eq!(cover(&mut ranges, 96, 128), (32, false));
+    assert_eq!(cover(&mut ranges, 32, 64), (32, false));
+    assert_eq!(cover(&mut ranges, 64, 96), (32, false));
+    assert_eq!(ranges, BTreeMap::from([(32, 128)]));
+    assert_eq!(cover(&mut ranges, 48, 80), (0, true));
+    assert_eq!(cover(&mut ranges, 0, 16), (16, false));
+    assert_eq!(cover(&mut ranges, 8, 48), (16, true));
+    assert_eq!(ranges, BTreeMap::from([(0, 128)]));
+
+    // A later run must survive a join in the middle.
+    assert_eq!(cover(&mut ranges, 192, 224), (32, false));
+    assert_eq!(cover(&mut ranges, 144, 160), (16, false));
+    assert_eq!(cover(&mut ranges, 128, 152), (16, true));
+    assert_eq!(ranges, BTreeMap::from([(0, 160), (192, 224)]));
 }
 
 /// A storage request into `into` ended, `ok` or failed (`larp_hle`
