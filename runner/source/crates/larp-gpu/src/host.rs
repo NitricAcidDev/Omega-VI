@@ -21327,6 +21327,14 @@ fn take_indexed<T>(items: &mut Vec<T>, index: &mut FastMap<usize, usize>, key: u
     Some(item)
 }
 
+// A clean refresh copies nothing. Avoid making every worker write the
+// shared byte counter for a batch of unchanged buffers.
+fn count_refresh_bytes(copied: usize, add: impl FnOnce(u64)) {
+    if copied != 0 {
+        add(copied as u64);
+    }
+}
+
 impl Batch {
     /// The copy's entry, made if it has none.
     fn entry(&mut self, shadow: &std::sync::Arc<crate::shadow::Shadow>) -> &mut Gathered {
@@ -21385,7 +21393,9 @@ impl Batch {
             if !PARALLEL {
                 PREPARING[0].fetch_add(us, Ordering::Relaxed);
             }
-            bytes.fetch_add(copied as u64, Ordering::Relaxed);
+            count_refresh_bytes(copied, |n| {
+                bytes.fetch_add(n, Ordering::Relaxed);
+            });
             us
         };
         let Gathered { shadow, from, to, .. } = &gathered;
@@ -22580,6 +22590,15 @@ impl HitchCopies {
         self.carry = self.sample(total);
         self.last = [0; 2];
     }
+}
+
+#[test]
+fn clean_refreshes_skip_the_counter_and_mixed_refreshes_keep_each_copy() {
+    let mut updates = Vec::new();
+    for copied in [0, 64, 0, 0, 1, 4096, 0] {
+        count_refresh_bytes(copied, |n| updates.push(n));
+    }
+    assert_eq!(updates, [64, 1, 4096]);
 }
 
 #[test]
