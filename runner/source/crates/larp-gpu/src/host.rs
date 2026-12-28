@@ -21245,6 +21245,21 @@ struct Gathered {
     exact_members: Vec<(usize, usize, Ask)>,
 }
 
+/// Keep one pending item per key and build it only on the first request.
+fn gather_indexed<'a, T>(
+    items: &'a mut Vec<T>,
+    index: &mut FastMap<usize, usize>,
+    key: usize,
+    make: impl FnOnce() -> T,
+) -> &'a mut T {
+    let at = *index.entry(key).or_insert_with(|| {
+        let at = items.len();
+        items.push(make());
+        at
+    });
+    &mut items[at]
+}
+
 fn take_indexed<T>(items: &mut Vec<T>, index: &mut FastMap<usize, usize>, key: usize, key_of: impl FnOnce(&T) -> usize) -> Option<T> {
     let at = index.remove(&key)?;
     let item = items.swap_remove(at);
@@ -21258,24 +21273,16 @@ impl Batch {
     /// The copy's entry, made if it has none.
     fn entry(&mut self, shadow: &std::sync::Arc<crate::shadow::Shadow>) -> &mut Gathered {
         let key = std::sync::Arc::as_ptr(shadow) as usize;
-        let at = match self.index.get(&key) {
-            Some(&at) => at,
-            None => {
-                self.index.insert(key, self.refreshes.len());
-                self.refreshes.push(Gathered {
-                    shadow: shadow.clone(),
-                    from: usize::MAX,
-                    to: 0,
-                    exact: Vec::new(),
-                    #[cfg(feature = "diagnostics")]
-                    members: Vec::new(),
-                    #[cfg(feature = "diagnostics")]
-                    exact_members: Vec::new(),
-                });
-                self.refreshes.len() - 1
-            }
-        };
-        &mut self.refreshes[at]
+        gather_indexed(&mut self.refreshes, &mut self.index, key, || Gathered {
+            shadow: shadow.clone(),
+            from: usize::MAX,
+            to: 0,
+            exact: Vec::new(),
+            #[cfg(feature = "diagnostics")]
+            members: Vec::new(),
+            #[cfg(feature = "diagnostics")]
+            exact_members: Vec::new(),
+        })
     }
 
     fn add(&mut self, shadow: &std::sync::Arc<crate::shadow::Shadow>, address: usize, len: usize, ask: Ask) {
@@ -26766,6 +26773,21 @@ mod lazy_touch_and_submit_tests {
         assert_eq!(card_flights(&flights, 0), Some((4, None)));
         assert_eq!(card_flights(&flights, 1), Some((4, Some([10, 20].into_iter().collect()))));
         assert_eq!(card_flights(&flights, 2), Some((4, Some([20].into_iter().collect()))));
+    }
+
+    #[test]
+    fn repeated_refreshes_keep_their_slot_after_a_pending_copy_is_taken() {
+        let mut items = Vec::new();
+        let mut index = FastMap::default();
+        for key in [10, 20, 30] {
+            gather_indexed(&mut items, &mut index, key, || (key, 1));
+        }
+        gather_indexed(&mut items, &mut index, 30, || unreachable!()).1 += 1;
+        assert_eq!(take_indexed(&mut items, &mut index, 10, |item| item.0), Some((10, 1)));
+        gather_indexed(&mut items, &mut index, 30, || unreachable!()).1 += 1;
+        gather_indexed(&mut items, &mut index, 10, || (10, 0));
+        assert_eq!(items, [(30, 3), (20, 1), (10, 0)]);
+        assert_eq!(index.len(), items.len());
     }
 
     #[test]
