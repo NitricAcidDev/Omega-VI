@@ -436,19 +436,13 @@ enum WwGuard {
     Many(Vec<std::sync::MutexGuard<'static, ()>>),
 }
 
-fn ww_shard_indices(start: usize, end: usize) -> Vec<usize> {
-    if start >= end {
-        return vec![(start >> WW_STRIPE_SHIFT) & (WW_SHARDS - 1)];
-    }
-    let first = start >> WW_STRIPE_SHIFT;
-    let last = (end - 1) >> WW_STRIPE_SHIFT;
-    if last - first + 1 >= WW_SHARDS {
-        return (0..WW_SHARDS).collect();
-    }
-    let mut shards: Vec<usize> = (first..=last).map(|s| s & (WW_SHARDS - 1)).collect();
-    shards.sort_unstable();
-    shards.dedup();
-    shards
+/// Locks for the inclusive stripe range, once each in ascending order.
+/// Take the low indices of a wrapped range first, even for a full turn.
+fn ww_shard_indices(first: usize, last: usize) -> impl Iterator<Item = usize> {
+    let count = (last - first + 1).min(WW_SHARDS);
+    let start = first & (WW_SHARDS - 1);
+    let end = start + count;
+    (0..end.saturating_sub(WW_SHARDS)).chain(start..end.min(WW_SHARDS))
 }
 
 fn lock_write_watch(start: usize, end: usize) -> WwGuard {
@@ -462,8 +456,7 @@ fn lock_write_watch(start: usize, end: usize) -> WwGuard {
         let shard = first & (WW_SHARDS - 1);
         return WwGuard::One(WRITE_WATCH_LOCKS[shard].lock().unwrap_or_else(|e| e.into_inner()));
     }
-    let guards = ww_shard_indices(start, end)
-        .into_iter()
+    let guards = ww_shard_indices(first, last)
         .map(|shard| WRITE_WATCH_LOCKS[shard].lock().unwrap_or_else(|e| e.into_inner()))
         .collect();
     WwGuard::Many(guards)
@@ -3722,6 +3715,19 @@ mod watch_tests {
     use windows_sys::Win32::System::Memory::{
         CreateFileMappingW, FILE_MAP_ALL_ACCESS, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
     };
+
+    #[test]
+    fn write_watch_locks_each_shard_once_in_order_across_wraps() {
+        for first in WW_SHARDS..2 * WW_SHARDS {
+            for count in 1..=2 * WW_SHARDS {
+                let last = first + count - 1;
+                let mut expected: Vec<_> = (first..=last).map(|s| s % WW_SHARDS).collect();
+                expected.sort_unstable();
+                expected.dedup();
+                assert_eq!(ww_shard_indices(first, last).collect::<Vec<_>>(), expected);
+            }
+        }
+    }
 
     #[test]
     fn page_bits_sparse_addresses_and_boundaries() {
