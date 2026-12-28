@@ -5370,6 +5370,7 @@ pub(crate) struct HostList {
     /// Bitmask of optional mutex-protected fields touched since the last clear
     /// (`DIRTY_*`), so `clear()` and submission scans skip untouched mutexes.
     dirty: std::sync::atomic::AtomicU16,
+    texture_reuse: TextureReuse,
     /// Counts the list in [`ALIVE`] while it lives.
     _alive: Counted,
     /// The title's occlusion queries recorded into it (`crate::query`).
@@ -10082,9 +10083,31 @@ fn clear_deferred(record: &Recording, held_lately: &HeldLately) {
     release_later(uploads, bytes);
 }
 
+// Alternating large and small recordings would repeatedly rebuild the
+// same maps after immediate eviction. Count sparse uses per container.
+// Reset owns the closed list, so these counters need no synchronization.
+#[derive(Default)]
+struct TextureReuse {
+    named: std::sync::atomic::AtomicU8,
+    entries: std::sync::atomic::AtomicU8,
+    away: std::sync::atomic::AtomicU8,
+    twins: std::sync::atomic::AtomicU8,
+}
+
+// Rebuilding a large map after a short lull can cost more than a
+// hundred small resets. Allow a longer run before trimming.
+const SPARSE_RESETS: u8 = 192;
+
+fn trim_texture_storage(runs: &std::sync::atomic::AtomicU8, len: usize, capacity: usize) -> bool {
+    let n = if len <= capacity / 4 { runs.load(Ordering::Relaxed) + 1 } else { 0 };
+    let trim = n == SPARSE_RESETS;
+    runs.store(if trim { 0 } else { n }, Ordering::Relaxed);
+    trim
+}
+
 /// Reset owns the closed list until the empty storage goes back. Detach
 /// only touched containers and drop their contents between sessions.
-fn clear_recorded_textures(record: &Recording, dirty: u16, used: &[UsedSet]) {
+fn clear_recorded_textures(record: &Recording, dirty: u16, used: &[UsedSet], reuse: &TextureReuse) {
     let mut session = record.session();
     if dirty & (DIRTY_NAMED | DIRTY_ENTRIES | DIRTY_AWAY | DIRTY_TWINS) != 0 {
         let mut named = (dirty & DIRTY_NAMED != 0).then(|| session.named(std::mem::take));
@@ -10098,10 +10121,22 @@ fn clear_recorded_textures(record: &Recording, dirty: u16, used: &[UsedSet]) {
         let mut twins = (dirty & DIRTY_TWINS != 0).then(|| session.twins(std::mem::take));
         drop(session);
 
-        if let Some(v) = &mut named { v.clear(); }
-        if let Some(v) = &mut entries { v.clear(); }
-        if let Some(v) = &mut away { v.clear(); }
-        if let Some(v) = &mut twins { v.clear(); }
+        // Use the usual byte limit only after sustained underuse.
+        macro_rules! clear {
+            ($slot:ident) => {
+                if let Some(v) = &mut $slot {
+                    if trim_texture_storage(&reuse.$slot, v.len(), v.capacity()) {
+                        v.reuse();
+                    } else {
+                        v.clear();
+                    }
+                }
+            };
+        }
+        clear!(named);
+        clear!(entries);
+        clear!(away);
+        clear!(twins);
         session = record.session();
         if let Some(v) = named { session.named(|slot| *slot = v); }
         if let Some(v) = entries { session.entries(|slot| *slot = v); }
@@ -10586,6 +10621,56 @@ impl<S> std::ops::DerefMut for SubmissionGuard<'_, S> {
 mod retirement_tests {
     use super::*;
     use std::sync::{Arc, Weak};
+
+    #[test]
+    fn dense_use_breaks_the_run_of_sparse_texture_resets() {
+        let runs = std::sync::atomic::AtomicU8::new(0);
+        for _ in 1..SPARSE_RESETS {
+            assert!(!trim_texture_storage(&runs, 2048, 8192));
+        }
+        assert!(!trim_texture_storage(&runs, 2049, 8192));
+        for _ in 1..SPARSE_RESETS {
+            assert!(!trim_texture_storage(&runs, 2048, 8192));
+        }
+        assert!(trim_texture_storage(&runs, 2048, 8192));
+        assert!(!trim_texture_storage(&runs, 2048, 8192));
+    }
+
+    #[test]
+    fn texture_reset_reuses_small_arrays_and_releases_oversized_storage() {
+        for cached in [true, false] {
+            let record = Recording::new(cached);
+            let reuse = TextureReuse::default();
+            let small = {
+                let mut session = record.session();
+                session.named(|v| v.reserve(KEEP_BYTES / std::mem::size_of::<(usize, Named)>() + 1));
+                session.entries(|v| v.reserve(KEEP_BYTES / 32 + 1));
+                session.twins(|v| v.reserve(KEEP_BYTES / 16 + 1));
+                session.away(|v| {
+                    v.reserve(4);
+                    v.capacity()
+                })
+            };
+            for _ in 1..SPARSE_RESETS {
+                clear_recorded_textures(&record, DIRTY_ENTRIES | DIRTY_AWAY, &[], &reuse);
+            }
+            assert!(record.session().entries(|v| v.capacity()) > 0);
+            clear_recorded_textures(&record, DIRTY_ENTRIES | DIRTY_AWAY, &[], &reuse);
+            {
+                let mut session = record.session();
+                assert_eq!(session.entries(|v| v.capacity()), 0);
+                assert_eq!(session.away(|v| v.capacity()), small);
+                assert!(session.named(|v| v.capacity()) > 0);
+                assert!(session.twins(|v| v.capacity()) > 0);
+            }
+            for _ in 0..SPARSE_RESETS {
+                clear_recorded_textures(&record, DIRTY_NAMED | DIRTY_TWINS, &[], &reuse);
+            }
+            let mut session = record.session();
+            assert_eq!(session.named(|v| v.capacity()), 0);
+            assert_eq!(session.twins(|v| v.capacity()), 0);
+        }
+    }
 
     #[test]
     fn deferred_drops_in_order_on_the_caller_with_recording_unlocked() {
@@ -13898,6 +13983,7 @@ impl Host {
                 segments: std::sync::atomic::AtomicU32::new(u32::from(open)),
                 writing: std::sync::atomic::AtomicBool::new(open),
                 dirty: std::sync::atomic::AtomicU16::new(0),
+                texture_reuse: TextureReuse::default(),
                 _alive: Counted::new(),
                 queries: crate::query::OnList::default(),
                 zones: crate::cardzones::OnList::default(),
@@ -19199,7 +19285,7 @@ impl HostList {
         crate::query::reset(self);
         self.zones.reset();
         if dirty & (DIRTY_NAMED | DIRTY_ENTRIES | DIRTY_AWAY | DIRTY_TWINS | DIRTY_PIPELINES | DIRTY_CARD_READS) != 0 {
-            clear_recorded_textures(&self.record, dirty, &self.used_lately);
+            clear_recorded_textures(&self.record, dirty, &self.used_lately, &self.texture_reuse);
         }
         self.pass_state.store(false, Ordering::Relaxed);
         self.rt_read.store(false, Ordering::Relaxed);
