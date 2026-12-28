@@ -1314,6 +1314,48 @@ const MEMO_SLOTS: usize = 64;
 /// without hashing or touching `shadow::BUFFERS`.
 const MEMO_RANGES: usize = 16;
 
+/// Exact matches only. A list served by spans alone needs no slots.
+struct MemoSlots<T> {
+    slots: Vec<Option<T>>,
+    occupied: u64,
+}
+
+const _: () = assert!(MEMO_SLOTS <= u64::BITS as usize);
+
+impl<T> Default for MemoSlots<T> {
+    fn default() -> Self {
+        Self { slots: Vec::new(), occupied: 0 }
+    }
+}
+
+impl<T> MemoSlots<T> {
+    fn get(&self, i: usize) -> Option<&T> {
+        self.slots.get(i)?.as_ref()
+    }
+
+    fn put(&mut self, i: usize, entry: T) -> &T {
+        if self.slots.is_empty() {
+            self.slots.resize_with(MEMO_SLOTS, || None);
+        }
+        self.occupied |= 1u64 << i;
+        self.slots[i].insert(entry)
+    }
+
+    fn clear(&mut self) {
+        // Drop in slot order, even when the same index was replaced.
+        let mut bits = std::mem::take(&mut self.occupied);
+        // A dense table is cheaper to visit linearly.
+        if bits.count_ones() >= 16 {
+            self.slots.iter_mut().for_each(|slot| *slot = None);
+            return;
+        }
+        while bits != 0 {
+            self.slots[bits.trailing_zeros() as usize] = None;
+            bits &= bits - 1;
+        }
+    }
+}
+
 /// The host copies `crate::shadow::find` gave a list's draws, by span
 /// ([`Memo::range_bounds`]/[`Memo::range_shadows`]) and by exact `(address, length)`
 /// ([`Memo::slots`]); bytes of the fed heap are answered ahead of both ([`Memo::find_ref`]).
@@ -1329,9 +1371,7 @@ struct Memo {
     range_bounds: [(u64, u64, u64); MEMO_RANGES],
     range_shadows: [Option<std::sync::Arc<crate::shadow::Shadow>>; MEMO_RANGES],
     range_count: usize,
-    slots: Vec<Option<(u64, u64, std::sync::Arc<crate::shadow::Shadow>)>>,
-    /// Slots that hold an answer.
-    filled: usize,
+    slots: MemoSlots<(u64, u64, std::sync::Arc<crate::shadow::Shadow>)>,
     /// The count of changes and the frame the answers were given at.
     seq: u64,
     frame: u64,
@@ -1345,10 +1385,7 @@ impl Memo {
             }
             self.range_count = 0;
         }
-        if self.filled > 0 {
-            self.slots.iter_mut().for_each(|s| *s = None);
-            self.filled = 0;
-        }
+        self.slots.clear();
     }
 
     /// The copy `crate::shadow::find(address, len)` gives now: kept, or
@@ -1427,12 +1464,9 @@ impl Memo {
             shadow.used_again();
             return Ok(self.range_shadows[0].as_ref());
         }
-        if self.slots.is_empty() {
-            self.slots.resize_with(MEMO_SLOTS, || None);
-        }
         let h = (address ^ address >> 17 ^ len.rotate_left(29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let i = (h >> 58) as usize % MEMO_SLOTS;
-        if let Some((a, l, shadow)) = &self.slots[i]
+        if let Some((a, l, shadow)) = self.slots.get(i)
             && *a == address
             && *l == len
         {
@@ -1452,7 +1486,7 @@ impl Memo {
                 );
             }
             shadow.used_again();
-            return Ok(self.slots[i].as_ref().map(|(_, _, s)| s));
+            return Ok(self.slots.get(i).map(|(_, _, s)| s));
         }
         #[cfg(feature = "diagnostics")]
         drawstat::add(
@@ -1480,11 +1514,8 @@ impl Memo {
             self.range_shadows[0] = Some(found);
             return Ok(self.range_shadows[0].as_ref());
         }
-        if self.slots[i].is_none() {
-            self.filled += 1;
-        }
-        self.slots[i] = Some((address, len, found));
-        Ok(self.slots[i].as_ref().map(|(_, _, s)| s))
+        let entry = self.slots.put(i, (address, len, found));
+        Ok(Some(&entry.2))
     }
 
     /// The copy `crate::shadow::find(address, len)` gives now: kept, or
@@ -17461,6 +17492,33 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memo_slots_allocate_on_insert_and_clear_in_slot_order() {
+        use std::cell::RefCell;
+        struct Pin<'a>(usize, &'a RefCell<Vec<usize>>);
+        impl Drop for Pin<'_> {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+        let drops = RefCell::new(Vec::new());
+        let mut slots = MemoSlots::default();
+        assert!(slots.get(0).is_none());
+        slots.clear();
+        assert_eq!(slots.slots.capacity(), 0);
+        for i in [63, 0, 19, 63] {
+            slots.put(i, Pin(i, &drops));
+        }
+        assert_eq!(*drops.borrow(), [63]);
+        assert_eq!(slots.get(19).unwrap().0, 19);
+        slots.clear();
+        slots.clear();
+        assert_eq!(*drops.borrow(), [63, 0, 19, 63]);
+        assert!((0..MEMO_SLOTS).all(|i| slots.get(i).is_none()));
+        assert_eq!(slots.occupied, 0);
+        assert_eq!(slots.slots.len(), MEMO_SLOTS);
+    }
 
     #[test]
     fn a_list_before_short_of_a_record_word_or_place_is_built_whole() {
