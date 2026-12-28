@@ -3615,9 +3615,11 @@ pub(crate) fn texture_memory_summary() -> [u64; 5] {
     counts
 }
 
-fn placed_at(address: u64) -> Vec<Arc<Placed>> {
+// Snapshot the pins before calling out. Keep up to four descriptions at
+// the same address inline, spilling only when more views share it.
+fn placed_at(address: u64) -> smallvec::SmallVec<[Arc<Placed>; 4]> {
     let map = PLACED_TEXTURES.read().unwrap_or_else(|e| e.into_inner());
-    map.get(&address).map_or_else(Vec::new, |v| v.values().cloned().collect())
+    map.get(&address).map_or_else(smallvec::SmallVec::new, |v| v.values().cloned().collect())
 }
 
 // TextureSide::of reads alias_of after taking the host Arc. A staged side
@@ -4287,6 +4289,27 @@ pub(crate) mod placed_unmap_tests {
         // The isolated test has a timeout if the fast path ever takes the mutex.
         reap_evicted_held();
         drop(queue);
+    }
+
+    #[test]
+    fn placed_snapshots_pin_inline_and_spilled_descriptions_after_detach() {
+        let memory = Box::new([0u8; 256]);
+        let at = memory.as_ptr() as u64;
+        assert!(placed_at(at).is_empty());
+        for count in [1, 2, 4, 5, 16] {
+            let entries: Descriptions = (0..count).map(|i| ([i; 14], Arc::new(Placed::default()))).collect();
+            let weak: Vec<_> = entries.values().map(Arc::downgrade).collect();
+            PLACED_TEXTURES.write().unwrap().insert(at, entries);
+            let pins = placed_at(at);
+            let detached = PLACED_TEXTURES.write().unwrap().remove(&at);
+            drop(detached);
+
+            assert_eq!(pins.len(), weak.len());
+            assert_eq!(pins.spilled(), count > 4);
+            assert!(pins.iter().zip(&weak).all(|(pin, w)| Arc::ptr_eq(pin, &w.upgrade().unwrap())));
+            drop(pins);
+            assert!(weak.iter().all(|w| w.upgrade().is_none()));
+        }
     }
 
     #[test]
