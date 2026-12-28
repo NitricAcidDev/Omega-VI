@@ -11,6 +11,9 @@ void Check(bool ok, string name)
 }
 
 StorageTransferTests.Run(Check);
+SessionReportTests.Run(Check);
+BugReportTests.Run(Check);
+SaveBackupsTests.Run(Check);
 
 Check(UpdateVersions.ReleaseIsNewer("v1.2.1", "1.2.0", "900") == true,
     "Stable detects a newer release even when the installed commit count is higher");
@@ -69,6 +72,69 @@ Check(UpdateVersions.ReleaseIsNewer("v1.6.0", "1.6.0", "950", new string('a', 40
         Check(QualityRestore.Read(path) is null, "Ignore invalid custom mix entries");
     }
     finally { File.Delete(path); }
+}
+
+// Shared quality presets: a file from someone else only sets what the launcher offers.
+{
+    Dictionary<string, PresetFile.Row> rows = new()
+    {
+        ["upscaler_mode"] = new("Upscaler mode", ["quality", "balanced"]),
+        [PresetFile.RayTracingKey] = PresetFile.RayTracing,
+    };
+    PresetFile.Imported Parse(string json) => PresetFile.Parse(System.Text.Encoding.UTF8.GetBytes(json), rows);
+    bool Refused(string json)
+    {
+        try { Parse(json); return false; }
+        catch (ArgumentException) { return true; }
+    }
+    static string File1(string name, string graphics, string tuning = "{}") =>
+        $$"""{"version":1,"name":"{{name}}","launcher":"v1","graphics":{{graphics}},"tuning":{{tuning}}}""";
+    const string mode = """{"upscaler_mode":"quality"}""";
+
+    Dictionary<string, string> savedGraphics = new()
+    {
+        ["upscaler_mode"] = "balanced", [PresetFile.RayTracingKey] = "off", ["gone_row"] = "1",
+    };
+    Dictionary<string, string> savedTuning = new()
+    {
+        ["OMEGA_ENV_OMEGA_RT_DENOISE"] = "1", ["OMEGA_ENV_LARP_RR_PRESET"] = "", ["OMEGA_QUALITY_PRESET"] = "abc",
+    };
+    var round = Parse(PresetFile.Write("Night drive", "v1", savedGraphics, savedTuning, rows));
+    Check(round.Name == "Night drive" && round.LeftOut.Count == 0 &&
+          round.Graphics.Count == 2 && round.Graphics["upscaler_mode"] == "balanced" && round.Graphics[PresetFile.RayTracingKey] == "off" &&
+          round.Tuning.Count == 2 && round.Tuning["OMEGA_ENV_OMEGA_RT_DENOISE"] == "1" && round.Tuning["OMEGA_ENV_LARP_RR_PRESET"] == "",
+        "A preset survives export and import without the keys that cannot be shared");
+    Check(PresetFile.Describe(round, rows).Contains(" Upscaler mode: balanced"), "The confirm box names what the preset sets");
+
+    Check(Refused(File1("a", mode) + new string(' ', PresetFile.MaxBytes)), "An oversized preset file is refused");
+    Check(Refused(File1("a", mode).Replace("\"version\":1", "\"version\":2")) &&
+          Refused(File1("a", mode).Replace("\"version\":1", "\"version\":\"1\"")) &&
+          Refused("""{"name":"a","graphics":{"upscaler_mode":"quality"}}"""), "A missing or unknown format version is refused");
+
+    var injected = Parse(File1("a", """{"upscaler_mode":"quality","LARP_MODS_DIR":"C:\\x"}""",
+        """{"OMEGA_ENV_LARP_MODS_DIR":"x","OMEGA_ENV_OMEGA_SAFE_EXIT":"1"}""").Replace("\"version\":1", "\"version\":1,\"LaunchArgs\":[\"-x\"]"));
+    Check(injected.Graphics.Count == 1 && injected.Tuning.Count == 0 && injected.LeftOut.Count == 4,
+        "Injected environment variables, launch options and paths are dropped and listed");
+    var badValues = Parse(File1("a", """{"upscaler_mode":"ultra","preview_rt":""}""",
+        """{"OMEGA_ENV_OMEGA_RT_DENOISE":"1","OMEGA_ENV_LARP_RR_MIRROR_BIAS":"5"}"""));
+    Check(badValues.Graphics.Count == 0 && badValues.Tuning.Count == 1 && badValues.LeftOut.Count == 3,
+        "Values a row does not offer are dropped and listed");
+    Check(Refused(File1("a", """{"upscaler_mode":"ultra"}""")), "A file with nothing usable is refused");
+    Check(Refused(File1("a", """{"upscaler_mode":1}""")) && Refused(File1("a", mode, """{"unknown":{"deep":{}}}""")) &&
+          Refused(File1("a", "[]")) && Refused("not json") && Refused("[]"), "Non-string values and broken files are refused");
+    Check(Refused(File1("a", """{"upscaler_mode":"quality","upscaler_mode":"balanced"}""")) &&
+          Refused(File1("a", mode).Replace("\"version\":1", "\"version\":1,\"name\":\"b\"")), "Duplicate keys are refused");
+
+    Check(Refused(File1("", mode)) && Refused(File1("   ", mode)) && Refused(File1(new string('n', 33), mode)) &&
+          Refused(File1("a\\nb", mode)) && Refused(File1("a\\u0000", mode)) && Refused(File1("a\\u202Eb", mode)) &&
+          Refused(File1("\\uD800", mode)), "Hostile names are refused");
+    Check(Parse(File1("<img src=x>", mode)).Name == "<img src=x>", "Markup in a name stays plain text");
+    string fileName = PresetFile.FileName("..\\..\\evil: name?");
+    Check(fileName.EndsWith(PresetFile.Extension) && fileName.IndexOfAny(['\\', '/', ':', '?']) < 0 && !fileName.StartsWith('.'),
+        "A preset name cannot leave the chosen folder");
+    Check(PresetFile.UniqueName("Quality", ["quality", "Quality (2)"]) == "Quality (3)" &&
+          PresetFile.UniqueName("Mine", ["Quality"]) == "Mine", "A name clash gets a number");
+    Check(PresetFile.ShareName(new string('n', 40)).Length == PresetFile.MaxName, "A long saved name is shortened for sharing");
 }
 
 // The RAM warning: only one socketed DDR module counts as single channel.

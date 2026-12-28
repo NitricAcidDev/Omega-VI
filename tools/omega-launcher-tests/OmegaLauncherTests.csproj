@@ -9,11 +9,15 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../omega-launcher/Web/SixMProfile.cs" Link="SixMProfile.cs" />
+    <Compile Include="../omega-launcher/Web/SessionReport.cs" Link="SessionReport.cs" />
     <Compile Include="../omega-launcher/Web/RunnerEnvironment.cs" Link="RunnerEnvironment.cs" />
     <Compile Include="../omega-launcher/Web/GpuCrashDetails.cs" Link="GpuCrashDetails.cs" />
+    <Compile Include="../omega-launcher/Web/LogRedactor.cs" Link="LogRedactor.cs" />
+    <Compile Include="../omega-launcher/Web/BugReport.cs" Link="BugReport.cs" />
     <Compile Include="../omega-launcher/Web/GameArguments.cs" Link="GameArguments.cs" />
     <Compile Include="../omega-launcher/Web/ReflectionTuning.cs" Link="ReflectionTuning.cs" />
     <Compile Include="../omega-launcher/Web/QualityRestore.cs" Link="QualityRestore.cs" />
+    <Compile Include="../omega-launcher/Web/PresetFile.cs" Link="PresetFile.cs" />
     <Compile Include="../omega-launcher/Web/SixMSetup.cs" Link="SixMSetup.cs" />
     <Compile Include="../omega-launcher/Web/UpdateVersions.cs" Link="UpdateVersions.cs" />
     <Compile Include="../omega-launcher/StandaloneRelease.cs" Link="StandaloneRelease.cs" />
@@ -30,6 +34,7 @@
     <Compile Include="../omega-launcher/ProxyLoader.cs" Link="ProxyLoader.cs" />
     <Compile Include="../omega-launcher/DeveloperLauncher.cs" Link="DeveloperLauncher.cs" />
     <Compile Include="../omega-launcher/StorageTransfer.cs" Link="StorageTransfer.cs" />
+    <Compile Include="../omega-launcher/SaveBackups.cs" Link="SaveBackups.cs" />
     <!-- The mod install scripts and what they use (Web/ModScripts.cs), so mods install without a checkout. -->
     <EmbeddedResource Include="../../scripts/Install-*.ps1;../../scripts/Move-OmegaMods.ps1;../../scripts/Get-OmegaModReleaseAsset.ps1;../../scripts/Set-KeroseneKeys.ps1" LogicalName="mod-scripts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../scripts/lib/Add-PatchByAnchors.ps1" LogicalName="mod-scripts/lib/%(Filename)%(Extension)" />

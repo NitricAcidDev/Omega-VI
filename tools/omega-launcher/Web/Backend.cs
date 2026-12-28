@@ -107,6 +107,8 @@ internal sealed partial class Backend
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
+                _ = RefreshSaveBackups(recover: true);
+                _ = WatchAutosaves();
                 return Init();
             case "set": Set(Str(args, "key"), args["value"]); return null;
             case "setMany": SetMany(args["values"] as JsonObject ?? []); return null;
@@ -123,6 +125,9 @@ internal sealed partial class Backend
             case "qualityPresetApply": return ApplyQualityPreset(args);
             case "qualityPresetSave": return SaveQualityPreset(args);
             case "qualityPresetRemove": return RemoveQualityPreset(args);
+            case "qualityPresetExport": return ExportQualityPreset(args);
+            case "qualityPresetImport": return ImportQualityPreset();
+            case "qualityPresetImportConfirm": return ConfirmQualityPresetImport(args);
             case "previewQuality": return SetPreviewQuality(args);
             case "previewSet": return SetPreviewGraphics(args);
             case "proMode": return SetProMode(args);
@@ -135,14 +140,23 @@ internal sealed partial class Backend
             case "updateAllMods": return await ApplyModUpdates(null);
             case "updateMod": return await ApplyModUpdates(Str(args, "id"));
             case "viMpInstall": await ChangeViMpAsync(remove: false); return null;
-            case "viMpBrowse": return LaunchPreview(shadersOnly: false, viMpBrowser: true);
+            case "viMpBrowse":
+                await BackUpBeforePlaying();
+                return LaunchPreview(shadersOnly: false, viMpBrowser: true);
             case "viMpRemove": await ChangeViMpAsync(remove: true); return null;
             case "revivedMpInstall":
                 // Reinstall keeps the installed version; moving to a newer one is the Updates card's job.
                 await ChangeRevivedMpAsync(remove: false, releaseVersion: RevivedMpInstalled ? ReadPinMarker(RevivedMpVersionFile) : null);
                 return null;
             case "revivedMpRemove": await ChangeRevivedMpAsync(remove: true); return null;
-            case "revivedMpOpen": return OpenRevivedMp();
+            case "revivedMpOpen":
+                await BackUpBeforePlaying();
+                return OpenRevivedMp();
+            case "saveBackupNow": return await BackUpSavesNow();
+            case "saveBackupRestore": return AskRestoreSaves(Str(args, "id"));
+            case "saveBackupRestoreGo": return await RestoreSaves(Str(args, "id"));
+            case "autosaveRestore": return AskRestoreSaves(Str(args, "id"), autosave: true);
+            case "autosaveRestoreGo": return await RestoreSaves(Str(args, "id"), autosave: true);
             case "sixMInstall": return await InstallSixMAsync();
             case "sixMOpen": return OpenSixM();
             case "sixMRemove": return OpenSixM(remove: true);
@@ -163,6 +177,10 @@ internal sealed partial class Backend
             case "checks": await RunChecksAsync(); return null;
             case "fix": return await FixAsync(Str(args, "fix"));
             case "report": return CopyReport();
+            case "sessionsCopy": return CopySessions(args["ids"] as JsonArray);
+            case "sessionsClear": return ClearSessions();
+            case "bugReportFiles": return BugReportFiles();
+            case "bugReportSave": return await SaveBugReport(Str(args, "description"));
             case "open": return Open(Str(args, "what"));
             case "url": WebLauncher.OpenExternal(Str(args, "url")); return null;
             case "openFluxer": WebLauncher.OpenExternal(FluxerInvite); return null;
@@ -730,6 +748,8 @@ internal sealed partial class Backend
             warmup = WarmupState(),
             shaderCacheNotice = ShaderCacheNotice(previewRunner) is not null,
             playtime = PlaytimeState(),
+            sessions = SessionsState(),
+            saveBackups = SaveBackupsState(),
             neural = NeuralState(),
             customMods = CustomModsState(),
             trueKeysDemo = TrueKeysState(gameDirectory, ready && LaunchIdle),
@@ -785,6 +805,8 @@ internal sealed partial class Backend
             ? request : null;
         try
         {
+            // While launchPending is set, so nothing else starts meanwhile. Never stops the start.
+            await BackUpBeforePlaying();
             // The logs open first: a locked log must not leave the game running unwatched.
             FileStream? stdout = null, stderr = null;
             if (start.RedirectStandardOutput)
@@ -801,6 +823,7 @@ internal sealed partial class Backend
                 using var detached = stdout is not null && stderr is not null
                     ? DetachedProcess.Start(start, stdout.SafeFileHandle, stderr.SafeFileHandle) : null;
                 using var run = detached?.Process ?? Process.Start(start) ?? throw new IOException("Could not start Omega.");
+                var session = BeginSession(start);
                 Task handoff = restartRequest is not null &&
                     start.Environment.TryGetValue("OMEGA_PREVIEW_VI_MP", out var viMp) && viMp == "1"
                     ? WatchViMpHandoff(start, run, restartRequest) : Task.CompletedTask;
@@ -819,6 +842,8 @@ internal sealed partial class Backend
                 await Task.WhenAll(handoff, windowHealth, opening);
                 int exitCode = detached?.ExitCode ?? run.ExitCode;
                 stderr?.Flush();
+                if (stderr is not null)
+                    await RecordSessionAsync(session, Path.Combine(StateDir, "game-stderr.log"), exitCode);
                 if (noteGpuCrash)
                     GpuCrashDetails.After(StateDir, exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
                 if (restartRequest is not null) File.Delete(restartRequest + ".ready");
@@ -828,6 +853,7 @@ internal sealed partial class Backend
                     File.Delete(restartRequest);
                 }
                 done = GpuCrashDetails.ExitMessage(exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
+                SaveLastExit(done);
                 if (exitCode != 0)
                     done += stderr is not null ? " See game-stderr.log in Open logs."
                         : " The runner's logs are in Local AppData under Omega\\darner\\logs.";
@@ -912,6 +938,7 @@ internal sealed partial class Backend
         {
             // The start menu's ReVIvedMP tile closed the game to open Host or Join.
             for (int wait = 0; wait < 50 && RunnerIsRunning(); wait++) await Task.Delay(100);
+            await BackUpBeforePlaying();
             object? opened = OpenRevivedMp();
             string? toast = opened?.GetType().GetProperty("toast")?.GetValue(opened) as string;
             if (toast is not null) window.Emit("toast", toast);
@@ -1181,6 +1208,8 @@ internal sealed partial class Backend
             "revivedSaves" => Path.Combine(RevivedMpData, "saves"),
             "viMpSaves" => ViMpData,
             "sandboxSaves" => SoloSandboxRoot,
+            "saveBackups" => SaveBackupFolder,
+            "autosaves" => AutosaveFolder,
             "customMods" => CustomModsFolder,
             "vise" => ViseUser,
             "cache" => PreviewCacheDirectory(),
@@ -1240,20 +1269,26 @@ internal sealed partial class Backend
     private object MoveStorage(string to)
     {
         if (RunnerIsRunning()) return new { toast = "Close the game before moving Omega's files." };
+        if (RestoringSaves) return new { toast = "Wait for the saves to be restored." };
         StorageLocation.Request(to);
         window.OnUi(window.Close);
         return new { };
     }
 
-    private object CopyReport()
+    private string SystemReport()
     {
         var text = new StringBuilder();
         text.AppendLine($"Omega VI Launcher {VersionText()}");
         foreach (var check in checks)
             text.AppendLine($"[{(check.Level == Level.Ok ? "ok" : check.Level == Level.Warning ? "warn" : "FAIL")}] {check.Name}: {check.Detail}");
+        return text.ToString();
+    }
+
+    private object CopyReport()
+    {
         try
         {
-            Clipboard.SetText(text.ToString());
+            Clipboard.SetText(SystemReport());
             return new { toast = "System report copied. Paste it into your bug report." };
         }
         catch (System.Runtime.InteropServices.ExternalException) { return new { toast = "Could not reach the clipboard." }; }

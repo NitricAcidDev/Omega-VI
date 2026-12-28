@@ -83,6 +83,7 @@ internal sealed partial class Backend
         if (!settings.RevivedMpOn) return new { toast = "Turn on Load ReVIvedMP in Mods first." };
         if (!RevivedMpInstalled) return new { toast = "Install ReVIvedMP from Mods first." };
         if (RevivedLauncherRunning()) return new { toast = "ReVIvedMP is already open." };
+        if (RestoringSaves) return new { toast = "Wait for the saves to be restored." };
         if (launchPending || RunnerIsRunning()) return new { toast = "Close the game before opening ReVIvedMP." };
         try
         {

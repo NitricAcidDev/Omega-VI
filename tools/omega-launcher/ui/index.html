@@ -101,6 +101,47 @@
       </details>
     </div>
 
+    <div class="card runs-card" id="sessionCard">
+      <div class="card-head"><h3>Last session</h3><span class="chip" id="sessionChip">None recorded</span></div>
+      <p class="muted small" id="sessionEmpty">Play for at least a minute and close the game: the frame rates of the run appear here.</p>
+      <div class="session-stats" id="sessionStats" hidden></div>
+      <p class="muted small" id="sessionNote" hidden></p>
+      <details class="playtime-drop" id="sessionDrop" hidden>
+        <summary><span id="sessionSummary">History</span><span class="chev">›</span></summary>
+        <p class="muted small">Tick two sessions to compare them.</p>
+        <div class="session-scroll"><table class="runs"><thead><tr><th>Compare</th><th>Started</th><th class="num">Gameplay</th><th class="num">Base FPS</th><th class="num" id="sessionP99Head">99th percentile</th><th class="num">Slowest</th></tr></thead><tbody id="sessionRows"></tbody></table></div>
+        <div id="sessionCompare" hidden>
+          <table class="runs"><thead><tr><th></th><th id="sessionA">Earlier</th><th id="sessionB">Later</th><th class="num">Difference</th></tr></thead><tbody id="sessionDiff"></tbody></table>
+          <p class="muted small">Differences under about 15 % between runs are noise. Compare the same place and route, with the settings you mean to test as the only change.</p>
+        </div>
+      </details>
+      <div class="buttons" id="sessionButtons" hidden>
+        <button class="btn" id="sessionCopy">Copy as text</button>
+        <button class="btn" id="sessionClear">Clear history</button>
+      </div>
+    </div>
+
+    <div class="card runs-card" id="saveBackupsCard">
+      <div class="card-head"><h3>Save backups</h3><span class="chip" id="saveBackupsChip">No backups yet</span></div>
+      <label class="setting inline"><span class="text">Back up saves before playing</span><input type="checkbox" class="switch" role="switch" id="saveBackupsOn" checked></label>
+      <label class="setting inline"><span class="text">Keep the last 5 autosaves</span><input type="checkbox" class="switch" role="switch" id="keepAutosavesOn" checked></label>
+      <p class="muted small">The game keeps one autosave and replaces it. While this launcher is open, Omega copies each new one to a folder of its own and keeps the newest 5 of each category.</p>
+      <p class="muted small">Omega copies your saves before each start when they have changed. It keeps the newest 20 of each category and one a day for 14 days. Backups you make yourself, and those made before a restore, stay until you delete them.</p>
+      <div class="buttons">
+        <button class="btn" id="saveBackupNow">Back up now</button>
+        <button class="btn" data-open="saveBackups">Open backups</button>
+        <button class="btn" data-open="autosaves">Open autosaves</button>
+      </div>
+      <details class="playtime-drop" id="autosavesDrop" hidden>
+        <summary><span id="autosavesSummary">Autosaves</span><span class="chev">›</span></summary>
+        <table class="runs"><thead><tr><th>Autosave</th><th>Category</th><th>Saved</th><th class="num">Restore</th></tr></thead><tbody id="autosavesList"></tbody></table>
+      </details>
+      <details class="playtime-drop" id="saveBackupsDrop" hidden>
+        <summary><span id="saveBackupsSummary">Backups</span><span class="chev">›</span></summary>
+        <table class="runs"><thead><tr><th>Latest save</th><th>Category</th><th>Backed up</th><th>Reason</th><th class="num">Size</th><th class="num">Restore</th></tr></thead><tbody id="saveBackupsList"></tbody></table>
+      </details>
+    </div>
+
     <div class="card">
       <div class="card-head"><h3>Quick settings</h3><button class="link" data-go="settings">All settings ›</button></div>
       <div class="quick" id="previewQuick">
@@ -185,7 +226,11 @@
           <input id="qualityPresetName" type="text" placeholder="Preset name" maxlength="40" autocomplete="off" required>
           <button class="btn" type="submit">Save current settings</button>
         </form>
-        <p class="muted small">Adjust graphics in the tabs above, then save them for this player profile.</p>
+        <div class="quality-share">
+          <button class="btn ghost" type="button" id="exportQualityPreset">Export…</button>
+          <button class="btn ghost" type="button" id="importQualityPreset">Import…</button>
+        </div>
+        <p class="muted small">Adjust graphics in the tabs above, then save them for this player profile. Export… writes the current settings to a file you can share.</p>
       </div>
     </section>
     <p class="empty muted" id="noResults" hidden>No setting matches that search.</p>
@@ -422,7 +467,7 @@
   <section class="page" id="page-system">
     <header class="page-head">
       <div><h2>System check</h2><p class="muted">Your PC and your Omega install. Red must be fixed before Omega can run; amber is worth a look.</p></div>
-      <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button></div>
+      <div class="head-actions"><button class="btn primary" id="checkAgain">Check again</button><button class="btn" id="copyReport">Copy system report</button><button class="btn" id="bugReport">Create bug report</button></div>
     </header>
     <div class="summary-line"><span class="dot pending" id="sysDot"></span><strong id="checkSummary">Checking this PC…</strong></div>
     <p class="muted small" id="checkProgress" hidden></p>
@@ -534,6 +579,16 @@
     <p id="modalText"></p>
     <ul id="modalList"></ul>
     <div class="modal-actions"><button class="btn ghost" id="modalNo">Cancel</button><button class="btn primary" id="modalYes">OK</button></div>
+  </div>
+</dialog>
+
+<dialog class="modal" id="bugDialog" aria-labelledby="bugTitle">
+  <div class="modal-card">
+    <h3 id="bugTitle">Create bug report</h3>
+    <p>These files go into one ZIP in a folder you choose. Names, addresses and passwords are removed where the launcher recognizes them, so look through the files before you share them. Nothing is uploaded or sent.</p>
+    <ul id="bugFiles"></ul>
+    <label class="field bug-text"><span class="field-label">What happened? (optional)</span><textarea id="bugDescription" rows="4" maxlength="4000"></textarea></label>
+    <div class="modal-actions"><button class="btn ghost" id="bugCancel">Cancel</button><button class="btn primary" id="bugSave">Choose folder and save</button></div>
   </div>
 </dialog>
 

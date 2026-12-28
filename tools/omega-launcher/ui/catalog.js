@@ -202,5 +202,5 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = {
-   WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "" };
+   WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "", SaveBackupsOn: true, KeepAutosavesOn: true };
 

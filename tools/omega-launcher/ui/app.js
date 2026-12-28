@@ -770,6 +770,9 @@ function buildHome() {
   game.id = "gamePath";
   $("#gamePath").replaceWith(game);
   $("#browseGame").onclick = () => run("browseGame");
+  $("#saveBackupsOn").onchange = e => set("SaveBackupsOn", e.target.checked);
+  $("#keepAutosavesOn").onchange = e => set("KeepAutosavesOn", e.target.checked);
+  $("#saveBackupNow").onclick = () => run("saveBackupNow");
   $("#openLogs").onclick = () => run("open", { what: "logs" });
   $("#launch").onclick = () => run("launch");
   const renameProfile = () => run("renamePlayerProfile", { name: $("#playerProfileName").value });
@@ -911,6 +914,8 @@ function buildQualityPresets() {
     const name = $("#qualityPresetName");
     changeQualityPreset("qualityPresetSave", { name: name.value }, () => { name.value = ""; });
   };
+  $("#exportQualityPreset").onclick = () => changeQualityPreset("qualityPresetExport", { id: "", name: $("#qualityPresetName").value });
+  $("#importQualityPreset").onclick = () => changeQualityPreset("qualityPresetImport", {});
 }
 
 function renderQualityPresets() {
@@ -922,6 +927,8 @@ function renderQualityPresets() {
     picker.querySelector("button").disabled = disabled;
   }
   for (const button of $("#saveQualityPreset").elements) button.disabled = disabled;
+  $("#exportQualityPreset").disabled = disabled;
+  $("#importQualityPreset").disabled = disabled;
 }
 
 async function refreshQualityPresets() {
@@ -941,11 +948,14 @@ async function refreshQualityPresets() {
   const rows = $("#savedQualityPresetRows");
   rows.replaceChildren(...presets.map(preset => {
     const entry = el("li");
+    const share = el("button", "btn ghost", "Export…");
+    share.setAttribute("aria-label", "Export " + preset.name);
+    share.onclick = () => changeQualityPreset("qualityPresetExport", { id: preset.id });
     const remove = el("button", "btn ghost", "Remove");
     remove.setAttribute("aria-label", "Remove " + preset.name);
     remove.onclick = () => confirmBox({ title: "Remove quality preset?", text: preset.name,
       yes: "Remove", danger: true, cmd: "qualityPresetRemove", args: { id: preset.id } });
-    entry.append(el("span", null, preset.name), remove);
+    entry.append(el("span", null, preset.name), share, remove);
     return entry;
   }));
   renderQualityPresets();
@@ -1682,6 +1692,7 @@ function buildSystem() {
   $("#deferShaderCacheNotice").onclick = () => run("deferShaderCacheNotice");
   $("#checkAgain").onclick = () => run("checks");
   $("#copyReport").onclick = () => run("report");
+  buildBugReport();
   $$(".u-check").forEach(b => b.onclick = () => {
     if (b.closest("#page-home")) $("#homeUpdateNote").hidden = false;
     run("checkUpdates");
@@ -1756,6 +1767,131 @@ function renderPlaytime(p) {
     + "The game keeps its own time inside each save where Omega cannot read it, so a save made before the count shows its time after it is saved again. "
     + "\"At least\": a game loaded from a save made before the count."
     + (p.estimate ? " The total and your current save include about " + p.estimate + " estimated for play before the count began." : "");
+}
+
+/// Session FPS reports on Home (Backend.Sessions.cs). Base FPS: generated frames are not counted.
+const P99_TIP = "99th percentile time between presents, typical: each five-second log report has its own, and this is the middle of them, weighted by frames. It is not one figure over every frame of the session.";
+const sessionPicked = [];
+let sessionKey = "";
+function renderSessions(list) {
+  const key = JSON.stringify(list.map(s => s.id));
+  if (key === sessionKey) return;
+  sessionKey = key;
+  for (let i = sessionPicked.length - 1; i >= 0; i--) if (!list.some(s => s.id === sessionPicked[i])) sessionPicked.splice(i, 1);
+  const last = list[0];
+  $("#sessionChip").textContent = last ? last.when : "None recorded";
+  $("#sessionEmpty").hidden = !!last;
+  for (const id of ["#sessionStats", "#sessionNote", "#sessionDrop", "#sessionButtons"]) $(id).hidden = !last;
+  $("#sessionP99Head").title = P99_TIP;
+  if (last) {
+    const stat = (value, label, tip) => {
+      const box = el("div", "session-stat");
+      box.append(el("strong", null, value), el("span", "muted small", label));
+      if (tip) box.title = tip;
+      return box;
+    };
+    $("#sessionStats").replaceChildren(
+      stat(last.fps.toFixed(1), "Average base FPS", "Frames the game rendered, over the gameplay counted. Frame generation's added frames are not counted."),
+      stat(last.p99.toFixed(1) + " ms", "99th percentile frame time (typical)", P99_TIP),
+      stat(last.slowest.toFixed(1), "Slowest interval FPS", "The lowest average over one log report of about five seconds."),
+      stat(last.gameplay.toFixed(1) + " min", "Gameplay counted", "Menus, loading and very light scenes are left out."));
+    $("#sessionNote").textContent = "Base FPS, gameplay only. " + last.exit + "."
+      + (last.partial ? " The log was incomplete: this covers only part of the session." : "");
+  }
+  $("#sessionSummary").textContent = "History: " + list.length + (list.length === 1 ? " session" : " sessions");
+  $("#sessionRows").replaceChildren(...list.map(s => {
+    const tr = el("tr");
+    const tick = el("input");
+    tick.type = "checkbox";
+    tick.checked = sessionPicked.includes(s.id);
+    tick.setAttribute("aria-label", "Compare the session of " + s.when);
+    tick.onchange = () => {
+      const at = sessionPicked.indexOf(s.id);
+      if (at >= 0) sessionPicked.splice(at, 1);
+      if (tick.checked) sessionPicked.push(s.id);
+      // Two at most: the oldest tick makes way.
+      if (sessionPicked.length > 2) sessionPicked.shift();
+      $$("#sessionRows input").forEach((box, i) => { box.checked = sessionPicked.includes(list[i].id); });
+      renderSessionCompare(list);
+    };
+    const first = el("td");
+    first.append(tick);
+    tr.append(first, el("td", null, s.when + (s.partial ? " (part)" : "")), el("td", "num", s.gameplay.toFixed(1) + " min"),
+      el("td", "num", s.fps.toFixed(1)), el("td", "num", s.p99.toFixed(1) + " ms"), el("td", "num", s.slowest.toFixed(1)));
+    tr.title = s.settings.map(x => x.name + ": " + x.value).join("\n");
+    return tr;
+  }));
+  renderSessionCompare(list);
+}
+function renderSessionCompare(list) {
+  // The list is newest first: the earlier of the two goes on the left.
+  const two = list.filter(s => sessionPicked.includes(s.id)).reverse();
+  $("#sessionCompare").hidden = two.length !== 2;
+  if (two.length !== 2) return;
+  const [a, b] = two;
+  $("#sessionA").textContent = a.when;
+  $("#sessionB").textContent = b.when;
+  const row = (name, left, right, diff, cls) => {
+    const tr = el("tr", cls);
+    tr.append(el("td", null, name), el("td", null, left), el("td", null, right), el("td", "num", diff));
+    return tr;
+  };
+  const number = (name, key, unit) => {
+    const change = a[key] ? 100 * (b[key] - a[key]) / a[key] : 0;
+    return row(name, a[key].toFixed(1) + unit, b[key].toFixed(1) + unit,
+      (change > 0 ? "+" : "") + change.toFixed(0) + " %" + (Math.abs(change) < 15 ? " (noise)" : ""));
+  };
+  const settings = a.settings.map((x, i) => {
+    const other = (b.settings[i] || {}).value || "";
+    return row(x.name, x.value, other, x.value === other ? "" : "Differs", x.value === other ? "" : "differs");
+  });
+  $("#sessionDiff").replaceChildren(
+    number("Average base FPS", "fps", ""),
+    number("99th percentile frame time (typical)", "p99", " ms"),
+    number("Slowest interval FPS", "slowest", ""),
+    row("Gameplay counted", a.gameplay.toFixed(1) + " min", b.gameplay.toFixed(1) + " min", ""),
+    row("Runner", a.runner, b.runner, a.runner === b.runner ? "" : "Differs", a.runner === b.runner ? "" : "differs"),
+    ...settings);
+}
+$("#sessionCopy").onclick = () => {
+  const list = state.sessions || [];
+  const ids = sessionPicked.length ? [...sessionPicked] : list.slice(0, 1).map(s => s.id);
+  run("sessionsCopy", { ids });
+};
+$("#sessionClear").onclick = () => confirmBox({ title: "Clear session history?", text: "Removes every saved session report of this player profile.",
+  yes: "Clear history", danger: true, cmd: "sessionsClear" });
+
+/// Save backups on Home (Backend.SaveBackups.cs). The rows are built again only when they change.
+let saveBackupsKey = "";
+function renderSaveBackups(b) {
+  const list = b.entries || [];
+  const autosaves = b.autosaves || [];
+  $("#saveBackupsOn").checked = raw("SaveBackupsOn") !== false;
+  $("#keepAutosavesOn").checked = raw("KeepAutosavesOn") !== false;
+  $("#autosavesDrop").hidden = autosaves.length === 0;
+  $("#autosavesSummary").textContent = autosaves.length + (autosaves.length === 1 ? " autosave kept" : " autosaves kept");
+  $("#saveBackupsChip").textContent = b.restoring ? "Restoring…" : b.busy ? "Backing up…" : list.length ? "Last " + list[0].date : "No backups yet";
+  $("#saveBackupsChip").className = "chip " + (list.length ? "good" : "");
+  $("#saveBackupNow").disabled = !!b.busy;
+  $("#saveBackupNow").classList.toggle("busy", !!b.busy && !b.restoring);
+  $("#saveBackupsDrop").hidden = list.length === 0;
+  $("#saveBackupsSummary").textContent = list.length + (list.length === 1 ? " backup" : " backups");
+  const key = JSON.stringify([list, autosaves, b.canRestore]);
+  if (key === saveBackupsKey) return;
+  saveBackupsKey = key;
+  const fill = (body, rows, cmd, cells) => $(body).replaceChildren(...rows.map(e => {
+    const tr = el("tr");
+    tr.append(el("td", null, e.save || "Unknown"), el("td", "mode mode-" + e.mode, e.modeLabel), el("td", "muted", e.date), ...cells(e));
+    const cell = el("td", "num"), button = el("button", "btn", "Restore");
+    button.disabled = !b.canRestore;
+    button.setAttribute("aria-label", `Restore ${e.modeLabel} saves from ${e.date}`);
+    button.onclick = () => run(cmd, { id: e.id });
+    cell.append(button);
+    tr.append(cell);
+    return tr;
+  }));
+  fill("#saveBackupsList", list, "saveBackupRestore", e => [el("td", "muted", e.reason), el("td", "num", e.size)]);
+  fill("#autosavesList", autosaves, "autosaveRestore", () => []);
 }
 
 /// The Achievements page: Meritline's catalog and progress (Backend.Achievements.cs).
@@ -1996,6 +2132,9 @@ function renderState() {
   $("#keroseneTrailerOn").disabled = !kt.canChange;
 
   renderPlaytime(s.playtime || {});
+  renderSessions(s.sessions || []);
+
+  renderSaveBackups(s.saveBackups || {});
   renderAchievements(s.achievements || {});
 
   const vs = s.vise || {};
@@ -2149,6 +2288,26 @@ $("#modalNo").onclick = () => closeModal(false);
 $("#modal").addEventListener("cancel", e => { e.preventDefault(); closeModal(false); });
 $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) closeModal(false); });
 
+// System → Create bug report: shows what goes in, then the window asks for a folder.
+function buildBugReport() {
+  const dialog = $("#bugDialog"), save = $("#bugSave");
+  $("#bugReport").onclick = () => call("bugReportFiles").then(r => {
+    $("#bugFiles").replaceChildren(...r.files.map(name => el("li", null, name)));
+    save.disabled = false;
+    dialog.showModal();
+    $("#bugDescription").focus();
+  }, e => toast(e.message));
+  $("#bugCancel").onclick = () => dialog.close();
+  save.onclick = () => {
+    save.disabled = true;
+    call("bugReportSave", { description: $("#bugDescription").value }).then(r => {
+      handle(r);
+      save.disabled = false;
+      if (r && r.saved) { $("#bugDescription").value = ""; dialog.close(); }
+    }, e => { save.disabled = false; toast(e.message); });
+  };
+}
+
 // The release number on Stable, the commit count and commit on Nightly.
 function showVersions(build) {
   if (!build) return;
@@ -2202,9 +2361,27 @@ function mock(id, cmd, args) {
   if (cmd === "ready") return reply({
     values: { Folder: "E:\\Games\\Dump", OMEGA_MENU_CONSOLE: "series-x", OMEGA_PANEL: "0" },
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { trainer: true },
+      sessions: [
+        { id: "b", when: "27 Dec 2026, 20:10", minutes: 52, gameplay: 41.3, fps: 36.8, p99: 44.1, slowest: 27.4, exit: "Closed normally", runner: "V1160+2695e13", partial: false,
+          settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Hardware" }, { name: "Frame generation", value: "4x" }] },
+        { id: "a", when: "26 Dec 2026, 18:02", minutes: 24, gameplay: 18.6, fps: 31.2, p99: 52.6, slowest: 22.9, exit: "Closed normally", runner: "V1152+39c5acd", partial: true,
+          settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Off" }, { name: "Frame generation", value: "4x" }] },
+      ],
       checks: { list: [{ name: "Windows 10 2004 or newer, 64-bit", level: "ok", detail: "Windows 11 25H2 (build 26300)" }, { name: "Graphics driver", level: "warning", detail: "NVIDIA 560.94 · over eight months old", fix: "driver", fixLabel: "Get driver" }],
         required: 0, warnings: 1, summary: "Ready, with 1 thing worth a look", detail: "Graphics driver" },
-      build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true }, trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
+      build: { label: "v1.3.1", rail: "v1.3.1", text: "v1.3.1" }, shaders: { canStart: true },
+      saveBackups: { canRestore: true, entries: [
+        { id: "20261227-190312-000-story", mode: "story", modeLabel: "Story", date: "27 Dec 2026, 19:03", save: "(Autosave) Welcome to Vice City", reason: "Before playing", size: "4.6 MB" },
+        { id: "20261226-201500-000-sandbox", mode: "sandbox", modeLabel: "Sandbox", date: "26 Dec 2026, 20:15", save: "Building a Life", reason: "Manual", size: "1.2 MB" },
+        { id: "20261225-184210-000-story", mode: "story", modeLabel: "Story", date: "25 Dec 2026, 18:42", save: null, reason: "Before restore", size: "4.4 MB" }] },
+      trainer: { installed: true, on: true, canChange: true, text: "Press F4 in offline story mode." }, update: { text: "Up to date", hasRepo: true, waiting: 0 } } });
   if (cmd === "set") values[args.key] = args.value;
+  if (cmd === "bugReportFiles") return reply({ files: ["report.txt", "settings.txt", "warmup.txt", "game-stderr.log", "description.txt (only if you write something below)"] });
+  if (cmd === "bugReportSave") return reply({ saved: true, toast: "Preview only: nothing was saved." });
+
+  if (cmd === "saveBackupRestore") {
+    const b = state.saveBackups.entries.find(e => e.id === args.id);
+    return reply({ confirm: { title: `Restore ${b.modeLabel} saves?`, text: `This puts back the ${b.modeLabel} saves from ${b.date}.`, yes: "Restore" } });
+  }
   reply(null);
 }

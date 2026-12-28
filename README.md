@@ -152,6 +152,15 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   frame times. **F3** cycles the overlay through Off, Compact, Simple and Full.
 - **Home** has the console, output resolution, ray tracing and quality preset choices, quick
   settings, the Meritline card and **Launch**.
+- **Last session** on Home shows the frame rates of the run that just ended, made from the play
+  log when the game closes: average base FPS (frames the game rendered; frames added by frame
+  generation are not counted), the typical 99th percentile frame time (each five-second log report
+  has its own 99th percentile; this is the middle of them, weighted by frames, so it is not the
+  1% low of the whole run) and the slowest five-second interval. Only gameplay is counted: reports
+  under 1,500 draws a frame (menus, loading, very light scenes) are left out, and a run with less
+  than a minute of gameplay is not kept. **History** holds the newest 100 sessions of each player
+  profile with their graphics settings; tick two to compare them. Differences under about 15 %
+  between runs are noise. **Copy as text** and **Clear history** are under it.
 - **Quality preset** is available on Home and under Settings → Quality.
   New installations start with the game's own reflection defaults, with Ray Reconstruction
   and Neural Rendering off.
@@ -160,6 +169,9 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave
   reflection tuning, Ray Reconstruction and Neural Rendering as they are. The four presets follow
   those of the upstream runner's launcher (GPL-3.0).
+  Under Settings → Quality, **Export…** writes a saved preset or the current settings to a
+  `.omega-preset.json` file and **Import…** adds such a file to your list without applying it.
+  Only settings and values the launcher offers are taken from a file.
 - **Settings** lists every setting with search, grouped as display and upscaling, keyboard and
   mouse, lighting and materials, performance, runner and launch, and folders. A dot marks a
   setting changed from its default and its arrow sets it back. Edits made in the in-game F1 menu
@@ -172,7 +184,11 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   Visual C++ runtime, the .NET 10 SDK, Rust and Git, the game files, the runner, the DLSS files,
   free space for the shader cache and running anti-cheat games. Each line shows a mark, a detail
   and a fix where one is possible. **Copy system report** puts the results on the clipboard for a
-  bug report, and **Folders** open the logs, data, cache, settings and game folders.
+  bug report. **Create bug report** lists what goes in, takes an optional description and saves one
+  ZIP to a folder you choose: the system report, the last exit code, graphics settings, the latest
+  warm-up results and the launcher, game and installed mod logs, with names, addresses and secrets
+  removed where recognized. Nothing is uploaded; look through it before you share it.
+  **Folders** open the logs, data, cache, settings and game folders.
 - **About** shows the version and commit, and opens the classic launcher.
 
 Settings are saved as you change them in `%LOCALAPPDATA%\Omega\launcher\settings.json` and the
@@ -201,6 +217,24 @@ Nightly, and until a roll back to Stable is done, it keeps the last Stable runne
 
 **Repair** checks the installed runner and can reinstall it. If an update requires a new shader cache,
 Home offers **Go to Warm-up** and **Do it later**.
+
+### Save backups
+
+Before each start the launcher copies the Story, Sandbox, VI-MP and ReVIvedMP saves that
+changed since the last backup. Turn this off with **Back up saves before playing** on Home's
+**Save backups** card, or make a copy yourself with **Back up now**. A failed backup shows a
+message and the game still starts.
+
+**Restore** puts one back while the game, installs and Warm-up are stopped. It checks the backup
+first and backs up the current saves before replacing them. Omega keeps the newest 20 automatic
+backups of each category and one a day for 14 days; manual backups and those made before a
+restore stay until you delete them. They are in `save-backups` in the active player profile's
+folder. SixM's saves, play time counts and settings files are not included.
+
+The game keeps one autosave and replaces it. While the launcher is open it copies each new autosave
+to `autosaves` in the same place and keeps the newest 5 of each category. **Restore** beside one
+replaces only the autosave, after a backup of all current saves. **Keep the last 5 autosaves** on
+the same card turns the copying off.
 
 ### Shaders
 

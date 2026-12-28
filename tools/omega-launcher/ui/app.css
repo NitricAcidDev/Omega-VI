@@ -446,6 +446,9 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .modal-card li { margin: 3px 0; overflow-wrap: anywhere; }
 .modal-card li.sub { list-style: none; margin-left: 4px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.bug-text { margin-top: 14px; }
+.bug-text textarea { resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .06); color: var(--ink); font: inherit; outline: none; }
+.bug-text textarea:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 3px rgb(var(--violet-rgb) / .18); }
 .btn.danger { background: var(--bad); color: #2a0b12; border-color: transparent; font-weight: 600; }
 
 @media (max-width: 1000px) {
@@ -493,6 +496,13 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .seg-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px 5px); transition: width var(--slow) var(--ease); }
 .seg-bar.small { height: 5px; }
 .runs-card { padding-bottom: 6px; }
+.session-stats { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-bottom: 8px; }
+.session-stat { display: flex; flex-direction: column; }
+.session-stat strong { font-size: 22px; font-weight: 600; }
+.session-scroll { max-height: 260px; overflow: auto; }
+#sessionCompare { margin-top: 12px; }
+.runs tr.differs td { color: var(--warn); }
+#sessionButtons { padding: 6px 0 10px; }
 .runs { width: 100%; border-collapse: collapse; font-size: 13px; }
 .runs th { text-align: left; font-weight: 400; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .runs td { padding: 10px 6px; border-bottom: 1px solid rgb(var(--line-rgb) / .08); }
@@ -557,7 +567,8 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .quality-saved summary { width: fit-content; cursor: pointer; color: var(--muted); }
 .quality-saved ul { max-width: 400px; padding: 0; margin: 6px 0 0; list-style: none; }
 .quality-saved li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }
-.quality-saved li span { overflow-wrap: anywhere; }
+.quality-saved li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.quality-share { display: flex; gap: 8px; flex-wrap: wrap; }
 .quality-custom { display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .quality-custom p { margin: 0; }
 .quality-save input {

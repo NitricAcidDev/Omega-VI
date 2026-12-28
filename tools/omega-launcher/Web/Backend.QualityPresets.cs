@@ -177,20 +177,31 @@ internal sealed partial class Backend
         var presets = ReadQualityPresets();
         if (presets.Any(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("A preset with that name already exists.");
-        if (presets.Count >= 32)
-            throw new ArgumentException("Remove a saved preset before adding another.");
+        RequirePresetRoom(presets);
 
         var catalog = PreviewCatalog(PreviewRunnerExe());
         if (catalog.Length == 0)
             throw new InvalidOperationException("Install the runner before saving a graphics preset.");
-        var graphics = catalog.Where(PresetGraphicsKey).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
-        graphics["preview_rt"] = PreviewRt;
-        var tuning = QualityTuningKeys.ToDictionary(key => key,
-            key => ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)), StringComparer.Ordinal);
+        var (graphics, tuning) = CurrentPresetValues(catalog);
         var preset = new QualityPreset(Guid.NewGuid().ToString("N"), name, graphics, tuning);
         presets.Add(preset);
         WritePreviewFile(QualityPresetFile, [JsonSerializer.Serialize(presets)]);
         return new { preset.Id, toast = $"Saved {name}." };
+    }
+
+    private (Dictionary<string, string> Graphics, Dictionary<string, string> Tuning) CurrentPresetValues(PreviewSetting[] catalog)
+    {
+        var graphics = catalog.Where(PresetGraphicsKey).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
+        graphics["preview_rt"] = PreviewRt;
+        var tuning = QualityTuningKeys.ToDictionary(key => key,
+            key => ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)), StringComparer.Ordinal);
+        return (graphics, tuning);
+    }
+
+    private static void RequirePresetRoom(List<QualityPreset> presets)
+    {
+        if (presets.Count >= 32)
+            throw new ArgumentException("Remove a saved preset before adding another.");
     }
 
     private static object RemoveQualityPreset(JsonObject args)

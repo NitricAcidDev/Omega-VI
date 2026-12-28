@@ -1034,6 +1034,34 @@ fn dedup_globals(kept: &mut Vec<Global>) {
     }
 }
 
+/// Makes [`FULL`] of the `globals` of one `Barrier` call where the call would
+/// let a copy or an indirect fetch pass the shader whose write it reads.
+///
+/// NVIDIA's driver holds neither back behind a barrier that names no access on
+/// either side, and such a barrier also takes a copy's wait from the others of
+/// its call. The title's pairs that no global barrier takes get no access named
+/// ([`Read::widen`]). `OMEGA_COPY_WAITS=0` records the call as before.
+/// Adapted from larp `fe1e73a` (GPL-3.0-or-later), measured there on an RTX 3070 Ti.
+fn full_ahead_of_copies(globals: &mut Vec<Global>, textures: &[Texture]) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| !std::env::var("OMEGA_COPY_WAITS").is_ok_and(|v| v.trim() == "0")) {
+        return;
+    }
+    const LATE: u32 = SYNC_ALL | SYNC_COPY | SYNC_EXECUTE_INDIRECT;
+    let mut weak = textures.iter().any(|t| t.access == FULL.access);
+    let mut late = false;
+    for g in globals.iter() {
+        let to_a_copy = g.sync[1] & (SYNC_ALL | SYNC_COPY) == SYNC_COPY;
+        weak |= g.access == FULL.access || (g.access[1] == ACCESS_COMMON && to_a_copy);
+        late |= g.sync[1] & LATE != 0;
+    }
+    // Split halves keep their pairing.
+    if weak && late && !globals.iter().copied().any(has_split) {
+        globals.clear();
+        globals.push(FULL);
+    }
+}
+
 /// [`dedup_globals`] with the merge and subsumption pass switched by
 /// `merge_enabled` (the `LARP_BARRIER_MERGE` kill-switch). When it is
 /// on, entries with identical sync masks first merge by unioning both
@@ -1252,6 +1280,7 @@ impl Read {
                 *texture = sanitize_compute_texture(texture);
             }
         }
+        full_ahead_of_copies(&mut self.kept, &self.textures);
     }
 
     fn statements(&self) -> impl Iterator<Item = (usize, &Texture, bool)> {
@@ -2268,6 +2297,7 @@ impl Batch {
             }
         }
         self.textures.extend_from_slice(textures);
+        full_ahead_of_copies(&mut self.globals, &self.textures);
         true
     }
 
@@ -3633,6 +3663,23 @@ mod tests {
         let mut off_full = vec![g1, FULL, g2, split];
         dedup_globals_with(&mut off_full, false);
         assert_eq!(off_full, vec![FULL, split]);
+    }
+
+    #[test]
+    fn a_barrier_with_no_access_named_is_the_full_barrier_ahead_of_a_copy() {
+        let after = |g: Global| {
+            let mut kept = vec![g];
+            full_ahead_of_copies(&mut kept, &[]);
+            kept
+        };
+        let none = [ACCESS_COMMON; 2];
+        for stage in [SYNC_ALL, SYNC_COPY, SYNC_EXECUTE_INDIRECT] {
+            assert_eq!(after(Global { sync: [SYNC_COMPUTE_SHADING, stage], access: none }), [FULL]);
+        }
+        let shading = Global { sync: [SYNC_ALL, SYNC_COMPUTE_SHADING], access: none };
+        assert_eq!(after(shading), [shading]);
+        let named = Global { sync: [SYNC_COMPUTE_SHADING, SYNC_COPY], access: [ACCESS_UNORDERED_ACCESS, ACCESS_COPY_SOURCE] };
+        assert_eq!(after(named), [named]);
     }
 
     #[test]

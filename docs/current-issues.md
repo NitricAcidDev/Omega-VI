@@ -1,5 +1,44 @@
 # Omega VI current issues
 
+## Launcher: save backups, session reports, bug reports, shared presets (27 December)
+
+Built, and the launcher suite passes (351 checks, synthetic data). On isolated storage with
+made-up saves, the real window made a backup, restored it byte for byte and kept a **Before
+restore** copy. The session card, comparison and bug report dialog were looked at. **Not yet
+checked with a real game run.** To check:
+
+- **Save backups** (`SaveBackups.cs`, `Web/Backend.SaveBackups.cs`): start Story and Sandbox once
+  each. A backup appears on Home and the start is not noticeably slower. Restore an older Story
+  backup and load it, then restore the **Before restore** one and load that.
+- **Last 5 autosaves** (`KeepNewAutosaves` and `RestoreAutosave` in `SaveBackups.cs`): the launcher
+  looks for a new autosave every 3 seconds and copies it to `autosaves`. Play past two autosaves and
+  check that both are listed, then restore the older one and load it from Load game. The slot is
+  written the way the runner writes a new version; the game loading it is **unverified**. Nothing is
+  copied while the launcher is closed.
+- **Session FPS reports** (`Web/SessionReport.cs`): the card appears after a run and agrees with
+  the play log. The parser read a real 3.5 hour log correctly offline. Intervals under 1,500 draws
+  a frame are left out to skip menus, which also drops light scenes, so the average leans to busy
+  ones. Closing the launcher before the game records nothing for that run.
+- **Create bug report** (`Web/BugReport.cs`, `Web/LogRedactor.cs`): a ZIP made offline from real
+  logs held no user name, PC name, e-mail or network address. Not tried: the folder picker and the
+  Explorer reveal. Known gaps: a name or path wrapped across two lines, other people's names with no label,
+  server names without a port, and secrets with no key word or known format.
+- **Sharing quality presets** (`Web/PresetFile.cs`): the file checks are tested. Not tried: the
+  Export and Import dialogs, and that an imported preset is only added, not applied.
+
+## Survey of other projects (27 December)
+
+Ported, built and tested offline (4,851 runner tests passed), **not seen in game**: the maintained fork 1.1.3's guards for the frame
+pool wait, the frame-stall breakpoint and a missing script list, its title screen kind lookup guard
+(`LARP_KIND_LOOKUP_GUARD=0`), and larp's fix that makes a copy wait behind barriers which name no
+access (`OMEGA_COPY_WAITS=0`).
+
+Worth taking next, each needing its own port and a look in game: larp `6213241` (a view past a
+texture's last level reads black), `9b44792`, `3433829` and `b397d1a` (video memory kept after it was
+freed), `ef8cd85`, `528f363`, `93de064`, `65c09fb`, `29ac843` and `47007aa` (lamp and sun shadows,
+night lighting), and Fidelity's local light shadow fix (black squares). All GPL-3.0-or-later.
+None applies cleanly to this tree.
+
 ## Fixes ported from the maintained fork (27 December)
 
 Targeted fixes from the maintained fork (credited in the README), up to 1.1.2 (GPL-3.0-or-later), each commit

@@ -425,6 +425,12 @@ internal sealed partial class WebLauncher : Form
             Emit("toast", "The runner is being moved. Close the launcher when it is done.");
             return;
         }
+        if (backend.RestoringSaves && e.CloseReason == CloseReason.UserClosing && !ScreenshotMode)
+        {
+            e.Cancel = true;
+            Emit("toast", "Saves are being restored. Close the launcher when it is done.");
+            return;
+        }
         loadTimeout.Dispose();
         backend.Closing(FellBack);
         base.OnFormClosing(e);
