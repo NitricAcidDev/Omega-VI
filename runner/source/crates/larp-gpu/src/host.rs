@@ -11277,7 +11277,9 @@ impl ReadSettle {
             for step in &list.deferred().copies {
                 if before.is_none()
                     && let Some(item) = CardStep::of(0, 0, step)
-                    && blocked_by(&written, &by_copy, &[item], false).is_some()
+                    && !written.is_empty()
+                    && (item.kind == CardKind::Run
+                        || PLANNED.with(|p| blocking_read(&written, &by_copy, &item, &p.borrow()).is_some()))
                 {
                     before = Some(total);
                     read_first(step, &written, &by_copy);
@@ -12200,46 +12202,51 @@ fn flying() -> bool {
     line.settling || line.line.iter().any(|l| matches!(l, Late::Run(_)))
 }
 
-/// A run may touch any title memory, so it outranks even an earlier
-/// blocking read. Otherwise preserve the first read's diagnostic category.
+/// Diagnostic category of a read that must wait for outstanding writes.
+fn blocking_read(
+    written: &[(usize, usize)],
+    by_copy: &[(usize, usize, usize)],
+    t: &CardStep,
+    planned: &FastMap<usize, Planned>,
+) -> Option<usize> {
+    let on_card = || !planned.is_empty() && planned.contains_key(&t.at);
+    let overlaps = || touches(written, t.from, t.to);
+    match t.kind {
+        CardKind::Copy if !on_card() && (touches(written, t.src, t.src + (t.to - t.from)) || overlaps()) => Some(15),
+        CardKind::Fill if !on_card() && overlaps() => Some(16),
+        CardKind::Read if t.shadow_ptr == 0 => overlaps().then_some(16),
+        CardKind::Read | CardKind::Refresh if (t.kind == CardKind::Read || !on_card())
+            && touches_other(written, by_copy, t.shadow_ptr, t.from, t.to) => Some(17),
+        _ => None,
+    }
+}
+
 fn blocked_by_steps(
     written: &[(usize, usize)],
     by_copy: &[(usize, usize, usize)],
-    items: &[CardStep],
+    copies: &SubmitCopies,
     planned: &FastMap<usize, Planned>,
 ) -> Option<(usize, Option<usize>)> {
     if written.is_empty() {
         return None;
     }
-    let mut read = None;
-    for t in items {
-        if t.kind == CardKind::Run {
-            return Some((WHY_RUN, None));
-        }
-        if read.is_some() {
-            continue;
-        }
-        let on_card = || !planned.is_empty() && planned.contains_key(&t.at);
-        let overlaps = || touches(written, t.from, t.to);
-        read = match t.kind {
-            CardKind::Copy if !on_card() && (touches(written, t.src, t.src + (t.to - t.from)) || overlaps()) => Some(15),
-            CardKind::Fill if !on_card() && overlaps() => Some(16),
-            CardKind::Read if t.shadow_ptr == 0 => overlaps().then_some(16),
-            CardKind::Read | CardKind::Refresh if (t.kind == CardKind::Read || !on_card())
-                && touches_other(written, by_copy, t.shadow_ptr, t.from, t.to) => Some(17),
-            _ => None,
-        };
+    // A run may touch any title memory. Gather already checked the whole
+    // submission for one, so no later step can override the first read.
+    if copies.has_run {
+        return Some((WHY_RUN, None));
     }
-    read.map(|stat| (WHY_READ, Some(stat)))
+    copies.items.iter()
+        .find_map(|t| blocking_read(written, by_copy, t, planned))
+        .map(|stat| (WHY_READ, Some(stat)))
 }
 
 fn blocked_by(
     written: &[(usize, usize)],
     by_copy: &[(usize, usize, usize)],
-    items: &[CardStep],
+    copies: &SubmitCopies,
     count: bool,
 ) -> Option<usize> {
-    let (why, stat) = PLANNED.with(|p| blocked_by_steps(written, by_copy, items, &p.borrow()))?;
+    let (why, stat) = PLANNED.with(|p| blocked_by_steps(written, by_copy, copies, &p.borrow()))?;
     if count && let Some(slot) = stat {
         LATE_STATS[slot].fetch_add(1, Ordering::Relaxed);
     }
@@ -12248,7 +12255,7 @@ fn blocked_by(
 
 fn late_blocked(copies: &SubmitCopies) -> Option<usize> {
     let _zone = larp_tracy::zone!("late_blocked");
-    blocked_by(&copies.written, &copies.by_copy, &copies.items, true)
+    blocked_by(&copies.written, &copies.by_copy, copies, true)
 }
 
 /// Pure step check for [`coalesce_blocked`]: returns `true` when `next_steps`
@@ -17369,7 +17376,7 @@ impl Host {
                 let read_settle = ReadSettle::begin(runs);
                 // Only until the flights that may write what is read have
                 // landed: their copy-back's end, not the card's other work.
-                relay_wait(why, |line| blocked_by(&line.written, &line.by_copy, &copies.items, false).is_none());
+                relay_wait(why, |line| blocked_by(&line.written, &line.by_copy, &copies, false).is_none());
                 #[cfg(feature = "diagnostics")]
                 read_settle.end();
             } else {
@@ -17565,7 +17572,7 @@ impl Host {
                 let settling = std::time::Instant::now();
                 {
                     let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::RelayWait);
-                    relay_wait(WHY_READ, |line| blocked_by(&line.written, &line.by_copy, &copies.items, false).is_none());
+                    relay_wait(WHY_READ, |line| blocked_by(&line.written, &line.by_copy, &copies, false).is_none());
                 }
                 let waited = settling.elapsed();
                 CARD_ORDER[7].fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
@@ -26729,7 +26736,7 @@ mod lazy_touch_and_submit_tests {
         }
         // Both occurrences bypass the initial settle, so the shared wait
         // must cover the overlapping bytes before list 1 reads them.
-        assert_eq!(blocked_by_steps(&copies.written, &[], &copies.items, &plan), None);
+        assert_eq!(blocked_by_steps(&copies.written, &[], &copies, &plan), None);
         assert_eq!(plan.len(), 1);
         assert!(matches!(plan.get(&copies.items[0].at), Some(Planned::Wait(1, 12, 20))));
         let (waits, has_plans) = replay_plans(&plan);
@@ -26749,7 +26756,8 @@ mod lazy_touch_and_submit_tests {
         let run = [Step::Run(Box::new(|| {}))];
         let lists = [&first[..], &second[..], &first[..], &run[..]];
         let mut copies = SubmitCopies::default();
-        for with_run in [false, true] {
+        // Reuse the same storage once more after gathering an opaque run.
+        for with_run in [false, true, false] {
             let lists = &lists[..if with_run { 4 } else { 3 }];
             copies.written.push((0, 64));
             for (i, steps) in lists.iter().enumerate() {
@@ -26762,6 +26770,8 @@ mod lazy_touch_and_submit_tests {
             }).collect();
             assert_eq!(copies.items.iter().map(|t| (t.list, t.step_idx, t.at)).collect::<Vec<_>>(), expected);
             assert_eq!(copies.has_run, with_run);
+            // The live line can empty between the snapshot and a recheck.
+            assert_eq!(blocked_by_steps(&[], &[], &copies, &FastMap::default()), None);
 
             for mask in 0..8 {
                 let mut planned = FastMap::default();
@@ -26792,7 +26802,7 @@ mod lazy_touch_and_submit_tests {
                             _ => {}
                         }
                     }
-                    assert_eq!(blocked_by_steps(&written, &[], &copies.items, &planned), expected);
+                    assert_eq!(blocked_by_steps(&written, &[], &copies, &planned), expected);
                 }
             }
             copies.reset();
@@ -26843,7 +26853,8 @@ mod lazy_touch_and_submit_tests {
         let exact = CardStep { step_idx: 1, at: 2, kind: CardKind::Read, ..refresh };
         let mut plan = FastMap::default();
         let check = |steps: &[CardStep], owner, plan: &FastMap<_, _>| {
-            blocked_by_steps(&[(16, 32)], &[(owner, 16, 32)], steps, plan)
+            let copies = SubmitCopies { items: steps.to_vec(), ..Default::default() };
+            blocked_by_steps(&[(16, 32)], &[(owner, 16, 32)], &copies, plan)
         };
         assert_eq!(check(&[refresh, exact], 7, &plan), None);
         assert_eq!(check(&[refresh], 8, &plan), Some((WHY_READ, Some(17))));
