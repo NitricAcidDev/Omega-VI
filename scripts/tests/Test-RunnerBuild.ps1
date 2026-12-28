@@ -499,8 +499,6 @@ new file mode 100644
             'tools/omega-launcher/LegacyNames.cs',        # the old names themselves
             'tools/omega-launcher-tests/Program.cs',      # checks of the old names
             'tools/omega-launcher/Updater.cs',            # the old launcher copy's name, in the update script
-            'tools/omega-launcher/Web/Backend.SixM.cs',   # filename in the external host layout
-            'tools/omega-launcher/Web/SixMProfile.cs',    # value in the external profile format
             'tools/omega-launcher/build.ps1'              # the same name, for old shortcuts
         )
         $hits = foreach ($file in (& git -C $repo ls-files)) {

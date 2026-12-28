@@ -1546,6 +1546,79 @@ function renderWarmup(w, sh) {
   $("#warmNoRuns").hidden = rows.length > 0;
 }
 
+// ---- Benchmark (Web/Backend.Benchmark.cs) ----
+const BENCH_DEFAULTS = { route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
+const benchRows = [];
+const benchValue = key => localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
+function buildBenchmark() {
+  const option = (key, label, type, choices, help) => {
+    const item = { local: true, key: "bench_" + key, label, type, choices, help, def: BENCH_DEFAULTS[key], get: () => benchValue(key),
+      onChange(v) { localStorage.setItem("bench." + key, v); benchRows.forEach(r => r.refresh()); } };
+    const r = row(item, false);
+    benchRows.push(r);
+    return r;
+  };
+  $("#benchOptions").replaceChildren(
+    option("route", "Route", "choice", [["city", "City flight (1 minute)"], ["street", "City streets (1 minute)"],
+      ["night", "Night and fog (1 minute)"], ["fast", "Fast drive (6 minutes)"], ["reference", "Full reference (25 minutes)"]],
+      "The time is for one run, without loading. The full reference covers six places, day and night."),
+    option("repeats", "Measured runs", "choice", [["1", "1"], ["3", "3"], ["5", "5"]], "More runs give a steadier average."),
+    option("warmUp", "Warm-up run first", "toggle", ["0", "1"], "Flies the route once without measuring, so shaders and the world are loaded. Adds one run."),
+    option("uncapped", "Remove frame limits", "toggle", ["0", "1"], "Turns VSync, frame pacing and the frame-rate cap off for the benchmark only."));
+  $("#benchStart").onclick = () => run("benchmarkStart",
+    { route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+  $("#benchStop").onclick = () => run("benchmarkStop");
+  $("#benchInstall").onclick = () => run("virageInstall");
+  $("#benchRemove").onclick = () => run("virageRemove");
+  $("#benchSource").onclick = () => run("url", { url: "https://github.com/VIrage-bench/VIrage" });
+}
+const BENCH_STATUS = { complete: "Complete", disturbed: "Disturbed", stopped: "Stopped", failed: "Failed" };
+let benchKey = "";
+function renderBenchmark(b) {
+  $("#benchChip").textContent = b.installed ? "VIrage " + (b.version || "installed") : "Not installed";
+  $("#benchChip").classList.toggle("good", !!b.installed);
+  $("#benchText").hidden = !b.text;
+  $("#benchText").textContent = b.text || "";
+  $("#benchStart").hidden = !b.installed || !!b.running;
+  $("#benchStart").disabled = !b.canStart;
+  $("#benchStop").hidden = !b.running;
+  $("#benchStop").disabled = !!b.stopping;
+  $("#benchInstall").hidden = !!b.running;
+  $("#benchInstall").textContent = b.installed ? "Reinstall" : "Install VIrage";
+  $("#benchInstall").classList.toggle("primary", !b.installed);
+  $("#benchInstall").classList.toggle("busy", !!b.pending);
+  $("#benchInstall").disabled = $("#benchRemove").disabled = !b.canChange;
+  $("#benchRemove").hidden = !b.installed || !!b.running;
+  const runs = b.runs || [];
+  const key = JSON.stringify(runs);
+  if (key === benchKey) return;
+  benchKey = key;
+  $("#benchTable").hidden = $("#benchNote").hidden = !runs.length;
+  $("#benchNone").hidden = runs.length > 0;
+  $("#benchRuns").replaceChildren(...runs.map(r => {
+    const tr = el("tr");
+    const measured = r.passes.length > 0;
+    const route = el("td", null, r.route);
+    route.title = [r.console, r.runner, r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
+    const fps = el("td", "num", measured ? r.fps.toFixed(1) : "–");
+    if (r.passes.length > 1) fps.title = "Average of " + r.passes.length + " parts:\n" + r.passes.map(p => p.name + ": " + p.fps.toFixed(1)).join("\n");
+    const result = el("td", null, BENCH_STATUS[r.status] || r.status);
+    result.title = r.message;
+    const links = el("td", "num");
+    const link = (text, cmd) => {
+      const a = el("button", "link", text);
+      a.setAttribute("aria-label", text + ", " + r.route + ", " + r.when);
+      a.onclick = () => run(cmd, { id: r.id });
+      return a;
+    };
+    if (r.report) links.append(link("Report", "benchmarkReport"), " ");
+    links.append(link("Folder", "benchmarkFolder"));
+    tr.append(el("td", null, r.when), route, fps, el("td", "num", measured ? r.low.toFixed(1) : "–"),
+      el("td", "num", measured ? r.p99.toFixed(1) + " ms" : "–"), result, links);
+    return tr;
+  }));
+}
+
 // ---- Mods ----
 function buildMods() {
   $("#trueKeysDemoLaunch").onclick = () => run("trueKeysDemoLaunch");
@@ -1602,13 +1675,6 @@ function buildMods() {
   $("#viMpBrowse").onclick = () => run("viMpBrowse");
   localStorage.removeItem("viMpServer");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/VI-MP/VI-MP" });
-  const sixMToggle = row(byKey.OMEGA_ENV_OMEGA_SIX_M, true);
-  sixMToggle.classList.add("inline");
-  $("#sixMToggle").replaceWith(sixMToggle);
-  $("#sixMInstall").onclick = () => run("sixMInstall");
-  $("#sixMOpen").onclick = () => run("sixMOpen");
-  $("#sixMRemove").onclick = () => run("sixMRemove");
-  $("#sixMSource").onclick = () => run("url", { url: "https://github.com/PlaySixM/launcher" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
   $("#revivedMpRemove").onclick = () => run("revivedMpRemove");
@@ -2089,18 +2155,6 @@ function renderState() {
     $("#viMpBrowse").disabled = !mp.canBrowse;
   }
 
-  const six = s.sixM || {};
-  $("#sixMCard").hidden = !s.sixM;
-  $("#sixMText").textContent = six.text || "";
-  $("#sixMChip").textContent = six.installed ? `Installed${six.version ? " " + six.version : ""}${six.on ? "" : " · off"}` : "Not installed";
-  $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
-  $("#sixMOpen").hidden = !six.installed;
-  $("#sixMInstall").textContent = six.pending ? "Installing…" : six.installed ? "Reinstall" : "Install SixM";
-  $("#sixMInstall").disabled = !six.canInstall;
-  $("#sixMInstall").classList.toggle("busy", !!six.pending);
-  $("#sixMRemove").hidden = !six.installed;
-  $("#sixMRemove").disabled = !six.canRemove;
-  $("#sixMOpen").disabled = !six.canOpen;
   const revived = s.revivedMp || {};
   $("#revivedMpText").textContent = revived.text || "";
   $("#revivedMpChip").textContent = revived.installed ? [`Installed ${revived.version || ""}`.trim(), revived.on ? "" : "· off"].filter(Boolean).join(" ") : "Not installed";
@@ -2133,6 +2187,7 @@ function renderState() {
 
   renderPlaytime(s.playtime || {});
   renderSessions(s.sessions || []);
+  renderBenchmark(s.benchmark || {});
 
   renderSaveBackups(s.saveBackups || {});
   renderAchievements(s.achievements || {});
@@ -2326,6 +2381,7 @@ Promise.resolve().then(() => {
   buildPreviewGraphics();
   buildQualityPresets();
   buildMods();
+  buildBenchmark();
   buildSystem();
   show("home");
   return call("ready");

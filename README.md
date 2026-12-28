@@ -31,7 +31,9 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 - **Controls**: Xbox and DualSense controllers, or keyboard and mouse through Omega native keys:
   a binding per action, direct mouse look, the phone by touch, and prompts that show your key.
 - **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
-  rendering, plus the multiplayer options VI-MP, ReVIvedMP and SixM (sixm.win).
+  rendering, plus the multiplayer options VI-MP and ReVIvedMP.
+- **Benchmark**: fixed routes through the city, flown and measured by
+  [VIrage](https://github.com/VIrage-bench/VIrage) with your settings, with a result history.
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
   Sandbox or the multiplayer option, and for VI-MP and ReVIved the server and player count, with no
   paths, accounts or addresses.
@@ -229,7 +231,7 @@ message and the game still starts.
 first and backs up the current saves before replacing them. Omega keeps the newest 20 automatic
 backups of each category and one a day for 14 days; manual backups and those made before a
 restore stay until you delete them. They are in `save-backups` in the active player profile's
-folder. SixM's saves, play time counts and settings files are not included.
+folder. Play time counts and settings files are not included.
 
 The game keeps one autosave and replaces it. While the launcher is open it copies each new autosave
 to `autosaves` in the same place and keeps the newest 5 of each category. **Restore** beside one
@@ -350,13 +352,12 @@ a **Multiplayer** tile when one is installed.
 | --- | --- | --- |
 | [VI-MP](https://portwatch-vi.xyz/mods/#vi-mp) by bcortezf | Dedicated-server multiplayer with a server browser. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session | **Load VI-MP** |
 | [ReVIvedMP](https://github.com/ReVIvedMP/ReVIved-MP) | Community multiplayer. Omega installs and verifies the official Windows package, then opens its **Host or join** setup; current connections use a home network or VPN | **Load ReVivedMP** |
-| [SixM (sixm.win)](https://github.com/PlaySixM/launcher/releases/latest) | Install from Mods. Omega downloads and verifies the official Windows setup. Once installed and enabled, SixM gets its own runner start-menu tile. Its official launcher manages sign-in, host setup, saves and servers | **Load SixM** |
 
 ### Removed
 
 The **ScriptHook VI** trainer card, **4 Players Co-op** and the old First Person mod are no longer
 offered (Kerosene has a first-person view), and the Kerosene Multiplayer addon has no card on the
-Mods page.
+Mods page. The **SixM** card is gone too: if you installed its launcher, remove it in Windows Settings.
 
 The switches are stored in the launcher's `settings.json`. Off renames a mod's loadable file to
 `<name>.off` (the runner loads only `*.dll` from its mods folder). `scripts/Set-KeroseneKeys.ps1` sets
@@ -391,6 +392,7 @@ skuza-oss and its contributors (GPL-3.0). Its source, with Omega's changes, is i
 [`runner/source`](runner/source). Many of those changes port fixes from other projects: larp and
 LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
 [Runner build](docs/runner-build.md) explains how the runner is built.
+The launcher's Benchmark page runs [VIrage](https://github.com/VIrage-bench/VIrage) (GPL-3.0-or-later), downloaded unchanged from its release.
 The launcher's PS5 Pro setting values are adapted from [recompdev/tequila v0.3.0](https://github.com/recompdev/tequila) and LMB v0.6.3 (GPL-3.0), by way of Vodka's launcher.
 The 27 December 2026 fixes for raw reflections, frame generation, ray tracing scratch memory and buffer views are ported from [Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-continued) (GPL-3.0-or-later); each commit names its author. Display choice and window memory are adapted from upstream 2c9af7d8 by ge1st and skuzadev, and the rough-surface reflection filter from [sh4rron/vcrr](https://github.com/sh4rron/vcrr) (GPL-3.0-or-later).
 The submission-list reservation fix is adapted from [upstream #4159](https://github.com/skuza-oss/vodka/pull/4159). The bounded texture-layout cache is adapted from the [v0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0), including work credited there to [PengVIn](https://git.gtahub.st/joshdude/PengVIn) (GPL-3.0-or-later).

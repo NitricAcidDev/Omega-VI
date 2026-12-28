@@ -503,6 +503,7 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 #sessionCompare { margin-top: 12px; }
 .runs tr.differs td { color: var(--warn); }
 #sessionButtons { padding: 6px 0 10px; }
+#benchOptions { margin-bottom: 12px; }
 .runs { width: 100%; border-collapse: collapse; font-size: 13px; }
 .runs th { text-align: left; font-weight: 400; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .runs td { padding: 10px 6px; border-bottom: 1px solid rgb(var(--line-rgb) / .08); }

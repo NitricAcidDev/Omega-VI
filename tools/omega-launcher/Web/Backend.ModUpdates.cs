@@ -6,7 +6,7 @@ namespace OmegaLauncher.Web;
 
 internal sealed partial class Backend
 {
-    private sealed record ModPin(string Id, string Name, (string Script, string Variable)? Pin,
+    private sealed record ModPin(string Id, string Name, (string Script, string Variable) Pin,
         Func<bool> Installed, Func<string?> InstalledVersion, Func<string, Task> Install);
 
     private sealed record ModUpdate(string Id, string Name, bool Installed, string? InstalledVersion,
@@ -23,7 +23,6 @@ internal sealed partial class Backend
         ["meritline"] = "iamdopamine/Meritline",
         ["viMp"] = "VI-MP/VI-MP",
         ["revivedMp"] = "ReVIvedMP/ReVIved-MP",
-        ["sixM"] = "PlaySixM/launcher",
         ["vise"] = "letilav0/VISE",
     };
     private Dictionary<string, string?> upstreamModTags = new();
@@ -33,7 +32,7 @@ internal sealed partial class Backend
     private bool updatingMods;
 
     private bool ModInstallerBusy => kerosenePending || keroseneMultiPending ||
-        meritlinePending || visePending || viMpPending || revivedMpPending || sixMPending;
+        meritlinePending || visePending || viMpPending || revivedMpPending || viragePending;
 
     private static Version? NumericRelease(string? version) =>
         Version.TryParse(version?.TrimStart('v', 'V').Split('-', 2)[0], out var number) ? number : null;
@@ -81,7 +80,6 @@ internal sealed partial class Backend
                 () => ReadPinMarker(ViMpVersionFile), version => ChangeViMpAsync(remove: false, releaseVersion: version)),
             new("revivedMp", "ReVIvedMP", ("ReVivedMP", "version"), () => RevivedMpInstalled,
                 () => ReadPinMarker(RevivedMpVersionFile), version => ChangeRevivedMpAsync(remove: false, releaseVersion: version)),
-            new("sixM", "SixM", null, () => SixMExecutable() is not null, SixMVersion, version => InstallSixMAsync(version)),
         ];
         return pins;
     }
@@ -108,27 +106,21 @@ internal sealed partial class Backend
         var updates = new List<ModUpdate>();
         foreach (ModPin pin in pins)
         {
-            string? target = null;
-            if (pin.Pin is { } source)
-            {
-                target = ScriptPin(source);
-                if (target.Length == 0) continue;
-            }
+            string? target = ScriptPin(pin.Pin);
+            if (target.Length == 0) continue;
             bool installed = pin.Installed();
             string? version = installed ? pin.InstalledVersion() : null;
             string? upstream = upstreamModTags.GetValueOrDefault(pin.Id);
             string? supportedTag = ModReleases.TagPattern(pin.Id);
             if (upstream is not null && supportedTag is not null &&
-                Regex.IsMatch(upstream, supportedTag) && (target is null || NeedsModUpdate(target, upstream)))
+                Regex.IsMatch(upstream, supportedTag) && NeedsModUpdate(target, upstream))
                 target = upstream;
             bool restricted = modReleaseCache.GetValueOrDefault(pin.Id)?.Restricted == true;
             if (restricted) target = null;
             string? releases = !restricted && ModReleaseRepos.TryGetValue(pin.Id, out string? project)
                 ? $"https://github.com/{project}/releases" : null;
             updates.Add(new(pin.Id, pin.Name, installed, version, target, upstream,
-                installed && target is not null && (pin.Pin is null
-                    ? ModReleases.Compare(target, version) is > 0
-                    : NeedsModUpdate(version, target)), restricted, releases));
+                installed && target is not null && NeedsModUpdate(version, target), restricted, releases));
         }
         return [.. updates];
     }

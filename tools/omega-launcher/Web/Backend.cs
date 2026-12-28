@@ -157,9 +157,12 @@ internal sealed partial class Backend
             case "saveBackupRestoreGo": return await RestoreSaves(Str(args, "id"));
             case "autosaveRestore": return AskRestoreSaves(Str(args, "id"), autosave: true);
             case "autosaveRestoreGo": return await RestoreSaves(Str(args, "id"), autosave: true);
-            case "sixMInstall": return await InstallSixMAsync();
-            case "sixMOpen": return OpenSixM();
-            case "sixMRemove": return OpenSixM(remove: true);
+            case "virageInstall": await ChangeVirageAsync(remove: false); return null;
+            case "virageRemove": await ChangeVirageAsync(remove: true); return null;
+            case "benchmarkStart": return StartBenchmark(args);
+            case "benchmarkStop": return StopBenchmark();
+            case "benchmarkReport": return OpenBenchmark(Str(args, "id"), report: true);
+            case "benchmarkFolder": return OpenBenchmark(Str(args, "id"), report: false);
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;
             case "keroseneMultiStart":
@@ -756,13 +759,13 @@ internal sealed partial class Backend
             modUpdates = new { checkedVersions = modUpdates is not null, entries = ReadModUpdates(ModPins()), busy = updatingMods, checking = checkingModUpdates, canCheck = true },
             viMp = ViMpState(),
             revivedMp = RevivedMpState(),
-            sixM = SixMState(),
             kerosene = KeroseneState(),
             keroseneMulti = KeroseneMultiState(),
             keroseneTrailer = KeroseneTrailerState(),
             meritline = MeritlineState(),
             build = Versions(),
             vise = ViseState(),
+            benchmark = BenchmarkState(),
             achievements = AchievementsState(),
             checks = new
             {
@@ -926,13 +929,6 @@ internal sealed partial class Backend
             {
                 window.Emit("toast", $"Could not open {nextMode}. " + e.Message);
             }
-        }
-        else if (nextAction == "six-m")
-        {
-            for (int wait = 0; wait < 50 && RunnerIsRunning(); wait++) await Task.Delay(100);
-            object? result = OpenSixM();
-            if (result?.GetType().GetProperty("toast")?.GetValue(result) is string toast)
-                window.Emit("toast", toast);
         }
         else if (nextAction == "revived-mp")
         {
