@@ -6918,11 +6918,13 @@ struct PreludeConstants {
 
 #[derive(Default)]
 struct FedSnapshots {
-    sources: Vec<std::sync::Arc<crate::shadow::Shadow>>,
+    // The fed heap has one source and a batch often fits in one slab.
+    // Keep both endpoints inline without limiting larger batches.
+    sources: smallvec::SmallVec<[std::sync::Arc<crate::shadow::Shadow>; 1]>,
     copies: Vec<FedSnapshot>,
     zeros: Option<&'static ID3D12Resource>,
     // One reference per destination, acquired only at submission.
-    destinations: Vec<ID3D12Resource>,
+    destinations: smallvec::SmallVec<[ID3D12Resource; 1]>,
     // The copies as a dispatch reads them, made only at submission.
     table: Option<fedscatter::Table>,
 }
@@ -28060,6 +28062,7 @@ mod fed_prelude_tests {
         assert!(noted.read.is_empty());
         assert_eq!(noted.snapshots.len(), 5);
         assert_eq!(batch.destinations.len(), 2);
+        assert!(batch.destinations.spilled() && !batch.sources.spilled());
         assert_eq!(batch.copies.len(), 5);
         assert_eq!((batch.copies[4].slab_idx, batch.copies[4].dst_offset), (1, 0));
         drop(batch);
@@ -28151,6 +28154,7 @@ mod fed_prelude_tests {
     fn assert_barrier_scaling(list: &HostList) {
         let batch = list.take_fed_snapshots(&mut PreludeNotes::default()).unwrap();
         assert_eq!((batch.copies.len(), batch.sources.len(), batch.destinations.len()), (64, 1, 1));
+        assert!(!batch.sources.spilled() && !batch.destinations.spilled());
         for compute in [false, true] {
             let counts = crate::barriers::snapshot_barrier_counts(
                 compute, batch.sources.iter().map(|s| &s.buffer), &batch.destinations,
