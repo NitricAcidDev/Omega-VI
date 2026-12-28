@@ -1157,6 +1157,7 @@ pub(crate) struct HostPipeline {
     built: BuiltPipeline,
     /// Record-time decisions for the final selection of stages and translations.
     pub(crate) indirect: crate::indirect::PipelineFlags,
+    pub(crate) bindings: BindingPlan,
     /// The raw reflection form of one of Beer RR's five programs.
     pub(crate) raw: Option<Box<super::rr_raw::RawSibling>>,
     /// Whether any thread has finished binding the PSO yet ([`FirstBind`]).
@@ -1166,6 +1167,62 @@ pub(crate) struct HostPipeline {
     /// Parallel to built.stages, empty unless sharing or content replay needs it.
     pub(crate) view_uses: Box<[StageViews]>,
     pub(crate) share_inputs: bool,
+}
+
+// 2026-12-26: prepare binding decisions with the final pipeline, following
+// CoinTosser and contributors' Hustler (GPL-3.0-or-later), via Darner.
+// https://git.gtahub.st/skodar/CoinTosser/src/commit/9defafee4e0b46765a5570410f801e10ba3e9fa3/crates/hustler-pc/src/render/plan.rs
+/// Only the shape of a bind. Heap availability, epochs and cache hits stay live.
+#[derive(Default)]
+pub(crate) struct BindingPlan {
+    pub(crate) view_heap: bool,
+    pub(crate) epochs: bool,
+    pub(crate) root_srvs: bool,
+    // Compute, or vertex/mesh and an optional pixel stage (including a quad variant).
+    stages: [StageBindings; 2],
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct StageBindings {
+    pub(crate) views: bool,
+    /// Only promoted UAVs affect this decision.
+    pub(crate) read_only: bool,
+    pub(crate) fits_cache: bool,
+}
+
+impl StageBindings {
+    fn new(stage: &Stage) -> Self {
+        let read_only = stage.promoted_table_uavs.is_empty() && stage.promoted_uav_bundle.is_none();
+        let views = stage.plan.inline.as_ref().is_some_and(|p| p.v2)
+            || !stage.promoted_table_srvs.is_empty() || stage.promoted_bundle.is_some() || !read_only;
+        let args = stage.promoted_srvs.len() + stage.promoted_table_srvs.len()
+            + usize::from(stage.promoted_bundle.is_some()) + stage.promoted_cbvs.len();
+        Self { views, read_only, fits_cache: (1..=crate::draw::PROMOTED_STAGE_MAX_ARGS).contains(&args) }
+    }
+}
+
+impl BindingPlan {
+    fn new(stages: &[Stage]) -> Self {
+        let mut plan = Self::default();
+        for (i, stage) in stages.iter().enumerate() {
+            let binding = StageBindings::new(stage);
+            // Both inline versions request heap setup. Only v2 itself adds promoted views.
+            plan.view_heap |= stage.plan.lists || stage.plan.inline.is_some() || binding.views;
+            plan.root_srvs |= !stage.promoted_srvs.is_empty();
+            plan.epochs |= !stage.promoted_cbvs.is_empty();
+            if let Some(slot) = plan.stages.get_mut(i) {
+                *slot = binding;
+            }
+        }
+        plan.epochs |= plan.view_heap || plan.root_srvs;
+        plan
+    }
+
+    #[inline]
+    pub(crate) fn stage(&self, index: usize, stage: &Stage) -> StageBindings {
+        // If the builder grows another stage, keep binding it directly.
+        self.stages.get(index).copied().unwrap_or_else(|| StageBindings::new(stage))
+    }
 }
 
 /// Index into the finished stage's consumer arrays. They already carry
@@ -1523,13 +1580,14 @@ impl HostPipeline {
             &built.stages, crate::draw::bind_unified(),
             crate::draw::promoted_content_replay_enabled().then_some(static_data_params),
         );
+        let bindings = BindingPlan::new(&built.stages);
         let indirect = crate::indirect::PipelineFlags::new(&built.stages);
         let raw = match &built.stages[..] {
             [stage] if built.compute => super::rr_raw::RawSibling::of(stage, &built.root),
             _ => None,
         };
         Some(HostPipeline {
-            built, indirect, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
+            built, indirect, bindings, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
         })
     }
 }
@@ -3047,6 +3105,60 @@ pub(super) mod tests {
             fallback: false,
             lean: false,
             plan,
+        }
+    }
+
+    #[test]
+    fn binding_plan_tracks_final_stages_and_promotion_limits() {
+        let mut s = binding_stage(false);
+        let plan = BindingPlan::new(std::slice::from_ref(&s));
+        let first = plan.stage(0, &s);
+        assert!(plan.epochs && plan.view_heap && plan.root_srvs);
+        assert!(first.views && !first.read_only && first.fits_cache);
+
+        s.promoted_table_uavs.clear();
+        s.promoted_uav_bundle = None;
+        s.promoted_table_srvs.clear();
+        s.promoted_bundle = None;
+        s.promoted_srvs.clear();
+        s.promoted_cbvs.clear();
+        let stages = [s, binding_stage(false)];
+        let plan = BindingPlan::new(&stages);
+        let first = plan.stage(0, &stages[0]);
+        assert!(!first.views && first.read_only && !first.fits_cache);
+        assert!(plan.view_heap && plan.epochs && plan.root_srvs);
+        assert!(!plan.stage(1, &stages[1]).read_only);
+
+        let [mut s, ..] = stages;
+        let initial = BindingPlan::new(std::slice::from_ref(&s));
+        assert!(!initial.epochs && !initial.view_heap && !initial.root_srvs);
+        for count in [1, crate::draw::PROMOTED_STAGE_MAX_ARGS, crate::draw::PROMOTED_STAGE_MAX_ARGS + 1] {
+            s.promoted_cbvs.resize(count, (0, 0, 0));
+            let plan = BindingPlan::new(std::slice::from_ref(&s));
+            assert!(plan.epochs && !plan.view_heap && !plan.root_srvs);
+            assert_eq!(plan.stage(0, &s).fits_cache, count <= crate::draw::PROMOTED_STAGE_MAX_ARGS);
+        }
+    }
+
+    #[test]
+    fn binding_plan_distinguishes_lists_and_inline_versions() {
+        let mut s = binding_stage(false);
+        s.promoted_table_uavs.clear();
+        s.promoted_uav_bundle = None;
+        s.promoted_table_srvs.clear();
+        s.promoted_bundle = None;
+        s.promoted_srvs.clear();
+        s.promoted_cbvs.clear();
+        for inline in [None, Some(false), Some(true)] {
+            let mut plan = Plan::of_with(s.translated(), false);
+            plan.lists = inline.is_none();
+            plan.inline = inline.map(|v2| Box::new(InlinePlan {
+                v2, views: Box::default(), reads: Box::default(), tables: 0,
+            }));
+            s.plan = Arc::new(plan);
+            let bindings = BindingPlan::new(std::slice::from_ref(&s));
+            assert!(bindings.view_heap && bindings.epochs);
+            assert_eq!(bindings.stage(0, &s).views, inline == Some(true));
         }
     }
 
