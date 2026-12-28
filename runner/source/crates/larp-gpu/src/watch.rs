@@ -521,8 +521,11 @@ fn ahead_contains(ranges: &[(usize, usize)], first: usize, last: usize) -> bool 
     idx > 0 && ranges[idx - 1].1 >= last
 }
 
-fn trim_found(found: &mut Vec<usize>, stale: &mut u32) {
-    if found.capacity() > FOUND_RETAIN {
+fn trim_found(found: &mut Vec<usize>, stale: &mut u32, needed: usize) {
+    // GetWriteWatch needs room for the full request even when few pages
+    // changed. Age only unused space, keeping oversized capacities on
+    // the existing trim schedule even if the high water mark is active.
+    if found.capacity() > FOUND_RETAIN && (needed < found.len() || found.capacity() > FOUND_MAX) {
         *stale += 1;
         if *stale >= FOUND_STALE_ASKS {
             found.truncate(FOUND_RETAIN);
@@ -823,7 +826,7 @@ fn query_write_watch_locked(
         #[cfg(not(feature = "diagnostics"))]
         let _ = site;
         if failed {
-            trim_found(found, stale);
+            trim_found(found, stale, needed);
             return (true, Vec::new());
         }
         let gran = granularity as usize;
@@ -840,7 +843,7 @@ fn query_write_watch_locked(
                 _ => dedup.push((page, bit)),
             }
         }
-        trim_found(found, stale);
+        trim_found(found, stale, needed);
         (false, dedup)
     });
     if failed {
@@ -3997,6 +4000,42 @@ mod watch_tests {
             vec![(first, 12, 11, u16::MAX), (first + 1, 14, 13, u16::MAX)]
         );
         journal_clear_range(first, last);
+    }
+
+    #[test]
+    fn write_watch_scratch_ages_only_after_the_last_full_request() {
+        let needed = 2 * FOUND_RETAIN;
+        let mut found = vec![0; needed];
+        let mut stale = 0;
+        for _ in 0..FOUND_STALE_ASKS {
+            trim_found(&mut found, &mut stale, needed);
+        }
+        assert_eq!(found.len(), needed);
+        for _ in 1..FOUND_STALE_ASKS {
+            trim_found(&mut found, &mut stale, 16);
+        }
+        trim_found(&mut found, &mut stale, needed);
+        assert_eq!(stale, 0);
+        for _ in 1..FOUND_STALE_ASKS {
+            trim_found(&mut found, &mut stale, 16);
+        }
+        assert_eq!(found.len(), needed);
+        trim_found(&mut found, &mut stale, 16);
+        assert_eq!(found.len(), FOUND_RETAIN);
+    }
+
+    #[test]
+    fn write_watch_scratch_still_trims_oversized_buffers() {
+        let mut found = Vec::with_capacity(FOUND_MAX + 1);
+        let mut stale = 0;
+        found.resize(2 * FOUND_RETAIN, 0);
+        for _ in 0..FOUND_STALE_ASKS {
+            trim_found(&mut found, &mut stale, 2 * FOUND_RETAIN);
+        }
+        assert_eq!(found.len(), FOUND_RETAIN);
+        found.resize(FOUND_MAX + 1, 0);
+        trim_found(&mut found, &mut stale, FOUND_MAX + 1);
+        assert_eq!(found.len(), FOUND_RETAIN);
     }
 
     #[test]
