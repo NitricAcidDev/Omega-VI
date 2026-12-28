@@ -219,8 +219,38 @@ fn users_all_shown(store: &Store, g: &Group) -> bool {
     }
 }
 
+/// Index one allocator page before taking the handles lock. Each bit is
+/// the original rank, which also indexes the pool revisions. Check full
+/// heap IDs in rank order so collisions cannot change the chosen heap.
+fn sparse_rank(sparse: &[u64]) -> impl Fn(u64) -> Option<usize> + '_ {
+    use std::hash::BuildHasher;
+
+    let bucket = |heap: u64| FastHash::new().hash_one(heap) as usize % COMPACT_HEAPS;
+    let mut ranks = [0u64; COMPACT_HEAPS];
+    let indexed = sparse.len() <= u64::BITS as usize;
+    if indexed {
+        for (position, &heap) in sparse.iter().enumerate() {
+            ranks[bucket(heap)] |= 1u64 << position;
+        }
+    }
+    move |heap| {
+        if !indexed {
+            return sparse.iter().position(|&h| h == heap);
+        }
+        let mut mask = ranks[bucket(heap)];
+        while mask != 0 {
+            let position = mask.trailing_zeros() as usize;
+            if sparse[position] == heap {
+                return Some(position);
+            }
+            mask &= mask - 1;
+        }
+        None
+    }
+}
+
 fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Option<Vec<Group>> {
-    let rank = |heap: u64| sparse.iter().position(|&h| h == heap);
+    let rank = sparse_rank(sparse);
     let mut guard = caller.acquire_read(lock)?;
     let has_sparse_kept = guard.as_ref().is_some_and(|m| {
         !m.store.kept.is_empty()

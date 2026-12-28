@@ -291,3 +291,51 @@ fn per_look_limits_include_abandoned_placements_but_exclude_unsupported_formats(
     );
     assert_eq!(tries, 6 + COMPACT_MOST_REFUSED);
 }
+
+#[test]
+fn sparse_ranks_match_the_first_full_heap_id_on_every_page_size() {
+    let ids: Vec<u64> = (0..=COMPACT_HEAPS)
+        .map(|i| 0x1_0000_0000 + ((i * 37) % (COMPACT_HEAPS + 1)) as u64 * 4096)
+        .collect();
+    for len in 0..=ids.len() {
+        let page = &ids[..len];
+        let rank = sparse_rank(page);
+        for heap in ids.iter().copied().chain([0, u64::MAX]) {
+            assert_eq!(rank(heap), page.iter().position(|&id| id == heap));
+        }
+    }
+}
+
+#[test]
+fn sparse_rank_checks_collisions_and_preserves_the_first_match() {
+    use std::hash::BuildHasher;
+
+    let bucket = |heap: u64| FastHash::new().hash_one(heap) as usize % COMPACT_HEAPS;
+    let mut same = (1u64..=65_536).filter(|&id| bucket(id) == bucket(1));
+    let mut page: Vec<_> = same.by_ref().take(COMPACT_HEAPS).collect();
+    let missing = same.next().unwrap();
+    page[1] = page[0];
+    let rank = sparse_rank(&page);
+    assert_eq!(rank(page[1]), Some(0));
+    assert_eq!(rank(missing), None);
+    assert_eq!(rank(page[COMPACT_HEAPS - 1]), Some(COMPACT_HEAPS - 1));
+}
+
+#[test]
+fn last_sparse_heap_keeps_its_allocator_rank_for_every_alias() {
+    let (m, source, handles) = fixture(3, false);
+    let lock = RwLock::new(Some(m));
+    let mut heaps: Vec<_> = (100..100 + COMPACT_HEAPS as u64).collect();
+    for caller in [Caller::Worker, Caller::Submission] {
+        assert!(candidates(&lock, &heaps, caller).unwrap().is_empty());
+    }
+    heaps[COMPACT_HEAPS - 1] = source.heap();
+    for caller in [Caller::Worker, Caller::Submission] {
+        let order = candidates(&lock, &heaps, caller).unwrap();
+        assert_eq!(order.len(), 1);
+        assert_eq!(order[0].rank, COMPACT_HEAPS - 1);
+        assert!(Arc::ptr_eq(&order[0].hosted, &source));
+        let found: Vec<_> = order[0].handles.iter().map(|m| m.handle).collect();
+        assert_eq!(found, handles);
+    }
+}
