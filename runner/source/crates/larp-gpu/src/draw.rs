@@ -2428,14 +2428,23 @@ impl FlatBundleCache {
         if !allow_subranges || slots.is_empty() || self.copies.len() > 32 {
             return None;
         }
-        self.copies.iter().filter_map(|c| {
+        let mut best: Option<u32> = None;
+        for c in &self.copies {
             let len = usize::from(c.len);
-            if c.heap != heap || c.uav != uav || len <= slots.len() {
-                return None;
+            // Runs may come from different allocation tails. Only skip
+            // one if even its first slot cannot improve the lowest hit.
+            if c.heap != heap || c.uav != uav || len <= slots.len() || best.is_some_and(|b| c.first >= b) {
+                continue;
             }
-            let at = self.pool[c.offset..c.offset + len].windows(slots.len()).position(|part| part == slots)?;
-            c.first.checked_add(at as u32)
-        }).min()
+            let run = &self.pool[c.offset..c.offset + len];
+            // Reject unrelated windows before comparing the whole slice.
+            if let Some(at) = run.windows(slots.len()).position(|part| part[0] == slots[0] && part == slots)
+                && let Some(first) = c.first.checked_add(at as u32)
+            {
+                best = Some(best.map_or(first, |b| b.min(first)));
+            }
+        }
+        best
     }
 
     fn place(&mut self, idx: u32) {
@@ -22490,6 +22499,26 @@ mod promoted_stage_cache_tests {
         assert_eq!(cache.copies.len(), 1);
         assert_eq!(cache.pool, slots);
         assert_eq!(std::mem::size_of_val(&cache.buckets[0]), 8);
+    }
+
+    #[test]
+    fn bundle_subranges_choose_the_lowest_valid_slot_across_runs() {
+        let mut cache = FlatBundleCache::default();
+        let slots = [9, 4];
+        for (first, run) in [
+            (90, [9, 4, 9, 4]),
+            (89, [9, 2, 9, 4]),
+            (110, [9, 4, 2, 3]),
+            (u32::MAX, [9, 3, 9, 4]),
+        ] {
+            cache.insert(17, 7, false, &run, first);
+        }
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, true), Some(90));
+        cache.insert(17, 7, false, &[1, 9, 4, 2], 40);
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, true), Some(41));
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, false), None);
+        cache.insert(17, 7, false, &slots, 220);
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, true), Some(220));
     }
 
     #[test]
