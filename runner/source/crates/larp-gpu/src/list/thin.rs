@@ -3641,20 +3641,58 @@ fn claim_pending(
     {
         return ready.remove(pos);
     }
+    // Keep the scan for FIFO (which stops on the first hit), small
+    // batches and short queues. In size order, every smaller candidate
+    // may otherwise need another walk under READY.
+    let pos = if smallest && ready.len() >= 32 && pending.len() >= 48 {
+        indexed_position(ready, pending)
+    } else {
+        pending_position(pending, smallest, |rec| ready.iter().position(|r| Arc::ptr_eq(r, rec)))
+    };
+    ready.remove(pos?)
+}
+
+fn indexed_position(ready: &VecDeque<Arc<Recording>>, pending: &[Arc<Recording>]) -> Option<usize> {
+    let mut positions = crate::host::FastMap::default();
+    // Allow two scans per worker at the default maximum of eight.
+    // A short prefix can simply be in flight on those workers.
+    let mut budget = ready.len() * 16;
+    pending_position(pending, true, |rec| {
+        if budget != 0 {
+            let pos = ready.iter().position(|r| Arc::ptr_eq(r, rec));
+            budget = budget.saturating_sub(pos.map_or(ready.len(), |i| i + 1));
+            return pos;
+        }
+        if positions.is_empty() {
+            // The queue keeps its Arcs live and in place until removal.
+            positions.reserve(ready.len());
+            for (i, r) in ready.iter().enumerate() {
+                positions.entry(Arc::as_ptr(r) as usize).or_insert(i);
+            }
+        }
+        positions.get(&(Arc::as_ptr(rec) as usize)).copied()
+    })
+}
+
+fn pending_position(
+    pending: &[Arc<Recording>],
+    smallest: bool,
+    mut position: impl FnMut(&Arc<Recording>) -> Option<usize>,
+) -> Option<usize> {
     let mut best = None;
     for rec in pending {
         let size = if smallest { rec.remaining_work() } else { 0 };
         if best.is_some_and(|(_, weight)| size >= weight) {
             continue;
         }
-        if let Some(pos) = ready.iter().position(|r| Arc::ptr_eq(r, rec)) {
+        if let Some(pos) = position(rec) {
             best = Some((pos, size));
             if size == 0 {
                 break;
             }
         }
     }
-    ready.remove(best?.0)
+    best.map(|(pos, _)| pos)
 }
 
 // Resolve only completed slots, compacting in place. Null direct slots
@@ -6434,6 +6472,27 @@ mod scheduler_tests {
             while claim_pending(ready, &pending, true, 0, 0).is_some() {}
             assert_eq!(ready.len(), 1);
             assert!(Arc::ptr_eq(&ready[0], &other));
+        }
+    }
+
+    #[test]
+    fn a_late_batch_claim_keeps_fifo_and_the_first_queued_occurrence() {
+        let a = job(true);
+        let b = job(true);
+        a.handed_words.store(2, Release);
+        b.handed_words.store(2, Release);
+        let mut pending: Vec<_> = (0..64).map(|_| job(true)).collect();
+        pending.extend([a.clone(), b.clone(), a.clone()]);
+        for smallest in [false, true] {
+            let mut queue: VecDeque<_> = (0..128).map(|_| job(false)).collect();
+            queue.insert(7, b.clone());
+            queue.insert(20, a.clone());
+            queue.push_back(a.clone());
+            let mut expected = queue.clone();
+            expected.remove(20);
+            assert!(Arc::ptr_eq(&claim_pending(&mut queue, &pending, smallest, 2, 2).unwrap(), &a));
+            assert!(queue.iter().zip(&expected).all(|(l, r)| Arc::ptr_eq(l, r)));
+            assert_eq!(queue.len(), expected.len());
         }
     }
 
