@@ -8943,16 +8943,19 @@ impl ScatterScratch {
             next
         });
         let entries = &mut self.groups[group].entries;
-        let mut done = 0;
-        while done < len {
-            let chunk = (len - done).min(16 * 1024);
-            entries.push(ScatterEntry {
-                src_off: (offset + done) as u32,
-                dst_off: (at + done) as u32,
-                len_dw: (chunk / 4) as u32,
-                _pad: 0,
-            });
-            done += chunk;
+        // One entry covers at most 16 KiB. Extend by the exact count
+        // for longer spans so the vector can grow once for the whole run.
+        const CHUNK: u64 = 16 * 1024;
+        let entry = |done: u64| ScatterEntry {
+            src_off: (offset + done) as u32,
+            dst_off: (at + done) as u32,
+            len_dw: ((len - done).min(CHUNK) / 4) as u32,
+            _pad: 0,
+        };
+        if len > CHUNK {
+            entries.extend((0..len.div_ceil(CHUNK) as usize).map(|i| entry(i as u64 * CHUNK)));
+        } else if len != 0 {
+            entries.push(entry(0));
         }
     }
 }
@@ -9166,6 +9169,29 @@ mod scatter_range_tests {
                 assert!((*msg).Severity.0 > D3D12_MESSAGE_SEVERITY_WARNING.0, "{}", String::from_utf8_lossy(description));
             }
         }
+    }
+
+    #[test]
+    fn scatter_splits_append_to_the_same_source_and_keep_the_tail() {
+        let mut scratch = ScatterScratch::take();
+        let chunk = 16_384;
+        let lengths = [0, 4, chunk - 4, chunk, chunk + 4, 2 * chunk, 7 * chunk + 12];
+        for (i, len) in lengths.into_iter().enumerate() {
+            let base = i as u64 * 8 * chunk;
+            scratch.push(1, i, base + 32, base, len);
+        }
+        let [group] = scratch.active_groups() else { panic!("expected one source") };
+        let mut actual = group.entries.iter();
+        for (i, len) in lengths.into_iter().enumerate() {
+            let base = i as u64 * 8 * chunk;
+            for offset in (0..len).step_by(chunk as usize) {
+                let e = actual.next().unwrap();
+                assert_eq!(u64::from(e.src_off), base + offset);
+                assert_eq!(u64::from(e.dst_off), base + 32 + offset);
+                assert_eq!(u64::from(e.len_dw) * 4, (len - offset).min(chunk));
+            }
+        }
+        assert!(actual.next().is_none());
     }
 
     #[test]
