@@ -1051,7 +1051,7 @@ fn try_layout(
         heap: usize,
         /// Console byte span and per-page sub-ranges (`larpcity/larp#1816`).
         bytes: u64,
-        spans: Vec<([usize; 2], usize, usize)>,
+        spans: Vec<PageSpan>,
     }
     let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS::default();
     // SAFETY: a plain query into a structure of the size given.
@@ -1137,29 +1137,23 @@ fn try_layout(
     // native layouts when only partially overlapping. Keep them disjoint on both
     // the tiled (#5693) and placed packers.
     let limit_overlap = !tiled && alias_overlap_limit();
-    let common_bytes = |a: &One, b: &One| -> u64 {
-        let mut total = 0u64;
-        for &(pa, a0, a1) in &a.spans {
-            for &(pb, b0, b1) in &b.spans {
-                if pa == pb && a1.min(b1) > a0.max(b0) {
-                    total += (a1.min(b1) - a0.max(b0)) as u64;
-                }
-            }
-        }
-        total
-    };
     let mut tiled_conflicts = Vec::new();
     for i in 0..ones.len() {
         for j in (i + 1)..ones.len() {
             if !shares[i][j] {
                 continue;
             }
-            let (a, b) = (&ones[i], &ones[j]);
+            let (left, right) = ones.split_at_mut(j);
+            let (a, b) = (&mut left[i], &mut right[0]);
             let conflict = if tiled {
-                incompatible_tiled_2d_pair((&a.desc, a.bytes), (&b.desc, b.bytes), || common_bytes(a, b))
+                incompatible_tiled_2d_pair((&a.desc, a.bytes), (&b.desc, b.bytes), || {
+                    common_bytes(&mut a.spans, &mut b.spans)
+                })
             } else {
                 is_shoreline_float_pair(&a.desc, &b.desc)
-                    && incompatible_float_alias((&a.desc, a.bytes), (&b.desc, b.bytes), common_bytes(a, b))
+                    && incompatible_float_alias(
+                        (&a.desc, a.bytes), (&b.desc, b.bytes), common_bytes(&mut a.spans, &mut b.spans),
+                    )
             };
             if !conflict {
                 continue;
@@ -1807,6 +1801,42 @@ fn alias_overlap_limit() -> bool {
     })
 }
 
+type PageSpan = ([usize; 2], usize, usize);
+
+/// Count every pair of intersecting byte ranges on the same physical page.
+/// Only these private spans may be reordered. The tile map uses pages_of
+/// in address order, and later span consumers only sum or take a minimum.
+fn common_bytes(a: &mut [PageSpan], b: &mut [PageSpan]) -> u64 {
+    let mut total = 0u64;
+    if a.len().min(b.len()) < 32 {
+        for &(pa, a0, a1) in a.iter() {
+            for &(pb, b0, b1) in b.iter() {
+                if pa == pb {
+                    total += a1.min(b1).saturating_sub(a0.max(b0)) as u64;
+                }
+            }
+        }
+        return total;
+    }
+
+    a.sort_unstable_by_key(|s| s.0);
+    b.sort_unstable_by_key(|s| s.0);
+    let mut rest = &b[..];
+    for &(pa, a0, a1) in a.iter() {
+        while rest.first().is_some_and(|s| s.0 < pa) {
+            rest = &rest[1..];
+        }
+        // Repeated pages on the left need all the same matches again.
+        for &(pb, b0, b1) in rest {
+            if pa != pb {
+                break;
+            }
+            total += a1.min(b1).saturating_sub(a0.max(b0)) as u64;
+        }
+    }
+    total
+}
+
 /// Quick format/dimension/flag check for the shoreline RGBA32F UAV and
 /// R11G11B10_FLOAT RT+UAV pair (PR #443, rison1337; issues #295 / #322).
 fn is_shoreline_float_pair(a: &D3D12_RESOURCE_DESC, b: &D3D12_RESOURCE_DESC) -> bool {
@@ -2370,6 +2400,21 @@ mod reset_tests {
 #[cfg(test)]
 mod overlap_tests {
     use super::{allowed_overlap, incompatible_float_alias, incompatible_tiled_2d_pair, isolate_tiled_conflicts, tile_layout, PAGE};
+
+    #[test]
+    fn common_spans_count_all_repeated_pages_and_clip_both_ends() {
+        for n in [31, 32, 33, 512] {
+            let mut a: Vec<_> = (0..n).rev().map(|i| ([1, i], 0, 64)).collect();
+            let mut b: Vec<_> = (0..n).map(|i| ([2, i], 0, 64)).collect();
+            a[0] = ([3, 4], 0, 16);
+            a[2] = ([3, 4], 8, 32);
+            b[1] = ([3, 4], 4, 20);
+            b[3] = ([3, 4], 16, 24);
+            b[5] = ([3, 4], 32, 48);
+            assert_eq!(super::common_bytes(&mut a, &mut b), 12 + 12 + 8);
+            assert_eq!(super::common_bytes(&mut b, &mut a), 12 + 12 + 8);
+        }
+    }
 
     #[test]
     fn shoreline_float_views_cannot_share_a_partial_allocation() {
