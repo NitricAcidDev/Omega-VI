@@ -521,6 +521,10 @@ fn spare_list(compute: bool) -> Option<Box<crate::host::HostList>> {
 /// (their allocators with them) and kept for [`fresh_list`] and
 /// [`spare_list`].
 pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
+    // detach and detach_parts append each new index in order, even when
+    // earlier lists run again. Walk that order once. For partial or
+    // reordered submissions an earlier match can be behind the cursor.
+    let mut remaining = ran.iter();
     for (i, Detached { host, _uploads, _state }) in lists.into_iter().enumerate() {
         // The descriptor slots and the upload memory its commands named
         // (the state cleared as dropping it did, and kept for another).
@@ -529,7 +533,7 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
             keep_spare_state(state);
         }
         drop(_uploads);
-        if !ran.contains(&i) {
+        if !remaining.any(|&index| index == i) && !ran.contains(&i) {
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::HostListsNotRun, 1);
             continue;
@@ -3991,6 +3995,20 @@ mod lease_tests {
             assert!(!host.has_gpu_work());
         }
         assert_eq!(close(this), S_OK);
+    }
+
+    #[test]
+    fn recycle_marks_only_the_lists_that_ran_even_with_repeats_and_gaps() {
+        for order in [&[][..], &[0, 1, 0, 2], &[2, 0, 2], &[2, 1, 0], &[1, 1]] {
+            let leases = [stub(), stub(), stub()];
+            let flight = leases.iter().cloned().map(detached).collect::<Vec<_>>();
+            mark_sent(&flight, order);
+            recycle(flight, order);
+            for (i, lease) in leases.iter().enumerate() {
+                assert_eq!(lease.ran.load(Relaxed), order.contains(&i));
+                assert_eq!(Arc::strong_count(lease), 1);
+            }
+        }
     }
 
     #[test]
