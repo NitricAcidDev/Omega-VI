@@ -1030,6 +1030,30 @@ fn by_policy<T>(
     }
 }
 
+/// Record each physical page once per member in first-address order.
+/// Members arrive one at a time, so any earlier occurrence in this member
+/// is already the last entry for that page.
+fn index_pages(
+    by_page: &mut HashMap<[usize; 2], Vec<usize>>,
+    member: usize,
+    mapped: &[(usize, [usize; 2])],
+) -> Vec<[usize; 2]> {
+    let mut pages = Vec::new();
+    for &(_, page) in mapped {
+        // A long run showing the same few pages is cheaper to check
+        // locally than to hash on every occurrence.
+        if pages.len() <= 40 && pages.contains(&page) {
+            continue;
+        }
+        let owners = by_page.entry(page).or_default();
+        if owners.last() != Some(&member) {
+            owners.push(member);
+            pages.push(page);
+        }
+    }
+    pages
+}
+
 fn try_layout(
     members: &BTreeMap<usize, Member>,
     range: (usize, usize),
@@ -1038,11 +1062,6 @@ fn try_layout(
 ) -> Result<Layout, Why> {
     let host = crate::host::host().ok_or(Why::NoHeap)?;
     let pages = crate::regions::pool_pages(range.0, range.1).ok_or(Why::Busy)?;
-    // (The pages come in address order.)
-    let under = |from: usize, to: usize| {
-        let first = pages.partition_point(|p| p.0 < from & !(PAGE - 1));
-        pages[first..].iter().take_while(move |p| p.0 < to).map(|p| p.1)
-    };
     struct One {
         address: usize,
         desc: D3D12_RESOURCE_DESC,
@@ -1077,13 +1096,10 @@ fn try_layout(
             continue;
         }
         // One the title gave no pages has no memory of the pool's.
-        let mut its: Vec<[usize; 2]> = Vec::new();
-        for page in under(address, m.end) {
-            if !its.contains(&page) {
-                its.push(page);
-            }
-        }
-        if its.is_empty() {
+        let first = pages.partition_point(|p| p.0 < address & !(PAGE - 1));
+        let tail = &pages[first..];
+        let mapped = &tail[..tail.partition_point(|p| p.0 < m.end)];
+        if mapped.is_empty() {
             continue;
         }
         let (size, alignment) = if m.desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER {
@@ -1103,14 +1119,9 @@ fn try_layout(
                 info.Alignment.max(castable.map_or(0, |c| c.1)).max(PAGE as u64),
             )
         };
-        for &page in &its {
-            by_page.entry(page).or_default().push(ones.len());
-        }
-        pages_of.push(its);
-        let first = pages.partition_point(|p| p.0 < address & !(PAGE - 1));
-        let spans = pages[first..]
-            .iter()
-            .take_while(|p| p.0 < m.end)
+        // Publish membership only after the host size checks succeeded.
+        pages_of.push(index_pages(&mut by_page, ones.len(), mapped));
+        let spans = mapped.iter()
             .map(|p| (p.1, address.max(p.0) - p.0, m.end.min(p.0 + PAGE) - p.0))
             .collect();
         ones.push(One {
@@ -1968,6 +1979,29 @@ mod alias_policy_tests {
         }
         let shares = policy.sharing(&[26, 10, 28, 28], &mut pages, &by_page, tiled);
         (pages, shares)
+    }
+
+    #[test]
+    fn page_index_keeps_first_address_order_for_each_member() {
+        let mut owners = HashMap::new();
+        let (a, b, c) = ([2, 0], [1, 1], [1, 0]);
+        let mapped = [(0, a), (PAGE, b), (2 * PAGE, a), (5 * PAGE, c), (6 * PAGE, c)];
+        assert_eq!(index_pages(&mut owners, 0, &mapped), [a, b, c]);
+        assert_eq!(index_pages(&mut owners, 1, &mapped[1..]), [b, a, c]);
+        for page in [a, b, c] {
+            assert_eq!(owners[&page], [0, 1]);
+        }
+
+        // Cross the small-list cutoff, then revisit the same pages.
+        for n in [39, 40, 41, 256] {
+            let mut owners = HashMap::new();
+            let mapped: Vec<_> = (0..2 * n).map(|i| (i * PAGE, [0, i % n])).collect();
+            let expected: Vec<_> = (0..n).map(|i| [0, i]).collect();
+            for member in 0..2 {
+                assert_eq!(index_pages(&mut owners, member, &mapped), expected);
+            }
+            assert!(owners.values().all(|ids| ids == &[0, 1]));
+        }
     }
 
     #[test]
