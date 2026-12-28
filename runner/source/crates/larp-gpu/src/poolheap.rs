@@ -1571,13 +1571,33 @@ fn multi_order_pack(
     let mut run = |order: &[usize], hinted: bool| -> (Vec<u64>, Heaps) {
         let mut placed: Heaps = vec![Vec::new(); heaps_n];
         let mut offsets = vec![0u64; n];
+        let mut reordered = false;
         for &i in order {
             let one = &ones[i];
             let there = &mut placed[one.heap];
             let hint = hinted.then(|| phys_hint[i]);
             let at = pack_offset(one.size, one.alignment, hint, there, &mut candidates, |j| shares[i][j], |j| allow(i, j));
             offsets[i] = at;
-            there.push((at, at + one.size, i));
+            // Visit lower offsets first so the next search can discard
+            // blocked starts while walking the heap.
+            let entry = (at, at + one.size, i);
+            if there.last().is_some_and(|&(from, _, _)| from > at) {
+                let pos = there.partition_point(|&(from, _, _)| from <= at);
+                there.insert(pos, entry);
+                reordered = true;
+            } else {
+                there.push(entry);
+            }
+        }
+        // Keep the original trial order for validation and publication.
+        if reordered {
+            for heap in &mut placed {
+                heap.clear();
+            }
+            for &i in order {
+                let one = &ones[i];
+                placed[one.heap].push((offsets[i], offsets[i] + one.size, i));
+            }
         }
         (offsets, placed)
     };
@@ -1663,17 +1683,27 @@ fn pack_offset(
     }
     // Each placed [from, to) excludes one interval of starts: the overlap
     // passes `a` exactly when both lengths pass `a`, start + size > from + a
-    // and start < to - a. One sweep over those intervals, sorted, finds
-    // the first aligned start in none of them.
+    // and start < to - a. Every aligned start below at is already
+    // blocked. Grow that prefix as we go and sort only intervals that
+    // start beyond it. A later interval can still bridge an earlier gap.
     candidates.clear();
+    let mut at = 0;
     for &(from, to, j) in there {
+        if to <= at {
+            continue;
+        }
         let a = if shares(j) { allow(j) } else { 0 };
         if a < size && a < to - from {
-            candidates.push(((from + a + 1).saturating_sub(size), to - a));
+            let start = (from + a + 1).saturating_sub(size);
+            let end = to - a;
+            if start > at {
+                candidates.push((start, end));
+            } else if end > at {
+                at = end.next_multiple_of(align);
+            }
         }
     }
     candidates.sort_unstable();
-    let mut at = 0;
     for &(start, end) in candidates.iter() {
         if at < start {
             break;
@@ -2651,6 +2681,21 @@ mod packing_tests {
         assert_eq!(offsets, [0, 2 * p, 6 * p]);
         assert!(layout_respects(&ones, &offsets, &heaps, &shares, |_, _| 2 * p));
         assert!(!layout_respects(&ones, &offsets, &heaps, &shares, |_, _| p));
+    }
+
+    #[test]
+    fn interval_packer_skips_the_blocked_prefix_but_keeps_gaps_and_hints() {
+        let mut candidates = Vec::new();
+        let run: Vec<_> = (0..512).map(|i| (8 * i, 8 * (i + 1), i as usize)).collect();
+        assert_eq!(pack_offset(8, 8, None, &run, &mut candidates, |_| false, |_| 0), 4096);
+        assert!(candidates.is_empty());
+
+        // Visit the far edge first. A later interval bridges the gap,
+        // forcing the saved interval to advance the aligned start again.
+        let placed = [(16, 23, 0), (0, 7, 1), (8, 16, 2)];
+        assert_eq!(pack_offset(4, 4, None, &placed, &mut candidates, |_| false, |_| 0), 24);
+        assert_eq!(pack_offset(4, 4, None, &placed[..2], &mut candidates, |_| false, |_| 0), 8);
+        assert_eq!(pack_offset(4, 4, Some(11), &placed, &mut candidates, |i| i == 2, |_| 4), 12);
     }
 
     #[test]
