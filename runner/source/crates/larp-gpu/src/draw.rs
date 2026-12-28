@@ -2319,7 +2319,7 @@ struct BundleCopy {
     uav: bool,
     first: u32,
     offset: usize,
-    len: usize,
+    len: u8,
 }
 
 #[derive(Default)]
@@ -2327,7 +2327,7 @@ struct FlatBundleCache {
     pool: Vec<u32>,
     copies: Vec<BundleCopy>,
     // (generation, index in copies). Dense metadata also bounds subrange scans.
-    buckets: Vec<(u32, usize)>,
+    buckets: Vec<(u32, u32)>,
     generation: u32,
 }
 
@@ -2366,10 +2366,11 @@ impl FlatBundleCache {
         let mask = self.buckets.len() - 1;
         let mut i = hash as usize & mask;
         while self.buckets[i].0 == self.generation {
-            let idx = self.buckets[i].1;
+            let idx = self.buckets[i].1 as usize;
             let c = self.copies[idx];
-            if c.hash == hash && c.heap == heap && c.uav == uav && c.len == slots.len()
-                && self.pool[c.offset..c.offset + c.len] == *slots
+            let len = usize::from(c.len);
+            if c.hash == hash && c.heap == heap && c.uav == uav && len == slots.len()
+                && self.pool[c.offset..c.offset + len] == *slots
             {
                 return Some(c.first);
             }
@@ -2379,17 +2380,18 @@ impl FlatBundleCache {
             return None;
         }
         self.copies.iter().filter_map(|c| {
-            if c.heap != heap || c.uav != uav || c.len <= slots.len() {
+            let len = usize::from(c.len);
+            if c.heap != heap || c.uav != uav || len <= slots.len() {
                 return None;
             }
-            let at = self.pool[c.offset..c.offset + c.len].windows(slots.len()).position(|part| part == slots)?;
+            let at = self.pool[c.offset..c.offset + len].windows(slots.len()).position(|part| part == slots)?;
             c.first.checked_add(at as u32)
         }).min()
     }
 
-    fn place(&mut self, idx: usize) {
+    fn place(&mut self, idx: u32) {
         let mask = self.buckets.len() - 1;
-        let mut i = self.copies[idx].hash as usize & mask;
+        let mut i = self.copies[idx as usize].hash as usize & mask;
         while self.buckets[i].0 == self.generation {
             i = (i + 1) & mask;
         }
@@ -2397,16 +2399,21 @@ impl FlatBundleCache {
     }
 
     fn insert(&mut self, hash: u64, heap: usize, uav: bool, slots: &[u32], first: u32) {
+        // BundlePlan counts descriptors in a byte. A run already copied
+        // to the heap is usable even if we cannot index it for reuse.
+        let (Ok(len), Ok(idx)) = (u8::try_from(slots.len()), u32::try_from(self.copies.len())) else {
+            return;
+        };
         if self.copies.len() * 4 >= self.buckets.len() * 3 {
             self.generation = 1;
             self.buckets = vec![(0, 0); (self.buckets.len() * 2).max(256)];
-            for i in 0..self.copies.len() {
+            for i in 0..idx {
                 self.place(i);
             }
         }
-        self.copies.push(BundleCopy { hash, heap, uav, first, offset: self.pool.len(), len: slots.len() });
+        self.copies.push(BundleCopy { hash, heap, uav, first, offset: self.pool.len(), len });
         self.pool.extend_from_slice(slots);
-        self.place(self.copies.len() - 1);
+        self.place(idx);
     }
 }
 
@@ -22336,6 +22343,20 @@ mod promoted_stage_cache_tests {
         state.promoted_stage_cache.transient_fill_gen = u64::MAX;
         state.set_table_noted(false, 1, 0x2000, Some(2));
         assert!(!hit(&mut state));
+    }
+
+    #[test]
+    fn bundle_index_preserves_full_width_spans_and_subranges() {
+        let mut cache = FlatBundleCache::default();
+        let slots: Vec<_> = (0..255).collect();
+        cache.insert(17, 7, false, &slots, 100);
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, false), Some(100));
+        assert_eq!(cache.lookup_with(17, 7, false, &slots[253..], true), Some(353));
+        assert_eq!(cache.lookup_with(17, 7, true, &slots[253..], true), None);
+        cache.insert(17, 7, false, &[0; 256], 400);
+        assert_eq!(cache.copies.len(), 1);
+        assert_eq!(cache.pool, slots);
+        assert_eq!(std::mem::size_of_val(&cache.buckets[0]), 8);
     }
 
     #[test]
