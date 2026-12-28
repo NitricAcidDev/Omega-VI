@@ -426,6 +426,37 @@ static OPEN_SETS: Mutex<Vec<Weak<FrameSet>>> = Mutex::new(Vec::new());
 static FRAMED_FROM: AtomicU64 = AtomicU64::new(u64::MAX);
 static FRAMED_TO: AtomicU64 = AtomicU64::new(0);
 
+// For views sharing a few buffers, scan the list. Index on the first miss
+// past that small list, keeping the resources and their release order in
+// the set. Its sole writer can reuse the index as soon as it moves on.
+const LINEAR_RESOURCES: usize = 24;
+
+fn keep_resource<T>(
+    resources: &mut Vec<T>,
+    ids: &mut crate::host::FastSet<usize>,
+    resource: T,
+    id: impl Fn(&T) -> usize,
+) {
+    let key = id(&resource);
+    if resources.len() < LINEAR_RESOURCES {
+        if !resources.iter().any(|r| id(r) == key) {
+            resources.push(resource);
+        }
+        return;
+    }
+    if resources.len() == LINEAR_RESOURCES {
+        if resources.iter().any(|r| id(r) == key) {
+            return;
+        }
+        ids.extend(resources.iter().map(&id));
+    } else if id(&resources[0]) == key {
+        return;
+    }
+    if ids.insert(key) {
+        resources.push(resource);
+    }
+}
+
 impl FrameSet {
     fn new() -> Arc<Self> {
         SETS[0].fetch_add(1, Relaxed);
@@ -444,7 +475,13 @@ impl FrameSet {
     /// the set. The slot is the set's from here on ([`Heap::owner`]), and
     /// the view is found there ([`Heap::framed`], stored first: a bind
     /// that finds the owner finds the view).
-    fn add(&self, heap: &Heap, framed: Framed, resource: Option<ID3D12Resource>) -> (Arc<Framed>, u32) {
+    fn add(
+        &self,
+        heap: &Heap,
+        framed: Framed,
+        resource: Option<ID3D12Resource>,
+        resource_ids: &mut crate::host::FastSet<usize>,
+    ) -> (Arc<Framed>, u32) {
         use windows::core::Interface;
         let slot = framed.slot;
         let range = framed.range;
@@ -465,10 +502,8 @@ impl FrameSet {
         heap.owner[slot as usize].store(self.serial, Release);
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.slots.push(slot);
-        if let Some(resource) = resource
-            && !inner.resources.iter().any(|r| r.as_raw() == resource.as_raw())
-        {
-            inner.resources.push(resource);
+        if let Some(resource) = resource {
+            keep_resource(&mut inner.resources, resource_ids, resource, |r| r.as_raw() as usize);
         }
         inner.ranges.push((range.0, range.1, slot));
         inner.framed.push(framed.clone());
@@ -2810,6 +2845,8 @@ struct Mine {
     /// The views of per-frame memory it made at a bind since it began
     /// `set`, by record words.
     fallback: Map<Arc<Framed>>,
+    /// Raw addresses only. The resources stay alive in `set`.
+    resource_ids: crate::host::FastSet<usize>,
     /// The views it made in `set`.
     made: usize,
     /// The graphics heap's runs (`crate::regions::graphics_heap`), as of
@@ -2841,6 +2878,7 @@ impl Mine {
             set: FrameSet::new(),
             framed_in: 0,
             fallback: Map::default(),
+            resource_ids: crate::host::FastSet::default(),
             made: 0,
             heap: Vec::new(),
             heap_told: u64::MAX,
@@ -2876,6 +2914,7 @@ impl Mine {
         }
         self.made = 0;
         self.fallback.clear();
+        crate::host::Reuse::reuse(&mut self.resource_ids);
         self.set = FrameSet::new();
         count(N::Sets);
     }
@@ -2925,7 +2964,7 @@ impl Mine {
             #[cfg(feature = "diagnostics")]
             why: crate::nullviews::last(),
         };
-        let (framed, position) = self.set.add(heap, framed, resource);
+        let (framed, position) = self.set.add(heap, framed, resource, &mut self.resource_ids);
         self.made += 1;
         // A change told while it was made that meets it: its slot is not
         // its set's. (A change told after this look finds it in its set.)
@@ -3619,6 +3658,36 @@ pub(crate) use tests::{framed_test_record, indexed_test_record, run_isolated, ru
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    #[test]
+    fn frame_resources_keep_first_owners_in_order_and_reset_on_rollover() {
+        let mut mine = Mine::new();
+        let mut held = Vec::new();
+        let owners: Vec<_> = (0..LINEAR_RESOURCES * 2).map(Arc::new).collect();
+        for (i, owner) in owners.iter().enumerate() {
+            assert_eq!(mine.resource_ids.is_empty(), i <= LINEAR_RESOURCES);
+            keep_resource(&mut held, &mut mine.resource_ids, owner.clone(), |r| **r);
+            keep_resource(&mut held, &mut mine.resource_ids, Arc::new(**owner), |r| **r);
+        }
+        assert_eq!(mine.resource_ids.len(), owners.len());
+        for owner in owners.iter().rev() {
+            keep_resource(&mut held, &mut mine.resource_ids, owner.clone(), |r| **r);
+        }
+        assert_eq!(held, owners);
+        assert!(owners.iter().all(|r| Arc::strong_count(r) == 2));
+
+        mine.made = FRAMED_MOST;
+        mine.next_set(mine.framed_in);
+        assert!(mine.resource_ids.is_empty());
+        let mut next = Vec::new();
+        for owner in owners.iter().rev() {
+            keep_resource(&mut next, &mut mine.resource_ids, owner.clone(), |r| **r);
+        }
+        assert!(next.iter().eq(owners.iter().rev()));
+        drop(held);
+        drop(next);
+        assert!(owners.iter().all(|r| Arc::strong_count(r) == 1));
+    }
 
     #[cfg(target_arch = "x86_64")]
     #[test]
