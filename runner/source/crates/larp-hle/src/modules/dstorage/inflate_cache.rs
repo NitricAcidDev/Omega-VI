@@ -98,7 +98,7 @@ const SPARE_COUNT: usize = 64;
 /// evicts about what it takes in, so the outputs then come from memory that is
 /// already resident instead of faulting in a fresh allocation page by page.
 struct Spares {
-    idle: Vec<Vec<u8>>,
+    idle: VecDeque<Vec<u8>>,
     bytes: usize,
 }
 
@@ -124,17 +124,24 @@ static WORKER_SPARES: Mutex<Vec<Weak<Mutex<Spares>>>> = Mutex::new(Vec::new());
 
 impl Spares {
     const fn new() -> Self {
-        Self { idle: Vec::new(), bytes: 0 }
+        Self { idle: VecDeque::new(), bytes: 0 }
     }
 
     /// The smallest buffer that holds `size`, if it wastes no more than an
     /// eighth of it: the cache is charged for whole buffers. Empty, and its
     /// old bytes are never exposed.
     fn take(&mut self, size: usize) -> Option<Vec<u8>> {
-        let (i, _) = self.idle.iter().enumerate()
-            .filter(|(_, data)| (size..=size + size / 8).contains(&data.capacity()))
-            .min_by_key(|(_, data)| data.capacity())?;
-        let data = self.idle.remove(i);
+        // The usual same-sized blocks are already in age order.
+        let data = if self.idle.front()?.capacity() == size {
+            self.idle.pop_front()?
+        } else {
+            let (i, _) = self.idle
+                .iter()
+                .enumerate()
+                .filter(|(_, data)| (size..=size + size / 8).contains(&data.capacity()))
+                .min_by_key(|(_, data)| data.capacity())?;
+            self.idle.remove(i)?
+        };
         self.bytes -= data.capacity();
         Some(data)
     }
@@ -147,11 +154,11 @@ impl Spares {
             return;
         }
         while self.bytes + capacity > SPARE_BYTES || self.idle.len() == SPARE_COUNT {
-            self.bytes -= self.idle.remove(0).capacity();
+            self.bytes -= self.idle.pop_front().unwrap().capacity();
         }
         data.clear();
         self.bytes += capacity;
-        self.idle.push(data);
+        self.idle.push_back(data);
     }
 }
 
@@ -1000,6 +1007,26 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn spare_selection_preserves_age_after_wrap_and_middle_removal() {
+        let mut spares = Spares::new();
+        for _ in 0..SPARE_COUNT {
+            spares.put(Vec::with_capacity(4096));
+        }
+        let earlier = Vec::with_capacity(8500);
+        let first = earlier.as_ptr();
+        spares.put(earlier);
+        spares.put(Vec::with_capacity(8192));
+        spares.put(Vec::with_capacity(8500));
+        assert_eq!(spares.take(8192).unwrap().capacity(), 8192);
+        let closest = spares.take(8192).unwrap();
+        assert_eq!(closest.as_ptr(), first);
+        let oldest = spares.idle[0].as_ptr();
+        let exact = spares.take(4096).unwrap();
+        assert_eq!(exact.as_ptr(), oldest);
+        assert_eq!(spares.bytes, (SPARE_COUNT - 4) * 4096 + 8500);
+    }
+
+    #[test]
     fn spare_buffers_fit_closely_and_stay_within_one_workers_bound() {
         let mut spares = Spares::new();
         let buffer = |capacity| {
@@ -1064,7 +1091,7 @@ pub(super) mod tests {
             let (stream, code) = zlib_rs::compress_slice(&mut packed, &expected, Default::default());
             assert_eq!(code, zlib_rs::ReturnCode::Ok);
             // One entry a shard: each insert into a used shard evicts one.
-            let spare = SPARES.with(|spares| lock_spares(spares).idle.first().map(|data| data.as_ptr()));
+            let spare = SPARES.with(|spares| lock_spares(spares).idle.front().map(|data| data.as_ptr()));
             let data = decode(stream, size, size);
             assert_eq!(*data, expected);
             assert_eq!(data.capacity(), size);
