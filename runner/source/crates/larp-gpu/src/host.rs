@@ -11502,6 +11502,10 @@ static IN_AIR: std::sync::RwLock<(Vec<(usize, usize)>, Vec<(usize, usize, usize)
 static IN_AIR_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static IN_AIR_MIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 static IN_AIR_MAX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+// Inside the bounds, publish one unwritten interval in the same sequence.
+// Queries between distant heaps can then avoid the read lock.
+static IN_AIR_GAP_START: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static IN_AIR_GAP_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[inline]
 fn in_air_disjoint(from: usize, to: usize) -> bool {
@@ -11511,28 +11515,42 @@ fn in_air_disjoint(from: usize, to: usize) -> bool {
     }
     let min = IN_AIR_MIN.load(Ordering::Acquire);
     let max = IN_AIR_MAX.load(Ordering::Acquire);
+    let outside = min >= max || to <= min || from >= max;
+    let in_gap = !outside && from >= IN_AIR_GAP_START.load(Ordering::Acquire)
+        && to <= IN_AIR_GAP_END.load(Ordering::Acquire);
     // Pairs with `fence(Release)` after the writer's odd `IN_AIR_SEQ` store so
     // the bounds loads cannot sink past the sequence re-check on weak models.
     std::sync::atomic::fence(Ordering::Acquire);
     if IN_AIR_SEQ.load(Ordering::Acquire) != s1 {
         return false;
     }
-    min >= max || to <= min || from >= max
+    outside || in_gap
 }
 
 /// The line's `written` and `by_copy` are these now.
 fn in_air_changed(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)]) {
     let mut now = IN_AIR.write().unwrap_or_else(|e| e.into_inner());
-    let mut min = usize::MAX;
-    let mut max = 0usize;
-    for &(a, b) in written {
-        if a < b {
-            min = min.min(a);
-            max = max.max(b);
+    // The line's ranges are sorted and joined. Pick the gap after the
+    // last range ending at or below the midpoint, if one exists. This
+    // catches widely separated heaps without scanning every write.
+    debug_assert!(written.iter().all(|r| r.0 < r.1));
+    debug_assert!(written.windows(2).all(|pair| pair[0].1 < pair[1].0));
+    let mut min = written.first().map_or(usize::MAX, |r| r.0);
+    let mut max = written.last().map_or(0, |r| r.1);
+    let mut gap = (0, 0);
+    if written.len() > 1 {
+        let middle = min.midpoint(max);
+        let i = written.partition_point(|r| r.1 <= middle);
+        if i > 0 && i < written.len() {
+            gap = (written[i - 1].1, written[i].0);
         }
     }
+    // Check the owner ranges too, since both queries share these bounds.
     for &(_, a, b) in by_copy {
         if a < b {
+            if a < gap.1 && b > gap.0 {
+                gap = (0, 0);
+            }
             min = min.min(a);
             max = max.max(b);
         }
@@ -11546,6 +11564,8 @@ fn in_air_changed(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)])
     now.1.extend_from_slice(by_copy);
     IN_AIR_MIN.store(min, Ordering::Relaxed);
     IN_AIR_MAX.store(max, Ordering::Relaxed);
+    IN_AIR_GAP_START.store(gap.0, Ordering::Relaxed);
+    IN_AIR_GAP_END.store(gap.1, Ordering::Relaxed);
     IN_AIR_SEQ.store(seq.wrapping_add(2), Ordering::Release);
 }
 
@@ -27442,8 +27462,10 @@ mod in_air_seqlock_tests {
         assert!(!flights_write(0x1000, 0x2000));
         assert!(!flights_write(0x6000, 0x7000));
 
-        // Inside gap [0x3000, 0x5000) -> falls through to RwLock and returns false.
-        assert!(!in_air_disjoint(0x3000, 0x5000));
+        // The gap excludes both writes, including at the half-open ends.
+        assert!(in_air_disjoint(0x3000, 0x5000));
+        assert!(!in_air_disjoint(0x2fff, 0x3001));
+        assert!(!in_air_disjoint(0x4fff, 0x5001));
         assert!(!flights_write(0x3000, 0x5000));
 
         // Overlapping ranges -> returns true.
@@ -27455,6 +27477,47 @@ mod in_air_seqlock_tests {
         in_air_changed(&[], &[]);
         assert!(in_air_disjoint(0x2800, 0x2900));
         assert!(!flights_write(0x2800, 0x2900));
+    }
+
+    #[test]
+    fn only_a_gap_free_of_all_owners_can_skip_the_lock() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ranges = [(1, 4), (6, 9), (20, 25)];
+        in_air_changed(&ranges, &[(2, 20, 25), (5, 1, 4)]);
+        assert!(in_air_disjoint(9, 20));
+        assert!(!flights_write(4, 6));
+        assert!(flights_write(3, 21));
+        in_air_changed(&ranges, &[(0, 15, 17)]);
+        assert!(!in_air_disjoint(15, 17));
+        in_air_changed(&[(1, 25)], &[]);
+        assert!(flights_write(9, 20));
+        in_air_changed(&[], &[]);
+    }
+
+    #[test]
+    fn moving_the_gap_never_hides_a_write_shared_by_both_snapshots() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // A torn gap of 10..70 would hide the write at 32..34.
+        let left = [(1, 10), (30, 90)];
+        let right = [(1, 40), (70, 91)];
+        in_air_changed(&left, &[]);
+        let start = std::sync::Barrier::new(3);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..2000 {
+                        assert!(flights_write(32, 34));
+                    }
+                });
+            }
+            start.wait();
+            for _ in 0..1000 {
+                in_air_changed(&right, &[]);
+                in_air_changed(&left, &[]);
+            }
+        });
+        in_air_changed(&[], &[]);
     }
 
     #[test]
