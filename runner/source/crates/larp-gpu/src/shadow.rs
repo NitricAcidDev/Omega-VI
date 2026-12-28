@@ -1822,7 +1822,8 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
     let found: Arc<Mutex<Found>> = Arc::default();
     let found_work = found.clone();
     wide_for_each(groups, move |group| {
-        let mut mine: Found = Vec::with_capacity(group.len());
+        let parts = group.len();
+        let mut mine: Found = Vec::new();
         for (data, before, start, from, to, which, place) in group {
             let mut pieces = Vec::new();
             let mut at = from;
@@ -1843,15 +1844,28 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
                 }
                 at += n;
             }
-            mine.push((which, place, pieces));
+            // Each scan already gets an empty slot in out. Only changed
+            // parts need to cross the lock and be sorted back into order.
+            if !pieces.is_empty() {
+                if mine.is_empty() {
+                    mine.reserve_exact(parts);
+                }
+                mine.push((which, place, pieces));
+            }
         }
-        found_work.lock().unwrap_or_else(|e| e.into_inner()).extend(mine);
+        if !mine.is_empty() {
+            found_work.lock().unwrap_or_else(|e| e.into_inner()).extend(mine);
+        }
     });
     let mut found = std::mem::take(&mut *found.lock().unwrap_or_else(|e| e.into_inner()));
     found.sort_unstable_by_key(|f| (f.0, f.1));
     let mut out = vec![Vec::new(); count];
     for (which, _, pieces) in found {
-        out[which].extend(pieces);
+        if out[which].is_empty() {
+            out[which] = pieces;
+        } else {
+            out[which].extend(pieces);
+        }
     }
     out
 }
@@ -9213,6 +9227,29 @@ mod wide_pool_tests {
     use crate::watch::PAGE;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn changed_pieces_keep_their_scan_and_order_across_empty_jobs() {
+        use super::{PIECE, WIDE_JOB, find_pieces};
+
+        let end = 3 * WIDE_JOB + 7;
+        let before = vec![0u8; end];
+        let mut data = before.clone();
+        let old = before.as_ptr() as usize;
+        let scan = |bytes: &[u8]| (bytes.as_ptr() as usize, old, 0, 0, end);
+        let clean = scan(&before);
+        assert_eq!(find_pieces(vec![clean, clean]), [vec![], vec![]]);
+
+        data[1] = 1;
+        data[2 * WIDE_JOB + PIECE] = 1;
+        data[end - 1] = 1;
+        let found = find_pieces(vec![clean, scan(&data), clean]);
+        assert_eq!(found, [
+            vec![],
+            vec![(0, PIECE), (2 * WIDE_JOB + PIECE, PIECE), (3 * WIDE_JOB, 7)],
+            vec![],
+        ]);
+    }
 
     #[test]
     fn wide_hybrid_workers_expand_beyond_the_frame_mask() {
