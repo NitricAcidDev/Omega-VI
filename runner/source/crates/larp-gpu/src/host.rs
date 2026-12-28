@@ -6868,8 +6868,7 @@ fn return_card_constants(record: &Recording) {
     }
     if !slabs.is_empty() {
         return_card_const_slabs(slabs, &CARD_CONST_SPARE, crate::frame::current(), |gone| {
-            let bytes = gone.iter().fold(0u64, |sum, g| sum.saturating_add(g.1));
-            release_later(gone, bytes);
+            release_spares(release_queue(), gone);
         });
     }
 }
@@ -7402,6 +7401,39 @@ pub(crate) fn release_later<T: Send + 'static>(gone: Vec<T>, bytes: u64) {
     }
 }
 
+/// Scratch chunks and card constant slabs returned together are independent.
+/// Try the usual single batch first, including the empty queue's oversized
+/// allowance. After a refusal, try just once more for what still fits.
+fn release_spares<T: Send + 'static>(queue: Option<&ReleaseQueue>, gone: Vec<(T, u64)>) {
+    let bytes = gone.iter().fold(0u64, |sum, g| sum.saturating_add(g.1));
+    let Some(queue) = queue else { return release_inline(gone) };
+    let Some(mut gone) = queue.offer(gone, bytes) else { return };
+
+    // Only a hint: offer checks both limits again if another caller races us.
+    let room = queue.most.saturating_sub(queue.pending.load(Ordering::Acquire));
+    if gone.len() > 1 && room != 0 && room < bytes {
+        let (mut take, mut used) = (0, 0);
+        for i in 0..gone.len() {
+            let size = gone[i].1;
+            if size > 0 && size <= room - used {
+                used += size;
+                gone.swap(take, i);
+                take += 1;
+            }
+        }
+        if take != 0 {
+            let rest = gone.split_off(take);
+            if let Some(mut back) = queue.offer(gone, used) {
+                // A competing return won the room. Keep one fallback batch.
+                back.extend(rest);
+                return release_inline(back);
+            }
+            gone = rest;
+        }
+    }
+    release_inline(gone);
+}
+
 /// Offer independent allocations separately so one refusal does not force
 /// the rest of a sweep onto the submitting thread.
 pub(crate) fn release_each<T: Send + 'static>(gone: Vec<T>, size: impl Fn(&T) -> u64) {
@@ -7429,18 +7461,22 @@ fn release_batches<T: Send + 'static>(queue: Option<&ReleaseQueue>, batches: imp
             },
             None => gone,
         };
-        if HOST_FAILING.load(Ordering::Acquire) {
-            std::mem::forget(back);
-        } else {
-            RELEASED_INLINE.fetch_add(1, Ordering::Relaxed);
-            let mut back = Some(back);
-            let _ = RELEASE_FALLBACK.try_with(|slot| {
-                if let Some(batches) = slot.borrow_mut().as_mut() {
-                    batches.push(Box::new(back.take().unwrap()));
-                }
-            });
-            drop(back);
-        }
+        release_inline(back);
+    }
+}
+
+fn release_inline<T: Send + 'static>(back: T) {
+    if HOST_FAILING.load(Ordering::Acquire) {
+        std::mem::forget(back);
+    } else {
+        RELEASED_INLINE.fetch_add(1, Ordering::Relaxed);
+        let mut back = Some(back);
+        let _ = RELEASE_FALLBACK.try_with(|slot| {
+            if let Some(batches) = slot.borrow_mut().as_mut() {
+                batches.push(Box::new(back.take().unwrap()));
+            }
+        });
+        drop(back);
     }
 }
 
@@ -7826,8 +7862,7 @@ fn give_chunks(chunks: &mut Vec<(Chunk, u64)>) {
 
 fn give_chunks_to<T: Send + 'static>(chunks: &mut Vec<(T, u64)>, pool: &Mutex<Spare<T>>, alive: &[AtomicU64; 8]) {
     give_chunks_at(chunks, pool, alive, crate::frame::current(), |gone| {
-        let bytes = gone.iter().fold(0u64, |sum, g| sum.saturating_add(g.1));
-        release_later(gone, bytes);
+        release_spares(release_queue(), gone);
     });
 }
 
@@ -8517,6 +8552,20 @@ mod scratch_pool_tests {
         assert_eq!(pending.load(Ordering::Acquire), RELEASE_PENDING_MOST);
         let queued: Vec<_> = receiver.try_iter().map(|(item, size)| (*item.downcast::<i32>().unwrap(), size)).collect();
         assert_eq!(queued, [(1, 48 << 20), (3, 16 << 20)]);
+    }
+
+    #[test]
+    fn a_refused_spare_batch_can_still_queue_smaller_buffers() {
+        let (batches, receiver) = std::sync::mpsc::sync_channel(1);
+        let pending = leaked(AtomicU64::new(RELEASE_PENDING_MOST - CARD_CONST_FULL));
+        let queue = ReleaseQueue { batches, pending, most: RELEASE_PENDING_MOST, stopped: leaked(AtomicBool::new(false)) };
+        let slabs = vec![(1, CARD_CONST_FIRST), (2, CARD_CONST_FULL), (3, CARD_CONST_FIRST)];
+        release_spares(Some(&queue), slabs);
+        let (queued, bytes) = receiver.try_recv().unwrap();
+        assert_eq!(bytes, 2 * CARD_CONST_FIRST);
+        assert_eq!(pending.load(Ordering::Acquire), RELEASE_PENDING_MOST - CARD_CONST_FULL + bytes);
+        assert_eq!(*queued.downcast::<Vec<(i32, u64)>>().unwrap(), [(1, CARD_CONST_FIRST), (3, CARD_CONST_FIRST)]);
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]
