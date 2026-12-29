@@ -15,50 +15,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 90
-    outputs:
-      number: ${{ steps.number.outputs.number }}
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.commit }}
-          fetch-depth: 0
-          persist-credentials: false
-      # The commit count the launcher and runner call this build.
-      - id: number
-        shell: bash
-        run: echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      # The runner is compiled from runner/source, so nothing is downloaded from its upstream.
-      - name: Restore the runner build for these inputs
-        id: runner-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/AppData/Local/Omega/Omega-RunnerNG
-          key: omega-runner-v2-${{ runner.os }}-${{ hashFiles('runner/source/**', 'runner/native-input/**', 'runner/manifest.json', 'tools/omega-launcher/OmegaLauncher.csproj', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/Get-OmegaRunnerRuntimes.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
-      - name: Install the Rust toolchain
-        if: steps.runner-cache.outputs.cache-hit != 'true'
-        working-directory: runner/source
-        run: rustup toolchain install
-      - name: Build the runner and package the launcher
-        shell: powershell
-        run: |
-          $env:CARGO_INCREMENTAL = '0'
-          ./scripts/Build-OmegaRunnerNG.ps1 -IfChanged
-          ./scripts/Pack-OmegaRelease.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-nightly')
-      - uses: actions/upload-artifact@v4
-        with:
-          name: omega-nightly-${{ inputs.commit }}
-          path: |
-            ${{ runner.temp }}/omega-nightly/Omega.Launcher.exe
-            ${{ runner.temp }}/omega-nightly/Omega-Runner-NG.zip
-            ${{ runner.temp }}/omega-nightly/Omega-VI-Source.zip
-          if-no-files-found: error
-          retention-days: 3
+    uses: ./.github/workflows/build-package.yml
+    with:
+      commit: ${{ inputs.commit }}
 
   # There is one Nightly release. Each build moves it to the new commit: tag, title and files. The
   # tag stays nightly-<commit>, which is what launchers look for.
@@ -71,7 +30,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: omega-nightly-${{ inputs.commit }}
+          name: omega-package-${{ inputs.commit }}
           path: packages
       - name: Move the Nightly release to this commit
         shell: bash

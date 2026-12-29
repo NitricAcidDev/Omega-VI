@@ -9,37 +9,28 @@ permissions:
   contents: read
 
 jobs:
-  draft:
+  build:
     if: github.ref == 'refs/heads/Main'
-    runs-on: windows-latest
-    timeout-minutes: 90
+    uses: ./.github/workflows/build-package.yml
+    with:
+      commit: ${{ github.sha }}
+      bundle: true
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/download-artifact@v4
         with:
-          dotnet-version: 10.0.x
-      - name: Restore the runner build for these inputs
-        id: runner-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/AppData/Local/Omega/Omega-RunnerNG
-          key: omega-runner-v2-${{ runner.os }}-${{ hashFiles('runner/source/**', 'runner/native-input/**', 'runner/manifest.json', 'tools/omega-launcher/OmegaLauncher.csproj', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/Get-OmegaRunnerRuntimes.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'scripts/Get-OmegaSafeExit.ps1', 'branding/omega.png') }}
-      - name: Install the Rust toolchain
-        if: steps.runner-cache.outputs.cache-hit != 'true'
-        working-directory: runner/source
-        run: rustup toolchain install
-      - name: Build the runner and package the launcher
-        shell: powershell
-        run: |
-          $env:CARGO_INCREMENTAL = '0'
-          ./scripts/Build-OmegaRunnerNG.ps1 -IfChanged
-          ./scripts/Pack-OmegaRelease.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-release')
+          pattern: omega-*-${{ github.sha }}
+          path: ${{ runner.temp }}/omega-release
+          merge-multiple: true
       - name: Create the draft release
         shell: pwsh
         env:
