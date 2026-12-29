@@ -46,7 +46,7 @@ pub(crate) struct Inputs<'a> {
     pub owner_srv: Option<D3D12_SHADER_RESOURCE_VIEW_DESC>,
 }
 
-const ROOT: &str = "RootConstants(num32BitConstants=5, b0), DescriptorTable(SRV(t0, numDescriptors=2), UAV(u0, numDescriptors=2))";
+pub(super) const ROOT: &str = "RootConstants(num32BitConstants=5, b0), DescriptorTable(SRV(t0, numDescriptors=2), UAV(u0, numDescriptors=2))";
 static PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
 
 fn pass() -> Result<&'static ComputePass, &'static str> {
@@ -120,7 +120,7 @@ pub(crate) fn plan_color<'a>(
     })
 }
 
-fn bindings<'a>(
+pub(super) fn bindings<'a>(
     layer: Layer,
     inputs: Inputs<'a>,
     targets: [PackedTarget<'a>; 2],
@@ -179,7 +179,7 @@ fn bindings<'a>(
     ))
 }
 
-const SOURCE: &str = r#"
+pub(super) const SOURCE: &str = r#"
 cbuffer Set : register(b0) {
     uint2 extent;
     uint count;
