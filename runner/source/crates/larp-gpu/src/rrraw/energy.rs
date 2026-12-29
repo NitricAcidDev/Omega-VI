@@ -1653,6 +1653,14 @@ pub(super) mod tests {
             texture
         }
 
+        pub(in super::super) fn readback_buffer(&self, bytes: u64) -> ID3D12Resource {
+            self.buffer(D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_STATE_COPY_DEST)
+        }
+
+        pub(in super::super) fn ticks_a_second(&self) -> u64 {
+            unsafe { self.queue.GetTimestampFrequency().unwrap() }
+        }
+
         pub(in super::super) fn dispatch(
             &mut self,
             pass: &ComputePass,

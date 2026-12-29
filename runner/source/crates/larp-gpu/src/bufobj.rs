@@ -65,18 +65,22 @@ pub(crate) mod seen;
 #[cfg(feature = "diagnostics")]
 pub(crate) mod rings;
 
-/// `LARP_OBJECT_DIRECT=1` (opt-in, default off; LarpCity #5707): an
+/// `LARP_OBJECT_DIRECT=1` (off otherwise; LarpCity #5707): an
 /// object's copy in CPU-mapped card memory (`D3D12_HEAP_TYPE_GPU_UPLOAD`),
 /// written in place at first use and a write lock's close where safe
-/// (`crate::shadow::objdirect`). Read once.
+/// (`crate::shadow::objdirect`). Unset: where the card's copies hold up its
+/// graphics queue (`crate::directwrites`). Read once, when the host's device
+/// is known.
 pub(crate) fn direct_wanted() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var("LARP_OBJECT_DIRECT").is_ok_and(|v| {
+    let resolve = || match std::env::var("LARP_OBJECT_DIRECT") {
+        Ok(v) => {
             let v = v.trim();
             v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
-        })
-    })
+        }
+        Err(_) => crate::directwrites::wanted(),
+    };
+    if crate::vendor::selected() { *ON.get_or_init(resolve) } else { resolve() }
 }
 
 /// The heap an object of the class lies in.

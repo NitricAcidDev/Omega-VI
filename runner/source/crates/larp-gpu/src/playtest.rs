@@ -119,7 +119,13 @@ fn word(value: &str) -> Option<bool> {
 /// What `OMEGA_PLAY_TEST` asks for: nothing, all (an empty list), or the names.
 fn asked() -> Option<&'static [String]> {
     static ASKED: OnceLock<Option<Vec<String>>> = OnceLock::new();
-    ASKED.get_or_init(|| names_of(&std::env::var("OMEGA_PLAY_TEST").unwrap_or_default())).as_deref()
+    ASKED
+        .get_or_init(|| {
+            // A build for the owner's own tests measures by itself, whichever launcher starts it.
+            let asked = std::env::var("OMEGA_PLAY_TEST").ok();
+            names_of(asked.as_deref().or(option_env!("OMEGA_PLAY_TEST_DEFAULT")).unwrap_or_default())
+        })
+        .as_deref()
 }
 
 fn names_of(value: &str) -> Option<Vec<String>> {
@@ -171,6 +177,8 @@ struct Stretch {
     draws: u64,
     /// Frames over one and a half times the stretch's mean when they came.
     slow: u32,
+    /// Microseconds the card had nothing of ours to do.
+    still: u64,
 }
 
 impl Stretch {
@@ -189,6 +197,10 @@ impl Stretch {
 
     fn draws(&self) -> f64 {
         self.draws as f64 / f64::from(self.frames.max(1))
+    }
+
+    fn still_ms(&self) -> f64 {
+        self.still as f64 / 1e3 / f64::from(self.frames.max(1))
     }
 }
 
@@ -265,6 +277,7 @@ impl Round {
             side.us += stretch.us;
             side.draws += stretch.draws;
             side.slow += stretch.slow;
+            side.still += stretch.still;
         }
         let [off, on] = sides.map(|side| side.draws());
         ((off - on).abs() * DRAWS_ONE_IN <= off.max(on)).then_some(sides)
@@ -275,9 +288,11 @@ struct Tests {
     trials: Vec<Tested>,
     round: Option<Round>,
     seed: u64,
+    /// The card's idle time since the start, at the frame before.
+    still: u64,
 }
 
-static TESTS: Mutex<Tests> = Mutex::new(Tests { trials: Vec::new(), round: None, seed: 0 });
+static TESTS: Mutex<Tests> = Mutex::new(Tests { trials: Vec::new(), round: None, seed: 0, still: 0 });
 
 fn tests() -> MutexGuard<'static, Tests> {
     TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -314,7 +329,8 @@ impl Tests {
         self.round = Some(round);
     }
 
-    fn frame(&mut self, us: u32, draws: u64, front: bool) {
+    fn frame(&mut self, us: u32, draws: u64, front: bool, still: u64) {
+        let stood = still.saturating_sub(std::mem::replace(&mut self.still, still));
         if !front || us > LONGEST_US || draws < LEAST_DRAWS {
             self.end();
             return;
@@ -329,6 +345,7 @@ impl Tests {
         }
         let stretch = &mut round.stretches[round.at];
         stretch.add(us, draws);
+        stretch.still += stood;
         if stretch.us < STRETCH_US {
             return;
         }
@@ -348,6 +365,7 @@ impl Tests {
             name = tested.trial.name, rounds = tally.rounds,
             off_ms = format_args!("{:.2}", off.ms()), on_ms = format_args!("{:.2}", on.ms()),
             off_slow = off.slow, on_slow = on.slow,
+            off_still_ms = format_args!("{:.2}", off.still_ms()), on_still_ms = format_args!("{:.2}", on.still_ms()),
             draws = format_args!("{:.0}", off.draws()),
             mean_ms = format_args!("{:+.2}", tally.mean), error_ms = format_args!("{:.2}", tally.error()),
             off_fps = format_args!("{:.1}", 1e3 / tally.off_ms.max(0.001)),
@@ -364,9 +382,10 @@ pub(crate) fn running() -> bool {
 }
 
 /// The title presented a frame `us` after the one before, with `draws` draws. `front`: its window
-/// is the one the player is at.
-pub(crate) fn frame(us: u32, draws: u64, front: bool) {
-    tests().frame(us, draws, front);
+/// is the one the player is at. `still`: microseconds since the start that the card had nothing of
+/// ours to do.
+pub(crate) fn frame(us: u32, draws: u64, front: bool, still: u64) {
+    tests().frame(us, draws, front, still);
 }
 
 #[cfg(test)]
@@ -378,7 +397,7 @@ mod tests {
             trial.set(trial.default);
             Tested { trial, tally: Tally::default() }
         }).collect();
-        Tests { trials, round: None, seed: 7 }
+        Tests { trials, round: None, seed: 7, still: 0 }
     }
 
     /// Plays `seconds` in a place whose frames take what `cost` says for the time and the switches.
@@ -386,7 +405,9 @@ mod tests {
         let mut at = 0.0;
         while at < seconds {
             let ms = cost(at);
-            tests.frame((ms * 1e3) as u32, draws(at), true);
+            // The card has nothing to do for a tenth of each frame.
+            let still = tests.still + (ms * 100.0) as u64;
+            tests.frame((ms * 1e3) as u32, draws(at), true, still);
             at += ms / 1e3;
         }
     }
@@ -400,6 +421,20 @@ mod tests {
         assert!(tally.rounds >= 15, "{tally:?}");
         assert!((tally.mean + 1.5).abs() < 0.1, "{tally:?}");
         assert_eq!(tally.verdict(), "faster on");
+    }
+
+    #[test]
+    fn the_cards_idle_time_goes_to_the_side_it_came_with() {
+        static IDLES: Trial = Trial::live("idles", "OMEGA_TEST_UNSET", false);
+        let mut tests = with(&[&IDLES]);
+        // Two whole stretches, each behind its settling time.
+        play(&mut tests, 9.6, |_| if IDLES.on() { 20.0 } else { 40.0 }, |_| 5000);
+        let round = tests.round.as_ref().unwrap();
+        assert_eq!(round.at, 2);
+        for at in 0..2 {
+            let expected = if round.side(at) { 2.0 } else { 4.0 };
+            assert!((round.stretches[at].still_ms() - expected).abs() < 0.01, "{:?}", round.stretches[at]);
+        }
     }
 
     #[test]
@@ -419,7 +454,7 @@ mod tests {
             let mut tests = with(&[&KEPT]);
             play(&mut tests, 7.0, |_| 30.0, |_| 5000);
             assert!(tests.round.is_some());
-            tests.frame(us, draws, front);
+            tests.frame(us, draws, front, 0);
             assert!(tests.round.is_none() && KEPT.on());
             assert_eq!(tests.trials[0].tally, Tally::default());
         }

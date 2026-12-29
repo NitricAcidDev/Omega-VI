@@ -90,15 +90,19 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 /// size from address 0.
 const SPAN: usize = 64 << 10;
 
-/// Opt-in CPU-mapped card memory (`LARP_HEAP_DIRECT=1|on|true|auto`;
-/// adapted from VGLALALA/vodka-rdna#79, @ddxsuperman). Defaults off: with
-/// every decision under the feed's lock, the queued sharded path measured
-/// higher mean/1%-low FPS and lower P95/P99 latency on 6C/12T CPU-bound city
-/// runs, and the sharded writes in place ([`sharded`]) are not scored yet.
-/// Read once.
+/// CPU-mapped card memory (`LARP_HEAP_DIRECT=1|on|true|auto`, else off;
+/// adapted from VGLALALA/vodka-rdna#79, @ddxsuperman). With every decision
+/// under the feed's lock, the queued sharded path measured higher mean/1%-low
+/// FPS and lower P95/P99 latency on 6C/12T CPU-bound city runs, so upstream
+/// leaves it off. Unset: where the card's copies hold up its graphics queue
+/// ([`crate::directwrites`]). Read once, when the host's device is known.
 pub(crate) fn wanted() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| requested(std::env::var("LARP_HEAP_DIRECT").ok().as_deref()))
+    let resolve = || match std::env::var("LARP_HEAP_DIRECT").ok() {
+        Some(value) => requested(Some(&value)),
+        None => crate::directwrites::wanted(),
+    };
+    if crate::vendor::selected() { *ON.get_or_init(resolve) } else { resolve() }
 }
 
 fn requested(value: Option<&str>) -> bool {
@@ -387,6 +391,16 @@ impl Marks {
         queue(stripes)
     }
 
+    /// [`Marks::place`] while nothing goes in place ([`crate::directwrites`]):
+    /// one queued copy, decided under the same locks, so behind the bytes of a
+    /// write in place still under way.
+    fn copied<R>(&self, (from, to): (usize, usize), queue: impl FnOnce(&[Stripe]) -> R) -> R {
+        let stripes = self.stripes(from, to);
+        let _order: smallvec::SmallVec<[MutexGuard<'_, ()>; 4]> =
+            stripes.iter().map(|stripe| stripe.order.lock().unwrap_or_else(|e| e.into_inner())).collect();
+        queue(stripes)
+    }
+
     /// Ends the epoch, behind the new number of [`Clock::cut`]: the parity
     /// of the writers to wait for ([`Marks::writers`]).
     fn cut(&self) -> usize {
@@ -459,6 +473,9 @@ pub(super) fn place<R>(
     queue: impl FnOnce(&[Stripe]) -> R,
 ) -> R {
     let marks = MARKS.get().expect("the heap is written in place");
+    if !crate::directwrites::now() {
+        return marks.copied(range, queue);
+    }
     marks.place(lane, &CLOCK, crate::host::finished, range, write, queue)
 }
 
@@ -484,6 +501,9 @@ pub(super) fn post_cut() -> bool {
 /// place now. Under the feed's lock. Counted.
 pub(super) fn may(from: usize, to: usize) -> bool {
     let Some(m) = MARKS.get() else { return false };
+    if !crate::directwrites::now() {
+        return false;
+    }
     // P0: decided after a cut but before its execute, a write stamped
     // `CUT + 1` would land ahead of that submission's GPU reads.
     if post_cut() {
@@ -881,6 +901,33 @@ mod sharded_tests {
         copy.store(PENDING, Ordering::Relaxed);
         marks.sent([(0, 8)].into_iter(), 31, 9);
         assert_eq!(copy.load(Ordering::Relaxed), 31);
+    }
+
+    /// While writes in place are off, a copy still waits for the one under
+    /// way in its stripe, and holds the stripe until it has run.
+    #[test]
+    fn a_copy_instead_of_a_write_waits_for_the_write_before_it() {
+        let marks = idle(2, 0);
+        let writing = marks.stripes[0].order.lock().unwrap();
+        std::thread::scope(|s| {
+            let (done, copied) = mpsc::channel();
+            let marks = &marks;
+            s.spawn(move || {
+                let n = marks.copied((8, 16), |stripes| {
+                    stripes.iter().for_each(|stripe| stripe.queued(3));
+                    stripes.len()
+                });
+                done.send(n).unwrap();
+            });
+            assert!(copied.recv_timeout(Duration::from_millis(30)).is_err(), "read ahead of the write's end");
+            drop(writing);
+            assert_eq!(copied.recv_timeout(Duration::from_secs(20)), Ok(1));
+        });
+        assert_eq!(marks.check(8, 16, 9, 9), Verdict::CopyPending);
+        assert_eq!(marks.check(SPAN, SPAN + 8, 9, 9), Verdict::InPlace);
+        marks.sent([(8, 8)].into_iter(), 10, 3);
+        assert_eq!(marks.check(8, 16, 9, 10), Verdict::CopyPending);
+        assert_eq!(marks.check(8, 16, 10, 10), Verdict::InPlace);
     }
 
     #[test]

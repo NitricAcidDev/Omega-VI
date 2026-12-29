@@ -11,6 +11,7 @@
 //! (streaming pressure 2 or more) every view keeps its own size until memory has been free again for
 //! [`CALM_FRAMES`]: the pressure's own thinning comes first, and the two do not take turns. `OMEGA_CONSOLE_STREAM_SIZE=0` turns it off; a number is the height to use.
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -29,6 +30,15 @@ struct Place {
 
 static PLACE: OnceLock<Place> = OnceLock::new();
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+static FILL: AtomicUsize = AtomicUsize::new(0);
+/// Where a scanned view keeps its part of the 3840x2160 value: the range of detailed models.
+const VIEW_RANGE: usize = 0xC2C;
+
+thread_local! {
+    /// By how much the range of detailed models is short of the console's in the view being
+    /// filled on this thread, as the last [`scale`] found it.
+    static RANGE: Cell<f32> = const { Cell::new(1.0) };
+}
 static SAID: AtomicU64 = AtomicU64::new(0);
 /// Calm frames left before the console's size is told again, after a shortage of card memory.
 static WAIT: AtomicU32 = AtomicU32::new(0);
@@ -71,6 +81,36 @@ fn counted(size: (u32, u32), main_width: u32, aspect: f32, bias: f32, lines: u32
     ((f64::from(w) * f64::from(to) / f64::from(h)).round() as u32, to)
 }
 
+/// What the range of detailed models still lacks once the bands count `told` for a view of `size`.
+///
+/// The range goes by the picture's area alone, without the upscaler's bias. The bias we set for
+/// DLSS already takes the bands of a 720 line picture to the console's, so they are told nothing,
+/// and the range stayed at half the console's.
+fn range_more(size: (u32, u32), told: (u32, u32), main_width: u32, aspect: f32, lines: u32) -> f32 {
+    let to = counted(size, main_width, aspect, 0.0, lines);
+    if told.1 == 0 || to.1 <= told.1 {
+        return 1.0;
+    }
+    (to.1 as f32 / told.1 as f32).powi(2)
+}
+
+extern "system" fn fill(view: usize, source: usize) {
+    // SAFETY: set by the detour before any title code runs: the function as it was, which returns
+    // nothing.
+    let original: extern "system" fn(usize, usize) = unsafe { std::mem::transmute(FILL.load(Ordering::Acquire)) };
+    RANGE.set(1.0);
+    original(view, source);
+    // 1 too where the title left the view as it was, without asking for the scale.
+    let more = RANGE.replace(1.0);
+    if more > 1.0 {
+        // SAFETY: the view the title has just filled, on the thread that filled it.
+        unsafe {
+            let range = (view + VIEW_RANGE) as *mut f32;
+            range.write(range.read() * more);
+        }
+    }
+}
+
 extern "system" fn scale(fov: f32, width: u32, height: u32) -> f32 {
     // SAFETY: set by the detour before any title code runs: the function as it was.
     let original: extern "system" fn(f32, u32, u32) -> f32 =
@@ -90,12 +130,18 @@ extern "system" fn scale(fov: f32, width: u32, height: u32) -> f32 {
         let wait = wait_after(WAIT.load(Ordering::Relaxed), larp_hle::cardmem::pressure_level());
         WAIT.store(wait, Ordering::Relaxed);
     }
-    let told = if WAIT.load(Ordering::Relaxed) == 0 { counted(real, main_width, aspect, bias, p.lines) } else { real };
+    let calm = WAIT.load(Ordering::Relaxed) == 0;
+    let told = if calm { counted(real, main_width, aspect, bias, p.lines) } else { real };
+    let more = if calm { range_more(real, told, main_width, aspect, p.lines) } else { 1.0 };
+    RANGE.set(more);
     if width == main_width {
         larp_gpu::arrival::view(real, told);
         let key = u64::from(width) << 48 | u64::from(height) << 32 | u64::from(told.0) << 16 | u64::from(told.1);
         if SAID.swap(key, Ordering::Relaxed) != key {
-            tracing::info!(width, height, told_width = told.0, told_height = told.1, bias, "stream size: the main view");
+            tracing::info!(
+                width, height, told_width = told.0, told_height = told.1, bias,
+                model_range = format_args!("x{:.2}", more.sqrt()), "stream size: the main view"
+            );
         }
     }
     original(fov, told.0, told.1)
@@ -106,7 +152,7 @@ pub(super) fn install(hash: &str, base: usize) {
         tracing::info!("stream size: off, streaming goes by the size drawn");
         return;
     };
-    let Some((f, m)) = larp_game::hooks::hooks(hash).and_then(|h| h.stream_scale.zip(h.mip_counts)) else {
+    let Some(((f, m), v)) = larp_game::hooks::hooks(hash).and_then(|h| h.stream_scale.zip(h.mip_counts).zip(h.stream_view)) else {
         tracing::warn!("stream size: not known for this build");
         return;
     };
@@ -115,7 +161,14 @@ pub(super) fn install(hash: &str, base: usize) {
     // and no title code runs yet. The hook has the function's signature.
     match unsafe { larp_loader::detour(base + f.rva, f.entry, f.rip_relative, scale as *const () as usize, &ORIGINAL) } {
         Ok(()) => tracing::info!(lines, "stream size: installed"),
-        Err(e) => tracing::warn!("stream size: unchanged: {e}"),
+        Err(e) => {
+            tracing::warn!("stream size: unchanged: {e}");
+            return;
+        }
+    }
+    // SAFETY: as above.
+    if let Err(e) = unsafe { larp_loader::detour(base + v.rva, v.entry, v.rip_relative, fill as *const () as usize, &FILL) } {
+        tracing::warn!("stream size: the range of detailed models is unchanged: {e}");
     }
 }
 
@@ -134,6 +187,40 @@ mod tests {
         assert_eq!(counted((3840, 2160), 3840, WIDE, 0.0, 1440), (3840, 2160));
         // Performance: the bands already count twice the lines.
         assert_eq!(counted((960, 540), 960, WIDE, -1.0, 1440), (1920, 1080));
+    }
+
+    #[test]
+    fn the_range_of_models_reaches_the_consoles_whatever_the_bias() {
+        // DLSS Quality with its own bias, as in play: the bands are at the console's, the range is not.
+        let (real, bias) = ((1280, 720), -1.584_962_5);
+        let told = counted(real, 1280, WIDE, bias, 1440);
+        assert_eq!(told, real);
+        assert_eq!(range_more(real, told, 1280, WIDE, 1440), 4.0);
+        // Where the bands count more lines, only the rest is added.
+        assert_eq!(range_more((960, 540), (1920, 1080), 960, WIDE, 1440), (1440.0f32 / 1080.0).powi(2));
+        assert_eq!(range_more((2560, 1440), (2560, 1440), 2560, WIDE, 1440), 1.0);
+        assert_eq!(range_more((3840, 2160), (3840, 2160), 3840, WIDE, 1440), 1.0);
+        assert_eq!(range_more((512, 288), (512, 288), 1280, WIDE, 1440), 1.0, "a mirror");
+        assert_eq!(range_more((0, 0), (0, 0), 0, f32::NAN, 1440), 1.0);
+    }
+
+    /// The title's fill reads the scale and keeps it; the range is raised behind it, the rest is not.
+    #[test]
+    fn only_the_range_of_the_view_is_raised() {
+        extern "system" fn title(view: usize, source: usize) {
+            // SAFETY: the test's own view.
+            unsafe {
+                for at in [0xC28, VIEW_RANGE, 0xC30] {
+                    ((view + at) as *mut f32).write(0.25);
+                }
+            }
+            RANGE.set(f32::from_bits(source as u32));
+        }
+        FILL.store(title as *const () as usize, Ordering::Release);
+        let mut view = vec![0f32; 0x400];
+        fill(view.as_mut_ptr() as usize, 4.0f32.to_bits() as usize);
+        assert_eq!([view[0xC28 / 4], view[VIEW_RANGE / 4], view[0xC30 / 4]], [0.25, 1.0, 0.25]);
+        assert_eq!(RANGE.get(), 1.0);
     }
 
     #[test]

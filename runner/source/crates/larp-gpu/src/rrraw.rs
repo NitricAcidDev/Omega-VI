@@ -7,6 +7,7 @@ pub(crate) mod hit;
 pub(crate) mod indirect;
 pub(crate) mod layers;
 mod profile;
+mod resolve;
 pub mod state;
 mod words;
 
@@ -1104,20 +1105,30 @@ fn record_layer(list: &HostList, layer: layers::Layer, token: Token, layered: &L
     }) {
         return Err("a layer output aliases a layer input");
     }
-    let pass = layers::plan(
-        layer,
-        layers::Inputs {
-            samples: layered.samples.resource(),
-            sample_format: layered.samples.format(),
-            sample_srv: layered.samples.srv(),
-            owners: layered.owners.resource(),
-            owner_srv: layered.owners.srv(),
-        },
-        [first.target(), second.target()],
-        layered.extent,
-        token.knobs.keep,
-        tint(state::fault()),
-    )?;
+    let inputs = || layers::Inputs {
+        samples: layered.samples.resource(),
+        sample_format: layered.samples.format(),
+        sample_srv: layered.samples.srv(),
+        owners: layered.owners.resource(),
+        owner_srv: layered.owners.srv(),
+    };
+    let targets = [first.target(), second.target()];
+    let (extent, keep, tint) = (layered.extent, token.knobs.keep, tint(state::fault()));
+    let pass = layers::plan(layer, inputs(), targets, extent, keep, tint)?;
+    // Water with its neighbours' rays, where all of this frame's surface is at hand.
+    let wide = matches!(layer, layers::Layer::Water) && resolve::on();
+    let held = wide.then(|| {
+        let key = surfaces::capture_key().ok_or("the frame's surfaces are not kept")?;
+        surfaces::water_of(key, &surfaces::Place::of(list)).ok_or("the water's surface of this frame is not at hand")
+    });
+    let camera = resolve::camera().ok_or("no view was seen yet");
+    let surface = held.as_ref().map(|held| {
+        held.as_ref().map_err(|&why| why).and_then(|held| held.water_surface(list, extent))
+    });
+    let wide = surface.as_ref().map(|surface| {
+        let (surface, camera) = (surface.as_ref().map_err(|&why| why)?, camera.as_ref().map_err(|&why| why)?);
+        resolve::plan(inputs(), surface.water, targets, extent, keep, tint, camera)
+    });
     let _readable = readable(list, [&layered.samples, &layered.owners].map(|read| (&read.copy, read.binding)))?;
     profile::look(list, layer, pass.reads(), layered.extent);
     let (to, back): (Vec<_>, Vec<_>) = layered.outputs.iter().enumerate().filter_map(|(i, (target, layout))| {
@@ -1126,7 +1137,18 @@ fn record_layer(list: &HostList, layer: layers::Layer, token: Token, layered: &L
             .then(|| surfaces::bracket(target.resource(), surfaces::Use::Write, *layout))
     }).map(|[enter, leave]| (enter, leave)).unzip();
     crate::barriers::record_textures7(&list.list7, &to);
-    pass.record(list);
+    match wide {
+        Some(Ok(wide)) => {
+            wide.record(list);
+            resolve::note(Ok(()));
+        }
+        other => {
+            pass.record(list);
+            if let Some(Err(why)) = other {
+                resolve::note(Err(why));
+            }
+        }
+    }
     crate::barriers::record_textures7(&list.list7, &back);
     Ok(())
 }
@@ -1425,6 +1447,9 @@ fn prepare() {
     made(HostPass::Energy, energy::prepare());
     made(HostPass::Water, layers::prepare());
     made(HostPass::Alpha, layers::prepare());
+    if let Err(why) = resolve::prepare() {
+        tracing::warn!("raw reflections: water keeps single rays: {why}");
+    }
     made(HostPass::Distance, distance::prepare().and_then(|()| hit::prepare()));
     if let Err(why) = profile::prepare() {
         tracing::warn!("raw reflections profiler: not made: {why}");
@@ -1505,6 +1530,8 @@ fn present_armed(list: &HostList) {
             water_unused = counts.water_unused, glass_unused = counts.glass_unused,
             water_superseded = counts.water_superseded, glass_superseded = counts.glass_superseded,
             ring_miss = counts.ring_miss, predicated_captures = counts.predicated_captures,
+            water_traced = counts.water_traced, water_untraced = counts.water_untraced,
+            water_resolved = resolve::counts()[0], water_single = resolve::counts()[1],
             "LARP_RR_RAW_SURFACES"
         );
     }
@@ -1611,6 +1638,7 @@ pub(crate) fn record_surface_chain(
     serial: u64,
     key: Option<surfaces::FrameKey>,
 ) -> Result<(), &'static str> {
+    resolve::seen_by(&trace.camera);
     let render = trace.view.render;
     let surface_guides = token.raw && token.knobs.guides;
     let held = key.filter(|_| surface_guides)
@@ -1684,6 +1712,7 @@ fn drop_held() {
     surfaces::clear();
     hit::clear();
     guides::clear();
+    resolve::clear();
     let mut seen = seen();
     seen.rays.clear();
     seen.words.clear();

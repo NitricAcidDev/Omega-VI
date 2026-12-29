@@ -129,6 +129,8 @@ pub(super) const ROWS: &[Row] = &[
         &[("", "Automatic"), ("1", "On"), ("0", "Off")]),
     row("OMEGA_ENV_OMEGA_PRESENT_QUEUE", 13, "Separate queue for showing frames", "Lets the card work on the next frame while DLSS frame generation runs. Off: everything on one queue, as before. Switch it off first if frame generation breaks or crashes.", "",
         &[("0", "off"), ("", "on")]),
+    row("OMEGA_ENV_OMEGA_DIRECT_WRITES", 13, "Write game data straight to the card", "Puts the data the game makes for each frame directly into video memory, so the card does not stand still while it is copied. Needs Resizable BAR. Switch it off first if objects flicker or look broken.", "",
+        &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_LARP_CARD_TIMES", 13, "GPU time per pass", "Logs the milliseconds the card spends on each pass, every few seconds, in the runner log. Small cost. Used for the 15 December table.", "",
         &[("", "off"), ("1", "on")]),
     row("OMEGA_GPU_CRASH_AUTO", 13, "Crash details after a graphics failure", "Collects light GPU crash details in the next runs after a graphics failure, until three clean exits. Helps crash reports.", "",
