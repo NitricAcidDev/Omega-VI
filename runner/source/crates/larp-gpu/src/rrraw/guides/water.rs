@@ -155,8 +155,10 @@ RWTexture2D<float4> normals_out : register(u1);
 RWTexture2D<float> hit_out : register(u2);
 RWTexture2D<float4> albedo_out : register(u3);
 
+// Water as smooth as six bits can tell has none of them set. The title goes by the depth alone, and
+// traces its rays like any other's: left out, its guides would stay those of the ground below.
 bool water_surface(float4 water) {
-    return any(water.rgb) && ((uint(round(saturate(water.a) * 255.0))) & 63u) != 0u;
+    return any(water.rgb);
 }
 
 bool water_traced(uint2 p) {
@@ -524,6 +526,15 @@ mod tests {
         let got = f.read(&normals, 8, GUIDES_READ);
         f.run_lists(&[&upload, &f.list]);
         got.u16_words()
+    }
+
+    #[test]
+    fn rrraw_the_smoothest_water_has_guides_of_its_own() {
+        // No bit of roughness set; and nothing drawn at all.
+        let got = decoded(&[[0xff, 0xf7, 0xbf, 0x00], [0, 0, 0, 0]], None, 0.0);
+        assert!(got[1] > 0x3800 && got[0] & 0x7fff < 0x1600);
+        assert_eq!(got[3], 0);
+        assert_eq!(got[4..8], [0x3c00; 4], "left as it was");
     }
 
     #[test]

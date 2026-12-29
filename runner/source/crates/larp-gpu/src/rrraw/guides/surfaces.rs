@@ -976,7 +976,7 @@ pub(crate) fn note(
     );
     if matches!(program, state::WATER | state::WATER_SSR) {
         *water_rays() = match lookup(WATER_HIT.0, WATER_HIT.1) {
-            Some(View::Unordered(resource, ..)) => Some((frame, resource)),
+            Some(View::Unordered(resource, ..)) => Some(resource),
             _ => None,
         };
     } else if program == state::WATER_RESOLVE && traced_distance() {
@@ -986,12 +986,13 @@ pub(crate) fn note(
     noted
 }
 
-/// The texture the water ray prepass of a frame left its rays' distances in, by the title's name.
+/// The texture the newest water ray prepass left its rays' distances in, by the title's name.
 /// The rays are traced after it: behind the prepass, where the other surfaces are copied, all it
 /// holds is the -1 of a ray that is not traced yet, which the guides take for a ray to the sky.
-static WATER_RAYS: Mutex<Option<(FrameKey, usize)>> = Mutex::new(None);
+/// (No frame is told: a present may fall between the two, and the resolve knows the texture.)
+static WATER_RAYS: Mutex<Option<usize>> = Mutex::new(None);
 
-fn water_rays() -> MutexGuard<'static, Option<(FrameKey, usize)>> {
+fn water_rays() -> MutexGuard<'static, Option<usize>> {
     WATER_RAYS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -1014,8 +1015,8 @@ fn copy_traced_distance(list: &HostList, frame: FrameKey, lookup: Lookup<'_>) {
     if !matches!(frame, FrameKey::Boot { .. }) {
         return;
     }
-    let Some(resource) = water_rays().filter(|&(of, _)| of == frame).map(|(_, resource)| resource) else {
-        return;
+    let Some(resource) = *water_rays() else {
+        return dropped(&WATER_UNTRACED, "water distance", "no water ray prepass was seen");
     };
     let copied = read_at(lookup, resource)
         .and_then(|slot| view_of(list, lookup, slot, Kind::Shader))
@@ -1295,10 +1296,12 @@ fn check_read(list: &HostList, request: Request<'_>, no_layout: &'static str) ->
 }
 
 /// What the water of frame `frame` is, for its resolve ([`super::super::resolve`]), recorded now at
-/// `reader`: none unless this very frame's prepass is known to come ahead of it.
+/// `reader`. A resolve always has its prepass ahead of it: where none is noted for `frame`, a present
+/// fell between the two, and it is under the frame before. The copies are the same.
 pub(crate) fn water_of(frame: FrameKey, reader: &Place) -> Option<Held> {
-    let held = if frame.current() { frames().seen(frame, reader) } else { return None };
-    held.water.is_some().then_some(held)
+    let frames = frames();
+    let seen = |frame: FrameKey| frame.current().then(|| frames.seen(frame, reader)).filter(|held| held.water_seen);
+    seen(frame).or_else(|| seen(frame.before()?)).filter(|held| held.water.is_some())
 }
 
 /// The water's own surface at the size of the picture, with a ray for every pixel.
@@ -1494,6 +1497,22 @@ mod tests {
             writable: true,
             layout: Some(layout),
         }
+    }
+
+    /// The water's rays are traced behind its prepass: their distances are taken where the resolve
+    /// reads that same texture, whatever its place there, and nowhere else.
+    #[test]
+    fn rrraw_water_distances_are_found_at_the_resolve_by_their_texture() {
+        let (rays, other) = (0x1000, 0x2000);
+        let table = |slot: usize, dword: u64| match (slot, dword) {
+            (1, 40) => Some(View::Shader(other, None)),
+            (1, 80) => Some(View::Unordered(rays, 0, None)),
+            (1, 104) => Some(View::Shader(rays, None)),
+            _ => None,
+        };
+        assert_eq!(read_at(&table, rays), Some((1, 104)));
+        assert_eq!(read_at(&table, other), Some((1, 40)));
+        assert_eq!(read_at(&table, 0x3000), None);
     }
 
     /// Beer RR's own copies: what the title's program wrote is still there after its memory was given to
