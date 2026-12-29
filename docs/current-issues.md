@@ -15,6 +15,17 @@ result each gave their message. The player's saves and settings kept their bytes
 - That the game closes by itself and the story saves are unchanged.
 - The full reference, whose 220 km/h part some runners cannot stream in time.
 
+## Speed changes from the maintained fork (28 December)
+
+On branch `fps-vc`, installed for a test, **not seen in game, no frame rate measured, not on
+Main**. 83 of the fork's speed commits since 22 December, each naming its origin. They are mostly
+processor and memory work, so little change in average FPS is expected on a card-bound PC. Two
+change behaviour and have switches: `LARP_TRIM_EMPTY_PAGES=0` (empty title memory left in RAM) and
+`LARP_RESIDENCY_TITLE_HEAP=0` (title heap at the default priority). The rest have none; going back
+means the earlier installed slot.
+
+Left out: 11 that conflict here, and the shader cache warm-start change.
+
 ## Launcher: save backups, session reports, bug reports, shared presets (27 December)
 
 Built, and the launcher suite passes (351 checks, synthetic data). On isolated storage with
