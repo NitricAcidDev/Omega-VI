@@ -6,7 +6,6 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::s;
 
 use crate::host::{HostList, QueueFence};
-use crate::playtest::Trial;
 
 #[derive(Clone, Copy)]
 pub(crate) struct BufferSlice<'a> {
@@ -89,8 +88,17 @@ fn rough_source() -> String {
 }
 
 /// The pass with a short way through groups of one surface: the same sums, added in another
-/// order. `OMEGA_RAW_FAST_ENERGY=0` has every group take the long way.
-static FAST_ENERGY: Trial = Trial::live("raw-energy", "OMEGA_RAW_FAST_ENERGY", true);
+/// order, so the last step of a colour may differ. `OMEGA_RAW_FAST_ENERGY=1` asks for it.
+fn fast_energy() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("OMEGA_RAW_FAST_ENERGY").is_ok_and(|value| value.trim() == "1");
+        if on {
+            tracing::info!("raw reflections: the short way through even groups is on (OMEGA_RAW_FAST_ENERGY)");
+        }
+        on
+    })
+}
 
 const EVEN: &str = "#define RR_EVEN 1\n";
 
@@ -103,7 +111,7 @@ fn even_pass() -> Result<&'static ComputePass, &'static str> {
 fn pass() -> Result<&'static ComputePass, &'static str> {
     // The rough mean needs the neighbours' colours, which the short way does not add up.
     if std::ptr::eq(energy_source(), SOURCE)
-        && FAST_ENERGY.on()
+        && fast_energy()
         && let Ok(pass) = even_pass()
     {
         return Ok(pass);
@@ -139,8 +147,8 @@ pub(crate) fn prepare_counts() -> Result<(), &'static str> {
 }
 
 pub(crate) fn prepare() -> Result<(), &'static str> {
-    // Both ways: a play test goes from one to the other in a frame.
-    if std::ptr::eq(energy_source(), SOURCE)
+    if fast_energy()
+        && std::ptr::eq(energy_source(), SOURCE)
         && let Err(why) = even_pass()
     {
         tracing::warn!("raw reflections: the short way through even groups is not used: {why}");
@@ -1379,7 +1387,8 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         int3 ref_n = unpack_n10(tile_n[first]);
         bool uneven = false;
         [unroll]
-        for (uint at = tid; at < 1024u; at += 256u) {
+        for (uint quarter = 0u; quarter < 4u; ++quarter) {
+            uint at = quarter * 256u + tid;
             float r = tile_yr[at].y;
             int3 d = unpack_n10(tile_n[at]) - ref_n;
             uneven = uneven || (r >= 0.0 && (abs(r - ref_r) > ROUGH_NEAR * max_rough_diff || dot(d, d) > NORMAL_NEAR));
