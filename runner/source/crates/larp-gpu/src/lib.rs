@@ -85,6 +85,7 @@ pub mod descriptor;
 pub mod device;
 mod draw;
 mod drivercache;
+mod emptypages;
 pub mod dxgi;
 pub mod fence;
 pub mod frame;
@@ -110,6 +111,7 @@ mod perf_flags;
 pub mod pipeline;
 /// Switches measured while the game is played.
 pub mod playtest;
+mod presentqueue;
 mod primitive;
 pub mod query;
 pub mod queue;

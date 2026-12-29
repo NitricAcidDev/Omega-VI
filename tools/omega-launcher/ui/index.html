@@ -18,7 +18,9 @@
     <button class="tab" data-page="mods"><svg viewBox="0 0 24 24"><path d="M9 3h4a2 2 0 0 1 2 2v1a2 2 0 1 0 0 4v1h3a2 2 0 0 1 2 2v3a2 2 0 1 0 0 4v1H5a2 2 0 0 1-2-2v-5h1a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2h2a2 2 0 1 0 2 0z"/></svg><span>Mods</span></button>
     <button class="tab" data-page="achievements" id="achievementsTab" hidden><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 21h6"/></svg><span>Achievements</span></button>
     <button class="tab" data-page="photos" id="photosTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 4-5 5 6"/></svg><span>Photos</span></button>
+    <button class="tab" data-page="saves"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 3v5h7V3M8 21v-7h8v7"/></svg><span>Saves</span></button>
     <button class="tab" data-page="warmup"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Warm-up</span><em class="tab-meta" id="warmTabPct"></em></button>
+    <button class="tab" data-page="benchmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0M12 18l4-6"/></svg><span>Benchmark</span></button>
     <button class="tab" data-page="system"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>System</span><b class="badge" hidden></b></button>
     <button class="tab" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></button>
   </div>
@@ -106,6 +108,10 @@
       <p class="muted small" id="sessionEmpty">Play for at least a minute and close the game: the frame rates of the run appear here.</p>
       <div class="session-stats" id="sessionStats" hidden></div>
       <p class="muted small" id="sessionNote" hidden></p>
+      <div id="sessionTests" hidden>
+        <p class="muted small">Measured while you played: each change was turned off and on in turn. Minus is time saved on every rendered frame.</p>
+        <table class="runs"><thead><tr><th>Change</th><th class="num">Time a frame</th><th class="num">Base FPS off</th><th class="num">Base FPS on</th><th>Result</th></tr></thead><tbody id="sessionTestRows"></tbody></table>
+      </div>
       <details class="playtime-drop" id="sessionDrop" hidden>
         <summary><span id="sessionSummary">History</span><span class="chev">›</span></summary>
         <p class="muted small">Tick two sessions to compare them.</p>
@@ -119,27 +125,6 @@
         <button class="btn" id="sessionCopy">Copy as text</button>
         <button class="btn" id="sessionClear">Clear history</button>
       </div>
-    </div>
-
-    <div class="card runs-card" id="saveBackupsCard">
-      <div class="card-head"><h3>Save backups</h3><span class="chip" id="saveBackupsChip">No backups yet</span></div>
-      <label class="setting inline"><span class="text">Back up saves before playing</span><input type="checkbox" class="switch" role="switch" id="saveBackupsOn" checked></label>
-      <label class="setting inline"><span class="text">Keep the last 5 autosaves</span><input type="checkbox" class="switch" role="switch" id="keepAutosavesOn" checked></label>
-      <p class="muted small">The game keeps one autosave and replaces it. While this launcher is open, Omega copies each new one to a folder of its own and keeps the newest 5 of each category.</p>
-      <p class="muted small">Omega copies your saves before each start when they have changed. It keeps the newest 20 of each category and one a day for 14 days. Backups you make yourself, and those made before a restore, stay until you delete them.</p>
-      <div class="buttons">
-        <button class="btn" id="saveBackupNow">Back up now</button>
-        <button class="btn" data-open="saveBackups">Open backups</button>
-        <button class="btn" data-open="autosaves">Open autosaves</button>
-      </div>
-      <details class="playtime-drop" id="autosavesDrop" hidden>
-        <summary><span id="autosavesSummary">Autosaves</span><span class="chev">›</span></summary>
-        <table class="runs"><thead><tr><th>Autosave</th><th>Category</th><th>Saved</th><th class="num">Restore</th></tr></thead><tbody id="autosavesList"></tbody></table>
-      </details>
-      <details class="playtime-drop" id="saveBackupsDrop" hidden>
-        <summary><span id="saveBackupsSummary">Backups</span><span class="chev">›</span></summary>
-        <table class="runs"><thead><tr><th>Latest save</th><th>Category</th><th>Backed up</th><th>Reason</th><th class="num">Size</th><th class="num">Restore</th></tr></thead><tbody id="saveBackupsList"></tbody></table>
-      </details>
     </div>
 
     <div class="card">
@@ -160,6 +145,26 @@
         <input id="playerProfileName" maxlength="32" type="text">
         <button id="renamePlayerProfile" class="btn">Rename</button>
       </div>
+    </div>
+  </section>
+
+  <!-- Saves -->
+  <section class="page" id="page-saves">
+    <header class="page-head">
+      <div><h2>Saves</h2><p class="muted">Copies of your saves, and putting one back.</p></div>
+      <div class="head-actions"><button class="btn primary" id="saveBackupNow">Back up now</button></div>
+    </header>
+    <div class="card runs-card">
+      <div class="card-head"><h3>Autosaves</h3><button class="btn" data-open="autosaves">Open folder</button></div>
+      <label class="setting inline"><span class="text">Keep the last 5 autosaves of each category<span class="help">The game keeps one autosave and replaces it. While this launcher is open, Omega copies each new one to a folder of its own. Story, Sandbox and the other categories each have their own 5.</span></span><input type="checkbox" class="switch" role="switch" id="keepAutosavesOn" checked></label>
+      <p class="muted small" id="autosavesSummary">No autosaves kept yet.</p>
+      <table class="runs" id="autosavesTable" hidden><thead><tr><th>Autosave</th><th>Category</th><th>Saved</th><th class="num">Restore</th></tr></thead><tbody id="autosavesList"></tbody></table>
+    </div>
+    <div class="card runs-card">
+      <div class="card-head"><h3>Save backups</h3><div class="head-actions"><span class="chip" id="saveBackupsChip">No backups yet</span><button class="btn" data-open="saveBackups">Open folder</button></div></div>
+      <label class="setting inline"><span class="text">Back up saves before playing<span class="help">Omega copies your saves before each start when they have changed. It keeps the newest 20 of each category and one a day for 14 days. Backups you make yourself, and those made before a restore, stay until you delete them.</span></span><input type="checkbox" class="switch" role="switch" id="saveBackupsOn" checked></label>
+      <p class="muted small" id="saveBackupsSummary">No backups yet.</p>
+      <table class="runs" id="saveBackupsTable" hidden><thead><tr><th>Latest save</th><th>Category</th><th>Backed up</th><th>Reason</th><th class="num">Size</th><th class="num">Restore</th></tr></thead><tbody id="saveBackupsList"></tbody></table>
     </div>
   </section>
 
@@ -287,20 +292,6 @@
         <button class="link" id="revivedMpSource">ReVIvedMP on GitHub</button>
       </div>
     </div>
-    <div class="card" id="sixMCard" hidden>
-      <div class="card-head" data-preview-mod><h3>SixM (sixm.win)</h3><span class="chip" id="sixMChip">Not installed</span></div>
-      <p class="muted">Multiplayer and community servers through the official SixM launcher.</p>
-      <p class="muted small" id="sixMText"></p>
-      <div class="row-actions">
-        <div class="setting inline" id="sixMToggle"></div>
-        <button class="btn" id="sixMOpen" hidden>Open SixM</button>
-        <button class="btn" id="sixMInstall">Install SixM</button>
-        <button class="link" id="sixMRemove" hidden>Remove</button>
-        <span class="spacer"></span>
-        <button class="link" id="sixMSource">SixM on GitHub</button>
-      </div>
-    </div>
-
     <div class="card" id="viMpCard">
       <div class="card-head" data-preview-mod><h3>VI-MP</h3><span class="chip" id="viMpChip" hidden></span></div>
       <p class="muted">Dedicated-server multiplayer by bcortezf. VI-MP freeroam uses separate saves and loads in place of Kerosene for that session.</p>
@@ -404,6 +395,33 @@
       <div class="card-head"><h3>Recent runs</h3><span class="chip">Last 20 kept</span></div>
       <table class="runs"><thead><tr><th>Runner</th><th class="num">Pipelines</th><th class="num">Took</th><th>Result</th><th class="num">When</th></tr></thead><tbody id="warmRuns"></tbody></table>
       <p class="muted small" id="warmNoRuns">No warm-ups yet. Completed cache entries are kept if you cancel.</p>
+    </div>
+  </section>
+
+  <!-- Benchmark -->
+  <section class="page" id="page-benchmark">
+    <header class="page-head">
+      <div><h2>Benchmark</h2><p class="muted">Flies the same route through the game every time and measures it with your current settings.</p></div>
+    </header>
+    <div class="card">
+      <div class="card-head"><h3>New run</h3><span class="chip" id="benchChip">Not installed</span></div>
+      <div id="benchOptions"></div>
+      <p class="muted small">The game opens and closes by itself, without mods. Your saves and settings are not changed. Frame generation is off, so only rendered frames count.</p>
+      <p id="benchText" role="status" hidden></p>
+      <div class="row-actions">
+        <button class="btn primary" id="benchStart">Start benchmark</button>
+        <button class="btn" id="benchStop" hidden>Stop</button>
+        <button class="btn" id="benchInstall">Install VIrage</button>
+        <button class="link" id="benchRemove" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button class="link" id="benchSource">Powered by VIrage</button><span class="muted small">GPL-3.0-or-later</span>
+      </div>
+    </div>
+    <div class="card runs-card">
+      <div class="card-head"><h3>Results</h3></div>
+      <table class="runs" id="benchTable"><thead><tr><th>Started</th><th>Route</th><th class="num">Average FPS</th><th class="num">1% low</th><th class="num">99th percentile</th><th>Result</th><th></th></tr></thead><tbody id="benchRuns"></tbody></table>
+      <p class="muted small" id="benchNone">No benchmarks yet.</p>
+      <p class="muted small" id="benchNote">Compare runs of the same route and options. Differences of a few percent are normal between runs.</p>
     </div>
   </section>
 

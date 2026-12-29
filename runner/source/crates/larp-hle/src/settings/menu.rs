@@ -101,6 +101,7 @@ pub(super) fn option_page(setting: &larp_game::settings::Setting) -> usize {
         "draw_scale" | "crowd_density" | "traffic_density" | "taa" | "scaling_mode" => 6,
         "first_person" | "first_person_fov" | "rain_fix" => 7,
         "left_stick_sensitivity" | "left_stick_curve" | "right_stick_sensitivity" | "right_stick_curve" => CONTROLS_PAGE,
+        key if key.starts_with("controller_gyro") => CONTROLS_PAGE,
         "display_mode" | "hdr" | "vsync" | "discord_presence" | "sync_interval" | "frame_pacing"
         | "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white" => 9,
         "stats_transparency" | "perf_alerts" | "panel_scale" | "panel_key" => 10,
@@ -134,6 +135,8 @@ enum ControlRow {
     MenuMouse,
     /// One of `launcher_rows::ROWS`.
     Launcher(usize),
+    /// A gyro aiming option, by its key in [`GYRO_KEYS`].
+    Gyro(usize),
     /// Classic (bindings.ini) or the native preview.
     NativeMode,
     NativeEditor,
@@ -141,11 +144,37 @@ enum ControlRow {
     ResetDefaults,
 }
 
+/// The gyro aiming options, on the Controls page beside the DualSense rows.
+const GYRO_KEYS: [&str; 7] = [
+    "controller_gyro_aiming", "controller_gyro_sensitivity", "controller_gyro_vertical",
+    "controller_gyro_axis", "controller_gyro_invert", "controller_gyro_pause", "controller_gyro_steady",
+];
+
+fn gyro_setting(i: usize) -> &'static larp_game::settings::Setting {
+    larp_game::settings::SETTINGS
+        .iter()
+        .find(|s| s.key == GYRO_KEYS[i])
+        .expect("a gyro option has its setting")
+}
+
+/// The chosen choice of gyro option `i`; `None` leaves the default.
+fn gyro_chosen(i: usize) -> Option<usize> {
+    let def = gyro_setting(i);
+    let Target::Controller(option) = def.target else { return None };
+    let value = crate::modules::gameinput::options::chosen(option)?;
+    def.choices.iter().position(|c| (c.value - f64::from(value)).abs() < 1e-4)
+}
+
+fn gyro_rows() -> impl Iterator<Item = ControlRow> {
+    (0..GYRO_KEYS.len()).map(ControlRow::Gyro)
+}
+
 fn control_rows() -> Vec<ControlRow> {
     // With the native keys running, the classic keys are off and their rows do nothing.
     if crate::mod_input::loaded() && !mnk::enabled() {
         return std::iter::once(ControlRow::PromptStyle)
             .chain(launcher_rows::on(CONTROLS_PAGE).map(ControlRow::Launcher))
+            .chain(gyro_rows())
             .collect();
     }
     let mut rows = vec![
@@ -167,6 +196,7 @@ fn control_rows() -> Vec<ControlRow> {
         ControlRow::MenuMouse,
     ];
     rows.extend(launcher_rows::on(CONTROLS_PAGE).map(ControlRow::Launcher));
+    rows.extend(gyro_rows());
     for i in 2..mnk::CONTROLS.len() {
         rows.push(ControlRow::Bind(i));
     }
@@ -608,6 +638,7 @@ fn control_choice_count(row: ControlRow) -> usize {
         | ControlRow::NativeMode
         | ControlRow::WheelWeaponSwitch => 2,
         ControlRow::Launcher(i) => launcher_rows::ROWS[i].choices.len(),
+        ControlRow::Gyro(i) => gyro_setting(i).choices.len(),
         ControlRow::SprintMode => mnk::SprintMode::ALL.len(),
         ControlRow::VehicleAutoCenter => 3,
         ControlRow::PromptStyle => mnk::PromptMode::ALL.len(),
@@ -641,6 +672,7 @@ fn control_current_idx(row: ControlRow) -> usize {
             .unwrap_or(0),
         ControlRow::MenuMouse => usize::from(mnk::menu_mouse_enabled()),
         ControlRow::Launcher(i) => launcher_rows::ROWS[i].current(),
+        ControlRow::Gyro(i) => gyro_chosen(i).unwrap_or(0),
         ControlRow::Bind(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => 0,
     }
 }
@@ -683,6 +715,7 @@ fn control_choice_text(row: ControlRow, idx: usize) -> String {
             .as_str()
             .to_owned(),
         ControlRow::Launcher(i) => launcher_rows::ROWS[i].choices[idx].1.to_owned(),
+        ControlRow::Gyro(i) => gyro_setting(i).choices[idx].text.to_owned(),
         ControlRow::Bind(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => String::new(),
     }
 }
@@ -776,7 +809,11 @@ fn apply_control_choice(s: &mut State, row: ControlRow, idx: usize) {
                 format!("MenuMouse -> {} (next start, {})", if on { "on" } else { "off" }, file_label(&p))
             })
         }
-        ControlRow::Bind(_) | ControlRow::Launcher(_) | ControlRow::ResetDefaults | ControlRow::NativeEditor => return,
+        ControlRow::Bind(_)
+        | ControlRow::Launcher(_)
+        | ControlRow::Gyro(_)
+        | ControlRow::ResetDefaults
+        | ControlRow::NativeEditor => return,
     };
     s.menu.note = Some(match res {
         Ok(msg) => msg,
@@ -802,6 +839,14 @@ fn act_on_controls(s: &mut State, act: u32) {
         let count = control_choice_count(row);
         if let ControlRow::Launcher(i) = row {
             change_launcher(s, i, act & RIGHT != 0);
+        } else if let ControlRow::Gyro(i) = row {
+            if let Some(o) = s.opts.iter().position(|o| o.def.key == GYRO_KEYS[i]) {
+                let def = s.opts[o].def;
+                let count = def.choices.len() + 1;
+                let step = if act & LEFT != 0 { count - 1 } else { 1 };
+                let next = step_choice(def, index(s.opts[o].wanted), step, count);
+                change(s, o, pick(next));
+            }
         } else if count != 0 && mnk::enabled() {
             let step = if act & LEFT != 0 { count - 1 } else { 1 };
             let next = (control_current_idx(row) + step) % count;
@@ -1212,6 +1257,16 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             let r = &launcher_rows::ROWS[i];
             (r.label, r.text().to_owned(), "next start", r.about)
         }
+        ControlRow::Gyro(i) => {
+            let def = gyro_setting(i);
+            let unavailable = crate::modules::gameinput::gyro::unavailable();
+            let value = match (unavailable, gyro_chosen(i)) {
+                (Some(_), _) => "unavailable".to_owned(),
+                (None, Some(at)) => def.choices[at].text.to_owned(),
+                (None, None) => def.target.layer_default().unwrap_or("default").to_owned(),
+            };
+            (def.label, value, "now", unavailable.unwrap_or(def.about))
+        }
         ControlRow::NativeMode => (
             "Keyboard and mouse mode",
             if mnk::kbm::profile().native { "native (preview)" } else { "classic" }.to_owned(),
@@ -1292,6 +1347,8 @@ fn show_controls(s: &State) {
         format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
     } else if let Some(ControlRow::Launcher(_)) = item {
         "Saved in the launcher's settings. Applies at the next start.".to_owned()
+    } else if let Some(ControlRow::Gyro(_)) = item {
+        "Applies immediately and saves to settings.ini.".to_owned()
     } else if item.is_some() {
         "Applies immediately and saves to bindings.ini.".to_owned()
     } else {

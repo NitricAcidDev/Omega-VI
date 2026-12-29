@@ -245,7 +245,7 @@ use std::time::Instant;
 use windows::Win32::Graphics::Direct3D12::*;
 
 use crate::descriptor::View;
-use crate::host::{FastHash, FastMap};
+use crate::host::{FastHash, FastMap, Reuse};
 use crate::texevents::{Hosted, Shape};
 
 /// The bit every handle has set and no address has.
@@ -475,10 +475,11 @@ unsafe impl Sync for Memory {}
 const MEMORY_ALIGN: usize = 64;
 /// The smallest size class of the pool: 4 KiB.
 const POOL_MIN_SHIFT: u32 = 12;
-/// The classes, 4 KiB to 2 GiB; a larger buffer is not pooled.
-const POOL_CLASSES: usize = 20;
 /// The most bytes the pool keeps for later buffers.
 const POOL_BYTES: usize = 128 << 20;
+/// Only round up to classes the pool can keep. Larger reads go straight
+/// to an allocation of the requested size, even with pooling enabled.
+const POOL_CLASSES: usize = (POOL_BYTES.ilog2() - POOL_MIN_SHIFT + 1) as usize;
 
 /// The class of a buffer of `len` bytes and its block's size; None past
 /// the largest.
@@ -490,7 +491,9 @@ fn class_of(len: usize) -> Option<(usize, usize)> {
 
 /// Blocks given back, by class (their addresses), and their bytes.
 struct Pool {
-    free: [Vec<usize>; POOL_CLASSES],
+    // Reuse from the back. Retire the idle prefix from the front
+    // without shifting every remaining address under the pool lock.
+    free: [VecDeque<usize>; POOL_CLASSES],
     /// Prefix that has stayed free throughout the current sampling window.
     /// A take pops from the end. Returns never extend this prefix.
     untouched: [usize; POOL_CLASSES],
@@ -504,7 +507,7 @@ struct Pool {
 impl Pool {
     const fn new() -> Pool {
         Pool {
-            free: [const { Vec::new() }; POOL_CLASSES],
+            free: [const { VecDeque::new() }; POOL_CLASSES],
             untouched: [0; POOL_CLASSES],
             idle: [0; POOL_CLASSES],
             ticks_left: 0,
@@ -515,7 +518,7 @@ impl Pool {
     /// A block of `class` given back before.
     fn take(&mut self, class: usize, cap: usize) -> Option<usize> {
         let free = self.free.get_mut(class)?;
-        let at = free.pop()?;
+        let at = free.pop_back()?;
         self.untouched[class] = self.untouched[class].min(free.len());
         self.bytes -= cap;
         Some(at)
@@ -528,7 +531,7 @@ impl Pool {
             return false;
         }
         let Some(free) = self.free.get_mut(class) else { return false };
-        free.push(at);
+        free.push_back(at);
         self.bytes += cap;
         true
     }
@@ -538,7 +541,7 @@ impl Pool {
         // only records the free lists. A busy pool skips the tick entirely.
         if self.ticks_left == 0 {
             self.idle = self.untouched;
-            self.untouched = self.free.each_ref().map(Vec::len);
+            self.untouched = self.free.each_ref().map(VecDeque::len);
             self.ticks_left = 3;
         }
         self.ticks_left -= 1;
@@ -550,8 +553,9 @@ impl Pool {
             let cap = 1usize << (POOL_MIN_SHIFT as usize + i);
             let limit = ((16 << 20) / cap).max(1);
             let count = available.min(retired.len()).min(limit);
-            retired[..count].copy_from_slice(&self.free[i][..count]);
-            self.free[i].drain(..count);
+            for (slot, at) in retired.iter_mut().zip(self.free[i].drain(..count)) {
+                *slot = at;
+            }
             self.idle[i] -= count;
             self.untouched[i] -= count;
             self.bytes -= count * cap;
@@ -604,8 +608,7 @@ fn trim_read_pool_in(pool: &Mutex<Pool>, mut release: impl FnMut(usize, usize)) 
     }
 }
 
-/// Buffers given a block from the pool, and given one of their own
-/// (diagnostics).
+/// Eligible reads served from the pool or allocated on a miss (diagnostics).
 static POOL_HITS: AtomicU64 = AtomicU64::new(0);
 static POOL_MISSES: AtomicU64 = AtomicU64::new(0);
 
@@ -723,6 +726,8 @@ struct Slot {
 
 #[derive(Default)]
 pub(crate) struct Mips {
+    /// Temporary ownership between unlocking OPS and updating readbacks.
+    submitted: Vec<(u64, Arc<Hosted>)>,
     slots: Vec<Slot>,
     free: VecDeque<u32>,
     /// By the address of their bytes.
@@ -778,7 +783,7 @@ unsafe impl Send for Op {}
 struct Operations {
     ops: Vec<Op>,
     // Parallel to just the loaded Shows, in the same critical section.
-    // The host passes only handles back to sent(). Never reconstruct the
+    // The host only reports whether it sent a Shows. Never reconstruct the
     // submitted destination from a possibly newer Record::shown.
     // One outstanding destination per live loaded handle: maintenance
     // requires readback.on_card(shown) before another move. Free cancels
@@ -1437,18 +1442,56 @@ fn cover(landed: &mut BTreeMap<usize, usize>, from: usize, to: usize) -> (usize,
         *last.get_mut() = to;
         return (to - from, false);
     }
-    let joined: Vec<(usize, usize)> =
-        landed.range(..=to).rev().take_while(|&(_, &end)| end >= from).map(|(&s, &e)| (s, e)).collect();
-    let (mut start, mut end, mut before, mut twice) = (from, to, 0, false);
-    for (s, e) in joined {
-        landed.remove(&s);
-        twice |= s < to && e > from;
-        before += e - s;
-        start = start.min(s);
-        end = end.max(e);
+    // Walk touching runs from the right without collecting them.
+    // A request reaching the last run can take that suffix directly.
+    let suffix = landed.last_key_value().is_some_and(|(&start, _)| start <= to);
+    let (mut end, mut before, mut twice) = (to, 0, false);
+    loop {
+        let next = if suffix {
+            landed.last_key_value()
+        } else {
+            landed.range(..=to).next_back()
+        };
+        let Some((&start, &old_end)) = next else { break };
+        if old_end < from {
+            break;
+        }
+        twice |= start < to && old_end > from;
+        before += old_end - start;
+        end = end.max(old_end);
+        // Earlier runs have a gap before this one, so this is the
+        // leftmost join and its key stays in place.
+        if start <= from {
+            landed.insert(start, end);
+            return (end - start - before, twice);
+        }
+        if suffix {
+            landed.pop_last();
+        } else {
+            landed.remove(&start);
+        }
     }
-    landed.insert(start, end);
-    (end - start - before, twice)
+    landed.insert(from, end);
+    (end - from - before, twice)
+}
+
+#[test]
+fn split_reads_bridge_gaps_without_counting_touches_as_overlaps() {
+    let mut ranges = BTreeMap::new();
+    assert_eq!(cover(&mut ranges, 96, 128), (32, false));
+    assert_eq!(cover(&mut ranges, 32, 64), (32, false));
+    assert_eq!(cover(&mut ranges, 64, 96), (32, false));
+    assert_eq!(ranges, BTreeMap::from([(32, 128)]));
+    assert_eq!(cover(&mut ranges, 48, 80), (0, true));
+    assert_eq!(cover(&mut ranges, 0, 16), (16, false));
+    assert_eq!(cover(&mut ranges, 8, 48), (16, true));
+    assert_eq!(ranges, BTreeMap::from([(0, 128)]));
+
+    // A later run must survive a join in the middle.
+    assert_eq!(cover(&mut ranges, 192, 224), (32, false));
+    assert_eq!(cover(&mut ranges, 144, 160), (16, false));
+    assert_eq!(cover(&mut ranges, 128, 152), (16, true));
+    assert_eq!(ranges, BTreeMap::from([(0, 160), (192, 224)]));
 }
 
 /// A storage request into `into` ended, `ok` or failed (`larp_hle`
@@ -2681,9 +2724,10 @@ fn complete(
 fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>, mut ops: Vec<Op>) {
     add(EXCHANGED, 1);
     let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
-    crate::texevents::handle_shows(handle, r.key, first, shape, hosted.clone());
+    let loaded = r.loaded.is_some();
+    crate::texevents::handle_shows(handle, r.key, first, shape, hosted.clone(), loaded);
     queued.ops.append(&mut ops);
-    queued.show(handle, hosted, r.loaded.is_some());
+    queued.show(handle, hosted, loaded);
 }
 
 /// A plain image of a texture's level ([`cpu_image`]: level 0;
@@ -3360,11 +3404,11 @@ impl<T, U> Readback<T, U> {
         Ok(self)
     }
 
-    fn submitted(&mut self, shown: &Arc<T>) {
+    fn submitted(&mut self, shown: Arc<T>) {
         match self {
             Self::Unavailable => {}
-            Self::Upload(_, partial) => *self = Self::Card(shown.clone(), partial.take()),
-            Self::Card(source, _) => *source = shown.clone(),
+            Self::Upload(_, partial) => *self = Self::Card(shown, partial.take()),
+            Self::Card(source, _) => *source = shown,
         }
     }
 
@@ -3552,12 +3596,12 @@ fn insert_loaded(m: &mut Mips, r: Record, detile: Option<LoadedDetile>, upload: 
     let Some((_, shape, hosted)) = &r.shown else { return (handle, None) };
     if let Some(detile) = detile {
         let job = LoadedJob::register(handle, detile);
-        crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone());
+        crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone(), true);
         return (handle, Some(job));
     } else if let Some(upload) = upload {
         // The entry and the inline detile's ops publish together.
         let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
-        crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone());
+        crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone(), true);
         queued.ops.push(upload);
         queued.show(handle, hosted.clone(), true);
     } else {
@@ -4035,18 +4079,19 @@ fn drain_sent(m: &mut Mips) {
     if start == end {
         return;
     }
-    let ready = {
+    {
         let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
         let n = q.loaded.partition_point(|&(serial, ..)| serial <= end);
-        q.loaded.drain(..n).collect::<Vec<_>>()
-    };
-    for (_, handle, hosted) in ready {
-        if let Ok(r) = record(m, handle)
+        m.submitted.extend(q.loaded.drain(..n).map(|(_, handle, hosted)| (handle, hosted)));
+    }
+    for (handle, hosted) in m.submitted.drain(..) {
+        if let Ok(r) = record_in(&mut m.slots, handle)
             && let Some(l) = r.loaded.as_mut()
         {
-            l.readback.submitted(&hosted);
+            l.readback.submitted(hosted);
         }
     }
+    m.submitted.reuse();
     APPLIED.store(end, Relaxed);
 }
 
@@ -4063,8 +4108,8 @@ fn try_drain_sent() -> bool {
 /// Publish only after ExecuteCommandLists. There is no per-submit backlog:
 /// the atomic prefix covers all earlier batches, and the worker needs at
 /// most one outstanding wake, including behind a raw maintenance lock.
-pub(crate) fn sent(handles: &[u64]) {
-    if handles.is_empty() {
+pub(crate) fn sent(has_shows: bool) {
+    if !has_shows {
         return;
     }
     let end = TAKEN.load(Relaxed);
@@ -4749,6 +4794,11 @@ mod loaded_tests {
 
     // These tests exercise the actual drain and its shared OPS queue.
     static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        // Let each test report its own failure if a previous test panicked.
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
     const KEY: [u32; 14] = [3, 0, 0, 0, 64, 0, 64, 0x10001, 28, 1, 0, 1, 0, 0];
 
     // An inert, immortal COM buffer. Only AddRef and Release are used: no
@@ -4843,7 +4893,7 @@ mod loaded_tests {
         assert!(matches!(take().as_slice(),
             [Op::Upload { into, .. }, Op::Shows { handle: h, hosted }]
                 if *h == handle && Arc::ptr_eq(into, texture) && Arc::ptr_eq(hosted, texture)));
-        sent(&[handle]);
+        sent(true);
         field_names(handle, false);
     }
 
@@ -4855,6 +4905,23 @@ mod loaded_tests {
         let (handle, _) = with_mips(|m| insert_loaded(m, r, None, Some(op)));
         assert_eq!(take().len(), 2);
         (handle, hosted)
+    }
+
+    #[test]
+    fn empty_prelude_leaves_the_taken_upload_pending() {
+        let _serial = serial();
+        let (handle, hosted) = queued_upload();
+        sent(false);
+        with_mips(|m| {
+            assert!(!record(m, handle).unwrap().loaded.as_ref().unwrap().readback.on_card(&hosted));
+        });
+        sent(true);
+        with_mips(|m| {
+            assert!(record(m, handle).unwrap().loaded.as_ref().unwrap().readback.on_card(&hosted));
+            assert!(m.submitted.is_empty());
+            assert!(m.submitted.capacity() > 0);
+        });
+        field_names(handle, false);
     }
 
     #[test]
@@ -4872,7 +4939,7 @@ mod loaded_tests {
         OPS.lock().unwrap().show(handle, next.clone(), true);
         let (done, returned) = mpsc::channel();
         let submit = std::thread::spawn(move || {
-            sent(&[handle]);
+            sent(true);
             done.send(()).unwrap();
         });
         // The timeout is a deadlock guard. Success requires completion
@@ -4889,10 +4956,10 @@ mod loaded_tests {
         assert_eq!(APPLIED.load(Relaxed), before + 1);
         assert!(record(m, handle).unwrap().loaded.as_ref().unwrap().readback.on_card(&first));
         assert_eq!(take().len(), 1);
-        sent(&[handle]);
+        sent(true);
         OPS.lock().unwrap().show(handle, last.clone(), true);
         assert_eq!(take().len(), 1);
-        sent(&[handle]);
+        sent(true);
         drop(guard);
         with_mips(|m| {
             assert_eq!(APPLIED.load(Relaxed), before + 3);
@@ -4911,12 +4978,12 @@ mod loaded_tests {
         r.loaded.as_mut().unwrap().readback = Readback::Card(initial.clone(), None);
         let handle = with_mips(|m| insert(m, r));
         OPS.lock().unwrap().show(handle, hosted.clone(), true);
-        sent(&[old]);
+        sent(true);
         with_mips(|m| {
             assert!(record(m, handle).unwrap().loaded.as_ref().unwrap().readback.on_card(&initial));
         });
         assert_eq!(take().len(), 1);
-        sent(&[handle]);
+        sent(true);
         with_mips(|m| {
             assert!(record(m, handle).unwrap().loaded.as_ref().unwrap().readback.on_card(&hosted));
         });
@@ -4934,7 +5001,7 @@ mod loaded_tests {
             let (done, returned) = mpsc::channel();
             scope.spawn(move || {
                 while begin.recv().is_ok() {
-                    sent(&[handle]);
+                    sent(true);
                     done.send(()).unwrap();
                 }
             });
@@ -5162,7 +5229,7 @@ mod row_tests {
         assert!(matches!(readback.for_parts(&[piece(0)]), Err(0)));
         assert!(matches!(readback.for_parts(&[piece(1)]), Ok(Readback::Upload(..))));
         for texture in [Arc::new(1), Arc::new(2)] {
-            readback.submitted(&texture);
+            readback.submitted(texture.clone());
             assert!(matches!(readback.for_parts(&[piece(0)]), Err(0)));
             assert!(readback.for_parts(&[piece(1)]).unwrap().on_card(&texture));
         }
@@ -5183,12 +5250,12 @@ mod row_tests {
             assert!(matches!(source.for_parts(&[piece(1), piece(3)]), Err(3)));
         };
         check(&readback);
-        readback.submitted(&texture);
+        readback.submitted(texture.clone());
         check(&readback);
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
         let mut volume = Readback::from_upload((), &[piece(0), piece(1)], &desc);
         assert!(matches!(volume, Readback::Upload(_, None)));
-        volume.submitted(&texture);
+        volume.submitted(texture);
         assert!(matches!(volume, Readback::Card(_, None)));
     }
 
@@ -5198,13 +5265,13 @@ mod row_tests {
         let replacement = Arc::new(2);
         let mut readback = Readback::from_upload((), &[piece(0)], &D3D12_RESOURCE_DESC::default());
         assert!(!readback.on_card(&old));
-        readback.submitted(&old);
+        readback.submitted(old.clone());
         // The handle now shows the replacement but the coalesced list is pending.
         assert!(!readback.on_card(&replacement));
         let Readback::Card(source, None) = &readback else { panic!("lost the original texture") };
         let reader = source.clone();
         assert!(Arc::ptr_eq(&reader, &old));
-        readback.submitted(&replacement);
+        readback.submitted(replacement.clone());
         assert!(readback.on_card(&replacement));
         assert!(!readback.on_card(&old));
         assert_eq!(Arc::strong_count(&old), 2, "only the in-flight reader retains the old texture");
@@ -5213,7 +5280,7 @@ mod row_tests {
     #[test]
     fn an_exchange_without_an_upload_cannot_publish_uninitialized_bytes() {
         let mut readback = Readback::from_upload((), &[], &D3D12_RESOURCE_DESC::default());
-        readback.submitted(&Arc::new(1));
+        readback.submitted(Arc::new(1));
         assert!(matches!(readback, Readback::Unavailable));
     }
 
@@ -5524,8 +5591,14 @@ mod read_pool_tests {
         assert_eq!(class_of(4096), Some((0, 4096)));
         assert_eq!(class_of(4097), Some((1, 8192)));
         assert_eq!(class_of(3 << 20), Some((10, 4 << 20)));
-        assert_eq!(class_of(1 << (12 + POOL_CLASSES - 1)), Some((POOL_CLASSES - 1, 1 << (12 + POOL_CLASSES - 1))));
-        assert_eq!(class_of((1 << (12 + POOL_CLASSES - 1)) + 1), None);
+        assert_eq!(class_of(POOL_BYTES), Some((POOL_CLASSES - 1, POOL_BYTES)));
+    }
+
+    #[test]
+    fn reads_beyond_the_pool_budget_skip_size_class_rounding() {
+        for len in [POOL_BYTES + 1, POOL_BYTES + 4096, 2 * POOL_BYTES, usize::MAX] {
+            assert_eq!(class_of(len), None);
+        }
     }
 
     #[test]
@@ -5578,6 +5651,34 @@ mod read_pool_tests {
         assert_eq!(p.take(class, cap), Some(5));
         assert_eq!(p.take(class, cap), Some(3));
         assert_eq!(p.bytes, 0);
+    }
+
+    #[test]
+    fn pressure_retires_the_old_prefix_after_the_free_list_wraps() {
+        let mut pool = Pool::new();
+        for at in 1..=128 {
+            assert!(pool.give(0, 4096, at));
+        }
+        let mut retired = [0; 64];
+        for _ in 0..3 {
+            assert_eq!(pool.retire_idle(&mut retired), None);
+        }
+        for batch in 0..5 {
+            assert_eq!(pool.retire_idle(&mut retired), Some((64, 4096)));
+            let start = batch * 64 + 1;
+            assert_eq!(retired, std::array::from_fn(|i| start + i));
+            for at in start + 128..start + 192 {
+                assert!(pool.give(0, 4096, at));
+            }
+            assert_eq!(pool.take(0, 4096), Some(start + 191));
+            assert!(pool.give(0, 4096, start + 191));
+            assert_eq!(pool.bytes, 128 * 4096);
+            if batch % 2 == 1 {
+                for _ in 0..4 {
+                    assert_eq!(pool.retire_idle(&mut retired), None);
+                }
+            }
+        }
     }
 
     #[test]

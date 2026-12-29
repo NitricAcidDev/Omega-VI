@@ -710,6 +710,15 @@ fn ours_status(def: &Setting) -> String {
         Target::Controller(ControllerOption::LightBarColor) if crate::modules::gameinput::light_bar_fixed() => {
             "Default: the launcher's light bar color, over the police lights too.".into()
         }
+        Target::Controller(
+            ControllerOption::GyroAim
+            | ControllerOption::GyroSensitivity
+            | ControllerOption::GyroVertical
+            | ControllerOption::GyroAxis
+            | ControllerOption::GyroInvert
+            | ControllerOption::GyroPause
+            | ControllerOption::GyroSteady,
+        ) => crate::modules::gameinput::gyro::unavailable().unwrap_or_default().into(),
         Target::StickSensitivity(_) | Target::StickCurve(_) => {
             if crate::mouselook::pad_screens_supported() {
                 String::new()

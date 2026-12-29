@@ -771,6 +771,33 @@ impl Pending {
         }
     }
 
+    /// Reuse the pending set instead of building another one under the
+    /// lock. A flight can release the oldest ranges or just the newest
+    /// ones when earlier ranges are still held. Skip probing the survivors
+    /// when either end matches in declaration order.
+    fn release(&mut self, free: &[(usize, usize)]) {
+        if free.is_empty() {
+            return;
+        }
+        if free.len() <= 4 {
+            self.retain(|r| !free.contains(r));
+            return;
+        }
+        for r in free {
+            self.set.remove(r);
+            self.closed.remove(r);
+        }
+        if self.set.is_empty() {
+            self.list.clear();
+        } else if self.list.starts_with(free) {
+            self.list.drain(..free.len());
+        } else if self.list.ends_with(free) {
+            self.list.truncate(self.list.len() - free.len());
+        } else if self.list.len() != self.set.len() {
+            self.list.retain(|r| self.set.contains(r));
+        }
+    }
+
     fn retain(&mut self, mut keep: impl FnMut(&(usize, usize)) -> bool) {
         let (set, closed) = (&mut self.set, &mut self.closed);
         self.list.retain(|r| {
@@ -781,6 +808,52 @@ impl Pending {
             }
             kept
         });
+    }
+
+    /// Gaps in the snapshot, in copy offsets. A closed range has no bytes
+    /// yet, including the range being promoted to a shader write.
+    fn snapshot_parts(&self, range: (usize, usize), base: usize, len: usize) -> CopyRuns {
+        let mut from = range.0.max(base);
+        let mut to = range.1.min(base + len);
+        let mut parts = CopyRuns::new();
+        if from >= to {
+            return parts;
+        }
+        for &(a, b) in self.iter() {
+            if b <= from || a >= to || (a, b) == range || self.closed(&(a, b)) {
+                continue;
+            }
+            if a <= from {
+                from = b;
+            } else if b >= to {
+                to = a;
+            } else {
+                parts.push((a, b));
+            }
+            if from >= to {
+                return CopyRuns::new();
+            }
+        }
+        // Sweep the interior exclusions once. Each can emit at most one
+        // preceding gap, so the output never overwrites an unread range.
+        parts.sort_unstable();
+        let mut gaps = 0;
+        for i in 0..parts.len() {
+            let (a, b) = parts[i];
+            if a >= to {
+                break;
+            }
+            if from < a {
+                parts[gaps] = (from - base, a - base);
+                gaps += 1;
+            }
+            from = from.max(b);
+        }
+        parts.truncate(gaps);
+        if from < to {
+            parts.push((from - base, to - base));
+        }
+        parts
     }
 
     /// Whether `range` is declared only as closed ([`Shadow::closing`]).
@@ -852,13 +925,14 @@ impl Flights {
 /// that write. Each caller sets the reference itself. (The merge of a
 /// waited-for submission stores the merged stretch back into the copy.)
 fn merge_piece(now: &[u8], was: &[u8], title: &mut [u8], at: usize, runs: &mut Vec<(usize, usize)>) {
-    for (a, n) in changed_runs(now, was) {
+    visit_changed_runs(now, was, |a, n| {
         let (card, title) = (&now[a..a + n], &mut title[a..a + n]);
         if title != card {
             title.copy_from_slice(card);
             runs.push((at + a, n));
         }
-    }
+        true
+    });
 }
 
 /// Stores the runs of a merge ([`merge_piece`]) into title memory: `runs`
@@ -981,16 +1055,18 @@ fn pooled(n: usize) -> Vec<u8> {
         .filter(|(_, v)| v.capacity() >= n && v.capacity() <= most)
         .min_by_key(|(_, v)| v.capacity())
         .map(|(i, _)| i);
-    let mut v = match fit {
-        Some(i) => pool.swap_remove(i),
-        None => Vec::with_capacity(n),
+    let Some(i) = fit else {
+        drop(pool);
+        return Vec::with_capacity(n);
     };
+    let mut v = pool.swap_remove(i);
     v.clear();
     v
 }
 
 /// Maximum total capacity (64 MiB) and single-buffer ceiling retained in [`POOL`].
 const SNAPSHOT_POOL_KEPT: usize = 64 << 20;
+const SNAPSHOT_POOL_COUNT: usize = 8;
 
 /// Returns a snapshot buffer to the pool: refuses zero-capacity buffers and
 /// single buffers larger than [`SNAPSHOT_POOL_KEPT`], keeps at most 8 buffers
@@ -1000,15 +1076,21 @@ fn give_back(v: Vec<u8>) {
     if v.capacity() == 0 || v.capacity() > SNAPSHOT_POOL_KEPT {
         return;
     }
-    let dropped = {
+    // The incoming buffer fits by itself, so at most eight can leave.
+    // Keep their owners here until after the guard drops.
+    let mut dropped = smallvec::SmallVec::<[Vec<u8>; SNAPSHOT_POOL_COUNT]>::new();
+    {
         let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+        if pool.len() == SNAPSHOT_POOL_COUNT {
+            // Only a return can fill the pool, so a full pool is sorted.
+            // Stable sorting would discard the newcomer on a tie.
+            if v.capacity() <= pool[SNAPSHOT_POOL_COUNT - 1].capacity() {
+                return;
+            }
+            dropped.push(pool.pop().unwrap());
+        }
         pool.push(v);
         pool.sort_by_key(|v| std::cmp::Reverse(v.capacity()));
-        let mut dropped = if pool.len() > 8 {
-            pool.drain(8..).collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
         let mut total = 0usize;
         let mut i = 0;
         while i < pool.len() {
@@ -1020,9 +1102,7 @@ fn give_back(v: Vec<u8>) {
                 dropped.push(pool.remove(i));
             }
         }
-        dropped
-    };
-    drop(dropped);
+    }
 }
 
 const NOT_WATCHED: u8 = 2;
@@ -1821,7 +1901,8 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
     let found: Arc<Mutex<Found>> = Arc::default();
     let found_work = found.clone();
     wide_for_each(groups, move |group| {
-        let mut mine: Found = Vec::with_capacity(group.len());
+        let parts = group.len();
+        let mut mine: Found = Vec::new();
         for (data, before, start, from, to, which, place) in group {
             let mut pieces = Vec::new();
             let mut at = from;
@@ -1842,15 +1923,28 @@ fn find_pieces(scans: Vec<(usize, usize, usize, usize, usize)>) -> Vec<Vec<(usiz
                 }
                 at += n;
             }
-            mine.push((which, place, pieces));
+            // Each scan already gets an empty slot in out. Only changed
+            // parts need to cross the lock and be sorted back into order.
+            if !pieces.is_empty() {
+                if mine.is_empty() {
+                    mine.reserve_exact(parts);
+                }
+                mine.push((which, place, pieces));
+            }
         }
-        found_work.lock().unwrap_or_else(|e| e.into_inner()).extend(mine);
+        if !mine.is_empty() {
+            found_work.lock().unwrap_or_else(|e| e.into_inner()).extend(mine);
+        }
     });
     let mut found = std::mem::take(&mut *found.lock().unwrap_or_else(|e| e.into_inner()));
     found.sort_unstable_by_key(|f| (f.0, f.1));
     let mut out = vec![Vec::new(); count];
     for (which, _, pieces) in found {
-        out[which].extend(pieces);
+        if out[which].is_empty() {
+            out[which] = pieces;
+        } else {
+            out[which].extend(pieces);
+        }
     }
     out
 }
@@ -1948,21 +2042,23 @@ pub(crate) fn merged_stats() -> [u64; 3] {
     [0, 1, 2].map(|i| MERGED[i].swap(0, Ordering::Relaxed))
 }
 
-/// The runs of bytes where `now` differs from `was` (of one length), as
-/// (offset, bytes) in order: every differing byte is in a run and no equal
-/// byte is.
-fn changed_runs(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
+// Visit the maximal runs of differing bytes in order. A visitor returning
+// false stops the scan, including in the middle of an AVX2 block.
+fn visit_changed_runs(now: &[u8], was: &[u8], visit: impl FnMut(usize, usize) -> bool) -> bool {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
         // SAFETY: Runtime feature detection precedes the call.
-        return unsafe { changed_runs_avx2(now, was) };
+        return unsafe { visit_changed_runs_avx2(now, was, visit) };
     }
-    changed_runs_scalar(now, was)
+    visit_changed_runs_scalar(now, was, visit)
 }
 
-fn changed_runs_scalar(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
+fn visit_changed_runs_scalar(
+    now: &[u8],
+    was: &[u8],
+    mut visit: impl FnMut(usize, usize) -> bool,
+) -> bool {
     let n = now.len().min(was.len());
-    let mut runs = Vec::new();
     let mut i = 0;
     while i < n {
         // Equal bytes, eight at a time while they last.
@@ -1979,18 +2075,23 @@ fn changed_runs_scalar(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
         while i < n && now[i] != was[i] {
             i += 1;
         }
-        runs.push((first, i - first));
+        if !visit(first, i - first) {
+            return false;
+        }
     }
-    runs
+    true
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn changed_runs_avx2(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
+unsafe fn visit_changed_runs_avx2(
+    now: &[u8],
+    was: &[u8],
+    mut visit: impl FnMut(usize, usize) -> bool,
+) -> bool {
     use std::arch::x86_64::*;
 
     let n = now.len().min(was.len());
-    let mut runs = Vec::new();
     let mut start = None;
     let mut i = 0;
     while n - i >= 32 {
@@ -2007,7 +2108,9 @@ unsafe fn changed_runs_avx2(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
         while edges != 0 {
             let pos = i + edges.trailing_zeros() as usize;
             if let Some(begin) = start.take() {
-                runs.push((begin, pos - begin));
+                if !visit(begin, pos - begin) {
+                    return false;
+                }
             } else {
                 start = Some(pos);
             }
@@ -2019,21 +2122,123 @@ unsafe fn changed_runs_avx2(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
         match (start, now[j] != was[j]) {
             (None, true) => start = Some(j),
             (Some(begin), false) => {
-                runs.push((begin, j - begin));
+                if !visit(begin, j - begin) {
+                    return false;
+                }
                 start = None;
             }
             _ => {}
         }
     }
-    if let Some(begin) = start {
-        runs.push((begin, n - begin));
-    }
+    start.is_none_or(|begin| visit(begin, n - begin))
+}
+
+// The snapshot path updates the reference itself. Finish borrowing it
+// before applying the changes.
+fn changed_runs(now: &[u8], was: &[u8]) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    visit_changed_runs(now, was, |a, n| {
+        runs.push((a, n));
+        true
+    });
     runs
+}
+
+// The current page slice must fit before we change its bytes or charge copies.
+// On failure the caller discards the partial list and settles the flights.
+fn card_changes(now: &[u8], was: &[u8], left: &mut usize, runs: &mut Vec<(usize, usize)>) -> bool {
+    runs.clear();
+    let fits = visit_changed_runs(now, was, |a, n| {
+        if runs.len() == *left {
+            return false;
+        }
+        runs.push((a, n));
+        true
+    });
+    if fits {
+        *left -= runs.len();
+    }
+    fits
 }
 
 #[cfg(test)]
 mod changed_run_avx2_tests {
-    use super::changed_runs;
+    use super::{PAGE, card_changes, changed_runs, merge_piece};
+
+    #[test]
+    fn a_rejected_slice_leaves_the_remaining_copy_budget_untouched() {
+        let mut page = vec![0; PAGE];
+        let old = page.clone();
+        let mut left = 512;
+        for i in (0..PAGE).step_by(2) {
+            page[i] = 1;
+        }
+        let mut runs = Vec::with_capacity(left);
+        let capacity = runs.capacity();
+        assert!(!card_changes(&page, &old, &mut left, &mut runs));
+        assert_eq!(runs.capacity(), capacity);
+        assert_eq!(runs.len(), 512);
+        assert_eq!(left, 512);
+        assert!(card_changes(&page[..1024], &old, &mut left, &mut runs));
+        assert_eq!(runs.len(), 512);
+        assert_eq!(left, 0);
+        assert!(!card_changes(&page, &old, &mut left, &mut runs));
+        assert!(card_changes(&old, &old, &mut left, &mut runs));
+        assert!(runs.is_empty());
+    }
+
+    #[test]
+    fn rejecting_a_second_slice_preserves_the_first_charge() {
+        let mut page = [0; 1026];
+        for byte in page.iter_mut().step_by(2) {
+            *byte = 1;
+        }
+        let old = [0; 1026];
+        let mut left = 512;
+        let mut runs = Vec::new();
+        assert!(card_changes(&page[..2], &old[..2], &mut left, &mut runs));
+        assert_eq!(left, 511);
+        assert!(!card_changes(&page[2..], &old[2..], &mut left, &mut runs));
+        assert_eq!(left, 511);
+        assert!(card_changes(&page[2..1024], &old[2..1024], &mut left, &mut runs));
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn merge_appends_only_changed_runs_the_title_does_not_already_hold() {
+        let old = [0u8; 99];
+        let mut now = old;
+        now[31..34].fill(1);
+        now[64] = 2;
+        now[98] = 3;
+        let mut title = [7u8; 99];
+        title[64] = 2;
+        let mut expected = title;
+        expected[31..34].fill(1);
+        expected[98] = 3;
+        let mut runs = vec![(1, 1)];
+        merge_piece(&now, &old, &mut title, 10, &mut runs);
+        assert_eq!(runs, [(1, 1), (41, 3), (108, 1)]);
+        assert_eq!(title, expected);
+    }
+
+    #[test]
+    fn excess_run_in_a_block_tail_or_at_the_end_rejects_the_whole_slice() {
+        let old = [0; 71];
+        let mut runs = Vec::new();
+        for last in [3, 31, 32, 63, 64, 67, 70] {
+            let mut page = old;
+            page[0] = 1;
+            page[last] = 1;
+            let mut left = 1;
+            assert!(!card_changes(&page, &old, &mut left, &mut runs));
+            assert_eq!(left, 1);
+            assert_eq!(runs, [(0, 1)]);
+            assert!(card_changes(&page[..last], &old, &mut left, &mut runs));
+            assert_eq!(left, 0);
+            assert_eq!(runs, [(0, 1)]);
+        }
+    }
 
     #[test]
     fn changed_runs_preserve_boundaries_and_unequal_lengths() {
@@ -2104,9 +2309,12 @@ mod changed_run_avx2_tests {
                 }
                 for (n, m) in [(len, len), (len, longer), (longer, len)] {
                     let (now, was) = (&now[..n], &was[..m]);
-                    let expected = super::changed_runs_scalar(now, was);
-                    // SAFETY: The runtime check above guarantees AVX2 support.
-                    let actual = unsafe { super::changed_runs_avx2(now, was) };
+                    let mut expected = Vec::new();
+                    super::visit_changed_runs_scalar(now, was, |a, n| {
+                        expected.push((a, n));
+                        true
+                    });
+                    let actual = changed_runs(now, was);
                     assert_eq!(actual, expected, "now={n}, was={m}, density={density}");
                 }
             }
@@ -3264,32 +3472,7 @@ impl Shadow {
         // The parts no declared range holds yet: their bytes are taken now,
         // just after the range's refresh (a part declared earlier has not
         // been refreshed since, and keeps the bytes taken then).
-        let mut parts = vec![self.inside(address, len)];
-        for &(a, e) in pending.iter() {
-            // (Most declared ranges lie elsewhere in the copy. A closed
-            // range has no bytes in the snapshot.)
-            if e <= address || a >= address + len || (a, e) == range || pending.closed(&(a, e)) {
-                continue;
-            }
-            let (a, e) = self.inside(a, e - a);
-            let mut rest = Vec::with_capacity(parts.len() + 1);
-            for (from, to) in parts {
-                if e <= from || a >= to {
-                    rest.push((from, to));
-                    continue;
-                }
-                if from < a {
-                    rest.push((from, a));
-                }
-                if e < to {
-                    rest.push((e, to));
-                }
-            }
-            parts = rest;
-            if parts.is_empty() {
-                break;
-            }
-        }
+        let parts = pending.snapshot_parts(range, self.start as usize, self.len as usize);
         pending.push(range);
         self.has_pending.store(true, Ordering::Release);
         let taken: usize = parts.iter().map(|&(from, to)| to.saturating_sub(from)).sum();
@@ -3493,14 +3676,7 @@ impl Shadow {
     pub(crate) fn copy_back_done(&self, ranges: &[(usize, usize)]) {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let free = self.flights.lock().unwrap_or_else(|e| e.into_inner()).done(ranges);
-        if !free.is_empty() {
-            if free.len() <= 4 {
-                pending.retain(|r| !free.contains(r));
-            } else {
-                let free: crate::host::FastSet<(usize, usize)> = free.into_iter().collect();
-                pending.retain(|r| !free.contains(r));
-            }
-        }
+        pending.release(&free);
         if !pending.is_empty() {
             return;
         }
@@ -3625,7 +3801,8 @@ impl Shadow {
             return true;
         }
         let base = start / PAGE;
-        let mut title = vec![0u8; PAGE];
+        let mut title = None;
+        let mut runs = Vec::new();
         for (a, e) in busy {
             // As the refresh itself asks (`update_free`): the journal if
             // the submission's asking covered the range, else the kernel,
@@ -3653,7 +3830,7 @@ impl Shadow {
                     continue;
                 }
                 let n = hi - lo;
-                let title = &mut title[..n];
+                let title = &mut title.get_or_insert_with(|| vec![0u8; PAGE])[..n];
                 // The lock of the copy's reference (the snapshot, or the
                 // CPU's side of a copy in the card's memory), from before
                 // title memory is read until the title's bytes are in: with
@@ -3674,13 +3851,11 @@ impl Shadow {
                     // SAFETY: inside the mapping of the copy's CPU side,
                     // which only the submitting thread writes.
                     let held = unsafe { std::slice::from_raw_parts_mut(self.data.add(at), n) };
-                    let runs = changed_runs(title, held);
-                    if runs.len() > *runs_left {
+                    if !card_changes(title, held, runs_left, &mut runs) {
                         MERGE_SETTLES[3].fetch_add(1, Ordering::Relaxed);
                         return true;
                     }
-                    *runs_left -= runs.len();
-                    for (r, m) in runs {
+                    for &(r, m) in &runs {
                         held[r..r + m].copy_from_slice(&title[r..r + m]);
                         self.card_changed(at + r, at + r + m);
                         MERGED[1].fetch_add(1, Ordering::Relaxed);
@@ -9089,6 +9264,34 @@ mod snapshot_pool_tests {
         assert_eq!(POOL.lock().unwrap_or_else(|e| e.into_inner()).len(), 1);
         drop(reused);
         let _drain = std::mem::take(&mut *POOL.lock().unwrap_or_else(|e| e.into_inner()));
+
+        // A full pool keeps the earlier buffers on equal capacity.
+        let mut first = Vec::with_capacity(512);
+        first.push(1);
+        give_back(first);
+        for i in 1..SNAPSHOT_POOL_COUNT {
+            let mut next = Vec::with_capacity(512);
+            next.push((i + 1) as u8);
+            give_back(next);
+        }
+        give_back(Vec::with_capacity(512));
+        give_back(Vec::with_capacity(128));
+        {
+            let pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(pool.len(), SNAPSHOT_POOL_COUNT);
+            for (i, v) in pool.iter().enumerate() {
+                assert_eq!(v.as_slice(), &[(i + 1) as u8]);
+            }
+        }
+        give_back(Vec::with_capacity(1024));
+        {
+            let pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(pool.len(), SNAPSHOT_POOL_COUNT);
+            assert_eq!(pool[0].capacity(), 1024);
+            assert_eq!(pool[1].as_slice(), &[1]);
+            assert!(pool[1..].iter().all(|v| v.capacity() == 512));
+        }
+        let _drain = std::mem::take(&mut *POOL.lock().unwrap_or_else(|e| e.into_inner()));
     }
 }
 
@@ -9099,6 +9302,29 @@ mod wide_pool_tests {
     use crate::watch::PAGE;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn changed_pieces_keep_their_scan_and_order_across_empty_jobs() {
+        use super::{PIECE, WIDE_JOB, find_pieces};
+
+        let end = 3 * WIDE_JOB + 7;
+        let before = vec![0u8; end];
+        let mut data = before.clone();
+        let old = before.as_ptr() as usize;
+        let scan = |bytes: &[u8]| (bytes.as_ptr() as usize, old, 0, 0, end);
+        let clean = scan(&before);
+        assert_eq!(find_pieces(vec![clean, clean]), [vec![], vec![]]);
+
+        data[1] = 1;
+        data[2 * WIDE_JOB + PIECE] = 1;
+        data[end - 1] = 1;
+        let found = find_pieces(vec![clean, scan(&data), clean]);
+        assert_eq!(found, [
+            vec![],
+            vec![(0, PIECE), (2 * WIDE_JOB + PIECE, PIECE), (3 * WIDE_JOB, 7)],
+            vec![],
+        ]);
+    }
 
     #[test]
     fn wide_hybrid_workers_expand_beyond_the_frame_mask() {
@@ -9683,6 +9909,27 @@ mod range_bookkeeping_tests {
     }
 
     #[test]
+    fn snapshot_gaps_skip_closed_ranges_and_clip_to_the_copy() {
+        let mut pending = Pending::default();
+        let write = (80, 240);
+        // A promoted range is still in the list after leaving the closed set.
+        pending.push(write);
+        for r in [(160, 170), (110, 120), (180, 190), (130, 140), (115, 125), (150, 155), (100, 105), (195, 210)] {
+            pending.push(r);
+        }
+        pending.push((120, 180));
+        pending.closed.insert((120, 180));
+        assert_eq!(
+            &pending.snapshot_parts(write, 100, 100)[..],
+            &[(5, 10), (25, 30), (40, 50), (55, 60), (70, 80), (90, 95)]
+        );
+        pending.closed.remove(&(120, 180));
+        assert_eq!(&pending.snapshot_parts(write, 100, 100)[..], &[(5, 10), (90, 95)]);
+        pending.push((95, 205));
+        assert!(pending.snapshot_parts(write, 100, 100).is_empty());
+    }
+
+    #[test]
     fn pending_matches_a_list_searched_from_the_start() {
         let mut next = steps(0x5EED_1234_ABCD_0001);
         let mut pending = Pending::default();
@@ -9711,6 +9958,46 @@ mod range_bookkeeping_tests {
             // The order declared is the order refreshes walk.
             assert_eq!(&pending[..], &list[..]);
             assert_eq!((pending.set.len(), pending.closed.len()), (list.len(), closed.len()));
+        }
+    }
+
+    #[test]
+    fn releasing_a_batch_keeps_later_holds_and_closed_ranges_in_order() {
+        let ranges: Vec<_> = (0..9).map(|i| (i * 256, i * 256 + 512)).collect();
+        for held in [[6, 7, 8], [0, 1, 2], [1, 4, 7]] {
+            let mut pending = Pending::default();
+            let mut flights = Flights::default();
+            for &r in &ranges {
+                pending.push(r);
+                flights.declare(r, 1);
+            }
+            let later = held.map(|i| ranges[i]);
+            for &r in &later {
+                flights.declare(r, 2);
+            }
+            pending.closed.extend([ranges[3], later[1]]);
+
+            pending.release(&flights.done(&ranges));
+            assert_eq!(&pending[..], &later);
+            assert_eq!(pending.set.len(), later.len());
+            assert!(later.iter().all(|r| pending.contains(r)));
+            assert_eq!(pending.closed.len(), 1);
+            assert!(pending.closed(&later[1]));
+
+            // Repeated and uncounted entries must not free unrelated holds.
+            let mut free = flights.done(&later[..1]);
+            free.extend([ranges[3], later[0], (1, 2), (3, 4)]);
+            pending.release(&free);
+            assert_eq!(&pending[..], &later[1..]);
+            pending.release(&flights.done(&later[1..]));
+            assert!(pending.is_empty() && pending.set.is_empty() && pending.closed.is_empty());
+
+            for &r in &ranges {
+                pending.push(r);
+            }
+            pending.closed.insert(ranges[0]);
+            pending.release(&ranges);
+            assert!(pending.is_empty() && pending.set.is_empty() && pending.closed.is_empty());
         }
     }
 

@@ -742,7 +742,8 @@ fn drain_held(all: bool) {
     let mut at_value;
     loop {
         at_value = false;
-        let queues = smallvec::SmallVec::<[usize; 4]>::from_slice(&lock(&WAITING));
+        // The title has five queues. Keep their snapshot inline under WAITING.
+        let queues = smallvec::SmallVec::<[usize; 5]>::from_slice(&lock(&WAITING));
         let mut moved = false;
         for q in queues {
             // SAFETY: a live queue: one is freed and taken off the list

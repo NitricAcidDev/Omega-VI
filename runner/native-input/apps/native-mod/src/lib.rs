@@ -64,6 +64,13 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
+/// The host hands over its gyro: its degrees are added by our look hook, the
+/// only one in the title's look while this DLL is loaded.
+#[unsafe(no_mangle)]
+pub extern "C" fn omega_input_set_gyro(source: larp_hle::mouselook::GyroSource) {
+    larp_hle::mouselook::set_gyro_source(source);
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn DllMain(module: *mut c_void, reason: u32, _: *mut c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {

@@ -1314,6 +1314,48 @@ const MEMO_SLOTS: usize = 64;
 /// without hashing or touching `shadow::BUFFERS`.
 const MEMO_RANGES: usize = 16;
 
+/// Exact matches only. A list served by spans alone needs no slots.
+struct MemoSlots<T> {
+    slots: Vec<Option<T>>,
+    occupied: u64,
+}
+
+const _: () = assert!(MEMO_SLOTS <= u64::BITS as usize);
+
+impl<T> Default for MemoSlots<T> {
+    fn default() -> Self {
+        Self { slots: Vec::new(), occupied: 0 }
+    }
+}
+
+impl<T> MemoSlots<T> {
+    fn get(&self, i: usize) -> Option<&T> {
+        self.slots.get(i)?.as_ref()
+    }
+
+    fn put(&mut self, i: usize, entry: T) -> &T {
+        if self.slots.is_empty() {
+            self.slots.resize_with(MEMO_SLOTS, || None);
+        }
+        self.occupied |= 1u64 << i;
+        self.slots[i].insert(entry)
+    }
+
+    fn clear(&mut self) {
+        // Drop in slot order, even when the same index was replaced.
+        let mut bits = std::mem::take(&mut self.occupied);
+        // A dense table is cheaper to visit linearly.
+        if bits.count_ones() >= 16 {
+            self.slots.iter_mut().for_each(|slot| *slot = None);
+            return;
+        }
+        while bits != 0 {
+            self.slots[bits.trailing_zeros() as usize] = None;
+            bits &= bits - 1;
+        }
+    }
+}
+
 /// The host copies `crate::shadow::find` gave a list's draws, by span
 /// ([`Memo::range_bounds`]/[`Memo::range_shadows`]) and by exact `(address, length)`
 /// ([`Memo::slots`]); bytes of the fed heap are answered ahead of both ([`Memo::find_ref`]).
@@ -1329,9 +1371,7 @@ struct Memo {
     range_bounds: [(u64, u64, u64); MEMO_RANGES],
     range_shadows: [Option<std::sync::Arc<crate::shadow::Shadow>>; MEMO_RANGES],
     range_count: usize,
-    slots: Vec<Option<(u64, u64, std::sync::Arc<crate::shadow::Shadow>)>>,
-    /// Slots that hold an answer.
-    filled: usize,
+    slots: MemoSlots<(u64, u64, std::sync::Arc<crate::shadow::Shadow>)>,
     /// The count of changes and the frame the answers were given at.
     seq: u64,
     frame: u64,
@@ -1345,10 +1385,7 @@ impl Memo {
             }
             self.range_count = 0;
         }
-        if self.filled > 0 {
-            self.slots.iter_mut().for_each(|s| *s = None);
-            self.filled = 0;
-        }
+        self.slots.clear();
     }
 
     /// The copy `crate::shadow::find(address, len)` gives now: kept, or
@@ -1427,12 +1464,9 @@ impl Memo {
             shadow.used_again();
             return Ok(self.range_shadows[0].as_ref());
         }
-        if self.slots.is_empty() {
-            self.slots.resize_with(MEMO_SLOTS, || None);
-        }
         let h = (address ^ address >> 17 ^ len.rotate_left(29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let i = (h >> 58) as usize % MEMO_SLOTS;
-        if let Some((a, l, shadow)) = &self.slots[i]
+        if let Some((a, l, shadow)) = self.slots.get(i)
             && *a == address
             && *l == len
         {
@@ -1452,7 +1486,7 @@ impl Memo {
                 );
             }
             shadow.used_again();
-            return Ok(self.slots[i].as_ref().map(|(_, _, s)| s));
+            return Ok(self.slots.get(i).map(|(_, _, s)| s));
         }
         #[cfg(feature = "diagnostics")]
         drawstat::add(
@@ -1480,11 +1514,8 @@ impl Memo {
             self.range_shadows[0] = Some(found);
             return Ok(self.range_shadows[0].as_ref());
         }
-        if self.slots[i].is_none() {
-            self.filled += 1;
-        }
-        self.slots[i] = Some((address, len, found));
-        Ok(self.slots[i].as_ref().map(|(_, _, s)| s))
+        let entry = self.slots.put(i, (address, len, found));
+        Ok(Some(&entry.2))
     }
 
     /// The copy `crate::shadow::find(address, len)` gives now: kept, or
@@ -2173,6 +2204,9 @@ fn promoted_take(got: crate::descriptor::stage::Got, steady_out: &mut bool) -> O
 #[derive(Default)]
 struct HeldRawBufs {
     ids: [usize; 4],
+    // Remember the last eviction so five owners with changing views
+    // cannot miss on every call. This ID also borrows its lifetime from held.
+    evicted: usize,
     next: usize,
 }
 
@@ -2181,7 +2215,12 @@ impl HeldRawBufs {
     fn hold(&mut self, id: usize, retain: impl FnOnce()) {
         debug_assert_ne!(id, 0);
         if !self.ids.contains(&id) {
-            retain();
+            // Advance the same four-entry FIFO even on a saved hold, so
+            // skipping a retain cannot create new misses later in the list.
+            if id != self.evicted {
+                retain();
+            }
+            self.evicted = self.ids[self.next];
             self.ids[self.next] = id;
             self.next = (self.next + 1) & 3;
         }
@@ -2211,7 +2250,9 @@ const _: () = assert!(std::mem::size_of::<FedTableSrvEntry>() == 32);
 /// evicted range and run the dynamic slots out (#3971). The map keeps
 /// v0.7.6's one slot per range and list.
 struct FedTableSrvCache {
-    entries: Box<[[FedTableSrvEntry; 2]; 256]>,
+    // A pooled draw state can go its whole life without a fed view. Keep the
+    // 16 KiB table after its first insertion so resets stay allocation-free.
+    entries: Option<Box<[[FedTableSrvEntry; 2]; 256]>>,
     mru: [u8; 256],
     epoch: u16,
     /// `(heap, at, len)` -> `(slot, bias, shadow)`, cleared with the ways.
@@ -2221,7 +2262,7 @@ struct FedTableSrvCache {
 impl Default for FedTableSrvCache {
     fn default() -> Self {
         Self {
-            entries: Box::new([[FedTableSrvEntry::default(); 2]; 256]),
+            entries: None,
             mru: [0; 256],
             epoch: 1,
             spill: Default::default(),
@@ -2238,8 +2279,9 @@ impl FedTableSrvCache {
 
     #[inline]
     fn get(&mut self, key: (usize, u64, u32), in_bundle: bool) -> Option<(u32, u32)> {
+        let entries = self.entries.as_ref()?;
         let idx = Self::index(key);
-        let ways = &self.entries[idx];
+        let ways = &entries[idx];
         for (i, e) in ways.iter().enumerate() {
             if e.epoch == self.epoch && (e.heap, e.at, e.len) == key && (!in_bundle || e.shadow) {
                 let way = i as u8;
@@ -2267,7 +2309,12 @@ impl FedTableSrvCache {
     fn front(&mut self, key: (usize, u64, u32), slot: u32, bias: u32, shadow: bool) {
         let (heap, at, len) = key;
         let idx = Self::index(key);
-        let ways = &mut self.entries[idx];
+        #[cold]
+        fn allocate() -> Box<[[FedTableSrvEntry; 2]; 256]> {
+            Box::new([[FedTableSrvEntry::default(); 2]; 256])
+        }
+        let entries = self.entries.get_or_insert_with(allocate);
+        let ways = &mut entries[idx];
         let way = if ways[0].epoch == self.epoch && (ways[0].heap, ways[0].at, ways[0].len) == key {
             0
         } else if ways[1].epoch == self.epoch && (ways[1].heap, ways[1].at, ways[1].len) == key {
@@ -2287,7 +2334,9 @@ impl FedTableSrvCache {
         self.spill.clear();
         self.epoch = self.epoch.wrapping_add(1);
         if self.epoch == 0 {
-            self.entries.fill([FedTableSrvEntry::default(); 2]);
+            if let Some(entries) = &mut self.entries {
+                entries.fill([FedTableSrvEntry::default(); 2]);
+            }
             self.epoch = 1;
         }
     }
@@ -2319,7 +2368,7 @@ struct BundleCopy {
     uav: bool,
     first: u32,
     offset: usize,
-    len: usize,
+    len: u8,
 }
 
 #[derive(Default)]
@@ -2327,7 +2376,7 @@ struct FlatBundleCache {
     pool: Vec<u32>,
     copies: Vec<BundleCopy>,
     // (generation, index in copies). Dense metadata also bounds subrange scans.
-    buckets: Vec<(u32, usize)>,
+    buckets: Vec<(u32, u32)>,
     generation: u32,
 }
 
@@ -2366,10 +2415,11 @@ impl FlatBundleCache {
         let mask = self.buckets.len() - 1;
         let mut i = hash as usize & mask;
         while self.buckets[i].0 == self.generation {
-            let idx = self.buckets[i].1;
+            let idx = self.buckets[i].1 as usize;
             let c = self.copies[idx];
-            if c.hash == hash && c.heap == heap && c.uav == uav && c.len == slots.len()
-                && self.pool[c.offset..c.offset + c.len] == *slots
+            let len = usize::from(c.len);
+            if c.hash == hash && c.heap == heap && c.uav == uav && len == slots.len()
+                && self.pool[c.offset..c.offset + len] == *slots
             {
                 return Some(c.first);
             }
@@ -2378,18 +2428,28 @@ impl FlatBundleCache {
         if !allow_subranges || slots.is_empty() || self.copies.len() > 32 {
             return None;
         }
-        self.copies.iter().filter_map(|c| {
-            if c.heap != heap || c.uav != uav || c.len <= slots.len() {
-                return None;
+        let mut best: Option<u32> = None;
+        for c in &self.copies {
+            let len = usize::from(c.len);
+            // Runs may come from different allocation tails. Only skip
+            // one if even its first slot cannot improve the lowest hit.
+            if c.heap != heap || c.uav != uav || len <= slots.len() || best.is_some_and(|b| c.first >= b) {
+                continue;
             }
-            let at = self.pool[c.offset..c.offset + c.len].windows(slots.len()).position(|part| part == slots)?;
-            c.first.checked_add(at as u32)
-        }).min()
+            let run = &self.pool[c.offset..c.offset + len];
+            // Reject unrelated windows before comparing the whole slice.
+            if let Some(at) = run.windows(slots.len()).position(|part| part[0] == slots[0] && part == slots)
+                && let Some(first) = c.first.checked_add(at as u32)
+            {
+                best = Some(best.map_or(first, |b| b.min(first)));
+            }
+        }
+        best
     }
 
-    fn place(&mut self, idx: usize) {
+    fn place(&mut self, idx: u32) {
         let mask = self.buckets.len() - 1;
-        let mut i = self.copies[idx].hash as usize & mask;
+        let mut i = self.copies[idx as usize].hash as usize & mask;
         while self.buckets[i].0 == self.generation {
             i = (i + 1) & mask;
         }
@@ -2397,16 +2457,21 @@ impl FlatBundleCache {
     }
 
     fn insert(&mut self, hash: u64, heap: usize, uav: bool, slots: &[u32], first: u32) {
+        // BundlePlan counts descriptors in a byte. A run already copied
+        // to the heap is usable even if we cannot index it for reuse.
+        let (Ok(len), Ok(idx)) = (u8::try_from(slots.len()), u32::try_from(self.copies.len())) else {
+            return;
+        };
         if self.copies.len() * 4 >= self.buckets.len() * 3 {
             self.generation = 1;
             self.buckets = vec![(0, 0); (self.buckets.len() * 2).max(256)];
-            for i in 0..self.copies.len() {
+            for i in 0..idx {
                 self.place(i);
             }
         }
-        self.copies.push(BundleCopy { hash, heap, uav, first, offset: self.pool.len(), len: slots.len() });
+        self.copies.push(BundleCopy { hash, heap, uav, first, offset: self.pool.len(), len });
         self.pool.extend_from_slice(slots);
-        self.place(self.copies.len() - 1);
+        self.place(idx);
     }
 }
 
@@ -2628,7 +2693,7 @@ impl PendingStage {
 const PROMOTED_STAGE_SETS: usize = 128;
 const PROMOTED_STAGE_WAYS: usize = 2;
 pub(crate) const PROMOTED_STAGE_MAX_TABLES: usize = 4;
-const PROMOTED_STAGE_MAX_ARGS: usize = 24;
+pub(crate) const PROMOTED_STAGE_MAX_ARGS: usize = 24;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct PromotedStageEpoch {
@@ -8906,20 +8971,8 @@ impl State {
                 list.keep(pso);
             }
         }
-        // Hoist per-draw invariant view-heap, live-serial, and epoch setup once
-        // across all stages (VS/MS + PS) instead of repeating it 2-3 times per draw.
-        let (mut any_lists, mut any_promoted_srvs, mut any_promoted_views, mut any_promoted_cbvs) =
-            (false, false, false, false);
-        for s in &p.stages {
-            any_lists |= s.plan.lists;
-            any_promoted_srvs |= !s.promoted_srvs.is_empty();
-            any_promoted_views |= s.plan.inline.is_some() || !s.promoted_table_srvs.is_empty()
-                || s.promoted_bundle.is_some()
-                || !s.promoted_table_uavs.is_empty()
-                || s.promoted_uav_bundle.is_some();
-            any_promoted_cbvs |= !s.promoted_cbvs.is_empty();
-        }
-        let list_ctx = if any_lists || any_promoted_views {
+        // Only the need for these checks is fixed. Resolve the live heap and epochs on every bind.
+        let list_ctx = if p.bindings.view_heap {
             match self.heaps[0] {
                 0 => None,
                 h => {
@@ -8942,7 +8995,7 @@ impl State {
         } else {
             None
         };
-        let hoisted_epochs = if any_lists || any_promoted_srvs || any_promoted_views || any_promoted_cbvs {
+        let hoisted_epochs = if p.bindings.epochs {
             let refresh_key = list.refresh_key();
             let indirect_epoch = sent_epochs.1;
             let stage_seq = crate::descriptor::stage::seq();
@@ -8953,7 +9006,7 @@ impl State {
             self.seen.sync_refresh(refresh_key.1);
             self.seen.sync_textures(sent_epochs.2);
             self.seen.objects_now();
-            if any_promoted_srvs {
+            if p.bindings.root_srvs {
                 self.prepare_srv_cache(refresh_key, indirect_epoch, buffer_seq);
             }
             if let Some((_, _, heap_key, Some(_), list_id, live_serial)) = list_ctx {
@@ -9065,18 +9118,11 @@ impl State {
             };
             self.sent.sync_epochs(compute, epochs(), p.static_data_params, p.rtas_params);
             let mut tokens = inline_bind::Tokens::default();
-            let has_promoted_views = v2.is_some() || !stage.promoted_table_srvs.is_empty()
-                || stage.promoted_bundle.is_some()
-                || !stage.promoted_table_uavs.is_empty()
-                || stage.promoted_uav_bundle.is_some();
-            let promoted_read_only = stage.promoted_table_uavs.is_empty() && stage.promoted_uav_bundle.is_none();
-            let promoted_total_args = stage.promoted_srvs.len()
-                + stage.promoted_table_srvs.len()
-                + usize::from(stage.promoted_bundle.is_some())
-                + stage.promoted_cbvs.len();
+            let bindings = p.bindings.stage(stage_index, stage);
+            let has_promoted_views = bindings.views;
+            let promoted_read_only = bindings.read_only;
             let eligible_but_for_uavs = promoted_cache_on
-                && promoted_total_args > 0
-                && promoted_total_args <= PROMOTED_STAGE_MAX_ARGS
+                && bindings.fits_cache
                 && (!has_promoted_views || list_ctx.is_some());
             let stage_cache_eligible = eligible_but_for_uavs && promoted_read_only && plan.inline.is_none();
             if counting
@@ -17456,6 +17502,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn memo_slots_allocate_on_insert_and_clear_in_slot_order() {
+        use std::cell::RefCell;
+        struct Pin<'a>(usize, &'a RefCell<Vec<usize>>);
+        impl Drop for Pin<'_> {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+        let drops = RefCell::new(Vec::new());
+        let mut slots = MemoSlots::default();
+        assert!(slots.get(0).is_none());
+        slots.clear();
+        assert_eq!(slots.slots.capacity(), 0);
+        for i in [63, 0, 19, 63] {
+            slots.put(i, Pin(i, &drops));
+        }
+        assert_eq!(*drops.borrow(), [63]);
+        assert_eq!(slots.get(19).unwrap().0, 19);
+        slots.clear();
+        slots.clear();
+        assert_eq!(*drops.borrow(), [63, 0, 19, 63]);
+        assert!((0..MEMO_SLOTS).all(|i| slots.get(i).is_none()));
+        assert_eq!(slots.occupied, 0);
+        assert_eq!(slots.slots.len(), MEMO_SLOTS);
+    }
+
+    #[test]
     fn a_list_before_short_of_a_record_word_or_place_is_built_whole() {
         assert!(before_sized_for(4, 3, 3, 4, 4));
         assert!(before_sized_for(0, 0, 0, 1, 1), "an empty table has one word");
@@ -22172,7 +22245,7 @@ mod promoted_stage_cache_tests {
         state.begin_raw_list(1);
         let key = (7, 0x1004, 64);
         let cache = &mut state.fed_table_srv_cache;
-        assert_eq!(cache.entries.len(), 256);
+        assert!(cache.entries.is_none());
         cache.insert(key, 9, 4, false);
         assert_eq!(cache.get(key, false), Some((9, 4)));
         assert_eq!(cache.get(key, true), None);
@@ -22190,7 +22263,7 @@ mod promoted_stage_cache_tests {
         // A third colliding key evicts the LRU way (`key`), keeping `other` and `third`.
         cache.insert(third, 12, 8, true);
         let idx = FedTableSrvCache::index(key);
-        assert!(cache.entries[idx].iter().all(|e| (e.heap, e.at, e.len) != key));
+        assert!(cache.entries.as_ref().unwrap()[idx].iter().all(|e| (e.heap, e.at, e.len) != key));
         assert_eq!(cache.get(other, false), Some((11, 4)));
         assert_eq!(cache.get(third, true), Some((12, 8)));
         // #3971: the evicted range keeps its slot; the ways refill from the spill.
@@ -22217,6 +22290,26 @@ mod promoted_stage_cache_tests {
             reset(&mut state);
             assert_eq!(state.fed_table_srv_cache.get(key, false), None);
         }
+    }
+
+    #[test]
+    fn fed_table_srv_cache_allocates_once_on_first_insert() {
+        let mut cache = FedTableSrvCache::default();
+        let key = (7, 0x1004, 64);
+        assert_eq!(cache.get(key, false), None);
+        cache.epoch = u16::MAX;
+        cache.clear();
+        assert!(cache.entries.is_none());
+
+        cache.insert(key, 9, 4, true);
+        let table = cache.entries.as_ref().unwrap().as_ptr();
+        assert_eq!(cache.get(key, true), Some((9, 4)));
+        cache.clear();
+        assert_eq!(cache.get(key, false), None);
+        cache.insert(key, 10, 4, false);
+        assert_eq!(cache.entries.as_ref().unwrap().as_ptr(), table);
+        assert_eq!(cache.get(key, false), Some((10, 4)));
+        assert_eq!(cache.get(key, true), None);
     }
 
     #[test]
@@ -22299,6 +22392,38 @@ mod promoted_stage_cache_tests {
     }
 
     #[test]
+    fn held_raw_bufs_remembers_the_last_eviction_until_reset() {
+        let mut held = HeldRawBufs::default();
+        let mut owners = Vec::new();
+        for id in (1..=5).cycle().take(512) {
+            held.hold(id, || owners.push(id));
+        }
+        assert_eq!(owners, [1, 2, 3, 4, 5]);
+        // After 512 writes the last four were 4, 5, 1, 2.
+        held.hold(6, || owners.push(6));
+        held.hold(4, || panic!("last eviction"));
+        held.hold(3, || owners.push(3));
+        assert_eq!(owners, [1, 2, 3, 4, 5, 6, 3]);
+    }
+
+    #[test]
+    fn held_raw_bufs_saved_holds_still_advance_the_fifo() {
+        // Treating the evicted ID as a normal hit can cause extra misses later.
+        let mut held = HeldRawBufs::default();
+        let mut fifo = [0; 4];
+        let mut next = 0;
+        for id in [1, 2, 3, 4, 5, 1, 2, 3, 6, 1, 2, 3, 4, 5, 6] {
+            let miss = !fifo.contains(&id);
+            if miss {
+                fifo[next] = id;
+                next = (next + 1) % fifo.len();
+            }
+            held.hold(id, || assert!(miss));
+            assert_eq!(held.ids, fifo);
+        }
+    }
+
+    #[test]
     fn held_raw_bufs_dedups_within_list_and_clears_on_reset_and_rollback() {
         let mut state = State::default();
         let mut holds = Vec::new();
@@ -22310,8 +22435,13 @@ mod promoted_stage_cache_tests {
         state.begin_raw_list(1);
         state.held_raw_bufs.hold(5, || panic!("same list"));
         for reset in LIST_RESETS {
+            for id in 1..=5 {
+                state.held_raw_bufs.hold(id, || {});
+            }
+            assert_ne!(state.held_raw_bufs.evicted, 0);
             reset(&mut state);
             assert_eq!(state.held_raw_bufs.ids, [0; 4]);
+            assert_eq!(state.held_raw_bufs.evicted, 0);
             state.held_raw_bufs.hold(5, || holds.push(5));
             state.held_raw_bufs.hold(5, || panic!("second hold"));
         }
@@ -22336,6 +22466,40 @@ mod promoted_stage_cache_tests {
         state.promoted_stage_cache.transient_fill_gen = u64::MAX;
         state.set_table_noted(false, 1, 0x2000, Some(2));
         assert!(!hit(&mut state));
+    }
+
+    #[test]
+    fn bundle_index_preserves_full_width_spans_and_subranges() {
+        let mut cache = FlatBundleCache::default();
+        let slots: Vec<_> = (0..255).collect();
+        cache.insert(17, 7, false, &slots, 100);
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, false), Some(100));
+        assert_eq!(cache.lookup_with(17, 7, false, &slots[253..], true), Some(353));
+        assert_eq!(cache.lookup_with(17, 7, true, &slots[253..], true), None);
+        cache.insert(17, 7, false, &[0; 256], 400);
+        assert_eq!(cache.copies.len(), 1);
+        assert_eq!(cache.pool, slots);
+        assert_eq!(std::mem::size_of_val(&cache.buckets[0]), 8);
+    }
+
+    #[test]
+    fn bundle_subranges_choose_the_lowest_valid_slot_across_runs() {
+        let mut cache = FlatBundleCache::default();
+        let slots = [9, 4];
+        for (first, run) in [
+            (90, [9, 4, 9, 4]),
+            (89, [9, 2, 9, 4]),
+            (110, [9, 4, 2, 3]),
+            (u32::MAX, [9, 3, 9, 4]),
+        ] {
+            cache.insert(17, 7, false, &run, first);
+        }
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, true), Some(90));
+        cache.insert(17, 7, false, &[1, 9, 4, 2], 40);
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, true), Some(41));
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, false), None);
+        cache.insert(17, 7, false, &slots, 220);
+        assert_eq!(cache.lookup_with(17, 7, false, &slots, true), Some(220));
     }
 
     #[test]

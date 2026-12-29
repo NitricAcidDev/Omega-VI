@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using OmegaLauncher.Web;
 
 /// Session FPS reports, with made-up log lines in the runner's form.
@@ -87,5 +88,57 @@ internal static class SessionReportTests
             check(!File.Exists(file), "session history: clear removes it");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+
+        string Round(string name, int rounds, string mean, string error, string verdict) =>
+            $"{At(50)}  INFO larp_gpu::playtest: play test: round name=\"{name}\" rounds={rounds} off_ms=31.90 on_ms=30.80 off_slow=1 on_slow=0 draws=5120 mean_ms={mean} error_ms={error} off_fps=31.0 on_fps=32.2 verdict=\"{verdict}\"";
+        var tested = Parse(log.Concat(
+        [
+            Round("skip_sky_rays", 1, "-2.40", "inf", "not clear yet"),
+            Round("blas", 9, "+0.12", "0.40", "not clear yet"),
+            Round("skip_sky_rays", 34, "-1.21", "0.18", "faster on"),
+            Round("skip_sky_rays", 35, "-1.21", "0.18", "faster on")[..150],
+        ]))?.Tests;
+        check(tested is [{ Name: "skip_sky_rays", Rounds: 34, Milliseconds: -1.21, Error: 0.18, OnFps: 32.2, Verdict: "faster on" },
+            { Name: "blas", Milliseconds: 0.12 }], "play tests: the last whole line of each switch is its result, the best first");
+        check(summary?.Tests.Length == 0, "play tests: none in a log without them");
+        PlayLogsKept(check);
+    }
+
+    private static void PlayLogsKept(Action<bool, string> check)
+    {
+        string state = Path.Combine(Path.GetTempPath(), "omega-play-logs-" + Guid.NewGuid().ToString("N"));
+        string log = Path.Combine(state, "game-stderr.log"), folder = Path.Combine(state, PlayLogs.Folder);
+        string[] Packed() => Directory.Exists(folder) ? Directory.GetFiles(folder, "*.gz") : [];
+        void Write(string text, int day)
+        {
+            File.WriteAllText(log, string.Concat(Enumerable.Repeat(text, 8192)));
+            File.SetLastWriteTimeUtc(log, Began.UtcDateTime.AddDays(day));
+        }
+        try
+        {
+            Directory.CreateDirectory(state);
+            File.WriteAllText(log, "short");
+            check(!PlayLogs.Keep(state, log) && Packed().Length == 0, "play logs: a start that ended at once is not kept");
+            Write("first run\n", 0);
+            check(PlayLogs.Keep(state, log) && Packed().Length == 1, "play logs: a session is kept");
+            using (var packed = new StreamReader(new GZipStream(File.OpenRead(Packed()[0]), CompressionMode.Decompress)))
+                check(packed.ReadToEnd() == File.ReadAllText(log), "play logs: what is kept is the whole log");
+            check(!PlayLogs.Keep(state, log) && Packed().Length == 1, "play logs: the same session is kept once");
+            PlayLogs.PutAside(state, log);
+            check(File.Exists(log), "play logs: a kept log stays where it is until the next start");
+            Write("second run\n", 1);
+            PlayLogs.PutAside(state, log);
+            check(!File.Exists(log), "play logs: one the launcher missed makes way at once");
+            for (int i = 0; i < 100 && (Packed().Length < 2 || File.Exists(Path.Combine(folder, "pending.log"))); i++) Thread.Sleep(50);
+            check(Packed().Length == 2 && !File.Exists(Path.Combine(folder, "pending.log")), "play logs: and is packed behind the start");
+            for (int day = 2; day < PlayLogs.Kept + 5; day++)
+            {
+                Write($"another run {day}\n", day);
+                PlayLogs.Keep(state, log);
+            }
+            check(Packed().Length == PlayLogs.Kept && Packed().Min(File.GetLastWriteTimeUtc) == Began.UtcDateTime.AddDays(5),
+                "play logs: the newest stay");
+        }
+        finally { if (Directory.Exists(state)) Directory.Delete(state, true); }
     }
 }

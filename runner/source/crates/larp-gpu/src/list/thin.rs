@@ -249,7 +249,7 @@ mod carriers {
     #[derive(Debug, PartialEq)]
     pub(super) struct Run {
         pub(super) onto: Option<usize>,
-        pub(super) slots: Vec<usize>,
+        pub(super) slots: smallvec::SmallVec<[usize; 2]>,
     }
 
     /// Places the free recordings of a submission. Each is in one run, the
@@ -291,7 +291,7 @@ mod carriers {
                     });
                     let (list_words, list_segments) = onto.map_or((words, 1), |(_, _, tail_words)| (tail_words + words, 2));
                     open = Some((kind, words, list_words, list_segments));
-                    runs.push(Run { onto: onto.map(|(slot, ..)| slot), slots: vec![i] });
+                    runs.push(Run { onto: onto.map(|(slot, ..)| slot), slots: smallvec::smallvec![i] });
                 }
             }
         }
@@ -915,6 +915,13 @@ impl ReadyQueue {
         self.given() && (demanded || room().takes())
     }
 
+    /// A worker passing on a single wake only needs to know whether
+    /// `takers` is nonzero. With room or a burst any queued entry is
+    /// enough. At a hard cap stop at the first demand.
+    fn has_taker(&self, room: Room) -> bool {
+        self.idle != 0 && !self.queue.is_empty() && (room.takes() || self.queue.iter().any(|r| r.demanded()))
+    }
+
     /// Under a cap on speculative translation ([`Reserve`]): the sleeping
     /// workers to wake for what is queued now, one for each entry a worker may
     /// take: all that are asked for, and of the others as many as `room`.
@@ -1456,10 +1463,24 @@ fn work_key(r: &Recording, by_size: bool) -> (bool, u64) {
 }
 
 fn take_required(ready: &mut VecDeque<Arc<Recording>>, by_size: bool) -> Option<Arc<Recording>> {
-    let (index, _) = ready.iter().enumerate()
-        .filter(|(_, r)| r.required.load(Acquire))
-        .min_by_key(|(_, r)| std::cmp::Reverse(work_key(r, by_size)))?;
-    ready.remove(index)
+    let mut required = ready.iter().enumerate().filter(|(_, r)| r.required.load(Acquire));
+    let (mut best, first) = required.next()?;
+    let mut key = work_key(first, by_size);
+    // Once a required copy or compute list is in the running,
+    // graphics cannot win even with more work remaining. With
+    // FIFO ties and no size ranking, the first signal wins outright.
+    while !key.0 || by_size {
+        let Some((i, r)) = required.next() else { break };
+        if key.0 && r.kind == 0 {
+            continue;
+        }
+        let candidate = work_key(r, by_size);
+        if candidate > key {
+            best = i;
+            key = candidate;
+        }
+    }
+    ready.remove(best)
 }
 
 fn take_ready(ready: &mut VecDeque<Arc<Recording>>, submitting: bool, by_size: bool) -> Option<Arc<Recording>> {
@@ -2296,7 +2317,7 @@ fn look(
     // (This worker is counted once it has taken an entry: one place less.)
     let left = Room { now: room.now.saturating_sub(1), ..room };
     let (taken, more) = match asked {
-        Some(r) => (Some(r), ready.takers(|| left) != 0),
+        Some(r) => (Some(r), ready.has_taker(left)),
         // Nothing queued is asked for. Required work was already checked
         // above, so a submitting worker need only take the front.
         None if room.now != 0 => {
@@ -3505,6 +3526,16 @@ fn prefix_flush() -> bool {
     *ENABLED.get_or_init(|| default_on_flag(std::env::var("LARP_THIN_PREFIX_FLUSH").ok().as_deref()))
 }
 
+/// Workers can finish lists while the batch closes or waits its turn.
+/// Keep every submission slot, but skip completed ends before sorting and
+/// ranking a burst. The usual all-live case checks just the two ends.
+fn promotion_window(pending: &mut [Arc<Recording>]) -> &mut [Arc<Recording>] {
+    let start = pending.iter().position(|r| !r.done()).unwrap_or(pending.len());
+    let rest = &mut pending[start..];
+    let end = rest.iter().rposition(|r| !r.done()).map_or(0, |i| i + 1);
+    &mut rest[..end]
+}
+
 // Adapted from Tequila v0.2.0. Only reorder translation work, never the
 // submission slots. Cache each key once as workers advance during the sort.
 fn promote_pending(
@@ -3532,10 +3563,14 @@ fn promote_pending_under(
     let wake = |ready: &ReadyQueue, promoted: usize| {
         if reserve.constrained() { ready.takers(room) } else { promoted.min(ready.idle) }
     };
+    // Choose the queue algorithm before trimming. Even a small remainder
+    // of a burst gets one queue walk under READY.
+    let burst = pending.len() >= 16;
+    let pending = if burst { promotion_window(pending) } else { pending };
     if pending.len() > 1 && (by_size || pending.iter().any(|r| r.kind != 0)) {
         pending.sort_by_cached_key(|r| std::cmp::Reverse(work_key(r, by_size)));
     }
-    if pending.len() >= 16 {
+    if burst && !pending.is_empty() {
         // Pending holds the pointers live. Rank duplicates by their first slot.
         let mut ranks = crate::host::FastMap::default();
         ranks.reserve(pending.len());
@@ -3606,20 +3641,58 @@ fn claim_pending(
     {
         return ready.remove(pos);
     }
+    // Keep the scan for FIFO (which stops on the first hit), small
+    // batches and short queues. In size order, every smaller candidate
+    // may otherwise need another walk under READY.
+    let pos = if smallest && ready.len() >= 32 && pending.len() >= 48 {
+        indexed_position(ready, pending)
+    } else {
+        pending_position(pending, smallest, |rec| ready.iter().position(|r| Arc::ptr_eq(r, rec)))
+    };
+    ready.remove(pos?)
+}
+
+fn indexed_position(ready: &VecDeque<Arc<Recording>>, pending: &[Arc<Recording>]) -> Option<usize> {
+    let mut positions = crate::host::FastMap::default();
+    // Allow two scans per worker at the default maximum of eight.
+    // A short prefix can simply be in flight on those workers.
+    let mut budget = ready.len() * 16;
+    pending_position(pending, true, |rec| {
+        if budget != 0 {
+            let pos = ready.iter().position(|r| Arc::ptr_eq(r, rec));
+            budget = budget.saturating_sub(pos.map_or(ready.len(), |i| i + 1));
+            return pos;
+        }
+        if positions.is_empty() {
+            // The queue keeps its Arcs live and in place until removal.
+            positions.reserve(ready.len());
+            for (i, r) in ready.iter().enumerate() {
+                positions.entry(Arc::as_ptr(r) as usize).or_insert(i);
+            }
+        }
+        positions.get(&(Arc::as_ptr(rec) as usize)).copied()
+    })
+}
+
+fn pending_position(
+    pending: &[Arc<Recording>],
+    smallest: bool,
+    mut position: impl FnMut(&Arc<Recording>) -> Option<usize>,
+) -> Option<usize> {
     let mut best = None;
     for rec in pending {
         let size = if smallest { rec.remaining_work() } else { 0 };
         if best.is_some_and(|(_, weight)| size >= weight) {
             continue;
         }
-        if let Some(pos) = ready.iter().position(|r| Arc::ptr_eq(r, rec)) {
+        if let Some(pos) = position(rec) {
             best = Some((pos, size));
             if size == 0 {
                 break;
             }
         }
     }
-    ready.remove(best?.0)
+    best.map(|(pos, _)| pos)
 }
 
 // Resolve only completed slots, compacting in place. Null direct slots
@@ -4133,8 +4206,13 @@ impl Batch {
         }
         let mut firsts = Vec::new();
         let mut followed = crate::host::FastSet::<usize>::default();
+        // Keep the default segment limit inline. A wider run can grow
+        // the scratch once and reuse it for the rest of this submission.
+        let mut recs = smallvec::SmallVec::<[&Arc<Recording>; 32]>::new();
         for run in carriers::plan(&kinds, limits, parts) {
-            let recs: Vec<&Arc<Recording>> = run.slots.iter().filter_map(|&i| slots[i].as_ref()).collect();
+            recs.clear();
+            recs.reserve(run.slots.len());
+            recs.extend(run.slots.iter().filter_map(|&i| slots[i].as_ref()));
             let Some(&last) = recs.last() else { continue };
             // The open list before the run, if it is still to be had.
             let onto = run.onto.filter(|&tail| slots[tail].as_ref().is_some_and(|head| claim_tail(head.back())));
@@ -6398,6 +6476,27 @@ mod scheduler_tests {
     }
 
     #[test]
+    fn a_late_batch_claim_keeps_fifo_and_the_first_queued_occurrence() {
+        let a = job(true);
+        let b = job(true);
+        a.handed_words.store(2, Release);
+        b.handed_words.store(2, Release);
+        let mut pending: Vec<_> = (0..64).map(|_| job(true)).collect();
+        pending.extend([a.clone(), b.clone(), a.clone()]);
+        for smallest in [false, true] {
+            let mut queue: VecDeque<_> = (0..128).map(|_| job(false)).collect();
+            queue.insert(7, b.clone());
+            queue.insert(20, a.clone());
+            queue.push_back(a.clone());
+            let mut expected = queue.clone();
+            expected.remove(20);
+            assert!(Arc::ptr_eq(&claim_pending(&mut queue, &pending, smallest, 2, 2).unwrap(), &a));
+            assert!(queue.iter().zip(&expected).all(|(l, r)| Arc::ptr_eq(l, r)));
+            assert_eq!(queue.len(), expected.len());
+        }
+    }
+
+    #[test]
     fn simultaneous_worker_and_smallest_steals_have_one_owner_each() {
         let jobs: Vec<_> = (1..=64).map(|words| {
             let r = job(true);
@@ -6452,6 +6551,39 @@ mod scheduler_tests {
             assert!(Arc::ptr_eq(&ready.queue[0], expected[1]));
             assert!(Arc::ptr_eq(&ready.queue[1], expected[2]));
             assert!(Arc::ptr_eq(&ready.queue[2], &other));
+        }
+    }
+
+    #[test]
+    fn burst_promotion_trims_only_finished_ends() {
+        let mut pending: Vec<_> = (0..64).map(|_| job(true)).collect();
+        let original = pending.clone();
+        for rec in &pending {
+            rec.done.store(true, Release);
+        }
+        let empty = Mutex::new(ReadyQueue::new());
+        let (first, wake) = promote_pending(&mut pending, &empty, true, true);
+        assert!(first.is_none() && wake == 0);
+
+        // Two live records surround an already finished one.
+        let (a, b) = (job(true), job(true));
+        pending[20] = a.clone();
+        pending[22] = b.clone();
+        a.handed_words.store(1, Release);
+        b.handed_words.store(2, Release);
+        let queue = Mutex::new(ReadyQueue {
+            queue: VecDeque::from([a.clone(), b.clone()]),
+            idle: 2,
+            ..ReadyQueue::new()
+        });
+        let (first, wake) = promote_pending(&mut pending, &queue, true, false);
+        assert!(Arc::ptr_eq(&first.unwrap(), &b));
+        assert_eq!(wake, 1);
+        assert!(Arc::ptr_eq(&held(&queue).queue[0], &a));
+        // The priority sort must touch only the three slots in the middle.
+        assert!(Arc::ptr_eq(&pending[20], &b) && Arc::ptr_eq(&pending[21], &a));
+        for i in (0..20).chain(23..64) {
+            assert!(Arc::ptr_eq(&pending[i], &original[i]));
         }
     }
 
@@ -6617,6 +6749,28 @@ mod scheduler_tests {
         assert!(queue.is_empty());
         for expected in [&a, &b, &c, &d] {
             assert!(Arc::ptr_eq(&take_ready(&mut fifo, false, true).unwrap(), expected));
+        }
+    }
+
+    #[test]
+    fn a_later_signal_can_beat_the_first_but_graphics_cannot() {
+        for by_size in [false, true] {
+            let make = |kind, words| {
+                let r = Arc::new(Recording::new(kind));
+                r.required.store(true, Release);
+                r.handed_words.store(words, Release);
+                r
+            };
+            let background = make(2, 100);
+            background.required.store(false, Release);
+            let (empty, graphics, copy, compute) = (make(0, 0), make(0, 90), make(3, 0), make(2, 5));
+            let mut queue = VecDeque::from([background.clone(), empty.clone(), copy.clone(), graphics.clone(), compute.clone()]);
+            let order = if by_size { [&compute, &copy, &graphics, &empty] } else { [&copy, &compute, &empty, &graphics] };
+            for r in order {
+                assert!(Arc::ptr_eq(&take_required(&mut queue, by_size).unwrap(), r));
+            }
+            assert!(take_required(&mut queue, by_size).is_none());
+            assert!(Arc::ptr_eq(&queue[0], &background));
         }
     }
 
@@ -7830,6 +7984,27 @@ mod reserve_tests {
         assert!(look(&mut ready, cap, 6, false, true, || Calm).more);
         assert!(!look(&mut ready, cap, 6, false, true, || Calm).more, "only speculative work is left");
         assert_eq!(ids(&ready.queue), [id(&a)]);
+    }
+
+    #[test]
+    fn a_single_wake_matches_the_full_count() {
+        let mut ready = ReadyQueue::new();
+        for asked in asked_for() {
+            for idle in [0, 1, 4] {
+                ready.idle = idle;
+                for room in [room(0), room(1), Room { now: 0, burst: true }] {
+                    let check = |r: &ReadyQueue| assert_eq!(r.has_taker(room), r.takers(|| room) != 0);
+                    check(&ready);
+                    ready.queue.push_back(job(1));
+                    check(&ready);
+                    ready.queue.push_back(asked.clone());
+                    check(&ready);
+                    ready.queue.swap(0, 1);
+                    check(&ready);
+                    ready.queue.clear();
+                }
+            }
+        }
     }
 
     #[test]
@@ -9983,7 +10158,7 @@ mod carrier_tests {
     }
 
     fn run(onto: Option<usize>, slots: &[usize]) -> Run {
-        Run { onto, slots: slots.to_vec() }
+        Run { onto, slots: smallvec::SmallVec::from_slice(slots) }
     }
 
     /// A recording as the title's close leaves it with the switch on: reset,
@@ -10041,6 +10216,14 @@ mod carrier_tests {
         // Nothing free, nothing placed.
         assert!(plan(&[Slot::Alone, Slot::Empty, tail(5)], &WIDE, 4).is_empty());
         assert!(plan(&[], &WIDE, 1).is_empty());
+    }
+
+    #[test]
+    fn short_runs_keep_slot_indices_inline_and_wide_runs_keep_their_order() {
+        let runs = plan(&[free(1); 5], &Limits { max_segments: 3, ..WIDE }, 1);
+        assert_eq!(runs, [run(None, &[0, 1, 2]), run(None, &[3, 4])]);
+        assert!(runs[0].slots.spilled());
+        assert!(!runs[1].slots.spilled());
     }
 
     #[test]
@@ -10296,6 +10479,28 @@ mod carrier_tests {
         // Not of this submission: still held for its own.
         assert!(held(&recs[6].inner).held && !recs[6].planned.load(Acquire));
         assert_eq!(recs[6].placer.load(Acquire), 0);
+    }
+
+    #[test]
+    fn placing_a_short_run_after_a_wide_one_does_not_link_their_chains() {
+        let queue = Mutex::new(ReadyQueue::new());
+        let recs: Vec<_> = (0..35).map(|_| held_recording(1)).collect();
+        let mut slots = slots_of(&recs);
+        slots.insert(33, None);
+        let placed = place(&slots, 7, &queue);
+        assert_eq!(placed.free_words, 35 * 8);
+        assert_eq!(held(&queue).queue.len(), 2);
+        for (i, rec) in recs.iter().enumerate() {
+            let end = if i < 33 { 32 } else { 34 };
+            let inner = held(&rec.inner);
+            assert!(Arc::ptr_eq(&inner.group_last.upgrade().unwrap(), &recs[end]));
+            assert_eq!(rec.chain_words.load(Relaxed), (end - i) as u64 * 8);
+            if i == end {
+                assert!(inner.chain.is_none());
+            } else {
+                assert!(Arc::ptr_eq(inner.chain.as_ref().unwrap(), &recs[i + 1]));
+            }
+        }
     }
 
     #[test]
