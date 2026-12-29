@@ -82,6 +82,9 @@ const BUFFER_DISTORTION: u32 = 50;
 /// `ResourceLifecycle::eOnlyValidNow`: Streamline copies the resource on
 /// the list it is tagged with.
 const ONLY_VALID_NOW: u32 = 0;
+/// `ResourceLifecycle::eValidUntilPresent`: Streamline reads the resource itself. The layer keeps
+/// it unchanged until the card is past the present ([`crate::presentqueue`]).
+const VALID_UNTIL_PRESENT: u32 = 1;
 
 /// `DLSSGFlags::eRetainResourcesWhenOff`.
 const RETAIN_RESOURCES_WHEN_OFF: u32 = 1 << 3;
@@ -1251,11 +1254,13 @@ pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vect
         hudless.as_ref().map(|h| (resource(h), BUFFER_HUDLESS, h.extent)),
         distortion.as_ref().map(|d| (resource(d), BUFFER_DISTORTION, d.extent)),
     ];
+    // Copies made on the graphics queue could be made again under a present still running.
+    let lifecycle = if crate::presentqueue::get().is_some() { VALID_UNTIL_PRESENT } else { ONLY_VALID_NOW };
     let mut tags = std::array::from_fn::<ResourceTag, 4, _>(|_| ResourceTag {
         base: Base::new(Guid(0x4c6a5aad, 0xb445, 0x496c, [0x87, 0xff, 0x1a, 0xf3, 0x84, 0x5b, 0xe6, 0x53]), 1),
         resource: std::ptr::null_mut(),
         kind: 0,
-        lifecycle: ONLY_VALID_NOW,
+        lifecycle,
         extent: Extent::default(),
     });
     let mut count = 0usize;
@@ -1264,7 +1269,7 @@ pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vect
             base: Base::new(Guid(0x4c6a5aad, 0xb445, 0x496c, [0x87, 0xff, 0x1a, 0xf3, 0x84, 0x5b, 0xe6, 0x53]), 1),
             resource: r,
             kind: *kind,
-            lifecycle: ONLY_VALID_NOW,
+            lifecycle,
             extent: *extent,
         };
         count += 1;

@@ -98,6 +98,7 @@ use crate::host::{
 use crate::object::This;
 
 mod live;
+mod refresh;
 pub use live::{Backend, Blocked, Cap, DlssStack, Live, live};
 pub(crate) use live::OBSERVED;
 use live::Refusal;
@@ -353,10 +354,18 @@ pub fn status() -> String {
     if !crate::dlss::on() {
         return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
     }
-    let count = asked.min(most);
+    let full = asked.min(most);
+    let count = refresh::within(full);
     let active = (running(), generated_each()) == (Some(generator), count);
     if generator == Generator::Dlss {
-        return dlss_status(asked, most, active.then(|| SL_PRESENTS.load(Relaxed)));
+        let mut said = dlss_status(asked, most, active.then(|| SL_PRESENTS.load(Relaxed)));
+        if count < full {
+            said.push_str(&format!(
+                " {}x now: with VSync, {}x would leave this screen no room for more rendered frames.",
+                count + 1, full + 1
+            ));
+        }
+        return said;
     }
     let mut said = if active {
         format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version())
@@ -393,9 +402,28 @@ fn wanted() -> (Generator, u32) {
     }
     let generator = chosen();
     match OFFERED[generator.index()].get() {
-        Some(Ok(most)) if can(generator) => (generator, asked().min(most_now(generator, *most))),
+        Some(Ok(most)) if can(generator) => (generator, refresh::within(asked().min(most_now(generator, *most)))),
         _ => (generator, 0),
     }
+}
+
+/// One second of the title's frames, `fps` of them, in the window `hwnd`: whether the screen leaves
+/// room for all the pictures asked for ([`refresh`]).
+pub(crate) fn second(hwnd: usize, fps: f64) {
+    if asked() < 2 || !refresh::on() || crate::xefg::on() {
+        return;
+    }
+    let generator = chosen();
+    let Some(Ok(most)) = OFFERED[generator.index()].get() else { return };
+    let waits = crate::host::vsync_requested()
+        && !(generator == Generator::Dlss && crate::streamline::dlssg_vsync_supported() == Some(false));
+    let hertz = waits
+        .then(|| crate::outputrate::exact_refresh(hwnd))
+        .flatten()
+        .filter(|rate| rate.den != 0)
+        .map(|rate| f64::from(rate.num) / f64::from(rate.den));
+    let cap = 1e6 / f64::from(crate::frame::interval_us().max(1));
+    refresh::second(fps, asked().min(most_now(generator, *most)), hertz, cap);
 }
 
 /// Whether DLSS Frame Generation through Streamline is currently requested.
@@ -1511,6 +1539,9 @@ struct Presenting {
     warp_field: Option<crate::framewarp::field::Field>,
     field_refused: bool,
     stretched: Option<(ID3D12Resource, [u32; 2], i32)>,
+    /// With the presents on a queue of their own: the title's picture without its interface, one for
+    /// each present Streamline may still read ([`scene_for`]).
+    scenes: Vec<SceneCopy>,
     /// Things lists of ours name, each until our fence passes its value.
     retiring: Vec<(u64, Box<dyn std::any::Any + Send>)>,
     /// FSR 2x queues exactly one real picture per successful generated call.
@@ -1551,6 +1582,7 @@ impl Presenting {
             warp_field: None,
             field_refused: false,
             stretched: None,
+            scenes: Vec::new(),
             retiring: Vec::new(),
             waiting: None,
             cadence: Cadence::default(),
@@ -1590,6 +1622,7 @@ impl Presenting {
         self.pictures = None;
         self.warp_field = None;
         self.stretched = None;
+        self.scenes.clear();
     }
 
     fn resize_ready(&mut self, done: Finished) {
@@ -1700,9 +1733,18 @@ impl Presenting {
         // SAFETY: our swap chain.
         let back = unsafe {
             let index = self.swap_chain.GetCurrentBackBufferIndex();
-            self.swap_chain.GetBuffer::<ID3D12Resource>(index)
+            self.swap_chain.GetBuffer::<ID3D12Resource>(index).map(|back| (back, index))
         };
-        let Ok(back) = back else { return Show::NotSubmitted };
+        let Ok((back, index)) = back else { return Show::NotSubmitted };
+        let presents = crate::presentqueue::get();
+        let in_order = |step: windows::core::Result<()>| {
+            if let Err(error) = step {
+                crate::host::fail_hr(error.code(), format_args!("frame generation: a present could not be ordered ({error})"));
+            }
+        };
+        if let Some(presents) = presents {
+            in_order(presents.fill(host.graphics_queue(), index));
+        }
         let (size, format) = self.window;
         // Copied where it has the window's size, drawn stretched where not.
         let whole = [pictures.made_for.0, pictures.made_for.1] == size;
@@ -1747,6 +1789,9 @@ impl Presenting {
         if let Some(panel) = panel {
             self.retire(Box::new(panel.submitted()));
         }
+        if let Some(presents) = presents {
+            in_order(presents.filled(host.graphics_queue()));
+        }
         let _zone = larp_tracy::zone!("frame generation: swap chain Present");
         let (sync_interval, flags) = crate::host::present_params();
         let reflex_frame = reflex_present_frame(mark_reflex, crate::reflex::presenting_frame());
@@ -1765,6 +1810,9 @@ impl Presenting {
             returned.duration_since(entered).as_micros() as u64,
         );
         crate::host::presented(hr);
+        if let Some(presents) = presents {
+            in_order(presents.presented(host.graphics_queue(), index));
+        }
         ATTEMPTS.fetch_add(1, Relaxed);
         if hr.0 == 0 && matches!(shown, Shown::Generated(_)) {
             GENERATED_PRESENTED.fetch_add(1, Relaxed);
@@ -2504,6 +2552,48 @@ fn streamline_off(next: Option<Generator>) {
     tracing::info!("DLSS frame generation: off; the title's frames are presented as they are");
 }
 
+/// See [`Presenting::scenes`].
+struct SceneCopy {
+    texture: ID3D12Resource,
+    /// The window's size, the format, and whether it is drawn into.
+    made_for: ([u32; 2], i32, bool),
+    /// The present it was last given to Streamline for.
+    present: u64,
+}
+
+/// More than ever are under way: three back buffers, and the one being filled.
+const MOST_SCENES: usize = 5;
+
+/// A picture no present under way reads, for `present`: at rest in [`PICTURE_REST`].
+fn scene_for(side: &mut Presenting, window: [u32; 2], format: DXGI_FORMAT, drawn: bool, present: u64) -> Option<ID3D12Resource> {
+    use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    let made_for = (window, format.0, drawn);
+    side.scenes.retain(|scene| scene.made_for == made_for || !crate::presentqueue::passed(scene.present));
+    if let Some(free) =
+        side.scenes.iter_mut().find(|scene| scene.made_for == made_for && crate::presentqueue::passed(scene.present))
+    {
+        free.present = present;
+        return Some(free.texture.clone());
+    }
+    if side.scenes.len() >= MOST_SCENES {
+        return None;
+    }
+    let desc = D3D12_RESOURCE_DESC {
+        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+        Width: u64::from(window[0]),
+        Height: window[1],
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Flags: if drawn { D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET } else { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS },
+        ..Default::default()
+    };
+    let texture = texture(&desc, PICTURE_REST)?;
+    side.scenes.push(SceneCopy { texture: texture.clone(), made_for, present });
+    Some(texture)
+}
+
 /// The HUD-less picture for Streamline where the title's picture is
 /// stretched to the window: a render target of the window's size and
 /// format, in [`PICTURE_REST`] between uses, made again when either changes.
@@ -2690,7 +2780,9 @@ fn streamline_frame(
     // before its interface planes and our panel go over it (a copy where it
     // has the window's size, drawn stretched where not). With it DLSS-G
     // leaves the interface and the panel out of what it moves.
-    let hudless: Option<ID3D12Resource> = if size == window {
+    let hudless: Option<ID3D12Resource> = if let Some(present) = crate::presentqueue::next() {
+        scene_for(p, window, format, size != window, present)
+    } else if size == window {
         p.pictures_for(size, format, 0, &[]).map(|pictures| pictures.kept.clone())
     } else {
         sl_stretched(p, window, format)
@@ -2810,6 +2902,7 @@ fn streamline_frame(
     });
     work.bind_private(&p.fence, p.sent, ran);
     let has_hudless = hudless.is_some();
+    crate::presentqueue::hold(Box::new((hudless.clone(), inputs.copies.clone())));
     p.retire(Box::new((hudless, inputs.copies.clone())));
     // NR can release its output on the very next present. Its own fence
     // covers evaluation, while this list has a later, independent fence.

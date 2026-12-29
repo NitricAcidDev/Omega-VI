@@ -23131,6 +23131,7 @@ impl Meter {
         let interval_card_barriers = card_barriers_now - self.card_barriers;
         let frames = f64::from(interval_frames);
         let fps = frames / elapsed.as_secs_f64();
+        crate::dlssfg::second(hwnd.0 as usize, fps);
         let ms = elapsed.as_secs_f64() * 1000.0 / frames;
         let draws = interval_draws as f64 / frames;
         let card_copies = interval_card_copies as f64 / frames;
@@ -23597,6 +23598,9 @@ impl Host {
             // Advance the target-view epoch strictly before `ResizeBuffers`
             // releases the old back buffers (`self.presenter` is locked).
             invalidate_target_views();
+            if let Some(presents) = crate::presentqueue::get() {
+                presents.settle();
+            }
             crate::dlssfg::before_resize();
             crate::framewarp::before_resize();
             // SAFETY: no back buffer is held; every submission was waited for.
@@ -23793,6 +23797,16 @@ impl Host {
             crate::cardzones::layer_close(list);
             crate::rrraw::present(&copy);
             copy.close();
+            let presents = crate::presentqueue::get();
+            let graphics = &self.queues[crate::queues::GRAPHICS];
+            let in_order = |step: windows::core::Result<()>| {
+                if let Err(error) = step {
+                    fail_hr(error.code(), format_args!("presents: their queue could not be ordered behind the graphics queue ({error})"));
+                }
+            };
+            if let Some(presents) = presents {
+                in_order(presents.fill(graphics, index));
+            }
             let flown = match slot {
                 Some(i) => {
                     let flown = self.execute_own(copy);
@@ -23804,6 +23818,9 @@ impl Host {
                     0
                 }
             };
+            if let Some(presents) = presents {
+                in_order(presents.filled(graphics));
+            }
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
             if let Some(panel) = overlay {
@@ -23844,6 +23861,9 @@ impl Host {
                 };
                 crate::reflex::present_call_end(reflex_frame);
                 presented(hr);
+                if let Some(presents) = presents {
+                    in_order(presents.presented(graphics, index));
+                }
                 note_hitch_us(HITCH_PRESENT, present_t0.elapsed().as_micros() as u64);
                 if let Some(arrival) = arrival {
                     arrival.finish(entry, hr.0 == 0, &mut p.meter.gate);
@@ -23864,6 +23884,11 @@ impl Host {
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
         }
+    }
+
+    /// The queue the title's graphics lists run on.
+    pub(crate) fn graphics_queue(&self) -> &ID3D12CommandQueue {
+        &self.queues[crate::queues::GRAPHICS]
     }
 
     /// Graphics queue timestamp frequency in Hz for GPU timing passes (`framewarp`).
@@ -23892,9 +23917,11 @@ impl Host {
             let plain = factory.clone();
             // Intel's XeSS frame generation swap chain when requested (`LARP_XESS_FG=2..4`);
             // otherwise Streamline's factory proxy, else our plain swap chain.
+            let mut streamline = false;
             if !crate::xefg::on() {
                 if let Some(proxy) = crate::streamline::upgrade_factory(&factory) {
                     factory = proxy;
+                    streamline = true;
                 }
             }
             // Presents that the screen's refresh does not hold, where the
@@ -23961,8 +23988,10 @@ impl Host {
             {
                 intel
             } else {
+                let presents = if streamline { crate::presentqueue::make(&self.device) } else { None };
+                let queue = presents.map_or(&self.queues[crate::queues::GRAPHICS], |presents| presents.queue());
                 factory
-                    .CreateSwapChainForHwnd(&self.queues[crate::queues::GRAPHICS], hwnd, &desc, None, None)?
+                    .CreateSwapChainForHwnd(queue, hwnd, &desc, None, None)?
                     .cast::<IDXGISwapChain3>()?
             };
             crate::hdr::apply_swap_chain(&swap_chain, format);
