@@ -3266,6 +3266,7 @@ fn card_clock_enabled() -> bool {
         })
         || crate::overlay::advisor::mode() != crate::overlay::advisor::Mode::Off
         || crate::overlay::shown()
+        || crate::autores::on()
 }
 
 /// For the frame-rate line: [`CARD_CLOCK_US`] per frame, `ms` being the
@@ -23029,6 +23030,11 @@ impl Meter {
                 let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == hwnd;
                 crate::playtest::frame(dt_us, frame_draws, front);
             }
+            if crate::autores::on() && !crate::pipeline::startup_active() {
+                // SAFETY: as above.
+                let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == hwnd;
+                crate::autores::frame(dt_us, frame_draws, front);
+            }
             crate::reflex::frame_load(crate::reflex::Load {
                 gpu_wait_us: h_us[HITCH_GPU_WAIT],
                 present_us: h_us[HITCH_PRESENT],
@@ -23263,6 +23269,9 @@ impl Meter {
         let gpu_percent = card_clock_line(frames, ms);
         evidence_sample(interval_frames, interval_draws, dropped_count, indirect_count, gpu_percent);
         crate::overlay::perf::second(gpu_percent, ms, copy_mb, [draws, dropped, cpu, gpu, copy_ms]);
+        if crate::autores::on() {
+            crate::autores::second(ms, gpu_percent, crate::dlssfg::holds_title_at(hwnd.0 as usize));
+        }
         crate::hostmem::second();
         crate::heaps::second();
         crate::heapfeed::line(frames);

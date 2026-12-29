@@ -407,6 +407,19 @@ fn wanted() -> (Generator, u32) {
     }
 }
 
+/// The rate at which the screen or the frame cap holds the title's frames, in the window `hwnd`.
+pub(crate) fn holds_title_at(hwnd: usize) -> f64 {
+    let cap = 1e6 / f64::from(crate::frame::interval_us().max(1));
+    if !crate::host::vsync_requested() {
+        return cap;
+    }
+    let refresh = crate::outputrate::exact_refresh(hwnd)
+        .filter(|rate| rate.den != 0 && rate.num != 0)
+        .map_or(f64::INFINITY, |rate| f64::from(rate.num) / f64::from(rate.den));
+    let shown = if crate::xefg::on() { asked() } else { wanted().1 };
+    cap.min(refresh / f64::from(shown + 1))
+}
+
 /// One second of the title's frames, `fps` of them, in the window `hwnd`: whether the screen leaves
 /// room for all the pictures asked for ([`refresh`]).
 pub(crate) fn second(hwnd: usize, fps: f64) {

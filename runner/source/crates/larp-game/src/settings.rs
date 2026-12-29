@@ -30,6 +30,12 @@ pub enum Target {
     /// The render size while an upscaler of ours answers the title's, as
     /// a part of the output size (`apps/larp` `fsr_render_size`).
     UpscalerScale,
+    /// Automatic resolution (`larp_gpu::autores`): 0 off, 1 on.
+    AutoResolution,
+    /// The rendered frames a second it holds.
+    AutoResolutionTarget,
+    /// The lowest render scale it goes down to, as a part of the output size.
+    AutoResolutionLowest,
     /// The driver's low latency mode (`larp_gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
@@ -173,6 +179,9 @@ impl Target {
             Target::Field { .. } | Target::OutputSize { .. } => None,
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
             Target::UpscalerScale => Some("quality"),
+            Target::AutoResolution => Some("off"),
+            Target::AutoResolutionTarget => Some("40"),
+            Target::AutoResolutionLowest => Some("performance"),
             Target::Sharpening => Some("0.4"),
             Target::RayReconstruction => Some("on"),
             Target::NeuralRendering => Some("off"),
@@ -246,6 +255,9 @@ impl Target {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => true,
             Target::UpscalerScale
+            | Target::AutoResolution
+            | Target::AutoResolutionTarget
+            | Target::AutoResolutionLowest
             | Target::Reflex
             | Target::FrameWarp
             | Target::FrameWarpReach
@@ -1028,6 +1040,36 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Reset,
         env: Some("LARP_UPSCALER_SCALE"),
+    },
+    Setting {
+        key: "auto_resolution",
+        page: Page::Picture,
+        label: "Automatic resolution",
+        about: "Lowers the resolution to hold the target raw FPS and raises it again when there is room, up to Upscaler mode. Only at camera cuts, maps, menus and loads.",
+        target: Target::AutoResolution,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "auto_resolution_target",
+        page: Page::Picture,
+        label: "Target raw FPS",
+        about: "What Automatic resolution tries to hold. Raw FPS means rendered frames, without the ones frame generation adds.",
+        target: Target::AutoResolutionTarget,
+        choices: &[c("30", 30.0), c("35", 35.0), c("40", 40.0), c("45", 45.0), c("50", 50.0), c("60", 60.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "auto_resolution_lowest",
+        page: Page::Picture,
+        label: "Lowest resolution",
+        about: "The lowest upscaler mode Automatic resolution may go down to. Lower modes give more FPS and a softer picture.",
+        target: Target::AutoResolutionLowest,
+        choices: &[c("balanced", 0.58), c("performance", 0.5), c("ultra performance", 1.0 / 3.0)],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "upscaler_sharpening",

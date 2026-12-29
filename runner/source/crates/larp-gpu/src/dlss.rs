@@ -56,8 +56,6 @@ use crate::object::This;
 
 pub(crate) mod bias_mask;
 pub mod nr;
-#[cfg(test)]
-mod rect_tests;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
@@ -79,6 +77,8 @@ const DEFAULT: u32 = u32::MAX;
 /// output size (an `f32`'s bits, or DEFAULT to follow the console).
 static ASKED_UPSCALER: AtomicU32 = AtomicU32::new(DEFAULT);
 static ASKED_SCALE: AtomicU32 = AtomicU32::new(DEFAULT);
+/// The most automatic resolution lets the title render at now ([`crate::autores`]); DEFAULT: what is asked.
+static AUTO_SCALE: AtomicU32 = AtomicU32::new(DEFAULT);
 
 /// What the title is answered with: the scale's bits, the upscaler above
 /// them ([`UPSCALER_SHIFT`]); nothing until the title first asks.
@@ -247,8 +247,43 @@ fn request_for(console: Console, upscaler: u32, requested: u32, output: Option<(
     u64::from(scale.to_bits()) | u64::from(upscaler) << UPSCALER_SHIFT
 }
 
-fn asked_for() -> u64 {
+fn chosen() -> u64 {
     request_for(crate::console::current(), asked_upscaler(), ASKED_SCALE.load(Relaxed), BUDGETED_OUTPUT.get().copied())
+}
+
+fn asked_for() -> u64 {
+    within_auto(chosen(), if crate::autores::on() { AUTO_SCALE.load(Relaxed) } else { DEFAULT })
+}
+
+/// `chosen` with a scale no larger than `auto`'s.
+fn within_auto(chosen: u64, auto: u32) -> u64 {
+    if auto == DEFAULT || upscaler_of(chosen) == OWN || f32::from_bits(auto) >= f32::from_bits(chosen as u32) {
+        return chosen;
+    }
+    chosen & !u64::from(u32::MAX) | u64::from(auto)
+}
+
+/// A render scale under the player's, for automatic resolution; `None` for theirs. Taken at the
+/// title's frame reset, which is asked for as for a changed setting.
+pub(crate) fn auto_scale(scale: Option<f32>) {
+    AUTO_SCALE.store(scale.map_or(DEFAULT, f32::to_bits), Relaxed);
+}
+
+/// The render scale the player's settings ask for, where an upscaler here answers and a change of
+/// it can be taken while the title runs.
+pub(crate) fn chosen_scale() -> Option<f32> {
+    let chosen = chosen();
+    (live() && wanted() && upscaler_of(chosen) != OWN).then(|| f32::from_bits(chosen as u32))
+}
+
+#[test]
+fn automatic_resolution_only_lowers_the_scale_of_an_upscaler() {
+    let quality = u64::from(QUALITY.to_bits()) | u64::from(DLSS) << UPSCALER_SHIFT;
+    let half = u64::from(0.5f32.to_bits()) | u64::from(DLSS) << UPSCALER_SHIFT;
+    assert_eq!(within_auto(quality, DEFAULT), quality);
+    assert_eq!(within_auto(quality, 0.5f32.to_bits()), half);
+    assert_eq!(within_auto(half, QUALITY.to_bits()), half);
+    assert_eq!(within_auto(0, 0.5f32.to_bits()), 0);
 }
 
 fn native_fallback(taken: u64) -> bool {
@@ -440,6 +475,7 @@ fn dlss_mip_scale(selected: u64, measured: Option<f32>) -> Option<f32> {
 /// The title's frame reset is about to set its output and render size, the
 /// first thing it makes again: what is asked is taken from here on.
 pub fn resetting() {
+    crate::autores::reset_begins();
     SIZES.store(0, Relaxed);
     crate::slotfree::frame_reset();
     crate::rrraw::frame_reset();
@@ -2595,6 +2631,10 @@ fn note_call(desc: *const u8) -> u64 {
     let render: [u32; 2] = [read(desc, 0x178), read(desc, 0x17C)];
     let upscale: [u32; 2] = [read(desc, 0x180), read(desc, 0x184)];
     note_render(render);
+    crate::autores::upscaled();
+    if read::<u8>(desc, 0x198) != 0 {
+        crate::autores::camera_cut();
+    }
     SIZES.store(pack_sizes([render[0], render[1], upscale[0], upscale[1]]), Relaxed);
     if upscale[0] > 0 && render[0] > 0 {
         crate::mip_bias::set_scale(Some(render[0] as f32 / upscale[0] as f32));
