@@ -103,6 +103,7 @@ pub fn fence_wait(blake3_hex: &str, base: usize) {
 const WATCHDOG_BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 
 mod watchdog_table;
+mod stream_size;
 mod stream_speed;
 
 /// #1889: the worker at +0x27efac enters the title's recursive lock. Its
@@ -2665,6 +2666,7 @@ extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f
 /// detail of the menu then takes effect. Call before the title runs.
 pub fn stream_band_choice(blake3_hex: &str, base: usize) {
     stream_speed::install(blake3_hex, base);
+    stream_size::install(blake3_hex, base);
     const WITHOUT: &str = "the texture detail option does nothing";
     let Some(f) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.stream_band) else {
         tracing::warn!("hook: none for this build (tex_stream_band_from_thresholds): {WITHOUT}");
