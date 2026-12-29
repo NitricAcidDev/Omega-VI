@@ -142,6 +142,9 @@ internal sealed partial class Backend
     {
         InitializeDefaultSettings();
         RunnerEnvironment.Apply(start, fileValues);
+        // The owner's own builds measure their switches while the game is played, unless turned off.
+        if (Launcher.IsDeveloper && !fileValues.ContainsKey("OMEGA_ENV_OMEGA_PLAY_TEST"))
+            start.Environment.TryAdd("OMEGA_PLAY_TEST", "1");
         // The runner gives LARP_RR precedence over its settings file. On the first-run
         // defaults, or a choice saved as Omega FPS, let the explicit Off reach the runner.
         if (fileValues.GetValueOrDefault(QualitySelectionKey) is DefaultSelection or "fps" &&

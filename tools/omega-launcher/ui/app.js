@@ -1798,6 +1798,17 @@ function renderSessions(list) {
     $("#sessionNote").textContent = "Base FPS, gameplay only. " + last.exit + "."
       + (last.partial ? " The log was incomplete: this covers only part of the session." : "");
   }
+  const tests = (last && last.tests) || [];
+  $("#sessionTests").hidden = !tests.length;
+  $("#sessionTestRows").replaceChildren(...tests.map(t => {
+    const tr = el("tr");
+    const name = t.name.replaceAll("_", " ");
+    tr.append(el("td", null, name.charAt(0).toUpperCase() + name.slice(1)),
+      el("td", "num", (t.ms > 0 ? "+" : "") + t.ms.toFixed(2) + " ms"), el("td", "num", t.off.toFixed(1)), el("td", "num", t.on.toFixed(1)),
+      el("td", null, t.verdict.charAt(0).toUpperCase() + t.verdict.slice(1)));
+    tr.title = t.rounds + " rounds, give or take " + t.error.toFixed(2) + " ms";
+    return tr;
+  }));
   $("#sessionSummary").textContent = "History: " + list.length + (list.length === 1 ? " session" : " sessions");
   $("#sessionRows").replaceChildren(...list.map(s => {
     const tr = el("tr");
@@ -2363,6 +2374,7 @@ function mock(id, cmd, args) {
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { trainer: true },
       sessions: [
         { id: "b", when: "27 Dec 2026, 20:10", minutes: 52, gameplay: 41.3, fps: 36.8, p99: 44.1, slowest: 27.4, exit: "Closed normally", runner: "V1160+2695e13", partial: false,
+          tests: [{ name: "skip_sky_rays", rounds: 34, ms: -1.21, error: 0.18, off: 31.0, on: 32.2, verdict: "faster on" }, { name: "fast_trace", rounds: 9, ms: 0.12, error: 0.4, off: 31.1, on: 31.0, verdict: "not clear yet" }],
           settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Hardware" }, { name: "Frame generation", value: "4x" }] },
         { id: "a", when: "26 Dec 2026, 18:02", minutes: 24, gameplay: 18.6, fps: 31.2, p99: 52.6, slowest: 22.9, exit: "Closed normally", runner: "V1152+39c5acd", partial: true,
           settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Off" }, { name: "Frame generation", value: "4x" }] },

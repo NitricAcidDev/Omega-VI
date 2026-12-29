@@ -18,11 +18,16 @@ internal sealed record SessionSettings(string Console, string Output, string Ups
     ];
 }
 
+/// What one switch cost or saved, measured by the runner while the game was played
+/// (`larp_gpu::playtest`): it turns the switch off and on in turn and compares neighbouring
+/// stretches of play. Milliseconds are a rendered frame's, on less off.
+internal sealed record PlayTest(string Name, int Rounds, double Milliseconds, double Error, double OffFps, double OnFps, string Verdict);
+
 /// One kept session. FPS figures are base FPS: the frames the game rendered and presented,
 /// without the frames generated between them.
 internal sealed record SessionReport(DateTimeOffset Start, long DurationSeconds, double GameplayMinutes,
     double AverageFps, double FrameTime99Ms, double SlowestFps, string Exit, string Runner,
-    SessionSettings Settings, bool Partial)
+    SessionSettings Settings, bool Partial, PlayTest[]? Tests = null)
 {
     internal string Id => Start.ToString("O", CultureInfo.InvariantCulture);
 }
@@ -30,7 +35,8 @@ internal sealed record SessionReport(DateTimeOffset Start, long DurationSeconds,
 /// What a play log says about a session. A null setting was not in the log.
 internal sealed record SessionLogSummary(double GameplaySeconds, double AverageFps, double FrameTime99Ms,
     double SlowestFps, bool Partial, string? Output, string? Upscaler, string? RayTracing,
-    string? RayReconstruction, string? RawReflections, string? FrameGeneration, string? NeuralRendering)
+    string? RayReconstruction, string? RawReflections, string? FrameGeneration, string? NeuralRendering,
+    PlayTest[] Tests)
 {
     /// The log's facts over the saved choices: the log is what ran.
     internal SessionSettings Over(SessionSettings saved) => saved with
@@ -74,8 +80,12 @@ internal sealed partial class SessionLogParser
     private static partial Regex UpscalerMade();
     [GeneratedRegex(@"frame generation: on, \d+ generated to each frame of the title \((\d+x)\)", RegexOptions.CultureInvariant)]
     private static partial Regex GenerationOn();
+    [GeneratedRegex(@"name=""([a-z0-9_]{1,40})"" rounds=(\d+) .*?mean_ms=([+-]?\d+\.\d+) error_ms=(\d+\.\d+|inf) off_fps=(\d+\.\d+) on_fps=(\d+\.\d+) verdict=""([a-z ]{1,40})""", RegexOptions.CultureInvariant)]
+    private static partial Regex TestRound();
 
     private readonly List<(int Frames, long Micros, double P99)> counted = [];
+    /// Each line has the sum so far, so the last one of a name is its result.
+    private readonly Dictionary<string, PlayTest> tests = new(StringComparer.Ordinal);
     private (int Frames, long Micros, double P99, DateTimeOffset At)? pending;
     private int previousDraws;
     private int lines;
@@ -89,6 +99,7 @@ internal sealed partial class SessionLogParser
             line.Contains("build version=", StringComparison.Ordinal)) buildSeen = true;
         if (line.StartsWith("[logging: dropped ", StringComparison.Ordinal)) dropped = true;
         if (line.Contains("larp_gpu::host:", StringComparison.Ordinal)) Meter(line);
+        else if (line.Contains("play test: round", StringComparison.Ordinal)) Test(line);
         else if (line.Contains("larp_gpu::", StringComparison.Ordinal) || line.Contains("omega::", StringComparison.Ordinal))
             Fact(line);
     }
@@ -117,6 +128,17 @@ internal sealed partial class SessionLogParser
             counted.Add((report.Frames, report.Micros, report.P99));
         pending = null;
         previousDraws = draws;
+    }
+
+    private void Test(string line)
+    {
+        var match = TestRound().Match(line);
+        if (!match.Success) return;
+        var c = CultureInfo.InvariantCulture;
+        double Number(int group) => double.TryParse(match.Groups[group].Value, NumberStyles.Float, c, out double value) ? value : 0;
+        if (int.TryParse(match.Groups[2].Value, NumberStyles.None, c, out int rounds))
+            tests[match.Groups[1].Value] = new(match.Groups[1].Value, rounds, Number(3), Number(4), Number(5), Number(6),
+                match.Groups[7].Value);
     }
 
     private void Fact(string line)
@@ -163,7 +185,8 @@ internal sealed partial class SessionLogParser
             if (seen * 2 >= frames) break;
         }
         return new(micros / 1e6, frames * 1e6 / micros, p99, slowest, !buildSeen || dropped,
-            output, upscaler, rayTracing, reconstruction, raw, generation, neural);
+            output, upscaler, rayTracing, reconstruction, raw, generation, neural,
+            [.. tests.Values.OrderBy(t => t.Milliseconds)]);
     }
 
     internal static SessionLogSummary? Read(string path)
@@ -231,6 +254,8 @@ internal static class SessionHistory
             text.Append(c, $"Slowest interval: {r.SlowestFps:0.0} FPS\n");
             text.Append(c, $"Exit: {r.Exit}\n");
             foreach (var (name, value) in r.Settings.Rows()) text.Append(c, $"{name}: {value}\n");
+            foreach (var t in r.Tests ?? [])
+                text.Append(c, $"Measured while playing, {t.Name}: {t.Milliseconds:+0.00;-0.00} ms a frame on against off (+/- {t.Error:0.00}, {t.Rounds} rounds, {t.OffFps:0.0} to {t.OnFps:0.0} FPS), {t.Verdict}\n");
             if (r.Partial) text.Append("The log was incomplete: this covers only part of the session.\n");
         }
         return text.ToString();

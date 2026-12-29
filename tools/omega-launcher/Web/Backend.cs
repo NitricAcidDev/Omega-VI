@@ -813,6 +813,7 @@ internal sealed partial class Backend
             {
                 Directory.CreateDirectory(StateDir);
                 stdout = new FileStream(Path.Combine(StateDir, "game-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+                PlayLogs.PutAside(StateDir, Path.Combine(StateDir, "game-stderr.log"));
                 stderr = new FileStream(Path.Combine(StateDir, "game-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
             }
             using (stdout)
