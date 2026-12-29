@@ -456,6 +456,11 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
   .section-body { grid-template-columns: 1fr; }
 }
 .setting.inline { min-width: 260px; gap: 18px; }
+/* Saves page: the switch, then what is kept, with room between them. */
+#page-saves > * { width: 100%; max-width: 980px; align-self: center; }
+#page-saves .card .head-actions { align-items: center; }
+#page-saves .setting .help { margin-top: 4px; }
+#page-saves .setting + p { margin: 16px 0 6px; }
 
 /* About shows the launcher's and the runner's icons. */
 .hero-logos { display: flex; gap: 12px; }

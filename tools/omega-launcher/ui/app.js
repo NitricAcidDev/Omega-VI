@@ -1927,21 +1927,25 @@ $("#sessionCopy").onclick = () => {
 $("#sessionClear").onclick = () => confirmBox({ title: "Clear session history?", text: "Removes every saved session report of this player profile.",
   yes: "Clear history", danger: true, cmd: "sessionsClear" });
 
-/// Save backups on Home (Backend.SaveBackups.cs). The rows are built again only when they change.
+/// Save backups on the Saves page (Backend.SaveBackups.cs). The rows are built again only when they change.
 let saveBackupsKey = "";
 function renderSaveBackups(b) {
   const list = b.entries || [];
   const autosaves = b.autosaves || [];
   $("#saveBackupsOn").checked = raw("SaveBackupsOn") !== false;
   $("#keepAutosavesOn").checked = raw("KeepAutosavesOn") !== false;
-  $("#autosavesDrop").hidden = autosaves.length === 0;
-  $("#autosavesSummary").textContent = autosaves.length + (autosaves.length === 1 ? " autosave kept" : " autosaves kept");
+  // Five are kept per category, so the total is shown split by category.
+  const perMode = new Map();
+  for (const a of autosaves) perMode.set(a.modeLabel, (perMode.get(a.modeLabel) || 0) + 1);
+  $("#autosavesTable").hidden = autosaves.length === 0;
+  $("#autosavesSummary").textContent = autosaves.length === 0 ? "No autosaves kept yet."
+    : "Kept now: " + [...perMode].map(([label, n]) => label + " " + n).join(", ") + ".";
   $("#saveBackupsChip").textContent = b.restoring ? "Restoring…" : b.busy ? "Backing up…" : list.length ? "Last " + list[0].date : "No backups yet";
   $("#saveBackupsChip").className = "chip " + (list.length ? "good" : "");
   $("#saveBackupNow").disabled = !!b.busy;
   $("#saveBackupNow").classList.toggle("busy", !!b.busy && !b.restoring);
-  $("#saveBackupsDrop").hidden = list.length === 0;
-  $("#saveBackupsSummary").textContent = list.length + (list.length === 1 ? " backup" : " backups");
+  $("#saveBackupsTable").hidden = list.length === 0;
+  $("#saveBackupsSummary").textContent = list.length === 0 ? "No backups yet." : list.length + (list.length === 1 ? " backup" : " backups");
   const key = JSON.stringify([list, autosaves, b.canRestore]);
   if (key === saveBackupsKey) return;
   saveBackupsKey = key;

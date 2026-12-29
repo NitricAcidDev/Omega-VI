@@ -23,7 +23,7 @@ restore** copy. The session card, comparison and bug report dialog were looked a
 checked with a real game run.** To check:
 
 - **Save backups** (`SaveBackups.cs`, `Web/Backend.SaveBackups.cs`): start Story and Sandbox once
-  each. A backup appears on Home and the start is not noticeably slower. Restore an older Story
+  each. A backup appears on the Saves page and the start is not noticeably slower. Restore an older Story
   backup and load it, then restore the **Before restore** one and load that.
 - **Last 5 autosaves** (`KeepNewAutosaves` and `RestoreAutosave` in `SaveBackups.cs`): the launcher
   looks for a new autosave every 3 seconds and copies it to `autosaves`. Play past two autosaves and

@@ -223,8 +223,8 @@ Home offers **Go to Warm-up** and **Do it later**.
 ### Save backups
 
 Before each start the launcher copies the Story, Sandbox, VI-MP and ReVIvedMP saves that
-changed since the last backup. Turn this off with **Back up saves before playing** on Home's
-**Save backups** card, or make a copy yourself with **Back up now**. A failed backup shows a
+changed since the last backup. Turn this off with **Back up saves before playing** on the
+**Saves** page, or make a copy yourself with **Back up now**. A failed backup shows a
 message and the game still starts.
 
 **Restore** puts one back while the game, installs and Warm-up are stopped. It checks the backup
@@ -235,8 +235,8 @@ folder. Play time counts and settings files are not included.
 
 The game keeps one autosave and replaces it. While the launcher is open it copies each new autosave
 to `autosaves` in the same place and keeps the newest 5 of each category. **Restore** beside one
-replaces only the autosave, after a backup of all current saves. **Keep the last 5 autosaves** on
-the same card turns the copying off.
+replaces only the autosave, after a backup of all current saves. **Keep the last 5 autosaves of
+each category** on the same page turns the copying off.
 
 ### Shaders
 

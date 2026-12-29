@@ -3,7 +3,7 @@ using static OmegaLauncher.Launcher;
 
 namespace OmegaLauncher.Web;
 
-/// Save backups on Home: the saves of each play time category are copied to save-backups\ in the
+/// Save backups on the Saves page: the saves of each play time category are copied to save-backups\ in the
 /// player profile's folder before each start, and can be put back. The file work is in SaveBackups.cs.
 internal sealed partial class Backend
 {
