@@ -11,6 +11,7 @@
 //! Local copies use separate heaps for GPU-owned and uploaded buffers.
 //! A resource's private COM tag retires its range on final release. After
 //! outstanding submissions finish, reuse starts with a GPU clear before any reads or uploads.
+//! Buffers the CPU maps ([`mapped_buffer`]) are cleared by the CPU instead.
 //! Shared buffers and the opt-out path only place into fresh ranges.
 //! Larger copies and failed placements fall back to committed buffers.
 //! Growth stays within twice the live bytes plus [`SLACK`] ([`may_grow`]).
@@ -23,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_PROPERTIES,
-    D3D12_HEAP_TYPE_DEFAULT, ID3D12Heap, ID3D12Resource,
+    D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_GPU_UPLOAD, D3D12_RANGE, ID3D12Heap, ID3D12Resource,
 };
 
 /// Legacy and system memory heap capacity.
@@ -235,7 +236,11 @@ static SHARED: Mutex<Slabs<ID3D12Heap>> = Mutex::new(Slabs::new(&SHARED_COUNTS))
 enum PoolKind {
     Owned,
     Uploaded,
+    /// In card memory the CPU maps ([`mapped_buffer`]).
+    Mapped,
 }
+
+const POOLS: usize = PoolKind::Mapped as usize + 1;
 
 struct ReuseHeap<H> {
     id: u64,
@@ -313,7 +318,7 @@ impl<H> ReuseHeap<H> {
 }
 
 struct ReuseSlabs<H> {
-    pools: Mutex<[Vec<ReuseHeap<H>>; 2]>,
+    pools: Mutex<[Vec<ReuseHeap<H>>; POOLS]>,
     counts: &'static Counts,
     over_budget: fn() -> bool,
 }
@@ -340,7 +345,7 @@ fn growth_allowed(explicit: bool, cap: u64, may_grow: impl FnOnce(u64) -> bool) 
 
 impl<H> ReuseSlabs<H> {
     const fn new(counts: &'static Counts, over_budget: fn() -> bool) -> Self {
-        Self { pools: Mutex::new([Vec::new(), Vec::new()]), counts, over_budget }
+        Self { pools: Mutex::new([const { Vec::new() }; POOLS]), counts, over_budget }
     }
 
     fn sweep(&self, idle: impl Fn(u64) -> bool) -> Vec<ReuseHeap<H>> {
@@ -651,20 +656,75 @@ fn reuse_buffer(size: u64, pool: PoolKind) -> Option<(ID3D12Resource, Placed)> {
     }
     let buffer = match pool {
         PoolKind::Owned => host.owned_title_buffer(size, Some((&slot.heap, slot.offset)))?,
-        PoolKind::Uploaded => host.uav_buffer_from(&slot.heap, slot.offset, size)?,
+        PoolKind::Uploaded | PoolKind::Mapped => host.uav_buffer_from(&slot.heap, slot.offset, size)?,
     };
-    let unknown = SlotTag::unknown(slot);
-    // SAFETY: the resource retains the tag through its final COM release.
-    if let Err(error) = unsafe { buffer.SetPrivateDataInterface(&SLOT_TAG_GUID, &unknown) } {
-        // Quarantine the range and its heap even if the driver kept a reference.
-        std::mem::forget(unknown);
-        tracing::warn!(%error, "copy slab tag refused, retiring slot permanently");
+    if !tag(&buffer, slot) {
         return None;
     }
     // Clear only the resource width. Padding to the next slot is inaccessible.
     queue_zero(&PENDING_ZEROS, &ZEROS_WAITING, needs_zero, &buffer, size);
     crate::host::note_buffer("unordered access", &buffer, size);
     Some((buffer, Placed { book: None, bytes: 0 }))
+}
+
+/// Gives `slot` back when `buffer` is released for good. False: refused, and
+/// the slot is not used again.
+fn tag(buffer: &ID3D12Resource, slot: Slot<ID3D12Heap>) -> bool {
+    let unknown = SlotTag::unknown(slot);
+    // SAFETY: the resource retains the tag through its final COM release.
+    if let Err(error) = unsafe { buffer.SetPrivateDataInterface(&SLOT_TAG_GUID, &unknown) } {
+        // Quarantine the range and its heap even if the driver kept a reference.
+        std::mem::forget(unknown);
+        tracing::warn!(%error, "copy slab tag refused, retiring slot permanently");
+        return false;
+    }
+    true
+}
+
+/// A buffer of `size` bytes in card memory the CPU maps, for a title object of
+/// `len` bytes (`len <= size`), and where it is mapped, for this buffer alone.
+/// Its bytes from `len` on are zero. Those before may be an earlier buffer's:
+/// the caller writes them all before a shader can read any.
+///
+/// Placed in a heap shared with others up to [`LARGEST`], as [`shadow_buffer`]'s
+/// (a buffer of its own is a call into the kernel, see the module's comment),
+/// else on its own.
+pub(crate) fn mapped_buffer(len: u64, size: u64) -> Option<(ID3D12Resource, *mut u8, Option<Placed>)> {
+    let host = crate::host::host()?;
+    if !host.card_mapped_supported() {
+        return None;
+    }
+    let slot = (size != 0 && size <= LARGEST && enabled() && reuse_enabled())
+        .then(|| {
+            REUSE_SLABS.allocate(
+                PoolKind::Mapped, size, reuse_capacity(crate::cardmem::tight_budget()), true,
+                |cap| growth_allowed(budget_gate_enabled(), cap, crate::cardmem::may_grow),
+                make_mapped,
+            )
+        })
+        .flatten();
+    let Some(slot) = slot else {
+        let (buffer, data) = host.card_mapped_buffer_as(crate::hostmem::Pool::Copies, size, true)?;
+        return (!data.is_null()).then_some((buffer, data, None));
+    };
+    let used_before = slot.needs_zero;
+    let buffer = host.uav_buffer_from(&slot.heap, slot.offset, size)?;
+    let mut data = std::ptr::null_mut();
+    // SAFETY: a live buffer in a heap the CPU maps; the empty range says that
+    // nothing is read.
+    let mapped = unsafe { buffer.Map(0, Some(&D3D12_RANGE::default()), Some(&mut data)) };
+    if mapped.is_err() || data.is_null() || !tag(&buffer, slot) {
+        return None;
+    }
+    let data = data.cast::<u8>();
+    // A slot comes back only when the submissions that could read it have
+    // finished ([`SlotTag`]), so the CPU may write it now.
+    if used_before && len < size {
+        // SAFETY: inside the `size` bytes mapped for this buffer alone.
+        unsafe { crate::directslab::zero_slice(data.add(len as usize), (size - len) as usize) };
+    }
+    crate::host::note_buffer("unordered access, the CPU maps it", &buffer, size);
+    Some((buffer, data, Some(Placed { book: None, bytes: 0 })))
 }
 
 pub(crate) fn owned_buffer(size: u64) -> Option<(ID3D12Resource, Placed)> {
@@ -720,11 +780,21 @@ fn properties(shared: bool) -> D3D12_HEAP_PROPERTIES {
 }
 
 fn make(shared: bool, capacity: u64) -> Option<ID3D12Heap> {
+    let name = if shared { "shared buffer copies" } else { "GPU buffer copies" };
+    make_in(properties(shared), shared, name, capacity)
+}
+
+fn make_mapped(capacity: u64) -> Option<ID3D12Heap> {
+    let properties = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() };
+    make_in(properties, false, "GPU buffer copies the CPU maps", capacity)
+}
+
+fn make_in(properties: D3D12_HEAP_PROPERTIES, shared: bool, name: &str, capacity: u64) -> Option<ID3D12Heap> {
     let host = crate::host::host()?;
     let counts = if shared { &SHARED_COUNTS } else { &COUNTS };
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: capacity,
-        Properties: properties(shared),
+        Properties: properties,
         Alignment: 0,
         Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
     };
@@ -739,7 +809,7 @@ fn make(shared: bool, capacity: u64) -> Option<ID3D12Heap> {
         return None;
     };
     crate::hostmem::heap(crate::hostmem::Pool::Copies, &heap);
-    crate::host::name(&heap, || if shared { "shared buffer copies".to_owned() } else { "GPU buffer copies".to_owned() });
+    crate::host::name(&heap, || name.to_owned());
     tracing::debug!(
         shared,
         live_mb = counts.live.load(Relaxed) >> 20,

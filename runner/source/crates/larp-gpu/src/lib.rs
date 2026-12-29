@@ -85,6 +85,7 @@ pub use copystat::Counting;
 pub mod descriptor;
 pub mod device;
 mod draw;
+mod directwrites;
 mod drivercache;
 mod emptypages;
 pub mod dxgi;

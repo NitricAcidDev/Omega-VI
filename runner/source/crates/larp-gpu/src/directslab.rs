@@ -449,7 +449,7 @@ fn alloc_slice(host: &crate::host::Host, kind: PoolKind, alloc_len: u64) -> Opti
 }
 
 /// SAFETY: the caller owns `len` writable bytes at `data`, with no pending GPU access.
-unsafe fn zero_slice(data: *mut u8, len: usize) {
+pub(crate) unsafe fn zero_slice(data: *mut u8, len: usize) {
     // SAFETY: by the contract. The fence flushes the write-combined mapping.
     unsafe {
         std::ptr::write_bytes(data, 0, len);
@@ -670,15 +670,20 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn isolated_gpu_test(test: impl FnOnce(&crate::host::Host)) {
+        isolated_gpu_test_with("1", "0", test);
+    }
+
+    /// `slices`, `in_place`: `LARP_FED_DIRECT` and `LARP_OBJECT_DIRECT`.
+    pub(crate) fn isolated_gpu_test_with(slices: &str, in_place: &str, test: impl FnOnce(&crate::host::Host)) {
         // Isolate global pools and enable the same path on larger test adapters.
         const CHILD: &str = "LARP_TEST_DIRECTSLAB_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let status = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--ignored", "--exact", std::thread::current().name().unwrap()])
                 .env(CHILD, "1")
-                .env("LARP_FED_DIRECT", "1")
+                .env("LARP_FED_DIRECT", slices)
                 .env("LARP_ALIAS_SHARE", "1")
-                .env("LARP_OBJECT_DIRECT", "0")
+                .env("LARP_OBJECT_DIRECT", in_place)
                 .status()
                 .unwrap();
             assert!(status.success());
