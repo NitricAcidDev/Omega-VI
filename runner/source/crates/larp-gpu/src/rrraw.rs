@@ -8,6 +8,7 @@ pub(crate) mod indirect;
 pub(crate) mod layers;
 mod profile;
 pub mod state;
+mod words;
 
 pub use state::{
     ArmReport, TitleMode, TitleSwitch, arm, armed, ask, configured, decline, frame_token, issue_token, on_stand_down, overdue, overdue_from_now,
@@ -101,48 +102,18 @@ impl BootView {
 
 struct Seen {
     rays: PerToken<Result<Arc<HostTexture>, &'static str>>,
-    /// Ray words of the frame's prepasses that no dispatch has taken yet. The title can record
-    /// another prepass ahead of the first one's cull.
-    boot_prepass_rays: Vec<(BootFrame, Arc<HostTexture>, [u32; 2])>,
-    /// The frame whose cull took its ray words.
-    boot_culled: Option<BootFrame>,
+    /// Which of the title's textures hold the opaque ray words.
+    words: words::Words,
+    /// The words the energy pass reads, copied behind the program that wrote them.
     boot_rays: Option<(u64, [u32; 2], ID3D12Resource)>,
     boot_views: Vec<BootView>,
     traces: Vec<Traced>,
     readbacks: Vec<energy::WordReadback>,
 }
 
-impl Seen {
-    fn put_boot_prepass_rays(&mut self, frame: BootFrame, rays: Arc<HostTexture>, grid: [u32; 2]) {
-        self.boot_prepass_rays.retain(|(pending, held, _)| *pending == frame && !Arc::ptr_eq(held, &rays));
-        self.boot_prepass_rays.push((frame, rays, grid));
-    }
-
-    /// Those of `frame` that are `bound`, else the newest of the frame's: the cull tells the two
-    /// apart and refuses the frame.
-    fn take_boot_prepass_rays(
-        &mut self,
-        frame: BootFrame,
-        bound: Option<&Arc<HostTexture>>,
-    ) -> Option<(BootFrame, Arc<HostTexture>, [u32; 2])> {
-        let of_frame = |pending: &BootFrame| prepass_of(*pending, frame);
-        let at = self.boot_prepass_rays.iter()
-            .position(|(pending, rays, _)| of_frame(pending) && bound.is_some_and(|b| Arc::ptr_eq(rays, b)))
-            .or_else(|| self.boot_prepass_rays.iter().rposition(|(pending, _, _)| of_frame(pending)))?;
-        Some(self.boot_prepass_rays.remove(at))
-    }
-}
-
-/// The previous frame can present between a prepass and its cull, which moves the sequence on by
-/// one (vodka-continued 69a68df2). The words still belong to the cull's frame.
-fn prepass_of(pending: BootFrame, frame: BootFrame) -> bool {
-    pending.generation == frame.generation && matches!(frame.sequence.checked_sub(pending.sequence), Some(0 | 1))
-}
-
 static SEEN: Mutex<Seen> = Mutex::new(Seen {
     rays: PerToken::new(),
-    boot_prepass_rays: Vec::new(),
-    boot_culled: None,
+    words: words::Words::new(),
     boot_rays: None,
     boot_views: Vec::new(),
     traces: Vec::new(),
@@ -819,34 +790,16 @@ fn boot_dispatched(list: &HostList, frame: BootFrame, role: Role, lookup: Lookup
     let token = frame.token;
     let recorded = match role {
         Role::Prepass => {
-            if let Err(why) = live_render().and_then(|render| remember_boot_prepass(frame, render, lookup)) {
+            if let Err(why) = live_render().and_then(|render| boot_prepass(list, frame, render, lookup)) {
                 blocked(why);
                 state::boot_refused(list, frame, why);
             }
             return false;
         }
         Role::Cull => {
-            let bound = input(lookup, CULL_RAYS, "the culled ray words are not bound");
-            let pending = seen().take_boot_prepass_rays(frame, bound.as_ref().ok().map(|bound| &bound.copy));
-            if let Some((_, rays, grid)) = pending {
-                let save = || {
-                    let bound = bound?;
-                    if !Arc::ptr_eq(&bound.copy, &rays) {
-                        return Err("the culled ray words are not the ones of the prepass");
-                    }
-                    let target = boot_rays(frame, grid)?;
-                    copy_to_stable(list, (&rays, bound.binding), &target, grid, DXGI_FORMAT_R32_UINT)
-                };
-                match save() {
-                    Ok(()) => {
-                        seen().boot_culled = Some(frame);
-                        state::boot_producer(list, frame, Producer::Rays);
-                    }
-                    Err(why) => {
-                        blocked(why);
-                        state::boot_refused(list, frame, why);
-                    }
-                }
+            if let Err(why) = boot_cull(list, frame, lookup) {
+                blocked(why);
+                state::boot_refused(list, frame, why);
             }
             return false;
         }
@@ -879,11 +832,45 @@ fn boot_dispatched(list: &HostList, frame: BootFrame, role: Role, lookup: Lookup
     true
 }
 
-fn remember_boot_prepass(frame: BootFrame, render: [u32; 2], lookup: Lookup<'_>) -> Result<(), &'static str> {
-    let grid = trace_grid(render);
+fn words_at(frame: BootFrame) -> words::When {
+    words::When { generation: frame.generation, sequence: frame.sequence }
+}
+
+/// The opaque prepass wrote its ray words.
+fn boot_prepass(list: &HostList, frame: BootFrame, render: [u32; 2], lookup: Lookup<'_>) -> Result<(), &'static str> {
     let rays = input(lookup, RAYS, "the opaque ray words are unavailable")?;
-    // Cull rewrites the ray words in place. Keep the source until that dispatch.
-    seen().put_boot_prepass_rays(frame, rays.copy, grid);
+    let texture = words::Id::of(&rays.copy);
+    if energy::check_texture(rays.resource(), trace_grid(render), DXGI_FORMAT_R32_UINT).is_err() {
+        // Another view, of another size.
+        seen().words.other(words_at(frame), texture);
+        return Ok(());
+    }
+    let copied = seen().words.prepass(words_at(frame), texture);
+    if copied { save_words(list, frame, render, &rays) } else { Ok(()) }
+}
+
+/// The cull rewrote ray words in place: the opaque ones, water's or glass's.
+fn boot_cull(list: &HostList, frame: BootFrame, lookup: Lookup<'_>) -> Result<(), &'static str> {
+    let Some(rays) = bound(lookup, CULL_RAYS) else {
+        blocked("the culled ray words are not bound");
+        return Ok(());
+    };
+    if seen().words.cull(words_at(frame), words::Id::of(&rays.copy)) == words::Of::Other {
+        return Ok(());
+    }
+    let alias = crate::resource::alias_of(rays.title).is_some();
+    save_words(list, frame, live_render()?, &rays.into_input(alias)?)?;
+    seen().words.copied(words_at(frame));
+    Ok(())
+}
+
+/// Copies the opaque ray words to the texture the energy pass reads, behind the program that wrote
+/// them and on its list: the card has them there by the resolve, whichever was translated first.
+fn save_words(list: &HostList, frame: BootFrame, render: [u32; 2], rays: &Bound) -> Result<(), &'static str> {
+    let grid = trace_grid(render);
+    let target = boot_rays(frame, grid)?;
+    copy_to_stable(list, (&rays.copy, rays.binding), &target, grid, DXGI_FORMAT_R32_UINT)?;
+    state::boot_producer(list, frame, Producer::Rays);
     Ok(())
 }
 
@@ -918,7 +905,9 @@ fn opaque(list: &HostList, lookup: Lookup<'_>, token: Token, boot: Option<BootFr
     let outputs = [opaque_output(list, lookup, 0)?, opaque_output(list, lookup, 1)?];
     let extent = live_render()?;
     let (rays, title_rays) = if let Some(boot) = boot {
-        boot_opaque_rays(list, boot, extent)?
+        hit::list2(&list.list)?;
+        // Where this frame's could not be copied it holds the last ones that could.
+        (boot_rays(boot, trace_grid(extent))?, None)
     } else {
         let rays = seen().rays.get(token).cloned().ok_or("the ray words of this frame were not seen")??;
         (rays.texture.clone(), Some(rays))
@@ -928,25 +917,6 @@ fn opaque(list: &HostList, lookup: Lookup<'_>, token: Token, boot: Option<BootFr
     let frame = resolve_gpu_constant_slice(list, lookup(FRAME.0, FRAME.1))
         .ok_or("the frame constants have no usable backing")?;
     Ok(Opaque { samples, rays, title_rays, material, exposure, outputs, scales, frame, extent })
-}
-
-fn boot_opaque_rays(
-    list: &HostList,
-    frame: BootFrame,
-    extent: [u32; 2],
-) -> Result<(ID3D12Resource, Option<Arc<HostTexture>>), &'static str> {
-    hit::list2(&list.list)?;
-    let pending = {
-        let mut seen = seen();
-        // After a cull, what is left of the frame's prepasses is another one's.
-        if seen.boot_culled == Some(frame) { None } else { seen.take_boot_prepass_rays(frame, None) }
-    };
-    if let Some((_, rays, _)) = pending {
-        state::boot_producer(list, frame, Producer::Rays);
-        Ok((rays.texture.clone(), Some(rays)))
-    } else {
-        Ok((boot_rays(frame, trace_grid(extent))?, None))
-    }
 }
 
 struct Readable<'a> {
@@ -1716,8 +1686,7 @@ fn drop_held() {
     guides::clear();
     let mut seen = seen();
     seen.rays.clear();
-    seen.boot_prepass_rays.clear();
-    seen.boot_culled = None;
+    seen.words.clear();
     seen.boot_rays = None;
     seen.boot_views.clear();
     seen.traces.clear();
@@ -2155,15 +2124,5 @@ mod tests {
         assert_eq!([float(&bytes, 0x190), float(&bytes, 0x90)], [1.5, 0.25]);
         assert_eq!(float(&bytes, 0x74).to_bits(), 9, "an integer word survives the float carrier bit for bit");
         assert_ne!(word(&bytes, FRAME_VALUE - 4), 0xdead_beef, "the control: the neighbouring word is not the frame value");
-    }
-
-    #[test]
-    fn rr_raw_boot_prepass_rays_survive_one_present_in_same_generation() {
-        let frame = BootFrame { generation: 7, sequence: 1, id: 1, token: Token::STOCK };
-        assert!(prepass_of(frame, frame));
-        assert!(prepass_of(frame, BootFrame { sequence: 2, id: 2, ..frame }));
-        assert!(!prepass_of(frame, BootFrame { sequence: 3, id: 3, ..frame }));
-        assert!(!prepass_of(frame, BootFrame { sequence: 0, id: 0, ..frame }));
-        assert!(!prepass_of(frame, BootFrame { generation: 8, ..frame }));
     }
 }

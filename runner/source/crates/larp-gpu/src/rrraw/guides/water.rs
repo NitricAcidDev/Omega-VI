@@ -39,7 +39,7 @@ fn black_albedo() -> bool {
 }
 
 /// A missing hit may otherwise borrow a reflection from behind a boat or dock.
-/// Specialize the repair loop so the extra depth loads are absent by default.
+/// `OMEGA_RAW_VISIBLE_WATER_TAPS=0` leaves the check out.
 fn visible_taps_source() -> String {
     format!("#define RR_VISIBLE_WATER_TAPS 1\n{SOURCE}")
 }
@@ -47,10 +47,7 @@ fn visible_taps_source() -> String {
 fn pass() -> Result<&'static ComputePass, &'static str> {
     static REPAIR: OnceLock<Option<String>> = OnceLock::new();
     let source = REPAIR.get_or_init(|| {
-        (std::env::var("OMEGA_RAW_VISIBLE_WATER_TAPS").as_deref() == Ok("1")).then(|| {
-            tracing::info!("raw reflections: checking visibility of water hit neighbours");
-            visible_taps_source()
-        })
+        (std::env::var("OMEGA_RAW_VISIBLE_WATER_TAPS").as_deref() != Ok("0")).then(visible_taps_source)
     });
     cached_pass(&PASS, ROOT, SURFACE, source.as_deref().unwrap_or(SOURCE))
 }
