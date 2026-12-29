@@ -3,6 +3,8 @@
 pub(crate) mod distance;
 pub(crate) mod energy;
 pub(crate) mod guides;
+#[cfg(test)]
+mod harbour;
 pub(crate) mod hit;
 pub(crate) mod indirect;
 pub(crate) mod layers;
