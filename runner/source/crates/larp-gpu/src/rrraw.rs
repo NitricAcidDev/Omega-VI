@@ -721,6 +721,17 @@ fn surface_capture_frame(boot: Option<BootFrame>, lookup: Lookup<'_>) -> Option<
     }
 }
 
+/// The title's temporal resolve of its opaque reflections is not run while raw reflections stand
+/// in for it. Of what it writes, they write the colour anew at every pixel; its record of history
+/// is read by itself alone and by the title's own filters, and its list of tiles by the spatial
+/// one, none of which run with them. `OMEGA_RAW_SKIP_RESOLVE=0` runs it all the same.
+static SKIP_RESOLVE: crate::playtest::Trial = crate::playtest::Trial::live("raw-resolve", "OMEGA_RAW_SKIP_RESOLVE", true);
+
+/// Whether the raw passes of a dispatch of `program` go ahead of it, in its place.
+pub(crate) fn stands_in(program: u64) -> bool {
+    program == state::RESOLVE && armed() && SKIP_RESOLVE.on()
+}
+
 /// Runs what the raw chain owes after a title compute dispatch of `program`; true when a host pass was recorded and the title's state must be set again.
 pub(crate) fn dispatched(list: &HostList, program: u64, lookup: Lookup<'_>, boot: Option<BootFrame>) -> bool {
     let Some(role) = state::role_of(program) else {

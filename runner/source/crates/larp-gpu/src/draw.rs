@@ -10616,8 +10616,8 @@ impl State {
     }
 
     #[cold]
-    fn raw_dispatched(&mut self, list: &HostList, p: &HostPipeline) {
-        let (Some(program), Some(binding)) = (p.raw_program(), self.raw_binding.take()) else { return };
+    fn raw_dispatched(&mut self, list: &HostList, p: &HostPipeline) -> bool {
+        let (Some(program), Some(binding)) = (p.raw_program(), self.raw_binding.take()) else { return false };
         let (token, boot) = *binding;
         if crate::rrraw::state::program_bit(program) != 0 {
             p.raw_executed(list, program, token, boot, self.host_pipeline);
@@ -10628,6 +10628,7 @@ impl State {
         if foreign {
             self.after_foreign(list);
         }
+        foreign
     }
 
     #[cold]
@@ -16352,6 +16353,25 @@ impl State {
         if kind == DISPATCH {
             crate::barriers::before_dispatch(list);
         }
+        // Raw reflections write every pixel this program would: theirs first, and where they
+        // could be recorded the title's is left out.
+        let mut raw_gate = raw_gate;
+        if raw_program.is_some_and(crate::rrraw::stands_in) && matches!(raw_gate, Some(Ok(_))) {
+            let Some(Ok(gate)) = raw_gate.take() else { unreachable!("matched above") };
+            let mut recorded = false;
+            gate.run(list, || recorded = self.raw_dispatched(list, p));
+            if recorded {
+                inc_dispatched();
+                self.keep_rr_water(list, p, rr_frame);
+                return true;
+            }
+            // Refused for this frame: the title's own after all, bound again.
+            self.after_foreign(list);
+            if !self.bind(list, p, true) {
+                why("prepare failed");
+                return false;
+            }
+        }
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached on `self.last_sig`.
         let signature = &self.last_sig.2.as_ref().unwrap().0;
@@ -16394,7 +16414,9 @@ impl State {
             inc_dispatched();
             if crate::rrraw::armed() {
                 match raw_gate {
-                    Some(Ok(gate)) => gate.run(list, || self.raw_dispatched(list, p)),
+                    Some(Ok(gate)) => gate.run(list, || {
+                        self.raw_dispatched(list, p);
+                    }),
                     Some(Err(why)) => {
                         if let Some((_, Some(frame))) = self.raw_binding.take().map(|b| *b) {
                             crate::rrraw::state::boot_refused(list, frame, why);

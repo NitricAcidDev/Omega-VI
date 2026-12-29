@@ -6,6 +6,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::s;
 
 use crate::host::{HostList, QueueFence};
+use crate::playtest::Trial;
 
 #[derive(Clone, Copy)]
 pub(crate) struct BufferSlice<'a> {
@@ -87,7 +88,26 @@ fn rough_source() -> String {
     format!("#define RR_ROUGH_MEAN 1\n{SOURCE}")
 }
 
+/// The pass with a short way through groups of one surface: the same sums, added in another
+/// order. `OMEGA_RAW_FAST_ENERGY=0` has every group take the long way.
+static FAST_ENERGY: Trial = Trial::live("raw-energy", "OMEGA_RAW_FAST_ENERGY", true);
+
+const EVEN: &str = "#define RR_EVEN 1\n";
+
+fn even_pass() -> Result<&'static ComputePass, &'static str> {
+    static EVEN_PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
+    static HELPERS: OnceLock<String> = OnceLock::new();
+    cached_pass(&EVEN_PASS, ROOT, HELPERS.get_or_init(|| format!("{EVEN}{PACKING}")), SOURCE)
+}
+
 fn pass() -> Result<&'static ComputePass, &'static str> {
+    // The rough mean needs the neighbours' colours, which the short way does not add up.
+    if std::ptr::eq(energy_source(), SOURCE)
+        && FAST_ENERGY.on()
+        && let Ok(pass) = even_pass()
+    {
+        return Ok(pass);
+    }
     cached_pass(&PASS, ROOT, PACKING, energy_source())
 }
 
@@ -119,7 +139,13 @@ pub(crate) fn prepare_counts() -> Result<(), &'static str> {
 }
 
 pub(crate) fn prepare() -> Result<(), &'static str> {
-    pass().map(|_| ())
+    // Both ways: a play test goes from one to the other in a frame.
+    if std::ptr::eq(energy_source(), SOURCE)
+        && let Err(why) = even_pass()
+    {
+        tracing::warn!("raw reflections: the short way through even groups is not used: {why}");
+    }
+    cached_pass(&PASS, ROOT, PACKING, energy_source()).map(|_| ())
 }
 
 fn params<'a, const N: usize>(
@@ -1157,6 +1183,11 @@ groupshared uint2 tile_rgb[1024];
 groupshared float w2_tile[576];
 groupshared float w1m_tile[256];
 groupshared uint tile_has_traced;
+#ifdef RR_EVEN
+groupshared uint tile_uneven;
+groupshared uint tile_first;
+groupshared float2 row_tile[384];
+#endif
 
 uint hash_u32(uint x) {
     x ^= x >> 16;
@@ -1186,6 +1217,13 @@ int3 unpack_n10(uint p) {
 }
 
 static const int NORMAL_DOT_MIN = 235009;
+#ifdef RR_EVEN
+// Two texels that are each this near to a third pass both tests on each other: a.b is
+// (a.a + b.b - (a-b).(a-b)) / 2, quantised normals are at least 509 long, and so a.b is at
+// least 509 * 509 - 2 * 11000 = 237081. Roughness has half its limit, less the rounding.
+static const int NORMAL_NEAR = 11000;
+static const float ROUGH_NEAR = 0.499;
+#endif
 
 #ifdef RR_BLEND_UNIT
 float blend_factor(float factor) {
@@ -1234,6 +1272,10 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #endif
     if (tid == 0u) {
         tile_has_traced = 0u;
+#ifdef RR_EVEN
+        tile_uneven = 0u;
+        tile_first = 0xffffffffu;
+#endif
     }
     GroupMemoryBarrierWithGroupSync();
 
@@ -1262,7 +1304,11 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                         float3 c = own ? own_rgb : samples[uint2(coord)].rgb;
                         c = isfinite(c) ? max(c, 0.0) : 0.0;
                         if (own) {
+#ifdef RR_EVEN
+                            InterlockedMin(tile_first, ly * 32u + lx);
+#else
                             InterlockedOr(tile_has_traced, 1u);
+#endif
                         }
                         uint3 b = uint3(saturate(mat.rgb) * 255.0 + 0.5);
                         yr = float2(dot(c, LUMA), mat.a);
@@ -1304,7 +1350,12 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         : ((flags & 8u) != 0u ? (4.0 / float(tag + 1u)) : inv_rate);
     float rate_scale = (own_word & 0x80000000u) != 0u ? rt_scale : 1.0;
     bool force_unit_factor = (flags & 64u) != 0u;
-    if (tile_has_traced == 0u || !valid_params || force_unit_factor) {
+#ifdef RR_EVEN
+    bool has_traced = tile_first != 0xffffffffu;
+#else
+    bool has_traced = tile_has_traced != 0u;
+#endif
+    if (!has_traced || !valid_params || force_unit_factor) {
         if (own_inside) {
             float scale = !valid_params && valid_roughness && !force_unit_factor ? rate_scale : 1.0;
             float3 raw = own_rgb;
@@ -1318,6 +1369,24 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         }
         return;
     }
+
+#ifdef RR_EVEN
+    // Whether every texel the group reads is near the first it traced: then no pair of them
+    // fails a test, and the second stage needs none.
+    {
+        uint first = tile_first;
+        float ref_r = tile_yr[first].y;
+        int3 ref_n = unpack_n10(tile_n[first]);
+        bool uneven = false;
+        [unroll]
+        for (uint at = tid; at < 1024u; at += 256u) {
+            float r = tile_yr[at].y;
+            int3 d = unpack_n10(tile_n[at]) - ref_n;
+            uneven = uneven || (r >= 0.0 && (abs(r - ref_r) > ROUGH_NEAR * max_rough_diff || dot(d, d) > NORMAL_NEAR));
+        }
+        if (uneven) tile_uneven = 1u;
+    }
+#endif
 
     for (uint idx = tid; idx < 576u; idx += 256u) {
         uint wy = idx / 24u;
@@ -1342,8 +1411,17 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         uint start = h0 % 81u;
         uint stride = 11u + 3u * ((h0 >> 8) & 15u);
 
+#ifdef RR_EVEN
+        // The same places in the same order, without a division: the stride is below 81.
+        uint next = start;
+        for (uint step = 0u; step < 81u && cnt < group_size; ++step) {
+            uint k = next;
+            next += stride;
+            next = next >= 81u ? next - 81u : next;
+#else
         for (uint step = 0u; step < 81u && cnt < group_size; ++step) {
             uint k = (start + step * stride) % 81u;
+#endif
             if (k == 40u)
                 continue;
             int dy = int(k / 9u) - 4;
@@ -1367,6 +1445,22 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         }
     }
     GroupMemoryBarrierWithGroupSync();
+#ifdef RR_EVEN
+    // An even group: the window's sum in two halves, first along the rows.
+    if (tile_uneven == 0u) {
+        for (uint cell = tid; cell < 384u; cell += 256u) {
+            uint from = (cell / 16u) * 24u + (cell & 15u);
+            float2 sum = 0.0;
+            [unroll]
+            for (uint i = 0u; i < 9u; ++i) {
+                float w2n = w2_tile[from + i];
+                sum += w2n > 0.0 ? float2(w2n, 1.0) : 0.0;
+            }
+            row_tile[cell] = sum;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+#endif
 
     if (dtid.x >= width || dtid.y >= height)
         return;
@@ -1393,6 +1487,16 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #ifdef RR_ROUGH_MEAN
     float wide = smoothstep(0.35, 0.60, r0);
     float4 mean = 0.0;
+#endif
+#ifdef RR_EVEN
+    if (tile_uneven == 0u && wr == 4) {
+        float2 sum = 0.0;
+        [unroll]
+        for (uint i = 0u; i < 9u; ++i) sum += row_tile[tid + i * 16u];
+        sum_w2 = sum.x;
+        cnt_w2 = sum.y;
+        wr = -1;
+    }
 #endif
     for (int dy = -wr; dy <= wr; ++dy) {
         for (int dx = -wr; dx <= wr; ++dx) {
@@ -1974,6 +2078,113 @@ pub(super) mod tests {
             .collect()
     }
 
+    /// What the pass costs the card at the owner's render size: `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, not a check"]
+    fn rrraw_energy_time_at_720p() {
+        let mut f = Fixture::new();
+        let [long, even] = [f.pass(ROOT, PACKING, SOURCE), f.pass(ROOT, &format!("{EVEN}{PACKING}"), SOURCE)];
+        let size = [1280u32, 720];
+        let n = (size[0] * size[1]) as usize;
+        let seed = |i: usize| shuffle(i as u32 + 1);
+        for (what, traced, pass) in [("every pixel traced", 100), ("half", 50), ("one tile in eight", 0)]
+            .into_iter().flat_map(|(what, traced)| [("the long way", &long), ("the short way", &even)]
+                .map(|(way, pass)| (format!("{what}, {way}"), traced, pass)))
+        {
+            let on = |i: usize| match traced {
+                0 => (i % 1280 / 16 + i / 1280 / 16) % 8 == 0,
+                share => seed(i) % 100 < share,
+            };
+            let colors: Vec<_> = (0..n).map(|i| r11g11b10_power(seed(i) % 5)).collect();
+            let rays: Vec<_> = (0..n).map(|i| if on(i) { 0x0040_0000 } else { u32::MAX }).collect();
+            let rough: Vec<_> = (0..n).map(|i| 0.05 + (i % 1280 / 64) as f32 * 0.01).collect();
+            let t = EnergyTextures::grid(&mut f, size, &colors, &rays, &rough);
+            let mut heap: Option<ID3D12QueryHeap> = None;
+            let desc = D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 64, NodeMask: 0 };
+            unsafe { f.device.CreateQueryHeap(&desc, &mut heap).unwrap() };
+            let heap = heap.unwrap();
+            let out = f.buffer(D3D12_HEAP_TYPE_READBACK, 512, D3D12_RESOURCE_STATE_COPY_DEST);
+            for k in 0..32 {
+                unsafe { f.list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * k) };
+                t.dispatch(&mut f, pass, [1.0, 1.0, 0.0], 0.0);
+                unsafe {
+                    f.list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
+                        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+                        ..Default::default()
+                    }]);
+                    f.list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * k + 1);
+                }
+            }
+            unsafe { f.list.ResolveQueryData(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, 64, &out, 0) };
+            f.run();
+            let mut ms: Vec<f64> = unsafe {
+                let mut at = std::ptr::null_mut();
+                out.Map(0, None, Some(&mut at)).unwrap();
+                let ticks = std::slice::from_raw_parts(at.cast::<u64>(), 64);
+                let rate = f.queue.GetTimestampFrequency().unwrap() as f64;
+                ticks.chunks(2).map(|t| (t[1] - t[0]) as f64 / rate * 1e3).collect()
+            };
+            ms.sort_by(f64::total_cmp);
+            println!("{what}: median {:.3} ms, least {:.3} ms", ms[16], ms[0]);
+            f.slots.clear();
+            unsafe {
+                f._allocator.Reset().unwrap();
+                f.list.Reset(&f._allocator, None).unwrap();
+            }
+        }
+    }
+
+    /// The short way gives what the long one does, to the last step of the packed colour, on
+    /// flat ground, on edges, on roughness that changes, and with rays missing.
+    #[test]
+    fn rrraw_energy_short_way_matches_the_long_one() {
+        let mut f = Fixture::new();
+        let [long, even] = [f.pass(ROOT, PACKING, SOURCE), f.pass(ROOT, &format!("{EVEN}{PACKING}"), SOURCE)];
+        let size = [160u32, 96];
+        let n = (size[0] * size[1]) as usize;
+        let seed = |i: usize| shuffle(i as u32 + 1);
+        let mut results = Vec::new();
+        let scenes = [(100, 0.0, 0.0, 0), (60, 0.0, 0.0, 0), (90, 0.004, 0.0, 30), (60, 0.02, 6.0, 200), (15, 0.0, 6.0, 900)];
+        for (share, slope, taps, bumps) in scenes {
+            let colors: Vec<_> = (0..n).map(|i| r11g11b10_power(seed(i) % 9)).collect();
+            let rays: Vec<_> = (0..n)
+                .map(|i| match seed(i * 3) % 100 {
+                    x if x >= share => u32::MAX,
+                    x if x == 7 => 0x2000_0000,
+                    x if x % 5 == 0 => 0x8000_0000 | (x % 4) << 24,
+                    _ => 0x0040_0000,
+                })
+                .collect();
+            let rough: Vec<_> = (0..n).map(|i| 0.1 + (i % 160) as f32 * slope % 0.6).collect();
+            // Two walls and bumps on them.
+            let material = bytes_u32((0..n).flat_map(|i| {
+                let bump = |k: usize| if bumps == 0 { 0 } else { seed(i * 7 + k) % bumps };
+                let x = 1500 + bump(0) + if i % 160 > 100 { 1800 } else { 0 };
+                let word = x.min(4095) | (1700 + bump(1)) << 12;
+                [word & 255, word >> 8 & 255, word >> 16].map(|b| (b as f32 / 255.0).to_bits())
+                    .into_iter().chain([rough[i].to_bits()])
+            }));
+            for pass in [&long, &even] {
+                let mut t = EnergyTextures::grid(&mut f, size, &colors, &rays, &rough);
+                t.material = f.texture(size, DXGI_FORMAT_R32G32B32A32_FLOAT, 16, &material, READ, false);
+                t.dispatch(&mut f, pass, [0.7, 0.2, taps], 0.0);
+                results.push(t.read(&f));
+            }
+        }
+        f.run();
+        for (scene, pair) in results.chunks(2).enumerate() {
+            for target in 0..2 {
+                let [a, b] = [pair[0][target].u32_words(), pair[1][target].u32_words()];
+                assert!(!b.contains(&SENTINEL));
+                let steps = |a: u32, b: u32| (red(a) - red(b)).abs() / red(a).max(1e-9);
+                let worst = a.iter().zip(&b).map(|(&a, &b)| steps(a, b)).fold(0.0, f32::max);
+                let other = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+                assert!(worst < 1.0 / 250.0, "scene {scene}: {worst}");
+                assert!(other * 50 < n, "scene {scene}: {other} of {n} differ by a step");
+            }
+        }
+    }
+
     #[test]
     fn rrraw_rough_mean_fills_dark_rays_without_smoothing_polished_surfaces() {
         let mut f = Fixture::new();
@@ -2216,8 +2427,8 @@ pub(super) mod tests {
         let mut f = Fixture::new();
         let pass = f.pass(ROOT, PACKING, SOURCE);
         let original_early_return = SOURCE.replacen(
-            "if (tile_has_traced == 0u || !valid_params || force_unit_factor) {",
-            "if (tile_has_traced == 0u) return;\n    if (!valid_params || force_unit_factor) {",
+            "if (!has_traced || !valid_params || force_unit_factor) {",
+            "if (!has_traced) return;\n    if (!valid_params || force_unit_factor) {",
             1,
         );
         assert_ne!(original_early_return, SOURCE);
