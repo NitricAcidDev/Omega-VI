@@ -6,8 +6,8 @@ pub(crate) mod guides;
 pub(crate) mod hit;
 pub(crate) mod indirect;
 pub(crate) mod layers;
+mod mirror;
 mod profile;
-mod resolve;
 pub mod state;
 mod words;
 
@@ -806,8 +806,12 @@ fn boot_dispatched(list: &HostList, frame: BootFrame, role: Role, lookup: Lookup
         }
         Role::Resolve => boot_opaque(list, frame, || opaque(list, lookup, token, Some(frame))),
         Role::Water | Role::Alpha => {
-            let layer = if role == Role::Water { layers::Layer::Water } else { layers::Layer::Alpha };
-            boot_layer(list, frame, layer, layer_bindings(list, lookup))
+            let (layer, seen) = if role == Role::Water {
+                (layers::Layer::Water, water_view(frame, lookup))
+            } else {
+                (layers::Layer::Alpha, mirror::Seen::default())
+            };
+            boot_layer(list, frame, layer, layer_bindings(list, lookup), &seen)
         }
         Role::ComputeTrace => {
             // Behind a dispatch the card may have found empty, its targets may still hold an older
@@ -1098,7 +1102,13 @@ fn layer_bindings(list: &HostList, lookup: Lookup<'_>) -> Result<Layered, &'stat
     })
 }
 
-fn record_layer(list: &HostList, layer: layers::Layer, token: Token, layered: &Layered) -> Result<(), &'static str> {
+fn record_layer(
+    list: &HostList,
+    layer: layers::Layer,
+    token: Token,
+    layered: &Layered,
+    seen: &mirror::Seen,
+) -> Result<(), &'static str> {
     let [(first, _), (second, _)] = &layered.outputs;
     if [first, second].iter().any(|output| {
         output.resource() == layered.samples.resource() || output.resource() == layered.owners.resource()
@@ -1115,19 +1125,26 @@ fn record_layer(list: &HostList, layer: layers::Layer, token: Token, layered: &L
     let targets = [first.target(), second.target()];
     let (extent, keep, tint) = (layered.extent, token.knobs.keep, tint(state::fault()));
     let pass = layers::plan(layer, inputs(), targets, extent, keep, tint)?;
-    // Water with its neighbours' rays, where all of this frame's surface is at hand.
-    let wide = matches!(layer, layers::Layer::Water) && resolve::on();
-    let held = wide.then(|| {
+    // Water out of the mirror, where all of this frame's surface is at hand.
+    let mirrored = matches!(layer, layers::Layer::Water) && mirror::on();
+    let held = mirrored.then(|| {
         let key = surfaces::capture_key().ok_or("the frame's surfaces are not kept")?;
         surfaces::water_of(key, &surfaces::Place::of(list)).ok_or("the water's surface of this frame is not at hand")
     });
-    let camera = resolve::camera().ok_or("no view was seen yet");
+    let kept = mirrored.then(|| {
+        if seen.stamp.is_none() && seen.told.is_none() {
+            return Err("the view of the water is not known");
+        }
+        mirror::kept(extent)
+    });
     let surface = held.as_ref().map(|held| {
         held.as_ref().map_err(|&why| why).and_then(|held| held.water_surface(list, extent))
     });
-    let wide = surface.as_ref().map(|surface| {
-        let (surface, camera) = (surface.as_ref().map_err(|&why| why)?, camera.as_ref().map_err(|&why| why)?);
-        resolve::plan(inputs(), surface.water, targets, extent, keep, tint, camera)
+    let mirrored = surface.as_ref().zip(kept.as_ref()).map(|(surface, kept)| {
+        let (surface, kept) = (surface.as_ref().map_err(|&why| why)?, kept.as_ref().map_err(|&why| why)?);
+        let present = crate::queue::presented();
+        let steps = mirror::steps(kept, present, inputs(), surface.water, seen, targets, extent, keep, tint)?;
+        Ok::<_, &'static str>((mirror::plan(steps)?, kept))
     });
     let _readable = readable(list, [&layered.samples, &layered.owners].map(|read| (&read.copy, read.binding)))?;
     profile::look(list, layer, pass.reads(), layered.extent);
@@ -1137,15 +1154,16 @@ fn record_layer(list: &HostList, layer: layers::Layer, token: Token, layered: &L
             .then(|| surfaces::bracket(target.resource(), surfaces::Use::Write, *layout))
     }).map(|[enter, leave]| (enter, leave)).unzip();
     crate::barriers::record_textures7(&list.list7, &to);
-    match wide {
-        Some(Ok(wide)) => {
-            wide.record(list);
-            resolve::note(Ok(()));
+    match mirrored {
+        Some(Ok((mirrored, kept))) => {
+            mirrored.record(list);
+            kept.tell(list);
+            mirror::note(Ok(()));
         }
         other => {
             pass.record(list);
             if let Some(Err(why)) = other {
-                resolve::note(Err(why));
+                mirror::note(Err(why));
             }
         }
     }
@@ -1158,10 +1176,28 @@ fn boot_layer(
     frame: BootFrame,
     layer: layers::Layer,
     bindings: Result<Layered, &'static str>,
+    seen: &mirror::Seen,
 ) -> Result<(), &'static str> {
-    let result = bindings.and_then(|bindings| record_layer(list, layer, frame.token, &bindings));
+    let result = bindings.and_then(|bindings| record_layer(list, layer, frame.token, &bindings, seen));
     state::boot_producer(list, frame, Producer::Layer { recorded: result.is_ok() });
     result
+}
+
+/// The view a frame's water was drawn with: as its trace left it on the card, and as it told it here
+/// where that was translated already.
+fn water_view(frame: BootFrame, lookup: Lookup<'_>) -> mirror::Seen {
+    let depth = bound(lookup, DEPTH);
+    let render = live_render().ok();
+    let seen = seen();
+    let views = || {
+        seen.boot_views.iter().filter(|view| view.generation == frame.generation && Some(view.render) == render)
+    };
+    let own = depth.and_then(|depth| views().find(|view| view.depth == *depth.resource()));
+    let captures = || own.into_iter().chain(views()).flat_map(|view| &view.captures);
+    mirror::Seen {
+        stamp: own.or_else(|| views().max_by_key(|view| view.used)).map(|view| [view.stamp.clone(), view.clock.clone()]),
+        told: captures().find(|capture| capture.frame == frame).and_then(|capture| capture.camera),
+    }
 }
 
 fn layered(list: &HostList, layer: layers::Layer, lookup: Lookup<'_>) -> bool {
@@ -1179,7 +1215,7 @@ fn layered(list: &HostList, layer: layers::Layer, lookup: Lookup<'_>) -> bool {
     if !token.raw {
         return false;
     }
-    match record_layer(list, layer, token, &bindings) {
+    match record_layer(list, layer, token, &bindings, &mirror::Seen::default()) {
         Ok(()) => state::note_layer(),
         Err(why) => state::taint(Taint::Refused(why)),
     }
@@ -1447,7 +1483,7 @@ fn prepare() {
     made(HostPass::Energy, energy::prepare());
     made(HostPass::Water, layers::prepare());
     made(HostPass::Alpha, layers::prepare());
-    if let Err(why) = resolve::prepare() {
+    if let Err(why) = mirror::prepare() {
         tracing::warn!("raw reflections: water keeps single rays: {why}");
     }
     made(HostPass::Distance, distance::prepare().and_then(|()| hit::prepare()));
@@ -1517,6 +1553,7 @@ fn present_armed(list: &HostList) {
     poll_stamps();
     poll_words();
     profile::report();
+    mirror::report();
     state::judge();
     let present = crate::queue::presented();
     retire_views(&mut seen(), present);
@@ -1531,7 +1568,7 @@ fn present_armed(list: &HostList) {
             water_superseded = counts.water_superseded, glass_superseded = counts.glass_superseded,
             ring_miss = counts.ring_miss, predicated_captures = counts.predicated_captures,
             water_traced = counts.water_traced, water_untraced = counts.water_untraced,
-            water_resolved = resolve::counts()[0], water_single = resolve::counts()[1],
+            water_mirrored = mirror::counts()[0], water_single = mirror::counts()[1],
             "LARP_RR_RAW_SURFACES"
         );
     }
@@ -1638,7 +1675,6 @@ pub(crate) fn record_surface_chain(
     serial: u64,
     key: Option<surfaces::FrameKey>,
 ) -> Result<(), &'static str> {
-    resolve::seen_by(&trace.camera);
     let render = trace.view.render;
     let surface_guides = token.raw && token.knobs.guides;
     let held = key.filter(|_| surface_guides)
@@ -1712,7 +1748,7 @@ fn drop_held() {
     surfaces::clear();
     hit::clear();
     guides::clear();
-    resolve::clear();
+    mirror::clear();
     let mut seen = seen();
     seen.rays.clear();
     seen.words.clear();
