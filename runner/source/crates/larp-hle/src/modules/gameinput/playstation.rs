@@ -1773,7 +1773,7 @@ mod host {
     use windows_sys::Win32::System::Threading::CreateEventW;
 
     use super::super::endpoint::Container;
-    use super::super::{Motors, haptics, speaker};
+    use super::super::{Motors, gyro, haptics, speaker};
     use super::{
         CONNECTED_NOW, DONGLE, PadState, RELEASING, Sony, Triggers, apply_split_click,
         clear_effects, dongle_empty, effect_off, enabled, lightbar, mac, parse, raw_clicks,
@@ -2605,6 +2605,18 @@ mod host {
             })
         };
         let mut touchpad = super::super::touchpad::TouchpadTracker::new();
+        // The DualShock 4's calibration over Bluetooth is report 0x05.
+        let mut scale = gyro::Scale::default();
+        if gyro::allowed() {
+            if kind == Sony::DualShock4 && bluetooth && feature(handle, 0x05, &mut reports.feature) {
+                scale = gyro::factory(&reports.feature);
+            }
+            if !scale.factory && full_reports(handle, kind, &mut reports.feature) {
+                scale = gyro::factory(&reports.feature);
+            }
+        }
+        let mut sensors = gyro::Reader::new(kind, scale);
+        let mut aim = gyro::allowed().then(|| gyro::Tracker::new(kind.name(), scale.factory));
         // SAFETY: unnamed manual-reset events; no security attributes.
         let (event, wrote) = unsafe {
             (
@@ -2765,6 +2777,10 @@ mod host {
                 // Silent: whatever was held is not held any more, and the
                 // pad may be gone without the read failing.
                 touchpad.reset();
+                sensors.reset();
+                if let Some(aim) = &mut aim {
+                    aim.quiet();
+                }
                 set(None, Some(None));
                 if !full_reports(handle, kind, &mut reports.feature) {
                     // SAFETY: cancel the read and wait for it to end, so
@@ -2829,6 +2845,24 @@ mod host {
                                 now + super::super::touchpad::PULSE_DURATION,
                             )));
                         }
+                    }
+                    if let Some(aim) = &mut aim
+                        && let Some(sample) = sensors.sample(report, bluetooth, now)
+                    {
+                        let touching = super::super::touchpad::parse_report(kind, report, bluetooth)
+                            .as_slice()
+                            .iter()
+                            .any(|frame| frame.points.iter().any(Option::is_some));
+                        let hold = gyro::Hold {
+                            left_trigger: state.left_trigger,
+                            right_stick: [state.right_x, state.right_y],
+                            touching,
+                        };
+                        gyro::hid_read();
+                        aim.feed(sample, hold, now);
+                        let [x, y] = aim.stick_addition();
+                        state.right_x = (state.right_x + x).clamp(-1.0, 1.0);
+                        state.right_y = (state.right_y + y).clamp(-1.0, 1.0);
                     }
                     Some(state)
                 })

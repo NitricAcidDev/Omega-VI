@@ -28,6 +28,8 @@ pub(crate) struct Inputs<'a> {
     pub diffuse_albedo: &'a ID3D12Resource,
 }
 
+/// A missing hit takes one of a neighbour that is seen, at the ray grid's stride.
+/// `OMEGA_RAW_VISIBLE_GLASS_TAPS=0`: of any neighbour, at the picture's.
 fn visible_taps_source() -> String {
     format!("#define RR_VISIBLE_GLASS_TAPS 1\n{SOURCE}")
 }
@@ -35,10 +37,7 @@ fn visible_taps_source() -> String {
 fn pass() -> Result<&'static ComputePass, &'static str> {
     static REPAIR: OnceLock<Option<String>> = OnceLock::new();
     let source = REPAIR.get_or_init(|| {
-        (std::env::var("OMEGA_RAW_VISIBLE_GLASS_TAPS").as_deref() == Ok("1")).then(|| {
-            tracing::info!("raw reflections: checking visibility of glass hit neighbours");
-            visible_taps_source()
-        })
+        (std::env::var("OMEGA_RAW_VISIBLE_GLASS_TAPS").as_deref() != Ok("0")).then(visible_taps_source)
     });
     cached_pass(&PASS, ROOT, SURFACE, source.as_deref().unwrap_or(SOURCE))
 }

@@ -35,6 +35,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
 };
 
+use super::gyro;
 use super::{
     A, B, DOWN, KeyState, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, Motors, PADS, Packets, PadState,
     RIGHT, RIGHT_SHOULDER, RIGHT_STICK, Rumbler, Source, UP, VIEW, X, Y, host, lock,
@@ -138,11 +139,14 @@ macro_rules! api {
     ($($field:ident: $name:literal => $ty:ty,)*) => {
         struct Api {
             $($field: $ty,)*
+            /// The motion sensors and touchpad, where this SDL has them.
+            motion: Option<Motion>,
         }
 
         impl Api {
             fn bind(find: impl Fn(&CStr) -> Result<Export, String>) -> Result<Api, String> {
                 Ok(Api {
+                    motion: Motion::bind(&find),
                     $($field: {
                         let f = find($name)?;
                         // SAFETY: SDL's export of that name, of that signature.
@@ -173,6 +177,132 @@ api! {
     get_gamepad_button: c"SDL_GetGamepadButton" => unsafe extern "C" fn(Gamepad, c_int) -> bool,
     get_gamepad_axis: c"SDL_GetGamepadAxis" => unsafe extern "C" fn(Gamepad, c_int) -> i16,
     rumble_gamepad: c"SDL_RumbleGamepad" => unsafe extern "C" fn(Gamepad, u16, u16, u32) -> bool,
+}
+
+/// `SDL_SensorType`.
+const SENSOR_ACCEL: c_int = 1;
+const SENSOR_GYRO: c_int = 2;
+/// Readings the same for this long are a pad that stopped sending: a gyro's
+/// noise does not stand still.
+const STALE_SENSOR: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Copy)]
+struct Motion {
+    has_sensor: unsafe extern "C" fn(Gamepad, c_int) -> bool,
+    set_sensor: unsafe extern "C" fn(Gamepad, c_int, bool) -> bool,
+    sensor_data: unsafe extern "C" fn(Gamepad, c_int, *mut f32, c_int) -> bool,
+    finger: Option<unsafe extern "C" fn(Gamepad, c_int, c_int, *mut bool, *mut f32, *mut f32, *mut f32) -> bool>,
+}
+
+impl Motion {
+    fn bind(find: &impl Fn(&CStr) -> Result<Export, String>) -> Option<Motion> {
+        // SAFETY (each): SDL's export of that name, of that signature.
+        unsafe {
+            Some(Motion {
+                has_sensor: std::mem::transmute::<Export, unsafe extern "C" fn(Gamepad, c_int) -> bool>(
+                    find(c"SDL_GamepadHasSensor").ok()?,
+                ),
+                set_sensor: std::mem::transmute::<Export, unsafe extern "C" fn(Gamepad, c_int, bool) -> bool>(
+                    find(c"SDL_SetGamepadSensorEnabled").ok()?,
+                ),
+                sensor_data: std::mem::transmute::<
+                    Export,
+                    unsafe extern "C" fn(Gamepad, c_int, *mut f32, c_int) -> bool,
+                >(find(c"SDL_GetGamepadSensorData").ok()?),
+                finger: find(c"SDL_GetGamepadTouchpadFinger").ok().map(|f| {
+                    std::mem::transmute::<
+                        Export,
+                        unsafe extern "C" fn(Gamepad, c_int, c_int, *mut bool, *mut f32, *mut f32, *mut f32) -> bool,
+                    >(f)
+                }),
+            })
+        }
+    }
+}
+
+/// An open pad's gyro.
+struct PadGyro {
+    motion: Motion,
+    tracker: gyro::Tracker,
+    /// The sensors are switched on.
+    on: bool,
+    /// The last tick, the last reading and when it last differed.
+    at: Instant,
+    last: [f32; 6],
+    changed: Instant,
+}
+
+impl PadGyro {
+    /// Reads the sensors and feeds the tracker; the right stick to add.
+    fn tick(&mut self, gamepad: Gamepad, raw: &Raw, playstation: bool) -> [f32; 2] {
+        let now = Instant::now();
+        let elapsed = now.saturating_duration_since(self.at);
+        self.at = now;
+        // The HID reader's pad is this one too: it is not counted twice.
+        let wanted = gyro::config().active != gyro::Active::Off && !(playstation && gyro::hid_reading());
+        if wanted != self.on {
+            // SAFETY: an open gamepad with these sensors.
+            unsafe {
+                (self.motion.set_sensor)(gamepad, SENSOR_GYRO, wanted);
+                (self.motion.set_sensor)(gamepad, SENSOR_ACCEL, wanted);
+            }
+            self.on = wanted;
+            self.changed = now;
+            self.tracker.quiet();
+            return [0.0; 2];
+        }
+        if !wanted {
+            return [0.0; 2];
+        }
+        let mut rates = [0.0f32; 3];
+        let mut accel = [0.0f32; 3];
+        // SAFETY: room for three values each.
+        unsafe {
+            if !(self.motion.sensor_data)(gamepad, SENSOR_GYRO, rates.as_mut_ptr(), 3) {
+                return [0.0; 2];
+            }
+            // Zeros stay where the pad has none.
+            (self.motion.sensor_data)(gamepad, SENSOR_ACCEL, accel.as_mut_ptr(), 3);
+        }
+        let reading = [rates[0], rates[1], rates[2], accel[0], accel[1], accel[2]];
+        if reading != self.last {
+            self.last = reading;
+            self.changed = now;
+        }
+        let dt = if now.saturating_duration_since(self.changed) > STALE_SENSOR {
+            0.0
+        } else {
+            elapsed.as_secs_f32().min(0.05)
+        };
+        let touching = self.motion.finger.is_some_and(|finger| {
+            (0..2).any(|i| {
+                let mut down = false;
+                let [mut x, mut y, mut pressure] = [0.0f32; 3];
+                // SAFETY: room for each value; a pad without a touchpad says no.
+                unsafe { finger(gamepad, 0, i, &mut down, &mut x, &mut y, &mut pressure) && down }
+            })
+        });
+        let state = raw.state();
+        let sample = gyro::Sample {
+            gyro: rates.map(f32::to_degrees),
+            accel: accel.map(|v| v / 9.806_65),
+            dt,
+        };
+        let hold = gyro::Hold {
+            left_trigger: state.left_trigger,
+            right_stick: [state.right_x, state.right_y],
+            touching,
+        };
+        self.tracker.feed(sample, hold, now);
+        self.tracker.stick_addition()
+    }
+}
+
+fn with_stick(raw: &Raw, [x, y]: [f32; 2]) -> PadState {
+    let mut state = raw.state();
+    state.right_x = (state.right_x + x).clamp(-1.0, 1.0);
+    state.right_y = (state.right_y + y).clamp(-1.0, 1.0);
+    state
 }
 
 impl Api {
@@ -401,6 +531,10 @@ struct Pad {
     gamepad: Gamepad,
     name: String,
     raw: Raw,
+    /// Its gyro, or its count as a pad without one.
+    gyro: Result<Box<PadGyro>, gyro::NoGyro>,
+    /// The right stick the gyro adds (the fallback alone).
+    added: [f32; 2],
     /// The speeds being held, and when they were last sent.
     rumble: Option<(Motors, Instant)>,
 }
@@ -564,11 +698,31 @@ impl Thread<'_> {
             let is_playstation = is_playstation_name(&name);
             tracing::info!(slot, is_playstation, "host pads: connected: {name}");
             let raw = Raw::read(&self.api, gamepad);
+            let now = Instant::now();
+            let gyro = self
+                .api
+                .motion
+                // SAFETY: an open gamepad and a sensor's number.
+                .filter(|motion| gyro::allowed() && unsafe { (motion.has_sensor)(gamepad, SENSOR_GYRO) })
+                .map(|motion| {
+                    Box::new(PadGyro {
+                        motion,
+                        // SDL applies the calibration of the pads it knows.
+                        tracker: gyro::Tracker::new(&name, true),
+                        on: false,
+                        at: now,
+                        last: [0.0; 6],
+                        changed: now,
+                    })
+                })
+                .ok_or_else(gyro::NoGyro::new);
             self.pads[slot] = Some(Pad {
                 id,
                 gamepad,
                 name,
                 raw,
+                gyro,
+                added: [0.0; 2],
                 rumble: None,
             });
             self.changes[slot] = self.changes[slot].wrapping_add(1);
@@ -590,15 +744,21 @@ impl Thread<'_> {
                 continue;
             };
             let raw = Raw::read(&self.api, pad.gamepad);
-            if raw != pad.raw {
+            let playstation = is_playstation_name(&pad.name);
+            let added = match &mut pad.gyro {
+                Ok(gyro) => gyro.tick(pad.gamepad, &raw, playstation),
+                Err(_) => [0.0; 2],
+            };
+            if raw != pad.raw || added != pad.added {
                 pad.raw = raw;
+                pad.added = added;
                 self.changes[slot] = self.changes[slot].wrapping_add(1);
                 changed[slot] = Some(Snapshot {
                     id: pad.id,
-                    state: raw.state(),
+                    state: with_stick(&raw, added),
                     down: raw.down(),
                     changes: self.changes[slot],
-                    is_playstation: is_playstation_name(&pad.name),
+                    is_playstation: playstation,
                 });
             }
         }

@@ -111,6 +111,7 @@ mod perf_flags;
 pub mod pipeline;
 /// Switches measured while the game is played.
 pub mod playtest;
+mod presentqueue;
 mod primitive;
 pub mod query;
 pub mod queue;

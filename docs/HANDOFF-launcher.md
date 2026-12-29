@@ -65,13 +65,37 @@ the card says so; setup makes it again or asks for its drive. Storage location
 carries the junction to another drive and leaves the runner where it is.
 `tools/omega-launcher-tests` covers the moves.
 
+## Benchmark page
+
+[VIrage](https://github.com/VIrage-bench/VIrage) (GPL-3.0-or-later) flies a fixed
+route in the game and measures it. `scripts/Install-VIrage.ps1` downloads the
+headless package of one release, pinned by version and SHA-256, into
+`mod-data\virage\package` with its licence files. It does not update by itself:
+results of different VIrage versions are not comparable. Read VIrage's changes
+before moving the pin.
+
+`Web/Backend.Benchmark.cs` prepares the normal single player start and
+`Web/VirageRun.cs` changes it for the run, following VIrage's `docs/launcher.md`:
+
+- VIrage is the only mod (`LARP_MODS_DIR_ONLY=1`, `OMEGA_EXCLUSIVE_MODS=1`), from
+  a fixed folder, because the runner's pipeline list depends on the path.
+- The run has its own data folder, emptied each time, with a copy of the game's
+  own settings, and its own copy of `settings.ini`. The player's files are only read.
+- Frame generation is always off. **Remove frame limits** also turns VSync, frame
+  pacing and the frame-rate cap off.
+- VIrage closes the game. Only a result its verifier accepts, from the chosen
+  track, gets numbers in the list.
+
+Each run is a folder in `%LOCALAPPDATA%\Omega\benchmarks` with `omega-run.json`,
+VIrage's documents and report, and the runner's logs.
+
 ## Mod installs
 
 The Mods page runs `scripts/Install-*.ps1` from copies inside the launcher
 (`Web/ModScripts.cs`, `Web/Backend.ModInstaller.cs`). Each install unpacks
 them into a temporary folder and deletes it afterwards. Until 22 December
 2026 the launcher ran them from the checkout it sits in, so in a standalone
-launcher every Install button except SixM's was greyed out and installed mods
+launcher the Install buttons were greyed out and installed mods
 were never updated.
 
 A new script, or a file a script loads from its own folder, must be embedded
@@ -199,7 +223,7 @@ isolated storage with the shipped files:
   no shader misses, no crash. With reflection tuning off the log has no
   "RT denoise" line.
 
-Not checked: SixM's install, the multiplayer mods in a session, Omega
+Not checked: the multiplayer mods in a session, Omega
 Quality in the game, and the first start on another PC. An offline Warm-up
 stopped at its 7-minute limit while it was still making pipelines.
 Update checks on Nightly have no fallback when GitHub's request limit is
@@ -377,34 +401,9 @@ showed eight controls, and each of the 18 checked Settings controls appeared
 once in its expected tab. No game was launched.
 
 Settings → Advanced includes the three CPU resource-setup switches. Launch-time
-switches apply to story, shader preparation and ReVIvedMP, and are forwarded to
-the SixM launcher when its Omega host is selected. Whether SixM preserves those
-environment variables through a real join still needs an in-game check. Setting
+switches apply to story, shader preparation and ReVIvedMP. Setting
 an explicit runner default clears an inherited override for that setting only.
 No reflection or FPS improvement is implied by exposing a switch.
-
-## SixM Mods card
-
-The v849 launcher hid SixM because the Runner NG Mods stylesheet
-requires a visibility marker on each supported card. SixM now uses the
-same marker as ReVIvedMP and VI-MP. Launcher captures taken under Runner
-NG reproduced the missing card in v849 and showed SixM between the
-other multiplayer cards after the fix, with Install and Load visible.
-
-In v851, Install SixM verifies the current official release download and
-runs setup from Mods. The checksum matched the full v0.2.43 download.
-The running launcher reported successful installation and showed Open
-SixM and Reinstall. Windows registered v0.2.43. Host preparation and
-joining a server with Omega Runner NG remain open in current issues.
-The shared Mods updater compares SixM's Windows-registered version with
-official releases and verifies the exact setup selected for an update.
-When GitHub rate-limits the API, fresh installs use the publisher's
-download page and checksum. Exact updates use their release checksum file.
-The SixM handoff stages Omega in SixM and
-prefills the game and host folders. The official Prepare command returned
-success for an isolated copy of Omega and created separate saves. A live
-join still needs verification. The Mods button and start tile use the same
-shortcut warning, and prepared Omega hosts reserve F2–F6 for SixM.
 
 ## Current pickup — 14 December 2026
 

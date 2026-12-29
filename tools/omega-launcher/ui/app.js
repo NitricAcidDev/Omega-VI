@@ -1336,6 +1336,9 @@ const PREVIEW_SECTIONS = {
   hdr_peak_brightness: "display", hdr_black_level: "display", hdr_brightness: "display", hdr_paper_white: "display",
   perf_alerts: "stats", panel_scale: "stats", left_stick_sensitivity: "controls", left_stick_curve: "controls",
   right_stick_sensitivity: "controls", right_stick_curve: "controls",
+  controller_gyro_aiming: "controls", controller_gyro_sensitivity: "controls", controller_gyro_vertical: "controls",
+  controller_gyro_axis: "controls", controller_gyro_invert: "controls", controller_gyro_pause: "controls",
+  controller_gyro_steady: "controls",
   neural_rendering: "neural", neural_rendering_scale: "neural", neural_rendering_passes: "neural",
   neural_rendering_style: "neural", neural_rendering_strength: "neural", neural_rendering_detail: "neural",
   neural_rendering_local_tone: "neural", neural_rendering_skin_detail: "neural",
@@ -1546,6 +1549,79 @@ function renderWarmup(w, sh) {
   $("#warmNoRuns").hidden = rows.length > 0;
 }
 
+// ---- Benchmark (Web/Backend.Benchmark.cs) ----
+const BENCH_DEFAULTS = { route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
+const benchRows = [];
+const benchValue = key => localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
+function buildBenchmark() {
+  const option = (key, label, type, choices, help) => {
+    const item = { local: true, key: "bench_" + key, label, type, choices, help, def: BENCH_DEFAULTS[key], get: () => benchValue(key),
+      onChange(v) { localStorage.setItem("bench." + key, v); benchRows.forEach(r => r.refresh()); } };
+    const r = row(item, false);
+    benchRows.push(r);
+    return r;
+  };
+  $("#benchOptions").replaceChildren(
+    option("route", "Route", "choice", [["city", "City flight (1 minute)"], ["street", "City streets (1 minute)"],
+      ["night", "Night and fog (1 minute)"], ["fast", "Fast drive (6 minutes)"], ["reference", "Full reference (25 minutes)"]],
+      "The time is for one run, without loading. The full reference covers six places, day and night."),
+    option("repeats", "Measured runs", "choice", [["1", "1"], ["3", "3"], ["5", "5"]], "More runs give a steadier average."),
+    option("warmUp", "Warm-up run first", "toggle", ["0", "1"], "Flies the route once without measuring, so shaders and the world are loaded. Adds one run."),
+    option("uncapped", "Remove frame limits", "toggle", ["0", "1"], "Turns VSync, frame pacing and the frame-rate cap off for the benchmark only."));
+  $("#benchStart").onclick = () => run("benchmarkStart",
+    { route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+  $("#benchStop").onclick = () => run("benchmarkStop");
+  $("#benchInstall").onclick = () => run("virageInstall");
+  $("#benchRemove").onclick = () => run("virageRemove");
+  $("#benchSource").onclick = () => run("url", { url: "https://github.com/VIrage-bench/VIrage" });
+}
+const BENCH_STATUS = { complete: "Complete", disturbed: "Disturbed", stopped: "Stopped", failed: "Failed" };
+let benchKey = "";
+function renderBenchmark(b) {
+  $("#benchChip").textContent = b.installed ? "VIrage " + (b.version || "installed") : "Not installed";
+  $("#benchChip").classList.toggle("good", !!b.installed);
+  $("#benchText").hidden = !b.text;
+  $("#benchText").textContent = b.text || "";
+  $("#benchStart").hidden = !b.installed || !!b.running;
+  $("#benchStart").disabled = !b.canStart;
+  $("#benchStop").hidden = !b.running;
+  $("#benchStop").disabled = !!b.stopping;
+  $("#benchInstall").hidden = !!b.running;
+  $("#benchInstall").textContent = b.installed ? "Reinstall" : "Install VIrage";
+  $("#benchInstall").classList.toggle("primary", !b.installed);
+  $("#benchInstall").classList.toggle("busy", !!b.pending);
+  $("#benchInstall").disabled = $("#benchRemove").disabled = !b.canChange;
+  $("#benchRemove").hidden = !b.installed || !!b.running;
+  const runs = b.runs || [];
+  const key = JSON.stringify(runs);
+  if (key === benchKey) return;
+  benchKey = key;
+  $("#benchTable").hidden = $("#benchNote").hidden = !runs.length;
+  $("#benchNone").hidden = runs.length > 0;
+  $("#benchRuns").replaceChildren(...runs.map(r => {
+    const tr = el("tr");
+    const measured = r.passes.length > 0;
+    const route = el("td", null, r.route);
+    route.title = [r.console, r.runner, r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
+    const fps = el("td", "num", measured ? r.fps.toFixed(1) : "–");
+    if (r.passes.length > 1) fps.title = "Average of " + r.passes.length + " parts:\n" + r.passes.map(p => p.name + ": " + p.fps.toFixed(1)).join("\n");
+    const result = el("td", null, BENCH_STATUS[r.status] || r.status);
+    result.title = r.message;
+    const links = el("td", "num");
+    const link = (text, cmd) => {
+      const a = el("button", "link", text);
+      a.setAttribute("aria-label", text + ", " + r.route + ", " + r.when);
+      a.onclick = () => run(cmd, { id: r.id });
+      return a;
+    };
+    if (r.report) links.append(link("Report", "benchmarkReport"), " ");
+    links.append(link("Folder", "benchmarkFolder"));
+    tr.append(el("td", null, r.when), route, fps, el("td", "num", measured ? r.low.toFixed(1) : "–"),
+      el("td", "num", measured ? r.p99.toFixed(1) + " ms" : "–"), result, links);
+    return tr;
+  }));
+}
+
 // ---- Mods ----
 function buildMods() {
   $("#trueKeysDemoLaunch").onclick = () => run("trueKeysDemoLaunch");
@@ -1602,13 +1678,6 @@ function buildMods() {
   $("#viMpBrowse").onclick = () => run("viMpBrowse");
   localStorage.removeItem("viMpServer");
   $("#viMpSource").onclick = () => run("url", { url: "https://github.com/VI-MP/VI-MP" });
-  const sixMToggle = row(byKey.OMEGA_ENV_OMEGA_SIX_M, true);
-  sixMToggle.classList.add("inline");
-  $("#sixMToggle").replaceWith(sixMToggle);
-  $("#sixMInstall").onclick = () => run("sixMInstall");
-  $("#sixMOpen").onclick = () => run("sixMOpen");
-  $("#sixMRemove").onclick = () => run("sixMRemove");
-  $("#sixMSource").onclick = () => run("url", { url: "https://github.com/PlaySixM/launcher" });
   $("#revivedMpOpen").onclick = () => run("revivedMpOpen");
   $("#revivedMpInstall").onclick = () => run("revivedMpInstall");
   $("#revivedMpRemove").onclick = () => run("revivedMpRemove");
@@ -1798,6 +1867,17 @@ function renderSessions(list) {
     $("#sessionNote").textContent = "Base FPS, gameplay only. " + last.exit + "."
       + (last.partial ? " The log was incomplete: this covers only part of the session." : "");
   }
+  const tests = (last && last.tests) || [];
+  $("#sessionTests").hidden = !tests.length;
+  $("#sessionTestRows").replaceChildren(...tests.map(t => {
+    const tr = el("tr");
+    const name = t.name.replaceAll("_", " ");
+    tr.append(el("td", null, name.charAt(0).toUpperCase() + name.slice(1)),
+      el("td", "num", (t.ms > 0 ? "+" : "") + t.ms.toFixed(2) + " ms"), el("td", "num", t.off.toFixed(1)), el("td", "num", t.on.toFixed(1)),
+      el("td", null, t.verdict.charAt(0).toUpperCase() + t.verdict.slice(1)));
+    tr.title = t.rounds + " rounds, give or take " + t.error.toFixed(2) + " ms";
+    return tr;
+  }));
   $("#sessionSummary").textContent = "History: " + list.length + (list.length === 1 ? " session" : " sessions");
   $("#sessionRows").replaceChildren(...list.map(s => {
     const tr = el("tr");
@@ -1861,21 +1941,25 @@ $("#sessionCopy").onclick = () => {
 $("#sessionClear").onclick = () => confirmBox({ title: "Clear session history?", text: "Removes every saved session report of this player profile.",
   yes: "Clear history", danger: true, cmd: "sessionsClear" });
 
-/// Save backups on Home (Backend.SaveBackups.cs). The rows are built again only when they change.
+/// Save backups on the Saves page (Backend.SaveBackups.cs). The rows are built again only when they change.
 let saveBackupsKey = "";
 function renderSaveBackups(b) {
   const list = b.entries || [];
   const autosaves = b.autosaves || [];
   $("#saveBackupsOn").checked = raw("SaveBackupsOn") !== false;
   $("#keepAutosavesOn").checked = raw("KeepAutosavesOn") !== false;
-  $("#autosavesDrop").hidden = autosaves.length === 0;
-  $("#autosavesSummary").textContent = autosaves.length + (autosaves.length === 1 ? " autosave kept" : " autosaves kept");
+  // Five are kept per category, so the total is shown split by category.
+  const perMode = new Map();
+  for (const a of autosaves) perMode.set(a.modeLabel, (perMode.get(a.modeLabel) || 0) + 1);
+  $("#autosavesTable").hidden = autosaves.length === 0;
+  $("#autosavesSummary").textContent = autosaves.length === 0 ? "No autosaves kept yet."
+    : "Kept now: " + [...perMode].map(([label, n]) => label + " " + n).join(", ") + ".";
   $("#saveBackupsChip").textContent = b.restoring ? "Restoring…" : b.busy ? "Backing up…" : list.length ? "Last " + list[0].date : "No backups yet";
   $("#saveBackupsChip").className = "chip " + (list.length ? "good" : "");
   $("#saveBackupNow").disabled = !!b.busy;
   $("#saveBackupNow").classList.toggle("busy", !!b.busy && !b.restoring);
-  $("#saveBackupsDrop").hidden = list.length === 0;
-  $("#saveBackupsSummary").textContent = list.length + (list.length === 1 ? " backup" : " backups");
+  $("#saveBackupsTable").hidden = list.length === 0;
+  $("#saveBackupsSummary").textContent = list.length === 0 ? "No backups yet." : list.length + (list.length === 1 ? " backup" : " backups");
   const key = JSON.stringify([list, autosaves, b.canRestore]);
   if (key === saveBackupsKey) return;
   saveBackupsKey = key;
@@ -2089,18 +2173,6 @@ function renderState() {
     $("#viMpBrowse").disabled = !mp.canBrowse;
   }
 
-  const six = s.sixM || {};
-  $("#sixMCard").hidden = !s.sixM;
-  $("#sixMText").textContent = six.text || "";
-  $("#sixMChip").textContent = six.installed ? `Installed${six.version ? " " + six.version : ""}${six.on ? "" : " · off"}` : "Not installed";
-  $("#sixMChip").className = "chip " + (six.installed && six.on ? "good" : "");
-  $("#sixMOpen").hidden = !six.installed;
-  $("#sixMInstall").textContent = six.pending ? "Installing…" : six.installed ? "Reinstall" : "Install SixM";
-  $("#sixMInstall").disabled = !six.canInstall;
-  $("#sixMInstall").classList.toggle("busy", !!six.pending);
-  $("#sixMRemove").hidden = !six.installed;
-  $("#sixMRemove").disabled = !six.canRemove;
-  $("#sixMOpen").disabled = !six.canOpen;
   const revived = s.revivedMp || {};
   $("#revivedMpText").textContent = revived.text || "";
   $("#revivedMpChip").textContent = revived.installed ? [`Installed ${revived.version || ""}`.trim(), revived.on ? "" : "· off"].filter(Boolean).join(" ") : "Not installed";
@@ -2133,6 +2205,7 @@ function renderState() {
 
   renderPlaytime(s.playtime || {});
   renderSessions(s.sessions || []);
+  renderBenchmark(s.benchmark || {});
 
   renderSaveBackups(s.saveBackups || {});
   renderAchievements(s.achievements || {});
@@ -2326,6 +2399,7 @@ Promise.resolve().then(() => {
   buildPreviewGraphics();
   buildQualityPresets();
   buildMods();
+  buildBenchmark();
   buildSystem();
   show("home");
   return call("ready");
@@ -2363,6 +2437,7 @@ function mock(id, cmd, args) {
     state: { status: "Ready. Press F1 in game for the runner's menu.", canLaunch: true, gameValid: true, enabled: { trainer: true },
       sessions: [
         { id: "b", when: "27 Dec 2026, 20:10", minutes: 52, gameplay: 41.3, fps: 36.8, p99: 44.1, slowest: 27.4, exit: "Closed normally", runner: "V1160+2695e13", partial: false,
+          tests: [{ name: "skip_sky_rays", rounds: 34, ms: -1.21, error: 0.18, off: 31.0, on: 32.2, verdict: "faster on" }, { name: "fast_trace", rounds: 9, ms: 0.12, error: 0.4, off: 31.1, on: 31.0, verdict: "not clear yet" }],
           settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Hardware" }, { name: "Frame generation", value: "4x" }] },
         { id: "a", when: "26 Dec 2026, 18:02", minutes: 24, gameplay: 18.6, fps: 31.2, p99: 52.6, slowest: 22.9, exit: "Closed normally", runner: "V1152+39c5acd", partial: true,
           settings: [{ name: "Console profile", value: "Series X" }, { name: "Ray tracing", value: "Off" }, { name: "Frame generation", value: "4x" }] },

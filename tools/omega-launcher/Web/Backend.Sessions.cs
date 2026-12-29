@@ -36,6 +36,8 @@ internal sealed partial class Backend
         long seconds = (long)session.Clock.Elapsed.TotalSeconds;
         return Task.Run(() =>
         {
+            try { PlayLogs.Keep(Path.GetDirectoryName(log)!, log); }
+            catch (Exception e) { Trace.TraceWarning("Could not keep the play log: {0}", e.Message); }
             try
             {
                 if (SessionLogParser.Read(log) is not { } summary) return;
@@ -44,7 +46,8 @@ internal sealed partial class Backend
                 SessionHistory.Add(SessionReportsFile, new(session.At, seconds,
                     Math.Round(summary.GameplaySeconds / 60, 1), Math.Round(summary.AverageFps, 1),
                     Math.Round(summary.FrameTime99Ms, 1), Math.Round(summary.SlowestFps, 1), exit, session.Runner,
-                    summary.Over(SavedSessionSettings(session.Console)), summary.Partial));
+                    summary.Over(SavedSessionSettings(session.Console)), summary.Partial,
+                    summary.Tests.Length == 0 ? null : summary.Tests));
             }
             catch (Exception e)
             {
@@ -107,6 +110,10 @@ internal sealed partial class Backend
             runner = r.Runner,
             partial = r.Partial,
             settings = r.Settings.Rows().Select(row => new { name = row.Name, value = row.Value }).ToArray(),
+            tests = (r.Tests ?? []).Select(t => new
+            {
+                name = t.Name, rounds = t.Rounds, ms = t.Milliseconds, error = t.Error, off = t.OffFps, on = t.OnFps, verdict = t.Verdict,
+            }).ToArray(),
         }).ToArray();
         sessionsCache = (stamp, state);
         return state;

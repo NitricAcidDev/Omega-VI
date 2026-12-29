@@ -553,74 +553,44 @@ Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content fo
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
 Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
 
+// The Benchmark page's runs (Web/VirageRun.cs).
+{
+    var bench = new System.Diagnostics.ProcessStartInfo();
+    foreach (var (name, value) in new[] { ("OMEGA_CUSTOM_MODS_DIR", "x"), ("OMEGA_NATIVE_BINDS", "1"), ("LARP_NO_MODS", "1"),
+        ("LARP_FRAME_GENERATION", "2x"), ("LARP_XESS_FG", "2"), ("VIRAGE_OUTPUT", "x"), ("BENCHFLIGHT_RUNS", "9"),
+        ("LARP_MODS_DIR", "player"), ("LARP_DATA_DIR", "player"), ("OMEGA_GRAPHICS_FILE", "player"), ("LARP_RT", "hardware") })
+        bench.Environment[name] = value;
+    VirageRun.Apply(bench, "routes/city_60s.flight", 3, true, "Omega test", "mods", "data", "graphics", "run");
+    Check(!new[] { "OMEGA_CUSTOM_MODS_DIR", "OMEGA_NATIVE_BINDS", "LARP_NO_MODS", "LARP_FRAME_GENERATION", "LARP_XESS_FG",
+            "VIRAGE_OUTPUT", "BENCHFLIGHT_RUNS" }.Any(bench.Environment.ContainsKey) &&
+        bench.Environment["LARP_MODS_DIR"] == "mods" && bench.Environment["LARP_MODS_DIR_ONLY"] == "1" &&
+        bench.Environment["OMEGA_EXCLUSIVE_MODS"] == "1", "a benchmark loads VIrage and no other mod");
+    Check(bench.Environment["LARP_DATA_DIR"] == "data" && bench.Environment["OMEGA_GRAPHICS_FILE"] == "graphics" &&
+        bench.Environment["LARP_RT"] == "hardware", "a benchmark leaves the player's saves and settings file alone");
+    Check(bench.Environment["VIRAGE_AUTO"] == "1" && bench.Environment["VIRAGE_EXIT"] == "1" &&
+        bench.Environment["VIRAGE_RUNS"] == "3" && bench.Environment["VIRAGE_WARMUP_RUNS"] == "1" &&
+        bench.Environment["VIRAGE_SERIES_DIR"] == Path.Combine("run", "series"), "a benchmark starts, repeats and ends by itself");
+    Check(VirageRun.GraphicsChanges(false).SequenceEqual([("frame_generation", "off")]) &&
+        VirageRun.GraphicsChanges(true).Contains(("frame_rate", "uncapped")), "generated frames are never measured");
+
+    var pass = VirageRun.ReadPass("""{"route":{"name":"city_60s"},"runs_valid":3,"runs_planned":3,"metrics":{"avg_fps":{"mean":41.5},"low_1pct_avg_fps":{"mean":30.25},"p99_ms":{"mean":33.1}}}""");
+    Check(pass == new VirageRun.Pass("city_60s", 41.5, 30.25, 33.1, 3, 3), "a VIrage summary is read");
+    Check(VirageRun.ReadPass("{}") is null && VirageRun.ReadPass("[]") is null && VirageRun.ReadPass("x") is null &&
+        VirageRun.ReadPass("""{"metrics":{"avg_fps":null}}""") is null, "a summary without averages is no result");
+    Check(VirageRun.Disturbed("""{"comparability":{"system_cleanliness":"ELEVATED_BACKGROUND_LOAD"}}""") &&
+        !VirageRun.Disturbed("""{"comparability":{"system_cleanliness":"CLEAN"}}"""), "background load is reported");
+    Check(VirageRun.NamesTrack("""{"notes":["pass 1/2 of track a (track_sha256 ab12)"]}""", "ab12") &&
+        !VirageRun.NamesTrack("""{"notes":["pass 1/2 of track a (track_sha256 ab12)"]}""", "cd34"), "a result names its track");
+    Check(VirageRun.Failure(true, 0) is null && VirageRun.Failure(false, 0) is not null &&
+        VirageRun.Failure(true, 21) is not null && VirageRun.Failure(true, 22) is not null &&
+        VirageRun.Failure(true, -1073741819)!.Contains("0xC0000005"), "each way a benchmark can fail has its reason");
+    var manifest = System.Text.Json.Nodes.JsonNode.Parse(VirageRun.Manifest("V1",
+        new Dictionary<string, string> { ["upscaler"] = "dlss", ["output"] = "" }))!;
+    Check(manifest["port"]!.GetValue<string>() == "omega" && manifest["settings"]!.AsObject().Count == 1, "the port file lists the chosen settings");
+    Check(new VirageRun.Result("a", default, 1, true, true, "", "", "", "", "", []).Mean(p => p.Fps) == 0, "a run without passes has no average");
+}
+
 // Ordering: numeric per part, not text; v-prefix ignored; pre-releases below the release.
-// SixM selects the setup for the release tag and rejects untrusted or unverified assets.
-const string sixMSetupUrl = "https://github.com/PlaySixM/launcher/releases/download/v9.2.7/SixM-Setup-v9.2.7.exe";
-string sixMHash = new('a', 64);
-string SetupRelease(string url, string digest) => $$"""
-    {"tag_name":"v9.2.7","draft":false,"assets":[
-      {"name":"SixM-Setup-v9.2.7.exe","browser_download_url":"{{url}}","size":275537867,"digest":"{{digest}}"}]}
-    """;
-using (var release = System.Text.Json.JsonDocument.Parse(SetupRelease(sixMSetupUrl, "sha256:" + sixMHash)))
-    Check(SixMSetup.ReadAsset(release.RootElement) == (sixMSetupUrl, 275537867L, sixMHash), "SixM accepts a verified setup larger than 256 MiB");
-foreach (var (url, digest) in new[] { (sixMSetupUrl, "sha256:invalid"), ("https://example.org/setup.exe", "sha256:" + sixMHash) })
-{
-    using var release = System.Text.Json.JsonDocument.Parse(SetupRelease(url, digest));
-    bool rejected = false;
-    try { SixMSetup.ReadAsset(release.RootElement); }
-    catch (InvalidDataException) { rejected = true; }
-    Check(rejected, "SixM rejects setup without official URL and checksum");
-}
-
-Check(SixMSetup.ReleaseEndpoint("v9.2.7").EndsWith("/tags/v9.2.7", StringComparison.Ordinal), "SixM update requests the selected release");
-using (var release = System.Text.Json.JsonDocument.Parse(SetupRelease(sixMSetupUrl, "sha256:" + sixMHash)))
-{
-    bool mismatch = false;
-    try { SixMSetup.ReadAsset(release.RootElement, "v9.2.8"); }
-    catch (InvalidDataException) { mismatch = true; }
-    Check(mismatch, "SixM rejects a release that differs from the selected update");
-}
-const string publisherSetup = "https://downloads.sixm.win/releases/9.2.7.1/SixM%20Setup.exe";
-string PublisherPage(string url) => $$"""
-    <a href="{{url}}">Download SixM Setup.exe</a>
-    <code class="installer-checksum hash">{{sixMHash}}</code>
-    """;
-Check(SixMSetup.ReadPublisherAsset(PublisherPage(publisherSetup)) == (publisherSetup, sixMHash),
-      "SixM accepts the publisher's hotfix version and its checksum");
-bool rejectedPublisher = false;
-try { SixMSetup.ReadPublisherAsset(PublisherPage("https://example.org/SixM%20Setup.exe")); }
-catch (InvalidDataException) { rejectedPublisher = true; }
-Check(rejectedPublisher, "SixM publisher fallback rejects an unrelated host");
-Check(SixMSetup.ReadPublishedChecksum(sixMHash + "  SixM-Setup-v9.2.7.exe\n", "SixM-Setup-v9.2.7.exe") == sixMHash,
-      "SixM can validate the release checksum file without the GitHub API");
-Check(ModReleases.Compare("v0.2.43", "0.2.42") is > 0 &&
-      ModReleases.Compare("v0.2.43", "0.2.44") is < 0 &&
-      ModReleases.Compare("v0.2.43", "0.2.43") == 0, "SixM updates only older installations");
-
-var sixMConfig = System.Text.Json.Nodes.JsonNode.Parse("""
-    {"schema":1,"settings":{"start_with_windows":true,"unrelated":42},"next_install":2,
-      "active_install":"install-1","installs":[{"id":"install-1","name":"Installation 1","host":"custom","game_dir":"","host_dir":""}]}
-    """)!.AsObject();
-Check(SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\Runner", true, out bool usesOmega) &&
-      usesOmega && sixMConfig["active_install"]!.GetValue<string>() == "install-2" &&
-      sixMConfig["installs"]![1]!["host"]!.GetValue<string>() == "vodka" &&
-      sixMConfig["installs"]![1]!["game_dir"]!.GetValue<string>() == @"E:\Game" &&
-      sixMConfig["installs"]![1]!["host_dir"]!.GetValue<string>() == @"E:\Runner" &&
-      !sixMConfig["settings"]!["start_with_windows"]!.GetValue<bool>() &&
-      sixMConfig["settings"]!["unrelated"]!.GetValue<int>() == 42,
-      "SixM creates and selects an Omega profile and disables startup without touching unrelated settings");
-Check(!SixMProfile.Configure(sixMConfig, @"E:\Game", @"E:\Runner", false, out usesOmega) && usesOmega,
-      "SixM reopening the same Omega profile changes nothing");
-sixMConfig["active_install"] = "install-1";
-sixMConfig["installs"]![0]!["host"] = "larp";
-sixMConfig["installs"]![0]!["host_dir"] = @"E:\Larp";
-Check(SixMProfile.Configure(sixMConfig, @"E:\MovedGame", @"E:\NextRunner", false, out usesOmega) &&
-      !usesOmega && sixMConfig["active_install"]!.GetValue<string>() == "install-1" &&
-      sixMConfig["installs"]![0]!["host_dir"]!.GetValue<string>() == @"E:\Larp" &&
-      sixMConfig["installs"]![1]!["game_dir"]!.GetValue<string>() == @"E:\MovedGame" &&
-      sixMConfig["installs"]![1]!["host_dir"]!.GetValue<string>() == @"E:\NextRunner",
-      "SixM refreshes Omega's moved game and runner folders while preserving another host");
-
 Check(ModReleases.Compare("0.3.2", "0.3.10") < 0, "0.3.2 < 0.3.10");
 Check(ModReleases.Compare("v0.3.2", "0.3.2") == 0, "v-prefix ignored");
 Check(ModReleases.Compare("V1.0.0", "v0.99.99") > 0, "major wins");

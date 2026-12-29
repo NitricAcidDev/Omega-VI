@@ -11,6 +11,7 @@ const { measure } = require("../Measure-PlayLog.js");
     "the card's time by what ran (LARP_CARD_TIMES), per frame over 60 frames: graphics queue 3.00 ms in 2 kinds, compute queue 1.00 ms in 1 kinds, 0.0 marks not taken (list full); the heaviest as ms a frame (stretches a frame, the longest stretch in ms): between lists: a submission not yet sent 0.300 (1.0, 0.400); layer: RR guide conversion 0.200 (1.0, 0.250); the draws of all pipelines",
     "LARP_RR_RAW_STAMP_VERDICT matched=true raw=false",
     "LARP_RR_RAW_STAMP_VERDICT matched=false raw=false",
+    "LARP_RR_RAW_SUMMARY raw=900 fallback=3 mended=2 untraced=0 why=\"no copy: 3\"",
   ].map((l,i) => "2026-12-27T00:00:0"+i+".000000Z  INFO test: "+l);
   const r = await measure(log);
   assert.equal(r.gameplayProxy.fps.n, 1);
@@ -22,7 +23,8 @@ const { measure } = require("../Measure-PlayLog.js");
   assert.equal(r.cardMs.graphics.median, 3);
   assert.equal(r.reportedZonesMs["between lists: a submission not yet sent"].median, .3);
   assert.equal(r.reportedZonesMs["layer: RR guide conversion"].median, .2);
-  assert.equal(r.raw.fallback, 1);
+  assert.equal(r.raw.fallback, 4);
+  assert.equal(r.raw.mended, 2);
   assert.equal(r.raw.mismatch, 1);
   assert.equal((await measure(log, "2026-12-27T00:00:01", "2026-12-27T00:00:02")).lowDrawIncludingMenus.fps, null);
   console.log("Play log parser checks passed");

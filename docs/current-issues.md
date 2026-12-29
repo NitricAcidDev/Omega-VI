@@ -1,5 +1,20 @@
 # Omega VI current issues
 
+## Benchmark page (VIrage) has not flown in the game yet (28 December)
+
+The page was tested with a stand-in for the runner on isolated storage: the real
+VIrage 1.0.0 package installed from GitHub, a run with made-up frames passed
+VIrage's own verifier and was listed, and a refused start, **Stop** and an edited
+result each gave their message. The player's saves and settings kept their bytes.
+**No game was started.** To check with the owner's go:
+
+- **City flight**, one run. VIrage patches the title in memory as it starts and
+  compares every place byte by byte first. No constant in the runner's source
+  points at a place it writes, but only a real start proves it. Exit code 22 means
+  it refused; the run's `VIrage.log` names the place.
+- That the game closes by itself and the story saves are unchanged.
+- The full reference, whose 220 km/h part some runners cannot stream in time.
+
 ## Speed changes from the maintained fork (28 December)
 
 On branch `fps-vc`, installed for a test, **not seen in game, no frame rate measured, not on
@@ -19,7 +34,7 @@ restore** copy. The session card, comparison and bug report dialog were looked a
 checked with a real game run.** To check:
 
 - **Save backups** (`SaveBackups.cs`, `Web/Backend.SaveBackups.cs`): start Story and Sandbox once
-  each. A backup appears on Home and the start is not noticeably slower. Restore an older Story
+  each. A backup appears on the Saves page and the start is not noticeably slower. Restore an older Story
   backup and load it, then restore the **Before restore** one and load that.
 - **Last 5 autosaves** (`KeepNewAutosaves` and `RestoreAutosave` in `SaveBackups.cs`): the launcher
   looks for a new autosave every 3 seconds and copies it to `autosaves`. Play past two autosaves and
@@ -413,7 +428,7 @@ greyed them out. The scripts now travel inside the launcher. A built EXE
 outside any checkout, with empty storage and no Rust or Git on its path,
 installed Kerosene 0.14.5-alpha, Meritline 1.7.0, VI-MP 0.3.6 and ReVIvedMP
 0.1.169, removed all but Meritline, and updated a VI-MP install marked v0.3.0.
-SixM's install did not change and was not rerun. No game was started.
+No game was started.
 
 Still open: the Trailer Editor PR Test cannot be installed with Kerosene
 0.14.5-alpha, with or without a checkout. One hunk of PR 254 has no match in
@@ -780,21 +795,8 @@ in the world when a pipeline is needed that was not known.
 - Treat screenshots, captures and logs as evidence. Keep their raw files, game files and saves outside Git. Never assume a successful compile proves that gameplay is fixed.
 - Use existing logs and offline tests. The owner performs gameplay checks. Leave a running game alone, preserve saved settings and make visual changes easy to turn off for comparison.
 
-## SixM and optional runner changes need gameplay checks
+## Optional runner changes need gameplay checks
 
-With SixM and VI-MP enabled, the start menu could put SixM over ReVIvedMP
-because both adjacent multiplayer pairs were assigned to the same row.
-Patch 168 groups tiles into disjoint rows. Check all three tiles in game.
-The SixM tile appears only for an enabled, installed launcher.
-SixM refused the generic Custom host because it had no runtime readiness
-or spawn capability. SixM's official preparation succeeded with an isolated
-copy of Omega in the external host layout and created a separate saves folder.
-SixM classified the copy as an unreviewed custom build. Open SixM from
-Omega to select the staged fork and the game folder, then Prepare in SixM.
-A configured supported installation stays selected. The remaining check is
-a real join with the prepared Omega host, including runtime readiness,
-spawn, save isolation and F2–F6. No game was launched in the Prepare test.
-See the [SixM player guide](https://sixm.win/docs/player-alpha/).
 In offline play, check SafeExit's close
 prompt and save flow with ViceHook available, and check the simulation
 option at low frame rates with the switch on and off.

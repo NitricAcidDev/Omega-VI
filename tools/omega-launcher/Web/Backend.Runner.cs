@@ -142,6 +142,9 @@ internal sealed partial class Backend
     {
         InitializeDefaultSettings();
         RunnerEnvironment.Apply(start, fileValues);
+        // The owner's own builds measure their switches while the game is played, unless turned off.
+        if (Launcher.IsDeveloper && !fileValues.ContainsKey("OMEGA_ENV_OMEGA_PLAY_TEST"))
+            start.Environment.TryAdd("OMEGA_PLAY_TEST", "1");
         // The runner gives LARP_RR precedence over its settings file. On the first-run
         // defaults, or a choice saved as Omega FPS, let the explicit Off reach the runner.
         if (fileValues.GetValueOrDefault(QualitySelectionKey) is DefaultSelection or "fps" &&
@@ -190,7 +193,7 @@ internal sealed partial class Backend
     }
 
     private bool LaunchIdle => !launchPending && !installingRunner && !kerosenePending && !viMpPending &&
-        !keroseneMultiPending && !meritlinePending && !revivedMpPending && !sixMPending && !RestoringSaves;
+        !keroseneMultiPending && !meritlinePending && !revivedMpPending && !viragePending && !RestoringSaves;
 
     private static object? SetPreviewGraphics(JsonObject args)
     {
@@ -255,7 +258,7 @@ internal sealed partial class Backend
 
     private object? LaunchPreview(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
-        bool soloSandbox = false, bool singleDirect = false)
+        bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null)
     {
         string? exe = GamePath();
         string? runner = PreviewRunnerExe();
@@ -314,7 +317,6 @@ internal sealed partial class Backend
         start.Environment["OMEGA_PREVIEW_VI_MP"] = viMp ? "1" : "0";
         start.Environment["OMEGA_PREVIEW_KEROSENE_MP"] = coOpReady ? "1" : "0";
         start.Environment["OMEGA_SANDBOX_AVAILABLE"] = "0";
-        start.Environment["OMEGA_SIX_M_TILE"] = SixMEnabled && SixMExecutable() is not null ? "1" : "0";
         start.Environment["OMEGA_OFFLINE_SESSION"] = storyStart && !viMpBrowser ? "1" : "0";
         start.Environment["OMEGA_SESSION_MULTIPLAYER"] = viMpBrowser ? "1" : "0";
         // ReVIvedMP opens Host or Join after the runner closes.
@@ -466,8 +468,13 @@ internal sealed partial class Backend
             _ = TrackShaders(start);
             return null;
         }
-        // Single player only: a multiplayer session never has VISE beside the runner.
-        if (PrepareVise(slot, storyStart && !viMp) is { } viseError) return new { toast = viseError };
+        // Single player only: a multiplayer session or a benchmark never has VISE beside the runner.
+        if (PrepareVise(slot, storyStart && !viMp && benchmark is null) is { } viseError) return new { toast = viseError };
+        if (benchmark is not null)
+        {
+            _ = TrackBenchmark(start, benchmark, exe, catalog);
+            return null;
+        }
         // Omega's own native keys (runner\native-input, built beside the runner): Story only.
         if (storyStart && !viMp && HasNativeKeys(slot))
         {
