@@ -1563,6 +1563,13 @@ fn mark(api: Backend, frame: u64, kind: Kind) {
     }
 }
 
+/// The sleep through Streamline, for measuring while the game is played
+/// (`crate::playtest`): off, a tick starts without waiting for the card,
+/// which can feed it sooner and adds input delay. `OMEGA_REFLEX_SLEEP=0`
+/// turns it off for a whole run. Only where `LARP_SL_REFLEX_SLEEP` asks
+/// for nothing.
+static PLAY_SLEEP: crate::playtest::Trial = crate::playtest::Trial::live("reflex-sleep", "OMEGA_REFLEX_SLEEP", true);
+
 /// [`Frames::pace`] as things stand: the activation, `None` with the mode
 /// off, and whether its ticks sleep.
 fn pace_now(api: &Api) -> (Option<u64>, bool) {
@@ -1579,7 +1586,10 @@ fn pace_now(api: &Api) -> (Option<u64>, bool) {
 pub fn tick_begin() {
     let Some(api) = api() else { return };
     let (activation, sleeps) = match api {
-        Backend::Streamline => (frames().tick_activation(), sl_sleep_now()),
+        Backend::Streamline => {
+            let sleeps = sl_sleep_now() && (sl_sleep_policy() != SlSleep::Auto || PLAY_SLEEP.on());
+            (frames().tick_activation(), sleeps)
+        }
         Backend::Nvapi(api) => pace_now(api),
     };
     let Some(activation) = activation else { return };

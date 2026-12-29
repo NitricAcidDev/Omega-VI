@@ -108,6 +108,10 @@
       <p class="muted small" id="sessionEmpty">Play for at least a minute and close the game: the frame rates of the run appear here.</p>
       <div class="session-stats" id="sessionStats" hidden></div>
       <p class="muted small" id="sessionNote" hidden></p>
+      <div id="sessionTests" hidden>
+        <p class="muted small">Measured while you played: each change was turned off and on in turn. Minus is time saved on every rendered frame.</p>
+        <table class="runs"><thead><tr><th>Change</th><th class="num">Time a frame</th><th class="num">Base FPS off</th><th class="num">Base FPS on</th><th>Result</th></tr></thead><tbody id="sessionTestRows"></tbody></table>
+      </div>
       <details class="playtime-drop" id="sessionDrop" hidden>
         <summary><span id="sessionSummary">History</span><span class="chev">›</span></summary>
         <p class="muted small">Tick two sessions to compare them.</p>
