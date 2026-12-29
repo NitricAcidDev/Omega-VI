@@ -174,6 +174,109 @@ static RAW_THREAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 const RAW_OWNER_TIMER: usize = 1;
 const RAW_OWNER_CHECK_MS: u32 = 1000;
 
+/// The host's gyro: writes the view's degrees (left, up) since the last call;
+/// a null argument says the look is hooked.
+pub type GyroSource = unsafe extern "C" fn(*mut [f32; 2]);
+static GYRO_SOURCE: AtomicUsize = AtomicUsize::new(0);
+/// The degrees of this engine tick, which a second camera gets too.
+static GYRO_LATCH: std::sync::Mutex<GyroLatch> = std::sync::Mutex::new(GyroLatch::NEW);
+
+/// Keeps the host's gyro source. Call before the title runs.
+pub fn set_gyro_source(source: GyroSource) {
+    GYRO_SOURCE.store(source as usize, Ordering::Release);
+}
+
+fn gyro_source() -> Option<GyroSource> {
+    let at = GYRO_SOURCE.load(Ordering::Acquire);
+    // SAFETY: only [`set_gyro_source`] stores a non-zero value, a `GyroSource`.
+    (at != 0).then(|| unsafe { std::mem::transmute::<usize, GyroSource>(at) })
+}
+
+struct GyroLatch {
+    block: usize,
+    us: u64,
+    ms: u32,
+    degrees: [f32; 2],
+}
+
+impl GyroLatch {
+    const NEW: Self = Self { block: 0, us: 0, ms: 0, degrees: [0.0; 2] };
+
+    /// The degrees for this look on `block`: the tick's own for a second
+    /// camera, else what `take` gives, dropped after a gap with no look.
+    fn step(&mut self, block: usize, now: u64, engine_ms: u32, take: impl FnOnce() -> [f32; 2]) -> [f32; 2] {
+        if share_latched(self.block, block, self.us, now, self.ms, engine_ms) {
+            return self.degrees;
+        }
+        let gap = now.saturating_sub(self.us);
+        let taken = take();
+        let degrees = if self.us == 0 || gap >= MINIGAME_LOCK_US { [0.0; 2] } else { taken };
+        *self = Self { block, us: now, ms: engine_ms, degrees };
+        degrees
+    }
+}
+
+/// Heading and pitch after `degrees` (left, up) at the zoom scales.
+fn gyro_turn(look: [f32; 2], degrees: [f32; 2], zoom: [f32; 2]) -> [f32; 2] {
+    std::array::from_fn(|i| {
+        let by = degrees[i].to_radians() * zoom[i];
+        if look[i].is_finite() { look[i] + by } else { by }
+    })
+}
+
+/// Adds the host gyro's degrees to `block`'s heading and pitch.
+///
+/// # Safety
+/// `block` is a live `LookInputBlock`.
+unsafe fn add_gyro(block: u64, engine_ms: u32) {
+    let Some(source) = gyro_source() else { return };
+    let degrees = GYRO_LATCH.lock().unwrap_or_else(|e| e.into_inner()).step(block as usize, now_us(), engine_ms, || {
+        let mut degrees = [0.0f32; 2];
+        // SAFETY: room for two values.
+        unsafe { source(&mut degrees) };
+        if menu_or_paused().is_some() { [0.0; 2] } else { degrees }
+    });
+    if degrees == [0.0; 2] || degrees.iter().any(|v| !v.is_finite()) {
+        return;
+    }
+    // SAFETY: the caller's block; the fields the mouse writes.
+    unsafe {
+        let zoom = |at: usize| {
+            let z = (block as *const u8).add(at).cast::<f32>().read_unaligned();
+            if z.is_finite() && (0.02..=2.0).contains(&z) { z } else { 1.0 }
+        };
+        let zoom = [zoom(0x30), zoom(0x34)];
+        let look = (block as *mut [f32; 2]).read_unaligned();
+        (block as *mut [f32; 2]).write_unaligned(gyro_turn(look, degrees, zoom));
+        (block as *mut u8).add(0x8c).cast::<f32>().write_unaligned(1.0);
+        (block as *mut u8).add(0x90).cast::<u32>().write_unaligned(engine_ms);
+        (block as *mut u8).add(0x94).write(1);
+    }
+}
+
+#[cfg(test)]
+mod gyro_tests {
+    use super::*;
+
+    #[test]
+    fn a_second_camera_gets_the_ticks_degrees_and_a_gap_drops_them() {
+        let mut latch = GyroLatch::NEW;
+        // The first look has no look before it.
+        assert_eq!(latch.step(1, 1_000, 10, || [1.0, 1.0]), [0.0; 2]);
+        assert_eq!(latch.step(1, 9_000, 18, || [2.0, 1.0]), [2.0, 1.0]);
+        assert_eq!(latch.step(2, 9_200, 18, || panic!("latched")), [2.0, 1.0]);
+        assert_eq!(latch.step(1, 17_000, 26, || [4.0, 0.0]), [4.0, 0.0]);
+        assert_eq!(latch.step(1, 17_000 + MINIGAME_LOCK_US, 300, || [9.0, 9.0]), [0.0; 2]);
+    }
+
+    #[test]
+    fn degrees_turn_the_look_by_the_zoom() {
+        let out = gyro_turn([0.5, f32::NAN], [90.0, -45.0], [1.0, 0.5]);
+        assert!((out[0] - (0.5 + std::f32::consts::FRAC_PI_2)).abs() < 1e-6);
+        assert!((out[1] + std::f32::consts::FRAC_PI_8).abs() < 1e-6);
+    }
+}
+
 thread_local! {
     /// Active `look_pull` calls on this thread: (real return, block).
     static LOOK_CALLS: RefCell<Vec<(u64, u64)>> = const { RefCell::new(Vec::new()) };
@@ -560,6 +663,10 @@ pub unsafe fn install(base: usize, sensitivity: Option<f32>, invert_y: bool, men
                 "mouse aiming: 1:1 through the title's look (released on its menus, F10 and the weapon wheel)"
             );
             start_raw_input_thread();
+            if let Some(source) = gyro_source() {
+                // SAFETY: a null argument only says the look is hooked.
+                unsafe { source(std::ptr::null_mut()) };
+            }
             // SAFETY: as this function.
             if menus {
                 unsafe { install_menus(base) };
@@ -656,6 +763,9 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
         // SAFETY: the look block the function just filled.
         unsafe { (block as *mut [f32; 2]).write_unaligned([0.0; 2]) };
     }
+
+    // SAFETY: `block` is the live `LookInputBlock` the look just filled.
+    let _ = std::panic::catch_unwind(|| unsafe { add_gyro(block, now_ms) });
 
     let sens = f32::from_bits(SENS_BITS.load(Ordering::Relaxed));
     // SAFETY: these are the two look scales in the live LookInputBlock.
