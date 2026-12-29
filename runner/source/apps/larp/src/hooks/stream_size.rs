@@ -7,11 +7,12 @@
 //!
 //! Here the streaming is told the console's height when the picture has fewer lines. Nothing is
 //! drawn at another size, and no setting changes. A picture with 1440 lines or more is left as it
-//! is, and so are small views (mirrors, screens in the world) and every view while the card's
-//! memory is short. `OMEGA_CONSOLE_STREAM_SIZE=0` turns it off; a number is the height to use.
+//! is, and so are small views (mirrors, screens in the world). When the card's memory gets short
+//! (streaming pressure 2 or more) every view keeps its own size until memory has been free again for
+//! [`CALM_FRAMES`]: the pressure's own thinning comes first, and the two do not take turns. `OMEGA_CONSOLE_STREAM_SIZE=0` turns it off; a number is the height to use.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Lines the Series X version draws.
 const CONSOLE_LINES: u32 = 1440;
@@ -29,6 +30,18 @@ struct Place {
 static PLACE: OnceLock<Place> = OnceLock::new();
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static SAID: AtomicU64 = AtomicU64::new(0);
+/// Calm frames left before the console's size is told again, after a shortage of card memory.
+static WAIT: AtomicU32 = AtomicU32::new(0);
+const CALM_FRAMES: u32 = 1800;
+
+/// [`WAIT`] after a frame with streaming pressure `level`.
+fn wait_after(wait: u32, level: u32) -> u32 {
+    match level {
+        0 => wait.saturating_sub(1),
+        1 => wait,
+        _ => CALM_FRAMES,
+    }
+}
 
 /// The switch: none for off, else the lines to count at least.
 fn lines(value: Option<&str>) -> Option<u32> {
@@ -72,11 +85,12 @@ extern "system" fn scale(fov: f32, width: u32, height: u32) -> f32 {
         )
     };
     let real = (width, height);
-    let told = if larp_hle::cardmem::pressure_level() == 0 {
-        counted(real, main_width, aspect, bias, p.lines)
-    } else {
-        real
-    };
+    // Only a guide: two views at once may each count a frame.
+    if width == main_width {
+        let wait = wait_after(WAIT.load(Ordering::Relaxed), larp_hle::cardmem::pressure_level());
+        WAIT.store(wait, Ordering::Relaxed);
+    }
+    let told = if WAIT.load(Ordering::Relaxed) == 0 { counted(real, main_width, aspect, bias, p.lines) } else { real };
     if width == main_width {
         larp_gpu::arrival::view(real, told);
         let key = u64::from(width) << 48 | u64::from(height) << 32 | u64::from(told.0) << 16 | u64::from(told.1);
@@ -128,6 +142,15 @@ mod tests {
         assert_eq!(counted((2048, 2048), 1280, WIDE, 0.0, 1440), (2048, 2048));
         assert_eq!(counted((0, 0), 0, f32::NAN, 0.0, 1440), (0, 0));
         assert_eq!(counted((1280, 720), 1280, f32::NAN, 0.0, 1440), (1280, 720));
+    }
+
+    #[test]
+    fn short_memory_keeps_the_real_size_until_it_has_been_calm() {
+        assert_eq!(wait_after(0, 0), 0);
+        assert_eq!(wait_after(0, 1), 0);
+        assert_eq!(wait_after(0, 2), CALM_FRAMES);
+        assert_eq!(wait_after(CALM_FRAMES, 1), CALM_FRAMES);
+        assert_eq!((0..CALM_FRAMES).fold(CALM_FRAMES, |w, _| wait_after(w, 0)), 0);
     }
 
     #[test]
