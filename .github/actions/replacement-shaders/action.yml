@@ -1,0 +1,28 @@
+name: Replacement shaders
+description: Reuse the runner's compiled replacement shaders while their sources and compiler are the same.
+
+runs:
+  using: composite
+  steps:
+    # The compiler that runner/source/apps/larp/build.rs picks. Leftovers from another cache go,
+    # so that only shaders of this key are saved or packaged.
+    - id: compiler
+      shell: pwsh
+      run: |
+        Remove-Item runner/source/target/shader-replace -Recurse -Force -ErrorAction Ignore
+        $dxc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory | Sort-Object Name |
+          ForEach-Object { Join-Path $_.FullName 'x64\dxc.exe' } | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -Last 1
+        if (!$dxc) { throw 'The Windows SDK shader compiler was not found.' }
+        $files = Get-ChildItem (Split-Path $dxc) -File | Where-Object Name -In 'dxc.exe', 'dxcompiler.dll', 'dxil.dll' | Sort-Object Name
+        "id=$(-join ($files | ForEach-Object { (Get-FileHash $_).Hash.Substring(0, 12) }))" >> $env:GITHUB_OUTPUT
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: runner/source/target/shader-replace
+        key: omega-shaders-v1-${{ steps.compiler.outputs.id }}-${{ hashFiles('runner/source/shaders/**', 'runner/source/apps/larp/build.rs', 'runner/source/apps/larp/build_support/**') }}
+    # The build script compares dates, and a checkout dates every source file now.
+    - if: steps.cache.outputs.cache-hit == 'true'
+      shell: pwsh
+      run: |
+        $now = Get-Date
+        Get-ChildItem runner/source/target/shader-replace -File -Recurse | ForEach-Object { $_.LastWriteTime = $now }
