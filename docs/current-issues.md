@@ -1,5 +1,41 @@
 # Omega VI current issues
 
+## Test build for 40 raw FPS and a console-level picture (29 December)
+
+On local branch `combined`. Its second version (V1291) was played for 90 minutes without a crash.
+What came after it has **not been seen in game**. Most parts have a switch.
+
+| Part | What it does | Known so far | Switch |
+| --- | --- | --- | --- |
+| Raw reflections, solid surfaces | Every frame keeps its own ray words. Before, the cull of water or glass could take those of the opaque pass, and about 2 % of frames showed the frame before (the flicker) | 0 such frames in 90 minutes, 2,904 the evening before. Water is separate, see below | `LARP_RR_RAW_SUMMARY` lines count them |
+| Water and glass that miss their ray | Take only what a visible neighbour has | Not judged on its own | `OMEGA_RAW_VISIBLE_WATER_TAPS=0`, `OMEGA_RAW_VISIBLE_GLASS_TAPS=0` |
+| Late people, models and textures | The title loads detail by the size of its picture, so at 1280x720 it loads from half the console's distance and draws from the full one. Both now go by the console's 1440 lines | The first try did nothing under DLSS (its mip bias already filled the value). The corrected one is unplayed: watch card memory and FPS | `OMEGA_CONSOLE_STREAM_SIZE=0` |
+| Petrol trails | Visible to 200 m. The title hides them from 48 m on and wholly at 60 m, on the console too, and deletes a trail nobody sees | Unplayed. Fire along a long trail is not tested | `OMEGA_LONG_FUEL_TRAILS=0`, or 60 to 400 metres |
+| PS5 Pro preset | No longer lowers volumetrics and water quality below the title's own value | Pick another preset and then PS5 Pro again to get the new values | Rows in the menu |
+| Frame generation and VSync | Fewer generated frames when VSync would otherwise hold the raw rate down | Runs. No raw FPS gain measured on its own | `OMEGA_FG_REFRESH=0` |
+| Present on its own queue | The card can work on the next frame while frame generation holds the present | 0.9 ± 0.3 ms a frame less after four rounds, not settled. Off unless a play test runs it | `OMEGA_PRESENT_QUEUE=0`, `OMEGA_PRESENT_OVERLAP=1` |
+| Gyro aiming | Turning a pad with motion sensors turns the view while aiming | Unit tests only, no real pad tried. Off by default. That the phone in hand is recognised is a guess | `OMEGA_GYRO=0`, `OMEGA_GYRO_PHONE=0` |
+
+**Play tests.** A switch can be measured while the game is simply played: `larp_gpu::playtest`
+turns it off, on, on and off within about 20 seconds, so both sides see the same place, and logs a
+`play test: round` line with the difference so far and its error. A difference is called one after
+eight rounds, once it is 2.5 times its error. The launcher keeps the last 12 play logs and shows
+the result on Home. A build made with `OMEGA_PLAY_TEST_DEFAULT` set measures by itself, others need
+`OMEGA_PLAY_TEST=1`.
+
+Still open:
+
+- **Textures wait in the layer's own read queue.** In bursts (a fast drive, a turn into a new
+  street) a texture waits 0.1 s in the middle and up to 0.4 s, while its read and unpacking take
+  almost nothing. `texture arrival` lines show it.
+- **Water still flickers and looks fuzzy with raw reflections.** Raw turns off the title's own
+  filter, and Ray Reconstruction was told the sky's distance for every water ray. A fix is being
+  tested.
+- **Shadows appearing late in flight** are not explained. All four cascades were drawn in every
+  frame, to 159 m (`shadow watch` lines). Ray traced instances whose structure is not built yet are
+  left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.
+- **Hitches.** 117 frames of 60 ms or more in 84 minutes, 95 of them mostly `thin_wait_ms`.
+
 ## Benchmark page (VIrage) has not flown in the game yet (28 December)
 
 The page was tested with a stand-in for the runner on isolated storage: the real

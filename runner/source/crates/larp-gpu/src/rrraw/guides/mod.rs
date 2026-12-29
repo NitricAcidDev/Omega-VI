@@ -274,7 +274,7 @@ fn make_target(render: [u32; 2], format: DXGI_FORMAT) -> Result<ID3D12Resource, 
     Ok(resource)
 }
 
-const SURFACE: &str = r#"
+pub(super) const SURFACE: &str = r#"
 float3 env_brdf(float3 f0, float alpha, float ndotv) {
     ndotv = abs(ndotv);
     float4 x = float4(1.0, ndotv, ndotv * ndotv, ndotv * ndotv * ndotv);

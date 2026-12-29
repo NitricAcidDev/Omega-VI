@@ -2734,6 +2734,71 @@ fn direct_slab_uploads_preserve_adjacent_objects_and_descriptor_bounds() {
     });
 }
 
+#[cfg(test)]
+#[test]
+#[ignore = "requires a D3D12 adapter with GPU_UPLOAD support"]
+fn an_object_the_cpu_maps_shows_each_close_and_leaves_no_bytes_behind() {
+    use crate::bufobj::{Heap, Object, Sent};
+    use crate::directslab::{ALIGN, tests};
+    use windows::Win32::Graphics::Direct3D12::{D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_GPU_UPLOAD};
+
+    /// Takes a slot of 1 MiB, with 4 KiB of it behind the object's bytes.
+    const LEN: usize = 680 * ALIGN as usize;
+    fn mapped(bytes: &[u8]) -> Arc<Shadow> {
+        let object = Object::new(bytes.as_ptr() as usize, bytes.len(), 0, 0, Heap::Coherent, false, false);
+        let shadow = Arc::new(Shadow::uploaded_copy(object).expect("uploaded copy"));
+        assert!(shadow.object_direct.is_some() && shadow.direct_slab.is_none() && shadow.slab.is_some());
+        shadow
+    }
+    tests::isolated_gpu_test_with("0", "1", |host| {
+        let mut bytes = vec![0x35u8; LEN];
+        let shadow = mapped(&bytes);
+        let mut heap = D3D12_HEAP_PROPERTIES::default();
+        // SAFETY: a live buffer.
+        unsafe { shadow.buffer.GetHeapProperties(Some(&mut heap), None) }.unwrap();
+        assert_eq!(heap.Type, D3D12_HEAP_TYPE_GPU_UPLOAD);
+        let shows = |shadow: &Shadow, byte: u8| {
+            tests::gpu_reads_pattern(host, &shadow.buffer, 0, byte);
+            tests::gpu_reads_pattern(host, &shadow.buffer, shadow.len - ALIGN, byte);
+        };
+        objdirect::begin(&shadow, Sent::First).expect("nothing is in flight").finish();
+        assert!(!owned_sends_waiting(), "no copy for a write in place");
+        shows(&shadow, 0x35);
+        tests::gpu_reads_pattern(host, &shadow.buffer, LEN as u64, 0);
+        // A close, whichever way it goes, then one that must be a copy, with
+        // later bytes behind it before anything ran: the newest are shown.
+        for (byte, copied) in [(0xa7, false), (0x11, true), (0x22, false)] {
+            bytes.fill(byte);
+            if copied {
+                close_off_lock(&shadow, Upload::Written);
+                assert!(owned_sends_waiting());
+                bytes.fill(byte + 1);
+                owned_upload(shadow.clone(), Upload::Written);
+                shows(&shadow, byte + 1);
+            } else {
+                owned_upload(shadow.clone(), Upload::Written);
+                assert!(!owned_sends_waiting(), "the copy before it has run");
+                shows(&shadow, byte);
+            }
+        }
+        // The heap's other seven slots, then the first one again, for a shorter object.
+        let others: Vec<_> = (0..7).map(|_| mapped(&bytes)).collect();
+        assert!(others.iter().all(|other| other.gpu != shadow.gpu));
+        let at = shadow.gpu;
+        drop(shadow);
+        for _ in 0..3 {
+            tests::finish_submission(host);
+        }
+        let shorter = vec![0x44u8; LEN - 4 * ALIGN as usize];
+        let again = mapped(&shorter);
+        assert_eq!(again.gpu, at, "the slot is used again");
+        objdirect::begin(&again, Sent::First).expect("nothing is in flight").finish();
+        shows(&again, 0x44);
+        tests::gpu_reads_pattern(host, &again.buffer, shorter.len() as u64, 0);
+        tests::gpu_reads_pattern(host, &again.buffer, LEN as u64 - ALIGN, 0);
+    });
+}
+
 impl Shadow {
     /// The host GPU address of a title address inside the buffer.
     pub(crate) fn gpu(&self, address: u64) -> u64 {
@@ -3297,10 +3362,11 @@ impl Shadow {
     /// apart from the copies of memory the GPU owns.
     fn uploaded_copy(object: Arc<crate::bufobj::Object>) -> Option<Shadow> {
         let (start, len) = (object.start as u64, object.len as u64);
-        // The opt-in in-place writer requires a private mapping based at
-        // zero. Never give objdirect a mapping of the entire shared slab.
+        // The in-place writer requires a private mapping based at zero.
+        // Never give objdirect a mapping of the entire shared slab: the few
+        // bytes of a small object that has a slice go up as copies.
         let in_place = crate::bufobj::direct_wanted();
-        let mut shadow = if !in_place && len <= crate::directslab::MAX_PAYLOAD
+        let mut shadow = if len <= crate::directslab::MAX_PAYLOAD
             && crate::regions::pool_at(object.start).is_none()
             && let Some(slice) = crate::directslab::alloc(
                 crate::directslab::PoolKind::Uploaded,
@@ -3311,13 +3377,9 @@ impl Shadow {
             Self::direct_copy(start, len, slice)
         } else {
             let size = len.next_multiple_of(1 << 16);
-            let direct = if in_place {
-                host()?.card_mapped_buffer_as(crate::hostmem::Pool::Copies, size, true).filter(|(_, map)| !map.is_null())
-            } else {
-                None
-            };
+            let direct = if in_place { crate::ownedslab::mapped_buffer(len, size) } else { None };
             let (buffer, object_direct, slab) = match direct {
-                Some((buffer, map)) => (buffer, Some(Box::new(objdirect::Direct::new(map))), None),
+                Some((buffer, map, placed)) => (buffer, Some(Box::new(objdirect::Direct::new(map))), placed),
                 None => match crate::ownedslab::shadow_buffer(size, false) {
                     Some((buffer, placed)) => (buffer, None, Some(placed)),
                     None => (host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?, None, None),
@@ -5994,10 +6056,14 @@ fn first_sends(
 ///
 /// The cut, the read and the queueing stay one section of the lock, a
 /// later upload holding later bytes, for a first upload (which nests the
-/// table's lock, [`first_sends`]), for a readback object (its bytes are
-/// hashed beside in the order they are queued) and for a copy written in
-/// place (`LARP_OBJECT_DIRECT`, whose queued fallback waits for the write
-/// in place under the lock).
+/// table's lock, [`first_sends`]) and for a readback object (its bytes are
+/// hashed beside in the order they are queued).
+///
+/// A copy written in place (`LARP_OBJECT_DIRECT`) whose close cannot be goes
+/// the same way as any other: its mark says pending from the cut on, so no
+/// close behind it is written in place before the upload has run, and the
+/// read waits for a write in place still under way ([`fill`]), which takes
+/// neither lock of these.
 fn owned_upload(shadow: Arc<Shadow>, why: Upload) {
     // `LARP_OBJECT_DIRECT`: a close's bytes written in place where the marks
     // allow it (falls through to the queued upload otherwise).
@@ -6008,7 +6074,7 @@ fn owned_upload(shadow: Arc<Shadow>, why: Upload) {
         write.finish();
         return;
     }
-    if matches!(why, Upload::Written) && shadow.object_direct.is_none() && shadow.readback.is_none() && copy_off_lock() {
+    if matches!(why, Upload::Written) && shadow.readback.is_none() && copy_off_lock() {
         return close_off_lock(&shadow, why);
     }
     let mut made: Option<crate::staging::Made> = None;
@@ -6062,7 +6128,9 @@ fn close_off_lock(shadow: &Arc<Shadow>, why: Upload) {
     // `LARP_UNLOCK_SKIP_UNCHANGED`: a buffer object whose bytes are those
     // its newest upload carried sends nothing, and takes no lock of the
     // uploads.
-    let look = unchanged::look(shadow);
+    // Not for a copy written in place: such a write has no number among its
+    // uploads.
+    let look = if shadow.object_direct.is_some() { unchanged::Look::Plain } else { unchanged::look(shadow) };
     if matches!(look, unchanged::Look::Probe) && unchanged::same(shadow) {
         return;
     }

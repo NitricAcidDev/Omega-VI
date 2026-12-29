@@ -2849,6 +2849,14 @@ static COPY_BACK: [std::sync::atomic::AtomicU64; 2] =
 /// readbacks and frame generation. Helper uploads share the next mark.
 static CARD_CLOCK_US: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 
+/// The first of [`CARD_CLOCK_US`] since the start: microseconds without
+/// anything of ours for the card to do (`crate::playtest`).
+static CARD_STILL_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Of it, since the last line: ended by the first submission behind a present,
+/// so between two frames. The rest is inside one.
+static CARD_STILL_BETWEEN_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Of the thread that holds the submission lock: the microseconds it has
 /// worked so far (preparing, copying back; not its waits for the card), and
 /// since when it works now ([`now_us`] plus one; 0: it does not).
@@ -2931,6 +2939,8 @@ struct ClockState {
     /// While both have something sent and not run and neither stands at a
     /// wait for the other: since when.
     both: Option<std::time::Instant>,
+    /// Nothing was sent since the last present ([`Host::card_presents`]).
+    presented: bool,
 }
 
 impl ClockState {
@@ -2943,18 +2953,35 @@ impl ClockState {
             watched: [false; 2],
             held: [None; 2],
             both: None,
+            presented: false,
         }
     }
 
     fn sent_at(&mut self, queue: usize, mark: ClockMark) {
         self.sent[queue] = mark;
+        let between = std::mem::take(&mut self.presented);
         if self.idle[queue].take().is_some() {
             if let Some((since, worked_then)) = self.none.take() {
-                CARD_CLOCK_US[0].fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
+                let still = since.elapsed().as_micros() as u64;
+                CARD_CLOCK_US[0].fetch_add(still, Ordering::Relaxed);
+                CARD_STILL_US.fetch_add(still, Ordering::Relaxed);
+                if between {
+                    CARD_STILL_BETWEEN_US.fetch_add(still, Ordering::Relaxed);
+                }
                 CARD_CLOCK_US[1].fetch_add(worked().saturating_sub(worked_then), Ordering::Relaxed);
             }
             clock_both(self);
         }
+    }
+
+    /// The card also works until `mark` on a queue that is not one of the two
+    /// (the presents', `crate::presentqueue`). Where `queue` has something of
+    /// its own to run, its watcher asks for that when it is done.
+    fn also_busy(&mut self, queue: usize, mark: ClockMark) {
+        if self.idle[queue].is_some() {
+            self.sent_at(queue, mark);
+        }
+        self.presented = true;
     }
 
     /// The clock is on again after sends it did not see. Whether the card
@@ -3053,6 +3080,19 @@ fn card_clock_counts_a_queue_as_busy_until_its_fence_is_confirmed() {
     assert!(state.idle[0].is_none() && state.none.is_none());
     state.landed(0, &ClockMark::Host(2), true);
     assert!(state.idle[0].is_some() && state.none.is_some());
+}
+
+#[test]
+fn a_present_ends_the_cards_idle_time_and_takes_no_queues_place() {
+    let mut state = ClockState::new();
+    state.landed(0, &ClockMark::Host(0), true);
+    state.none = Some((std::time::Instant::now(), 0));
+    state.also_busy(0, ClockMark::Host(9));
+    assert!(state.none.is_none() && state.idle[0].is_none() && state.sent[0] == ClockMark::Host(9));
+    state.sent_at(0, ClockMark::Host(10));
+    assert!(!state.presented);
+    state.also_busy(0, ClockMark::Host(11));
+    assert!(state.presented && state.sent[0] == ClockMark::Host(10), "the queue's own work still decides");
 }
 
 #[test]
@@ -3174,7 +3214,14 @@ fn card_clock_watch(clock: &'static CardClock, queue: usize) {
             state.sent[queue].clone()
         };
         let (fence, value) = target.resolve(&clock.host[queue]);
-        let reached = card_clock_reached(fence, value, event);
+        let mut reached = card_clock_reached(fence, value, event);
+        // Not idle while frame generation works on the presents' queue.
+        if queue == crate::queues::GRAPHICS
+            && reached
+            && let Some((shown, number)) = crate::presentqueue::newest()
+        {
+            reached = card_clock_reached(shown, number, event);
+        }
         seen = target;
         clock.state.lock().unwrap_or_else(|e| e.into_inner()).landed(queue, &seen, reached);
     }
@@ -3262,6 +3309,7 @@ fn card_clock_enabled() -> bool {
     cfg!(feature = "diagnostics")
         || *FORCE.get_or_init(|| {
             crate::pipeline::evidence::session().is_some()
+                || crate::playtest::running()
                 || std::env::var("LARP_CARD_CLOCK").is_ok_and(|v| v.trim() == "1")
         })
         || crate::overlay::advisor::mode() != crate::overlay::advisor::Mode::Off
@@ -3277,6 +3325,13 @@ fn card_clock_line(frames: f64, ms: f64) -> f64 {
         return f64::NAN;
     }
     let busy = if ms > 0.0 { (100.0 * (1.0 - idle / ms)).clamp(0.0, 100.0) } else { 0.0 };
+    if crate::playtest::running() {
+        tracing::info!(
+            still_ms = format_args!("{idle:.2}"),
+            between_frames_ms = format_args!("{:.2}", CARD_STILL_BETWEEN_US.swap(0, Ordering::Relaxed) as f64 / 1e3 / frames),
+            while_submitting_ms = format_args!("{behind:.2}"), "the card without work of ours, per frame"
+        );
+    }
     tracing::debug!(
         "the card's clock per frame: nothing of ours queued {idle:.1} ms (the card about {:.0}% busy by this count), \
          {behind:.1} ms of that while the submitting thread was working (the card idle behind us), the rest while the title \
@@ -15670,14 +15725,24 @@ impl Host {
     }
 
     fn card_mark(&self, queue: usize, mark: ClockMark) {
+        self.card_marked(queue, |state| state.sent_at(queue, mark));
+    }
+
+    fn card_marked(&self, queue: usize, what: impl FnOnce(&mut ClockState)) {
         let Some(clock) = self.card_clock() else {
             return;
         };
         let _host = crate::submitzones::within(crate::submitzones::Kind::Host);
         let mut state = clock_state(&clock.state, &clock.suspended);
-        state.sent_at(queue, mark);
+        what(&mut state);
         drop(state);
         clock.sent[queue].notify_one();
+    }
+
+    /// The card works until `fence` reaches `value`, on the presents' queue.
+    pub(crate) fn card_presents(&self, fence: &ID3D12Fence, value: u64) {
+        let graphics = crate::queues::GRAPHICS;
+        self.card_marked(graphics, |state| state.also_busy(graphics, ClockMark::Private(fence.clone(), value)));
     }
 
     /// Whether the host has what copies in the card's memory need (three
@@ -23028,7 +23093,7 @@ impl Meter {
             if crate::playtest::running() && !crate::pipeline::startup_active() {
                 // SAFETY: takes nothing; no window in front (null) is not the title's.
                 let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == hwnd;
-                crate::playtest::frame(dt_us, frame_draws, front);
+                crate::playtest::frame(dt_us, frame_draws, front, CARD_STILL_US.load(Ordering::Relaxed));
             }
             crate::reflex::frame_load(crate::reflex::Load {
                 gpu_wait_us: h_us[HITCH_GPU_WAIT],

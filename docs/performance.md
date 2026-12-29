@@ -13,6 +13,31 @@ preserve the render and/or output resolution; treat those values as
 
 **RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
 
+## Two play sessions on the test builds · 29 December 2026
+
+1280×720 render → 1920×1080 output, DLSS Quality, Ray Reconstruction and raw reflections on,
+Neural Rendering off, frame generation 4×. Raw FPS, from the five-second windows with at least
+1,500 draws a frame.
+
+| Build | Played | p10 | Median | p90 | Windows at 40 or more |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V1263 (speed changes from the fork), card timing on | 78 min | 25.9 | 31.8 | 37.2 | 5 % |
+| V1291 (`combined`, second version), card timing off | 84 min | 31.5 | 35.6 | 43.6 | 19 % |
+
+The scenes differ and card timing costs time itself, so the 3.8 FPS between them is not a
+measurement of the build. V1291 by load: 43.6 at 2,500 to 3,499 draws, 40.8 at 3,500 to 4,999, 35.6
+at 5,000 to 6,999, 33.9 at 7,000 to 8,999 and 33.2 above.
+
+The timed session says where a 32 ms frame goes: the card had work for about 24 ms and stood
+had nothing of the title's for 7.7. Of those, 3.2 ms were behind the present, mostly frame
+generation's own work, since with frame generation off the same gap was under 1 ms. About 2.5 ms
+waited for work not sent yet, up to 1 ms for the 55 to 70 MB a frame that go up to the card, and
+0.9 ms fell between some 190 lists. Ray Reconstruction took 3.0 ms and no pass of the title more
+than 0.62 ms. So the way to 40 is many small things, not one expensive effect.
+
+The driver's own figure was 95 to 97 % busy in a heavy view at 27 FPS, at 100 of 180 W. That
+suggests that much of the card waits between small passes. It has not been measured further.
+
 ## Play log on the 0.9.x base · 26 December 2026
 
 1920×1080 output, DLSS Quality (1280×720 render), raw reflections and Ray

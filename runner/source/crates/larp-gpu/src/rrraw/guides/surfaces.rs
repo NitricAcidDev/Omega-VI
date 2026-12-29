@@ -16,7 +16,7 @@ use super::super::distance::depth_view;
 use super::super::energy::{
     BufferSlice, Constants, WriteView, check_texture, texture_desc, validate_slice,
 };
-use super::super::{Binding, binding_of, own_memory, state};
+use super::super::{Binding, binding_of, own_memory, resolve, state};
 use super::{glass, ray_views, water};
 
 pub(crate) type Slot = (usize, u64);
@@ -974,8 +974,57 @@ pub(crate) fn note(
         },
         bias,
     );
+    if matches!(program, state::WATER | state::WATER_SSR) {
+        *water_rays() = match lookup(WATER_HIT.0, WATER_HIT.1) {
+            Some(View::Unordered(resource, ..)) => Some((frame, resource)),
+            _ => None,
+        };
+    } else if program == state::WATER_RESOLVE && traced_distance() {
+        copy_traced_distance(list, frame, lookup);
+    }
     tell_fate(list, frame);
     noted
+}
+
+/// The texture the water ray prepass of a frame left its rays' distances in, by the title's name.
+/// The rays are traced after it: behind the prepass, where the other surfaces are copied, all it
+/// holds is the -1 of a ray that is not traced yet, which the guides take for a ray to the sky.
+static WATER_RAYS: Mutex<Option<(FrameKey, usize)>> = Mutex::new(None);
+
+fn water_rays() -> MutexGuard<'static, Option<(FrameKey, usize)>> {
+    WATER_RAYS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `OMEGA_WATER_HIT=0`: water's distances stay those of behind its prepass, as before.
+fn traced_distance() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("OMEGA_WATER_HIT").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// The entry of its table by which the title's water resolve reads `resource`. Which it is differs
+/// from the prepass', so it is known by the texture (as in [`crate::rr::hit`]).
+fn read_at(lookup: Lookup<'_>, resource: usize) -> Option<Slot> {
+    (0..=WATER_HIT.1 + 16).step_by(8).map(|dword| (1, dword))
+        .find(|&(table, dword)| matches!(lookup(table, dword), Some(View::Shader(read, _)) if read == resource))
+}
+
+/// Behind the title's water resolve, which reads them: the distances its rays came to, over the
+/// copy made behind the prepass ([`WATER_RAYS`]).
+fn copy_traced_distance(list: &HostList, frame: FrameKey, lookup: Lookup<'_>) {
+    if !matches!(frame, FrameKey::Boot { .. }) {
+        return;
+    }
+    let Some(resource) = water_rays().filter(|&(of, _)| of == frame).map(|(_, resource)| resource) else {
+        return;
+    };
+    let copied = read_at(lookup, resource)
+        .and_then(|slot| view_of(list, lookup, slot, Kind::Shader))
+        .ok_or("the resolve does not read the water's distances")
+        .and_then(|view| snapshot(list, frame, Role::WaterHit, &view));
+    match copied {
+        Ok(_) => _ = WATER_TRACED.fetch_add(1, Relaxed),
+        Err(why) => dropped(&WATER_UNTRACED, "water distance", why),
+    }
 }
 
 fn role_of(program: u64, slot: Slot) -> Option<Role> {
@@ -1106,6 +1155,9 @@ pub(crate) struct Counts {
     pub glass_superseded: u64,
     pub ring_miss: u64,
     pub predicated_captures: u64,
+    /// Frames whose water distances are those of traced rays, and those where they could not be had.
+    pub water_traced: u64,
+    pub water_untraced: u64,
 }
 
 static WATER_CAPTURED: AtomicU64 = AtomicU64::new(0);
@@ -1124,6 +1176,8 @@ static WATER_SUPERSEDED: AtomicU64 = AtomicU64::new(0);
 static GLASS_SUPERSEDED: AtomicU64 = AtomicU64::new(0);
 static RING_MISS: AtomicU64 = AtomicU64::new(0);
 static PREDICATED_CAPTURES: AtomicU64 = AtomicU64::new(0);
+static WATER_TRACED: AtomicU64 = AtomicU64::new(0);
+static WATER_UNTRACED: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn counts() -> Counts {
     Counts {
@@ -1142,6 +1196,8 @@ pub(crate) fn counts() -> Counts {
         glass_superseded: GLASS_SUPERSEDED.load(Relaxed),
         ring_miss: RING_MISS.load(Relaxed),
         predicated_captures: PREDICATED_CAPTURES.load(Relaxed),
+        water_traced: WATER_TRACED.load(Relaxed),
+        water_untraced: WATER_UNTRACED.load(Relaxed),
     }
 }
 
@@ -1236,6 +1292,43 @@ fn check_read(list: &HostList, request: Request<'_>, no_layout: &'static str) ->
     plan_access(&[request.facts(list)]).map(|_| ()).map_err(|why| {
         if why == "a raw reflection surface has no defined layout" { no_layout } else { why }
     })
+}
+
+/// What the water of frame `frame` is, for its resolve ([`super::super::resolve`]), recorded now at
+/// `reader`: none unless this very frame's prepass is known to come ahead of it.
+pub(crate) fn water_of(frame: FrameKey, reader: &Place) -> Option<Held> {
+    let held = if frame.current() { frames().seen(frame, reader) } else { return None };
+    held.water.is_some().then_some(held)
+}
+
+/// The water's own surface at the size of the picture, with a ray for every pixel.
+pub(in crate::rrraw) struct WaterSurface<'a> {
+    pub water: resolve::Water<'a>,
+    _access: Access<'a>,
+}
+
+impl Held {
+    pub(in crate::rrraw) fn water_surface<'a>(&'a self, list: &'a HostList, render: [u32; 2]) -> Result<WaterSurface<'a>, &'static str> {
+        let noted = self.water.as_ref().ok_or("no water surface of this frame")?;
+        texture_desc(noted.surface.resource(), render)?;
+        depth_view(noted.depth.resource(), render)?;
+        ray_views(noted.hit.resource(), None, render, render)?;
+        let requests = [
+            Request::read(&noted.surface, SURFACE_FORMATS, render),
+            Request::read(&noted.depth, DEPTH_FORMATS, render),
+            Request::read(&noted.hit, RAY_FORMATS, render),
+        ];
+        let water = resolve::Water {
+            surface: noted.surface.resource(),
+            depth: noted.depth.resource(),
+            hit: noted.hit.resource(),
+            bias: match noted.bias.constants() {
+                Constants::Cpu(value) => resolve::Bias::Cpu(value),
+                Constants::Gpu(slice) => resolve::Bias::Card(slice),
+            },
+        };
+        Ok(WaterSurface { water, _access: access(list, &requests)? })
+    }
 }
 
 fn water_layer<'a>(
